@@ -36,7 +36,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
           <div className="hint mono">{accessLobbyCode}</div>
         </div>
       ) : null}
-      <p className="lede">This POII install uses local sign-in. Sessions end when you sign out or when they expire.</p>
+      <p className="lede">Sign in with your POII login and password. You stay signed in until you sign out or the session expires.</p>
       <ActionForm action={signInAction} className="card stack" aria-label="Sign in" testId="signin-form">
         <input type="hidden" name="next" value={next} />
         <label htmlFor="signin-login">Login</label>
@@ -58,9 +58,11 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
           </div>
         </ActionForm>
       ) : null}
-      <p className="hint">
-        First start: the API creates the owner from POII_OWNER_LOGIN and POII_OWNER_BOOTSTRAP_PASSWORD while no sign-in user exists. Remove the password setting afterwards.
-      </p>
+      <details className="hint">
+        <summary>For the person who set up POII</summary>
+        On first start the API creates the owner from <span className="mono">POII_OWNER_LOGIN</span> and{' '}
+        <span className="mono">POII_OWNER_BOOTSTRAP_PASSWORD</span> while no sign-in user exists. Remove the password setting afterwards.
+      </details>
     </section>
   );
 }

@@ -51,7 +51,7 @@ test('AI error codes have plain explanations; links keep the span', () => {
     assert.ok(explainAiCode(code), code);
   }
   assert.equal(explainAiCode('not_found'), null);
-  assert.match(explainAiCode('cap_reached')!, /manual path/);
+  assert.match(explainAiCode('cap_reached')!, /by hand/);
   assert.equal(aiPageHref('abc', { preview: 'p1', start: undefined }), '/sources/abc/ai?preview=p1');
   assert.equal(aiPageHref('abc'), '/sources/abc/ai');
   assert.equal(manualPathHref('abc', 3, 9), '/sources/abc?start=3&end=9#span');

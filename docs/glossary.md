@@ -156,3 +156,13 @@ API field: `authority`
 | --- | --- | --- |
 | owner | `owner` | The workspace owner, who can confirm anything. |
 | delegated | `delegated` | Someone the owner gave authority to confirm. |
+
+### Access tokens
+
+API field: `token status`
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Active | `active` | The token works until it expires or is revoked. |
+| Expired | `expired` | The token reached its end date and no longer works. |
+| Revoked | `revoked` | A person stopped the token; it no longer works. |

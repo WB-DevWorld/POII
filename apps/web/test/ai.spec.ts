@@ -21,13 +21,13 @@ test('AI page explains AI is off and never-send sources are unavailable', async 
   await page.goto(`/sources/${allowedId}`);
   await page.getByTestId('ai-link').click();
   await page.waitForURL(new RegExp(`/sources/${allowedId}/ai`));
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('AI-assisted extraction');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Draft records with AI');
   await expect(page.getByTestId('ai-unavailable')).toHaveAttribute('data-reason', 'off');
   await expect(page.getByTestId('ai-prompt')).toHaveCount(0);
 
   await page.goto(`/sources/${secretId}/ai`);
   await expect(page.getByTestId('ai-unavailable')).toHaveAttribute('data-reason', 'never_send');
-  await expect(page.getByTestId('ai-unavailable')).toContainText('never send to AI');
+  await expect(page.getByTestId('ai-unavailable')).toContainText('Never send to AI');
   await expect(page.getByRole('button', { name: /Prepare preview|Send/ })).toHaveCount(0);
 
   // The API refuses AI regardless of the page (off here: 503 ai_disabled).

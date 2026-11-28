@@ -103,6 +103,13 @@ export const changeKindTerms: Record<string, Term> = {
   evidence: { label: 'Evidence changed', meaning: 'A quoted passage was added or removed.' },
 };
 
+/** Access token status (`TokenView.status`). */
+export const tokenStatusTerms: Record<'active' | 'expired' | 'revoked', Term> = {
+  active: { label: 'Active', meaning: 'The token works until it expires or is revoked.' },
+  expired: { label: 'Expired', meaning: 'The token reached its end date and no longer works.' },
+  revoked: { label: 'Revoked', meaning: 'A person stopped the token; it no longer works.' },
+};
+
 /** Staleness of a current decision (`/v1/decisions/current`). */
 export const stalenessTerms: Record<'observed' | 'stale' | 'unknown', Term> = {
   observed: { label: 'Recently seen', meaning: 'Someone saw it in practice recently.' },
@@ -137,4 +144,5 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Current decisions: last seen', field: 'staleness.label', terms: stalenessTerms },
   { heading: 'People and programs', field: 'actor kind', terms: actorKindTerms },
   { heading: 'Authority to confirm', field: 'authority', terms: authorityTerms },
+  { heading: 'Access tokens', field: 'token status', terms: tokenStatusTerms },
 ];

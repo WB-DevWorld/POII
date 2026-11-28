@@ -4,6 +4,7 @@ import type { TokenView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry } from '@/lib/api';
+import { codeTitle, labelOf, tokenStatusTerms } from '@/lib/labels';
 import { SESSION_COOKIE } from '@/lib/session';
 import { signOutEverywhereAction } from '../signin/actions';
 import { revokeTokenAction } from './actions';
@@ -21,8 +22,9 @@ export default async function TokensPage() {
     <section>
       <h1>Tokens</h1>
       <p className="lede">
-        Owner tokens let an agent or tool read POII and, if allowed, propose sources and candidate records. Everything a token
-        proposes stays a candidate until you confirm it. Revoking a token takes effect on its next request.
+        A token is a key that lets an AI agent or a script read POII (through the API or the MCP server) and, if you allow it,
+        add sources and records. Everything a token adds is saved awaiting review until you confirm it. Revoking a token stops
+        it from its next request on.
       </p>
       <div className="grid-2">
         <CreateTokenForm />
@@ -35,7 +37,7 @@ export default async function TokensPage() {
           ) : (
             <table data-testid="token-list">
               <thead>
-                <tr><th>Name</th><th>May</th><th>Status</th><th>Expires</th><th>Last used</th><th /></tr>
+                <tr><th>Name</th><th>Allowed to</th><th>Status</th><th>Expires</th><th>Last used</th><th><span className="visually-hidden">Actions</span></th></tr>
               </thead>
               <tbody>
                 {tokens.data.map(token => (
@@ -44,9 +46,11 @@ export default async function TokensPage() {
                       {token.name}
                       <div className="hint mono">{token.secretPrefix}…</div>
                     </td>
-                    <td>{token.scopes.includes('propose') ? 'read + propose' : 'read'}</td>
+                    <td data-code={token.scopes.join(' ')}>{token.scopes.includes('propose') ? 'read, and add records for review' : 'read only'}</td>
                     <td>
-                      <span className={`tag ${token.status === 'active' ? 'ok' : token.status === 'revoked' ? 'danger' : 'warn'}`}>{token.status}</span>
+                      <span className={`tag ${token.status === 'active' ? 'ok' : token.status === 'revoked' ? 'danger' : 'warn'}`} data-code={token.status} title={codeTitle(tokenStatusTerms, token.status)}>
+                        {labelOf(tokenStatusTerms, token.status)}
+                      </span>
                     </td>
                     <td className="nowrap">{when(token.expiresAt)}</td>
                     <td className="nowrap">{when(token.lastUsedAt)}</td>

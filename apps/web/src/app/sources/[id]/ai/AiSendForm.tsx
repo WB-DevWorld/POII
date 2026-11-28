@@ -16,7 +16,7 @@ type Props = {
   blockedByCap: boolean;
 };
 
-const KIND_LABEL: Record<string, string> = { fact: 'Fact', requirement: 'Requirement', decision: 'Decision', question: 'Question' };
+const KIND_LABEL: Record<string, string> = { fact: 'Fact', requirement: 'Requirement', decision: 'Decision', question: 'Open question' };
 
 export function AiSendForm({ previewId, sourceId, providerLabel, startChar, endChar, blockedByCap }: Props) {
   const [state, formAction, pending] = useActionState<AiSendState, FormData>(executeAiAction, null);
@@ -35,31 +35,31 @@ export function AiSendForm({ previewId, sourceId, providerLabel, startChar, endC
         <h2>Result</h2>
         <p>
           {result.records.length === 0
-            ? 'No candidates were created.'
-            : `${result.records.length} candidate${result.records.length === 1 ? '' : 's'} created. They stay candidates until a person confirms them.`}
+            ? 'No records were drafted.'
+            : `${result.records.length} record${result.records.length === 1 ? '' : 's'} drafted. Each is saved awaiting review and counts only once a person confirms it.`}
         </p>
         {result.records.length ? (
           <ul className="record-list" data-testid="ai-candidates">
             {result.records.map(r => (
               <li key={r.id}>
                 <a href={`/records/${r.id}`}>{r.title}</a>{' '}
-                <span className="tag">{KIND_LABEL[r.kind] ?? r.kind}</span>
-                <span className="tag warn">candidate</span>
-                <span className="tag">ai_extracted</span>
+                <span className="tag" data-code={r.kind}>{KIND_LABEL[r.kind] ?? r.kind}</span>
+                <span className="tag warn" data-code="candidate" title="code: candidate">Awaiting review</span>
+                <span className="tag" data-code="ai_extracted" title="code: ai_extracted">Drafted by AI</span>
               </li>
             ))}
           </ul>
         ) : null}
         {result.outcome === 'out_of_credit' ? (
           <p className="notice warn" role="status" data-testid="ai-out-of-credit">
-            <strong>The AI provider has no credit left, so no candidates were created and nothing was charged.</strong>{' '}
-            <a href={manualPathHref(sourceId, startChar, endChar)}>Use the manual path for this span</a>: select the text and create the
-            candidate yourself. AI extraction works again once the provider account has credit.
+            <strong>The AI provider has no credit left, so no records were drafted and nothing was charged.</strong>{' '}
+            <a href={manualPathHref(sourceId, startChar, endChar)}>Add the record by hand</a>: select the text and save it for review
+            yourself. Drafting with AI works again once the provider account has credit.
           </p>
         ) : null}
         {result.errors.length ? (
           <div className="notice warn" role="status">
-            <strong>{result.outcome === 'ok' ? 'Some proposals were dropped:' : `The provider answer could not be used (${result.outcome}).`}</strong>
+            <strong>{result.outcome === 'ok' ? 'Some drafts were dropped:' : `The provider's answer could not be used (code: ${result.outcome}).`}</strong>
             <ul className="compact">
               {result.errors.map((e, i) => (
                 <li key={i}>{e}</li>
@@ -90,7 +90,7 @@ export function AiSendForm({ previewId, sourceId, providerLabel, startChar, endC
           {explainAiCode(problem.code) ? <p className="hint">{explainAiCode(problem.code)}</p> : null}
           {problem.code === 'cap_reached' || problem.code === 'ai_disabled' ? (
             <p data-testid="ai-manual-path">
-              <a href={manual}>Use the manual path for this span</a>: select the text and create the candidate yourself.
+              <a href={manual}>Add the record by hand</a>: select the text and save it for review yourself.
             </p>
           ) : null}
           {['preview_expired', 'preview_used', 'preview_stale'].includes(problem.code) ? (
@@ -104,13 +104,13 @@ export function AiSendForm({ previewId, sourceId, providerLabel, startChar, endC
       {blockedByCap ? (
         <p className="notice warn" role="status" data-testid="ai-cap-warning">
           This preview&apos;s estimate is more than what is left of the monthly cap, so sending will be refused and nothing will be sent.{' '}
-          <a href={manual}>Use the manual path</a> instead.
+          <a href={manual}>Add records by hand</a> instead.
         </p>
       ) : null}
       <button type="submit" disabled={pending} aria-disabled={pending}>
         {pending ? 'Sending…' : `Send exactly this text to ${providerLabel}`}
       </button>
-      <p className="hint">Sent with a fixed output schema, the model name and the output-token limit; no other text.</p>
+      <p className="hint">Sent together with fixed instructions on the answer format, the model name and a limit on the answer length; no other text.</p>
     </form>
   );
 }

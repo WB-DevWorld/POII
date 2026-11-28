@@ -30,11 +30,11 @@ export function parsePreviewForm(fd: FormData): { ok: true; body: PreviewBody } 
   const end = field(fd, 'endChar');
   if (start || end) {
     if (!/^\d+$/.test(start) || !/^\d+$/.test(end)) {
-      return { ok: false, message: 'Give both span offsets as whole numbers, or leave both empty to send the whole source.' };
+      return { ok: false, message: 'Give both positions as whole numbers, or leave both empty to send the whole source.' };
     }
     const s = Number(start);
     const e = Number(end);
-    if (e <= s) return { ok: false, message: 'The span end must be after its start.' };
+    if (e <= s) return { ok: false, message: 'The end position must be after the start position.' };
     body.startChar = s;
     body.endChar = e;
   }
@@ -57,11 +57,11 @@ export function wouldExceedCap(estimatedCostUsd: number, remainingCapUsd: number
 export function explainAiCode(code: string): string | null {
   switch (code) {
     case 'ai_disabled':
-      return 'AI is off on this POII instance. Use the manual path: select a span on the source and create a candidate.';
+      return 'AI is off on this POII instance. Nothing was sent. Add the record by hand: select the passage on the source and save it for review.';
     case 'ai_not_allowed':
-      return 'This source, or a record derived from a never-send source, may never be sent to an AI provider. Nothing was sent.';
+      return 'This source, or a record quoting a source marked Never send to AI, may never be sent to an AI provider. Nothing was sent.';
     case 'cap_reached':
-      return "This provider's monthly cap is reached, or this action would exceed it. Nothing was sent. The manual path keeps working.";
+      return "This provider's monthly spending limit is reached, or this action would go over it. Nothing was sent. Adding records by hand keeps working.";
     case 'preview_expired':
       return 'This preview has expired. Prepare a new one; nothing was sent.';
     case 'preview_used':
@@ -69,9 +69,9 @@ export function explainAiCode(code: string): string | null {
     case 'preview_stale':
       return 'Something in the previewed material or the provider settings changed since the preview. Prepare a new one; nothing was sent.';
     case 'span_too_large':
-      return 'The selected text is too long for one AI action. Choose a smaller span.';
+      return 'The selected text is too long for one AI action. Nothing was sent. Choose a shorter part of the source.';
     case 'provider_unavailable':
-      return 'That provider is not configured on this instance.';
+      return 'That provider is not set up on this POII instance. Nothing was sent.';
     default:
       return null;
   }
