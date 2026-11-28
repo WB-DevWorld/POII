@@ -11,7 +11,7 @@ import { previewAiAction } from './actions';
 import { AiSendForm } from './AiSendForm';
 import { aiAvailability, aiPageHref, explainAiCode, formatUsd, manualPathHref, wouldExceedCap } from './logic';
 
-export const metadata: Metadata = { title: 'AI-assisted extraction' };
+export const metadata: Metadata = { title: 'Draft records with AI' };
 
 type Params = Promise<{ id: string }>;
 
@@ -29,7 +29,7 @@ export default async function AiPage({ params, searchParams }: { params: Params;
   if (!detail.ok) {
     return (
       <section>
-        <h1>AI-assisted extraction</h1>
+        <h1>Draft records with AI</h1>
         <ProblemNotice problem={detail.problem} title="The source could not be loaded." />
         <p>
           <a href="/sources">Back to sources</a>
@@ -48,7 +48,11 @@ export default async function AiPage({ params, searchParams }: { params: Params;
       <p className="crumbs">
         <a href="/sources">Sources</a> / <a href={back}>{source.title}</a>
       </p>
-      <h1>AI-assisted extraction</h1>
+      <h1>Draft records with AI</h1>
+      <p className="lede">
+        An AI reads the text you choose and drafts records from it. Every draft is saved awaiting review, marked &ldquo;Drafted by
+        AI&rdquo;, and counts only once a person confirms it. You see exactly what will be sent, and what it may cost, before anything is sent.
+      </p>
       <p className="lede">
         An AI provider proposes candidate facts, requirements, decisions and questions from this source. Nothing is sent until you
         press Send. The request then carries the text shown in the preview plus a fixed output schema, the model name and a token
@@ -62,14 +66,14 @@ export default async function AiPage({ params, searchParams }: { params: Params;
       <section>
         {header}
         <div className="notice warn" role="status" data-testid="ai-unavailable" data-reason="never_send">
-          <strong>AI is unavailable for this source.</strong> It is marked <em>never send to AI</em>, so nothing from it, and nothing
-          derived from it, is ever sent to an AI provider. POII refuses it on the server whatever any page offers.
+          <strong>AI is unavailable for this source.</strong> It is marked <em>Never send to AI</em>, so nothing from it, and no record
+          quoting it, is ever sent to an AI provider. POII refuses it on the server, whatever any page offers.
           <div className="hint">
-            Only the owner can change this, on the source page (&ldquo;Allow sending to AI&rdquo;). The manual path is unaffected.
+            Only the owner can change this, on the source page (&ldquo;Allow sending to AI&rdquo;). Adding records by hand works as usual.
           </div>
         </div>
         <p>
-          <a href={back}>Back to the source</a> to create candidates by hand.
+          <a href={back}>Back to the source</a> to add records by hand.
         </p>
       </section>
     );
@@ -80,13 +84,13 @@ export default async function AiPage({ params, searchParams }: { params: Params;
       <section>
         {header}
         <div className="notice" role="status" data-testid="ai-unavailable" data-reason="off">
-          <strong>AI is off on this POII instance.</strong> It needs <span className="mono">POII_AI_ENABLED=true</span> and an
-          Anthropic or OpenAI key configured by the owner. The manual path works without it.
+          <strong>AI is off on this POII instance.</strong> Adding records by hand works without it. To switch it on, the person
+          who runs POII sets <span className="mono">POII_AI_ENABLED=true</span> and an Anthropic or OpenAI key.
         </div>
         {!me.ok ? <ProblemNotice problem={me.problem} title="Whether AI is on could not be checked." /> : null}
         <p>
           <a href={manualPathHref(source.id, numberOrUndefined(startParam), numberOrUndefined(endParam))}>Back to the source</a> to
-          create candidates by hand.
+          add records by hand.
         </p>
       </section>
     );
@@ -141,10 +145,10 @@ export default async function AiPage({ params, searchParams }: { params: Params;
         <ProblemNotice problem={usage.problem} title="Usage could not be loaded." />
       )}
 
-      <h2>1. Prepare a preview</h2>
+      <h2>1. Choose what to send</h2>
       <ActionForm action={previewAiAction} aria-label="Prepare AI preview" className="card stack">
         <input type="hidden" name="sourceId" value={source.id} />
-        <label htmlFor="ai-provider">Provider</label>
+        <label htmlFor="ai-provider">AI provider and model</label>
         <select id="ai-provider" name="provider" defaultValue={preview?.ok ? preview.data.provider : status.ok ? status.data.defaultProvider ?? '' : ''}>
           {providers.map(p => (
             <option key={p.provider} value={p.provider}>
@@ -154,17 +158,17 @@ export default async function AiPage({ params, searchParams }: { params: Params;
         </select>
         <div className="inline-fields">
           <div>
-            <label htmlFor="ai-start">Span start (optional)</label>
+            <label htmlFor="ai-start">Start position (optional)</label>
             <input id="ai-start" name="startChar" inputMode="numeric" defaultValue={shownStart} />
           </div>
           <div>
-            <label htmlFor="ai-end">Span end (optional)</label>
+            <label htmlFor="ai-end">End position (optional)</label>
             <input id="ai-end" name="endChar" inputMode="numeric" defaultValue={shownEnd} />
           </div>
         </div>
         <p className="hint">
           Leave both empty to use the whole current revision ({textLength} characters
-          {status.ok ? `; at most ${status.data.maxInputChars} per action` : ''}). Offsets come from a selection on the source page.
+          {status.ok ? `; at most ${status.data.maxInputChars} per action` : ''}). Selecting text on the source page and choosing this page fills the positions in.
         </p>
         <SubmitButton>Prepare preview</SubmitButton>
       </ActionForm>
@@ -196,7 +200,7 @@ export default async function AiPage({ params, searchParams }: { params: Params;
               </dd>
             </div>
             <div>
-              <dt>Span</dt>
+              <dt>Part of the source</dt>
               <dd>
                 characters {preview.data.startChar}–{preview.data.endChar}
               </dd>
@@ -237,7 +241,7 @@ export default async function AiPage({ params, searchParams }: { params: Params;
       ) : null}
 
       <p className="hint">
-        Prefer to do it yourself? <a href={manualPathHref(source.id, numberOrUndefined(shownStart), numberOrUndefined(shownEnd))}>Use the manual path</a>.{' '}
+        Prefer to do it yourself? <a href={manualPathHref(source.id, numberOrUndefined(shownStart), numberOrUndefined(shownEnd))}>Add records by hand</a>.{' '}
         <a href={aiPageHref(source.id)}>Start over</a>.
       </p>
     </section>

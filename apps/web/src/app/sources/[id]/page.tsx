@@ -157,7 +157,7 @@ export default async function SourcePage({ params, searchParams }: { params: Par
       {/* #13 AI */}
       <p className="hint">
         <a href={`/sources/${source.id}/ai${span ? `?start=${span.start}&end=${span.end}` : ''}`} data-testid="ai-link">
-          AI-assisted extraction{source.aiAllowed ? '' : ' (unavailable: never send to AI)'}
+          Draft records with AI{source.aiAllowed ? '' : ' (unavailable: Never send to AI)'}
         </a>
       </p>
       {target && !target.ok ? (

@@ -34,7 +34,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
         </div>
       ) : null}
       {!signedIn ? (
-        <p className="lede">This install signs every request in as the owner (local-owner); there is no sign-in to manage.</p>
+        <p className="lede">This install signs everyone in as the owner automatically (identity setting <span className="mono">local-owner</span>), so there is no sign-in to manage here.</p>
       ) : (
         <>
           <p className="lede">
