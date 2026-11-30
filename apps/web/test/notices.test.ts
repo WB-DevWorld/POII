@@ -17,3 +17,9 @@ test('the evidence notices have a text; an unknown key has none', () => {
   assert.match(noticeText('evidence-removed') ?? '', /Passage removed/);
   assert.equal(noticeText('<b>x</b>'), null);
 });
+
+test('a duplicate that tightened never-send says so, and says nothing new was stored', () => {
+  const text = noticeText('deduplicated-never-send') ?? '';
+  assert.match(text, /nothing new was stored/);
+  assert.match(text, /never sent to AI/);
+});

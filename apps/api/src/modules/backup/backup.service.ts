@@ -16,8 +16,8 @@ import { canonicalJson, chunk, newId, sha256Hex } from '../../common/util.js';
 import { requireCapability } from '../../authorization/authorization.js';
 import type { Db } from '../../db/client.js';
 import {
-  actor, approval, auditEvent, exportRun, idempotencyKey, record, recordEvidence, recordVersion, source, sourceRevision,
-  sourceTombstone, workspace,
+  actor, approval, auditEvent, exportRun, idempotencyKey, record, recordEvidence, recordVersion, source, sourceArrival,
+  sourceRevision, sourceTombstone, workspace,
 } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
 import type { IdentityPort } from '../../ports/identity.js';
@@ -43,6 +43,12 @@ const RevisionB = z.object({
 const TombstoneB = z.object({
   id: Id, workspaceId: Id, originKey: z.string().nullable(), lastContentSha256: z.string().nullable(), deletedAt: ts,
   deletedByActorId: Id, reason: z.string().nullable(),
+});
+const ArrivalB = z.object({
+  id: Id, workspaceId: Id, sourceId: Id, revisionId: Id.nullable(), outcome: z.enum(['created', 'same_origin', 'same_content', 'revision_added']),
+  arrivedAt: ts, actorId: Id, requestId: z.string().nullable(), kind: z.enum(['paste', 'upload', 'import']), title: z.string(),
+  fileName: z.string().nullable(), originKey: z.string().nullable(), origin: json, contentSha256: z.string(),
+  byteLength: z.number().int().nonnegative(), aiAllowedRequested: z.boolean(), neverSendTightened: z.boolean(), backfilled: z.boolean(),
 });
 const RecordB = z.object({
   id: Id, workspaceId: Id, kind: RecordKind, title: z.string(), body: z.string(), reviewState: ReviewState, lifecycleStatus: LifecycleStatus,
@@ -139,7 +145,9 @@ export class BackupService {
         : [];
       const auditEvents = await tx.select().from(auditEvent).where(eq(auditEvent.workspaceId, ws)).orderBy(asc(auditEvent.at), asc(auditEvent.id));
       const exportRuns = await tx.select().from(exportRun).where(eq(exportRun.workspaceId, ws)).orderBy(asc(exportRun.createdAt), asc(exportRun.id));
-      return { wsRow, actors, sources, revisions, tombstones, records, versions, evidence, approvals, auditEvents, exportRuns };
+      const arrivals = await tx.select().from(sourceArrival).where(eq(sourceArrival.workspaceId, ws))
+        .orderBy(asc(sourceArrival.arrivedAt), asc(sourceArrival.id));
+      return { wsRow, actors, sources, revisions, tombstones, records, versions, evidence, approvals, auditEvents, exportRuns, arrivals };
     }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
 
     const revisions = [];
@@ -165,6 +173,7 @@ export class BackupService {
       approvals: data.approvals.map(serialize),
       auditEvents: data.auditEvents.map(serialize),
       exportRuns: data.exportRuns.map(serialize),
+      sourceArrivals: data.arrivals.map(serialize),
     };
     const counts = countsOf(doc);
     const contentSha256 = sha256Hex(canonicalJson(doc));
@@ -204,8 +213,9 @@ export class BackupService {
       approvals: doc.approvals.map(r => ApprovalB.parse(r)),
       auditEvents: doc.auditEvents.map(r => AuditB.parse(r)),
       exportRuns: doc.exportRuns.map(r => ExportRunB.parse(r)),
+      arrivals: (doc.sourceArrivals ?? []).map(r => ArrivalB.parse(r)),
     };
-    for (const list of [rows.actors, rows.sources, rows.tombstones, rows.records, rows.auditEvents, rows.exportRuns]) {
+    for (const list of [rows.actors, rows.sources, rows.tombstones, rows.records, rows.auditEvents, rows.exportRuns, rows.arrivals]) {
       if (list.some(r => r.workspaceId !== target)) throw badRequest('invalid_backup', 'Every row must belong to the backed-up workspace');
     }
     const zero: Counts = { sources: 0, revisions: 0, records: 0, approvals: 0, evidence: 0, versions: 0, actors: 0, tombstones: 0, auditEvents: 0 };
@@ -247,6 +257,7 @@ export class BackupService {
       for (const part of chunk(rows.approvals, 500)) await tx.insert(approval).values(part.map(r => withDates(r, ['approvedAt'])));
       for (const part of chunk(rows.auditEvents, 500)) await tx.insert(auditEvent).values(part.map(r => withDates(r, ['at'])));
       for (const part of chunk(rows.exportRuns, 500)) await tx.insert(exportRun).values(part.map(r => withDates(r, ['createdAt'])));
+      for (const part of chunk(rows.arrivals, 500)) await tx.insert(sourceArrival).values(part.map(r => withDates(r, ['arrivedAt'])));
 
       // The empty bootstrap workspace is replaced by the restored one.
       await tx.delete(idempotencyKey).where(eq(idempotencyKey.workspaceId, previous));
@@ -293,6 +304,7 @@ export function countsOf(doc: BackupDocument): Counts {
     sources: doc.sources.length, revisions: doc.revisions.length, records: doc.records.length, approvals: doc.approvals.length,
     evidence: doc.evidence.length, versions: doc.versions.length, actors: doc.actors.length, tombstones: doc.tombstones.length,
     auditEvents: doc.auditEvents.length,
+    ...(doc.sourceArrivals ? { sourceArrivals: doc.sourceArrivals.length } : {}),
   };
 }
 

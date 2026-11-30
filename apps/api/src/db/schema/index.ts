@@ -21,6 +21,8 @@ export const evidenceRole = pgEnum('evidence_role', ['primary', 'supporting']);
 export const anchorResult = pgEnum('anchor_result', ['exact', 'moved', 'lost']);
 export const changeKind = pgEnum('change_kind', ['create', 'edit', 'confirm', 'reject', 'supersede', 'status', 'evidence']);
 export const exportKind = pgEnum('export_kind', ['context_pack', 'backup']);
+/** ADR-0015 §6: what an arrival of content found. `revision_added` = same origin, new content, stored as a new revision. */
+export const arrivalOutcome = pgEnum('arrival_outcome', ['created', 'same_origin', 'same_content', 'revision_added']);
 
 export const instanceInfo = pgTable('instance_info', {
   key: text('key').primaryKey(),
@@ -103,6 +105,40 @@ export const sourceTombstone = pgTable('source_tombstone', {
   deletedByActorId: uuid('deleted_by_actor_id').notNull().references(() => actor.id),
   reason: text('reason'),
 });
+
+/**
+ * ADR-0015 §6, recognition level 1: every time content arrives (paste, upload, import, hook, MCP, API), whether it
+ * created a source, matched one or added a revision: who, when, from where, under which name and with which settings.
+ * Goes with the source when it is deleted (the tombstone stays). `backfilled` rows were reconstructed from existing
+ * sources by migration 0006 and carry only what the source row knew.
+ */
+export const sourceArrival = pgTable('source_arrival', {
+  id: uuid('id').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id),
+  sourceId: uuid('source_id').notNull().references(() => source.id, { onDelete: 'cascade' }),
+  /** The revision holding exactly this content, when one exists (null when the origin matched and the new content was not stored). */
+  revisionId: uuid('revision_id').references(() => sourceRevision.id, { onDelete: 'cascade' }),
+  outcome: arrivalOutcome('outcome').notNull(),
+  arrivedAt: timestamp('arrived_at', { withTimezone: true }).notNull().defaultNow(),
+  actorId: uuid('actor_id').notNull().references(() => actor.id),
+  requestId: text('request_id'),
+  kind: sourceKind('kind').notNull(),
+  /** As given with this arrival; the source keeps its own title. Data, not instructions. */
+  title: text('title').notNull(),
+  fileName: text('file_name'),
+  originKey: text('origin_key'),
+  origin: jsonb('origin').$type<Record<string, unknown>>().notNull().default({}),
+  contentSha256: text('content_sha256').notNull(),
+  byteLength: integer('byte_length').notNull(),
+  /** What this arrival asked for: false = never send to AI. */
+  aiAllowedRequested: boolean('ai_allowed_requested').notNull(),
+  /** True when this arrival made an existing source never-send (the strictest setting wins). */
+  neverSendTightened: boolean('never_send_tightened').notNull().default(false),
+  backfilled: boolean('backfilled').notNull().default(false),
+}, table => [
+  index('source_arrival_source_idx').on(table.sourceId, table.arrivedAt),
+  index('source_arrival_content_idx').on(table.workspaceId, table.contentSha256),
+]);
 
 /** A fact, requirement, decision or question. Attribution here; approval in `approval`. */
 export const record = pgTable('record', {

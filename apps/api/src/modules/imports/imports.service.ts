@@ -184,7 +184,7 @@ export class ImportsService {
       originKey: conversation.originKey,
       aiAllowed: input.aiAllowed,
     };
-    const { view, created } = await this.sources.create(ctx, create);
+    const { view, created, arrivalId } = await this.sources.create(ctx, create);
     if (created) {
       return { ...base, outcome: 'created', sourceId: view.id, revisionId: view.currentRevision.id, revisionNo: view.currentRevision.revisionNo };
     }
@@ -199,7 +199,7 @@ export class ImportsService {
       const { meta, created: revised } = await this.sources.addRevision(ctx, view.id, {
         content: rendered.content,
         note: `Re-imported from a ${parsed.provider === 'chatgpt' ? 'ChatGPT' : 'Claude.ai'} export${input.fileName ? ` (${input.fileName.slice(0, 200)})` : ''}`,
-      });
+      }, { arrivalId });
       return { ...base, outcome: revised ? 'revised' : 'unchanged', sourceId: view.id, revisionId: meta.id, revisionNo: meta.revisionNo };
     } catch (error) {
       if (error instanceof AppError && error.code === 'revision_content_exists') {

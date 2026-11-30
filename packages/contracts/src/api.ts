@@ -93,8 +93,40 @@ export const SourceView = z.object({
   recordCount: z.number().int().nonnegative(),
   /** True when this call found an identical source and returned it instead of creating one. */
   deduplicated: z.boolean().optional(),
+  /**
+   * ADR-0015 §6, only with deduplicated: true. The content arrived marked never-send while the existing source was
+   * allowed, so the existing source (and every record quoting it) is now never-send. The strictest setting wins.
+   */
+  neverSendTightened: z.boolean().optional(),
 });
 export type SourceView = z.infer<typeof SourceView>;
+
+/**
+ * ADR-0015 §6: one arrival of content (GET /v1/sources/:id/arrivals). `created` made the source; `same_origin` and
+ * `same_content` matched it by origin key or by identical text; `revision_added` stored new content of the same origin
+ * as a new revision. `backfilled` arrivals were reconstructed from existing sources when arrivals started (migration 0006).
+ */
+export const ArrivalOutcome = z.enum(['created', 'same_origin', 'same_content', 'revision_added']);
+export type ArrivalOutcome = z.infer<typeof ArrivalOutcome>;
+export const SourceArrivalView = z.object({
+  id: Id,
+  sourceId: Id,
+  revisionId: Id.nullable(),
+  outcome: ArrivalOutcome,
+  arrivedAt: IsoTime,
+  actorId: Id,
+  kind: z.enum(['paste', 'upload', 'import']),
+  title: z.string(),
+  fileName: z.string().nullable(),
+  originKey: z.string().nullable(),
+  origin: SourceOrigin,
+  contentSha256: z.string(),
+  byteLength: z.number().int().nonnegative(),
+  aiAllowedRequested: z.boolean(),
+  neverSendTightened: z.boolean(),
+  backfilled: z.boolean(),
+});
+export type SourceArrivalView = z.infer<typeof SourceArrivalView>;
 
 export const SourceDetail = SourceView.extend({
   revisions: z.array(RevisionMeta),
@@ -359,6 +391,8 @@ export const RestoreResponse = z.object({
     sources: z.number().int(), revisions: z.number().int(), records: z.number().int(), approvals: z.number().int(),
     evidence: z.number().int(), versions: z.number().int(), actors: z.number().int(), tombstones: z.number().int(),
     auditEvents: z.number().int(),
+    /** ADR-0015 §6: arrivals restored; absent when the backup predates arrivals. */
+    sourceArrivals: z.number().int().optional(),
   }),
   workspaceId: Id,
   /** True when this exact backup had already been restored into this workspace; nothing was written. */
@@ -387,6 +421,11 @@ export const BackupDocument = z.object({
   approvals: z.array(BackupRow),
   auditEvents: z.array(BackupRow),
   exportRuns: z.array(BackupRow),
+  /**
+   * ADR-0015 §6: every arrival of content. Optional so that backups made before arrivals existed still restore
+   * (they restore with no arrivals). An install older than this field ignores it, so it restores without arrivals.
+   */
+  sourceArrivals: z.array(BackupRow).optional(),
 });
 export type BackupDocument = z.infer<typeof BackupDocument>;
 

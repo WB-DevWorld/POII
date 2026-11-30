@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import {
   AddRevisionRequest, CreateSourceRequest, DeleteSourceRequest, ListSourcesQuery, UpdateSourceRequest,
-  type RecordSummary, type RevisionMeta, type RevisionView, type SourceDetail, type SourceView,
+  type RecordSummary, type RevisionMeta, type RevisionView, type SourceArrivalView, type SourceDetail, type SourceView,
   AI_CONTEXT_HEADER, SourceSpanQuery, WITHHELD_HEADER, type SourceSpanView, type WithheldRecord, // #18
 } from '@poii/contracts';
 import { aiContextRequested } from '../../ai/disclosure.js';
@@ -83,6 +83,13 @@ export class SourcesController {
   async remove(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<void> {
     requireCapability(ctx.actor, 'delete');
     await this.sources.remove(ctx, parseId(id), parse(DeleteSourceRequest, body));
+  }
+
+  /** ADR-0015 §6: every arrival of content for this source (created, matched or added as a revision), oldest first. */
+  @Get(':id/arrivals')
+  arrivals(@Ctx() ctx: RequestContext, @Param('id') id: string, @Headers(AI_CONTEXT_HEADER) aiContext?: string): Promise<SourceArrivalView[]> {
+    requireCapability(ctx.actor, 'read');
+    return this.sources.arrivals(ctx, parseId(id), aiContextRequested(aiContext));
   }
 
   @Get(':id/records')

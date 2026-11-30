@@ -25,7 +25,7 @@ Mutating requests may send `Idempotency-Key: <opaque>`; a retry with the same ke
 
 | Method | Path | Body → Response | Notes |
 | --- | --- | --- | --- |
-| POST | `/v1/sources` | `CreateSourceRequest` → `SourceView` | 201. If `(workspace, originKey)` or `(workspace, sha256(content))` already exists, returns 200 with the existing source and `deduplicated: true`. The original bytes go to the storage port. |
+| POST | `/v1/sources` | `CreateSourceRequest` → `SourceView` | 201. If `(workspace, originKey)` or `(workspace, sha256(content))` already exists, returns 200 with the existing source and `deduplicated: true`. The strictest never-send setting wins (ADR-0015 §6): if the content arrives with `aiAllowed: false` and the existing source is allowed, the existing source becomes never-send, every record quoting it is recomputed, and the reply adds `neverSendTightened: true`; an allowed arrival never loosens a never-send source. Tightening needs only the `propose` scope. Every call is recorded as an arrival. The original bytes go to the storage port. |
 | GET | `/v1/sources` | `ListSourcesQuery` → `SourceView[]` | |
 | GET | `/v1/sources/:id` | → `SourceDetail` | Current revision with content. |
 | GET | `/v1/sources/:id/revisions/:revisionId` | → `RevisionView` | |
@@ -33,6 +33,7 @@ Mutating requests may send `Idempotency-Key: <opaque>`; a retry with the same ke
 | PATCH | `/v1/sources/:id` | `UpdateSourceRequest` → `SourceView` | Changing `aiAllowed` recomputes `aiAllowed` on every derived record. |
 | DELETE | `/v1/sources/:id` | `DeleteSourceRequest` → 204 | Hard delete: content and search entries go; a `source_tombstone` stays; evidence rows keep `originalSourceId` and become `available: false`. |
 | GET | `/v1/sources/:id/records` | → `RecordSummary[]` | Records citing this source. |
+| GET | `/v1/sources/:id/arrivals` | → `SourceArrivalView[]` | Every arrival of content for this source, oldest first (ADR-0015 §6): `created`, `same_origin` (origin key matched), `same_content` (identical text) or `revision_added`, with who, when, kind, the title and file name it came with, its never-send request and whether it tightened the source. `POST /v1/sources/:id/revisions` is recorded too. Arrivals go with the source when it is deleted; backups carry them (`sourceArrivals`). Arrivals of sources that existed before migration 0006 are reconstructed once, marked `backfilled: true`. |
 
 ## Records
 
@@ -171,7 +172,7 @@ A client that is itself an AI (an MCP server, Claude, ChatGPT, Cursor or any age
 
 | Endpoint | In AI context |
 | --- | --- |
-| `GET /v1/sources/:id`, `/revisions/:revisionId`, `/revisions/:revisionId/span`, `/records` | A never-send source answers `409 ai_not_allowed` with `details: { sourceId }`. |
+| `GET /v1/sources/:id`, `/revisions/:revisionId`, `/revisions/:revisionId/span`, `/records`, `/arrivals` | A never-send source answers `409 ai_not_allowed` with `details: { sourceId }`. |
 | `GET /v1/sources` | Never-send sources are left out; the response header `X-POII-Withheld: <n>` (`WITHHELD_HEADER`) counts them for the same filter, ignoring paging. |
 | `GET /v1/records/:id` | A derived record returns `WithheldRecord`: `{ id, kind, title, supersedesRecordId, supersededByRecordId, contentWithheld: true, reason: 'never_send_to_ai' }`, nothing else. Any other record is served in full except that every `versions[].snapshot` is `{}` (an earlier version can hold content of evidence that has since been removed). |
 | `GET /v1/records`, `GET /v1/sources/:id/records` | Derived records appear as `WithheldRecord` in place (`AiRecordSummary`). |

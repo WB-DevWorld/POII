@@ -184,6 +184,8 @@ describe('manual journey with backup and restore (integration, fresh databases)'
     assert.deepEqual(restored.restored, {
       sources: 3, revisions: 3, records: 9, approvals: 7, evidence: backup.evidence.length, versions: backup.versions.length,
       actors: backup.actors.length, tombstones: 0, auditEvents: backup.auditEvents.length,
+      // ADR-0015 §6: one arrival per source here (each fixture was brought in once).
+      sourceArrivals: 3,
     });
 
     const me2 = MeResponse.parse((await c2.get('/v1/me')).body);

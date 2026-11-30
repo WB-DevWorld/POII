@@ -177,6 +177,10 @@ async function verify(base: string, backupDir: string, stateFile: string, url: s
       tombstones: await n('SELECT count(*) AS n FROM source_tombstone WHERE workspace_id = $1'),
       // The restore itself appends one workspace.restored event.
       auditEvents: await n(`SELECT count(*) AS n FROM audit_event WHERE workspace_id = $1 AND action <> 'workspace.restored'`),
+      // ADR-0015 §6: present in the manifest only when the backup carried arrivals.
+      ...('sourceArrivals' in pointer.counts
+        ? { sourceArrivals: await n('SELECT count(*) AS n FROM source_arrival WHERE workspace_id = $1') }
+        : {}),
     };
     same(await n('SELECT count(*) AS n FROM workspace WHERE id <> $1'), 0, 'no other workspace remains');
   } finally {

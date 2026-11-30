@@ -3,6 +3,8 @@ const notices: Record<string, string> = {
   created: 'Saved.',
   deduplicated:
     'This content was already imported, so POII returned the existing source instead of creating a duplicate. Nothing new was stored.',
+  'deduplicated-never-send':
+    'This content was already in POII, so nothing new was stored. You marked it "never send to AI", so the existing source is now never sent to AI, and neither is anything that quotes it. The stricter choice always wins.',
   revision: 'New revision saved. POII looked for every quoted passage in it again and marked each one unchanged, moved or not found.',
   updated: 'Source updated.',
   deleted: 'Deleted.',
