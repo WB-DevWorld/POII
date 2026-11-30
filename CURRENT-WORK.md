@@ -2,6 +2,22 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## Release one widened: the owner's decisions of 2026-11-30 (ADR-0015) — 2026-11-30 UTC
+
+The owner amended ND-1 on 2026-11-30. Release one now also includes a reading-first web app, reviewed bulk imports, files and folders, organising and recognition without AI, basic sharing (one more person as viewer or approver, read-only share links), an installable app with offline reading, Ask POII and a remote connector with propose-only MCP write tools. The reading-first work and the import library come before backups and production. The owner accepted an engineering audit's targets as acceptance criteria. The decisions are recorded privately; this PR applies them:
+
+- `docs/adr/0015-release-one-widened.md`: the decision, the order, the rules, the targets, and where it changes ADR-0002, ADR-0005, ADR-0007, ADR-0008, ADR-0009, ADR-0010 and the baseline. Points marked "builder's resolution" are the builder's proposals; points marked "default, owner to confirm" are built as written unless the owner changes them: the consent default (once per chat), the starting daily cap (USD 2 per provider), who may change caps (the owner only, after re-entering the password), the sample conversation, the 10-minute first-use test and the bulk-import wording.
+- `BUILD-BASELINE.md`: §2 (ND-1 amended; caps Anthropic USD 20 and OpenAI USD 30, which #106 had changed without updating this line), §3 (scope and exclusions), §4.2 step 1 (consent modes), new §4.4 (R1 journey), §5 (never-send on duplicates, workspace id and creator on new tables), §6 (PostgreSQL-backed queue), §8 (R1 criteria and targets), §10 (R1 milestone).
+- `SOURCE-OF-TRUTH.md`: one sentence pointing to ADR-0015.
+
+Also recorded here: the owner wrote in chat on 2026-11-28 "POII GATED APPROVED: PR #112", approved [#112](https://github.com/WB-DevWorld/POII/pull/112) on GitHub at 16:11 UTC and merged it at 17:56 UTC as `6f95247` (plain words on the sign-in, account, tokens and AI pages).
+
+Found while checking the decisions against the code: `findDuplicate` in `apps/api/src/modules/sources/sources.service.ts` returns the existing source unchanged when the same text arrives marked never-send, so the owner's choice is dropped. It is the first fix of step 0.
+
+What was run: nothing beyond CI on this PR. Documentation only; no code, schema or configuration changed.
+
+Next, in the order of ADR-0015 §2: step 0 (the never-send-on-duplicate fix with arrivals, security headers, container hardening, the uptime check and disk alert, the many-users ADR), then the reading view.
+
 ## Plain words for people, exact codes for agents (ADR-0014) — 2026-11-27 UTC
 
 The owner said POII's wording was not yet good enough and that AI agents read POII too, so it must not be simplified in a way that hurts their work. ADR-0014 settles this with two layers: the codes in `packages/contracts` stay the contract for the API, MCP, exports and agents, and each code has exactly one plain label for people.
