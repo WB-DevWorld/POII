@@ -10,11 +10,16 @@ export interface Settings {
   auth: AuthSettings;
   storageAdapter: 'local';
   storageLocalDir: string;
+  /** `GET /health/disk` answers 503 once the filesystem holding storageLocalDir is at least this full (percent, counted as `df` does). */
+  diskAlertPercent: number;
   aiEnabled: boolean;
   webBaseUrl: string;
   ai: AiSettings; // #13 AI
   accesslobby: AccessLobbySettings | null; // #17 AccessLobby OIDC: null unless POII_ACCESSLOBBY_ISSUER is set
 }
+
+/** ADR-0015 targets: alert at 75% disk. */
+export const DEFAULT_DISK_ALERT_PERCENT = 75;
 
 export function config(env: NodeJS.ProcessEnv = process.env): Settings {
   const databaseUrl = env.DATABASE_URL;
@@ -33,6 +38,7 @@ export function config(env: NodeJS.ProcessEnv = process.env): Settings {
     auth: authSettings(env, identityAdapter), // #14 auth and tokens
     storageAdapter,
     storageLocalDir: env.POII_STORAGE_LOCAL_DIR ?? '.poii-storage',
+    diskAlertPercent: numberEnv(env, 'POII_DISK_ALERT_PERCENT', DEFAULT_DISK_ALERT_PERCENT, 1, 100, false),
     aiEnabled: env.POII_AI_ENABLED === 'true',
     webBaseUrl: env.WEB_BASE_URL ?? 'http://localhost:3000',
     ai: aiConfig(env), // #13 AI

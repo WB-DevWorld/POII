@@ -75,6 +75,8 @@ Mutating requests may send `Idempotency-Key: <opaque>`; a retry with the same ke
 `GET /health/version` → `HealthVersion`: `{ version, builtAt, node, migrations: { applied, latest }, backup }`. `version` is `GIT_SHA`; `builtAt` is `BUILD_TIME` or null; `migrations.applied` is the newest migration recorded in the database and `migrations.latest` the newest one shipped with the image (names without `.sql`; null when unknown); `backup` is `{ lastRunAt, lastTarget, lastStatus }` of the most recent backup run (`local` or `s3`; `running`, `succeeded` or `failed`) or null when none is recorded. Always 200 and `cache-control: no-store`; readiness never depends on any of it. See `docs/runbooks/backup-and-restore-drill.md`.
 <!-- /#16 ops -->
 
+`GET /health/disk` → `{ status }`: 200 `ok` while the filesystem holding `POII_STORAGE_LOCAL_DIR` is less full than `POII_DISK_ALERT_PERCENT` (default 75, from 1 to 100; counted as `df` counts it), 503 `low` at or above it and also when the free space cannot be read. The body never carries numbers or paths; the API logs them (`health.disk_low` at warn level, `health.disk_unreadable` at error level). Always `cache-control: no-store`; readiness never depends on it. For the external uptime monitor: `docs/runbooks/uptime-and-disk-alert.md`.
+
 ## Attribution rules and error codes
 
 - `statedRole: owner` requires `statedByActorId` to be the workspace owner (it defaults to the owner when omitted). `statedRole: assistant` requires an `ai_assistant` actor, and an `ai_assistant` actor can only be cited with role `assistant`. Violations return `400 attribution_mismatch`. `statementMode: ai_extracted` from a human caller returns `400 ai_extracted_not_allowed`.
