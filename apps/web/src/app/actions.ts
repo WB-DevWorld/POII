@@ -170,7 +170,8 @@ export async function createSourceAction(_state: ActionState, fd: FormData): Pro
   } catch (error) {
     return failure(error);
   }
-  redirect(`/sources/${source.id}?notice=${source.deduplicated ? 'deduplicated' : 'created'}`);
+  const notice = source.neverSendTightened ? 'deduplicated-never-send' : source.deduplicated ? 'deduplicated' : 'created';
+  redirect(`/sources/${source.id}?notice=${notice}`);
 }
 
 export async function addRevisionAction(_state: ActionState, fd: FormData): Promise<ActionState> {

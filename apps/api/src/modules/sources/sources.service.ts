@@ -1,11 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
-  AddRevisionRequest, CreateSourceRequest, DeleteSourceRequest, ListSourcesQuery, Locator, RecordSummary, RevisionMeta,
-  RevisionView, SourceDetail, SourceView, UpdateSourceRequest,
+  AddRevisionRequest, ArrivalOutcome, CreateSourceRequest, DeleteSourceRequest, ListSourcesQuery, Locator, RecordSummary, RevisionMeta,
+  RevisionView, SourceArrivalView, SourceDetail, SourceView, UpdateSourceRequest,
 } from '@poii/contracts';
 import { MAX_SPAN_CHARS, type SourceSpanQuery, type SourceSpanView, type WithheldRecord } from '@poii/contracts';
 import { assertSourceReadableByAi, recordsForAi, splitsSurrogatePair } from '../../ai/disclosure.js';
-import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { audit } from '../../common/audit.js';
 import { badRequest, conflict, notFound } from '../../common/errors.js';
@@ -14,7 +14,7 @@ import { DB, STORAGE_PORT } from '../../common/tokens.js';
 import { newId, sha256Hex } from '../../common/util.js';
 import { requireCapability } from '../../authorization/authorization.js';
 import type { Db } from '../../db/client.js';
-import { record, recordEvidence, source, sourceRevision, sourceTombstone } from '../../db/schema/index.js';
+import { record, recordEvidence, source, sourceArrival, sourceRevision, sourceTombstone } from '../../db/schema/index.js';
 import type { Exec, SourceRow } from '../../db/types.js';
 import { computeLocator, DELETED_EXCERPT, reanchor } from '../../domain/locator.js';
 import { countLines } from '../../domain/text.js';
@@ -41,18 +41,40 @@ export class SourcesService {
     @Inject(STORAGE_PORT) private readonly storage: StoragePort,
   ) {}
 
-  /** Creates a source, or returns the existing one for the same origin key or content hash. */
-  async create(ctx: RequestContext, input: CreateSource): Promise<{ view: SourceView; created: boolean }> {
+  /**
+   * Creates a source, or returns the existing one for the same origin key or content hash. Every call is recorded as
+   * an arrival (ADR-0015 §6). The strictest never-send setting wins: content that arrives marked never-send makes an
+   * existing allowed source never-send, with every record quoting it; an allowed arrival never loosens a never-send
+   * source. Tightening needs only the `propose` capability, because it can only withhold more from AI.
+   */
+  async create(ctx: RequestContext, input: CreateSource): Promise<{ view: SourceView; created: boolean; arrivalId: string }> {
     requireCapability(ctx.actor, 'propose');
     assertStorableText(input.content);
     const sha = sha256Hex(input.content);
     const bytes = Buffer.from(input.content, 'utf8');
     let storedKey: string | null = null;
+    const arrival = (sourceId: string, revisionId: string | null, outcome: ArrivalOutcome, neverSendTightened: boolean) => ({
+      id: newId(), workspaceId: ctx.workspace.id, sourceId, revisionId, outcome, actorId: ctx.actor.id, requestId: ctx.requestId ?? null,
+      kind: input.kind, title: input.title, fileName: input.fileName ?? null, originKey: input.originKey ?? null, origin: input.origin,
+      contentSha256: sha, byteLength: bytes.byteLength, aiAllowedRequested: input.aiAllowed, neverSendTightened,
+    });
     try {
       const result = await this.db.orm.transaction(async tx => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.sources:${ctx.workspace.id}`}))`);
         const existing = await this.findDuplicate(tx, ctx.workspace.id, input.originKey ?? null, sha);
-        if (existing) return { row: existing, created: false };
+        if (existing) {
+          const outcome: ArrivalOutcome = input.originKey && existing.originKey === input.originKey ? 'same_origin' : 'same_content';
+          const sameRevision = (await tx.select({ id: sourceRevision.id }).from(sourceRevision)
+            .where(and(eq(sourceRevision.sourceId, existing.id), eq(sourceRevision.contentSha256, sha))))[0];
+          const tighten = !input.aiAllowed && existing.aiAllowed;
+          const row = tighten ? await this.tightenNeverSend(tx, ctx, existing.id) : existing;
+          const arrivalId = (await tx.insert(sourceArrival).values(arrival(existing.id, sameRevision?.id ?? null, outcome, tighten))
+            .returning({ id: sourceArrival.id }))[0]!.id;
+          if (tighten) {
+            await audit(tx, ctx, 'source.updated', 'source', existing.id, { changes: { aiAllowed: false }, cause: 'never_send_arrival', arrivalId });
+          }
+          return { row, created: false, tightened: tighten, arrivalId };
+        }
         const sourceId = newId();
         const revisionId = newId();
         const key = revisionStorageKey(sourceId, revisionId);
@@ -65,19 +87,45 @@ export class SourcesService {
           id: revisionId, sourceId, revisionNo: 1, contentText: input.content, contentSha256: sha, byteLength: bytes.byteLength,
           lineCount: countLines(input.content), storageKey: key, createdByActorId: ctx.actor.id,
         });
+        const arrivalId = (await tx.insert(sourceArrival).values(arrival(sourceId, revisionId, 'created', false))
+          .returning({ id: sourceArrival.id }))[0]!.id;
         await this.storage.put(key, bytes);
         storedKey = key;
         await audit(tx, ctx, 'source.created', 'source', sourceId, {
           kind: input.kind, contentSha256: sha, byteLength: bytes.byteLength, aiAllowed: input.aiAllowed, originKey: input.originKey ?? null,
         });
-        return { row, created: true };
+        return { row, created: true, tightened: false, arrivalId };
       });
       const [view] = await toSourceViews(this.db.orm, [result.row]);
-      return { view: result.created ? view! : { ...view!, deduplicated: true }, created: result.created };
+      if (result.created) return { view: view!, created: true, arrivalId: result.arrivalId };
+      return {
+        view: { ...view!, deduplicated: true, ...(result.tightened ? { neverSendTightened: true } : {}) },
+        created: false,
+        arrivalId: result.arrivalId,
+      };
     } catch (error) {
       if (storedKey) await this.storage.delete(storedKey).catch(() => undefined);
       throw error;
     }
+  }
+
+  /** Makes a source never-send and recomputes every record that quotes it (records keep their own copy of the flag). */
+  private async tightenNeverSend(tx: Exec, ctx: RequestContext, sourceId: string): Promise<SourceRow> {
+    const row = (await tx.update(source).set({ aiAllowed: false })
+      .where(and(eq(source.id, sourceId), eq(source.workspaceId, ctx.workspace.id))).returning())[0]!;
+    await recomputeRecordAiAllowed(tx, await this.recordIdsCiting(tx, sourceId));
+    return row;
+  }
+
+  /** ADR-0015 §6: every arrival of content for one source, oldest first. */
+  async arrivals(ctx: RequestContext, id: string, ai = false): Promise<SourceArrivalView[]> {
+    requireCapability(ctx.actor, 'read');
+    const src = await findSource(this.db.orm, ctx.workspace.id, id);
+    if (ai) assertSourceReadableByAi(src);
+    const rows = await this.db.orm.select().from(sourceArrival)
+      .where(and(eq(sourceArrival.sourceId, id), eq(sourceArrival.workspaceId, ctx.workspace.id)))
+      .orderBy(asc(sourceArrival.arrivedAt), asc(sourceArrival.id));
+    return rows.map(({ workspaceId: _w, requestId: _r, arrivedAt, ...rest }) => ({ ...rest, arrivedAt: arrivedAt.toISOString() }));
   }
 
   private async findDuplicate(exec: Exec, workspaceId: string, originKey: string | null, sha: string): Promise<SourceRow | null> {
@@ -174,8 +222,14 @@ export class SourcesService {
     };
   }
 
-  /** Adds a revision (identical content is a no-op) and re-anchors every evidence locator on this source. */
-  async addRevision(ctx: RequestContext, id: string, input: AddRevision): Promise<{ meta: RevisionMeta; created: boolean }> {
+  /**
+   * Adds a revision (identical content is a no-op) and re-anchors every evidence locator on this source. Recorded as
+   * an arrival (ADR-0015 §6), unless `arrivalId` names the arrival a caller already recorded for this content (the
+   * conversation importer: create() matched the origin key, then the new content lands here); that arrival is updated.
+   */
+  async addRevision(
+    ctx: RequestContext, id: string, input: AddRevision, options: { arrivalId?: string } = {},
+  ): Promise<{ meta: RevisionMeta; created: boolean }> {
     requireCapability(ctx.actor, 'propose');
     assertStorableText(input.content);
     const sha = sha256Hex(input.content);
@@ -183,10 +237,25 @@ export class SourcesService {
     let storedKey: string | null = null;
     try {
       return await this.db.orm.transaction(async tx => {
-        await findSource(tx, ctx.workspace.id, id, true);
+        const src = await findSource(tx, ctx.workspace.id, id, true);
         const revisions = await revisionsOf(tx, id);
         const current = revisions[revisions.length - 1]!;
-        if (current.contentSha256 === sha) return { meta: toRevisionMeta(current), created: false };
+        const recordArrival = async (revisionId: string, outcome: ArrivalOutcome) => {
+          if (options.arrivalId) {
+            await tx.update(sourceArrival).set({ revisionId, outcome })
+              .where(and(eq(sourceArrival.id, options.arrivalId), eq(sourceArrival.sourceId, id)));
+            return;
+          }
+          await tx.insert(sourceArrival).values({
+            id: newId(), workspaceId: ctx.workspace.id, sourceId: id, revisionId, outcome, actorId: ctx.actor.id,
+            requestId: ctx.requestId ?? null, kind: src.kind, title: src.title, fileName: null, originKey: src.originKey,
+            origin: {}, contentSha256: sha, byteLength: bytes.byteLength, aiAllowedRequested: src.aiAllowed,
+          });
+        };
+        if (current.contentSha256 === sha) {
+          await recordArrival(current.id, 'same_content');
+          return { meta: toRevisionMeta(current), created: false };
+        }
         const older = revisions.find(r => r.contentSha256 === sha);
         if (older) {
           throw conflict('revision_content_exists', `This content is already revision ${older.revisionNo} of the source`, {
@@ -200,6 +269,7 @@ export class SourcesService {
           byteLength: bytes.byteLength, lineCount: countLines(input.content), storageKey: key, note: input.note ?? null,
           createdByActorId: ctx.actor.id,
         }).returning())[0]!;
+        await recordArrival(inserted.id, 'revision_added');
         await this.storage.put(key, bytes);
         storedKey = key;
         const reanchored = await this.reanchorEvidence(tx, ctx, id, inserted.id, inserted.revisionNo, input.content);
