@@ -72,7 +72,8 @@ test('every page, route handler and static file carries the security headers; ea
     nonces.add(nonce);
     // Next put this request's nonce on every script in the HTML it sent. (Chunks loaded later carry none: the
     // nonce-carrying scripts that load them pass on their trust through 'strict-dynamic'.)
-    const scripts = (await response.text()).match(/<script\b[^>]*>/g) ?? [];
+    // Case-insensitive, so a script tag in any letter case without the nonce fails the test too.
+    const scripts = (await response.text()).match(/<script\b[^>]*>/gi) ?? [];
     expect(scripts.length, what).toBeGreaterThan(0);
     for (const tag of scripts) expect(tag, what).toContain(`nonce="${nonce}"`);
     // No inline style attributes in POII's markup: the policy refuses them.
