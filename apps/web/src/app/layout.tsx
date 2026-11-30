@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { connection } from 'next/server';
 import type { ReactNode } from 'react';
 import type { HealthReady } from '@poii/contracts';
 import { Nav } from '@/components/Nav';
@@ -22,6 +23,9 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
+  // Every page is rendered per request, never prerendered at build time: its scripts must carry the nonce of the
+  // request's Content-Security-Policy (src/proxy.ts), or the browser refuses to run them.
+  await connection();
   const ready = await apiTry<HealthReady>('/health/ready');
   const aiOn = ready.ok && ready.data.aiEnabled === true;
   const pillTitle = !ready.ok

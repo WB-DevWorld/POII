@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+import { SHARED_HEADERS, STATIC_FILE_POLICY, STATIC_FILE_SOURCES } from './src/lib/security-headers';
 
 const noStore = { key: 'Cache-Control', value: 'private, no-store, max-age=0' };
 
@@ -17,6 +18,10 @@ const config: NextConfig = {
   experimental: { serverActions: { bodySizeLimit: '64mb' } },
   async headers() {
     return [
+      // Security headers (ADR-0015 §8). These are fixed at build time; the per-request ones (the page policy with
+      // its nonce, HSTS) come from src/proxy.ts. See src/lib/security-headers.ts.
+      { source: '/:path*', headers: SHARED_HEADERS },
+      ...STATIC_FILE_SOURCES.map(source => ({ source, headers: [{ key: 'Content-Security-Policy', value: STATIC_FILE_POLICY }] })),
       { source: '/sources/:path*', headers: [noStore] },
       { source: '/records/:path*', headers: [noStore] },
       { source: '/search', headers: [noStore] },

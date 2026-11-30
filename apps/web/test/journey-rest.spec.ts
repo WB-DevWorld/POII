@@ -4,7 +4,8 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
+import { expect, test } from './security-guard';
 
 // The rest of the manual journey (BUILD-BASELINE §4.1) in a browser, against the real built API and web app, AI
 // and peers off: step 4 (lifecycle status through the record page) and step 8 (back up, restore into a clean

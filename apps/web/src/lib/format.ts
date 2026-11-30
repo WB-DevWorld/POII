@@ -161,9 +161,14 @@ export function humanize(value: string | null | undefined): string {
 
 export type HeadlinePart = { text: string; hit: boolean };
 
+const HEADLINE_ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"' };
+
 /**
- * Splits a ts_headline snippet on its <b>…</b> markers. Everything else stays plain text, so markup that
- * happens to be inside a source is shown, never executed.
+ * Splits a search snippet into plain-text parts. The API escapes the source text (& < > ") and marks each hit
+ * with POII's own <b>…</b> (safeHeadline in apps/api/src/domain/search-span.ts). Only those markers become
+ * highlights: they are found before anything is unescaped, so a `<b>` written in a source (sent as `&lt;b&gt;`)
+ * stays text. The escaping is then undone in one pass, so the snippet reads exactly like the source
+ * (`a < b`, not `a &lt; b`). The parts are rendered as React text, never as HTML.
  */
 export function headlineParts(headline: string): HeadlinePart[] {
   const parts: HeadlinePart[] = [];
@@ -171,7 +176,7 @@ export function headlineParts(headline: string): HeadlinePart[] {
   for (const piece of headline.split(/(<\/?b>)/)) {
     if (piece === '<b>') hit = true;
     else if (piece === '</b>') hit = false;
-    else if (piece) parts.push({ text: piece, hit });
+    else if (piece) parts.push({ text: piece.replace(/&(?:amp|lt|gt|quot);/g, entity => HEADLINE_ENTITIES[entity]!), hit });
   }
   return parts;
 }

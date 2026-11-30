@@ -75,7 +75,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
           <div className="card stack" data-testid="signout-choices">
             <h2>Sign out</h2>
             <div className="row actions">
-              <form action={signOutAction} style={{ margin: 0 }}>
+              <form action={signOutAction} className="bare">
                 <button type="submit" className="secondary" data-testid="signout-this-app">This app only</button>
               </form>
               {status?.enabled ? (

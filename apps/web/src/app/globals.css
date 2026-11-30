@@ -175,3 +175,9 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
   th:has(> input), td:has(> input[type="checkbox"]), th:has(> .visually-hidden) { min-width: 0; }
 }
 .card > h2:first-child, .card > h3:first-child, .card > summary:first-child { margin-top: 0; }
+
+/* Former inline styles: the Content-Security-Policy refuses style="" attributes (ADR-0015 §8). */
+form.bare { margin: 0; }
+form.bare.inline { display: inline; }
+button.compact { padding: 0.1rem 0.6rem; }
+input.fit { width: auto; }

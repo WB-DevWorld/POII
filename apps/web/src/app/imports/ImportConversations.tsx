@@ -121,7 +121,7 @@ export function ImportConversations() {
                           checked={checked}
                           disabled={pending || !selectable || (!checked && full)}
                           onChange={e => setSelected(toggleSelection(conversations, selected, conversation.id, e.target.checked))}
-                          style={{ width: 'auto' }}
+                          className="fit"
                         />
                       </td>
                       <td>

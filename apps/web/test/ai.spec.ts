@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './security-guard';
 
 // #13 AI smoke, with AI off (as in CI): the source page links to the AI page, which explains why AI is
 // unavailable (off, or never send to AI) and points to the manual path. No provider is involved.
