@@ -1,0 +1,275 @@
+// Files and folders (ADR-0015 §5) through the real HTTP API on a fresh, migrated database: projects, nested folders,
+// the refusal to move a folder into itself, filing a source in several places with one home, filing never changing
+// the source, a never-send project tightening what is filed in it, browsing by folder, project and saved view, and a
+// person's settings. Nothing is mocked.
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import { after, before, describe, test } from 'node:test';
+import {
+  AI_CONTEXT_HEADER, BrowseResponse, CreatedTokenResponse, FolderView, PersonSettings, ProjectView, RecordDetail, SourceDetail,
+  SourceFiling, SourceView, WITHHELD_HEADER,
+} from '@poii/contracts';
+import { and, eq, inArray } from 'drizzle-orm';
+import { auditEvent, sourceRevision } from '../src/db/schema/index.js';
+import { DAY, fromNow, session, startApiWith, type Browserish } from './auth-helpers.js';
+import { createFreshDatabase, nonce, skipIntegration, span, type TestApi } from './helpers.js';
+
+describe('files and folders (integration, fresh database)', { skip: skipIntegration }, () => {
+  let db: { url: string; drop: () => Promise<void> } | undefined;
+  let api: TestApi | undefined;
+  let owner: Browserish;
+
+  before(async () => {
+    db = await createFreshDatabase();
+    api = await startApiWith(db.url);
+    owner = session(api.base);
+  });
+
+  after(async () => {
+    await api?.close();
+    await db?.drop();
+  });
+
+  async function newSource(title: string, content = `${title}\nWe keep one region.\n`, aiAllowed = true) {
+    const r = await owner.post('/v1/sources', { kind: 'paste', title, content, aiAllowed });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    return SourceView.parse(r.body);
+  }
+  async function newProject(name: string, extra: Record<string, unknown> = {}) {
+    const r = await owner.post('/v1/projects', { name, ...extra });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    return ProjectView.parse(r.body);
+  }
+  async function newFolder(projectId: string, name: string, parentFolderId: string | null = null) {
+    const r = await owner.post('/v1/folders', { projectId, name, parentFolderId });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    return FolderView.parse(r.body);
+  }
+  async function file(body: Record<string, unknown>) {
+    const r = await owner.post('/v1/filing', body);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body as { filed: number; tightened: number };
+  }
+  async function browse(query: string, headers?: Record<string, string>) {
+    const r = await owner.get(`/v1/browse?${query}`, headers);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return { view: BrowseResponse.parse(r.body), headers: r.headers };
+  }
+  const titles = (b: BrowseResponse) => b.items.map(i => i.source.title).sort();
+  const filingOf = async (sourceId: string) => SourceFiling.parse((await owner.get(`/v1/sources/${sourceId}/filing`)).body);
+
+  test('projects: created, listed, names unique (ignoring case) among the ones in use, archived and listed apart', async () => {
+    const tag = nonce();
+    const p = await newProject(`Harbour ${tag}`, { description: 'The harbour build', externalRefs: [{ provider: 'chatgpt', id: `g-p-${tag}` }] });
+    assert.equal(p.neverSendDefault, false);
+    assert.deepEqual(p.externalRefs, [{ provider: 'chatgpt', id: `g-p-${tag}` }]);
+    const clash = await owner.post('/v1/projects', { name: `harbour ${tag}` });
+    assert.equal(clash.status, 409);
+    assert.equal(clash.body.error, 'project_name_taken');
+
+    const archived = await owner.patch(`/v1/projects/${p.id}`, { archived: true });
+    assert.equal(archived.status, 200, JSON.stringify(archived.body));
+    assert.ok(ProjectView.parse(archived.body).archivedAt);
+    const open = (await owner.get('/v1/projects')).body as ProjectView[];
+    assert.ok(!open.some(x => x.id === p.id), 'archived projects are not listed by default');
+    const all = (await owner.get('/v1/projects?archived=true')).body as ProjectView[];
+    assert.ok(all.some(x => x.id === p.id));
+    // The name is free again once the project is archived.
+    await newProject(`Harbour ${tag}`);
+  });
+
+  test('folders nest; a folder cannot move into itself or one of its own folders, nor into another project', async () => {
+    const tag = nonce();
+    const p = await newProject(`Nesting ${tag}`);
+    const other = await newProject(`Elsewhere ${tag}`);
+    const a = await newFolder(p.id, 'A');
+    const b = await newFolder(p.id, 'B', a.id);
+    const c = await newFolder(p.id, 'C', b.id);
+    const elsewhere = await newFolder(other.id, 'X');
+
+    const intoItself = await owner.patch(`/v1/folders/${a.id}`, { parentFolderId: a.id });
+    assert.equal(intoItself.status, 409);
+    assert.equal(intoItself.body.error, 'folder_cycle');
+    const intoGrandchild = await owner.patch(`/v1/folders/${a.id}`, { parentFolderId: c.id });
+    assert.equal(intoGrandchild.status, 409);
+    assert.equal(intoGrandchild.body.error, 'folder_cycle');
+    const acrossProjects = await owner.patch(`/v1/folders/${c.id}`, { parentFolderId: elsewhere.id });
+    assert.equal(acrossProjects.status, 400);
+    assert.equal(acrossProjects.body.error, 'folder_other_project');
+    const parentElsewhere = await owner.post('/v1/folders', { projectId: p.id, parentFolderId: elsewhere.id, name: 'Y' });
+    assert.equal(parentElsewhere.status, 400);
+
+    // A real move and a rename.
+    const moved = await owner.patch(`/v1/folders/${c.id}`, { parentFolderId: null, name: 'C at the top' });
+    assert.equal(moved.status, 200, JSON.stringify(moved.body));
+    assert.equal(FolderView.parse(moved.body).parentFolderId, null);
+    const list = ((await owner.get(`/v1/projects/${p.id}/folders`)).body as FolderView[]).map(f => [f.name, f.parentFolderId]);
+    assert.deepEqual(list, [['A', null], ['B', a.id], ['C at the top', null]]);
+
+    const events = await api!.db.orm.select().from(auditEvent).where(and(eq(auditEvent.targetType, 'folder'), eq(auditEvent.targetId, c.id)));
+    assert.deepEqual(events.map(e => e.action).sort(), ['folder.created', 'folder.updated']);
+  });
+
+  test('a source filed in several folders and projects keeps one home, and filing never changes the source', async () => {
+    const tag = nonce();
+    const content = `Filing probe ${tag}\nWe decided to keep the queue.\n`;
+    const s = await newSource(`Filing ${tag}`, content);
+    const record = await owner.post('/v1/records', {
+      kind: 'decision', title: 'Keep the queue', statementMode: 'quoted', statedRole: 'owner',
+      evidence: [{ sourceId: s.id, ...span(content, 'We decided to keep the queue.') }],
+    });
+    assert.equal(record.status, 201);
+    const before = SourceDetail.parse((await owner.get(`/v1/sources/${s.id}`)).body);
+    const revisionsBefore = await api!.db.orm.select().from(sourceRevision).where(eq(sourceRevision.sourceId, s.id));
+
+    const p1 = await newProject(`First ${tag}`);
+    const p2 = await newProject(`Second ${tag}`);
+    const f1 = await newFolder(p1.id, 'Notes');
+    const f2 = await newFolder(p1.id, 'Drafts', f1.id);
+    assert.deepEqual(await file({ sourceIds: [s.id], folderId: f1.id }), { filed: 1, tightened: 0 });
+    assert.deepEqual(await file({ sourceIds: [s.id], folderId: f2.id }), { filed: 1, tightened: 0 });
+    assert.deepEqual(await file({ sourceIds: [s.id], folderId: f2.id }), { filed: 0, tightened: 0 }, 'filing twice changes nothing');
+    await file({ sourceIds: [s.id], projectId: p2.id });
+
+    let filing = await filingOf(s.id);
+    assert.deepEqual(filing.projects.map(p => [p.name, p.isHome]), [[`First ${tag}`, true], [`Second ${tag}`, false]], 'the first project is home');
+    assert.deepEqual(filing.folders.map(f => f.path).sort(), [[`First ${tag}`, 'Notes'], [`First ${tag}`, 'Notes', 'Drafts']]);
+
+    await file({ sourceIds: [s.id], projectId: p2.id, home: true });
+    filing = await filingOf(s.id);
+    assert.deepEqual(filing.projects.filter(p => p.isHome).map(p => p.name), [`Second ${tag}`], 'exactly one home');
+
+    // Nothing about the source changed: not its text, revisions, setting or records.
+    const after = SourceDetail.parse((await owner.get(`/v1/sources/${s.id}`)).body);
+    assert.deepEqual({ ...after, updatedAt: undefined }, { ...before, updatedAt: undefined });
+    const revisionsAfter = await api!.db.orm.select().from(sourceRevision).where(eq(sourceRevision.sourceId, s.id));
+    assert.deepEqual(revisionsAfter, revisionsBefore);
+    assert.equal(RecordDetail.parse((await owner.get(`/v1/records/${record.body.id}`)).body).reviewState, 'candidate');
+
+    // Out of one folder; then out of the first project, which takes it out of that project's folders too.
+    assert.equal((await owner.post('/v1/filing/remove', { sourceIds: [s.id], folderId: f2.id })).body.removed, 1);
+    assert.deepEqual((await filingOf(s.id)).folders.map(f => f.name), ['Notes']);
+    assert.equal((await owner.post('/v1/filing/remove', { sourceIds: [s.id], projectId: p1.id })).body.removed, 1);
+    filing = await filingOf(s.id);
+    assert.deepEqual(filing.projects.map(p => p.name), [`Second ${tag}`]);
+    assert.deepEqual(filing.folders, []);
+    assert.equal((await owner.get(`/v1/sources/${s.id}`)).status, 200, 'the source stays');
+
+    // Removing a folder keeps its sources, and keeps them in the project.
+    await file({ sourceIds: [s.id], folderId: f1.id });
+    assert.equal((await owner.del(`/v1/folders/${f1.id}`)).status, 204);
+    filing = await filingOf(s.id);
+    assert.deepEqual(filing.projects.map(p => p.name).sort(), [`First ${tag}`, `Second ${tag}`]);
+    assert.deepEqual(filing.folders, []);
+
+    const bad = await owner.post('/v1/filing', { sourceIds: [s.id], projectId: p1.id, folderId: f2.id });
+    assert.equal(bad.status, 400, 'either a project or a folder');
+  });
+
+  test('a never-send project tightens what is filed in it, now and later; turning it off loosens nothing', async () => {
+    const tag = nonce();
+    const early = await newSource(`Early ${tag}`);
+    const late = await newSource(`Late ${tag}`);
+    const p = await newProject(`Private ${tag}`);
+    await file({ sourceIds: [early.id], projectId: p.id });
+    assert.equal(SourceDetail.parse((await owner.get(`/v1/sources/${early.id}`)).body).aiAllowed, true);
+
+    const marked = await owner.patch(`/v1/projects/${p.id}`, { neverSendDefault: true });
+    assert.equal(marked.status, 200, JSON.stringify(marked.body));
+    assert.equal(SourceDetail.parse((await owner.get(`/v1/sources/${early.id}`)).body).aiAllowed, false, 'already filed: tightened');
+    assert.deepEqual(await file({ sourceIds: [late.id], projectId: p.id }), { filed: 1, tightened: 1 });
+    assert.equal(SourceDetail.parse((await owner.get(`/v1/sources/${late.id}`)).body).aiAllowed, false, 'filed later: tightened');
+
+    const off = await owner.patch(`/v1/projects/${p.id}`, { neverSendDefault: false });
+    assert.equal(off.status, 200);
+    for (const id of [early.id, late.id]) {
+      assert.equal(SourceDetail.parse((await owner.get(`/v1/sources/${id}`)).body).aiAllowed, false, 'nothing loosens');
+    }
+    const tightenings = await api!.db.orm.select().from(auditEvent)
+      .where(and(eq(auditEvent.action, 'source.updated'), inArray(auditEvent.targetId, [early.id, late.id])));
+    assert.equal(tightenings.length, 2);
+    assert.ok(tightenings.every(e => (e.details as { cause?: string }).cause === 'project_never_send'));
+  });
+
+  test('a token may organise and tighten, but only a person turns a never-send default off', async () => {
+    const tag = nonce();
+    const minted = await owner.post('/v1/tokens', { name: `organiser ${tag}`, scopes: ['propose'], expiresAt: fromNow(DAY) });
+    assert.equal(minted.status, 201, JSON.stringify(minted.body));
+    const agent = session(api!.base, { bearer: CreatedTokenResponse.parse(minted.body).secret });
+    const made = await agent.post('/v1/projects', { name: `Agent made ${tag}`, neverSendDefault: true });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const id = (made.body as ProjectView).id;
+    const off = await agent.patch(`/v1/projects/${id}`, { neverSendDefault: false });
+    assert.equal(off.status, 403);
+    assert.equal(off.body.error, 'authority_required');
+
+    const reader = await owner.post('/v1/tokens', { name: `reader ${tag}`, scopes: ['read'], expiresAt: fromNow(DAY) });
+    const readOnly = session(api!.base, { bearer: CreatedTokenResponse.parse(reader.body).secret });
+    assert.equal((await readOnly.get('/v1/projects')).status, 200);
+    assert.equal((await readOnly.post('/v1/projects', { name: `Nope ${tag}` })).status, 403);
+  });
+
+  test('browsing: a folder, a project at the top or all of it, the saved views, and AI context', async () => {
+    const tag = nonce();
+    const p = await newProject(`Browse ${tag}`);
+    const f = await newFolder(p.id, 'Inside');
+    const sub = await newFolder(p.id, 'Deeper', f.id);
+    const top = await newSource(`Top ${tag}`);
+    const inside = await newSource(`Inside ${tag}`);
+    const deeper = await newSource(`Deeper ${tag}`, undefined, false);
+    const loose = await newSource(`Loose ${tag}`);
+    await file({ sourceIds: [top.id], projectId: p.id });
+    await file({ sourceIds: [inside.id], folderId: f.id });
+    await file({ sourceIds: [deeper.id], folderId: sub.id });
+
+    assert.deepEqual(titles((await browse(`folderId=${f.id}`)).view), [`Inside ${tag}`], 'direct contents only');
+    assert.deepEqual(titles((await browse(`projectId=${p.id}`)).view), [`Top ${tag}`], 'top: in none of its folders');
+    const all = (await browse(`projectId=${p.id}&scope=all`)).view;
+    assert.deepEqual(titles(all), [`Deeper ${tag}`, `Inside ${tag}`, `Top ${tag}`]);
+    assert.equal(all.total, 3);
+    const deeperItem = all.items.find(i => i.source.id === deeper.id)!;
+    assert.deepEqual(deeperItem.filing.folders[0]!.path, [`Browse ${tag}`, 'Inside', 'Deeper']);
+
+    const unfiled = titles((await browse(`view=unfiled&q=${tag}`)).view);
+    assert.deepEqual(unfiled, [`Loose ${tag}`]);
+    assert.deepEqual(titles((await browse(`view=never_sent&q=${tag}`)).view), [`Deeper ${tag}`]);
+    assert.deepEqual(titles((await browse(`projectId=${p.id}&scope=all&q=insi`)).view), [`Inside ${tag}`]);
+
+    // #18: in AI context the never-send source is left out and counted.
+    const ai = await browse(`projectId=${p.id}&scope=all`, { [AI_CONTEXT_HEADER]: '1' });
+    assert.deepEqual(titles(ai.view), [`Inside ${tag}`, `Top ${tag}`]);
+    assert.equal(ai.headers.get(WITHHELD_HEADER), '1');
+
+    // Decided now, waiting, replaced: from the records that quote each source.
+    const quote = async (s: SourceView, text: string, needle: string, supersedes?: string) => {
+      const r = await owner.post(supersedes ? `/v1/records/${supersedes}/supersede` : '/v1/records', {
+        kind: 'decision', title: needle, statementMode: 'quoted', statedRole: 'owner', evidence: [{ sourceId: s.id, ...span(text, needle) }],
+      });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      return RecordDetail.parse(r.body);
+    };
+    const oldText = `Old ${tag}\nWe use the blue bucket.\n`;
+    const newText = `New ${tag}\nWe use the green bucket.\n`;
+    const waitText = `Wait ${tag}\nMaybe a red bucket.\n`;
+    const oldS = await newSource(`Old ${tag}`, oldText);
+    const newS = await newSource(`New ${tag}`, newText);
+    const waitS = await newSource(`Wait ${tag}`, waitText);
+    const first = await quote(oldS, oldText, 'We use the blue bucket.');
+    assert.equal((await owner.post(`/v1/records/${first.id}/confirm`, {})).status, 200);
+    const second = await quote(newS, newText, 'We use the green bucket.', first.id);
+    assert.equal((await owner.post(`/v1/records/${second.id}/confirm`, {})).status, 200);
+    await quote(waitS, waitText, 'Maybe a red bucket.');
+
+    assert.deepEqual(titles((await browse(`view=decided_now&q=${tag}`)).view), [`New ${tag}`]);
+    assert.deepEqual(titles((await browse(`view=replaced&q=${tag}`)).view), [`Old ${tag}`]);
+    assert.deepEqual(titles((await browse(`view=waiting&q=${tag}`)).view), [`Wait ${tag}`]);
+  });
+
+  test("a person's settings: the opening screen, kept per person", async () => {
+    assert.deepEqual(PersonSettings.parse((await owner.get('/v1/me/settings')).body), { openingScreen: 'start' });
+    const set = await owner.patch('/v1/me/settings', { openingScreen: 'files' });
+    assert.equal(set.status, 200, JSON.stringify(set.body));
+    assert.deepEqual(PersonSettings.parse((await owner.get('/v1/me/settings')).body), { openingScreen: 'files' });
+    assert.equal((await owner.patch('/v1/me/settings', { openingScreen: 'somewhere' })).status, 400);
+  });
+});

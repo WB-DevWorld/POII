@@ -256,3 +256,23 @@ A batch reads completed uploads (above) in a background job: a ChatGPT or Claude
 | GET | `/v1/import-batches/:id/review` | → `ImportReviewView` | The review queue: imported items not yet reviewed, in export order (`next`), with `total` and `reviewed`. |
 | POST | `/v1/import-batches/:id/items/:itemId/reviewed` | → `ImportReviewView` | Marks an imported item reviewed and returns the next one. `409 item_not_imported`. |
 
+
+## Files and folders (ADR-0015 §5)
+
+A way to find things, laid over the same sources. Projects sit at the top and folders nest inside a project. A source can be filed in several projects and several folders, and exactly one of its projects is its home: the first one it was filed in, unless another is marked `home`. Filing a source, moving it or taking it out never changes the source, its revisions or its records, and each of those actions is audited. When a project is marked never-send, the strictest setting wins (ADR-0015 §6): every source already filed in it, and every source filed in it later, is marked never send to AI. Turning the mark off loosens nothing, and only a person with authority may do it (`403 authority_required` for a token). Everything else here needs capability `propose`; reading needs `read`. These tables are workspace data, and will be part of a backup (see the backup format).
+
+| Method | Path | Body → response | Notes |
+| --- | --- | --- | --- |
+| GET | `/v1/projects?archived=` | → `ProjectView[]` | By name. Archived projects only with `archived=true`. `sourceCount` and `folderCount`. |
+| POST | `/v1/projects` | `CreateProjectRequest` → `ProjectView` | 201. Names are unique, ignoring case, among projects that are not archived: `409 project_name_taken` with `details.projectId`. `externalRefs`: the export projects it stands for (`{ provider: 'chatgpt' \| 'claude', id }`). |
+| PATCH | `/v1/projects/:id` | `UpdateProjectRequest` → `ProjectView` | Rename, describe, archive (`archived`), or set `neverSendDefault`. Setting it to true tightens every source already filed (one `source.updated` audit each, `cause: project_never_send`). |
+| GET | `/v1/projects/:id/folders` | → `FolderView[]` | Every folder of the project, by name. The tree comes from `parentFolderId`. |
+| POST | `/v1/folders` | `CreateFolderRequest` → `FolderView` | 201. `parentFolderId` null puts it at the top of the project. A parent folder from another project: `400 folder_other_project`. |
+| PATCH | `/v1/folders/:id` | `UpdateFolderRequest` → `FolderView` | Rename, or move within its project. A move into the folder itself or one of its own folders: `409 folder_cycle`. |
+| DELETE | `/v1/folders/:id` | 204 | Removes the folder and the folders inside it. Their sources stay, and stay in the project. |
+| POST | `/v1/filing` | `FilingRequest` → `{ filed, tightened }` | Files `sourceIds` in a project (`projectId`) or a folder (`folderId`, which files them in its project too); give one of the two. `home: true` makes that project their home. Filing again changes nothing. `tightened` counts the sources a never-send project marked. |
+| POST | `/v1/filing/remove` | `UnfilingRequest` → `{ removed }` | Takes sources out of one folder, or out of a project and all its folders. The sources stay. |
+| GET | `/v1/sources/:id/filing` | → `SourceFiling` | Its projects (home first) and its folders, each with its path from the project down. |
+| GET | `/v1/browse?projectId=&folderId=&scope=&view=&q=&offset=&limit=` | → `BrowseResponse` | Sources, newest first, each with its filing, and `total`. `folderId` gives what is filed directly in that folder. `projectId` with `scope=top` (the default) gives what is in the project but in none of its folders; `scope=all` gives everything in the project. The saved views fill themselves: `decided_now` (quoted by a decision in force), `waiting` (quoted by a candidate), `replaced` (quoted by a confirmed record that a confirmed one replaced), `never_sent`, `unfiled`. `q` matches the title. In AI context (`X-POII-AI-Context: 1`), never-send sources are left out and counted in `X-POII-Withheld`. |
+| GET | `/v1/me/settings` | → `PersonSettings` | This person's own settings in this workspace. `openingScreen`: `start` (the default), `files` or `ask`. |
+| PATCH | `/v1/me/settings` | `UpdatePersonSettings` → `PersonSettings` | Audited as `settings.updated`. |
