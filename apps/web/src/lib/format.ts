@@ -251,6 +251,24 @@ export function explainCode(code: string): string | null {
     case 'link_to_itself':
       // The web app's name for the API's 400 on a link from a source to the same source (CreateLinkRequest).
       return 'A source cannot be linked to itself. Choose another source. Nothing was changed.';
+    case 'label_name_taken':
+      return 'A label of this kind with that name already exists, or was merged into one that does. Choose another name, or use the label that is there. Nothing was changed.';
+    case 'label_cycle':
+      return 'A topic cannot sit under itself or under one of its own narrower topics, and it cannot merge into one of them. Choose a topic outside it. Nothing was changed.';
+    case 'label_merged':
+      return 'That label was merged into another one, so it cannot be changed or used any more. Use the label it went into. Nothing was changed.';
+    case 'label_archived':
+      return 'That label is archived, so it cannot be added to anything new or used by a rule. Unarchive it first, or choose another. Nothing was changed.';
+    case 'label_kind_mismatch':
+      return 'Only labels of the same kind merge: a tag into a tag, a topic into a topic. To merge a tag into a topic, make the tag a topic first. Nothing was changed.';
+    case 'label_not_promotable':
+      return 'Only a tag can become a topic. Nothing was changed.';
+    case 'label_merge_self':
+      return 'A label cannot merge into itself. Nothing was changed.';
+    case 'parent_not_topic':
+      return 'Only a topic sits under a broader topic, and the broader one must be a topic too. Nothing was changed.';
+    case 'passage_out_of_range':
+      return 'That passage is not in this version of the source. Nothing was changed.';
     case 'api_unreachable':
       return 'The POII API is not reachable right now. Nothing was changed.';
     case 'api_timeout':

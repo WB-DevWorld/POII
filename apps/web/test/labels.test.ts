@@ -4,20 +4,27 @@ import { test } from 'node:test';
 import {
   actorKindTerms,
   anchorResultTerms,
+  assignmentMadeByTerms,
+  assignmentStateTerms,
+  assignmentTargetTerms,
   authorityTerms,
   browseViewTerms,
   codeTitle,
   evidenceRoleTerms,
   glossary,
   identifierKindTerms,
+  labelKindTerms,
   labelOf,
   lifecycleStatusTerms,
   linkKindPhrases,
   linkKindTerms,
   linkMadeByTerms,
+  mentionTypeTerms,
   openingScreenTerms,
   recordKindTerms,
   reviewStateTerms,
+  ruleActionTerms,
+  ruleConditionTerms,
   statedRoleTerms,
   statementModeTerms,
   timeStatusTerms,
@@ -56,6 +63,43 @@ const linkKinds = enumCodes('LinkKind');
 const linkMadeBys = enumCodes('LinkMadeBy');
 const identifierKinds = enumCodes('IdentifierKind');
 
+// Labels, assignments and rules (ADR-0015 §6): zod enums, the inline `target` enum of AssignmentView, and the keys of
+// a rule's condition and action objects.
+const labelKinds = enumCodes('LabelKind');
+const mentionTypes = enumCodes('MentionType');
+const assignmentStates = enumCodes('AssignmentState');
+const assignmentMadeBy = enumCodes('AssignmentMadeBy');
+function objectBody(name: string): string {
+  const start = api.indexOf(`export const ${name} = z.object({`);
+  assert.ok(start >= 0, `${name} not found in api.ts`);
+  const open = api.indexOf('{', api.indexOf('z.object(', start));
+  let depth = 0;
+  for (let i = open; i < api.length; i++) {
+    if (api[i] === '{') depth++;
+    if (api[i] === '}' && --depth === 0) return api.slice(open + 1, i);
+  }
+  throw new Error(`${name}: unbalanced braces`);
+}
+/** The top-level keys of a `z.object({ … })` in api.ts (nested objects and comments are skipped). */
+function objectKeys(name: string): string[] {
+  const body = objectBody(name).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const keys: string[] = [];
+  let depth = 0;
+  for (const m of body.matchAll(/[{}()[\]]|(?:^|[,{\s])([A-Za-z]\w*)\s*:/g)) {
+    if (m[0] === '{' || m[0] === '(' || m[0] === '[') depth++;
+    else if (m[0] === '}' || m[0] === ')' || m[0] === ']') depth--;
+    else if (depth === 0 && m[1]) keys.push(m[1]);
+  }
+  return keys;
+}
+const assignmentTargets = (() => {
+  const match = /target: z\.enum\(\[([^\]]*)\]\)/.exec(objectBody('AssignmentView'));
+  assert.ok(match?.[1], 'AssignmentView.target not found in api.ts');
+  return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1] ?? '');
+})();
+const ruleConditionKeys = objectKeys('RuleCondition');
+const ruleActionKeys = objectKeys('RuleAction');
+
 // ADR-0014: every contract code has exactly one label, and no two codes of a field share a label.
 const pairs: [readonly string[], Record<string, Term>, string][] = [
   [recordKinds, recordKindTerms, 'kind'],
@@ -73,7 +117,21 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [linkKinds, linkKindTerms, 'link kind'],
   [linkMadeBys, linkMadeByTerms, 'link madeBy'],
   [identifierKinds, identifierKindTerms, 'identifier kind'],
+  [labelKinds, labelKindTerms, 'label kind'],
+  [mentionTypes, mentionTypeTerms, 'mentionType'],
+  [assignmentStates, assignmentStateTerms, 'assignment state'],
+  [assignmentMadeBy, assignmentMadeByTerms, 'assignment madeBy'],
+  [assignmentTargets, assignmentTargetTerms, 'assignment target'],
+  [ruleConditionKeys, ruleConditionTerms, 'rule condition'],
+  [ruleActionKeys, ruleActionTerms, 'rule action'],
 ];
+
+test('the contract readers find the label, assignment and rule codes', () => {
+  assert.deepEqual(labelKinds, ['topic', 'tag', 'mention']);
+  assert.deepEqual(assignmentTargets, ['source', 'passage', 'record']);
+  assert.deepEqual(ruleConditionKeys.sort(), ['exportProject', 'sourceKind', 'titleContains']);
+  assert.deepEqual(ruleActionKeys.sort(), ['folderId', 'labelId', 'projectId']);
+});
 
 test('every contract code has a label and a meaning, and labels are unique per field', () => {
   for (const [codes, terms, field] of pairs) {

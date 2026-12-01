@@ -471,6 +471,10 @@ ol.chain li + li::before { content: " ← "; color: var(--muted); }
 .headline mark, mark { background: var(--mark); color: var(--fg); } /* highlighted words read at full contrast, also inside muted text */
 .pager { margin: var(--space-4) 0; }
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+/* A table placed straight in a card, outside a .table-wrap (the token list), scrolls inside its own box: the card is a
+   size container and never grows to fit it. Positioned, so a visually hidden header inside it stays in that box
+   instead of widening the page (as the backup list does in its own module). */
+.card > table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; position: relative; }
 pre.snapshot { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; background: var(--bg); padding: var(--space-2); border-radius: var(--radius-sm); max-height: 24rem; overflow: auto; }
 .side-by-side .card { margin-top: 0; }
 .side-by-side h2 { margin-top: 0; }

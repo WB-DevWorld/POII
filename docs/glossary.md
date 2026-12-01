@@ -30,6 +30,15 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | Home project | `isHome` | The one project a source mainly belongs to, among the projects it is filed in. |
 | Already in POII | recognition (`GET /v1/sources/:id/recognition`) | What POII already holds of a text: the same bytes, the same text, shared paragraphs and messages, or the same source by link, DOI, ISBN, or title and author. Recognition only links; it never merges, changes or deletes anything. |
 | Link between sources | link (`POST /v1/links`, `kind`) | How two sources relate: same as, replaces, supports, contradicts, mentions, comes from. A link never changes either source. |
+| Topic, tag, mention | label (`kind`) | A label on a source, a passage or a record. Topics form one shared tree with synonyms; tags are quick labels of your own; mentions name a person, app, technology, organisation, link or publication. |
+| Broader topic, narrower topic | `parentLabelId` | Where a topic sits in the tree: under its broader topic, above its narrower ones. |
+| Synonyms | `synonyms` | Other names for a label. Searching for a synonym finds the label. |
+| Merge | `POST /v1/labels/:id/merge` | One label goes into another of the same kind. Everything labelled with it moves over, and its name becomes a synonym. |
+| Make it a topic | promote (`kind: "topic"`) | A tag becomes a topic in the shared tree. |
+| Download topics (SKOS) | `GET /v1/labels/topics.ttl` | The topic tree as a SKOS file (Turtle), for other tools that read thesauri. |
+| Suggestion | assignment with `state: "suggested"` | A label an agent suggested. Only a person with authority confirms or rejects it; a rejected suggestion does not come back. |
+| Rule | organise rule | When a source matches (its export project, words in its title, how it came in), file it in a project or folder and add a label. It applies at once and then to every new source. |
+| By rule | `madeBy: "rule"`, `filedByRule` | What a rule did. Undoing the rule takes out exactly that, and nothing a person did. |
 
 ## Codes and their labels
 
@@ -307,3 +316,77 @@ API field: `kind` (`RecognitionView.identifiers`, `sameSource[].identifiers`)
 | DOI | `doi` | A Digital Object Identifier, the number papers and reports are cited by. |
 | ISBN | `isbn` | A book number, always written as ISBN-13. |
 | Title and author | `title_author` | The title together with the author, when its origin names an author. |
+
+### Kinds of label
+
+API field: `kind` (`GET /v1/labels`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Topic | `topic` | A subject in one shared tree. A topic can sit under a broader topic and has synonyms. |
+| Tag | `tag` | A quick label of your own. Tags can be merged, and a tag can become a topic. |
+| Mention | `mention` | Names a person, app, technology, organisation, link or publication that comes up. |
+
+### What a mention names
+
+API field: `mentionType`
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Person | `person` | A person who is named. |
+| App | `app` | An app or online service. |
+| Technology | `technology` | A technology, tool or method. |
+| Organisation | `organisation` | A company, team, club or public body. |
+| Link | `link` | A web address. |
+| Publication | `publication` | A book, article, paper or other publication. |
+
+### A label on something
+
+API field: `state` (`GET /v1/assignments`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Suggested | `suggested` | An agent suggested this label here. It waits until a person with authority confirms or rejects it. |
+| Confirmed | `confirmed` | The label is on it: a person with authority put it there or confirmed it, or one of your rules did. |
+| Rejected | `rejected` | A person with authority rejected this suggestion. It is kept, so the same suggestion does not come back. |
+
+### Who put a label on
+
+API field: `madeBy` (`GET /v1/assignments`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| By a person | `person` | A person with authority put the label there. |
+| By an agent | `agent` | An agent with an owner token suggested it. An agent only suggests. |
+| By rule | `rule` | One of your rules put it there. Undoing the rule takes it out again. |
+| By AI | `ai` | An AI suggested it. Not used yet. |
+
+### What a label is on
+
+API field: `target` (`GET /v1/assignments`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| On a source | `source` | The label is on a whole source. |
+| On a passage | `passage` | The label is on an exact passage of one version of a source. |
+| On a record | `record` | The label is on a record. |
+
+### Rules: when
+
+API field: `condition` (`GET /v1/rules`). Every part given must hold.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| From an export project | `exportProject` | Conversations from this project of a ChatGPT or Claude export. |
+| Words in the title | `titleContains` | The title contains these words, ignoring capitals. |
+| How it came in | `sourceKind` | Pasted, an uploaded file, or a chat import. |
+
+### Rules: then
+
+API field: `action` (`GET /v1/rules`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| File it in a project | `projectId` | Files the source in this project, marked as filed by rule. |
+| File it in a folder | `folderId` | Files the source in this folder and its project, marked as filed by rule. |
+| Add a label | `labelId` | Puts this label on the source, marked by rule. |

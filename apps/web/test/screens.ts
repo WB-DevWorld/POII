@@ -27,6 +27,11 @@ export type ScreenSeed = {
    * copy saved with other line endings, so it also shows recognition's "same as" suggestion waiting.
    */
   linkedSourceId: string;
+  /** A topic on the source, with a narrower topic on one of its passages (ADR-0015 §6). */
+  labelId: string;
+  narrowerLabelId: string;
+  /** A rule that adds a tag to the source. */
+  ruleId: string;
 };
 
 export type ScreenPage = { name: string; path: string | ((seed: ScreenSeed) => string) };
@@ -60,6 +65,12 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Export agent instructions', path: '/export/agent-instructions' },
   { name: 'Backup', path: '/backup' },
   { name: 'Tokens', path: '/tokens' },
+  { name: 'Topics and tags', path: '/labels' },
+  { name: 'Changing a label', path: s => `/labels?change=${s.labelId}#change` },
+  { name: 'Merging a label', path: s => `/labels?change=${s.narrowerLabelId}&into=${s.labelId}#merge` },
+  { name: 'A label', path: s => `/labels/${s.labelId}` },
+  { name: 'Rules', path: '/rules' },
+  { name: 'Undoing a rule', path: s => `/rules?undo=${s.ruleId}#confirm-${s.ruleId}` },
   { name: 'Glossary', path: '/glossary' },
   { name: 'Account', path: '/account' },
   { name: 'Sign in', path: '/signin' },
@@ -178,7 +189,26 @@ async function makeSeed(): Promise<ScreenSeed> {
     });
     await post('/v1/links', { kind: 'comes_from', fromSourceId: summary.id, toSourceId: source.id, note: 'Written after the planning call.' });
     await post('/v1/sources', { title: `Delivery planning, saved again ${runId}`, kind: 'paste', content: content.replace(/\n/g, '\r\n') });
-    return { runId, word, sourceId: source.id, sourceTitle, decisionId: decision.id, candidateId: candidate.id, linkedSourceId: summary.id };
+    // Labels (ADR-0015 §6): a topic on the source, a narrower topic with a long name on a passage, and a rule that
+    // adds a tag, so the labels panel, a label's page and the rules page have something to lay out.
+    const topic = await post('/v1/labels', { kind: 'topic', name: `Deliveries ${runId}`, synonyms: [`Shipping ${runId}`] });
+    const narrower = await post('/v1/labels', {
+      kind: 'topic', name: `Tuesday delivery runs from the harbour depot ${runId}`, parentLabelId: topic.id,
+    });
+    const { currentRevision } = (await (await api.get(`/v1/sources/${source.id}`)).json()) as { currentRevision: { id: string } };
+    await post('/v1/assignments', { labelId: topic.id, target: { sourceId: source.id } });
+    const passage = quote(decisionText)[0]!;
+    await post('/v1/assignments', { labelId: narrower.id, target: { ...passage, revisionId: currentRevision.id } });
+    const tag = await post('/v1/labels', { kind: 'tag', name: `planning-${runId}` });
+    const ruleResponse = await api.post('/v1/rules', {
+      data: { name: `Delivery planning gets a tag (${runId})`, condition: { titleContains: sourceTitle }, action: { folderId: folder.id, labelId: tag.id } },
+    });
+    expect(ruleResponse.ok(), `/v1/rules: ${ruleResponse.status()} ${await ruleResponse.text()}`).toBeTruthy();
+    const rule = (await ruleResponse.json()) as { rule: { id: string } };
+    return {
+      runId, word, sourceId: source.id, sourceTitle, decisionId: decision.id, candidateId: candidate.id, linkedSourceId: summary.id,
+      labelId: topic.id, narrowerLabelId: narrower.id, ruleId: rule.rule.id,
+    };
   } finally {
     await api.dispose();
   }

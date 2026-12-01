@@ -38,7 +38,10 @@ test.describe('the navigation per device class', () => {
     await page.getByTestId('nav-more').click();
     const sheet = page.locator('#nav-more');
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByRole('link')).toHaveText(['Sources', 'Current decisions', 'All records', 'Import', 'Export', 'Backup', 'Tokens', 'Glossary'], { useInnerText: true });
+    await expect(sheet.getByRole('link')).toHaveText(
+      ['Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'Glossary'],
+      { useInnerText: true },
+    );
     const box = await sheet.boundingBox();
     expect(box!.y + box!.height).toBeCloseTo(844, 0);
     await page.keyboard.press('Escape');
@@ -126,7 +129,7 @@ test.describe('the navigation per device class', () => {
     const nav = page.getByRole('navigation', { name: 'Primary' });
     await expect(nav.getByRole('link', { name: 'Waiting for review' })).toHaveAttribute('aria-current', 'page');
     await expect(nav.getByRole('link', { name: 'All records' })).not.toHaveAttribute('aria-current', 'page');
-    for (const name of ['Start', 'Files and folders', 'Sources', 'The current picture', 'Search', 'Current decisions', 'Import', 'Export', 'Backup', 'Tokens', 'Glossary']) {
+    for (const name of ['Start', 'Files and folders', 'Sources', 'The current picture', 'Search', 'Current decisions', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'Glossary']) {
       await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
     }
     await page.goto('/records');
