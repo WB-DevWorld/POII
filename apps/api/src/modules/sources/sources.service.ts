@@ -111,6 +111,22 @@ export class SourcesService {
     }
   }
 
+  /**
+   * ADR-0015 §5 and §6: a policy that only tightens, such as a project marked "never send to AI", makes each listed
+   * source never-send (with every record quoting it). Sources already never-send are left as they are. Audited with
+   * its cause. Returns how many changed. Never loosens anything.
+   */
+  async tightenForPolicy(tx: Exec, ctx: RequestContext, sourceIds: string[], cause: Record<string, unknown>): Promise<number> {
+    if (!sourceIds.length) return 0;
+    const allowed = await tx.select({ id: source.id }).from(source)
+      .where(and(eq(source.workspaceId, ctx.workspace.id), inArray(source.id, sourceIds), eq(source.aiAllowed, true)));
+    for (const { id } of allowed) {
+      await this.tightenNeverSend(tx, ctx, id);
+      await audit(tx, ctx, 'source.updated', 'source', id, { changes: { aiAllowed: false }, ...cause });
+    }
+    return allowed.length;
+  }
+
   /** Makes a source never-send and recomputes every record that quotes it (records keep their own copy of the flag). */
   private async tightenNeverSend(tx: Exec, ctx: RequestContext, sourceId: string): Promise<SourceRow> {
     const row = (await tx.update(source).set({ aiAllowed: false })

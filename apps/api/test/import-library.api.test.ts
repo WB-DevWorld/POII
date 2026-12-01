@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ImportBatchView, ImportItemList, ImportItemPreview, ImportReviewView, JobView, ReadingView, SourceDetail, UploadView } from '@poii/contracts';
+import { AcceptExportProjectsResponse, ImportBatchView, ImportItemList, ProjectView, SourceFiling, ImportItemPreview, ImportReviewView, JobView, ReadingView, SourceDetail, UploadView } from '@poii/contracts';
 import { JobRunner } from '../src/jobs/job-runner.js';
 import { client, createFreshDatabase, skipIntegration, startApi, type Client, type TestApi } from './helpers.js';
 import { makeZip } from './zip-writer.js';
@@ -87,7 +87,7 @@ describe('import library (integration, fresh database)', { skip: skipIntegration
     assert.equal(notRead.images, 1);
     assert.equal(notRead["the export's own web page (chat.html)"], 1);
     assert.equal(notRead['other JSON files (account, feedback, shared links)'], 1);
-    assert.deepEqual(batch.projects, [{ id: 'g-p-0123456789abcdef', name: null, itemCount: 1 }]);
+    assert.deepEqual(batch.projects, [{ id: 'g-p-0123456789abcdef', provider: 'chatgpt', name: null, itemCount: 1, poiiProject: null }]);
     assert.equal(batch.progress.total, 4);
     assert.equal(batch.progress.undecided, 4);
     assert.equal(((await c.get('/v1/sources')).body as unknown[]).length, 0, 'reading imports nothing');
@@ -192,7 +192,7 @@ describe('import library (integration, fresh database)', { skip: skipIntegration
     ]);
     const claude = await readBatch([await uploadFile('claude-export.zip', zip)]);
     assert.equal(claude.counts.conversations, conversations.length);
-    assert.deepEqual(claude.projects, [{ id: 'proj-1111', name: 'Lanternfish', itemCount: 1 }]);
+    assert.deepEqual(claude.projects, [{ id: 'proj-1111', provider: 'claude', name: 'Lanternfish', itemCount: 1, poiiProject: null }]);
 
     const plain = await readBatch([await uploadFile('conversations.json', bare)]);
     assert.equal(plain.counts.conversations, conversations.length);
@@ -204,6 +204,60 @@ describe('import library (integration, fresh database)', { skip: skipIntegration
     const cutOff = await readBatch([await uploadFile('conversations.json', Buffer.from('[{"uuid":"x","chat_messages":[]},'))]);
     assert.equal(cutOff.status, 'ready');
     assert.match(cutOff.problems.at(-1)!.reason, /cut off/);
+  });
+
+  test('export projects become POII projects when accepted; their items are filed there by rule, now and later', async () => {
+    const conversations = (JSON.parse(readFileSync(join(exportsDir, 'claude-conversations.json'), 'utf8')) as Array<Record<string, unknown>>)
+      .map(cv => ({ ...cv, uuid: `${String(cv.uuid)}-projects` }));
+    assert.equal(conversations.length, 2);
+    conversations[0]!.project_uuid = 'proj-2222';
+    conversations[1]!.project_uuid = 'proj-3333';
+    const existing = await c.post('/v1/projects', { name: 'Existing place' });
+    assert.equal(existing.status, 201);
+    const zip = makeZip([
+      { name: 'conversations.json', data: JSON.stringify(conversations) },
+      { name: 'projects.json', data: JSON.stringify([{ uuid: 'proj-2222', name: 'Harbour build' }, { uuid: 'proj-3333', name: 'existing PLACE' }]) },
+    ]);
+    const batch = await readBatch([await uploadFile('claude-projects.zip', zip)]);
+    assert.deepEqual(batch.projects.map(p => [p.id, p.provider, p.name, p.itemCount, p.poiiProject]), [
+      ['proj-2222', 'claude', 'Harbour build', 1, null], ['proj-3333', 'claude', 'existing PLACE', 1, null],
+    ], 'suggestions only: nothing is created before the owner accepts');
+    const [first, second] = (await items(batch.id)).items;
+
+    // Import the first conversation, then accept both export projects.
+    await c.post(`/v1/import-batches/${batch.id}/decisions`, { decision: 'bring_in', itemIds: [first!.id] });
+    await c.post(`/v1/import-batches/${batch.id}/import`, {});
+    await runner.drain();
+    const accepted = await c.post(`/v1/import-batches/${batch.id}/projects`, { accept: [{ exportProjectId: 'proj-2222' }, { exportProjectId: 'proj-3333' }] });
+    assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+    const result = AcceptExportProjectsResponse.parse(accepted.body);
+    assert.deepEqual(result.projects.map(p => [p.exportProjectId, p.name, p.created]), [
+      ['proj-2222', 'Harbour build', true], ['proj-3333', 'Existing place', false],
+    ], 'a project of the same name is used, not doubled');
+    assert.equal(result.filed, 1);
+    const harbour = result.projects[0]!.projectId;
+    const firstSource = (await items(batch.id, '?importStatus=imported')).items[0]!.sourceId!;
+    const filing = SourceFiling.parse((await c.get(`/v1/sources/${firstSource}/filing`)).body);
+    assert.deepEqual(filing.projects.map(p => [p.id, p.isHome, p.filedByRule]), [[harbour, true, true]]);
+    const view = ImportBatchView.parse((await c.get(`/v1/import-batches/${batch.id}`)).body);
+    assert.deepEqual(view.projects.map(p => p.poiiProject?.name), ['Harbour build', 'Existing place']);
+    const place = ((await c.get('/v1/projects')).body as ProjectView[]).find(p => p.id === existing.body.id)!;
+    assert.deepEqual(place.externalRefs, [{ provider: 'claude', id: 'proj-3333' }]);
+
+    // Imported later: filed by the same rule.
+    await c.post(`/v1/import-batches/${batch.id}/decisions`, { decision: 'bring_in', itemIds: [second!.id] });
+    await c.post(`/v1/import-batches/${batch.id}/import`, {});
+    await runner.drain();
+    const secondSource = (await items(batch.id, '?importStatus=imported')).items.find(i => i.id === second!.id)!.sourceId!;
+    const later = SourceFiling.parse((await c.get(`/v1/sources/${secondSource}/filing`)).body);
+    assert.deepEqual(later.projects.map(p => [p.name, p.filedByRule]), [['Existing place', true]]);
+
+    // Accepting again changes nothing; an export project the batch does not have is refused.
+    const again = AcceptExportProjectsResponse.parse((await c.post(`/v1/import-batches/${batch.id}/projects`, { accept: [{ exportProjectId: 'proj-2222' }] })).body);
+    assert.deepEqual([again.projects[0]!.projectId, again.projects[0]!.created, again.filed], [harbour, false, 0]);
+    const unknown = await c.post(`/v1/import-batches/${batch.id}/projects`, { accept: [{ exportProjectId: 'proj-9999' }] });
+    assert.equal(unknown.status, 400);
+    assert.equal(unknown.body.error, 'unknown_export_project');
   });
 
   test('a large export is read one conversation at a time', async () => {

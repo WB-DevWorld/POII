@@ -1,0 +1,412 @@
+// Files and folders (ADR-0015 §5): projects, folders, filing, browsing and saved views, and a person's settings.
+// A navigation view only: filing, moving or removing never changes a source, its revisions or its records, and is
+// audited. A project marked never-send tightens the sources filed in it (the strictest setting wins, ADR-0015 §6);
+// nothing here ever loosens one. Everything is per workspace; settings are per person too (ADR-0016 §1).
+import { Inject, Injectable } from '@nestjs/common';
+import type {
+  BrowseQuery, BrowseResponse, CreateFolderRequest, CreateProjectRequest, FilingRequest, FolderView, PersonSettings, ProjectView,
+  SourceFiling, UnfilingRequest, UpdateFolderRequest, UpdatePersonSettings, UpdateProjectRequest,
+} from '@poii/contracts';
+import { and, asc, count, desc, eq, ilike, inArray, isNull, notExists, sql, type SQL } from 'drizzle-orm';
+import type { z } from 'zod';
+import { requireCapability } from '../../authorization/authorization.js';
+import { audit } from '../../common/audit.js';
+import { badRequest, conflict, notFound } from '../../common/errors.js';
+import type { RequestContext } from '../../common/request-context.js';
+import { DB } from '../../common/tokens.js';
+import { iso, newId } from '../../common/util.js';
+import type { Db } from '../../db/client.js';
+import { folder, folderSource, personSetting, project, source, sourceProject } from '../../db/schema/index.js';
+import type { Exec } from '../../db/types.js';
+import { SourcesService } from '../sources/sources.service.js';
+import { toSourceViews } from '../sources/sources.repository.js';
+import { currentRecordRows } from '../views/views.service.js';
+
+type ProjectRow = typeof project.$inferSelect;
+type FolderRow = typeof folder.$inferSelect;
+
+const DEFAULT_SETTINGS: PersonSettings = { openingScreen: 'start' };
+
+@Injectable()
+export class OrganiseService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(SourcesService) private readonly sources: SourcesService,
+  ) {}
+
+  // ----- projects ------------------------------------------------------------------------------------
+
+  private async projectViews(exec: Exec, rows: ProjectRow[]): Promise<ProjectView[]> {
+    if (!rows.length) return [];
+    const ids = rows.map(r => r.id);
+    const sourcesBy = new Map((await exec.select({ id: sourceProject.projectId, n: count() }).from(sourceProject)
+      .where(inArray(sourceProject.projectId, ids)).groupBy(sourceProject.projectId)).map(r => [r.id, Number(r.n)]));
+    const foldersBy = new Map((await exec.select({ id: folder.projectId, n: count() }).from(folder)
+      .where(inArray(folder.projectId, ids)).groupBy(folder.projectId)).map(r => [r.id, Number(r.n)]));
+    return rows.map(r => ({
+      id: r.id, name: r.name, description: r.description, neverSendDefault: r.neverSendDefault,
+      externalRefs: r.externalRefs as ProjectView['externalRefs'], sourceCount: sourcesBy.get(r.id) ?? 0, folderCount: foldersBy.get(r.id) ?? 0,
+      createdAt: iso(r.createdAt), archivedAt: iso(r.archivedAt),
+    }));
+  }
+
+  private async findProject(exec: Exec, ctx: RequestContext, id: string, lock = false): Promise<ProjectRow> {
+    const query = exec.select().from(project).where(and(eq(project.id, id), eq(project.workspaceId, ctx.workspace.id)));
+    const row = (await (lock ? query.for('update') : query))[0];
+    if (!row) throw notFound('Project');
+    return row;
+  }
+
+  async listProjects(ctx: RequestContext, includeArchived = false): Promise<ProjectView[]> {
+    requireCapability(ctx.actor, 'read');
+    const rows = await this.db.orm.select().from(project)
+      .where(and(eq(project.workspaceId, ctx.workspace.id), includeArchived ? undefined : isNull(project.archivedAt)))
+      .orderBy(asc(sql`lower(${project.name})`));
+    return this.projectViews(this.db.orm, rows);
+  }
+
+  async createProject(ctx: RequestContext, input: z.output<typeof CreateProjectRequest>): Promise<ProjectView> {
+    requireCapability(ctx.actor, 'propose');
+    const row = await this.db.orm.transaction(async tx => {
+      const clash = (await tx.select({ id: project.id }).from(project).where(and(
+        eq(project.workspaceId, ctx.workspace.id), isNull(project.archivedAt), sql`lower(${project.name}) = lower(${input.name})`,
+      )))[0];
+      if (clash) throw conflict('project_name_taken', `A project named “${input.name}” already exists`, { projectId: clash.id });
+      const created = (await tx.insert(project).values({
+        id: newId(), workspaceId: ctx.workspace.id, name: input.name, description: input.description, neverSendDefault: input.neverSendDefault,
+        externalRefs: input.externalRefs, createdByActorId: ctx.actor.id,
+      }).returning())[0]!;
+      await audit(tx, ctx, 'project.created', 'project', created.id, { name: input.name, neverSendDefault: input.neverSendDefault, externalRefs: input.externalRefs });
+      return created;
+    });
+    return (await this.projectViews(this.db.orm, [row]))[0]!;
+  }
+
+  /** Projects, not archived, that stand for an export project (ADR-0015 §5), oldest first. */
+  async projectsForExternal(exec: Exec, workspaceId: string): Promise<ProjectRow[]> {
+    return exec.select().from(project).where(and(
+      eq(project.workspaceId, workspaceId), isNull(project.archivedAt), sql`jsonb_array_length(${project.externalRefs}) > 0`,
+    )).orderBy(asc(project.createdAt));
+  }
+
+  /**
+   * Makes a project stand for an export project: `target` when given, else the one that already does, else the one with
+   * the same name, else a new one named after it. Audited.
+   */
+  async adoptExternal(
+    ctx: RequestContext, ref: { provider: 'chatgpt' | 'claude'; id: string }, name: string, target?: string,
+  ): Promise<{ project: ProjectRow; created: boolean }> {
+    requireCapability(ctx.actor, 'propose');
+    return this.db.orm.transaction(async tx => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.projects:${ctx.workspace.id}`}))`);
+      const holds = (row: ProjectRow) => (row.externalRefs as Array<{ provider: string; id: string }>).some(r => r.provider === ref.provider && r.id === ref.id);
+      let row: ProjectRow | undefined;
+      if (target) {
+        row = await this.findProject(tx, ctx, target, true);
+        if (row.archivedAt) throw conflict('project_archived', 'This project is archived');
+      } else {
+        row = (await this.projectsForExternal(tx, ctx.workspace.id)).find(holds)
+          ?? (await tx.select().from(project).where(and(
+            eq(project.workspaceId, ctx.workspace.id), isNull(project.archivedAt), sql`lower(${project.name}) = lower(${name})`,
+          )))[0];
+      }
+      if (!row) {
+        row = (await tx.insert(project).values({
+          id: newId(), workspaceId: ctx.workspace.id, name, externalRefs: [ref], createdByActorId: ctx.actor.id,
+        }).returning())[0]!;
+        await audit(tx, ctx, 'project.created', 'project', row.id, { name, neverSendDefault: false, externalRefs: [ref], cause: 'export_project' });
+        return { project: row, created: true };
+      }
+      if (!holds(row)) {
+        const refs = [...(row.externalRefs as Array<{ provider: string; id: string }>), ref];
+        row = (await tx.update(project).set({ externalRefs: refs, updatedAt: new Date() }).where(eq(project.id, row.id)).returning())[0]!;
+        await audit(tx, ctx, 'project.updated', 'project', row.id, { changes: { externalRefs: refs }, cause: 'export_project' });
+      }
+      return { project: row, created: false };
+    });
+  }
+
+  async updateProject(ctx: RequestContext, id: string, input: z.output<typeof UpdateProjectRequest>): Promise<ProjectView> {
+    requireCapability(ctx.actor, 'propose');
+    // Turning the never-send default off loosens what later filings get (nothing already tightened): a person decides.
+    if (input.neverSendDefault === false) requireCapability(ctx.actor, 'confirm');
+    const row = await this.db.orm.transaction(async tx => {
+      const before = await this.findProject(tx, ctx, id, true);
+      const patch: Partial<typeof project.$inferInsert> = { updatedAt: new Date() };
+      if (input.name !== undefined && input.name !== before.name) {
+        const clash = (await tx.select({ id: project.id }).from(project).where(and(
+          eq(project.workspaceId, ctx.workspace.id), isNull(project.archivedAt), sql`lower(${project.name}) = lower(${input.name})`, sql`${project.id} <> ${id}`,
+        )))[0];
+        if (clash) throw conflict('project_name_taken', `A project named “${input.name}” already exists`, { projectId: clash.id });
+        patch.name = input.name;
+      }
+      if (input.description !== undefined) patch.description = input.description;
+      if (input.neverSendDefault !== undefined) patch.neverSendDefault = input.neverSendDefault;
+      if (input.archived !== undefined) patch.archivedAt = input.archived ? new Date() : null;
+      const after = (await tx.update(project).set(patch).where(eq(project.id, id)).returning())[0]!;
+      let tightened = 0;
+      if (input.neverSendDefault && !before.neverSendDefault) {
+        const filed = await tx.select({ id: sourceProject.sourceId }).from(sourceProject).where(eq(sourceProject.projectId, id));
+        tightened = await this.sources.tightenForPolicy(tx, ctx, filed.map(f => f.id), { cause: 'project_never_send', projectId: id });
+      }
+      await audit(tx, ctx, 'project.updated', 'project', id, { changes: { ...input }, tightenedSources: tightened });
+      return after;
+    });
+    return (await this.projectViews(this.db.orm, [row]))[0]!;
+  }
+
+  // ----- folders -------------------------------------------------------------------------------------
+
+  private async findFolder(exec: Exec, ctx: RequestContext, id: string): Promise<FolderRow> {
+    const row = (await exec.select().from(folder).where(and(eq(folder.id, id), eq(folder.workspaceId, ctx.workspace.id))))[0];
+    if (!row) throw notFound('Folder');
+    return row;
+  }
+
+  private async folderViews(exec: Exec, rows: FolderRow[]): Promise<FolderView[]> {
+    if (!rows.length) return [];
+    const counts = new Map((await exec.select({ id: folderSource.folderId, n: count() }).from(folderSource)
+      .where(inArray(folderSource.folderId, rows.map(r => r.id))).groupBy(folderSource.folderId)).map(r => [r.id, Number(r.n)]));
+    return rows.map(r => ({ id: r.id, projectId: r.projectId, parentFolderId: r.parentFolderId, name: r.name, sourceCount: counts.get(r.id) ?? 0, createdAt: iso(r.createdAt) }));
+  }
+
+  /** Every folder of a project, by name; the page builds the tree from parentFolderId. */
+  async listFolders(ctx: RequestContext, projectId: string): Promise<FolderView[]> {
+    requireCapability(ctx.actor, 'read');
+    await this.findProject(this.db.orm, ctx, projectId);
+    const rows = await this.db.orm.select().from(folder).where(eq(folder.projectId, projectId)).orderBy(asc(sql`lower(${folder.name})`));
+    return this.folderViews(this.db.orm, rows);
+  }
+
+  async createFolder(ctx: RequestContext, input: z.output<typeof CreateFolderRequest>): Promise<FolderView> {
+    requireCapability(ctx.actor, 'propose');
+    const row = await this.db.orm.transaction(async tx => {
+      await this.findProject(tx, ctx, input.projectId);
+      if (input.parentFolderId) {
+        const parent = await this.findFolder(tx, ctx, input.parentFolderId);
+        if (parent.projectId !== input.projectId) throw badRequest('folder_other_project', 'The parent folder belongs to another project');
+      }
+      const created = (await tx.insert(folder).values({
+        id: newId(), workspaceId: ctx.workspace.id, projectId: input.projectId, parentFolderId: input.parentFolderId, name: input.name, createdByActorId: ctx.actor.id,
+      }).returning())[0]!;
+      await audit(tx, ctx, 'folder.created', 'folder', created.id, { projectId: input.projectId, parentFolderId: input.parentFolderId, name: input.name });
+      return created;
+    });
+    return (await this.folderViews(this.db.orm, [row]))[0]!;
+  }
+
+  /** Renames or moves a folder. Moving it into itself or into one of its own subfolders is refused. */
+  async updateFolder(ctx: RequestContext, id: string, input: z.output<typeof UpdateFolderRequest>): Promise<FolderView> {
+    requireCapability(ctx.actor, 'propose');
+    const row = await this.db.orm.transaction(async tx => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.folders:${ctx.workspace.id}`}))`);
+      const before = await this.findFolder(tx, ctx, id);
+      const patch: Partial<typeof folder.$inferInsert> = { updatedAt: new Date() };
+      if (input.name !== undefined) patch.name = input.name;
+      if (input.parentFolderId !== undefined && input.parentFolderId !== before.parentFolderId) {
+        if (input.parentFolderId) {
+          const parent = await this.findFolder(tx, ctx, input.parentFolderId);
+          if (parent.projectId !== before.projectId) throw badRequest('folder_other_project', 'A folder moves within its project');
+          // Walk up from the new parent: meeting this folder means it would end up inside itself.
+          for (let at: string | null = parent.id, steps = 0; at; steps++) {
+            if (at === id || steps > 10_000) throw conflict('folder_cycle', 'A folder cannot be moved into itself or into one of its own folders');
+            at = (await tx.select({ p: folder.parentFolderId }).from(folder).where(eq(folder.id, at)))[0]?.p ?? null;
+          }
+        }
+        patch.parentFolderId = input.parentFolderId;
+      }
+      const after = (await tx.update(folder).set(patch).where(eq(folder.id, id)).returning())[0]!;
+      await audit(tx, ctx, 'folder.updated', 'folder', id, {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.parentFolderId !== undefined ? { from: before.parentFolderId, to: input.parentFolderId } : {}),
+      });
+      return after;
+    });
+    return (await this.folderViews(this.db.orm, [row]))[0]!;
+  }
+
+  /** Removes a folder and its subfolders. The sources in them stay, and stay in the project. */
+  async removeFolder(ctx: RequestContext, id: string): Promise<void> {
+    requireCapability(ctx.actor, 'propose');
+    await this.db.orm.transaction(async tx => {
+      const row = await this.findFolder(tx, ctx, id);
+      await tx.delete(folder).where(eq(folder.id, id));
+      await audit(tx, ctx, 'folder.removed', 'folder', id, { projectId: row.projectId, name: row.name });
+    });
+  }
+
+  // ----- filing --------------------------------------------------------------------------------------
+
+  private async assertSources(exec: Exec, ctx: RequestContext, ids: string[]) {
+    const found = await exec.select({ id: source.id }).from(source).where(and(eq(source.workspaceId, ctx.workspace.id), inArray(source.id, ids)));
+    if (found.length !== new Set(ids).size) throw notFound('Source');
+  }
+
+  /** Files sources in a project (optionally as their home) or in a folder (and its project). Filing twice is a no-op. */
+  async file(ctx: RequestContext, input: z.output<typeof FilingRequest>, byRule = false): Promise<{ filed: number; tightened: number }> {
+    requireCapability(ctx.actor, 'propose');
+    const ids = [...new Set(input.sourceIds)];
+    return this.db.orm.transaction(async tx => {
+      await this.assertSources(tx, ctx, ids);
+      const target = input.folderId ? await this.findFolder(tx, ctx, input.folderId) : null;
+      const proj = await this.findProject(tx, ctx, target ? target.projectId : input.projectId!);
+      if (proj.archivedAt) throw conflict('project_archived', 'This project is archived');
+      let filed = 0;
+      for (const sourceId of ids) {
+        const inserted = await tx.insert(sourceProject).values({
+          workspaceId: ctx.workspace.id, sourceId, projectId: proj.id, filedByActorId: ctx.actor.id, filedByRule: byRule,
+        }).onConflictDoNothing().returning({ id: sourceProject.sourceId });
+        let placed = inserted.length > 0;
+        if (input.home) {
+          await tx.update(sourceProject).set({ isHome: false }).where(and(eq(sourceProject.sourceId, sourceId), eq(sourceProject.isHome, true)));
+          await tx.update(sourceProject).set({ isHome: true }).where(and(eq(sourceProject.sourceId, sourceId), eq(sourceProject.projectId, proj.id)));
+        } else {
+          // A source's first project is its home.
+          const home = (await tx.select({ id: sourceProject.projectId }).from(sourceProject).where(and(eq(sourceProject.sourceId, sourceId), eq(sourceProject.isHome, true))))[0];
+          if (!home) await tx.update(sourceProject).set({ isHome: true }).where(and(eq(sourceProject.sourceId, sourceId), eq(sourceProject.projectId, proj.id)));
+        }
+        if (target) {
+          const intoFolder = await tx.insert(folderSource).values({ workspaceId: ctx.workspace.id, folderId: target.id, sourceId, filedByActorId: ctx.actor.id })
+            .onConflictDoNothing().returning({ id: folderSource.sourceId });
+          placed ||= intoFolder.length > 0;
+        }
+        if (placed) filed++;
+      }
+      const tightened = proj.neverSendDefault
+        ? await this.sources.tightenForPolicy(tx, ctx, ids, { cause: 'project_never_send', projectId: proj.id })
+        : 0;
+      await audit(tx, ctx, 'source.filed', 'project', proj.id, { sourceIds: ids, folderId: target?.id ?? null, home: input.home, byRule, tightened });
+      return { filed, tightened };
+    });
+  }
+
+  /** Takes sources out of a project (and all its folders) or out of one folder. The sources stay. */
+  async unfile(ctx: RequestContext, input: z.output<typeof UnfilingRequest>): Promise<{ removed: number }> {
+    requireCapability(ctx.actor, 'propose');
+    const ids = [...new Set(input.sourceIds)];
+    return this.db.orm.transaction(async tx => {
+      let removed = 0;
+      if (input.folderId) {
+        const target = await this.findFolder(tx, ctx, input.folderId);
+        removed = (await tx.delete(folderSource).where(and(eq(folderSource.folderId, target.id), inArray(folderSource.sourceId, ids))).returning()).length;
+        await audit(tx, ctx, 'source.unfiled', 'folder', target.id, { sourceIds: ids });
+      } else {
+        const proj = await this.findProject(tx, ctx, input.projectId!);
+        const folders = await tx.select({ id: folder.id }).from(folder).where(eq(folder.projectId, proj.id));
+        if (folders.length) await tx.delete(folderSource).where(and(inArray(folderSource.folderId, folders.map(f => f.id)), inArray(folderSource.sourceId, ids)));
+        removed = (await tx.delete(sourceProject).where(and(eq(sourceProject.projectId, proj.id), inArray(sourceProject.sourceId, ids))).returning()).length;
+        await audit(tx, ctx, 'source.unfiled', 'project', proj.id, { sourceIds: ids });
+      }
+      return { removed };
+    });
+  }
+
+  /** Where each source is filed: its projects (home first) and its folders with their paths. */
+  async filingOf(exec: Exec, workspaceId: string, sourceIds: string[]): Promise<Map<string, SourceFiling>> {
+    const out = new Map<string, SourceFiling>(sourceIds.map(id => [id, { sourceId: id, projects: [], folders: [] }]));
+    if (!sourceIds.length) return out;
+    const projects = await exec.select({ sourceId: sourceProject.sourceId, id: project.id, name: project.name, isHome: sourceProject.isHome, byRule: sourceProject.filedByRule })
+      .from(sourceProject).innerJoin(project, eq(project.id, sourceProject.projectId))
+      .where(and(eq(project.workspaceId, workspaceId), inArray(sourceProject.sourceId, sourceIds)))
+      .orderBy(desc(sourceProject.isHome), asc(sql`lower(${project.name})`));
+    for (const p of projects) out.get(p.sourceId)!.projects.push({ id: p.id, name: p.name, isHome: p.isHome, filedByRule: p.byRule });
+    const placed = await exec.select({ sourceId: folderSource.sourceId, folderId: folderSource.folderId }).from(folderSource)
+      .where(and(eq(folderSource.workspaceId, workspaceId), inArray(folderSource.sourceId, sourceIds)));
+    if (placed.length) {
+      const all = await exec.select().from(folder).where(eq(folder.workspaceId, workspaceId));
+      const byId = new Map(all.map(f => [f.id, f]));
+      const names = new Map((await exec.select({ id: project.id, name: project.name }).from(project).where(eq(project.workspaceId, workspaceId))).map(p => [p.id, p.name]));
+      for (const p of placed) {
+        const f = byId.get(p.folderId);
+        if (!f) continue;
+        const path: string[] = [];
+        for (let at: FolderRow | undefined = f, steps = 0; at && steps < 1000; steps++) {
+          path.unshift(at.name);
+          at = at.parentFolderId ? byId.get(at.parentFolderId) : undefined;
+        }
+        path.unshift(names.get(f.projectId) ?? '');
+        out.get(p.sourceId)!.folders.push({ id: f.id, name: f.name, projectId: f.projectId, path });
+      }
+    }
+    return out;
+  }
+
+  async sourceFiling(ctx: RequestContext, sourceId: string): Promise<SourceFiling> {
+    requireCapability(ctx.actor, 'read');
+    await this.assertSources(this.db.orm, ctx, [sourceId]);
+    return (await this.filingOf(this.db.orm, ctx.workspace.id, [sourceId])).get(sourceId)!;
+  }
+
+  // ----- browsing and saved views -------------------------------------------------------------------
+
+  /** Sources of a folder, a project or a saved view, newest first. `ai` (#18): never-send sources are left out. */
+  async browse(ctx: RequestContext, query: z.output<typeof BrowseQuery>, ai = false): Promise<BrowseResponse & { withheld: number }> {
+    requireCapability(ctx.actor, 'read');
+    const conditions: Array<SQL | undefined> = [eq(source.workspaceId, ctx.workspace.id)];
+    if (query.folderId) {
+      await this.findFolder(this.db.orm, ctx, query.folderId);
+      conditions.push(sql`${source.id} IN (SELECT source_id FROM folder_source WHERE folder_id = ${query.folderId})`);
+    } else if (query.projectId) {
+      await this.findProject(this.db.orm, ctx, query.projectId);
+      conditions.push(sql`${source.id} IN (SELECT source_id FROM source_project WHERE project_id = ${query.projectId})`);
+      if (query.scope === 'top') {
+        conditions.push(sql`${source.id} NOT IN (SELECT fs.source_id FROM folder_source fs JOIN folder f ON f.id = fs.folder_id WHERE f.project_id = ${query.projectId})`);
+      }
+    }
+    if (query.view === 'unfiled') {
+      conditions.push(notExists(this.db.orm.select({ one: sql`1` }).from(sourceProject).where(eq(sourceProject.sourceId, source.id))));
+    } else if (query.view === 'never_sent') {
+      conditions.push(eq(source.aiAllowed, false));
+    } else if (query.view === 'waiting') {
+      conditions.push(sql`${source.id} IN (SELECT e.source_id FROM record_evidence e JOIN record r ON r.id = e.record_id WHERE r.review_state = 'candidate' AND r.workspace_id = ${ctx.workspace.id})`);
+    } else if (query.view === 'decided_now') {
+      const current = await currentRecordRows(this.db.orm, ctx.workspace.id, 'decision');
+      const ids = current.map(r => r.id);
+      conditions.push(ids.length
+        ? sql`${source.id} IN (SELECT source_id FROM record_evidence WHERE source_id IS NOT NULL AND record_id IN (${sql.join(ids.map(i => sql`${i}`), sql`, `)}))`
+        : sql`false`);
+    } else if (query.view === 'replaced') {
+      conditions.push(sql`${source.id} IN (SELECT e.source_id FROM record_evidence e JOIN record r ON r.id = e.record_id
+        WHERE r.workspace_id = ${ctx.workspace.id} AND r.review_state = 'confirmed'
+          AND EXISTS (SELECT 1 FROM record s WHERE s.supersedes_record_id = r.id AND s.review_state = 'confirmed'))`);
+    }
+    if (query.q) conditions.push(ilike(source.title, `%${query.q.replace(/[\\%_]/g, c => `\\${c}`)}%`));
+    const base = and(...conditions);
+    const where = ai ? and(base, eq(source.aiAllowed, true)) : base;
+    const [rows, total, withheld] = await Promise.all([
+      this.db.orm.select().from(source).where(where).orderBy(desc(source.createdAt), desc(source.id)).limit(query.limit).offset(query.offset),
+      this.db.orm.select({ n: count() }).from(source).where(where),
+      ai ? this.db.orm.select({ n: count() }).from(source).where(and(base, eq(source.aiAllowed, false))) : Promise.resolve([{ n: 0 }]),
+    ]);
+    const views = await toSourceViews(this.db.orm, rows);
+    const filing = await this.filingOf(this.db.orm, ctx.workspace.id, rows.map(r => r.id));
+    return {
+      items: views.map(v => ({ source: v, filing: filing.get(v.id)! })),
+      total: Number(total[0]?.n ?? 0),
+      withheld: Number(withheld[0]?.n ?? 0),
+    };
+  }
+
+  // ----- a person's settings ------------------------------------------------------------------------
+
+  async settings(ctx: RequestContext): Promise<PersonSettings> {
+    requireCapability(ctx.actor, 'read');
+    const rows = await this.db.orm.select().from(personSetting).where(and(eq(personSetting.workspaceId, ctx.workspace.id), eq(personSetting.actorId, ctx.actor.id)));
+    const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
+    for (const r of rows) if (r.key in DEFAULT_SETTINGS) out[r.key] = r.value;
+    return out as PersonSettings;
+  }
+
+  async updateSettings(ctx: RequestContext, input: z.output<typeof UpdatePersonSettings>): Promise<PersonSettings> {
+    requireCapability(ctx.actor, 'read');
+    await this.db.orm.transaction(async tx => {
+      for (const [key, value] of Object.entries(input)) {
+        if (value === undefined) continue;
+        await tx.insert(personSetting).values({ workspaceId: ctx.workspace.id, actorId: ctx.actor.id, key, value })
+          .onConflictDoUpdate({ target: [personSetting.workspaceId, personSetting.actorId, personSetting.key], set: { value, updatedAt: new Date() } });
+      }
+      await audit(tx, ctx, 'settings.updated', 'actor', ctx.actor.id, { changes: input });
+    });
+    return this.settings(ctx);
+  }
+}

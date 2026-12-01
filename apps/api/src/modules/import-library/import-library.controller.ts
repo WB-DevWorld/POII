@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
 import {
-  CreateImportBatchRequest, DecideImportItemsRequest, ImportBatchItemsRequest, ListImportItemsQuery,
+  AcceptExportProjectsRequest, CreateImportBatchRequest, DecideImportItemsRequest, type AcceptExportProjectsResponse, ImportBatchItemsRequest, ListImportItemsQuery,
   type ImportBatchView, type ImportItemList, type ImportItemPreview, type ImportReviewView,
 } from '@poii/contracts';
 import { requireCapability } from '../../authorization/authorization.js';
@@ -60,6 +60,14 @@ export class ImportLibraryController {
   decide(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<{ changed: number }> {
     requireCapability(ctx.actor, 'propose');
     return this.library.decide(ctx, parseId(id), parse(DecideImportItemsRequest, body));
+  }
+
+  /** ADR-0015 §5: export projects become POII projects; their imported items are filed there by rule. */
+  @Post(':id/projects')
+  @HttpCode(200)
+  acceptProjects(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<AcceptExportProjectsResponse> {
+    requireCapability(ctx.actor, 'propose');
+    return this.library.acceptProjects(ctx, parseId(id), parse(AcceptExportProjectsRequest, body));
   }
 
   @Post(':id/import')

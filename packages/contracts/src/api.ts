@@ -1095,8 +1095,14 @@ export const ImportBatchView = z.object({
   notRead: z.array(z.object({ kind: z.string(), count: z.number().int(), examples: z.array(z.string()) })),
   /** Conversations that could not be read (the first 50), by position in the export. */
   problems: z.array(z.object({ position: z.number().int(), reason: z.string() })),
-  /** Projects found in the export (ChatGPT project ids, Claude project uuids), with a name when the export has one. */
-  projects: z.array(z.object({ id: z.string(), name: z.string().nullable(), itemCount: z.number().int() })),
+  /**
+   * Projects found in the export (ChatGPT project ids, Claude project uuids), with a name when the export has one.
+   * `poiiProject`: the POII project that stands for it (ADR-0015 §5), or null while it is only a suggestion.
+   */
+  projects: z.array(z.object({
+    id: z.string(), provider: ConversationProvider, name: z.string().nullable(), itemCount: z.number().int(),
+    poiiProject: z.object({ id: Id, name: z.string() }).nullable(),
+  })),
   /** Review progress: how many items are decided, chosen, imported and reviewed. */
   progress: z.object({
     total: z.number().int(), undecided: z.number().int(), bringIn: z.number().int(), skip: z.number().int(), later: z.number().int(),
@@ -1107,6 +1113,22 @@ export const ImportBatchView = z.object({
   readAt: IsoTime.nullable(),
 });
 export type ImportBatchView = z.infer<typeof ImportBatchView>;
+
+/**
+ * ADR-0015 §5: accept export projects as POII projects. Each goes to `projectId` when given; otherwise to the project
+ * that already stands for it, else the one with the same name, else a new one. The batch's imported items from that
+ * export project are filed there by rule, and so are its items imported later.
+ */
+export const AcceptExportProjectsRequest = z.object({
+  accept: z.array(z.object({ exportProjectId: z.string().min(1).max(200), projectId: Id.optional() })).min(1).max(500)
+    .refine(list => new Set(list.map(a => a.exportProjectId)).size === list.length, 'Each export project once'),
+});
+export type AcceptExportProjectsRequest = z.infer<typeof AcceptExportProjectsRequest>;
+export const AcceptExportProjectsResponse = z.object({
+  projects: z.array(z.object({ exportProjectId: z.string(), projectId: Id, name: z.string(), created: z.boolean() })),
+  filed: z.number().int(),
+});
+export type AcceptExportProjectsResponse = z.infer<typeof AcceptExportProjectsResponse>;
 
 export const ImportItemView = z.object({
   id: Id,
@@ -1181,3 +1203,95 @@ export const ImportBatchItemsResponse = z.object({ jobId: Id, queued: z.number()
 /** The review queue: imported items not yet marked reviewed, one at a time, in export order. */
 export const ImportReviewView = z.object({ total: z.number().int(), reviewed: z.number().int(), next: ImportItemView.nullable() });
 export type ImportReviewView = z.infer<typeof ImportReviewView>;
+
+// ----- files and folders (ADR-0015 §5) -----------------------------------------------------------
+// A navigation view over the same sources: projects at the top, folders inside them, a source filed in several
+// places with one home project. Filing never changes a source, its revisions or its records.
+
+export const ExternalRef = z.object({ provider: z.enum(['chatgpt', 'claude']), id: z.string().min(1).max(200) });
+export const ProjectView = z.object({
+  id: Id,
+  name: z.string(),
+  description: z.string(),
+  /** Every source filed here is never sent to AI. Turning it off loosens nothing already tightened. */
+  neverSendDefault: z.boolean(),
+  externalRefs: z.array(ExternalRef),
+  sourceCount: z.number().int().nonnegative(),
+  folderCount: z.number().int().nonnegative(),
+  createdAt: IsoTime,
+  archivedAt: IsoTime.nullable(),
+});
+export type ProjectView = z.infer<typeof ProjectView>;
+export const CreateProjectRequest = z.object({
+  name: z.string().trim().min(1).max(200),
+  description: z.string().max(2000).default(''),
+  neverSendDefault: z.boolean().default(false),
+  externalRefs: z.array(ExternalRef).max(20).default([]),
+});
+export const UpdateProjectRequest = z.object({
+  name: z.string().trim().min(1).max(200).optional(),
+  description: z.string().max(2000).optional(),
+  neverSendDefault: z.boolean().optional(),
+  archived: z.boolean().optional(),
+});
+
+export const FolderView = z.object({
+  id: Id,
+  projectId: Id,
+  parentFolderId: Id.nullable(),
+  name: z.string(),
+  /** Sources filed directly in this folder. */
+  sourceCount: z.number().int().nonnegative(),
+  createdAt: IsoTime,
+});
+export type FolderView = z.infer<typeof FolderView>;
+export const CreateFolderRequest = z.object({ projectId: Id, parentFolderId: Id.nullable().default(null), name: z.string().trim().min(1).max(200) });
+export const UpdateFolderRequest = z.object({ name: z.string().trim().min(1).max(200).optional(), parentFolderId: Id.nullable().optional() });
+
+/** File sources in a project (optionally as their home) or in a folder (which files them in its project too). */
+export const FilingRequest = z.object({
+  sourceIds: z.array(Id).min(1).max(1000),
+  projectId: Id.optional(),
+  folderId: Id.optional(),
+  home: z.boolean().default(false),
+}).refine(r => !!r.projectId !== !!r.folderId, { message: 'Give either projectId or folderId', path: ['projectId'] });
+/** Take sources out of a project (and its folders) or out of one folder. The sources stay. */
+export const UnfilingRequest = z.object({
+  sourceIds: z.array(Id).min(1).max(1000),
+  projectId: Id.optional(),
+  folderId: Id.optional(),
+}).refine(r => !!r.projectId !== !!r.folderId, { message: 'Give either projectId or folderId', path: ['projectId'] });
+
+export const SourceFiling = z.object({
+  sourceId: Id,
+  projects: z.array(z.object({ id: Id, name: z.string(), isHome: z.boolean(), filedByRule: z.boolean() })),
+  /** Each folder with the names on its way down from the project, for "Project › Folder › Subfolder". */
+  folders: z.array(z.object({ id: Id, name: z.string(), projectId: Id, path: z.array(z.string()) })),
+});
+export type SourceFiling = z.infer<typeof SourceFiling>;
+
+/** Saved views that fill themselves. */
+export const BrowseView = z.enum(['decided_now', 'waiting', 'replaced', 'never_sent', 'unfiled']);
+export type BrowseView = z.infer<typeof BrowseView>;
+export const BrowseQuery = z.object({
+  projectId: Id.optional(),
+  folderId: Id.optional(),
+  /** With projectId: `top` = filed in the project but in none of its folders (default); `all` = everything in it. */
+  scope: z.enum(['top', 'all']).default('top'),
+  view: BrowseView.optional(),
+  q: z.string().max(200).optional(),
+  offset: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+export const BrowseResponse = z.object({
+  items: z.array(z.object({ source: SourceView, filing: SourceFiling })),
+  total: z.number().int(),
+});
+export type BrowseResponse = z.infer<typeof BrowseResponse>;
+
+export const OpeningScreen = z.enum(['start', 'files', 'ask']);
+export type OpeningScreen = z.infer<typeof OpeningScreen>;
+/** A person's own settings (ADR-0016 §1). */
+export const PersonSettings = z.object({ openingScreen: OpeningScreen });
+export type PersonSettings = z.infer<typeof PersonSettings>;
+export const UpdatePersonSettings = PersonSettings.partial();
