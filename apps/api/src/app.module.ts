@@ -25,7 +25,7 @@ import { SearchController } from './modules/search/search.controller.js';
 import { SearchService } from './modules/search/search.service.js';
 import { SourcesController } from './modules/sources/sources.controller.js';
 import { SourcesService } from './modules/sources/sources.service.js';
-import { ViewsController } from './modules/views/views.controller.js';
+import { ChangesController, ViewsController } from './modules/views/views.controller.js';
 import { ViewsService } from './modules/views/views.service.js';
 import type { AiExecutionPort } from './ports/ai-execution.js';
 import type { IdentityPort } from './ports/identity.js';
@@ -81,7 +81,7 @@ export function createPorts(settings: Settings, db: Db): Ports {
 export function createApp(settings: Settings, db: Db = createDb(settings.databaseUrl), ports: Ports = createPorts(settings, db)) {
   @Module({
     controllers: [
-      HealthController, IdentityController, SourcesController, RecordsController, ViewsController, SearchController,
+      HealthController, IdentityController, SourcesController, RecordsController, ViewsController, ChangesController, SearchController,
       ExportsController, BackupController,
       AiController, // #13 AI
       AgentInstructionsController, // #19

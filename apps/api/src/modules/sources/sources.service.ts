@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
-  AddRevisionRequest, ArrivalOutcome, CreateSourceRequest, DeleteSourceRequest, ListSourcesQuery, Locator, RecordSummary, RevisionMeta,
-  RevisionView, SourceArrivalView, SourceDetail, SourceView, UpdateSourceRequest,
+  AddRevisionRequest, ArrivalOutcome, CreateSourceRequest, DeleteSourceRequest, ListSourcesQuery, Locator, ReadingElsewhere, ReadingMark,
+  ReadingQuery, ReadingView, RecordSummary, RevisionMeta, RevisionView, SourceArrivalView, SourceDetail, SourceView, UpdateSourceRequest,
 } from '@poii/contracts';
 import { MAX_SPAN_CHARS, type SourceSpanQuery, type SourceSpanView, type WithheldRecord } from '@poii/contracts';
 import { assertSourceReadableByAi, recordsForAi, splitsSurrogatePair } from '../../ai/disclosure.js';
@@ -17,6 +17,7 @@ import type { Db } from '../../db/client.js';
 import { record, recordEvidence, source, sourceArrival, sourceRevision, sourceTombstone } from '../../db/schema/index.js';
 import type { Exec, SourceRow } from '../../db/types.js';
 import { computeLocator, DELETED_EXCERPT, reanchor } from '../../domain/locator.js';
+import { readingLayout } from '../../domain/reading-layout.js';
 import { countLines } from '../../domain/text.js';
 import type { StoragePort } from '../../ports/storage.js';
 import { changeRecord, recomputeRecordAiAllowed, toSummaries } from '../records/records.repository.js';
@@ -27,6 +28,7 @@ type AddRevision = z.output<typeof AddRevisionRequest>;
 type UpdateSource = z.output<typeof UpdateSourceRequest>;
 type DeleteSource = z.output<typeof DeleteSourceRequest>;
 type ListSources = z.output<typeof ListSourcesQuery>;
+type ReadingOptions = z.output<typeof ReadingQuery>;
 
 export const revisionStorageKey = (sourceId: string, revisionId: string) => `sources/${sourceId}/${revisionId}`;
 
@@ -171,6 +173,63 @@ export class SourcesService {
       ...view!,
       revisions: revisions.map(toRevisionMeta),
       currentRevision: { ...toRevisionMeta(current), contentText: text.contentText },
+    };
+  }
+
+  /**
+   * ADR-0015 §3: one revision laid out for reading (a conversation or a document), with every record that quotes it
+   * marked where it sits, and the records quoting this source elsewhere (an older revision, or not found again).
+   * `ai` (#18): a never-send source is refused; records that may not go to AI are left out and counted (`withheld`).
+   */
+  async reading(ctx: RequestContext, id: string, query: ReadingOptions, ai = false): Promise<{ view: ReadingView; withheld: number }> {
+    requireCapability(ctx.actor, 'read');
+    const exec = this.db.orm;
+    const row = await findSource(exec, ctx.workspace.id, id);
+    if (ai) assertSourceReadableByAi(row);
+    const revisions = await revisionsOf(exec, id);
+    const current = revisions[revisions.length - 1]!;
+    const meta = query.revisionId ? revisions.find(r => r.id === query.revisionId) : current;
+    if (!meta) throw notFound('Revision');
+    const text = (await exec.select({ contentText: sourceRevision.contentText }).from(sourceRevision).where(eq(sourceRevision.id, meta.id)))[0]!.contentText;
+    const [view] = await toSourceViews(exec, [row]);
+    const evidence = await exec.select().from(recordEvidence).where(eq(recordEvidence.sourceId, id));
+    const recordIds = [...new Set(evidence.map(e => e.recordId))];
+    const rows = recordIds.length
+      ? await exec.select().from(record).where(and(eq(record.workspaceId, ctx.workspace.id), inArray(record.id, recordIds)))
+      : [];
+    const all = await toSummaries(exec, rows);
+    const summaries = ai ? all.filter(s => s.aiAllowed) : all;
+    const byId = new Map<string, RecordSummary>(summaries.map(s => [s.id, s]));
+    const revisionNo = new Map(revisions.map(r => [r.id, r.revisionNo]));
+    const marks: ReadingMark[] = [];
+    const elsewhere: ReadingElsewhere[] = [];
+    for (const e of evidence) {
+      const summary = byId.get(e.recordId);
+      if (!summary) continue;
+      const locator = e.locator as unknown as Locator;
+      if (e.revisionId === meta.id) {
+        marks.push({
+          evidenceId: e.id, recordId: e.recordId, startChar: locator.startChar, endChar: locator.endChar, anchorResult: e.anchorResult,
+          role: e.role, record: summary,
+        });
+      } else {
+        elsewhere.push({
+          evidenceId: e.id, recordId: e.recordId, revisionId: e.revisionId, revisionNo: e.revisionId ? revisionNo.get(e.revisionId) ?? null : null,
+          anchorResult: e.anchorResult, excerpt: locator.excerpt, record: summary,
+        });
+      }
+    }
+    marks.sort((a, b) => a.startChar - b.startChar || a.endChar - b.endChar || a.evidenceId.localeCompare(b.evidenceId));
+    elsewhere.sort((a, b) => (b.revisionNo ?? 0) - (a.revisionNo ?? 0) || a.evidenceId.localeCompare(b.evidenceId));
+    return {
+      view: {
+        source: view!,
+        revision: { ...toRevisionMeta(meta), contentText: text, isCurrent: meta.id === current.id },
+        layout: readingLayout(text, row.origin),
+        marks,
+        elsewhere,
+      },
+      withheld: all.length - summaries.length,
     };
   }
 

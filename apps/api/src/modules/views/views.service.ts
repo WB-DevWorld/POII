@@ -1,15 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { CurrentDecision, WithheldCurrentDecision } from '@poii/contracts';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import type { ChangesQuery, ChangeView, CurrentDecision, WithheldCurrentDecision } from '@poii/contracts';
+import type { z } from 'zod';
+import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import type { RequestContext } from '../../common/request-context.js';
 import { DB } from '../../common/tokens.js';
 import { iso } from '../../common/util.js';
 import { requireCapability } from '../../authorization/authorization.js';
 import { neverSendRecordIds, withheldRecord } from '../../ai/disclosure.js';
 import type { Db } from '../../db/client.js';
-import { approval, record } from '../../db/schema/index.js';
+import { approval, record, recordVersion } from '../../db/schema/index.js';
 import type { Exec, RecordRow } from '../../db/types.js';
-import { loadApprovals, loadEvidence, toSummaries } from '../records/records.repository.js';
+import { actorNames, loadApprovals, loadEvidence, toSummaries } from '../records/records.repository.js';
 
 export const STALE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -86,6 +87,33 @@ export class ViewsService {
       nextId = prev.supersedesRecordId ?? prevApproval?.antecedentRecordId ?? null;
     }
     return chain;
+  }
+
+  /**
+   * ADR-0015 §3, "what changed since": every change to a record from `since` on, newest first, with the record as it
+   * is now. `ai` (#18): records that may not go to AI are left out.
+   */
+  async changes(ctx: RequestContext, query: z.output<typeof ChangesQuery>, ai = false): Promise<ChangeView[]> {
+    requireCapability(ctx.actor, 'read');
+    const exec = this.db.orm;
+    const rows = await exec.select({ version: recordVersion }).from(recordVersion)
+      .innerJoin(record, eq(record.id, recordVersion.recordId))
+      .where(and(eq(record.workspaceId, ctx.workspace.id), gte(recordVersion.changedAt, new Date(query.since)), ai ? eq(record.aiAllowed, true) : undefined))
+      .orderBy(desc(recordVersion.changedAt), desc(recordVersion.versionNo), desc(recordVersion.id))
+      .limit(query.limit);
+    if (!rows.length) return [];
+    const ids = [...new Set(rows.map(r => r.version.recordId))];
+    const records = await exec.select().from(record).where(and(eq(record.workspaceId, ctx.workspace.id), inArray(record.id, ids)));
+    const summaries = new Map((await toSummaries(exec, records)).map(s => [s.id, s]));
+    const names = await actorNames(exec, rows.map(r => r.version.changedByActorId));
+    return rows.map(({ version }) => ({
+      changeKind: version.changeKind,
+      versionNo: version.versionNo,
+      changedAt: iso(version.changedAt)!,
+      changedByDisplayName: names.get(version.changedByActorId) ?? 'Unknown',
+      note: version.note,
+      record: summaries.get(version.recordId)!,
+    }));
   }
 }
 

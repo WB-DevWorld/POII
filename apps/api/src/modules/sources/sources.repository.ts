@@ -2,7 +2,7 @@ import type { RevisionMeta, SourceView } from '@poii/contracts';
 import { and, asc, count, countDistinct, desc, eq, inArray } from 'drizzle-orm';
 import { notFound } from '../../common/errors.js';
 import { iso } from '../../common/util.js';
-import { recordEvidence, source, sourceRevision } from '../../db/schema/index.js';
+import { record, recordEvidence, source, sourceRevision } from '../../db/schema/index.js';
 import type { Exec, SourceRow } from '../../db/types.js';
 
 export const revisionMetaColumns = {
@@ -53,9 +53,14 @@ export async function toSourceViews(exec: Exec, rows: SourceRow[]): Promise<Sour
     .where(inArray(sourceRevision.sourceId, ids)).groupBy(sourceRevision.sourceId);
   const records = await exec.select({ sourceId: recordEvidence.sourceId, n: countDistinct(recordEvidence.recordId) }).from(recordEvidence)
     .where(inArray(recordEvidence.sourceId, ids)).groupBy(recordEvidence.sourceId);
+  // ADR-0015 §3: candidates citing the source, the "suggestions waiting" a reader sees.
+  const waiting = await exec.select({ sourceId: recordEvidence.sourceId, n: countDistinct(recordEvidence.recordId) }).from(recordEvidence)
+    .innerJoin(record, eq(record.id, recordEvidence.recordId))
+    .where(and(inArray(recordEvidence.sourceId, ids), eq(record.reviewState, 'candidate'))).groupBy(recordEvidence.sourceId);
   const currentBy = new Map(current.map(r => [r.sourceId, r]));
   const countBy = new Map(counts.map(r => [r.sourceId, Number(r.n)]));
   const recordsBy = new Map(records.map(r => [r.sourceId!, Number(r.n)]));
+  const waitingBy = new Map(waiting.map(r => [r.sourceId!, Number(r.n)]));
   return rows.map(r => {
     const rev = currentBy.get(r.id);
     if (!rev) throw new Error(`Source ${r.id} has no revision`);
@@ -73,6 +78,7 @@ export async function toSourceViews(exec: Exec, rows: SourceRow[]): Promise<Sour
       currentRevision: toRevisionMeta(rev),
       revisionCount: countBy.get(r.id) ?? 1,
       recordCount: recordsBy.get(r.id) ?? 0,
+      candidateCount: waitingBy.get(r.id) ?? 0,
     };
   });
 }

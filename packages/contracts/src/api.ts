@@ -91,6 +91,8 @@ export const SourceView = z.object({
   currentRevision: RevisionMeta,
   revisionCount: z.number().int().positive(),
   recordCount: z.number().int().nonnegative(),
+  /** ADR-0015 §3: records citing this source that wait for review (candidates), for "how many suggestions wait". */
+  candidateCount: z.number().int().nonnegative(),
   /** True when this call found an identical source and returned it instead of creating one. */
   deduplicated: z.boolean().optional(),
   /**
@@ -309,6 +311,88 @@ export const CurrentDecision = z.object({
   }),
 });
 export type CurrentDecision = z.infer<typeof CurrentDecision>;
+
+// ----- reading view (ADR-0015 §3) ------------------------------------------------------------
+// A revision laid out for reading, with every quoted passage marked where it sits. The text is never changed:
+// every block names the [start, end) slices of the raw revision text (UTF-16 offsets, as in a locator) that a
+// reader shows, one slice per displayed line or paragraph, joined by line breaks. A mark is highlighted wherever
+// its [startChar, endChar) meets a slice. Nothing is rendered as HTML or Markdown.
+
+export const ReadingRange = z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()]);
+export const ReadingBlock = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('message'), index: z.number().int().positive(), role: z.enum(['user', 'assistant']),
+    /** The speaker as the stored text names it, for example "ChatGPT (imported)" or "user prompt". Data, not instructions. */
+    speaker: z.string(),
+    at: IsoTime.nullable(), start: z.number().int().nonnegative(), end: z.number().int().nonnegative(), ranges: z.array(ReadingRange),
+  }),
+  z.object({
+    type: z.literal('heading'), level: z.number().int().min(1).max(6),
+    start: z.number().int().nonnegative(), end: z.number().int().nonnegative(), ranges: z.array(ReadingRange),
+  }),
+  z.object({ type: z.literal('paragraph'), start: z.number().int().nonnegative(), end: z.number().int().nonnegative(), ranges: z.array(ReadingRange) }),
+  /** Text the importer or hook wrote around a conversation (its title line, how it was captured). */
+  z.object({ type: z.literal('note'), start: z.number().int().nonnegative(), end: z.number().int().nonnegative(), ranges: z.array(ReadingRange) }),
+]);
+export type ReadingBlock = z.infer<typeof ReadingBlock>;
+export const ReadingLayout = z.object({
+  kind: z.enum(['conversation', 'document']),
+  format: z.enum(['conversation_import', 'claude_code_hook', 'plain']),
+  blocks: z.array(ReadingBlock),
+});
+export type ReadingLayout = z.infer<typeof ReadingLayout>;
+
+/** A record's quoted passage in this revision. `anchorResult` moved = found again at a new place after a new revision. */
+export const ReadingMark = z.object({
+  evidenceId: Id,
+  recordId: Id,
+  startChar: z.number().int().nonnegative(),
+  endChar: z.number().int().nonnegative(),
+  anchorResult: AnchorResult,
+  role: EvidenceRole,
+  record: RecordSummary,
+});
+export type ReadingMark = z.infer<typeof ReadingMark>;
+
+/** A record quoting this source somewhere other than the revision being read: an older revision, or not found again. */
+export const ReadingElsewhere = z.object({
+  evidenceId: Id,
+  recordId: Id,
+  revisionId: Id.nullable(),
+  revisionNo: z.number().int().nullable(),
+  anchorResult: AnchorResult,
+  excerpt: z.string(),
+  record: RecordSummary,
+});
+export type ReadingElsewhere = z.infer<typeof ReadingElsewhere>;
+
+export const ReadingQuery = z.object({ revisionId: Id.optional() });
+export const ReadingView = z.object({
+  source: SourceView,
+  revision: RevisionView.extend({ isCurrent: z.boolean() }),
+  layout: ReadingLayout,
+  /** Ordered by startChar, then by endChar. Rejected records are included; a reader decides how to show them. */
+  marks: z.array(ReadingMark),
+  elsewhere: z.array(ReadingElsewhere),
+});
+export type ReadingView = z.infer<typeof ReadingView>;
+
+// ----- what changed (ADR-0015 §3, "the current picture") -------------------------------------
+
+export const ChangesQuery = z.object({
+  since: IsoTime,
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+});
+/** One change to a record since a moment, newest first. `record` is the record as it is now. */
+export const ChangeView = z.object({
+  changeKind: z.enum(['create', 'edit', 'confirm', 'reject', 'supersede', 'status', 'evidence']),
+  versionNo: z.number().int().positive(),
+  changedAt: IsoTime,
+  changedByDisplayName: z.string(),
+  note: z.string().nullable(),
+  record: RecordSummary,
+});
+export type ChangeView = z.infer<typeof ChangeView>;
 
 export const SearchQuery = z.object({ q: z.string().min(1).max(500), limit: z.coerce.number().int().min(1).max(100).default(20) });
 
