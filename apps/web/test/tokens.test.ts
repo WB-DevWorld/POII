@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { accountNav, moreNav, primaryNav } from '../src/lib/navigation';
+import { accountNav, moreNav, openingRedirect, primaryNav } from '../src/lib/navigation';
 
 // The design tokens in globals.css (ADR-0015 §7, WCAG 2.2 AA): every text colour reaches 4.5:1 on the surfaces it
 // is used on, every line that carries meaning (record kinds and states, form-control borders, the focus ring)
@@ -106,6 +106,9 @@ test('navigation: one label and one short word per item, the current page found 
     return items.filter(i => i.current(url.pathname, url.searchParams)).map(i => i.label);
   };
   assert.deepEqual(current('/'), ['Start']);
+  assert.deepEqual(current('/start'), ['Start']);
+  assert.deepEqual(current('/files'), ['Files and folders']);
+  assert.deepEqual(current('/files?view=waiting'), ['Files and folders']);
   assert.deepEqual(current('/sources/abc'), ['Sources']);
   assert.deepEqual(current('/records?reviewState=candidate'), ['Waiting for review']);
   assert.deepEqual(current('/records?reviewState=confirmed'), ['All records']);
@@ -116,4 +119,16 @@ test('navigation: one label and one short word per item, the current page found 
   assert.deepEqual(current('/decisions'), ['Current decisions']);
   assert.deepEqual(current('/signin'), []);
   assert.ok(primaryNav.length <= 5, 'at most five ways in');
+});
+
+test('Start stays one step away whatever the opening screen: the menu leads to /start, never to "/"', () => {
+  const start = primaryNav.find(i => i.label === 'Start');
+  assert.equal(start?.href, '/start');
+  assert.ok(primaryNav.some(i => i.href === '/files' && i.short === 'Files'), 'Files and folders is a way in');
+  assert.equal(openingRedirect('files'), '/files');
+  assert.equal(openingRedirect('start'), null);
+  // Ask POII is not built yet: it opens on Start, as does anything unknown or a setting that could not be read.
+  assert.equal(openingRedirect('ask'), null);
+  assert.equal(openingRedirect('somewhere'), null);
+  assert.equal(openingRedirect(undefined), null);
 });

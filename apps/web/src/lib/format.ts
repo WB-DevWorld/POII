@@ -222,6 +222,14 @@ export function explainCode(code: string): string | null {
       return 'This record was rejected, so it cannot be confirmed or replaced.';
     case 'already_confirmed':
       return 'This record is already confirmed.';
+    case 'folder_cycle':
+      return 'A folder cannot go inside itself or inside one of its own folders. Choose a folder outside it, or the top of the project. Nothing was changed.';
+    case 'folder_other_project':
+      return 'A folder can only move within its own project. To use it in another project, make a folder there and file the sources in it. Nothing was changed.';
+    case 'project_name_taken':
+      return 'A project with that name already exists. Choose another name, or use the project that is there. Nothing was changed.';
+    case 'project_archived':
+      return 'This project is archived, so nothing can be filed in it. Nothing was changed.';
     case 'api_unreachable':
       return 'The POII API is not reachable right now. Nothing was changed.';
     case 'api_timeout':

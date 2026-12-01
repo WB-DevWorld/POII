@@ -5,6 +5,7 @@ import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry, query } from '@/lib/api';
 import { formatTime } from '@/lib/format';
+import { codeTitle, labelOf, sourceKindTerms } from '@/lib/labels';
 import { addToParam, first, type SearchParams } from '@/lib/notices';
 
 export const metadata: Metadata = { title: 'Sources' };
@@ -78,7 +79,7 @@ export default async function SourcesPage({ searchParams }: { searchParams: Sear
                     )}
                     {source.archivedAt ? <span className="tag warn">archived</span> : null}
                   </td>
-                  <td data-code={source.kind}>{source.kind === 'paste' ? 'Pasted' : source.kind === 'upload' ? 'Uploaded file' : source.kind === 'import' ? 'Chat import' : source.kind}</td>
+                  <td data-code={source.kind} title={codeTitle(sourceKindTerms, source.kind)}>{labelOf(sourceKindTerms, source.kind)}</td>
                   <td className="nowrap">{formatTime(source.createdAt)}</td>
                   <td>{source.revisionCount}</td>
                   <td>{source.recordCount}</td>

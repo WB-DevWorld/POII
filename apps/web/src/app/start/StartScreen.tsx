@@ -1,0 +1,178 @@
+import type { ChangeView, CurrentDecision, HealthReady, RecordSummary, SourceView } from '@poii/contracts';
+import { createSampleAction } from '@/app/actions';
+import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { Icon } from '@/components/Icon';
+import { PageNotice } from '@/components/PageNotice';
+import { apiTry } from '@/lib/api';
+import { countLabel, formatDay } from '@/lib/format';
+import { changeKindTerms, codeTitle, labelOf } from '@/lib/labels';
+import { type SearchParams } from '@/lib/notices';
+import s from './start.module.css';
+
+// Start (ADR-0015 §3), after the reading-first sketches: what waits for review first, then three ways in, in plain
+// words (bring something in; continue reading; see what is decided), then what changed lately. An empty workspace
+// shows what to do first and offers a made-up sample conversation to try things on.
+//
+// Shown at /start always, and at / when the person opens POII on Start (app/page.tsx, the opening screen).
+
+const LIMIT = 200;
+const RECENT = 6;
+const CHANGES = 5;
+const DAY = 24 * 60 * 60 * 1000;
+
+export async function StartScreen({ searchParams }: { searchParams: SearchParams }) {
+  const sp = await searchParams;
+  const weekAgo = new Date(Date.now() - 7 * DAY).toISOString();
+  const [ready, recent, waiting, decisions, changes] = await Promise.all([
+    apiTry<HealthReady>('/health/ready'),
+    apiTry<SourceView[]>(`/v1/sources?limit=${RECENT}`),
+    apiTry<RecordSummary[]>(`/v1/records?reviewState=candidate&limit=${LIMIT}`),
+    apiTry<CurrentDecision[]>('/v1/decisions/current'),
+    apiTry<ChangeView[]>(`/v1/changes?since=${encodeURIComponent(weekAgo)}&limit=${CHANGES}`),
+  ]);
+  const empty = recent.ok && recent.data.length === 0;
+  const waitingCount = waiting.ok ? waiting.data.length : null;
+  const decided = decisions.ok ? decisions.data : null;
+  const changed = changes.ok ? changes.data.slice(0, CHANGES) : [];
+
+  return (
+    <section className={s.start}>
+      <h1>Start</h1>
+      <PageNotice notice={sp.notice} />
+      <p className={s.lede}>What you decided, where it came from, and what is still open. Everything works with AI switched off.</p>
+
+      {waitingCount ? (
+        <div className={s.waiting} data-testid="start-waiting">
+          <Icon name="review" />
+          <p>
+            <strong>
+              {countLabel(waitingCount, LIMIT)} {waitingCount === 1 ? 'suggestion is' : 'suggestions are'} waiting for your review.
+            </strong>{' '}
+            <span className={s.hint}>Confirm what was really decided; reject the rest.</span>
+          </p>
+          <a className="button secondary" href="/records?reviewState=candidate">Start reviewing</a>
+        </div>
+      ) : null}
+
+      <div className={s.ways}>
+        <section className={s.way} aria-labelledby="way-bring" data-testid="start-bring">
+          <span className={s.icon}><Icon name="import" /></span>
+          <h2 id="way-bring">Bring in a conversation or document</h2>
+          <p className={s.hint}>Paste a chat, upload a file, or open your ChatGPT or Claude export. The original is kept exactly as it was.</p>
+          <ul className={s.links}>
+            <li>
+              <a className="button" href="/sources/new">Paste or upload</a>
+            </li>
+            <li>
+              <a className="button secondary" href="/imports">Open an export</a>
+            </li>
+          </ul>
+        </section>
+
+        {empty ? (
+          <section className={s.way} aria-labelledby="way-first" data-testid="start-first">
+            <span className={s.icon}><Icon name="sources" /></span>
+            <h2 id="way-first">What to do first</h2>
+            <ol className={s.steps}>
+              <li>Bring in a conversation or document where something was decided.</li>
+              <li>Read it. POII shows it as a chat or an article.</li>
+              <li>Select the sentence where something was decided, and mark it as a decision.</li>
+              <li>Confirm it. It now counts as decided, with your name and the time.</li>
+            </ol>
+            <ActionForm action={createSampleAction} aria-label="Try POII on a sample conversation" testId="start-sample">
+              <p className={s.hint}>Not ready with your own? Try it on a short, made-up conversation first. The originals never change.</p>
+              <SubmitButton className="secondary">Try a sample conversation</SubmitButton>
+            </ActionForm>
+          </section>
+        ) : (
+          <section className={s.way} aria-labelledby="way-continue" data-testid="start-continue">
+            <span className={s.icon}><Icon name="sources" /></span>
+            <h2 id="way-continue">Continue reading</h2>
+            {recent.ok ? (
+              <ul className={s.rows}>
+                {recent.data.map(source => (
+                  <li key={source.id}>
+                    <a href={`/sources/${source.id}/read`} className={s.row}>
+                      <span className={s.rowTitle}>{source.title}</span>
+                      <span className={s.rowMeta}>
+                        {formatDay(source.createdAt)}
+                        {source.candidateCount ? (
+                          <>
+                            {' · '}
+                            <span className={s.waitingCount}>{source.candidateCount} waiting</span>
+                          </>
+                        ) : null}
+                      </span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={s.hint}>The sources could not be loaded.</p>
+            )}
+            <a className={s.more} href="/sources">All sources</a>
+          </section>
+        )}
+
+        <section className={s.way} aria-labelledby="way-decided" data-testid="start-decided">
+          <span className={`${s.icon} ${s.iconAccent}`}><Icon name="decisions" /></span>
+          <h2 id="way-decided">What&apos;s decided now</h2>
+          {decided ? (
+            decided.length ? (
+              <>
+                <p className={s.hint}>
+                  {decided.length === 1 ? 'One decision is current.' : `${countLabel(decided.length, LIMIT)} decisions are current.`}
+                </p>
+                <ul className={s.rows}>
+                  {decided.slice(0, 3).map(d => (
+                    <li key={d.record.id}>
+                      <a href={`/records/${d.record.id}`} className={s.row}>
+                        <span className={s.rowTitle}>{d.record.title}</span>
+                        <span className={s.rowMeta}>
+                          Decided · {formatDay(d.approval.approvedAt)}
+                          {d.replaced.length ? ` · replaced ${d.replaced.length === 1 ? 'an earlier decision' : `${d.replaced.length} earlier decisions`}` : ''}
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className={s.hint}>Nothing is confirmed as decided yet.</p>
+            )
+          ) : (
+            <p className={s.hint}>The current decisions could not be loaded.</p>
+          )}
+          <a className={s.more} href="/picture">See the whole picture</a>
+        </section>
+      </div>
+
+      {changed.length ? (
+        <section className={s.changed} aria-labelledby="start-changed" data-testid="start-changed">
+          <div className={s.changedHead}>
+            <h2 id="start-changed">What changed this week</h2>
+            <a href="/picture">All changes</a>
+          </div>
+          <ul>
+            {changed.map((c, i) => (
+              <li key={`${c.record.id}-${c.versionNo}-${i}`}>
+                <span className={s.changeKind} data-code={c.changeKind} title={codeTitle(changeKindTerms, c.changeKind)}>
+                  {labelOf(changeKindTerms, c.changeKind)}
+                </span>
+                <span>
+                  <a href={`/records/${c.record.id}`}>{c.record.title}</a>
+                  <span className={s.hint}> · {c.changedByDisplayName}, {formatDay(c.changedAt)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <p className={s.status}>
+        Server: <span data-testid="api-status">{ready.ok ? `${ready.data.status} (${ready.data.version.slice(0, 12)})` : 'disconnected'}</span>
+        {' · '}AI assistance {ready.ok && ready.data.aiEnabled ? 'on' : 'off'} · <a href="/glossary">What the words mean</a>
+      </p>
+    </section>
+  );
+}

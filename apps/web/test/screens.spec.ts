@@ -27,17 +27,18 @@ test.describe('the navigation per device class', () => {
     const nav = page.getByRole('navigation', { name: 'Primary' });
     const bar = await nav.boundingBox();
     expect(bar!.y + bar!.height).toBeCloseTo(844, 0);
-    await expect(nav.locator('.nav-primary .nav-short:visible')).toHaveText(['Start', 'Sources', 'Waiting', 'Picture', 'More']);
+    await expect(nav.locator('.nav-primary .nav-short:visible')).toHaveText(['Start', 'Files', 'Waiting', 'Picture', 'More']);
     // Each item is named in full for screen readers, whatever short word shows under its icon.
     await expect(nav.getByRole('link', { name: 'Waiting for review' })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'The current picture' })).toHaveAttribute('href', '/picture');
+    await expect(nav.getByRole('link', { name: 'Files and folders' })).toHaveAttribute('href', '/files');
     await expect(page.getByTestId('header-search')).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Glossary' })).toBeHidden();
 
     await page.getByTestId('nav-more').click();
     const sheet = page.locator('#nav-more');
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByRole('link')).toHaveText(['Current decisions', 'All records', 'Import', 'Export', 'Backup', 'Tokens', 'Glossary'], { useInnerText: true });
+    await expect(sheet.getByRole('link')).toHaveText(['Sources', 'Current decisions', 'All records', 'Import', 'Export', 'Backup', 'Tokens', 'Glossary'], { useInnerText: true });
     const box = await sheet.boundingBox();
     expect(box!.y + box!.height).toBeCloseTo(844, 0);
     await page.keyboard.press('Escape');
@@ -47,12 +48,12 @@ test.describe('the navigation per device class', () => {
 
   test('600–899 px: an icon rail; More opens a side sheet next to it', async ({ page }) => {
     await page.setViewportSize({ width: 768, height: 1024 });
-    await page.goto('/sources');
+    await page.goto('/files');
     const nav = page.getByRole('navigation', { name: 'Primary' });
     const rail = await nav.boundingBox();
     expect(rail!.x).toBe(0);
     expect(rail!.width).toBeLessThanOrEqual(96);
-    await expect(nav.getByRole('link', { name: 'Sources' })).toHaveAttribute('aria-current', 'page');
+    await expect(nav.getByRole('link', { name: 'Files and folders' })).toHaveAttribute('aria-current', 'page');
     await expect(nav.getByRole('link', { name: 'Search' })).toBeVisible();
     await expect(page.getByTestId('header-search')).toBeHidden();
     await expect(page.getByRole('button', { name: 'Collapse menu' })).toBeHidden();
@@ -120,7 +121,7 @@ test.describe('the navigation per device class', () => {
     const nav = page.getByRole('navigation', { name: 'Primary' });
     await expect(nav.getByRole('link', { name: 'Waiting for review' })).toHaveAttribute('aria-current', 'page');
     await expect(nav.getByRole('link', { name: 'All records' })).not.toHaveAttribute('aria-current', 'page');
-    for (const name of ['Start', 'Sources', 'The current picture', 'Search', 'Current decisions', 'Import', 'Export', 'Backup', 'Tokens', 'Glossary']) {
+    for (const name of ['Start', 'Files and folders', 'Sources', 'The current picture', 'Search', 'Current decisions', 'Import', 'Export', 'Backup', 'Tokens', 'Glossary']) {
       await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
     }
     await page.goto('/records');

@@ -25,6 +25,9 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | Saved in POII | recorded time (`recordedAt`) | When the record was saved. |
 | Context pack | context pack (`poii.context-pack`) | An export of records with their quoted evidence, for a colleague or an AI agent. |
 | Never send to AI | `aiAllowed: false` | The source and every record quoting it are never sent to an AI provider or put in an export for an AI. |
+| Project, folder | project, folder (`parentFolderId`) | A way to find sources in Files and folders. Projects sit at the top; folders nest inside a project. |
+| File it in, take out | filing (`POST /v1/filing`, `POST /v1/filing/remove`) | Put a source in a project or folder, or take it out. The source and its records never change. |
+| Home project | `isHome` | The one project a source mainly belongs to, among the projects it is filed in. |
 
 ## Codes and their labels
 
@@ -224,3 +227,35 @@ API field: `token status`
 | Active | `active` | The token works until it expires or is revoked. |
 | Expired | `expired` | The token reached its end date and no longer works. |
 | Revoked | `revoked` | A person stopped the token; it no longer works. |
+
+### How a source came in
+
+API field: `source kind`
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Pasted | `paste` | Text pasted into POII. |
+| Uploaded file | `upload` | A file uploaded to POII. The file is kept exactly as it was. |
+| Chat import | `import` | A conversation brought in from a ChatGPT or Claude export, or from the import library. |
+
+### Saved views in Files and folders
+
+API field: `view` (`GET /v1/browse?view=`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Decided now | `decided_now` | Sources quoted by a decision that is confirmed and current. |
+| Waiting for me | `waiting` | Sources with suggestions still to confirm or reject. |
+| Replaced decisions | `replaced` | Sources quoted by a confirmed record that a newer confirmed record replaced. |
+| Never sent to AI | `never_sent` | Sources POII never sends, or anything taken from them, to an AI provider. |
+| Not in a folder yet | `unfiled` | Sources not filed in any project or folder yet. They are kept and searchable all the same. |
+
+### Where POII opens
+
+API field: `openingScreen` (`GET /v1/me/settings`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Start | `start` | Opens on Start: bring something in, continue reading, see what is decided. |
+| Files and folders | `files` | Opens on Files and folders: projects, folders and saved views. |
+| Ask POII | `ask` | Opens on Ask POII, the chat. Not built yet; until it is, POII opens on Start. |

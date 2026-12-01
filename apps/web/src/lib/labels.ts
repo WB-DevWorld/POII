@@ -15,10 +15,13 @@ import type {
   ActorKind,
   AnchorResult,
   Authority,
+  BrowseView,
   EvidenceRole,
   LifecycleStatus,
+  OpeningScreen,
   RecordKind,
   ReviewState,
+  SourceView,
   StatedRole,
   StatementMode,
   TimeStatus,
@@ -187,6 +190,32 @@ export const importOutcomeTerms: Vocabulary<ConversationImportOutcome> = {
   duplicate_content: { label: 'Same text already in POII', meaning: 'POII already held the same text in another source; nothing new was stored.' },
 };
 
+/** How a source came into POII (`SourceView.kind`). */
+export const sourceKindTerms: Vocabulary<SourceView['kind']> = {
+  paste: { label: 'Pasted', meaning: 'Text pasted into POII.' },
+  upload: { label: 'Uploaded file', meaning: 'A file uploaded to POII. The file is kept exactly as it was.' },
+  import: { label: 'Chat import', meaning: 'A conversation brought in from a ChatGPT or Claude export, or from the import library.' },
+};
+
+/**
+ * Saved views in Files and folders (ADR-0015 §5, `GET /v1/browse?view=`). They fill themselves from the records;
+ * nothing is moved or copied into them.
+ */
+export const browseViewTerms: Vocabulary<BrowseView> = {
+  decided_now: { label: 'Decided now', meaning: 'Sources quoted by a decision that is confirmed and current.' },
+  waiting: { label: 'Waiting for me', meaning: 'Sources with suggestions still to confirm or reject.' },
+  replaced: { label: 'Replaced decisions', meaning: 'Sources quoted by a confirmed record that a newer confirmed record replaced.' },
+  never_sent: { label: 'Never sent to AI', meaning: 'Sources POII never sends, or anything taken from them, to an AI provider.' },
+  unfiled: { label: 'Not in a folder yet', meaning: 'Sources not filed in any project or folder yet. They are kept and searchable all the same.' },
+};
+
+/** Where POII opens for a person (`PersonSettings.openingScreen`, ADR-0015 §1 and §5). */
+export const openingScreenTerms: Vocabulary<OpeningScreen> = {
+  start: { label: 'Start', meaning: 'Opens on Start: bring something in, continue reading, see what is decided.' },
+  files: { label: 'Files and folders', meaning: 'Opens on Files and folders: projects, folders and saved views.' },
+  ask: { label: 'Ask POII', meaning: 'Opens on Ask POII, the chat. Not built yet; until it is, POII opens on Start.' },
+};
+
 /** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */
 export function labelOf(terms: Record<string, Term>, code: string | null | undefined): string {
   if (!code) return '';
@@ -220,4 +249,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'People and programs', field: 'actor kind', terms: actorKindTerms },
   { heading: 'Authority to confirm', field: 'authority', terms: authorityTerms },
   { heading: 'Access tokens', field: 'token status', terms: tokenStatusTerms },
+  { heading: 'How a source came in', field: 'source kind', terms: sourceKindTerms },
+  { heading: 'Saved views in Files and folders', field: 'view', terms: browseViewTerms },
+  { heading: 'Where POII opens', field: 'openingScreen', terms: openingScreenTerms },
 ];
