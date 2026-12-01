@@ -5,11 +5,13 @@ import {
   actorKindTerms,
   anchorResultTerms,
   authorityTerms,
+  browseViewTerms,
   codeTitle,
   evidenceRoleTerms,
   glossary,
   labelOf,
   lifecycleStatusTerms,
+  openingScreenTerms,
   recordKindTerms,
   reviewStateTerms,
   statedRoleTerms,
@@ -36,6 +38,16 @@ const authorities = codes('authorities');
 const evidenceRoles = codes('evidenceRoles');
 const anchorResults = codes('anchorResults');
 
+// Files and folders (ADR-0015 §5): the saved views and the opening screens are zod enums in api.ts.
+const api = readFileSync(new URL('../../../packages/contracts/src/api.ts', import.meta.url), 'utf8');
+function enumCodes(name: string): string[] {
+  const match = new RegExp(String.raw`export const ${name} = z\.enum\(\[([^\]]*)\]\)`).exec(api);
+  assert.ok(match?.[1], `${name} not found in api.ts`);
+  return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1] ?? '');
+}
+const browseViews = enumCodes('BrowseView');
+const openingScreens = enumCodes('OpeningScreen');
+
 // ADR-0014: every contract code has exactly one label, and no two codes of a field share a label.
 const pairs: [readonly string[], Record<string, Term>, string][] = [
   [recordKinds, recordKindTerms, 'kind'],
@@ -48,6 +60,8 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [authorities, authorityTerms, 'authority'],
   [evidenceRoles, evidenceRoleTerms, 'evidenceRole'],
   [anchorResults, anchorResultTerms, 'anchorResult'],
+  [browseViews, browseViewTerms, 'view'],
+  [openingScreens, openingScreenTerms, 'openingScreen'],
 ];
 
 test('every contract code has a label and a meaning, and labels are unique per field', () => {

@@ -82,17 +82,22 @@ for (const size of SIZES) {
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => document.querySelector('#main')?.contains(document.activeElement) ?? false), 'the next Tab stays in the page').toBe(true);
 
-    // 2. From the top again, Tab through the header into the navigation; Enter opens Sources.
+    // 2. From the top again, Tab through the header into the navigation; Enter opens Files and folders.
     await openScreen(page, '/');
-    await tabTo(page, 'nav[aria-label="Primary"] a[href="/sources"]', 20);
-    await expectVisibleFocus(page, 'navigation: Sources');
+    await tabTo(page, 'nav[aria-label="Primary"] a[href="/files"]', 20);
+    await expectVisibleFocus(page, 'navigation: Files and folders');
     await page.keyboard.press('Enter');
-    await arrived(page, /\/sources$/);
-    await expect(page.locator('nav[aria-label="Primary"] a[href="/sources"]')).toHaveAttribute('aria-current', 'page');
+    await arrived(page, /\/files$/);
+    await expect(page.locator('nav[aria-label="Primary"] a[href="/files"]')).toHaveAttribute('aria-current', 'page');
 
-    // 3. Tab to this run's source in the list and open it.
-    await tabTo(page, `main a[href="/sources/${seed.sourceId}"]`, 120);
+    // 3. Tab to this run's source in the list and open it for reading; from there, on to its details page.
+    await tabTo(page, `main a[href="/sources/${seed.sourceId}/read"]`, 150);
     await expectVisibleFocus(page, 'the source in the list');
+    await page.keyboard.press('Enter');
+    await arrived(page, new RegExp(`/sources/${seed.sourceId}/read$`));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(seed.sourceTitle);
+    await tabTo(page, `main a[href="/sources/${seed.sourceId}"]`, 30);
+    await expectVisibleFocus(page, 'the details of this source');
     await page.keyboard.press('Enter');
     await arrived(page, new RegExp(`/sources/${seed.sourceId}$`));
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(seed.sourceTitle);

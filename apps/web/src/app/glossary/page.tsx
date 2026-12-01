@@ -35,6 +35,11 @@ export default function GlossaryPage() {
         <dd>An export of records with their quoted evidence, for a colleague or an AI agent to read.</dd>
         <dt>Never send to AI</dt>
         <dd>A source marked this way, and every record quoting it, is never sent to an AI provider or put in an export for an AI.</dd>
+        <dt>Project, folder</dt>
+        <dd>
+          A way to find sources in Files and folders. Projects sit at the top and folders nest inside them. A source can be filed in
+          several, with one home project. Filing it or taking it out never changes the source or its records.
+        </dd>
       </dl>
       {glossary.map(group => (
         <div key={group.heading}>

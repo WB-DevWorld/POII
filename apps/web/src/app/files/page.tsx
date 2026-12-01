@@ -1,0 +1,558 @@
+import type { Metadata } from 'next';
+import type { ReactNode } from 'react';
+import type { BrowseResponse, FolderView, ProjectView, SourceFiling, SourceView } from '@poii/contracts';
+import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { Icon } from '@/components/Icon';
+import { PageNotice } from '@/components/PageNotice';
+import { ProblemNotice } from '@/components/ProblemNotice';
+import { apiTry, type Problem } from '@/lib/api';
+import {
+  BROWSE_VIEWS, FILES_PAGE, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, parsePlace, pathText, rowBadge, whereFrom,
+  type FilesPlace, type FolderNode,
+} from '@/lib/files';
+import { formatDay } from '@/lib/format';
+import { browseViewTerms, codeTitle, labelOf, sourceKindTerms } from '@/lib/labels';
+import { type SearchParams } from '@/lib/notices';
+import {
+  createFolderAction, createProjectAction, fileSourceAction, makeHomeAction, moveFolderAction, removeFolderAction, renameFolderAction,
+  unfileSourceAction,
+} from './actions';
+import s from './files.module.css';
+
+// Files and folders (ADR-0015 §5), after the reading-first sketches: a folder tree (projects at the top, nested
+// folders, saved views), the items in the chosen place, and the details of one item: where it came from, where it
+// is filed and what is marked in it. A way to find things laid over the same sources, never a second place where
+// knowledge lives: filing, moving and taking out never change a source or its records.
+//
+// Everything is rendered on the server from the address (lib/files.ts), so it works without JavaScript. Device
+// classes (ADR-0015 §7), by window media queries in files.module.css: from 1280 px the three panes sit side by side;
+// from 900 px the tree sits beside the list with the details under it; under 900 px they stack. On a phone the
+// tree shows at the top level only (inside, the crumbs lead up and the folder rows lead down), and an item's
+// details open as a bottom sheet when it is chosen.
+
+export const metadata: Metadata = { title: 'Files and folders' };
+
+type Item = { source: SourceView; filing: SourceFiling };
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Hidden fields that bring an action back to the place it was taken from (files/actions.ts, `at.*`). */
+function AtFields({ place }: { place: FilesPlace }) {
+  const fields: [string, string | undefined][] = [
+    ['at.project', place.project],
+    ['at.folder', place.folder],
+    ['at.view', place.view],
+    ['at.scope', place.scope],
+    ['at.q', place.q],
+    ['at.offset', place.offset ? String(place.offset) : undefined],
+  ];
+  return (
+    <>
+      {fields.map(([name, value]) => (value ? <input key={name} type="hidden" name={name} value={value} /> : null))}
+    </>
+  );
+}
+
+function Branch({ nodes, project, current }: { nodes: FolderNode[]; project: string; current: string | undefined }) {
+  if (!nodes.length) return null;
+  return (
+    <ul className={s.branch}>
+      {nodes.map(node => (
+        <li key={node.id}>
+          <a
+            className={s.node}
+            href={filesHref({ project, folder: node.id })}
+            aria-current={node.id === current ? 'page' : undefined}
+            data-testid="tree-folder"
+          >
+            <Icon name="files" />
+            <span className={s.nodeName}>{node.name}</span>
+            <span className={s.nodeCount}>{node.sourceCount}</span>
+          </a>
+          <Branch nodes={node.children} project={project} current={current} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A small disclosure holding one form, so the list's header stays short until a tool is wanted. */
+function Tool({ label, testId, children, open = false }: { label: string; testId: string; children: ReactNode; open?: boolean }) {
+  return (
+    <details className={s.tool} data-testid={testId} open={open}>
+      <summary>{label}</summary>
+      <div className={s.toolBody}>{children}</div>
+    </details>
+  );
+}
+
+export default async function FilesPage({ searchParams }: { searchParams: SearchParams }) {
+  const sp = await searchParams;
+  const asked = parsePlace(sp);
+
+  const [projectsResult, listResult, ...viewResults] = await Promise.all([
+    apiTry<ProjectView[]>('/v1/projects'),
+    apiTry<BrowseResponse>(browseQuery(asked)),
+    ...BROWSE_VIEWS.map(view => apiTry<BrowseResponse>(`/v1/browse?view=${view}&limit=1`)),
+  ]);
+  const projects = projectsResult.ok ? projectsResult.data : [];
+  const folderResults = await Promise.all(projects.map(p => apiTry<FolderView[]>(`/v1/projects/${p.id}/folders`)));
+  const foldersOf = new Map<string, FolderView[]>(projects.map((p, i) => {
+    const r = folderResults[i];
+    return [p.id, r?.ok ? r.data : []];
+  }));
+
+  // The place as it really is: a folder names its project, whatever the address said.
+  const folder = asked.folder ? [...foldersOf.values()].flat().find(f => f.id === asked.folder) : undefined;
+  const project = projects.find(p => p.id === (folder?.projectId ?? asked.project));
+  const place: FilesPlace = { ...asked, ...(folder ? { project: folder.projectId } : {}) };
+  const atRoot = !place.project && !place.folder && !place.view;
+  const projectFolders = project ? foldersOf.get(project.id) ?? [] : [];
+  const tree = folderTree(projectFolders);
+  const line = folder ? folderLine(projectFolders, folder.id) : [];
+  const findNode = (nodes: FolderNode[], id: string): FolderNode | undefined => {
+    for (const n of nodes) {
+      if (n.id === id) return n;
+      const found = findNode(n.children, id);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  const subfolders = folder ? findNode(tree, folder.id)?.children ?? [] : project && place.scope !== 'all' ? tree : [];
+
+  const list = listResult.ok ? listResult.data : null;
+  const items: Item[] = list?.items ?? [];
+  // The item whose details show: the one chosen, or else the first one (shown beside the list, never as a sheet).
+  let chosen: Item | null = place.item ? items.find(i => i.source.id === place.item) ?? null : items[0] ?? null;
+  let chosenProblem: Problem | null = null;
+  if (place.item && !chosen) {
+    const [source, filing] = await Promise.all([
+      apiTry<SourceView>(`/v1/sources/${place.item}`),
+      apiTry<SourceFiling>(`/v1/sources/${place.item}/filing`),
+    ]);
+    if (source.ok && filing.ok) chosen = { source: source.data, filing: filing.data };
+    else chosenProblem = !source.ok ? source.problem : !filing.ok ? filing.problem : null;
+  }
+  const explicit = !!place.item && !!chosen;
+
+  const title = folder?.name ?? project?.name ?? (place.view ? labelOf(browseViewTerms, place.view) : 'Files and folders');
+  const note = place.view
+    ? `${browseViewTerms[place.view].meaning} A saved view fills itself from your records; nothing is moved or copied.`
+    : folder
+      ? 'What is filed directly in this folder. A source can sit in more than one folder.'
+      : project
+        ? place.scope === 'all'
+          ? 'Everything filed in this project, its folders included.'
+          : 'Its folders, and what is filed in the project but in none of its folders.'
+        : 'Everything in POII, newest first. Choose a project, a folder or a saved view to narrow it down.';
+  const shownFrom = (place.offset ?? 0) + 1;
+  const shownTo = (place.offset ?? 0) + items.length;
+  const listGone = !listResult.ok && listResult.problem.status === 404;
+
+  return (
+    <section className={s.files}>
+      <header className={s.head}>
+        {atRoot ? null : (
+          <nav aria-label="Where you are" className={s.crumbs} data-testid="files-crumbs">
+            <a href="/files">Files and folders</a>
+            {place.view ? <span> <span aria-hidden="true">›</span> Saved views</span> : null}
+            {project && folder ? (
+              <>
+                {' '}
+                <span aria-hidden="true">›</span> <a href={filesHref({ project: project.id })}>{project.name}</a>
+              </>
+            ) : null}
+            {line.slice(0, -1).map(f => (
+              <span key={f.id}>
+                {' '}
+                <span aria-hidden="true">›</span> <a href={filesHref({ project: f.projectId, folder: f.id })}>{f.name}</a>
+              </span>
+            ))}
+          </nav>
+        )}
+        <div className={s.titleRow}>
+          <h1>{title}</h1>
+          {project?.neverSendDefault && !folder ? <span className="tag warn" data-testid="project-never-send">Never sent to AI</span> : null}
+        </div>
+        <p className={s.note}>{note}</p>
+      </header>
+      <PageNotice notice={sp.notice} />
+
+      <div className={s.layout}>
+        <nav className={s.tree} aria-label="Projects, folders and saved views" data-root={atRoot ? '' : undefined} data-testid="files-tree">
+          <h2 className={s.paneTitle}>Projects and folders</h2>
+          {!projectsResult.ok ? <ProblemNotice problem={projectsResult.problem} title="The projects could not be loaded." /> : null}
+          {projects.length ? (
+            <ul className={s.branch}>
+              {projects.map(p => {
+                const open = p.id === project?.id;
+                return (
+                  <li key={p.id}>
+                    <a
+                      className={s.node}
+                      href={filesHref({ project: p.id })}
+                      aria-current={open && !folder && !place.view ? 'page' : undefined}
+                      data-testid="tree-project"
+                    >
+                      <span className={s.chev} aria-hidden="true">{open ? '▾' : '▸'}</span>
+                      <span className={s.nodeName}>{p.name}</span>
+                      <span className={s.nodeCount}>{p.sourceCount}</span>
+                    </a>
+                    {open ? <Branch nodes={tree} project={p.id} current={folder?.id} /> : null}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : projectsResult.ok ? (
+            <p className={s.hint}>No projects yet. A project holds folders; a source can be filed in several.</p>
+          ) : null}
+          <Tool label="New project" testId="new-project" open={projectsResult.ok && projects.length === 0}>
+            <ActionForm action={createProjectAction} aria-label="New project">
+              <label htmlFor="new-project-name">Name</label>
+              <input id="new-project-name" name="name" required maxLength={200} autoComplete="off" />
+              <label className="check">
+                <input type="checkbox" name="neverSend" /> Never send anything filed here to AI
+              </label>
+              <SubmitButton>Create project</SubmitButton>
+            </ActionForm>
+          </Tool>
+
+          <h2 className={s.paneTitle}>Saved views</h2>
+          <ul className={s.branch} data-testid="files-views">
+            {BROWSE_VIEWS.map((view, i) => {
+              const count = viewResults[i];
+              return (
+                <li key={view}>
+                  <a
+                    className={s.node}
+                    href={filesHref({ view })}
+                    aria-current={place.view === view ? 'page' : undefined}
+                    data-code={view}
+                    title={codeTitle(browseViewTerms, view)}
+                    data-testid="tree-view"
+                  >
+                    <Icon name="view" />
+                    <span className={s.nodeName}>{labelOf(browseViewTerms, view)}</span>
+                    <span className={s.nodeCount}>{count?.ok ? count.data.total : ''}</span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+          <p className={s.hint}>Saved views fill themselves from your records. A source can sit in more than one folder.</p>
+        </nav>
+
+        <section className={s.list} aria-label={`Items in ${title}`} data-testid="files-list">
+          {project ? (
+            <div className={s.tools}>
+              <Tool label="New folder" testId="new-folder">
+                <ActionForm action={createFolderAction} aria-label="New folder">
+                  <input type="hidden" name="projectId" value={project.id} />
+                  {folder ? <input type="hidden" name="parentFolderId" value={folder.id} /> : null}
+                  <label htmlFor="new-folder-name">Name of the new folder {folder ? `in ${folder.name}` : `in ${project.name}`}</label>
+                  <input id="new-folder-name" name="name" required maxLength={200} autoComplete="off" />
+                  <SubmitButton>Create folder</SubmitButton>
+                </ActionForm>
+              </Tool>
+              {folder ? (
+                <>
+                  <Tool label="Rename" testId="rename-folder">
+                    <ActionForm action={renameFolderAction} aria-label="Rename this folder">
+                      <input type="hidden" name="folderId" value={folder.id} />
+                      <label htmlFor="rename-folder-name">New name</label>
+                      <input id="rename-folder-name" name="name" required maxLength={200} defaultValue={folder.name} autoComplete="off" />
+                      <SubmitButton>Rename</SubmitButton>
+                    </ActionForm>
+                  </Tool>
+                  <Tool label="Move" testId="move-folder">
+                    <ActionForm action={moveFolderAction} aria-label="Move this folder">
+                      <input type="hidden" name="folderId" value={folder.id} />
+                      <label htmlFor="move-folder-to">Move it, with everything in it, into</label>
+                      <select id="move-folder-to" name="parentFolderId" defaultValue={folder.parentFolderId ?? ''}>
+                        <option value="">The top of {project.name}</option>
+                        {folderChoices(projectFolders)
+                          .filter(c => c.folder.id !== folder.id)
+                          .map(c => (
+                            <option key={c.folder.id} value={c.folder.id}>
+                              {pathText(c.path)}
+                            </option>
+                          ))}
+                      </select>
+                      <p className={s.hint}>A folder moves within its project. It cannot go inside itself or one of its own folders.</p>
+                      <SubmitButton>Move</SubmitButton>
+                    </ActionForm>
+                  </Tool>
+                  <Tool label="Remove" testId="remove-folder">
+                    <ActionForm action={removeFolderAction} aria-label="Remove this folder">
+                      <input type="hidden" name="folderId" value={folder.id} />
+                      <input type="hidden" name="projectId" value={project.id} />
+                      {folder.parentFolderId ? <input type="hidden" name="parentFolderId" value={folder.parentFolderId} /> : null}
+                      <label className="check">
+                        <input type="checkbox" name="confirmRemove" /> Remove this folder and the folders inside it. Their sources are kept and stay in{' '}
+                        {project.name}.
+                      </label>
+                      <SubmitButton className="danger">Remove folder</SubmitButton>
+                    </ActionForm>
+                  </Tool>
+                </>
+              ) : (
+                <a className={s.toolLink} href={filesHref({ project: project.id, scope: place.scope === 'all' ? undefined : 'all' })}>
+                  {place.scope === 'all' ? 'Show only what is in no folder' : 'Show everything in this project'}
+                </a>
+              )}
+            </div>
+          ) : null}
+
+          <form method="get" action="/files" className={s.filter} role="search" aria-label="Filter by title">
+            {place.view ? <input type="hidden" name="view" value={place.view} /> : null}
+            {project && !place.view ? <input type="hidden" name="project" value={project.id} /> : null}
+            {folder ? <input type="hidden" name="folder" value={folder.id} /> : null}
+            {place.scope ? <input type="hidden" name="scope" value={place.scope} /> : null}
+            <label htmlFor="files-q" className="visually-hidden">
+              Filter by title
+            </label>
+            <input id="files-q" type="search" name="q" defaultValue={place.q ?? ''} placeholder="Filter by title" maxLength={200} />
+            <button type="submit" className="secondary">Filter</button>
+          </form>
+
+          {listGone ? (
+            <p className="notice warn" role="status" data-testid="files-gone">
+              This {asked.folder ? 'folder' : 'project'} is not there any more. It may have been removed. <a href="/files">Back to Files and folders</a>
+            </p>
+          ) : !listResult.ok ? (
+            <ProblemNotice problem={listResult.problem} title="This list could not be loaded." />
+          ) : null}
+
+          {subfolders.length || items.length ? (
+            <ul className={s.rows}>
+              {!place.q && !place.offset
+                ? subfolders.map(f => (
+                    <li key={f.id}>
+                      <a className={s.folderRow} href={filesHref({ project: f.projectId, folder: f.id })} data-testid="files-folder-row">
+                        <span className={s.rowIcon}>
+                          <Icon name="files" />
+                        </span>
+                        <span className={s.rowText}>
+                          <span className={s.rowTitle}>{f.name}</span>
+                          <span className={s.rowMeta}>
+                            Folder · {plural(f.sourceCount, 'source', 'sources')}
+                            {f.children.length ? ` · ${plural(f.children.length, 'folder', 'folders')}` : ''}
+                          </span>
+                        </span>
+                      </a>
+                    </li>
+                  ))
+                : null}
+              {items.map(({ source }) => {
+                const selected = chosen?.source.id === source.id;
+                const badge = rowBadge(source);
+                return (
+                  <li key={source.id} className={s.row} data-selected={selected ? '' : undefined} data-testid="files-row" data-source={source.id}>
+                    <span className={s.rowIcon}>
+                      <Icon name={source.kind === 'import' ? 'chat' : 'document'} />
+                    </span>
+                    <span className={s.rowText}>
+                      <a className={s.rowTitle} href={`/sources/${source.id}/read`} data-testid="files-open">
+                        {source.title}
+                      </a>
+                      <span className={s.rowMeta}>
+                        <span data-code={source.kind}>{labelOf(sourceKindTerms, source.kind)}</span> · {formatDay(source.createdAt)}
+                        {source.aiAllowed ? '' : ' · Never sent to AI'}
+                      </span>
+                    </span>
+                    <span className={s.badge} data-tone={badge.tone}>{badge.text}</span>
+                    <a
+                      className={s.detailsLink}
+                      href={`${filesHref({ ...place, item: source.id })}#details`}
+                      aria-current={selected ? 'true' : undefined}
+                      aria-label={`Details: ${source.title}`}
+                      data-testid="files-details-link"
+                    >
+                      Details
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : listResult.ok ? (
+            <p className={s.empty} data-testid="files-empty">
+              {place.q
+                ? 'Nothing here has that in its title.'
+                : place.view
+                  ? 'Nothing in this view yet.'
+                  : atRoot
+                    ? 'Nothing in POII yet. Bring in a conversation or document from Start.'
+                    : 'Nothing filed here yet. Choose a source anywhere, then use “File it in” in its details.'}
+            </p>
+          ) : null}
+
+          {list && list.total > 0 ? (
+            <nav className={s.pager} aria-label="Pages of this list">
+              <span data-testid="files-count">
+                {items.length === list.total ? `Showing all ${list.total}` : `Showing ${shownFrom}–${shownTo} of ${list.total}`}
+              </span>
+              {place.offset ? <a href={filesHref({ ...place, item: undefined, offset: Math.max(0, place.offset - FILES_PAGE) })}>Previous</a> : null}
+              {shownTo < list.total ? <a href={filesHref({ ...place, item: undefined, offset: shownTo })}>Next</a> : null}
+            </nav>
+          ) : null}
+        </section>
+
+        {chosen || chosenProblem ? (
+          <section
+            id="details"
+            className={s.details}
+            data-chosen={explicit || chosenProblem ? '' : undefined}
+            aria-labelledby={chosen ? 'details-title' : undefined}
+            aria-label={chosen ? undefined : 'Details'}
+            data-testid="files-details"
+          >
+            {place.item ? (
+              <a className={s.close} href={filesHref({ ...place, item: undefined })} data-testid="details-close">
+                <Icon name="close" />
+                <span>Close</span>
+              </a>
+            ) : null}
+            {chosenProblem ? (
+              <ProblemNotice problem={chosenProblem} title="This item could not be loaded." />
+            ) : chosen ? (
+              <Details item={chosen} place={place} projects={projects} foldersOf={foldersOf} />
+            ) : null}
+          </section>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function Details({ item, place, projects, foldersOf }: { item: Item; place: FilesPlace; projects: ProjectView[]; foldersOf: Map<string, FolderView[]> }) {
+  const { source, filing } = item;
+  const read = `/sources/${source.id}/read`;
+  const filedIn = new Set(filing.projects.map(p => p.id));
+  return (
+    <>
+      <p className={s.kind} data-code={source.kind}>
+        {labelOf(sourceKindTerms, source.kind)}
+      </p>
+      <h2 id="details-title" className={s.detailsTitle}>
+        {source.title}
+      </h2>
+      <dl className={s.facts}>
+        <dt>From</dt>
+        <dd data-testid="details-from">{whereFrom(source)}</dd>
+        <dt>Kept since</dt>
+        <dd>{formatDay(source.createdAt)}</dd>
+        <dt>Original</dt>
+        <dd>Kept unchanged{source.revisionCount > 1 ? `, with ${source.revisionCount} versions` : ''}</dd>
+        <dt>AI</dt>
+        <dd>{source.aiAllowed ? 'Sent to AI only when you ask' : 'Never sent to AI'}</dd>
+      </dl>
+
+      <h3 className={s.detailsHeading}>Where it is filed</h3>
+      {filing.projects.length ? (
+        <ul className={s.places} data-testid="details-where">
+          {filing.projects.map(p => {
+            const folders = filing.folders
+              .filter(f => f.projectId === p.id)
+              .sort((a, b) => pathText(a.path).localeCompare(pathText(b.path), 'en', { sensitivity: 'base' }));
+            return (
+              <li key={p.id} className={s.place} data-testid="details-project">
+                <div className={s.placeHead}>
+                  <a href={filesHref({ project: p.id })}>{p.name}</a>
+                  {p.isHome ? (
+                    <span className="tag ok" data-testid="home-tag">
+                      Home project
+                    </span>
+                  ) : null}
+                  {p.filedByRule ? <span className="tag">By rule</span> : null}
+                </div>
+                {folders.length ? (
+                  <ul className={s.paths}>
+                    {folders.map(f => (
+                      <li key={f.id} data-testid="details-path">
+                        <a href={filesHref({ project: f.projectId, folder: f.id })}>{pathText(f.path)}</a>
+                        <ActionForm action={unfileSourceAction} className={s.inlineForm} aria-label={`Take it out of ${pathText(f.path)}`}>
+                          <input type="hidden" name="sourceId" value={source.id} />
+                          <input type="hidden" name="folderId" value={f.id} />
+                          <AtFields place={place} />
+                          <SubmitButton className="secondary compact">Take out</SubmitButton>
+                        </ActionForm>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                <div className={s.placeActions}>
+                  {p.isHome ? null : (
+                    <ActionForm action={makeHomeAction} className={s.inlineForm} aria-label={`Make ${p.name} its home project`}>
+                      <input type="hidden" name="sourceId" value={source.id} />
+                      <input type="hidden" name="projectId" value={p.id} />
+                      <AtFields place={place} />
+                      <SubmitButton className="secondary compact">Make home</SubmitButton>
+                    </ActionForm>
+                  )}
+                  <ActionForm action={unfileSourceAction} className={s.inlineForm} aria-label={`Take it out of ${p.name} and its folders`}>
+                    <input type="hidden" name="sourceId" value={source.id} />
+                    <input type="hidden" name="projectId" value={p.id} />
+                    <AtFields place={place} />
+                    <SubmitButton className="secondary compact">Take out of the project</SubmitButton>
+                  </ActionForm>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className={s.hint} data-testid="details-where">
+          Not in a folder yet. It is kept and searchable all the same.
+        </p>
+      )}
+
+      <h3 className={s.detailsHeading}>Marked in it</h3>
+      <p className={s.marked} data-testid="details-marked">
+        {markedText(source)}
+        {source.recordCount ? null : ' Open it to read and mark what matters.'}
+      </p>
+
+      <div className={s.open}>
+        <a className="button" href={read} data-testid="details-open">
+          Open to read
+        </a>
+        <a className="button secondary" href={`/sources/${source.id}`}>
+          Source details
+        </a>
+      </div>
+
+      {projects.length ? (
+        <ActionForm action={fileSourceAction} className={s.fileForm} aria-label="File it in a project or folder" testId="file-source">
+          <input type="hidden" name="sourceId" value={source.id} />
+          <AtFields place={place} />
+          <label htmlFor="file-target">File it in</label>
+          <select id="file-target" name="target" required defaultValue="">
+            <option value="" disabled>
+              Choose a project or a folder
+            </option>
+            {projects.map(p => (
+              <optgroup key={p.id} label={p.name}>
+                <option value={`project:${p.id}`}>
+                  {p.name}
+                  {filedIn.has(p.id) ? ' (filed here)' : ''}
+                </option>
+                {folderChoices(foldersOf.get(p.id) ?? []).map(c => (
+                  <option key={c.folder.id} value={`folder:${c.folder.id}`}>
+                    {pathText([p.name, ...c.path])}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+          <label className="check">
+            <input type="checkbox" name="home" /> Make that project its home
+          </label>
+          <SubmitButton className="secondary">File it</SubmitButton>
+        </ActionForm>
+      ) : (
+        <p className={s.hint}>To file it, make a project first.</p>
+      )}
+      <p className={s.hint}>Filing, moving or taking out never changes the source or anything decided from it.</p>
+    </>
+  );
+}

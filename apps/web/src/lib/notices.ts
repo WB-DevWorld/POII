@@ -21,7 +21,24 @@ const notices: Record<string, string> = {
   'evidence-removed': 'Passage removed from the evidence. The change is in the record’s history.',
   superseding:
     'Replacement saved for review. The record it replaces stays current until someone with authority confirms the replacement.',
+  // Files and folders (ADR-0015 §5). Filing, moving and taking out never change a source or its records.
+  'project-created': 'Project created. Add folders to it, or file sources in it from their details.',
+  'project-created-never-send': 'Project created. Anything filed in it is never sent to AI, and neither is anything that quotes it.',
+  'folder-created': 'Folder created.',
+  'folder-renamed': 'Folder renamed.',
+  'folder-moved': 'Folder moved, with everything in it. No source changed.',
+  'folder-removed': 'Folder removed, with the folders inside it. Their sources are kept and stay in the project.',
+  filed: 'Filed. The source itself did not change.',
+  'filed-never-send':
+    'Filed. This project never sends its sources to AI, so this source is now never sent to AI, and neither is anything that quotes it. The stricter choice always wins.',
+  'home-set': 'Home project changed. The source itself did not change.',
+  unfiled: 'Taken out. The source is kept unchanged and can still be found by search and in its other places.',
+  'opening-start': 'Saved. POII opens on Start.',
+  'opening-files': 'Saved. POII opens on Files and folders. Start stays in the menu.',
 };
+
+/** Notices that ask the reader to notice a consequence: shown as a warning, not a plain confirmation. */
+export const warningNotices = new Set(['deduplicated', 'deduplicated-never-send', 'filed-never-send']);
 
 export function noticeText(key: string | string[] | undefined): string | null {
   if (typeof key !== 'string') return null;

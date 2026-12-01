@@ -1,6 +1,10 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
+import type { PersonSettings } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { OpeningScreenForm } from '@/components/OpeningScreenForm';
+import { PageNotice } from '@/components/PageNotice';
+import { apiTry } from '@/lib/api';
 import { first, type SearchParams } from '@/lib/notices';
 import { SESSION_COOKIE } from '@/lib/session';
 import { signOutAction, signOutEverywhereAction } from '../signin/actions';
@@ -19,13 +23,19 @@ const DONE: Record<string, string> = {
 };
 
 export default async function AccountPage({ searchParams }: { searchParams: SearchParams }) {
-  const [params, store, status] = await Promise.all([searchParams, cookies(), accessLobbyStatus()]);
+  const [params, store, status, settings] = await Promise.all([
+    searchParams,
+    cookies(),
+    accessLobbyStatus(),
+    apiTry<PersonSettings>('/v1/me/settings'),
+  ]);
   const signedIn = store.has(SESSION_COOKIE);
   const code = first(params.accesslobby);
   const done = code ? DONE[code] : undefined;
   return (
     <section>
       <h1>Account</h1>
+      <PageNotice notice={params.notice} />
       {done ? <p className="notice ok" role="status" data-testid="notice">{done}</p> : null}
       {code && !done ? (
         <div className="notice danger" role="alert" data-testid="accesslobby-problem" data-code={code}>
@@ -95,6 +105,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
           </div>
         </>
       )}
+      <OpeningScreenForm settings={settings} />
     </section>
   );
 }
