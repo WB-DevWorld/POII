@@ -1,0 +1,32 @@
+/* The bar for marking a selected passage: at the bottom of the screen, clear of the phone's selection menu. */
+.bar {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -0.5rem 1.5rem rgb(0 0 0 / 0.15);
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+.bar p {
+  margin: 0;
+}
+
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.kinds a {
+  min-height: 2.75rem;
+  display: inline-flex;
+  align-items: center;
+}

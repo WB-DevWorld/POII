@@ -216,6 +216,23 @@ export async function deleteSourceAction(_state: ActionState, fd: FormData): Pro
 
 // ----- records ----------------------------------------------------------------------------------
 
+/**
+ * ADR-0015 §3: an action taken in the reading view goes back there, to the same mark, with its notice. The form
+ * names the source (`readSource`) and optionally the revision and the mark; only ids are accepted, so the
+ * redirect can only ever lead to a reading page. Null when the form did not come from the reading view.
+ */
+function readingReturn(fd: FormData, notice: string, mark?: string | null): string | null {
+  const source = trimmed(fd, 'readSource');
+  if (!source || !UUID.test(source)) return null;
+  const query = new URLSearchParams();
+  const revision = trimmed(fd, 'readRevision');
+  if (revision && UUID.test(revision)) query.set('revision', revision);
+  const target = mark ?? trimmed(fd, 'readMark');
+  if (target && UUID.test(target)) query.set('mark', target);
+  query.set('notice', notice);
+  return `/sources/${source}/read?${query.toString()}${target && UUID.test(target) ? `#mark-${target}` : ''}`;
+}
+
 function evidenceFrom(fd: FormData): EvidenceInput[] {
   const evidence: EvidenceInput[] = [];
   // Kept evidence on the supersede form: "sourceId|revisionId|start|end|role".
@@ -281,7 +298,46 @@ export async function createRecordAction(_state: ActionState, fd: FormData): Pro
   } catch (error) {
     return failure(error);
   }
-  redirect(`/records/${record.id}?notice=created`);
+  redirect(readingReturn(fd, 'marked', record.evidence[0]?.id ?? null) ?? `/records/${record.id}?notice=created`);
+}
+
+/**
+ * ADR-0015 §3, marking from text: save a suggestion quoting exactly the selected passage of the reading view.
+ * `whoSaid` is one choice: `owner`, `assistant:<actor id>` (the assistant that wrote the message), `third_party`
+ * or `unknown`, so the role and the actor can never disagree.
+ */
+export async function markPassageAction(_state: ActionState, fd: FormData): Promise<ActionState> {
+  let record: RecordDetail;
+  try {
+    const sourceId = trimmed(fd, 'sourceId');
+    const revisionId = trimmed(fd, 'revisionId');
+    if (!sourceId || !UUID.test(sourceId) || !revisionId || !UUID.test(revisionId)) throw new InputProblem('The passage no longer points at a source; select it again.');
+    const startChar = int(fd, 'startChar', 'Start offset');
+    const endChar = int(fd, 'endChar', 'End offset');
+    if (endChar <= startChar) throw new InputProblem('Select a passage first.');
+    const title = trimmed(fd, 'title');
+    if (!title) throw new InputProblem('Give it a short title.');
+    const whoSaid = trimmed(fd, 'whoSaid') || 'unknown';
+    const [role, actorId] = whoSaid.split(':');
+    const statedRole = oneOf(role ?? '', statedRoles, 'speaker');
+    if (statedRole === 'assistant' && !(actorId && UUID.test(actorId))) throw new InputProblem('Choose who said it.');
+    const statementMode = oneOf(trimmed(fd, 'statementMode') || 'quoted', statementModes, 'statement mode');
+    if (statementMode === 'ai_extracted') throw new InputProblem('"AI extracted" is reserved for AI output.');
+    record = await apiJson<RecordDetail>('/v1/records', {
+      method: 'POST',
+      body: {
+        kind: oneOf(trimmed(fd, 'kind'), recordKinds, 'kind'),
+        title,
+        statementMode,
+        statedRole,
+        ...(statedRole === 'assistant' ? { statedByActorId: actorId } : {}),
+        evidence: [{ sourceId, revisionId, startChar, endChar, role: 'primary' }],
+      },
+    });
+  } catch (error) {
+    return failure(error);
+  }
+  redirect(readingReturn(fd, 'marked', record.evidence[0]?.id ?? null) ?? `/records/${record.id}?notice=created`);
 }
 
 export async function supersedeRecordAction(_state: ActionState, fd: FormData): Promise<ActionState> {
@@ -364,13 +420,21 @@ export async function removeEvidenceAction(_state: ActionState, fd: FormData): P
 
 export async function confirmRecordAction(_state: ActionState, fd: FormData): Promise<ActionState> {
   const id = trimmed(fd, 'recordId');
+  // ADR-0015 §3, "replace an earlier decision": the approval names the record this one replaces.
+  const antecedent = trimmed(fd, 'antecedentRecordId');
   try {
     const note = trimmed(fd, 'note');
-    await apiJson(`/v1/records/${id}/confirm`, { method: 'POST', body: note ? { note } : {} });
+    if (fd.has('antecedentRecordId') && !antecedent) throw new InputProblem('Choose the earlier decision this one replaces.');
+    if (antecedent && !note) throw new InputProblem('Say in a few words why it replaces the earlier decision.');
+    await apiJson(`/v1/records/${id}/confirm`, {
+      method: 'POST',
+      body: { ...(note ? { note } : {}), ...(antecedent ? { antecedentRecordId: antecedent } : {}) },
+    });
   } catch (error) {
     return failure(error);
   }
-  redirect(`/records/${id}?notice=confirmed`);
+  const notice = antecedent ? 'confirmed-replacing' : 'confirmed';
+  redirect(readingReturn(fd, notice) ?? `/records/${id}?notice=${notice}`);
 }
 
 export async function rejectRecordAction(_state: ActionState, fd: FormData): Promise<ActionState> {
@@ -382,7 +446,7 @@ export async function rejectRecordAction(_state: ActionState, fd: FormData): Pro
   } catch (error) {
     return failure(error);
   }
-  redirect(`/records/${id}?notice=rejected`);
+  redirect(readingReturn(fd, 'rejected') ?? `/records/${id}?notice=rejected`);
 }
 
 export async function setStatusAction(_state: ActionState, fd: FormData): Promise<ActionState> {
@@ -404,7 +468,7 @@ export async function setStatusAction(_state: ActionState, fd: FormData): Promis
   } catch (error) {
     return failure(error);
   }
-  redirect(`/records/${id}?notice=status`);
+  redirect(readingReturn(fd, 'status') ?? `/records/${id}?notice=status`);
 }
 
 export async function deleteRecordAction(_state: ActionState, fd: FormData): Promise<ActionState> {
