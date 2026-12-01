@@ -1,0 +1,131 @@
+import type { APIRequestContext } from '@playwright/test';
+import { startCleanInstall, type CleanInstall } from './clean-install';
+import { expect, test } from './security-guard';
+
+// Start, the current picture and the record's story (ADR-0015 §3), against the real built API and web app.
+const api = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
+const runId = Date.now().toString(36);
+let clean: CleanInstall | undefined;
+
+test.afterAll(async () => {
+  await clean?.stop();
+  clean = undefined;
+});
+
+async function post(request: APIRequestContext, path: string, body: unknown, status = 201) {
+  const r = await request.post(`${api}${path}`, { data: body });
+  expect(r.status(), `${path}: ${await r.text()}`).toBe(status);
+  return r.json();
+}
+
+test('first use on an empty install: try the sample, confirm its decision, mark the open question, see the current picture', async ({ page }) => {
+  test.setTimeout(180_000);
+  const databaseUrl = process.env.DATABASE_URL;
+  test.skip(!databaseUrl, 'needs DATABASE_URL (as the API under test does) to create the empty database of the clean install');
+  clean = await startCleanInstall(databaseUrl!, `start_${runId}`);
+
+  await page.goto(`${clean.webUrl}/`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Start' })).toBeVisible();
+  await expect(page.getByTestId('start-bring')).toBeVisible();
+  await expect(page.getByTestId('start-first')).toBeVisible();
+  await expect(page.getByTestId('start-decided')).toContainText('Nothing is confirmed as decided yet.');
+
+  await page.getByRole('button', { name: 'Try a sample conversation' }).click();
+  await expect(page).toHaveURL(/\/read\?notice=sample/);
+  await expect(page.getByTestId('reading-text')).toHaveAttribute('data-kind', 'conversation');
+  await expect(page.getByTestId('message')).toHaveCount(3);
+  await expect(page.getByTestId('mark-tag')).toHaveCount(1);
+
+  // Confirm the one suggestion.
+  await page.getByRole('link', { name: /^Decision, awaiting review: Run the nightly backup at 02:30 UTC$/ }).click();
+  await page.getByTestId('mark-confirm').getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page).toHaveURL(/notice=confirmed/);
+  await expect(page.getByTestId('mark-card').getByTestId('mark-state')).toHaveText('Confirmed');
+
+  // Mark the open question by selecting it.
+  const question = 'Open question: who checks that the backup actually worked?';
+  await page.getByTestId('mark-close').click();
+  await page.locator('#reading-text').evaluate((root, text) => {
+    for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-o]'))) {
+      const node = el.firstChild;
+      const at = (node?.textContent ?? '').indexOf(text);
+      if (node && at >= 0) {
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + text.length);
+        window.getSelection()!.removeAllRanges();
+        window.getSelection()!.addRange(range);
+        return;
+      }
+    }
+    throw new Error(`not found: ${text}`);
+  }, question);
+  await page.getByTestId('select-to-mark').getByRole('link', { name: 'Open question' }).click();
+  await page.getByTestId('new-mark').getByRole('button', { name: 'Save for review' }).click();
+  await expect(page).toHaveURL(/notice=marked/);
+
+  // Start now says what is decided and what waits.
+  await page.goto(`${clean.webUrl}/`);
+  await expect(page.getByTestId('start-continue')).toBeVisible();
+  await expect(page.getByTestId('start-decided')).toContainText('One decision is current.');
+  await expect(page.getByTestId('start-decided')).toContainText('Run the nightly backup at 02:30 UTC');
+  await expect(page.getByTestId('start-waiting')).toContainText('1 suggestion waits for review');
+
+  // The current picture: decided now, still open, waiting; and the way back to where it was said.
+  await page.getByRole('link', { name: 'The current picture' }).click();
+  await expect(page).toHaveURL(/\/picture$/);
+  await expect(page.getByTestId('picture-decided')).toContainText('Run the nightly backup at 02:30 UTC');
+  await expect(page.getByTestId('picture-open')).toContainText(question);
+  await expect(page.getByTestId('picture-waiting')).toContainText(question);
+  await expect(page.getByTestId('picture-changed')).toContainText('Confirmed');
+  await page.getByTestId('picture-decided').getByRole('link', { name: 'Read where it was said' }).click();
+  await expect(page.getByTestId('mark-card').getByRole('heading', { level: 2 })).toHaveText('Run the nightly backup at 02:30 UTC');
+
+  // Trying the sample again changes nothing: still one decision, no second suggestion.
+  await page.goto(`${clean.webUrl}/sources`);
+  await expect(page.getByRole('link', { name: 'Sample: choosing a backup time', exact: true })).toHaveCount(1);
+});
+
+test('a record tells its story: where it came from, what happened, and the way back to the passage', async ({ page, request }) => {
+  const content = `Story probe ${runId}\nWe pay invoices within 14 days.\nLate fees are waived for the first month.\n`;
+  const source = await post(request, '/v1/sources', { title: `Story ${runId}`, kind: 'paste', content });
+  const needle = 'We pay invoices within 14 days.';
+  const startChar = content.indexOf(needle);
+  const record = await post(request, '/v1/records', {
+    kind: 'decision', title: `Invoices within 14 days (${runId})`, statementMode: 'quoted', statedRole: 'owner',
+    evidence: [{ sourceId: source.id, startChar, endChar: startChar + needle.length }],
+  });
+  const fees = 'Late fees are waived for the first month.';
+  await post(request, '/v1/records', {
+    kind: 'fact', title: `Fees waived (${runId})`, statementMode: 'quoted', statedRole: 'owner',
+    evidence: [{ sourceId: source.id, startChar: content.indexOf(fees), endChar: content.indexOf(fees) + fees.length }],
+  });
+  await post(request, `/v1/records/${record.id}/confirm`, { note: 'Agreed with finance.' }, 200);
+
+  await page.goto(`/records/${record.id}`);
+  const story = page.getByTestId('record-story');
+  await expect(story.getByTestId('story-now')).toContainText('Confirmed');
+  await expect(story.locator('blockquote')).toHaveText(needle);
+  await expect(story.getByTestId('story-timeline').getByRole('listitem')).toHaveCount(2);
+  await expect(story.getByTestId('story-timeline')).toContainText('Confirmed by');
+  await expect(story.getByTestId('story-timeline')).toContainText('Agreed with finance.');
+  await expect(story.getByTestId('story-related')).toContainText(`Fees waived (${runId})`);
+  await story.getByTestId('story-read').click();
+  await expect(page.getByTestId('mark-card').getByRole('heading', { level: 2 })).toHaveText(`Invoices within 14 days (${runId})`);
+});
+
+test('what changed since a date: only changes from that day on', async ({ page, request }) => {
+  const content = `Changes probe ${runId}\nThe office closes at six.\n`;
+  const source = await post(request, '/v1/sources', { title: `Changes ${runId}`, kind: 'paste', content });
+  const needle = 'The office closes at six.';
+  await post(request, '/v1/records', {
+    kind: 'fact', title: `Office closes at six (${runId})`, statementMode: 'quoted', statedRole: 'owner',
+    evidence: [{ sourceId: source.id, startChar: content.indexOf(needle), endChar: content.indexOf(needle) + needle.length }],
+  });
+  const today = new Date().toISOString().slice(0, 10);
+  await page.goto(`/picture?since=${today}`);
+  await expect(page.getByTestId('picture-changed').getByRole('heading')).toHaveText(`What changed since ${today}`);
+  await expect(page.getByTestId('picture-changed')).toContainText(`Office closes at six (${runId})`);
+  await page.goto('/picture?since=2999-01-01');
+  await expect(page.getByTestId('picture-changed')).toContainText('Nothing changed since 2999-01-01.');
+});

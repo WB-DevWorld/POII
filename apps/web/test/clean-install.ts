@@ -1,0 +1,105 @@
+// A clean install for browser tests that need an empty workspace: an empty, migrated database next to the one
+// under test, with its own API and web server (the builds the Playwright config starts) on free ports and its own
+// storage directory. The same approach as the restore test in journey-rest.spec.ts.
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect } from '@playwright/test';
+
+const webDir = join(__dirname, '..');
+const apiDir = join(webDir, '..', 'api');
+
+export type CleanInstall = { webUrl: string; apiUrl: string; stop: () => Promise<void> };
+type PgClient = { connect(): Promise<void>; query(sql: string): Promise<unknown>; end(): Promise<void> };
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      server.close(() => (address && typeof address === 'object' ? resolve(address.port) : reject(new Error('no free port'))));
+    });
+  });
+}
+
+function start(args: string[], env: NodeJS.ProcessEnv): { child: ChildProcess; tail: () => string } {
+  const child = spawn(process.execPath, args, { cwd: webDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '';
+  for (const stream of [child.stdout, child.stderr]) stream?.on('data', chunk => (output = `${output}${String(chunk)}`.slice(-2000)));
+  return { child, tail: () => output };
+}
+
+async function stopChild(child: ChildProcess) {
+  if (child.exitCode !== null || child.pid === undefined) return;
+  const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
+  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  else child.kill('SIGTERM');
+  const killer = setTimeout(() => child.kill('SIGKILL'), 10_000);
+  await exited;
+  clearTimeout(killer);
+}
+
+/** Child output goes into error messages: never with a connection string. */
+const masked = (text: string) => text.replace(/postgres(ql)?:\/\/\S+/g, 'postgres://***');
+
+async function waitUntilUp(url: string, tail: () => string) {
+  try {
+    await expect.poll(() => fetch(url).then(response => response.status, () => 0), { timeout: 60_000 }).toBe(200);
+  } catch {
+    throw new Error(`${url} did not come up. Last output: ${masked(tail())}`);
+  }
+}
+
+export async function startCleanInstall(databaseUrl: string, label: string): Promise<CleanInstall> {
+  // pg is the API's dependency, not the web app's: load it from there.
+  const pg = createRequire(join(apiDir, 'package.json'))('pg') as { Client: new (config: { connectionString: string }) => PgClient };
+  const admin = async (sql: string) => {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    try {
+      await client.query(sql);
+    } finally {
+      await client.end();
+    }
+  };
+  const name = `poii_clean_${label.replace(/[^a-z0-9_]/gi, '_').toLowerCase()}`;
+  const target = new URL(databaseUrl);
+  target.pathname = `/${name}`;
+  const storageDir = mkdtempSync(join(tmpdir(), 'poii-clean-storage-'));
+  const children: ChildProcess[] = [];
+  const stop = async () => {
+    try {
+      for (const child of children.reverse()) await stopChild(child);
+      await admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    } finally {
+      rmSync(storageDir, { recursive: true, force: true });
+    }
+  };
+  try {
+    await admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    await admin(`CREATE DATABASE ${name}`);
+    const [apiPort, webPort] = [await freePort(), await freePort()];
+    const apiUrl = `http://127.0.0.1:${apiPort}`;
+    const webUrl = `http://127.0.0.1:${webPort}`;
+    const env = { ...process.env, DATABASE_URL: target.toString(), POII_STORAGE_LOCAL_DIR: storageDir };
+    const migrated = spawnSync(process.execPath, [join(apiDir, 'dist', 'migrate.js')], { cwd: webDir, env, encoding: 'utf8' });
+    if (migrated.status !== 0) throw new Error(`migrating the clean install failed: ${masked(String(migrated.stderr).slice(-1000))}`);
+    const api = start([join(apiDir, 'dist', 'main.js')], { ...env, PORT: String(apiPort), GIT_SHA: `smoke-${label}` });
+    children.push(api.child);
+    await waitUntilUp(`${apiUrl}/health/ready`, api.tail);
+    const web = start(
+      [require.resolve('next/dist/bin/next'), 'start', '--hostname', '127.0.0.1', '--port', String(webPort)],
+      { ...env, PORT: String(webPort), HOSTNAME: '127.0.0.1', API_INTERNAL_URL: apiUrl, WEB_BASE_URL: webUrl },
+    );
+    children.push(web.child);
+    await waitUntilUp(webUrl, web.tail);
+    return { webUrl, apiUrl, stop };
+  } catch (error) {
+    await stop().catch(() => undefined);
+    throw error;
+  }
+}

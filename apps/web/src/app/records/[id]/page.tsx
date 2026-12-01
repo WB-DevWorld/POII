@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import type { ActorView, MeResponse, RecordDetail } from '@poii/contracts';
+import type { ActorView, MeResponse, RecordDetail, RecordSummary } from '@poii/contracts';
 import { lifecycleStatuses } from '@poii/contracts';
 import {
   confirmRecordAction,
@@ -12,6 +12,7 @@ import {
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AiBadge, AnchorBadge, CodeTag, KindBadge, ReviewBadge, StatusBadge, TimeValue } from '@/components/Badges';
 import { PageNotice } from '@/components/PageNotice';
+import { RecordStory } from '@/components/RecordStory';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordFields, TimeInputs } from '@/components/RecordFields';
 import { apiTry } from '@/lib/api';
@@ -65,6 +66,9 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   }
 
   const record = result.data;
+  // The story's "said around it": the other records quoting the same source as this one's first passage.
+  const storySource = record.evidence.find(e => e.available && e.sourceId)?.sourceId;
+  const around = storySource ? await apiTry<RecordSummary[]>(`/v1/sources/${encodeURIComponent(storySource)}/records`) : null;
   const canConfirm = me.ok ? me.data.capabilities.canConfirm : true;
   const canDelete = me.ok ? me.data.capabilities.canDelete : true;
   const isCandidate = record.reviewState === 'candidate';
@@ -108,6 +112,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
           {record.rejectionReason ? `: ${record.rejectionReason}` : ''}
         </p>
       ) : null}
+      <RecordStory record={record} related={around?.ok ? around.data : []} />
       {record.body ? <div className="record-body">{record.body}</div> : <p className="muted">No body text.</p>}
 
       <div className="grid-2 side-by-side">

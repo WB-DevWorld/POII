@@ -1,67 +1,132 @@
 import type { CurrentDecision, HealthReady, RecordSummary, SourceView } from '@poii/contracts';
+import { createSampleAction } from '@/app/actions';
+import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { PageNotice } from '@/components/PageNotice';
 import { apiTry } from '@/lib/api';
-import { countLabel } from '@/lib/format';
+import { countLabel, formatTime } from '@/lib/format';
+import { type SearchParams } from '@/lib/notices';
+import s from './start.module.css';
+
+// Start (ADR-0015 §3): three ways in, in plain words. Bring something in; continue reading; see what is decided.
+// An empty workspace shows what to do first and offers a made-up sample conversation to try things on.
 
 const LIMIT = 200;
+const RECENT = 6;
 
-export default async function HomePage() {
-  const [ready, sources, candidates, records, decisions] = await Promise.all([
+export default async function StartPage({ searchParams }: { searchParams: SearchParams }) {
+  const sp = await searchParams;
+  const [ready, recent, waiting, decisions] = await Promise.all([
     apiTry<HealthReady>('/health/ready'),
-    apiTry<SourceView[]>(`/v1/sources?archived=all&limit=${LIMIT}`),
+    apiTry<SourceView[]>(`/v1/sources?limit=${RECENT}`),
     apiTry<RecordSummary[]>(`/v1/records?reviewState=candidate&limit=${LIMIT}`),
-    apiTry<RecordSummary[]>(`/v1/records?limit=${LIMIT}`),
     apiTry<CurrentDecision[]>('/v1/decisions/current'),
   ]);
-  const count = (r: { ok: true; data: unknown[] } | { ok: false }) => (r.ok ? countLabel(r.data.length, LIMIT) : '—');
+  const empty = recent.ok && recent.data.length === 0;
+  const waitingCount = waiting.ok ? waiting.data.length : null;
+  const decided = decisions.ok ? decisions.data : null;
+
   return (
-    <section>
-      <h1>Your record of evidence, decisions and current state</h1>
-      <p className="lede">
-        Add a source (a chat, document or note), save the facts and decisions in it as records that quote it, confirm what was
-        actually decided, and export the confirmed records for the next person or AI agent. Everything works with AI switched
-        off. New here? The <a href="/glossary">glossary</a> explains the words POII uses.
+    <section className={s.start}>
+      <h1>Start</h1>
+      <PageNotice notice={sp.notice} />
+      <p className={s.lede}>
+        POII keeps what was decided, and where it was said. Bring in a conversation or document, read it, and confirm the
+        decisions in it. Everything works with AI switched off.
       </p>
-      <dl className="facts">
-        <div>
-          <dt>API</dt>
-          <dd data-testid="api-status">{ready.ok ? `${ready.data.status} (${ready.data.version.slice(0, 12)})` : 'disconnected'}</dd>
-        </div>
-        <div>
-          <dt>AI assistance</dt>
-          <dd>{ready.ok && ready.data.aiEnabled ? 'on' : 'off'}</dd>
-        </div>
-        <div>
-          <dt>Signed in as</dt>
-          <dd>local owner</dd>
-        </div>
-      </dl>
-      <dl className="facts" aria-label="Workspace counts">
-        <div>
-          <dt>Sources</dt>
-          <dd data-testid="count-sources"><a href="/sources?archived=all">{count(sources)}</a></dd>
-        </div>
-        <div>
-          <dt>Records</dt>
-          <dd data-testid="count-records"><a href="/records">{count(records)}</a></dd>
-        </div>
-        <div>
-          <dt>Awaiting review</dt>
-          <dd data-testid="count-candidates"><a href="/records?reviewState=candidate">{count(candidates)}</a></dd>
-        </div>
-        <div>
-          <dt>Current decisions</dt>
-          <dd data-testid="count-decisions"><a href="/decisions">{count(decisions)}</a></dd>
-        </div>
-      </dl>
-      <h2>Quick links</h2>
-      <ul className="quick-links">
-        <li><a className="button" href="/sources/new">Add a source</a></li>
-        <li><a className="button secondary" href="/records?reviewState=candidate">Review waiting records</a></li>
-        <li><a className="button secondary" href="/decisions">Current decisions</a></li>
-        <li><a className="button secondary" href="/search">Search</a></li>
-        <li><a className="button secondary" href="/export">Export for a person or AI</a></li>
-        <li><a className="button secondary" href="/backup">Back up or restore</a></li>
-      </ul>
+
+      <div className={s.ways}>
+        <section className={s.way} aria-labelledby="way-bring" data-testid="start-bring">
+          <h2 id="way-bring">Bring in a conversation or document</h2>
+          <p>A chat you had with an assistant or a colleague, meeting notes, a plan. Its text is kept exactly as it is.</p>
+          <ul className={s.links}>
+            <li>
+              <a className="button" href="/sources/new">Paste or upload</a>
+            </li>
+            <li>
+              <a className="button secondary" href="/imports">From a ChatGPT or Claude export</a>
+            </li>
+          </ul>
+        </section>
+
+        {empty ? (
+          <section className={s.way} aria-labelledby="way-first" data-testid="start-first">
+            <h2 id="way-first">What to do first</h2>
+            <ol className={s.steps}>
+              <li>Bring in a conversation or document where something was decided.</li>
+              <li>Read it. POII shows it as a chat or an article.</li>
+              <li>Select the sentence where something was decided, and mark it as a decision.</li>
+              <li>Confirm it. It now counts as decided, with your name and the time.</li>
+            </ol>
+            <ActionForm action={createSampleAction} aria-label="Try POII on a sample conversation" testId="start-sample">
+              <p className={s.hint}>Not ready with your own? Try it on a short, made-up conversation first.</p>
+              <SubmitButton className="secondary">Try a sample conversation</SubmitButton>
+            </ActionForm>
+          </section>
+        ) : (
+          <section className={s.way} aria-labelledby="way-continue" data-testid="start-continue">
+            <h2 id="way-continue">Continue reading</h2>
+            {recent.ok ? (
+              <ul className={s.recent}>
+                {recent.data.map(source => (
+                  <li key={source.id}>
+                    <a href={`/sources/${source.id}/read`} className={s.recentTitle}>{source.title}</a>
+                    <span className={s.recentMeta}>
+                      {formatTime(source.createdAt)}
+                      {source.candidateCount
+                        ? ` · ${source.candidateCount} ${source.candidateCount === 1 ? 'suggestion waits' : 'suggestions wait'}`
+                        : ''}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={s.hint}>The sources could not be loaded.</p>
+            )}
+            <p>
+              <a href="/sources">All sources</a>
+            </p>
+          </section>
+        )}
+
+        <section className={s.way} aria-labelledby="way-decided" data-testid="start-decided">
+          <h2 id="way-decided">What&apos;s decided now</h2>
+          {decided ? (
+            decided.length ? (
+              <>
+                <p>
+                  {decided.length === 1 ? 'One decision is current.' : `${countLabel(decided.length, LIMIT)} decisions are current.`}
+                </p>
+                <ul className={s.decided}>
+                  {decided.slice(0, 3).map(d => (
+                    <li key={d.record.id}>
+                      <a href={`/records/${d.record.id}`}>{d.record.title}</a>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p>Nothing is confirmed as decided yet.</p>
+            )
+          ) : (
+            <p className={s.hint}>The current decisions could not be loaded.</p>
+          )}
+          {waitingCount ? (
+            <p>
+              <a href="/records?reviewState=candidate" data-testid="start-waiting">
+                {countLabel(waitingCount, LIMIT)} {waitingCount === 1 ? 'suggestion waits' : 'suggestions wait'} for review
+              </a>
+            </p>
+          ) : null}
+          <p>
+            <a className="button secondary" href="/picture">The current picture</a>
+          </p>
+        </section>
+      </div>
+
+      <p className={s.status}>
+        Server: <span data-testid="api-status">{ready.ok ? `${ready.data.status} (${ready.data.version.slice(0, 12)})` : 'disconnected'}</span>
+        {' · '}AI assistance {ready.ok && ready.data.aiEnabled ? 'on' : 'off'} · <a href="/glossary">What the words mean</a>
+      </p>
     </section>
   );
 }
