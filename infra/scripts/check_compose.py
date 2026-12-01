@@ -1,26 +1,151 @@
-"""Checks the rendered Dokploy Compose configuration for the invariants the release policy relies on."""
-import json
-import sys
+"""Checks the rendered Dokploy Compose configuration for the invariants the release policy relies on.
 
-config = json.load(open(sys.argv[1]))
-expected = {
-    'db': {'backend'},
-    'migrate': {'backend'},
-    'api': {'backend'},
-    'web': {'backend'},
-}
-assert set(config['networks']) == {'backend'}, 'Only the internal backend network belongs in source Compose'
-assert all(network.get('internal') for network in config['networks'].values()), 'Backend network must be internal'
-assert set(config['services']) == set(expected), f"Unexpected services: {sorted(config['services'])}"
-for name, service in config['services'].items():
-    assert not service.get('ports'), f'{name} publishes a host port'
-    assert set(service.get('networks', {})) == expected[name], f'{name} has an unexpected network'
-for name in ('migrate', 'api'):
-    assert config['services'][name]['image'].startswith('ghcr.io/example/api@sha256:'), f'{name} must run the pinned API digest'
-assert config['services']['web']['image'].startswith('ghcr.io/example/web@sha256:'), 'web must run the pinned web digest'
-web_env = config['services']['web']['environment']
-assert web_env['HOSTNAME'] == '0.0.0.0', 'Web must bind every container interface'
-assert str(web_env['PORT']) == '3000', 'Web must listen on the routed container port'
-api_env = config['services']['api']['environment']
-assert str(api_env['POII_AI_ENABLED']).lower() == 'false', 'AI stays off until providers and caps are configured per environment'
-print('Compose: internal network only, no host ports, digest-pinned images, AI off by default')
+Usage: check_compose.py <rendered.json> [<api Dockerfile> <web Dockerfile>]
+The JSON is `docker compose -f compose.dokploy.yaml config --format json` (see .github/workflows/ci.yml). The
+Dockerfiles default to the repository's; app services without a Compose user take theirs from the image (ADR-0015 §8,
+Security). Tests: infra/scripts/check-compose.test.mjs.
+"""
+import json
+import re
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+REPO = Path(__file__).resolve().parents[2]
+ALIASES = {'db': 'poii-db-internal', 'api': 'poii-api-internal'}
+# The PostgreSQL image: a 17.x tag of the Docker official image from the ECR mirror, pinned by its index digest.
+DB_IMAGE = re.compile(r'^public\.ecr\.aws/docker/library/postgres:17(\.\d+)?(-[a-z]+)?@sha256:[0-9a-f]{64}$')
+STORAGE = '/data/storage'
+APP_UID = '1000'
+
+errors = []
+
+
+def check(condition, message):
+    if not condition:
+        errors.append(message)
+    return condition
+
+
+def final_stage_user(dockerfile):
+    """The USER in force at the end of a Dockerfile's last stage, or None when that stage never sets one (root)."""
+    user = None
+    for raw in Path(dockerfile).read_text(encoding='utf-8').splitlines():
+        line = raw.strip()
+        if re.match(r'(?i)^FROM\s', line):
+            user = None
+        match = re.match(r'(?i)^USER\s+(\S+)', line)
+        if match:
+            user = match.group(1)
+    return user
+
+
+def is_root(user):
+    return str(user).split(':')[0].strip() in ('', 'root', '0')
+
+
+def host_of(url):
+    return urlsplit(str(url)).hostname
+
+
+def volume_specs(service):
+    specs = []
+    for volume in service.get('volumes') or []:
+        if isinstance(volume, dict):
+            specs.append(f"{volume.get('source')}:{volume.get('target')}")
+        else:
+            specs.append(':'.join(str(volume).split(':')[:2]))
+    return specs
+
+
+def main(argv):
+    config = json.load(open(argv[1], encoding='utf-8'))
+    dockerfiles = {
+        'api': Path(argv[2]) if len(argv) > 2 else REPO / 'apps/api/Dockerfile',
+        'web': Path(argv[3]) if len(argv) > 3 else REPO / 'apps/web/Dockerfile',
+    }
+    services = config['services']
+    expected_networks = {
+        'db': {'backend'},
+        'storage-init': set(),
+        'migrate': {'backend'},
+        'api': {'backend'},
+        'web': {'backend'},
+    }
+
+    # Networks and ports.
+    check(set(config.get('networks', {})) == {'backend'}, 'Only the internal backend network belongs in source Compose')
+    check(all(network.get('internal') for network in config.get('networks', {}).values()), 'Backend network must be internal')
+    if not check(set(services) == set(expected_networks), f'Unexpected services: {sorted(services)}'):
+        return
+    for name, service in services.items():
+        check(not service.get('ports'), f'{name} publishes a host port')
+        check(set(service.get('networks') or {}) == expected_networks[name], f'{name} has an unexpected network')
+
+    # Images: the app images and PostgreSQL by digest.
+    for name in ('storage-init', 'migrate', 'api'):
+        check(services[name]['image'].startswith('ghcr.io/example/api@sha256:'), f'{name} must run the pinned API digest')
+    check(services['web']['image'].startswith('ghcr.io/example/web@sha256:'), 'web must run the pinned web digest')
+    check(bool(DB_IMAGE.match(services['db']['image'])),
+          'db must run public.ecr.aws/docker/library/postgres:17.x pinned by digest (tag@sha256:<64 hex>)')
+
+    # Users: the app services run as a normal user, set in Compose or in the image; only storage-init runs as root.
+    image_users = {name: final_stage_user(path) for name, path in dockerfiles.items()}
+    for name, image in (('migrate', 'api'), ('api', 'api'), ('web', 'web')):
+        user = services[name].get('user')
+        if user is not None:
+            check(not is_root(user), f'{name} must not run as root (user: {user})')
+        else:
+            check(image_users[image] is not None and not is_root(image_users[image]),
+                  f'{name} has no Compose user, and {dockerfiles[image]} does not end with a non-root USER')
+    init = services['storage-init']
+    check(is_root(init.get('user', '')), 'storage-init must run as root to re-own the storage volume')
+    check(init.get('network_mode') == 'none', 'storage-init must have no network')
+    check(init.get('restart') == 'no', 'storage-init runs once per deploy (restart: "no")')
+    check(f'poii_storage:{STORAGE}' in volume_specs(init), f'storage-init must mount poii_storage at {STORAGE}')
+    entrypoint = ' '.join(init.get('entrypoint') or [])
+    check(entrypoint.startswith(f'find {STORAGE} ') and f'chown -h {APP_UID}:{APP_UID}' in entrypoint and not init.get('command'),
+          f'storage-init must only re-own {STORAGE} to {APP_UID}:{APP_UID}')
+    check(set(init.get('cap_drop') or []) == {'ALL'} and set(init.get('cap_add') or []) <= {'CHOWN', 'DAC_OVERRIDE'},
+          'storage-init keeps only the CHOWN and DAC_OVERRIDE capabilities')
+    check(f'poii_storage:{STORAGE}' in volume_specs(services['api']), f'api must mount poii_storage at {STORAGE}')
+    check(str(services['api']['environment'].get('POII_STORAGE_LOCAL_DIR')) == STORAGE, f'api must store originals in {STORAGE}')
+    depends = services['api'].get('depends_on') or {}
+    for job in ('storage-init', 'migrate'):
+        check((depends.get(job) or {}).get('condition') == 'service_completed_successfully',
+              f'api must wait for {job} to complete successfully')
+
+    # Limits: every service has a memory and a CPU limit; PostgreSQL gets more shared memory than the 64 MB default.
+    for name, service in services.items():
+        check(int(service.get('mem_limit') or 0) > 0, f'{name} has no memory limit (mem_limit)')
+        check(float(service.get('cpus') or 0) > 0, f'{name} has no CPU limit (cpus)')
+    check(int(services['db'].get('shm_size') or 0) > 64 * 1024 * 1024, 'db needs shm_size above the 64 MB default')
+
+    # Names: unique aliases on the private network; internal URLs use them, never the plain service names.
+    for name, alias in ALIASES.items():
+        networks = services[name].get('networks') or {}
+        check(alias in ((networks.get('backend') or {}).get('aliases') or []), f'{name} must have the alias {alias} on backend')
+    for name in ('migrate', 'api'):
+        check(host_of(services[name]['environment']['DATABASE_URL']) == ALIASES['db'], f'{name} DATABASE_URL must use {ALIASES["db"]}')
+    check(host_of(services['api']['environment']['POII_API_BASE_URL']) == ALIASES['api'], f'POII_API_BASE_URL must use {ALIASES["api"]}')
+    check(host_of(services['web']['environment']['API_INTERNAL_URL']) == ALIASES['api'], f'API_INTERNAL_URL must use {ALIASES["api"]}')
+
+    # Web and AI defaults.
+    web_env = services['web']['environment']
+    check(web_env['HOSTNAME'] == '0.0.0.0', 'Web must bind every container interface')
+    check(str(web_env['PORT']) == '3000', 'Web must listen on the routed container port')
+    check(str(services['api']['environment']['POII_AI_ENABLED']).lower() == 'false',
+          'AI stays off until providers and caps are configured per environment')
+
+
+if __name__ == '__main__':
+    try:
+        main(sys.argv)
+    except (KeyError, TypeError, ValueError, AttributeError, OSError) as error:
+        errors.append(f'Malformed configuration: {type(error).__name__}: {error}')
+    if errors:
+        for message in errors:
+            print(f'Compose check failed: {message}', file=sys.stderr)
+        sys.exit(1)
+    print('Compose: internal network only, no host ports, digest-pinned images (PostgreSQL too), app containers as a '
+          'normal user, memory and CPU limits on every service, unique internal names, AI off by default')
