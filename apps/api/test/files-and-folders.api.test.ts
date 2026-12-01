@@ -217,7 +217,7 @@ describe('files and folders (integration, fresh database)', { skip: skipIntegrat
     const top = await newSource(`Top ${tag}`);
     const inside = await newSource(`Inside ${tag}`);
     const deeper = await newSource(`Deeper ${tag}`, undefined, false);
-    const loose = await newSource(`Loose ${tag}`);
+    await newSource(`Loose ${tag}`); // in no project: the "unfiled" view finds it
     await file({ sourceIds: [top.id], projectId: p.id });
     await file({ sourceIds: [inside.id], folderId: f.id });
     await file({ sourceIds: [deeper.id], folderId: sub.id });
