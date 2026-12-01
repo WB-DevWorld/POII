@@ -1,0 +1,78 @@
+.story {
+  max-width: 70ch;
+  margin: 1rem 0 2rem;
+  padding: 1rem 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+.heading {
+  margin-top: 0;
+  font-size: 1.25rem;
+}
+
+.sub {
+  font-size: 1rem;
+  margin: 1.25rem 0 0.5rem;
+}
+
+.now {
+  margin: 0;
+}
+
+.quotes,
+.plain {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.plain li {
+  padding: 0.25rem 0;
+  overflow-wrap: anywhere;
+}
+
+.quote {
+  margin: 0 0 0.25rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--accent);
+  font-family: Charter, 'Bitstream Charter', 'Sitka Text', Cambria, Georgia, serif;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  color: var(--muted);
+  font-size: 0.875rem;
+  margin: 0 0 0.75rem;
+}
+
+.meta a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+.timeline {
+  list-style: none;
+  padding: 0 0 0 1rem;
+  margin: 0;
+  border-left: 2px solid var(--line);
+}
+
+.timeline li {
+  display: flex;
+  flex-direction: column;
+  padding: 0.25rem 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.when {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.note {
+  color: var(--muted);
+}

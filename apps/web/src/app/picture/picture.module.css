@@ -1,0 +1,72 @@
+/* The current picture: a readable brief, one column of sections at a reading width. */
+.picture {
+  max-width: 70ch;
+}
+
+.lede {
+  color: var(--muted);
+  font-size: 1.0625rem;
+}
+
+.part {
+  margin: 1.75rem 0;
+}
+
+.part h2 {
+  font-size: 1.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.items {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.items li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.items li:last-child {
+  border-bottom: 0;
+}
+
+.title {
+  overflow-wrap: anywhere;
+  min-height: 2.75rem;
+  display: inline-flex;
+  align-items: center;
+}
+
+.meta {
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.back {
+  font-size: 0.9375rem;
+  min-height: 2.75rem;
+  display: inline-flex;
+  align-items: center;
+}
+
+.empty {
+  color: var(--muted);
+}
+
+.since {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.since input {
+  min-height: 2.75rem;
+}

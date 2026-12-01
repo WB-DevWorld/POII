@@ -18,6 +18,7 @@ import { apiJson, toProblem, type Problem } from '@/lib/api';
 import { API_LONG_TIMEOUT_MS } from '@/lib/timeouts';
 import { isoFromInput, parseConflictLines, type TimeConflictValue } from '@/lib/format';
 import { guessMediaType, looksBinary } from '@/lib/upload';
+import { SAMPLE_CONVERSATION, SAMPLE_DECISION, SAMPLE_TITLE, sampleSpan } from '@/lib/sample';
 
 class InputProblem extends Error {
   constructor(message: string) {
@@ -172,6 +173,36 @@ export async function createSourceAction(_state: ActionState, fd: FormData): Pro
   }
   const notice = source.neverSendTightened ? 'deduplicated-never-send' : source.deduplicated ? 'deduplicated' : 'created';
   redirect(`/sources/${source.id}?notice=${notice}`);
+}
+
+/**
+ * ADR-0015 §3, the Start screen of an empty workspace: bring in the made-up sample conversation (lib/sample.ts)
+ * with one suggestion already marked, and open it for reading. Bringing it in again changes nothing.
+ */
+export async function createSampleAction(_state: ActionState, _fd: FormData): Promise<ActionState> {
+  let sourceId: string;
+  try {
+    const source = await apiJson<SourceView>('/v1/sources', {
+      method: 'POST',
+      body: { title: SAMPLE_TITLE, kind: 'paste', content: SAMPLE_CONVERSATION, mediaType: 'text/markdown', origin: { sample: true } },
+    });
+    sourceId = source.id;
+    if (!source.deduplicated) {
+      await apiJson<RecordDetail>('/v1/records', {
+        method: 'POST',
+        body: {
+          kind: 'decision',
+          title: 'Run the nightly backup at 02:30 UTC',
+          statementMode: 'quoted',
+          statedRole: 'unknown',
+          evidence: [{ sourceId: source.id, ...sampleSpan(SAMPLE_DECISION) }],
+        },
+      });
+    }
+  } catch (error) {
+    return failure(error);
+  }
+  redirect(`/sources/${sourceId}/read?notice=sample`);
 }
 
 export async function addRevisionAction(_state: ActionState, fd: FormData): Promise<ActionState> {

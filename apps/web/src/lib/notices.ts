@@ -13,6 +13,8 @@ const notices: Record<string, string> = {
   'confirmed-replacing':
     'Confirmed, replacing the earlier decision you chose. Your name, the time and your reason were recorded; the earlier decision is kept for history and no longer counts as current.',
   marked: 'Saved for review and marked in the text. Nobody has confirmed it yet.',
+  sample:
+    'This is a made-up sample conversation. One suggestion is already marked: open its label and confirm it. Then select the open question at the end and mark it yourself.',
   rejected: 'Rejected. The reason was recorded and the record is kept for history.',
   status: 'Stage updated.',
   'evidence-added': 'Passage added as evidence. The change is in the record’s history.',

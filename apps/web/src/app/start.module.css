@@ -1,0 +1,90 @@
+/* Start (ADR-0015 §3): three ways in. One column on phones; two or three as the room allows. */
+.start {
+  max-width: 72rem;
+}
+
+.lede {
+  font-size: 1.0625rem;
+  max-width: 70ch;
+  color: var(--muted);
+}
+
+.ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+
+.way {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem;
+  min-width: 0;
+}
+
+.way h2 {
+  margin-top: 0;
+  font-size: 1.25rem;
+}
+
+.links,
+.recent,
+.decided {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1rem;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.links a,
+.recent a,
+.decided a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+.recent li,
+.decided li {
+  border-bottom: 1px solid var(--line);
+  padding: 0.25rem 0;
+}
+
+.recent li:last-child,
+.decided li:last-child {
+  border-bottom: 0;
+}
+
+.recentTitle {
+  overflow-wrap: anywhere;
+}
+
+.recentMeta {
+  display: block;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.steps {
+  padding-left: 1.25rem;
+}
+
+.steps li {
+  margin-bottom: 0.35rem;
+}
+
+.hint {
+  color: var(--muted);
+}
+
+.status {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
