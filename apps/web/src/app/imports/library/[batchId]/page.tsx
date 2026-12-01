@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import type { ImportBatchView, ImportItemList, JobView } from '@poii/contracts';
+import type { ImportBatchView, ImportItemList, JobView, ProjectView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { JobWatcher } from '@/components/JobWatcher';
 import { ProblemNotice } from '@/components/ProblemNotice';
@@ -7,7 +7,8 @@ import { apiTry } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { codeTitle, importDecisionTerms, importItemStatusTerms, importOutcomeTerms, importStateTerms, labelOf } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
-import { decideAction, importAction } from '../actions';
+import { filesHref } from '@/lib/files';
+import { acceptProjectsAction, decideAction, importAction } from '../actions';
 import s from '../library.module.css';
 
 export const metadata: Metadata = { title: 'Import library' };
@@ -17,6 +18,8 @@ const FILTERS = ['q', 'project', 'from', 'to', 'decision', 'state', 'kind', 'imp
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Params = Promise<{ batchId: string }>;
+
+const PROVIDER: Record<string, string> = { chatgpt: 'ChatGPT', claude: 'Claude' };
 
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : 'date unknown');
 const chars = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} M characters` : n >= 1000 ? `${Math.round(n / 1000)} k characters` : `${n} characters`);
@@ -47,6 +50,9 @@ export default async function BatchPage({ params, searchParams }: { params: Para
   }
   const b = batch.data;
   const here = `/imports/library/${b.id}`;
+  // Projects to offer as a destination, only when an export project waits to be accepted.
+  const waiting = b.projects.filter(p => !p.poiiProject);
+  const poiiProjects = waiting.length ? await apiTry<ProjectView[]>('/v1/projects') : null;
   const link = (extra: Record<string, string | number | undefined>) => {
     const q = new URLSearchParams(filter);
     for (const [k, v] of Object.entries(extra)) if (v !== undefined && v !== '') q.set(k, String(v));
@@ -74,6 +80,13 @@ export default async function BatchPage({ params, searchParams }: { params: Para
 
       {first(sp.changed) ? <p className="notice ok" role="status">Marked {first(sp.changed)} {first(sp.changed) === '1' ? 'item' : 'items'}.</p> : null}
       {first(sp.reviewed) === 'all' ? <p className="notice ok" role="status">You reviewed every imported item of this batch.</p> : null}
+      {first(sp.accepted) ? (
+        <p className="notice ok" role="status" data-testid="projects-accepted">
+          {first(sp.accepted) === '1' ? 'The export project is' : `${first(sp.accepted)} export projects are`} now in Files and folders
+          {Number(first(sp.made) ?? 0) ? ` (${first(sp.made)} new)` : ''}. {first(sp.filed) ?? '0'} {first(sp.filed) === '1' ? 'source was' : 'sources were'} filed
+          there by rule; more from the same projects will follow when they are imported.
+        </p>
+      ) : null}
       {importJob?.ok ? (
         importJob.data.status === 'succeeded' ? (
           <p className="notice ok" role="status" data-testid="import-result">
@@ -162,6 +175,60 @@ export default async function BatchPage({ params, searchParams }: { params: Para
               </p>
             ) : null}
           </div>
+
+          {b.projects.length ? (
+            <div className={s.panel} id="export-projects" data-testid="export-projects">
+              <h2>Projects in this export</h2>
+              <p className="hint">
+                ChatGPT and Claude keep conversations in projects. Each can become a project in Files and folders: its conversations are
+                filed there by a rule, now and whenever more of them are imported. Undoing the rule (on the Rules page) takes them out again;
+                the sources themselves never change.
+              </p>
+              <ActionForm action={acceptProjectsAction} aria-label="Bring export projects into Files and folders" testId="accept-projects-form">
+                <input type="hidden" name="batchId" value={b.id} />
+                <ul className={s.exportProjects}>
+                  {b.projects.map(p => (
+                    <li key={`${p.provider}:${p.id}`} data-testid="export-project" data-export-project={p.id}>
+                      {p.poiiProject ? (
+                        <p>
+                          <strong>{p.name ?? `${PROVIDER[p.provider] ?? p.provider} project ${p.id}`}</strong>
+                          <span className={s.meta}>
+                            {' '}
+                            · {PROVIDER[p.provider] ?? p.provider} · {p.itemCount} {p.itemCount === 1 ? 'item' : 'items'}
+                          </span>
+                          <br />
+                          In Files and folders as <a href={filesHref({ project: p.poiiProject.id })}>{p.poiiProject.name}</a>
+                        </p>
+                      ) : (
+                        <>
+                          <label>
+                            <input type="checkbox" name="accept" value={p.id} />{' '}
+                            <strong>{p.name ?? `${PROVIDER[p.provider] ?? p.provider} project ${p.id}`}</strong>
+                            <span className={s.meta}>
+                              {' '}
+                              · {PROVIDER[p.provider] ?? p.provider} · {p.itemCount} {p.itemCount === 1 ? 'item' : 'items'}
+                            </span>
+                          </label>
+                          <label className={s.into}>
+                            Into
+                            <select name={`into:${p.id}`} defaultValue="">
+                              <option value="">a project of the same name (new if there is none)</option>
+                              {(poiiProjects?.ok ? poiiProjects.data : []).map(project => (
+                                <option key={project.id} value={project.id}>
+                                  {project.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {waiting.length ? <SubmitButton>Bring the ticked projects into Files and folders</SubmitButton> : null}
+              </ActionForm>
+            </div>
+          ) : null}
 
           <form method="get" action={here} className={`${s.panel} ${s.filters}`} aria-label="Filter the items">
             <label>
