@@ -19,7 +19,7 @@ export async function findRecord(exec: Exec, workspaceId: string, id: string, lo
   return row;
 }
 
-async function actorNames(exec: Exec, ids: Array<string | null>): Promise<Map<string, string>> {
+export async function actorNames(exec: Exec, ids: Array<string | null>): Promise<Map<string, string>> {
   const unique = [...new Set(ids.filter((id): id is string => !!id))];
   if (!unique.length) return new Map();
   const rows = await exec.select({ id: actor.id, displayName: actor.displayName }).from(actor).where(inArray(actor.id, unique));

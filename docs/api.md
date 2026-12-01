@@ -34,6 +34,7 @@ Mutating requests may send `Idempotency-Key: <opaque>`; a retry with the same ke
 | DELETE | `/v1/sources/:id` | `DeleteSourceRequest` → 204 | Hard delete: content and search entries go; a `source_tombstone` stays; evidence rows keep `originalSourceId` and become `available: false`. |
 | GET | `/v1/sources/:id/records` | → `RecordSummary[]` | Records citing this source. |
 | GET | `/v1/sources/:id/arrivals` | → `SourceArrivalView[]` | Every arrival of content for this source, oldest first (ADR-0015 §6): `created`, `same_origin` (origin key matched), `same_content` (identical text) or `revision_added`, with who, when, kind, the title and file name it came with, its never-send request and whether it tightened the source. `POST /v1/sources/:id/revisions` is recorded too. Arrivals go with the source when it is deleted; backups carry them (`sourceArrivals`). Arrivals of sources that existed before migration 0006 are reconstructed once, marked `backfilled: true`. |
+| GET | `/v1/sources/:id/reading?revisionId=` | → `ReadingView` | ADR-0015 §3. One revision (the current one unless `revisionId` names another) laid out for reading, with the source (`SourceView`), the revision and its text, and `layout`: `kind` `conversation` or `document`, `format` `conversation_import`, `claude_code_hook` or `plain`, and `blocks` (`message` with index, role, speaker and time; `heading`; `paragraph`; `note`). Every block lists the `[start, end)` slices of the raw text a reader shows, one per line or paragraph; the text itself is never changed or rendered as HTML. A conversation layout is used only when its headers number the messages 1, 2, 3 … without a gap. `marks`: every record quoting this revision, with `startChar`, `endChar`, `anchorResult` (`exact`, `moved`, or `lost` when not found again in a newer revision) and its `RecordSummary`, ordered by position. `elsewhere`: records quoting this source in another revision. In AI context a never-send source is `409 ai_not_allowed`, and records that may not go to AI are left out and counted in `X-POII-Withheld`. |
 
 ## Records
 
@@ -56,6 +57,7 @@ Mutating requests may send `Idempotency-Key: <opaque>`; a retry with the same ke
 | Method | Path | Response | Notes |
 | --- | --- | --- | --- |
 | GET | `/v1/decisions/current` | `CurrentDecision[]` | Confirmed decisions with no confirmed successor. Derived on every call; nothing stores "current". `staleness.label` is `observed` when observed within 30 days, `stale` when older, `unknown` when never observed. |
+| GET | `/v1/changes?since=&limit=` | `ChangeView[]` | ADR-0015 §3, "what changed since": every record version from `since` (ISO time, required) on, newest first (`limit` 1–200, default 100), with the kind of change, its time, who made it, its note and the record as it is now. In AI context records that may not go to AI are left out. |
 | GET | `/v1/search?q=` | `SearchResponse` | PostgreSQL `websearch_to_tsquery` over source revisions (current only) and records; `ts_headline` snippets; for sources the first matching span's offsets. Deleted sources never appear. |
 
 ## Exports and backup

@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import {
   AddRevisionRequest, CreateSourceRequest, DeleteSourceRequest, ListSourcesQuery, UpdateSourceRequest,
-  type RecordSummary, type RevisionMeta, type RevisionView, type SourceArrivalView, type SourceDetail, type SourceView,
+  ReadingQuery, type ReadingView, type RecordSummary, type RevisionMeta, type RevisionView, type SourceArrivalView, type SourceDetail, type SourceView,
   AI_CONTEXT_HEADER, SourceSpanQuery, WITHHELD_HEADER, type SourceSpanView, type WithheldRecord, // #18
 } from '@poii/contracts';
 import { aiContextRequested } from '../../ai/disclosure.js';
@@ -41,6 +41,23 @@ export class SourcesController {
   get(@Ctx() ctx: RequestContext, @Param('id') id: string, @Headers(AI_CONTEXT_HEADER) aiContext?: string): Promise<SourceDetail> {
     requireCapability(ctx.actor, 'read');
     return this.sources.get(ctx, parseId(id), aiContextRequested(aiContext));
+  }
+
+  /**
+   * ADR-0015 §3: a revision laid out for reading, with every quoted passage marked in place. `?revisionId=` picks an
+   * older revision; the current one by default. #18: in AI context, records that may not go to AI are left out and
+   * counted in the X-POII-Withheld response header.
+   */
+  @Get(':id/reading')
+  async reading(
+    @Ctx() ctx: RequestContext, @Param('id') id: string, @Query() query: unknown, @Headers(AI_CONTEXT_HEADER) aiContext: string | undefined,
+    @Res({ passthrough: true }) res: PoiiResponse,
+  ): Promise<ReadingView> {
+    requireCapability(ctx.actor, 'read');
+    const ai = aiContextRequested(aiContext);
+    const { view, withheld } = await this.sources.reading(ctx, parseId(id), parse(ReadingQuery, query), ai);
+    if (ai) res.setHeader(WITHHELD_HEADER, String(withheld));
+    return view;
   }
 
   @Get(':id/revisions/:revisionId')
