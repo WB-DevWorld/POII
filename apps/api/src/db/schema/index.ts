@@ -258,6 +258,7 @@ export * from './ai.js'; // #13 AI
 // #16 ops
 export * from './ops.js';
 export * from './work.js'; // ADR-0017 jobs and uploads
+export * from './library.js'; // ADR-0015 §4 import library
 
 // #14 auth and tokens
 export * from './identity.js';

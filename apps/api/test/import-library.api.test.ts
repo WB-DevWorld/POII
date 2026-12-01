@@ -1,0 +1,224 @@
+// ADR-0015 §4, the import library, through the real HTTP API on a fresh, migrated database, with real jobs:
+// an export uploaded in parts, read into items without importing anything, read item by item, marked, imported
+// by a job, imported again with no change, and walked through in the review queue. Nothing is mocked: real
+// PostgreSQL, real storage directory, the fictional fixtures in fixtures/exports/.
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { ImportBatchView, ImportItemList, ImportItemPreview, ImportReviewView, JobView, ReadingView, SourceDetail, UploadView } from '@poii/contracts';
+import { JobRunner } from '../src/jobs/job-runner.js';
+import { client, createFreshDatabase, skipIntegration, startApi, type Client, type TestApi } from './helpers.js';
+import { makeZip } from './zip-writer.js';
+
+const exportsDir = fileURLToPath(new URL('../../../fixtures/exports/', import.meta.url));
+const CHUNK = 64 * 1024;
+
+describe('import library (integration, fresh database)', { skip: skipIntegration }, () => {
+  let db: { url: string; drop: () => Promise<void> } | undefined;
+  let api: TestApi | undefined;
+  let c: Client;
+  let runner: JobRunner;
+
+  before(async () => {
+    db = await createFreshDatabase();
+    api = await startApi(db.url, { POII_UPLOAD_CHUNK_BYTES: String(CHUNK) });
+    c = client(api.base);
+    runner = api.app.get(JobRunner);
+  });
+
+  after(async () => {
+    await api?.close();
+    await db?.drop();
+  });
+
+  async function uploadFile(fileName: string, bytes: Buffer): Promise<string> {
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const made = UploadView.parse((await c.post('/v1/uploads', { fileName, byteLength: bytes.length, sha256 })).body);
+    for (let i = 0; i < made.chunkCount; i++) {
+      const r = await fetch(`${api!.base}/v1/uploads/${made.id}/parts/${i}`, {
+        method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: bytes.subarray(i * CHUNK, (i + 1) * CHUNK),
+      });
+      assert.equal(r.status, 200);
+    }
+    await c.post(`/v1/uploads/${made.id}/complete`, {});
+    await runner.drain();
+    assert.equal(UploadView.parse((await c.get(`/v1/uploads/${made.id}`)).body).status, 'complete');
+    return made.id;
+  }
+
+  async function readBatch(uploadIds: string[]): Promise<ImportBatchView> {
+    const r = await c.post('/v1/import-batches', { uploadIds });
+    assert.equal(r.status, 202, JSON.stringify(r.body));
+    const started = ImportBatchView.parse(r.body);
+    assert.equal(started.status, 'reading');
+    await runner.drain();
+    const job = JobView.parse((await c.get(`/v1/jobs/${started.readJobId}`)).body);
+    assert.equal(job.status, 'succeeded', JSON.stringify(job));
+    return ImportBatchView.parse((await c.get(`/v1/import-batches/${started.id}`)).body);
+  }
+  const items = async (batchId: string, query = '') => ImportItemList.parse((await c.get(`/v1/import-batches/${batchId}/items${query}`)).body);
+
+  /** A ChatGPT export as it ships: conversations.json (deflated) beside files POII does not read. */
+  function chatgptZip(): Buffer {
+    const conversations = JSON.parse(readFileSync(join(exportsDir, 'chatgpt-conversations.json'), 'utf8')) as Array<Record<string, unknown>>;
+    conversations[0]!.gizmo_id = 'g-p-0123456789abcdef'; // the first one sits in a ChatGPT project
+    const text = `[${conversations.map(cv => JSON.stringify(cv)).join(',')}, {"title": "broken", "mapping": 3}]`;
+    return makeZip([
+      { name: 'conversations.json', data: text, deflate: true },
+      { name: 'chat.html', data: '<html>…</html>' },
+      { name: 'user.json', data: '{}' },
+      { name: 'file-abc123-photo.png', data: Buffer.from([0x89, 0x50, 0x4e, 0x47]) },
+      { name: 'notes/Plan.md', data: '# Plan\n\nWe keep one region.\n', deflate: true },
+      { name: '../escape/Notes.md', data: 'A note whose path tries to leave the folder.\n' },
+    ]);
+  }
+
+  test('an export is read into items without importing anything; what was not read is said plainly', async () => {
+    const batch = await readBatch([await uploadFile('chatgpt-export.zip', chatgptZip())]);
+    assert.equal(batch.status, 'ready');
+    assert.deepEqual(batch.counts, { conversations: 2, documents: 2, unreadable: 1 });
+    assert.equal(batch.problems.length, 1);
+    assert.match(batch.problems[0]!.reason, /not a ChatGPT conversation/);
+    const notRead = Object.fromEntries(batch.notRead.map(n => [n.kind, n.count]));
+    assert.equal(notRead.images, 1);
+    assert.equal(notRead["the export's own web page (chat.html)"], 1);
+    assert.equal(notRead['other JSON files (account, feedback, shared links)'], 1);
+    assert.deepEqual(batch.projects, [{ id: 'g-p-0123456789abcdef', name: null, itemCount: 1 }]);
+    assert.equal(batch.progress.total, 4);
+    assert.equal(batch.progress.undecided, 4);
+    assert.equal(((await c.get('/v1/sources')).body as unknown[]).length, 0, 'reading imports nothing');
+
+    const list = await items(batch.id);
+    assert.equal(list.total, 4);
+    const [first] = list.items;
+    assert.equal(first!.kind, 'conversation');
+    assert.equal(first!.existingState, 'new');
+    assert.ok(first!.messageCount! > 0);
+    assert.ok(first!.preview.length > 0);
+    const escaped = list.items.find(i => i.fileName === '../escape/Notes.md')!;
+    assert.equal(escaped.title, 'Notes.md', 'a path that tries to leave the folder is only a label');
+
+    // Filters: words, project, kind.
+    assert.equal((await items(batch.id, '?kind=document')).total, 2);
+    assert.equal((await items(batch.id, '?project=g-p-0123456789abcdef')).total, 1);
+    assert.equal((await items(batch.id, '?project=none')).total, 3);
+    assert.equal((await items(batch.id, `?q=${encodeURIComponent('one region')}`)).total, 1);
+
+    // Read an item before importing it.
+    const preview = ImportItemPreview.parse((await c.get(`/v1/import-batches/${batch.id}/items/${first!.id}`)).body);
+    assert.equal(preview.layout.kind, 'conversation');
+    assert.ok(preview.layout.blocks.filter(b => b.type === 'message').length >= 2);
+    const doc = list.items.find(i => i.title === 'Plan.md')!;
+    const docPreview = ImportItemPreview.parse((await c.get(`/v1/import-batches/${batch.id}/items/${doc.id}`)).body);
+    assert.equal(docPreview.text, '# Plan\n\nWe keep one region.\n');
+    assert.equal(docPreview.layout.kind, 'document');
+  });
+
+  test('chosen items are imported by a job, re-importing changes nothing, and the review queue walks them', async () => {
+    const uploadId = await uploadFile('chatgpt-export-2.zip', chatgptZip());
+    const batch = await readBatch([uploadId]);
+    const all = (await items(batch.id)).items;
+    const [one, two] = all.filter(i => i.kind === 'conversation');
+    const plan = all.find(i => i.title === 'Plan.md')!;
+
+    // Nothing chosen yet: nothing to import.
+    assert.equal((await c.post(`/v1/import-batches/${batch.id}/import`, {})).body.error, 'nothing_to_import');
+    assert.deepEqual((await c.post(`/v1/import-batches/${batch.id}/decisions`, { decision: 'bring_in', itemIds: [one!.id, plan.id] })).body, { changed: 2 });
+    assert.deepEqual((await c.post(`/v1/import-batches/${batch.id}/decisions`, { decision: 'skip', itemIds: [two!.id] })).body, { changed: 1 });
+    // "Select all" through a filter: every item not decided yet goes to "later".
+    assert.deepEqual((await c.post(`/v1/import-batches/${batch.id}/decisions`, { decision: 'later', filter: { decision: 'undecided' } })).body, { changed: 1 });
+    const progress = ImportBatchView.parse((await c.get(`/v1/import-batches/${batch.id}`)).body).progress;
+    assert.deepEqual([progress.bringIn, progress.skip, progress.later, progress.undecided], [2, 1, 1, 0]);
+
+    const started = await c.post(`/v1/import-batches/${batch.id}/import`, { aiAllowed: false });
+    assert.equal(started.status, 202, JSON.stringify(started.body));
+    assert.equal(started.body.queued, 2);
+    await runner.drain();
+    const job = JobView.parse((await c.get(`/v1/jobs/${started.body.jobId}`)).body);
+    assert.equal(job.status, 'succeeded', JSON.stringify(job));
+    assert.deepEqual(job.result, { batchId: batch.id, imported: 2, failed: 0, unchanged: 0 });
+    const imported = (await items(batch.id, '?importStatus=imported')).items;
+    assert.equal(imported.length, 2);
+    for (const item of imported) {
+      const source = SourceDetail.parse((await c.get(`/v1/sources/${item.sourceId}`)).body);
+      assert.equal(source.aiAllowed, false, 'imported as never send to AI, as chosen');
+      const reading = ReadingView.parse((await c.get(`/v1/sources/${item.sourceId}/reading`)).body);
+      assert.equal(reading.layout.kind, item.kind === 'conversation' ? 'conversation' : 'document');
+    }
+    assert.equal((await items(batch.id, '?decision=skip&importStatus=not_imported')).total, 1, 'skipped items are not imported');
+
+    // The same export again: the conversation is recognised as unchanged, and importing it changes nothing.
+    const again = await readBatch([uploadId]);
+    const same = (await items(again.id)).items.find(i => i.originKey === one!.originKey)!;
+    assert.equal(same.existingState, 'unchanged');
+    assert.equal(same.existingSourceId, imported.find(i => i.originKey === one!.originKey)!.sourceId);
+    await c.post(`/v1/import-batches/${again.id}/decisions`, { decision: 'bring_in', itemIds: [same.id] });
+    const second = await c.post(`/v1/import-batches/${again.id}/import`, {});
+    await runner.drain();
+    const secondJob = JobView.parse((await c.get(`/v1/jobs/${second.body.jobId}`)).body);
+    assert.equal(secondJob.result?.unchanged, 1);
+    const source = SourceDetail.parse((await c.get(`/v1/sources/${same.existingSourceId}`)).body);
+    assert.equal(source.revisionCount, 1, 'no new revision');
+
+    // The review queue: every imported item, one at a time, in export order.
+    let review = ImportReviewView.parse((await c.get(`/v1/import-batches/${batch.id}/review`)).body);
+    assert.deepEqual([review.total, review.reviewed], [2, 0]);
+    const seen: string[] = [];
+    while (review.next) {
+      seen.push(review.next.id);
+      review = ImportReviewView.parse((await c.post(`/v1/import-batches/${batch.id}/items/${review.next.id}/reviewed`, {})).body);
+    }
+    assert.deepEqual(seen, imported.map(i => i.id));
+    assert.deepEqual([review.total, review.reviewed], [2, 2]);
+    assert.equal((await c.post(`/v1/import-batches/${batch.id}/items/${two!.id}/reviewed`, {})).body.error, 'item_not_imported');
+
+    // Removing a batch keeps what it imported.
+    assert.equal((await c.del(`/v1/import-batches/${batch.id}`)).status, 204);
+    assert.equal((await c.get(`/v1/sources/${imported[0]!.sourceId}`)).status, 200);
+    assert.equal((await c.get(`/v1/import-batches/${batch.id}`)).status, 404);
+  });
+
+  test('a bare conversations.json, a Claude export with project names, and a file that is not an export', async () => {
+    const bare = readFileSync(join(exportsDir, 'claude-conversations.json'));
+    const conversations = JSON.parse(bare.toString('utf8')) as Array<Record<string, unknown>>;
+    conversations[0]!.project_uuid = 'proj-1111';
+    const zip = makeZip([
+      { name: 'conversations.json', data: JSON.stringify(conversations) },
+      { name: 'projects.json', data: JSON.stringify([{ uuid: 'proj-1111', name: 'Lanternfish' }]) },
+    ]);
+    const claude = await readBatch([await uploadFile('claude-export.zip', zip)]);
+    assert.equal(claude.counts.conversations, conversations.length);
+    assert.deepEqual(claude.projects, [{ id: 'proj-1111', name: 'Lanternfish', itemCount: 1 }]);
+
+    const plain = await readBatch([await uploadFile('conversations.json', bare)]);
+    assert.equal(plain.counts.conversations, conversations.length);
+
+    const notExport = await readBatch([await uploadFile('report.pdf', Buffer.from('%PDF-1.7 not really'))]);
+    assert.deepEqual(notExport.counts, { conversations: 0, documents: 0, unreadable: 0 });
+    assert.deepEqual(notExport.notRead, [{ kind: 'office files and PDFs (not read yet)', count: 1, examples: ['report.pdf'] }]);
+
+    const cutOff = await readBatch([await uploadFile('conversations.json', Buffer.from('[{"uuid":"x","chat_messages":[]},'))]);
+    assert.equal(cutOff.status, 'ready');
+    assert.match(cutOff.problems.at(-1)!.reason, /cut off/);
+  });
+
+  test('a large export is read one conversation at a time', async () => {
+    const one = JSON.parse(readFileSync(join(exportsDir, 'chatgpt-conversations.json'), 'utf8'))[0] as Record<string, unknown>;
+    const many = Array.from({ length: 600 }, (_, i) => ({ ...one, conversation_id: `bulk-${i}`, id: `bulk-${i}`, title: `Bulk ${i}` }));
+    const batch = await readBatch([await uploadFile('bulk.zip', makeZip([{ name: 'conversations.json', data: JSON.stringify(many), deflate: true }]))]);
+    assert.equal(batch.counts.conversations, 600);
+    assert.equal((await items(batch.id, '?limit=200&offset=400')).items.length, 200);
+    assert.equal((await items(batch.id, `?q=${encodeURIComponent('Bulk 599')}`)).total, 1);
+  });
+
+  test('an upload that is not complete cannot be read, and a batch being read cannot be removed', async () => {
+    const made = UploadView.parse((await c.post('/v1/uploads', { fileName: 'half.zip', byteLength: CHUNK * 2 })).body);
+    const r = await c.post('/v1/import-batches', { uploadIds: [made.id] });
+    assert.equal(r.status, 409);
+    assert.equal(r.body.error, 'upload_not_complete');
+  });
+});

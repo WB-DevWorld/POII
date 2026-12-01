@@ -67,23 +67,14 @@ export class ImportsService {
   async preview(ctx: RequestContext, input: PreviewInput): Promise<ConversationPreviewResponse> {
     requireCapability(ctx.actor, 'read');
     const parsed = parseExportOrThrow(input.file);
-    const keys = parsed.conversations.map(c => c.originKey);
-    const existing = await this.existingByOriginKey(ctx.workspace.id, keys);
-    const deleted = await this.deletedOriginKeys(ctx.workspace.id, keys);
+    const states = await this.statesOf(ctx.workspace.id, parsed.conversations);
     return {
       provider: parsed.provider,
       importedFrom: parsed.importedFrom,
       conversationCount: parsed.conversations.length,
       conversations: parsed.conversations.map(conversation => {
         const times = messageTimes(conversation.messages);
-        const found = existing.get(conversation.originKey);
-        let importState: ConversationImportState = 'new';
-        if (found) {
-          const sha = sha256Hex(renderConversation(conversation).content);
-          importState = found.currentSha === sha ? 'unchanged' : found.shas.has(sha) ? 'older' : 'changed';
-        } else if (deleted.has(conversation.originKey)) {
-          importState = 'deleted';
-        }
+        const { state: importState, sourceId } = states.get(conversation.originKey)!;
         return {
           provider: conversation.provider,
           id: conversation.id,
@@ -96,7 +87,7 @@ export class ImportsService {
           skippedMessageCount: conversation.skippedMessageCount,
           otherBranchMessageCount: conversation.otherBranchMessageCount,
           importState,
-          sourceId: found?.sourceId ?? null,
+          sourceId,
         };
       }),
     };
@@ -129,6 +120,59 @@ export class ImportsService {
       assistantActor: { id: assistant.id, displayName: assistant.displayName },
       results,
     };
+  }
+
+  /**
+   * How each conversation relates to this workspace, by origin key and by the rendering an import would store:
+   * new, unchanged, changed, older (an earlier revision) or deleted (the owner deleted it; re-imports skip it).
+   * Used by the preview and by the import library (ADR-0015 §4).
+   */
+  async statesOf(workspaceId: string, conversations: ParsedConversation[]): Promise<Map<string, { state: ConversationImportState; sourceId: string | null }>> {
+    const keys = conversations.map(c => c.originKey);
+    const existing = await this.existingByOriginKey(workspaceId, keys);
+    const deleted = await this.deletedOriginKeys(workspaceId, keys);
+    const out = new Map<string, { state: ConversationImportState; sourceId: string | null }>();
+    for (const conversation of conversations) {
+      const found = existing.get(conversation.originKey);
+      let state: ConversationImportState = 'new';
+      if (found) {
+        const sha = sha256Hex(renderConversation(conversation).content);
+        state = found.currentSha === sha ? 'unchanged' : found.shas.has(sha) ? 'older' : 'changed';
+      } else if (deleted.has(conversation.originKey)) {
+        state = 'deleted';
+      }
+      out.set(conversation.originKey, { state, sourceId: found?.sourceId ?? null });
+    }
+    return out;
+  }
+
+  /**
+   * ADR-0015 §4: imports conversations already read from an export (the import library's job), exactly as
+   * importSelected does for a posted file: same rendering, attribution, revisions and no-ops.
+   */
+  async importParsed(
+    ctx: RequestContext,
+    provider: ConversationProvider,
+    conversations: ParsedConversation[],
+    options: { fileName?: string; aiAllowed: boolean; exportedAt?: string },
+  ): Promise<ConversationImportResult[]> {
+    requireCapability(ctx.actor, 'propose');
+    const parsed: ParsedExport = { provider, importedFrom: IMPORTED_FROM[provider], conversations };
+    const assistant = await this.ensureAssistantActor(ctx, provider);
+    const deleted = await this.deletedOriginKeys(ctx.workspace.id, conversations.map(c => c.originKey));
+    const input = {
+      file: null, conversationIds: conversations.map(c => c.id), aiAllowed: options.aiAllowed,
+      ...(options.fileName ? { fileName: options.fileName } : {}), ...(options.exportedAt ? { exportedAt: options.exportedAt } : {}),
+    } as ImportInput;
+    const results: ConversationImportResult[] = [];
+    for (const conversation of conversations) {
+      results.push(await this.importOne(ctx, parsed, conversation, assistant.id, deleted.has(conversation.originKey), input));
+    }
+    await this.db.orm.transaction(tx => audit(tx, ctx, 'conversations.imported', 'import', null, {
+      provider, fileName: options.fileName ?? null, via: 'import_library',
+      results: results.map(r => ({ originKey: r.originKey, outcome: r.outcome, sourceId: r.sourceId, revisionNo: r.revisionNo })),
+    }));
+    return results;
   }
 
   private async importOne(
