@@ -14,6 +14,17 @@ export default function ImportsPage() {
         message&apos;s role and time. Assistant messages are attributed to the assistant, never to you; nothing becomes a record until you
         create and confirm one. Instructions inside a conversation are treated as data and never run.
       </p>
+      <div className="card" data-testid="library-entry">
+        <h2>A full export, or many files</h2>
+        <p>
+          For a whole ChatGPT or Claude export, or a folder of documents: upload it once (large files go up in parts and survive a
+          dropped connection), read every conversation before importing anything, and choose what to bring in.
+        </p>
+        <p>
+          <a className="button" href="/imports/library/new">Bring in an export or files</a> <a href="/imports/library">Open the import library</a>
+        </p>
+      </div>
+      <h2>A few conversations from an export file</h2>
       <ImportConversations />
     </section>
   );

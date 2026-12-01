@@ -1,0 +1,289 @@
+import type { Metadata } from 'next';
+import type { ImportBatchView, ImportItemList, JobView } from '@poii/contracts';
+import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { JobWatcher } from '@/components/JobWatcher';
+import { ProblemNotice } from '@/components/ProblemNotice';
+import { apiTry } from '@/lib/api';
+import { formatTime } from '@/lib/format';
+import { codeTitle, importDecisionTerms, importItemStatusTerms, importOutcomeTerms, importStateTerms, labelOf } from '@/lib/labels';
+import { first, type SearchParams } from '@/lib/notices';
+import { decideAction, importAction } from '../actions';
+import s from '../library.module.css';
+
+export const metadata: Metadata = { title: 'Import library' };
+
+const PAGE = 50;
+const FILTERS = ['q', 'project', 'from', 'to', 'decision', 'state', 'kind', 'importStatus'] as const;
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type Params = Promise<{ batchId: string }>;
+
+const day = (iso: string | null) => (iso ? iso.slice(0, 10) : 'date unknown');
+const chars = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} M characters` : n >= 1000 ? `${Math.round(n / 1000)} k characters` : `${n} characters`);
+
+export default async function BatchPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
+  const { batchId } = await params;
+  const sp = await searchParams;
+  if (!ID.test(batchId)) return <p className="notice warn">This batch does not exist.</p>;
+  const filter = Object.fromEntries(FILTERS.map(k => [k, (first(sp[k]) ?? '').trim()]).filter(([, v]) => v)) as Record<string, string>;
+  const offset = Math.max(0, Number.parseInt(first(sp.offset) ?? '0', 10) || 0);
+  const query = new URLSearchParams({ ...filter, offset: String(offset), limit: String(PAGE) });
+  const importJobId = first(sp.importJob);
+  const [batch, list, importJob] = await Promise.all([
+    apiTry<ImportBatchView>(`/v1/import-batches/${batchId}`),
+    apiTry<ImportItemList>(`/v1/import-batches/${batchId}/items?${query}`),
+    importJobId && ID.test(importJobId) ? apiTry<JobView>(`/v1/jobs/${importJobId}`) : null,
+  ]);
+  if (!batch.ok) {
+    return (
+      <section className={s.library}>
+        <h1>Import library</h1>
+        <ProblemNotice problem={batch.problem} title="This batch could not be loaded." />
+        <p>
+          <a href="/imports/library">Back to the import library</a>
+        </p>
+      </section>
+    );
+  }
+  const b = batch.data;
+  const here = `/imports/library/${b.id}`;
+  const link = (extra: Record<string, string | number | undefined>) => {
+    const q = new URLSearchParams(filter);
+    for (const [k, v] of Object.entries(extra)) if (v !== undefined && v !== '') q.set(k, String(v));
+    const qs = q.toString();
+    return `${here}${qs ? `?${qs}` : ''}`;
+  };
+  const backHere = link({ offset: offset || undefined });
+  const projectName = (id: string | null) => (id ? b.projects.find(p => p.id === id)?.name ?? id : null);
+
+  return (
+    <section className={s.library} data-testid="batch">
+      <p className="crumbs">
+        <a href="/imports">Import</a> <span aria-hidden="true">›</span> <a href="/imports/library">Import library</a>
+      </p>
+      <h1>{b.uploads.map(u => u.fileName).join(', ')}</h1>
+      <p className={s.meta}>Brought in {formatTime(b.createdAt)}</p>
+
+      {b.status === 'reading' && b.readJobId ? (
+        <div className={s.panel}>
+          <JobWatcher jobId={b.readJobId} label="Reading the export" checkHref={here} />
+          <p className="hint">Nothing is imported while it is read. You can leave this page; reading goes on.</p>
+        </div>
+      ) : null}
+      {b.status === 'failed' ? <p className="notice danger" role="status">This batch could not be read: {b.error}</p> : null}
+
+      {first(sp.changed) ? <p className="notice ok" role="status">Marked {first(sp.changed)} {first(sp.changed) === '1' ? 'item' : 'items'}.</p> : null}
+      {first(sp.reviewed) === 'all' ? <p className="notice ok" role="status">You reviewed every imported item of this batch.</p> : null}
+      {importJob?.ok ? (
+        importJob.data.status === 'succeeded' ? (
+          <p className="notice ok" role="status" data-testid="import-result">
+            Imported {String(importJob.data.result?.imported ?? 0)}
+            {Number(importJob.data.result?.unchanged ?? 0) ? `, of which ${String(importJob.data.result?.unchanged)} were already in POII and changed nothing` : ''}
+            {Number(importJob.data.result?.failed ?? 0) ? `. ${String(importJob.data.result?.failed)} could not be imported; see below` : ''}.
+          </p>
+        ) : importJob.data.status === 'failed' || importJob.data.status === 'cancelled' ? (
+          <p className="notice danger" role="status">The import stopped: {importJob.data.error?.message ?? importJob.data.status}</p>
+        ) : (
+          <div className={s.panel}>
+            <JobWatcher jobId={importJob.data.id} label="Importing" checkHref={backHere} />
+          </div>
+        )
+      ) : null}
+
+      {b.status === 'ready' ? (
+        <>
+          <div className={s.summary} data-testid="batch-summary">
+            <span>
+              <strong>{b.counts.conversations}</strong> conversations
+            </span>
+            <span>
+              <strong>{b.counts.documents}</strong> documents
+            </span>
+            <span>
+              Decided <strong>{b.progress.total - b.progress.undecided}</strong> of {b.progress.total}
+            </span>
+            <span>
+              Imported <strong>{b.progress.imported}</strong>
+            </span>
+            <span>
+              Reviewed <strong>{b.progress.reviewed}</strong> of {b.progress.imported}
+            </span>
+          </div>
+
+          {b.notRead.length || b.problems.length ? (
+            <details className={s.panel} data-testid="not-read">
+              <summary>
+                What was not read ({b.notRead.reduce((n, x) => n + x.count, 0) + b.counts.unreadable})
+              </summary>
+              <ul className={s.notRead}>
+                {b.notRead.map(n => (
+                  <li key={n.kind}>
+                    {n.count} {n.kind}
+                    {n.examples.length ? <span className={s.meta}> (for example {n.examples.join(', ')})</span> : null}
+                  </li>
+                ))}
+                {b.counts.unreadable ? <li>{b.counts.unreadable} conversations that could not be read</li> : null}
+              </ul>
+              {b.problems.length ? (
+                <ul className={s.notRead}>
+                  {b.problems.map(p => (
+                    <li key={p.position} className={s.meta}>
+                      Item {p.position + 1}: {p.reason}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <p className="hint">The uploaded file is kept unchanged, so nothing is lost if POII reads more of it later.</p>
+            </details>
+          ) : null}
+
+          <div className={s.panel}>
+            <h2>Import and review</h2>
+            {b.progress.bringIn > 0 ? (
+              <ActionForm action={importAction} aria-label="Import the chosen items" testId="import-form">
+                <input type="hidden" name="batchId" value={b.id} />
+                <p>
+                  {b.progress.bringIn} {b.progress.bringIn === 1 ? 'item is' : 'items are'} marked “Bring in”. Items already imported are not
+                  imported again.
+                </p>
+                <label>
+                  <input type="checkbox" name="neverSendToAi" /> Never send these to AI
+                </label>
+                <SubmitButton>Import the chosen items</SubmitButton>
+              </ActionForm>
+            ) : (
+              <p className="hint">Mark items “Bring in” below; then import them here.</p>
+            )}
+            {b.progress.imported > 0 ? (
+              <p>
+                <a className="button secondary" href={`${here}/review`} data-testid="start-review">
+                  {b.progress.reviewed ? 'Continue reviewing' : 'Start reviewing'} ({b.progress.reviewed} of {b.progress.imported} reviewed)
+                </a>
+              </p>
+            ) : null}
+          </div>
+
+          <form method="get" action={here} className={`${s.panel} ${s.filters}`} aria-label="Filter the items">
+            <label>
+              Words
+              <input name="q" defaultValue={filter.q ?? ''} maxLength={200} />
+            </label>
+            <label>
+              Project
+              <select name="project" defaultValue={filter.project ?? ''}>
+                <option value="">Any</option>
+                <option value="none">Not in a project</option>
+                {b.projects.map(p => (
+                  <option key={p.id} value={p.id}>
+                    {p.name ?? p.id} ({p.itemCount})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Started from
+              <input type="date" name="from" defaultValue={filter.from ?? ''} />
+            </label>
+            <label>
+              Started until
+              <input type="date" name="to" defaultValue={filter.to ?? ''} />
+            </label>
+            <label>
+              Your choice
+              <select name="decision" defaultValue={filter.decision ?? ''}>
+                <option value="">Any</option>
+                {Object.entries(importDecisionTerms).map(([code, t]) => (
+                  <option key={code} value={code}>{t.label}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Compared with POII
+              <select name="state" defaultValue={filter.state ?? ''}>
+                <option value="">Any</option>
+                {Object.entries(importStateTerms).map(([code, t]) => (
+                  <option key={code} value={code}>{t.label}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Kind
+              <select name="kind" defaultValue={filter.kind ?? ''}>
+                <option value="">Any</option>
+                <option value="conversation">Conversations</option>
+                <option value="document">Documents</option>
+              </select>
+            </label>
+            <button type="submit" className="secondary">Show</button>
+          </form>
+
+          {list.ok ? (
+            <ActionForm action={decideAction} aria-label="Choose what to bring in" testId="decide-form">
+              <input type="hidden" name="batchId" value={b.id} />
+              <input type="hidden" name="back" value={backHere} />
+              {Object.entries(filter).map(([k, v]) => (
+                <input key={k} type="hidden" name={`f_${k}`} value={v} />
+              ))}
+              <p className={s.meta} data-testid="item-count">
+                {list.data.total} {list.data.total === 1 ? 'item matches' : 'items match'}
+                {list.data.total > PAGE ? ` · showing ${offset + 1} to ${Math.min(offset + PAGE, list.data.total)}` : ''}
+              </p>
+              <div className={s.bulk}>
+                <span>Ticked items:</span>
+                <SubmitButton name="do" value="selected:bring_in">Bring in</SubmitButton>
+                <SubmitButton className="secondary" name="do" value="selected:skip">Skip</SubmitButton>
+                <SubmitButton className="secondary" name="do" value="selected:later">Later</SubmitButton>
+              </div>
+              <div className={s.bulk}>
+                <span>All {list.data.total} matching:</span>
+                <SubmitButton className="secondary" name="do" value="all:bring_in">Bring in all</SubmitButton>
+                <SubmitButton className="secondary" name="do" value="all:skip">Skip all</SubmitButton>
+                <SubmitButton className="secondary" name="do" value="all:later">Later for all</SubmitButton>
+              </div>
+              <ul className={s.items} data-testid="items">
+                {list.data.items.map(item => (
+                  <li key={item.id} className={s.item} data-testid="item" data-decision={item.decision}>
+                    <input type="checkbox" name="itemId" value={item.id} aria-label={`Tick ${item.title}`} />
+                    <div>
+                      <a className={s.itemTitle} href={`${here}/items/${item.id}`}>{item.title}</a>
+                      <p className={s.meta}>
+                        {item.kind === 'conversation' ? `${day(item.createdAt)} · ${item.messageCount} messages` : `Document · ${item.fileName}`} ·{' '}
+                        {chars(item.charLength)}
+                        {item.projectId ? ` · project ${projectName(item.projectId)}` : ''}
+                      </p>
+                    </div>
+                    {item.preview ? <p className={s.preview}>{item.preview}</p> : null}
+                    <p className={s.tags}>
+                      <span className="tag" data-code={item.existingState} title={codeTitle(importStateTerms, item.existingState)}>
+                        {labelOf(importStateTerms, item.existingState)}
+                      </span>
+                      <span className="tag" data-code={item.decision} title={codeTitle(importDecisionTerms, item.decision)} data-testid="item-decision">
+                        {labelOf(importDecisionTerms, item.decision)}
+                      </span>
+                      {item.importStatus !== 'not_imported' ? (
+                        <span className="tag" data-code={item.importStatus} title={codeTitle(importItemStatusTerms, item.importStatus)}>
+                          {labelOf(importItemStatusTerms, item.importStatus)}
+                          {item.importOutcome ? `: ${labelOf(importOutcomeTerms, item.importOutcome)}` : ''}
+                        </span>
+                      ) : null}
+                      {item.sourceId ? <a href={`/sources/${item.sourceId}/read`}>Read it in POII</a> : null}
+                      {item.importError ? <span className={s.meta}>{item.importError}</span> : null}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </ActionForm>
+          ) : (
+            <ProblemNotice problem={list.problem} title="The items could not be loaded." />
+          )}
+          {list.ok && list.data.total > PAGE ? (
+            <nav className={s.pager} aria-label="Pages of items">
+              {offset > 0 ? <a href={link({ offset: Math.max(0, offset - PAGE) || undefined })}>Previous {PAGE}</a> : <span />}
+              {offset + PAGE < list.data.total ? <a href={link({ offset: offset + PAGE })}>Next {PAGE}</a> : <span />}
+            </nav>
+          ) : null}
+        </>
+      ) : null}
+    </section>
+  );
+}

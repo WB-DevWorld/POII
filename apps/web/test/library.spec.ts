@@ -1,0 +1,83 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { makeZip } from './zip-writer';
+import { expect, test } from './security-guard';
+
+// The import library (ADR-0015 §4) against the real built API and web app, with its real background jobs: a
+// ZIP shaped like a ChatGPT export is uploaded in parts (the first part fails once and is sent again), read into
+// items, read one by one, chosen, imported as never-send, and walked through in the review queue.
+const runId = Date.now().toString(36);
+
+function exportZip(): Buffer {
+  const conversations = JSON.parse(readFileSync(join(__dirname, '..', '..', '..', 'fixtures', 'exports', 'chatgpt-conversations.json'), 'utf8')) as Array<Record<string, unknown>>;
+  // Fresh ids per run, so earlier runs against the same database do not make them "Already in POII".
+  const fresh = conversations.map((c, i) => ({ ...c, conversation_id: `run-${runId}-${i}`, id: `run-${runId}-${i}`, title: `${String(c.title)} ${runId}` }));
+  return makeZip([
+    { name: 'conversations.json', data: JSON.stringify(fresh), deflate: true },
+    { name: 'chat.html', data: '<html></html>' },
+    { name: `notes/Plan ${runId}.md`, data: `# Plan ${runId}\n\nWe keep one region.\n` },
+  ]);
+}
+
+test('an export is uploaded, read, chosen item by item, imported as never-send and reviewed', async ({ page }) => {
+  test.setTimeout(180_000);
+  // The first try of the first part fails, as a dropped connection would; the uploader sends it again.
+  let failed = false;
+  await page.route('**/api/uploads/*/parts/0', async route => {
+    if (!failed) {
+      failed = true;
+      await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"x","message":"try again"}' });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.goto('/imports');
+  await page.getByTestId('library-entry').getByRole('link', { name: 'Bring in an export or files' }).click();
+  await expect(page).toHaveURL(/\/imports\/library\/new$/);
+  await page.getByLabel('Choose the export, or the files').setInputFiles({ name: `export-${runId}.zip`, mimeType: 'application/zip', buffer: exportZip() });
+  await page.getByTestId('upload-start').click();
+  await expect(page).toHaveURL(/\/imports\/library\/[0-9a-f-]{36}$/, { timeout: 60_000 });
+  expect(failed).toBe(true);
+
+  // Reading happens in the background; the page shows itself again when it is done.
+  await expect(page.getByTestId('batch-summary')).toContainText('2 conversations', { timeout: 60_000 });
+  await expect(page.getByTestId('batch-summary')).toContainText('1 documents');
+  await page.getByTestId('not-read').locator('summary').click();
+  await expect(page.getByTestId('not-read')).toContainText("the export's own web page (chat.html)");
+  const batchUrl = page.url();
+
+  // Read the first item before importing it; bring it in, which moves on to the next one; skip that.
+  await page.getByTestId('item').first().getByRole('link').first().click();
+  await expect(page.getByTestId('item-preview')).toHaveAttribute('data-kind', 'conversation');
+  expect(await page.getByTestId('preview-message').count()).toBeGreaterThanOrEqual(2);
+  await page.getByTestId('decide-one').getByRole('button', { name: /^Bring in/ }).click();
+  await expect(page.getByTestId('library-item').locator('h1')).not.toHaveText(/^$/);
+  await page.getByTestId('decide-one').getByRole('button', { name: /^Skip/ }).click();
+
+  // Back in the list: tick the document and bring it in too.
+  await page.goto(`${batchUrl}?kind=document`);
+  await page.getByTestId('item').first().getByRole('checkbox').check();
+  await page.getByTestId('decide-form').getByRole('button', { name: 'Bring in', exact: true }).click();
+  await expect(page.getByText('Marked 1 item.')).toBeVisible();
+
+  // Import the chosen items, never to be sent to AI.
+  await page.goto(batchUrl);
+  await page.getByTestId('import-form').getByLabel('Never send these to AI').check();
+  await page.getByTestId('import-form').getByRole('button', { name: 'Import the chosen items' }).click();
+  await expect(page.getByTestId('import-result')).toContainText('Imported 2', { timeout: 60_000 });
+  const decisions = await page.getByTestId('item-decision').allInnerTexts();
+  expect(decisions.filter(d => d === 'Bring in')).toHaveLength(2);
+  expect(decisions.filter(d => d === 'Skip')).toHaveLength(1);
+
+  // The review queue opens each imported item in the reading view, one after another.
+  await page.getByTestId('start-review').click();
+  await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\/read\?review=/);
+  await expect(page.getByTestId('review-bar')).toContainText('0 of 2 done');
+  await expect(page.getByTestId('reader-summary')).toContainText('Never sent to AI');
+  await page.getByTestId('review-bar').getByRole('button', { name: 'Done with this one, next conversation' }).click();
+  await expect(page.getByTestId('review-bar')).toContainText('1 of 2 done');
+  await page.getByTestId('review-bar').getByRole('button', { name: 'Done reviewing' }).click();
+  await expect(page).toHaveURL(/reviewed=all/);
+  await expect(page.getByText('You reviewed every imported item of this batch.')).toBeVisible();
+});

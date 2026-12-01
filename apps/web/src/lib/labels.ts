@@ -8,6 +8,10 @@
 // label and keeps the code in `data-code` (and in the tooltip), so a test, a script or a curious reader can
 // still see exactly which code a word stands for. Change a label here and in docs/glossary.md together.
 import type {
+  ConversationImportOutcome,
+  ConversationImportState,
+  ImportDecision,
+  ImportItemStatus,
   ActorKind,
   AnchorResult,
   Authority,
@@ -148,6 +152,41 @@ export const markStateTerms: Record<'candidate' | 'confirmed' | 'replaced' | 're
   rejected: reviewStateTerms.rejected,
 };
 
+/** Import library (ADR-0015 §4): how an item relates to what POII already holds. */
+export const importStateTerms: Vocabulary<ConversationImportState> = {
+  new: { label: 'New', meaning: 'POII does not hold this conversation yet.' },
+  unchanged: { label: 'Already in POII', meaning: 'POII holds exactly this conversation; bringing it in again changes nothing.' },
+  changed: { label: 'Changed since', meaning: 'POII holds an earlier version; bringing it in adds this one as a new version.' },
+  older: { label: 'Older than POII’s copy', meaning: 'POII holds a later version of this conversation; nothing changes.' },
+  deleted: { label: 'Deleted in POII', meaning: 'It was deleted in POII; bringing it in again does not bring it back.' },
+};
+
+/** Import library: what you chose for an item. */
+export const importDecisionTerms: Vocabulary<ImportDecision> = {
+  undecided: { label: 'Not decided', meaning: 'Nobody has chosen what to do with it yet.' },
+  bring_in: { label: 'Bring in', meaning: 'Chosen to be imported as a source.' },
+  skip: { label: 'Skip', meaning: 'Chosen not to be imported. It stays in the library.' },
+  later: { label: 'Later', meaning: 'Set aside to decide later.' },
+};
+
+/** Import library: whether an item was imported. */
+export const importItemStatusTerms: Vocabulary<ImportItemStatus> = {
+  not_imported: { label: 'Not imported', meaning: 'Not imported yet.' },
+  queued: { label: 'Waiting to import', meaning: 'Chosen and waiting for the import to reach it.' },
+  imported: { label: 'Imported', meaning: 'Imported: it is a source in POII now.' },
+  failed: { label: 'Import failed', meaning: 'The import could not bring it in; the reason is shown with it.' },
+};
+
+/** What importing a conversation did. */
+export const importOutcomeTerms: Vocabulary<ConversationImportOutcome> = {
+  created: { label: 'New source', meaning: 'It became a new source.' },
+  revised: { label: 'New version', meaning: 'It was added as a new version of the source POII held.' },
+  unchanged: { label: 'No change', meaning: 'POII already held exactly this; nothing changed.' },
+  older_revision: { label: 'Older copy, no change', meaning: 'POII holds a later version; nothing changed.' },
+  deleted_skipped: { label: 'Skipped: deleted in POII', meaning: 'It was deleted in POII, so it was not brought back.' },
+  duplicate_content: { label: 'Same text already in POII', meaning: 'POII already held the same text in another source; nothing new was stored.' },
+};
+
 /** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */
 export function labelOf(terms: Record<string, Term>, code: string | null | undefined): string {
   if (!code) return '';
@@ -174,6 +213,10 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'History', field: 'changeKind', terms: changeKindTerms },
   { heading: 'Current decisions: last seen', field: 'staleness.label', terms: stalenessTerms },
   { heading: 'Marks in the reading view', field: 'review state, or replaced', terms: markStateTerms },
+  { heading: 'Import library: compared with POII', field: 'existingState', terms: importStateTerms },
+  { heading: 'Import library: your choice', field: 'decision', terms: importDecisionTerms },
+  { heading: 'Import library: imported', field: 'importStatus', terms: importItemStatusTerms },
+  { heading: 'What an import did', field: 'importOutcome', terms: importOutcomeTerms },
   { heading: 'People and programs', field: 'actor kind', terms: actorKindTerms },
   { heading: 'Authority to confirm', field: 'authority', terms: authorityTerms },
   { heading: 'Access tokens', field: 'token status', terms: tokenStatusTerms },
