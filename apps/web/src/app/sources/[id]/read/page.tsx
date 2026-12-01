@@ -12,7 +12,10 @@ import {
   statementModeTerms,
 } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
-import { BLOCKS_PER_PAGE, MAX_PASSAGE, idParam, markStateOf, pageCount, pageOf, pageParam, piecesOf, primaryMark } from '@/lib/reading';
+import {
+  BLOCKS_PER_PAGE, MAX_PASSAGE, blockHasMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, pageCount, pageOf, pageParam,
+  piecesOf, primaryMark, type MarkFilter, type Run,
+} from '@/lib/reading';
 import s from './reading.module.css';
 
 // The reading view (ADR-0015 §3): a source read as a conversation or an article, with every record that quotes
@@ -21,6 +24,10 @@ import s from './reading.module.css';
 //
 // A mark shows its kind by word, shape and colour, and its state by word and by the line under it (solid when
 // confirmed, dashed when awaiting review, grey and struck through when replaced), never by colour alone.
+//
+// After the sketch "Reading a conversation, marks in place": in a conversation, each run of messages without a
+// mark folds into one control that opens without JavaScript, and the counts in the header filter the marks
+// (`?show=`): the list narrows, marks of other kinds go quiet in the text, and no text is ever hidden by a filter.
 
 export const metadata: Metadata = { title: 'Read' };
 
@@ -80,9 +87,13 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const view = reading.data;
   const text = view.revision.contentText;
   const base = `/sources/${encodeURIComponent(view.source.id)}/read`;
-  const href = (q: { mark?: string; page?: number }) => {
+  const show = filterParam(first(sp.show));
+  /** A link within this reading view. The filter carries over unless `show` names another one (null: every mark). */
+  const href = (q: { mark?: string; page?: number; show?: MarkFilter | null }) => {
     const query = new URLSearchParams();
     if (!view.revision.isCurrent) query.set('revision', view.revision.id);
+    const filter = q.show === undefined ? show : q.show;
+    if (filter) query.set('show', filter);
     if (q.mark) query.set('mark', q.mark);
     if (q.page && q.page > 1) query.set('page', String(q.page));
     const qs = query.toString();
@@ -123,6 +134,20 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const newKind = (recordKinds as readonly string[]).includes(first(sp.kind) ?? '') ? (first(sp.kind) as (typeof recordKinds)[number]) : 'decision';
   const messageCount = blocks.filter(b => b.type === 'message').length;
   const waiting = view.marks.filter(m => m.record.reviewState === 'candidate').length;
+  /** The marks the filter keeps: the rail lists only these, and the others go quiet in the text. */
+  const kept = (m: ReadingMark) => !show || matchesFilter(m, show);
+  const listed = view.marks.filter(kept);
+
+  // Folding (conversations only): a message is folded when nothing in it is marked and it does not hold the open
+  // mark or the passage being marked, so whatever the address points at is always in view.
+  const held = [selected && ([selected.startChar, selected.endChar] as const), newSpan && ([newSpan.start, newSpan.end] as const)].filter(
+    (h): h is readonly [number, number] => !!h,
+  );
+  const foldable = (b: ReadingBlock) =>
+    view.layout.kind === 'conversation' &&
+    b.type === 'message' &&
+    !blockHasMark(b, view.marks) &&
+    !held.some(([start, end]) => start < b.end && end > b.start);
 
   /** Marks start where their first piece is drawn; that piece carries the mark's label and anchor. */
   const started = new Set<string>();
@@ -137,8 +162,11 @@ export default async function ReadPage({ params, searchParams }: { params: Param
       // Every mark gets its label on the first piece where it is seen, overlapping marks included.
       const starting = piece.marks.filter(m => !started.has(m)).map(m => byId.get(m)!).filter(Boolean);
       for (const m of starting) started.add(m.evidenceId);
+      // Quiet when the filter keeps none of the marks on this piece; the text itself is always shown.
+      const dimmed = !piece.marks.some(id => kept(byId.get(id)!));
       const classes = [s.mark, s[`kind_${kind}`], s[`state_${state}`]];
       if (piece.marks.length > 1) classes.push(s.overlap);
+      if (dimmed) classes.push(s.dim);
       if (selected && piece.marks.includes(selected.evidenceId)) classes.push(s.selected);
       return (
         <mark
@@ -148,6 +176,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           data-kind={kind}
           data-state={state}
           data-marks={piece.marks.length}
+          data-dimmed={dimmed ? 'true' : undefined}
         >
           {starting.map(m => {
             const mState = markStateOf(m.record);
@@ -155,8 +184,9 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               <a
                 key={m.evidenceId}
                 id={`mark-${m.evidenceId}`}
-                className={`${s.tag} ${s[`kind_${m.record.kind}`]}`}
+                className={`${s.tag} ${s[`kind_${m.record.kind}`]}${kept(m) ? '' : ` ${s.dim}`}`}
                 data-state={mState}
+                data-dimmed={kept(m) ? undefined : 'true'}
                 href={href({ mark: m.evidenceId })}
                 aria-label={`${labelOf(recordKindTerms, m.record.kind)}, ${labelOf(markStateTerms, mState).toLowerCase()}: ${m.record.title}`}
                 data-testid="mark-tag"
@@ -206,9 +236,27 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     }
   }
 
-  const position = selected ? view.marks.indexOf(selected) : -1;
-  const previous = position > 0 ? view.marks[position - 1] : undefined;
-  const next = position >= 0 && position + 1 < view.marks.length ? view.marks[position + 1] : undefined;
+  /** A run of messages without marks, folded into one control. The messages are in the page, with their offsets. */
+  function renderRun(run: Run<ReadingBlock>) {
+    if (!run.fold) return renderBlock(run.block, run.at);
+    return (
+      <details key={`fold${(page - 1) * BLOCKS_PER_PAGE + run.blocks[0]!.at}`} className={s.fold} data-testid="fold">
+        <summary className={s.foldSummary}>
+          <span>
+            <span className={s.foldShow}>Show</span>
+            <span className={s.foldHide}>Hide</span> {run.blocks.length} messages without marks
+          </span>
+        </summary>
+        {run.blocks.map(b => renderBlock(b.block, b.at))}
+      </details>
+    );
+  }
+
+  // Previous and next move through the marks the filter keeps, unless the open mark is one it leaves out.
+  const order = selected && listed.includes(selected) ? listed : view.marks;
+  const position = selected ? order.indexOf(selected) : -1;
+  const previous = position > 0 ? order[position - 1] : undefined;
+  const next = position >= 0 && position + 1 < order.length ? order[position + 1] : undefined;
   const alsoHere = selected
     ? view.marks.filter(m => m !== selected && m.startChar < selected.endChar && m.endChar > selected.startChar)
     : [];
@@ -228,18 +276,28 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           {view.source.aiAllowed ? '' : ' · Never sent to AI'}
         </p>
         {view.marks.length ? (
-          <ul className={s.counts} aria-label="Marks in this version" data-testid="reader-counts">
+          // Each count is a filter: a link, so it works without JavaScript; the one in use is aria-current.
+          <ul className={s.counts} aria-label="Show marks" data-testid="reader-counts">
+            <li className={s.count}>
+              <a href={href({ page, show: null })} aria-current={show ? undefined : 'true'} data-show="all">
+                All marks · {view.marks.length}
+              </a>
+            </li>
             {(['decision', 'requirement', 'fact', 'question'] as const).map(k => {
               const n = view.marks.filter(m => m.record.kind === k).length;
-              return n ? (
+              return n || show === k ? (
                 <li key={k} className={s.count} data-kind={k}>
-                  <span aria-hidden="true">{shapeOf(k)}</span> {recordKindPlurals[k]} · {n}
+                  <a href={href({ page, show: k })} aria-current={show === k ? 'true' : undefined} data-show={k}>
+                    <span aria-hidden="true">{shapeOf(k)}</span> {recordKindPlurals[k]} · {n}
+                  </a>
                 </li>
               ) : null;
             })}
-            {waiting ? (
+            {waiting || show === 'waiting' ? (
               <li className={s.count} data-state="candidate">
-                Awaiting review · {waiting}
+                <a href={href({ page, show: 'waiting' })} aria-current={show === 'waiting' ? 'true' : undefined} data-show="waiting">
+                  Awaiting review · {waiting}
+                </a>
               </li>
             ) : null}
           </ul>
@@ -257,7 +315,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
 
       <div className={s.layout}>
         <article className={s.text} id="reading-text" aria-label="Source text" data-testid="reading-text" data-kind={view.layout.kind}>
-          {shown.length ? shown.map(renderBlock) : <p className="hint">This version has no text to show.</p>}
+          {shown.length ? foldRuns(shown, foldable).map(renderRun) : <p className="hint">This version has no text to show.</p>}
           {pages > 1 ? (
             <nav className={s.pager} aria-label="Pages of this source">
               {page > 1 ? <a href={href({ page: page - 1 })}>Previous page</a> : <span />}
@@ -504,13 +562,23 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             </section>
           ) : null}
 
-          <details className={s.marks} open={!selected}>
+          <details className={s.marks} open={!selected} data-testid="marks">
             <summary>
-              {view.marks.length} marked {view.marks.length === 1 ? 'passage' : 'passages'}
+              {show && view.marks.length
+                ? `${show === 'waiting' ? 'Awaiting review' : recordKindPlurals[show]}: ${listed.length} of ${view.marks.length} marked ${view.marks.length === 1 ? 'passage' : 'passages'}`
+                : `${view.marks.length} marked ${view.marks.length === 1 ? 'passage' : 'passages'}`}
             </summary>
-            {view.marks.length ? (
-              <ol className={s.markList} data-testid="mark-list">
-                {view.marks.map(m => {
+            {show && view.marks.length && !listed.length ? (
+              <p className="hint">
+                {show === 'waiting'
+                  ? 'No marks in this version are awaiting review.'
+                  : `No ${recordKindPlurals[show].toLowerCase()} are marked in this version.`}{' '}
+                <a href={href({ page, show: null })}>Show all marks</a>
+              </p>
+            ) : null}
+            {listed.length ? (
+              <ol className={s.markList} data-testid="mark-list" data-show={show ?? 'all'}>
+                {listed.map(m => {
                   const state = markStateOf(m.record);
                   return (
                     <li key={m.evidenceId} className={s[`kind_${m.record.kind}`]}>
@@ -525,7 +593,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                   );
                 })}
               </ol>
-            ) : (
+            ) : view.marks.length ? null : (
               <p className="hint">Nothing in this version is marked yet.</p>
             )}
           </details>

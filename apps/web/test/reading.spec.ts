@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { APIRequestContext } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from './security-guard';
 
 // The reading view (ADR-0015 §3) against the real built API and web app, AI and peers off. Data is made through
@@ -222,4 +222,210 @@ test('marking from selected text saves a suggestion quoting exactly that passage
   expect(reading.marks).toHaveLength(1);
   expect(content.slice(reading.marks[0].startChar, reading.marks[0].endChar)).toBe(needle);
   expect(reading.marks[0].record.statedRole).toBe('owner');
+});
+
+/** A conversation in the importer's layout ("### Message N · role · speaker · time"), which reads as messages. */
+function conversation(title: string, messages: Array<[role: 'user' | 'assistant', text: string]>): string {
+  const lines = [`# ${title}`, ''];
+  messages.forEach(([role, text], i) => {
+    lines.push(`### Message ${i + 1} · ${role} · ${role === 'user' ? 'Sam' : 'Assistant'} · time unknown`, '', `> ${text}`, '');
+  });
+  return lines.join('\n');
+}
+
+/** Selects `needle` in the reading text as a person would, by a DOM selection inside one `data-o` piece. */
+async function selectText(page: Page, needle: string) {
+  await page.locator('#reading-text').evaluate((root, text) => {
+    for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-o]'))) {
+      const node = el.firstChild;
+      const at = (node?.textContent ?? '').indexOf(text);
+      if (node && at >= 0) {
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + text.length);
+        window.getSelection()!.removeAllRanges();
+        window.getSelection()!.addRange(range);
+        return;
+      }
+    }
+    throw new Error(`not found: ${text}`);
+  }, needle);
+}
+
+/** Six messages: 1 and 5 get marks, so 2 to 4 fold together and 6 stays alone. */
+const foldProbe = (title: string) =>
+  conversation(title, [
+    ['user', `We keep one region for now (${title}).`],
+    ['assistant', 'Noted. One region keeps the costs down.'],
+    ['user', 'Unrelated: lunch is at noon on Fridays.'],
+    ['assistant', 'The weather is fine today.'],
+    ['user', 'Backups run nightly at 02:30.'],
+    ['assistant', 'Understood, nightly it is.'],
+  ]);
+
+test('a conversation folds each run of messages without marks into one control; a folded message opens, and a selection in it still marks', async ({ page, request }) => {
+  const title = `Fold ${runId}`;
+  const content = foldProbe(title);
+  const source = await post(request, '/v1/sources', { title, kind: 'paste', content });
+  await record(request, source.id, content, `We keep one region for now (${title}).`, 'decision');
+  await record(request, source.id, content, 'Backups run nightly at 02:30.', 'fact');
+
+  await page.goto(`/sources/${source.id}/read`);
+  await expect(page.getByTestId('reading-text')).toHaveAttribute('data-kind', 'conversation');
+  // Every message is in the page; messages 2 to 4 are folded together, message 6 alone is not folded.
+  const messages = page.getByTestId('message');
+  await expect(messages).toHaveCount(6);
+  const fold = page.getByTestId('fold');
+  await expect(fold).toHaveCount(1);
+  await expect(fold.getByTestId('message')).toHaveCount(3);
+  const summary = fold.locator('summary');
+  await expect(summary).toHaveText('Show 3 messages without marks', { useInnerText: true });
+  const lunch = messages.filter({ hasText: 'lunch is at noon' });
+  await expect(lunch).toBeHidden();
+  await expect(messages.filter({ hasText: 'Understood, nightly it is.' })).toBeVisible();
+
+  // A quiet control: dashed, as wide as the messages, at least 44 px high.
+  const box = (await summary.boundingBox())!;
+  const messageBox = (await messages.first().boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(Math.abs(box.width - messageBox.width)).toBeLessThanOrEqual(1);
+  expect(await summary.evaluate(el => getComputedStyle(el).borderTopStyle)).toBe('dashed');
+
+  // It opens in place, and then offers to fold them again.
+  await summary.click();
+  await expect(lunch).toBeVisible();
+  await expect(summary).toHaveText('Hide 3 messages without marks', { useInnerText: true });
+
+  // The passage being marked (?select=) is never folded: message 4 holds it, so only messages 2 and 3 fold.
+  const weather = 'The weather is fine today.';
+  const at = content.indexOf(weather);
+  await page.goto(`/sources/${source.id}/read?select=${at}-${at + weather.length}`);
+  await expect(page.getByTestId('new-mark').locator('blockquote')).toHaveText(weather);
+  await expect(page.getByTestId('fold')).toHaveCount(1);
+  await expect(page.getByTestId('fold').locator('summary')).toHaveText('Show 2 messages without marks', { useInnerText: true });
+  await expect(messages.filter({ hasText: weather })).toBeVisible();
+
+  // Select words inside an opened fold: the offsets map back to the raw text, and the mark lands in place.
+  await page.goto(`/sources/${source.id}/read`);
+  await expect(page.getByTestId('loading')).toHaveCount(0);
+  await expect(page.getByTestId('reader')).toBeVisible();
+  await page.getByTestId('fold').locator('summary').click();
+  const needle = 'lunch is at noon on Fridays.';
+  await selectText(page, needle);
+  await page.getByTestId('select-to-mark').getByRole('link', { name: 'Fact' }).click();
+  await expect(page).toHaveURL(/select=\d+-\d+/);
+  await expect(page.getByTestId('new-mark').locator('blockquote')).toHaveText(needle);
+  // Message 3 holds the passage now: messages 2 and 4 are each alone, so nothing is folded.
+  await expect(page.getByTestId('fold')).toHaveCount(0);
+  await page.getByTestId('new-mark').getByRole('button', { name: 'Save for review' }).click();
+  await expect(page).toHaveURL(/notice=marked/);
+  await expect(page.getByTestId('mark-card').locator('blockquote')).toHaveText(needle);
+  await expect(page.getByTestId('fold')).toHaveCount(0);
+
+  const reading = await (await request.get(`${api}/v1/sources/${source.id}/reading`)).json();
+  const saved = reading.marks.filter((m: { startChar: number; endChar: number }) => content.slice(m.startChar, m.endChar) === needle);
+  expect(saved).toHaveLength(1);
+});
+
+test('the counts in the header filter the marks: the list narrows, other marks go quiet in the text, and no text is hidden', async ({ page, request }) => {
+  const content = [
+    `Filter probe ${runId}`,
+    'We keep one region for now. The office is in Graz. We deploy on Thursdays. Who owns the backups?',
+    '',
+  ].join('\n');
+  const source = await post(request, '/v1/sources', { title: `Filter ${runId}`, kind: 'paste', content });
+  const region = await record(request, source.id, content, 'We keep one region for now.', 'decision');
+  await record(request, source.id, content, 'The office is in Graz.', 'fact');
+  const thursdays = await record(request, source.id, content, 'We deploy on Thursdays.', 'decision');
+  await record(request, source.id, content, 'Who owns the backups?', 'question');
+  await post(request, `/v1/records/${region.id}/confirm`, {}, 200);
+
+  await page.goto(`/sources/${source.id}/read`);
+  const counts = page.getByTestId('reader-counts');
+  const filter = (name: string) => counts.getByRole('link', { name, exact: true });
+  await expect(counts.getByRole('link')).toHaveCount(5);
+  for (const name of ['All marks · 4', 'Decisions · 2', 'Facts · 1', 'Open questions · 1', 'Awaiting review · 3']) {
+    await expect(filter(name)).toBeVisible();
+  }
+  await expect(filter('All marks · 4')).toHaveAttribute('aria-current', 'true');
+  await expect(counts.locator('[aria-current]')).toHaveCount(1);
+  await expect(page.locator('[data-dimmed]')).toHaveCount(0);
+
+  // Decisions only: the list narrows; the fact and the question stay in the text, quiet.
+  await filter('Decisions · 2').click();
+  await expect(page).toHaveURL(/\?show=decision$/);
+  await expect(filter('Decisions · 2')).toHaveAttribute('aria-current', 'true');
+  await expect(counts.locator('[aria-current]')).toHaveCount(1);
+  const list = page.getByTestId('mark-list');
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await expect(list).not.toContainText('Graz');
+  await expect(page.getByTestId('marks').locator('summary')).toHaveText('Decisions: 2 of 4 marked passages');
+  await expect(page.getByTestId('mark-tag')).toHaveCount(4);
+  await expect(page.locator('mark[data-kind="fact"]')).toHaveAttribute('data-dimmed', 'true');
+  await expect(page.locator('mark[data-kind="question"]')).toHaveAttribute('data-dimmed', 'true');
+  await expect(page.locator('mark[data-kind="decision"][data-dimmed]')).toHaveCount(0);
+  await expect(page.locator('mark[data-kind="fact"]')).toBeVisible();
+  // No text is hidden: the shown pieces put together are the whole source, line breaks aside.
+  expect((await page.locator('#reading-text [data-o]').allTextContents()).join('')).toBe(content.replace(/\n/g, ''));
+  // The text keeps its own colour; only the tint and the line go quiet.
+  const [factColour, plainColour] = await page.evaluate(() => [
+    getComputedStyle(document.querySelector('mark[data-kind="fact"] > [data-o]')!).color,
+    getComputedStyle(document.querySelector('#reading-text span[data-o]:not(mark span)')!).color,
+  ]);
+  expect(factColour).toBe(plainColour);
+
+  // The filter stays while reading a mark, and Next moves through the decisions only.
+  await list.getByRole('link').first().click();
+  await expect(page).toHaveURL(new RegExp(`\\?show=decision&mark=${region.evidence[0].id}#mark-`));
+  await page.getByTestId('mark-card').getByRole('link', { name: 'Next mark' }).click();
+  await expect(page).toHaveURL(new RegExp(`show=decision&mark=${thursdays.evidence[0].id}`));
+  await expect(page.getByTestId('mark-card').getByRole('heading', { level: 2 })).toContainText('We deploy on Thursdays.');
+  await page.getByTestId('mark-close').click();
+  await expect(page).toHaveURL(/\?show=decision$/);
+
+  // Awaiting review: the confirmed decision goes quiet.
+  await filter('Awaiting review · 3').click();
+  await expect(page).toHaveURL(/\?show=waiting$/);
+  await expect(filter('Awaiting review · 3')).toHaveAttribute('aria-current', 'true');
+  await expect(list.getByRole('listitem')).toHaveCount(3);
+  await expect(page.locator(`mark[data-evidence="${region.evidence[0].id}"]`)).toHaveAttribute('data-dimmed', 'true');
+  await expect(page.locator('mark[data-dimmed]')).toHaveCount(1);
+
+  // All marks again; an unknown filter shows every mark too.
+  await filter('All marks · 4').click();
+  await expect(page).toHaveURL(new RegExp(`/sources/${source.id}/read$`));
+  await expect(list.getByRole('listitem')).toHaveCount(4);
+  await expect(page.locator('[data-dimmed]')).toHaveCount(0);
+  await page.goto(`/sources/${source.id}/read?show=everything`);
+  await expect(filter('All marks · 4')).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByTestId('mark-list').getByRole('listitem')).toHaveCount(4);
+});
+
+test('the fold and the filters need no JavaScript: the server sends a details element with the messages in it, and links', async ({ request }) => {
+  // What a browser without JavaScript is sent. (Its swap of the streamed page for the loading skeleton is a script
+  // of Next's own, so a browser with JavaScript off is not used here.)
+  const title = `Fold plain ${runId}`;
+  const content = foldProbe(title);
+  const source = await post(request, '/v1/sources', { title, kind: 'paste', content });
+  await record(request, source.id, content, `We keep one region for now (${title}).`, 'decision');
+  await record(request, source.id, content, 'Backups run nightly at 02:30.', 'fact');
+
+  const html = async (query: string) => {
+    const r = await request.get(`/sources/${source.id}/read${query}`);
+    expect(r.status()).toBe(200);
+    return r.text();
+  };
+  const plain = await html('');
+  const fold = /<details[^>]*data-testid="fold"[^>]*>([\s\S]*?)<\/details>/.exec(plain);
+  expect(fold, 'a <details> fold').not.toBeNull();
+  expect(fold![1]).toMatch(/<summary[^>]*>/);
+  for (const folded of ['Noted. One region keeps the costs down.', 'Unrelated: lunch is at noon on Fridays.', 'The weather is fine today.']) {
+    expect(fold![1], 'the folded messages are in the page, with their offsets').toMatch(new RegExp(`<span data-o="${content.indexOf(folded)}">${folded}</span>`));
+  }
+  expect(plain).toContain(`href="/sources/${source.id}/read?show=fact"`);
+
+  const filtered = await html('?show=fact');
+  expect(filtered).toMatch(/<a[^>]*href="\/sources\/[^"]+\/read\?show=fact"[^>]*aria-current="true"|<a[^>]*aria-current="true"[^>]*href="\/sources\/[^"]+\/read\?show=fact"/);
+  expect(filtered).toMatch(/<mark[^>]*data-kind="decision"[^>]*data-dimmed="true"/);
+  expect(filtered).toContain('Facts: 1 of 2 marked passages');
 });
