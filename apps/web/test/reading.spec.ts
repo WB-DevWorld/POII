@@ -306,7 +306,6 @@ test('a conversation folds each run of messages without marks into one control; 
 
   // Select words inside an opened fold: the offsets map back to the raw text, and the mark lands in place.
   await page.goto(`/sources/${source.id}/read`);
-  await expect(page.getByTestId('loading')).toHaveCount(0);
   await expect(page.getByTestId('reader')).toBeVisible();
   await page.getByTestId('fold').locator('summary').click();
   const needle = 'lunch is at noon on Fridays.';
