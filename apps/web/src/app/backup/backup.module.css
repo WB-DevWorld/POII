@@ -12,8 +12,11 @@
   height: 0.9rem;
 }
 
-/* A phone keeps the page itself from scrolling sideways; the table scrolls inside its own box. */
+/* A phone keeps the page itself from scrolling sideways; the table scrolls inside its own box. Positioned, so the
+   visually hidden words of each download link (absolutely positioned) stay inside that box instead of widening the
+   page. */
 .tableWrap {
+  position: relative;
   max-width: 100%;
   overflow-x: auto;
 }
