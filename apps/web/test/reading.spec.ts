@@ -186,7 +186,6 @@ test('marking from selected text saves a suggestion quoting exactly that passage
   const content = `Select probe ${runId}\nThe cache is cleared every night. Nobody reads the old reports any more.\n`;
   const source = await post(request, '/v1/sources', { title: `Select ${runId}`, kind: 'paste', content });
   await page.goto(`/sources/${source.id}/read`);
-  // The page streams in after its loading skeleton; a selection made before that would be dropped with the moved text.
   await expect(page.getByTestId('reader')).toBeVisible();
   const needle = 'The cache is cleared every night.';
   await page.locator('#reading-text').evaluate((root, text) => {
@@ -402,8 +401,7 @@ test('the counts in the header filter the marks: the list narrows, other marks g
 });
 
 test('the fold and the filters need no JavaScript: the server sends a details element with the messages in it, and links', async ({ request }) => {
-  // What a browser without JavaScript is sent. (Its swap of the streamed page for the loading skeleton is a script
-  // of Next's own, so a browser with JavaScript off is not used here.)
+  // What a browser without JavaScript is sent. A browser with JavaScript off opens the fold in no-script.spec.ts.
   const title = `Fold plain ${runId}`;
   const content = foldProbe(title);
   const source = await post(request, '/v1/sources', { title, kind: 'paste', content });

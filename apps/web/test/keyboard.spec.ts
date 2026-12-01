@@ -23,10 +23,9 @@ async function tabTo(page: Page, selector: string, max = 250, text?: string): Pr
   throw new Error(`Tab never reached ${selector}${text ? ` "${text}"` : ''} in ${max} presses`);
 }
 
-/** Waits for a page reached by keyboard to show its content rather than its loading skeleton. */
+/** Waits until the keyboard has taken the browser to the page (pages arrive whole, so its content is there). */
 async function arrived(page: Page, url: RegExp) {
   await page.waitForURL(url);
-  await expect(page.getByTestId('loading')).toHaveCount(0);
 }
 
 /** The focused element has a visible focus ring, sits inside the window and is not covered by the navigation. */
