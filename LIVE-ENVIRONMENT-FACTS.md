@@ -2,6 +2,18 @@
 
 Observed deployments only, by digest, with the time of observation. CI success is recorded in `CURRENT-WORK.md`, not here. Nothing in this file is a secret: hostnames, addresses, digests, run ids, models, list prices and caps only. Keys, tokens, Dokploy ids and backup credentials never belong here.
 
+## 2026-12-01
+
+### Step 0 of ADR-0015 on staging
+
+- `https://poii-staging.cetechbpa.com` serves source `91dca6d477af94ac07e9fada38254543c40a891c` (#117) since 2026-12-01 00:31 UTC, deployed by [run 46545768470](https://github.com/WB-DevWorld/POII/actions/runs/46545768470) from publish run 46545416457. Earlier the same night: `8f6d2b9` (#116) at 00:15 UTC by run 46543562447, and `bf0b2b4` (#118) at 00:22 UTC by run 46544630265.
+- `/health/version` reports migrations `0006_source_arrivals` applied and latest (observed 00:16 and 09:11 UTC).
+- `/health/disk` answers 200 `{"status":"ok"}` (observed 00:22 and 09:11 UTC). It is public through the existing `/health` route.
+- The sign-in page sends `Content-Security-Policy` with a per-request nonce, `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin` and `Permissions-Policy` (curl, 00:16 UTC).
+- The staging smoke of run 46545768470 passed: live, ready, web root to `/signin`, unknown route, no `Alt-Svc` naming h3. The core-journey Playwright smoke stays skipped (no approved staging credential).
+- The gate refused two deploys whose publish run was labelled with a newer head of `main` than the commit it built: run 46542050050 (`00dc782`, built `a6680ae`) and run 46542834459 (`8f6d2b9`, built `00dc782`). Nothing was deployed by them.
+- Not observed: the PostgreSQL version inside the `db` container, the containers' user and limits, and the arrivals backfill in the data.
+
 ## 2026-11-25
 
 ### What staging serves
