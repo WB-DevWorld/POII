@@ -66,7 +66,7 @@ export class ImportLibraryController {
   @Post(':id/projects')
   @HttpCode(200)
   acceptProjects(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<AcceptExportProjectsResponse> {
-    requireCapability(ctx.actor, 'propose');
+    requireCapability(ctx.actor, 'confirm');
     return this.library.acceptProjects(ctx, parseId(id), parse(AcceptExportProjectsRequest, body));
   }
 

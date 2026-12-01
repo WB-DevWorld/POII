@@ -3,7 +3,7 @@
 import type { z } from 'zod';
 import { ChatGptExport, looksLikeChatGpt, parseChatGptConversation } from './chatgpt.js';
 import { ClaudeExport, looksLikeClaude, parseClaudeConversation } from './claude.js';
-import { ExportShapeError } from './shared.js';
+import { ExportShapeError, withProjectId } from './shared.js';
 import { IMPORTED_FROM, type ParsedExport } from './types.js';
 
 function issuesOf(error: z.ZodError): Array<{ path: string; message: string }> {
@@ -24,11 +24,11 @@ export function parseConversationExport(file: unknown): ParsedExport {
   if (looksLikeChatGpt(first)) {
     const result = ChatGptExport.safeParse(file);
     if (!result.success) throw new ExportShapeError('The file looks like a ChatGPT export but does not match its shape', issuesOf(result.error));
-    parsed = { provider: 'chatgpt', importedFrom: IMPORTED_FROM.chatgpt, conversations: result.data.map((c, i) => parseChatGptConversation(c, i)) };
+    parsed = { provider: 'chatgpt', importedFrom: IMPORTED_FROM.chatgpt, conversations: result.data.map((c, i) => withProjectId(parseChatGptConversation(c, i), file[i])) };
   } else if (looksLikeClaude(first)) {
     const result = ClaudeExport.safeParse(file);
     if (!result.success) throw new ExportShapeError('The file looks like a Claude.ai export but does not match its shape', issuesOf(result.error));
-    parsed = { provider: 'claude', importedFrom: IMPORTED_FROM.claude, conversations: result.data.map(c => parseClaudeConversation(c)) };
+    parsed = { provider: 'claude', importedFrom: IMPORTED_FROM.claude, conversations: result.data.map((c, i) => withProjectId(parseClaudeConversation(c), file[i])) };
   } else {
     throw new ExportShapeError('Unrecognised export: neither a ChatGPT export (conversations with "mapping") nor a Claude.ai export (conversations with "chat_messages")');
   }

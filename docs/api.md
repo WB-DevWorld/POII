@@ -252,7 +252,7 @@ A batch reads completed uploads (above) in a background job: a ChatGPT or Claude
 | GET | `/v1/import-batches/:id/items?q=&project=&from=&to=&decision=&state=&kind=&importStatus=&offset=&limit=` | → `ImportItemList` | In export order, with `total`. `q` searches the title and the first lines; `project` an id or `none`; `from`/`to` days (UTC) the conversation started; `state` how it relates to what the workspace held when read (`new`, `unchanged`, `changed`, `older`, `deleted`). |
 | GET | `/v1/import-batches/:id/items/:itemId` | → `ImportItemPreview` | The item before it is imported: the exact text an import would store and its reading layout (as `GET /v1/sources/:id/reading`). |
 | POST | `/v1/import-batches/:id/decisions` | `DecideImportItemsRequest` → `{ changed }` | Marks `bring_in`, `skip`, `later` or `undecided`: the listed `itemIds`, or every item matching `filter` ("select all"). |
-| POST | `/v1/import-batches/:id/projects` | `AcceptExportProjectsRequest` → `AcceptExportProjectsResponse` | Files and folders (ADR-0015 §5): the owner accepts export projects as POII projects. Each one goes to `projectId` when given. Otherwise it goes to the project that already stands for it, or to a project with the same name (ignoring case), or to a new project named after it. The project remembers the export project in `externalRefs`. The batch's imported items from it are filed there by rule (`filedByRule`, undone like any filing), and so are its items imported later. Accepting again changes nothing. `400 unknown_export_project`, `409 batch_not_ready`. |
+| POST | `/v1/import-batches/:id/projects` | `AcceptExportProjectsRequest` → `AcceptExportProjectsResponse` | Files and folders (ADR-0015 §5): the owner accepts export projects as POII projects. Each one goes to `projectId` when given. Otherwise it goes to the project that already stands for it, or to a project with the same name (ignoring case), or to a new project named after it. The project remembers the export project in `externalRefs`. Each accepted export project gets a rule (see "Labels, assignments and rules"). That rule files the batch's items from it that are in POII, every source whose origin names that export project, and everything that arrives from it later. Undoing the rule takes them out again. Accepting again changes nothing. Needs a person with authority. `400 unknown_export_project`, `409 batch_not_ready`. |
 | POST | `/v1/import-batches/:id/import` | `ImportBatchItemsRequest` → `{ jobId, queued }` | 202. Imports every "bring in" item not imported yet (or the listed ones) in the `import.items` job; `aiAllowed: false` imports them as never send to AI. `400 nothing_to_import`. Per item: `importStatus`, `sourceId`, `importOutcome` (the importer's outcome) or `importError`; a cancelled job puts the rest back. |
 | GET | `/v1/import-batches/:id/review` | → `ImportReviewView` | The review queue: imported items not yet reviewed, in export order (`next`), with `total` and `reviewed`. |
 | POST | `/v1/import-batches/:id/items/:itemId/reviewed` | → `ImportReviewView` | Marks an imported item reviewed and returns the next one. `409 item_not_imported`. |
@@ -271,9 +271,54 @@ A way to find things, laid over the same sources. Projects sit at the top and fo
 | POST | `/v1/folders` | `CreateFolderRequest` → `FolderView` | 201. `parentFolderId` null puts it at the top of the project. A parent folder from another project: `400 folder_other_project`. |
 | PATCH | `/v1/folders/:id` | `UpdateFolderRequest` → `FolderView` | Rename, or move within its project. A move into the folder itself or one of its own folders: `409 folder_cycle`. |
 | DELETE | `/v1/folders/:id` | 204 | Removes the folder and the folders inside it. Their sources stay, and stay in the project. |
-| POST | `/v1/filing` | `FilingRequest` → `{ filed, tightened }` | Files `sourceIds` in a project (`projectId`) or a folder (`folderId`, which files them in its project too); give one of the two. `home: true` makes that project their home. Filing again changes nothing. `tightened` counts the sources a never-send project marked. |
-| POST | `/v1/filing/remove` | `UnfilingRequest` → `{ removed }` | Takes sources out of one folder, or out of a project and all its folders. The sources stay. |
+| POST | `/v1/filing` | `FilingRequest` → `{ filed, tightened }` | Files `sourceIds` in a project (`projectId`) or a folder (`folderId`, which files them in its project too); give one of the two. `home: true` makes that project their home. Filing again changes nothing, except that a person filing what a rule filed takes it over, so undoing the rule leaves it. `tightened` counts the sources a never-send project marked. |
+| POST | `/v1/filing/remove` | `UnfilingRequest` → `{ removed }` | Takes sources out of one folder, or out of a project and all its folders. The sources stay. A source left without a home project gets its earliest remaining project as home. |
 | GET | `/v1/sources/:id/filing` | → `SourceFiling` | Its projects (home first) and its folders, each with its path from the project down. |
-| GET | `/v1/browse?projectId=&folderId=&scope=&view=&q=&offset=&limit=` | → `BrowseResponse` | Sources, newest first, each with its filing, and `total`. `folderId` gives what is filed directly in that folder. `projectId` with `scope=top` (the default) gives what is in the project but in none of its folders; `scope=all` gives everything in the project. The saved views fill themselves: `decided_now` (quoted by a decision in force), `waiting` (quoted by a candidate), `replaced` (quoted by a confirmed record that a confirmed one replaced), `never_sent`, `unfiled`. `q` matches the title. In AI context (`X-POII-AI-Context: 1`), never-send sources are left out and counted in `X-POII-Withheld`. |
+| GET | `/v1/browse?projectId=&folderId=&scope=&view=&q=&offset=&limit=` | → `BrowseResponse` | Sources, newest first, each with its filing, and `total`. `folderId` gives what is filed directly in that folder. `projectId` with `scope=top` (the default) gives what is in the project but in none of its folders; `scope=all` gives everything in the project. The saved views fill themselves: `decided_now` (quoted by a decision in force), `waiting` (quoted by a candidate), `replaced` (quoted by a confirmed record that a confirmed one replaced), `never_sent`, `unfiled`. `labelId` gives sources with that label confirmed on them or on one of their passages. `q` matches the title. In AI context (`X-POII-AI-Context: 1`), never-send sources are left out and counted in `X-POII-Withheld`. |
 | GET | `/v1/me/settings` | → `PersonSettings` | This person's own settings in this workspace. `openingScreen`: `start` (the default), `files` or `ask`. |
 | PATCH | `/v1/me/settings` | `UpdatePersonSettings` → `PersonSettings` | Audited as `settings.updated`. |
+
+## Labels, assignments and rules (ADR-0015 §6)
+
+Topics, tags and mentions share one table with a `kind`:
+- **Topics** form one shared tree (`parentLabelId`), with synonyms. The tree can be exported as SKOS.
+- **Tags** are personal labels. They can be merged, and promoted to a topic.
+- **Mentions** name a person, app, technology, organisation, link or publication (`mentionType`).
+
+Names are unique, ignoring case, per kind, among labels that are neither merged nor archived (`409 label_name_taken`). A merge keeps ids stable: the merged label stays readable and its `mergedIntoLabelId` leads to the label it went into.
+
+An assignment attaches a label to a source, to a passage (a revision and exact `[startChar, endChar)`), or to a record:
+- A person with authority attaches it: `confirmed`, `madeBy: person`.
+- An owner token suggests it: `suggested`, `madeBy: agent`.
+- A rule attaches it: `confirmed`, `madeBy: rule`, with its `ruleId`.
+- `ai` is kept for release one's step 7.
+
+Only a person with authority confirms or rejects. A rejected suggestion stays, so the same suggestion is refused (`409 suggestion_rejected`). A person can still attach it.
+
+Rules look at a source (`exportProject` from its origin, `titleContains`, `sourceKind`; every condition given must hold). They file it in a project or folder and/or attach a label:
+- They apply at once to every source they match, then to each new source, never to a duplicate or a restore.
+- What they did is marked "by rule".
+- A rule that files into a never-send project tightens the source, and the answer to the call that created the source already says so.
+- Rules are the owner's: creating, changing, running or undoing one needs a person with authority.
+
+None of this changes a source, a revision or a record, and every change is audited.
+
+| Method | Path | Body → response | Notes |
+| --- | --- | --- | --- |
+| GET | `/v1/labels?kind=&q=&archived=&limit=` | → `LabelView[]` | By name. `q` matches the name or a synonym (for suggestions while typing). Merged labels are not listed. `assignmentCount` counts confirmed assignments; `suggestionCount` counts waiting ones. |
+| GET | `/v1/labels/:id` | → `LabelView` | Also a merged label. |
+| GET | `/v1/labels/topics.ttl` | → `text/turtle` | The topic tree as SKOS: one `skos:ConceptScheme`, and per topic `skos:prefLabel`, `skos:altLabel` (synonyms), `skos:definition` (description), and `skos:broader` or `skos:topConceptOf`. Ids are `urn:poii:topic:<id>`. |
+| POST | `/v1/labels` | `CreateLabelRequest` → `LabelView` | 201. A mention needs `mentionType`; only topics take `parentLabelId` (`400 parent_not_topic`). |
+| PATCH | `/v1/labels/:id` | `UpdateLabelRequest` → `LabelView` | Rename, describe, set synonyms or `url`, or move a topic (`409 label_cycle` when it would sit under itself). `kind: 'topic'` promotes a tag (`400 label_not_promotable` for a mention). Archiving needs a person with authority. `409 label_merged`. |
+| POST | `/v1/labels/:id/merge` | `MergeLabelRequest` → `LabelView` | Merges into a label of the same kind (`400 label_kind_mismatch`), and returns the label it went into. Assignments move over; where both labels were on the same target, one stays, and it is confirmed if either was. Narrower topics and rules follow. The old name and synonyms become synonyms. Merging a topic into one of its own narrower topics is refused (`409 label_cycle`). Needs a person with authority. |
+| GET | `/v1/assignments?labelId=&sourceId=&recordId=&state=&limit=` | → `AssignmentView[]` | Newest first. In AI context, assignments on a never-send source or record are left out and counted in `X-POII-Withheld`. |
+| POST | `/v1/assignments` | `CreateAssignmentRequest` → `AssignmentView` | `target` is `{ sourceId }`, `{ sourceId, revisionId, startChar, endChar }` or `{ recordId }`. 201 when attached or suggested. 200 when it was already there, or when a person confirmed a waiting suggestion or took back a rejection. `400 passage_out_of_range`, `409 label_merged`, `409 label_archived`, `409 suggestion_rejected`. |
+| PATCH | `/v1/assignments/:id` | `DecideAssignmentRequest` → `AssignmentView` | `state` `confirmed` or `rejected`. Needs a person with authority. |
+| DELETE | `/v1/assignments/:id` | 204 | Takes the label off. Removing a rejection lets the label be suggested there again. Needs a person with authority. |
+| GET | `/v1/rules` | → `RuleView[]` | Oldest first. `applied` counts what each rule did that still stands. |
+| GET | `/v1/rules/:id` | → `RuleView` | |
+| POST | `/v1/rules` | `CreateRuleRequest` → `RuleRunResponse` | 201. Creates the rule and applies it at once: `matched`, `filed`, `labelled`. The project, folder (which must sit in that project when both are given) and label must exist and be usable. |
+| PATCH | `/v1/rules/:id` | `UpdateRuleRequest` → `RuleView` | Rename, or turn on or off. A rule that is off does nothing to new sources. |
+| POST | `/v1/rules/:id/run` | → `RuleRunResponse` | Turns the rule on and applies it again to every source it matches. What it already did stays. |
+| POST | `/v1/rules/:id/undo` | → `RuleUndoResponse` | Takes out exactly what the rule filed and attached, and turns it off. Filings a person took over stay, and so do assignments a person decided. Sources left without a home project get their earliest remaining project as home. |
+| DELETE | `/v1/rules/:id` | 204 | Undoes the rule, then removes it. |

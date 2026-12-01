@@ -7,7 +7,7 @@ import type {
   BrowseQuery, BrowseResponse, CreateFolderRequest, CreateProjectRequest, FilingRequest, FolderView, PersonSettings, ProjectView,
   SourceFiling, UnfilingRequest, UpdateFolderRequest, UpdatePersonSettings, UpdateProjectRequest,
 } from '@poii/contracts';
-import { and, asc, count, desc, eq, ilike, inArray, isNull, notExists, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, notExists, sql, type SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import { requireCapability } from '../../authorization/authorization.js';
 import { audit } from '../../common/audit.js';
@@ -242,8 +242,14 @@ export class OrganiseService {
     if (found.length !== new Set(ids).size) throw notFound('Source');
   }
 
-  /** Files sources in a project (optionally as their home) or in a folder (and its project). Filing twice is a no-op. */
-  async file(ctx: RequestContext, input: z.output<typeof FilingRequest>, byRule = false): Promise<{ filed: number; tightened: number }> {
+  /**
+   * Files sources in a project (optionally as their home) or in a folder (and its project). Filing twice is a no-op.
+   * `rule`: a rule files them (ADR-0015 §6), marked so, and undoing the rule takes them out again. A person filing what
+   * a rule filed takes it over, so undoing the rule leaves it; a rule never takes over what a person filed.
+   */
+  async file(
+    ctx: RequestContext, input: z.output<typeof FilingRequest>, rule: { id: string } | null = null,
+  ): Promise<{ filed: number; tightened: number }> {
     requireCapability(ctx.actor, 'propose');
     const ids = [...new Set(input.sourceIds)];
     return this.db.orm.transaction(async tx => {
@@ -253,9 +259,16 @@ export class OrganiseService {
       if (proj.archivedAt) throw conflict('project_archived', 'This project is archived');
       let filed = 0;
       for (const sourceId of ids) {
-        const inserted = await tx.insert(sourceProject).values({
-          workspaceId: ctx.workspace.id, sourceId, projectId: proj.id, filedByActorId: ctx.actor.id, filedByRule: byRule,
-        }).onConflictDoNothing().returning({ id: sourceProject.sourceId });
+        const intoProject = tx.insert(sourceProject).values({
+          workspaceId: ctx.workspace.id, sourceId, projectId: proj.id, filedByActorId: ctx.actor.id, filedByRule: !!rule, ruleId: rule?.id ?? null,
+        });
+        const inserted = await (rule
+          ? intoProject.onConflictDoNothing()
+          : intoProject.onConflictDoUpdate({
+            target: [sourceProject.sourceId, sourceProject.projectId],
+            set: { filedByRule: false, ruleId: null, filedByActorId: ctx.actor.id, filedAt: new Date() },
+            setWhere: eq(sourceProject.filedByRule, true),
+          })).returning({ id: sourceProject.sourceId });
         let placed = inserted.length > 0;
         if (input.home) {
           await tx.update(sourceProject).set({ isHome: false }).where(and(eq(sourceProject.sourceId, sourceId), eq(sourceProject.isHome, true)));
@@ -266,8 +279,16 @@ export class OrganiseService {
           if (!home) await tx.update(sourceProject).set({ isHome: true }).where(and(eq(sourceProject.sourceId, sourceId), eq(sourceProject.projectId, proj.id)));
         }
         if (target) {
-          const intoFolder = await tx.insert(folderSource).values({ workspaceId: ctx.workspace.id, folderId: target.id, sourceId, filedByActorId: ctx.actor.id })
-            .onConflictDoNothing().returning({ id: folderSource.sourceId });
+          const folderRow = tx.insert(folderSource).values({
+            workspaceId: ctx.workspace.id, folderId: target.id, sourceId, filedByActorId: ctx.actor.id, ruleId: rule?.id ?? null,
+          });
+          const intoFolder = await (rule
+            ? folderRow.onConflictDoNothing()
+            : folderRow.onConflictDoUpdate({
+              target: [folderSource.folderId, folderSource.sourceId],
+              set: { ruleId: null, filedByActorId: ctx.actor.id, filedAt: new Date() },
+              setWhere: isNotNull(folderSource.ruleId),
+            })).returning({ id: folderSource.sourceId });
           placed ||= intoFolder.length > 0;
         }
         if (placed) filed++;
@@ -275,9 +296,21 @@ export class OrganiseService {
       const tightened = proj.neverSendDefault
         ? await this.sources.tightenForPolicy(tx, ctx, ids, { cause: 'project_never_send', projectId: proj.id })
         : 0;
-      await audit(tx, ctx, 'source.filed', 'project', proj.id, { sourceIds: ids, folderId: target?.id ?? null, home: input.home, byRule, tightened });
+      await audit(tx, ctx, 'source.filed', 'project', proj.id, { sourceIds: ids, folderId: target?.id ?? null, home: input.home, ruleId: rule?.id ?? null, tightened });
       return { filed, tightened };
     });
+  }
+
+  /** Sources left without a home project get their earliest remaining project as home. */
+  async rehome(tx: Exec, sourceIds: string[]): Promise<void> {
+    const ids = [...new Set(sourceIds)];
+    if (!ids.length) return;
+    await tx.execute(sql`UPDATE source_project sp SET is_home = true FROM (
+        SELECT DISTINCT ON (source_id) source_id, project_id FROM source_project
+        WHERE source_id IN (${sql.join(ids.map(i => sql`${i}`), sql`, `)})
+          AND source_id NOT IN (SELECT source_id FROM source_project WHERE is_home)
+        ORDER BY source_id, filed_at, project_id) first
+      WHERE sp.source_id = first.source_id AND sp.project_id = first.project_id`);
   }
 
   /** Takes sources out of a project (and all its folders) or out of one folder. The sources stay. */
@@ -295,6 +328,7 @@ export class OrganiseService {
         const folders = await tx.select({ id: folder.id }).from(folder).where(eq(folder.projectId, proj.id));
         if (folders.length) await tx.delete(folderSource).where(and(inArray(folderSource.folderId, folders.map(f => f.id)), inArray(folderSource.sourceId, ids)));
         removed = (await tx.delete(sourceProject).where(and(eq(sourceProject.projectId, proj.id), inArray(sourceProject.sourceId, ids))).returning()).length;
+        await this.rehome(tx, ids);
         await audit(tx, ctx, 'source.unfiled', 'project', proj.id, { sourceIds: ids });
       }
       return { removed };
@@ -369,6 +403,10 @@ export class OrganiseService {
       conditions.push(sql`${source.id} IN (SELECT e.source_id FROM record_evidence e JOIN record r ON r.id = e.record_id
         WHERE r.workspace_id = ${ctx.workspace.id} AND r.review_state = 'confirmed'
           AND EXISTS (SELECT 1 FROM record s WHERE s.supersedes_record_id = r.id AND s.review_state = 'confirmed'))`);
+    }
+    if (query.labelId) {
+      conditions.push(sql`${source.id} IN (SELECT source_id FROM label_assignment
+        WHERE label_id = ${query.labelId} AND state = 'confirmed' AND source_id IS NOT NULL AND workspace_id = ${ctx.workspace.id})`);
     }
     if (query.q) conditions.push(ilike(source.title, `%${query.q.replace(/[\\%_]/g, c => `\\${c}`)}%`));
     const base = and(...conditions);

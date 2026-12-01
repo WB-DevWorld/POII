@@ -1,0 +1,348 @@
+// Labels and assignments (ADR-0015 §6). Topics form one shared tree with synonyms and can be exported as SKOS; tags
+// are personal labels that can be merged and promoted to a topic; mentions name people, apps, technologies,
+// organisations, links and publications. Assignments attach a label to a source, a passage or a record: a person
+// with authority attaches (confirmed), an owner token suggests, a rule attaches by rule. Only a person with authority
+// decides suggestions. A rejected suggestion stays, so it does not come back. Nothing here changes a source, a
+// revision or a record.
+import { Inject, Injectable } from '@nestjs/common';
+import type {
+  AssignmentView, CreateAssignmentRequest, CreateLabelRequest, DecideAssignmentRequest, LabelView, ListAssignmentsQuery, ListLabelsQuery,
+  UpdateLabelRequest,
+} from '@poii/contracts';
+import { and, asc, count, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import type { z } from 'zod';
+import { can, requireCapability } from '../../authorization/authorization.js';
+import { audit } from '../../common/audit.js';
+import { badRequest, conflict, notFound } from '../../common/errors.js';
+import type { RequestContext } from '../../common/request-context.js';
+import { DB } from '../../common/tokens.js';
+import { iso, newId } from '../../common/util.js';
+import type { Db } from '../../db/client.js';
+import { label, labelAssignment, organiseRule, record, source, sourceRevision } from '../../db/schema/index.js';
+import type { Exec } from '../../db/types.js';
+
+type LabelRow = typeof label.$inferSelect;
+type AssignmentRow = typeof labelAssignment.$inferSelect;
+type Target = z.output<typeof CreateAssignmentRequest>['target'];
+
+/** Turtle string literal: backslash, quote and line breaks escaped. */
+const turtle = (value: string) => `"${value.replace(/[\\"\n\r\t]/g, c => ({ '\\': '\\\\', '"': '\\"', '\n': '\\n', '\r': '\\r', '\t': '\\t' })[c]!)}"`;
+
+@Injectable()
+export class LabelsService {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  // ----- labels --------------------------------------------------------------------------------------
+
+  private async views(exec: Exec, rows: LabelRow[]): Promise<LabelView[]> {
+    if (!rows.length) return [];
+    const tallies = await exec.select({
+      id: labelAssignment.labelId,
+      confirmed: sql<number>`count(*) filter (where ${labelAssignment.state} = 'confirmed')`,
+      suggested: sql<number>`count(*) filter (where ${labelAssignment.state} = 'suggested')`,
+    }).from(labelAssignment).where(inArray(labelAssignment.labelId, rows.map(r => r.id))).groupBy(labelAssignment.labelId);
+    const by = new Map(tallies.map(t => [t.id, t]));
+    return rows.map(r => ({
+      id: r.id, kind: r.kind, name: r.name, description: r.description, parentLabelId: r.parentLabelId, synonyms: r.synonyms,
+      mentionType: r.mentionType, url: r.url, mergedIntoLabelId: r.mergedIntoLabelId,
+      assignmentCount: Number(by.get(r.id)?.confirmed ?? 0), suggestionCount: Number(by.get(r.id)?.suggested ?? 0),
+      createdAt: iso(r.createdAt), archivedAt: iso(r.archivedAt),
+    }));
+  }
+
+  private async find(exec: Exec, ctx: RequestContext, id: string, lock = false): Promise<LabelRow> {
+    const query = exec.select().from(label).where(and(eq(label.id, id), eq(label.workspaceId, ctx.workspace.id)));
+    const row = (await (lock ? query.for('update') : query))[0];
+    if (!row) throw notFound('Label');
+    return row;
+  }
+
+  /** A label that can take new assignments or children: not merged away, not archived. */
+  private async usable(exec: Exec, ctx: RequestContext, id: string): Promise<LabelRow> {
+    const row = await this.find(exec, ctx, id);
+    if (row.mergedIntoLabelId) throw conflict('label_merged', 'This label was merged into another one', { into: row.mergedIntoLabelId });
+    if (row.archivedAt) throw conflict('label_archived', 'This label is archived');
+    return row;
+  }
+
+  private async assertNameFree(exec: Exec, ctx: RequestContext, kind: LabelRow['kind'], name: string, except?: string) {
+    const clash = (await exec.select({ id: label.id }).from(label).where(and(
+      eq(label.workspaceId, ctx.workspace.id), eq(label.kind, kind), isNull(label.mergedIntoLabelId), isNull(label.archivedAt),
+      sql`lower(${label.name}) = lower(${name})`, except ? sql`${label.id} <> ${except}` : undefined,
+    )))[0];
+    if (clash) throw conflict('label_name_taken', `A ${kind} named “${name}” already exists`, { labelId: clash.id });
+  }
+
+  /** Walks up from `parentId`: meeting `id` means `id` would end up under itself. */
+  private async assertNotUnder(exec: Exec, id: string, parentId: string) {
+    for (let at: string | null = parentId, steps = 0; at; steps++) {
+      if (at === id || steps > 10_000) throw conflict('label_cycle', 'A topic cannot sit under itself or under one of its own narrower topics');
+      at = (await exec.select({ p: label.parentLabelId }).from(label).where(eq(label.id, at)))[0]?.p ?? null;
+    }
+  }
+
+  async list(ctx: RequestContext, query: z.output<typeof ListLabelsQuery>): Promise<LabelView[]> {
+    requireCapability(ctx.actor, 'read');
+    const conditions: Array<SQL | undefined> = [eq(label.workspaceId, ctx.workspace.id), isNull(label.mergedIntoLabelId)];
+    if (query.archived !== 'true') conditions.push(isNull(label.archivedAt));
+    if (query.kind) conditions.push(eq(label.kind, query.kind));
+    if (query.q) {
+      const like = `%${query.q.replace(/[\\%_]/g, c => `\\${c}`)}%`;
+      conditions.push(sql`(${label.name} ILIKE ${like} OR EXISTS (SELECT 1 FROM unnest(${label.synonyms}) s WHERE s ILIKE ${like}))`);
+    }
+    const rows = await this.db.orm.select().from(label).where(and(...conditions)).orderBy(asc(sql`lower(${label.name})`)).limit(query.limit);
+    return this.views(this.db.orm, rows);
+  }
+
+  /** Also a merged label, whose `mergedIntoLabelId` leads to where it went. */
+  async get(ctx: RequestContext, id: string): Promise<LabelView> {
+    requireCapability(ctx.actor, 'read');
+    return (await this.views(this.db.orm, [await this.find(this.db.orm, ctx, id)]))[0]!;
+  }
+
+  async create(ctx: RequestContext, input: z.output<typeof CreateLabelRequest>): Promise<LabelView> {
+    requireCapability(ctx.actor, 'propose');
+    const row = await this.db.orm.transaction(async tx => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.labels:${ctx.workspace.id}`}))`);
+      await this.assertNameFree(tx, ctx, input.kind, input.name);
+      if (input.parentLabelId) {
+        const parent = await this.usable(tx, ctx, input.parentLabelId);
+        if (parent.kind !== 'topic') throw badRequest('parent_not_topic', 'A broader topic must be a topic');
+      }
+      const created = (await tx.insert(label).values({
+        id: newId(), workspaceId: ctx.workspace.id, kind: input.kind, name: input.name, description: input.description,
+        parentLabelId: input.parentLabelId, synonyms: input.synonyms, mentionType: input.mentionType ?? null, url: input.url ?? null,
+        createdByActorId: ctx.actor.id,
+      }).returning())[0]!;
+      await audit(tx, ctx, 'label.created', 'label', created.id, { kind: input.kind, name: input.name, parentLabelId: input.parentLabelId });
+      return created;
+    });
+    return (await this.views(this.db.orm, [row]))[0]!;
+  }
+
+  /** Rename, describe, add synonyms, move a topic, promote a tag to a topic, archive. */
+  async update(ctx: RequestContext, id: string, input: z.output<typeof UpdateLabelRequest>): Promise<LabelView> {
+    requireCapability(ctx.actor, 'propose');
+    if (input.archived !== undefined) requireCapability(ctx.actor, 'confirm');
+    const row = await this.db.orm.transaction(async tx => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.labels:${ctx.workspace.id}`}))`);
+      const before = await this.find(tx, ctx, id, true);
+      if (before.mergedIntoLabelId) throw conflict('label_merged', 'This label was merged into another one', { into: before.mergedIntoLabelId });
+      const kind = input.kind ?? before.kind;
+      if (input.kind && before.kind !== 'tag' && before.kind !== 'topic') throw badRequest('label_not_promotable', 'Only a tag can become a topic');
+      const name = input.name ?? before.name;
+      if (name.toLowerCase() !== before.name.toLowerCase() || kind !== before.kind || (input.archived === false && before.archivedAt)) {
+        await this.assertNameFree(tx, ctx, kind, name, id);
+      }
+      const patch: Partial<typeof label.$inferInsert> = { updatedAt: new Date(), name, kind };
+      if (input.description !== undefined) patch.description = input.description;
+      if (input.synonyms !== undefined) patch.synonyms = input.synonyms;
+      if (input.url !== undefined) patch.url = input.url;
+      if (input.archived !== undefined) patch.archivedAt = input.archived ? new Date() : null;
+      if (input.parentLabelId !== undefined) {
+        if (input.parentLabelId) {
+          if (kind !== 'topic') throw badRequest('parent_not_topic', 'Only topics have a broader topic');
+          const parent = await this.usable(tx, ctx, input.parentLabelId);
+          if (parent.kind !== 'topic') throw badRequest('parent_not_topic', 'A broader topic must be a topic');
+          await this.assertNotUnder(tx, id, parent.id);
+        }
+        patch.parentLabelId = input.parentLabelId;
+      }
+      const after = (await tx.update(label).set(patch).where(eq(label.id, id)).returning())[0]!;
+      await audit(tx, ctx, kind !== before.kind ? 'label.promoted' : 'label.updated', 'label', id, { changes: input });
+      return after;
+    });
+    return (await this.views(this.db.orm, [row]))[0]!;
+  }
+
+  /**
+   * Merges `id` into `into` (same kind). Assignments move over (where both had one, the confirmed one wins), narrower
+   * topics and rules follow, the old name becomes a synonym, and the old id stays valid, leading to the new label.
+   */
+  async merge(ctx: RequestContext, id: string, into: string): Promise<LabelView> {
+    requireCapability(ctx.actor, 'confirm');
+    if (id === into) throw badRequest('label_merge_self', 'A label cannot be merged into itself');
+    const row = await this.db.orm.transaction(async tx => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.labels:${ctx.workspace.id}`}))`);
+      const from = await this.usable(tx, ctx, id);
+      const target = await this.usable(tx, ctx, into);
+      if (from.kind !== target.kind) throw badRequest('label_kind_mismatch', 'Only labels of the same kind merge; promote the tag to a topic first');
+      if (target.parentLabelId) await this.assertNotUnder(tx, from.id, target.parentLabelId);
+      // Where both labels are on the same target, the target's row stays; it becomes confirmed if the other one was.
+      await tx.execute(sql`UPDATE label_assignment t SET state = 'confirmed', decided_at = now(), decided_by_actor_id = ${ctx.actor.id}
+        FROM label_assignment f WHERE t.label_id = ${target.id} AND f.label_id = ${from.id} AND f.target_key = t.target_key
+          AND f.state = 'confirmed' AND t.state <> 'confirmed'`);
+      await tx.execute(sql`DELETE FROM label_assignment f USING label_assignment t
+        WHERE f.label_id = ${from.id} AND t.label_id = ${target.id} AND t.target_key = f.target_key`);
+      const moved = (await tx.update(labelAssignment).set({ labelId: target.id }).where(eq(labelAssignment.labelId, from.id)).returning({ id: labelAssignment.id })).length;
+      await tx.update(label).set({ parentLabelId: target.id, updatedAt: new Date() }).where(eq(label.parentLabelId, from.id));
+      await tx.update(organiseRule).set({ action: sql`jsonb_set(${organiseRule.action}, '{labelId}', to_jsonb(${target.id}::text))`, updatedAt: new Date() })
+        .where(and(eq(organiseRule.workspaceId, ctx.workspace.id), sql`${organiseRule.action}->>'labelId' = ${from.id}`));
+      const synonyms = [...target.synonyms];
+      for (const name of [from.name, ...from.synonyms]) {
+        if (name.toLowerCase() !== target.name.toLowerCase() && !synonyms.some(s => s.toLowerCase() === name.toLowerCase())) synonyms.push(name);
+      }
+      await tx.update(label).set({ mergedIntoLabelId: target.id, updatedAt: new Date() }).where(eq(label.id, from.id));
+      const after = (await tx.update(label).set({ synonyms: synonyms.slice(0, 200), updatedAt: new Date() }).where(eq(label.id, target.id)).returning())[0]!;
+      await audit(tx, ctx, 'label.merged', 'label', from.id, { into: target.id, assignmentsMoved: moved });
+      return after;
+    });
+    return (await this.views(this.db.orm, [row]))[0]!;
+  }
+
+  /** The topic tree as SKOS (Turtle): one concept scheme, prefLabel, altLabel for synonyms, broader, definition. */
+  async topicsSkos(ctx: RequestContext): Promise<string> {
+    requireCapability(ctx.actor, 'read');
+    const topics = await this.db.orm.select().from(label).where(and(
+      eq(label.workspaceId, ctx.workspace.id), eq(label.kind, 'topic'), isNull(label.mergedIntoLabelId), isNull(label.archivedAt),
+    )).orderBy(asc(sql`lower(${label.name})`));
+    const live = new Set(topics.map(t => t.id));
+    const scheme = `<urn:poii:workspace:${ctx.workspace.id}:topics>`;
+    const lines = [
+      '@prefix skos: <http://www.w3.org/2004/02/skos/core#> .',
+      '@prefix dct: <http://purl.org/dc/terms/> .',
+      '',
+      `${scheme} a skos:ConceptScheme ;`,
+      `  dct:title ${turtle('POII topics')} .`,
+    ];
+    for (const t of topics) {
+      const parts = [`<urn:poii:topic:${t.id}> a skos:Concept`, `skos:inScheme ${scheme}`, `skos:prefLabel ${turtle(t.name)}`];
+      for (const s of t.synonyms) parts.push(`skos:altLabel ${turtle(s)}`);
+      if (t.description) parts.push(`skos:definition ${turtle(t.description)}`);
+      if (t.parentLabelId && live.has(t.parentLabelId)) parts.push(`skos:broader <urn:poii:topic:${t.parentLabelId}>`);
+      else parts.push(`skos:topConceptOf ${scheme}`);
+      lines.push('', `${parts.join(' ;\n  ')} .`);
+    }
+    return `${lines.join('\n')}\n`;
+  }
+
+  // ----- assignments ---------------------------------------------------------------------------------
+
+  private async assignmentViews(exec: Exec, rows: AssignmentRow[]): Promise<AssignmentView[]> {
+    if (!rows.length) return [];
+    const labels = new Map((await exec.select({ id: label.id, kind: label.kind, name: label.name }).from(label)
+      .where(inArray(label.id, [...new Set(rows.map(r => r.labelId))]))).map(l => [l.id, l]));
+    return rows.map(r => ({
+      id: r.id, label: labels.get(r.labelId)!, target: r.target, sourceId: r.sourceId, revisionId: r.revisionId, startChar: r.startChar,
+      endChar: r.endChar, recordId: r.recordId, madeBy: r.madeBy, madeByActorId: r.madeByActorId, ruleId: r.ruleId, aiModel: r.aiModel,
+      state: r.state, confidence: r.confidence, createdAt: iso(r.createdAt), decidedAt: iso(r.decidedAt),
+    }));
+  }
+
+  /** Checks the target exists in this workspace and returns its row shape and key. */
+  private async resolveTarget(exec: Exec, ctx: RequestContext, target: Target) {
+    if ('recordId' in target) {
+      const found = (await exec.select({ id: record.id }).from(record).where(and(eq(record.id, target.recordId), eq(record.workspaceId, ctx.workspace.id))))[0];
+      if (!found) throw notFound('Record');
+      return { target: 'record' as const, recordId: target.recordId, targetKey: `record:${target.recordId}` };
+    }
+    const found = (await exec.select({ id: source.id }).from(source).where(and(eq(source.id, target.sourceId), eq(source.workspaceId, ctx.workspace.id))))[0];
+    if (!found) throw notFound('Source');
+    if (!('revisionId' in target)) return { target: 'source' as const, sourceId: target.sourceId, targetKey: `source:${target.sourceId}` };
+    const revision = (await exec.select({ id: sourceRevision.id, length: sql<number>`char_length(${sourceRevision.contentText})` }).from(sourceRevision)
+      .where(and(eq(sourceRevision.id, target.revisionId), eq(sourceRevision.sourceId, target.sourceId))))[0];
+    if (!revision) throw notFound('Revision');
+    if (target.endChar > Number(revision.length)) throw badRequest('passage_out_of_range', 'The passage ends after the end of the revision');
+    return {
+      target: 'passage' as const, sourceId: target.sourceId, revisionId: target.revisionId, startChar: target.startChar, endChar: target.endChar,
+      targetKey: `passage:${target.revisionId}:${target.startChar}:${target.endChar}`,
+    };
+  }
+
+  /**
+   * Attaches a label. A person with authority attaches it (confirmed, or confirms a suggestion already there, or takes
+   * back an earlier rejection); an owner token suggests it, and a suggestion that was rejected is refused.
+   */
+  async assign(ctx: RequestContext, input: z.output<typeof CreateAssignmentRequest>): Promise<{ view: AssignmentView; created: boolean }> {
+    requireCapability(ctx.actor, 'propose');
+    const decides = ctx.actor.kind === 'person' && can(ctx.actor, 'confirm');
+    const result = await this.db.orm.transaction(async tx => {
+      const lab = await this.usable(tx, ctx, input.labelId);
+      const target = await this.resolveTarget(tx, ctx, input.target);
+      const existing = (await tx.select().from(labelAssignment)
+        .where(and(eq(labelAssignment.labelId, lab.id), eq(labelAssignment.targetKey, target.targetKey))).for('update'))[0];
+      if (existing) {
+        if (existing.state === 'confirmed' || (!decides && existing.state === 'suggested')) return { row: existing, created: false };
+        if (!decides) throw conflict('suggestion_rejected', 'This label was rejected here before; it is not suggested again', { assignmentId: existing.id });
+        const row = (await tx.update(labelAssignment).set({ state: 'confirmed', decidedAt: new Date(), decidedByActorId: ctx.actor.id })
+          .where(eq(labelAssignment.id, existing.id)).returning())[0]!;
+        await audit(tx, ctx, 'label.assignment_confirmed', 'label_assignment', row.id, { labelId: lab.id, targetKey: target.targetKey, was: existing.state });
+        return { row, created: false };
+      }
+      const row = (await tx.insert(labelAssignment).values({
+        id: newId(), workspaceId: ctx.workspace.id, labelId: lab.id, ...target, madeBy: decides ? 'person' : 'agent', madeByActorId: ctx.actor.id,
+        state: decides ? 'confirmed' : 'suggested', ...(decides ? { decidedAt: new Date(), decidedByActorId: ctx.actor.id } : {}),
+      }).returning())[0]!;
+      await audit(tx, ctx, decides ? 'label.assigned' : 'label.suggested', 'label_assignment', row.id, { labelId: lab.id, targetKey: target.targetKey });
+      return { row, created: true };
+    });
+    return { view: (await this.assignmentViews(this.db.orm, [result.row]))[0]!, created: result.created };
+  }
+
+  /** A person with authority confirms or rejects a suggestion (or rejects one confirmed before). */
+  async decide(ctx: RequestContext, id: string, input: z.output<typeof DecideAssignmentRequest>): Promise<AssignmentView> {
+    requireCapability(ctx.actor, 'confirm');
+    const row = await this.db.orm.transaction(async tx => {
+      const before = (await tx.select().from(labelAssignment).where(and(eq(labelAssignment.id, id), eq(labelAssignment.workspaceId, ctx.workspace.id))).for('update'))[0];
+      if (!before) throw notFound('Assignment');
+      if (before.state === input.state) return before;
+      const after = (await tx.update(labelAssignment).set({ state: input.state, decidedAt: new Date(), decidedByActorId: ctx.actor.id })
+        .where(eq(labelAssignment.id, id)).returning())[0]!;
+      await audit(tx, ctx, input.state === 'confirmed' ? 'label.assignment_confirmed' : 'label.assignment_rejected', 'label_assignment', id, {
+        labelId: before.labelId, targetKey: before.targetKey, was: before.state,
+      });
+      return after;
+    });
+    return (await this.assignmentViews(this.db.orm, [row]))[0]!;
+  }
+
+  /** Takes a label off. A rejection is removed too, so the label may be suggested there again. */
+  async unassign(ctx: RequestContext, id: string): Promise<void> {
+    requireCapability(ctx.actor, 'confirm');
+    await this.db.orm.transaction(async tx => {
+      const row = (await tx.delete(labelAssignment).where(and(eq(labelAssignment.id, id), eq(labelAssignment.workspaceId, ctx.workspace.id))).returning())[0];
+      if (!row) throw notFound('Assignment');
+      await audit(tx, ctx, 'label.unassigned', 'label_assignment', id, { labelId: row.labelId, targetKey: row.targetKey, state: row.state });
+    });
+  }
+
+  /**
+   * Assignments, newest first. `ai` (#18): assignments on a never-send source or record are left out and counted;
+   * their labels may name what the text says.
+   */
+  async assignments(ctx: RequestContext, query: z.output<typeof ListAssignmentsQuery>, ai = false): Promise<{ items: AssignmentView[]; withheld: number }> {
+    requireCapability(ctx.actor, 'read');
+    const base = and(
+      eq(labelAssignment.workspaceId, ctx.workspace.id),
+      query.labelId ? eq(labelAssignment.labelId, query.labelId) : undefined,
+      query.sourceId ? eq(labelAssignment.sourceId, query.sourceId) : undefined,
+      query.recordId ? eq(labelAssignment.recordId, query.recordId) : undefined,
+      query.state ? eq(labelAssignment.state, query.state) : undefined,
+    );
+    const neverSend = sql`(
+      EXISTS (SELECT 1 FROM source s WHERE s.id = ${labelAssignment.sourceId} AND NOT s.ai_allowed)
+      OR EXISTS (SELECT 1 FROM record r WHERE r.id = ${labelAssignment.recordId} AND NOT r.ai_allowed))`;
+    const rows = await this.db.orm.select().from(labelAssignment).where(ai ? and(base, sql`NOT ${neverSend}`) : base)
+      .orderBy(sql`${labelAssignment.createdAt} DESC`, sql`${labelAssignment.id} DESC`).limit(query.limit);
+    const withheld = ai ? Number((await this.db.orm.select({ n: count() }).from(labelAssignment).where(and(base, neverSend)))[0]?.n ?? 0) : 0;
+    return { items: await this.assignmentViews(this.db.orm, rows), withheld };
+  }
+
+  /**
+   * A rule attaches a label to sources (ADR-0015 §6): confirmed and marked by rule. Where the label was already
+   * there, or was rejected there, nothing changes. Returns how many were attached.
+   */
+  async attachByRule(tx: Exec, ctx: RequestContext, labelId: string, sourceIds: string[], ruleId: string): Promise<number> {
+    if (!sourceIds.length) return 0;
+    const rows = sourceIds.map(sourceId => ({
+      id: newId(), workspaceId: ctx.workspace.id, labelId, target: 'source' as const, sourceId, targetKey: `source:${sourceId}`,
+      madeBy: 'rule' as const, madeByActorId: ctx.actor.id, ruleId, state: 'confirmed' as const,
+    }));
+    return (await tx.insert(labelAssignment).values(rows).onConflictDoNothing().returning({ id: labelAssignment.id })).length;
+  }
+
+  /** A label a rule can attach: in this workspace, not merged, not archived. */
+  async assertUsable(exec: Exec, ctx: RequestContext, id: string): Promise<void> {
+    await this.usable(exec, ctx, id);
+  }
+}

@@ -1279,6 +1279,8 @@ export const BrowseQuery = z.object({
   /** With projectId: `top` = filed in the project but in none of its folders (default); `all` = everything in it. */
   scope: z.enum(['top', 'all']).default('top'),
   view: BrowseView.optional(),
+  /** Sources with this label confirmed on them or on one of their passages (ADR-0015 §6). */
+  labelId: Id.optional(),
   q: z.string().max(200).optional(),
   offset: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -1295,3 +1297,137 @@ export type OpeningScreen = z.infer<typeof OpeningScreen>;
 export const PersonSettings = z.object({ openingScreen: OpeningScreen });
 export type PersonSettings = z.infer<typeof PersonSettings>;
 export const UpdatePersonSettings = PersonSettings.partial();
+
+// ----- labels, assignments and rules (ADR-0015 §6) ------------------------------------------------
+// Topics (one shared tree with synonyms), tags (personal, mergeable, promotable to a topic) and mentions share one
+// table with a kind column. Assignments say what a label is attached to, who or what made it, and whether it is
+// suggested, confirmed or rejected; a rejected suggestion does not come back. Rules without AI apply at once, are
+// marked "by rule" and can be undone.
+
+export const LabelKind = z.enum(['topic', 'tag', 'mention']);
+export type LabelKind = z.infer<typeof LabelKind>;
+export const MentionType = z.enum(['person', 'app', 'technology', 'organisation', 'link', 'publication']);
+export type MentionType = z.infer<typeof MentionType>;
+export const AssignmentState = z.enum(['suggested', 'confirmed', 'rejected']);
+export type AssignmentState = z.infer<typeof AssignmentState>;
+/** `agent`: an owner token working for the owner; what it attaches is a suggestion. */
+export const AssignmentMadeBy = z.enum(['person', 'agent', 'rule', 'ai']);
+export type AssignmentMadeBy = z.infer<typeof AssignmentMadeBy>;
+
+const LabelName = z.string().trim().min(1).max(200);
+const Synonyms = z.array(z.string().trim().min(1).max(200)).max(50);
+
+export const LabelView = z.object({
+  id: Id,
+  kind: LabelKind,
+  name: z.string(),
+  description: z.string(),
+  parentLabelId: Id.nullable(),
+  synonyms: z.array(z.string()),
+  mentionType: MentionType.nullable(),
+  url: z.string().nullable(),
+  /** Set when this label was merged: follow it to the label it went into. */
+  mergedIntoLabelId: Id.nullable(),
+  /** Confirmed assignments. */
+  assignmentCount: z.number().int().nonnegative(),
+  /** Suggestions waiting for a decision. */
+  suggestionCount: z.number().int().nonnegative(),
+  createdAt: IsoTime,
+  archivedAt: IsoTime.nullable(),
+});
+export type LabelView = z.infer<typeof LabelView>;
+export const ListLabelsQuery = z.object({
+  kind: LabelKind.optional(),
+  /** Matches the name or a synonym (for suggestions while typing). */
+  q: z.string().max(200).optional(),
+  archived: z.enum(['true', 'false']).default('false'),
+  limit: z.coerce.number().int().min(1).max(500).default(200),
+});
+export const CreateLabelRequest = z.object({
+  kind: LabelKind,
+  name: LabelName,
+  description: z.string().max(2000).default(''),
+  parentLabelId: Id.nullable().default(null),
+  synonyms: Synonyms.default([]),
+  mentionType: MentionType.optional(),
+  url: z.url().max(2000).optional(),
+}).refine(l => (l.kind === 'mention') === (l.mentionType !== undefined), { message: 'A mention needs mentionType; other labels take none', path: ['mentionType'] })
+  .refine(l => l.kind === 'topic' || l.parentLabelId === null, { message: 'Only topics have a broader topic', path: ['parentLabelId'] });
+export const UpdateLabelRequest = z.object({
+  name: LabelName.optional(),
+  description: z.string().max(2000).optional(),
+  parentLabelId: Id.nullable().optional(),
+  synonyms: Synonyms.optional(),
+  url: z.url().max(2000).nullable().optional(),
+  /** Only `topic`, and only from a tag: promotes a tag to a topic. */
+  kind: z.literal('topic').optional(),
+  archived: z.boolean().optional(),
+});
+export const MergeLabelRequest = z.object({ into: Id });
+
+export const AssignmentTarget = z.union([
+  z.object({ sourceId: Id }).strict(),
+  z.object({ sourceId: Id, revisionId: Id, startChar: z.number().int().nonnegative(), endChar: z.number().int().positive() }).strict()
+    .refine(t => t.endChar > t.startChar, { message: 'endChar must be after startChar', path: ['endChar'] }),
+  z.object({ recordId: Id }).strict(),
+]);
+export type AssignmentTarget = z.infer<typeof AssignmentTarget>;
+export const AssignmentView = z.object({
+  id: Id,
+  label: z.object({ id: Id, kind: LabelKind, name: z.string() }),
+  target: z.enum(['source', 'passage', 'record']),
+  sourceId: Id.nullable(),
+  revisionId: Id.nullable(),
+  startChar: z.number().int().nullable(),
+  endChar: z.number().int().nullable(),
+  recordId: Id.nullable(),
+  madeBy: AssignmentMadeBy,
+  madeByActorId: Id,
+  ruleId: Id.nullable(),
+  aiModel: z.string().nullable(),
+  state: AssignmentState,
+  confidence: z.number().nullable(),
+  createdAt: IsoTime,
+  decidedAt: IsoTime.nullable(),
+});
+export type AssignmentView = z.infer<typeof AssignmentView>;
+/** A person with authority attaches a label (confirmed); an owner token suggests one. */
+export const CreateAssignmentRequest = z.object({ labelId: Id, target: AssignmentTarget });
+export const DecideAssignmentRequest = z.object({ state: z.enum(['confirmed', 'rejected']) });
+export const ListAssignmentsQuery = z.object({
+  labelId: Id.optional(),
+  sourceId: Id.optional(),
+  recordId: Id.optional(),
+  state: AssignmentState.optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(200),
+});
+
+export const RuleCondition = z.object({
+  /** Conversations from this export project (as their source's origin records it). */
+  exportProject: ExternalRef.optional(),
+  /** Words in the title, ignoring case. */
+  titleContains: z.string().trim().min(1).max(200).optional(),
+  sourceKind: z.enum(['paste', 'upload', 'import']).optional(),
+}).strict().refine(c => Object.keys(c).length > 0, 'A rule needs at least one condition');
+export type RuleCondition = z.infer<typeof RuleCondition>;
+export const RuleAction = z.object({ projectId: Id.optional(), folderId: Id.optional(), labelId: Id.optional() }).strict()
+  .refine(a => Object.keys(a).length > 0, 'A rule needs something to do');
+export type RuleAction = z.infer<typeof RuleAction>;
+export const RuleView = z.object({
+  id: Id,
+  name: z.string(),
+  condition: RuleCondition,
+  action: RuleAction,
+  enabled: z.boolean(),
+  /** What it did that still stands: sources filed in projects and folders, labels attached. */
+  applied: z.object({ projects: z.number().int(), folders: z.number().int(), labels: z.number().int() }),
+  createdAt: IsoTime,
+  lastAppliedAt: IsoTime.nullable(),
+});
+export type RuleView = z.infer<typeof RuleView>;
+export const CreateRuleRequest = z.object({ name: z.string().trim().min(1).max(200), condition: RuleCondition, action: RuleAction });
+export const UpdateRuleRequest = z.object({ name: z.string().trim().min(1).max(200).optional(), enabled: z.boolean().optional() });
+export const RuleRunResponse = z.object({ rule: RuleView, matched: z.number().int(), filed: z.number().int(), labelled: z.number().int() });
+export type RuleRunResponse = z.infer<typeof RuleRunResponse>;
+export const RuleUndoResponse = z.object({ rule: RuleView, removed: z.object({ projects: z.number().int(), folders: z.number().int(), labels: z.number().int() }) });
+export type RuleUndoResponse = z.infer<typeof RuleUndoResponse>;

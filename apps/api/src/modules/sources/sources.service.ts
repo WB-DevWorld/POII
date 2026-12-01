@@ -60,8 +60,9 @@ export class SourcesService {
       kind: input.kind, title: input.title, fileName: input.fileName ?? null, originKey: input.originKey ?? null, origin: input.origin,
       contentSha256: sha, byteLength: bytes.byteLength, aiAllowedRequested: input.aiAllowed, neverSendTightened,
     });
+    let result: { row: SourceRow; created: boolean; tightened: boolean; arrivalId: string };
     try {
-      const result = await this.db.orm.transaction(async tx => {
+      result = await this.db.orm.transaction(async tx => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.sources:${ctx.workspace.id}`}))`);
         const existing = await this.findDuplicate(tx, ctx.workspace.id, input.originKey ?? null, sha);
         if (existing) {
@@ -98,17 +99,45 @@ export class SourcesService {
         });
         return { row, created: true, tightened: false, arrivalId };
       });
-      const [view] = await toSourceViews(this.db.orm, [result.row]);
-      if (result.created) return { view: view!, created: true, arrivalId: result.arrivalId };
-      return {
-        view: { ...view!, deduplicated: true, ...(result.tightened ? { neverSendTightened: true } : {}) },
-        created: false,
-        arrivalId: result.arrivalId,
-      };
     } catch (error) {
+      // Nothing was committed: the stored bytes go too.
       if (storedKey) await this.storage.delete(storedKey).catch(() => undefined);
       throw error;
     }
+    if (result.created) {
+      const [view] = await toSourceViews(this.db.orm, [await this.afterCreated(ctx, result.row)]);
+      return { view: view!, created: true, arrivalId: result.arrivalId };
+    }
+    const [view] = await toSourceViews(this.db.orm, [result.row]);
+    return {
+      view: { ...view!, deduplicated: true, ...(result.tightened ? { neverSendTightened: true } : {}) },
+      created: false,
+      arrivalId: result.arrivalId,
+    };
+  }
+
+  private readonly createdListeners: Array<(ctx: RequestContext, sourceId: string) => Promise<void>> = [];
+
+  /**
+   * ADR-0015 §6: `listener` runs once a new source is committed (never for a duplicate or a restore). Organising rules
+   * use it. A listener that fails is audited and does not undo the source.
+   */
+  onCreated(listener: (ctx: RequestContext, sourceId: string) => Promise<void>): void {
+    this.createdListeners.push(listener);
+  }
+
+  private async afterCreated(ctx: RequestContext, row: SourceRow): Promise<SourceRow> {
+    if (!this.createdListeners.length) return row;
+    for (const listener of this.createdListeners) {
+      try {
+        await listener(ctx, row.id);
+      } catch (error) {
+        const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+        await audit(this.db.orm, ctx, 'source.after_create_failed', 'source', row.id, { message }).catch(() => undefined);
+      }
+    }
+    // A rule may have filed it in a never-send project.
+    return (await this.db.orm.select().from(source).where(eq(source.id, row.id)))[0] ?? row;
   }
 
   /**

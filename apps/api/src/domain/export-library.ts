@@ -4,6 +4,7 @@
 import { ChatGptConversation, looksLikeChatGpt, parseChatGptConversation } from './conversation-import/chatgpt.js';
 import { ClaudeConversation, looksLikeClaude, parseClaudeConversation } from './conversation-import/claude.js';
 import { renderConversation } from './conversation-import/render.js';
+import { projectIdOf, withProjectId } from './conversation-import/shared.js';
 import type { ConversationProvider } from '@poii/contracts';
 import type { ParsedConversation } from './conversation-import/types.js';
 
@@ -11,18 +12,7 @@ export type ReadConversation =
   | { ok: true; provider: ConversationProvider; parsed: ParsedConversation; projectId: string | null }
   | { ok: false; reason: string };
 
-/**
- * ChatGPT marks a conversation inside a project with a "g-p-…" gizmo id; Claude exports may name a project uuid.
- * The export does not always carry project names: the library shows the id until someone names the folder.
- */
-export function projectIdOf(raw: Record<string, unknown>): string | null {
-  for (const key of ['gizmo_id', 'conversation_template_id']) {
-    const value = raw[key];
-    if (typeof value === 'string' && value.startsWith('g-p-')) return value.slice(0, 200);
-  }
-  const claude = raw.project_uuid ?? (raw.project as { uuid?: unknown } | undefined)?.uuid;
-  return typeof claude === 'string' && claude ? claude.slice(0, 200) : null;
-}
+export { projectIdOf };
 
 /** Checks one raw conversation and parses it, or says plainly why it cannot be read. */
 export function readConversation(raw: unknown, position: number): ReadConversation {
@@ -32,12 +22,12 @@ export function readConversation(raw: unknown, position: number): ReadConversati
     if (looksLikeChatGpt(raw)) {
       const checked = ChatGptConversation.safeParse(raw);
       if (!checked.success) return { ok: false, reason: `not a ChatGPT conversation: ${checked.error.issues[0]?.message ?? 'shape differs'}` };
-      return { ok: true, provider: 'chatgpt', parsed: parseChatGptConversation(checked.data, position), projectId: projectIdOf(record) };
+      return { ok: true, provider: 'chatgpt', parsed: withProjectId(parseChatGptConversation(checked.data, position), record), projectId: projectIdOf(record) };
     }
     if (looksLikeClaude(raw)) {
       const checked = ClaudeConversation.safeParse(raw);
       if (!checked.success) return { ok: false, reason: `not a Claude conversation: ${checked.error.issues[0]?.message ?? 'shape differs'}` };
-      return { ok: true, provider: 'claude', parsed: parseClaudeConversation(checked.data), projectId: projectIdOf(record) };
+      return { ok: true, provider: 'claude', parsed: withProjectId(parseClaudeConversation(checked.data), record), projectId: projectIdOf(record) };
     }
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? error.message : String(error) };
