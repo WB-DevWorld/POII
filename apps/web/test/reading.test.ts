@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ReadingBlock } from '@poii/contracts';
-import { BLOCKS_PER_PAGE, idParam, markStateOf, pageCount, pageOf, pageParam, piecesOf, primaryMark, shownText } from '../src/lib/reading';
+import {
+  BLOCKS_PER_PAGE, blockHasMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, pageCount, pageOf, pageParam, piecesOf, primaryMark,
+  shownText,
+} from '../src/lib/reading';
 
 const mark = (evidenceId: string, startChar: number, endChar: number) => ({ evidenceId, startChar, endChar });
 
@@ -64,4 +67,43 @@ test('only ids are accepted from the query string', () => {
   assert.equal(idParam(id), id);
   assert.equal(idParam(id.toUpperCase()), id);
   for (const bad of [undefined, '', 'x', `${id}x`, '../records']) assert.equal(idParam(bad), undefined);
+});
+
+test('a block has a mark when a passage meets one of the slices it shows', () => {
+  const block = { ranges: [[10, 20], [22, 30]] as Array<[number, number]> };
+  assert.equal(blockHasMark(block, [mark('a', 15, 40)]), true);
+  assert.equal(blockHasMark(block, [mark('a', 0, 11)]), true);
+  assert.equal(blockHasMark(block, [mark('a', 20, 22)]), false, 'only the hidden "> " between two lines');
+  assert.equal(blockHasMark(block, [mark('a', 30, 50), mark('b', 0, 10)]), false, 'touching the edges is not meeting');
+  assert.equal(blockHasMark(block, [mark('a', 12, 12)]), false, 'an empty passage marks nothing');
+  assert.equal(blockHasMark(block, []), false);
+});
+
+test('runs of two or more foldable blocks fold into one; a single one stays, and every block keeps its index', () => {
+  const quiet = (b: string) => b.startsWith('q');
+  const runs = foldRuns(['m0', 'q1', 'q2', 'q3', 'm4', 'q5', 'm6', 'q7', 'q8'], quiet);
+  assert.deepEqual(runs, [
+    { fold: false, block: 'm0', at: 0 },
+    { fold: true, blocks: [{ block: 'q1', at: 1 }, { block: 'q2', at: 2 }, { block: 'q3', at: 3 }] },
+    { fold: false, block: 'm4', at: 4 },
+    { fold: false, block: 'q5', at: 5 },
+    { fold: false, block: 'm6', at: 6 },
+    { fold: true, blocks: [{ block: 'q7', at: 7 }, { block: 'q8', at: 8 }] },
+  ]);
+  assert.deepEqual(foldRuns([], quiet), []);
+  assert.deepEqual(foldRuns(['q0'], quiet), [{ fold: false, block: 'q0', at: 0 }]);
+  const all = ['q0', 'q1', 'q2'];
+  const flat = foldRuns(all, quiet).flatMap(r => (r.fold ? r.blocks.map(b => b.block) : [r.block]));
+  assert.deepEqual(flat, all, 'folding never drops or reorders a block');
+});
+
+test('the mark filters: a kind, or waiting for review; anything else shows every mark', () => {
+  for (const f of ['decision', 'requirement', 'fact', 'question', 'waiting']) assert.equal(filterParam(f), f);
+  for (const bad of [undefined, '', 'all', 'Decision', 'candidate', 'decision ', 'x']) assert.equal(filterParam(bad), undefined, String(bad));
+  const m = (kind: 'decision' | 'fact', reviewState: 'candidate' | 'confirmed' | 'rejected') => ({ record: { kind, reviewState } });
+  assert.equal(matchesFilter(m('decision', 'confirmed'), 'decision'), true);
+  assert.equal(matchesFilter(m('fact', 'candidate'), 'decision'), false);
+  assert.equal(matchesFilter(m('fact', 'candidate'), 'waiting'), true);
+  assert.equal(matchesFilter(m('decision', 'confirmed'), 'waiting'), false);
+  assert.equal(matchesFilter(m('decision', 'rejected'), 'waiting'), false);
 });

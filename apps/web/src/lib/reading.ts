@@ -49,6 +49,52 @@ export function markStateOf(record: Pick<RecordSummary, 'reviewState' | 'superse
   return record.reviewState;
 }
 
+/** Whether any mark covers some of the text a block shows (one of its slices), so the block is drawn with a mark. */
+export function blockHasMark(block: Pick<ReadingBlock, 'ranges'>, marks: readonly MarkLike[]): boolean {
+  return block.ranges.some(([a, b]) => marks.some(m => m.endChar > m.startChar && m.startChar < b && m.endChar > a));
+}
+
+/** Fewest messages folded together; a single message without marks stays as it is. */
+export const MIN_FOLD = 2;
+
+export type Run<B> = { fold: false; block: B; at: number } | { fold: true; blocks: Array<{ block: B; at: number }> };
+
+/**
+ * The sketch "Reading a conversation, marks in place": every run of at least MIN_FOLD consecutive blocks that
+ * `foldable` accepts becomes one fold; every other block stays as it is. `at` is a block's index in `blocks`, so a
+ * folded block keeps the key and the offsets it has unfolded.
+ */
+export function foldRuns<B>(blocks: readonly B[], foldable: (block: B) => boolean): Array<Run<B>> {
+  const runs: Array<Run<B>> = [];
+  let pending: Array<{ block: B; at: number }> = [];
+  const flush = () => {
+    if (pending.length >= MIN_FOLD) runs.push({ fold: true, blocks: pending });
+    else runs.push(...pending.map(p => ({ fold: false as const, ...p })));
+    pending = [];
+  };
+  blocks.forEach((block, at) => {
+    if (foldable(block)) return void pending.push({ block, at });
+    flush();
+    runs.push({ fold: false, block, at });
+  });
+  flush();
+  return runs;
+}
+
+/** `?show=`: narrow the marks to one kind, or to those awaiting review. */
+export const markFilters = ['decision', 'requirement', 'fact', 'question', 'waiting'] as const;
+export type MarkFilter = (typeof markFilters)[number];
+
+/** A filter from the query string; anything else shows every mark. */
+export function filterParam(value: string | undefined): MarkFilter | undefined {
+  return (markFilters as readonly string[]).includes(value ?? '') ? (value as MarkFilter) : undefined;
+}
+
+/** Whether a mark is one the filter keeps: its kind, or for `waiting` a record nobody has confirmed or rejected yet. */
+export function matchesFilter(mark: { record: Pick<RecordSummary, 'kind' | 'reviewState'> }, filter: MarkFilter): boolean {
+  return filter === 'waiting' ? mark.record.reviewState === 'candidate' : mark.record.kind === filter;
+}
+
 /** Most a quoted passage can hold (the locator's excerpt limit). Shared by the server page and the selection bar. */
 export const MAX_PASSAGE = 4000;
 
