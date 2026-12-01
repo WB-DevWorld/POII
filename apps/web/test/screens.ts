@@ -56,13 +56,12 @@ export const SCREEN_PAGES: ScreenPage[] = [
 export const pathOf = (page: ScreenPage, seed: ScreenSeed) => (typeof page.path === 'string' ? page.path : page.path(seed));
 
 /**
- * Opens a page and waits until its content replaced the loading skeleton. The document's load event is not enough:
- * React reveals streamed content just after it, so a page can still show its loading.tsx skeleton at that point.
+ * Opens a page. Pages arrive whole, in one piece of HTML (no route has a loading.tsx; see no-script.spec.ts), so
+ * the document's load event means the content is there.
  */
 export async function openScreen(page: Page, path: string, what = path) {
   const response = await page.goto(path);
   expect(response?.status() ?? 0, `${what}: answered without a server error`).toBeLessThan(500);
-  await expect(page.getByTestId('loading'), `${what}: the content replaced the loading skeleton`).toHaveCount(0);
 }
 
 export type ScreenSize = { name: string; width: number; height: number; deviceScaleFactor?: number; touch?: boolean };
