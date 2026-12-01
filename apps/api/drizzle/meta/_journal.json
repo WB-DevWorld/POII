@@ -50,6 +50,13 @@
       "when": 1796081167473,
       "tag": "0006_source_arrivals",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796132541513,
+      "tag": "0007_jobs_and_uploads",
+      "breakpoints": true
     }
   ]
 }

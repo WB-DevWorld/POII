@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { config } from './config.js';
 import { configureHttpApp, createApp, signInAdapter } from './app.module.js';
+import { JobRunner } from './jobs/job-runner.js';
 
 const settings = config();
 const { module: AppModule, ports, shutdown } = createApp(settings);
@@ -12,6 +13,8 @@ configureHttpApp(app, ports);
 await signInAdapter(ports)?.ensureReady();
 app.enableShutdownHooks();
 await app.listen(settings.port, '0.0.0.0');
+// ADR-0017: the API process runs the background jobs. Command-line tools build the app without starting this.
+app.get(JobRunner).start();
 console.info(JSON.stringify({ event: 'api.started', port: settings.port, version: settings.version, aiEnabled: settings.aiEnabled }));
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(signal, async () => { await app.close(); await shutdown(); process.exit(0); });

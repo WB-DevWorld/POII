@@ -6,6 +6,14 @@ export interface StoragePort {
   get(key: string): Promise<Uint8Array | null>;
   /** Deleting a missing key is not an error. */
   delete(key: string): Promise<void>;
+  /**
+   * ADR-0017: writes bytes as they come, never holding the whole object in memory. The object appears under `key`
+   * only once every byte is written (a failed write leaves nothing behind).
+   */
+  putStream(key: string, source: AsyncIterable<Uint8Array>): Promise<{ byteLength: number }>;
+  /** ADR-0017: reads an object as a stream. Null when the key does not exist. */
+  openRead(key: string): Promise<AsyncIterable<Uint8Array> | null>;
+  exists(key: string): Promise<boolean>;
 }
 
 const KEY = /^[A-Za-z0-9][A-Za-z0-9_.-]*(\/[A-Za-z0-9][A-Za-z0-9_.-]*)*$/;
