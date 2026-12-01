@@ -1,8 +1,10 @@
-// #16 ops, unit level. Everything S3 here is MOCKED: no real bucket is contacted; fetch is a local fake.
+// #16 ops, unit level. Everything S3 here is MOCKED: no real bucket is contacted; fetch is a local fake (or, for the
+// streamed PUT, the real fetch against a local HTTP server standing in for the bucket).
 // The SigV4 vectors are the worked examples of the Amazon S3 API reference ("Signature Calculations for the
 // Authorization Header: Transferring Payload in a Single Chunk"), with AWS's published example credentials.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 import { describe, test } from 'node:test';
 import { parseListObjectsV2, S3Target } from '../src/ops/backup-target.js';
 import { backupObjectName, fileTime, parseBackupName, selectForDeletion } from '../src/ops/backup-runner.js';
@@ -66,13 +68,16 @@ describe('SigV4 signing (mocked: AWS documentation vectors, no network)', () => 
   });
 });
 
-interface Seen { method: string; url: string; headers: Record<string, string>; body: Buffer | null; signal: AbortSignal | null }
+interface Seen { method: string; url: string; headers: Record<string, string>; body: Buffer | null; signal: AbortSignal | null; blobSize: number | null }
 
 function fakeFetch(replies: Array<(req: Seen) => Response>) {
   const seen: Seen[] = [];
   const impl = (async (input: string | URL | Request, init?: RequestInit) => {
     const headers = Object.fromEntries(Object.entries((init?.headers ?? {}) as Record<string, string>));
-    const req: Seen = { method: init?.method ?? 'GET', url: String(input), headers, body: init?.body ? Buffer.from(init.body as Uint8Array) : null, signal: init?.signal ?? null };
+    // A Blob body (a streamed backup sent from its temporary file) is read here, as fetch would send it.
+    const raw = init?.body;
+    const body = raw instanceof Blob ? Buffer.from(await raw.arrayBuffer()) : raw ? Buffer.from(raw as Uint8Array) : null;
+    const req: Seen = { method: init?.method ?? 'GET', url: String(input), headers, body, signal: init?.signal ?? null, blobSize: raw instanceof Blob ? raw.size : null };
     seen.push(req);
     const reply = replies.shift();
     if (!reply) throw new Error(`unexpected request ${req.method} ${req.url}`);
@@ -110,6 +115,61 @@ describe('S3 target (mocked: fake fetch, no real bucket)', () => {
       method: 'PUT', url: new URL(req.url), headers: { 'content-type': 'application/json' }, payloadSha256: req.headers['x-amz-content-sha256']!, date: now(),
     }, { accessKeyId: 'TESTKEY', secretAccessKey: 'test-secret-not-real', region: 'eu-central' });
     assert.equal(req.headers.authorization, again.headers.authorization);
+  });
+
+  test('PutObject from a stream: spooled to a temporary file, sent with its length and payload hash, the file removed after', async () => {
+    const { target, seen } = make([() => new Response(null, { status: 200 }), () => new Response('<Error><Code>SlowDown</Code></Error>', { status: 503 })]);
+    const pieces = [Buffer.from('first part, '), Buffer.from('second part')];
+    const whole = Buffer.concat(pieces);
+    const result = await target.putStream('poii-backup-x.ndjson.gz', (async function* () {
+      yield* pieces;
+    })(), 'application/gzip');
+    assert.equal(result.byteLength, whole.byteLength);
+    const req = seen[0]!;
+    assert.equal(req.method, 'PUT');
+    assert.equal(req.url, 'https://objects.example.test/backups/poii/poii-backup-x.ndjson.gz');
+    assert.equal(req.headers['content-type'], 'application/gzip');
+    assert.equal(req.headers['x-amz-content-sha256'], createHash('sha256').update(whole).digest('hex'));
+    assert.equal(req.blobSize, whole.byteLength, 'sent from disk with its length');
+    assert.deepEqual(req.body, whole);
+    await assert.rejects(target.putStream('y.ndjson.gz', (async function* () {
+      yield Buffer.from('x');
+    })(), 'application/gzip'), /PutObject poii\/y\.ndjson\.gz failed: HTTP 503 SlowDown/);
+    await assert.rejects(target.putStream('z.ndjson.gz', (async function* () {
+      yield Buffer.from('x');
+      throw new Error('source failed');
+    })(), 'application/gzip'), /source failed/);
+    assert.equal(seen.length, 2, 'a stream that fails is never sent');
+  });
+
+  test('PutObject from a stream through the real fetch: a local server receives Content-Length, not chunks', async () => {
+    const received: { length?: string; chunked?: string; bytes?: number } = {};
+    const server = createServer((request, response) => {
+      received.length = request.headers['content-length'];
+      received.chunked = request.headers['transfer-encoding'];
+      let bytes = 0;
+      request.on('data', chunk => (bytes += (chunk as Buffer).byteLength));
+      request.on('end', () => {
+        received.bytes = bytes;
+        response.writeHead(200).end();
+      });
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = server.address() as { port: number };
+      const target = new S3Target({
+        endpoint: `http://127.0.0.1:${port}`, bucket: 'backups', accessKeyId: 'TESTKEY', secretAccessKey: 'test-secret-not-real',
+        region: 'eu-central', prefix: 'poii/',
+      });
+      const part = Buffer.alloc(3 * 1024 * 1024, 7);
+      await target.putStream('big.ndjson.gz', (async function* () {
+        yield part;
+        yield part;
+      })(), 'application/gzip');
+      assert.deepEqual(received, { length: String(part.byteLength * 2), chunked: undefined, bytes: part.byteLength * 2 });
+    } finally {
+      await new Promise(resolve => server.close(resolve));
+    }
   });
 
   test('ListObjectsV2 follows continuation tokens, strips the prefix and decodes XML', async () => {
@@ -171,13 +231,16 @@ describe('S3 target (mocked: fake fetch, no real bucket)', () => {
 describe('backup naming, retention selection and settings', () => {
   test('object names carry the workspace id and a filesystem-safe ISO time', () => {
     const name = backupObjectName('0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', new Date('2026-10-10T08:09:10.123Z'));
-    assert.equal(name, 'poii-backup-0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b-2026-10-10T08-09-10-123Z.json');
+    assert.equal(name, 'poii-backup-0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b-2026-10-10T08-09-10-123Z.ndjson.gz');
     assert.deepEqual(parseBackupName(name), { workspaceId: '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', time: '2026-10-10T08-09-10-123Z' });
+    // v1 documents written before v2 still parse, so retention prunes them.
+    assert.deepEqual(parseBackupName(name.replace('.ndjson.gz', '.json')), { workspaceId: '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', time: '2026-10-10T08-09-10-123Z' });
+    assert.equal(parseBackupName(`${name}.tmp`), null);
     assert.equal(parseBackupName('latest.json'), null);
     assert.equal(fileTime(new Date('2026-01-02T03:04:05.006Z')), '2026-01-02T03-04-05-006Z');
   });
 
-  test('retention keeps the newest N backup documents and never touches other objects', () => {
+  test('retention keeps the newest N backups and never touches other objects', () => {
     const ws = '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
     const at = (iso: string) => ({ key: backupObjectName(ws, new Date(iso)), size: 1, lastModified: null });
     const objects = [at('2026-10-03T00:00:00Z'), at('2026-10-01T00:00:00Z'), at('2026-10-02T00:00:00Z'), at('2026-10-04T00:00:00Z'),

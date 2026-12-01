@@ -1,5 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -577,11 +578,29 @@ test('conflicting dates: a value without a date, and the source each value comes
 // ----- step 8: backup and restore -----------------------------------------------------------------
 
 type Row = Record<string, unknown>;
+/** A poii.backup v2 file read back: its header, its rows by table, and its originals by SHA-256. */
 type BackupFile = {
   format: string; formatVersion: number; workspace: { id: string };
-  actors: Row[]; sources: Row[]; revisions: Row[]; tombstones: Row[]; records: Row[]; versions: Row[]; evidence: Row[]; approvals: Row[];
-  auditEvents: Row[];
+  sources: Row[]; revisions: Row[]; records: Row[]; versions: Row[]; evidence: Row[]; approvals: Row[];
+  originals: Map<string, Buffer>;
+  trailer: { counts: Record<string, number>; sha256: string };
 };
+
+/** Reads a v2 file (gzip-compressed lines): header, `{ t, r, o? }` rows, `{ o, part, of, b }` originals, trailer. */
+function readBackup(path: string): BackupFile {
+  const lines = gunzipSync(readFileSync(path)).toString('utf8').split('\n').filter(Boolean).map(l => JSON.parse(l) as Record<string, any>);
+  const rows = (table: string) => lines.filter(l => l.t === table).map(l => ({ ...l.r, ...(l.o ? { original: l.o } : {}) }) as Row);
+  const originals = new Map<string, Buffer>();
+  for (const l of lines.filter(x => typeof x.o === 'string' && typeof x.b === 'string')) {
+    originals.set(l.o, Buffer.concat([originals.get(l.o) ?? Buffer.alloc(0), Buffer.from(l.b, 'base64')]));
+  }
+  const header = lines[0]!;
+  return {
+    format: header.format, formatVersion: header.formatVersion, workspace: header.workspace,
+    sources: rows('source'), revisions: rows('source_revision'), records: rows('record'), versions: rows('record_version'),
+    evidence: rows('record_evidence'), approvals: rows('approval'), originals, trailer: lines[lines.length - 1]!.trailer,
+  };
+}
 
 type Seed = { sourceId: string; sourceTitle: string; content: string; recordId: string; recordTitle: string };
 
@@ -597,24 +616,46 @@ async function seedWorkspace(page: Page, tag: string): Promise<Seed> {
   return { sourceId, sourceTitle, content, recordId, recordTitle };
 }
 
-/** Downloads a backup through the Backup page of the install at `base` ('' is the install under test). */
+/**
+ * Makes a backup through the Backup page of the install at `base` ('' is the install under test): the job runs in the
+ * background while the page shows its progress, then the new backup is first in the list and downloads.
+ */
 async function downloadBackup(page: Page, testInfo: TestInfo, base = ''): Promise<{ path: string; doc: BackupFile }> {
   await page.goto(`${base}/backup`);
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('download-backup').click()]);
-  expect(download.suggestedFilename()).toMatch(/^poii-backup-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.json$/);
+  await page.getByRole('button', { name: 'Make a backup', exact: true }).click();
+  await page.waitForURL(/\/backup\?job=[0-9a-f-]{36}$/);
+  const job = page.getByTestId('backup-job');
+  await expect(job).toHaveAttribute('data-status', 'succeeded', { timeout: 60_000 });
+  await expect(job).toContainText('The backup is ready');
+  const backupId = await job.getAttribute('data-backup-id');
+  const row = page.locator(`[data-testid="backup-list"] tr[data-backup-id="${backupId}"]`);
+  await expect(row).toBeVisible();
+  await expect(page.locator('[data-testid="backup-list"] tbody tr').first()).toHaveAttribute('data-backup-id', backupId!);
+  await expect(row).toContainText('current format (.ndjson.gz)');
+  const [download] = await Promise.all([page.waitForEvent('download'), row.getByTestId('download-backup').click()]);
+  expect(download.suggestedFilename()).toMatch(/^poii-backup-[0-9a-f-]{36}-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.ndjson\.gz$/);
   const path = testInfo.outputPath(download.suggestedFilename());
   await download.saveAs(path);
-  return { path, doc: JSON.parse(readFileSync(path, 'utf8')) as BackupFile };
+  return { path, doc: readBackup(path) };
+}
+
+/** Chooses a file in the restore form and restores it; returns the form to read its outcome from. */
+async function restore(page: Page, file: string | { name: string; mimeType: string; buffer: Buffer }) {
+  const restoreForm = page.getByTestId('restore-form');
+  await page.locator('#restore-file').setInputFiles(file);
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  return restoreForm;
 }
 
 /** The backup holds the seeded source (with its original bytes) and the record with its history and approval. */
 function expectBackupHolds(doc: BackupFile, seed: Seed) {
   expect(doc.format).toBe('poii.backup');
-  expect(doc.formatVersion).toBe(1);
+  expect(doc.formatVersion).toBe(2);
   expect(doc.sources.find(s => s.id === seed.sourceId)).toMatchObject({ title: seed.sourceTitle, kind: 'paste', workspaceId: doc.workspace.id });
   const revision = doc.revisions.find(r => r.sourceId === seed.sourceId);
   expect(revision).toMatchObject({ revisionNo: 1, contentText: seed.content });
-  expect(Buffer.from(String(revision?.originalBase64), 'base64').toString('utf8')).toBe(seed.content);
+  expect(doc.originals.get(String(revision?.original))?.toString('utf8')).toBe(seed.content);
+  expect(doc.trailer.counts.record).toBe(doc.records.length);
   expect(doc.records.find(r => r.id === seed.recordId)).toMatchObject({
     title: seed.recordTitle, kind: 'decision', reviewState: 'confirmed', lifecycleStatus: 'decided', versionNo: 3,
   });
@@ -625,23 +666,26 @@ function expectBackupHolds(doc: BackupFile, seed: Seed) {
   expect(evidence[0]).toMatchObject({ sourceId: seed.sourceId, revisionId: revision?.id });
 }
 
-test('backup downloads as one JSON file holding the workspace; restore refuses a workspace that has data', async ({ page }, testInfo) => {
+test('a backup is made in the background and downloads as one compressed file holding the workspace; restore refuses a workspace that has data', async ({ page }, testInfo) => {
   test.setTimeout(SLOW_START_TIMEOUT_MS);
   const seed = await seedWorkspace(page, 'backup');
   const { path, doc } = await downloadBackup(page, testInfo);
   expectBackupHolds(doc, seed);
 
-  // A file that is not JSON is refused in plain words.
-  const restoreForm = page.getByTestId('restore-form');
-  await page.locator('#restore-file').setInputFiles({ name: 'notes.json', mimeType: 'application/json', buffer: Buffer.from('not a backup') });
-  await page.getByRole('button', { name: 'Restore', exact: true }).click();
-  await expect(restoreForm.getByTestId('problem')).toHaveAttribute('data-code', 'invalid_input');
-  await expect(restoreForm.getByTestId('problem')).toContainText('not valid JSON');
+  // A file that is not a backup is sent, checked and refused in plain words.
+  let restoreForm = await restore(page, { name: 'notes.json', mimeType: 'application/json', buffer: Buffer.from('not a backup') });
+  await expect(restoreForm.getByTestId('problem')).toHaveAttribute('data-code', 'not_a_backup', { timeout: 60_000 });
+  await expect(restoreForm.getByTestId('problem')).toContainText('That file is not a POII backup');
+
+  // A backup cut short (a download that stopped early) is refused before anything is written.
+  const whole = readFileSync(path);
+  restoreForm = await restore(page, { name: 'cut.ndjson.gz', mimeType: 'application/gzip', buffer: whole.subarray(0, Math.floor(whole.byteLength / 2)) });
+  await expect(restoreForm.getByTestId('problem')).toHaveAttribute('data-code', 'truncated', { timeout: 60_000 });
+  await expect(restoreForm.getByTestId('problem')).toContainText('The backup file is incomplete');
 
   // The real backup is refused here, because this workspace holds data. Nothing changes.
-  await page.locator('#restore-file').setInputFiles(path);
-  await page.getByRole('button', { name: 'Restore', exact: true }).click();
-  await expect(restoreForm.getByTestId('problem')).toHaveAttribute('data-code', 'workspace_not_empty');
+  restoreForm = await restore(page, path);
+  await expect(restoreForm.getByTestId('problem')).toHaveAttribute('data-code', 'workspace_not_empty', { timeout: 60_000 });
   await expect(restoreForm.getByTestId('problem')).toContainText('Restore only works into an empty workspace');
   await expect(restoreForm.getByTestId('action-message')).toHaveCount(0);
   await page.goto(`/records/${seed.recordId}`);
@@ -788,11 +832,11 @@ test('restore into a clean install reproduces the source, the record, its approv
   await page.goto(`${clean}/records/${seed.recordId}`);
   await expect(page.getByText('This record does not exist or was deleted.')).toBeVisible();
 
-  // Restore through the Backup page; the result names the workspace and counts what the file holds.
+  // Restore through the Backup page: the file is sent in parts, then restored in the background while the page shows
+  // how far it got; the result names the workspace and counts what the file holds.
   await page.goto(`${clean}/backup`);
-  const restoreForm = page.getByTestId('restore-form');
-  await page.locator('#restore-file').setInputFiles(path);
-  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(page.getByTestId('no-backups')).toBeVisible();
+  const restoreForm = await restore(page, path);
   const message = restoreForm.getByTestId('action-message');
   await expect(message).toContainText(`Restore finished into workspace ${doc.workspace.id}`, { timeout: 60_000 });
   await expect(restoreForm.getByTestId('problem')).toHaveCount(0);
@@ -821,9 +865,8 @@ test('restore into a clean install reproduces the source, the record, its approv
 
   // Restoring the same backup again changes nothing.
   await page.goto(`${clean}/backup`);
-  await page.locator('#restore-file').setInputFiles(path);
-  await page.getByRole('button', { name: 'Restore', exact: true }).click();
-  await expect(message).toContainText(`Restore finished into workspace ${doc.workspace.id}`, { timeout: 60_000 });
+  await restore(page, path);
+  await expect(message).toContainText(`This backup was already restored into workspace ${doc.workspace.id}; nothing changed`, { timeout: 60_000 });
   for (const key of ['sources', 'revisions', 'records', 'approvals', 'versions']) await expect(message).toContainText(new RegExp(`\\b0 ${key}\\b`));
   expect(await recordPageFacts(page, `${clean}/records/${seed.recordId}`)).toEqual(before);
 

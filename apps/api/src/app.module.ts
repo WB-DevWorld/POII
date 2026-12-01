@@ -13,6 +13,7 @@ import { requestIdMiddleware } from './common/request-id.middleware.js';
 import { AI_EXECUTION_PORT, DB, IDENTITY_PORT, SETTINGS, STORAGE_PORT } from './common/tokens.js';
 import { BackupController } from './modules/backup/backup.controller.js';
 import { BackupService } from './modules/backup/backup.service.js';
+import { BackupJobs } from './modules/backup/backup-jobs.js'; // ADR-0015 §8 backups at any size
 import { ExportsController } from './modules/exports/exports.controller.js';
 import { ExportsService } from './modules/exports/exports.service.js';
 import { AgentInstructionsController } from './modules/exports/agent-instructions.controller.js'; // #19
@@ -127,6 +128,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ImportLibraryService, // ADR-0015 §4
       OrganiseService, // ADR-0015 §5
       LabelsService, RulesService, // ADR-0015 §6
+      BackupJobs, // ADR-0015 §8 backups at any size
     ],
   })
   class AppModule implements NestModule {

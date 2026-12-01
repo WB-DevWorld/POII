@@ -210,7 +210,23 @@ export function explainCode(code: string): string | null {
     case 'validation_failed':
       return 'Some values need fixing before this can be saved:';
     case 'invalid_backup':
+    case 'not_a_backup':
       return 'That file is not a POII backup this version can restore. Nothing was changed.';
+    case 'truncated':
+      return 'The backup file is incomplete: it was cut short, for example by a download that stopped early. Nothing was changed. Download the backup again.';
+    case 'hash_mismatch':
+    case 'count_mismatch':
+    case 'original_mismatch':
+    case 'damaged':
+      return 'The backup file was changed or damaged after it was made, so it was not restored. Nothing was changed. Use another copy of the backup.';
+    case 'unknown_table':
+    case 'unknown_column':
+    case 'unsupported_version':
+      return 'This backup was made by a newer POII. Update POII first, then restore it. Nothing was changed.';
+    case 'too_large':
+      return 'This older-format backup is too large to restore in one piece. Make a new backup on the original install and restore that. Nothing was changed.';
+    case 'upload_not_complete':
+      return 'The backup file has not fully arrived yet. Send it again.';
     case 'attribution_mismatch':
       return 'The role does not fit the person chosen under "Who said it". The role Owner is only for the workspace owner, the role AI assistant only for an AI assistant, and an AI assistant can only speak as AI assistant.';
     case 'record_has_confirmed_successor':

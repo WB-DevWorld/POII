@@ -1,30 +1,31 @@
-// The backup runner (#16): builds the poii.backup v1 document through BackupService (the same code as
-// POST /v1/backup), writes it to the configured target with a latest.json pointer, keeps the newest N documents
-// and records every run in ops_backup_run.
-import { BACKUP_FORMAT, BACKUP_VERSION, type BackupDocument, type RestoreResponse } from '@poii/contracts';
+// The backup runner (#16): writes a poii.backup v2 file through BackupService (the same code as the
+// `backup.create` job, streamed straight to the configured target), then a latest.json pointer; keeps the newest N
+// backups and records every run in ops_backup_run.
+import type { RestoreResponse } from '@poii/contracts';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { newId, sha256Hex } from '../common/util.js';
+import { newId } from '../common/util.js';
 import type { RequestContext } from '../common/request-context.js';
 import type { Db } from '../db/client.js';
 import { actor, opsBackupRun, workspace } from '../db/schema/index.js';
-import { countsOf, type BackupService } from '../modules/backup/backup.service.js';
+import type { BackupService } from '../modules/backup/backup.service.js';
+import type { ByteStage } from '../modules/backup/backup-io.js';
+import { fileTime, streamFileName } from '../modules/backup/stream-backup.js';
+import { BACKUP_FORMAT, STREAM_MEDIA_TYPE, STREAM_VERSION } from '../modules/backup/stream-format.js';
 import type { BackupObject, BackupTarget } from './backup-target.js';
 
 export const LATEST_POINTER = 'latest.json';
 export const POINTER_FORMAT = 'poii.backup-pointer';
+export { fileTime };
 
-const BACKUP_NAME = /^poii-backup-([0-9a-f-]{36})-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)\.json$/;
+/** v2 files (`.ndjson.gz`) and the v1 documents (`.json`) written before them: retention prunes both. */
+const BACKUP_NAME = /^poii-backup-([0-9a-f-]{36})-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)\.(?:json|ndjson\.gz)$/;
 
-/** ISO 8601 time with ':' and '.' replaced by '-', so the name is valid on every filesystem and sorts by time. */
-export function fileTime(date: Date): string {
-  return date.toISOString().replace(/[:.]/g, '-');
-}
-
+/** `poii-backup-<workspace>-<time>.ndjson.gz`: the same name a download from the Backup page has. */
 export function backupObjectName(workspaceId: string, date: Date): string {
-  return `poii-backup-${workspaceId}-${fileTime(date)}.json`;
+  return streamFileName(workspaceId, date);
 }
 
-/** The time encoded in a backup object name, or null when the name is not a backup document. */
+/** The time encoded in a backup object name, or null when the name is not a backup file. */
 export function parseBackupName(name: string): { workspaceId: string; time: string } | null {
   const match = BACKUP_NAME.exec(name);
   return match ? { workspaceId: match[1]!, time: match[2]! } : null;
@@ -42,21 +43,26 @@ export function selectForDeletion(objects: BackupObject[], keep: number, protect
   return backups.slice(keep).map(o => o.key).filter(key => key !== protect).reverse();
 }
 
+/** latest.json. Pointer version 2 names a poii.backup v2 file (version 1 named a v1 JSON document). */
 export interface BackupPointer {
   format: typeof POINTER_FORMAT;
-  formatVersion: 1;
+  formatVersion: 2;
   objectKey: string;
   workspaceId: string;
   generatedAt: string;
   byteLength: number;
   /** SHA-256 of the written bytes of the file (what to check a download against). */
   sha256: string;
-  /** SHA-256 of canonicalJson(doc): the value in export_run.content_sha256 and the workspace.backup audit event. */
+  /** The trailer's SHA-256 of the uncompressed lines: export_run.content_sha256 and the workspace.backup audit event. */
   contentSha256: string;
   backupFormat: typeof BACKUP_FORMAT;
-  backupFormatVersion: typeof BACKUP_VERSION;
-  /** Row counts of the document: the manifest a restore is checked against. */
+  backupFormatVersion: typeof STREAM_VERSION;
+  /** Row counts in RestoreResponse terms: what a restore reports and is checked against. */
   counts: RestoreResponse['restored'];
+  /** Rows per table, as in the file's trailer. */
+  tables: Record<string, number>;
+  /** Distinct originals in the file and their bytes. */
+  originals: { count: number; byteLength: number };
 }
 
 export interface BackupRunResult {
@@ -76,6 +82,8 @@ export interface RunBackupDeps {
   backupService: BackupService;
   target: BackupTarget;
   keep: number;
+  /** Between compression and the target (ADR-0015 §8 step 3: age encryption). None until then. */
+  stages?: readonly ByteStage[];
   now?: () => Date;
   log?: (event: Record<string, unknown>) => void;
 }
@@ -114,35 +122,31 @@ export async function runBackup(deps: RunBackupDeps): Promise<BackupRunResult> {
     const ctx = await backupContext(deps.db, runId);
     workspaceId = ctx.workspace.id;
     const key = backupObjectName(ctx.workspace.id, startedAt);
-    // The document goes to the target inside backup(), before its export run and audit event are committed: if the
-    // upload fails nothing claims a backup happened; if the commit fails the uploaded object is removed again.
-    const written: { bytes?: Buffer; contentSha256?: string } = {};
-    let doc: BackupDocument;
+    // The file streams to the target inside createStream(), before its export run and audit event are committed: if
+    // the upload fails nothing claims a backup happened; if the commit fails the uploaded object is removed again.
+    let landed = false;
+    let backup;
     try {
-      doc = await deps.backupService.backup(ctx, {
-        via: 'backup-cli', destination: { target: deps.target.name, objectKey: key, backupRunId: runId },
-        sink: async (bytes, info) => {
-          await deps.target.put(key, bytes, 'application/json');
-          written.bytes = bytes;
-          written.contentSha256 = info.contentSha256;
+      backup = await deps.backupService.createStream(ctx, {
+        via: 'backup-cli', destination: { target: deps.target.name, objectKey: key, backupRunId: runId }, stages: deps.stages,
+        sink: async stream => {
+          await deps.target.putStream(key, stream, STREAM_MEDIA_TYPE);
+          landed = true;
         },
       });
     } catch (error) {
-      if (written.bytes) await deps.target.delete(key).catch(() => undefined);
+      if (landed) await deps.target.delete(key).catch(() => undefined);
       throw error;
     }
-    exportRunId = doc.exportRunId ?? null;
-    const bytes = written.bytes!;
-    const contentSha256 = written.contentSha256!;
-    const sha256 = sha256Hex(bytes);
+    exportRunId = backup.backupId;
     objectKey = key;
     const pointer: BackupPointer = {
-      format: POINTER_FORMAT, formatVersion: 1, objectKey: key, workspaceId: ctx.workspace.id, generatedAt: doc.generatedAt,
-      byteLength: bytes.byteLength, sha256, contentSha256, backupFormat: BACKUP_FORMAT, backupFormatVersion: BACKUP_VERSION,
-      counts: countsOf(doc),
+      format: POINTER_FORMAT, formatVersion: 2, objectKey: key, workspaceId: ctx.workspace.id, generatedAt: backup.generatedAt,
+      byteLength: backup.byteLength, sha256: backup.sha256, contentSha256: backup.contentSha256, backupFormat: BACKUP_FORMAT,
+      backupFormatVersion: STREAM_VERSION, counts: backup.counts as RestoreResponse['restored'], tables: backup.tables, originals: backup.originals,
     };
     await deps.target.put(LATEST_POINTER, Buffer.from(`${JSON.stringify(pointer, null, 2)}\n`, 'utf8'), 'application/json');
-    log({ event: 'backup.written', runId, objectKey: key, byteLength: bytes.byteLength, sha256, counts: pointer.counts });
+    log({ event: 'backup.written', runId, objectKey: key, byteLength: backup.byteLength, sha256: backup.sha256, counts: pointer.counts });
 
     let deleted: string[] = [];
     let retentionError: string | null = null;
@@ -155,10 +159,10 @@ export async function runBackup(deps: RunBackupDeps): Promise<BackupRunResult> {
       log({ event: 'backup.retention_failed', runId, error: retentionError });
     }
     await deps.db.orm.update(opsBackupRun).set({
-      finishedAt: now(), objectKey: key, byteLength: bytes.byteLength, sha256, status: 'succeeded', error: retentionError, workspaceId, exportRunId,
+      finishedAt: now(), objectKey: key, byteLength: backup.byteLength, sha256: backup.sha256, status: 'succeeded', error: retentionError, workspaceId, exportRunId,
     }).where(eq(opsBackupRun.id, runId));
     log({ event: 'backup.finished', runId, status: 'succeeded' });
-    return { runId, status: 'succeeded', objectKey: key, byteLength: bytes.byteLength, sha256, pointer, deleted, error: retentionError };
+    return { runId, status: 'succeeded', objectKey: key, byteLength: backup.byteLength, sha256: backup.sha256, pointer, deleted, error: retentionError };
   } catch (error) {
     const text = message(error);
     await deps.db.orm.update(opsBackupRun).set({ finishedAt: now(), status: 'failed', error: text, objectKey, workspaceId, exportRunId })

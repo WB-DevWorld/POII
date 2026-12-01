@@ -1,8 +1,13 @@
-// Where the backup runner writes poii.backup documents: a local directory or an S3-compatible bucket.
-// Both expose the same three operations the runner needs (put, list, delete) plus get for the drill and tests.
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+// Where the backup runner writes poii.backup files: a local directory or an S3-compatible bucket.
+// Both expose the operations the runner needs (putStream, put, list, delete) plus get for the drill and tests.
+// putStream takes the backup as a stream, so a backup of any size never sits in memory.
+import { createWriteStream, openAsBlob } from 'node:fs';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { EMPTY_SHA256, sha256Hex, signV4, uriEncode, type SigV4Credentials } from './sigv4.js';
 
 export interface BackupObject {
@@ -17,6 +22,8 @@ export interface BackupTarget {
   /** Human-readable location without credentials, for logs. */
   readonly location: string;
   put(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
+  /** Writes a stream; the object appears only once every byte is written (a failed write leaves nothing). */
+  putStream(key: string, source: AsyncIterable<Uint8Array>, contentType: string): Promise<{ byteLength: number }>;
   get(key: string): Promise<Uint8Array | null>;
   list(): Promise<BackupObject[]>;
   delete(key: string): Promise<void>;
@@ -26,6 +33,28 @@ const OBJECT_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
 function assertObjectName(key: string): void {
   if (!OBJECT_NAME.test(key)) throw new Error(`Invalid backup object name: ${key}`);
+}
+
+/** Writes a stream to `path` through a temporary file next to it; returns its size and SHA-256. */
+async function writeAtomically(path: string, source: AsyncIterable<Uint8Array>): Promise<{ byteLength: number; sha256: string }> {
+  const temp = `${path}.${randomUUID()}.tmp`;
+  const hash = createHash('sha256');
+  let byteLength = 0;
+  const counted = async function* () {
+    for await (const chunk of source) {
+      hash.update(chunk);
+      byteLength += chunk.byteLength;
+      yield chunk;
+    }
+  };
+  try {
+    await pipeline(Readable.from(counted()), createWriteStream(temp));
+    await rename(temp, path);
+  } catch (error) {
+    await rm(temp, { force: true });
+    throw error;
+  }
+  return { byteLength, sha256: hash.digest('hex') };
 }
 
 /** A directory on the local filesystem; objects are plain files directly inside it. */
@@ -44,6 +73,13 @@ export class LocalDirTarget implements BackupTarget {
     const temp = `${path}.${randomUUID()}.tmp`;
     await writeFile(temp, bytes);
     await rename(temp, path);
+  }
+
+  async putStream(key: string, source: AsyncIterable<Uint8Array>): Promise<{ byteLength: number }> {
+    assertObjectName(key);
+    await mkdir(this.location, { recursive: true });
+    const { byteLength } = await writeAtomically(join(this.location, key), source);
+    return { byteLength };
   }
 
   async get(key: string): Promise<Uint8Array | null> {
@@ -155,12 +191,13 @@ export class S3Target implements BackupTarget {
     return url;
   }
 
-  private async send(method: string, url: URL, body?: Uint8Array, headers: Record<string, string> = {}): Promise<Response> {
-    const payloadSha256 = body ? sha256Hex(body) : EMPTY_SHA256;
+  /** A Blob body is sent from disk with its length; its SHA-256 must be given (SigV4 signs the payload hash). */
+  private async send(method: string, url: URL, body?: Uint8Array | Blob, headers: Record<string, string> = {}, bodySha256?: string): Promise<Response> {
+    const payloadSha256 = bodySha256 ?? (body instanceof Uint8Array ? sha256Hex(body) : EMPTY_SHA256);
     const signed = signV4({ method, url, headers, payloadSha256, date: this.now() }, this.credentials);
     const timeoutMs = this.options.timeoutMs ?? (method === 'PUT' ? S3_PUT_TIMEOUT_MS : S3_OTHER_TIMEOUT_MS);
     return this.fetchImpl(url, {
-      method, headers: signed.headers, body: body ? Buffer.from(body) : undefined, signal: AbortSignal.timeout(timeoutMs),
+      method, headers: signed.headers, body: body instanceof Uint8Array ? Buffer.from(body) : body, signal: AbortSignal.timeout(timeoutMs),
     });
   }
 
@@ -176,6 +213,27 @@ export class S3Target implements BackupTarget {
     const response = await this.send('PUT', this.url(objectKey), bytes, { 'content-type': contentType });
     if (!response.ok) await this.fail('PutObject', objectKey, response);
     await response.arrayBuffer().catch(() => undefined);
+  }
+
+  /**
+   * The stream is spooled to a temporary file first (S3's PutObject needs the length and the payload hash before the
+   * body), then sent from disk in one PUT: memory stays flat. One PUT takes up to 5 GiB; a multipart upload for larger
+   * backups comes with the off-server bucket of ADR-0015 §8 step 3.
+   */
+  async putStream(key: string, source: AsyncIterable<Uint8Array>, contentType: string): Promise<{ byteLength: number }> {
+    assertObjectName(key);
+    const dir = await mkdtemp(join(tmpdir(), 'poii-s3-put-'));
+    try {
+      const path = join(dir, 'object');
+      const { byteLength, sha256 } = await writeAtomically(path, source);
+      const objectKey = this.options.prefix + key;
+      const response = await this.send('PUT', this.url(objectKey), await openAsBlob(path), { 'content-type': contentType }, sha256);
+      if (!response.ok) await this.fail('PutObject', objectKey, response);
+      await response.arrayBuffer().catch(() => undefined);
+      return { byteLength };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   }
 
   async get(key: string): Promise<Uint8Array | null> {

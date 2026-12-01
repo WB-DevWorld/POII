@@ -1,27 +1,47 @@
-// poii.backup v1 (ADR-0008): the complete workspace with identical ids and original bytes, and restore into an
-// empty install. Restore replaces the empty bootstrap workspace with the backed-up one, keeping every id.
+// poii.backup (ADR-0008, docs/backup-format.md): the complete workspace with identical ids and original bytes, and
+// restore into an empty install. Restore replaces the empty bootstrap workspace with the backed-up one, keeping every id.
+// v1 is one JSON document built in memory (POST /v1/backup, and restore from a JSON body under 100 MB); v2 is a
+// compressed stream of lines written and read without holding the workspace in memory (stream-backup.ts), made and
+// restored by background jobs (backup-jobs.ts). Both restore the same way, and v1 documents keep restoring.
+import { Readable } from 'node:stream';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   ActorKind, AnchorResult, Authority, BACKUP_FORMAT, BACKUP_VERSION, BackupDocument, EvidenceRole, Id, IsoTime, LifecycleStatus,
   RecordKind, ReviewState, StatedRole, StatementMode, TimeStatus,
-  type RestoreResponse,
+  type BackupView, type RestoreResponse,
 } from '@poii/contracts';
-import { and, asc, count, eq, getTableColumns, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../common/audit.js';
-import { badRequest, conflict } from '../../common/errors.js';
+import { badRequest, conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
-import { DB, IDENTITY_PORT, STORAGE_PORT } from '../../common/tokens.js';
-import { canonicalJson, chunk, newId, sha256Hex } from '../../common/util.js';
+import { DB, IDENTITY_PORT, SETTINGS, STORAGE_PORT } from '../../common/tokens.js';
+import { canonicalJson, chunk, iso, newId, sha256Hex } from '../../common/util.js';
+import type { Settings } from '../../config.js';
 import { requireCapability } from '../../authorization/authorization.js';
 import type { Db } from '../../db/client.js';
 import {
   actor, approval, auditEvent, exportRun, idempotencyKey, record, recordEvidence, recordVersion, source, sourceArrival,
   sourceRevision, sourceTombstone, workspace,
 } from '../../db/schema/index.js';
-import type { Exec } from '../../db/types.js';
 import type { IdentityPort } from '../../ports/identity.js';
 import type { StoragePort } from '../../ports/storage.js';
+import type { BackupSource } from './backup-io.js';
+import { BackupFormatError, sniffBackup, STREAM_MEDIA_TYPE, STREAM_VERSION } from './stream-format.js';
+import {
+  assertEmpty, fileTime, StreamBackup, type StreamBackupOptions, type StreamBackupResult, type StreamRestoreOptions, type StreamRestoreResult,
+} from './stream-backup.js';
+
+/** The largest v1 (single JSON document) file restored from an upload: it is parsed whole, in memory. */
+export const V1_UPLOAD_MAX_BYTES = 512 * 1024 * 1024;
+
+/** What a restore from a file reports, whichever format the file had. */
+export type FileRestoreResult = RestoreResponse & {
+  formatVersion: 1 | 2;
+  backupSha256: string;
+  tables?: Record<string, number>;
+  ownerActorId: string | null;
+};
 
 const { searchVector: _rsv, ...revisionColumns } = getTableColumns(sourceRevision);
 const { searchVector: _rv, ...recordColumns } = getTableColumns(record);
@@ -110,11 +130,107 @@ export interface BackupOptions {
 
 @Injectable()
 export class BackupService {
+  private readonly stream: StreamBackup;
+
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(STORAGE_PORT) private readonly storage: StoragePort,
     @Inject(IDENTITY_PORT) private readonly identity: IdentityPort,
-  ) {}
+    @Inject(SETTINGS) settings: Pick<Settings, 'version'>,
+  ) {
+    this.stream = new StreamBackup(db, storage, settings.version);
+  }
+
+  /** poii.backup v2: the workspace as a compressed stream, into the storage port (default) or the given sink. */
+  async createStream(ctx: RequestContext, options: StreamBackupOptions = {}): Promise<StreamBackupResult> {
+    // A backup carries everything, including never-send-to-AI material: it needs a person with authority.
+    requireCapability(ctx.actor, 'confirm');
+    return this.stream.create(ctx, options);
+  }
+
+  /** Restores a v2 stream into this empty workspace (checked whole first; one transaction). */
+  async restoreStream(ctx: RequestContext, open: BackupSource, options: StreamRestoreOptions = {}): Promise<StreamRestoreResult> {
+    requireCapability(ctx.actor, 'delete');
+    try {
+      return await this.stream.restore(ctx, open, options);
+    } finally {
+      this.identity.invalidate();
+    }
+  }
+
+  /** Restores a backup file of either format: v2 as a stream, v1 (one JSON document) parsed whole. */
+  async restoreFile(ctx: RequestContext, open: BackupSource, options: StreamRestoreOptions = {}): Promise<FileRestoreResult> {
+    requireCapability(ctx.actor, 'delete');
+    const { kind, stream, close } = await sniffBackup(await open());
+    if (kind !== 'v1-json') {
+      await close();
+      const r = await this.restoreStream(ctx, open, options);
+      return {
+        restored: r.restored as RestoreResponse['restored'], workspaceId: r.workspaceId, ...(r.alreadyRestored ? { alreadyRestored: true } : {}),
+        formatVersion: 2, backupSha256: r.backupSha256, tables: r.tables, ownerActorId: r.ownerActorId,
+      };
+    }
+    const pieces: Buffer[] = [];
+    let size = 0;
+    for await (const piece of stream) {
+      size += piece.byteLength;
+      if (size > V1_UPLOAD_MAX_BYTES) {
+        throw new BackupFormatError('too_large', `A v1 backup larger than ${V1_UPLOAD_MAX_BYTES / 1024 / 1024} MB cannot be restored; make a new backup in the current format`);
+      }
+      pieces.push(Buffer.from(piece));
+    }
+    let doc: unknown;
+    try {
+      doc = JSON.parse(Buffer.concat(pieces, size).toString('utf8'));
+    } catch {
+      throw new BackupFormatError('not_a_backup', 'This file is not a POII backup (neither the current format nor valid JSON)');
+    }
+    const parsed = BackupDocument.safeParse(doc);
+    if (!parsed.success) throw new BackupFormatError('not_a_backup', 'This file is not a POII backup this version can read');
+    const r = await this.restore(ctx, doc as Record<string, unknown>);
+    const owner = parsed.data.actors.find(a => a.kind === 'person' && a.authority === 'owner' && !a.revokedAt);
+    return { ...r, formatVersion: 1, backupSha256: sha256Hex(canonicalJson(parsed.data)), ownerActorId: (owner?.id as string | undefined) ?? null };
+  }
+
+  /** Backups of this workspace, newest first, with whether the file is still in storage to download. */
+  async list(ctx: RequestContext): Promise<BackupView[]> {
+    requireCapability(ctx.actor, 'confirm');
+    const rows = await this.db.orm.select().from(exportRun).where(and(eq(exportRun.workspaceId, ctx.workspace.id), eq(exportRun.kind, 'backup')))
+      .orderBy(desc(exportRun.createdAt), desc(exportRun.id)).limit(100);
+    const out: BackupView[] = [];
+    for (const row of rows) {
+      const manifest = row.manifest as Record<string, unknown>;
+      const destination = manifest.destination as Record<string, unknown> | undefined;
+      out.push({
+        id: row.id, formatVersion: row.formatVersion, createdAt: iso(row.createdAt), createdByActorId: row.createdByActorId,
+        fileName: downloadName(row), byteLength: typeof manifest.byteLength === 'number' ? manifest.byteLength : null,
+        sha256: typeof manifest.sha256 === 'string' ? manifest.sha256 : null, contentSha256: row.contentSha256,
+        counts: (manifest.counts ?? {}) as Record<string, number>,
+        available: row.storageKey ? await this.storage.exists(row.storageKey) : false,
+        via: typeof manifest.via === 'string' ? manifest.via : null,
+        destination: destination && typeof destination.target === 'string'
+          ? { target: destination.target, objectKey: typeof destination.objectKey === 'string' ? destination.objectKey : null }
+          : null,
+      });
+    }
+    return out;
+  }
+
+  /** A backup file kept in storage, as a stream to send. */
+  async download(ctx: RequestContext, id: string): Promise<{ stream: Readable; fileName: string; contentType: string; byteLength: number | null }> {
+    requireCapability(ctx.actor, 'confirm');
+    const row = (await this.db.orm.select().from(exportRun)
+      .where(and(eq(exportRun.id, id), eq(exportRun.workspaceId, ctx.workspace.id), eq(exportRun.kind, 'backup'))))[0];
+    if (!row) throw notFound('Backup');
+    const bytes = row.storageKey ? await this.storage.openRead(row.storageKey) : null;
+    if (!bytes) throw notFound('Backup file');
+    const manifest = row.manifest as Record<string, unknown>;
+    return {
+      stream: Readable.from(bytes), fileName: downloadName(row),
+      contentType: row.formatVersion >= STREAM_VERSION ? STREAM_MEDIA_TYPE : 'application/json; charset=utf-8',
+      byteLength: typeof manifest.byteLength === 'number' ? manifest.byteLength : null,
+    };
+  }
 
   async backup(ctx: RequestContext, options: BackupOptions = {}): Promise<BackupDocument> {
     const { via = 'http', sink, destination } = options;
@@ -231,7 +347,7 @@ export class BackupService {
         if (done) return { restored: zero, workspaceId: target, alreadyRestored: true };
         throw conflict('workspace_not_empty', 'This workspace already holds data; restore only goes into an empty workspace');
       }
-      await this.assertEmpty(tx, ctx);
+      await assertEmpty(tx, ctx);
       if ((await tx.select({ id: workspace.id }).from(workspace).where(eq(workspace.id, target)))[0]) {
         throw conflict('workspace_exists', 'The backed-up workspace already exists in this install');
       }
@@ -281,22 +397,6 @@ export class BackupService {
     this.identity.invalidate();
     return result;
   }
-
-  /** Empty = no sources, records, tombstones or exports, and no actors besides the bootstrap owner and system actor. */
-  private async assertEmpty(tx: Exec, ctx: RequestContext) {
-    const ws = ctx.workspace.id;
-    const n = async (query: Promise<Array<{ n: number }>>) => Number((await query)[0]?.n ?? 0);
-    const busy = await n(tx.select({ n: count() }).from(source).where(eq(source.workspaceId, ws)))
-      + await n(tx.select({ n: count() }).from(record).where(eq(record.workspaceId, ws)))
-      + await n(tx.select({ n: count() }).from(sourceTombstone).where(eq(sourceTombstone.workspaceId, ws)))
-      + await n(tx.select({ n: count() }).from(exportRun).where(eq(exportRun.workspaceId, ws)))
-      + await n(tx.select({ n: count() }).from(actor).where(and(
-        eq(actor.workspaceId, ws), ne(actor.id, ctx.actor.id), ne(actor.kind, 'system'),
-        // #14 auth and tokens: an owner token's own actor is access configuration, not data; it cascades with the workspace.
-        sql`NOT (${actor.kind} = 'agent_token' AND EXISTS (SELECT 1 FROM owner_token WHERE owner_token.actor_id = ${actor.id}))`,
-      )));
-    if (busy > 0) throw conflict('workspace_not_empty', 'Restore only goes into an empty workspace');
-  }
 }
 
 export function countsOf(doc: BackupDocument): Counts {
@@ -308,3 +408,9 @@ export function countsOf(doc: BackupDocument): Counts {
   };
 }
 
+/** The file name a backup downloads under: `poii-backup-<workspace>-<time>.ndjson.gz` (v2) or `.json` (v1). */
+function downloadName(row: { workspaceId: string; createdAt: Date; formatVersion: number; manifest: unknown }): string {
+  const named = (row.manifest as Record<string, unknown>).fileName;
+  if (typeof named === 'string' && /^[A-Za-z0-9._-]+$/.test(named)) return named;
+  return `poii-backup-${row.workspaceId}-${fileTime(row.createdAt)}${row.formatVersion >= STREAM_VERSION ? '.ndjson.gz' : '.json'}`;
+}

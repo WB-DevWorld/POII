@@ -8,12 +8,17 @@
 //   wait-ready <baseUrl> [seconds]              poll /health/ready until 200
 //   seed <baseUrl> <fixturesDir> <stateFile>    load the three public fixtures and a small decision history
 //   verify <baseUrl> <backupDir> <stateFile> <databaseUrl>
-//                                               restore latest.json's document and check counts, spans, readiness
+//                                               check latest.json's poii.backup v2 file on its own (size, SHA-256,
+//                                               every line against its trailer), send it through the resumable upload
+//                                               API, restore it with the restore job, then check counts, spans, readiness
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { createReadStream, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { createGunzip } from 'node:zlib';
 import pg from 'pg';
 import { canonicalJson } from '../common/util.js';
 import type { BackupPointer } from './backup-runner.js';
@@ -52,9 +57,10 @@ function check(condition: unknown, what: string): asserts condition {
   if (!condition) throw new Error(`Drill check failed: ${what}`);
 }
 
+/** Equal values; object keys in any order (a job result comes back through jsonb, which orders keys its own way). */
 function same(actual: unknown, expected: unknown, what: string): void {
-  const a = JSON.stringify(actual);
-  const e = JSON.stringify(expected);
+  const a = canonicalJson(actual);
+  const e = canonicalJson(expected);
   if (a !== e) throw new Error(`Drill check failed: ${what}: expected ${e}, got ${a}`);
 }
 
@@ -143,20 +149,112 @@ async function seed(base: string, fixturesDir: string, stateFile: string): Promi
   console.info(JSON.stringify({ event: 'drill.seeded', sources: 3, records: 7, workspaceId: state.workspaceId }));
 }
 
+export interface CheckedFile {
+  byteLength: number;
+  sha256: string;
+  header: { format: unknown; formatVersion: unknown; workspace: { id: string }; backupId: string };
+  /** Rows per table, counted line by line. */
+  tables: Record<string, number>;
+  originals: number;
+  /** SHA-256 of every uncompressed byte before the trailer line. */
+  contentSha256: string;
+  trailer: { counts: Record<string, number>; sha256: string; lines: number };
+}
+
+/**
+ * Reads a poii.backup v2 file on its own, without POII's reader: decompresses it line by line, hashes every byte
+ * before the trailer, counts rows per table and checks the trailer agrees. Memory stays flat (one line at a time).
+ */
+export async function checkBackupFile(path: string): Promise<CheckedFile> {
+  const fileHash = createHash('sha256');
+  const raw = createReadStream(path);
+  raw.on('data', chunk => fileHash.update(chunk as Buffer));
+  const lines = createInterface({ input: raw.pipe(createGunzip()), crlfDelay: Infinity });
+  const content = createHash('sha256');
+  const tables: Record<string, number> = {};
+  let header: CheckedFile['header'] | null = null;
+  let trailer: CheckedFile['trailer'] | null = null;
+  let count = 0;
+  let originals = 0;
+  for await (const line of lines) {
+    if (trailer) throw new Error('Drill check failed: data after the trailer');
+    const value = JSON.parse(line) as Record<string, any>;
+    if (value.trailer) {
+      trailer = value.trailer as CheckedFile['trailer'];
+      continue;
+    }
+    content.update(`${line}\n`);
+    count++;
+    if (!header) header = value as CheckedFile['header'];
+    else if (typeof value.t === 'string') tables[value.t] = (tables[value.t] ?? 0) + 1;
+    else if (typeof value.o === 'string' && value.part === 0) originals++;
+  }
+  check(header && trailer, 'the file has a header and a trailer');
+  const contentSha256 = content.digest('hex');
+  same(trailer.sha256, contentSha256, 'trailer SHA-256 of every line before it');
+  same(trailer.lines, count, 'trailer line count');
+  for (const [table, n] of Object.entries(trailer.counts)) same(tables[table] ?? 0, n, `rows of ${table} against the trailer`);
+  return { byteLength: statSync(path).size, sha256: fileHash.digest('hex'), header, tables, originals, contentSha256, trailer };
+}
+
+/** Sends a file through POII's resumable upload API part by part and waits until it is whole; returns the upload id. */
+async function upload(base: string, path: string): Promise<string> {
+  const byteLength = statSync(path).size;
+  const made = await expect(base, 'POST', '/v1/uploads', 201, { fileName: 'drill.ndjson.gz', mediaType: 'application/gzip', byteLength });
+  const handle = await open(path, 'r');
+  try {
+    for (let i = 0; i < made.chunkCount; i++) {
+      const start = i * made.chunkSize;
+      const part = Buffer.alloc(Math.min(made.chunkSize, byteLength - start));
+      await handle.read(part, 0, part.byteLength, start);
+      const response = await fetch(`${base}/v1/uploads/${made.id}/parts/${i}`, {
+        method: 'PUT', headers: { 'content-type': 'application/octet-stream', accept: 'application/json' }, body: part,
+      });
+      if (response.status !== 200) throw new Error(`PUT part ${i}: HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`);
+    }
+  } finally {
+    await handle.close();
+  }
+  const completed = await expect(base, 'POST', `/v1/uploads/${made.id}/complete`, 202, {});
+  const assembled = await waitForJob(base, completed.jobId);
+  same(assembled.status, 'succeeded', 'upload assembled');
+  return made.id as string;
+}
+
+/** Polls a job until it has finished (the drill's API runs the job runner itself). */
+async function waitForJob(base: string, id: string, seconds = 900): Promise<any> {
+  const deadline = Date.now() + seconds * 1000;
+  for (;;) {
+    const job = await expect(base, 'GET', `/v1/jobs/${id}`, 200);
+    if (['succeeded', 'failed', 'cancelled'].includes(job.status)) return job;
+    if (Date.now() > deadline) throw new Error(`Job ${id} did not finish within ${seconds}s (status ${job.status})`);
+    await new Promise(r => setTimeout(r, 250));
+  }
+}
+
 async function verify(base: string, backupDir: string, stateFile: string, url: string): Promise<void> {
   const state = JSON.parse(readFileSync(stateFile, 'utf8')) as DrillState;
   const pointer = JSON.parse(readFileSync(join(backupDir, 'latest.json'), 'utf8')) as BackupPointer;
-  same(pointer.format, 'poii.backup-pointer', 'pointer format');
+  same([pointer.format, pointer.formatVersion], ['poii.backup-pointer', 2], 'pointer format');
+  same([pointer.backupFormat, pointer.backupFormatVersion], ['poii.backup', 2], 'backup format named by the pointer');
   same(pointer.workspaceId, state.workspaceId, 'backed-up workspace');
-  const bytes = readFileSync(join(backupDir, pointer.objectKey));
-  same(bytes.byteLength, pointer.byteLength, 'document byte length');
-  same(sha256(bytes), pointer.sha256, 'document SHA-256');
-  const doc = JSON.parse(bytes.toString('utf8')) as Record<string, unknown> & { format: string; formatVersion: number };
-  same([doc.format, doc.formatVersion], ['poii.backup', 1], 'document format');
-  same(sha256(canonicalJson(doc)), pointer.contentSha256, 'document canonical-JSON SHA-256 (export_run.content_sha256)');
+  const path = join(backupDir, pointer.objectKey);
+  const file = await checkBackupFile(path);
+  same(file.byteLength, pointer.byteLength, 'file byte length');
+  same(file.sha256, pointer.sha256, 'file SHA-256');
+  same([file.header.format, file.header.formatVersion, file.header.workspace.id], ['poii.backup', 2, pointer.workspaceId], 'file header');
+  same(file.contentSha256, pointer.contentSha256, 'content SHA-256 (export_run.content_sha256)');
+  same(file.tables, Object.fromEntries(Object.entries(pointer.tables).filter(([, n]) => n > 0)), 'rows per table against the pointer');
+  same(file.originals, pointer.originals.count, 'originals against the pointer');
 
-  const restored = await expect(base, 'POST', '/v1/restore', 200, { backup: doc });
+  const uploadId = await upload(base, path);
+  const started = await expect(base, 'POST', '/v1/restore', 202, { uploadId });
+  const job = await waitForJob(base, started.id);
+  same(job.status, 'succeeded', `restore job (${JSON.stringify(job.error)})`);
+  const restored = job.result;
   same(restored.workspaceId, pointer.workspaceId, 'restored workspace id');
+  same(restored.formatVersion, 2, 'restored format');
+  same(restored.backupSha256, pointer.contentSha256, 'restored backup SHA-256');
   same(restored.restored, pointer.counts, 'restore counts against the manifest');
 
   // Counted independently in the restored database.
@@ -203,7 +301,7 @@ async function verify(base: string, backupDir: string, stateFile: string, url: s
 
   const ready = await call(base, 'GET', '/health/ready');
   same([ready.status, ready.body?.status], [200, 'ready'], '/health/ready on the restored install');
-  console.info(JSON.stringify({ event: 'drill.verified', objectKey: pointer.objectKey, counts: pointer.counts }));
+  console.info(JSON.stringify({ event: 'drill.verified', objectKey: pointer.objectKey, byteLength: pointer.byteLength, counts: pointer.counts }));
 }
 
 async function freePort(): Promise<number> {

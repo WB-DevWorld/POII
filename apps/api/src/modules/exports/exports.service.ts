@@ -6,7 +6,7 @@ import {
 import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { audit } from '../../common/audit.js';
-import { notFound } from '../../common/errors.js';
+import { conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
 import { DB, STORAGE_PORT } from '../../common/tokens.js';
 import { canonicalJson, iso, newId, sha256Hex } from '../../common/util.js';
@@ -170,6 +170,10 @@ export class ExportsService {
     if (ai) {
       const early = await contextPackWithheldReason(this.db.orm, ctx.workspace.id, run);
       if (early) throw aiNotAllowed('This export is not readable in AI context', { exportRunId: run.id, reason: early });
+    }
+    // poii.backup v2 is a compressed stream of any size, never read whole: it downloads from /v1/backups/:id/download.
+    if (run.kind === 'backup' && run.formatVersion >= 2) {
+      throw conflict('backup_is_a_file', 'This backup is a compressed file; download it from /v1/backups/:id/download', { download: `/v1/backups/${run.id}/download` });
     }
     const bytes = run.storageKey ? await this.storage.get(run.storageKey) : null;
     if (!bytes) throw notFound('Export content');

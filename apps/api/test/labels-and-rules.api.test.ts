@@ -166,6 +166,11 @@ describe('labels, assignments and rules (integration, fresh database)', { skip: 
     assert.equal((await owner.post('/v1/assignments', { labelId: from.id, target: { sourceId: a.id } })).body.error, 'label_merged');
     const listed = (await owner.get(`/v1/labels?kind=tag&q=${tag}`)).body as LabelView[];
     assert.ok(!listed.some(l => l.id === from.id), 'a merged label is not listed');
+    // A merged label keeps its name: a new tag with it is refused and points at the label it went into.
+    const again = await owner.post('/v1/labels', { kind: 'tag', name: `POSTGRES ${tag}` });
+    assert.equal(again.status, 409);
+    assert.equal(again.body.error, 'label_name_taken');
+    assert.equal(again.body.details.labelId, into.id);
   });
 
   test('a rule files and labels at once and on arrival; a person takes over; undoing takes out exactly what it did', async () => {

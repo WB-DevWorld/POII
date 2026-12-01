@@ -1,0 +1,32 @@
+/* The Backup page: progress of a backup or restore, and the list of backups. */
+.progress {
+  margin: 0.75rem 0;
+}
+
+.progress p {
+  margin: 0 0 0.35rem;
+}
+
+.progress progress {
+  width: 100%;
+  height: 0.9rem;
+}
+
+/* A phone keeps the page itself from scrolling sideways; the table scrolls inside its own box. Positioned, so the
+   visually hidden words of each download link (absolutely positioned) stay inside that box instead of widening the
+   page. */
+.tableWrap {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.list {
+  width: 100%;
+}
+
+.list td a {
+  display: inline-block;
+  min-height: 44px;
+  line-height: 44px;
+}
