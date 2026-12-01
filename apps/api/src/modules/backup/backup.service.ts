@@ -209,6 +209,7 @@ export class BackupService {
         sha256: typeof manifest.sha256 === 'string' ? manifest.sha256 : null, contentSha256: row.contentSha256,
         counts: (manifest.counts ?? {}) as Record<string, number>,
         available: row.storageKey ? await this.storage.exists(row.storageKey) : false,
+        fileRemovedAt: typeof manifest.fileRemovedAt === 'string' ? manifest.fileRemovedAt : null,
         via: typeof manifest.via === 'string' ? manifest.via : null,
         destination: destination && typeof destination.target === 'string'
           ? { target: destination.target, objectKey: typeof destination.objectKey === 'string' ? destination.objectKey : null }
@@ -216,6 +217,36 @@ export class BackupService {
       });
     }
     return out;
+  }
+
+  /**
+   * Removes a backup's file from this install's storage, for backups made from the Backup page that would otherwise pile
+   * up. The record that the backup was made stays (with when and by whom the file was removed), and so does the audit
+   * log. Only files POII keeps under `backups/` are removed; a scheduled backup written elsewhere is not touched. A person
+   * with authority decides: the file may be the only copy.
+   */
+  async removeFile(ctx: RequestContext, id: string): Promise<void> {
+    requireCapability(ctx.actor, 'delete');
+    const row = (await this.db.orm.select().from(exportRun)
+      .where(and(eq(exportRun.id, id), eq(exportRun.workspaceId, ctx.workspace.id), eq(exportRun.kind, 'backup'))))[0];
+    if (!row) throw notFound('Backup');
+    const manifest = row.manifest as Record<string, unknown>;
+    if (!row.storageKey) {
+      if (typeof manifest.fileRemovedAt === 'string') throw conflict('backup_file_removed', 'This backup file was removed already');
+      throw notFound('Backup file');
+    }
+    if (!row.storageKey.startsWith('backups/')) throw conflict('backup_file_not_kept_here', 'This backup file is not kept by POII here');
+    // The file goes first: should the record not be updated after it, the list shows the file as not available.
+    await this.storage.delete(row.storageKey);
+    const removedAt = new Date().toISOString();
+    await this.db.orm.transaction(async tx => {
+      await tx.update(exportRun).set({
+        storageKey: null, manifest: { ...manifest, fileRemovedAt: removedAt, fileRemovedByActorId: ctx.actor.id },
+      }).where(eq(exportRun.id, row.id));
+      await audit(tx, ctx, 'backup.file_removed', 'export_run', row.id, {
+        fileName: downloadName(row), byteLength: typeof manifest.byteLength === 'number' ? manifest.byteLength : null,
+      });
+    });
   }
 
   /** A backup file kept in storage, as a stream to send. */
