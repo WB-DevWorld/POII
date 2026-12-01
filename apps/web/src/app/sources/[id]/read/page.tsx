@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
-import { recordKinds, type CurrentDecision, type MeResponse, type ReadingBlock, type ReadingMark, type ReadingView, type RecordDetail } from '@poii/contracts';
+import {
+  recordKinds, type BrowseResponse, type CurrentDecision, type MeResponse, type ReadingBlock, type ReadingMark, type ReadingView, type RecordDetail,
+  type SourceFiling,
+} from '@poii/contracts';
 import { confirmRecordAction, markPassageAction, rejectRecordAction, setStatusAction } from '@/app/actions';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { PageNotice } from '@/components/PageNotice';
@@ -7,10 +10,11 @@ import { ReviewBar } from '@/components/ReviewBar';
 import { SelectToMark } from '@/components/SelectToMark';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry } from '@/lib/api';
-import { formatTime } from '@/lib/format';
+import { browseQuery, filesHref, readingPlace, rowBadge } from '@/lib/files';
+import { formatDay, formatTime } from '@/lib/format';
 import {
-  anchorResultTerms, codeTitle, labelOf, lifecycleStatusTerms, markStateTerms, recordKindPlurals, recordKindTerms, shapeOf, statedRoleTerms,
-  statementModeTerms,
+  anchorResultTerms, browseViewTerms, codeTitle, labelOf, lifecycleStatusTerms, markStateTerms, recordKindPlurals, recordKindTerms, shapeOf,
+  statedRoleTerms, statementModeTerms,
 } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import {
@@ -29,6 +33,12 @@ import s from './reading.module.css';
 // After the sketch "Reading a conversation, marks in place": in a conversation, each run of messages without a
 // mark folds into one control that opens without JavaScript, and the counts in the header filter the marks
 // (`?show=`): the list narrows, marks of other kinds go quiet in the text, and no text is ever hidden by a filter.
+//
+// The breadcrumb names where the source is filed (Files and folders › project › folder), and from 1920 px an
+// extra pane lists what else is in that folder, as in the sketch "Large screen: five panes".
+
+/** How many neighbours the folder pane lists before it links to the folder itself. */
+const NEARBY = 30;
 
 export const metadata: Metadata = { title: 'Read' };
 
@@ -111,11 +121,18 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const pages = pageCount(blocks);
   const page = selected ? pageOf(blocks, selected.startChar) : newSpan ? pageOf(blocks, newSpan.start) : pageParam(first(sp.page), pages);
   const shown = blocks.slice((page - 1) * BLOCKS_PER_PAGE, page * BLOCKS_PER_PAGE);
-  const [detail, me, decisions] = await Promise.all([
+  const [detail, me, decisions, filing] = await Promise.all([
     selected ? apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(selected.recordId)}`) : null,
     apiTry<MeResponse>('/v1/me'),
     selected && first(sp.replace) !== undefined ? apiTry<CurrentDecision[]>('/v1/decisions/current') : null,
+    apiTry<SourceFiling>(`/v1/sources/${encodeURIComponent(view.source.id)}/filing`),
   ]);
+  // Where it is filed, and what else is there. Neither is needed to read, so a failure only leaves them out.
+  const place = filing.ok ? readingPlace(filing.data) : null;
+  const placeHref = place ? filesHref(place.folder ? { project: place.project.id, folder: place.folder.id } : { project: place.project.id }) : null;
+  const nearby = place
+    ? await apiTry<BrowseResponse>(browseQuery(place.folder ? { folder: place.folder.id } : { project: place.project.id }, NEARBY))
+    : null;
   const canConfirm = me.ok && me.data.capabilities.canConfirm;
   const canPropose = me.ok && me.data.capabilities.canPropose;
   // Fields that bring an action taken here back to this place (app/actions.ts readingReturn). Acting on a mark
@@ -271,16 +288,40 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     <div className={s.reader} data-testid="reader">
       {reviewBatch ? <ReviewBar batchId={reviewBatch} sourceId={view.source.id} /> : null}
       <header className={s.head}>
-        <p className={s.crumbs}>
-          <a href="/sources">Sources</a> <span aria-hidden="true">›</span>{' '}
-          <a href={`/sources/${encodeURIComponent(view.source.id)}`}>Details of this source</a>
-        </p>
+        <nav className={s.crumbs} aria-label="Where this source is" data-testid="reader-crumbs">
+          {place ? (
+            <>
+              <a href="/files">Files and folders</a> <span aria-hidden="true">›</span>{' '}
+              <a href={filesHref({ project: place.project.id })}>{place.project.name}</a>
+              {place.folder ? (
+                <>
+                  {place.folder.path.slice(1, -1).map((name, i) => (
+                    <span key={i}>
+                      {' '}
+                      <span aria-hidden="true">›</span> {name}
+                    </span>
+                  ))}{' '}
+                  <span aria-hidden="true">›</span> <a href={placeHref ?? '/files'}>{place.folder.name}</a>
+                </>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <a href="/files">Files and folders</a> <span aria-hidden="true">›</span>{' '}
+              <a href={filesHref({ view: 'unfiled' })}>{labelOf(browseViewTerms, 'unfiled')}</a>
+            </>
+          )}
+        </nav>
         <h1>{view.source.title}</h1>
         <p className={s.meta} data-testid="reader-summary">
           {view.layout.kind === 'conversation' ? `Conversation · ${messageCount} messages` : 'Document'} · Version {view.revision.revisionNo}
           {view.revision.isCurrent ? '' : ' (an earlier version)'} · {view.marks.length} marked {view.marks.length === 1 ? 'passage' : 'passages'}
           {waiting ? ` · ${waiting} waiting for review` : ''}
           {view.source.aiAllowed ? '' : ' · Never sent to AI'}
+        </p>
+        <p className={s.meta} data-testid="reader-origin">
+          Brought in {formatDay(view.source.createdAt)} · the original is kept unchanged ·{' '}
+          <a href={`/sources/${encodeURIComponent(view.source.id)}`}>Details of this source</a>
         </p>
         {view.marks.length ? (
           // Each count is a filter: a link, so it works without JavaScript; the one in use is aria-current.
@@ -321,6 +362,29 @@ export default async function ReadPage({ params, searchParams }: { params: Param
       </header>
 
       <div className={s.layout}>
+        {place && nearby?.ok && nearby.data.items.length ? (
+          // Only on very wide screens (reading.module.css); the breadcrumb leads to the same folder everywhere else.
+          <nav className={s.place} aria-labelledby="reader-place-title" data-testid="reader-place">
+            <h2 id="reader-place-title" className={s.placeTitle}>{place.folder?.name ?? place.project.name}</h2>
+            <ol className={s.placeList}>
+              {nearby.data.items.map(({ source }) => (
+                <li key={source.id}>
+                  <a href={`/sources/${encodeURIComponent(source.id)}/read`} aria-current={source.id === view.source.id ? 'page' : undefined}>
+                    <span className={s.placeItem}>{source.title}</span>
+                    <span className={s.placeMeta} data-tone={rowBadge(source).tone}>
+                      {formatDay(source.createdAt)} · {rowBadge(source).text}
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ol>
+            {nearby.data.total > nearby.data.items.length ? (
+              <a className={s.placeMore} href={placeHref ?? '/files'}>All {nearby.data.total} in {place.folder?.name ?? place.project.name}</a>
+            ) : (
+              <a className={s.placeMore} href={placeHref ?? '/files'}>Open in Files and folders</a>
+            )}
+          </nav>
+        ) : null}
         <article className={s.text} id="reading-text" aria-label="Source text" data-testid="reading-text" data-kind={view.layout.kind}>
           {shown.length ? foldRuns(shown, foldable).map(renderRun) : <p className="hint">This version has no text to show.</p>}
           {pages > 1 ? (

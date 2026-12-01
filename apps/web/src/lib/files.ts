@@ -4,7 +4,7 @@
 // The page keeps its whole state in the address: `?project=`, `?folder=`, `?view=`, `?item=` (the item whose details
 // show), `?q=`, `?scope=` and `?offset=`. Only ids and known codes are ever read from it, so a link built here can
 // only lead back to /files.
-import type { BrowseView, FolderView, SourceView } from '@poii/contracts';
+import type { BrowseView, FolderView, SourceFiling, SourceView } from '@poii/contracts';
 import { browseViewTerms } from './labels';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -146,6 +146,27 @@ export function folderChoices(folders: FolderView[]): { folder: FolderView; path
   };
   walk(folderTree(folders), []);
   return out;
+}
+
+// ----- a source's place, for the reading view ------------------------------------------------------------
+
+export type ReadingPlace = {
+  project: { id: string; name: string };
+  /** The folder it is filed in within that project, with the names on the way down (the project's name first). */
+  folder: { id: string; name: string; path: string[] } | null;
+};
+
+/**
+ * Where a source lives, for the reading view's breadcrumb and its folder pane (the reading-first sketches): its home
+ * project (else the first it is filed in) and its first folder in that project. A source filed only in a folder
+ * still has that folder's project. Null when it is filed nowhere.
+ */
+export function readingPlace(filing: SourceFiling): ReadingPlace | null {
+  const project = filing.projects.find(p => p.isHome) ?? filing.projects[0];
+  const folder = (project ? filing.folders.find(f => f.projectId === project.id) : undefined) ?? (project ? undefined : filing.folders[0]);
+  if (project) return { project: { id: project.id, name: project.name }, folder: folder ? { id: folder.id, name: folder.name, path: folder.path } : null };
+  if (folder) return { project: { id: folder.projectId, name: folder.path[0] ?? '' }, folder: { id: folder.id, name: folder.name, path: folder.path } };
+  return null;
 }
 
 /** "Project › Folder › Subfolder". */

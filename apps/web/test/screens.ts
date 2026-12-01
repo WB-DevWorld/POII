@@ -158,6 +158,10 @@ async function makeSeed(): Promise<ScreenSeed> {
       statementMode: 'quoted',
       evidence: quote(requirementText),
     });
+    // Filed in a folder, so the reading view shows its breadcrumb and, on a wide screen, its folder pane.
+    const project = await post('/v1/projects', { name: `Deliveries ${runId}` });
+    const folder = await post('/v1/folders', { projectId: project.id, name: 'Planning' });
+    await post('/v1/filing', { sourceIds: [source.id], folderId: folder.id, home: true });
     return { runId, word, sourceId: source.id, sourceTitle, decisionId: decision.id, candidateId: candidate.id };
   } finally {
     await api.dispose();

@@ -108,6 +108,91 @@
   }
 }
 
+/* The folder pane: what else is filed where this source is. Only from 1920 px (120em), where the sketch "Large
+   screen: five panes" draws it; there the page widens to the shell's --page-wide so the text keeps its measure
+   and the extra room goes to the panes. Below that the breadcrumb leads to the same folder. */
+.place {
+  display: none;
+}
+
+@media (min-width: 120em) {
+  :global(.page):has(> .reader) {
+    max-width: var(--page-wide);
+  }
+  .layout:has(> .place) {
+    grid-template-columns: minmax(14rem, 18rem) minmax(0, var(--read-measure)) minmax(16rem, 1fr);
+  }
+  .place {
+    display: block;
+    position: sticky;
+    top: 1rem;
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    padding: 1rem;
+    font-family: var(--font-sans);
+  }
+}
+
+.placeTitle {
+  margin: 0 0 0.5rem;
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
+.placeList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.placeList a {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: var(--radius);
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.placeList a:hover .placeItem {
+  text-decoration: underline;
+}
+
+.placeList a[aria-current='page'] {
+  background: var(--surface-2);
+}
+
+.placeList a[aria-current='page'] .placeItem {
+  font-weight: 600;
+}
+
+.placeItem {
+  overflow-wrap: anywhere;
+}
+
+.placeMeta {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.placeMeta[data-tone='waiting'] {
+  color: var(--warn);
+}
+
+.placeMore {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin-top: 0.25rem;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
 
 .text {
   container-type: inline-size;
