@@ -2,6 +2,34 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## Step 0 of ADR-0015: never-send on duplicates, many users, security headers, containers, disk check — 2026-11-30 to 2026-12-01 UTC
+
+The urgent fixes that come before the reading-first screens (ADR-0015 §2, step 0). Owner approvals, quoted from chat:
+
+- "POII GATED APPROVED: PR #113" (2026-11-30). [#113](https://github.com/WB-DevWorld/POII/pull/113) `c1b9f3c`, merged by the owner at 23:19 UTC: ADR-0015 and the baseline (the entry below).
+- "POII GATED APPROVED: PR #114" (2026-11-30). [#114](https://github.com/WB-DevWorld/POII/pull/114) `a6680ae`, merged by the owner at 23:56 UTC. The strictest never-send setting wins when content arrives again: a duplicate marked never-send makes the existing source and every record quoting it never-send, and an allowed duplicate never loosens one. Every arrival of content is recorded in the new table `source_arrival` (migration 0006, which backfills one arrival per existing revision), readable at `GET /v1/sources/:id/arrivals` and carried in backups. Run locally before the PR: 8 new API tests on fresh databases (the main one fails with the fix switched off), the full API suite 193/193 on a migrated database, web unit tests, typecheck, the migration snapshot check, the policy check, and the browser suite 12/12 (two specs needed AI switched off, as in CI).
+- "POII GATED APPROVED: PR #115" (2026-11-30). [#115](https://github.com/WB-DevWorld/POII/pull/115) `00dc782`, merged by the owner at 23:57 UTC: ADR-0016, many users, as a design only, and three standing rules in `AGENTS.md`.
+- "POII GATED APPROVED: PR #116" (2026-12-01). [#116](https://github.com/WB-DevWorld/POII/pull/116) `8f6d2b9`, merged by the owner at 00:06 UTC: a strict Content-Security-Policy with a nonce per request, HSTS over https, and the other security headers; source text stays plain text. A search snippet bug was fixed on the way (escaped characters were shown literally). After the owner's first approval, CodeQL flagged a case-sensitive regular expression in the new browser test; it was made case-insensitive (test code only) and the owner approved again on GitHub. Run locally: web unit tests 70/70, browser suite 14/14 with a policy guard in every spec, the sign-in suite 1/1.
+
+Then:
+
+- [#118](https://github.com/WB-DevWorld/POII/pull/118) `bf0b2b4`, routine, merged by auto-merge at 00:12 UTC: `GET /health/disk` (200 `ok` below 75% used, 503 `low` at or above it or when unreadable; no numbers in the public body) and `docs/runbooks/uptime-and-disk-alert.md`, the owner's steps for one external uptime monitor. Run locally: API suite 192/192 with 7 new tests.
+- [#117](https://github.com/WB-DevWorld/POII/pull/117) `91dca6d`, gated (Compose), approved and merged by the owner on GitHub at 00:23 UTC: the app containers run as the unprivileged user `node`, a one-shot `storage-init` re-owns the existing storage volume, every service has memory and CPU limits, PostgreSQL is pinned to 17.12 by digest, and the services reach each other only through `poii-*-internal` aliases on the private network. Proven locally with Docker Compose, including a decoy container that captured the old file's `api` and `db` names and a volume created by the old root-running images. The owner's chat phrase for #117 is not recorded yet.
+
+#116, #117 and #118 were built by helper sessions of the agent from written briefs; the agent reviewed each diff before opening the PR.
+
+Found on the way, not changed: when the owner merges a pull request while the previous merge is still in CI, the publish run for the earlier commit is labelled with the newer head of `main`, and the staging gate refuses to deploy (runs 46542050050 for `00dc782` and 46542834459 for `8f6d2b9`). Nothing wrong is deployed; staging waits for a commit whose CI finishes while it is still the head of `main`. A fix belongs in the release workflows (gated).
+
+Observed on staging (also in `LIVE-ENVIRONMENT-FACTS.md`, 2026-12-01):
+
+- The deploys of `00dc782` (run 46542050050) and `8f6d2b9` (run 46542834459) were refused by the gate (the overlap above). Run 46543562447 then deployed `8f6d2b9` at 00:15 UTC: `/health/version` reported migration `0006_source_arrivals` applied, and the sign-in page sent the new security headers.
+- `bf0b2b4` (#118) went through the catch-up chain (run 46544630265); `/health/disk` answered 200 `ok`.
+- `91dca6d` (#117) deployed at 00:31 UTC (run 46545768470), the database restarting on the pinned image. The smoke passed: live, ready, web root to `/signin`, unknown route, no HTTP/3 offer. Checked again at 09:11 UTC: ready on `91dca6d`, `/health/disk` ok, `/signin` 200.
+- Not observed: the arrivals backfill and the never-send notice (they need the owner's sign-in); the PostgreSQL version, the containers' user and limits on the server (they need the server or Dokploy); an external header grade.
+- The release manifests of these three deploys are not in `infra/releases/` (a gated path); they go in with the next gated change.
+
+Next: step 1, the reading-first screens, starting with the contracts the reading view needs. The owner sets up the uptime monitor with `docs/runbooks/uptime-and-disk-alert.md`.
+
 ## Release one widened: the owner's decisions of 2026-11-30 (ADR-0015) — 2026-11-30 UTC
 
 The owner amended ND-1 on 2026-11-30. Release one now also includes a reading-first web app, reviewed bulk imports, files and folders, organising and recognition without AI, basic sharing (one more person as viewer or approver, read-only share links), an installable app with offline reading, Ask POII and a remote connector with propose-only MCP write tools. The reading-first work and the import library come before backups and production. The owner accepted an engineering audit's targets as acceptance criteria. The decisions are recorded privately; this PR applies them:
