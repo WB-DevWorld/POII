@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './security-guard';
 
 // Two findings of the staff test on staging (26 Nov 2026):
 // - Test 23: a form opened before a release and sent after it showed Next's bare "This page couldn't load".

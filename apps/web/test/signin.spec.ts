@@ -1,4 +1,5 @@
-import { expect, test, type BrowserContext } from '@playwright/test';
+import type { BrowserContext } from '@playwright/test';
+import { expect, test } from './security-guard';
 
 // Sign-in journey in a browser (ADR-0009), against the real built API and web app under local-signin, the
 // adapter staging runs. Selected by POII_E2E_IDENTITY=local-signin (playwright.config.ts); the smoke and AI

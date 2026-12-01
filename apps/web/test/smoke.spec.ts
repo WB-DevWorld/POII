@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './security-guard';
 
 // Core-journey smoke (BUILD-BASELINE §4.1) against the real built API and web app, AI and peers off.
 const fixture = readFileSync(join(__dirname, '..', '..', '..', 'fixtures', 'decision-chain.md'), 'utf8');

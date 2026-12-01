@@ -144,6 +144,24 @@ test('headlineParts only turns <b> markers into hits and leaves other markup as 
   ]);
 });
 
+/** What the API sends for a snippet: the same escaping as safeHeadline in apps/api/src/domain/search-span.ts. */
+const apiHeadline = (raw: string) =>
+  raw.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\u0002/g, '<b>').replace(/\u0003/g, '</b>');
+
+test('headlineParts shows source text exactly as written, markup and entities included, with only POII hits highlighted', () => {
+  const raw = 'Tom & Jerry say <b>bold</b>, "x < y" &amp; <img src="https://example.invalid/x.png"> before \u0002JetStream\u0003 &lt;3';
+  const parts = headlineParts(apiHeadline(raw));
+  assert.equal(parts.map(p => p.text).join(''), raw.replace(/[\u0002\u0003]/g, ''));
+  assert.deepEqual(parts.filter(p => p.hit), [{ text: 'JetStream', hit: true }]);
+  // A <b> written in the source arrives escaped, so it never becomes a highlight.
+  assert.ok(parts.some(p => !p.hit && p.text.includes('<b>bold</b>')));
+  assert.deepEqual(headlineParts(apiHeadline('a \u0002x\u0003 &quot; b')), [
+    { text: 'a ', hit: false },
+    { text: 'x', hit: true },
+    { text: ' &quot; b', hit: false },
+  ]);
+});
+
 test('small labels', () => {
   assert.equal(humanize('third_party'), 'third party');
   assert.equal(countLabel(3, 200), '3');

@@ -1,9 +1,13 @@
-// Next 16 request proxy (the renamed middleware; Node.js runtime). Two jobs (ADR-0009):
+// Next 16 request proxy (the renamed middleware; Node.js runtime). Three jobs:
 // 1. State-changing requests from another site are refused before they reach a route handler or action
-//    (server actions additionally get Next's own Origin/Host check).
+//    (server actions additionally get Next's own Origin/Host check). ADR-0009.
 // 2. Page navigations ask the API who is signed in; a 401 (local-signin without a valid session) redirects
-//    to /signin and drops a dead cookie. With local-owner the API always answers 200, so nothing changes.
+//    to /signin and drops a dead cookie. With local-owner the API always answers 200, so nothing changes. ADR-0009.
+// 3. Every response it handles, the sign-in pages included, gets a Content-Security-Policy with a fresh nonce,
+//    and Strict-Transport-Security when WEB_BASE_URL is https (ADR-0015 §8; see lib/security-headers.ts).
+//    Jobs 1 and 2 skip the sign-in pages, as they always have.
 import { NextResponse, type NextRequest } from 'next/server';
+import { isHttpsBaseUrl, newNonce, pagePolicy, STRICT_TRANSPORT_SECURITY } from '@/lib/security-headers';
 import { PATH_HEADER, SESSION_COOKIE, sessionHeaders } from '@/lib/session';
 import { API_SESSION_CHECK_TIMEOUT_MS } from '@/lib/timeouts';
 
@@ -22,19 +26,36 @@ function crossSite(request: NextRequest): boolean {
   }
 }
 
-/** Continue, telling server components which path was requested (for the sign-in redirect's `next`). */
-function pass(request: NextRequest) {
+/**
+ * Continue, telling server components which path was requested (for the sign-in redirect's `next`), and handing
+ * Next this response's policy: Next takes the nonce for its own scripts from the request's policy header.
+ */
+function pass(request: NextRequest, policy: string) {
   const headers = new Headers(request.headers);
   headers.set(PATH_HEADER, `${request.nextUrl.pathname}${request.nextUrl.search}`);
+  headers.set('content-security-policy', policy);
   return NextResponse.next({ request: { headers } });
 }
 
 export async function proxy(request: NextRequest) {
+  const https = isHttpsBaseUrl(process.env.WEB_BASE_URL);
+  const policy = pagePolicy({ nonce: newNonce(), https, dev: process.env.NODE_ENV === 'development' });
+  const response = await route(request, policy);
+  response.headers.set('content-security-policy', policy);
+  if (https) response.headers.set('strict-transport-security', STRICT_TRANSPORT_SECURITY);
+  return response;
+}
+
+async function route(request: NextRequest, policy: string): Promise<NextResponse> {
+  // The sign-in page and AccessLobby's return routes get the headers only: no session check (they are where a
+  // missing session leads) and no cross-site refusal (AccessLobby's back-channel logout is a cross-site POST;
+  // the sign-in actions have Next's own Origin check). This is the prefix the matcher used to leave out.
+  if (request.nextUrl.pathname.startsWith('/signin')) return pass(request, policy);
   if (!SAFE.has(request.method)) {
     if (crossSite(request)) {
       return NextResponse.json({ error: 'cross_site_request', message: 'Changes can only be made from POII itself.' }, { status: 403 });
     }
-    return pass(request);
+    return pass(request, policy);
   }
   // Prefetches and RSC requests follow the same rule as full navigations: the page itself checks again.
   const session = request.cookies.get(SESSION_COOKIE)?.value;
@@ -47,9 +68,9 @@ export async function proxy(request: NextRequest) {
     });
     status = response.status;
   } catch {
-    return pass(request); // API unreachable or too slow: let the page render its own notice.
+    return pass(request, policy); // API unreachable or too slow: let the page render its own notice.
   }
-  if (status !== 401) return pass(request);
+  if (status !== 401) return pass(request, policy);
   const target = new URL('/signin', request.url);
   const next = `${request.nextUrl.pathname}${request.nextUrl.search}`;
   if (next !== '/') target.searchParams.set('next', next);
@@ -59,6 +80,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except the sign-in page, Next internals and static files.
-  matcher: ['/((?!signin|_next/static|_next/image|favicon\\.ico|manifest\\.webmanifest|icons/|.*\\.(?:png|svg|ico|webmanifest|txt)$).*)'],
+  // Everything except Next internals and static files (those get their headers from next.config.ts).
+  matcher: ['/((?!_next/static|_next/image|favicon\\.ico|manifest\\.webmanifest|icons/|.*\\.(?:png|svg|ico|webmanifest|txt)$).*)'],
 };

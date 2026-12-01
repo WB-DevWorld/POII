@@ -12,8 +12,8 @@ export async function Nav() {
       <NavLinks />
       {signedIn ? <a href="/account" data-testid="nav-account">Account</a> : null}
       {signedIn ? (
-        <form action={signOutAction} style={{ display: 'inline', margin: 0 }}>
-          <button type="submit" className="secondary" style={{ padding: '0.1rem 0.6rem' }} data-testid="sign-out">Sign out</button>
+        <form action={signOutAction} className="bare inline">
+          <button type="submit" className="secondary compact" data-testid="sign-out">Sign out</button>
         </form>
       ) : null}
     </nav>
