@@ -69,6 +69,13 @@ export default async function SourcesPage({ searchParams }: { searchParams: Sear
                 <tr key={source.id}>
                   <td>
                     <a href={picking ? `/sources/${source.id}?addTo=${picking.id}#add-evidence` : `/sources/${source.id}`}>{source.title}</a>
+                    {picking ? null : (
+                      <>
+                        {' · '}
+                        <a href={`/sources/${source.id}/read`} aria-label={`Read ${source.title} with marks`}>Read</a>
+                        {source.candidateCount ? ` · ${source.candidateCount} waiting for review` : ''}
+                      </>
+                    )}
                     {source.archivedAt ? <span className="tag warn">archived</span> : null}
                   </td>
                   <td data-code={source.kind}>{source.kind === 'paste' ? 'Pasted' : source.kind === 'upload' ? 'Uploaded file' : source.kind === 'import' ? 'Chat import' : source.kind}</td>

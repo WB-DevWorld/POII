@@ -79,6 +79,15 @@ export default async function SourcePage({ params, searchParams }: { params: Par
         <a href="/sources">Sources</a>
       </p>
       <h1>{source.title}</h1>
+      <p>
+        <a
+          className="button"
+          href={`/sources/${encodeURIComponent(source.id)}/read${isCurrent ? '' : `?revision=${encodeURIComponent(revision.id)}`}`}
+          data-testid="read-source"
+        >
+          Read with marks
+        </a>
+      </p>
       <p className="row tags">
         <span className="tag">{source.kind}</span>
         <AiBadge allowed={source.aiAllowed} />

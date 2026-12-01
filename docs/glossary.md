@@ -137,6 +137,17 @@ API field: `staleness.label`
 | Not seen lately | `stale` | Last seen in practice a while ago. Worth checking it still holds. |
 | Never checked | `unknown` | Nobody has recorded seeing it in practice. |
 
+### Marks in the reading view
+
+API field: `reviewState`, or replaced (a confirmed record with a confirmed successor: `supersededByReviewState: "confirmed"`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Awaiting review | `candidate` | Saved, but nobody with authority has confirmed it yet. Agents and exports treat it as unconfirmed. |
+| Confirmed | `confirmed` | A person with authority confirmed it. The confirmation is recorded with name and time. |
+| Replaced | `replaced` | Confirmed once, then replaced by a confirmed record. Kept for history; no longer current. |
+| Rejected | `rejected` | A person with authority rejected it, with a reason. It is kept for history. |
+
 ### People and programs
 
 API field: `actor kind`

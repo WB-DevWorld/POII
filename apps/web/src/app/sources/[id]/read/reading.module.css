@@ -1,0 +1,400 @@
+/* The reading view (ADR-0015 §3 and §7). Text keeps a readable measure; extra width goes to the marks rail.
+   Kind is shown by a word, state by a sign and by the line under the mark, never by colour alone. */
+
+.reader {
+  /* No container-type here or on any ancestor: layout containment would make the reader the containing block of
+     the fixed bottom sheet below. The two-column split follows the viewport; panels adapt with their own queries. */
+  --read-measure: 70ch;
+  --mark-decision: #dce9f8;
+  --mark-requirement: #ece4fb;
+  --mark-fact: #ddf2e2;
+  --mark-question: #fbeec8;
+  --mark-edge-decision: #1f5f8b;
+  --mark-edge-requirement: #5b3d99;
+  --mark-edge-fact: #1e6b3a;
+  --mark-edge-question: #8a5a00;
+}
+
+@media (prefers-color-scheme: dark) {
+  .reader {
+    --mark-decision: #1d3447;
+    --mark-requirement: #30264a;
+    --mark-fact: #1d3626;
+    --mark-question: #3f3213;
+    --mark-edge-decision: #7fb4e0;
+    --mark-edge-requirement: #b9a0ef;
+    --mark-edge-fact: #72c08e;
+    --mark-edge-question: #e0b35a;
+  }
+}
+
+.head h1 {
+  margin-bottom: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.crumbs,
+.meta {
+  color: var(--muted);
+  margin: 0.25rem 0;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+@media (min-width: 75rem) {
+  .layout {
+    grid-template-columns: minmax(0, var(--read-measure)) minmax(16rem, 1fr);
+  }
+  .rail {
+    position: sticky;
+    top: 1rem;
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+  }
+}
+
+
+.text {
+  container-type: inline-size;
+  max-width: var(--read-measure);
+  font-family: Charter, 'Bitstream Charter', 'Sitka Text', Cambria, Georgia, serif;
+  font-size: 1.0625rem;
+  line-height: 1.65;
+}
+
+.flow {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0 0 1rem;
+}
+
+.line {
+  display: inline;
+}
+
+.heading {
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  margin: 1.5rem 0 0.75rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  color: var(--muted);
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 0.875rem;
+}
+
+.paragraph {
+  margin-bottom: 1rem;
+}
+
+.message {
+  margin: 0 0 1.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.person {
+  margin-right: 2.5rem;
+}
+
+.assistant {
+  margin-left: 2.5rem;
+  border-left: 4px solid var(--accent);
+}
+
+@container (max-width: 30rem) {
+  .person,
+  .assistant {
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
+.messageHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin-bottom: 0.4rem;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 0.875rem;
+}
+
+.speaker {
+  font-weight: 600;
+}
+
+.when {
+  color: var(--muted);
+}
+
+.message .flow {
+  margin: 0;
+}
+
+/* Marks: tint by kind, line by state. */
+.mark {
+  color: inherit;
+  background: var(--mark-decision);
+  border-bottom: 2px solid var(--mark-edge-decision);
+  padding: 0.05em 0;
+  border-radius: 0.15em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.kind_decision { --tint: var(--mark-decision); --edge: var(--mark-edge-decision); }
+.kind_requirement { --tint: var(--mark-requirement); --edge: var(--mark-edge-requirement); }
+.kind_fact { --tint: var(--mark-fact); --edge: var(--mark-edge-fact); }
+.kind_question { --tint: var(--mark-question); --edge: var(--mark-edge-question); }
+
+.mark.kind_decision,
+.mark.kind_requirement,
+.mark.kind_fact,
+.mark.kind_question {
+  background: var(--tint);
+  border-bottom-color: var(--edge);
+}
+
+.state_candidate {
+  border-bottom-style: dashed;
+}
+
+.state_confirmed {
+  border-bottom-style: solid;
+  border-bottom-width: 3px;
+}
+
+.state_replaced {
+  border-bottom-style: double;
+  border-bottom-width: 3px;
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.state_rejected {
+  border-bottom-style: dotted;
+  background: transparent;
+  color: var(--muted);
+}
+
+.overlap {
+  outline: 1px dashed var(--edge, var(--accent));
+  outline-offset: 1px;
+}
+
+.selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tag {
+  display: inline-block;
+  margin-right: 0.3em;
+  padding: 0 0.35em;
+  border: 1px solid var(--edge, var(--accent));
+  border-radius: 0.3em;
+  background: var(--surface);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  text-decoration: none;
+  vertical-align: 0.1em;
+  white-space: nowrap;
+  text-indent: 0;
+}
+
+.tag:hover,
+.tag:focus-visible {
+  text-decoration: underline;
+}
+
+.pager {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 2rem;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+/* The rail: the open mark's card, the list of marks, passages quoted from other versions. */
+.rail {
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  min-width: 0;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 1rem;
+  margin-bottom: 1rem;
+}
+
+.cardKind {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.cardTitle {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.quote {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: Charter, 'Bitstream Charter', 'Sitka Text', Cambria, Georgia, serif;
+  max-height: 12rem;
+  overflow: auto;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.25rem 0.75rem;
+  margin: 0 0 0.75rem;
+  font-size: 0.9375rem;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.also {
+  font-size: 0.9375rem;
+}
+
+.cardLinks {
+  margin: 0.5rem 0;
+}
+
+.cardNav {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.cardNav a,
+.cardLinks a,
+.markList a,
+.pager a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+.marks {
+  margin-bottom: 1rem;
+}
+
+.marks summary {
+  cursor: pointer;
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+}
+
+.markList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.markList li {
+  border-left: 4px solid var(--edge, var(--line));
+  padding-left: 0.6rem;
+  margin: 0 0 0.25rem;
+}
+
+.markList a {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  text-decoration: none;
+  color: inherit;
+  padding: 0.25rem 0;
+}
+
+.markList a[aria-current='true'] .listTitle {
+  text-decoration: underline;
+}
+
+.listKind {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.listTitle {
+  overflow-wrap: anywhere;
+}
+
+.listQuote {
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .card {
+    animation: rise 120ms ease-out;
+  }
+}
+
+@keyframes rise {
+  from { transform: translateY(0.5rem); opacity: 0.6; }
+  to { transform: none; opacity: 1; }
+}
+
+@media (forced-colors: active) {
+  .mark {
+    forced-color-adjust: none;
+    background: Mark;
+    color: MarkText;
+  }
+  .tag {
+    border-color: CanvasText;
+  }
+  .selected {
+    outline-color: Highlight;
+  }
+}
+
+/* Last, so it wins over the card's own rules above. */
+/* Phones, tablets and narrow windows: the rail comes first as a folded list, and an open mark is a sheet at the bottom. */
+@media (max-width: 74.99rem) {
+  .rail {
+    order: -1;
+  }
+  .card {
+    position: fixed;
+    inset: auto 0 0 0;
+    margin: 0;
+    z-index: 20;
+    max-height: 60dvh;
+    overflow: auto;
+    border-radius: 0.75rem 0.75rem 0 0;
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+    box-shadow: 0 -0.5rem 1.5rem rgb(0 0 0 / 0.2);
+  }
+}

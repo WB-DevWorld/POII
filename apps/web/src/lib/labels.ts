@@ -117,6 +117,18 @@ export const stalenessTerms: Record<'observed' | 'stale' | 'unknown', Term> = {
   unknown: { label: 'Never checked', meaning: 'Nobody has recorded seeing it in practice.' },
 };
 
+/**
+ * How a marked passage shows its record in the reading view (ADR-0015 §3). Derived, not a contract field:
+ * `replaced` is a confirmed record with a confirmed successor (lib/reading.ts markStateOf); the others are its
+ * `reviewState`. The words for `candidate`, `confirmed` and `rejected` are the review words.
+ */
+export const markStateTerms: Record<'candidate' | 'confirmed' | 'replaced' | 'rejected', Term> = {
+  candidate: reviewStateTerms.candidate,
+  confirmed: reviewStateTerms.confirmed,
+  replaced: { label: 'Replaced', meaning: 'Confirmed once, then replaced by a confirmed record. Kept for history; no longer current.' },
+  rejected: reviewStateTerms.rejected,
+};
+
 /** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */
 export function labelOf(terms: Record<string, Term>, code: string | null | undefined): string {
   if (!code) return '';
@@ -142,6 +154,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Quoted passage after a source changes', field: 'anchorResult', terms: anchorResultTerms },
   { heading: 'History', field: 'changeKind', terms: changeKindTerms },
   { heading: 'Current decisions: last seen', field: 'staleness.label', terms: stalenessTerms },
+  { heading: 'Marks in the reading view', field: 'review state, or replaced', terms: markStateTerms },
   { heading: 'People and programs', field: 'actor kind', terms: actorKindTerms },
   { heading: 'Authority to confirm', field: 'authority', terms: authorityTerms },
   { heading: 'Access tokens', field: 'token status', terms: tokenStatusTerms },
