@@ -2,7 +2,7 @@
    no inline CSS, no web fonts (ADR-0015 §8). System fonts load nothing and render at once.
 
    Sections: 1 tokens · 2 base · 3 application shell · 4 navigation · 5 components · 6 record kinds and states
-   · 7 panes · 8 loading states · 9 narrow screens · 10 preferences (motion, forced colours, print).
+   · 7 panes · 8 narrow screens · 9 preferences (motion, forced colours, print).
 
    Device classes (ADR-0015 §7), as em media queries so they also follow a larger default font size:
    phone < 37.5em (600 px) · rail 37.5em–56.25em (600–899 px) · side menu 56.25em+ (900 px+, collapsible to the
@@ -38,7 +38,6 @@
   --danger-bg: #fdecea;
   --on-danger: #ffffff;
   --mark: #fff2a8;
-  --skeleton: #e3e6ea;
   --scrim: rgb(22 25 29 / 0.32);
   --shadow-sheet: 0 -6px 24px rgb(22 25 29 / 0.16);
 
@@ -99,7 +98,7 @@
   --focus-width: 3px;
   --focus-offset: 2px;
   --target: 2.75rem; /* 44 px: every navigation control and every control on a touch screen */
-  --control-height: 2.5rem; /* buttons and fields with a mouse; 44 px on touch (section 9) */
+  --control-height: 2.5rem; /* buttons and fields with a mouse; 44 px on touch (section 8) */
   --bar-height: 3.75rem; /* the phone's bottom bar, without the safe area below it */
   --rail-width: 5rem;
   --side-width: 15rem;
@@ -141,7 +140,6 @@
     --danger-bg: #3e1b18;
     --on-danger: #131518;
     --mark: #5c4d00;
-    --skeleton: #2a2f36;
     --scrim: rgb(0 0 0 / 0.5);
     --shadow-sheet: 0 -6px 24px rgb(0 0 0 / 0.5);
 
@@ -538,22 +536,7 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
   .panes:has(> .pane-extra) > .pane-extra { grid-column: 1; grid-row: 1; }
 }
 
-/* ----- 8 loading states ------------------------------------------------------------------------------ */
-/* Skeletons keep the page's own heading row and action buttons where they will be, so nothing jumps when the
-   content arrives. The footer waits for the content: while hidden it cannot be seen to move (no layout shift). */
-.app-shell:has(.loading-page) .site-footer { visibility: hidden; }
-.skeleton { display: block; border-radius: var(--radius-sm); background: var(--skeleton); }
-.skeleton-title { height: calc(var(--text-2xl) * var(--leading-tight)); width: min(100%, 28rem); margin: 0 0 var(--space-3); }
-.skeleton-line { height: 1rem; margin: var(--space-3) 0; max-width: var(--measure); }
-.skeleton-line.short { width: 40%; }
-.skeleton-tags { height: 1.25rem; width: min(100%, 16rem); margin: var(--space-1) 0 var(--space-4); }
-.skeleton-block { height: 14rem; margin: var(--space-4) 0; border-radius: var(--radius); }
-.skeleton-row { height: 3rem; margin: var(--space-2) 0; }
-.skeleton-control { height: var(--control-height); }
-.skeleton-control.grow { flex: 1; min-width: 0; }
-.skeleton-control.button-size { width: 5.5rem; flex: none; }
-
-/* ----- 9 narrow screens and touch ------------------------------------------------------------------- */
+/* ----- 8 narrow screens and touch ------------------------------------------------------------------- */
 @media (pointer: coarse) {
   :root { --control-height: var(--target); }
 }
@@ -575,19 +558,14 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
   th:has(> input), td:has(> input[type="checkbox"]), th:has(> .visually-hidden) { min-width: 0; }
 }
 
-/* ----- 10 preferences ---------------------------------------------------------------------------------- */
-@media (prefers-reduced-motion: no-preference) {
-  .skeleton { animation: skeleton-pulse 1.6s ease-in-out infinite; }
-}
-@keyframes skeleton-pulse { 50% { opacity: 0.55; } }
+/* ----- 9 preferences ----------------------------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
 @media (forced-colors: active) {
-  /* System colours replace backgrounds: show the current page, sheets, tags and skeletons with borders instead. */
+  /* System colours replace backgrounds: show the current page, sheets and tags with borders instead. */
   .nav-item[aria-current="page"], .nav-item[data-current] { outline: 2px solid Highlight; outline-offset: -2px; }
   .nav-more, .app-nav { border: 1px solid CanvasText; }
-  .skeleton { border: 1px solid GrayText; }
   .tag { border-color: CanvasText; }
   .brand-mark-tile { fill: CanvasText; }
   .brand-mark-line { stroke: Canvas; }

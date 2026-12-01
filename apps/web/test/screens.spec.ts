@@ -101,18 +101,23 @@ test.describe('the navigation per device class', () => {
     expect(outline).toBe('solid');
   });
 
-  test('reduced motion: the loading skeleton does not pulse', async ({ page }) => {
+  test('reduced motion: animations and transitions end at once', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openScreen(page, '/');
-    const animation = await page.evaluate(() => {
+    // A probe with a long, endless animation and a slow transition (set through the style object, which the
+    // Content-Security-Policy allows): the reduced-motion rule in globals.css cuts both to an instant, once.
+    const motion = await page.evaluate(() => {
       const probe = document.createElement('span');
-      probe.className = 'skeleton';
+      probe.style.animation = 'probe-spin 2s linear infinite';
+      probe.style.transition = 'opacity 2s';
       document.querySelector('main')!.append(probe);
-      const { animationName, animationDuration } = getComputedStyle(probe);
+      const { animationDuration, animationIterationCount, transitionDuration } = getComputedStyle(probe);
       probe.remove();
-      return { animationName, animationDuration };
+      return { animationDuration, animationIterationCount, transitionDuration };
     });
-    expect(animation.animationName).toBe('none');
+    expect(parseFloat(motion.animationDuration)).toBeLessThan(0.001);
+    expect(motion.animationIterationCount).toBe('1');
+    expect(parseFloat(motion.transitionDuration)).toBeLessThan(0.001);
   });
 
   test('1280 px and wider: a side menu listing everything, the current page marked', async ({ page }) => {
