@@ -573,7 +573,8 @@ export function fromJson(entry: BackupTable, row: Row, header: StreamHeader): Ro
       out[key] = value;
     }
   }
-  if (typeof out.id !== 'string') throw new BackupFormatError('damaged', `A row of ${entry.name} has no id`);
+  // Tables keyed by their columns together (a source in a project, a person's setting) have no id column.
+  if ('id' in columns && typeof out.id !== 'string') throw new BackupFormatError('damaged', `A row of ${entry.name} has no id`);
   if (entry.hasWorkspaceId && out.workspaceId !== header.workspace.id) {
     throw new BackupFormatError('damaged', `A row of ${entry.name} belongs to another workspace than the backed-up one`);
   }
