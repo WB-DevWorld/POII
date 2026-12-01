@@ -52,7 +52,7 @@ From a built image or `dist`: `node dist/backup-cli.js` in `apps/api` (the conta
 
 ## 4. Run it from Dokploy (scheduled)
 
-The command runs inside the running `api` container, so it uses that container's environment and its storage volume.
+The command runs inside the running `api` container, so it uses that container's environment and its storage volume. It runs as that container's user, `node` (uid 1000), which can write only to `/data/storage`: an `s3` target writes nothing on the server, and a `local` target would have to be a directory under `/data/storage`.
 
 1. The `api` service needs the `POII_BACKUP_*` variables in its environment (Compose passes them through; see the change requested in the #16 PR) and, for `s3`, outbound network access to the endpoint.
 2. Dokploy → the POII Compose service of the environment → **Schedules** → add:

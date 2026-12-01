@@ -7,7 +7,7 @@ Two separate procedures. Rolling back the application does not touch data; resto
 Use when a deployed digest misbehaves and the previous digest ran correctly.
 
 1. Read the previous digest pair (API and web) from `infra/releases/` or the publish workflow summary of the earlier commit.
-2. In Dokploy, set `API_IMAGE` and `WEB_IMAGE` of the affected environment to the previous digests and redeploy. The `migrate` service runs again and is a no-op for migrations already applied.
+2. In Dokploy, set `API_IMAGE` and `WEB_IMAGE` of the affected environment to the previous digests and redeploy. The `migrate` service runs again and is a no-op for migrations already applied. An image built before the containers ran as a normal user runs as root again; that is harmless, and the next deploy's `storage-init` gives whatever it wrote back to the app user ([staging-deploy.md, The Compose service](staging-deploy.md#the-compose-service)).
 3. Check `GET /health/ready` reports the previous `version` (SHA) and `status: ready`.
 4. Record the observation in `LIVE-ENVIRONMENT-FACTS.md` with the time and digests.
 
