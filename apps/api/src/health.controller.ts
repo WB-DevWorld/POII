@@ -1,5 +1,7 @@
 import { Controller, Get, Inject, Res } from '@nestjs/common';
 import { readdirSync } from 'node:fs';
+import { statfs } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { desc } from 'drizzle-orm';
 type Response = { setHeader(name: string, value: string): unknown; status(code: number): Response; json(body: unknown): unknown };
 import type { Settings } from './config.js';
@@ -8,6 +10,29 @@ import { opsBackupRun } from './db/schema/index.js';
 import { buildInfo, type BuildInfo } from './ops/ops-config.js';
 
 const migrationName = (file: string) => file.replace(/\.sql$/, '');
+
+/** The block counts `fs.statfs` reports (sizes in blocks of `bsize` bytes). */
+export interface DiskBlocks {
+  bsize: number;
+  blocks: number;
+  bfree: number;
+  bavail: number;
+}
+
+/**
+ * How full a filesystem is, counted as `df` counts it: blocks in use over blocks in use plus blocks an unprivileged
+ * process may still write. Blocks reserved for root count as neither, because the API does not run as root.
+ * Null when the counts cannot describe a filesystem (nothing in use and nothing available).
+ */
+export function diskUsedPercent(stats: DiskBlocks): number | null {
+  const used = stats.blocks - stats.bfree;
+  const capacity = used + stats.bavail;
+  if (!Number.isFinite(capacity) || capacity <= 0 || used < 0) return null;
+  return (used / capacity) * 100;
+}
+
+/** `low` at or above the threshold. */
+export const diskStatus = (usedPercent: number, alertPercent: number): 'ok' | 'low' => (usedPercent >= alertPercent ? 'low' : 'ok');
 
 @Controller('health')
 export class HealthController {
@@ -32,6 +57,48 @@ export class HealthController {
     } catch {
       res.status(503).json({ status: 'unavailable', version: this.settings.version });
     }
+  }
+
+  /**
+   * Free space where originals are stored, for an external uptime monitor: 200 `ok` while the filesystem holding
+   * POII_STORAGE_LOCAL_DIR is less full than POII_DISK_ALERT_PERCENT (default 75), 503 `low` at or above it, and
+   * 503 `low` when the free space cannot be read. The public body never carries numbers or paths; the log does.
+   * Readiness never looks at it: a full disk should alert, not take the instance out of service.
+   */
+  @Get('disk')
+  async disk(@Res() res: Response) {
+    res.setHeader('cache-control', 'no-store');
+    const path = resolve(this.settings.storageLocalDir);
+    const alertPercent = this.settings.diskAlertPercent;
+    let stats: DiskBlocks;
+    try {
+      stats = await statfs(path);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? (error instanceof Error ? error.message : String(error));
+      console.error(JSON.stringify({ event: 'health.disk_unreadable', path, code }));
+      res.status(503).json({ status: 'low' });
+      return;
+    }
+    const usedPercent = diskUsedPercent(stats);
+    if (usedPercent === null) {
+      console.error(JSON.stringify({ event: 'health.disk_unreadable', path, code: 'no_blocks', blocks: stats.blocks, bavail: stats.bavail }));
+      res.status(503).json({ status: 'low' });
+      return;
+    }
+    const status = diskStatus(usedPercent, alertPercent);
+    if (status === 'low') {
+      console.warn(JSON.stringify({
+        event: 'health.disk_low',
+        path,
+        usedPercent: Math.round(usedPercent * 10) / 10,
+        alertPercent,
+        availableBytes: stats.bavail * stats.bsize,
+        totalBytes: stats.blocks * stats.bsize,
+      }));
+      res.status(503).json({ status });
+      return;
+    }
+    res.json({ status });
   }
 
   /**
