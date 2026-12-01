@@ -64,6 +64,9 @@ import { JobsController } from './modules/jobs/jobs.controller.js';
 import { JobsService } from './modules/jobs/jobs.service.js';
 import { UploadsController } from './modules/uploads/uploads.controller.js';
 import { UploadsService } from './modules/uploads/uploads.service.js';
+// ADR-0015 §4 import library
+import { ImportLibraryController } from './modules/import-library/import-library.controller.js';
+import { ImportLibraryService } from './modules/import-library/import-library.service.js';
 
 export { DB, SETTINGS };
 
@@ -96,6 +99,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ...AUTH_CONTROLLERS, // #14 auth and tokens
       ImportsController, // #20
       JobsController, UploadsController, // ADR-0017
+      ImportLibraryController, // ADR-0015 §4
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -111,6 +115,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ...AUTH_PROVIDERS, // #14 auth and tokens
       ImportsService, // #20
       JobRunner, JobsService, UploadsService, // ADR-0017
+      ImportLibraryService, // ADR-0015 §4
     ],
   })
   class AppModule implements NestModule {

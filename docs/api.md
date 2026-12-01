@@ -239,3 +239,20 @@ The web app serves AccessLobby's registered URLs on its own origin under `/signi
 | POST | `/v1/uploads/:id/complete` | → `UploadView` | 202. Starts the `upload.assemble` job (`jobId`): size and SHA-256 checked, the whole file stored once under its hash, the parts removed. `409 upload_incomplete` with `details.missing`. Calling it again returns the same job. A wrong SHA-256 fails the job with `sha256_mismatch` and the upload with a readable `error`. |
 | DELETE | `/v1/uploads/:id` | → `UploadView` | Stops an upload and removes its parts. |
 
+## Import library (ADR-0015 §4)
+
+A batch reads completed uploads (above) in a background job: a ChatGPT or Claude export (a ZIP with `conversations.json`, or `conversations.json` itself) becomes one item per conversation, read one at a time and kept byte for byte; Markdown and text files become document items; everything else is listed under "not read" in plain groups. Nothing is imported until items are marked "bring in" and the import job runs, through the same importer as `POST /v1/imports/conversations`, so re-importing an unchanged conversation changes nothing. Batches and items are a staging area, never part of a backup; what they import becomes ordinary sources. People see their own batches; a person with authority sees all. Capability `propose`.
+
+| Method | Path | Body → response | Notes |
+| --- | --- | --- | --- |
+| POST | `/v1/import-batches` | `CreateImportBatchRequest` → `ImportBatchView` | 202. `uploadIds` of completed uploads (`409 upload_not_complete` otherwise). Starts the `import.read` job (`readJobId`). |
+| GET | `/v1/import-batches` | → `ImportBatchView[]` | Newest first. |
+| GET | `/v1/import-batches/:id` | → `ImportBatchView` | `status` `reading`, `ready` or `failed`; `counts` (conversations, documents, unreadable); `notRead` (`{ kind, count, examples }`); `problems` (unreadable conversations by position, the first 50); `projects` (ChatGPT `g-p-…` ids, Claude project uuids, names when the export has them, item counts); `progress` (undecided, bring in, skip, later, imported, failed, reviewed). |
+| DELETE | `/v1/import-batches/:id` | 204 | Removes the batch and its stored items; imported sources stay. `409 batch_reading` while it is read. |
+| GET | `/v1/import-batches/:id/items?q=&project=&from=&to=&decision=&state=&kind=&importStatus=&offset=&limit=` | → `ImportItemList` | In export order, with `total`. `q` searches the title and the first lines; `project` an id or `none`; `from`/`to` days (UTC) the conversation started; `state` how it relates to what the workspace held when read (`new`, `unchanged`, `changed`, `older`, `deleted`). |
+| GET | `/v1/import-batches/:id/items/:itemId` | → `ImportItemPreview` | The item before it is imported: the exact text an import would store and its reading layout (as `GET /v1/sources/:id/reading`). |
+| POST | `/v1/import-batches/:id/decisions` | `DecideImportItemsRequest` → `{ changed }` | Marks `bring_in`, `skip`, `later` or `undecided`: the listed `itemIds`, or every item matching `filter` ("select all"). |
+| POST | `/v1/import-batches/:id/import` | `ImportBatchItemsRequest` → `{ jobId, queued }` | 202. Imports every "bring in" item not imported yet (or the listed ones) in the `import.items` job; `aiAllowed: false` imports them as never send to AI. `400 nothing_to_import`. Per item: `importStatus`, `sourceId`, `importOutcome` (the importer's outcome) or `importError`; a cancelled job puts the rest back. |
+| GET | `/v1/import-batches/:id/review` | → `ImportReviewView` | The review queue: imported items not yet reviewed, in export order (`next`), with `total` and `reviewed`. |
+| POST | `/v1/import-batches/:id/items/:itemId/reviewed` | → `ImportReviewView` | Marks an imported item reviewed and returns the next one. `409 item_not_imported`. |
+

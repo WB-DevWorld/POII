@@ -1068,3 +1068,116 @@ export const UploadView = z.object({
   expiresAt: IsoTime,
 });
 export type UploadView = z.infer<typeof UploadView>;
+
+// ----- import library (ADR-0015 §4) --------------------------------------------------------------
+// A batch of uploads read into one item per conversation or document. Every item is readable before anything is
+// imported, is marked "bring in", "skip" or "later", and is imported only when someone chooses to. Nothing syncs.
+
+export const ImportDecision = z.enum(['undecided', 'bring_in', 'skip', 'later']);
+export type ImportDecision = z.infer<typeof ImportDecision>;
+export const ImportItemStatus = z.enum(['not_imported', 'queued', 'imported', 'failed']);
+export type ImportItemStatus = z.infer<typeof ImportItemStatus>;
+export const ImportItemKind = z.enum(['conversation', 'document']);
+
+export const CreateImportBatchRequest = z.object({
+  /** Completed uploads (ADR-0017): a ChatGPT or Claude export (ZIP or conversations.json), or documents. */
+  uploadIds: z.array(Id).min(1).max(100).refine(ids => new Set(ids).size === ids.length, 'uploadIds must be unique'),
+});
+export type CreateImportBatchRequest = z.infer<typeof CreateImportBatchRequest>;
+
+export const ImportBatchView = z.object({
+  id: Id,
+  status: z.enum(['reading', 'ready', 'failed']),
+  uploads: z.array(z.object({ uploadId: Id, fileName: z.string(), sha256: z.string(), byteLength: z.number().int().nonnegative() })),
+  readJobId: Id.nullable(),
+  counts: z.object({ conversations: z.number().int(), documents: z.number().int(), unreadable: z.number().int() }),
+  /** What the batch held that POII did not read, in plain groups, with a few example file names. */
+  notRead: z.array(z.object({ kind: z.string(), count: z.number().int(), examples: z.array(z.string()) })),
+  /** Conversations that could not be read (the first 50), by position in the export. */
+  problems: z.array(z.object({ position: z.number().int(), reason: z.string() })),
+  /** Projects found in the export (ChatGPT project ids, Claude project uuids), with a name when the export has one. */
+  projects: z.array(z.object({ id: z.string(), name: z.string().nullable(), itemCount: z.number().int() })),
+  /** Review progress: how many items are decided, chosen, imported and reviewed. */
+  progress: z.object({
+    total: z.number().int(), undecided: z.number().int(), bringIn: z.number().int(), skip: z.number().int(), later: z.number().int(),
+    imported: z.number().int(), failed: z.number().int(), reviewed: z.number().int(),
+  }),
+  error: z.string().nullable(),
+  createdAt: IsoTime,
+  readAt: IsoTime.nullable(),
+});
+export type ImportBatchView = z.infer<typeof ImportBatchView>;
+
+export const ImportItemView = z.object({
+  id: Id,
+  batchId: Id,
+  position: z.number().int().nonnegative(),
+  kind: ImportItemKind,
+  provider: z.enum(['chatgpt', 'claude']).nullable(),
+  externalId: z.string().nullable(),
+  originKey: z.string().nullable(),
+  title: z.string(),
+  fileName: z.string().nullable(),
+  createdAt: IsoTime.nullable(),
+  updatedAt: IsoTime.nullable(),
+  projectId: z.string().nullable(),
+  messageCount: z.number().int().nullable(),
+  charLength: z.number().int().nonnegative(),
+  preview: z.string(),
+  /** How it relates to what the workspace held when the batch was read. */
+  existingState: ConversationImportState,
+  existingSourceId: Id.nullable(),
+  decision: ImportDecision,
+  importStatus: ImportItemStatus,
+  sourceId: Id.nullable(),
+  importOutcome: z.string().nullable(),
+  importError: z.string().nullable(),
+  reviewedAt: IsoTime.nullable(),
+});
+export type ImportItemView = z.infer<typeof ImportItemView>;
+
+const DateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const ImportItemFilter = z.object({
+  /** Words in the title or the first lines. */
+  q: z.string().max(200).optional(),
+  /** A project id, or `none` for items in no project. */
+  project: z.string().max(200).optional(),
+  /** Conversations started on or after / before this day (UTC). */
+  from: DateOnly.optional(),
+  to: DateOnly.optional(),
+  decision: ImportDecision.optional(),
+  state: ConversationImportState.optional(),
+  kind: ImportItemKind.optional(),
+  importStatus: ImportItemStatus.optional(),
+});
+export const ListImportItemsQuery = ImportItemFilter.extend({
+  offset: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+export const ImportItemList = z.object({ items: z.array(ImportItemView), total: z.number().int() });
+export type ImportItemList = z.infer<typeof ImportItemList>;
+
+/** One item read before it is imported: its exact text and the reading layout (ADR-0015 §3). */
+export const ImportItemPreview = z.object({ item: ImportItemView, text: z.string(), layout: ReadingLayout });
+export type ImportItemPreview = z.infer<typeof ImportItemPreview>;
+
+export const DecideImportItemsRequest = z.object({
+  decision: ImportDecision,
+  /** These items, or every item matching `filter` (for "select all"). One of the two. */
+  itemIds: z.array(Id).min(1).max(5000).optional(),
+  filter: ImportItemFilter.optional(),
+}).refine(r => (r.itemIds ? 1 : 0) + (r.filter ? 1 : 0) === 1, { message: 'Give either itemIds or filter', path: ['itemIds'] });
+export type DecideImportItemsRequest = z.infer<typeof DecideImportItemsRequest>;
+
+export const ImportBatchItemsRequest = z.object({
+  /** Whether what is imported may be sent to AI. False = never send to AI. */
+  aiAllowed: z.boolean().default(true),
+  /** These items; by default every item marked "bring in" that is not imported yet. */
+  itemIds: z.array(Id).min(1).max(5000).optional(),
+});
+export type ImportBatchItemsRequest = z.infer<typeof ImportBatchItemsRequest>;
+export const ImportBatchItemsResponse = z.object({ jobId: Id, queued: z.number().int() });
+
+/** The review queue: imported items not yet marked reviewed, one at a time, in export order. */
+export const ImportReviewView = z.object({ total: z.number().int(), reviewed: z.number().int(), next: ImportItemView.nullable() });
+export type ImportReviewView = z.infer<typeof ImportReviewView>;
