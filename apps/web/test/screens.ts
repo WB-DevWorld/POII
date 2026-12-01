@@ -43,6 +43,8 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'The current picture', path: '/picture' },
   { name: 'Search', path: s => `/search?q=${s.word}` },
   { name: 'Import', path: '/imports' },
+  { name: 'Import library', path: '/imports/library' },
+  { name: 'Bring in an export or files', path: '/imports/library/new' },
   { name: 'Export', path: '/export' },
   { name: 'Export agent instructions', path: '/export/agent-instructions' },
   { name: 'Backup', path: '/backup' },

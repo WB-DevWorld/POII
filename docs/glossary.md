@@ -148,6 +148,53 @@ API field: `reviewState`, or replaced (a confirmed record with a confirmed succe
 | Replaced | `replaced` | Confirmed once, then replaced by a confirmed record. Kept for history; no longer current. |
 | Rejected | `rejected` | A person with authority rejected it, with a reason. It is kept for history. |
 
+### Import library: compared with POII
+
+API field: `existingState`
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| New | `new` | POII does not hold this conversation yet. |
+| Already in POII | `unchanged` | POII holds exactly this conversation; bringing it in again changes nothing. |
+| Changed since | `changed` | POII holds an earlier version; bringing it in adds this one as a new version. |
+| Older than POII’s copy | `older` | POII holds a later version of this conversation; nothing changes. |
+| Deleted in POII | `deleted` | It was deleted in POII; bringing it in again does not bring it back. |
+
+### Import library: your choice
+
+API field: `decision`
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Not decided | `undecided` | Nobody has chosen what to do with it yet. |
+| Bring in | `bring_in` | Chosen to be imported as a source. |
+| Skip | `skip` | Chosen not to be imported. It stays in the library. |
+| Later | `later` | Set aside to decide later. |
+
+### Import library: imported
+
+API field: `importStatus`
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Not imported | `not_imported` | Not imported yet. |
+| Waiting to import | `queued` | Chosen and waiting for the import to reach it. |
+| Imported | `imported` | Imported: it is a source in POII now. |
+| Import failed | `failed` | The import could not bring it in; the reason is shown with it. |
+
+### What an import did
+
+API field: `importOutcome`
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| New source | `created` | It became a new source. |
+| New version | `revised` | It was added as a new version of the source POII held. |
+| No change | `unchanged` | POII already held exactly this; nothing changed. |
+| Older copy, no change | `older_revision` | POII holds a later version; nothing changed. |
+| Skipped: deleted in POII | `deleted_skipped` | It was deleted in POII, so it was not brought back. |
+| Same text already in POII | `duplicate_content` | POII already held the same text in another source; nothing new was stored. |
+
 ### People and programs
 
 API field: `actor kind`

@@ -3,6 +3,7 @@ import { recordKinds, type CurrentDecision, type MeResponse, type ReadingBlock, 
 import { confirmRecordAction, markPassageAction, rejectRecordAction, setStatusAction } from '@/app/actions';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { PageNotice } from '@/components/PageNotice';
+import { ReviewBar } from '@/components/ReviewBar';
 import { SelectToMark } from '@/components/SelectToMark';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry } from '@/lib/api';
@@ -61,6 +62,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const sp = await searchParams;
   const revisionId = idParam(sp.revision);
   const markId = idParam(sp.mark);
+  const reviewBatch = idParam(sp.review); // ADR-0015 §4: opened from the import review queue
   const reading = await apiTry<ReadingView>(
     `/v1/sources/${encodeURIComponent(id)}/reading${revisionId ? `?revisionId=${encodeURIComponent(revisionId)}` : ''}`,
   );
@@ -263,6 +265,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
 
   return (
     <div className={s.reader} data-testid="reader">
+      {reviewBatch ? <ReviewBar batchId={reviewBatch} sourceId={view.source.id} /> : null}
       <header className={s.head}>
         <p className={s.crumbs}>
           <a href="/sources">Sources</a> <span aria-hidden="true">›</span>{' '}
