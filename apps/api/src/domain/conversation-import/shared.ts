@@ -5,6 +5,27 @@ export const CONVERSATION_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
 
 export const UNTITLED = 'Untitled conversation';
 
+/**
+ * ChatGPT marks a conversation inside a project with a "g-p-…" gizmo id; Claude exports may name a project uuid.
+ * The export does not always carry project names: the library shows the id until someone names the folder.
+ */
+export function projectIdOf(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const record = raw as Record<string, unknown>;
+  for (const key of ['gizmo_id', 'conversation_template_id']) {
+    const value = record[key];
+    if (typeof value === 'string' && value.startsWith('g-p-')) return value.slice(0, 200);
+  }
+  const claude = record.project_uuid ?? (record.project as { uuid?: unknown } | undefined)?.uuid;
+  return typeof claude === 'string' && claude ? claude.slice(0, 200) : null;
+}
+
+/** The parsed conversation with its export project (ADR-0015 §5), when the raw conversation names one. */
+export function withProjectId<T extends object>(parsed: T, raw: unknown): T & { projectId?: string } {
+  const projectId = projectIdOf(raw);
+  return projectId ? { ...parsed, projectId } : parsed;
+}
+
 /** The export file did not have a supported shape. Mapped to 400 unsupported_export by the caller. */
 export class ExportShapeError extends Error {
   constructor(message: string, readonly issues: Array<{ path: string; message: string }> = []) {

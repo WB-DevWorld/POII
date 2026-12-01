@@ -71,6 +71,13 @@
       "when": 1796135413739,
       "tag": "0009_files_and_folders",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796136469619,
+      "tag": "0010_labels_and_rules",
+      "breakpoints": true
     }
   ]
 }

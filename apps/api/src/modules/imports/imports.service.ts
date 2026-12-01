@@ -198,6 +198,8 @@ export class ImportsService {
       format: CONVERSATION_IMPORT_FORMAT,
       formatVersion: CONVERSATION_IMPORT_FORMAT_VERSION,
       conversationTitle: conversation.title,
+      // ADR-0015 §5: the export project it sat in, so rules can file it.
+      ...(conversation.projectId ? { exportProjectId: conversation.projectId } : {}),
       conversationCreatedAt: conversation.createdAt,
       conversationUpdatedAt: conversation.updatedAt,
       firstMessageAt: times.first,

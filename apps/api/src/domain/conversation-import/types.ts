@@ -36,6 +36,8 @@ export interface ParsedConversation {
   messages: ParsedMessage[];
   skippedMessageCount: number;
   otherBranchMessageCount: number;
+  /** The export project it sits in (ChatGPT "g-p-…", Claude project uuid), when the export says (ADR-0015 §5). */
+  projectId?: string;
 }
 
 export interface ParsedExport {

@@ -34,6 +34,7 @@ import { readingLayout } from '../../domain/reading-layout.js';
 import { enqueueJob, JobCancelled, JobFailed, JobRunner, type JobRun } from '../../jobs/job-runner.js';
 import type { StoragePort } from '../../ports/storage.js';
 import { ImportsService } from '../imports/imports.service.js';
+import { RulesService } from '../labels/rules.service.js';
 import { OrganiseService } from '../organise/organise.service.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { originalKey } from '../uploads/uploads.service.js';
@@ -88,6 +89,7 @@ export class ImportLibraryService implements OnModuleInit {
     @Inject(ImportsService) private readonly imports: ImportsService,
     @Inject(SourcesService) private readonly sources: SourcesService,
     @Inject(OrganiseService) private readonly organise: OrganiseService,
+    @Inject(RulesService) private readonly rules: RulesService,
   ) {}
 
   onModuleInit() {
@@ -506,11 +508,12 @@ export class ImportLibraryService implements OnModuleInit {
   // ----- importing (job) ------------------------------------------------------------------------------
 
   /**
-   * ADR-0015 §5: export projects become POII projects when the owner accepts them. The batch's imported items from
-   * each are filed there by rule (marked as such, and undone like any filing); items imported later follow.
+   * ADR-0015 §5: export projects become POII projects when the owner accepts them. Each accepted one gets a rule
+   * (ADR-0015 §6): the batch's items from it that are in POII, and every source from it, are filed there by that rule,
+   * and so is whatever arrives from it later. Undoing the rule takes them out again.
    */
   async acceptProjects(ctx: RequestContext, batchId: string, input: AcceptExportProjectsRequest): Promise<AcceptExportProjectsResponse> {
-    requireCapability(ctx.actor, 'propose');
+    requireCapability(ctx.actor, 'confirm');
     const batch = await this.findBatch(ctx, batchId);
     if (batch.status !== 'ready') throw conflict('batch_not_ready', 'The batch is still being read');
     const found = await this.db.orm.selectDistinct({ id: importItem.projectId, provider: importItem.provider }).from(importItem)
@@ -525,13 +528,13 @@ export class ImportLibraryService implements OnModuleInit {
         || `${provider} project`;
       const { project: proj, created } = await this.organise.adoptExternal(ctx, { provider, id: a.exportProjectId }, name, a.projectId);
       out.projects.push({ exportProjectId: a.exportProjectId, projectId: proj.id, name: proj.name, created });
-      const imported = await this.db.orm.selectDistinct({ id: importItem.sourceId }).from(importItem).where(and(
+      const rule = await this.rules.forExportProject(ctx, { provider, id: a.exportProjectId }, proj, name);
+      // The batch's items from it that are in POII: imported now, or already there when the batch was read.
+      const inPoii = await this.db.orm.select({ imported: importItem.sourceId, existing: importItem.existingSourceId }).from(importItem).where(and(
         eq(importItem.batchId, batch.id), eq(importItem.projectId, a.exportProjectId), eq(importItem.provider, provider),
-        eq(importItem.importStatus, 'imported'), isNotNull(importItem.sourceId),
       ));
-      if (imported.length) {
-        out.filed += (await this.organise.file(ctx, { sourceIds: imported.map(i => i.id!), projectId: proj.id, home: false }, true)).filed;
-      }
+      const ids = inPoii.flatMap(i => [i.imported, i.existing]).filter((id): id is string => !!id);
+      out.filed += (await this.rules.runWith(ctx, rule, ids)).filed;
     }
     await this.db.orm.transaction(tx => audit(tx, ctx, 'import_batch.projects_accepted', 'import_batch', batch.id, { projects: out.projects, filed: out.filed }));
     return out;
@@ -571,7 +574,9 @@ export class ImportLibraryService implements OnModuleInit {
         if (await run.cancelled()) throw new JobCancelled();
         try {
           const outcome = await this.importOne(run, item, aiAllowed);
-          if (outcome.sourceId && item.projectId && item.provider) await this.fileByExportProject(run, item, outcome.sourceId);
+          if (outcome.sourceId && item.projectId && item.provider) {
+            await this.rules.applyForExportProject(run.ctx, { provider: item.provider as ConversationProvider, id: item.projectId }, outcome.sourceId);
+          }
           await this.db.orm.update(importItem).set({
             importStatus: 'imported', sourceId: outcome.sourceId, importOutcome: outcome.outcome, importedAt: new Date(), importError: null,
           }).where(eq(importItem.id, item.id));
@@ -595,14 +600,6 @@ export class ImportLibraryService implements OnModuleInit {
       throw error;
     }
     return { batchId: batch.id, ...tally };
-  }
-
-  /** An item from an export project that a POII project stands for is filed there by rule (ADR-0015 §5). */
-  private async fileByExportProject(run: JobRun, item: ItemRow, sourceId: string) {
-    const standing = await this.organise.projectsForExternal(this.db.orm, run.ctx.workspace.id);
-    const target = standing.find(p => (p.externalRefs as Array<{ provider: string; id: string }>)
-      .some(r => r.provider === item.provider && r.id === item.projectId));
-    if (target) await this.organise.file(run.ctx, { sourceIds: [sourceId], projectId: target.id, home: false }, true);
   }
 
   private async importOne(run: JobRun, item: ItemRow, aiAllowed: boolean): Promise<{ sourceId: string | null; outcome: string }> {

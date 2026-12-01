@@ -70,6 +70,10 @@ import { ImportLibraryService } from './modules/import-library/import-library.se
 // ADR-0015 §5 files and folders
 import { FilingController, FoldersController, ProjectsController } from './modules/organise/organise.controller.js';
 import { OrganiseService } from './modules/organise/organise.service.js';
+// ADR-0015 §6 labels, assignments, rules
+import { AssignmentsController, LabelsController, RulesController } from './modules/labels/labels.controller.js';
+import { LabelsService } from './modules/labels/labels.service.js';
+import { RulesService } from './modules/labels/rules.service.js';
 
 export { DB, SETTINGS };
 
@@ -104,6 +108,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       JobsController, UploadsController, // ADR-0017
       ImportLibraryController, // ADR-0015 §4
       ProjectsController, FoldersController, FilingController, // ADR-0015 §5
+      LabelsController, AssignmentsController, RulesController, // ADR-0015 §6
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -121,6 +126,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       JobRunner, JobsService, UploadsService, // ADR-0017
       ImportLibraryService, // ADR-0015 §4
       OrganiseService, // ADR-0015 §5
+      LabelsService, RulesService, // ADR-0015 §6
     ],
   })
   class AppModule implements NestModule {
