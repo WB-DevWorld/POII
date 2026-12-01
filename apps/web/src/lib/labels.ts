@@ -17,7 +17,10 @@ import type {
   Authority,
   BrowseView,
   EvidenceRole,
+  IdentifierKind,
   LifecycleStatus,
+  LinkKind,
+  LinkMadeBy,
   OpeningScreen,
   RecordKind,
   ReviewState,
@@ -216,6 +219,51 @@ export const openingScreenTerms: Vocabulary<OpeningScreen> = {
   ask: { label: 'Ask POII', meaning: 'Opens on Ask POII, the chat. Not built yet; until it is, POII opens on Start.' },
 };
 
+/**
+ * Typed links between sources (ADR-0015 §6, recognition level 7). Every kind except "same as" reads from one source
+ * to the other: the from-source replaces, supports or contradicts the to-source, mentions it, or comes from it.
+ */
+export const linkKindTerms: Vocabulary<LinkKind> = {
+  same_as: { label: 'Same as', meaning: 'Both are the same source, for example one chat saved twice. It has no direction.' },
+  replaces: { label: 'Replaces', meaning: 'One source takes over from the other, such as a newer version of a document.' },
+  supports: { label: 'Supports', meaning: 'One source backs up what the other says.' },
+  contradicts: { label: 'Contradicts', meaning: 'One source says something that goes against the other.' },
+  mentions: { label: 'Mentions', meaning: 'One source refers to the other.' },
+  comes_from: { label: 'Comes from', meaning: 'One source was taken or made from the other, such as a summary of a chat.' },
+};
+
+/**
+ * How a link reads on one source's page: `fromThis` when this source is the from-source, `toThis` when it is the
+ * to-source. `{other}` stands for the other source. "Same as" has no direction, so both read the same.
+ */
+export const linkKindPhrases: Record<LinkKind, { fromThis: string; toThis: string }> = {
+  same_as: { fromThis: 'Same as {other}', toThis: 'Same as {other}' },
+  replaces: { fromThis: 'This replaces {other}', toThis: '{other} replaces this' },
+  supports: { fromThis: 'This supports {other}', toThis: '{other} supports this' },
+  contradicts: { fromThis: 'This contradicts {other}', toThis: '{other} contradicts this' },
+  mentions: { fromThis: 'This mentions {other}', toThis: '{other} mentions this' },
+  comes_from: { fromThis: 'This comes from {other}', toThis: '{other} comes from this' },
+};
+
+/** Who made a link (`LinkView.madeBy`). Only a person with authority confirms or rejects a suggestion. */
+export const linkMadeByTerms: Vocabulary<LinkMadeBy> = {
+  person: { label: 'Linked by a person', meaning: 'A person with authority linked the two sources. The link counts at once.' },
+  agent: { label: 'Suggested by an agent', meaning: 'A program or AI agent with a token suggested it. It waits for a person with authority.' },
+  recognition: {
+    label: 'Suggested by POII',
+    meaning: 'When a source arrived, POII found the same text, or the same link, DOI, ISBN, or title and author, and suggested it.',
+  },
+  ai: { label: 'Suggested by AI', meaning: 'An AI suggested it. It waits for a person with authority to confirm or reject it.' },
+};
+
+/** What identifies a source (ADR-0015 §6, recognition level 5), from its origin and, for a document, its first page. */
+export const identifierKindTerms: Vocabulary<IdentifierKind> = {
+  url: { label: 'Link', meaning: 'The web address it came from, cleaned: without http, www., tracking parameters and the like.' },
+  doi: { label: 'DOI', meaning: 'A Digital Object Identifier, the number papers and reports are cited by.' },
+  isbn: { label: 'ISBN', meaning: 'A book number, always written as ISBN-13.' },
+  title_author: { label: 'Title and author', meaning: 'The title together with the author, when its origin names an author.' },
+};
+
 /** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */
 export function labelOf(terms: Record<string, Term>, code: string | null | undefined): string {
   if (!code) return '';
@@ -252,4 +300,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'How a source came in', field: 'source kind', terms: sourceKindTerms },
   { heading: 'Saved views in Files and folders', field: 'view', terms: browseViewTerms },
   { heading: 'Where POII opens', field: 'openingScreen', terms: openingScreenTerms },
+  { heading: 'Links between sources', field: 'link kind', terms: linkKindTerms },
+  { heading: 'Who made a link', field: 'madeBy', terms: linkMadeByTerms },
+  { heading: 'What identifies a source', field: 'identifier kind', terms: identifierKindTerms },
 ];

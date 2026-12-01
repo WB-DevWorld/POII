@@ -22,6 +22,11 @@ export type ScreenSeed = {
   decisionId: string;
   /** A requirement awaiting review quoting the source. */
   candidateId: string;
+  /**
+   * A summary that shares a paragraph with the source and is linked to it ("comes from"). The source itself has a
+   * copy saved with other line endings, so it also shows recognition's "same as" suggestion waiting.
+   */
+  linkedSourceId: string;
 };
 
 export type ScreenPage = { name: string; path: string | ((seed: ScreenSeed) => string) };
@@ -36,6 +41,8 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Sources', path: '/sources' },
   { name: 'Add a source', path: '/sources/new' },
   { name: 'A source', path: s => `/sources/${s.sourceId}` },
+  { name: 'A source with links, finding another', path: s => `/sources/${s.linkedSourceId}?linkq=${s.word}` },
+  { name: 'Linking two sources', path: s => `/sources/${s.linkedSourceId}?linkTo=${s.sourceId}` },
   { name: 'Reading a source', path: s => `/sources/${s.sourceId}/read` },
   { name: 'Draft records with AI', path: s => `/sources/${s.sourceId}/ai` },
   { name: 'Waiting for review', path: '/records?reviewState=candidate' },
@@ -162,7 +169,16 @@ async function makeSeed(): Promise<ScreenSeed> {
     const project = await post('/v1/projects', { name: `Deliveries ${runId}` });
     const folder = await post('/v1/folders', { projectId: project.id, name: 'Planning' });
     await post('/v1/filing', { sourceIds: [source.id], folderId: folder.id, home: true });
-    return { runId, word, sourceId: source.id, sourceTitle, decisionId: decision.id, candidateId: candidate.id };
+    // Recognition and links (ADR-0015 §6): a summary holding the same paragraph, linked by hand, and a copy of the
+    // source with Windows line endings, which recognition suggests is the same as the source.
+    const summary = await post('/v1/sources', {
+      title: `Delivery planning, summary for the depot team, with a long title that has to wrap on a phone ${runId}`,
+      kind: 'paste',
+      content: [...content.split('\n').slice(2), `The summary adds a note on the driver rota for the depot team (${word}).`, ''].join('\n'),
+    });
+    await post('/v1/links', { kind: 'comes_from', fromSourceId: summary.id, toSourceId: source.id, note: 'Written after the planning call.' });
+    await post('/v1/sources', { title: `Delivery planning, saved again ${runId}`, kind: 'paste', content: content.replace(/\n/g, '\r\n') });
+    return { runId, word, sourceId: source.id, sourceTitle, decisionId: decision.id, candidateId: candidate.id, linkedSourceId: summary.id };
   } finally {
     await api.dispose();
   }

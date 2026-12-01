@@ -9,8 +9,12 @@ import {
   codeTitle,
   evidenceRoleTerms,
   glossary,
+  identifierKindTerms,
   labelOf,
   lifecycleStatusTerms,
+  linkKindPhrases,
+  linkKindTerms,
+  linkMadeByTerms,
   openingScreenTerms,
   recordKindTerms,
   reviewStateTerms,
@@ -47,6 +51,10 @@ function enumCodes(name: string): string[] {
 }
 const browseViews = enumCodes('BrowseView');
 const openingScreens = enumCodes('OpeningScreen');
+// Typed links between sources and recognition (ADR-0015 §6): zod enums in api.ts too.
+const linkKinds = enumCodes('LinkKind');
+const linkMadeBys = enumCodes('LinkMadeBy');
+const identifierKinds = enumCodes('IdentifierKind');
 
 // ADR-0014: every contract code has exactly one label, and no two codes of a field share a label.
 const pairs: [readonly string[], Record<string, Term>, string][] = [
@@ -62,6 +70,9 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [anchorResults, anchorResultTerms, 'anchorResult'],
   [browseViews, browseViewTerms, 'view'],
   [openingScreens, openingScreenTerms, 'openingScreen'],
+  [linkKinds, linkKindTerms, 'link kind'],
+  [linkMadeBys, linkMadeByTerms, 'link madeBy'],
+  [identifierKinds, identifierKindTerms, 'identifier kind'],
 ];
 
 test('every contract code has a label and a meaning, and labels are unique per field', () => {
@@ -71,6 +82,18 @@ test('every contract code has a label and a meaning, and labels are unique per f
     assert.equal(new Set(labels).size, labels.length, `${field}: two codes share a label`);
     for (const [code, term] of Object.entries(terms)) {
       assert.ok(term.label.trim() && term.meaning.trim(), `${field}.${code} needs a label and a meaning`);
+    }
+  }
+});
+
+test('every link kind reads from this source and to this source, naming the other source once', () => {
+  assert.deepEqual(Object.keys(linkKindPhrases).sort(), [...linkKinds].sort(), 'link phrases and contract kinds differ');
+  for (const [kind, { fromThis, toThis }] of Object.entries(linkKindPhrases)) {
+    for (const phrase of [fromThis, toThis]) assert.equal(phrase.split('{other}').length, 2, `${kind}: "${phrase}" names {other} once`);
+    if (kind === 'same_as') assert.equal(fromThis, toThis, 'same as has no direction');
+    else {
+      assert.match(fromThis, /^This /, `${kind}: from this source starts with "This"`);
+      assert.match(toThis, / this$/, `${kind}: to this source ends with "this"`);
     }
   }
 });
