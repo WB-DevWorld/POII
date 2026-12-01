@@ -63,9 +63,11 @@ test('a document reads with its marks in place; a mark opens a card that says wh
   await expect(page.getByRole('link', { name: new RegExp(`^Decision, replaced: We keep one region for now\\. \\(${runId}\\)$`) })).toBeVisible();
   await expect(page.getByRole('link', { name: new RegExp(`^Requirement, awaiting review: one region`) })).toBeVisible();
   await expect(page.getByRole('link', { name: new RegExp(`^Fact, awaiting review: Costs`) })).toBeVisible();
-  // The highlighted text is exactly the quoted passage.
-  const costsText = await page.locator(`mark[data-evidence="${costs.evidence[0].id}"]`).allInnerTexts();
-  expect(costsText.join('').replace(/^\S+ Fact/, '').trim()).toBe('Costs are reviewed every month.');
+  // The highlighted text is exactly the quoted passage: the source text inside the mark, without its label.
+  const costsMark = page.locator(`mark[data-evidence="${costs.evidence[0].id}"]`);
+  await expect(costsMark.getByTestId('mark-tag')).toHaveText('● Fact · awaiting review');
+  const costsText = await costsMark.locator('[data-o]').allInnerTexts();
+  expect(costsText.join('')).toBe('Costs are reviewed every month.');
 
   // Open the replaced decision.
   await page.getByRole('link', { name: /^Decision, replaced:/ }).click();

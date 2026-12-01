@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { shapeOf } from '@/lib/labels';
 import { MAX_PASSAGE } from '@/lib/reading';
 import styles from './SelectToMark.module.css';
 
@@ -64,11 +65,11 @@ export function SelectToMark({ containerId, base, kinds }: { containerId: string
         <p>That passage is too long to quote. Select at most {MAX_PASSAGE.toLocaleString('en')} characters.</p>
       ) : (
         <>
-          <p>Mark the selected passage as:</p>
+          <p>Mark the selected words as</p>
           <div className={styles.kinds}>
             {kinds.map(k => (
-              <a key={k.code} className="button" href={link(k.code)} data-kind={k.code}>
-                {k.label}
+              <a key={k.code} className={styles.kind} href={link(k.code)} data-kind={k.code}>
+                <span aria-hidden="true">{shapeOf(k.code)}</span> {k.label}
               </a>
             ))}
           </div>

@@ -7,6 +7,7 @@ import {
   lifecycleStatusTerms,
   recordKindTerms,
   reviewStateTerms,
+  shapeOf,
   statedRoleTerms,
   statementModeTerms,
   timeStatusTerms,
@@ -44,8 +45,15 @@ export function StatusBadge({ status }: { status: LifecycleStatus }) {
   return <CodeTag terms={lifecycleStatusTerms} code={status} tone={status === 'unknown' ? 'warn' : undefined} testId="lifecycle-status" />;
 }
 
+/** A record's kind: its shape and its word, in its colour. */
 export function KindBadge({ kind }: { kind: string }) {
-  return <CodeTag terms={recordKindTerms} code={kind} tone="kind" testId="record-kind" />;
+  const shape = shapeOf(kind);
+  return (
+    <span className="tag kind" data-code={kind} data-testid="record-kind" title={codeTitle(recordKindTerms, kind)}>
+      {shape ? <span aria-hidden="true">{shape} </span> : null}
+      {labelOf(recordKindTerms, kind)}
+    </span>
+  );
 }
 
 export function AiBadge({ allowed }: { allowed: boolean }) {

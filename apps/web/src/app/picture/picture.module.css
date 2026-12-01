@@ -1,20 +1,68 @@
-/* The current picture: a readable brief, one column of sections at a reading width. */
+/* The current picture, after the reading-first sketches: what is decided in a wide card; still open, waiting for
+   review and what changed in a column beside it from 64em (1024 px), under it before that. Rows keep a reading
+   width of their own, so a wide window adds room around them, never longer lines. */
 .picture {
-  max-width: 70ch;
+  max-width: 75rem;
 }
 
 .lede {
   color: var(--muted);
   font-size: 1.0625rem;
+  max-width: 70ch;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+  margin-top: 1.25rem;
+}
+
+@media (min-width: 64em) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+  }
+}
+
+.side {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
 }
 
 .part {
-  margin: 1.75rem 0;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 1.25rem 1.375rem;
 }
 
 .part h2 {
-  font-size: 1.25rem;
-  margin-bottom: 0.5rem;
+  font-size: var(--text-lg);
+  margin: 0 0 0.5rem;
+}
+
+.main h2 {
+  font-size: var(--text-xl);
+  margin-bottom: 0.25rem;
+}
+
+.intro {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* Waiting for review: tinted, so it reads as something to do rather than part of the picture. */
+.waiting {
+  background: var(--state-suggested-bg);
+  border-color: var(--state-suggested-line);
+}
+
+.waiting .meta {
+  color: var(--fg-2);
 }
 
 .items {
@@ -28,11 +76,50 @@
   flex-direction: column;
   gap: 0.1rem;
   padding: 0.5rem 0;
-  border-bottom: 1px solid var(--line);
+  border-top: 1px solid var(--line);
 }
 
-.items li:last-child {
-  border-bottom: 0;
+.waiting .items li {
+  border-top-color: color-mix(in srgb, var(--state-suggested-line) 35%, transparent);
+}
+
+/* A decision: its title, its stage and the day it was confirmed on one line; the details under it. On a phone
+   the stage and the day move under the title. */
+.decisionHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+
+.decisionHead .title {
+  font-weight: 600;
+}
+
+.date {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+@media (max-width: 37.49em) {
+  .decisionHead {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .decisionHead .title {
+    grid-column: 1 / -1;
+  }
+}
+
+.question {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.shape {
+  color: var(--kind-question-fg);
+  flex: none;
 }
 
 .title {
@@ -48,11 +135,17 @@
   overflow-wrap: anywhere;
 }
 
+.change {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .back {
   font-size: 0.9375rem;
   min-height: 2.75rem;
   display: inline-flex;
   align-items: center;
+  align-self: flex-start;
 }
 
 .empty {
@@ -67,6 +160,12 @@
   margin-bottom: 0.75rem;
 }
 
+.since label {
+  margin: 0;
+}
+
 .since input {
   min-height: 2.75rem;
+  width: auto;
+  flex: 1 1 9rem;
 }

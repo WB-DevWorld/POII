@@ -12,7 +12,17 @@ export function formatTime(iso: string | null | undefined): string {
   return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`;
 }
 
-export type TimeDisplay = { text: string; tone: 'known' | 'unknown' | 'na' | 'conflicting'; conflicts: string[] };
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "30 Nov 2026" (UTC), for short lists where the minute does not matter; an empty string for null. */
+export function formatDay(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+}
+
+export type TimeDisplay ={ text: string; tone: 'known' | 'unknown' | 'na' | 'conflicting'; conflicts: string[] };
 
 /** Renders a record time with its status. Unknown and conflicting are always explicit. */
 export function describeTime(

@@ -1,15 +1,17 @@
 import type { Metadata } from 'next';
 import type { ChangeView, CurrentDecision, RecordSummary } from '@poii/contracts';
+import { StatusBadge } from '@/components/Badges';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry } from '@/lib/api';
-import { formatTime } from '@/lib/format';
-import { changeKindTerms, codeTitle, labelOf, markStateTerms, recordKindTerms, stalenessTerms } from '@/lib/labels';
+import { formatDay, formatTime } from '@/lib/format';
+import { changeKindTerms, codeTitle, labelOf, markStateTerms, recordKindTerms, shapeOf, stalenessTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { markStateOf } from '@/lib/reading';
 import s from './picture.module.css';
 
 // The current picture (ADR-0015 §3): a readable brief of what is decided now, what is still open, what waits for
-// review, and what changed since a date. Every item leads back to where it was said or to its story.
+// review, and what changed since a date. Every item leads back to where it was said or to its story. As in the
+// reading-first sketches, what is decided takes the wide column; the rest sits beside it when there is room.
 
 export const metadata: Metadata = { title: 'The current picture' };
 
@@ -48,8 +50,10 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
         What is decided now, what is still open, and what waits for review. Each item leads back to where it was said.
       </p>
 
-      <section aria-labelledby="decided" className={s.part} data-testid="picture-decided">
+      <div className={s.columns}>
+      <section aria-labelledby="decided" className={`${s.part} ${s.main}`} data-testid="picture-decided">
         <h2 id="decided">Decided now</h2>
+        <p className={s.intro}>Only confirmed decisions that nothing has replaced. Each one opens its story and the place it was said.</p>
         {decisions.ok ? (
           decisions.data.length ? (
             <ul className={s.items}>
@@ -57,7 +61,11 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
                 const read = d.primaryEvidence ? readHref(d.primaryEvidence) : null;
                 return (
                   <li key={d.record.id}>
-                    <a href={`/records/${d.record.id}`} className={s.title}>{d.record.title}</a>
+                    <span className={s.decisionHead}>
+                      <a href={`/records/${d.record.id}`} className={s.title}>{d.record.title}</a>
+                      <StatusBadge status={d.record.lifecycleStatus} />
+                      <span className={s.date}>{formatDay(d.approval.approvedAt)}</span>
+                    </span>
                     <span className={s.meta}>
                       Confirmed by {d.approval.approvedByDisplayName}, {formatTime(d.approval.approvedAt)}
                       {d.replaced.length ? ` · replaces ${d.replaced.length === 1 ? 'an earlier decision' : `${d.replaced.length} earlier decisions`}` : ''}
@@ -83,6 +91,7 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
         )}
       </section>
 
+      <div className={s.side}>
       <section aria-labelledby="open" className={s.part} data-testid="picture-open">
         <h2 id="open">Still open</h2>
         {questions.ok ? (
@@ -90,7 +99,10 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
             <ul className={s.items}>
               {open.map(q => (
                 <li key={q.id}>
-                  <a href={`/records/${q.id}`} className={s.title}>{q.title}</a>
+                  <span className={s.question}>
+                    <span className={s.shape} aria-hidden="true">{shapeOf('question')}</span>
+                    <a href={`/records/${q.id}`} className={s.title}>{q.title}</a>
+                  </span>
                   <span className={s.meta} data-code={markStateOf(q)}>{labelOf(markStateTerms, markStateOf(q))}</span>
                 </li>
               ))}
@@ -103,14 +115,17 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
         )}
       </section>
 
-      <section aria-labelledby="waiting" className={s.part} data-testid="picture-waiting">
+      <section aria-labelledby="waiting" className={`${s.part} ${waiting.ok && waiting.data.length ? s.waiting : ''}`} data-testid="picture-waiting">
         <h2 id="waiting">Waiting for review</h2>
         {waiting.ok ? (
           waiting.data.length ? (
             <>
               <p>
                 {waiting.data.length === 1 ? 'One suggestion waits' : `${waiting.data.length >= LIMIT ? `${LIMIT}+` : waiting.data.length} suggestions wait`}{' '}
-                for someone with authority to confirm or reject.
+                for someone with authority to confirm or reject. Until then, they are not part of this picture.
+              </p>
+              <p>
+                <a className="button" href="/records?reviewState=candidate">Review them</a>
               </p>
               <ul className={s.items}>
                 {waiting.data.slice(0, 10).map(r => (
@@ -120,11 +135,6 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
                   </li>
                 ))}
               </ul>
-              {waiting.data.length > 10 ? (
-                <p>
-                  <a href="/records?reviewState=candidate">All suggestions waiting for review</a>
-                </p>
-              ) : null}
             </>
           ) : (
             <p className={s.empty}>Nothing waits for review.</p>
@@ -148,7 +158,9 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
                 <li key={`${c.record.id}-${c.versionNo}-${i}`}>
                   <span className={s.meta}>{formatTime(c.changedAt)}</span>
                   <span>
-                    <span data-code={c.changeKind} title={codeTitle(changeKindTerms, c.changeKind)}>{labelOf(changeKindTerms, c.changeKind)}</span>
+                    <strong className={s.change} data-code={c.changeKind} title={codeTitle(changeKindTerms, c.changeKind)}>
+                      {labelOf(changeKindTerms, c.changeKind)}
+                    </strong>
                     {' · '}
                     <a href={`/records/${c.record.id}`}>{c.record.title}</a>
                     {' · '}
@@ -165,6 +177,8 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
           <ProblemNotice problem={changes.problem} title="The changes could not be loaded." />
         )}
       </section>
+      </div>
+      </div>
     </section>
   );
 }

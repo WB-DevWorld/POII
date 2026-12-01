@@ -8,22 +8,23 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import {
-  anchorResultTerms, codeTitle, labelOf, lifecycleStatusTerms, markStateTerms, recordKindTerms, statedRoleTerms, statementModeTerms,
+  anchorResultTerms, codeTitle, labelOf, lifecycleStatusTerms, markStateTerms, recordKindPlurals, recordKindTerms, shapeOf, statedRoleTerms,
+  statementModeTerms,
 } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
-import { BLOCKS_PER_PAGE, MAX_PASSAGE, idParam, markStateOf, pageCount, pageOf, pageParam, piecesOf, primaryMark, type MarkState } from '@/lib/reading';
+import { BLOCKS_PER_PAGE, MAX_PASSAGE, idParam, markStateOf, pageCount, pageOf, pageParam, piecesOf, primaryMark } from '@/lib/reading';
 import s from './reading.module.css';
 
 // The reading view (ADR-0015 §3): a source read as a conversation or an article, with every record that quotes
 // it marked where the passage sits. Everything is rendered on the server from the raw revision text, so it works
 // without JavaScript, and nothing from the source is ever rendered as HTML.
+//
+// A mark shows its kind by word, shape and colour, and its state by word and by the line under it (solid when
+// confirmed, dashed when awaiting review, grey and struck through when replaced), never by colour alone.
 
 export const metadata: Metadata = { title: 'Read' };
 
 type Params = Promise<{ id: string }>;
-
-/** A small sign next to each mark's kind, so its state never depends on colour alone. */
-const STATE_SIGN: Record<MarkState, string> = { candidate: '○', confirmed: '✓', replaced: '↷', rejected: '✕' };
 
 /** `?select=<start>-<end>`: a passage picked by selecting text, within the text and short enough to quote. */
 function selectParam(value: string | undefined, length: number): { start: number; end: number } | null {
@@ -155,12 +156,14 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                 key={m.evidenceId}
                 id={`mark-${m.evidenceId}`}
                 className={`${s.tag} ${s[`kind_${m.record.kind}`]}`}
+                data-state={mState}
                 href={href({ mark: m.evidenceId })}
                 aria-label={`${labelOf(recordKindTerms, m.record.kind)}, ${labelOf(markStateTerms, mState).toLowerCase()}: ${m.record.title}`}
                 data-testid="mark-tag"
                 data-evidence={m.evidenceId}
               >
-                <span aria-hidden="true">{STATE_SIGN[mState]}</span> {labelOf(recordKindTerms, m.record.kind)}
+                <span aria-hidden="true">{shapeOf(m.record.kind)}</span> {labelOf(recordKindTerms, m.record.kind)}
+                <span className={s.tagState}> · {labelOf(markStateTerms, mState).toLowerCase()}</span>
               </a>
             );
           })}
@@ -224,6 +227,26 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           {waiting ? ` · ${waiting} waiting for review` : ''}
           {view.source.aiAllowed ? '' : ' · Never sent to AI'}
         </p>
+        {view.marks.length ? (
+          <ul className={s.counts} aria-label="Marks in this version" data-testid="reader-counts">
+            {(['decision', 'requirement', 'fact', 'question'] as const).map(k => {
+              const n = view.marks.filter(m => m.record.kind === k).length;
+              return n ? (
+                <li key={k} className={s.count} data-kind={k}>
+                  <span aria-hidden="true">{shapeOf(k)}</span> {recordKindPlurals[k]} · {n}
+                </li>
+              ) : null;
+            })}
+            {waiting ? (
+              <li className={s.count} data-state="candidate">
+                Awaiting review · {waiting}
+              </li>
+            ) : null}
+          </ul>
+        ) : null}
+        {canPropose ? (
+          <p className={s.tip}>Select any words in the text to mark them as a decision, requirement, fact or open question.</p>
+        ) : null}
         <PageNotice notice={sp.notice} />
         {view.revision.isCurrent ? null : (
           <p className="notice warn" role="status">
@@ -297,12 +320,19 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           {selected ? (
             <section className={s.card} id="mark-card" data-testid="mark-card" aria-labelledby="mark-card-title">
               <p className={s.cardKind}>
-                <span aria-hidden="true">{STATE_SIGN[markStateOf(selected.record)]}</span>{' '}
-                <span data-code={selected.record.kind} title={codeTitle(recordKindTerms, selected.record.kind)}>
-                  {labelOf(recordKindTerms, selected.record.kind)}
+                <span className={s.pill} data-kind={selected.record.kind}>
+                  <span aria-hidden="true">{shapeOf(selected.record.kind)}</span>{' '}
+                  <span data-code={selected.record.kind} title={codeTitle(recordKindTerms, selected.record.kind)}>
+                    {labelOf(recordKindTerms, selected.record.kind)}
+                  </span>
                 </span>{' '}
-                ·{' '}
-                <span data-code={markStateOf(selected.record)} title={codeTitle(markStateTerms, markStateOf(selected.record))} data-testid="mark-state">
+                <span
+                  className={s.pill}
+                  data-state={markStateOf(selected.record)}
+                  data-code={markStateOf(selected.record)}
+                  title={codeTitle(markStateTerms, markStateOf(selected.record))}
+                  data-testid="mark-state"
+                >
                   {labelOf(markStateTerms, markStateOf(selected.record))}
                 </span>
               </p>
@@ -428,7 +458,12 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                   <input type="hidden" name="observedAtStatus" value="unknown" />
                   {back(selected.evidenceId)}
                   <span className={s.stageLabel}>
-                    Stage: <span data-code={selected.record.lifecycleStatus}>{labelOf(lifecycleStatusTerms, selected.record.lifecycleStatus)}</span>
+                    Now:{' '}
+                    <span data-code={selected.record.lifecycleStatus} title={codeTitle(lifecycleStatusTerms, selected.record.lifecycleStatus)}>
+                      {selected.record.lifecycleStatus === 'unknown'
+                        ? 'stage not known'
+                        : labelOf(lifecycleStatusTerms, selected.record.lifecycleStatus)}
+                    </span>
                   </span>
                   {selected.record.lifecycleStatus !== 'implemented' ? (
                     <SubmitButton className="secondary" name="lifecycleStatus" value="implemented">Mark as done</SubmitButton>
@@ -481,7 +516,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                     <li key={m.evidenceId} className={s[`kind_${m.record.kind}`]}>
                       <a href={href({ mark: m.evidenceId })} aria-current={m === selected ? 'true' : undefined}>
                         <span className={s.listKind}>
-                          <span aria-hidden="true">{STATE_SIGN[state]}</span> {labelOf(recordKindTerms, m.record.kind)} · {labelOf(markStateTerms, state)}
+                          <span className={s.shape} aria-hidden="true">{shapeOf(m.record.kind)}</span> {labelOf(recordKindTerms, m.record.kind)} ·{' '}
+                          {labelOf(markStateTerms, state)}
                         </span>
                         <span className={s.listTitle}>{m.record.title}</span>
                       </a>
