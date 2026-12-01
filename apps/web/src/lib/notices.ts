@@ -35,6 +35,25 @@ const notices: Record<string, string> = {
   unfiled: 'Taken out. The source is kept unchanged and can still be found by search and in its other places.',
   'opening-start': 'Saved. POII opens on Start.',
   'opening-files': 'Saved. POII opens on Files and folders. Start stays in the menu.',
+  // Topics, tags, mentions and rules (ADR-0015 §6). None of them changes a source, a revision or a record.
+  'label-created': 'Label created.',
+  'label-saved': 'Label saved.',
+  'label-moved': 'Topic moved, with its narrower topics.',
+  'label-promoted': 'The tag is a topic now. Everything it was on keeps it.',
+  'label-merged': 'Merged. Everything the old label was on moved here, and its name is a synonym now. The old label leads here.',
+  'label-archived': 'Archived. It is hidden from the lists and cannot be added to anything new; where it already is, it stays.',
+  'label-unarchived': 'Unarchived. It can be used again.',
+  'label-added': 'Label added. The source itself did not change.',
+  'tag-created-added': 'New tag created and added. The source itself did not change.',
+  'label-removed': 'Label taken off. The source itself did not change.',
+  'suggestion-confirmed': 'Confirmed. The label is on it now.',
+  'suggestion-rejected': 'Rejected. The same suggestion will not come back.',
+  'rule-created': 'Rule created and applied to every source it matches. What it did is marked “by rule”, and it now applies to every new source.',
+  'rule-run': 'Applied again to every source it matches. What it did before stays.',
+  'rule-on': 'Rule turned on. It applies to every new source from now on.',
+  'rule-off': 'Rule turned off. It leaves new sources alone; what it did stays until you undo it.',
+  'rule-undone': 'Undone. What the rule did is taken out and the rule is off. Sources, records and what people did are unchanged.',
+  'rule-removed': 'Rule deleted. What it did was taken out first. Sources, records and what people did are unchanged.',
 };
 
 /** Notices that ask the reader to notice a consequence: shown as a warning, not a plain confirmation. */

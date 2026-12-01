@@ -1,0 +1,178 @@
+/* Rules (ADR-0015 §6 and §7). The layout follows the window, never containment: no container-type, transform or
+   filter here. Controls are at least the control height (44 px on touch screens); long names and phrases wrap. */
+
+.page {
+  min-width: 0;
+}
+
+.head {
+  min-width: 0;
+}
+
+.head h1 {
+  margin-bottom: var(--space-2);
+}
+
+.lede {
+  margin: 0 0 var(--space-3);
+  color: var(--muted);
+}
+
+.empty {
+  margin: var(--space-4) 0;
+  color: var(--muted);
+}
+
+.hint {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.rules {
+  list-style: none;
+  margin: var(--space-4) 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-4);
+}
+
+.rule {
+  min-width: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  scroll-margin-top: var(--space-4);
+}
+
+.rule[data-enabled='false'] {
+  border-style: dashed;
+}
+
+.ruleHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.ruleName {
+  margin: 0;
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-3) 0 0;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (width < 37.5em) {
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .facts dd {
+    margin-bottom: var(--space-2);
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.inline {
+  margin: 0;
+}
+
+.linkButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--target);
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+}
+
+.confirm {
+  margin-top: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--danger);
+  border-left-width: 4px;
+  border-radius: var(--radius);
+  background: var(--bg);
+  scroll-margin-top: var(--space-4);
+}
+
+.confirmTitle {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
+.confirmText {
+  margin: var(--space-2) 0;
+}
+
+.confirmList {
+  margin: var(--space-1) 0 var(--space-2);
+  padding-left: 1.25rem;
+}
+
+.confirmActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-3);
+}
+
+.create {
+  min-width: 0;
+  margin-top: var(--space-6);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.createTitle {
+  margin: 0 0 var(--space-2);
+}
+
+.form {
+  min-width: 0;
+}
+
+.form > label:first-of-type {
+  margin-top: 0;
+}
+
+.fieldset {
+  min-width: 0;
+}
+
+.form > button {
+  margin-top: var(--space-3);
+}
+
+/* A refusal shown inside a row of buttons takes the whole width above them. */
+.confirmActions > :global(.notice) {
+  flex-basis: 100%;
+}

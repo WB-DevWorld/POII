@@ -15,6 +15,7 @@ import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { Recognition } from '@/components/Recognition';
 import { SourceLinks } from '@/components/SourceLinks';
+import { SourceLabels } from '@/components/SourceLabels';
 import { SourceText } from '@/components/SourceText';
 import { apiTry, query } from '@/lib/api';
 import { formatTime } from '@/lib/format';
@@ -229,6 +230,7 @@ export default async function SourcePage({ params, searchParams }: { params: Par
 
       <Recognition sourceId={source.id} revisionId={isCurrent ? undefined : revision.id} />
       <SourceLinks sourceId={source.id} searchParams={sp} />
+      <SourceLabels source={source} />
       <h2>Manage this source</h2>
       <div className="grid-2">
         <div className="card">
