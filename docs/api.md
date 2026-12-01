@@ -225,3 +225,17 @@ Present only under `local-signin` with `POII_ACCESSLOBBY_ISSUER` set; otherwise 
 
 The web app serves AccessLobby's registered URLs on its own origin under `/signin/accesslobby/` (outside the request proxy): `GET /signin/accesslobby/callback` relays to `/callback` with the binding from its `poii_accesslobby_flow` cookie, `POST /signin/accesslobby/backchannel-logout` relays only `logout_token` (no cookies) and answers just the status, and `GET /signin/accesslobby/signed-out` is the post-logout landing page.
 <!-- end #17 AccessLobby OIDC -->
+
+## Background jobs and resumable uploads (ADR-0017)
+
+| Method | Path | Body → response | Notes |
+| --- | --- | --- | --- |
+| GET | `/v1/jobs?kind=&status=&limit=` | → `JobView[]` | Newest first. People see their own jobs; a person with authority sees every job of the workspace. |
+| GET | `/v1/jobs/:id` | → `JobView` | `status` `queued`, `running`, `succeeded`, `failed` or `cancelled`; `progress` `{ done, total, message }`; `result` when it succeeded; `error` `{ code, message }` of the last failure. |
+| POST | `/v1/jobs/:id/cancel` | → `JobView` | A queued job is cancelled at once; a running one is asked to stop and stops at its next step. Audited. |
+| POST | `/v1/uploads` | `CreateUploadRequest` → `UploadView` | 201. Announces a file: name, media type, size and optionally its SHA-256. The answer gives `chunkSize` and `chunkCount`. Larger than `POII_UPLOAD_MAX_BYTES` (4 GiB by default) is `400 upload_too_large`. |
+| PUT | `/v1/uploads/:id/parts/:n` | raw bytes (`application/octet-stream`) → `UploadView` | Part `n` (from 0), exactly `chunkSize` bytes except the last. Any order; sending a part again replaces it. `400 part_size_mismatch`, `part_out_of_range`, `part_not_binary`; `409 upload_not_receiving`, `upload_expired`. |
+| GET | `/v1/uploads/:id` | → `UploadView` | `received` lists the parts that arrived, so a page can resume. |
+| POST | `/v1/uploads/:id/complete` | → `UploadView` | 202. Starts the `upload.assemble` job (`jobId`): size and SHA-256 checked, the whole file stored once under its hash, the parts removed. `409 upload_incomplete` with `details.missing`. Calling it again returns the same job. A wrong SHA-256 fails the job with `sha256_mismatch` and the upload with a readable `error`. |
+| DELETE | `/v1/uploads/:id` | → `UploadView` | Stops an upload and removes its parts. |
+

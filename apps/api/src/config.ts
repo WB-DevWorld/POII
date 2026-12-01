@@ -16,7 +16,15 @@ export interface Settings {
   webBaseUrl: string;
   ai: AiSettings; // #13 AI
   accesslobby: AccessLobbySettings | null; // #17 AccessLobby OIDC: null unless POII_ACCESSLOBBY_ISSUER is set
+  /** ADR-0017: how often the job runner looks for work. */
+  jobs: { pollMs: number };
+  /** ADR-0017: resumable uploads. */
+  uploads: { maxBytes: number; chunkSize: number; expireHours: number };
 }
+
+/** ADR-0017 defaults. A part of 8 MiB stays far below Cloudflare's 100 MB request limit. */
+export const DEFAULT_UPLOAD_CHUNK_SIZE = 8 * 1024 * 1024;
+export const DEFAULT_UPLOAD_MAX_BYTES = 4 * 1024 * 1024 * 1024;
 
 /** ADR-0015 targets: alert at 75% disk. */
 export const DEFAULT_DISK_ALERT_PERCENT = 75;
@@ -39,6 +47,12 @@ export function config(env: NodeJS.ProcessEnv = process.env): Settings {
     storageAdapter,
     storageLocalDir: env.POII_STORAGE_LOCAL_DIR ?? '.poii-storage',
     diskAlertPercent: numberEnv(env, 'POII_DISK_ALERT_PERCENT', DEFAULT_DISK_ALERT_PERCENT, 1, 100, false),
+    jobs: { pollMs: numberEnv(env, 'POII_JOBS_POLL_MS', 1000, 50, 60_000) },
+    uploads: {
+      maxBytes: numberEnv(env, 'POII_UPLOAD_MAX_BYTES', DEFAULT_UPLOAD_MAX_BYTES, 1, 64 * 1024 ** 3),
+      chunkSize: numberEnv(env, 'POII_UPLOAD_CHUNK_BYTES', DEFAULT_UPLOAD_CHUNK_SIZE, 64 * 1024, 32 * 1024 * 1024),
+      expireHours: numberEnv(env, 'POII_UPLOAD_EXPIRE_HOURS', 24, 1, 24 * 30),
+    },
     aiEnabled: env.POII_AI_ENABLED === 'true',
     webBaseUrl: env.WEB_BASE_URL ?? 'http://localhost:3000',
     ai: aiConfig(env), // #13 AI

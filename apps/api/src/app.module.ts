@@ -58,11 +58,19 @@ const AUTH_PROVIDERS = [TokensService];
 // end #14 auth and tokens
 import { ImportsController } from './modules/imports/imports.controller.js'; // #20
 import { ImportsService } from './modules/imports/imports.service.js'; // #20
+// ADR-0017 jobs and resumable uploads
+import { JobRunner } from './jobs/job-runner.js';
+import { JobsController } from './modules/jobs/jobs.controller.js';
+import { JobsService } from './modules/jobs/jobs.service.js';
+import { UploadsController } from './modules/uploads/uploads.controller.js';
+import { UploadsService } from './modules/uploads/uploads.service.js';
 
 export { DB, SETTINGS };
 
 /** Largest accepted JSON body: a 20 MB source plus envelope, or a restore document with base64 originals. */
 export const JSON_BODY_LIMIT = '100mb';
+/** ADR-0017: the largest upload part (POII_UPLOAD_CHUNK_BYTES allows up to 32 MiB). */
+export const UPLOAD_PART_BODY_LIMIT = '33mb';
 
 export interface Ports {
   identity: IdentityPort;
@@ -87,6 +95,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       AgentInstructionsController, // #19
       ...AUTH_CONTROLLERS, // #14 auth and tokens
       ImportsController, // #20
+      JobsController, UploadsController, // ADR-0017
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -101,6 +110,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       AgentInstructionsService, // #19
       ...AUTH_PROVIDERS, // #14 auth and tokens
       ImportsService, // #20
+      JobRunner, JobsService, UploadsService, // ADR-0017
     ],
   })
   class AppModule implements NestModule {
@@ -122,5 +132,7 @@ export function configureHttpApp(app: INestApplication, ports: Ports): void {
   const signin = signInAdapter(ports);
   if (signin) http.use(AUTH_BASE_PATH, ...signin.httpHandlers());
   http.useBodyParser('json', { limit: JSON_BODY_LIMIT });
+  // ADR-0017: upload parts arrive as raw bytes (at most POII_UPLOAD_CHUNK_BYTES, 32 MiB at the very most).
+  http.useBodyParser('raw', { type: 'application/octet-stream', limit: UPLOAD_PART_BODY_LIMIT });
   http.useBodyParser('urlencoded', { extended: true });
 }

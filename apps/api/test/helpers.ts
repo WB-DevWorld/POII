@@ -46,9 +46,9 @@ export interface TestApi {
   close: () => Promise<void>;
 }
 
-export async function startApi(databaseUrl: string): Promise<TestApi> {
+export async function startApi(databaseUrl: string, env: Record<string, string> = {}): Promise<TestApi> {
   const storageDir = mkdtempSync(join(tmpdir(), 'poii-test-storage-'));
-  const settings = config({ DATABASE_URL: databaseUrl, GIT_SHA: 'test', PORT: '0', POII_STORAGE_LOCAL_DIR: storageDir });
+  const settings = config({ DATABASE_URL: databaseUrl, GIT_SHA: 'test', PORT: '0', POII_STORAGE_LOCAL_DIR: storageDir, ...env });
   const db = createDb(databaseUrl, 4);
   const { module, ports } = createApp(settings, db);
   const app = await NestFactory.create(module, { logger: false, bodyParser: false });

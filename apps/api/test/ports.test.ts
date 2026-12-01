@@ -24,6 +24,25 @@ async function storageContract(storage: StoragePort) {
   for (const bad of ['../escape', 'a/../../b', '/abs', 'a//b', '']) {
     await assert.rejects(storage.put(bad, bytes), /Invalid storage key/);
   }
+  // ADR-0017: streams in and out, and nothing left behind when a stream fails half way.
+  async function* pieces() {
+    yield new Uint8Array([1, 2]);
+    yield new Uint8Array([3]);
+  }
+  assert.deepEqual(await storage.putStream('originals/x', pieces()), { byteLength: 3 });
+  assert.equal(await storage.exists('originals/x'), true);
+  const read: number[] = [];
+  for await (const chunk of (await storage.openRead('originals/x'))!) read.push(...chunk);
+  assert.deepEqual(read, [1, 2, 3]);
+  assert.equal(await storage.openRead('originals/missing'), null);
+  assert.equal(await storage.exists('originals/missing'), false);
+  async function* broken() {
+    yield new Uint8Array([9]);
+    throw new Error('connection dropped');
+  }
+  await assert.rejects(storage.putStream('originals/y', broken()), /connection dropped/);
+  assert.equal(await storage.exists('originals/y'), false, 'a failed stream leaves no object');
+  await assert.rejects(storage.putStream('../escape', pieces()), /Invalid storage key/);
 }
 
 test('storage port contract: local filesystem adapter', async () => {

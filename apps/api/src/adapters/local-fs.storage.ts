@@ -1,5 +1,8 @@
 // Local-filesystem storage adapter rooted at settings.storageLocalDir.
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
+import { Readable } from 'node:stream';
 import { dirname, join, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { assertStorageKey, type StoragePort } from '../ports/storage.js';
@@ -38,5 +41,41 @@ export class LocalFsStorage implements StoragePort {
 
   async delete(key: string): Promise<void> {
     await rm(this.pathFor(key), { force: true });
+  }
+
+  async putStream(key: string, source: AsyncIterable<Uint8Array>): Promise<{ byteLength: number }> {
+    const path = this.pathFor(key);
+    await mkdir(dirname(path), { recursive: true });
+    const temp = `${path}.${randomUUID()}.tmp`;
+    let byteLength = 0;
+    const counted = async function* () {
+      for await (const chunk of source) {
+        byteLength += chunk.byteLength;
+        yield chunk;
+      }
+    };
+    try {
+      await pipeline(Readable.from(counted()), createWriteStream(temp));
+      await rename(temp, path);
+    } catch (error) {
+      await rm(temp, { force: true });
+      throw error;
+    }
+    return { byteLength };
+  }
+
+  async openRead(key: string): Promise<AsyncIterable<Uint8Array> | null> {
+    const path = this.pathFor(key);
+    if (!(await this.exists(key))) return null;
+    return createReadStream(path);
+  }
+
+  async exists(key: string): Promise<boolean> {
+    try {
+      return (await stat(this.pathFor(key))).isFile();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
+    }
   }
 }

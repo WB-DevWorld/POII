@@ -1008,3 +1008,63 @@ export type AccessLobbySignOutAllResponse = z.infer<typeof AccessLobbySignOutAll
 export const AccessLobbyBackchannelLogoutRequest = z.object({ logout_token: z.string().min(1).max(16_384) });
 export type AccessLobbyBackchannelLogoutRequest = z.infer<typeof AccessLobbyBackchannelLogoutRequest>;
 // end #17 AccessLobby OIDC --------------------------------------------------------------------------
+
+// ----- jobs and resumable uploads (ADR-0017) -----------------------------------------------------
+// Long work runs in the background: the page starts it, then checks on it. No request waits longer than a few
+// seconds, so a proxy that cuts long requests (Cloudflare: about 100 seconds) never cuts POII's work.
+
+export const JobStatus = z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']);
+export type JobStatus = z.infer<typeof JobStatus>;
+export const JobView = z.object({
+  id: Id,
+  kind: z.string(),
+  status: JobStatus,
+  /** `done` of `total` (null when not known yet), and a plain message. */
+  progress: z.object({ done: z.number().nonnegative().optional(), total: z.number().nonnegative().nullable().optional(), message: z.string().optional() }),
+  result: z.record(z.string(), z.unknown()).nullable(),
+  error: z.object({ code: z.string(), message: z.string() }).nullable(),
+  attempts: z.number().int().nonnegative(),
+  maxAttempts: z.number().int().positive(),
+  cancelRequested: z.boolean(),
+  createdByActorId: Id,
+  createdAt: IsoTime,
+  startedAt: IsoTime.nullable(),
+  finishedAt: IsoTime.nullable(),
+  updatedAt: IsoTime,
+});
+export type JobView = z.infer<typeof JobView>;
+export const ListJobsQuery = z.object({
+  kind: z.string().max(100).optional(),
+  status: JobStatus.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+export const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
+export const CreateUploadRequest = z.object({
+  fileName: z.string().min(1).max(500),
+  mediaType: z.string().max(200).default('application/octet-stream'),
+  byteLength: z.number().int().positive(),
+  /** Optional: when given, the assembled file must have exactly this SHA-256. */
+  sha256: Sha256Hex.optional(),
+});
+export type CreateUploadRequest = z.infer<typeof CreateUploadRequest>;
+export const UploadStatus = z.enum(['receiving', 'assembling', 'complete', 'failed', 'cancelled']);
+export const UploadView = z.object({
+  id: Id,
+  fileName: z.string(),
+  mediaType: z.string(),
+  byteLength: z.number().int().positive(),
+  chunkSize: z.number().int().positive(),
+  chunkCount: z.number().int().positive(),
+  /** Indexes (0-based) of the parts already received. */
+  received: z.array(z.number().int().nonnegative()),
+  status: UploadStatus,
+  /** Set once complete: the SHA-256 of the whole file, under which it is stored once. */
+  sha256: Sha256Hex.nullable(),
+  jobId: Id.nullable(),
+  error: z.string().nullable(),
+  createdAt: IsoTime,
+  completedAt: IsoTime.nullable(),
+  expiresAt: IsoTime,
+});
+export type UploadView = z.infer<typeof UploadView>;
