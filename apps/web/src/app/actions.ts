@@ -260,6 +260,8 @@ function readingReturn(fd: FormData, notice: string, mark?: string | null): stri
   if (revision && UUID.test(revision)) query.set('revision', revision);
   const target = mark ?? trimmed(fd, 'readMark');
   if (target && UUID.test(target)) query.set('mark', target);
+  const review = trimmed(fd, 'readReview'); // ADR-0015 §4: back into the import review queue
+  if (review && UUID.test(review)) query.set('review', review);
   query.set('notice', notice);
   return `/sources/${source}/read?${query.toString()}${target && UUID.test(target) ? `#mark-${target}` : ''}`;
 }

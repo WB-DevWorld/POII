@@ -94,6 +94,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const href = (q: { mark?: string; page?: number; show?: MarkFilter | null }) => {
     const query = new URLSearchParams();
     if (!view.revision.isCurrent) query.set('revision', view.revision.id);
+    if (reviewBatch) query.set('review', reviewBatch); // stay in the import review queue
     const filter = q.show === undefined ? show : q.show;
     if (filter) query.set('show', filter);
     if (q.mark) query.set('mark', q.mark);
@@ -123,6 +124,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
       <input type="hidden" name="readSource" value={view.source.id} />
       {view.revision.isCurrent ? null : <input type="hidden" name="readRevision" value={view.revision.id} />}
       {mark ? <input type="hidden" name="readMark" value={mark} /> : null}
+      {reviewBatch ? <input type="hidden" name="readReview" value={reviewBatch} /> : null}
     </>
   );
   // The assistant that wrote a conversation's assistant messages, as the importer or the hook recorded it.
