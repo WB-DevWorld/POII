@@ -16,7 +16,7 @@ import { RecordStory } from '@/components/RecordStory';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordFields, TimeInputs } from '@/components/RecordFields';
 import { apiTry } from '@/lib/api';
-import { conflictSourceList, conflictsFor, formatTime, inputFromIso } from '@/lib/format';
+import { actorName, conflictSourceList, conflictsFor, formatTime, inputFromIso, lineRange } from '@/lib/format';
 import {
   authorityTerms,
   changeKindTerms,
@@ -121,7 +121,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
           <p className="hint">Where the statement came from. Saying something is not confirming it.</p>
           <dl className="pairs">
             <dt>Said by</dt>
-            <dd>{record.statedByDisplayName ?? <span className="tag warn" data-code="unknown">not recorded</span>}</dd>
+            <dd>{record.statedByDisplayName ? actorName(record.statedByDisplayName) : <span className="tag warn" data-code="unknown">not recorded</span>}</dd>
             <dt>In the role of</dt>
             <dd>
               <CodeTag terms={statedRoleTerms} code={record.statedRole} testId="stated-role" />
@@ -198,7 +198,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
             </div>
             {e.available && e.sourceId ? (
               <a href={spanHref(e.sourceId, e.revisionId ?? e.locator.revisionId, e.locator.startChar, e.locator.endChar)} data-testid="evidence-link">
-                {e.sourceTitle ?? 'Source'}, revision {e.revisionNo ?? '?'}, lines {e.locator.startLine}–{e.locator.endLine}
+                {e.sourceTitle ?? 'Source'}, revision {e.revisionNo ?? '?'}, {lineRange(e.locator.startLine, e.locator.endLine)}
               </a>
             ) : (
               <span>
@@ -436,7 +436,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
                 <tr key={v.versionNo}>
                   <td>{v.versionNo}</td>
                   <td data-code={v.changeKind} title={codeTitle(changeKindTerms, v.changeKind)}>{labelOf(changeKindTerms, v.changeKind)}</td>
-                  <td>{v.changedByDisplayName}</td>
+                  <td>{actorName(v.changedByDisplayName)}</td>
                   <td className="nowrap">{formatTime(v.changedAt)}</td>
                   <td>
                     {v.note ?? ''}

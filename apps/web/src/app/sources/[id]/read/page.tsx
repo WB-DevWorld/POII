@@ -12,7 +12,7 @@ import { LinksSummary } from '@/components/SourceLinks';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry } from '@/lib/api';
 import { browseQuery, filesHref, readingPlace, rowBadge } from '@/lib/files';
-import { formatDay, formatTime } from '@/lib/format';
+import { actorName, formatDay, formatTime, midSentence } from '@/lib/format';
 import {
   anchorResultTerms, browseViewTerms, codeTitle, labelOf, lifecycleStatusTerms, markStateTerms, recordKindPlurals, recordKindTerms, shapeOf,
   statedRoleTerms, statementModeTerms,
@@ -352,6 +352,15 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             ) : null}
           </ul>
         ) : null}
+        {view.marks.length ? (
+          // Under 1200 px the list of marks comes after the text (the text first, as the phone and tablet sketches
+          // have it); this leads to it. Wider, the list sits beside the text and this link is not shown.
+          <p className={s.toList}>
+            <a href="#marks-list" data-testid="reader-to-list">
+              Go to the list of marks <span aria-hidden="true">↓</span>
+            </a>
+          </p>
+        ) : null}
         {canPropose ? (
           <p className={s.tip}>Select any words in the text to mark them as a decision, requirement, fact or open question.</p>
         ) : null}
@@ -480,8 +489,10 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               <dl className={s.facts}>
                 <dt>Who said it</dt>
                 <dd>
-                  {selected.record.statedByDisplayName ?? labelOf(statedRoleTerms, selected.record.statedRole)} ·{' '}
-                  {labelOf(statementModeTerms, selected.record.statementMode).toLowerCase()}
+                  {selected.record.statedByDisplayName
+                    ? actorName(selected.record.statedByDisplayName)
+                    : labelOf(statedRoleTerms, selected.record.statedRole)}{' '}
+                  · {midSentence(labelOf(statementModeTerms, selected.record.statementMode))}
                 </dd>
                 <dt>Confirmed by</dt>
                 <dd data-testid="mark-confirmed-by">
@@ -635,7 +646,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             </section>
           ) : null}
 
-          <details className={s.marks} open={!selected} data-testid="marks">
+          <details className={s.marks} id="marks-list" open={!selected} data-testid="marks">
             <summary>
               {show && view.marks.length
                 ? `${show === 'waiting' ? 'Awaiting review' : recordKindPlurals[show]}: ${listed.length} of ${view.marks.length} marked ${view.marks.length === 1 ? 'passage' : 'passages'}`

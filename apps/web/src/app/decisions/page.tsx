@@ -3,7 +3,7 @@ import type { CurrentDecision } from '@poii/contracts';
 import { AnchorBadge, StatusBadge } from '@/components/Badges';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry } from '@/lib/api';
-import { formatTime } from '@/lib/format';
+import { formatTime, lineRange } from '@/lib/format';
 import { authorityTerms, codeTitle, labelOf, stalenessTerms } from '@/lib/labels';
 import { spanHref } from '@/lib/offsets';
 
@@ -76,8 +76,8 @@ export default async function DecisionsPage() {
                         d.primaryEvidence.locator.endChar,
                       )}
                     >
-                      Main evidence: {d.primaryEvidence.sourceTitle ?? 'source'}, lines {d.primaryEvidence.locator.startLine}–
-                      {d.primaryEvidence.locator.endLine}
+                      Main evidence: {d.primaryEvidence.sourceTitle ?? 'source'},{' '}
+                      {lineRange(d.primaryEvidence.locator.startLine, d.primaryEvidence.locator.endLine)}
                     </a>{' '}
                     <AnchorBadge result={d.primaryEvidence.anchorResult} />
                   </p>

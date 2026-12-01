@@ -205,6 +205,9 @@ async function makeSeed(): Promise<ScreenSeed> {
     });
     expect(ruleResponse.ok(), `/v1/rules: ${ruleResponse.status()} ${await ruleResponse.text()}`).toBeTruthy();
     const rule = (await ruleResponse.json()) as { rule: { id: string } };
+    // A token, so the Tokens page shows its table (with a hidden "Actions" column label) at every width: without
+    // one, a phone page widened by that label went unseen (staging, 1 Dec 2026). Its secret is never read.
+    await post('/v1/tokens', { name: `Screen check ${runId}`, scopes: ['read'], expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
     return {
       runId, word, sourceId: source.id, sourceTitle, decisionId: decision.id, candidateId: candidate.id, linkedSourceId: summary.id,
       labelId: topic.id, narrowerLabelId: narrower.id, ruleId: rule.rule.id,

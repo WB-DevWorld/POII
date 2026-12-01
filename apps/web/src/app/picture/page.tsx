@@ -3,7 +3,7 @@ import type { ChangeView, CurrentDecision, RecordSummary } from '@poii/contracts
 import { StatusBadge } from '@/components/Badges';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry } from '@/lib/api';
-import { formatDay, formatTime } from '@/lib/format';
+import { actorName, formatDay, formatTime } from '@/lib/format';
 import { changeKindTerms, codeTitle, labelOf, markStateTerms, recordKindTerms, shapeOf, stalenessTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { markStateOf } from '@/lib/reading';
@@ -164,7 +164,7 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
                     {' · '}
                     <a href={`/records/${c.record.id}`}>{c.record.title}</a>
                     {' · '}
-                    {c.changedByDisplayName}
+                    {actorName(c.changedByDisplayName)}
                   </span>
                   {c.note ? <span className={s.meta}>“{c.note}”</span> : null}
                 </li>

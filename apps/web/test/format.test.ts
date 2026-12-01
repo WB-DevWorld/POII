@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  actorName,
   conflictLines,
   conflictSourceList,
   conflictsFor,
@@ -13,9 +14,44 @@ import {
   humanize,
   inputFromIso,
   isoFromInput,
+  latestPerRecord,
+  lineRange,
+  midSentence,
+  modelName,
   parseConflictLines,
 } from '../src/lib/format';
 import { guessMediaType, looksBinary } from '../src/lib/upload';
+
+test('model ids and AI assistants read as people say them; every other name stays exactly as saved', () => {
+  assert.equal(modelName('claude-opus-5-5'), 'Claude Opus 5.5');
+  assert.equal(modelName('claude-haiku-4-5-20251001'), 'Claude Haiku 4.5');
+  assert.equal(modelName('claude-sonnet-5'), 'Claude Sonnet 5');
+  assert.equal(modelName('gpt-5.1-mini'), 'GPT-5.1 mini');
+  assert.equal(modelName('gpt-4o'), 'GPT-4o');
+  assert.equal(modelName('llama-3'), 'llama-3');
+  assert.equal(actorName('Anthropic claude-opus-5-5'), 'Claude Opus 5.5 (Anthropic)');
+  assert.equal(actorName('OpenAI gpt-5.1'), 'GPT-5.1 (OpenAI)');
+  assert.equal(actorName('Anthropic some-new-model'), 'Anthropic some-new-model');
+  assert.equal(actorName('Harbor Supply orders desk'), 'Harbor Supply orders desk');
+  assert.equal(actorName('Owner'), 'Owner');
+});
+
+test('what changed lists each record once, at its latest change, newest first', () => {
+  const change = (id: string, kind: string) => ({ record: { id }, kind });
+  assert.deepEqual(
+    latestPerRecord([change('a', 'edit'), change('b', 'reject'), change('a', 'create'), change('c', 'confirm'), change('b', 'create')]),
+    [change('a', 'edit'), change('b', 'reject'), change('c', 'confirm')],
+  );
+  assert.deepEqual(latestPerRecord([]), []);
+});
+
+test('a label inside a sentence keeps its acronyms, and one line is "line"', () => {
+  assert.equal(midSentence('Drafted by AI'), 'drafted by AI');
+  assert.equal(midSentence('Exact quote'), 'exact quote');
+  assert.equal(midSentence(''), '');
+  assert.equal(lineRange(20, 20), 'line 20');
+  assert.equal(lineRange(13, 15), 'lines 13–15');
+});
 
 test('formatDay names the UTC day, and passes null and non-dates through like formatTime', () => {
   assert.equal(formatDay('2026-11-30T23:30:00-02:00'), '1 Dec 2026');

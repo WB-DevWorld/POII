@@ -5,7 +5,7 @@ import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordFields } from '@/components/RecordFields';
 import { apiTry } from '@/lib/api';
-import { conflictSourceList } from '@/lib/format';
+import { conflictSourceList, lineRange } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Replace a record' };
 
@@ -57,7 +57,7 @@ export default async function SupersedePage({ params }: { params: Params }) {
                 defaultChecked
                 value={[e.sourceId, e.revisionId ?? e.locator.revisionId, e.locator.startChar, e.locator.endChar, e.role].join('|')}
               />{' '}
-              {e.sourceTitle ?? 'Source'} (lines {e.locator.startLine}–{e.locator.endLine}, {e.role === 'primary' ? 'main evidence' : 'supporting'}):{' '}
+              {e.sourceTitle ?? 'Source'} ({lineRange(e.locator.startLine, e.locator.endLine)}, {e.role === 'primary' ? 'main evidence' : 'supporting'}):{' '}
               <span className="muted">{e.locator.excerpt.length > 160 ? `${e.locator.excerpt.slice(0, 159)}…` : e.locator.excerpt}</span>
             </label>
           ))}

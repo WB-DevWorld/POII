@@ -1,5 +1,5 @@
 import type { RecordDetail, RecordSummary } from '@poii/contracts';
-import { formatTime } from '@/lib/format';
+import { actorName, formatTime } from '@/lib/format';
 import { changeKindTerms, labelOf, lifecycleStatusTerms, markStateTerms, recordKindTerms, statedRoleTerms } from '@/lib/labels';
 import { markStateOf } from '@/lib/reading';
 import s from './RecordStory.module.css';
@@ -12,7 +12,7 @@ type Version = RecordDetail['versions'][number];
 
 /** One line of the story for one version of the record. */
 function storyLine(v: Version): string {
-  const who = v.changedByDisplayName;
+  const who = actorName(v.changedByDisplayName);
   switch (v.changeKind) {
     case 'create':
       return `Saved by ${who}`;
@@ -70,7 +70,7 @@ export function RecordStory({ record, related }: { record: RecordDetail; related
             <li key={e.id}>
               <blockquote className={s.quote}>{e.locator.excerpt}</blockquote>
               <p className={s.meta}>
-                Said by {record.statedByDisplayName ?? labelOf(statedRoleTerms, record.statedRole)}
+                Said by {record.statedByDisplayName ? actorName(record.statedByDisplayName) : labelOf(statedRoleTerms, record.statedRole)}
                 {e.sourceTitle ? ` in “${e.sourceTitle}”` : ''}
                 {e.available && e.sourceId ? (
                   <>

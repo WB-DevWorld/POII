@@ -22,7 +22,48 @@ export function formatDay(iso: string | null | undefined): string {
   return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
 }
 
-export type TimeDisplay ={ text: string; tone: 'known' | 'unknown' | 'na' | 'conflicting'; conflicts: string[] };
+// ----- names and words in running text --------------------------------------------------------------
+
+const FAMILY = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d+))?(?:-\d{8})?$/i;
+const GPT = /^gpt-(\d+(?:\.\d+)?[a-z]?)(?:-(mini|nano|pro|turbo))?$/i;
+
+/** A model id as people say it: "claude-opus-5-5" → "Claude Opus 5.5", "gpt-5.1-mini" → "GPT-5.1 mini". Anything else as it is. */
+export function modelName(id: string): string {
+  const claude = FAMILY.exec(id);
+  if (claude) return `Claude ${claude[1]![0]!.toUpperCase()}${claude[1]!.slice(1).toLowerCase()} ${claude[2]}${claude[3] ? `.${claude[3]}` : ''}`;
+  const gpt = GPT.exec(id);
+  if (gpt) return `GPT-${gpt[1]}${gpt[2] ? ` ${gpt[2].toLowerCase()}` : ''}`;
+  return id;
+}
+
+/**
+ * An actor's name for people. An AI assistant recorded as "<provider> <model id>" ("Anthropic claude-opus-5-5")
+ * reads "Claude Opus 5.5 (Anthropic)"; every other name is shown exactly as it was saved.
+ */
+export function actorName(name: string): string {
+  const m = /^(Anthropic|OpenAI)\s+(\S+)$/.exec(name.trim());
+  if (!m) return name;
+  const model = modelName(m[2]!);
+  return model === m[2] ? name : `${model} (${m[1]})`;
+}
+
+/** A label used inside a sentence: its first letter lower case, the rest as it is, so "AI" stays "AI". */
+export function midSentence(label: string): string {
+  return label ? `${label[0]!.toLowerCase()}${label.slice(1)}` : label;
+}
+
+/** Changes listed newest first, keeping only the latest one of each record, in the same order. */
+export function latestPerRecord<T extends { record: { id: string } }>(changes: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return changes.filter(c => (seen.has(c.record.id) ? false : (seen.add(c.record.id), true)));
+}
+
+/** "line 20", or "lines 13–15". */
+export function lineRange(start: number, end: number): string {
+  return start === end ? `line ${start}` : `lines ${start}–${end}`;
+}
+
+export type TimeDisplay = { text: string; tone: 'known' | 'unknown' | 'na' | 'conflicting'; conflicts: string[] };
 
 /** Renders a record time with its status. Unknown and conflicting are always explicit. */
 export function describeTime(

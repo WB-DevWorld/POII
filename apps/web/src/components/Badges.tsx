@@ -1,5 +1,5 @@
 import type { AnchorResult, LifecycleStatus, ReviewState, StatedRole, StatementMode } from '@poii/contracts';
-import { describeTime, type ConflictSource, type TimeConflictValue } from '@/lib/format';
+import { actorName, describeTime, type ConflictSource, type TimeConflictValue } from '@/lib/format';
 import {
   anchorResultTerms,
   codeTitle,
@@ -85,7 +85,7 @@ export function Attribution({
 }) {
   return (
     <span className="attribution" data-testid="attribution">
-      <span className="tag" data-testid="stated-by">said by {by ?? 'nobody recorded'}</span>
+      <span className="tag" data-testid="stated-by">said by {by ? actorName(by) : 'nobody recorded'}</span>
       <CodeTag terms={statedRoleTerms} code={role} tone={role === 'assistant' ? 'warn' : undefined} testId="stated-role" />
       <CodeTag terms={statementModeTerms} code={mode} testId="statement-mode" />
     </span>
