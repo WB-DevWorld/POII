@@ -17,11 +17,13 @@ import type { Db } from '../../db/client.js';
 import { record, recordEvidence, source, sourceArrival, sourceRevision, sourceTombstone } from '../../db/schema/index.js';
 import type { Exec, SourceRow } from '../../db/types.js';
 import { computeLocator, DELETED_EXCERPT, reanchor } from '../../domain/locator.js';
+import { normalisedSha256 } from '../../domain/normalise.js';
 import { readingLayout } from '../../domain/reading-layout.js';
 import { countLines } from '../../domain/text.js';
 import type { StoragePort } from '../../ports/storage.js';
 import { changeRecord, recomputeRecordAiAllowed, toSummaries } from '../records/records.repository.js';
-import { findSource, revisionsOf, toRevisionMeta, toSourceViews } from './sources.repository.js';
+import { writePassages } from './passages.js';
+import { findSource, revisionMetaColumns, revisionsOf, toRevisionMeta, toSourceViews } from './sources.repository.js';
 
 type CreateSource = z.output<typeof CreateSourceRequest>;
 type AddRevision = z.output<typeof AddRevisionRequest>;
@@ -89,6 +91,11 @@ export class SourcesService {
         await tx.insert(sourceRevision).values({
           id: revisionId, sourceId, revisionNo: 1, contentText: input.content, contentSha256: sha, byteLength: bytes.byteLength,
           lineCount: countLines(input.content), storageKey: key, createdByActorId: ctx.actor.id,
+          normalisedSha256: normalisedSha256(input.content),
+        });
+        // ADR-0015 §8: searchable and recognisable from the moment it exists.
+        await writePassages(tx, {
+          id: revisionId, sourceId, workspaceId: ctx.workspace.id, contentText: input.content, origin, createdByActorId: ctx.actor.id,
         });
         const arrivalId = (await tx.insert(sourceArrival).values(arrival(sourceId, revisionId, 'created', false))
           .returning({ id: sourceArrival.id }))[0]!.id;
@@ -371,8 +378,12 @@ export class SourcesService {
         const inserted = (await tx.insert(sourceRevision).values({
           id: revisionId, sourceId: id, revisionNo: current.revisionNo + 1, contentText: input.content, contentSha256: sha,
           byteLength: bytes.byteLength, lineCount: countLines(input.content), storageKey: key, note: input.note ?? null,
+          createdByActorId: ctx.actor.id, normalisedSha256: normalisedSha256(input.content),
+        }).returning(revisionMetaColumns))[0]!;
+        await writePassages(tx, {
+          id: revisionId, sourceId: id, workspaceId: ctx.workspace.id, contentText: input.content, origin: src.origin,
           createdByActorId: ctx.actor.id,
-        }).returning())[0]!;
+        });
         await recordArrival(inserted.id, 'revision_added');
         await this.storage.put(key, bytes);
         storedKey = key;

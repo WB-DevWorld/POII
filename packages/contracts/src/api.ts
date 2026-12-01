@@ -377,6 +377,67 @@ export const ReadingView = z.object({
 });
 export type ReadingView = z.infer<typeof ReadingView>;
 
+// ----- recognition (ADR-0015 §6, levels 1, 2 and 4) -------------------------------------------
+// Recognition only links: it never merges, deletes or changes anything, and it stays inside one workspace.
+
+export const RecognitionQuery = z.object({ revisionId: Id.optional() });
+
+/** Another source with a revision holding the same content (its newest such revision). */
+export const RecognitionMatch = z.object({
+  sourceId: Id,
+  title: z.string(),
+  revisionId: Id,
+  revisionNo: z.number().int().positive(),
+  isCurrentRevision: z.boolean(),
+});
+export type RecognitionMatch = z.infer<typeof RecognitionMatch>;
+
+/** Another source that holds some of this revision's passages (after normalisation), in any of its revisions. */
+export const RecognitionOverlapSource = z.object({
+  sourceId: Id,
+  title: z.string(),
+  /** How many of this revision's compared passages it holds. */
+  sharedPassageCount: z.number().int().positive(),
+});
+export type RecognitionOverlapSource = z.infer<typeof RecognitionOverlapSource>;
+
+export const RecognitionView = z.object({
+  sourceId: Id,
+  revisionId: Id,
+  revisionNo: z.number().int().positive(),
+  isCurrentRevision: z.boolean(),
+  contentSha256: z.string(),
+  /** SHA-256 of the normalised text (level 2). Null while the revision is not indexed yet (`indexed: false`). */
+  normalisedSha256: z.string().nullable(),
+  /** False until the background indexer reaches a revision stored before passages existed: levels 2 and 4 are then empty. */
+  indexed: z.boolean(),
+  /** Level 1: other sources with a revision of exactly these bytes. */
+  sameBytes: z.array(RecognitionMatch),
+  /** Level 2: other sources with a revision of the same text after normalisation, not already listed in sameBytes. */
+  sameText: z.array(RecognitionMatch),
+  /** Level 4: how much of this revision other sources already hold, passage by passage ("82% already in POII"). */
+  overlap: z.object({
+    /** Every passage of this revision. */
+    passageCount: z.number().int().nonnegative(),
+    /**
+     * Messages and paragraphs of at least minPassageChars characters: a short "Yes, go ahead." says nothing about where
+     * a text came from, headings are labels, and notes are an importer's or hook's own lines.
+     */
+    comparedPassageCount: z.number().int().nonnegative(),
+    /** Compared passages that at least one other source holds. */
+    sharedPassageCount: z.number().int().nonnegative(),
+    /** sharedPassageCount / comparedPassageCount, 0 when nothing was compared. */
+    share: z.number().min(0).max(1),
+    minPassageChars: z.number().int().positive(),
+    /** How many other sources share at least one passage. */
+    sourceCount: z.number().int().nonnegative(),
+    /** Those sources, most shared passages first, at most RECOGNITION_MAX_SOURCES. */
+    sources: z.array(RecognitionOverlapSource),
+  }),
+});
+export type RecognitionView = z.infer<typeof RecognitionView>;
+export const RECOGNITION_MAX_SOURCES = 100;
+
 // ----- what changed (ADR-0015 §3, "the current picture") -------------------------------------
 
 export const ChangesQuery = z.object({
@@ -396,16 +457,39 @@ export type ChangeView = z.infer<typeof ChangeView>;
 
 export const SearchQuery = z.object({ q: z.string().min(1).max(500), limit: z.coerce.number().int().min(1).max(100).default(20) });
 
+/** ADR-0015 §8: one passage of a revision, [startChar, endChar) in UTF-16 code units like every locator. */
+export const SearchPassage = z.object({
+  revisionId: Id,
+  /** 0, 1, 2 … in text order within the revision. */
+  ordinal: z.number().int().nonnegative(),
+  startChar: z.number().int().nonnegative(),
+  endChar: z.number().int().nonnegative(),
+  /** 1-based line of startChar. */
+  startLine: z.number().int().positive(),
+});
+export type SearchPassage = z.infer<typeof SearchPassage>;
+
 export const SearchHit = z.object({
   type: z.enum(['source', 'record']),
   id: Id,
   title: z.string(),
   headline: z.string(),
   rank: z.number(),
-  /** For sources: the first span that matches, so the UI can open the original there. */
+  /**
+   * For sources: the first word of the query inside the best-matching passage (offsets into the whole revision text),
+   * so the UI can open the original there. Null when that word is not found literally (the match was a stem).
+   */
   span: z.object({ revisionId: Id, startChar: z.number().int(), endChar: z.number().int(), startLine: z.number().int() }).nullable(),
   reviewState: ReviewState.nullable(),
   kind: z.string().nullable(),
+  /**
+   * ADR-0015 §8. For sources: the passage (a message or paragraph of the current revision, at most 2,000 characters)
+   * that matched best, whose text the headline is taken from; the reading view can open at [startChar, endChar).
+   * Null for records. Absent from APIs older than passage search.
+   */
+  passage: SearchPassage.nullable().optional(),
+  /** For sources: how many passages of the current revision match the query. Null for records. */
+  matchingPassages: z.number().int().nonnegative().nullable().optional(),
 });
 export const SearchResponse = z.object({ query: z.string(), hits: z.array(SearchHit) });
 export type SearchResponse = z.infer<typeof SearchResponse>;

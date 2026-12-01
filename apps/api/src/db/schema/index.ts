@@ -23,6 +23,8 @@ export const changeKind = pgEnum('change_kind', ['create', 'edit', 'confirm', 'r
 export const exportKind = pgEnum('export_kind', ['context_pack', 'backup']);
 /** ADR-0015 §6: what an arrival of content found. `revision_added` = same origin, new content, stored as a new revision. */
 export const arrivalOutcome = pgEnum('arrival_outcome', ['created', 'same_origin', 'same_content', 'revision_added']);
+/** ADR-0015 §8: the reading-layout block a passage comes from (domain/reading-layout.ts). */
+export const passageKind = pgEnum('passage_kind', ['message', 'heading', 'paragraph', 'note']);
 
 export const instanceInfo = pgTable('instance_info', {
   key: text('key').primaryKey(),
@@ -88,11 +90,58 @@ export const sourceRevision = pgTable('source_revision', {
   note: text('note'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   createdByActorId: uuid('created_by_actor_id').notNull().references(() => actor.id),
-  searchVector: tsvector('search_vector').generatedAlwaysAs(sql`to_tsvector('english', content_text)`),
+  /**
+   * Whole-text index, no longer read by search (which reads source_passage); kept until a contract migration removes
+   * it. NULL where the text's tsvector would pass PostgreSQL's 1 MB limit, which used to refuse the whole revision
+   * (migration 0007, poii_revision_tsvector).
+   */
+  searchVector: tsvector('search_vector').generatedAlwaysAs(sql`poii_revision_tsvector(content_text)`),
+  /**
+   * ADR-0015 §6 level 2: SHA-256 of the normalised text (domain/normalise.ts). Written in the same transaction as the
+   * revision's passages, so NULL means "not indexed yet"; the backfill (modules/sources/passages.ts) fills it.
+   */
+  normalisedSha256: text('normalised_sha256'),
 }, table => [
   uniqueIndex('source_revision_no_unique').on(table.sourceId, table.revisionNo),
   uniqueIndex('source_revision_hash_unique').on(table.sourceId, table.contentSha256),
   index('source_revision_search_idx').using('gin', table.searchVector),
+  index('source_revision_content_idx').on(table.contentSha256),
+  index('source_revision_normalised_idx').on(table.normalisedSha256),
+]);
+
+/**
+ * ADR-0015 §6 and §8: a revision cut into passages (domain/passages.ts), one per message or paragraph, at most 2,000
+ * characters each. Search ranks passages; recognition level 4 compares their normalised hashes. Derived from the
+ * revision and rebuildable: written with it in the same transaction, or by the backfill for older revisions. Goes
+ * with its revision and its source. Not in backups: a restore indexes again.
+ */
+export const sourcePassage = pgTable('source_passage', {
+  id: uuid('id').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id),
+  sourceId: uuid('source_id').notNull().references(() => source.id, { onDelete: 'cascade' }),
+  revisionId: uuid('revision_id').notNull().references(() => sourceRevision.id, { onDelete: 'cascade' }),
+  ordinal: integer('ordinal').notNull(),
+  /** A message of a conversation, or a heading, paragraph or note (an importer's or hook's own lines) of the text. */
+  kind: passageKind('kind').notNull(),
+  /** [start_char, end_char) in UTF-16 code units of the revision text, like every locator. */
+  startChar: integer('start_char').notNull(),
+  endChar: integer('end_char').notNull(),
+  /** 1-based line of start_char in the revision text. */
+  startLine: integer('start_line').notNull(),
+  /** Exactly the revision text from start_char to end_char. */
+  contentText: text('content_text').notNull(),
+  /** SHA-256 of the normalised text a reader sees in this passage (quote markers of the importer left out). */
+  normalisedSha256: text('normalised_sha256').notNull(),
+  searchVector: tsvector('search_vector').generatedAlwaysAs(sql`to_tsvector('english', content_text)`),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  /** The actor who created the revision: passages are derived from it, also when the backfill writes them later. */
+  createdByActorId: uuid('created_by_actor_id').notNull().references(() => actor.id),
+}, table => [
+  uniqueIndex('source_passage_ordinal_unique').on(table.revisionId, table.ordinal),
+  index('source_passage_source_idx').on(table.sourceId),
+  index('source_passage_normalised_idx').on(table.workspaceId, table.normalisedSha256),
+  index('source_passage_search_idx').using('gin', table.searchVector),
+  check('source_passage_span', sql`${table.startChar} >= 0 AND ${table.endChar} > ${table.startChar}`),
 ]);
 
 /** Left behind by a hard delete so exports can say "unavailable" and re-imports stay idempotent. */

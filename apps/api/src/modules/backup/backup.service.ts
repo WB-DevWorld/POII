@@ -42,8 +42,10 @@ export type FileRestoreResult = RestoreResponse & {
   tables?: Record<string, number>;
   ownerActorId: string | null;
 };
+import { indexStoredRevision } from '../sources/passages.js';
 
-const { searchVector: _rsv, ...revisionColumns } = getTableColumns(sourceRevision);
+// Derived columns stay out of a backup (poii.backup v1 is unchanged); a restore computes them again.
+const { searchVector: _rsv, normalisedSha256: _rns, ...revisionColumns } = getTableColumns(sourceRevision);
 const { searchVector: _rv, ...recordColumns } = getTableColumns(record);
 
 const json = z.record(z.string(), z.unknown());
@@ -357,6 +359,16 @@ export class BackupService {
       for (const part of chunk(rows.sources, 500)) await tx.insert(source).values(part.map(r => withDates(r, ['archivedAt', 'createdAt'])));
       for (const part of chunk(rows.revisions, 50)) {
         await tx.insert(sourceRevision).values(part.map(({ originalBase64: _o, ...r }) => withDates(r, ['createdAt'])));
+      }
+      // ADR-0015 §8: passages and normalised hashes are not in a backup; the restored workspace is searchable at once.
+      const sourceById = new Map(rows.sources.map(s => [s.id, s]));
+      for (const r of rows.revisions) {
+        const parent = sourceById.get(r.sourceId);
+        if (!parent) throw badRequest('invalid_backup', `Revision ${r.id} belongs to no source in the backup`);
+        await indexStoredRevision(tx, {
+          id: r.id, sourceId: r.sourceId, workspaceId: parent.workspaceId, contentText: r.contentText, origin: parent.origin,
+          createdByActorId: r.createdByActorId,
+        });
       }
       for (const part of chunk(rows.tombstones, 500)) await tx.insert(sourceTombstone).values(part.map(r => withDates(r, ['deletedAt'])));
       // Self-references are linked after every record exists.
