@@ -95,3 +95,31 @@ export async function reviewedAction(_state: ActionState, fd: FormData): Promise
   }
   redirect(next);
 }
+
+/** An export project's own id: ChatGPT "g-p-…", a Claude project uuid. Only plain id characters. */
+const EXPORT_PROJECT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
+
+/**
+ * ADR-0015 §5: the ticked export projects become POII projects (or go into the one chosen for each). Their conversations
+ * are filed there by a rule, now and when more arrive from them. A person with authority decides; the API says so
+ * plainly otherwise.
+ */
+export async function acceptProjectsAction(_state: ActionState, fd: FormData): Promise<ActionState> {
+  let back: string;
+  try {
+    const batchId = id(fd, 'batchId');
+    const accept = [...new Set(fd.getAll('accept').map(String))].filter(v => EXPORT_PROJECT.test(v)).map(exportProjectId => {
+      const into = String(fd.get(`into:${exportProjectId}`) ?? '');
+      return ID.test(into) ? { exportProjectId, projectId: into } : { exportProjectId };
+    });
+    if (!accept.length) return invalid('Tick the projects to bring into Files and folders first.');
+    const result = await apiJson<{ projects: Array<{ created: boolean }>; filed: number }>(`/v1/import-batches/${batchId}/projects`, {
+      method: 'POST', body: { accept },
+    });
+    const made = result.projects.filter(p => p.created).length;
+    back = `/imports/library/${batchId}?accepted=${result.projects.length}&made=${made}&filed=${result.filed}#export-projects`;
+  } catch (error) {
+    return fail(error);
+  }
+  redirect(back);
+}
