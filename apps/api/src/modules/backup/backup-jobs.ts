@@ -14,6 +14,7 @@ import { job, upload } from '../../db/schema/index.js';
 import { enqueueJob, JobCancelled, JobFailed, JobRunner, type JobRun } from '../../jobs/job-runner.js';
 import type { StoragePort } from '../../ports/storage.js';
 import { toJobView } from '../jobs/jobs.service.js';
+import { backfillPassages } from '../sources/passages.js';
 import { BackupService } from './backup.service.js';
 import { BackupCancelled } from './stream-backup.js';
 import { BackupFormatError } from './stream-format.js';
@@ -107,6 +108,14 @@ export class BackupJobs implements OnModuleInit {
       await this.db.orm.update(job).set({
         workspaceId: result.workspaceId, ...(result.ownerActorId ? { createdByActorId: result.ownerActorId } : {}), updatedAt: new Date(),
       }).where(eq(job.id, run.job.id));
+    }
+    // ADR-0015 §8: passages, normalised hashes and identifiers are not in a backup. They are rebuilt here, after the
+    // restore has committed, one revision at a time, so the restored workspace is searchable and recognisable when the
+    // job ends. Should this stop early, the indexer at the next start finishes it.
+    if (!result.alreadyRestored) {
+      await run.progress(0, 1, 'Indexing the restored texts for search');
+      const indexed = await backfillPassages(this.db.orm, { shouldStop: () => false });
+      await run.progress(1, 1, `Indexed ${indexed.revisions} texts for search`);
     }
     const { ownerActorId: _owner, ...view } = result;
     return view;

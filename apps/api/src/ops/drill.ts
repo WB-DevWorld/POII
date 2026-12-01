@@ -199,10 +199,12 @@ export async function checkBackupFile(path: string): Promise<CheckedFile> {
 
 /** Sends a file through POII's resumable upload API part by part and waits until it is whole; returns the upload id. */
 async function upload(base: string, path: string): Promise<string> {
-  const byteLength = statSync(path).size;
-  const made = await expect(base, 'POST', '/v1/uploads', 201, { fileName: 'drill.ndjson.gz', mediaType: 'application/gzip', byteLength });
+  // Opened first, and measured through the same handle, so the size sent is the size of the file that is read.
   const handle = await open(path, 'r');
+  let made: { id: string; chunkCount: number; chunkSize: number };
   try {
+    const byteLength = (await handle.stat()).size;
+    made = await expect(base, 'POST', '/v1/uploads', 201, { fileName: 'drill.ndjson.gz', mediaType: 'application/gzip', byteLength });
     for (let i = 0; i < made.chunkCount; i++) {
       const start = i * made.chunkSize;
       const part = Buffer.alloc(Math.min(made.chunkSize, byteLength - start));

@@ -38,12 +38,20 @@ export function cleanUrl(raw: string): string | null {
 }
 
 const DOI = /\b(10\.\d{4,9}\/[^\s"'<>]+)/gi;
+const TRAILING = new Set(['.', ',', ';', ':', ')', ']', '}']);
+
+/** A DOI without the punctuation that ends the sentence around it. A loop, not a regular expression: linear on any input. */
+function trimTrailing(value: string): string {
+  let end = value.length;
+  while (end > 0 && TRAILING.has(value[end - 1]!)) end--;
+  return value.slice(0, end);
+}
 
 /** DOIs in a text, lowercased, without trailing punctuation. */
 export function findDois(text: string): string[] {
   const out = new Set<string>();
   for (const m of text.matchAll(DOI)) {
-    const doi = m[1]!.replace(/[.,;:)\]}]+$/, '').toLowerCase();
+    const doi = trimTrailing(m[1]!).toLowerCase();
     if (doi.length > 7 && doi.length <= MAX_VALUE) out.add(doi);
   }
   return [...out];

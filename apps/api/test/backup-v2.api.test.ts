@@ -9,9 +9,10 @@ import { join } from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { after, before, describe, test } from 'node:test';
 import { BackupView, JobView, RestoreJobResult } from '@poii/contracts';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { newId } from '../src/common/util.js';
 import { aiUsage, exportRun, sourceRevision, source, sourceArrival } from '../src/db/schema/index.js';
+import { backfillPassages } from '../src/modules/sources/passages.js';
 import { revisionStorageKey } from '../src/modules/sources/sources.service.js';
 import { ORIGINAL_PART_BYTES } from '../src/modules/backup/stream-format.js';
 import { download, lines, makeBackup, runJob, sha256, uploadFile, workspaceRows } from './backup-helpers.js';
@@ -119,6 +120,8 @@ describe('poii.backup v2: backup and restore as jobs (integration, fresh databas
       { sourceId: chain.id, revisionId: chain.currentRevision.id, ...span(texts.chain, 'You should adopt RabbitMQ for Lanternfish.') },
       { recordId: bull.id },
     ]) assert.equal((await c1.post('/v1/assignments', { labelId: pgsql.id, target })).status, 201);
+    // A typed link between sources (ADR-0015 §6, level 7).
+    assert.equal((await c1.post('/v1/links', { fromSourceId: price.id, toSourceId: chain.id, kind: 'supports', note: 'context' })).status, 201);
     // A v1 backup made earlier is an export run too.
     assert.equal((await c1.post('/v1/backup', {})).status, 200);
 
@@ -272,6 +275,23 @@ describe('poii.backup v2: backup and restore as jobs (integration, fresh databas
     const current = (await c2.get('/v1/decisions/current')).body.map((d: { record: { id: string } }) => d.record.id);
     assert.ok(current.includes(records.nats) && !current.includes(records.bull));
     assert.equal((await fetch(`${api2.base}/health/ready`)).status, 200);
+    // Passages, normalised hashes and identifiers are not in the file; the restore job rebuilt them all.
+    const derived = async (api: TestApi) => {
+      const count = async (q: string) => Number((await api.db.orm.execute<{ n: number }>(sql.raw(q))).rows[0]!.n);
+      return {
+        passages: await count(`SELECT count(*)::int AS n FROM source_passage`),
+        identifiers: await count(`SELECT count(*)::int AS n FROM source_identifier`),
+        unindexed: await count(`SELECT count(*)::int AS n FROM source_revision WHERE normalised_sha256 IS NULL`),
+      };
+    };
+    // The first install holds revisions this test wrote straight to the database; index them as its API would at start.
+    await backfillPassages(api1.db.orm);
+    const [derived1, derived2] = [await derived(api1), await derived(api2)];
+    assert.ok(derived1.passages > 0 && derived1.identifiers >= 0 && derived1.unindexed === 0);
+    assert.deepEqual(derived2, derived1, 'every passage and identifier is back, and no revision waits to be indexed');
+    assert.ok(lines(file).every(l => !(l.t === 'source_revision' && 'normalisedSha256' in (l.r as object))), 'derived columns are not in the file');
+    const found = (await c2.get('/v1/search?q=RabbitMQ')).body as { hits?: unknown[] } | unknown[];
+    assert.ok((Array.isArray(found) ? found : found.hits ?? []).length > 0, 'the restored workspace is searchable');
 
     // The same backup again: nothing changes, even compressed differently (the same lines are the same backup).
     const again = await uploadFile(api2, c2, file);
@@ -348,7 +368,7 @@ describe('poii.backup v2: backup and restore as jobs (integration, fresh databas
   test('a v1 document still restores: from a JSON body, and from an upload', async () => {
     const v1 = (await c1.post('/v1/backup', {})).body;
     assert.equal(v1.formatVersion, 1);
-    const { api: api4, c: c4 } = await install();
+    const { c: c4 } = await install();
     const fromBody = await c4.post('/v1/restore', { backup: v1 });
     assert.equal(fromBody.status, 200, JSON.stringify(fromBody.body));
     assert.equal(fromBody.body.workspaceId, workspaceId);
