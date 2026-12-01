@@ -12,7 +12,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type {
-  ConversationImportState, CreateImportBatchRequest, DecideImportItemsRequest, ImportBatchItemsRequest, ImportBatchView,
+  AcceptExportProjectsRequest, AcceptExportProjectsResponse, ConversationImportState, ConversationProvider, CreateImportBatchRequest, DecideImportItemsRequest, ImportBatchItemsRequest, ImportBatchView,
   ImportItemFilter, ImportItemList, ImportItemPreview, ImportItemView, ImportReviewView, ListImportItemsQuery,
 } from '@poii/contracts';
 import { and, asc, count, eq, gte, ilike, inArray, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
@@ -34,6 +34,7 @@ import { readingLayout } from '../../domain/reading-layout.js';
 import { enqueueJob, JobCancelled, JobFailed, JobRunner, type JobRun } from '../../jobs/job-runner.js';
 import type { StoragePort } from '../../ports/storage.js';
 import { ImportsService } from '../imports/imports.service.js';
+import { OrganiseService } from '../organise/organise.service.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { originalKey } from '../uploads/uploads.service.js';
 import { displayName, openZip } from './zip.js';
@@ -86,6 +87,7 @@ export class ImportLibraryService implements OnModuleInit {
     @Inject(JobRunner) private readonly runner: JobRunner,
     @Inject(ImportsService) private readonly imports: ImportsService,
     @Inject(SourcesService) private readonly sources: SourcesService,
+    @Inject(OrganiseService) private readonly organise: OrganiseService,
   ) {}
 
   onModuleInit() {
@@ -117,8 +119,12 @@ export class ImportLibraryService implements OnModuleInit {
       failed: sql<number>`count(*) filter (where ${importItem.importStatus} = 'failed')`,
       reviewed: sql<number>`count(*) filter (where ${importItem.reviewedAt} is not null)`,
     }).from(importItem).where(eq(importItem.batchId, row.id)))[0]!;
-    const projects = await this.db.orm.select({ id: importItem.projectId, n: count() }).from(importItem)
-      .where(and(eq(importItem.batchId, row.id), isNotNull(importItem.projectId))).groupBy(importItem.projectId).orderBy(asc(importItem.projectId));
+    const projects = await this.db.orm.select({ id: importItem.projectId, provider: importItem.provider, n: count() }).from(importItem)
+      .where(and(eq(importItem.batchId, row.id), isNotNull(importItem.projectId), isNotNull(importItem.provider)))
+      .groupBy(importItem.provider, importItem.projectId).orderBy(asc(importItem.projectId), asc(importItem.provider));
+    const standing = projects.length ? await this.organise.projectsForExternal(this.db.orm, row.workspaceId) : [];
+    const standsFor = (provider: string, id: string) => standing.find(p => (p.externalRefs as Array<{ provider: string; id: string }>)
+      .some(r => r.provider === provider && r.id === id));
     const counts = row.counts as Record<string, number>;
     return {
       id: row.id,
@@ -128,7 +134,13 @@ export class ImportLibraryService implements OnModuleInit {
       counts: { conversations: counts.conversations ?? 0, documents: counts.documents ?? 0, unreadable: counts.unreadable ?? 0 },
       notRead: row.notRead as ImportBatchView['notRead'],
       problems: row.problems as ImportBatchView['problems'],
-      projects: projects.map(p => ({ id: p.id!, name: row.projects[p.id!] ?? null, itemCount: Number(p.n) })),
+      projects: projects.map(p => {
+        const poii = standsFor(p.provider!, p.id!);
+        return {
+          id: p.id!, provider: p.provider as ConversationProvider, name: row.projects[p.id!] ?? null, itemCount: Number(p.n),
+          poiiProject: poii ? { id: poii.id, name: poii.name } : null,
+        };
+      }),
       progress: Object.fromEntries(Object.entries(tally).map(([k, v]) => [k, Number(v)])) as ImportBatchView['progress'],
       error: row.error,
       createdAt: iso(row.createdAt),
@@ -493,6 +505,38 @@ export class ImportLibraryService implements OnModuleInit {
 
   // ----- importing (job) ------------------------------------------------------------------------------
 
+  /**
+   * ADR-0015 §5: export projects become POII projects when the owner accepts them. The batch's imported items from
+   * each are filed there by rule (marked as such, and undone like any filing); items imported later follow.
+   */
+  async acceptProjects(ctx: RequestContext, batchId: string, input: AcceptExportProjectsRequest): Promise<AcceptExportProjectsResponse> {
+    requireCapability(ctx.actor, 'propose');
+    const batch = await this.findBatch(ctx, batchId);
+    if (batch.status !== 'ready') throw conflict('batch_not_ready', 'The batch is still being read');
+    const found = await this.db.orm.selectDistinct({ id: importItem.projectId, provider: importItem.provider }).from(importItem)
+      .where(and(eq(importItem.batchId, batch.id), inArray(importItem.projectId, input.accept.map(a => a.exportProjectId)), isNotNull(importItem.provider)));
+    const providerOf = new Map(found.map(f => [f.id!, f.provider as ConversationProvider]));
+    const unknown = input.accept.filter(a => !providerOf.has(a.exportProjectId)).map(a => a.exportProjectId);
+    if (unknown.length) throw badRequest('unknown_export_project', 'This batch has no such export project', { exportProjectIds: unknown });
+    const out: AcceptExportProjectsResponse = { projects: [], filed: 0 };
+    for (const a of input.accept) {
+      const provider = providerOf.get(a.exportProjectId)!;
+      const name = (batch.projects[a.exportProjectId] ?? `${provider === 'chatgpt' ? 'ChatGPT' : 'Claude'} project ${a.exportProjectId}`).trim().slice(0, 200)
+        || `${provider} project`;
+      const { project: proj, created } = await this.organise.adoptExternal(ctx, { provider, id: a.exportProjectId }, name, a.projectId);
+      out.projects.push({ exportProjectId: a.exportProjectId, projectId: proj.id, name: proj.name, created });
+      const imported = await this.db.orm.selectDistinct({ id: importItem.sourceId }).from(importItem).where(and(
+        eq(importItem.batchId, batch.id), eq(importItem.projectId, a.exportProjectId), eq(importItem.provider, provider),
+        eq(importItem.importStatus, 'imported'), isNotNull(importItem.sourceId),
+      ));
+      if (imported.length) {
+        out.filed += (await this.organise.file(ctx, { sourceIds: imported.map(i => i.id!), projectId: proj.id, home: false }, true)).filed;
+      }
+    }
+    await this.db.orm.transaction(tx => audit(tx, ctx, 'import_batch.projects_accepted', 'import_batch', batch.id, { projects: out.projects, filed: out.filed }));
+    return out;
+  }
+
   /** Starts importing the chosen items: by default every "bring in" item not imported yet. */
   async importBatch(ctx: RequestContext, batchId: string, input: ImportBatchItemsRequest): Promise<{ jobId: string; queued: number }> {
     requireCapability(ctx.actor, 'propose');
@@ -527,6 +571,7 @@ export class ImportLibraryService implements OnModuleInit {
         if (await run.cancelled()) throw new JobCancelled();
         try {
           const outcome = await this.importOne(run, item, aiAllowed);
+          if (outcome.sourceId && item.projectId && item.provider) await this.fileByExportProject(run, item, outcome.sourceId);
           await this.db.orm.update(importItem).set({
             importStatus: 'imported', sourceId: outcome.sourceId, importOutcome: outcome.outcome, importedAt: new Date(), importError: null,
           }).where(eq(importItem.id, item.id));
@@ -550,6 +595,14 @@ export class ImportLibraryService implements OnModuleInit {
       throw error;
     }
     return { batchId: batch.id, ...tally };
+  }
+
+  /** An item from an export project that a POII project stands for is filed there by rule (ADR-0015 §5). */
+  private async fileByExportProject(run: JobRun, item: ItemRow, sourceId: string) {
+    const standing = await this.organise.projectsForExternal(this.db.orm, run.ctx.workspace.id);
+    const target = standing.find(p => (p.externalRefs as Array<{ provider: string; id: string }>)
+      .some(r => r.provider === item.provider && r.id === item.projectId));
+    if (target) await this.organise.file(run.ctx, { sourceIds: [sourceId], projectId: target.id, home: false }, true);
   }
 
   private async importOne(run: JobRun, item: ItemRow, aiAllowed: boolean): Promise<{ sourceId: string | null; outcome: string }> {

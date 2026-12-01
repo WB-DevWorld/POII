@@ -82,6 +82,50 @@ export class OrganiseService {
     return (await this.projectViews(this.db.orm, [row]))[0]!;
   }
 
+  /** Projects, not archived, that stand for an export project (ADR-0015 §5), oldest first. */
+  async projectsForExternal(exec: Exec, workspaceId: string): Promise<ProjectRow[]> {
+    return exec.select().from(project).where(and(
+      eq(project.workspaceId, workspaceId), isNull(project.archivedAt), sql`jsonb_array_length(${project.externalRefs}) > 0`,
+    )).orderBy(asc(project.createdAt));
+  }
+
+  /**
+   * Makes a project stand for an export project: `target` when given, else the one that already does, else the one with
+   * the same name, else a new one named after it. Audited.
+   */
+  async adoptExternal(
+    ctx: RequestContext, ref: { provider: 'chatgpt' | 'claude'; id: string }, name: string, target?: string,
+  ): Promise<{ project: ProjectRow; created: boolean }> {
+    requireCapability(ctx.actor, 'propose');
+    return this.db.orm.transaction(async tx => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.projects:${ctx.workspace.id}`}))`);
+      const holds = (row: ProjectRow) => (row.externalRefs as Array<{ provider: string; id: string }>).some(r => r.provider === ref.provider && r.id === ref.id);
+      let row: ProjectRow | undefined;
+      if (target) {
+        row = await this.findProject(tx, ctx, target, true);
+        if (row.archivedAt) throw conflict('project_archived', 'This project is archived');
+      } else {
+        row = (await this.projectsForExternal(tx, ctx.workspace.id)).find(holds)
+          ?? (await tx.select().from(project).where(and(
+            eq(project.workspaceId, ctx.workspace.id), isNull(project.archivedAt), sql`lower(${project.name}) = lower(${name})`,
+          )))[0];
+      }
+      if (!row) {
+        row = (await tx.insert(project).values({
+          id: newId(), workspaceId: ctx.workspace.id, name, externalRefs: [ref], createdByActorId: ctx.actor.id,
+        }).returning())[0]!;
+        await audit(tx, ctx, 'project.created', 'project', row.id, { name, neverSendDefault: false, externalRefs: [ref], cause: 'export_project' });
+        return { project: row, created: true };
+      }
+      if (!holds(row)) {
+        const refs = [...(row.externalRefs as Array<{ provider: string; id: string }>), ref];
+        row = (await tx.update(project).set({ externalRefs: refs, updatedAt: new Date() }).where(eq(project.id, row.id)).returning())[0]!;
+        await audit(tx, ctx, 'project.updated', 'project', row.id, { changes: { externalRefs: refs }, cause: 'export_project' });
+      }
+      return { project: row, created: false };
+    });
+  }
+
   async updateProject(ctx: RequestContext, id: string, input: z.output<typeof UpdateProjectRequest>): Promise<ProjectView> {
     requireCapability(ctx.actor, 'propose');
     // Turning the never-send default off loosens what later filings get (nothing already tightened): a person decides.

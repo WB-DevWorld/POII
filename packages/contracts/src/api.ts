@@ -1095,8 +1095,14 @@ export const ImportBatchView = z.object({
   notRead: z.array(z.object({ kind: z.string(), count: z.number().int(), examples: z.array(z.string()) })),
   /** Conversations that could not be read (the first 50), by position in the export. */
   problems: z.array(z.object({ position: z.number().int(), reason: z.string() })),
-  /** Projects found in the export (ChatGPT project ids, Claude project uuids), with a name when the export has one. */
-  projects: z.array(z.object({ id: z.string(), name: z.string().nullable(), itemCount: z.number().int() })),
+  /**
+   * Projects found in the export (ChatGPT project ids, Claude project uuids), with a name when the export has one.
+   * `poiiProject`: the POII project that stands for it (ADR-0015 §5), or null while it is only a suggestion.
+   */
+  projects: z.array(z.object({
+    id: z.string(), provider: ConversationProvider, name: z.string().nullable(), itemCount: z.number().int(),
+    poiiProject: z.object({ id: Id, name: z.string() }).nullable(),
+  })),
   /** Review progress: how many items are decided, chosen, imported and reviewed. */
   progress: z.object({
     total: z.number().int(), undecided: z.number().int(), bringIn: z.number().int(), skip: z.number().int(), later: z.number().int(),
@@ -1107,6 +1113,22 @@ export const ImportBatchView = z.object({
   readAt: IsoTime.nullable(),
 });
 export type ImportBatchView = z.infer<typeof ImportBatchView>;
+
+/**
+ * ADR-0015 §5: accept export projects as POII projects. Each goes to `projectId` when given; otherwise to the project
+ * that already stands for it, else the one with the same name, else a new one. The batch's imported items from that
+ * export project are filed there by rule, and so are its items imported later.
+ */
+export const AcceptExportProjectsRequest = z.object({
+  accept: z.array(z.object({ exportProjectId: z.string().min(1).max(200), projectId: Id.optional() })).min(1).max(500)
+    .refine(list => new Set(list.map(a => a.exportProjectId)).size === list.length, 'Each export project once'),
+});
+export type AcceptExportProjectsRequest = z.infer<typeof AcceptExportProjectsRequest>;
+export const AcceptExportProjectsResponse = z.object({
+  projects: z.array(z.object({ exportProjectId: z.string(), projectId: Id, name: z.string(), created: z.boolean() })),
+  filed: z.number().int(),
+});
+export type AcceptExportProjectsResponse = z.infer<typeof AcceptExportProjectsResponse>;
 
 export const ImportItemView = z.object({
   id: Id,
