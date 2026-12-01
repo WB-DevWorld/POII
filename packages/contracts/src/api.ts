@@ -469,7 +469,16 @@ export const ExportRunView = z.object({
   manifest: z.record(z.string(), z.unknown()),
 });
 
-export const RestoreRequest = z.object({ backup: z.record(z.string(), z.unknown()) });
+/**
+ * `POST /v1/restore`: either a v1 document in the body (200, `RestoreResponse`; bodies up to 100 MB), or a completed
+ * resumable upload of a backup file of any size, v2 or v1 (202, the `backup.restore` job, whose result is a
+ * `RestoreJobResult`).
+ */
+export const RestoreRequest = z.union([
+  z.object({ backup: z.record(z.string(), z.unknown()) }),
+  z.object({ uploadId: Id }),
+]);
+export type RestoreRequest = z.infer<typeof RestoreRequest>;
 export const RestoreResponse = z.object({
   restored: z.object({
     sources: z.number().int(), revisions: z.number().int(), records: z.number().int(), approvals: z.number().int(),
@@ -512,6 +521,57 @@ export const BackupDocument = z.object({
   sourceArrivals: z.array(BackupRow).optional(),
 });
 export type BackupDocument = z.infer<typeof BackupDocument>;
+
+/**
+ * poii.backup v2 (docs/backup-format.md): one gzip-compressed stream of newline-delimited JSON (a header, one line per
+ * row, originals once per SHA-256 in parts, a trailer with counts and a SHA-256), made and restored by jobs.
+ */
+export const BACKUP_STREAM_VERSION = 2;
+
+/** `GET /v1/backups`: one backup of the workspace (v1 or v2), newest first. */
+export const BackupView = z.object({
+  id: Id,
+  formatVersion: z.number().int(),
+  createdAt: IsoTime,
+  createdByActorId: Id,
+  /** What the download is called: `poii-backup-<workspace>-<time>.ndjson.gz` (v2) or `.json` (v1). */
+  fileName: z.string(),
+  /** Size and SHA-256 of the file (v2); null for v1. */
+  byteLength: z.number().int().nonnegative().nullable(),
+  sha256: z.string().nullable(),
+  /** v2: the trailer's SHA-256 of the uncompressed lines; v1: of the canonical JSON. */
+  contentSha256: z.string(),
+  /** Rows per kind (the keys of RestoreResponse.restored). */
+  counts: z.record(z.string(), z.number()),
+  /** True when the file is kept in this install's storage and can be downloaded. */
+  available: z.boolean(),
+  /** `job`, `http`, `backup-cli` …; null for older backups. */
+  via: z.string().nullable(),
+  /** Where the backup runner wrote it (target and object key), when it did. */
+  destination: z.object({ target: z.string(), objectKey: z.string().nullable() }).nullable(),
+});
+export type BackupView = z.infer<typeof BackupView>;
+
+/** The result of a `backup.create` job. */
+export const BackupJobResult = z.object({
+  backupId: Id,
+  fileName: z.string(),
+  byteLength: z.number().int().nonnegative(),
+  sha256: z.string(),
+  contentSha256: z.string(),
+  counts: z.record(z.string(), z.number()),
+});
+export type BackupJobResult = z.infer<typeof BackupJobResult>;
+
+/** The result of a `backup.restore` job. */
+export const RestoreJobResult = RestoreResponse.extend({
+  formatVersion: z.number().int(),
+  /** What identifies this backup: restoring the same one again changes nothing. */
+  backupSha256: z.string(),
+  /** v2: rows per table. */
+  tables: z.record(z.string(), z.number()).optional(),
+});
+export type RestoreJobResult = z.infer<typeof RestoreJobResult>;
 
 export type SearchHit = z.infer<typeof SearchHit>;
 export type ExportRunView = z.infer<typeof ExportRunView>;

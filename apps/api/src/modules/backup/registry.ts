@@ -1,0 +1,133 @@
+// The one list of what a backup carries (poii.backup v2, docs/backup-format.md): every table of workspace data, in
+// the order a restore inserts them, with every stored column. Columns come from the Drizzle schema, so a column added
+// to a backed-up table is carried without touching this file. A table is either here or in NOT_BACKED_UP with the
+// reason; test/backup-registry.test.ts fails for a table that carries a workspace id (or points at a backed-up table)
+// and is in neither, so a new table can never go missing from backups unnoticed.
+import { eq, getTableColumns, inArray, sql, type SQL } from 'drizzle-orm';
+import { getTableConfig, type PgColumn, type PgTable } from 'drizzle-orm/pg-core';
+import {
+  actor, aiUsage, approval, auditEvent, exportRun, record, recordEvidence, recordVersion, source, sourceArrival, sourceRevision,
+  sourceTombstone,
+} from '../../db/schema/index.js';
+import type { Exec } from '../../db/types.js';
+
+/** The `restored` counts of v1 (RestoreResponse), so v1 and v2 restores report the same way. */
+export type V1CountKey =
+  | 'actors' | 'sources' | 'revisions' | 'tombstones' | 'sourceArrivals' | 'records' | 'versions' | 'evidence' | 'approvals'
+  | 'auditEvents' | 'exportRuns';
+
+export interface BackupTable {
+  /** The SQL table name; the `t` of each row line. */
+  name: string;
+  table: PgTable;
+  /** Plain words for progress messages (ADR-0014). */
+  label: string;
+  /** Rows of one workspace: the table's own workspace_id, or its parent's. */
+  scope: (exec: Exec, workspaceId: string) => SQL;
+  /** Key of the v1 document / RestoreResponse count, when v1 carried this table. */
+  v1Key: V1CountKey | null;
+  /** True when rows hold a column whose workspace must equal the backed-up workspace. */
+  hasWorkspaceId: boolean;
+  /**
+   * Columns pointing at another row of the same table (a record it supersedes; later a parent folder or label, or the
+   * label it was merged into): inserted as null, linked once every row of the backup exists.
+   */
+  selfReferences?: readonly string[];
+  /** The column holding a storage key of original bytes (written once per SHA-256 in the backup). */
+  originalKey?: string;
+  /** Rows can be large (a source's whole text): fetched in batches of about this many bytes, measured by this SQL. */
+  rowBytes?: SQL;
+}
+
+/** Stored columns (property name → column), without generated ones such as search vectors. */
+export function storedColumns(table: PgTable): Record<string, PgColumn> {
+  const out: Record<string, PgColumn> = {};
+  for (const [key, column] of Object.entries(getTableColumns(table))) {
+    if (!(column as PgColumn & { generated?: unknown }).generated) out[key] = column as PgColumn;
+  }
+  return out;
+}
+
+/** Property names of the timestamp columns: ISO strings in the backup, Dates in the database. */
+export function timeColumns(table: PgTable): Set<string> {
+  return new Set(Object.entries(storedColumns(table)).filter(([, c]) => c.dataType === 'date').map(([key]) => key));
+}
+
+export const tableName = (table: PgTable) => getTableConfig(table).name;
+
+const ofWorkspace = (column: PgColumn) => (_exec: Exec, ws: string) => eq(column, ws);
+const sourcesOf = (exec: Exec, ws: string) => exec.select({ id: source.id }).from(source).where(eq(source.workspaceId, ws));
+const recordsOf = (exec: Exec, ws: string) => exec.select({ id: record.id }).from(record).where(eq(record.workspaceId, ws));
+
+/** In restore order: every foreign key points at a table earlier in the list (or at the same table, linked last). */
+export const BACKUP_TABLES: readonly BackupTable[] = [
+  { name: 'actor', table: actor, label: 'people, assistants and tokens', scope: ofWorkspace(actor.workspaceId), v1Key: 'actors', hasWorkspaceId: true },
+  { name: 'source', table: source, label: 'sources', scope: ofWorkspace(source.workspaceId), v1Key: 'sources', hasWorkspaceId: true },
+  {
+    name: 'source_revision', table: sourceRevision, label: 'source texts and originals', v1Key: 'revisions', hasWorkspaceId: false,
+    scope: (exec, ws) => inArray(sourceRevision.sourceId, sourcesOf(exec, ws)), originalKey: 'storageKey',
+    rowBytes: sourceRevisionBytes(),
+  },
+  { name: 'source_tombstone', table: sourceTombstone, label: 'notes of deleted sources', scope: ofWorkspace(sourceTombstone.workspaceId), v1Key: 'tombstones', hasWorkspaceId: true },
+  { name: 'source_arrival', table: sourceArrival, label: 'arrivals', scope: ofWorkspace(sourceArrival.workspaceId), v1Key: 'sourceArrivals', hasWorkspaceId: true },
+  {
+    name: 'record', table: record, label: 'records', scope: ofWorkspace(record.workspaceId), v1Key: 'records', hasWorkspaceId: true,
+    selfReferences: ['supersedesRecordId'],
+  },
+  { name: 'record_version', table: recordVersion, label: 'record history', scope: (exec, ws) => inArray(recordVersion.recordId, recordsOf(exec, ws)), v1Key: 'versions', hasWorkspaceId: false },
+  { name: 'record_evidence', table: recordEvidence, label: 'evidence', scope: (exec, ws) => inArray(recordEvidence.recordId, recordsOf(exec, ws)), v1Key: 'evidence', hasWorkspaceId: false },
+  { name: 'approval', table: approval, label: 'confirmations', scope: (exec, ws) => inArray(approval.recordId, recordsOf(exec, ws)), v1Key: 'approvals', hasWorkspaceId: false },
+  { name: 'audit_event', table: auditEvent, label: 'the audit log', scope: ofWorkspace(auditEvent.workspaceId), v1Key: 'auditEvents', hasWorkspaceId: true },
+  { name: 'export_run', table: exportRun, label: 'earlier exports and backups', scope: ofWorkspace(exportRun.workspaceId), v1Key: 'exportRuns', hasWorkspaceId: true },
+  // The AI cap ledger: a restore mid-month keeps counting what was already spent.
+  { name: 'ai_usage', table: aiUsage, label: 'AI spending', scope: ofWorkspace(aiUsage.workspaceId), v1Key: null, hasWorkspaceId: true },
+  // Not on this branch yet; test/backup-registry.test.ts fails until each is classed here when its branch lands.
+  // Files and folders (feat/files-and-folders, migration 0009): five tables of workspace data, in this order after the
+  // ones above: project; folder (`selfReferences: ['parentFolderId']`, so parents are linked once every folder
+  // exists); source_project; folder_source; person_setting (source_project and folder_source gain a nullable rule_id
+  // with the next branch, which needs organise_rule restored before them, or that column linked last).
+  // Labels and rules (feat/labels-and-rules, migration 0010, stacked on it): label after the folder tables
+  // (`selfReferences: ['parentLabelId', 'mergedIntoLabelId']`); organise_rule after project, folder and label;
+  // label_assignment after label, source, source_revision, record and organise_rule.
+  // Passages and recognition (feat/passages-and-recognition, migrations 0011 and 0012, stacked on that): source_link
+  // (typed links between sources) after source and actor. Its derived tables stay out (NOT_BACKED_UP), and the v2
+  // restore must then rebuild them for every restored revision, as that branch's v1 restore does (indexStoredRevision).
+];
+
+/** The bulk of a revision row: its text. */
+function sourceRevisionBytes(): SQL {
+  return sql`octet_length(${sourceRevision.contentText})`;
+}
+
+/**
+ * Tables deliberately not in a backup, with the reason. A restore starts without them. Names that do not exist yet on
+ * this branch are listed so that the branches adding them need no change here.
+ */
+export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
+  // Operational (ADR-0017, #16): work in progress and run history, never workspace data.
+  job: 'operational: background jobs',
+  upload: 'operational: resumable uploads in progress',
+  upload_part: 'operational: parts of an upload',
+  ops_backup_run: 'operational: backup runner history',
+  idempotency_key: 'operational: stored replies of retried requests',
+  ai_preview: 'operational: a single-use preview that expires within minutes',
+  // Sign-in and access configuration (secrets and sessions): a restored install keeps its own.
+  owner_token: 'sign-in: owner tokens (only secret hashes, tied to this install)',
+  auth_user: 'sign-in: Better Auth users',
+  auth_session: 'sign-in: sessions',
+  auth_account: 'sign-in: password hashes and provider accounts',
+  auth_verification: 'sign-in: verification values',
+  identity_link: 'sign-in: AccessLobby identity links',
+  accesslobby_session: 'sign-in: AccessLobby sessions',
+  // A staging area (ADR-0015 §4): an export being read into items before anything is imported.
+  import_batch: 'staging area: import library batches',
+  import_item: 'staging area: import library items',
+  // Derived and rebuilt from the source texts (ADR-0015 §8).
+  source_passage: 'derived: rebuilt from source revisions',
+  source_identifier: 'derived: rebuilt from source revisions with their passages',
+  // Not workspace data.
+  instance_info: 'install metadata, not workspace data',
+  workspace: 'carried in the header line, not as rows',
+};
+
+export const backupTable = (name: string): BackupTable | undefined => BACKUP_TABLES.find(t => t.name === name);

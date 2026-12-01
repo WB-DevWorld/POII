@@ -3,9 +3,11 @@
 # create databases), Node and installed dependencies. Steps:
 #   1. fresh database poii_drill_<random>_src, migrated; API started on a random port
 #   2. the three public fixtures loaded through that API with a small decision history (confirm, reject, supersede)
-#   3. a backup taken with the backup runner (backup-cli) into a temporary local directory
+#   3. a backup taken with the backup runner (backup-cli) into a temporary local directory: a poii.backup v2 file
+#      (gzip-compressed lines) and latest.json
 #   4. another empty database poii_drill_<random>_dst, migrated; a second API started on a random port
-#   5. the document named by latest.json POSTed to /v1/restore; counts checked against the manifest (and counted
+#   5. the file named by latest.json checked on its own (size, SHA-256, every line against its trailer), sent through
+#      the resumable upload API and restored by the restore job; counts checked against the manifest (and counted
 #      again in the database); a known record resolves to its exact span; /health/ready reports ready
 #   6. both databases dropped, elapsed time printed. Any mismatch exits non-zero.
 set -euo pipefail

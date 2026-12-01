@@ -540,24 +540,3 @@ export async function createContextPackAction(_state: ActionState, fd: FormData)
   }
   redirect(`/export?run=${pack.exportRunId}`);
 }
-
-type RestoreResult = { restored: Record<string, number>; workspaceId: string };
-
-export async function restoreAction(_state: ActionState, fd: FormData): Promise<ActionState> {
-  try {
-    const upload = await readUpload(fd, 'backup');
-    if (!upload) throw new InputProblem('Choose a backup JSON file.');
-    let backup: unknown;
-    try {
-      backup = JSON.parse(upload.content);
-    } catch {
-      throw new InputProblem('That file is not valid JSON. Choose a file downloaded from "Download backup".');
-    }
-    if (!backup || typeof backup !== 'object' || Array.isArray(backup)) throw new InputProblem('That file is not a POII backup.');
-    const result = await apiJson<RestoreResult>('/v1/restore', { method: 'POST', body: { backup }, timeoutMs: API_LONG_TIMEOUT_MS });
-    const parts = Object.entries(result.restored).map(([key, n]) => `${n} ${key}`);
-    return { ok: true, message: `Restore finished into workspace ${result.workspaceId}: ${parts.join(', ')}.` };
-  } catch (error) {
-    return failure(error);
-  }
-}

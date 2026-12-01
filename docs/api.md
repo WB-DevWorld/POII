@@ -66,9 +66,12 @@ Mutating requests may send `Idempotency-Key: <opaque>`; a retry with the same ke
 | --- | --- | --- | --- |
 | POST | `/v1/exports/context-pack` | `ContextPackRequest` → `ContextPackResponse` | Markdown and JSON from one manifest. `destination: ai` excludes never-send-to-AI material; excluded and unavailable sources are listed with reasons. Stored as an `export_run`. |
 | GET | `/v1/exports` | → `ExportRunView[]` | |
-| GET | `/v1/exports/:id` | → `ContextPackResponse` or the backup JSON | |
-| POST | `/v1/backup` | → `poii.backup` v1 JSON | Requires authority. Complete workspace with identical ids; original bytes inlined base64. |
-| POST | `/v1/restore` | `RestoreRequest` → `RestoreResponse` | Requires authority. Only into an empty workspace (`409 workspace_not_empty`). Idempotent: restoring the same backup twice is a no-op. |
+| GET | `/v1/exports/:id` | → `ContextPackResponse` or the backup JSON | A v2 backup is a file: `409 backup_is_a_file`, download it from `/v1/backups/:id/download`. |
+| POST | `/v1/backups` | → `JobView` | 202. Requires authority (`confirm`). Starts the `backup.create` job, which writes a `poii.backup` v2 file (`docs/backup-format.md`) to the storage port at `backups/<id>.poii-backup.ndjson.gz` and records it as an `export_run` (`formatVersion` 2). Watch it at `/v1/jobs/:id`: `progress.message` says which kind of rows it is saving; `result` is a `BackupJobResult` (`backupId`, `fileName`, `byteLength`, `sha256` of the file, `contentSha256`, `counts`). Asking again while one waits or runs returns that job. |
+| GET | `/v1/backups` | → `BackupView[]` | Requires authority. The workspace's backups, v2 and v1, newest first (at most 100): file name, size and SHA-256 (v2), counts, and `available` (the file is kept in this install's storage). Backups written by the backup runner go to its target and are listed with their `destination`, not `available`. |
+| GET | `/v1/backups/:id/download` | → the file | Requires authority. Streamed: `application/gzip` for v2 (`application/json` for v1), `content-disposition: attachment`, `content-length`, `cache-control: private, no-store`. `404` when the file is not kept here. |
+| POST | `/v1/backup` | → `poii.backup` v1 JSON | Kept for compatibility. Requires authority. Complete workspace with identical ids, original bytes inlined base64, built in memory: use `POST /v1/backups` instead. |
+| POST | `/v1/restore` | `RestoreRequest` → `RestoreResponse` or `JobView` | Requires authority (`delete`). Only into an empty workspace (`409 workspace_not_empty`); ids kept; restoring the same backup twice changes nothing (`alreadyRestored: true`). `{ backup }`: a v1 document in the body, restored at once (200; bodies up to 100 MB). `{ uploadId }`: a completed resumable upload (below) of a backup file of any size, v2 or v1, restored by the `backup.restore` job (202, the job; `404` unknown upload, `409 upload_not_complete`). The job checks the whole file first (every line, every original's SHA-256, the trailer's counts and SHA-256) and writes nothing if anything is off; then it restores in one transaction and writes the originals back through the storage port. Its `result` is a `RestoreJobResult` (`restored` counts as before, `workspaceId`, `formatVersion`, `backupSha256`, `tables`). Refusals fail the job without a retry, with codes `truncated`, `hash_mismatch`, `count_mismatch`, `original_mismatch`, `damaged`, `not_a_backup`, `unsupported_version`, `unknown_table`, `unknown_column`, `too_large` (a v1 file over 512 MB), `workspace_not_empty`, `workspace_exists`. The empty workspace the job started in is replaced, so the job moves with it to the restored workspace and owner and stays visible at `/v1/jobs/:id`. |
 
 ## Health
 
@@ -85,7 +88,7 @@ Mutating requests may send `Idempotency-Key: <opaque>`; a retry with the same ke
 - `statedRole: owner` requires `statedByActorId` to be the workspace owner (it defaults to the owner when omitted). `statedRole: assistant` requires an `ai_assistant` actor, and an `ai_assistant` actor can only be cited with role `assistant`. Violations return `400 attribution_mismatch`. `statementMode: ai_extracted` from a human caller returns `400 ai_extracted_not_allowed`.
 - `timeConflicts` is one list per record; the web app tags each note with `effective:` or `observed:` to show the conflict next to the right time.
 - Codes beyond those in the tables: `validation_failed` (400, zod issues in `details`), `not_found` (404), `authority_required` and `forbidden` (403), `already_confirmed`, `record_rejected`, `cannot_supersede_rejected`, `confirmed_record_immutable`, `record_has_confirmed_successor`, `last_evidence`, `revision_content_exists`, `idempotency_mismatch`, `workspace_not_empty`, `conflict` (all 409), `invalid_backup` (400).
-- Changing `aiAllowed`, archiving, deleting, backing up and restoring require the `delete` capability (authority).
+- Changing `aiAllowed`, archiving, deleting and restoring require the `delete` capability (authority); backing up, listing and downloading backups need `confirm` (also authority only).
 
 <!-- #13 AI -->
 ## AI-assisted extraction (M2, optional)
@@ -105,7 +108,7 @@ ADR-0007. Off unless `POII_AI_ENABLED=true` **and** a provider key is set (`ANTH
 - Caps: `POII_AI_MONTHLY_CAP_USD_ANTHROPIC`, `POII_AI_MONTHLY_CAP_USD_OPENAI` (default USD 20 for Anthropic, USD 30 for OpenAI; the OpenAI cap was raised from 20 to 30 by the owner on 2026-11-27), per provider per calendar month in UTC, across the instance. A reservation that is never settled (process killed mid-call) keeps counting.
 - Capability: executing spends provider budget. `ai_execute` is a capability in `authorization.ts`: a person with authority holds it; agent tokens (any scope) do not (`403 authority_required`), so a token may preview but never execute.
 - `POST /v1/ai/preview` is never stored as an Idempotency-Key replay (its reply carries source text); `POST /v1/ai/execute` is.
-- Known limits: `ai_usage` and `ai_preview` are outside backup and restore (a restored install starts the month's ledger from zero); expired and unused previews are not pruned yet; a reservation left by a process killed mid-call keeps counting until the month ends.
+- Known limits: `ai_preview` is outside backup and restore; `ai_usage` is in v2 backups (a v2 restore keeps the month's ledger; a v1 restore starts it from zero); expired and unused previews are not pruned yet; a reservation left by a process killed mid-call keeps counting until the month ends.
 - Error codes: `ai_disabled` (503), `ai_not_allowed`, `cap_reached`, `preview_expired`, `preview_used`, `preview_stale`, `provider_unavailable` (409), `invalid_span`, `span_too_large`, `too_many_records` (400).
 <!-- end #13 AI -->
 <!-- #14 auth and tokens -->
