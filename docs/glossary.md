@@ -28,6 +28,8 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | Project, folder | project, folder (`parentFolderId`) | A way to find sources in Files and folders. Projects sit at the top; folders nest inside a project. |
 | File it in, take out | filing (`POST /v1/filing`, `POST /v1/filing/remove`) | Put a source in a project or folder, or take it out. The source and its records never change. |
 | Home project | `isHome` | The one project a source mainly belongs to, among the projects it is filed in. |
+| Already in POII | recognition (`GET /v1/sources/:id/recognition`) | What POII already holds of a text: the same bytes, the same text, shared paragraphs and messages, or the same source by link, DOI, ISBN, or title and author. Recognition only links; it never merges, changes or deletes anything. |
+| Link between sources | link (`POST /v1/links`, `kind`) | How two sources relate: same as, replaces, supports, contradicts, mentions, comes from. A link never changes either source. |
 
 ## Codes and their labels
 
@@ -259,3 +261,49 @@ API field: `openingScreen` (`GET /v1/me/settings`)
 | Start | `start` | Opens on Start: bring something in, continue reading, see what is decided. |
 | Files and folders | `files` | Opens on Files and folders: projects, folders and saved views. |
 | Ask POII | `ask` | Opens on Ask POII, the chat. Not built yet; until it is, POII opens on Start. |
+
+### Links between sources
+
+API field: `kind` (`LinkView`, `POST /v1/links`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Same as | `same_as` | Both are the same source, for example one chat saved twice. It has no direction. |
+| Replaces | `replaces` | One source takes over from the other, such as a newer version of a document. |
+| Supports | `supports` | One source backs up what the other says. |
+| Contradicts | `contradicts` | One source says something that goes against the other. |
+| Mentions | `mentions` | One source refers to the other. |
+| Comes from | `comes_from` | One source was taken or made from the other, such as a summary of a chat. |
+
+On a source's page, a link reads from that source's point of view (`linkKindPhrases` in `labels.ts`):
+
+| Code | This source is the from-source | This source is the to-source |
+| --- | --- | --- |
+| `same_as` | Same as X | Same as X |
+| `replaces` | This replaces X | X replaces this |
+| `supports` | This supports X | X supports this |
+| `contradicts` | This contradicts X | X contradicts this |
+| `mentions` | This mentions X | X mentions this |
+| `comes_from` | This comes from X | X comes from this |
+
+### Who made a link
+
+API field: `madeBy` (`LinkView`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Linked by a person | `person` | A person with authority linked the two sources. The link counts at once. |
+| Suggested by an agent | `agent` | A program or AI agent with a token suggested it. It waits for a person with authority. |
+| Suggested by POII | `recognition` | When a source arrived, POII found the same text, or the same link, DOI, ISBN, or title and author, and suggested it. |
+| Suggested by AI | `ai` | An AI suggested it. It waits for a person with authority to confirm or reject it. |
+
+### What identifies a source
+
+API field: `kind` (`RecognitionView.identifiers`, `sameSource[].identifiers`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Link | `url` | The web address it came from, cleaned: without http, www., tracking parameters and the like. |
+| DOI | `doi` | A Digital Object Identifier, the number papers and reports are cited by. |
+| ISBN | `isbn` | A book number, always written as ISBN-13. |
+| Title and author | `title_author` | The title together with the author, when its origin names an author. |
