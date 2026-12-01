@@ -118,13 +118,15 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   ]);
   const canConfirm = me.ok && me.data.capabilities.canConfirm;
   const canPropose = me.ok && me.data.capabilities.canPropose;
-  // Fields that bring an action taken here back to this place (app/actions.ts readingReturn).
+  // Fields that bring an action taken here back to this place (app/actions.ts readingReturn). Acting on a mark
+  // keeps the filter in use; saving a new mark does not, so the new mark never opens quiet under another kind.
   const back = (mark?: string) => (
     <>
       <input type="hidden" name="readSource" value={view.source.id} />
       {view.revision.isCurrent ? null : <input type="hidden" name="readRevision" value={view.revision.id} />}
       {mark ? <input type="hidden" name="readMark" value={mark} /> : null}
       {reviewBatch ? <input type="hidden" name="readReview" value={reviewBatch} /> : null}
+      {mark && show ? <input type="hidden" name="readShow" value={show} /> : null}
     </>
   );
   // The assistant that wrote a conversation's assistant messages, as the importer or the hook recorded it.
