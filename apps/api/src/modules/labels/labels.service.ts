@@ -65,11 +65,19 @@ export class LabelsService {
     return row;
   }
 
+  /**
+   * A name is taken by a label of the same kind that is not archived, merged ones included: a merged label keeps its
+   * name (it is a synonym of the label it went into, which `details.labelId` names). So two labels that are not
+   * archived never share a name, and a restore, which links merges last, never meets two at once.
+   */
   private async assertNameFree(exec: Exec, ctx: RequestContext, kind: LabelRow['kind'], name: string, except?: string) {
-    const clash = (await exec.select({ id: label.id }).from(label).where(and(
-      eq(label.workspaceId, ctx.workspace.id), eq(label.kind, kind), isNull(label.mergedIntoLabelId), isNull(label.archivedAt),
+    const clash = (await exec.select({ id: label.id, into: label.mergedIntoLabelId }).from(label).where(and(
+      eq(label.workspaceId, ctx.workspace.id), eq(label.kind, kind), isNull(label.archivedAt),
       sql`lower(${label.name}) = lower(${name})`, except ? sql`${label.id} <> ${except}` : undefined,
     )))[0];
+    if (clash?.into) {
+      throw conflict('label_name_taken', `“${name}” was merged into another ${kind}; use that one`, { labelId: clash.into, mergedLabelId: clash.id });
+    }
     if (clash) throw conflict('label_name_taken', `A ${kind} named “${name}” already exists`, { labelId: clash.id });
   }
 

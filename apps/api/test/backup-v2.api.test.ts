@@ -100,6 +100,25 @@ describe('poii.backup v2: backup and restore as jobs (integration, fresh databas
       { sourceIds: [chain.id], projectId: other.id, home: true },
     ]) assert.equal((await c1.post('/v1/filing', body)).status, 200);
     assert.equal((await c1.patch('/v1/me/settings', { openingScreen: 'files' })).status, 200);
+    // Labels and rules (ADR-0015 §6): a topic tree, a tag merged into another (both links restored last), a mention,
+    // a rule that files and labels a source (its filing points at the rule), and labels on a source, a passage and a
+    // record.
+    const infra = await made('/v1/labels', { kind: 'topic', name: 'Infrastructure', synonyms: ['infra'] });
+    const queues = await made('/v1/labels', { kind: 'topic', name: 'Queues', parentLabelId: infra.id });
+    const pg = await made('/v1/labels', { kind: 'tag', name: 'postgres' });
+    const pgsql = await made('/v1/labels', { kind: 'tag', name: 'PostgreSQL' });
+    assert.equal((await c1.post(`/v1/labels/${pg.id}/merge`, { into: pgsql.id })).status, 200);
+    await made('/v1/labels', { kind: 'mention', name: 'Lanternfish', mentionType: 'app' });
+    const rule = await c1.post('/v1/rules', {
+      name: 'Rate limits go to Harbour', condition: { titleContains: 'intent' }, action: { projectId: harbour.id, labelId: queues.id },
+    });
+    assert.equal(rule.status, 201, JSON.stringify(rule.body));
+    assert.equal(rule.body.filed, 1, 'the rule filed a source');
+    for (const target of [
+      { sourceId: price.id },
+      { sourceId: chain.id, revisionId: chain.currentRevision.id, ...span(texts.chain, 'You should adopt RabbitMQ for Lanternfish.') },
+      { recordId: bull.id },
+    ]) assert.equal((await c1.post('/v1/assignments', { labelId: pgsql.id, target })).status, 201);
     // A v1 backup made earlier is an export run too.
     assert.equal((await c1.post('/v1/backup', {})).status, 200);
 

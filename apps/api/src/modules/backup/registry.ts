@@ -6,8 +6,8 @@
 import { eq, getTableColumns, inArray, sql, type SQL } from 'drizzle-orm';
 import { getTableConfig, type PgColumn, type PgTable } from 'drizzle-orm/pg-core';
 import {
-  actor, aiUsage, approval, auditEvent, exportRun, folder, folderSource, personSetting, project, record, recordEvidence, recordVersion, source,
-  sourceArrival, sourceProject, sourceRevision, sourceTombstone,
+  actor, aiUsage, approval, auditEvent, exportRun, folder, folderSource, label, labelAssignment, organiseRule, personSetting, project, record,
+  recordEvidence, recordVersion, source, sourceArrival, sourceProject, sourceRevision, sourceTombstone,
 } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
 
@@ -89,6 +89,14 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     name: 'folder', table: folder, label: 'folders', scope: ofWorkspace(folder.workspaceId), v1Key: null, hasWorkspaceId: true,
     selfReferences: ['parentFolderId'],
   },
+  // Labels and rules (ADR-0015 §6, migration 0010). A rule's condition and action are JSON (no foreign keys), and the
+  // filings below point at the rule that made them, so rules come first. Labels link to their broader topic and to the
+  // label they were merged into once every label exists.
+  { name: 'organise_rule', table: organiseRule, label: 'organising rules', scope: ofWorkspace(organiseRule.workspaceId), v1Key: null, hasWorkspaceId: true },
+  {
+    name: 'label', table: label, label: 'topics, tags and mentions', scope: ofWorkspace(label.workspaceId), v1Key: null, hasWorkspaceId: true,
+    selfReferences: ['parentLabelId', 'mergedIntoLabelId'],
+  },
   {
     name: 'source_project', table: sourceProject, label: 'sources filed in projects', scope: ofWorkspace(sourceProject.workspaceId), v1Key: null,
     hasWorkspaceId: true, keyColumns: ['sourceId', 'projectId'],
@@ -101,11 +109,11 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     name: 'person_setting', table: personSetting, label: 'personal settings', scope: ofWorkspace(personSetting.workspaceId), v1Key: null,
     hasWorkspaceId: true, keyColumns: ['workspaceId', 'actorId', 'key'],
   },
+  {
+    name: 'label_assignment', table: labelAssignment, label: 'labels on sources, passages and records',
+    scope: ofWorkspace(labelAssignment.workspaceId), v1Key: null, hasWorkspaceId: true,
+  },
   // Not on main yet; test/backup-registry.test.ts fails until each is classed here when its branch lands.
-  // Labels and rules (feat/labels-and-rules, migration 0010): organise_rule (its condition and action are JSON, no
-  // foreign keys) before source_project and folder_source, whose new rule_id points at it; label
-  // (`selfReferences: ['parentLabelId', 'mergedIntoLabelId']`); label_assignment after label, source, source_revision,
-  // record and organise_rule.
   // Passages and recognition (feat/passages-and-recognition, migrations 0011 and 0012, stacked on that): source_link
   // (typed links between sources) after source and actor. Its derived tables stay out (NOT_BACKED_UP), and the v2
   // restore must then rebuild them for every restored revision, as that branch's v1 restore does (indexStoredRevision).
