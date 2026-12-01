@@ -95,7 +95,7 @@ export class SourcesService {
         });
         // ADR-0015 §8: searchable and recognisable from the moment it exists.
         await writePassages(tx, {
-          id: revisionId, sourceId, workspaceId: ctx.workspace.id, contentText: input.content, origin, createdByActorId: ctx.actor.id,
+          id: revisionId, sourceId, workspaceId: ctx.workspace.id, contentText: input.content, origin, title: input.title, createdByActorId: ctx.actor.id,
         });
         const arrivalId = (await tx.insert(sourceArrival).values(arrival(sourceId, revisionId, 'created', false))
           .returning({ id: sourceArrival.id }))[0]!.id;
@@ -381,7 +381,7 @@ export class SourcesService {
           createdByActorId: ctx.actor.id, normalisedSha256: normalisedSha256(input.content),
         }).returning(revisionMetaColumns))[0]!;
         await writePassages(tx, {
-          id: revisionId, sourceId: id, workspaceId: ctx.workspace.id, contentText: input.content, origin: src.origin,
+          id: revisionId, sourceId: id, workspaceId: ctx.workspace.id, contentText: input.content, origin: src.origin, title: src.title,
           createdByActorId: ctx.actor.id,
         });
         await recordArrival(inserted.id, 'revision_added');

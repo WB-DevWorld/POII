@@ -367,7 +367,7 @@ export class BackupService {
         if (!parent) throw badRequest('invalid_backup', `Revision ${r.id} belongs to no source in the backup`);
         await indexStoredRevision(tx, {
           id: r.id, sourceId: r.sourceId, workspaceId: parent.workspaceId, contentText: r.contentText, origin: parent.origin,
-          createdByActorId: r.createdByActorId,
+          title: parent.title, createdByActorId: r.createdByActorId,
         });
       }
       for (const part of chunk(rows.tombstones, 500)) await tx.insert(sourceTombstone).values(part.map(r => withDates(r, ['deletedAt'])));

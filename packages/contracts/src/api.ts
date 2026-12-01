@@ -377,7 +377,7 @@ export const ReadingView = z.object({
 });
 export type ReadingView = z.infer<typeof ReadingView>;
 
-// ----- recognition (ADR-0015 §6, levels 1, 2 and 4) -------------------------------------------
+// ----- recognition (ADR-0015 §6, levels 1, 2, 4, 5 and 7) -------------------------------------
 // Recognition only links: it never merges, deletes or changes anything, and it stays inside one workspace.
 
 export const RecognitionQuery = z.object({ revisionId: Id.optional() });
@@ -400,6 +400,18 @@ export const RecognitionOverlapSource = z.object({
   sharedPassageCount: z.number().int().positive(),
 });
 export type RecognitionOverlapSource = z.infer<typeof RecognitionOverlapSource>;
+
+export const IdentifierKind = z.enum(['url', 'doi', 'isbn', 'title_author']);
+export type IdentifierKind = z.infer<typeof IdentifierKind>;
+export const SourceIdentifier = z.object({ kind: IdentifierKind, value: z.string() });
+/** Another source identified the same way (level 5): the same cleaned link, DOI, ISBN, or title and author. */
+export const RecognitionSameSource = z.object({
+  sourceId: Id,
+  title: z.string(),
+  /** What they share. */
+  identifiers: z.array(SourceIdentifier),
+});
+export type RecognitionSameSource = z.infer<typeof RecognitionSameSource>;
 
 export const RecognitionView = z.object({
   sourceId: Id,
@@ -434,6 +446,10 @@ export const RecognitionView = z.object({
     /** Those sources, most shared passages first, at most RECOGNITION_MAX_SOURCES. */
     sources: z.array(RecognitionOverlapSource),
   }),
+  /** Level 5: what identifies this revision (from its origin, and for a document from the start of its text). */
+  identifiers: z.array(SourceIdentifier),
+  /** Level 5: other sources identified the same way, at most RECOGNITION_MAX_SOURCES. */
+  sameSource: z.array(RecognitionSameSource),
 });
 export type RecognitionView = z.infer<typeof RecognitionView>;
 export const RECOGNITION_MAX_SOURCES = 100;
@@ -1575,3 +1591,36 @@ export const RuleRunResponse = z.object({ rule: RuleView, matched: z.number().in
 export type RuleRunResponse = z.infer<typeof RuleRunResponse>;
 export const RuleUndoResponse = z.object({ rule: RuleView, removed: z.object({ projects: z.number().int(), folders: z.number().int(), labels: z.number().int() }) });
 export type RuleUndoResponse = z.infer<typeof RuleUndoResponse>;
+
+// ----- typed links between sources (ADR-0015 §6, recognition level 7) ----------------------------
+// A person with authority links (confirmed); an owner token or recognition suggests. Only a person with authority
+// confirms or rejects; a rejected suggestion does not come back. Links never merge, change or delete a source.
+
+export const LinkKind = z.enum(['same_as', 'replaces', 'supports', 'contradicts', 'mentions', 'comes_from']);
+export type LinkKind = z.infer<typeof LinkKind>;
+export const LinkMadeBy = z.enum(['person', 'agent', 'recognition', 'ai']);
+export type LinkMadeBy = z.infer<typeof LinkMadeBy>;
+export const LinkView = z.object({
+  id: Id,
+  kind: LinkKind,
+  fromSource: z.object({ id: Id, title: z.string() }),
+  toSource: z.object({ id: Id, title: z.string() }),
+  madeBy: LinkMadeBy,
+  madeByActorId: Id,
+  state: z.enum(['suggested', 'confirmed', 'rejected']),
+  /** Why recognition suggested it: `{ level, identifiers? }`. */
+  basis: z.record(z.string(), z.unknown()),
+  note: z.string(),
+  createdAt: IsoTime,
+  decidedAt: IsoTime.nullable(),
+});
+export type LinkView = z.infer<typeof LinkView>;
+/** `same_as` has no direction; every other kind reads "from … to …" (the from-source replaces, supports … the to-source). */
+export const CreateLinkRequest = z.object({
+  fromSourceId: Id,
+  toSourceId: Id,
+  kind: LinkKind,
+  note: z.string().max(2000).default(''),
+}).refine(l => l.fromSourceId !== l.toSourceId, { message: 'A source does not link to itself', path: ['toSourceId'] });
+export const DecideLinkRequest = z.object({ state: z.enum(['confirmed', 'rejected']) });
+export const ListLinksQuery = z.object({ state: z.enum(['suggested', 'confirmed', 'rejected']).optional() });

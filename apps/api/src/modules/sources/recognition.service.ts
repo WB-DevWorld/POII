@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { RECOGNITION_MAX_SOURCES, type RecognitionMatch, type RecognitionQuery, type RecognitionView } from '@poii/contracts';
-import { and, eq, sql } from 'drizzle-orm';
+import {
+  RECOGNITION_MAX_SOURCES, type IdentifierKind, type RecognitionMatch, type RecognitionQuery, type RecognitionSameSource, type RecognitionView,
+} from '@poii/contracts';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { assertSourceReadableByAi } from '../../ai/disclosure.js';
 import { notFound } from '../../common/errors.js';
@@ -8,7 +10,8 @@ import type { RequestContext } from '../../common/request-context.js';
 import { DB } from '../../common/tokens.js';
 import { requireCapability } from '../../authorization/authorization.js';
 import type { Db } from '../../db/client.js';
-import { sourceRevision } from '../../db/schema/index.js';
+import { sourceIdentifier, sourceRevision } from '../../db/schema/index.js';
+import type { Exec } from '../../db/types.js';
 import { COMPARED_PASSAGE_KINDS, MIN_COMPARED_PASSAGE_CHARS } from '../../domain/passages.js';
 import { findSource, revisionsOf } from './sources.repository.js';
 
@@ -21,7 +24,7 @@ const toMatch = (row: MatchRow): RecognitionMatch => ({
 
 /**
  * ADR-0015 §6: what POII already holds of one revision. Level 1 (same bytes), level 2 (same text after
- * normalisation) and level 4 (shared passages). Read only: recognition links, it never merges, deletes or changes
+ * normalisation), level 4 (shared passages) and level 5 (the same source: link, DOI, ISBN, title and author). Read only: recognition links, it never merges, deletes or changes
  * anything. Every query is scoped to the request's workspace (ADR-0016 §1).
  * `ai` (#18, X-POII-AI-Context): a never-send source is refused (409 ai_not_allowed), and never-send sources are left
  * out of every match and of the share, uncounted: the revision's text can be chosen by the caller (a pasted source),
@@ -85,6 +88,8 @@ export class RecognitionService {
       .sort((a, b) => b.sharedPassageCount - a.sharedPassageCount || a.sourceId.localeCompare(b.sourceId));
     const compared = Number(counts.compared);
     const sharedCount = Number(total.shared);
+    const identifiers = await this.identifiersOf(exec, meta.id);
+    const sameSource = await this.sameSource(exec, ws, id, meta.id, ai);
 
     return {
       sourceId: id,
@@ -105,6 +110,52 @@ export class RecognitionService {
         sourceCount: bySource.length,
         sources: bySource.slice(0, RECOGNITION_MAX_SOURCES),
       },
+      identifiers,
+      sameSource: sameSource.slice(0, RECOGNITION_MAX_SOURCES),
     };
+  }
+
+  private async identifiersOf(exec: Exec, revisionId: string) {
+    return exec.select({ kind: sourceIdentifier.kind, value: sourceIdentifier.value }).from(sourceIdentifier)
+      .where(eq(sourceIdentifier.revisionId, revisionId)).orderBy(asc(sourceIdentifier.kind), asc(sourceIdentifier.value));
+  }
+
+  /** Level 5: other sources with an identifier of this revision (in any of their revisions), most shared first. */
+  private async sameSource(exec: Exec, ws: string, sourceId: string, revisionId: string, ai: boolean): Promise<RecognitionSameSource[]> {
+    const rows = (await exec.execute<{ source_id: string; title: string; kind: IdentifierKind; value: string }>(sql`
+      SELECT DISTINCT i.source_id, s.title, i.kind::text AS kind, i.value
+      FROM source_identifier i JOIN source s ON s.id = i.source_id
+      WHERE i.workspace_id = ${ws} AND i.source_id <> ${sourceId} ${ai ? sql`AND s.ai_allowed` : sql``}
+        AND (i.kind, i.value) IN (SELECT kind, value FROM source_identifier WHERE revision_id = ${revisionId})
+      ORDER BY i.source_id, kind, value`)).rows;
+    const by = new Map<string, RecognitionSameSource>();
+    for (const r of rows) {
+      const entry = by.get(r.source_id) ?? { sourceId: r.source_id, title: r.title, identifiers: [] };
+      entry.identifiers.push({ kind: r.kind, value: r.value });
+      by.set(r.source_id, entry);
+    }
+    return [...by.values()].sort((a, b) => b.identifiers.length - a.identifiers.length || a.sourceId.localeCompare(b.sourceId));
+  }
+
+  /**
+   * For recognition's suggestions on arrival: other sources with the same normalised text (level 2) or identified the
+   * same way (level 5) as the source's current revision.
+   */
+  async sameAs(exec: Exec, ws: string, sourceId: string): Promise<Array<{ sourceId: string; level: 2 | 5; identifiers?: Array<{ kind: IdentifierKind; value: string }> }>> {
+    const current = (await exec.select({ id: sourceRevision.id, normalised: sourceRevision.normalisedSha256 }).from(sourceRevision)
+      .where(eq(sourceRevision.sourceId, sourceId)).orderBy(desc(sourceRevision.revisionNo)).limit(1))[0];
+    if (!current) return [];
+    const out: Array<{ sourceId: string; level: 2 | 5; identifiers?: Array<{ kind: IdentifierKind; value: string }> }> = [];
+    if (current.normalised) {
+      const same = (await exec.execute<{ source_id: string }>(sql`
+        SELECT DISTINCT r.source_id FROM source_revision r JOIN source s ON s.id = r.source_id
+        WHERE s.workspace_id = ${ws} AND r.source_id <> ${sourceId} AND r.normalised_sha256 = ${current.normalised}
+        ORDER BY r.source_id LIMIT ${RECOGNITION_MAX_SOURCES}`)).rows;
+      for (const r of same) out.push({ sourceId: r.source_id, level: 2 });
+    }
+    for (const m of (await this.sameSource(exec, ws, sourceId, current.id, false)).slice(0, RECOGNITION_MAX_SOURCES)) {
+      if (!out.some(o => o.sourceId === m.sourceId)) out.push({ sourceId: m.sourceId, level: 5, identifiers: m.identifiers });
+    }
+    return out;
   }
 }
