@@ -49,6 +49,9 @@ export function markStateOf(record: Pick<RecordSummary, 'reviewState' | 'superse
   return record.reviewState;
 }
 
+/** Most a quoted passage can hold (the locator's excerpt limit). Shared by the server page and the selection bar. */
+export const MAX_PASSAGE = 4000;
+
 /** Blocks per page of a long conversation or document. Each page is rendered on its own (ADR-0015 §3 and §7). */
 export const BLOCKS_PER_PAGE = 120;
 

@@ -120,3 +120,102 @@ test('an imported conversation reads as messages, and on a phone a mark opens as
   const box = await card.boundingBox();
   expect(box && Math.round(box.y + box.height), 'the sheet sits on the bottom edge of the screen').toBeGreaterThanOrEqual(843);
 });
+
+test('acting from a mark: confirm, reject and set the stage, each returning to the same mark with what changed', async ({ page, request }) => {
+  const content = `Act probe ${runId}\nWe will archive logs after 90 days. Retention reviews happen yearly. Old exports are deleted.\n`;
+  const source = await post(request, '/v1/sources', { title: `Act ${runId}`, kind: 'paste', content });
+  const archive = await record(request, source.id, content, 'We will archive logs after 90 days.', 'decision');
+  const yearly = await record(request, source.id, content, 'Retention reviews happen yearly.', 'requirement');
+  const exportsDeleted = await record(request, source.id, content, 'Old exports are deleted.', 'fact');
+
+  await page.goto(`/sources/${source.id}/read?mark=${archive.evidence[0].id}`);
+  const card = page.getByTestId('mark-card');
+  await card.getByTestId('mark-confirm').getByLabel('Note (optional)').fill('Agreed in the review.');
+  await card.getByTestId('mark-confirm').getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`mark=${archive.evidence[0].id}.*notice=confirmed`));
+  await expect(page.getByText('Confirmed. Your name and the time were recorded with it.')).toBeVisible();
+  await expect(page.getByTestId('mark-card').getByTestId('mark-state')).toHaveText('Confirmed');
+  await expect(page.getByTestId('mark-card').getByTestId('mark-confirmed-by')).not.toHaveText('Not confirmed yet');
+
+  // Mark as done.
+  await page.getByTestId('mark-card').getByTestId('mark-stage').getByRole('button', { name: 'Mark as done' }).click();
+  await expect(page).toHaveURL(/notice=status/);
+  await expect(page.getByTestId('mark-card').getByTestId('mark-stage').locator('[data-code="implemented"]')).toHaveText('Implemented');
+
+  // Reject another, with a reason.
+  await page.goto(`/sources/${source.id}/read?mark=${yearly.evidence[0].id}`);
+  await page.getByTestId('mark-card').locator('summary', { hasText: 'Reject' }).click();
+  await page.getByTestId('mark-reject').getByLabel('Why it is rejected').fill('Not what we agreed.');
+  await page.getByTestId('mark-reject').getByRole('button', { name: 'Reject' }).click();
+  await expect(page).toHaveURL(/notice=rejected/);
+  await expect(page.getByTestId('mark-card').getByTestId('mark-state')).toHaveText('Rejected');
+  await expect(page.getByTestId('mark-card').getByTestId('mark-actions')).toHaveCount(0);
+  expect(exportsDeleted.id).toBeTruthy();
+});
+
+test('replacing an earlier decision from the reading view: find it, pick it, say why; it stops being current', async ({ page, request }) => {
+  const oldText = `Old plan ${runId}\nDeploys happen on Tuesdays.\n`;
+  const oldSource = await post(request, '/v1/sources', { title: `Old plan ${runId}`, kind: 'paste', content: oldText });
+  const earlier = await record(request, oldSource.id, oldText, 'Deploys happen on Tuesdays.', 'decision');
+  await post(request, `/v1/records/${earlier.id}/confirm`, {}, 200);
+
+  const content = `Meeting ${runId}\nFrom now on deploys happen on Thursdays.\n`;
+  const source = await post(request, '/v1/sources', { title: `Meeting ${runId}`, kind: 'paste', content });
+  const later = await record(request, source.id, content, 'From now on deploys happen on Thursdays.', 'decision');
+
+  await page.goto(`/sources/${source.id}/read?mark=${later.evidence[0].id}`);
+  await page.getByTestId('mark-replace').getByText('Confirm as replacing an earlier decision').click();
+  await page.getByLabel('Find the earlier decision').fill(`Tuesdays (${runId})`);
+  await page.getByRole('button', { name: 'Find' }).click();
+  const form = page.getByTestId('mark-replace-form');
+  await form.getByRole('radio', { name: `Deploys happen on Tuesdays. (${runId})` }).check();
+  await form.getByLabel('Why it replaces it').fill('The team moved deploys.');
+  await form.getByRole('button', { name: 'Confirm and replace' }).click();
+  await expect(page).toHaveURL(/notice=confirmed-replacing/);
+  await expect(page.getByTestId('mark-card').getByTestId('mark-state')).toHaveText('Confirmed');
+
+  const current = await (await request.get(`${api}/v1/decisions/current`)).json();
+  const ids = current.map((d: { record: { id: string } }) => d.record.id);
+  expect(ids).toContain(later.id);
+  expect(ids).not.toContain(earlier.id);
+});
+
+test('marking from selected text saves a suggestion quoting exactly that passage, and shows it in place', async ({ page, request }) => {
+  const content = `Select probe ${runId}\nThe cache is cleared every night. Nobody reads the old reports any more.\n`;
+  const source = await post(request, '/v1/sources', { title: `Select ${runId}`, kind: 'paste', content });
+  await page.goto(`/sources/${source.id}/read`);
+  const needle = 'The cache is cleared every night.';
+  await page.locator('#reading-text').evaluate((root, text) => {
+    for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-o]'))) {
+      const node = el.firstChild;
+      const at = (node?.textContent ?? '').indexOf(text);
+      if (node && at >= 0) {
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + text.length);
+        const selection = window.getSelection()!;
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return;
+      }
+    }
+    throw new Error(`not found: ${text}`);
+  }, needle);
+  const bar = page.getByTestId('select-to-mark');
+  await expect(bar).toBeVisible();
+  await bar.getByRole('link', { name: 'Decision' }).click();
+  const form = page.getByTestId('new-mark');
+  await expect(form.locator('blockquote')).toHaveText(needle);
+  await expect(form.getByLabel('Short title')).toHaveValue(needle);
+  await form.getByLabel('Who said it').selectOption('owner');
+  await form.getByRole('button', { name: 'Save for review' }).click();
+  await expect(page).toHaveURL(/notice=marked/);
+  const card = page.getByTestId('mark-card');
+  await expect(card.getByTestId('mark-state')).toHaveText('Awaiting review');
+  await expect(card.locator('blockquote')).toHaveText(needle);
+
+  const reading = await (await request.get(`${api}/v1/sources/${source.id}/reading`)).json();
+  expect(reading.marks).toHaveLength(1);
+  expect(content.slice(reading.marks[0].startChar, reading.marks[0].endChar)).toBe(needle);
+  expect(reading.marks[0].record.statedRole).toBe('owner');
+});

@@ -380,6 +380,60 @@
   }
 }
 
+/* Acting from a mark: confirm, replace an earlier decision, reject, change the stage. */
+.actions {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.actions form,
+.more form {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.more summary {
+  cursor: pointer;
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+}
+
+.find {
+  margin-bottom: 0.5rem;
+}
+
+.choice {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  min-height: 2.75rem;
+  padding: 0.25rem 0;
+  overflow-wrap: anywhere;
+}
+
+.stage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.5rem 0;
+}
+
+.stageLabel {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.cardHint {
+  display: block;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
 /* Last, so it wins over the card's own rules above. */
 /* Phones, tablets and narrow windows: the rail comes first as a folded list, and an open mark is a sheet at the bottom. */
 @media (max-width: 74.99rem) {
