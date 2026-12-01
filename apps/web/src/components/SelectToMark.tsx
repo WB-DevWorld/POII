@@ -49,6 +49,8 @@ export function SelectToMark({ containerId, base, kinds }: { containerId: string
       setSpan(spanOfRange(root, range));
     };
     document.addEventListener('selectionchange', update);
+    // A passage selected while the page was still loading (before this listener existed) counts too.
+    update();
     return () => document.removeEventListener('selectionchange', update);
   }, [containerId]);
 

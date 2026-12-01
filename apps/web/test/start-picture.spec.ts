@@ -45,6 +45,10 @@ test('first use on an empty install: try the sample, confirm its decision, mark 
   // Mark the open question by selecting it.
   const question = 'Open question: who checks that the backup actually worked?';
   await page.getByTestId('mark-close').click();
+  // The page streams in after its loading skeleton; a selection made before that would be dropped.
+  await expect(page).not.toHaveURL(/mark=/);
+  await expect(page.getByTestId('loading')).toHaveCount(0);
+  await expect(page.getByTestId('reader')).toBeVisible();
   await page.locator('#reading-text').evaluate((root, text) => {
     for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-o]'))) {
       const node = el.firstChild;
@@ -72,7 +76,7 @@ test('first use on an empty install: try the sample, confirm its decision, mark 
   await expect(page.getByTestId('start-waiting')).toContainText('1 suggestion waits for review');
 
   // The current picture: decided now, still open, waiting; and the way back to where it was said.
-  await page.getByRole('link', { name: 'The current picture' }).click();
+  await page.getByTestId('start-decided').getByRole('link', { name: 'The current picture' }).click();
   await expect(page).toHaveURL(/\/picture$/);
   await expect(page.getByTestId('picture-decided')).toContainText('Run the nightly backup at 02:30 UTC');
   await expect(page.getByTestId('picture-open')).toContainText(question);

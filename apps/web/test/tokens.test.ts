@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { accountNav, moreNav, primaryNav } from '../src/lib/navigation';
+
+// The design tokens in globals.css (ADR-0015 §7, WCAG 2.2 AA): every text colour reaches 4.5:1 on the surfaces it
+// is used on, every line that carries meaning (record kinds and states, form-control borders, the focus ring)
+// reaches 3:1, in the light and the dark theme. And the page frame stays free of anything that would trap a
+// fixed sheet inside it.
+const css = readFileSync(join(__dirname, '..', 'src', 'app', 'globals.css'), 'utf8');
+
+function block(source: string, start: number): string {
+  const open = source.indexOf('{', start);
+  let depth = 0;
+  for (let i = open; i < source.length; i++) {
+    if (source[i] === '{') depth++;
+    if (source[i] === '}' && --depth === 0) return source.slice(open + 1, i);
+  }
+  throw new Error('unbalanced braces');
+}
+
+function tokens(body: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of body.matchAll(/(--[a-z0-9-]+)\s*:\s*(#[0-9a-f]{6})\s*;/gi)) out[m[1]!] = m[2]!.toLowerCase();
+  return out;
+}
+
+const light = tokens(block(css, css.indexOf(':root {')));
+const darkMedia = css.indexOf('@media (prefers-color-scheme: dark)');
+const dark = { ...light, ...tokens(block(block(css, darkMedia), 0)) };
+
+function luminance(hex: string): number {
+  const channel = (i: number) => {
+    const c = parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2);
+}
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+const KINDS = ['decision', 'requirement', 'fact', 'question'];
+const STATES = ['suggested', 'confirmed', 'replaced', 'rejected'];
+const SURFACES = ['--bg', '--surface'];
+
+for (const [theme, t] of [['light', light], ['dark', dark]] as const) {
+  const check = (fg: string, bg: string, min: number) => {
+    assert.ok(t[fg] && t[bg], `${theme}: ${fg} and ${bg} are defined as hex colours`);
+    const ratio = contrast(t[fg]!, t[bg]!);
+    assert.ok(ratio >= min, `${theme}: ${fg} ${t[fg]} on ${bg} ${t[bg]} is ${ratio.toFixed(2)}:1, needs ${min}:1`);
+  };
+
+  test(`${theme} theme: text colours reach 4.5:1 on every surface`, () => {
+    for (const fg of ['--fg', '--fg-2', '--muted', '--accent', '--warn', '--ok', '--danger']) {
+      for (const bg of [...SURFACES, '--surface-2']) check(fg, bg, 4.5);
+    }
+    check('--on-action', '--action', 4.5);
+    check('--on-danger', '--danger', 4.5);
+    check('--accent-contrast', '--accent', 4.5);
+    check('--warn', '--warn-bg', 4.5);
+    check('--ok', '--ok-bg', 4.5);
+    check('--danger', '--danger-bg', 4.5);
+    check('--fg', '--mark', 4.5);
+  });
+
+  test(`${theme} theme: record kinds and states read at 4.5:1 and their lines show at 3:1`, () => {
+    for (const [group, names] of [['kind', KINDS], ['state', STATES]] as const) {
+      for (const name of names) {
+        const p = `--${group}-${name}`;
+        check(`${p}-fg`, `${p}-bg`, 4.5);
+        for (const bg of SURFACES) check(`${p}-fg`, bg, 4.5);
+        check('--fg', `${p}-bg`, 4.5); // the quoted text inside a mark
+        check(`${p}-line`, `${p}-bg`, 3);
+        for (const bg of SURFACES) check(`${p}-line`, bg, 3);
+      }
+    }
+  });
+
+  test(`${theme} theme: focus ring and form-control borders reach 3:1`, () => {
+    for (const bg of [...SURFACES, '--surface-2']) check('--focus', bg, 3);
+    for (const bg of SURFACES) check('--line-strong', bg, 3);
+  });
+}
+
+test('the page frame and the shell carry no containment, transform or filter (a fixed sheet inside must stay on the screen)', () => {
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const frameRules = [...plain.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, selector]) => /\.page\b|\.app-shell\b|(^|[\s,>])main\b/.test(selector!));
+  assert.ok(frameRules.length >= 3, 'found the frame rules');
+  for (const [, selector, body] of frameRules) {
+    assert.doesNotMatch(body!, /container(-type)?\s*:|\bcontain\s*:|transform\s*:|filter\s*:|perspective\s*:|will-change\s*:/, `${selector!.trim()} must not contain or transform`);
+  }
+});
+
+test('navigation: one label and one short word per item, the current page found from path and query', () => {
+  const items = [...primaryNav, ...moreNav, accountNav];
+  assert.equal(new Set(items.map(i => i.href)).size, items.length, 'no address listed twice');
+  assert.equal(new Set(items.map(i => i.label)).size, items.length, 'no label used twice');
+  for (const item of items) {
+    assert.ok(item.label.toLowerCase().includes(item.short.toLowerCase()), `${item.label}: the short word is part of the name (WCAG 2.5.3)`);
+  }
+  const current = (path: string) => {
+    const url = new URL(path, 'http://poii.test');
+    return items.filter(i => i.current(url.pathname, url.searchParams)).map(i => i.label);
+  };
+  assert.deepEqual(current('/'), ['Start']);
+  assert.deepEqual(current('/sources/abc'), ['Sources']);
+  assert.deepEqual(current('/records?reviewState=candidate'), ['Waiting for review']);
+  assert.deepEqual(current('/records?reviewState=confirmed'), ['All records']);
+  assert.deepEqual(current('/records/abc/supersede'), ['All records']);
+  assert.deepEqual(current('/export/agent-instructions'), ['Export']);
+  assert.deepEqual(current('/account'), ['Account']);
+  assert.deepEqual(current('/picture'), ['The current picture']);
+  assert.deepEqual(current('/decisions'), ['Current decisions']);
+  assert.deepEqual(current('/signin'), []);
+  assert.ok(primaryNav.length <= 5, 'at most five ways in');
+});

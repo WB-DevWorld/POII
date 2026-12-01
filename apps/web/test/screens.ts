@@ -1,0 +1,272 @@
+// Shared helpers for the screen checks (ADR-0015 §7 and its Targets table: accessibility and screen sizes):
+// - SCREEN_PAGES: every page the browser suite can reach. A new screen adds itself here in one line, and from then on
+//   a11y.spec.ts runs axe on it and screens.spec.ts lays it out at every size.
+// - SCREEN_SIZES: 320, 390, 768, 1024, 1440 and 2560 px wide, in portrait and landscape, and 200% zoom.
+// - expectNoSeriousAxeFindings / expectSoundLayout: the assertions. No pixel baselines, so fonts that render
+//   differently on Linux CI never fail a run.
+// - screenSeed(): a small fictional workspace made through the API once per spec file, so pages that need an id
+//   (a source, a record) have one.
+import AxeBuilder from '@axe-core/playwright';
+import { request, type Page, type TestInfo } from '@playwright/test';
+import { expect } from './security-guard';
+
+const apiUrl = `http://127.0.0.1:${Number(process.env.SMOKE_API_PORT ?? 3001)}`;
+
+export type ScreenSeed = {
+  runId: string;
+  /** A word that occurs only in this run's source, for search. */
+  word: string;
+  sourceId: string;
+  sourceTitle: string;
+  /** A confirmed decision quoting the source. */
+  decisionId: string;
+  /** A requirement awaiting review quoting the source. */
+  candidateId: string;
+};
+
+export type ScreenPage = { name: string; path: string | ((seed: ScreenSeed) => string) };
+
+/** Every page the suite can reach. Add a page in one line: `{ name, path }`, the path a string or built from the seed. */
+export const SCREEN_PAGES: ScreenPage[] = [
+  { name: 'Start', path: '/' },
+  { name: 'Sources', path: '/sources' },
+  { name: 'Add a source', path: '/sources/new' },
+  { name: 'A source', path: s => `/sources/${s.sourceId}` },
+  { name: 'Reading a source', path: s => `/sources/${s.sourceId}/read` },
+  { name: 'Draft records with AI', path: s => `/sources/${s.sourceId}/ai` },
+  { name: 'Waiting for review', path: '/records?reviewState=candidate' },
+  { name: 'All records', path: '/records' },
+  { name: 'A confirmed record', path: s => `/records/${s.decisionId}` },
+  { name: 'A record awaiting review', path: s => `/records/${s.candidateId}` },
+  { name: 'Replace a record', path: s => `/records/${s.decisionId}/supersede` },
+  { name: 'Current decisions', path: '/decisions' },
+  { name: 'The current picture', path: '/picture' },
+  { name: 'Search', path: s => `/search?q=${s.word}` },
+  { name: 'Import', path: '/imports' },
+  { name: 'Export', path: '/export' },
+  { name: 'Export agent instructions', path: '/export/agent-instructions' },
+  { name: 'Backup', path: '/backup' },
+  { name: 'Tokens', path: '/tokens' },
+  { name: 'Glossary', path: '/glossary' },
+  { name: 'Account', path: '/account' },
+  { name: 'Sign in', path: '/signin' },
+  { name: 'Page not found', path: '/no-such-page' },
+];
+
+export const pathOf = (page: ScreenPage, seed: ScreenSeed) => (typeof page.path === 'string' ? page.path : page.path(seed));
+
+/**
+ * Opens a page and waits until its content replaced the loading skeleton. The document's load event is not enough:
+ * React reveals streamed content just after it, so a page can still show its loading.tsx skeleton at that point.
+ */
+export async function openScreen(page: Page, path: string, what = path) {
+  const response = await page.goto(path);
+  expect(response?.status() ?? 0, `${what}: answered without a server error`).toBeLessThan(500);
+  await expect(page.getByTestId('loading'), `${what}: the content replaced the loading skeleton`).toHaveCount(0);
+}
+
+export type ScreenSize = { name: string; width: number; height: number; deviceScaleFactor?: number; touch?: boolean };
+
+/**
+ * The widths of the Targets table, each in both orientations, and 200% zoom. Zooming a 1280×720 or 1920×1080
+ * window to 200% gives a 640×360 or 960×540 CSS-pixel viewport at twice the pixel density: the same layout as real
+ * browser zoom, which Playwright cannot set directly. (320 px wide is also 1280 px at 400%, WCAG 1.4.10.)
+ */
+export const SCREEN_SIZES: ScreenSize[] = [
+  { name: '320×568 phone portrait', width: 320, height: 568, touch: true },
+  { name: '568×320 phone landscape', width: 568, height: 320, touch: true },
+  { name: '390×844 phone portrait', width: 390, height: 844, touch: true },
+  { name: '844×390 phone landscape', width: 844, height: 390, touch: true },
+  { name: '768×1024 tablet portrait', width: 768, height: 1024, touch: true },
+  { name: '1024×768 tablet landscape', width: 1024, height: 768, touch: true },
+  { name: '1024×1366 large tablet portrait', width: 1024, height: 1366, touch: true },
+  { name: '1366×1024 large tablet landscape', width: 1366, height: 1024, touch: true },
+  { name: '1440×900 laptop', width: 1440, height: 900 },
+  { name: '900×1440 laptop portrait', width: 900, height: 1440 },
+  { name: '2560×1440 wide screen', width: 2560, height: 1440 },
+  { name: '1440×2560 wide screen portrait', width: 1440, height: 2560 },
+  { name: '1280×720 at 200% zoom', width: 640, height: 360, deviceScaleFactor: 2 },
+  { name: '1920×1080 at 200% zoom', width: 960, height: 540, deviceScaleFactor: 2 },
+];
+
+/** Playwright context options for a size: touch sizes emulate a phone or tablet (touch, coarse pointer). */
+export function sizeOptions(size: ScreenSize) {
+  return {
+    viewport: { width: size.width, height: size.height },
+    deviceScaleFactor: size.deviceScaleFactor ?? 1,
+    hasTouch: size.touch ?? false,
+    isMobile: size.touch ?? false,
+  };
+}
+
+let seeded: Promise<ScreenSeed> | undefined;
+
+/** The fictional workspace for this spec file: one source, a confirmed decision and a requirement awaiting review. */
+export function screenSeed(): Promise<ScreenSeed> {
+  seeded ??= makeSeed();
+  return seeded;
+}
+
+async function makeSeed(): Promise<ScreenSeed> {
+  const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const word = `screencheck${runId}`;
+  const decisionText = 'We keep the weekly delivery on Tuesdays.';
+  const requirementText = 'Every delivery note lists the name of the driver.';
+  const content = [
+    `Delivery planning (${word})`,
+    '',
+    `Owner: ${decisionText}`,
+    'Assistant: Noted. Should the depot open earlier on Tuesdays?',
+    `Owner: Not yet. ${requirementText}`,
+    'Assistant: Understood. I will add it to the checklist.',
+    '',
+  ].join('\n');
+  const api = await request.newContext({ baseURL: apiUrl });
+  try {
+    const post = async (path: string, data: unknown) => {
+      const response = await api.post(path, { data });
+      expect(response.ok(), `${path}: ${response.status()} ${await response.text()}`).toBeTruthy();
+      return (await response.json()) as { id: string };
+    };
+    const sourceTitle = `Delivery planning ${runId}`;
+    const source = await post('/v1/sources', { title: sourceTitle, kind: 'paste', content });
+    const quote = (text: string) => {
+      const startChar = content.indexOf(text);
+      return [{ sourceId: source.id, startChar, endChar: startChar + text.length }];
+    };
+    const decision = await post('/v1/records', {
+      kind: 'decision',
+      title: `Weekly delivery on Tuesdays (${runId})`,
+      lifecycleStatus: 'decided',
+      statedRole: 'owner',
+      statementMode: 'quoted',
+      evidence: quote(decisionText),
+    });
+    await post(`/v1/records/${decision.id}/confirm`, {});
+    // A long speaker name: its "said by" tag must wrap on a 320 px phone, not push the page sideways.
+    const speaker = await post('/v1/actors', { kind: 'person', displayName: `Harbor Supply orders desk, weekend shift ${runId}` });
+    const candidate = await post('/v1/records', {
+      kind: 'requirement',
+      title: `Delivery notes name the driver (${runId})`,
+      statedByActorId: speaker.id,
+      statedRole: 'third_party',
+      statementMode: 'quoted',
+      evidence: quote(requirementText),
+    });
+    return { runId, word, sourceId: source.id, sourceTitle, decisionId: decision.id, candidateId: candidate.id };
+  } finally {
+    await api.dispose();
+  }
+}
+
+/** Fails on any serious or critical axe finding, WCAG 2.2 AA target size included. Lists every finding it saw. */
+export async function expectNoSeriousAxeFindings(page: Page, what: string, testInfo?: TestInfo) {
+  const results = await new AxeBuilder({ page }).options({ rules: { 'target-size': { enabled: true } } }).analyze();
+  const lines = results.violations.map(
+    v => `${v.impact ?? 'unknown'} ${v.id}: ${v.help} (${v.nodes.length}×: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')})`,
+  );
+  if (testInfo && lines.length) await testInfo.attach(`axe ${what}`, { body: lines.join('\n'), contentType: 'text/plain' });
+  const serious = results.violations
+    .filter(v => v.impact === 'serious' || v.impact === 'critical')
+    .map(v => `${v.id}: ${v.help} → ${v.nodes.slice(0, 5).map(n => `${n.target.join(' ')} (${n.failureSummary?.replace(/\s+/g, ' ')})`).join(' | ')}`);
+  expect(serious, `${what}: serious or critical accessibility findings`).toEqual([]);
+}
+
+type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number };
+type Layout = {
+  viewport: { width: number; height: number; client: number };
+  scrollWidth: number;
+  nav: Box | null;
+  headings: Array<Box & { clipped: boolean; coveredBy: string | null }>;
+  controls: Array<Box & { name: string }>;
+  header: Array<Box & { name: string }>;
+};
+
+/** Measures the page in the browser: the navigation, the main heading, the navigation's controls and the header. */
+async function measure(page: Page): Promise<Layout> {
+  return page.evaluate(() => {
+    const box = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    const shown = (el: Element) => {
+      const style = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return style.display !== 'none' && style.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+    };
+    const nav = document.querySelector('nav[aria-label="Primary"]');
+    const label = (el: Element) => (el.getAttribute('aria-label') ?? el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const headings = Array.from(document.querySelectorAll('main h1')).filter(shown).map(h => {
+      const b = box(h);
+      const hit = document.elementFromPoint(Math.min(Math.max(b.left + Math.min(b.width, 40) / 2, 0), window.innerWidth - 1), b.top + b.height / 2);
+      const covered = hit && !h.contains(hit) && !hit.contains(h) ? hit : null;
+      return {
+        ...b,
+        clipped: h.scrollWidth > h.clientWidth + 1,
+        coveredBy: covered ? `${covered.tagName.toLowerCase()}.${(covered as HTMLElement).className}` : null,
+      };
+    });
+    // The navigation's own controls in the layout (the closed "More" sheet is not shown, so it is not measured).
+    const controls = nav ? Array.from(nav.querySelectorAll('.nav-primary .nav-item, .nav-toggle, .nav-more:not(:popover-open) .nav-item')).filter(shown).map(el => ({ name: label(el), ...box(el) })) : [];
+    const header = Array.from(document.querySelectorAll('.site-header > *')).filter(shown).map(el => ({ name: label(el), ...box(el) }));
+    return {
+      viewport: { width: window.innerWidth, height: window.innerHeight, client: document.documentElement.clientWidth },
+      scrollWidth: document.documentElement.scrollWidth,
+      nav: nav && shown(nav) ? box(nav) : null,
+      headings,
+      controls,
+      header,
+    };
+  });
+}
+
+const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+
+/**
+ * No horizontal scroll; the navigation and exactly one main heading are visible, inside the window's width, not
+ * clipped and not overlapping; every navigation control is at least 44×44 px and overlaps no other; the header's
+ * items do not overlap. Measured at the top of the page, as it first appears.
+ */
+export async function expectSoundLayout(page: Page, what: string) {
+  const layout = await measure(page);
+  const width = Math.min(layout.viewport.width, layout.viewport.client);
+  expect(layout.scrollWidth, `${what}: the page scrolls sideways (content ${layout.scrollWidth} px, window ${width} px)`).toBeLessThanOrEqual(width);
+
+  expect(layout.nav, `${what}: the navigation is visible`).not.toBeNull();
+  const nav = layout.nav!;
+  expect(nav.left, `${what}: navigation starts inside the window`).toBeGreaterThanOrEqual(-0.5);
+  expect(nav.right, `${what}: navigation ends inside the window`).toBeLessThanOrEqual(width + 0.5);
+
+  expect(layout.headings, `${what}: exactly one main heading is visible`).toHaveLength(1);
+  const heading = layout.headings[0]!;
+  expect(heading.left, `${what}: the heading starts inside the window`).toBeGreaterThanOrEqual(-0.5);
+  expect(heading.right, `${what}: the heading ends inside the window`).toBeLessThanOrEqual(width + 0.5);
+  expect(heading.top, `${what}: the heading is in the first screen`).toBeLessThan(layout.viewport.height);
+  expect(heading.clipped, `${what}: the heading's text is clipped`).toBe(false);
+  expect(overlap(heading, nav), `${what}: the heading and the navigation overlap`).toBe(0);
+  expect(heading.coveredBy, `${what}: something covers the heading`).toBeNull();
+
+  expect(layout.controls.length, `${what}: the navigation shows its controls`).toBeGreaterThanOrEqual(4);
+  for (const [i, control] of layout.controls.entries()) {
+    expect(control.width, `${what}: "${control.name}" is at least 44 px wide`).toBeGreaterThanOrEqual(44);
+    expect(control.height, `${what}: "${control.name}" is at least 44 px high`).toBeGreaterThanOrEqual(44);
+    expect(control.left, `${what}: "${control.name}" starts inside the window`).toBeGreaterThanOrEqual(-0.5);
+    expect(control.right, `${what}: "${control.name}" ends inside the window`).toBeLessThanOrEqual(width + 0.5);
+    for (const other of layout.controls.slice(i + 1)) {
+      expect(overlap(control, other), `${what}: "${control.name}" and "${other.name}" overlap`).toBeLessThanOrEqual(0.5);
+    }
+  }
+  for (const [i, item] of layout.header.entries()) {
+    expect(item.right, `${what}: header item "${item.name}" ends inside the window`).toBeLessThanOrEqual(width + 0.5);
+    for (const other of layout.header.slice(i + 1)) {
+      expect(overlap(item, other), `${what}: header items "${item.name}" and "${other.name}" overlap`).toBeLessThanOrEqual(0.5);
+    }
+  }
+}
+
+/** With SCREENSHOT_DIR set, saves a full-page screenshot for a person to look at. Nothing compares pixels. */
+export async function saveScreenshot(page: Page, name: string) {
+  const dir = process.env.SCREENSHOT_DIR;
+  if (!dir) return;
+  await page.screenshot({ path: `${dir}/${name.replace(/[^A-Za-z0-9×%.-]+/g, '-')}.png`, fullPage: true });
+}
