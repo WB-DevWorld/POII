@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { makeZip } from '../../api/test/zip-writer';
+import { makeZip } from './zip-writer';
 import { expect, test } from './security-guard';
 
 // The import library (ADR-0015 §4) against the real built API and web app, with its real background jobs: a
