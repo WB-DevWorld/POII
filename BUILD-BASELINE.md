@@ -124,7 +124,7 @@ Invariants enforced in the API and covered by tests:
 | Storage (originals and backups) | Local filesystem; S3-compatible | DonLoft |
 | AI execution | Anthropic API; OpenAI API; `off` (manual only) | MindMesh routing |
 | Search | PostgreSQL full-text | Vectors, rebuildable from sources |
-| Queue | None (synchronous) until R1; then a PostgreSQL-backed job queue for imports, AI calls, exports and backups, with no new service (ADR-0015 §8; its own ADR with the first job) | Redis/BullMQ only if PostgreSQL stops being enough |
+| Queue | None (synchronous) until R1; then a PostgreSQL-backed job queue for imports, AI calls, exports and backups, with no new service (ADR-0015 §8, ADR-0017) | Redis/BullMQ only if PostgreSQL stops being enough |
 
 Every port has one interface in `apps/api/src/ports/`, adapters in `apps/api/src/adapters/`, and a contract test that each adapter must pass.
 
