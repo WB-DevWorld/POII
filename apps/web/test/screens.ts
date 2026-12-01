@@ -40,6 +40,7 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'A record awaiting review', path: s => `/records/${s.candidateId}` },
   { name: 'Replace a record', path: s => `/records/${s.decisionId}/supersede` },
   { name: 'Current decisions', path: '/decisions' },
+  { name: 'The current picture', path: '/picture' },
   { name: 'Search', path: s => `/search?q=${s.word}` },
   { name: 'Import', path: '/imports' },
   { name: 'Export', path: '/export' },
