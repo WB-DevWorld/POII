@@ -2,7 +2,7 @@
 
 How `.github/workflows/deploy-staging.yml` puts a published digest on staging (release policy steps 1–3), what the owner has to set up first, and what to do when it fails. Decisions behind it: [ADR-0010](../adr/0010-staging-deploy-mechanics.md).
 
-**Status: in use since 2026-11-24.** Staging runs on Dokploy and every successful publish run on `main` deploys to it (`LIVE-ENVIRONMENT-FACTS.md`, 2026-11-24 and 2026-11-25). The dry run, the deploy, the wait and the smoke have run against the real Dokploy. Not yet run for real: a rollback, anything in [When it fails](#when-it-fails) beyond a failed smoke step and a refused gate, and the rules for [overlapping merges](#overlapping-merges) added on 2026-12-01 (tested against a mocked GitHub only). The Dokploy calls are based on its documentation and source code as read on 2026-10-10 (see [Dokploy API used](#dokploy-api-used)).
+**Status: in use since 2026-11-24.** Staging runs on Dokploy and every successful publish run on `main` deploys to it (`LIVE-ENVIRONMENT-FACTS.md`, 2026-11-24 and 2026-11-25). The dry run, the deploy, the wait and the smoke have run against the real Dokploy. The rules for [overlapping merges](#overlapping-merges), added on 2026-12-01, deployed the built commit for two overlapping merges that same day. Not yet run for real: a rollback, a "Skipped" or "Refused" outcome of those rules, and anything else in [When it fails](#when-it-fails) beyond a failed smoke step and a refused gate. The Dokploy calls are based on its documentation and source code as read on 2026-10-10 (see [Dokploy API used](#dokploy-api-used)).
 
 ## What happens on merge
 
@@ -50,7 +50,14 @@ The gate now follows the artifact, because that is the commit that was built and
 - A commit that `main` has moved more than 30 commits past is not deployed automatically, so a CI re-run of an old commit never reaches staging.
 - Auto-merged commits are walked one by one by `main-ci-catchup.sh` and dispatch this workflow for the head of `main` only; the same rules apply to them, as to every manual dispatch.
 
-What this cannot prove before it runs on GitHub: the shapes are the ones GitHub returned on 2026-12-01 for the runs and artifacts above, and the mocked tests use them; the first overlapping merge after this change is the real test. Look for "is labelled `…`, the head of main when it started" in the gate's summary.
+Seen on GitHub on 2026-12-01, right after this change was merged:
+
+| Deploy staging run | Publish run labelled | Built and deployed | Staging before |
+| --- | --- | --- | --- |
+| 46639954300 | `09f0522` | `31fe436` | `91dca6d` |
+| 46641422079 | `4cc363b` | `d3dc768` | `31fe436` |
+
+Each gate summary said the publish run "is labelled `…`, the head of main when it started" and named the commit it built. Each recheck found staging on an earlier commit, so both deploys moved staging forward. A real skip or refusal has not happened yet. The mocked tests use the response shapes GitHub returned for these runs and the refused ones above.
 
 ## Owner setup (before switching it on)
 
