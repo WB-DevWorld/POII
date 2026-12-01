@@ -8,6 +8,7 @@ import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { PageNotice } from '@/components/PageNotice';
 import { ReviewBar } from '@/components/ReviewBar';
 import { SelectToMark } from '@/components/SelectToMark';
+import { LinksSummary } from '@/components/SourceLinks';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry } from '@/lib/api';
 import { browseQuery, filesHref, readingPlace, rowBadge } from '@/lib/files';
@@ -322,6 +323,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         <p className={s.meta} data-testid="reader-origin">
           Brought in {formatDay(view.source.createdAt)} · the original is kept unchanged ·{' '}
           <a href={`/sources/${encodeURIComponent(view.source.id)}`}>Details of this source</a>
+          <LinksSummary sourceId={view.source.id} revisionId={view.revision.isCurrent ? undefined : view.revision.id} />
         </p>
         {view.marks.length ? (
           // Each count is a filter: a link, so it works without JavaScript; the one in use is aria-current.

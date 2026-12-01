@@ -1,0 +1,37 @@
+/* What POII already holds of a text (components/Recognition.tsx). The bar repeats the sentence above it for the
+   eye; it is hidden from screen readers. Its width comes from a class in steps of 5%: no style="" under the CSP. */
+.section { scroll-margin-top: var(--space-4); }
+.sentence { margin: 0 0 var(--space-2); font-weight: 600; }
+.lead { margin: var(--space-3) 0 var(--space-1); }
+.heading { margin-top: var(--space-5); }
+.list { margin: 0; padding-left: 1.25rem; overflow-wrap: anywhere; }
+.list > li + li { margin-top: var(--space-1); }
+.bar {
+  max-width: 24rem; height: 0.75rem; margin: 0 0 var(--space-2);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden;
+}
+.fill { display: block; height: 100%; width: 0; background: var(--accent); }
+@media (forced-colors: active) {
+  .fill { forced-color-adjust: none; background: CanvasText; }
+}
+.w0 { width: 0%; }
+.w5 { width: 5%; }
+.w10 { width: 10%; }
+.w15 { width: 15%; }
+.w20 { width: 20%; }
+.w25 { width: 25%; }
+.w30 { width: 30%; }
+.w35 { width: 35%; }
+.w40 { width: 40%; }
+.w45 { width: 45%; }
+.w50 { width: 50%; }
+.w55 { width: 55%; }
+.w60 { width: 60%; }
+.w65 { width: 65%; }
+.w70 { width: 70%; }
+.w75 { width: 75%; }
+.w80 { width: 80%; }
+.w85 { width: 85%; }
+.w90 { width: 90%; }
+.w95 { width: 95%; }
+.w100 { width: 100%; }

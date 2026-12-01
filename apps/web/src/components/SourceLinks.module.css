@@ -1,0 +1,27 @@
+/* Links between sources on the source page (components/SourceLinks.tsx). Lists, not tables, so nothing scrolls
+   sideways on a phone; long titles and notes wrap. Buttons and the "Choose" links keep the 44 px touch height of
+   .button (globals.css, section 8). */
+.section { scroll-margin-top: var(--space-4); }
+.list { list-style: none; margin: var(--space-2) 0 0; padding: 0; }
+.item { padding: var(--space-3) 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.list > .item:first-child { border-top: 0; padding-top: 0; }
+.phrase { margin: 0; font-weight: 600; }
+.meta { margin: var(--space-1) 0 0; }
+.note { white-space: pre-line; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-2); }
+.linked { margin-top: var(--space-4); }
+.rejected { margin: var(--space-4) 0; }
+.rejected > summary { min-height: var(--target); display: flex; align-items: center; }
+.add { margin-top: var(--space-4); scroll-margin-top: var(--space-4); }
+.add > h3 { margin-top: 0; }
+.search { margin-top: 0; }
+.chosen { margin: 0 0 var(--space-2); overflow-wrap: anywhere; }
+.choices { list-style: none; margin: var(--space-3) 0 0; padding: 0; }
+/* position: relative keeps the visually hidden end of "Choose" inside its row. */
+.choice {
+  position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--space-2) var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line);
+}
+.choiceText { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.choiceTitle { font-weight: 600; margin-right: var(--space-2); }
+.headline { display: block; margin-top: var(--space-1); }
