@@ -390,6 +390,16 @@ test('the counts in the header filter the marks: the list narrows, other marks g
   await expect(page.locator(`mark[data-evidence="${region.evidence[0].id}"]`)).toHaveAttribute('data-dimmed', 'true');
   await expect(page.locator('mark[data-dimmed]')).toHaveCount(1);
 
+  // Acting on a mark comes back with the filter still in use: confirm the open question while reviewing.
+  await list.getByRole('link', { name: /Who owns the backups\?/ }).click();
+  await page.getByTestId('mark-card').getByTestId('mark-confirm').getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page).toHaveURL(/&show=waiting&notice=confirmed#mark-/);
+  await expect(page.getByTestId('mark-card').getByTestId('mark-state')).toHaveText('Confirmed');
+  await expect(filter('Awaiting review · 2')).toHaveAttribute('aria-current', 'true');
+  await page.getByTestId('mark-close').click();
+  await expect(page).toHaveURL(/\?show=waiting$/);
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+
   // All marks again; an unknown filter shows every mark too.
   await filter('All marks · 4').click();
   await expect(page).toHaveURL(new RegExp(`/sources/${source.id}/read$`));
@@ -400,30 +410,31 @@ test('the counts in the header filter the marks: the list narrows, other marks g
   await expect(page.getByTestId('mark-list').getByRole('listitem')).toHaveCount(4);
 });
 
-test('the fold and the filters need no JavaScript: the server sends a details element with the messages in it, and links', async ({ request }) => {
-  // What a browser without JavaScript is sent. A browser with JavaScript off opens the fold in no-script.spec.ts.
-  const title = `Fold plain ${runId}`;
-  const content = foldProbe(title);
-  const source = await post(request, '/v1/sources', { title, kind: 'paste', content });
-  await record(request, source.id, content, `We keep one region for now (${title}).`, 'decision');
-  await record(request, source.id, content, 'Backups run nightly at 02:30.', 'fact');
+test.describe('without JavaScript', () => {
+  // A fold opening with JavaScript off is in no-script.spec.ts; here, the filters and acting under one.
+  test.use({ javaScriptEnabled: false });
 
-  const html = async (query: string) => {
-    const r = await request.get(`/sources/${source.id}/read${query}`);
-    expect(r.status()).toBe(200);
-    return r.text();
-  };
-  const plain = await html('');
-  const fold = /<details[^>]*data-testid="fold"[^>]*>([\s\S]*?)<\/details>/.exec(plain);
-  expect(fold, 'a <details> fold').not.toBeNull();
-  expect(fold![1]).toMatch(/<summary[^>]*>/);
-  for (const folded of ['Noted. One region keeps the costs down.', 'Unrelated: lunch is at noon on Fridays.', 'The weather is fine today.']) {
-    expect(fold![1], 'the folded messages are in the page, with their offsets').toMatch(new RegExp(`<span data-o="${content.indexOf(folded)}">${folded}</span>`));
-  }
-  expect(plain).toContain(`href="/sources/${source.id}/read?show=fact"`);
+  test('the filters are plain links, and confirming a mark keeps the filter in use', async ({ page, request }) => {
+    const content = `Filter, no script ${runId}\nWe keep one region for now. Backups run nightly at 02:30.\n`;
+    const source = await post(request, '/v1/sources', { title: `Filter, no script ${runId}`, kind: 'paste', content });
+    await record(request, source.id, content, 'We keep one region for now.', 'decision');
+    const backups = await record(request, source.id, content, 'Backups run nightly at 02:30.', 'fact');
 
-  const filtered = await html('?show=fact');
-  expect(filtered).toMatch(/<a[^>]*href="\/sources\/[^"]+\/read\?show=fact"[^>]*aria-current="true"|<a[^>]*aria-current="true"[^>]*href="\/sources\/[^"]+\/read\?show=fact"/);
-  expect(filtered).toMatch(/<mark[^>]*data-kind="decision"[^>]*data-dimmed="true"/);
-  expect(filtered).toContain('Facts: 1 of 2 marked passages');
+    await page.goto(`/sources/${source.id}/read`);
+    const counts = page.getByTestId('reader-counts');
+    await counts.getByRole('link', { name: 'Facts · 1', exact: true }).click();
+    await expect(page).toHaveURL(/\?show=fact$/);
+    await expect(counts.getByRole('link', { name: 'Facts · 1', exact: true })).toHaveAttribute('aria-current', 'true');
+    const list = page.getByTestId('mark-list');
+    await expect(list.getByRole('listitem')).toHaveCount(1);
+    await expect(page.locator('mark[data-kind="decision"]')).toHaveAttribute('data-dimmed', 'true');
+
+    await list.getByRole('link').first().click();
+    await expect(page).toHaveURL(new RegExp(`\\?show=fact&mark=${backups.evidence[0].id}#mark-`));
+    await page.getByTestId('mark-card').getByTestId('mark-confirm').getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`mark=${backups.evidence[0].id}&show=fact&notice=confirmed#mark-`));
+    await expect(page.getByTestId('mark-card').getByTestId('mark-state')).toHaveText('Confirmed');
+    await expect(counts.getByRole('link', { name: 'Facts · 1', exact: true })).toHaveAttribute('aria-current', 'true');
+    await expect(page.locator('mark[data-kind="decision"]')).toHaveAttribute('data-dimmed', 'true');
+  });
 });
