@@ -1,6 +1,13 @@
+'use client';
+
 // Inline SVG icons drawn for POII: no icon font, no download, nothing the Content-Security-Policy has to allow.
 // Every icon is decorative (aria-hidden): the word next to it, or a visually hidden one, names the control.
 // Strokes use currentColor, so an icon follows the text colour, the dark theme and forced colours.
+//
+// A client component, so the server's component stream (Flight) never carries an icon's <path> elements. When a long
+// page's stream is split, a split inside an <svg> streams the rest in a hidden <svg style="display:none"> holder,
+// an inline style the Content-Security-Policy refuses. As a client component an icon is one element in the stream,
+// and its paths are drawn by the HTML renderer.
 import type { ReactNode } from 'react';
 
 const PATHS = {
@@ -118,6 +125,15 @@ const PATHS = {
     </>
   ),
   close: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
+  files: <path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.5l2 2H19A1.5 1.5 0 0 1 20.5 9v9a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z" />,
+  view: <path d="M4.5 5.5h15l-6 7.5v5l-3 1.5v-6.5z" />,
+  chat: <path d="M4.5 6A1.5 1.5 0 0 1 6 4.5h12A1.5 1.5 0 0 1 19.5 6v8a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 4v-4H6A1.5 1.5 0 0 1 4.5 14z" />,
+  document: (
+    <>
+      <path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20V4a.5.5 0 0 1 .5-.5z" />
+      <path d="M14 3.5V8h4M9.5 12h5M9.5 15.5h5" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;
