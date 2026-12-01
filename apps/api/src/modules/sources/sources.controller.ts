@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import {
   AddRevisionRequest, CreateSourceRequest, DeleteSourceRequest, ListSourcesQuery, UpdateSourceRequest,
-  ReadingQuery, type ReadingView, type RecordSummary, type RevisionMeta, type RevisionView, type SourceArrivalView, type SourceDetail, type SourceView,
+  ReadingQuery, type ReadingView, RecognitionQuery, type RecognitionView, type RecordSummary, type RevisionMeta, type RevisionView, type SourceArrivalView, type SourceDetail, type SourceView,
   AI_CONTEXT_HEADER, SourceSpanQuery, WITHHELD_HEADER, type SourceSpanView, type WithheldRecord, // #18
 } from '@poii/contracts';
 import { aiContextRequested } from '../../ai/disclosure.js';
@@ -9,11 +9,15 @@ import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
+import { RecognitionService } from './recognition.service.js';
 import { SourcesService } from './sources.service.js';
 
 @Controller('v1/sources')
 export class SourcesController {
-  constructor(@Inject(SourcesService) private readonly sources: SourcesService) {}
+  constructor(
+    @Inject(SourcesService) private readonly sources: SourcesService,
+    @Inject(RecognitionService) private readonly recognition: RecognitionService,
+  ) {}
 
   /** 201 when created; 200 with deduplicated: true when an identical source already exists. */
   @Post()
@@ -58,6 +62,20 @@ export class SourcesController {
     const { view, withheld } = await this.sources.reading(ctx, parseId(id), parse(ReadingQuery, query), ai);
     if (ai) res.setHeader(WITHHELD_HEADER, String(withheld));
     return view;
+  }
+
+  /**
+   * ADR-0015 §6, recognition levels 1, 2 and 4 for one revision (the current one unless `?revisionId=` names another):
+   * other sources with the same bytes, with the same normalised text, and the share of its passages other sources hold.
+   * Read only, inside the workspace. #18: in AI context a never-send source is 409 ai_not_allowed, and never-send
+   * sources are left out of every match, uncounted (see RecognitionService).
+   */
+  @Get(':id/recognition')
+  recognise(
+    @Ctx() ctx: RequestContext, @Param('id') id: string, @Query() query: unknown, @Headers(AI_CONTEXT_HEADER) aiContext?: string,
+  ): Promise<RecognitionView> {
+    requireCapability(ctx.actor, 'read');
+    return this.recognition.recognise(ctx, parseId(id), parse(RecognitionQuery, query), aiContextRequested(aiContext));
   }
 
   @Get(':id/revisions/:revisionId')

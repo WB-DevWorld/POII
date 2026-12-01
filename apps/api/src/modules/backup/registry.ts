@@ -7,7 +7,7 @@ import { eq, getTableColumns, inArray, sql, type SQL } from 'drizzle-orm';
 import { getTableConfig, type PgColumn, type PgTable } from 'drizzle-orm/pg-core';
 import {
   actor, aiUsage, approval, auditEvent, exportRun, folder, folderSource, label, labelAssignment, organiseRule, personSetting, project, record,
-  recordEvidence, recordVersion, source, sourceArrival, sourceProject, sourceRevision, sourceTombstone,
+  recordEvidence, recordVersion, source, sourceArrival, sourceLink, sourceProject, sourceRevision, sourceTombstone,
 } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
 
@@ -41,11 +41,18 @@ export interface BackupTable {
   rowBytes?: SQL;
 }
 
-/** Stored columns (property name → column), without generated ones such as search vectors. */
+/**
+ * Columns computed from others and rebuilt after a restore (ADR-0015 §8), never carried: a revision's normalised
+ * hash is written with its passages, and both are rebuilt together (backfillPassages).
+ */
+const DERIVED_COLUMNS: Readonly<Record<string, readonly string[]>> = { source_revision: ['normalisedSha256'] };
+
+/** The columns a backup carries (property name → column): stored ones, without generated or derived ones. */
 export function storedColumns(table: PgTable): Record<string, PgColumn> {
   const out: Record<string, PgColumn> = {};
+  const derived = DERIVED_COLUMNS[getTableConfig(table).name] ?? [];
   for (const [key, column] of Object.entries(getTableColumns(table))) {
-    if (!(column as PgColumn & { generated?: unknown }).generated) out[key] = column as PgColumn;
+    if (!(column as PgColumn & { generated?: unknown }).generated && !derived.includes(key)) out[key] = column as PgColumn;
   }
   return out;
 }
@@ -113,10 +120,9 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     name: 'label_assignment', table: labelAssignment, label: 'labels on sources, passages and records',
     scope: ofWorkspace(labelAssignment.workspaceId), v1Key: null, hasWorkspaceId: true,
   },
-  // Not on main yet; test/backup-registry.test.ts fails until each is classed here when its branch lands.
-  // Passages and recognition (feat/passages-and-recognition, migrations 0011 and 0012, stacked on that): source_link
-  // (typed links between sources) after source and actor. Its derived tables stay out (NOT_BACKED_UP), and the v2
-  // restore must then rebuild them for every restored revision, as that branch's v1 restore does (indexStoredRevision).
+  // Typed links between sources (ADR-0015 §6, recognition level 7). Passages and identifiers are derived and stay out
+  // (NOT_BACKED_UP); the restore job rebuilds them (backfillPassages).
+  { name: 'source_link', table: sourceLink, label: 'links between sources', scope: ofWorkspace(sourceLink.workspaceId), v1Key: null, hasWorkspaceId: true },
 ];
 
 /** The bulk of a revision row: its text. */

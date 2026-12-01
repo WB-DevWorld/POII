@@ -26,6 +26,10 @@ import { SearchController } from './modules/search/search.controller.js';
 import { SearchService } from './modules/search/search.service.js';
 import { SourcesController } from './modules/sources/sources.controller.js';
 import { SourcesService } from './modules/sources/sources.service.js';
+import { PassageIndexer } from './modules/sources/passage-indexer.service.js';
+import { RecognitionService } from './modules/sources/recognition.service.js';
+import { LinksController } from './modules/sources/links.controller.js'; // ADR-0015 §6 level 7
+import { LinksService } from './modules/sources/links.service.js';
 import { ChangesController, ViewsController } from './modules/views/views.controller.js';
 import { ViewsService } from './modules/views/views.service.js';
 import type { AiExecutionPort } from './ports/ai-execution.js';
@@ -110,6 +114,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ImportLibraryController, // ADR-0015 §4
       ProjectsController, FoldersController, FilingController, // ADR-0015 §5
       LabelsController, AssignmentsController, RulesController, // ADR-0015 §6
+      LinksController, // ADR-0015 §6 level 7
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -120,6 +125,8 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       { provide: APP_FILTER, useClass: ApiExceptionFilter },
       { provide: APP_INTERCEPTOR, useClass: ContextInterceptor },
       IdentityService, SourcesService, RecordsService, ViewsService, SearchService, ExportsService, BackupService,
+      RecognitionService, PassageIndexer, // ADR-0015 §6 and §8
+      LinksService, // ADR-0015 §6 level 7
       AiService, // #13 AI
       AgentInstructionsService, // #19
       ...AUTH_PROVIDERS, // #14 auth and tokens

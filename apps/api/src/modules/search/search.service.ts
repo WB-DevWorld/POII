@@ -13,15 +13,28 @@ type Search = z.output<typeof SearchQuery>;
 // Highlights are marked with control characters, then HTML-escaped and turned into <b> (see safeHeadline).
 const HEADLINE_OPTIONS = sql`'StartSel=' || chr(2) || ', StopSel=' || chr(3) || ', MaxWords=35, MinWords=12, MaxFragments=2'`;
 
-type SourceHit = { id: string; title: string; revision_id: string; content_text: string; rank: number; headline: string };
+type SourceHit = {
+  id: string; title: string; revision_id: string; rank: number; matching: number;
+  ordinal: number; start_char: number; end_char: number; start_line: number; content_text: string; headline: string;
+};
 type RecordHit = { id: string; title: string; kind: string; review_state: 'candidate' | 'confirmed' | 'rejected'; rank: number; headline: string };
+
+/** 1-based line of `offset` within a passage whose first character is on line `startLine`. */
+function lineWithin(text: string, offset: number, startLine: number): number {
+  let line = startLine;
+  for (let i = 0; i < offset; i++) if (text.charCodeAt(i) === 10) line++;
+  return line;
+}
 
 @Injectable()
 export class SearchService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
   /**
-   * websearch_to_tsquery over current source revisions and records. Deleted sources have no rows to match.
+   * websearch_to_tsquery over the passages of current source revisions (ADR-0015 §8), and over records. Deleted
+   * sources have no rows to match. A source matches when one of its passages (a message or a paragraph) matches the
+   * whole query; its hit is its best passage. Matches are ranked and limited first; headlines are built afterwards,
+   * for the hits returned only.
    * `ai` (#18, X-POII-AI-Context): never-send sources and the records derived from them are not searched at all,
    * and no count of them is given (a count would tell whether the query matches never-send content).
    */
@@ -34,34 +47,63 @@ export class SearchService {
               WHERE e.record_id = r.id AND es.ai_allowed = false)`
       : sql``;
     const sources = await this.db.orm.execute<SourceHit>(sql`
-      WITH q AS (SELECT websearch_to_tsquery('english', ${query.q}) AS query)
-      SELECT s.id, s.title, r.id AS revision_id, r.content_text, ts_rank(r.search_vector, q.query)::float8 AS rank,
-             ts_headline('english', r.content_text, q.query, ${HEADLINE_OPTIONS}) AS headline
-      FROM q, source s
-      JOIN LATERAL (SELECT sr.id, sr.content_text, sr.search_vector FROM source_revision sr
-                    WHERE sr.source_id = s.id ORDER BY sr.revision_no DESC LIMIT 1) r ON true
-      WHERE s.workspace_id = ${ws} AND r.search_vector @@ q.query ${sourceFilter}
-      ORDER BY rank DESC, s.id LIMIT ${query.limit}`);
+      WITH q AS (SELECT websearch_to_tsquery('english', ${query.q}) AS query),
+      matched AS (
+        SELECT p.id, p.source_id, p.revision_id, p.ordinal, ts_rank(p.search_vector, q.query)::float8 AS rank
+        FROM q, source_passage p
+        JOIN source s ON s.id = p.source_id
+        JOIN source_revision r ON r.id = p.revision_id
+        WHERE p.workspace_id = ${ws} AND s.workspace_id = ${ws} AND p.search_vector @@ q.query ${sourceFilter}
+          AND NOT EXISTS (SELECT 1 FROM source_revision newer WHERE newer.source_id = p.source_id AND newer.revision_no > r.revision_no)
+      ),
+      best AS (
+        SELECT DISTINCT ON (source_id) id, source_id, revision_id, rank, count(*) OVER (PARTITION BY source_id) AS matching
+        FROM matched ORDER BY source_id, rank DESC, ordinal
+      ),
+      top AS (SELECT * FROM best ORDER BY rank DESC, source_id LIMIT ${query.limit})
+      SELECT top.source_id AS id, s.title, top.revision_id, top.rank, top.matching::int AS matching,
+             p.ordinal, p.start_char, p.end_char, p.start_line, p.content_text,
+             ts_headline('english', p.content_text, q.query, ${HEADLINE_OPTIONS}) AS headline
+      FROM q, top
+      JOIN source_passage p ON p.id = top.id
+      JOIN source s ON s.id = top.source_id
+      ORDER BY top.rank DESC, top.source_id`);
+    // Records keep their own whole-record index (title and body are short); headlines also only for the hits returned.
     const records = await this.db.orm.execute<RecordHit>(sql`
-      WITH q AS (SELECT websearch_to_tsquery('english', ${query.q}) AS query)
-      SELECT r.id, r.title, r.kind::text AS kind, r.review_state::text AS review_state,
-             ts_rank(r.search_vector, q.query)::float8 AS rank,
+      WITH q AS (SELECT websearch_to_tsquery('english', ${query.q}) AS query),
+      top AS (
+        SELECT r.id, ts_rank(r.search_vector, q.query)::float8 AS rank
+        FROM q, record r
+        WHERE r.workspace_id = ${ws} AND r.search_vector @@ q.query ${recordFilter}
+        ORDER BY rank DESC, r.id LIMIT ${query.limit}
+      )
+      SELECT r.id, r.title, r.kind::text AS kind, r.review_state::text AS review_state, top.rank,
              ts_headline('english', r.title || ' ' || r.body, q.query, ${HEADLINE_OPTIONS}) AS headline
-      FROM q, record r
-      WHERE r.workspace_id = ${ws} AND r.search_vector @@ q.query ${recordFilter}
-      ORDER BY rank DESC, r.id LIMIT ${query.limit}`);
+      FROM q, top JOIN record r ON r.id = top.id
+      ORDER BY top.rank DESC, r.id`);
     const hits: SearchResponse['hits'] = [
       ...sources.rows.map(row => {
-        const span = findFirstSpan(row.content_text, query.q);
+        const start = Number(row.start_char);
+        const startLine = Number(row.start_line);
+        // The first query word inside the best passage, as offsets into the whole revision text.
+        const found = findFirstSpan(row.content_text, query.q);
+        const span = found
+          ? {
+            revisionId: row.revision_id, startChar: start + found.startChar, endChar: start + found.endChar,
+            startLine: lineWithin(row.content_text, found.startChar, startLine),
+          }
+          : null;
         return {
           type: 'source' as const,
           id: row.id,
           title: row.title,
           headline: safeHeadline(row.headline),
           rank: Number(row.rank),
-          span: span ? { revisionId: row.revision_id, ...span } : null,
+          span,
           reviewState: null,
           kind: null,
+          passage: { revisionId: row.revision_id, ordinal: Number(row.ordinal), startChar: start, endChar: Number(row.end_char), startLine },
+          matchingPassages: Number(row.matching),
         };
       }),
       ...records.rows.map(row => ({
@@ -73,6 +115,8 @@ export class SearchService {
         span: null,
         reviewState: row.review_state,
         kind: row.kind,
+        passage: null,
+        matchingPassages: null,
       })),
     ];
     hits.sort((a, b) => b.rank - a.rank);
