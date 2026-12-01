@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FolderView } from '@poii/contracts';
 import {
-  BROWSE_VIEWS, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, parsePlace, pathText, rowBadge, whereFrom,
+  BROWSE_VIEWS, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, parsePlace, pathText, readingPlace, rowBadge,
+  whereFrom,
 } from '../src/lib/files';
 import { noticeText } from '../src/lib/notices';
 import { explainCode } from '../src/lib/format';
@@ -15,6 +16,29 @@ const S = '4b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b';
 
 const folder = (id: string, name: string, parentFolderId: string | null): FolderView => ({
   id, projectId: P, parentFolderId, name, sourceCount: 0, createdAt: '2026-12-01T00:00:00.000Z',
+});
+
+test("a source's reading place: its home project and its folder there, else the first it has, else none", () => {
+  const Q = '5b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b';
+  const plans = { id: A, name: 'Plans', projectId: P, path: ['POII', 'Plans'] };
+  const other = { id: B, name: 'Notes', projectId: Q, path: ['Garden', 'Notes'] };
+  assert.equal(readingPlace({ sourceId: S, projects: [], folders: [] }), null);
+  assert.deepEqual(
+    readingPlace({
+      sourceId: S,
+      projects: [{ id: Q, name: 'Garden', isHome: false, filedByRule: false }, { id: P, name: 'POII', isHome: true, filedByRule: false }],
+      folders: [other, plans],
+    }),
+    { project: { id: P, name: 'POII' }, folder: { id: A, name: 'Plans', path: ['POII', 'Plans'] } },
+  );
+  assert.deepEqual(
+    readingPlace({ sourceId: S, projects: [{ id: P, name: 'POII', isHome: false, filedByRule: true }], folders: [other] }),
+    { project: { id: P, name: 'POII' }, folder: null },
+  );
+  assert.deepEqual(readingPlace({ sourceId: S, projects: [], folders: [other] }), {
+    project: { id: Q, name: 'Garden' },
+    folder: { id: B, name: 'Notes', path: ['Garden', 'Notes'] },
+  });
 });
 
 test('the place comes from the address as ids and known codes only', () => {

@@ -40,6 +40,10 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
       <h1>Start</h1>
       <PageNotice notice={sp.notice} />
       <p className={s.lede}>What you decided, where it came from, and what is still open. Everything works with AI switched off.</p>
+      <p className={s.otherWays} data-testid="start-other-ways">
+        Prefer folders? Open <a href="/files">Files and folders</a>. Both show the same records, and you choose which one POII opens on in{' '}
+        <a href="/account">your account</a>.
+      </p>
 
       {waitingCount ? (
         <div className={s.waiting} data-testid="start-waiting">

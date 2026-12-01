@@ -10,6 +10,14 @@
   color: var(--muted);
 }
 
+/* The other ways in, as the sketch puts them under the greeting: browse instead of read (and ask, once it exists). */
+.otherWays {
+  margin-top: 0.5rem;
+  max-width: 70ch;
+  font-size: var(--text-sm);
+  color: var(--fg-2);
+}
+
 .hint {
   color: var(--muted);
 }
