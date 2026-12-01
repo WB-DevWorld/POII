@@ -1,4 +1,5 @@
-/* Start (ADR-0015 §3): three ways in. One column on phones; two or three as the room allows. */
+/* Start (ADR-0015 §3), after the reading-first sketches: a banner for what waits for review, three ways in as
+   cards (one column on phones; two or three as the room allows), then what changed this week. */
 .start {
   max-width: 72rem;
 }
@@ -9,82 +10,204 @@
   color: var(--muted);
 }
 
+.hint {
+  color: var(--muted);
+}
+
+/* What waits for review: first, and hard to miss. */
+.waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  margin: 1.25rem 0;
+  padding: 0.875rem 1.125rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--warn);
+  border-radius: var(--radius-lg);
+}
+
+.waiting > svg {
+  flex: none;
+  color: var(--warn);
+}
+
+.waiting p {
+  flex: 1 1 18rem;
+  margin: 0;
+}
+
 .ways {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1.125rem;
   margin: 1.5rem 0;
 }
 
 .way {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
-  padding: 1rem 1.25rem;
+  border-radius: var(--radius-lg);
+  padding: 1.25rem;
   min-width: 0;
 }
 
 .way h2 {
-  margin-top: 0;
-  font-size: 1.25rem;
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.way p {
+  margin: 0;
+}
+
+.icon {
+  display: inline-flex;
+  color: var(--fg);
+}
+
+.iconAccent {
+  color: var(--accent);
+}
+
+.icon svg {
+  width: 1.875rem;
+  height: 1.875rem;
 }
 
 .links,
-.recent,
-.decided {
+.rows {
   list-style: none;
   padding: 0;
-  margin: 0 0 1rem;
+  margin: 0;
 }
 
 .links {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+  margin-top: auto;
+  padding-top: 0.5rem;
 }
 
-.links a,
-.recent a,
-.decided a {
+.links a {
   display: inline-flex;
   align-items: center;
   min-height: 2.75rem;
 }
 
-.recent li,
-.decided li {
-  border-bottom: 1px solid var(--line);
-  padding: 0.25rem 0;
+/* A source or a decision: its title, and a line of plain facts under it. */
+.rows li {
+  border-top: 1px solid var(--line);
 }
 
-.recent li:last-child,
-.decided li:last-child {
-  border-bottom: 0;
+.row {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0.5rem 0;
+  color: var(--fg);
+  text-decoration: none;
 }
 
-.recentTitle {
+.row:hover .rowTitle,
+.row:focus-visible .rowTitle {
+  text-decoration: underline;
+}
+
+.rowTitle {
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
-.recentMeta {
-  display: block;
+.rowMeta {
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
+}
+
+.waitingCount {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.more {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin-top: auto;
+  font-weight: 600;
 }
 
 .steps {
   padding-left: 1.25rem;
+  margin: 0;
 }
 
 .steps li {
   margin-bottom: 0.35rem;
 }
 
-.hint {
-  color: var(--muted);
+/* What changed this week: the kind of change in a column of its own, then the record. */
+.changed {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 1.25rem 1.375rem;
+  margin: 0 0 1.5rem;
+}
+
+.changedHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.changedHead h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.changed ul {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.changed li {
+  display: grid;
+  grid-template-columns: minmax(0, 9rem) minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+.changeKind {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.changeKind[data-code='reject'] {
+  color: var(--danger);
 }
 
 .status {
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 37.49em) {
+  .changed li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
 }

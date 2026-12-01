@@ -40,6 +40,12 @@ export function RecordStory({ record, related }: { record: RecordDetail; related
   const confirmedSuccessors = record.supersededBy.filter(r => r.reviewState === 'confirmed');
   const current = confirmedSuccessors[confirmedSuccessors.length - 1];
   const others = related.filter(r => r.id !== record.id).slice(0, 5);
+  // A current decision's stages still ahead of it, drawn as hollow steps after its history.
+  const ahead: string[] = [];
+  if (record.kind === 'decision' && state === 'confirmed') {
+    if (record.lifecycleStatus !== 'implemented' && record.lifecycleStatus !== 'observed') ahead.push('Built and released');
+    if (record.lifecycleStatus !== 'observed') ahead.push('Seen working in practice');
+  }
 
   return (
     <section className={s.story} aria-labelledby="story-title" data-testid="record-story">
@@ -59,7 +65,7 @@ export function RecordStory({ record, related }: { record: RecordDetail; related
 
       <h3 className={s.sub}>Where it came from</h3>
       {quotes.length ? (
-        <ul className={s.quotes}>
+        <ul className={s.quotes} data-kind={record.kind}>
           {quotes.map(e => (
             <li key={e.id}>
               <blockquote className={s.quote}>{e.locator.excerpt}</blockquote>
@@ -91,15 +97,27 @@ export function RecordStory({ record, related }: { record: RecordDetail; related
       <h3 className={s.sub}>What happened to it</h3>
       <ol className={s.timeline} data-testid="story-timeline">
         {versions.map(v => (
-          <li key={v.versionNo}>
+          <li key={v.versionNo} data-step={v.changeKind}>
             <span className={s.when}>{formatTime(v.changedAt)}</span>
-            <span>
+            <span className={s.dot} aria-hidden="true" />
+            <span className={s.what}>
               {storyLine(v)}
               {v.note ? <span className={s.note}> · “{v.note}”</span> : null}
             </span>
           </li>
         ))}
       </ol>
+      {ahead.length ? (
+        <ol className={`${s.timeline} ${s.ahead}`} aria-label="Still to come" data-testid="story-ahead">
+          {ahead.map(step => (
+            <li key={step}>
+              <span className={s.when}>not yet</span>
+              <span className={s.dot} aria-hidden="true" />
+              <span className={s.what}>{step}</span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
 
       {record.supersedes || record.supersededBy.length ? (
         <>

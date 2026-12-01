@@ -31,6 +31,25 @@ export const recordKindTerms: Vocabulary<RecordKind> = {
   question: { label: 'Open question', meaning: 'Something not yet answered or decided.' },
 };
 
+/**
+ * A shape for each kind, shown beside its word and in its colour, so a kind never depends on colour alone (the
+ * reading-first sketches: "kind is shown by word, shape and colour together"). Decorative: always aria-hidden.
+ */
+export const recordKindShapes: Record<RecordKind, string> = { decision: '◆', requirement: '■', fact: '●', question: '▲' };
+
+/** The kinds counted in a heading ("Decisions · 3"). */
+export const recordKindPlurals: Record<RecordKind, string> = {
+  fact: 'Facts',
+  requirement: 'Requirements',
+  decision: 'Decisions',
+  question: 'Open questions',
+};
+
+/** The shape for a kind; a code this table does not know gets none. */
+export function shapeOf(kind: string): string {
+  return (recordKindShapes as Record<string, string>)[kind] ?? '';
+}
+
 export const reviewStateTerms: Vocabulary<ReviewState> = {
   candidate: {
     label: 'Awaiting review',

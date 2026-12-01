@@ -1,31 +1,20 @@
-/* The reading view (ADR-0015 §3 and §7). Text keeps a readable measure; extra width goes to the marks rail.
-   Kind is shown by a word, state by a sign and by the line under the mark, never by colour alone. */
+/* The reading view (ADR-0015 §3 and §7), after the reading-first sketches. Text keeps a readable measure; extra
+   width goes to the marks rail. Kind is shown by word, shape and colour; state by word and by the line under the
+   mark; never by colour alone. */
 
 .reader {
   /* No container-type here or on any ancestor: layout containment would make the reader the containing block of
-     the fixed bottom sheet below. The two-column split follows the viewport; panels adapt with their own queries. */
+     the fixed bottom sheet below. The two-column split follows the viewport; panels adapt with their own queries.
+     Kind colours come from the shell's tokens (globals.css section 6), light and dark. */
   --read-measure: 70ch;
-  --mark-decision: #dce9f8;
-  --mark-requirement: #ece4fb;
-  --mark-fact: #ddf2e2;
-  --mark-question: #fbeec8;
-  --mark-edge-decision: #1f5f8b;
-  --mark-edge-requirement: #5b3d99;
-  --mark-edge-fact: #1e6b3a;
-  --mark-edge-question: #8a5a00;
 }
 
-@media (prefers-color-scheme: dark) {
-  .reader {
-    --mark-decision: #1d3447;
-    --mark-requirement: #30264a;
-    --mark-fact: #1d3626;
-    --mark-question: #3f3213;
-    --mark-edge-decision: #7fb4e0;
-    --mark-edge-requirement: #b9a0ef;
-    --mark-edge-fact: #72c08e;
-    --mark-edge-question: #e0b35a;
-  }
+.head {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 1rem 1.25rem;
+  margin-bottom: 1rem;
 }
 
 .head h1 {
@@ -37,6 +26,40 @@
 .meta {
   color: var(--muted);
   margin: 0.25rem 0;
+}
+
+/* How many marks of each kind, and how many wait for review. */
+.counts {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+}
+
+.count {
+  padding: 0.15rem 0.65rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+}
+
+.count[data-kind] > span {
+  color: var(--kind-fg);
+}
+
+.count[data-state] {
+  color: var(--state-fg);
+  background: var(--state-bg);
+  border-color: var(--state-line);
+  font-weight: 600;
+}
+
+.tip {
+  margin: 0.6rem 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 .layout {
@@ -62,9 +85,13 @@
 .text {
   container-type: inline-size;
   max-width: var(--read-measure);
-  font-family: Charter, 'Bitstream Charter', 'Sitka Text', Cambria, Georgia, serif;
+  font-family: var(--font-serif);
   font-size: 1.0625rem;
-  line-height: 1.65;
+  line-height: var(--leading-reading);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 0.5rem 1.5rem 1.25rem;
 }
 
 .flow {
@@ -78,7 +105,7 @@
 }
 
 .heading {
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: var(--font-sans);
   margin: 1.5rem 0 0.75rem;
   line-height: 1.3;
   overflow-wrap: anywhere;
@@ -86,7 +113,7 @@
 
 .note {
   color: var(--muted);
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: var(--font-sans);
   font-size: 0.875rem;
 }
 
@@ -94,28 +121,20 @@
   margin-bottom: 1rem;
 }
 
+/* A conversation reads as one column of messages divided by lines; the speaker line says who wrote each one. */
 .message {
-  margin: 0 0 1.25rem;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--line);
-  border-radius: 0.75rem;
-  background: var(--surface);
+  margin: 0;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--line);
 }
 
-.person {
-  margin-right: 2.5rem;
-}
-
-.assistant {
-  margin-left: 2.5rem;
-  border-left: 4px solid var(--accent);
+.message:last-of-type {
+  border-bottom: 0;
 }
 
 @container (max-width: 30rem) {
-  .person,
-  .assistant {
-    margin-left: 0;
-    margin-right: 0;
+  .text {
+    padding-inline: 1rem;
   }
 }
 
@@ -124,7 +143,7 @@
   flex-wrap: wrap;
   gap: 0.25rem 0.75rem;
   margin-bottom: 0.4rem;
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: var(--font-sans);
   font-size: 0.875rem;
 }
 
@@ -140,42 +159,36 @@
   margin: 0;
 }
 
-/* Marks: tint by kind, line by state. */
+/* Marks: tint and line by kind; the line's style by state. Confirmed: solid. Awaiting review: dashed, on a
+   lighter tint. Replaced: grey and struck through. Rejected: dotted, no tint. */
+.kind_decision { --tint: var(--kind-decision-bg); --edge: var(--kind-decision-line); --ink: var(--kind-decision-fg); }
+.kind_requirement { --tint: var(--kind-requirement-bg); --edge: var(--kind-requirement-line); --ink: var(--kind-requirement-fg); }
+.kind_fact { --tint: var(--kind-fact-bg); --edge: var(--kind-fact-line); --ink: var(--kind-fact-fg); }
+.kind_question { --tint: var(--kind-question-bg); --edge: var(--kind-question-line); --ink: var(--kind-question-fg); }
+
 .mark {
   color: inherit;
-  background: var(--mark-decision);
-  border-bottom: 2px solid var(--mark-edge-decision);
-  padding: 0.05em 0;
-  border-radius: 0.15em;
+  background: var(--tint, var(--accent-bg));
+  border-bottom: 2px solid var(--edge, var(--accent));
+  padding: 0.05em 0.1em;
+  border-radius: 0.2em;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
 
-.kind_decision { --tint: var(--mark-decision); --edge: var(--mark-edge-decision); }
-.kind_requirement { --tint: var(--mark-requirement); --edge: var(--mark-edge-requirement); }
-.kind_fact { --tint: var(--mark-fact); --edge: var(--mark-edge-fact); }
-.kind_question { --tint: var(--mark-question); --edge: var(--mark-edge-question); }
-
-.mark.kind_decision,
-.mark.kind_requirement,
-.mark.kind_fact,
-.mark.kind_question {
-  background: var(--tint);
-  border-bottom-color: var(--edge);
-}
-
 .state_candidate {
   border-bottom-style: dashed;
+  background: color-mix(in srgb, var(--tint, var(--accent-bg)) 55%, var(--surface));
 }
 
 .state_confirmed {
   border-bottom-style: solid;
-  border-bottom-width: 3px;
 }
 
 .state_replaced {
-  border-bottom-style: double;
-  border-bottom-width: 3px;
+  background: var(--state-replaced-bg);
+  border-bottom-color: var(--state-replaced-line);
+  color: var(--muted);
   text-decoration: line-through;
   text-decoration-thickness: 1px;
 }
@@ -196,21 +209,33 @@
   outline-offset: 2px;
 }
 
+/* The label on a mark: a pill with the kind's shape, word and colour, and the state in words. It opens the card. */
 .tag {
   display: inline-block;
-  margin-right: 0.3em;
-  padding: 0 0.35em;
+  margin-right: 0.35em;
+  padding: 0 0.55em;
   border: 1px solid var(--edge, var(--accent));
-  border-radius: 0.3em;
+  border-radius: var(--radius-pill);
   background: var(--surface);
-  color: var(--fg);
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--ink, var(--fg));
+  font-family: var(--font-sans);
   font-size: 0.75rem;
-  line-height: 1.5;
+  font-weight: 600;
+  line-height: 1.6;
   text-decoration: none;
   vertical-align: 0.1em;
   white-space: nowrap;
   text-indent: 0;
+}
+
+.tag[data-state='replaced'],
+.tag[data-state='rejected'] {
+  color: var(--muted);
+  border-color: var(--state-replaced-line);
+}
+
+.tagState {
+  font-weight: 400;
 }
 
 .tag:hover,
@@ -223,12 +248,12 @@
   justify-content: space-between;
   gap: 1rem;
   margin-top: 2rem;
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: var(--font-sans);
 }
 
 /* The rail: the open mark's card, the list of marks, passages quoted from other versions. */
 .rail {
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: var(--font-sans);
   min-width: 0;
 }
 
@@ -241,9 +266,35 @@
 }
 
 .cardKind {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
   margin: 0;
-  color: var(--muted);
   font-size: 0.875rem;
+}
+
+/* The kind and the state of the open mark, as pills: the kind in its colour with its shape, the state in its own. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  padding: 0.1rem 0.65rem;
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+}
+
+.pill[data-kind] {
+  color: var(--kind-fg);
+  background: var(--kind-bg);
+}
+
+.pill[data-state] {
+  color: var(--state-fg);
+  background: var(--state-bg);
+}
+
+.shape {
+  color: var(--ink, inherit);
 }
 
 .cardTitle {
@@ -255,10 +306,11 @@
 .quote {
   margin: 0 0 0.75rem;
   padding: 0.5rem 0.75rem;
-  border-left: 3px solid var(--line);
+  border-left: 3px solid var(--line-strong);
+  background: var(--bg);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-family: Charter, 'Bitstream Charter', 'Sitka Text', Cambria, Georgia, serif;
+  font-family: var(--font-serif);
   max-height: 12rem;
   overflow: auto;
 }
@@ -435,20 +487,57 @@
 }
 
 /* Last, so it wins over the card's own rules above. */
-/* Phones, tablets and narrow windows: the rail comes first as a folded list, and an open mark is a sheet at the bottom. */
+/* Phones, tablets and narrow windows: the rail comes first as a folded list, and an open mark is a sheet: at the
+   bottom on a phone (with a handle, as the sketches draw it), at the right edge on a tablet or a narrow window. */
 @media (max-width: 74.99rem) {
   .rail {
     order: -1;
   }
   .card {
     position: fixed;
-    inset: auto 0 0 0;
     margin: 0;
     z-index: 20;
-    max-height: 60dvh;
     overflow: auto;
-    border-radius: 0.75rem 0.75rem 0 0;
-    padding-bottom: calc(1rem + env(safe-area-inset-bottom));
-    box-shadow: 0 -0.5rem 1.5rem rgb(0 0 0 / 0.2);
+    box-shadow: var(--shadow-sheet);
   }
+}
+
+@media (max-width: 37.49em) {
+  .card {
+    inset: auto 0 0 0;
+    max-height: 60dvh;
+    border-radius: 1.125rem 1.125rem 0 0;
+    padding: 0.625rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom));
+  }
+  .card::before {
+    content: '';
+    display: block;
+    width: 2.5rem;
+    height: 0.25rem;
+    margin: 0 auto 0.75rem;
+    border-radius: 0.25rem;
+    background: var(--line-strong);
+  }
+}
+
+@media (min-width: 37.5em) and (max-width: 74.99rem) {
+  .card {
+    inset: 0 0 0 auto;
+    width: min(24rem, 90vw);
+    max-height: none;
+    border-radius: 0;
+    border-width: 0 0 0 1px;
+    padding: 1.25rem 1.375rem calc(1.25rem + env(safe-area-inset-bottom));
+  }
+}
+
+@media (min-width: 37.5em) and (max-width: 74.99rem) and (prefers-reduced-motion: no-preference) {
+  .card {
+    animation-name: slide-in;
+  }
+}
+
+@keyframes slide-in {
+  from { transform: translateX(1.5rem); opacity: 0.6; }
+  to { transform: none; opacity: 1; }
 }

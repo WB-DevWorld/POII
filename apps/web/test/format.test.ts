@@ -7,6 +7,7 @@ import {
   countLabel,
   describeTime,
   explainCode,
+  formatDay,
   formatTime,
   headlineParts,
   humanize,
@@ -15,6 +16,13 @@ import {
   parseConflictLines,
 } from '../src/lib/format';
 import { guessMediaType, looksBinary } from '../src/lib/upload';
+
+test('formatDay names the UTC day, and passes null and non-dates through like formatTime', () => {
+  assert.equal(formatDay('2026-11-30T23:30:00-02:00'), '1 Dec 2026');
+  assert.equal(formatDay('2026-10-09T08:00:00Z'), '9 Oct 2026');
+  assert.equal(formatDay(null), '');
+  assert.equal(formatDay('not a date'), 'not a date');
+});
 
 test('formatTime renders UTC regardless of the server time zone', () => {
   assert.equal(formatTime('2026-03-04T16:02:00+01:00'), '2026-03-04 15:02 UTC');

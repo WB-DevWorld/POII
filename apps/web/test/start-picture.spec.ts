@@ -73,10 +73,11 @@ test('first use on an empty install: try the sample, confirm its decision, mark 
   await expect(page.getByTestId('start-continue')).toBeVisible();
   await expect(page.getByTestId('start-decided')).toContainText('One decision is current.');
   await expect(page.getByTestId('start-decided')).toContainText('Run the nightly backup at 02:30 UTC');
-  await expect(page.getByTestId('start-waiting')).toContainText('1 suggestion waits for review');
+  await expect(page.getByTestId('start-waiting')).toContainText('1 suggestion is waiting for your review');
+  await expect(page.getByTestId('start-changed')).toContainText('Run the nightly backup at 02:30 UTC');
 
   // The current picture: decided now, still open, waiting; and the way back to where it was said.
-  await page.getByTestId('start-decided').getByRole('link', { name: 'The current picture' }).click();
+  await page.getByTestId('start-decided').getByRole('link', { name: 'See the whole picture' }).click();
   await expect(page).toHaveURL(/\/picture$/);
   await expect(page.getByTestId('picture-decided')).toContainText('Run the nightly backup at 02:30 UTC');
   await expect(page.getByTestId('picture-open')).toContainText(question);
