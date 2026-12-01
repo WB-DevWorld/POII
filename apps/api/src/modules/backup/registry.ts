@@ -6,8 +6,8 @@
 import { eq, getTableColumns, inArray, sql, type SQL } from 'drizzle-orm';
 import { getTableConfig, type PgColumn, type PgTable } from 'drizzle-orm/pg-core';
 import {
-  actor, aiUsage, approval, auditEvent, exportRun, record, recordEvidence, recordVersion, source, sourceArrival, sourceRevision,
-  sourceTombstone,
+  actor, aiUsage, approval, auditEvent, exportRun, folder, folderSource, personSetting, project, record, recordEvidence, recordVersion, source,
+  sourceArrival, sourceProject, sourceRevision, sourceTombstone,
 } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
 
@@ -33,6 +33,8 @@ export interface BackupTable {
    * label it was merged into): inserted as null, linked once every row of the backup exists.
    */
   selfReferences?: readonly string[];
+  /** Tables without an id column: the columns that together identify a row, in the order rows are read. */
+  keyColumns?: readonly string[];
   /** The column holding a storage key of original bytes (written once per SHA-256 in the backup). */
   originalKey?: string;
   /** Rows can be large (a source's whole text): fetched in batches of about this many bytes, measured by this SQL. */
@@ -81,14 +83,29 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   { name: 'export_run', table: exportRun, label: 'earlier exports and backups', scope: ofWorkspace(exportRun.workspaceId), v1Key: 'exportRuns', hasWorkspaceId: true },
   // The AI cap ledger: a restore mid-month keeps counting what was already spent.
   { name: 'ai_usage', table: aiUsage, label: 'AI spending', scope: ofWorkspace(aiUsage.workspaceId), v1Key: null, hasWorkspaceId: true },
-  // Not on this branch yet; test/backup-registry.test.ts fails until each is classed here when its branch lands.
-  // Files and folders (feat/files-and-folders, migration 0009): five tables of workspace data, in this order after the
-  // ones above: project; folder (`selfReferences: ['parentFolderId']`, so parents are linked once every folder
-  // exists); source_project; folder_source; person_setting (source_project and folder_source gain a nullable rule_id
-  // with the next branch, which needs organise_rule restored before them, or that column linked last).
-  // Labels and rules (feat/labels-and-rules, migration 0010, stacked on it): label after the folder tables
-  // (`selfReferences: ['parentLabelId', 'mergedIntoLabelId']`); organise_rule after project, folder and label;
-  // label_assignment after label, source, source_revision, record and organise_rule.
+  // Files and folders (ADR-0015 §5, migration 0009): a navigation view over the sources, and each person's settings.
+  { name: 'project', table: project, label: 'projects', scope: ofWorkspace(project.workspaceId), v1Key: null, hasWorkspaceId: true },
+  {
+    name: 'folder', table: folder, label: 'folders', scope: ofWorkspace(folder.workspaceId), v1Key: null, hasWorkspaceId: true,
+    selfReferences: ['parentFolderId'],
+  },
+  {
+    name: 'source_project', table: sourceProject, label: 'sources filed in projects', scope: ofWorkspace(sourceProject.workspaceId), v1Key: null,
+    hasWorkspaceId: true, keyColumns: ['sourceId', 'projectId'],
+  },
+  {
+    name: 'folder_source', table: folderSource, label: 'sources filed in folders', scope: ofWorkspace(folderSource.workspaceId), v1Key: null,
+    hasWorkspaceId: true, keyColumns: ['folderId', 'sourceId'],
+  },
+  {
+    name: 'person_setting', table: personSetting, label: 'personal settings', scope: ofWorkspace(personSetting.workspaceId), v1Key: null,
+    hasWorkspaceId: true, keyColumns: ['workspaceId', 'actorId', 'key'],
+  },
+  // Not on main yet; test/backup-registry.test.ts fails until each is classed here when its branch lands.
+  // Labels and rules (feat/labels-and-rules, migration 0010): organise_rule (its condition and action are JSON, no
+  // foreign keys) before source_project and folder_source, whose new rule_id points at it; label
+  // (`selfReferences: ['parentLabelId', 'mergedIntoLabelId']`); label_assignment after label, source, source_revision,
+  // record and organise_rule.
   // Passages and recognition (feat/passages-and-recognition, migrations 0011 and 0012, stacked on that): source_link
   // (typed links between sources) after source and actor. Its derived tables stay out (NOT_BACKED_UP), and the v2
   // restore must then rebuild them for every restored revision, as that branch's v1 restore does (indexStoredRevision).

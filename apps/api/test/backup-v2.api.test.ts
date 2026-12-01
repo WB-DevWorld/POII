@@ -84,6 +84,22 @@ describe('poii.backup v2: backup and restore as jobs (integration, fresh databas
     assert.equal((await c1.post(`/v1/records/${nats.id}/confirm`, {})).status, 200);
     Object.assign(records, { bull: bull.id, question: question.id, limit: limit.id, nats: nats.id });
     assert.equal((await c1.del(`/v1/sources/${gone.id}`, { reason: 'test tombstone' })).status, 204);
+    // Files and folders (ADR-0015 §5): a project, nested folders (a parent link restored last), filing with a home
+    // project and in two folders, and a person's own setting.
+    const made = async (path: string, body: Record<string, unknown>) => {
+      const r = await c1.post(path, body);
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      return r.body as { id: string };
+    };
+    const harbour = await made('/v1/projects', { name: 'Harbour', externalRefs: [{ provider: 'chatgpt', id: 'g-p-backup' }] });
+    const other = await made('/v1/projects', { name: 'Elsewhere', neverSendDefault: true });
+    const notes = await made('/v1/folders', { projectId: harbour.id, name: 'Notes' });
+    const deeper = await made('/v1/folders', { projectId: harbour.id, parentFolderId: notes.id, name: 'Deeper' });
+    for (const body of [
+      { sourceIds: [chain.id, price.id], folderId: deeper.id }, { sourceIds: [chain.id], folderId: notes.id },
+      { sourceIds: [chain.id], projectId: other.id, home: true },
+    ]) assert.equal((await c1.post('/v1/filing', body)).status, 200);
+    assert.equal((await c1.patch('/v1/me/settings', { openingScreen: 'files' })).status, 200);
     // A v1 backup made earlier is an export run too.
     assert.equal((await c1.post('/v1/backup', {})).status, 200);
 

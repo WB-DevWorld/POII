@@ -276,22 +276,37 @@ export class StreamBackup {
     await report(total, total, 'Backup written', true);
   }
 
-  /** One table's rows of the workspace, page by page in id order (sizes kept under PAGE_BYTES for large rows). */
+  /**
+   * One table's rows of the workspace, page by page in key order: the id, or the table's own key columns (a source in a
+   * project has none of its own). Large rows (rowBytes) are fetched in groups kept under PAGE_BYTES.
+   */
   private async *pages(tx: Exec, entry: BackupTable, ws: string): AsyncGenerator<Row[]> {
     const columns = storedColumns(entry.table);
-    const id = columns.id;
-    if (!id) throw new Error(`Backed-up table ${entry.name} has no id column`);
     const table = entry.table as PgTable;
+    if (!entry.rowBytes) {
+      const keys = (entry.keyColumns ?? ['id']).map(name => {
+        const column = columns[name];
+        if (!column) throw new Error(`Backed-up table ${entry.name} has no key column ${name}`);
+        return { name, column };
+      });
+      let after: unknown[] | null = null;
+      for (;;) {
+        const later = after
+          ? sql`(${sql.join(keys.map(k => sql`${k.column}`), sql`, `)}) > (${sql.join(after.map(v => sql`${v}`), sql`, `)})`
+          : undefined;
+        const rows = (await tx.select(columns as Record<string, PgColumn>).from(table).where(and(entry.scope(tx, ws), later))
+          .orderBy(...keys.map(k => asc(k.column))).limit(PAGE_ROWS)) as Row[];
+        if (!rows.length) return;
+        yield rows;
+        const tail = rows[rows.length - 1]!;
+        after = keys.map(k => tail[k.name]);
+      }
+    }
+    const id = columns.id;
+    if (!id) throw new Error(`Backed-up table ${entry.name} has large rows but no id column`);
     let last: string | null = null;
     for (;;) {
       const where = and(entry.scope(tx, ws), last ? gt(id, last) : undefined);
-      if (!entry.rowBytes) {
-        const rows = (await tx.select(columns as Record<string, PgColumn>).from(table).where(where).orderBy(asc(id)).limit(PAGE_ROWS)) as Row[];
-        if (!rows.length) return;
-        yield rows;
-        last = rows[rows.length - 1]!.id as string;
-        continue;
-      }
       const sizes = (await tx.select({ id, bytes: entry.rowBytes }).from(table).where(where).orderBy(asc(id)).limit(PAGE_ROWS)) as Array<{ id: string; bytes: number | string | null }>;
       if (!sizes.length) return;
       let group: string[] = [];

@@ -77,7 +77,7 @@ export async function workspaceRows(api: TestApi, workspaceId: string): Promise<
   for (const entry of BACKUP_TABLES) {
     const columns = storedColumns(entry.table);
     out[entry.name] = (await orm.select(columns as Record<string, PgColumn>).from(entry.table as PgTable)
-      .where(entry.scope(orm, workspaceId)).orderBy(asc(columns.id!))) as Array<Record<string, unknown>>;
+      .where(entry.scope(orm, workspaceId)).orderBy(...(entry.keyColumns ?? ['id']).map(k => asc(columns[k]!)))) as Array<Record<string, unknown>>;
   }
   return out;
 }

@@ -68,7 +68,14 @@ describe('backup registry (unit: the Drizzle schema)', () => {
       assert.equal(config.name, entry.name);
       assert.equal(tableName(entry.table), entry.name);
       const columns = storedColumns(entry.table);
-      assert.ok(columns.id && config.columns.find(c => c.name === 'id')?.primary, `${entry.name} has an id primary key (pages are read by id)`);
+      if (entry.keyColumns) {
+        // Pages are read in the order of the table's own key: its primary key columns, exactly.
+        const primary = config.primaryKeys[0]?.columns.map(c => c.name) ?? [];
+        assert.deepEqual(entry.keyColumns.map(k => columns[k]?.name), primary, `${entry.name}: keyColumns are its primary key`);
+        assert.ok(!entry.rowBytes, `${entry.name}: large rows are read by id`);
+      } else {
+        assert.ok(columns.id && config.columns.find(c => c.name === 'id')?.primary, `${entry.name} has an id primary key (pages are read by id)`);
+      }
       assert.equal('workspaceId' in columns, entry.hasWorkspaceId, `${entry.name}: hasWorkspaceId matches its columns`);
       for (const fk of config.foreignKeys) {
         const reference = fk.reference();
