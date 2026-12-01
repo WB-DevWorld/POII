@@ -388,8 +388,11 @@ label { display: block; font-weight: 600; margin: var(--space-3) 0 var(--space-1
 table { border-collapse: collapse; width: 100%; margin: var(--space-2) 0 var(--space-4); }
 th, td { text-align: left; padding: 0.45rem var(--space-2); border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+/* A tag keeps to one line while it fits its container. A longer one, such as "said by" with a long name, wraps
+   inside its pill instead of making a phone page scroll sideways. */
 .tag {
-  display: inline-block; font-size: var(--text-xs); padding: 0.05rem var(--space-2); margin-right: var(--space-1); white-space: nowrap;
+  display: inline-block; font-size: var(--text-xs); padding: 0.05rem var(--space-2); margin-right: var(--space-1);
+  max-width: 100%; overflow-wrap: break-word;
   border-radius: var(--radius-pill); border: 1px solid var(--line-strong); color: var(--muted);
 }
 .tag.ok { color: var(--ok); border-color: var(--ok); }
@@ -456,7 +459,7 @@ ul.plain, ul.record-list, ul.hits, ul.evidence, ul.decisions { list-style: none;
 ul.record-list > li, ul.hits > li, ul.evidence > li { padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
 ul.decisions > li { margin-bottom: var(--space-4); }
 .decision-title { margin: 0 0 var(--space-1); font-size: 1.1rem; }
-.record-title { font-weight: 600; }
+.record-title { font-weight: 600; overflow-wrap: anywhere; }
 ul.compact, ol.compact { margin: var(--space-1) 0; padding-left: 1.25rem; }
 ol.chain { display: inline; padding: 0; margin: 0; list-style: none; }
 ol.chain li { display: inline; }

@@ -143,10 +143,13 @@ async function makeSeed(): Promise<ScreenSeed> {
       evidence: quote(decisionText),
     });
     await post(`/v1/records/${decision.id}/confirm`, {});
+    // A long speaker name: its "said by" tag must wrap on a 320 px phone, not push the page sideways.
+    const speaker = await post('/v1/actors', { kind: 'person', displayName: `Harbor Supply orders desk, weekend shift ${runId}` });
     const candidate = await post('/v1/records', {
       kind: 'requirement',
       title: `Delivery notes name the driver (${runId})`,
-      statedRole: 'owner',
+      statedByActorId: speaker.id,
+      statedRole: 'third_party',
       statementMode: 'quoted',
       evidence: quote(requirementText),
     });
