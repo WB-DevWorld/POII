@@ -24,5 +24,10 @@ WORKDIR /app
 COPY --from=build /app/apps/web/.next/standalone ./
 COPY --from=build /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=build /app/apps/web/public ./apps/web/public
+# The server runs as the image's unprivileged user `node` (uid 1000); the code stays owned by root. Every route is
+# rendered on demand, so nothing is written at run time (checked with `docker diff` on 2026-11-30); the empty Next.js
+# cache directory is the user's in case a later page caches data or images.
+RUN mkdir -p apps/web/.next/cache && chown node:node apps/web/.next/cache
+USER node
 EXPOSE 3000
 CMD ["node", "apps/web/server.js"]

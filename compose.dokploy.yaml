@@ -1,30 +1,69 @@
-# Dokploy Compose service; configure HTTPS domains in Dokploy's Domains tab.
-# Keep Isolated Deployment off. No host ports are published. Images are pinned by digest.
-# One Dokploy service, secret set and volume per environment (staging, production).
+# Dokploy Compose service; configure HTTPS domains in Dokploy's Domains tab. No host ports are published.
+# Images are pinned by digest. One Dokploy service, secret set and volume per environment (staging, production).
+#
+# Names: keep Isolated Deployment off. With it off, Dokploy joins only the services that have a domain (web, and api
+# for /health) to its shared dokploy-network, where other Compose apps on the server register their own service names
+# (staging and production both have an `api`); with it on, Dokploy would join every service, db included, to a network
+# that Traefik joins too. So the services reach each other only through the poii-*-internal aliases, which exist on
+# the private backend network alone, never through the plain names db or api.
+#
+# Users and limits: the app images run as the unprivileged user node (uid 1000); only storage-init runs as root, with
+# no network. Every service has a memory and a CPU limit. The defaults need no setting; each can be changed per
+# environment in Dokploy's Environment tab (docs/runbooks/staging-deploy.md lists them). Plain `docker compose up`,
+# which is how Dokploy runs a Compose service of type Docker Compose, enforces mem_limit, cpus and shm_size; the Stack
+# type (Docker Swarm) would ignore them.
 services:
   db:
-    image: postgres:17
+    # PostgreSQL 17.12 on Debian trixie: tag 17.12-trixie, multi-arch index digest read on 2026-11-30 with
+    # `docker buildx imagetools inspect` (the same digest as docker.io/library/postgres:17.12-trixie). Stay on the
+    # Debian variant within 17: alpine or another Debian release can sort text differently under existing indexes.
+    image: public.ecr.aws/docker/library/postgres:17.12-trixie@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
     restart: unless-stopped
     environment:
       POSTGRES_DB: poii
       POSTGRES_USER: poii
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
     volumes: [poii_data:/var/lib/postgresql/data]
-    networks: [backend]
+    networks:
+      backend:
+        aliases: [poii-db-internal]
+    # Docker's default /dev/shm is 64 MB; PostgreSQL's parallel queries use it. It counts towards mem_limit when used.
+    shm_size: ${POII_DB_SHM_SIZE:-256m}
+    mem_limit: ${POII_DB_MEMORY_LIMIT:-1g}
+    cpus: ${POII_DB_CPUS:-1.0}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U poii -d poii"]
       interval: 10s
       retries: 10
+
+  # One-shot, before api: gives the storage volume to the app user. A volume created while the images ran as root
+  # holds root-owned files, and Docker never re-owns an existing volume. Reuses the API image (nothing new to pull),
+  # touches only what is not yet owned by uid 1000, and exits.
+  storage-init:
+    image: ${API_IMAGE:?pin qualified image digest}
+    restart: "no"
+    user: "0:0"
+    entrypoint: ["find", "/data/storage", "(", "!", "-user", "1000", "-o", "!", "-group", "1000", ")", "-exec", "chown", "-h", "1000:1000", "{}", "+"]
+    command: []
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    volumes: [poii_storage:/data/storage]
+    mem_limit: ${POII_JOB_MEMORY_LIMIT:-256m}
+    cpus: ${POII_JOB_CPUS:-0.5}
 
   migrate:
     image: ${API_IMAGE:?pin qualified image digest}
     restart: "no"
     command: ["node", "dist/migrate.js"]
     environment:
-      DATABASE_URL: postgres://poii@db:5432/poii
+      DATABASE_URL: postgres://poii@poii-db-internal:5432/poii
       # The database password is passed separately (libpq/node-postgres read PGPASSWORD) so it never sits inside a URL.
       PGPASSWORD: ${POSTGRES_PASSWORD:?}
     networks: [backend]
+    mem_limit: ${POII_JOB_MEMORY_LIMIT:-256m}
+    cpus: ${POII_JOB_CPUS:-0.5}
     depends_on:
       db: { condition: service_healthy }
 
@@ -32,7 +71,7 @@ services:
     image: ${API_IMAGE:?pin qualified image digest}
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgres://poii@db:5432/poii
+      DATABASE_URL: postgres://poii@poii-db-internal:5432/poii
       # The database password is passed separately (libpq/node-postgres read PGPASSWORD) so it never sits inside a URL.
       PGPASSWORD: ${POSTGRES_PASSWORD:?}
       GIT_SHA: ${GIT_SHA:?}
@@ -47,7 +86,7 @@ services:
       # internal origin unless set otherwise.
       POII_OWNER_BOOTSTRAP_PASSWORD: ${POII_OWNER_BOOTSTRAP_PASSWORD:-}
       POII_OWNER_LOGIN: ${POII_OWNER_LOGIN:-owner}
-      POII_API_BASE_URL: ${POII_API_BASE_URL:-http://api:3001}
+      POII_API_BASE_URL: ${POII_API_BASE_URL:-http://poii-api-internal:3001}
       POII_TRUST_PROXY: ${POII_TRUST_PROXY:-true}
       POII_STORAGE_ADAPTER: ${POII_STORAGE_ADAPTER:-local}
       POII_STORAGE_LOCAL_DIR: /data/storage
@@ -58,8 +97,13 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     volumes: [poii_storage:/data/storage]
     expose: ["3001"]
-    networks: [backend]
+    networks:
+      backend:
+        aliases: [poii-api-internal]
+    mem_limit: ${POII_API_MEMORY_LIMIT:-1g}
+    cpus: ${POII_API_CPUS:-1.0}
     depends_on:
+      storage-init: { condition: service_completed_successfully }
       migrate: { condition: service_completed_successfully }
 
   web:
@@ -69,10 +113,14 @@ services:
       HOSTNAME: 0.0.0.0
       PORT: "3000"
       WEB_BASE_URL: ${WEB_BASE_URL:?}
-      API_INTERNAL_URL: http://api:3001
+      API_INTERNAL_URL: http://poii-api-internal:3001
       GIT_SHA: ${GIT_SHA:?}
     expose: ["3000"]
     networks: [backend]
+    # Above the suggested 512 MB: restore and conversation import hold an uploaded file of up to 64 MB as text, parsed
+    # and serialised again in one server action, and Node gives itself about half of the limit as heap.
+    mem_limit: ${POII_WEB_MEMORY_LIMIT:-768m}
+    cpus: ${POII_WEB_CPUS:-1.0}
     depends_on:
       api: { condition: service_started }
 
