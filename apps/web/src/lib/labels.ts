@@ -8,6 +8,9 @@
 // label and keeps the code in `data-code` (and in the tooltip), so a test, a script or a curious reader can
 // still see exactly which code a word stands for. Change a label here and in docs/glossary.md together.
 import type {
+  AssignmentMadeBy,
+  AssignmentState,
+  AssignmentView,
   ConversationImportOutcome,
   ConversationImportState,
   ImportDecision,
@@ -18,12 +21,16 @@ import type {
   BrowseView,
   EvidenceRole,
   IdentifierKind,
+  LabelKind,
   LifecycleStatus,
   LinkKind,
   LinkMadeBy,
+  MentionType,
   OpeningScreen,
   RecordKind,
   ReviewState,
+  RuleAction,
+  RuleCondition,
   SourceView,
   StatedRole,
   StatementMode,
@@ -264,6 +271,59 @@ export const identifierKindTerms: Vocabulary<IdentifierKind> = {
   title_author: { label: 'Title and author', meaning: 'The title together with the author, when its origin names an author.' },
 };
 
+/** Topics, tags and mentions (ADR-0015 §6): one table of labels with a kind. */
+export const labelKindTerms: Vocabulary<LabelKind> = {
+  topic: { label: 'Topic', meaning: 'A subject in one shared tree. A topic can sit under a broader topic and has synonyms.' },
+  tag: { label: 'Tag', meaning: 'A quick label of your own. Tags can be merged, and a tag can become a topic.' },
+  mention: { label: 'Mention', meaning: 'Names a person, app, technology, organisation, link or publication that comes up.' },
+};
+
+/** What a mention names (`LabelView.mentionType`). */
+export const mentionTypeTerms: Vocabulary<MentionType> = {
+  person: { label: 'Person', meaning: 'A person who is named.' },
+  app: { label: 'App', meaning: 'An app or online service.' },
+  technology: { label: 'Technology', meaning: 'A technology, tool or method.' },
+  organisation: { label: 'Organisation', meaning: 'A company, team, club or public body.' },
+  link: { label: 'Link', meaning: 'A web address.' },
+  publication: { label: 'Publication', meaning: 'A book, article, paper or other publication.' },
+};
+
+/** Whether a label on something is suggested, confirmed or rejected (`AssignmentView.state`). */
+export const assignmentStateTerms: Vocabulary<AssignmentState> = {
+  suggested: { label: 'Suggested', meaning: 'An agent suggested this label here. It waits until a person with authority confirms or rejects it.' },
+  confirmed: { label: 'Confirmed', meaning: 'The label is on it: a person with authority put it there or confirmed it, or one of your rules did.' },
+  rejected: { label: 'Rejected', meaning: 'A person with authority rejected this suggestion. It is kept, so the same suggestion does not come back.' },
+};
+
+/** Who or what put a label on something (`AssignmentView.madeBy`). */
+export const assignmentMadeByTerms: Vocabulary<AssignmentMadeBy> = {
+  person: { label: 'By a person', meaning: 'A person with authority put the label there.' },
+  agent: { label: 'By an agent', meaning: 'An agent with an owner token suggested it. An agent only suggests.' },
+  rule: { label: 'By rule', meaning: 'One of your rules put it there. Undoing the rule takes it out again.' },
+  ai: { label: 'By AI', meaning: 'An AI suggested it. Not used yet.' },
+};
+
+/** What a label is on (`AssignmentView.target`). */
+export const assignmentTargetTerms: Vocabulary<AssignmentView['target']> = {
+  source: { label: 'On a source', meaning: 'The label is on a whole source.' },
+  passage: { label: 'On a passage', meaning: 'The label is on an exact passage of one version of a source.' },
+  record: { label: 'On a record', meaning: 'The label is on a record.' },
+};
+
+/** The parts of a rule's condition (`RuleView.condition`): every part given must hold. */
+export const ruleConditionTerms: Vocabulary<keyof RuleCondition> = {
+  exportProject: { label: 'From an export project', meaning: 'Conversations from this project of a ChatGPT or Claude export.' },
+  titleContains: { label: 'Words in the title', meaning: 'The title contains these words, ignoring capitals.' },
+  sourceKind: { label: 'How it came in', meaning: 'Pasted, an uploaded file, or a chat import.' },
+};
+
+/** The parts of a rule's action (`RuleView.action`). */
+export const ruleActionTerms: Vocabulary<keyof RuleAction> = {
+  projectId: { label: 'File it in a project', meaning: 'Files the source in this project, marked as filed by rule.' },
+  folderId: { label: 'File it in a folder', meaning: 'Files the source in this folder and its project, marked as filed by rule.' },
+  labelId: { label: 'Add a label', meaning: 'Puts this label on the source, marked by rule.' },
+};
+
 /** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */
 export function labelOf(terms: Record<string, Term>, code: string | null | undefined): string {
   if (!code) return '';
@@ -303,4 +363,11 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Links between sources', field: 'link kind', terms: linkKindTerms },
   { heading: 'Who made a link', field: 'madeBy', terms: linkMadeByTerms },
   { heading: 'What identifies a source', field: 'identifier kind', terms: identifierKindTerms },
+  { heading: 'Kinds of label', field: 'kind (labels)', terms: labelKindTerms },
+  { heading: 'What a mention names', field: 'mentionType', terms: mentionTypeTerms },
+  { heading: 'A label on something', field: 'state (assignments)', terms: assignmentStateTerms },
+  { heading: 'Who put a label on', field: 'madeBy (assignments)', terms: assignmentMadeByTerms },
+  { heading: 'What a label is on', field: 'target (assignments)', terms: assignmentTargetTerms },
+  { heading: 'Rules: when', field: 'condition (rules)', terms: ruleConditionTerms },
+  { heading: 'Rules: then', field: 'action (rules)', terms: ruleActionTerms },
 ];

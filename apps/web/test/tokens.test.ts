@@ -117,6 +117,9 @@ test('navigation: one label and one short word per item, the current page found 
   assert.deepEqual(current('/account'), ['Account']);
   assert.deepEqual(current('/picture'), ['The current picture']);
   assert.deepEqual(current('/decisions'), ['Current decisions']);
+  assert.deepEqual(current('/labels'), ['Topics and tags']);
+  assert.deepEqual(current('/labels/abc'), ['Topics and tags']);
+  assert.deepEqual(current('/rules'), ['Rules']);
   assert.deepEqual(current('/signin'), []);
   assert.ok(primaryNav.length <= 5, 'at most five ways in');
 });

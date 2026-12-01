@@ -46,6 +46,9 @@ export const moreNav: NavItem[] = [
     icon: 'records',
     current: (pathname, search) => section('/records')(pathname) && !waiting(pathname, search),
   },
+  // Labels and rules (ADR-0015 §6): topics, tags and mentions, and the rules that file and label new sources.
+  { href: '/labels', label: 'Topics and tags', short: 'Topics', icon: 'labels', current: section('/labels') },
+  { href: '/rules', label: 'Rules', short: 'Rules', icon: 'rules', current: section('/rules') },
   { href: '/imports', label: 'Import', short: 'Import', icon: 'import', current: section('/imports') },
   { href: '/export', label: 'Export', short: 'Export', icon: 'export', current: section('/export') },
   { href: '/backup', label: 'Backup', short: 'Backup', icon: 'backup', current: section('/backup') },
