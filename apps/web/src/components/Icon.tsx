@@ -1,0 +1,154 @@
+// Inline SVG icons drawn for POII: no icon font, no download, nothing the Content-Security-Policy has to allow.
+// Every icon is decorative (aria-hidden): the word next to it, or a visually hidden one, names the control.
+// Strokes use currentColor, so an icon follows the text colour, the dark theme and forced colours.
+import type { ReactNode } from 'react';
+
+const PATHS = {
+  start: (
+    <>
+      <path d="M4 10.5 12 4l8 6.5" />
+      <path d="M6 9v10h4.5v-5.5h3V19H18V9" />
+    </>
+  ),
+  sources: (
+    <>
+      <path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z" />
+      <path d="M14 3.5V8h4" />
+      <path d="M10 12h5M10 15.5h5" />
+      <path d="M4.5 7v13.5a1 1 0 0 0 1 1H14" />
+    </>
+  ),
+  review: (
+    <>
+      <path d="M4 13.5 6.5 5h11l2.5 8.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z" />
+      <path d="M4 13.5h4.5l1 2h5l1-2H20" />
+    </>
+  ),
+  decisions: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="m8.5 12.2 2.4 2.4 4.8-5" />
+    </>
+  ),
+  picture: (
+    <>
+      <rect x="3.5" y="4" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="4" width="7" height="4.5" rx="1.5" />
+      <rect x="13.5" y="11.5" width="7" height="8.5" rx="1.5" />
+      <rect x="3.5" y="14" width="7" height="6" rx="1.5" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="10.5" cy="10.5" r="6" />
+      <path d="m15 15 5 5" />
+    </>
+  ),
+  more: (
+    <>
+      <circle cx="5.5" cy="12" r="1.2" />
+      <circle cx="12" cy="12" r="1.2" />
+      <circle cx="18.5" cy="12" r="1.2" />
+    </>
+  ),
+  import: (
+    <>
+      <path d="M12 3.5v11" />
+      <path d="m7.5 10 4.5 4.5 4.5-4.5" />
+      <path d="M4.5 15.5v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3" />
+    </>
+  ),
+  records: (
+    <>
+      <path d="M9 6.5h11M9 12h11M9 17.5h11" />
+      <circle cx="5" cy="6.5" r="1" />
+      <circle cx="5" cy="12" r="1" />
+      <circle cx="5" cy="17.5" r="1" />
+    </>
+  ),
+  export: (
+    <>
+      <path d="M12 15V4" />
+      <path d="M7.5 8.5 12 4l4.5 4.5" />
+      <path d="M4.5 14.5v4a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-4" />
+    </>
+  ),
+  backup: (
+    <>
+      <ellipse cx="12" cy="6" rx="7" ry="2.5" />
+      <path d="M5 6v12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6" />
+      <path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5" />
+    </>
+  ),
+  tokens: (
+    <>
+      <circle cx="8" cy="15.5" r="4" />
+      <path d="m11 12.5 8.5-8.5M16 7l2.5 2.5M14 9l2 2" />
+    </>
+  ),
+  glossary: (
+    <>
+      <path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z" />
+      <path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3" />
+      <path d="M9 7.5h6" />
+    </>
+  ),
+  account: (
+    <>
+      <circle cx="12" cy="8.5" r="4" />
+      <path d="M4.5 20c.8-3.6 3.8-6 7.5-6s6.7 2.4 7.5 6" />
+    </>
+  ),
+  signout: (
+    <>
+      <path d="M14 4.5H6.5A1.5 1.5 0 0 0 5 6v12a1.5 1.5 0 0 0 1.5 1.5H14" />
+      <path d="M10.5 12H20M16.5 8.5 20 12l-3.5 3.5" />
+    </>
+  ),
+  collapse: (
+    <>
+      <path d="m11 7-5 5 5 5" />
+      <path d="m18 7-5 5 5 5" />
+    </>
+  ),
+  expand: (
+    <>
+      <path d="m6 7 5 5-5 5" />
+      <path d="m13 7 5 5-5 5" />
+    </>
+  ),
+  close: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
+} satisfies Record<string, ReactNode>;
+
+export type IconName = keyof typeof PATHS;
+
+export function Icon({ name }: { name: IconName }) {
+  return (
+    <svg
+      className="icon"
+      viewBox="0 0 24 24"
+      width="24"
+      height="24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {PATHS[name]}
+    </svg>
+  );
+}
+
+/** POII's mark, as in public/icon.svg, drawn in the accent colour from the stylesheet. */
+export function BrandMark() {
+  return (
+    <svg className="brand-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true" focusable="false">
+      <rect className="brand-mark-tile" width="64" height="64" rx="14" />
+      <path className="brand-mark-line" d="M20 46V18h12a9 9 0 0 1 0 18h-7v10z" fill="none" strokeWidth="5" strokeLinejoin="round" />
+      <circle className="brand-mark-dot" cx="45" cy="42" r="4.5" />
+    </svg>
+  );
+}

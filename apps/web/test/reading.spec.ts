@@ -184,6 +184,8 @@ test('marking from selected text saves a suggestion quoting exactly that passage
   const content = `Select probe ${runId}\nThe cache is cleared every night. Nobody reads the old reports any more.\n`;
   const source = await post(request, '/v1/sources', { title: `Select ${runId}`, kind: 'paste', content });
   await page.goto(`/sources/${source.id}/read`);
+  // The page streams in after its loading skeleton; a selection made before that would be dropped with the moved text.
+  await expect(page.getByTestId('reader')).toBeVisible();
   const needle = 'The cache is cleared every night.';
   await page.locator('#reading-text').evaluate((root, text) => {
     for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-o]'))) {
