@@ -2,6 +2,131 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## Steps 1 and 2 of ADR-0015: reading-first screens, the import library, files and folders, organising and recognition, backups at any size — 2026-12-01 UTC
+
+Step 1 is the reading-first screens and the responsive frame. Step 2 is the import library, files and folders, organising and recognition without AI, resumable jobs and uploads, and backups that work at any size.
+
+**Owner approvals**, quoted from chat (gated PRs). The owner also approved each on GitHub and merged it.
+
+- "POII GATED APPROVED: PR #117", given with "yes start step 2". [#117](https://github.com/WB-DevWorld/POII/pull/117) is in the entry below.
+- "POII GATED APPROVED: PR #121". [#121](https://github.com/WB-DevWorld/POII/pull/121) `31fe436`, 11:41: `GET /v1/sources/:id/reading` (a revision laid out for reading, every quoted passage marked in place) and `GET /v1/changes`.
+- [#120](https://github.com/WB-DevWorld/POII/pull/120) `d3dc768`, 11:45. Staging deploys follow the commit that was built, and never move backwards. The owner's phrase is recorded by the side session that built it. [#137](https://github.com/WB-DevWorld/POII/pull/137) (routine) records that the new gate has run on GitHub.
+- [#126](https://github.com/WB-DevWorld/POII/pull/126) `f27321e`, 15:00: ADR-0017. Background jobs on PostgreSQL (lease, back-off, cancel) and resumable uploads in 8 MiB parts, kept once under their SHA-256. No chat phrase for #126 is recorded in this session.
+- "POII GATED APPROVED: PR #127". [#127](https://github.com/WB-DevWorld/POII/pull/127) `5fe9cf7`, 15:22: the import library API.
+  - An export (ZIP or `conversations.json`) is read by a job into one item per conversation or document. What was not read is said plainly.
+  - Each item is marked bring in, skip or later, then imported by a job and walked through in a review queue. Migration 0008.
+- "POII GATED APPROVED: PR #131". [#131](https://github.com/WB-DevWorld/POII/pull/131) `ac5255e`, 15:34: files and folders.
+  - Projects, nested folders (a folder can never sit inside itself), and filing in several places with one home project.
+  - Saved views. A never-send project tightens what is filed in it.
+  - Each person's opening screen.
+  - Export projects accepted as POII projects. Migration 0009.
+- "POII GATED APPROVED: PR #133". [#133](https://github.com/WB-DevWorld/POII/pull/133) `78e0df7`, 16:02: labels, assignments and rules.
+  - Topics, tags and mentions. A tag can be merged or promoted, and topics export as SKOS.
+  - A person confirms an assignment; a token only suggests, and a rejected suggestion does not come back.
+  - Rules apply at once and on arrival, and undo takes out exactly what they did.
+  - Accepting an export project needs a person with authority. Migration 0010.
+- "POII GATED APPROVED: PR #132". [#132](https://github.com/WB-DevWorld/POII/pull/132) `be82846`, 17:29: the `/files` screen.
+  - The menu's "Start" moves to `/start`, and `/` opens each person's chosen screen. Sources move under "More".
+  - The owner approved it on GitHub again after two rebases, onto #134 and then #130.
+- "POII GATED APPROVED: PR #135". [#135](https://github.com/WB-DevWorld/POII/pull/135) `dc2e387`, 17:27: `poii.backup` v2.
+  - A gzip stream of JSON lines, made and restored by jobs, checked whole before anything is written. Format in `docs/backup-format.md`.
+  - One registry of every backed-up table, with a test that fails on any unclassified table.
+  - Files and folders, labels and rules are carried.
+  - The AI cap ledger (`ai_usage`) is now backed up. AI previews are left out.
+  - A merged label now keeps its name, so a restore can never meet two labels with one name.
+- "POII GATED APPROVED: PR #136". [#136](https://github.com/WB-DevWorld/POII/pull/136) `027b82c`, 18:03: search per passage, so a long text no longer fails to index as a whole, and recognition.
+  - Recognition levels 2, 4 ("82% already in POII") and 5 (the same source by link, DOI, ISBN, or title and author).
+  - Typed links (level 7). Recognition suggests "same as" on arrival.
+  - Typed links are backed up. A restore rebuilds passages and identifiers.
+  - Migrations 0011 and 0012. 0011 rewrites a generated column's expression by hand, which needs PostgreSQL 17.
+
+**Routine**, merged by auto-merge:
+
+- [#119](https://github.com/WB-DevWorld/POII/pull/119): the step 0 record.
+- [#122](https://github.com/WB-DevWorld/POII/pull/122): the cross-spawn advisory.
+- [#123](https://github.com/WB-DevWorld/POII/pull/123) `4cc363b`: the reading view, marking from selected text, and acting from a mark.
+- [#124](https://github.com/WB-DevWorld/POII/pull/124) `e2ed7f8`: Start, the current picture, a record told as a story.
+- [#125](https://github.com/WB-DevWorld/POII/pull/125) `3095227`: the responsive frame, axe, and screen-size checks.
+- [#128](https://github.com/WB-DevWorld/POII/pull/128) `865587f`: the sketches on the screens that existed.
+- [#129](https://github.com/WB-DevWorld/POII/pull/129): folding unmarked messages, and filters by kind.
+- [#130](https://github.com/WB-DevWorld/POII/pull/130) `9e6bd55`: the import library screens.
+  - Uploads in parts that resume, filters, and choosing item by item.
+  - The review queue, which now stays in place across the reader's own links and actions.
+- [#134](https://github.com/WB-DevWorld/POII/pull/134) `c303aa9`: no route has a `loading.tsx`, so pages work without JavaScript.
+- [#138](https://github.com/WB-DevWorld/POII/pull/138), [#139](https://github.com/WB-DevWorld/POII/pull/139) and [#140](https://github.com/WB-DevWorld/POII/pull/140) `6a2bd49`: where a source is filed, and a folder pane on large screens.
+
+[#141](https://github.com/WB-DevWorld/POII/pull/141), the "Projects in this export" control, was open when this was written.
+
+**Who built what:**
+
+- The "Design implementation" session: #125 (with a helper), #128, #129, #134, #138, #139 and #140.
+- The staging deploy side session: #120, #122 and #137.
+- Helpers of the agent, from written briefs, reviewed before their PRs: the backup v2 code and the Files and folders screen. The agent reviewed and changed them before opening #135 and #132.
+
+**What was run**, locally, before each PR, on fresh migrated databases:
+
+- **API suites:**
+
+  | PR | Tests | Note |
+  | --- | --- | --- |
+  | #131 | 233 | One test hit a database connection reset that passed on rerun. |
+  | #133 | 238/238 | |
+  | #135 | 253/253 | |
+  | #136 | 276 | See below. |
+
+  For #136, on the first run 7 tests in 8 files that ran in parallel failed together with `ECONNRESET` from their local servers. All are unrelated to the change, and those 8 files passed 73/73 on rerun.
+- **Browser suites:**
+
+  | PR | Tests |
+  | --- | --- |
+  | #132 | 106/106, then 111/111 and 116/116 after its rebases |
+  | #135 | 98/98 |
+  | #141 | 4/4 |
+
+  Each ran with `--workers=1`.
+- **Restore drill:** passed for #135 and #136.
+- **The 640 MB backup:** before the rebases, memory grew by 76 MB while backing up and by 90 MB while restoring.
+
+Not run: a real S3 bucket (only a local stand-in), CI before each push, and the sign-in browser run for #135.
+
+**Found on the way, and fixed:**
+
+- The backup list scrolled the whole page sideways on phones, because a visually hidden span escaped its scroll box.
+- `/files` had a `loading.tsx` after #134 forbade them.
+- A web test imported the API's test helper, which the web container build cannot reach. That failed #130's container build.
+- Before the label name rule, a merged label's name could be reused, and that would have made a restore fail.
+- A DOI-trimming regular expression could take polynomial time on hostile input; it is now a loop.
+
+**Found, not changed:**
+
+- The `main` ruleset does not require a branch to be up to date before it merges (`strict` off).
+- So two PRs that depend on each other must merge in a chosen order. #135 went before #136 for that reason.
+
+**Observed on staging:**
+
+- Deploy runs succeeded for:
+
+  | Run | Commit |
+  | --- | --- |
+  | 46680526163 | `43134d8` |
+  | 46685896957 | `c303aa9` |
+  | 46688169780 | `78e0df7` |
+  | 46692569992 | `9e6bd55` |
+  | 46705632080 | `be82846` |
+  | 46707422714 | `14f9e26`, at 17:48 UTC |
+
+- When this was written, `dc2e387` (#135), `027b82c` (#136) and `6a2bd49` (#140) were still going through CI and publishing. Migrations 0011 and 0012 had not yet been seen applied on staging.
+- Not observed: anything behind the owner's sign-in.
+
+**Next:**
+
+- **Rest of step 2:** web screens for topics, tags, mentions and rules, and for typed links and recognition. These are being built.
+- **Step 3**, which needs the owner's steps:
+  - encrypted off-server backups;
+  - monitoring and the uptime check;
+  - the Cloudflare proxy;
+  - production.
+
 ## Step 0 of ADR-0015: never-send on duplicates, many users, security headers, containers, disk check — 2026-11-30 to 2026-12-01 UTC
 
 The urgent fixes that come before the reading-first screens (ADR-0015 §2, step 0). Owner approvals, quoted from chat:
