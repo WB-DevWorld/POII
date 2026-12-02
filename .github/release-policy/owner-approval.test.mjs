@@ -35,11 +35,15 @@ test('risk-classify.yml runs on reviews, reads policy and CODEOWNERS from the ba
   assert.match(yml, /readFileSync\('\.github\/CODEOWNERS'/);
   assert.match(yml, /pulls\.listReviews/);
   assert.match(yml, /core\.setFailed\(/);
-  // After an approval, the failed run from the push is re-run so the required check turns green without a new push.
+  // After an approval, the failed runs on the head are re-run so the required check turns green without a new
+  // push. risk-classify.test.mjs runs the script itself against a mocked GitHub.
   assert.match(yml, /actions: write/);
+  assert.match(yml, /checks: read/);
   assert.match(yml, /reRunWorkflowFailedJobs/);
-  assert.match(yml, /for \(const status of \['failure', 'cancelled'\]\)/);
-  assert.match(yml, /group: risk-\$\{\{ github\.event\.pull_request\.number \}\}-\$\{\{ github\.event_name \}\}/);
+  assert.match(yml, /checks\.listForRef, \{\n\s+owner, repo, ref: pr\.head\.sha, check_name: 'classify', filter: 'latest'/);
+  // Only a first attempt from a pull_request event shares the PR's group; review runs and re-runs never cancel each other.
+  assert.match(yml, /group: risk-\$\{\{ github\.event\.pull_request\.number \}\}-\$\{\{ \(github\.event_name == 'pull_request' && github\.run_attempt == '1'\) && 'pull_request' \|\| github\.run_id \}\}\n\s+cancel-in-progress: true/);
+  assert.doesNotMatch(yml, /listWorkflowRuns/);
 });
 
 test('the policy names the owner as the only approver; CODEOWNERS is the fallback for an older base policy', () => {
