@@ -5,7 +5,7 @@
 // `?change=<label id>` (the label being changed), `?into=<label id>` (the label it would merge into) and
 // `?archived=1`; /rules takes `?undo=<rule id>` and `?remove=<rule id>` (the confirmations). Only ids and fixed
 // words are read from the address.
-import type { AssignmentView, FolderView, LabelView, ProjectView, RuleAction, RuleCondition, RuleView } from '@poii/contracts';
+import type { AssignmentView, FolderView, ImportBatchView, LabelView, ProjectView, RuleAction, RuleCondition, RuleView } from '@poii/contracts';
 import { idOrUndefined, pathText } from './files';
 import { labelKindTerms, labelOf } from './labels';
 import { MAX_PASSAGE } from './reading';
@@ -209,6 +209,51 @@ export function returnPath(value: string | undefined): string | undefined {
 // ----- rules in plain words ------------------------------------------------------------------------------
 
 export type Part = { code: string; text: string };
+
+/** An export project the rule form can offer: from an import batch, or one a POII project stands for. */
+export type KnownExportProject = { provider: 'chatgpt' | 'claude'; id: string; name: string | null; poiiProject: string | null; value: string };
+
+/** The value of the rule form's export project choice: `provider:id`. */
+export const exportProjectValue = (provider: string, id: string) => `${provider}:${id}`;
+
+/** Reads the rule form's export project choice back; null for anything that is not `chatgpt:…` or `claude:…`. */
+export function parseExportProjectValue(value: string): { provider: 'chatgpt' | 'claude'; id: string } | null {
+  const m = /^(chatgpt|claude):(.{1,200})$/.exec(value.trim());
+  return m ? { provider: m[1] as 'chatgpt' | 'claude', id: m[2]! } : null;
+}
+
+/**
+ * Every export project POII knows of, each once: from the import batches (with the name the export gives, where it
+ * gives one) and from the projects in Files and folders that stand for one. Named ones first, by name.
+ */
+export function knownExportProjects(batches: ImportBatchView[], projects: ProjectView[]): KnownExportProject[] {
+  const byKey = new Map<string, KnownExportProject>();
+  const add = (provider: 'chatgpt' | 'claude', id: string, name: string | null, poiiProject: string | null) => {
+    const value = exportProjectValue(provider, id);
+    const known = byKey.get(value);
+    if (known) {
+      known.name ??= name;
+      known.poiiProject ??= poiiProject;
+    } else {
+      byKey.set(value, { provider, id, name, poiiProject, value });
+    }
+  };
+  for (const batch of batches) for (const p of batch.projects) add(p.provider, p.id, p.name, p.poiiProject?.name ?? null);
+  for (const project of projects) for (const ref of project.externalRefs) add(ref.provider, ref.id, null, project.name);
+  return [...byKey.values()].sort((a, b) => {
+    const an = a.name ?? a.poiiProject;
+    const bn = b.name ?? b.poiiProject;
+    if (an && bn) return an.localeCompare(bn) || a.id.localeCompare(b.id);
+    return an ? -1 : bn ? 1 : a.id.localeCompare(b.id);
+  });
+}
+
+/** How a known export project reads in the picker: "ChatGPT · Harbour build (g-p-…) · in Files and folders as …". */
+export function exportProjectText(p: KnownExportProject): string {
+  const parts = [`${providerName(p.provider)} · ${p.name ?? 'unnamed'} (${p.id})`];
+  if (p.poiiProject) parts.push(`in Files and folders as “${p.poiiProject}”`);
+  return parts.join(' · ');
+}
 
 const providerName = (provider: string) => (provider === 'chatgpt' ? 'ChatGPT' : provider === 'claude' ? 'Claude' : provider);
 

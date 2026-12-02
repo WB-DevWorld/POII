@@ -1,12 +1,14 @@
 import type { Metadata } from 'next';
-import type { FolderView, LabelView, MeResponse, ProjectView, RuleView } from '@poii/contracts';
+import type { FolderView, ImportBatchView, LabelView, MeResponse, ProjectView, RuleView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry, query } from '@/lib/api';
 import { folderChoices, idOrUndefined, pathText } from '@/lib/files';
 import { formatDay } from '@/lib/format';
-import { LABEL_LIMIT, actionParts, andList, appliedItems, conditionParts, topicChoices, type Part, type RuleNames } from '@/lib/labelling';
+import {
+  LABEL_LIMIT, actionParts, andList, appliedItems, conditionParts, exportProjectText, knownExportProjects, topicChoices, type Part, type RuleNames,
+} from '@/lib/labelling';
 import { codeTitle, labelKindTerms, labelOf, ruleActionTerms, ruleConditionTerms, sourceKindTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { createRuleAction, removeRuleAction, runRuleAction, toggleRuleAction, undoRuleAction } from './actions';
@@ -40,11 +42,12 @@ export default async function RulesPage({ searchParams }: { searchParams: Search
   const undoId = idOrUndefined(first(sp.undo));
   const removeId = idOrUndefined(first(sp.remove));
 
-  const [rulesResult, projectsResult, labelsResult, meResult] = await Promise.all([
+  const [rulesResult, projectsResult, labelsResult, meResult, batchesResult] = await Promise.all([
     apiTry<RuleView[]>('/v1/rules'),
     apiTry<ProjectView[]>('/v1/projects'),
     apiTry<LabelView[]>(`/v1/labels${query({ limit: LABEL_LIMIT })}`),
     apiTry<MeResponse>('/v1/me'),
+    apiTry<ImportBatchView[]>('/v1/import-batches'),
   ]);
   const rules = rulesResult.ok ? rulesResult.data : [];
   const projects = projectsResult.ok ? projectsResult.data : [];
@@ -122,21 +125,46 @@ export default async function RulesPage({ searchParams }: { searchParams: Search
                   </select>
                 </div>
               </div>
-              <div className="inline-fields">
-                <div>
-                  <label htmlFor="rule-provider">{ruleConditionTerms.exportProject.label}</label>
-                  <select id="rule-provider" name="exportProvider" defaultValue="">
-                    <option value="">Any, or none</option>
-                    <option value="chatgpt">ChatGPT</option>
-                    <option value="claude">Claude</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="rule-export-id">Export project id</label>
-                  <input id="rule-export-id" name="exportProjectId" maxLength={200} autoComplete="off" aria-describedby="rule-export-hint" />
-                  <p id="rule-export-hint" className={s.hint}>As the import library shows it, for example g-p-… for ChatGPT.</p>
-                </div>
-              </div>
+              {(() => {
+                // Export projects POII knows of, from the import library and from projects that stand for one.
+                const known = knownExportProjects(batchesResult.ok ? batchesResult.data : [], projectsResult.ok ? projectsResult.data : []);
+                return (
+                  <>
+                    <div>
+                      <label htmlFor="rule-export-project">{ruleConditionTerms.exportProject.label}</label>
+                      <select id="rule-export-project" name="exportProject" defaultValue="" data-testid="rule-export-project">
+                        <option value="">Any, or none</option>
+                        {known.map(p => (
+                          <option key={p.value} value={p.value}>
+                            {exportProjectText(p)}
+                          </option>
+                        ))}
+                      </select>
+                      {known.length ? null : (
+                        <p className={s.hint}>No export project is known yet. They appear here once an export with projects is read in the import library.</p>
+                      )}
+                    </div>
+                    <details className={s.typed}>
+                      <summary>An export project that is not listed</summary>
+                      <div className="inline-fields">
+                        <div>
+                          <label htmlFor="rule-provider">From</label>
+                          <select id="rule-provider" name="exportProvider" defaultValue="">
+                            <option value="">Choose</option>
+                            <option value="chatgpt">ChatGPT</option>
+                            <option value="claude">Claude</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor="rule-export-id">Export project id</label>
+                          <input id="rule-export-id" name="exportProjectId" maxLength={200} autoComplete="off" aria-describedby="rule-export-hint" />
+                          <p id="rule-export-hint" className={s.hint}>As the import library shows it, for example g-p-… for ChatGPT.</p>
+                        </div>
+                      </div>
+                    </details>
+                  </>
+                );
+              })()}
             </fieldset>
 
             <fieldset className={s.fieldset}>
