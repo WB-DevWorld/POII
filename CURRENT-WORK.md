@@ -2,6 +2,55 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## Step 2 of ADR-0015: the remaining screens and the follow-ups — 2026-12-01 to 2026-12-02 UTC
+
+These finish step 2: the screens for the organising and recognition APIs, and the small follow-ups found while building them.
+
+The owner's approval, quoted from chat:
+
+- "POII GATED APPROVED: PR146" (2026-12-02). [#146](https://github.com/WB-DevWorld/POII/pull/146) `f55c803`, merged by the owner at 10:14 UTC.
+  - A backup's file can be removed from the server, so backups made from the Backup page no longer pile up. The record that the backup was made stays, marked with when and by whom the file was removed, and the removal is audited.
+  - It covers only files POII keeps under `backups/`, and needs a person with authority.
+  - Run locally: API 277/277, web unit 116/116, browser 24/24 (`backup-remove.spec.ts` with and without JavaScript, `no-script.spec.ts`, `screens.spec.ts`).
+
+Routine, merged by auto-merge:
+
+- [#141](https://github.com/WB-DevWorld/POII/pull/141) `6326fc7`, 2026-12-01 18:25 UTC: "Projects in this export" on the import library's batch page. The entry below lists it as open.
+- [#143](https://github.com/WB-DevWorld/POII/pull/143) `e428c2a`, 18:58 UTC: on each source's page, "Already in POII" (overlap share, same text, same source by link, DOI or ISBN) and typed links, with recognition's "same as" suggestions to confirm or reject. Run locally: browser 127/127, unit 116/116.
+- [#144](https://github.com/WB-DevWorld/POII/pull/144) `9c19873`, 19:27 UTC: Topics and tags (`/labels`, with merge, promote and the SKOS download), a label's page, Rules (with undo that asks first), and a labels panel on the source page. Run locally: browser 148/148, unit 125/125.
+  - It also adds one `globals.css` rule (`.card > table` scrolls inside its card). That fixes the Tokens page, which scrolled sideways once a token existed. No browser test had created a token before.
+- [#147](https://github.com/WB-DevWorld/POII/pull/147) `a123f0d`, 2026-12-02 10:23 UTC: the rule form offers the export projects POII knows of, instead of asking for a typed "g-p-…" id. Run locally: unit 126/126, browser 26 (see below).
+- [#148](https://github.com/WB-DevWorld/POII/pull/148) `761a40e`, 12:07 UTC: in the reading view, a "Topics and tags" pane at 1920 px and up (sketch 11, handed over by the session that owns the reader's layout), and "Label this passage" from the selection bar. Run locally: browser 168/168, unit 133/133. After a one-line follow-up, the feature's spec and `no-script.spec.ts` ran 14/14.
+- From the "Design implementation" session: [#145](https://github.com/WB-DevWorld/POII/pull/145) `195b49b` at 10:28 UTC, fixes from the owner's staging walk-through; [#149](https://github.com/WB-DevWorld/POII/pull/149) `fed7538` at 12:28 UTC, an open card on a phone held sideways becomes a side sheet.
+
+Who built what:
+
+- Helpers of the agent built #143, #144 and #148 from written briefs. The agent reviewed each diff, merged #143 and #144 together, and made one fix to #148 before opening it.
+- The agent built #141, #146 and #147.
+- The Design implementation session built #145 and #149, after agreeing file ownership with the agent by message.
+
+Found on the way and fixed:
+
+- **Tokens page:** it scrolled sideways once a token existed (#144, then #145).
+- **The passage-label action:** its return address could have carried two `#` parts (#148).
+- **A failed CI container build:** a web test imported the API's test helper, and the web container build cannot reach it (#130).
+
+Found, not changed:
+
+- **Interrupted test runs.** The computer went to sleep during one local browser run. The run took 14.5 hours and three screen sizes failed with `ERR_NETWORK_IO_SUSPENDED`; on rerun they passed 20/20. The agent asked the app to keep the computer awake during runs, but the session's classifier refused.
+- **A host restart.** The agent's process restarted once while a helper was working. The helper resumed from its saved context, and Docker Desktop had to be started again.
+
+Observed on staging:
+
+- These staging deploy runs succeeded:
+  - 46729112893: `9c19873`, 2026-12-01 19:41 UTC;
+  - 46861815577 and 46865731778: `195b49b`, 2026-12-02;
+  - 46880314979: `761a40e`, 12:21 UTC.
+- The deploy of `fed7538` (46883650104) was still running when this was written.
+- Not observed: anything behind the owner's sign-in.
+
+Next: step 3 of ADR-0015. It covers encrypted off-server backups, monitoring and the uptime check, the Cloudflare proxy once its preconditions hold, and production on the shared server with limits. It needs the owner's steps and the activation phrase.
+
 ## Steps 1 and 2 of ADR-0015: reading-first screens, the import library, files and folders, organising and recognition, backups at any size — 2026-12-01 UTC
 
 Step 1 is the reading-first screens and the responsive frame. Step 2 is the import library, files and folders, organising and recognition without AI, resumable jobs and uploads, and backups that work at any size.
