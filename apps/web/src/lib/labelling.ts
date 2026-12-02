@@ -5,7 +5,9 @@
 // `?change=<label id>` (the label being changed), `?into=<label id>` (the label it would merge into) and
 // `?archived=1`; /rules takes `?undo=<rule id>` and `?remove=<rule id>` (the confirmations). Only ids and fixed
 // words are read from the address.
-import type { AssignmentView, FolderView, ImportBatchView, LabelView, ProjectView, RuleAction, RuleCondition, RuleView } from '@poii/contracts';
+import type {
+  AssignmentView, FolderView, ImportBatchView, LabelKind, LabelView, ProjectView, RuleAction, RuleCondition, RuleView,
+} from '@poii/contracts';
 import { idOrUndefined, pathText } from './files';
 import { labelKindTerms, labelOf } from './labels';
 import { MAX_PASSAGE } from './reading';
@@ -160,6 +162,58 @@ export function byTarget(assignments: AssignmentView[]) {
     passages: assignments.filter(a => a.target === 'passage'),
     records: assignments.filter(a => a.target === 'record'),
   };
+}
+
+// ----- the reading view's topic pane --------------------------------------------------------------------
+
+export type ReaderPassage = { revisionId: string; startChar: number; endChar: number };
+export type ReaderLabel = {
+  label: AssignmentView['label'];
+  /** On the source as a whole; `byRule` when one of the rules put it there. */
+  onSource: boolean;
+  byRule: boolean;
+  /** The passages it is on, those in the version being read first, each in the order it comes in the text. */
+  passages: ReaderPassage[];
+};
+export type ReaderLabels = { groups: Array<{ kind: LabelKind; labels: ReaderLabel[] }>; waiting: number };
+
+/** The kinds of label in the order the topic pane shows them, with the heading of each group. */
+export const labelKindGroups: Array<{ kind: LabelKind; heading: string }> = [
+  { kind: 'topic', heading: 'Topics' },
+  { kind: 'tag', heading: 'Tags' },
+  { kind: 'mention', heading: 'Mentions' },
+];
+
+/**
+ * The topic pane of the reading view (ADR-0015 §6): the labels confirmed on a source and on its passages, each label
+ * once, grouped by kind (topics, tags, mentions; an empty group is left out) and by name. Labels on records are
+ * left out: the pane is about the text. `waiting` counts the suggestions on the source and its passages that nobody
+ * has decided on yet.
+ */
+export function readerLabels(assignments: AssignmentView[], shownRevisionId: string): ReaderLabels {
+  const byLabel = new Map<string, ReaderLabel>();
+  let waiting = 0;
+  for (const a of assignments) {
+    if (a.target === 'record') continue;
+    if (a.state === 'suggested') waiting++;
+    if (a.state !== 'confirmed') continue;
+    const entry = byLabel.get(a.label.id) ?? { label: a.label, onSource: false, byRule: false, passages: [] };
+    byLabel.set(a.label.id, entry);
+    if (a.target === 'source') {
+      entry.onSource = true;
+      entry.byRule ||= a.madeBy === 'rule';
+    } else if (a.revisionId && a.startChar !== null && a.endChar !== null) {
+      entry.passages.push({ revisionId: a.revisionId, startChar: a.startChar, endChar: a.endChar });
+    }
+  }
+  const order = (p: ReaderPassage, q: ReaderPassage) =>
+    (p.revisionId === shownRevisionId ? 0 : 1) - (q.revisionId === shownRevisionId ? 0 : 1) ||
+    p.revisionId.localeCompare(q.revisionId) || p.startChar - q.startChar || p.endChar - q.endChar;
+  for (const entry of byLabel.values()) entry.passages.sort(order);
+  const groups = labelKindGroups
+    .map(({ kind }) => ({ kind, labels: [...byLabel.values()].filter(l => l.label.kind === kind).sort((x, y) => byName(x.label, y.label)) }))
+    .filter(g => g.labels.length);
+  return { groups, waiting };
 }
 
 // ----- the /labels address --------------------------------------------------------------------------------

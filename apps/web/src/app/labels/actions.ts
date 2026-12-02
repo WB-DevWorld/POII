@@ -3,7 +3,8 @@
 // Topics, tags and mentions, and labels on sources, passages and records (ADR-0015 §6). Every write goes to the API;
 // nothing here decides on its own. A successful action goes back to the page it came from with a fixed notice; a
 // refusal comes back to the form as a readable problem in plain words (ProblemNotice, explainCode): label_name_taken,
-// label_cycle, label_merged, label_kind_mismatch, suggestion_rejected, authority_required and the rest.
+// label_cycle, label_merged, label_archived, label_kind_mismatch, suggestion_rejected, passage_out_of_range,
+// authority_required and the rest.
 import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { LabelKind, MentionType, type AssignmentView, type LabelView } from '@poii/contracts';
@@ -11,6 +12,7 @@ import type { ActionState } from '@/lib/action-state';
 import { ApiError, apiJson, toProblem } from '@/lib/api';
 import { idOrUndefined } from '@/lib/files';
 import { LABEL_LIMIT, labelsHref, matchLabel, parseSynonyms, returnPath } from '@/lib/labelling';
+import { MAX_PASSAGE, readingReturn } from '@/lib/reading';
 
 class InputProblem extends Error {}
 
@@ -173,47 +175,90 @@ export async function archiveLabelAction(_state: ActionState, fd: FormData): Pro
 // ----- labels on things --------------------------------------------------------------------------------------
 
 /**
- * Adds a label to a source: one chosen from the list (by name, or by a synonym), or, with `mode=tag`, a new tag of
- * that name made in place. A tag with that name already there is used as it is.
+ * The label the add-a-label field (`label`) names: one chosen from the list (by name, or by a synonym), or, with
+ * `mode=tag`, a new tag of that name made in place. A tag with that name already there is used as it is.
  */
+async function chosenLabel(fd: FormData): Promise<{ labelId: string; created: boolean }> {
+  const typed = text(fd, 'label').replace(/\s+/g, ' ');
+  if (!typed) throw new InputProblem('Type a label, or choose one from the list.');
+  if (text(fd, 'mode') === 'tag') {
+    if (typed.length > 200) throw new InputProblem('Keep the name to 200 characters.');
+    try {
+      return { labelId: (await apiJson<LabelView>('/v1/labels', { method: 'POST', body: { kind: 'tag', name: typed } })).id, created: true };
+    } catch (error) {
+      // A tag with that name is there already (or was merged into one): use that one, as the person meant.
+      const existing = error instanceof ApiError && error.code === 'label_name_taken'
+        ? idOrUndefined(String((error.body as { details?: { labelId?: unknown } } | null)?.details?.labelId ?? ''))
+        : undefined;
+      if (!existing) throw error;
+      return { labelId: existing, created: false };
+    }
+  }
+  const labels = await apiJson<LabelView[]>(`/v1/labels?limit=${LABEL_LIMIT}`);
+  const match = matchLabel(labels, typed);
+  if (!match.ok) {
+    throw new InputProblem(
+      match.reason === 'ambiguous'
+        ? `More than one label is called “${typed}”: ${match.names.join(', ')}. Choose one from the list.`
+        : `No label is called “${typed}”. Choose one from the list, or create it as a new tag.`,
+    );
+  }
+  return { labelId: match.label.id, created: false };
+}
+
+/** Adds a label to a source: one chosen from the list, or a new tag made in place (chosenLabel). */
 export async function addSourceLabelAction(_state: ActionState, fd: FormData): Promise<ActionState> {
   let sourceId: string;
   let created = false;
   try {
     sourceId = id(fd, 'sourceId', 'source');
-    const typed = text(fd, 'label').replace(/\s+/g, ' ');
-    if (!typed) throw new InputProblem('Type a label, or choose one from the list.');
-    let labelId: string;
-    if (text(fd, 'mode') === 'tag') {
-      if (typed.length > 200) throw new InputProblem('Keep the name to 200 characters.');
-      try {
-        labelId = (await apiJson<LabelView>('/v1/labels', { method: 'POST', body: { kind: 'tag', name: typed } })).id;
-        created = true;
-      } catch (error) {
-        // A tag with that name is there already (or was merged into one): use that one, as the person meant.
-        const existing = error instanceof ApiError && error.code === 'label_name_taken'
-          ? idOrUndefined(String((error.body as { details?: { labelId?: unknown } } | null)?.details?.labelId ?? ''))
-          : undefined;
-        if (!existing) throw error;
-        labelId = existing;
-      }
-    } else {
-      const labels = await apiJson<LabelView[]>(`/v1/labels?limit=${LABEL_LIMIT}`);
-      const match = matchLabel(labels, typed);
-      if (!match.ok) {
-        throw new InputProblem(
-          match.reason === 'ambiguous'
-            ? `More than one label is called “${typed}”: ${match.names.join(', ')}. Choose one from the list.`
-            : `No label is called “${typed}”. Choose one from the list, or create it as a new tag.`,
-        );
-      }
-      labelId = match.label.id;
-    }
-    await apiJson<AssignmentView>('/v1/assignments', { method: 'POST', body: { labelId, target: { sourceId } } });
+    const chosen = await chosenLabel(fd);
+    created = chosen.created;
+    await apiJson<AssignmentView>('/v1/assignments', { method: 'POST', body: { labelId: chosen.labelId, target: { sourceId } } });
   } catch (error) {
     return failure(error);
   }
   goTo(`/sources/${sourceId}?notice=${created ? 'tag-created-added' : 'label-added'}#labels`);
+}
+
+/** A character offset in a revision's text, as the reading view put it in the form. */
+function offset(fd: FormData, name: string): number {
+  const value = text(fd, name);
+  if (!/^\d{1,9}$/.test(value)) throw new InputProblem('Select the passage again.');
+  return Number(value);
+}
+
+/**
+ * Labels a passage from the reading view: the passage picked there (`?select=`, one version of the source and exact
+ * [startChar, endChar)), with a label chosen from the list or a new tag made in place (chosenLabel). A person with
+ * authority attaches it at once; anyone else only suggests it. Goes back to the reading view as it was: the same
+ * version, the marks filter and the import review queue (readingReturn), with a fixed notice.
+ */
+export async function labelPassageAction(_state: ActionState, fd: FormData): Promise<ActionState> {
+  let back: string;
+  try {
+    const sourceId = id(fd, 'sourceId', 'source');
+    const revisionId = id(fd, 'revisionId', 'version of the source');
+    const startChar = offset(fd, 'startChar');
+    const endChar = offset(fd, 'endChar');
+    if (endChar <= startChar) throw new InputProblem('Select a passage first.');
+    if (endChar - startChar > MAX_PASSAGE) {
+      throw new InputProblem(`That passage is too long to label. Select at most ${MAX_PASSAGE.toLocaleString('en')} characters.`);
+    }
+    const chosen = await chosenLabel(fd);
+    const assignment = await apiJson<AssignmentView>('/v1/assignments', {
+      method: 'POST',
+      body: { labelId: chosen.labelId, target: { sourceId, revisionId, startChar, endChar } },
+    });
+    const notice = assignment.state === 'suggested' ? 'passage-label-suggested' : chosen.created ? 'tag-created-passage-labelled' : 'passage-labelled';
+    // To the reading view's header, where the notice is. Without a #part of its own, the browser would keep the
+    // form's #new-label after the redirect, an anchor the page no longer has.
+    // Any #part readingReturn added (a mark) gives way to the header's, so the address carries one fragment.
+    back = `${(readingReturn(fd, notice) ?? `/sources/${sourceId}/read?notice=${notice}`).split('#')[0]}#reader-head`;
+  } catch (error) {
+    return failure(error);
+  }
+  goTo(back);
 }
 
 /** Confirms or rejects a suggestion. Only a person with authority decides; the API refuses anyone else. */
