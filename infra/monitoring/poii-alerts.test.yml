@@ -1,0 +1,198 @@
+# Unit tests for poii-alerts.yml: each alert fires on the data it is meant for and stays quiet otherwise.
+# Run (from this directory, with Docker):
+#   docker run --rm --entrypoint promtool -v "$PWD:/rules:ro" -w /rules prom/prometheus:v3.16.0 test rules poii-alerts.test.yml
+# promtool's clock starts at 0 (1970-01-01), so the timestamps below are small numbers.
+rule_files:
+  - poii-alerts.yml
+evaluation_interval: 1m
+
+tests:
+  # The API stops answering; metrics keep arriving (so PoiiMetricsMissing stays quiet).
+  - interval: 1m
+    input_series:
+      - series: 'up{job="poii-api", instance="poii-api-internal:3001", environment="staging"}'
+        values: '1 1 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PoiiApiDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: PoiiApiDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: poii-api, instance: "poii-api-internal:3001", environment: staging }
+            exp_annotations:
+              summary: "POII staging: the API is not answering"
+              description: "The monitoring agent has not been able to read POII's API (poii-api-internal:3001) for 2 minutes. POII is down or restarting, or the agent cannot reach it on the internal network."
+      - eval_time: 5m
+        alertname: PoiiMetricsMissing
+        exp_alerts: []
+
+  # Nothing arrives at all.
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PoiiMetricsMissing
+        exp_alerts:
+          - exp_labels: { severity: warning, job: poii-api }
+            exp_annotations:
+              summary: "No POII metrics have arrived for 10 minutes"
+              description: "Nothing about the POII API has reached the monitoring server for 10 minutes. The agent on the app server may be stopped, or it cannot send to the monitoring server. While this lasts, no other POII alert can fire."
+
+  # 2% of answers are server errors in staging; 0.5% in production.
+  - interval: 1m
+    input_series:
+      - series: 'poii_http_requests_total{environment="staging", method="GET", route="/v1/sources/:id", status_class="2xx"}'
+        values: '0+98x10'
+      - series: 'poii_http_requests_total{environment="staging", method="GET", route="/v1/sources/:id", status_class="5xx"}'
+        values: '0+2x10'
+      - series: 'poii_http_server_errors_total{environment="staging", route="/v1/sources/:id"}'
+        values: '0+2x10'
+      - series: 'poii_http_requests_total{environment="production", method="GET", route="/v1/me", status_class="2xx"}'
+        values: '0+199x10'
+      - series: 'poii_http_requests_total{environment="production", method="GET", route="/v1/me", status_class="5xx"}'
+        values: '0+1x10'
+      - series: 'poii_http_server_errors_total{environment="production", route="/v1/me"}'
+        values: '0+1x10'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PoiiHighErrorRate
+        exp_alerts:
+          - exp_labels: { severity: critical, environment: staging }
+            exp_annotations:
+              summary: "POII staging: more than 1% of requests are failing"
+              description: "2% of the API's answers in the last 5 minutes were server errors (5xx). The API's log has an `api.error` line for each, with its request id."
+
+  # Reading a source is slow (most answers between 1.5 s and 2.5 s); a slow backup download does not count.
+  - interval: 1m
+    input_series:
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", route="/v1/sources/:id", le="1"}'
+        values: '0+1x20'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", route="/v1/sources/:id", le="1.5"}'
+        values: '0+1x20'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", route="/v1/sources/:id", le="2.5"}'
+        values: '0+10x20'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", route="/v1/sources/:id", le="+Inf"}'
+        values: '0+10x20'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="production", route="/v1/me", le="0.1"}'
+        values: '0+10x20'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="production", route="/v1/me", le="+Inf"}'
+        values: '0+10x20'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="production", route="/v1/backups/:id/download", le="5"}'
+        values: '0+0x20'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="production", route="/v1/backups/:id/download", le="+Inf"}'
+        values: '0+10x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: PoiiSlowResponses
+        exp_alerts:
+          - exp_labels: { severity: warning, environment: staging }
+            exp_annotations:
+              summary: "POII staging: pages are slow"
+              description: "Over the last 10 minutes, 1 request in 20 took longer than 2.444s (the limit is 1.5 seconds). Uploads, downloads, restores and AI runs are not counted."
+
+  # Backups: staging has never succeeded (0) and its last run failed; production succeeds every hour.
+  - interval: 1m
+    input_series:
+      - series: 'poii_backup_last_success_timestamp_seconds{environment="staging"}'
+        values: '0x1700'
+      - series: 'poii_backup_last_run_status{environment="staging", status="failed"}'
+        values: '1x1700'
+      - series: 'poii_backup_last_run_status{environment="staging", status="succeeded"}'
+        values: '0x1700'
+      - series: 'poii_backup_last_success_timestamp_seconds{environment="production"}'
+        values: '0x59 3600x60 7200x60 10800x60 14400x60 18000x60 21600x60 25200x60 28800x60 32400x60 36000x60 39600x60 43200x60 46800x60 50400x60 54000x60 57600x60 61200x60 64800x60 68400x60 72000x60 75600x60 79200x60 82800x60 86400x60 90000x60 93600x60 97200x60'
+      - series: 'poii_backup_last_run_status{environment="production", status="failed"}'
+        values: '0x1700'
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: PoiiBackupMissing
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: PoiiBackupMissing
+        exp_alerts:
+          - exp_labels: { severity: critical, environment: staging }
+            exp_annotations:
+              summary: "POII staging: no successful backup for more than 26 hours"
+              description: "The scheduled backup has not succeeded for 1d 3h 0m 0s (or never has, on this database). Check the backup schedule in Dokploy and the last run in GET /health/version."
+      - eval_time: 1h
+        alertname: PoiiBackupFailed
+        exp_alerts:
+          - exp_labels: { severity: critical, environment: staging, status: failed }
+            exp_annotations:
+              summary: "POII staging: the last scheduled backup failed"
+              description: "The newest backup run is marked failed. The data is not lost, but it has no fresh copy until a run succeeds. The run's error is in the backup job's log in Dokploy."
+
+  # Disk, jobs and AI spend.
+  - interval: 1m
+    input_series:
+      - series: 'poii_storage_disk_used_ratio{environment="staging"}'
+        values: '0.8x20'
+      - series: 'poii_storage_disk_used_ratio{environment="production"}'
+        values: '0.5x20'
+      # import.read failed at 300 s (5 minutes in); backup.create never failed (0).
+      - series: 'poii_job_last_failure_timestamp_seconds{environment="staging", kind="import.read"}'
+        values: '0x4 300x100'
+      - series: 'poii_job_last_failure_timestamp_seconds{environment="staging", kind="backup.create"}'
+        values: '0x100'
+      - series: 'poii_job_oldest_queued_age_seconds{environment="staging", kind="upload.assemble"}'
+        values: '0+60x30'
+      - series: 'poii_ai_month_spent_usd{environment="staging", provider="openai"}'
+        values: '25x20'
+      - series: 'poii_ai_month_reserved_usd{environment="staging", provider="openai"}'
+        values: '0x20'
+      - series: 'poii_ai_month_cap_usd{environment="staging", provider="openai"}'
+        values: '30x20'
+      - series: 'poii_ai_month_spent_usd{environment="staging", provider="anthropic"}'
+        values: '0x20'
+      - series: 'poii_ai_month_reserved_usd{environment="staging", provider="anthropic"}'
+        values: '0x20'
+      - series: 'poii_ai_month_cap_usd{environment="staging", provider="anthropic"}'
+        values: '0x20'
+      - series: 'poii_metrics_collect_errors_total{environment="staging", part="backups"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PoiiDiskFilling
+        exp_alerts:
+          - exp_labels: { severity: warning, environment: staging }
+            exp_annotations:
+              summary: "POII staging: the disk is 80% full"
+              description: "The disk that holds POII's stored originals (on the shared server, also the database's disk) is more than 75% full. POII keeps working until it is actually full. Old Docker images and build cache are the usual cause; never delete Docker volumes."
+      - eval_time: 3m
+        alertname: PoiiJobsFailing
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: PoiiJobsFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, environment: staging, kind: import.read }
+            exp_annotations:
+              summary: "POII staging: a background job failed in the last hour (import.read)"
+              description: "A background job of kind import.read failed after its retries. The person who started it sees the failure in POII; the API's log has a `job.failed` line with the job id and the error code."
+      - eval_time: 70m
+        alertname: PoiiJobsFailing
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: PoiiJobsWaiting
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PoiiJobsWaiting
+        exp_alerts:
+          - exp_labels: { severity: warning, environment: staging, kind: upload.assemble }
+            exp_annotations:
+              summary: "POII staging: upload.assemble jobs have waited more than 15 minutes"
+              description: "A queued upload.assemble job has been due for 20m 0s without starting. Jobs run one at a time inside the API, so a long backup or import can hold the others; if nothing is running, the job runner may be stuck and restarting the API hands the work back."
+      - eval_time: 10m
+        alertname: PoiiAiSpendNearCap
+        exp_alerts:
+          - exp_labels: { severity: warning, environment: staging, provider: openai }
+            exp_annotations:
+              summary: "POII staging: openai spend is over 80% of this month's cap"
+              description: "83.33% of the openai cap is spent or reserved this month. At the cap POII refuses further AI calls with that provider until the month ends; the manual path keeps working. The cap is POII_AI_MONTHLY_CAP_USD_OPENAI."
+      - eval_time: 20m
+        alertname: PoiiMetricsPartUnreadable
+        exp_alerts:
+          - exp_labels: { severity: warning, environment: staging, part: backups }
+            exp_annotations:
+              summary: "POII staging: the backups figures cannot be read"
+              description: "In the last 15 minutes POII could not read its backups figures several times, so the alerts built on them may stay silent. The API's log has `metrics.collect_failed` lines; a database that does not answer is the usual cause."

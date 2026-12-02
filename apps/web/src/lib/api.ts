@@ -4,6 +4,27 @@ import { PATH_HEADER, safeNextPath, sessionHeaders, SESSION_COOKIE } from './ses
 import { API_TIMEOUT_MS } from './timeouts';
 export const apiBase = () => process.env.API_INTERNAL_URL ?? 'http://localhost:3001';
 
+/** The API paths the web app may reach: the versioned API and the health checks. Never /metrics (ADR-0015 §8). */
+const REACHABLE_API_PATH = /^\/(v1|health)(\/|$)/;
+
+/**
+ * The API URL for `path`, or null when the path, once `.` and `..` segments are resolved (as fetch would), leaves
+ * /v1 and /health. A route handler or page that builds a path from a URL segment can therefore never reach another
+ * API path, such as the monitoring agent's GET /metrics.
+ */
+export function apiUrl(path: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(`${apiBase()}${path}`);
+  } catch {
+    return null;
+  }
+  return REACHABLE_API_PATH.test(url.pathname) ? url.href : null;
+}
+
+/** What a call to a path apiUrl refuses answers with: the same as an API path that does not exist. */
+const unreachablePath = () => new ApiError(404, { error: 'not_found', message: 'Not found' });
+
 /** The API's error body: `{ error, message, requestId, details? }`. */
 export type ApiErrorBody = { error: string; message: string; requestId?: string; details?: unknown };
 
@@ -97,11 +118,13 @@ function failure(error: unknown, call: Call): unknown {
 }
 
 export async function apiJson<T>(path: string, init: JsonInit = {}): Promise<T> {
+  const url = apiUrl(path);
+  if (!url) throw unreachablePath();
   const call = await buildCall(init);
   let response: Response;
   let text: string;
   try {
-    response = await fetch(`${apiBase()}${path}`, call.init);
+    response = await fetch(url, call.init);
     text = await response.text();
   } catch (error) {
     throw failure(error, call);
@@ -123,9 +146,11 @@ export async function apiJson<T>(path: string, init: JsonInit = {}): Promise<T> 
  * so a download gets API_LONG_TIMEOUT_MS from its caller.
  */
 export async function apiRaw(path: string, init: JsonInit = {}): Promise<Response> {
+  const url = apiUrl(path);
+  if (!url) throw unreachablePath();
   const call = await buildCall(init);
   try {
-    return await fetch(`${apiBase()}${path}`, call.init);
+    return await fetch(url, call.init);
   } catch (error) {
     throw failure(error, call);
   }

@@ -12,6 +12,11 @@ export interface Settings {
   storageLocalDir: string;
   /** `GET /health/disk` answers 503 once the filesystem holding storageLocalDir is at least this full (percent, counted as `df` does). */
   diskAlertPercent: number;
+  /**
+   * ADR-0015 §8: the bearer secret the monitoring agent sends to `GET /metrics` (POII_METRICS_TOKEN). Null when unset,
+   * and then the route answers 404.
+   */
+  metricsToken: string | null;
   aiEnabled: boolean;
   webBaseUrl: string;
   ai: AiSettings; // #13 AI
@@ -47,6 +52,7 @@ export function config(env: NodeJS.ProcessEnv = process.env): Settings {
     storageAdapter,
     storageLocalDir: env.POII_STORAGE_LOCAL_DIR ?? '.poii-storage',
     diskAlertPercent: numberEnv(env, 'POII_DISK_ALERT_PERCENT', DEFAULT_DISK_ALERT_PERCENT, 1, 100, false),
+    metricsToken: metricsToken(env),
     jobs: { pollMs: numberEnv(env, 'POII_JOBS_POLL_MS', 1000, 50, 60_000) },
     uploads: {
       maxBytes: numberEnv(env, 'POII_UPLOAD_MAX_BYTES', DEFAULT_UPLOAD_MAX_BYTES, 1, 64 * 1024 ** 3),
@@ -85,6 +91,19 @@ export interface AiSettings {
 }
 
 export const AI_DEFAULT_MODELS: Record<AiProviderSetting, string> = { anthropic: 'claude-opus-5-5', openai: 'gpt-6.1-sol' };
+
+/** POII_METRICS_TOKEN: unset or empty turns `GET /metrics` off; when set it must be long enough not to be guessed. */
+export const MIN_METRICS_TOKEN_LENGTH = 32;
+
+function metricsToken(env: NodeJS.ProcessEnv): string | null {
+  const value = env.POII_METRICS_TOKEN;
+  if (value === undefined || value === '') return null;
+  // Sent in an HTTP header, so printable ASCII without spaces. The message never repeats the value.
+  if (!/^[!-~]+$/.test(value) || value.length < MIN_METRICS_TOKEN_LENGTH || value.length > 512) {
+    throw new Error(`POII_METRICS_TOKEN must be ${MIN_METRICS_TOKEN_LENGTH} to 512 printable characters without spaces`);
+  }
+  return value;
+}
 
 function numberEnv(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number, integer = true): number {
   const raw = env[name];

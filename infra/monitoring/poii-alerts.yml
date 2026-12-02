@@ -1,0 +1,139 @@
+# Prometheus alert rules for POII's own metrics (ADR-0015 §8, Monitoring). The monitoring server loads this file;
+# its own stack (Prometheus, Grafana, Alertmanager) lives in a separate repository. See README.md beside this file.
+#
+# Expects the agent on the app server to scrape GET /metrics of each POII API with job="poii-api" and to add an
+# `environment` label (staging, production). Checked with `promtool check rules` and `promtool test rules`
+# (poii-alerts.test.yml).
+groups:
+  - name: poii
+    rules:
+      - alert: PoiiApiDown
+        expr: up{job="poii-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "POII {{ $labels.environment }}: the API is not answering"
+          description: >-
+            The monitoring agent has not been able to read POII's API ({{ $labels.instance }}) for 2 minutes.
+            POII is down or restarting, or the agent cannot reach it on the internal network.
+
+      - alert: PoiiMetricsMissing
+        expr: absent_over_time(up{job="poii-api"}[10m])
+        labels:
+          severity: warning
+        annotations:
+          summary: "No POII metrics have arrived for 10 minutes"
+          description: >-
+            Nothing about the POII API has reached the monitoring server for 10 minutes. The agent on the app
+            server may be stopped, or it cannot send to the monitoring server. While this lasts, no other POII
+            alert can fire.
+
+      - alert: PoiiHighErrorRate
+        expr: |
+          sum by (environment) (rate(poii_http_server_errors_total[5m]))
+            / sum by (environment) (rate(poii_http_requests_total[5m]))
+          > 0.01
+        labels:
+          severity: critical
+        annotations:
+          summary: "POII {{ $labels.environment }}: more than 1% of requests are failing"
+          description: >-
+            {{ $value | humanizePercentage }} of the API's answers in the last 5 minutes were server errors (5xx).
+            The API's log has an `api.error` line for each, with its request id.
+
+      - alert: PoiiSlowResponses
+        # Upload parts, restores and downloads move whole files, and an AI run waits for the provider: all are
+        # slow by design and left out.
+        expr: |
+          histogram_quantile(0.95, sum by (environment, le) (rate(poii_http_request_duration_seconds_bucket{
+            route!~"/v1/uploads/:id/parts/:index|/v1/restore|/v1/backup|/v1/backups/:id/download|/v1/exports/:id|/v1/exports/:id/files/:name|/v1/ai/execute"
+          }[10m])))
+          > 1.5
+        labels:
+          severity: warning
+        annotations:
+          summary: "POII {{ $labels.environment }}: pages are slow"
+          description: >-
+            Over the last 10 minutes, 1 request in 20 took longer than {{ $value | humanizeDuration }}
+            (the limit is 1.5 seconds). Uploads, downloads, restores and AI runs are not counted.
+
+      - alert: PoiiBackupMissing
+        expr: time() - poii_backup_last_success_timestamp_seconds > 26 * 3600
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "POII {{ $labels.environment }}: no successful backup for more than 26 hours"
+          description: >-
+            The scheduled backup has not succeeded for {{ $value | humanizeDuration }}
+            (or never has, on this database). Check the backup schedule in Dokploy and the last run in
+            GET /health/version.
+
+      - alert: PoiiBackupFailed
+        expr: poii_backup_last_run_status{status="failed"} == 1
+        labels:
+          severity: critical
+        annotations:
+          summary: "POII {{ $labels.environment }}: the last scheduled backup failed"
+          description: >-
+            The newest backup run is marked failed. The data is not lost, but it has no fresh copy until a run
+            succeeds. The run's error is in the backup job's log in Dokploy.
+
+      - alert: PoiiDiskFilling
+        expr: poii_storage_disk_used_ratio > 0.75
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "POII {{ $labels.environment }}: the disk is {{ $value | humanizePercentage }} full"
+          description: >-
+            The disk that holds POII's stored originals (on the shared server, also the database's disk) is more
+            than 75% full. POII keeps working until it is actually full. Old Docker images and build cache are
+            the usual cause; never delete Docker volumes.
+
+      - alert: PoiiJobsFailing
+        expr: time() - poii_job_last_failure_timestamp_seconds < 3600 and poii_job_last_failure_timestamp_seconds > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "POII {{ $labels.environment }}: a background job failed in the last hour ({{ $labels.kind }})"
+          description: >-
+            A background job of kind {{ $labels.kind }} failed after its retries. The person who started it sees
+            the failure in POII; the API's log has a `job.failed` line with the job id and the error code.
+
+      - alert: PoiiJobsWaiting
+        expr: poii_job_oldest_queued_age_seconds > 15 * 60
+        labels:
+          severity: warning
+        annotations:
+          summary: "POII {{ $labels.environment }}: {{ $labels.kind }} jobs have waited more than 15 minutes"
+          description: >-
+            A queued {{ $labels.kind }} job has been due for {{ $value | humanizeDuration }} without starting.
+            Jobs run one at a time inside the API, so a long backup or import can hold the others; if nothing is
+            running, the job runner may be stuck and restarting the API hands the work back.
+
+      - alert: PoiiAiSpendNearCap
+        expr: |
+          (poii_ai_month_spent_usd + poii_ai_month_reserved_usd) / poii_ai_month_cap_usd > 0.8
+          and poii_ai_month_cap_usd > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "POII {{ $labels.environment }}: {{ $labels.provider }} spend is over 80% of this month's cap"
+          description: >-
+            {{ $value | humanizePercentage }} of the {{ $labels.provider }} cap is spent or reserved this month.
+            At the cap POII refuses further AI calls with that provider until the month ends; the manual path keeps
+            working. The cap is POII_AI_MONTHLY_CAP_USD_{{ $labels.provider | toUpper }}.
+
+      - alert: PoiiMetricsPartUnreadable
+        # One or two failed reads are tolerated; a part that keeps failing hides the alerts built on it.
+        expr: increase(poii_metrics_collect_errors_total[15m]) > 2
+        labels:
+          severity: warning
+        annotations:
+          summary: "POII {{ $labels.environment }}: the {{ $labels.part }} figures cannot be read"
+          description: >-
+            In the last 15 minutes POII could not read its {{ $labels.part }} figures several times, so the alerts
+            built on them may stay silent. The API's log has `metrics.collect_failed` lines; a database that does
+            not answer is the usual cause.

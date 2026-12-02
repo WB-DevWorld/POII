@@ -63,5 +63,5 @@ When production exists, repeat steps 3 and 4 with the production host (`POII pro
 
 ## Not covered here
 
-- Memory, CPU, slow responses, failed backups and errors: these need the server-side monitoring of ADR-0015 §8, which is separate work. A failed backup is visible in `GET /health/version` (`backup.lastStatus`), but no monitor reads that yet.
+- Memory, CPU, slow responses, failed backups and errors: these need the server-side monitoring of ADR-0015 §8. POII's own part, `GET /metrics` for the monitoring agent and the alert rules, is in [`monitoring.md`](monitoring.md); the monitoring server itself is set up from a separate repository. A failed backup is also visible in `GET /health/version` (`backup.lastStatus`).
 - The monitors check from outside, so they also fail when the server's network or Traefik is down. That is intended: it is what a person using POII would see.
