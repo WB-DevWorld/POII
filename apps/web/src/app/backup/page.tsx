@@ -51,6 +51,10 @@ export default async function BackupPage({ searchParams }: { searchParams: Promi
             Backups in the current format (.ndjson.gz) and older backups (.json) both restore. The whole file is checked before
             anything is written; a damaged or changed file is refused.
           </p>
+          <p className="hint" data-testid="encrypted-backup-hint">
+            Backups from the scheduled backup end in .age: they are encrypted, and only your private key opens them. POII never asks
+            for that key. Decrypt the file on your own computer first, then choose the decrypted .ndjson.gz file here.
+          </p>
           <RestoreForm />
         </div>
       </div>

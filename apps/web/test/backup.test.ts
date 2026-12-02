@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { finished, formatBytes, formatLabel, holdsLine, percent, restoreMessage } from '../src/lib/backup';
+import { finished, formatBytes, formatLabel, holdsLine, isEncryptedBackupName, percent, restoreMessage } from '../src/lib/backup';
 import { explainCode } from '../src/lib/format';
 
 test('sizes read in plain units', () => {
@@ -37,7 +37,16 @@ test('job progress as a share, and when a job is over', () => {
 });
 
 test('a refused backup file is explained in plain words', () => {
-  for (const code of ['truncated', 'hash_mismatch', 'count_mismatch', 'original_mismatch', 'not_a_backup', 'unknown_table', 'workspace_not_empty']) {
+  for (const code of ['truncated', 'hash_mismatch', 'count_mismatch', 'original_mismatch', 'not_a_backup', 'unknown_table', 'workspace_not_empty', 'encrypted']) {
     assert.match(explainCode(code) ?? '', /nothing was changed/i, code);
   }
+});
+
+test('an encrypted backup (.age) is recognised by its name, and the page says to decrypt it first without asking for a key', () => {
+  for (const name of ['poii-backup-w-2026-12-02T03-15-00-000Z.ndjson.gz.age', 'BACKUP.AGE', 'x.age ']) assert.equal(isEncryptedBackupName(name), true, name);
+  for (const name of ['poii-backup-w.ndjson.gz', 'old.json', 'storage.ndjson.gz', 'age.json']) assert.equal(isEncryptedBackupName(name), false, name);
+  const help = explainCode('encrypted') ?? '';
+  assert.match(help, /decrypt the file on your own computer first/i);
+  assert.match(help, /never asks for the private key/i);
+  assert.match(help, /.ndjson.gz/);
 });

@@ -40,6 +40,11 @@ export function restoreMessage(result: { workspaceId: string; restored: Record<s
   return `${head}: ${parts.join(', ')}.`;
 }
 
+/** An encrypted backup from the scheduled runner (`….ndjson.gz.age`): it has to be decrypted before it is restored. */
+export function isEncryptedBackupName(name: string): boolean {
+  return /.age$/i.test(name.trim());
+}
+
 export const finished = (job: Pick<JobView, 'status'>) => job.status === 'succeeded' || job.status === 'failed' || job.status === 'cancelled';
 
 /** 0–100 when the job knows its total, else null. */
