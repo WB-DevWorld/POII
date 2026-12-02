@@ -63,6 +63,7 @@ function count(manifest: Record<string, unknown>, key: string): number | null {
 export default async function ExportPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
   const runId = first(sp.run);
+  const forAi = first(sp.for);
   const [run, runs] = await Promise.all([
     runId ? apiTry<unknown>(`/v1/exports/${encodeURIComponent(runId)}`) : Promise.resolve(null),
     apiTry<ExportRun[]>('/v1/exports'),
@@ -122,15 +123,16 @@ export default async function ExportPage({ searchParams }: { searchParams: Searc
         </p>
       </div>
 
-      <h2>New pack</h2>
+      {/* `?for=ai`: "Make an updated pack" on a record's page ("Do your AI tools know?") opens this set for an AI. */}
+      <h2 id="new-pack">New pack</h2>
       <ActionForm action={createContextPackAction} className="card stack" aria-label="Context pack" testId="export-form">
         <fieldset>
           <legend>Destination</legend>
           <label className="check">
-            <input type="radio" name="destination" value="person" defaultChecked /> A person
+            <input type="radio" name="destination" value="person" defaultChecked={forAi !== 'ai'} /> A person
           </label>
           <label className="check">
-            <input type="radio" name="destination" value="ai" /> An AI (leaves out every source marked &quot;Never send to AI&quot; and the records quoting it)
+            <input type="radio" name="destination" value="ai" defaultChecked={forAi === 'ai'} /> An AI (leaves out every source marked &quot;Never send to AI&quot; and the records quoting it)
           </label>
         </fieldset>
         <fieldset>

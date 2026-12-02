@@ -11,6 +11,84 @@
   max-width: 70ch;
 }
 
+/* The view (sketch): "Area: <project>" and "as of today / as it was on <day>", then what it shows. */
+.view {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 1rem 0 0.25rem;
+}
+
+.field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.field label {
+  margin: 0;
+}
+
+.field select {
+  min-height: 2.75rem;
+  width: auto;
+  max-width: 100%;
+}
+
+.when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.when label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  min-height: 2.75rem;
+}
+
+.when input[type='date'] {
+  min-height: 2.75rem;
+  width: auto;
+}
+
+.showing {
+  color: var(--muted);
+  margin: 0.25rem 0 0;
+}
+
+.showing strong {
+  color: var(--fg);
+}
+
+/* Decisions grouped by project, or by folder within an area. */
+.group + .group {
+  margin-top: 1rem;
+}
+
+.group h3 {
+  font-size: var(--text-md);
+  margin: 0.75rem 0 0.25rem;
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.count {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: var(--text-sm);
+}
+
 .columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

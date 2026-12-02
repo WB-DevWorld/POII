@@ -1,29 +1,42 @@
 import type { Metadata } from 'next';
-import type { ChangeView, CurrentDecision, RecordSummary } from '@poii/contracts';
+import type { ChangeView, CurrentDecision, ProjectView, RecordSummary } from '@poii/contracts';
 import { StatusBadge } from '@/components/Badges';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry } from '@/lib/api';
-import { actorName, formatDay, formatTime } from '@/lib/format';
+import { actorName, formatDay, formatTime, weekdayDay } from '@/lib/format';
 import { changeKindTerms, codeTitle, labelOf, markStateTerms, recordKindTerms, shapeOf, stalenessTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
+import { dayOf, endOfDay, groupDecisions, onParam, pastDayOffered } from '@/lib/picture';
 import { markStateOf } from '@/lib/reading';
+import { recordVisit } from '@/lib/visit';
 import s from './picture.module.css';
 
 // The current picture (ADR-0015 §3): a readable brief of what is decided now, what is still open, what waits for
 // review, and what changed since a date. Every item leads back to where it was said or to its story. As in the
 // reading-first sketches, what is decided takes the wide column; the rest sits beside it when there is room.
+//
+// The sketch's view: one area (a project, `?area=`) or all of them, and today or as it was on a past day (`?on=`,
+// rebuilt from the record history by the API). Decisions are grouped by where the sources they quote are filed.
 
 export const metadata: Metadata = { title: 'The current picture' };
 
 const LIMIT = 200;
 const DAY = 24 * 60 * 60 * 1000;
 
-/** `?since=YYYY-MM-DD`; a week ago when absent or not a date. */
-function sinceParam(value: string | undefined, now = new Date()): { date: string; iso: string } {
-  const match = /^\d{4}-\d{2}-\d{2}$/.exec(value ?? '');
-  const parsed = match ? new Date(`${value}T00:00:00.000Z`) : null;
+/** `?since=YYYY-MM-DD`; when absent or not a date, the day shown "as it was on", else a week ago. */
+function sinceParam(value: string | undefined, on: string | null, now = new Date()): { date: string; iso: string } {
+  const match = /^\d{4}-\d{2}-\d{2}$/.exec(value ?? on ?? '');
+  const parsed = match ? new Date(`${match[0]}T00:00:00.000Z`) : null;
   const at = parsed && !Number.isNaN(parsed.getTime()) ? parsed : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 7 * DAY);
   return { date: at.toISOString().slice(0, 10), iso: at.toISOString() };
+}
+
+/** A query string from the values that are set. */
+function query(values: Record<string, string | null | undefined>): string {
+  const q = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) if (value) q.set(key, value);
+  const text = q.toString();
+  return text ? `?${text}` : '';
 }
 
 function readHref(e: NonNullable<CurrentDecision['primaryEvidence']>): string | null {
@@ -34,14 +47,25 @@ function readHref(e: NonNullable<CurrentDecision['primaryEvidence']>): string | 
 
 export default async function PicturePage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
-  const since = sinceParam(first(sp.since));
+  const now = new Date();
+  // "As it was on": a past day, unless the person chose today.
+  const on = first(sp.when) === 'today' ? null : onParam(first(sp.on), now);
+  const sinceGiven = first(sp.since);
+  const since = sinceParam(sinceGiven, on, now);
+  const [projects, visit] = await Promise.all([apiTry<ProjectView[]>('/v1/projects'), recordVisit()]);
+  const areas = projects.ok ? projects.data : [];
+  const area = areas.find(p => p.id === first(sp.area)) ?? null;
+  const view = query({ asOf: on ? endOfDay(on) : null, projectId: area?.id });
   const [decisions, questions, waiting, changes] = await Promise.all([
-    apiTry<CurrentDecision[]>('/v1/decisions/current'),
-    apiTry<RecordSummary[]>(`/v1/records?kind=question&limit=${LIMIT}`),
+    apiTry<CurrentDecision[]>(`/v1/decisions/current${view}`),
+    apiTry<RecordSummary[]>(`/v1/questions/open${view}`),
     apiTry<RecordSummary[]>(`/v1/records?reviewState=candidate&limit=${LIMIT}`),
     apiTry<ChangeView[]>(`/v1/changes?since=${encodeURIComponent(since.iso)}&limit=100`),
   ]);
-  const open = questions.ok ? questions.data.filter(q => q.reviewState !== 'rejected' && markStateOf(q) !== 'replaced') : [];
+  const open = questions.ok ? questions.data : [];
+  const groups = decisions.ok ? groupDecisions(decisions.data, area?.id ?? null) : null;
+  const offered = on ?? pastDayOffered(visit?.previousVisitAt ?? null, now);
+  const todayHref = `/picture${query({ area: area?.id, since: sinceGiven })}`;
 
   return (
     <section className={s.picture}>
@@ -50,41 +74,81 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
         What is decided now, what is still open, and what waits for review. Each item leads back to where it was said.
       </p>
 
+      {/* The view (sketch): which area, and today or as it was on a day. A plain form, so it works without scripts. */}
+      <form method="get" action="/picture" className={s.view} data-testid="picture-view" aria-label="What the picture shows">
+        <span className={s.field}>
+          <label htmlFor="area">Area</label>
+          <select id="area" name="area" defaultValue={area?.id ?? ''}>
+            <option value="">All projects</option>
+            {areas.map(p => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
+        </span>
+        <fieldset className={s.when}>
+          <legend className="visually-hidden">When</legend>
+          <label>
+            <input type="radio" name="when" value="today" defaultChecked={!on} /> As of today
+          </label>
+          <label>
+            <input type="radio" name="when" value="past" defaultChecked={Boolean(on)} /> As it was on
+          </label>
+          <input type="date" name="on" aria-label="The day" defaultValue={offered} max={dayOf(new Date(now.getTime() - DAY))} />
+        </fieldset>
+        {sinceGiven ? <input type="hidden" name="since" value={sinceGiven} /> : null}
+        <button type="submit" className="secondary">Show</button>
+      </form>
+      <p className={s.showing} data-testid="picture-when">
+        {area ? (
+          <>
+            Area: <strong>{area.name}</strong>
+            {' · '}
+          </>
+        ) : null}
+        {on ? (
+          <>
+            As it was on <strong>{weekdayDay(on, now)}</strong> · <a href={todayHref}>Back to today</a>
+          </>
+        ) : (
+          <>As of today, {weekdayDay(now.toISOString(), now)}</>
+        )}
+      </p>
+
       <div className={s.columns}>
       <section aria-labelledby="decided" className={`${s.part} ${s.main}`} data-testid="picture-decided">
-        <h2 id="decided">Decided now</h2>
-        <p className={s.intro}>Only confirmed decisions that nothing has replaced. Each one opens its story and the place it was said.</p>
+        <h2 id="decided">{on ? `Decided on ${weekdayDay(on, now)}` : 'Decided now'}</h2>
+        <p className={s.intro}>
+          {on
+            ? 'As it stood at the end of that day (UTC): confirmed decisions that nothing had replaced by then, with their titles and stages as they were.'
+            : 'Only confirmed decisions that nothing has replaced. Each one opens its story and the place it was said.'}
+          {area ? ` Only those quoting a source filed in ${area.name}.` : ''}
+        </p>
         {decisions.ok ? (
           decisions.data.length ? (
-            <ul className={s.items}>
-              {decisions.data.map(d => {
-                const read = d.primaryEvidence ? readHref(d.primaryEvidence) : null;
-                return (
-                  <li key={d.record.id}>
-                    <span className={s.decisionHead}>
-                      <a href={`/records/${d.record.id}`} className={s.title}>{d.record.title}</a>
-                      <StatusBadge status={d.record.lifecycleStatus} />
-                      <span className={s.date}>{formatDay(d.approval.approvedAt)}</span>
-                    </span>
-                    <span className={s.meta}>
-                      Confirmed by {d.approval.approvedByDisplayName}, {formatTime(d.approval.approvedAt)}
-                      {d.replaced.length ? ` · replaces ${d.replaced.length === 1 ? 'an earlier decision' : `${d.replaced.length} earlier decisions`}` : ''}
-                      {' · '}
-                      <span data-code={d.staleness.label} title={codeTitle(stalenessTerms, d.staleness.label)}>
-                        {labelOf(stalenessTerms, d.staleness.label)}
-                      </span>
-                    </span>
-                    {read ? (
-                      <a href={read} className={s.back}>Read where it was said</a>
-                    ) : (
-                      <span className={s.meta}>Where it was said is no longer available.</span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+            groups ? (
+              groups.map(g => (
+                <section key={g.key || 'nowhere'} className={s.group} aria-label={g.label} data-testid="picture-group">
+                  <h3>
+                    {g.label} <span className={s.count}>{g.decisions.length}</span>
+                  </h3>
+                  <ul className={s.items}>
+                    {g.decisions.map(d => <DecisionItem key={d.record.id} d={d} />)}
+                  </ul>
+                </section>
+              ))
+            ) : (
+              <ul className={s.items}>
+                {decisions.data.map(d => <DecisionItem key={d.record.id} d={d} />)}
+              </ul>
+            )
           ) : (
-            <p className={s.empty}>Nothing is confirmed as decided yet. Read a source and confirm a decision in it.</p>
+            <p className={s.empty}>
+              {on
+                ? 'Nothing was confirmed as decided by then.'
+                : area
+                  ? `Nothing filed in ${area.name} is confirmed as decided yet.`
+                  : 'Nothing is confirmed as decided yet. Read a source and confirm a decision in it.'}
+            </p>
           )
         ) : (
           <ProblemNotice problem={decisions.problem} title="The current decisions could not be loaded." />
@@ -93,7 +157,7 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
 
       <div className={s.side}>
       <section aria-labelledby="open" className={s.part} data-testid="picture-open">
-        <h2 id="open">Still open</h2>
+        <h2 id="open">{on ? 'Open then' : 'Still open'}</h2>
         {questions.ok ? (
           open.length ? (
             <ul className={s.items}>
@@ -108,7 +172,7 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
               ))}
             </ul>
           ) : (
-            <p className={s.empty}>No open questions.</p>
+            <p className={s.empty}>{on ? 'No questions were open then.' : 'No open questions.'}</p>
           )
         ) : (
           <ProblemNotice problem={questions.problem} title="The open questions could not be loaded." />
@@ -116,7 +180,7 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
       </section>
 
       <section aria-labelledby="waiting" className={`${s.part} ${waiting.ok && waiting.data.length ? s.waiting : ''}`} data-testid="picture-waiting">
-        <h2 id="waiting">Waiting for review</h2>
+        <h2 id="waiting">{on ? 'Waiting for review now' : 'Waiting for review'}</h2>
         {waiting.ok ? (
           waiting.data.length ? (
             <>
@@ -145,8 +209,10 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
       </section>
 
       <section aria-labelledby="changed" className={s.part} data-testid="picture-changed">
-        <h2 id="changed">What changed since {since.date}</h2>
+        <h2 id="changed">{on && !sinceGiven ? `Changed since ${weekdayDay(on, now)}` : `What changed since ${since.date}`}</h2>
         <form method="get" action="/picture" className={s.since}>
+          {area ? <input type="hidden" name="area" value={area.id} /> : null}
+          {on ? <input type="hidden" name="on" value={on} /> : null}
           <label htmlFor="since">Since</label>
           <input id="since" name="since" type="date" defaultValue={since.date} />
           <button type="submit" className="secondary">Show</button>
@@ -180,5 +246,32 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
       </div>
       </div>
     </section>
+  );
+}
+
+/** One decision in the picture: its title, stage and day; who confirmed it and when; the way back to where it was said. */
+function DecisionItem({ d }: { d: CurrentDecision }) {
+  const read = d.primaryEvidence ? readHref(d.primaryEvidence) : null;
+  return (
+    <li>
+      <span className={s.decisionHead}>
+        <a href={`/records/${d.record.id}`} className={s.title}>{d.record.title}</a>
+        <StatusBadge status={d.record.lifecycleStatus} />
+        <span className={s.date}>{formatDay(d.approval.approvedAt)}</span>
+      </span>
+      <span className={s.meta}>
+        Confirmed by {d.approval.approvedByDisplayName}, {formatTime(d.approval.approvedAt)}
+        {d.replaced.length ? ` · replaces ${d.replaced.length === 1 ? 'an earlier decision' : `${d.replaced.length} earlier decisions`}` : ''}
+        {' · '}
+        <span data-code={d.staleness.label} title={codeTitle(stalenessTerms, d.staleness.label)}>
+          {labelOf(stalenessTerms, d.staleness.label)}
+        </span>
+      </span>
+      {read ? (
+        <a href={read} className={s.back}>Read where it was said</a>
+      ) : (
+        <span className={s.meta}>Where it was said is no longer available.</span>
+      )}
+    </li>
   );
 }

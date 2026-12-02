@@ -299,6 +299,22 @@ export const ListRecordsQuery = z.object({
 
 // ----- views ----------------------------------------------------------------------------------
 
+/**
+ * A project, and a folder in it, where a source that a record quotes is filed (ADR-0015 §3 and §5: "the current
+ * picture" by area). Filing is navigation only: it never changes the record.
+ */
+export const RecordPlace = z.object({
+  projectId: Id,
+  projectName: z.string(),
+  /** True when the project is the home project of that source. */
+  home: z.boolean(),
+  /** Null: filed in the project, in no folder of it. */
+  folderId: Id.nullable(),
+  /** The folder's path inside its project, outermost first, for example "Release one › Hosting". */
+  folderPath: z.string().nullable(),
+});
+export type RecordPlace = z.infer<typeof RecordPlace>;
+
 export const CurrentDecision = z.object({
   record: RecordSummary,
   approval: ApprovalView,
@@ -309,8 +325,22 @@ export const CurrentDecision = z.object({
     lastObservedAt: IsoTime.nullable(),
     label: z.enum(['observed', 'stale', 'unknown']),
   }),
+  /**
+   * Where the sources it quotes are filed: home projects first, then by project and folder name. Empty when none is
+   * filed anywhere. Absent from APIs older than the picture's areas.
+   */
+  filedIn: z.array(RecordPlace).optional(),
 });
 export type CurrentDecision = z.infer<typeof CurrentDecision>;
+
+/**
+ * `GET /v1/decisions/current` and `GET /v1/questions/open`. `asOf` shows the view as it stood at that moment, rebuilt
+ * from the record history (every change is kept as a version): what was confirmed and not yet replaced then, with
+ * each record's title and stage as they were. Without it, the view is as it is now. `projectId` keeps the records
+ * that quote a source filed in that project (an area of the picture); filing is as it is now.
+ */
+export const PictureQuery = z.object({ asOf: IsoTime.optional(), projectId: Id.optional() });
+export type PictureQuery = z.infer<typeof PictureQuery>;
 
 // ----- reading view (ADR-0015 §3) ------------------------------------------------------------
 // A revision laid out for reading, with every quoted passage marked where it sits. The text is never changed:
@@ -920,6 +950,43 @@ export const AgentInstructionsResponse = z.object({
 export type AgentInstructionsResponse = z.infer<typeof AgentInstructionsResponse>;
 // end #19 agent instructions export ------------------------------------------------------------------
 
+// "Do your AI tools know?" (ADR-0015 §3, the decision page) ---------------------------------------------
+// What AI tools were last given about one record: the newest files for coding agents (AGENTS.md, CLAUDE.md), the
+// newest context packs made for AI, and the tokens through which tools read POII live. Read-only: it compares
+// stored export runs with the record's history and changes nothing.
+
+/**
+ * - `up_to_date`: what was given matches the record as it is now (included after its last change, or left out
+ *   because it no longer counts).
+ * - `out_of_date`: made before the record's last change, or still presenting a record that no longer counts.
+ * - `withheld`: left out because the record is never sent to AI.
+ * - `not_included`: this pack's selection did not take the record.
+ */
+export const KnownByState = z.enum(['up_to_date', 'out_of_date', 'withheld', 'not_included']);
+export type KnownByState = z.infer<typeof KnownByState>;
+/** How many of the newest packs for AI `GET /v1/records/:id/known-by` compares. */
+export const KNOWN_BY_PACKS = 3;
+export const RecordKnownBy = z.object({
+  recordId: Id,
+  /** The record's last change, or the confirmation of what replaced it: what a tool must have seen to be up to date. */
+  lastChangedAt: IsoTime,
+  /** Confirmed and not replaced: a record AI tools should be given. */
+  counts: z.boolean(),
+  /** False when the record quotes a never-send source: tools reading POII see its title only. */
+  aiAllowed: z.boolean(),
+  /** The newest files for coding agents; null when none was ever made. */
+  agentFiles: z.object({ exportRunId: Id, generatedAt: IsoTime, state: KnownByState }).nullable(),
+  /** The newest packs made for AI, newest first. */
+  packs: z.array(z.object({ exportRunId: Id, title: z.string().nullable(), generatedAt: IsoTime, state: KnownByState })),
+  /**
+   * Tokens that can read POII live (not revoked or expired), so tools using them always see the record as it is now.
+   * Names are listed only to someone who may manage tokens; anyone else gets just the count.
+   */
+  liveReaders: z.array(z.object({ name: z.string(), lastUsedAt: IsoTime.nullable() })),
+  liveReaderCount: z.number().int().nonnegative(),
+});
+export type RecordKnownBy = z.infer<typeof RecordKnownBy>;
+
 // #18 read-only API and MCP ----------------------------------------------------------------------------
 // External read clients (docs/api.md, "Read-only API for external clients"). A client that is itself an AI
 // (an MCP server, Claude, ChatGPT, Cursor) sends `X-POII-AI-Context: 1`; the read endpoints then apply the
@@ -1459,6 +1526,21 @@ export type OpeningScreen = z.infer<typeof OpeningScreen>;
 export const PersonSettings = z.object({ openingScreen: OpeningScreen });
 export type PersonSettings = z.infer<typeof PersonSettings>;
 export const UpdatePersonSettings = PersonSettings.partial();
+
+/** A visit ends after this long without a page of POII opened (ADR-0015 §3, "since your last visit"). */
+export const VISIT_GAP_MINUTES = 30;
+/**
+ * `POST /v1/me/visit`: the web app says, once per page it shows, that the person is here. The answer says when
+ * their previous visit ended, so Start can show what changed since then. Stored per person and workspace; only the
+ * person themselves ever sees it.
+ */
+export const VisitResponse = z.object({
+  /** When this visit began. */
+  visitStartedAt: IsoTime,
+  /** The last moment the person was in POII before this visit; null on their first visit. */
+  previousVisitAt: IsoTime.nullable(),
+});
+export type VisitResponse = z.infer<typeof VisitResponse>;
 
 // ----- labels, assignments and rules (ADR-0015 §6) ------------------------------------------------
 // Topics (one shared tree with synonyms), tags (personal, mergeable, promotable to a topic) and mentions share one

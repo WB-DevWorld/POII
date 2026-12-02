@@ -5,6 +5,7 @@ import type { HealthReady } from '@poii/contracts';
 import { BrandMark, Icon } from '@/components/Icon';
 import { Nav } from '@/components/Nav';
 import { apiTry } from '@/lib/api';
+import { recordVisit } from '@/lib/visit';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -29,7 +30,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // Every page is rendered per request, never prerendered at build time: its scripts must carry the nonce of the
   // request's Content-Security-Policy (src/proxy.ts), or the browser refuses to run them.
   await connection();
-  const ready = await apiTry<HealthReady>('/health/ready');
+  // Each page shown is part of the person's visit, so Start can say what changed since the last one (lib/visit).
+  const [ready] = await Promise.all([apiTry<HealthReady>('/health/ready'), recordVisit()]);
   const aiOn = ready.ok && ready.data.aiEnabled === true;
   const pillTitle = !ready.ok
     ? 'API not reachable; AI state unknown, treated as off'

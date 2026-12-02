@@ -73,6 +73,54 @@
   font-weight: 400;
 }
 
+/* "Do your AI tools know?": one row per export or live reader, what it is, then its state and when it was made. */
+.known {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.known li {
+  display: grid;
+  gap: 0.1rem;
+  overflow-wrap: anywhere;
+}
+
+.knownWhat {
+  font-weight: 600;
+}
+
+.knownWhat .stageHint {
+  font-weight: 400;
+}
+
+.knownHow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+}
+
+.knownState {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.knownState[data-code='up_to_date'] {
+  color: var(--ok);
+}
+
+.knownState[data-code='out_of_date'],
+.knownState[data-code='withheld'] {
+  color: var(--warn);
+}
+
+.knownState[data-code='not_included'] {
+  color: var(--muted);
+}
+
 .sideLinks {
   list-style: none;
   margin: 0;

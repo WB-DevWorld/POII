@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { ChangesQuery, ChangeView, CurrentDecision, WithheldCurrentDecision } from '@poii/contracts';
+import type { ChangesQuery, ChangeView, CurrentDecision, RecordPlace, RecordSummary, WithheldCurrentDecision, WithheldRecord } from '@poii/contracts';
 import type { z } from 'zod';
-import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm';
 import type { RequestContext } from '../../common/request-context.js';
 import { DB } from '../../common/tokens.js';
 import { iso } from '../../common/util.js';
@@ -11,6 +11,18 @@ import type { Db } from '../../db/client.js';
 import { approval, record, recordVersion } from '../../db/schema/index.js';
 import type { Exec, RecordRow } from '../../db/types.js';
 import { actorNames, loadApprovals, loadEvidence, toSummaries } from '../records/records.repository.js';
+import { asOfState, byRecordedDesc, placesOf, withSuccessorsAsOf, type Successor } from './as-of.js';
+
+/** Most open questions `GET /v1/questions/open` lists. */
+export const OPEN_QUESTIONS_LIMIT = 200;
+
+/** The current picture's options (ADR-0015 §3): a past moment ("as it was on") and an area (a project). */
+export interface PictureOptions { asOf?: Date; projectId?: string }
+
+/** Rows whose quoted sources are filed in the project (any folder of it), by the places found for them. */
+function inArea<T extends { id: string }>(rows: T[], places: Map<string, RecordPlace[]>, projectId: string | undefined): T[] {
+  return projectId ? rows.filter(r => (places.get(r.id) ?? []).some(p => p.projectId === projectId)) : rows;
+}
 
 export const STALE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -38,22 +50,38 @@ export async function currentRecordRows(exec: Exec, workspaceId: string, kind: R
 export class ViewsService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  /** `ai` (#18, X-POII-AI-Context): decisions derived from never-send sources show their title and ids only. */
-  async currentDecisions(ctx: RequestContext, ai = false): Promise<Array<CurrentDecision | WithheldCurrentDecision>> {
+  /**
+   * `ai` (#18, X-POII-AI-Context): decisions derived from never-send sources show their title and ids only.
+   * `asOf` (ADR-0015 §3, "as it was on"): the decisions that counted at that moment, as they were then, with the
+   * approval given by then; without it, as they are now. `projectId` (an area): only those quoting a source filed there.
+   */
+  async currentDecisions(ctx: RequestContext, ai = false, options: PictureOptions = {}): Promise<Array<CurrentDecision | WithheldCurrentDecision>> {
     requireCapability(ctx.actor, 'read');
     const exec = this.db.orm;
-    const rows = await currentRecordRows(exec, ctx.workspace.id, 'decision');
+    const { asOf, projectId } = options;
+    let rows: RecordRow[];
+    let successorsThen: Map<string, Successor> | null = null;
+    if (asOf) {
+      const then = await asOfState(exec, ctx.workspace.id, asOf);
+      rows = then.rows.filter(r => r.kind === 'decision' && r.reviewState === 'confirmed' && !then.replaced.has(r.id)).sort(byRecordedDesc);
+      successorsThen = then.successors;
+    } else {
+      rows = await currentRecordRows(exec, ctx.workspace.id, 'decision');
+    }
+    const places = await placesOf(exec, ctx.workspace.id, rows.map(r => r.id));
+    rows = inArea(rows, places, projectId);
     if (!rows.length) return [];
     const ids = rows.map(r => r.id);
-    const summaries = await toSummaries(exec, rows);
+    const built = await toSummaries(exec, rows);
+    const summaries = successorsThen ? withSuccessorsAsOf(built, successorsThen) : built;
     const evidence = await loadEvidence(exec, ids);
     const approvals = await loadApprovals(exec, ids);
     const withheld = ai ? await neverSendRecordIds(exec, ids) : new Set<string>();
-    const now = new Date();
+    const now = asOf ?? new Date();
     const out: Array<CurrentDecision | WithheldCurrentDecision> = [];
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i]!;
-      const recordApprovals = approvals.get(row.id) ?? [];
+      const recordApprovals = (approvals.get(row.id) ?? []).filter(a => !asOf || Date.parse(a.approvedAt) <= asOf.getTime());
       const latest = recordApprovals[recordApprovals.length - 1];
       if (!latest) continue; // confirmed only through an approval; a row without one is not shown as current
       if (withheld.has(row.id)) {
@@ -67,9 +95,47 @@ export class ViewsService {
         replaced: await this.replacedChain(exec, ctx.workspace.id, row, latest.antecedentRecordId),
         primaryEvidence: list.find(e => e.role === 'primary') ?? list[0] ?? null,
         staleness: stalenessOf(row.observedAtStatus === 'known' ? row.observedAt : null, now),
+        filedIn: places.get(row.id) ?? [],
       });
     }
     return out;
+  }
+
+  /**
+   * ADR-0015 §3, "what is still open": questions that are not rejected and that no confirmed record has replaced,
+   * newest first, suggested ones included (they are open until someone answers them). `asOf`: as they stood then.
+   * `projectId` (an area): only those quoting a source filed there. `ai` (#18): questions derived from never-send
+   * sources show their title and ids only.
+   */
+  async openQuestions(ctx: RequestContext, ai = false, options: PictureOptions = {}): Promise<Array<RecordSummary | WithheldRecord>> {
+    requireCapability(ctx.actor, 'read');
+    const exec = this.db.orm;
+    const { asOf, projectId } = options;
+    let rows: RecordRow[];
+    let successorsThen: Map<string, Successor> | null = null;
+    if (asOf) {
+      const then = await asOfState(exec, ctx.workspace.id, asOf);
+      rows = then.rows.filter(r => r.kind === 'question' && r.reviewState !== 'rejected' && !then.replaced.has(r.id)).sort(byRecordedDesc);
+      successorsThen = then.successors;
+    } else {
+      const open = exec.select().from(record).where(and(
+        eq(record.workspaceId, ctx.workspace.id),
+        eq(record.kind, 'question'),
+        ne(record.reviewState, 'rejected'),
+        sql`NOT EXISTS (SELECT 1 FROM record s WHERE s.supersedes_record_id = ${record.id} AND s.review_state = 'confirmed')`,
+        sql`NOT EXISTS (SELECT 1 FROM approval a JOIN record s ON s.id = a.record_id
+          WHERE a.antecedent_record_id = ${record.id} AND s.review_state = 'confirmed' AND s.id <> ${record.id})`,
+      )).orderBy(desc(record.recordedAt), desc(record.id));
+      rows = projectId ? await open : await open.limit(OPEN_QUESTIONS_LIMIT);
+    }
+    // An area keeps the questions filed there, so the limit applies after it.
+    if (projectId) rows = inArea(rows, await placesOf(exec, ctx.workspace.id, rows.map(r => r.id)), projectId);
+    rows = rows.slice(0, OPEN_QUESTIONS_LIMIT);
+    if (!rows.length) return [];
+    const built = await toSummaries(exec, rows);
+    const summaries = successorsThen ? withSuccessorsAsOf(built, successorsThen) : built;
+    const withheld = ai ? await neverSendRecordIds(exec, rows.map(r => r.id)) : new Set<string>();
+    return summaries.map(s => (withheld.has(s.id) ? withheldRecord(s) : s));
   }
 
   /** The records this decision replaced, nearest first (oldest last). */

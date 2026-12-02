@@ -3,7 +3,7 @@ import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Patch,
 import {
   AI_CONTEXT_HEADER, BrowseQuery, CreateFolderRequest, CreateProjectRequest, FilingRequest, UnfilingRequest, UpdateFolderRequest,
   UpdatePersonSettings, UpdateProjectRequest, WITHHELD_HEADER,
-  type BrowseResponse, type FolderView, type PersonSettings, type ProjectView, type SourceFiling,
+  type BrowseResponse, type FolderView, type PersonSettings, type ProjectView, type SourceFiling, type VisitResponse,
 } from '@poii/contracts';
 import { z } from 'zod';
 import { aiContextRequested } from '../../ai/disclosure.js';
@@ -104,5 +104,12 @@ export class FilingController {
   @Patch('me/settings')
   updateSettings(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<PersonSettings> {
     return this.organise.updateSettings(ctx, parse(UpdatePersonSettings, body));
+  }
+
+  /** ADR-0015 §3: the web app notes each page it shows; the answer says when the previous visit ended. */
+  @Post('me/visit')
+  @HttpCode(200)
+  visit(@Ctx() ctx: RequestContext): Promise<VisitResponse> {
+    return this.organise.visit(ctx);
   }
 }
