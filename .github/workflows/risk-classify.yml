@@ -9,12 +9,18 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  # To re-run this workflow's earlier, failed run on the same head once the approval exists (see below).
+  # To re-run this workflow's earlier failed or cancelled runs on the same head once this one passes (see below).
   actions: write
+  # Those runs are found through the head commit's check runs.
+  checks: read
 concurrency:
-  # One group per PR and event: a review-triggered run must not cancel the run from the push (a cancelled
-  # required check blocks the merge and cannot be re-run by the review run).
-  group: risk-${{ github.event.pull_request.number }}-${{ github.event_name }}
+  # A cancelled required check blocks the merge. Only the first attempt of a run from a pull_request event shares
+  # the PR's group, so a newer push or label change cancels a run still in progress for an older one. A review
+  # run and every re-run get a group of their own (their run id): they are never cancelled and cancel nothing.
+  # Before, the runs that one review run re-ran shared a group and cancelled each other (#156 on 2026-12-02: two
+  # re-runs started together, one was cancelled, and the merge stayed blocked with three classify checks green).
+  # A run cancelled by a newer event on the same head is re-run once a classify run on that head passes.
+  group: risk-${{ github.event.pull_request.number }}-${{ (github.event_name == 'pull_request' && github.run_attempt == '1') && 'pull_request' || github.run_id }}
   cancel-in-progress: true
 jobs:
   classify:
@@ -121,6 +127,8 @@ jobs:
               for (const [cls, paths] of gatedClasses) summary += `- \`${cls}\`: ${paths.map(p => `\`${p}\``).join(', ')}\n`;
             }
             if (raisedByLabel) summary += '- raised to gated by label\n';
+            // Set when this run's check passes: it then re-runs the other classify runs on this head that did not.
+            let passes = !gated;
             if (!gated) summary += 'No gated path touched. Auto-merge is enabled once required checks pass.\n';
             else {
               // Gated: this required check fails until every approver named by the base-branch policy has an
@@ -135,21 +143,42 @@ jobs:
                 core.setFailed(`Gated PR without the required approval: ${status.missing.map(m => `${m.login} (${m.reason})`).join('; ')}`);
               } else {
                 summary += `- approved on this head by ${status.approved.map(a => `@${a}`).join(', ')}\n`;
-                // GitHub keeps every check run named `classify` on the head commit: the run from the push (which
-                // failed, no approval yet) still blocks the merge after this review-triggered run passes. Re-run
-                // the failed jobs of those earlier runs; they re-read the reviews and pass now.
-                if (context.eventName === 'pull_request_review') {
-                  const stale = [];
-                  for (const status of ['failure', 'cancelled']) {
-                    stale.push(...await github.paginate(github.rest.actions.listWorkflowRuns, {
-                      owner, repo, workflow_id: 'risk-classify.yml', head_sha: pr.head.sha, event: 'pull_request', status, per_page: 100,
-                    }));
-                  }
-                  for (const run of stale) {
-                    await github.rest.actions.reRunWorkflowFailedJobs({ owner, repo, run_id: run.id });
-                    summary += `- re-running the earlier failed classify run ${run.id} on this head so the required check reflects the approval\n`;
+                passes = true;
+              }
+            }
+            // GitHub keeps one check run named `classify` per workflow run on the head commit, and the merge needs
+            // every one of them green: the run from the push (failed, no approval yet), a run from an earlier
+            // review (a bot's comment, a dismissal) or a run cancelled by a newer event still blocks it after this
+            // one passes. So a passing run re-runs the others on this head that failed or were cancelled; they
+            // re-read the reviews and the files and pass now. Any classify run does this, not only a review run:
+            // GitHub delivered the owner's review on #158 four and a half minutes late, and re-running one failed
+            // run by hand now heals the rest. The runs are found through the Checks API, which is what the merge
+            // reads; the filtered workflow-run list lags behind and still missed a classify run of #158 25 minutes
+            // after it ran. A failure here is reported and does not fail this run: its own verdict stands.
+            if (passes) {
+              try {
+                const checks = await github.paginate(github.rest.checks.listForRef, {
+                  owner, repo, ref: pr.head.sha, check_name: 'classify', filter: 'latest', per_page: 100,
+                });
+                const others = new Set();
+                for (const check of checks) {
+                  if (check.app?.slug !== 'github-actions' || check.status !== 'completed') continue;
+                  if (!['failure', 'cancelled', 'timed_out'].includes(check.conclusion)) continue;
+                  const { data: job } = await github.rest.actions.getJobForWorkflowRun({ owner, repo, job_id: check.id });
+                  if (job.run_id !== context.runId) others.add(job.run_id);
+                }
+                for (const runId of others) {
+                  const { data: run } = await github.rest.actions.getWorkflowRun({ owner, repo, run_id: runId });
+                  if (run.path !== '.github/workflows/risk-classify.yml' || run.head_sha !== pr.head.sha) continue;
+                  try {
+                    await github.rest.actions.reRunWorkflowFailedJobs({ owner, repo, run_id: runId });
+                    summary += `- re-running classify run ${runId} (${run.event}, ${run.conclusion}) on this head so the required check reflects this result\n`;
+                  } catch (error) {
+                    summary += `- could not re-run classify run ${runId} (HTTP ${error.status ?? '?'}): re-run its failed job by hand\n`;
                   }
                 }
+              } catch (error) {
+                summary += `- could not look for other classify runs on this head (HTTP ${error.status ?? '?'}): re-run any failed one by hand\n`;
               }
             }
             await core.summary.addRaw(summary).write();

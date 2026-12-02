@@ -60,8 +60,6 @@ if [ "$EVENT" = workflow_run ]; then
   fi
 fi
 
-now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
-
 # Sets $sha and $committed (the head of main and its commit time).
 read_head() {
   local line
@@ -84,17 +82,34 @@ read_ci() {
 
 still_head() { [ "$(gh api "repos/$REPO/commits/main" --jq .sha)" = "$sha" ]; }
 
-# wait_for_run FILE LABEL MINUTES SINCE: waits for the run of FILE that was started by dispatch on main for
-# $sha at or after SINCE. Returns 0 only when that run succeeded.
+# start_run FILE [ARGS...]: starts FILE on main by dispatch. Sets $since (just before the start, one minute
+# early to allow for clock skew between this runner and GitHub) and $started_id: the id of the started run
+# when gh prints its URL (gh does when GitHub returns the run's details), else empty.
+started_id=""
+start_run() {
+  local file="$1" out
+  shift
+  since="$(date -u -d '-60 seconds' +%Y-%m-%dT%H:%M:%SZ)"
+  out="$(gh workflow run "$file" --repo "$REPO" --ref main "$@")"
+  started_id="$(grep -oiE "/$REPO/actions/runs/[0-9]+" <<<"$out" | head -n 1 | grep -oE '[0-9]+$' || true)"
+}
+
+# wait_for_run FILE LABEL MINUTES: waits for the run that start_run just started. Returns 0 only when that
+# run succeeded. With $started_id the run is read by its id. Without it, the run is looked for in the filtered
+# run list (started by dispatch on main for $sha, at or after $since) for up to ten minutes: that list lags
+# behind, and on 2026-12-02 a publish run started at 16:07:10 did not show in it within three minutes.
 wait_for_run() {
-  local file="$1" label="$2" minutes="$3" since="$4" id="" line status="" conclusion=""
-  for _ in $(seq 1 18); do
-    id="$(gh api -X GET "repos/$REPO/actions/workflows/$file/runs" -f branch=main -f head_sha="$sha" \
-      -f event=workflow_dispatch -f created=">=$since" -f per_page=1 --jq '.workflow_runs[0].id // empty')"
-    [ -n "$id" ] && break
-    nap 10
-  done
-  [[ "$id" =~ ^[0-9]+$ ]] || { note "$label: the started run for \`$sha\` did not appear within three minutes (main may have moved on). The chain stops here."; return 1; }
+  local file="$1" label="$2" minutes="$3" id="$started_id" line status="" conclusion=""
+  if ! [[ "$id" =~ ^[0-9]+$ ]]; then
+    id=""
+    for _ in $(seq 1 60); do
+      id="$(gh api -X GET "repos/$REPO/actions/workflows/$file/runs" -f branch=main -f head_sha="$sha" \
+        -f event=workflow_dispatch -f created=">=$since" -f per_page=1 --jq '.workflow_runs[0].id // empty')"
+      [ -n "$id" ] && break
+      nap 10
+    done
+  fi
+  [[ "$id" =~ ^[0-9]+$ ]] || { note "$label: the started run for \`$sha\` did not appear within ten minutes (main may have moved on). The chain stops here."; return 1; }
   for _ in $(seq 1 $(( minutes * 3 ))); do
     line="$(gh api "repos/$REPO/actions/runs/$id" --jq '[.status, (.conclusion // "none")] | @tsv')"
     status="${line%%$'\t'*}"
@@ -145,25 +160,22 @@ if [ "$start_at" = none ]; then
 fi
 
 if [ "$start_at" = ci ]; then
-  since="$(now)"
-  gh workflow run ci.yml --repo "$REPO" --ref main
+  start_run ci.yml
   note "main \`$sha\` had no CI run (merged with the workflow token). Started CI on main."
-  wait_for_run ci.yml "CI" 30 "$since" || exit 1
+  wait_for_run ci.yml "CI" 30 || exit 1
 fi
 
 if ! still_head; then note "main has moved on from \`$sha\`. The newer commit takes over; nothing more is started for this one."; exit 0; fi
-since="$(now)"
-gh workflow run publish.yml --repo "$REPO" --ref main
+start_run publish.yml
 note "Started the image publish for \`$sha\`."
-wait_for_run publish.yml "Publish immutable images" 30 "$since" || exit 1
+wait_for_run publish.yml "Publish immutable images" 30 || exit 1
 
 if [ "${STAGING_ENABLED:-}" != true ]; then note "Staging deploys are switched off. The chain ends here."; exit 0; fi
 if ! still_head; then note "main has moved on from \`$sha\`. The newer commit takes over; nothing is deployed for this one."; exit 0; fi
-since="$(now)"
-gh workflow run deploy-staging.yml --repo "$REPO" --ref main -f source_sha="$sha"
+start_run deploy-staging.yml -f source_sha="$sha"
 note "Started the staging deploy of \`$sha\`."
-wait_for_run deploy-staging.yml "Deploy staging" 45 "$since" || exit 1
+wait_for_run deploy-staging.yml "Deploy staging" 45 || exit 1
 
 if [ "${PRODUCTION_ENABLED:-}" != true ]; then note "Production deploys are switched off. The chain ends here."; exit 0; fi
-gh workflow run deploy-production.yml --repo "$REPO" --ref main -f source_sha="$sha"
+start_run deploy-production.yml -f source_sha="$sha"
 note "Started Deploy production for \`$sha\`. It decides the promotion class itself and is not waited for."

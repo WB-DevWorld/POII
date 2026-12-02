@@ -22,6 +22,8 @@ permissions:
   contents: read
   packages: read
   actions: read
+  # staging-release.mjs finds the commit's CI run through its check runs (ci-passed.mjs).
+  checks: read
 defaults:
   run:
     shell: bash  # bash -eo pipefail

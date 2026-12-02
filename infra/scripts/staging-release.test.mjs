@@ -52,7 +52,7 @@ function release(runId, builtN, labelN = builtN, overrides = {}) {
  * A mock GitHub. World:
  *   count       commits 0..count-1 exist, oldest first, one line
  *   main        index of the head of main (default count-1); later commits exist but are not on main yet
- *   runs        runs answered by GET /actions/runs/{id}, and (CI runs) listed for ci.yml
+ *   runs        runs answered by GET /actions/runs/{id}; each shows one check run on its commit (Checks API)
  *   artifacts   every artifact
  *   fail(path, hit)  returns an HTTP status to answer instead
  */
@@ -93,10 +93,18 @@ async function startGitHub(world = {}) {
       const list = (world.artifacts ?? []).filter(a => a.name === url.searchParams.get('name'));
       return send(200, { total_count: list.length, artifacts: slice(list) });
     }
-    if (path === '/actions/workflows/ci.yml/runs') {
-      const list = (world.runs ?? []).filter(r => r.path === CI_WORKFLOW_PATH && r.head_sha === url.searchParams.get('head_sha') &&
-        r.conclusion === url.searchParams.get('status') && r.head_branch === url.searchParams.get('branch'));
-      return send(200, { total_count: list.length, workflow_runs: slice(list) });
+    // The Checks API, as ci-passed.mjs reads it: every run of `runs` shows one job (check run) on its commit.
+    // There is deliberately no answer for the filtered run list /actions/workflows/ci.yml/runs.
+    if ((match = /^\/commits\/([0-9a-f]{40})\/check-runs$/.exec(path))) {
+      const list = (world.runs ?? []).filter(r => r.head_sha === match[1]).map(r => ({
+        id: r.id * 1000 + 1, name: r.path === CI_WORKFLOW_PATH ? 'verify' : 'images', head_sha: r.head_sha, status: r.status, conclusion: r.conclusion,
+        app: { slug: 'github-actions' }, check_suite: { id: r.id * 7 },
+      }));
+      return send(200, { total_count: list.length, check_runs: slice(list) });
+    }
+    if ((match = /^\/actions\/jobs\/(\d+)$/.exec(path))) {
+      const found = (world.runs ?? []).find(r => r.id * 1000 + 1 === Number(match[1]));
+      return found ? send(200, { id: Number(match[1]), run_id: found.id }) : send(404, { message: 'Not Found' });
     }
     if ((match = /^\/compare\/([0-9a-f]{40}|main)\.\.\.([0-9a-f]{40}|main)$/.exec(path))) {
       const base = index(match[1]);
@@ -411,10 +419,13 @@ describe('relate, ciPassed and findPublished against odd answers', () => {
 
   test('ciPassed and findPublished ask GitHub and read only what they need', async () => {
     await withGitHub(overlapWorld(), async gh => {
-      assert.equal(await ciPassed(gh.api, sha(3)), true);
+      assert.equal(await ciPassed(gh.api, sha(3)), 103);
       assert.equal((await findPublished(gh.api, sha(3)))?.id, 30);
       assert.equal(await findPublished(gh.api, sha(4)), null);
-      assert.ok(gh.state.calls.some(call => call.startsWith('/actions/workflows/ci.yml/runs?') && call.includes(`head_sha=${sha(3)}`) && call.includes('branch=main') && call.includes('status=success')));
+      // The commit's check runs, then the job and the run by id: never the filtered run list, which lags.
+      assert.ok(gh.state.calls.some(call => call.startsWith(`/commits/${sha(3)}/check-runs?`) && call.includes('filter=latest')));
+      assert.ok(gh.state.calls.includes('/actions/jobs/103001'));
+      assert.ok(!gh.state.calls.some(call => call.startsWith('/actions/workflows/')));
     });
   });
 });

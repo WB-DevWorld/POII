@@ -44,12 +44,13 @@
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { ApiError, PromotionError, createApi } from './promotion-class.mjs';
+import { CI_WORKFLOW_PATH, ciPassed } from './ci-passed.mjs';
+
+// Rule 2 is checked by ci-passed.mjs, which publish.yml uses too. Re-exported for the tests.
+export { CI_WORKFLOW_PATH, ciPassed };
 
 export const PUBLISH_WORKFLOW_PATH = '.github/workflows/publish.yml';
-export const CI_WORKFLOW_PATH = '.github/workflows/ci.yml';
-const CI_WORKFLOW_FILE = 'ci.yml';
 const BASE_BRANCH = 'main';
-const CI_EVENTS = ['push', 'workflow_dispatch'];
 const SHA = /^[0-9a-f]{40}$/;
 const RUN_ID = /^[1-9][0-9]{0,18}$/;
 const RELEASE_ARTIFACT = /^poii-release-([0-9a-f]{40})$/;
@@ -130,16 +131,6 @@ export async function findRelease(api, { publishRunId, sourceSha }) {
   const run = await findPublished(api, sourceSha);
   if (!run) fail(`No unexpired artifact poii-release-${sourceSha} from a successful main run of the publish workflow in this repository exists (published only for main commits, kept 90 days)`);
   return { found: true, sha: sourceSha, run };
-}
-
-/** True when a successful CI run on main exists for exactly this commit, started by a push or a dispatch in this repository. */
-export async function ciPassed(api, sha) {
-  const path = `/actions/workflows/${CI_WORKFLOW_FILE}/runs`;
-  const data = await api.get(path, { branch: BASE_BRANCH, head_sha: sha, status: 'success', per_page: 100 });
-  if (!Array.isArray(data?.workflow_runs)) throw new ApiError(`GitHub API ${path}: unexpected shape`);
-  return data.workflow_runs.some(run => run?.path === CI_WORKFLOW_PATH && run.head_sha === sha && run.status === 'completed' && run.conclusion === 'success' &&
-    run.head_branch === BASE_BRANCH && CI_EVENTS.includes(run.event) && sameRepo(run.head_repository?.full_name, api.repo) &&
-    (run.repository === undefined || sameRepo(run.repository?.full_name, api.repo)));
 }
 
 /**

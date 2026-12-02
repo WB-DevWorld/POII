@@ -26,7 +26,10 @@ const field = name => { const hit = args.find(a => a.startsWith(name + '=')); re
 const path = args.find(a => a.startsWith('repos/')) ?? '';
 if (args[0] === 'workflow' && args[1] === 'run') {
   state.started.push(args[2] + (field('source_sha') ? ' source_sha=' + field('source_sha') : ''));
-  done('');
+  // Recent gh prints the started run's URL when GitHub returns the run's details; older gh prints nothing.
+  const run = state.runs[args[2]];
+  const repo = args[args.indexOf('--repo') + 1];
+  done(state.printUrls && run ? ['Created workflow_dispatch event for ' + args[2] + ' at main', 'https://github.com/' + repo + '/actions/runs/' + run.id].join(String.fromCharCode(10)) : '');
 }
 if (args[0] !== 'api') done('unexpected gh call: ' + line, 1);
 if (/\/pulls\/\d+$/.test(path)) done(state.pr);
@@ -39,6 +42,9 @@ if (path.endsWith('/actions/artifacts')) done(String(state.released));
 const runs = /\/actions\/workflows\/([^/]+)\/runs$/.exec(path);
 if (runs) {
   if (field('event') === 'workflow_dispatch') {
+    // The filtered run list lags behind: it answers empty for the first listLag looks per workflow.
+    state.listLooks[runs[1]] = (state.listLooks[runs[1]] ?? 0) + 1;
+    if (state.listLooks[runs[1]] <= state.listLag) done('');
     const run = state.runs[runs[1]];
     done(run && state.started.some(s => s.startsWith(runs[1])) ? String(run.id) : '');
   }
@@ -75,7 +81,7 @@ function run(scenario, env = {}) {
   const summaryFile = join(dir, `summary-${counter}.md`);
   writeFileSync(stateFile, JSON.stringify({
     head: SHA, committed: '2026-01-01T00:00:00Z', laterHeads: [], pr: 'auto-merged', ci: NO_RUN, released: 0, runs: ALL_PASS,
-    ...scenario, calls: [], started: [],
+    printUrls: false, listLag: 0, ...scenario, calls: [], started: [], listLooks: {},
   }));
   const fullEnv = {
     PATH: `${dir}${delimiter}${process.env.PATH}`,
@@ -202,7 +208,39 @@ describe('main-ci-catchup.sh (gh MOCKED)', () => {
     const result = await run({ runs: { 'ci.yml': passing(101) } });
     assert.equal(result.code, 1);
     assert.deepEqual(result.started, ['ci.yml', 'publish.yml']);
-    assert.match(result.stdout, /did not appear within three minutes/);
+    assert.match(result.stdout, /did not appear within ten minutes/);
+  });
+
+  test('when gh prints the started run, each step is followed by its run id and the run list is never searched', async () => {
+    // 2026-12-02: the run list did not show the publish run 46922573180 within three minutes of its start.
+    const result = await run({ printUrls: true, listLag: 1000 }, { PRODUCTION_ENABLED: 'true' });
+    assert.equal(result.code, 0, result.stdout + result.stderr);
+    assert.deepEqual(result.started, ['ci.yml', 'publish.yml', `deploy-staging.yml source_sha=${SHA}`, `deploy-production.yml source_sha=${SHA}`]);
+    assert.match(result.stdout, /Publish immutable images run \[102\].* succeeded/);
+    assert.ok(!result.calls.some(call => call.includes('event=workflow_dispatch')), 'no run-list search');
+    for (const id of [101, 102, 103]) assert.ok(result.calls.some(call => call.includes(`repos/${REPO}/actions/runs/${id}`)), `run ${id} read by id`);
+  });
+
+  test('without a printed run, a run list that lags behind for minutes is waited for (up to ten minutes)', async () => {
+    const result = await run({ listLag: 40 });
+    assert.equal(result.code, 0, result.stdout + result.stderr);
+    assert.deepEqual(result.started, ['ci.yml', 'publish.yml', `deploy-staging.yml source_sha=${SHA}`]);
+    const late = await run({ listLag: 60 });
+    assert.equal(late.code, 1);
+    assert.deepEqual(late.started, ['ci.yml']);
+    assert.match(late.stdout, /CI: the started run for `a+` did not appear within ten minutes/);
+  });
+
+  test('the run-list search starts a minute before the dispatch, so a runner clock ahead of GitHub cannot hide the run', async () => {
+    const before = Date.now();
+    const result = await run({});
+    assert.equal(result.code, 0, result.stdout + result.stderr);
+    const since = result.calls.map(call => /created=>=(\S+)/.exec(call)?.[1]).filter(Boolean);
+    assert.ok(since.length >= 3);
+    for (const stamp of since) {
+      const early = before - Date.parse(stamp);
+      assert.ok(early >= 50_000 && early <= 120_000, `${stamp} is about a minute before the start`);
+    }
   });
 
   test('an odd answer about the CI runs is never read as "no run": the job fails and starts nothing', async () => {
