@@ -40,8 +40,12 @@ Done on 10 Oct 2026. The GitHub App `wbdevworld-poii-agent` (App ID 5258365) is 
 
 ## 6. Backup target
 
-1. Provide the existing backup target (S3-compatible endpoint, bucket, access key, secret) as Dokploy environment variables `POII_BACKUP_S3_ENDPOINT`, `POII_BACKUP_S3_BUCKET`, `POII_BACKUP_S3_ACCESS_KEY`, `POII_BACKUP_S3_SECRET_KEY`.
-2. The restore drill runs against staging before production activation.
+Backups are encrypted with age before they leave the server (ADR-0015 §8): the server holds only your public key; you keep the private key offline. The full steps, in plain words, are in `backup-and-restore-drill.md` §7:
+
+1. Make an age key pair on your own computer (`age-keygen`, or `pnpm --filter @poii/api backup:age keygen`) and keep the private key offline (a password manager and a paper copy).
+2. Create a Backblaze B2 bucket in the EU region with versioning (B2's default) and a 30-day lifecycle rule, and an application key that can write but not delete (`listBuckets,listFiles,writeFiles`).
+3. Set `POII_BACKUP_TARGET=s3`, the `POII_BACKUP_S3_*` values (endpoint, region, bucket, prefix, key ID, application key) and `POII_BACKUP_AGE_RECIPIENTS` (your public key) as Dokploy environment variables, and add the schedule.
+4. Run the first real drill with your private key given at that moment, on your own computer. The restore drill runs against staging before production activation.
 
 ## 7. GitHub repository settings (one-time, done by the agent on your account)
 
