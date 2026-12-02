@@ -48,11 +48,29 @@ if (runs) {
     const run = state.runs[runs[1]];
     done(run && state.started.some(s => s.startsWith(runs[1])) ? String(run.id) : '');
   }
-  if (state.ciAnswer !== undefined) done(state.ciAnswer);
-  const ci = state.ci;
-  done([ci.count, ci.event, ci.actor, ci.status, ci.conclusion].join('\t'));
+  // The CI runs of the head are counted through the commit's check runs, never through this list.
+  done('the filtered run list must not be used to count CI runs: ' + line, 1);
 }
+// The head commit's check runs, one job per workflow run: ci.count CI runs (the newest is described by ci,
+// earlier ones are passed push runs) and always a CodeQL run, listed oldest first.
+const ci = state.ci;
+if (/\/commits\/[0-9a-f]{40}\/check-runs$/.test(path)) {
+  if (state.ciAnswer !== undefined) done(state.ciAnswer);
+  const jobs = [];
+  for (let i = ci.count - 1; i >= 0; i -= 1) jobs.push(9001 + i * 10);
+  jobs.push(9901);
+  done(jobs.join('\t'));
+}
+const job = /\/actions\/jobs\/(\d+)$/.exec(path);
+if (job) done(String(Number(job[1]) - 1));
 const one = /\/actions\/runs\/(\d+)$/.exec(path);
+if (one && Number(one[1]) >= 9000) {
+  const id = Number(one[1]);
+  if (id === 9900) done(['.github/workflows/codeql.yml', 'main', '2026-01-01T00:30:00Z', 'push', 'someone', 'completed', 'success'].join('\t'));
+  const i = (id - 9000) / 10;
+  if (i === 0) done(['.github/workflows/ci.yml', 'main', '2026-01-01T00:59:00Z', ci.event, ci.actor, ci.status, ci.conclusion].join('\t'));
+  done(['.github/workflows/ci.yml', 'main', '2026-01-01T00:0' + i + ':00Z', 'push', 'someone', 'completed', 'success'].join('\t'));
+}
 if (one) {
   const run = Object.values(state.runs).find(r => String(r.id) === one[1]);
   const answer = run.polls.length > 1 ? run.polls.shift() : run.polls[0];
@@ -241,6 +259,19 @@ describe('main-ci-catchup.sh (gh MOCKED)', () => {
       const early = before - Date.parse(stamp);
       assert.ok(early >= 50_000 && early <= 120_000, `${stamp} is about a minute before the start`);
     }
+  });
+
+  test('the CI runs are counted through the check runs: the newest CI run decides, CodeQL\'s run is not counted', async () => {
+    // 2026-12-02: the filtered run list showed no CI run for `bdd887c` five minutes after its push run started.
+    const repair = await run({ ci: { ...tokenCi('completed', 'success'), count: 2 }, released: 0 }, { EVENT: 'schedule', PR_NUMBER: '' });
+    assert.equal(repair.code, 0, repair.stdout + repair.stderr);
+    assert.match(repair.stdout, /Continuing at the publish step/);
+    assert.ok(repair.calls.some(call => call.includes(`repos/${REPO}/commits/${SHA}/check-runs`)));
+    for (const id of [9000, 9010, 9900]) assert.ok(repair.calls.some(call => call.includes(`repos/${REPO}/actions/runs/${id}`)), `run ${id} read by id`);
+    const pushed = await run({ ci: { ...PUSHED, count: 3 } }, { EVENT: 'schedule', PR_NUMBER: '' });
+    assert.equal(pushed.code, 0, pushed.stdout + pushed.stderr);
+    assert.deepEqual(pushed.started, []);
+    assert.match(pushed.stdout, /already has a CI run\. Nothing to do/);
   });
 
   test('an odd answer about the CI runs is never read as "no run": the job fails and starts nothing', async () => {

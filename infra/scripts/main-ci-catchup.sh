@@ -70,14 +70,29 @@ read_head() {
 }
 
 # Sets $ci_count and, for the newest CI run of $sha on main, $ci_event, $ci_actor, $ci_status, $ci_conclusion.
+# The runs are found through the commit's check runs (one job per workflow run), then each job and run by id.
+# The filtered run list is not used: it lags behind. On 2026-12-02 it listed no CI run for `bdd887c` five
+# minutes after that commit's push run had started, and this script started a second CI run.
 # A failed or odd answer stops the job: it must never be read as "no run", which would start CI needlessly.
 read_ci() {
-  local line
-  line="$(gh api -X GET "repos/$REPO/actions/workflows/ci.yml/runs" -f branch=main -f head_sha="$sha" -f per_page=1 --jq '
-    [.total_count, (.workflow_runs[0].event // "-"), (.workflow_runs[0].triggering_actor.login // "-"),
-     (.workflow_runs[0].status // "-"), (.workflow_runs[0].conclusion // "-")] | @tsv')"
-  IFS=$'\t' read -r ci_count ci_event ci_actor ci_status ci_conclusion <<<"$line"
-  [[ "${ci_count:-}" =~ ^[0-9]+$ ]] || { note "Could not count the CI runs of \`$sha\`."; exit 1; }
+  local jobs job run line path branch created event actor status conclusion newest=""
+  jobs="$(gh api -X GET "repos/$REPO/commits/$sha/check-runs" -f filter=latest -f per_page=100 --jq '
+    [.check_runs[] | select(.app.slug == "github-actions") | {suite: .check_suite.id, id}] | unique_by(.suite) | map(.id) | @tsv')"
+  [[ "$jobs" =~ ^[0-9$'\t']*$ ]] || { note "Could not count the CI runs of \`$sha\`."; exit 1; }
+  ci_count=0 ci_event=- ci_actor=- ci_status=- ci_conclusion=-
+  for job in $jobs; do
+    run="$(gh api "repos/$REPO/actions/jobs/$job" --jq .run_id)"
+    [[ "$run" =~ ^[0-9]+$ ]] || { note "Could not count the CI runs of \`$sha\`."; exit 1; }
+    line="$(gh api "repos/$REPO/actions/runs/$run" --jq '
+      [.path, .head_branch, .created_at, .event, (.triggering_actor.login // "-"), .status, (.conclusion // "-")] | @tsv')"
+    IFS=$'\t' read -r path branch created event actor status conclusion <<<"$line"
+    [[ "${created:-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]] || { note "Could not count the CI runs of \`$sha\`."; exit 1; }
+    [ "$path" = .github/workflows/ci.yml ] && [ "$branch" = main ] || continue
+    ci_count=$(( ci_count + 1 ))
+    if [[ "$created" > "$newest" ]]; then
+      newest="$created" ci_event="$event" ci_actor="$actor" ci_status="$status" ci_conclusion="$conclusion"
+    fi
+  done
 }
 
 still_head() { [ "$(gh api "repos/$REPO/commits/main" --jq .sha)" = "$sha" ]; }
