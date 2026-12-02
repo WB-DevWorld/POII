@@ -116,6 +116,18 @@ test('the current picture: one area grouped by folder, all areas by project, and
   await expect(decided).toContainText(filed.record.title);
 });
 
+test('a very long project name never makes the picture scroll sideways on a 320 px phone', async ({ page, request }) => {
+  const name = `The Northern Harbour Depot Rebuild and Everything That Comes With It, Phase Two ${runId}`;
+  const project = await post(request, '/v1/projects', { name });
+  await page.setViewportSize({ width: 320, height: 568 });
+  for (const path of ['/picture', `/picture?area=${project.id}`]) {
+    await page.goto(path);
+    await expect(page.getByTestId('picture-view')).toBeVisible();
+    const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+    expect(scroll, `${path}: content ${scroll} px in a ${client} px window`).toBeLessThanOrEqual(client);
+  }
+});
+
 test('a decision: do your AI tools know? Up to date after an export, out of date after a change, one step to a new pack', async ({ page, request }) => {
   const { record } = await decision(request, 'Cap AI spending at USD 30 a month', { lifecycleStatus: 'decided' });
   await post(request, '/v1/exports/agent-instructions', {});

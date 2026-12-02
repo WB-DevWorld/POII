@@ -20,20 +20,26 @@
   margin: 1rem 0 0.25rem;
 }
 
+/* "Area" and its list. Sized by its own basis, not by the longest project name, so a long name never makes the page
+   scroll sideways on a phone: the list shrinks to the line and the browser shortens the shown name. */
 .field {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 0.5rem;
+  flex: 0 1 20rem;
+  min-width: 0;
 }
 
 .field label {
   margin: 0;
+  flex: none;
 }
 
 .field select {
   min-height: 2.75rem;
-  width: auto;
-  max-width: 100%;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
 }
 
 .when {
@@ -63,6 +69,7 @@
 .showing {
   color: var(--muted);
   margin: 0.25rem 0 0;
+  overflow-wrap: anywhere;
 }
 
 .showing strong {
