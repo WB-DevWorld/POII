@@ -88,8 +88,13 @@ services:
       POII_OWNER_LOGIN: ${POII_OWNER_LOGIN:-owner}
       POII_API_BASE_URL: ${POII_API_BASE_URL:-http://poii-api-internal:3001}
       POII_TRUST_PROXY: ${POII_TRUST_PROXY:-true}
+      # Behind Cloudflare's proxy only (docs/runbooks/cloudflare.md): cf-connecting-ip takes the browser's address from
+      # that header for requests whose peer is a Cloudflare address. Empty, the default, while the hosts are DNS only.
+      POII_CLIENT_IP_HEADER: ${POII_CLIENT_IP_HEADER:-}
       POII_STORAGE_ADAPTER: ${POII_STORAGE_ADAPTER:-local}
       POII_STORAGE_LOCAL_DIR: /data/storage
+      # Upload part size in bytes; empty keeps the API's 8 MiB. Behind Cloudflare at most 100 MB per request.
+      POII_UPLOAD_CHUNK_BYTES: ${POII_UPLOAD_CHUNK_BYTES:-}
       POII_AI_ENABLED: ${POII_AI_ENABLED:-false}
       POII_AI_MONTHLY_CAP_USD_ANTHROPIC: ${POII_AI_MONTHLY_CAP_USD_ANTHROPIC:-20}
       POII_AI_MONTHLY_CAP_USD_OPENAI: ${POII_AI_MONTHLY_CAP_USD_OPENAI:-30}
@@ -114,6 +119,10 @@ services:
       POII_BACKUP_S3_TIMEOUT_MS: ${POII_BACKUP_S3_TIMEOUT_MS:-}
     volumes: [poii_storage:/data/storage]
     expose: ["3001"]
+    # Authenticated origin pulls (docs/runbooks/cloudflare.md): one Traefik label naming this service's HTTPS router,
+    # traefik.http.routers.<router>.tls.options=poii-origin-pull@file. The default is an inert label.
+    labels:
+      - "${POII_TRAEFIK_API_LABEL:-poii.origin-pull=off}"
     networks:
       backend:
         aliases: [poii-api-internal]
@@ -134,6 +143,9 @@ services:
       GIT_SHA: ${GIT_SHA:?}
     expose: ["3000"]
     networks: [backend]
+    # As for api: the same TLS option on both routers of the host, or Traefik uses neither (docs/runbooks/cloudflare.md).
+    labels:
+      - "${POII_TRAEFIK_WEB_LABEL:-poii.origin-pull=off}"
     # Above the suggested 512 MB: restore and conversation import hold an uploaded file of up to 64 MB as text, parsed
     # and serialised again in one server action, and Node gives itself about half of the limit as heap.
     mem_limit: ${POII_WEB_MEMORY_LIMIT:-768m}

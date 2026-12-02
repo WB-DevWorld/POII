@@ -121,6 +121,26 @@ describe('check_compose.py', { skip }, () => {
     fails(/db must have the alias poii-db-internal/, c => { c.services.db.networks = { backend: null }; });
   });
 
+  test('Cloudflare proxy settings: off by default, set per environment, and only the origin-pull label is allowed', () => {
+    assert.equal(rendered.services.api.environment.POII_CLIENT_IP_HEADER, '');
+    assert.equal(rendered.services.api.environment.POII_UPLOAD_CHUNK_BYTES, '');
+    for (const name of ['api', 'web']) assert.deepEqual(rendered.services[name].labels, { 'poii.origin-pull': 'off' }, name);
+    const router = 'traefik.http.routers.poii-staging-a1b2c3-1-websecure.tls.options';
+    const behind = render({
+      POII_CLIENT_IP_HEADER: 'cf-connecting-ip',
+      POII_UPLOAD_CHUNK_BYTES: String(16 * 1024 ** 2),
+      POII_TRAEFIK_WEB_LABEL: `${router}=poii-origin-pull@file`,
+      POII_TRAEFIK_API_LABEL: `${router.replace('-1-', '-2-')}=poii-origin-pull@file`,
+    });
+    assert.equal(behind.services.api.environment.POII_CLIENT_IP_HEADER, 'cf-connecting-ip');
+    assert.equal(behind.services.api.environment.POII_UPLOAD_CHUNK_BYTES, String(16 * 1024 ** 2));
+    assert.deepEqual(behind.services.web.labels, { [router]: 'poii-origin-pull@file' });
+    fails(/POII_CLIENT_IP_HEADER stays empty by default/, c => { c.services.api.environment.POII_CLIENT_IP_HEADER = 'cf-connecting-ip'; });
+    fails(/web has an unexpected label traefik\.http\.routers\.x\.middlewares/, c => { c.services.web.labels = { 'traefik.http.routers.x.middlewares': 'y' }; });
+    fails(/api has an unexpected label/, c => { c.services.api.labels = { [router]: 'default' }; });
+    fails(/db has an unexpected label/, c => { c.services.db.labels = { 'poii.origin-pull': 'off' }; });
+  });
+
   test('the existing invariants still hold', () => {
     fails(/web publishes a host port/, c => { c.services.web.ports = [{ target: 3000, published: '3000' }]; });
     fails(/Backend network must be internal/, c => { c.networks.backend.internal = false; });
