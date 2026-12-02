@@ -92,7 +92,7 @@ Found, not changed:
   - **Classify runs cancelled each other.** Overlapping re-runs at 18:23–18:28 cancelled each other on #160 and #161. A cancelled run still counted as a failed required check until the agent re-ran each one alone.
   - **#162's checks.** Its push of `4187d29` was lost. The fix-staging-deploy session closed and reopened the PR at 18:55, which started CI and kept the owner's approval.
   - **The pull request lists.** The list pages missed #162 and #163 for a while.
-- **One uptime monitor** pointed at a path that doesn't exist. The disk check is `/health/disk`. This is for the owner.
+- **One uptime monitor** pointed at a path that doesn't exist. The owner pointed it at `/health/disk` at about 20:20 UTC, which answers 200 on staging.
 - **Follow-up from #158:** AI execution should become a background job (ADR-0017).
 - **The release manifests** of these deploys are not recorded under `infra/releases/` (a gated path).
 
