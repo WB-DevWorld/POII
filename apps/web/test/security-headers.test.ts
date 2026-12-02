@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { NextRequest } from 'next/server';
-import nextConfig from '../next.config';
+import { getPathMatch } from 'next/dist/shared/lib/router/utils/path-match';
+import nextConfig, { PRIVATE_PATHS } from '../next.config';
 import {
   isHttpsBaseUrl, newNonce, pagePolicy, SHARED_HEADERS, STATIC_FILE_POLICY, STATIC_FILE_SOURCES, STRICT_TRANSPORT_SECURITY,
 } from '../src/lib/security-headers';
@@ -98,10 +99,18 @@ test('next.config.ts sends the shared headers everywhere and the static-file pol
   const staticRules = rules.filter(rule => rule.headers.some(h => h.key === 'Content-Security-Policy'));
   assert.deepEqual(staticRules.map(rule => rule.source), STATIC_FILE_SOURCES);
   for (const rule of staticRules) assert.deepEqual(rule.headers, [{ key: 'Content-Security-Policy', value: STATIC_FILE_POLICY }]);
-  // Caching is unchanged: private pages stay no-store.
-  for (const source of ['/', '/sources/:path*', '/records/:path*', '/search', '/export/:path*', '/backup/:path*']) {
+  // Caching (ADR-0015 §8, Cloudflare proxy): everything but the static files is no-store, so no shared cache keeps it.
+  for (const source of ['/', PRIVATE_PATHS]) {
     const rule = rules.find(r => r.source === source);
     assert.deepEqual(rule?.headers, [{ key: 'Cache-Control', value: 'private, no-store, max-age=0' }], source);
+  }
+  // Matched the way Next matches a rule's source (its own path-to-regexp).
+  const isPrivate = getPathMatch(PRIVATE_PATHS, { strict: true, removeUnnamedParams: true });
+  for (const path of ['/', '/signin', '/sources/x/read', '/export/x/markdown', '/api/jobs/x', '/labels/topics.ttl', '/no-such-page', '/icon.svg.map']) {
+    assert.ok(isPrivate(path), `${path} is no-store`);
+  }
+  for (const path of ['/_next/static/chunks/app.js', '/_next/static/css/app.css', '/_next/image', ...STATIC_FILE_SOURCES.filter(s => !s.includes(':'))]) {
+    assert.equal(isPrivate(path), false, `${path} may be cached`);
   }
 });
 
@@ -157,6 +166,8 @@ test('over HTTPS the proxy adds HSTS and upgrade-insecure-requests, on every kin
     assert.equal(response.headers.get('strict-transport-security'), STRICT_TRANSPORT_SECURITY);
     assert.match(response.headers.get('content-security-policy') ?? '', /upgrade-insecure-requests$/);
   }
+  // The answers the proxy makes itself are never kept by a shared cache (ADR-0015 §8, Cloudflare proxy).
+  for (const response of [signedOut, refused]) assert.equal(response.headers.get('cache-control'), 'private, no-store, max-age=0');
 });
 
 test('the sign-in pages get the headers but keep skipping the cross-site refusal and the session check', async () => {
