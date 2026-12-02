@@ -95,6 +95,9 @@ services:
       POII_AI_MONTHLY_CAP_USD_OPENAI: ${POII_AI_MONTHLY_CAP_USD_OPENAI:-30}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # ADR-0015 §8: the bearer token the monitoring agent sends to GET /metrics, which it scrapes as
+      # http://poii-api-internal:3001/metrics (docs/runbooks/monitoring.md). Unset: the route answers 404. Never on web.
+      POII_METRICS_TOKEN: ${POII_METRICS_TOKEN:-}
     volumes: [poii_storage:/data/storage]
     expose: ["3001"]
     networks:

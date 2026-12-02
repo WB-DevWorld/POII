@@ -127,6 +127,14 @@ describe('check_compose.py', { skip }, () => {
     fails(/AI stays off/, c => { c.services.api.environment.POII_AI_ENABLED = 'true'; });
   });
 
+  test('the metrics token reaches the API only, and has no default', () => {
+    assert.equal(rendered.services.api.environment.POII_METRICS_TOKEN, '');
+    assert.equal(render({ POII_METRICS_TOKEN: 'set-per-environment' }).services.api.environment.POII_METRICS_TOKEN, 'set-per-environment');
+    fails(/POII_METRICS_TOKEN must have no default/, c => { c.services.api.environment.POII_METRICS_TOKEN = 'baked-in'; });
+    fails(/web must not receive POII_METRICS_TOKEN/, c => { c.services.web.environment.POII_METRICS_TOKEN = ''; });
+    fails(/migrate must not receive POII_METRICS_TOKEN/, c => { c.services.migrate.environment.POII_METRICS_TOKEN = 'x'; });
+  });
+
   test('the real Dockerfiles end with the unprivileged user node', () => {
     for (const file of ['apps/api/Dockerfile', 'apps/web/Dockerfile']) {
       const lines = readFileSync(join(REPO, file), 'utf8').split('\n').map(line => line.trim());

@@ -137,6 +137,12 @@ def main(argv):
     check(str(services['api']['environment']['POII_AI_ENABLED']).lower() == 'false',
           'AI stays off until providers and caps are configured per environment')
 
+    # Monitoring (ADR-0015 §8): GET /metrics stays off until an environment sets its token, and only the API holds it.
+    check(str(services['api']['environment'].get('POII_METRICS_TOKEN') or '') == '',
+          'POII_METRICS_TOKEN must have no default: GET /metrics stays off until an environment sets it')
+    for name in ('db', 'storage-init', 'migrate', 'web'):
+        check('POII_METRICS_TOKEN' not in (services[name].get('environment') or {}), f'{name} must not receive POII_METRICS_TOKEN')
+
 
 if __name__ == '__main__':
     try:
@@ -148,4 +154,5 @@ if __name__ == '__main__':
             print(f'Compose check failed: {message}', file=sys.stderr)
         sys.exit(1)
     print('Compose: internal network only, no host ports, digest-pinned images (PostgreSQL too), app containers as a '
-          'normal user, memory and CPU limits on every service, unique internal names, AI off by default')
+          'normal user, memory and CPU limits on every service, unique internal names, AI off by default, metrics token '
+          'only on the API')
