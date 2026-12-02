@@ -8,7 +8,7 @@
 // stylesheet shows its content as a plain list in the side menu. Nothing here needs hover.
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
-import { accountNav, MENU_COLLAPSED, MENU_COOKIE, MENU_EXPANDED, moreNav, primaryNav, type NavItem } from '@/lib/navigation';
+import { accountNav, MENU_COLLAPSED, MENU_COOKIE, MENU_EXPANDED, moreNav, primaryNav, showsMenu, type NavItem } from '@/lib/navigation';
 import { Icon } from './Icon';
 
 const YEAR_SECONDS = 365 * 24 * 60 * 60;
@@ -37,6 +37,8 @@ export function AppNav({ signedIn, initiallyCollapsed, signOut }: { signedIn: bo
     const secure = window.location.protocol === 'https:' ? '; secure' : '';
     document.cookie = `${MENU_COOKIE}=${next ? MENU_COLLAPSED : MENU_EXPANDED}; path=/; max-age=${YEAR_SECONDS}; samesite=lax${secure}`;
   }
+
+  if (!showsMenu(pathname)) return null;
 
   return (
     <nav aria-label="Primary" className="app-nav" data-collapsed={collapsed ? '' : undefined} data-testid="primary-nav">

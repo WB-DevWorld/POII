@@ -26,9 +26,10 @@ export default async function TokensPage() {
         add sources and records. Everything a token adds is saved awaiting review until you confirm it. Revoking a token stops
         it from its next request on.
       </p>
-      <div className="grid-2">
-        <CreateTokenForm />
-        <div className="card">
+      {/* One above the other: side by side, the token list had half the width and its names broke letter by letter
+          (staging walk-through, 1 Dec 2026). */}
+      <CreateTokenForm />
+      <div className="card" data-testid="your-tokens">
           <h2>Your tokens</h2>
           {!tokens.ok ? (
             <ProblemNotice problem={tokens.problem} />
@@ -67,7 +68,6 @@ export default async function TokensPage() {
               </tbody>
             </table>
           )}
-        </div>
       </div>
       {signedIn ? (
         <div className="card danger-zone">

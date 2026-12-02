@@ -65,6 +65,14 @@ export const accountNav: NavItem = {
 };
 
 /**
+ * Whether a page shows the app's menu. The sign-in pages do not: before signing in, every way in would lead straight
+ * back to signing in (staging walk-through, 1 Dec 2026). The header with the POII mark stays.
+ */
+export function showsMenu(pathname: string): boolean {
+  return !(pathname === '/signin' || pathname.startsWith('/signin/'));
+}
+
+/**
  * Where "/" leads for a person's opening screen (ADR-0015 §5): Files and folders is a redirect; Start is shown in
  * place; Ask POII is not built yet, so it opens on Start; anything unknown opens on Start too.
  */
