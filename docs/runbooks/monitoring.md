@@ -2,7 +2,7 @@
 
 How the monitoring agent on the app server reads POII's metrics, and what has to be set for it. ADR-0015 §8 ("Monitoring, self-hosted and lightweight"). The owner chose a separate monitoring server running Prometheus, Grafana and Alertmanager; its stack and the agent's configuration live in a separate private repository. This runbook covers only POII's side.
 
-**Status: built, not set up.** No agent scrapes POII yet, and no environment has `POII_METRICS_TOKEN` set, so `GET /metrics` answers 404 everywhere.
+**Status: set up for staging on 2026-12-02.** Staging has `POII_METRICS_TOKEN`, and the agent scrapes it through its staging relay (`CURRENT-WORK.md`, 2026-12-02). Production does not exist yet; set it up the same way when it does.
 
 ## What POII offers
 

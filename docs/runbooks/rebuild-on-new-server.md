@@ -34,7 +34,7 @@ What a new server can start from, and what goes with the old one:
 | Off-server backups in the bucket, once the schedule runs ([backup-and-restore-drill.md §7](backup-and-restore-drill.md#7-encrypted-backups-off-the-server-the-owners-steps)) | Backups made on the Backup page and never downloaded |
 | Backups the owner downloaded from the Backup page | Everything entered after the newest backup that survives |
 | The age private key, kept offline by the owner | The monitoring agent and its relays on the app server |
-| DNS and Cloudflare settings, the monitoring server, the uptime monitors | Container and deployment logs |
+| DNS and Cloudflare settings, the monitoring server and its heartbeat, the uptime monitors | Container and deployment logs |
 
 Other applications on the shared server go with it too. They are not covered here.
 
@@ -78,7 +78,7 @@ Names only. Values never go into this repository, an issue, a pull request or a 
 | `POII_OWNER_BOOTSTRAP_PASSWORD` | removed after the first sign-in (ADR-0009); the owner's POII password is the owner's to keep | set for the first start (§4), removed after the restore (§5) |
 | `POII_AI_ENABLED`, `POII_AI_MONTHLY_CAP_USD_ANTHROPIC`, `POII_AI_MONTHLY_CAP_USD_OPENAI` | Dokploy; not secret | as before |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | Dokploy; the providers' consoles | new keys from the consoles if the server may be compromised (§8); otherwise the same keys from wherever the owner keeps them |
-| `POII_METRICS_TOKEN` | Dokploy, and the monitoring repository's secrets | a new one, in both places ([monitoring.md §1](monitoring.md#1-set-the-token-in-dokploy)) |
+| `POII_METRICS_TOKEN` | Dokploy only: POII's environment, and the monitoring agent's settings, which are on the app server too | a new one, in both places ([monitoring.md §1](monitoring.md#1-set-the-token-in-dokploy)) |
 | `POII_BACKUP_TARGET`, `POII_BACKUP_S3_ENDPOINT`, `POII_BACKUP_S3_REGION`, `POII_BACKUP_S3_BUCKET`, `POII_BACKUP_S3_PREFIX`, `POII_BACKUP_KEEP` | Dokploy; the bucket's page in B2; not secret | as before, with the same prefix |
 | `POII_BACKUP_S3_ACCESS_KEY`, `POII_BACKUP_S3_SECRET_KEY` | Dokploy only (B2 shows an application key once) | a new write-only key, made as [backup-and-restore-drill.md §7, step 3](backup-and-restore-drill.md#step-3-create-the-bucket-in-backblaze-b2-eu) item 5, with the same prefix; delete the old key in B2 |
 | `POII_BACKUP_AGE_RECIPIENTS` | Dokploy; the public key is also in the owner's password-manager entry for the private key; not secret | as before |
@@ -211,12 +211,12 @@ The procedure is [rollback and restore §2](rollback-and-restore.md#2-restore-th
    Check: the dry run of §7 step 1. It is the only check: nobody can read the secrets back.
 4. **[Owner] Sign-in addresses.** No POII client is registered with AccessLobby today (`LIVE-ENVIRONMENT-FACTS.md`), and `compose.dokploy.yaml` does not pass the `POII_ACCESSLOBBY_*` settings. Local sign-in takes its addresses from `WEB_BASE_URL`. So with the same hostnames nothing changes here. If a hostname changes, change it in: `WEB_BASE_URL` in Dokploy; `STAGING_WEB_BASE_URL` or `PRODUCTION_WEB_BASE_URL` in GitHub; the domains (§4 step 3); DNS; the uptime monitors; the monitoring server's probes. If AccessLobby is registered by then, send a new registration request with the new callback, post-logout and back-channel addresses ([accesslobby-client-registration.md](accesslobby-client-registration.md)); the owner applies it through AccessLobby's own process.
    Check: with the same hostnames, nothing to do. With a new one, sign-in completes and lands on the new host.
-5. **[Owner] The monitoring agent.** The agent on the app server went with it: Prometheus in agent mode, cAdvisor, node-exporter and one relay per POII environment (`CURRENT-WORK.md`, 2026-12-02). Set it up again with steps 5 and 6 of the Monitoring-Stack repository's README. That repository is separate and private; nothing from it belongs here. POII's side is [monitoring.md](monitoring.md) §1 and §2: the new `POII_METRICS_TOKEN` goes to the agent through that repository's own secret handling, and each relay joins its environment's `backend` network. Docker names that network after the Compose project, which Dokploy names, so the name may differ from the old server's (`docker network ls --filter name=backend`). Whether the monitoring server accepts data only from the app server's address is a question for that repository; if it does, it must accept the new address.
+5. **[Owner] The monitoring agent.** The agent on the app server went with it: Prometheus in agent mode, cAdvisor, node-exporter and one relay per POII environment (`CURRENT-WORK.md`, 2026-12-02). Set it up again with steps 5 and 6 of the Monitoring-Stack repository's README. That repository is separate and private; nothing from it belongs here. POII's side is [monitoring.md](monitoring.md) §1 and §2: the new `POII_METRICS_TOKEN` goes to the agent through that repository's own secret handling, and each relay joins its environment's `backend` network. Docker names that network after the Compose project, which Dokploy names, so the name may differ from the old server's (`docker network ls --filter name=backend`). The monitoring server accepts the agent's data by password, not by the app server's address, so the new address changes nothing there.
    Check: [monitoring.md §4](monitoring.md#4-check-that-it-works): `up{job="poii-api"}` is `1` for each environment, `poii_build_info` shows the commit it serves, and `PoiiApiDown` and `PoiiMetricsMissing` have cleared. `PoiiBackupMissing` clears after the first scheduled run (§5 step 5).
 6. **[Owner] The external uptime check** ([uptime-and-disk-alert.md](uptime-and-disk-alert.md)) calls the hostnames. With the same hostnames nothing changes: it alerted while the server was away, and it turns green once DNS points at the new server. With new hostnames, change each monitor's URL (steps 3 and 4 there).
    Check: every monitor is green, and an "up" email has arrived.
-7. **[Owner] The heartbeat.** This repository does not describe it; it belongs to the monitoring setup in the Monitoring-Stack repository. If it is sent from the app server, it went with the server and comes back with the agent (step 5). If it is sent from the monitoring server, it is untouched.
-   Check: the heartbeat's own alert, as the monitoring repository describes it, has cleared.
+7. **The heartbeat: nothing to do.** The monitoring server sends it (its always-firing `Watchdog` alert, forwarded to an outside check), not the app server, so losing the app server does not touch it.
+   Check: the heartbeat check stayed green throughout. If it alerted, the monitoring server has a problem of its own, outside this runbook.
 
 ## 7. Proving it
 
@@ -244,7 +244,7 @@ The procedure is [rollback and restore §2](rollback-and-restore.md#2-restore-th
 
 1. **[Owner] Change every secret the old server held**, if it may be compromised. After a planned move it does no harm either.
    - `POII_SESSION_SECRET` and `POSTGRES_PASSWORD` of each environment: already new if §4 was followed.
-   - `POII_METRICS_TOKEN`: new, in Dokploy and in the monitoring repository.
+   - `POII_METRICS_TOKEN`: new, in POII's environment and in the monitoring agent's settings.
    - The Dokploy API keys: new on the new Dokploy. If the old Dokploy still runs, delete its keys there.
    - The AI provider keys in Dokploy (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`): revoke the old keys in the providers' consoles and put new ones in Dokploy, with the same spending limits as before ([owner setup](owner-setup.md) §3 and §4).
    - The bucket key (`POII_BACKUP_S3_ACCESS_KEY`, `POII_BACKUP_S3_SECRET_KEY`): delete the old key in B2.
@@ -269,7 +269,7 @@ This has never been rehearsed. The times below are rough guesses from the linked
 | DNS and certificates (§6 step 1) | 5 min to a few hours | the records' time to live |
 | The data (§5) | 30–60 min today | download, decrypt, upload |
 | GitHub secrets, dry run, real deploy, smoke (§6 step 3, §7 steps 1–3) | 30–45 min | one workflow run, about 10 min |
-| Monitoring agent, uptime check, heartbeat (§6 steps 5–7) | about 1 h | the monitoring repository's steps |
+| Monitoring agent and uptime check (§6 steps 5–6) | about 1 h | the monitoring repository's steps |
 | Cloudflare again, if the proxy was on (§6 step 2) | 1–2 h, then days before the proxy goes on again | cloudflare.md's own waits |
 | Production, if it existed (§4 step 6, §7 step 6) | 1–2 h | the owner's phrase and approval |
 
@@ -286,6 +286,5 @@ What makes a rebuild shorter, or possible at all, if done now:
 
 - Dokploy: the install command, the old server's Dokploy version, and the menus for the panel's HTTPS address and for registry credentials. The nearest instructions are [staging-deploy.md, In Dokploy](staging-deploy.md#in-dokploy) and [owner setup](owner-setup.md) §5.
 - How the old Compose service reached this repository, and which firewall the old server used.
-- The heartbeat, and whether the monitoring server accepts data only from known addresses: both are in the Monitoring-Stack repository.
 - Whether a rebuilt production needs the activation phrase again: the owner's decision (§7 step 6).
 - Whether the owner keeps copies of the Dokploy environment values.
