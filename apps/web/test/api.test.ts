@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { ApiError, ApiTimeoutError, apiBase, apiJson, apiRaw, issueLines, query, toProblem } from '../src/lib/api';
+import { ApiError, ApiTimeoutError, apiBase, apiJson, apiRaw, apiUrl, issueLines, query, toProblem } from '../src/lib/api';
+import { forwardToApi } from '../src/lib/forward';
 import { explainCode } from '../src/lib/format';
 import { API_LONG_TIMEOUT_MS, API_TIMEOUT_MS } from '../src/lib/timeouts';
 
@@ -45,14 +46,14 @@ test('query drops empty values', () => {
 
 type Seen = { url: string; requestId: string | undefined };
 
-/** A stand-in API: `/slow` never answers, `/stall` sends headers and half a body, everything else answers at once. */
+/** A stand-in API: `/v1/slow` never answers, `/v1/stall` sends headers and half a body, everything else answers at once. */
 async function startApi(): Promise<{ url: string; seen: Seen[]; close: () => Promise<void> }> {
   const seen: Seen[] = [];
   const server = createServer((req, res) => {
     const id = req.headers['x-request-id'];
     seen.push({ url: req.url ?? '', requestId: Array.isArray(id) ? id[0] : id });
-    if (req.url === '/slow') return;
-    if (req.url === '/stall') {
+    if (req.url === '/v1/slow') return;
+    if (req.url === '/v1/stall') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.write('{"ok":');
       return;
@@ -90,9 +91,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 test('every call sends its own request id and an answer in time passes through', async () => {
   await withApi(async api => {
-    assert.deepEqual(await apiJson('/fine'), { ok: true });
-    assert.deepEqual(await apiJson('/fine'), { ok: true });
-    assert.equal((await apiRaw('/fine')).status, 200);
+    assert.deepEqual(await apiJson('/v1/fine'), { ok: true });
+    assert.deepEqual(await apiJson('/v1/fine'), { ok: true });
+    assert.equal((await apiRaw('/v1/fine')).status, 200);
     const ids = api.seen.map(call => call.requestId ?? '');
     assert.equal(ids.length, 3);
     for (const id of ids) assert.match(id, UUID);
@@ -103,7 +104,7 @@ test('every call sends its own request id and an answer in time passes through',
 test('a call the API never answers ends in api_timeout with the request id that was sent', async () => {
   await withApi(async api => {
     const started = Date.now();
-    const error = await apiJson('/slow', { timeoutMs: 150 }).then(
+    const error = await apiJson('/v1/slow', { timeoutMs: 150 }).then(
       () => null,
       (caught: unknown) => caught,
     );
@@ -114,13 +115,13 @@ test('a call the API never answers ends in api_timeout with the request id that 
     assert.deepEqual(toProblem(error), { code: 'api_timeout', message: 'The API did not answer within 0 seconds.', requestId: error.requestId });
     assert.match(explainCode('api_timeout') ?? '', /did not answer in time/);
 
-    await assert.rejects(apiRaw('/slow', { timeoutMs: 150 }), ApiTimeoutError);
+    await assert.rejects(apiRaw('/v1/slow', { timeoutMs: 150 }), ApiTimeoutError);
   });
 });
 
 test('the limit also ends an answer whose body stops arriving', async () => {
   await withApi(async () => {
-    await assert.rejects(apiJson('/stall', { timeoutMs: 150 }), ApiTimeoutError);
+    await assert.rejects(apiJson('/v1/stall', { timeoutMs: 150 }), ApiTimeoutError);
   });
 });
 
@@ -130,7 +131,7 @@ test('a timeout reads as whole seconds, and a refused connection stays api_unrea
   const previous = process.env.API_INTERNAL_URL;
   process.env.API_INTERNAL_URL = 'http://127.0.0.1:9';
   try {
-    const error = await apiJson('/fine', { timeoutMs: 5_000 }).then(
+    const error = await apiJson('/v1/fine', { timeoutMs: 5_000 }).then(
       () => null,
       (caught: unknown) => caught,
     );
@@ -139,4 +140,41 @@ test('a timeout reads as whole seconds, and a refused connection stays api_unrea
     if (previous) process.env.API_INTERNAL_URL = previous;
     else delete process.env.API_INTERNAL_URL;
   }
+});
+
+// --- what the web app may reach (ADR-0015 §8: GET /metrics is for the monitoring agent only) ----------------
+
+test('the web app reaches only /v1 and /health on the API, whatever a path segment holds', () => {
+  const previous = process.env.API_INTERNAL_URL;
+  process.env.API_INTERNAL_URL = 'http://api.internal:3001';
+  try {
+    assert.equal(apiUrl('/v1/sources/abc?limit=5'), 'http://api.internal:3001/v1/sources/abc?limit=5');
+    assert.equal(apiUrl('/v1'), 'http://api.internal:3001/v1');
+    assert.equal(apiUrl('/health/ready'), 'http://api.internal:3001/health/ready');
+    for (const path of [
+      '/metrics', '/METRICS', '/metrics/', '/v1/../metrics', '/v1/labels/../../metrics', '/v1/%2e%2e/metrics', '/v1/%2E%2E/%2e%2e/metrics',
+      '/health/../metrics', '/healthz', '/v1x/sources', '/', '',
+    ]) assert.equal(apiUrl(path), null, path);
+  } finally {
+    if (previous) process.env.API_INTERNAL_URL = previous;
+    else delete process.env.API_INTERNAL_URL;
+  }
+});
+
+test('a refused path never leaves the web app: apiJson, apiRaw and forwardToApi answer 404', async () => {
+  await withApi(async api => {
+    const refused = await apiJson('/v1/labels/../../metrics').then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    assert.ok(refused instanceof ApiError);
+    assert.equal(refused.status, 404);
+    assert.equal(refused.code, 'not_found');
+    await assert.rejects(apiRaw('/v1/%2e%2e/metrics'), (error: unknown) => error instanceof ApiError && error.status === 404);
+    const forwarded = await forwardToApi(new Request('http://web.test/api/jobs/x'), '/v1/jobs/../../metrics', 'GET');
+    assert.equal(forwarded.status, 404);
+    assert.equal(api.seen.length, 0, 'nothing reached the API');
+    assert.equal((await forwardToApi(new Request('http://web.test/api/jobs/x'), '/v1/fine', 'GET')).status, 200);
+    assert.deepEqual(api.seen.map(call => call.url), ['/v1/fine']);
+  });
 });

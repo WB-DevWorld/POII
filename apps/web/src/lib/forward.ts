@@ -1,11 +1,13 @@
 // Forwards a browser request to the internal API (ADR-0017): the import library's uploader talks to POII's own
 // origin (the API is not public), and these route handlers pass the call on with the person's session. Upload
 // parts are streamed straight through, never held whole. Only the paths the route handlers name are reachable.
-import { apiBase, currentSession } from './api';
+import { apiUrl, currentSession } from './api';
 import { sessionHeaders } from './session';
 import { API_LONG_TIMEOUT_MS } from './timeouts';
 
 export async function forwardToApi(request: Request, apiPath: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE'): Promise<Response> {
+  const url = apiUrl(apiPath);
+  if (!url) return notFound();
   const requestId = crypto.randomUUID();
   const headers: Record<string, string> = {
     accept: 'application/json',
@@ -15,7 +17,7 @@ export async function forwardToApi(request: Request, apiPath: string, method: 'G
   const contentType = request.headers.get('content-type');
   if (contentType && method !== 'GET') headers['content-type'] = contentType;
   try {
-    const response = await fetch(`${apiBase()}${apiPath}`, {
+    const response = await fetch(url, {
       method,
       headers,
       body: method === 'GET' || method === 'DELETE' ? undefined : request.body,
