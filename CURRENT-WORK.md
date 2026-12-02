@@ -2,6 +2,100 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## Step 3 of ADR-0015, second part: release records, the rebuild plan, and error tracking — 2026-12-02 UTC
+
+This part follows #164 and covers #165 to #169. It records the staging releases since 27 November, writes the plan for rebuilding on a new server, and builds error tracking, which stays off until an environment sets its address. It also covers the Design implementation session's #167. Nothing here sends a backup off the server, switches the Cloudflare proxy on, or touches production.
+
+The owner's approvals, quoted from chat:
+
+- [#165](https://github.com/WB-DevWorld/POII/pull/165) `491b0cc`, merged by the owner at 20:50 UTC. "POII GATED APPROVED PR165", typed in the agent's chat at 20:50. GitHub approval on `5429063` at 20:47.
+  - 36 staging release manifests, `staging-20261127T181758Z-b6d0a2847638.json` to `staging-20261202T200721Z-6bcb6959865f.json`, copied unchanged from each deploy run's artifact. Before adding, the agent checked that:
+    - each file name matches its run's commit;
+    - both images are pinned by digest;
+    - `environment` is `staging`;
+    - `observedReadyVersion` equals `sourceSha`.
+  - Every one names `staging-20261127T170100Z-a31eec5de857.json` as `previous`, because none was recorded in between. The workflow wrote them that way and they are kept as written.
+  - `LIVE-ENVIRONMENT-FACTS.md` gains a 2026-12-02 section: what staging served and what was seen that evening.
+- [#168](https://github.com/WB-DevWorld/POII/pull/168) `0d3c759`, merged at 23:09 UTC. "POII GATED APPROVED PR 168", typed in the agent's chat at 21:21. GitHub approval on `f85695f` at 21:17.
+  - **Who merged:** the agent merged it as the bot, with `--match-head-commit f85695f`. The owner had asked how to merge while a check kept failing. Asked to merge it as it was or to make CodeQL green first, the owner answered "Merge as is" at 23:09. The failing check was CodeQL, which is not one of the checks `main` requires (see #169).
+  - **What it does:** error tracking (ADR-0015 §8). The API reports:
+    - answers of 500 and up;
+    - background jobs that fail unexpectedly;
+    - uncaught exceptions.
+
+    The web app reports server-side errors through `onRequestError`.
+  - **How:** no SDK. POII's own reporter sends one Sentry envelope per report to a self-hosted GlitchTip, built from an allowlist:
+    - the error's class and a fixed text;
+    - the route template;
+    - POII's code;
+    - SQLSTATE and constraint name;
+    - a request id that is a UUID;
+    - the release and the environment;
+    - frames as function, relative path, line and column.
+
+    Never bodies, headers, cookies, queries, raw paths, source text, or an error's own message.
+  - **Off by default:** nothing is sent until `POII_ERROR_TRACKING_DSN` is set. `check_compose.py` allows the two settings on `api` and `web` only, with no default.
+  - **Not reported:** `503 ai_disabled`, how every AI endpoint answers while AI is off. It is a refusal, not a fault.
+  - **Gated:** the reporter files join the `information-policy` class (`risk-classes.json` version 5, `sensitive-areas.json` version 4), so what a report may send is gated from now on.
+  - Run locally: API 332/332, web unit 158/158, browser 185/185, release-policy and infra tests 231 passed and 1 skipped, `check-coverage.mjs`, the compose check as CI renders it, `forbidden-material.sh`. After the agent's review changes: the API unit file 20/20 and release-policy tests 22/22.
+  - **End to end against a real GlitchTip** 6.2.6, run locally in containers and removed afterwards:
+    - A real 500 with a canary in the source's title and text, the query, the cookie and the headers was stored as one event, with only the allowlisted tags. So was one report from the web reporter.
+    - The canary, the source id, the query, the cookie and the SQL appear nowhere in GlitchTip's stored events.
+    - Nothing was stored for `ai_disabled`.
+  - Not run on staging: GlitchTip is not switched on yet.
+- [#167](https://github.com/WB-DevWorld/POII/pull/167) `5612568`, merged by the owner at 23:26 UTC. "POII GATED APPROVED PR167", typed in the agent's chat at 23:27, after the merge. The Design implementation session reported an earlier phrase in its own chat. GitHub approval on `b9d9b9f` at 21:07, dismissed by a later push; approval on `6119adb` at 23:25.
+  - Since your last visit, the picture's areas, how it looked on a given day, and "Do your AI tools know?".
+  - CI's `verify` failed once on `b9d9b9f`: at 320 px, the picture's area list took the width of the longest project name. The fix in `6119adb` lets the list shrink to its line, and a regression check uses a very long project name. CI passed on `6119adb`.
+
+Routine, merged by auto-merge:
+
+- [#166](https://github.com/WB-DevWorld/POII/pull/166) `125a242`, 21:04 UTC: `docs/runbooks/rebuild-on-new-server.md`, the plan ADR-0015 §8 asks for.
+  - It covers when to use it and what is kept or lost with the server. It lists every setting by name with where it lives today.
+  - Then the new server, staging then production, the restore, DNS, Cloudflare, the GitHub secrets, monitoring, proving it, the secrets to rotate, and rough times.
+  - Never rehearsed. A dry run on a throwaway server is suggested once production exists.
+  - Open for the owner: whether a rebuilt production needs `POII PRODUCTION ACTIVATION APPROVED` again. The runbook assumes it does.
+  - `monitoring.md`'s status line now says staging has been monitored since 2026-12-02.
+- [#169](https://github.com/WB-DevWorld/POII/pull/169) `11a0b58`, 23:22 UTC: closes CodeQL alert 36 from #168. The alert was a false positive on a never-leak assertion in a test, which used a hostname literal inside `includes()`. The line now reads the key and host from the test's own DSN, and it checks the same thing. Run locally: the file 20/20. Whether the alert closed is for the owner to see; the bot cannot read code-scanning alerts.
+
+Who built what:
+
+- A helper of the agent built #168 from a written brief.
+  - The agent reviewed the allowlist, the DSN handling, the exception filter, the job runner, the crash handler, and the compose check.
+  - The agent added the `ai_disabled` rule and the gating, then ran the end-to-end test.
+- A helper drafted #166. The agent corrected two points against the monitoring setup (the heartbeat and how the monitoring server accepts the agent's data) and opened it.
+- The agent built #165, #169 and this entry.
+- The Design implementation session built #167.
+
+Outside this repository:
+
+- **GlitchTip** was added to the separate private monitoring repository as an optional profile, with its own database and limits. It is not deployed yet. The owner's steps are in that repository's README.
+- **Main's merge rules,** as GitHub reports them:
+  - squash only;
+  - a code owner's review, which a new push dismisses;
+  - required checks: `verify`, `classify`, `dependency-review` and `analyze`.
+
+  CodeQL's own check is not required.
+
+Staging, every successful deploy since #164, each with its manifest artifact:
+
+- `e54970e` (#164) at 20:48 (46967295591), started by the workflows themselves (`workflow_dispatch` by `github-actions`).
+- `491b0cc` (#165) at 21:06 (46970584051).
+- `125a242` (#166) at 21:22 (46973441451), the same way.
+- `0d3c759` (#168) at 23:25 (46994308054).
+- `5612568` (#167, on top of #169's `11a0b58`) at 23:47 (46997566043). `11a0b58` was not deployed on its own: #167 merged four minutes after it.
+
+`/health/ready` answered 200 on `5612568` at 23:48.
+
+Next:
+
+- **The owner's side of step 3:**
+  - the B2 backup steps and the first restore drill;
+  - GlitchTip switched on (the monitoring repository's steps, then the two settings on POII staging);
+  - database metrics;
+  - the Cloudflare runbook;
+  - production.
+- **Step 4 (basic sharing)** has started on the API side: people, roles and invitations (ADR-0016 slice 1), as a gated PR.
+
 ## Step 3 of ADR-0015, first part: encrypted backups, POII's own metrics, Cloudflare readiness, and the release workflow fixes — 2026-12-02 UTC
 
 These are POII's side of step 3, the rest of the staging walk-through, and two fixes to the release workflows that GitHub's incident of the same afternoon exposed. Nothing here switches the Cloudflare proxy on, sends a backup off the server, or touches production.
