@@ -189,7 +189,8 @@ describe('API invariants (integration)', { skip: skipIntegration }, () => {
     assert.deepEqual((forAi.json.records as Array<{ id: string }>).map(r => r.id), [rOpen.id]);
     assert.deepEqual((forAi.json.excludedRecords as Array<{ recordId: string }>).map(r => r.recordId).sort(), [rPriv.id, rMixed.id].sort());
     assert.ok(forAi.manifest.excluded.some(s => s.sourceId === priv.id && s.reason === 'never_send_to_ai'));
-    assert.ok(!forAi.markdown.includes('1000') && !JSON.stringify(forAi.json).includes('limit is 1000'));
+    // The never-send text, not a bare number: record ids are random and can contain "1000".
+    assert.ok(!forAi.markdown.includes('limit is 1000') && !JSON.stringify(forAi.json).includes('limit is 1000'));
     const forPerson = ContextPackResponse.parse((await c.post('/v1/exports/context-pack', { ...selection, destination: 'person' })).body);
     assert.equal(forPerson.manifest.recordCount, 3);
   });
