@@ -153,3 +153,5 @@ The procedure is [rollback and restore §1](rollback-and-restore.md#1-roll-back-
 - A rollback through the workflow is also possible while the older source's staging manifest still exists (90 days): run `Deploy production` by hand with that `source_sha`. It is always gated, because the running source is not an ancestor of the older one.
 - **Set `POII_PRODUCTION_ENABLED` to something other than `true` first, and leave it off until the fix is merged.** Otherwise the next green staging deploy promotes `main` again, including the change that was rolled back. After a rollback done by hand in Dokploy the workflow still counts from its own last manifest.
 - Expand/contract migrations (ADR-0003) let the previous application run against the newer schema.
+
+When the server itself is lost or cannot be trusted, follow [rebuild on a new server](rebuild-on-new-server.md).

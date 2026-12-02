@@ -2,6 +2,8 @@
 
 Two separate procedures. Rolling back the application does not touch data; restoring the database replaces data. Never combine them without reading both.
 
+When the server itself is lost or cannot be trusted, follow [rebuild on a new server](rebuild-on-new-server.md) instead.
+
 ## 1. Roll back the application (one step)
 
 Use when a deployed digest misbehaves and the previous digest ran correctly.
