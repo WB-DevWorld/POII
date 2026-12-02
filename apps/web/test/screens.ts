@@ -20,6 +20,8 @@ export type ScreenSeed = {
   sourceTitle: string;
   /** A confirmed decision quoting the source. */
   decisionId: string;
+  /** The passage that decision quotes: `?mark=` opens its card (a bottom or side sheet on smaller screens). */
+  decisionEvidenceId: string;
   /** A requirement awaiting review quoting the source. */
   candidateId: string;
   /**
@@ -51,6 +53,9 @@ export const SCREEN_PAGES: ScreenPage[] = [
   // From 1920 px, the topic pane under the folder pane, or alone. The "Label this passage" card: reader-labels.spec.ts.
   { name: 'Reading a source', path: s => `/sources/${s.sourceId}/read` },
   { name: 'Reading a source in no folder, with labels', path: s => `/sources/${s.linkedSourceId}/read` },
+  // A mark's card open: a bottom sheet on a phone, a side sheet on a tablet or a phone on its side. The checks see
+  // that it never covers the page's title (on a 568×320 phone it once did, as a bottom sheet).
+  { name: 'Reading a source, a mark open', path: s => `/sources/${s.sourceId}/read?mark=${s.decisionEvidenceId}` },
   { name: 'Draft records with AI', path: s => `/sources/${s.sourceId}/ai` },
   { name: 'Waiting for review', path: '/records?reviewState=candidate' },
   { name: 'All records', path: '/records' },
@@ -153,7 +158,7 @@ async function makeSeed(): Promise<ScreenSeed> {
     const post = async (path: string, data: unknown) => {
       const response = await api.post(path, { data });
       expect(response.ok(), `${path}: ${response.status()} ${await response.text()}`).toBeTruthy();
-      return (await response.json()) as { id: string };
+      return (await response.json()) as { id: string; evidence?: Array<{ id: string }> };
     };
     const sourceTitle = `Delivery planning ${runId}`;
     const source = await post('/v1/sources', { title: sourceTitle, kind: 'paste', content });
@@ -226,7 +231,8 @@ async function makeSeed(): Promise<ScreenSeed> {
     // one, a phone page widened by that label went unseen (staging, 1 Dec 2026). Its secret is never read.
     await post('/v1/tokens', { name: `Screen check ${runId}`, scopes: ['read'], expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
     return {
-      runId, word, sourceId: source.id, sourceTitle, decisionId: decision.id, candidateId: candidate.id, linkedSourceId: summary.id,
+      runId, word, sourceId: source.id, sourceTitle, decisionId: decision.id, decisionEvidenceId: decision.evidence![0]!.id,
+      candidateId: candidate.id, linkedSourceId: summary.id,
       labelId: topic.id, narrowerLabelId: narrower.id, ruleId: rule.rule.id,
     };
   } finally {

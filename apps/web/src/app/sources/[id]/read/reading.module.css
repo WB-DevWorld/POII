@@ -806,6 +806,23 @@
   }
 }
 
+/* A phone on its side (short and wide, under 600 px wide): a bottom sheet of 60% would leave only the header in view
+   and cover the page's title. There the open mark is a side sheet too, narrower, so the start of every line stays
+   in view. After the phone rule above, so it wins. */
+@media (max-width: 37.49em) and (max-height: 30em) and (orientation: landscape) {
+  .card {
+    inset: 0 0 0 auto;
+    width: min(24rem, 62vw);
+    max-height: none;
+    border-radius: 0;
+    border-width: 0 0 0 1px;
+    padding: 1rem 1.125rem calc(1rem + env(safe-area-inset-bottom));
+  }
+  .card::before {
+    display: none;
+  }
+}
+
 @media (min-width: 37.5em) and (max-width: 74.99rem) and (prefers-reduced-motion: no-preference) {
   .card {
     animation-name: slide-in;
