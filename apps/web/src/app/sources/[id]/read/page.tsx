@@ -704,7 +704,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                   </ActionForm>
                   {selected.record.kind === 'decision' ? (
                     <details className={s.more} open={first(sp.replace) !== undefined} data-testid="mark-replace">
-                      <summary>Confirm as replacing an earlier decision</summary>
+                      <summary className="fold">Confirm as replacing an earlier decision</summary>
                       <form method="get" action={base} className={s.find}>
                         {view.revision.isCurrent ? null : <input type="hidden" name="revision" value={view.revision.id} />}
                         <input type="hidden" name="mark" value={selected.evidenceId} />
@@ -747,7 +747,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                     </details>
                   ) : null}
                   <details className={s.more}>
-                    <summary>Reject</summary>
+                    <summary className="fold">Reject</summary>
                     <ActionForm action={rejectRecordAction} aria-label="Reject this record" testId="mark-reject">
                       <input type="hidden" name="recordId" value={selected.recordId} />
                       {back(selected.evidenceId)}
@@ -812,7 +812,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           ) : null}
 
           <details className={s.marks} id="marks-list" open={!selected} data-testid="marks">
-            <summary>
+            <summary className="fold">
               {show && view.marks.length
                 ? `${show === 'waiting' ? 'Awaiting review' : recordKindPlurals[show]}: ${listed.length} of ${view.marks.length} marked ${view.marks.length === 1 ? 'passage' : 'passages'}`
                 : `${view.marks.length} marked ${view.marks.length === 1 ? 'passage' : 'passages'}`}
@@ -849,7 +849,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
 
           {view.elsewhere.length ? (
             <details className={s.marks} data-testid="elsewhere">
-              <summary>
+              <summary className="fold">
                 {view.elsewhere.length} {view.elsewhere.length === 1 ? 'passage' : 'passages'} quoted from another version
               </summary>
               <ul className={s.markList}>

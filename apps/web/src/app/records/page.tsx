@@ -123,7 +123,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
                     <SubmitButton>Confirm</SubmitButton>
                   </ActionForm>
                   <details className={s.reject}>
-                    <summary>Reject…</summary>
+                    <summary className="fold">Reject…</summary>
                     <ActionForm action={rejectRecordAction} aria-label={`Reject: ${r.title}`} testId="row-reject">
                       <input type="hidden" name="recordId" value={r.id} />
                       <input type="hidden" name="listReturn" value={here} />

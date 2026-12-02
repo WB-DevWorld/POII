@@ -435,6 +435,15 @@ label.check input { width: auto; flex: none; }
 .inline-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 0 var(--space-3); }
 .checks { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
 details > summary { cursor: pointer; margin: var(--space-2) 0; }
+/* A summary laid out with flex is no longer a list item and loses the browser's own arrow, so it read as plain text
+   ("Reject", "An export project that is not listed"; staging walk-through, 2 Dec 2026). `.fold` draws the arrow back,
+   turned when open; the words stay the summary's name for assistive tech (the arrow has empty alt text). */
+summary.fold::before {
+  content: "▸"; content: "▸" / "";
+  display: inline-block; flex: none; width: 1em; margin-right: var(--space-1);
+  color: var(--muted); transition: transform 0.15s ease-out;
+}
+details[open] > summary.fold::before { transform: rotate(90deg); }
 details.inline-add { margin-top: var(--space-2); }
 .filters { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: flex-end; margin: var(--space-4) 0; }
 .filters > div { min-width: min(100%, 10rem); flex: 1 1 10rem; }

@@ -268,7 +268,7 @@ export default async function LabelPage({ params, searchParams }: { params: Para
         <OnList items={confirmed.records} testId="on-records" empty="It is on no record." />
         {rejected.length ? (
           <details className={s.rejected} data-testid="label-rejected">
-            <summary>Rejected here · {rejected.length}</summary>
+            <summary className="fold">Rejected here · {rejected.length}</summary>
             <p className={s.hint}>{assignmentStateTerms.rejected.meaning}</p>
             <ul className={s.onList}>
               {rejected.map(a => (

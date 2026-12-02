@@ -145,7 +145,7 @@ export default async function RulesPage({ searchParams }: { searchParams: Search
                       )}
                     </div>
                     <details className={s.typed}>
-                      <summary>An export project that is not listed</summary>
+                      <summary className="fold">An export project that is not listed</summary>
                       <div className="inline-fields">
                         <div>
                           <label htmlFor="rule-provider">From</label>
