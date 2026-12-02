@@ -2,6 +2,34 @@
 
 Observed deployments only, by digest, with the time of observation. CI success is recorded in `CURRENT-WORK.md`, not here. Nothing in this file is a secret: hostnames, addresses, digests, run ids, models, list prices and caps only. Keys, tokens, Dokploy ids and backup credentials never belong here.
 
+## 2026-12-02
+
+### What staging serves
+
+- `https://poii-staging.cetechbpa.com` has served source `6bcb6959865f3c9b7339bb0ce83b940912a9c06b` (#162) since 2026-12-02 20:07 UTC. It was deployed by [run 46959561153](https://github.com/WB-DevWorld/POII/actions/runs/46959561153), started by publish run 46959161987. The manifest is `infra/releases/staging-20261202T200721Z-6bcb6959865f.json`.
+- `/health/version` reports:
+  - migrations `0012_recognition` applied and latest;
+  - `node` `v24.22.3`;
+  - `backup` `null`: no scheduled backup has run on staging.
+
+  Observed at 20:26 UTC.
+- `/health/disk` answers 200 `{"status":"ok"}` (20:20 and 20:26 UTC).
+- The sign-in page sends `Cache-Control: private, no-store, max-age=0` and no `Alt-Svc` header (curl, 20:26 UTC).
+- Earlier the same evening:
+  - `f3b495c` at 19:21 UTC (run 46950505316), and again at 19:24 (run 46951230977), after a delayed push event published it a second time;
+  - `29f2e3b` at 19:37 UTC (run 46953788131).
+- The 36 successful deploys since 2026-11-27 17:01 UTC now have their manifests under `infra/releases/`. Each `observedReadyVersion` equals its `sourceSha`.
+- **The `previous` field.** Every manifest from 2026-11-27 18:17 to 2026-12-02 20:07 UTC names `staging-20261127T170100Z-a31eec5de857.json` as `previous`. The workflow takes the newest manifest recorded in the repository at deploy time, and none was recorded in between. The files are kept as the workflow wrote them. For a one-step rollback, use the manifest just before by time.
+
+### Monitoring of staging
+
+- A monitoring server at another provider scrapes POII staging through the agent on the app server. Observed at 20:27 UTC:
+  - `up` is 1 for job `poii-api`;
+  - `poii_build_info` reports version `6bcb6959865f3c9b7339bb0ce83b940912a9c06b`;
+  - two alerts fire: `PoiiBackupMissing` (no scheduled backup on staging yet) and the always-on `Watchdog`.
+- There are no PostgreSQL metrics yet: the agent's database profile is not switched on, and Prometheus has no `postgres` job (20:24 UTC).
+- Not observed: anything behind the owner's sign-in.
+
 ## 2026-12-01
 
 ### Step 0 of ADR-0015 on staging
