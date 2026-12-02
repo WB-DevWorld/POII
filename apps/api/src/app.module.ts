@@ -82,6 +82,7 @@ import { RulesService } from './modules/labels/rules.service.js';
 // ADR-0015 §8 monitoring
 import { ApiMetrics, RouteTemplateInterceptor } from './metrics/metrics.js';
 import { MetricsController } from './metrics/metrics.controller.js';
+import { ErrorReporter } from './error-tracking/reporter.js'; // ADR-0015 §8 error tracking
 
 export { DB, SETTINGS };
 
@@ -143,6 +144,8 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       LabelsService, RulesService, // ADR-0015 §6
       BackupJobs, // ADR-0015 §8 backups at any size
       ApiMetrics, // ADR-0015 §8 monitoring
+      // ADR-0015 §8 error tracking: off (sends nothing) while POII_ERROR_TRACKING_DSN is unset.
+      { provide: ErrorReporter, useFactory: (s: Settings) => new ErrorReporter(s.errorTracking, s.version), inject: [SETTINGS] },
     ],
   })
   class AppModule implements NestModule {

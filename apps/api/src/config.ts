@@ -1,3 +1,4 @@
+import { errorTrackingSettings, type ErrorTrackingSettings } from './error-tracking/event.js';
 import { refuseAgePrivateKeys } from './modules/backup/age-stage.js';
 
 export interface Settings {
@@ -19,6 +20,11 @@ export interface Settings {
    * and then the route answers 404.
    */
   metricsToken: string | null;
+  /**
+   * ADR-0015 §8: where error reports go (POII_ERROR_TRACKING_DSN, a GlitchTip DSN) and the environment they name
+   * (POII_ERROR_TRACKING_ENVIRONMENT). Null when the DSN is unset: nothing is sent. See error-tracking/event.ts.
+   */
+  errorTracking: ErrorTrackingSettings | null;
   aiEnabled: boolean;
   webBaseUrl: string;
   ai: AiSettings; // #13 AI
@@ -57,6 +63,7 @@ export function config(env: NodeJS.ProcessEnv = process.env): Settings {
     storageLocalDir: env.POII_STORAGE_LOCAL_DIR ?? '.poii-storage',
     diskAlertPercent: numberEnv(env, 'POII_DISK_ALERT_PERCENT', DEFAULT_DISK_ALERT_PERCENT, 1, 100, false),
     metricsToken: metricsToken(env),
+    errorTracking: errorTrackingSettings(env),
     jobs: { pollMs: numberEnv(env, 'POII_JOBS_POLL_MS', 1000, 50, 60_000) },
     uploads: {
       maxBytes: numberEnv(env, 'POII_UPLOAD_MAX_BYTES', DEFAULT_UPLOAD_MAX_BYTES, 1, 64 * 1024 ** 3),
