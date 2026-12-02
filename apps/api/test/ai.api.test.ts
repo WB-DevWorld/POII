@@ -234,7 +234,8 @@ describe('AI-assisted extraction (integration, MOCKED provider responses)', { sk
     assert.equal(refused.status, 409);
     assert.equal(refused.body.error, 'ai_not_allowed');
     assert.equal(refused.body.details.sourceId, src.id);
-    assert.ok(!JSON.stringify(refused.body).includes('4471'));
+    // The never-send text, not a bare number: ids are random and can contain "4471".
+    assert.ok(!JSON.stringify(refused.body).includes('launch code is 4471'));
     for (const provider of ['anthropic', 'openai']) {
       assert.equal((await preview({ sourceId: src.id, provider, startChar: 0, endChar: 5 })).body.error, 'ai_not_allowed');
     }
@@ -251,7 +252,7 @@ describe('AI-assisted extraction (integration, MOCKED provider responses)', { sk
     assert.equal(constructed.length, built, 'no provider client was constructed');
     // Nothing of the never-send text appears in any log row.
     const logs = (await api.db.pool.query('SELECT details::text AS d FROM audit_event')).rows.map(r => r.d).join('\n');
-    assert.ok(!logs.includes('4471') && !logs.includes('Flip probe'));
+    assert.ok(!logs.includes('launch code is 4471') && !logs.includes('Flip probe'));
     assert.ok((await auditDetails('ai.preview_refused')).includes(src.id));
   });
 
