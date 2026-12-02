@@ -7,6 +7,7 @@ import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
 import type { RuleRunResponse, RuleUndoResponse, RuleView } from '@poii/contracts';
 import type { ActionState } from '@/lib/action-state';
+import { parseExportProjectValue } from '@/lib/labelling';
 import { apiJson, toProblem } from '@/lib/api';
 import { idOrUndefined } from '@/lib/files';
 
@@ -50,9 +51,14 @@ export async function createRuleAction(_state: ActionState, fd: FormData): Promi
     if (name.length > 200) throw new InputProblem('Keep the name to 200 characters.');
 
     const condition: Record<string, unknown> = {};
+    const picked = text(fd, 'exportProject');
     const provider = text(fd, 'exportProvider');
     const exportProjectId = text(fd, 'exportProjectId');
-    if (provider || exportProjectId) {
+    if (picked) {
+      const chosen = parseExportProjectValue(picked);
+      if (!chosen) throw new InputProblem('Choose the export project again.');
+      condition.exportProject = chosen;
+    } else if (provider || exportProjectId) {
       if (provider !== 'chatgpt' && provider !== 'claude') throw new InputProblem('Choose whether the export project is from ChatGPT or from Claude.');
       if (!exportProjectId) throw new InputProblem('Type the export project’s id, as the import library shows it.');
       if (exportProjectId.length > 200) throw new InputProblem('Keep the export project’s id to 200 characters.');

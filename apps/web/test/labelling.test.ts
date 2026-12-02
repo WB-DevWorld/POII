@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { FolderView, LabelView, ProjectView } from '@poii/contracts';
+import type { FolderView, ImportBatchView, LabelView, ProjectView } from '@poii/contracts';
 import {
-  actionParts, andList, appliedItems, broaderLine, choiceValue, conditionParts, excerpt, labelsHref, matchLabel, narrowerIds, parseLabelsPlace,
-  parseSynonyms, passageHref, returnPath, topicChoices, topicTree,
+  actionParts, andList, appliedItems, broaderLine, choiceValue, conditionParts, excerpt, exportProjectText, knownExportProjects, labelsHref,
+  matchLabel, narrowerIds, parseExportProjectValue, parseLabelsPlace, parseSynonyms, passageHref, returnPath, topicChoices, topicTree,
 } from '../src/lib/labelling';
 
 // Topics, tags, mentions and rules (ADR-0015 §6): the pure helpers the pages, their actions and the source page's
@@ -136,4 +136,29 @@ test('a rule in plain words: the condition, the action, and what undoing it take
   assert.deepEqual(appliedItems({ projects: 0, folders: 0, labels: 0 }), []);
   assert.equal(andList(['a', 'b', 'c']), 'a, b and c');
   assert.equal(andList(['a']), 'a');
+});
+
+test('the rule form knows export projects from import batches and from projects standing for one, each once', () => {
+  const batch = (projects: ImportBatchView['projects']) => ({ projects }) as ImportBatchView;
+  const project = (name: string, refs: ProjectView['externalRefs']) => ({ name, externalRefs: refs }) as ProjectView;
+  const known = knownExportProjects(
+    [
+      batch([
+        { id: 'g-p-b', provider: 'chatgpt', name: 'Bakery', itemCount: 2, poiiProject: null },
+        { id: 'u-1', provider: 'claude', name: null, itemCount: 1, poiiProject: null },
+      ]),
+      batch([{ id: 'g-p-b', provider: 'chatgpt', name: null, itemCount: 5, poiiProject: { id: 'p1', name: 'Bakery work' } }]),
+    ],
+    [project('Archive', [{ provider: 'chatgpt', id: 'g-p-a' }]), project('Plain', [])],
+  );
+  assert.deepEqual(known.map(k => [k.value, k.name, k.poiiProject]), [
+    ['chatgpt:g-p-a', null, 'Archive'],
+    ['chatgpt:g-p-b', 'Bakery', 'Bakery work'],
+    ['claude:u-1', null, null],
+  ]);
+  assert.equal(exportProjectText(known[1]!), 'ChatGPT · Bakery (g-p-b) · in Files and folders as “Bakery work”');
+  assert.equal(exportProjectText(known[2]!), 'Claude · unnamed (u-1)');
+  assert.deepEqual(parseExportProjectValue('chatgpt:g-p-b'), { provider: 'chatgpt', id: 'g-p-b' });
+  assert.equal(parseExportProjectValue('gemini:x'), null);
+  assert.equal(parseExportProjectValue('chatgpt:'), null);
 });

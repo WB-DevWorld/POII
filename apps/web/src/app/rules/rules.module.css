@@ -176,3 +176,15 @@
 .confirmActions > :global(.notice) {
   flex-basis: 100%;
 }
+
+/* Typing in an export project that is not listed: folded away, one line when closed. */
+.typed {
+  margin-top: 0.5rem;
+}
+
+.typed summary {
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
