@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addToParam, noticeText } from '../src/lib/notices';
+import { addToParam, noticeText, recordsListReturn } from '../src/lib/notices';
+
+test('a confirm or reject from the records list goes back to that list, and nowhere else', () => {
+  assert.equal(recordsListReturn('/records?reviewState=candidate', 'confirmed'), '/records?reviewState=candidate&notice=confirmed');
+  assert.equal(
+    recordsListReturn('/records?kind=decision&reviewState=candidate&offset=50&notice=rejected', 'confirmed'),
+    '/records?kind=decision&reviewState=candidate&offset=50&notice=confirmed',
+  );
+  assert.equal(recordsListReturn('/records', 'rejected'), '/records?notice=rejected');
+  assert.equal(recordsListReturn('/records?next=x&reviewState=candidate', 'confirmed'), '/records?reviewState=candidate&notice=confirmed');
+  for (const bad of ['', 'https://example.com/records', '//example.com', '/records/../signin', '/recordsx', '/records?x=%2F%2Fevil', '/sources?x=1']) {
+    assert.equal(recordsListReturn(bad, 'confirmed'), null, bad);
+  }
+  assert.equal(recordsListReturn('/records', 'bad notice'), null);
+});
 
 test('addToParam accepts a record id and nothing else', () => {
   const id = '0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b';

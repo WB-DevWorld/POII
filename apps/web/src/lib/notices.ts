@@ -76,6 +76,22 @@ export type SearchParams = Promise<Record<string, string | string[] | undefined>
 
 const RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const LIST_FILTERS = new Set(['kind', 'reviewState', 'lifecycleStatus', 'offset']);
+
+/**
+ * Back to the records list a confirm or reject was made from, with its filters and the notice. Only `/records` with
+ * the list's own filters (plain words and numbers) is ever accepted, so the address can lead nowhere else. Null for
+ * anything else: the action then goes back to the record, as before.
+ */
+export function recordsListReturn(back: string, notice: string): string | null {
+  if (!/^\/records(\?[A-Za-z0-9_=&-]*)?$/.test(back) || !/^[a-z-]+$/.test(notice)) return null;
+  const query = new URLSearchParams(back.slice('/records'.length).replace(/^\?/, ''));
+  const kept = new URLSearchParams();
+  for (const [key, value] of query) if (LIST_FILTERS.has(key)) kept.set(key, value);
+  kept.set('notice', notice);
+  return `/records?${kept.toString()}`;
+}
+
 /** `?addTo=<record id>`: the record a passage is being picked for. Anything that is not an id is ignored. */
 export function addToParam(value: string | string[] | undefined): string | undefined {
   const id = first(value);

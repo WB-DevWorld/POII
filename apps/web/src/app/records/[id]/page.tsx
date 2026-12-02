@@ -112,8 +112,50 @@ export default async function RecordPage({ params, searchParams }: { params: Par
           {record.rejectionReason ? `: ${record.rejectionReason}` : ''}
         </p>
       ) : null}
+      {isCandidate && canConfirm ? (
+        // The decision this page waits for comes first (the record sketch keeps it beside the story), not at the end.
+        <section aria-labelledby="review-now" data-testid="review-now">
+          <h2 id="review-now">Waiting for your review</h2>
+          <div className="grid-2">
+            <div className="card">
+              <h3>Confirm</h3>
+              <p data-testid="antecedent-preview">
+                {record.supersedes ? (
+                  <>
+                    Confirming records that this replaces <a href={`/records/${record.supersedes.id}`}>{record.supersedes.title}</a>, which then stops being current.
+                  </>
+                ) : (
+                  'Confirming replaces no earlier record.'
+                )}
+              </p>
+              {me.ok ? (
+                <p className="hint">
+                  You confirm as {me.data.actor.displayName}
+                  {me.data.actor.authority ? ` with ${labelOf(authorityTerms, me.data.actor.authority)} authority` : ''}. Your name and the time are recorded.
+                </p>
+              ) : null}
+              <ActionForm action={confirmRecordAction} aria-label="Confirm record">
+                <input type="hidden" name="recordId" value={record.id} />
+                <label htmlFor="confirm-note">Note (optional)</label>
+                <input id="confirm-note" name="note" maxLength={2000} />
+                <SubmitButton>Confirm</SubmitButton>
+              </ActionForm>
+            </div>
+            <div className="card">
+              <h3>Reject</h3>
+              <p className="hint">The record is kept for history with your reason. It cannot be confirmed afterwards.</p>
+              <ActionForm action={rejectRecordAction} aria-label="Reject record">
+                <input type="hidden" name="recordId" value={record.id} />
+                <label htmlFor="reject-reason">Reason</label>
+                <input id="reject-reason" name="reason" required maxLength={2000} />
+                <SubmitButton className="secondary">Reject</SubmitButton>
+              </ActionForm>
+            </div>
+          </div>
+        </section>
+      ) : null}
       <RecordStory record={record} related={around?.ok ? around.data : []} />
-      {record.body ? <div className="record-body">{record.body}</div> : <p className="muted">No body text.</p>}
+      {record.body ? <div className="record-body">{record.body}</div> : null}
 
       <div className="grid-2 side-by-side">
         <div className="card" data-testid="attribution-block">
@@ -268,44 +310,6 @@ export default async function RecordPage({ params, searchParams }: { params: Par
       <h2>Actions</h2>
       {!me.ok ? <ProblemNotice problem={me.problem} title="POII could not check what you are allowed to do." /> : null}
       <div className="grid-2">
-        {isCandidate && canConfirm ? (
-          <div className="card">
-            <h3>Confirm</h3>
-            <p data-testid="antecedent-preview">
-              {record.supersedes ? (
-                <>
-                  Confirming records that this replaces <a href={`/records/${record.supersedes.id}`}>{record.supersedes.title}</a>, which then stops being current.
-                </>
-              ) : (
-                'Confirming replaces no earlier record.'
-              )}
-            </p>
-            {me.ok ? (
-              <p className="hint">
-                You confirm as {me.data.actor.displayName}
-                {me.data.actor.authority ? ` with ${labelOf(authorityTerms, me.data.actor.authority)} authority` : ''}. Your name and the time are recorded.
-              </p>
-            ) : null}
-            <ActionForm action={confirmRecordAction} aria-label="Confirm record">
-              <input type="hidden" name="recordId" value={record.id} />
-              <label htmlFor="confirm-note">Note (optional)</label>
-              <input id="confirm-note" name="note" maxLength={2000} />
-              <SubmitButton>Confirm</SubmitButton>
-            </ActionForm>
-          </div>
-        ) : null}
-        {isCandidate && canConfirm ? (
-          <div className="card">
-            <h3>Reject</h3>
-            <p className="hint">The record is kept for history with your reason. It cannot be confirmed afterwards.</p>
-            <ActionForm action={rejectRecordAction} aria-label="Reject record">
-              <input type="hidden" name="recordId" value={record.id} />
-              <label htmlFor="reject-reason">Reason</label>
-              <input id="reject-reason" name="reason" required maxLength={2000} />
-              <SubmitButton className="secondary">Reject</SubmitButton>
-            </ActionForm>
-          </div>
-        ) : null}
         {record.reviewState !== 'rejected' ? (
           <div className="card">
             <h3>Change stage</h3>

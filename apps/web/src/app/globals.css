@@ -378,6 +378,14 @@ input, textarea, select {
   background: var(--surface); color: var(--fg);
 }
 input:not([type="checkbox"], [type="radio"], [type="file"]), select { min-height: var(--control-height); }
+/* A file picker: its button looks like the app's other secondary buttons, and the chosen file's name sits beside it. */
+input[type="file"] { padding: var(--space-1); color: var(--muted); cursor: pointer; }
+input[type="file"]::file-selector-button {
+  min-height: var(--control-height); margin-right: var(--space-3); padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--fg);
+  font: inherit; font-weight: 600; cursor: pointer;
+}
+input[type="file"]:hover::file-selector-button { background: var(--surface-2); }
 input.fit { width: auto; }
 textarea { min-height: 12rem; font-family: var(--font-mono); font-size: 0.9rem; }
 textarea.short { min-height: 5rem; }

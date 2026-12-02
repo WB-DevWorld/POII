@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Fragment } from 'react';
 import {
   recordKinds, type AssignmentView, type BrowseResponse, type CurrentDecision, type LabelView, type MeResponse, type ReadingBlock, type ReadingMark,
   type ReadingView, type RecordDetail, type SourceFiling,
@@ -20,6 +21,7 @@ import {
   anchorResultTerms, assignmentMadeByTerms, browseViewTerms, codeTitle, labelKindTerms, labelOf, lifecycleStatusTerms, markStateTerms,
   recordKindPlurals, recordKindTerms, shapeOf, statedRoleTerms, statementModeTerms,
 } from '@/lib/labels';
+import { markdownSpans, styledRuns } from '@/lib/markdown';
 import { first, type SearchParams } from '@/lib/notices';
 import {
   BLOCKS_PER_PAGE, MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, pageCount, pageOf,
@@ -212,11 +214,21 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   /** Marks start where their first piece is drawn; that piece carries the mark's label and anchor. */
   const started = new Set<string>();
 
+  // Markdown, styled but kept exactly as written (lib/markdown.ts): each styled run is its own `data-o` span, so
+  // selecting and marking still map to the raw text, markers included.
+  const md = markdownSpans(text);
+  function styledText(start: number, end: number, key: string) {
+    return styledRuns(start, end, md).map((run, j) => (
+      <span key={`${key}-t${j}`} data-o={run.start} className={run.kind ? s[`md_${run.kind}`] : undefined}>
+        {text.slice(run.start, run.end)}
+      </span>
+    ));
+  }
+
   function renderRange(range: [number, number], key: string) {
     return piecesOf(range, view.marks).map((piece, i) => {
-      const slice = text.slice(piece.start, piece.end);
       const primary = primaryMark(piece.marks, byId);
-      if (!primary) return <span key={`${key}-${i}`} data-o={piece.start}>{slice}</span>;
+      if (!primary) return <Fragment key={`${key}-${i}`}>{styledText(piece.start, piece.end, `${key}-${i}`)}</Fragment>;
       const state = markStateOf(primary.record);
       const kind = primary.record.kind;
       // Every mark gets its label on the first piece where it is seen, overlapping marks included.
@@ -257,7 +269,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               </a>
             );
           })}
-          <span data-o={piece.start}>{slice}</span>
+          {styledText(piece.start, piece.end, `${key}-${i}`)}
         </mark>
       );
     });

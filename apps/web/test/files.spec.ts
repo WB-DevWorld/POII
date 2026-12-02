@@ -58,7 +58,7 @@ async function openFiles(page: Page, path = '/files') {
 /** Opens one of the page's disclosures (New project, New folder, Move, ...) and returns it. */
 async function tool(page: Page, testId: string) {
   const box = page.getByTestId(testId);
-  // "New project" arrives open while there is no project yet.
+  // Every tool arrives closed ("New project" too, even with no project yet); one already open stays so.
   if ((await box.getAttribute('open')) === null) await box.locator('summary').click();
   await expect(box).toHaveAttribute('open', '');
   return box;
