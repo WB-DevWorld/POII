@@ -30,3 +30,10 @@
   min-height: 44px;
   line-height: 44px;
 }
+
+/* Download and remove, side by side when there is room, one under the other on a phone. */
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}

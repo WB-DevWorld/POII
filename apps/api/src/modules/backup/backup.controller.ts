@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Res, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Res, StreamableFile } from '@nestjs/common';
 import { RestoreRequest, type BackupDocument, type BackupView, type JobView, type RestoreResponse } from '@poii/contracts';
 import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
@@ -48,6 +48,14 @@ export class BackupController {
       disposition: `attachment; filename="${file.fileName}"`,
       ...(file.byteLength !== null ? { length: file.byteLength } : {}),
     });
+  }
+
+  /** Removes a backup's file from this install's storage; the record that it was made stays. A person with authority. */
+  @Delete('backups/:id/file')
+  @HttpCode(204)
+  async removeFile(@Ctx() ctx: RequestContext, @Param('id') id: string): Promise<void> {
+    requireCapability(ctx.actor, 'delete');
+    await this.backupService.removeFile(ctx, parseId(id));
   }
 
   /**

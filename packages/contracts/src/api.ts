@@ -645,6 +645,8 @@ export const BackupView = z.object({
   counts: z.record(z.string(), z.number()),
   /** True when the file is kept in this install's storage and can be downloaded. */
   available: z.boolean(),
+  /** When a person removed the file from this install's storage (`DELETE /v1/backups/:id/file`); the record stays. */
+  fileRemovedAt: IsoTime.nullable(),
   /** `job`, `http`, `backup-cli` …; null for older backups. */
   via: z.string().nullable(),
   /** Where the backup runner wrote it (target and object key), when it did. */
