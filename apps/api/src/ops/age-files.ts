@@ -4,7 +4,7 @@
 // Nothing here prints, logs or writes a private key.
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { readFile, rm, stat } from 'node:fs/promises';
+import { open, rm } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { ageDecryptStage, parseAgeIdentities } from '../modules/backup/age-stage.js';
@@ -14,9 +14,15 @@ const MAX_IDENTITY_BYTES = 64 * 1024;
 
 /** The private keys in an identity file (`age-keygen` output, or `backup:age keygen`). */
 export async function readIdentityFile(path: string): Promise<string[]> {
-  const info = await stat(path);
-  if (!info.isFile() || info.size > MAX_IDENTITY_BYTES) throw new Error('The private key file is not a small text file');
-  return parseAgeIdentities(await readFile(path, 'utf8'));
+  // One open handle for the check and the read, so the file checked is the file read.
+  const handle = await open(path, 'r');
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > MAX_IDENTITY_BYTES) throw new Error('The private key file is not a small text file');
+    return parseAgeIdentities(await handle.readFile('utf8'));
+  } finally {
+    await handle.close();
+  }
 }
 
 /** The private keys given on standard input (piped from a password manager, or pasted and ended with Ctrl+D). */
