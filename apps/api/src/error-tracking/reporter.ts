@@ -4,7 +4,7 @@
 // throws, and never logs the DSN. What a report holds is decided in event.ts.
 import { inspect } from 'node:util';
 import {
-  authHeader, buildEvent, envelope, fingerprint, jobTags, MAX_REPORTS_PER_MINUTE, REPORT_TIMEOUT_MS, ReportLimiter, requestTags,
+  authHeader, buildEvent, envelope, fingerprint, jobTags, MAX_REPORTS_PER_MINUTE, NOT_REPORTED_CODES, REPORT_TIMEOUT_MS, ReportLimiter, requestTags,
   type ErrorTrackingSettings, type RequestFacts, type Tags,
 } from './event.js';
 
@@ -56,13 +56,13 @@ export class ErrorReporter {
 
   /** A request that ended with a 5xx answer in the API's exception filter. */
   captureRequest(error: unknown, facts: RequestFacts): void {
-    if (!this.enabled) return;
+    if (!this.enabled || NOT_REPORTED_CODES.has(facts.code)) return;
     this.capture(error, () => requestTags(error, facts));
   }
 
   /** A background job that failed for good with an unexpected error (not a JobFailed refusal or a 4xx AppError). */
   captureJob(error: unknown, facts: { kind: string; code: string }): void {
-    if (!this.enabled) return;
+    if (!this.enabled || NOT_REPORTED_CODES.has(facts.code)) return;
     this.capture(error, () => jobTags(error, facts));
   }
 

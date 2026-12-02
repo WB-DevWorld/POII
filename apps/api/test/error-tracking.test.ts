@@ -353,6 +353,15 @@ describe('sending', () => {
     parseEnvelope(call.body);
   });
 
+  test('a deliberate 5xx refusal (503 ai_disabled while AI is off) is not reported', async () => {
+    const { reporter, calls } = recordingReporter();
+    reporter.captureRequest(aiDisabled(), { ...facts, status: 503, code: 'ai_disabled' });
+    reporter.captureJob(aiDisabled(), { kind: 'backup.create', code: 'ai_disabled' });
+    await reporter.flush();
+    assert.equal(calls.length, 0);
+    assert.equal(reporter.sent, 0);
+  });
+
   test('duplicates and floods are dropped; a drop is logged once per minute', async () => {
     const { reporter, calls, logs } = recordingReporter();
     const same = new Error('same place');

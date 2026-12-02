@@ -2,13 +2,15 @@
 
 What POII reports to the self-hosted GlitchTip, what it never sends, and how to switch it on, check it and switch it off. ADR-0015 §8 ("error tracking that never captures request bodies or source text"). GlitchTip runs on the separate monitoring server and accepts Sentry's ingest protocol; its setup lives with the monitoring server, outside this repository. This runbook covers only POII's side.
 
-**Status: built, not switched on.** No environment has `POII_ERROR_TRACKING_DSN` set, so nothing is sent anywhere.
+**Status: built, not switched on.** No environment has `POII_ERROR_TRACKING_DSN` set, so nothing is sent anywhere. Tested on 2026-12-02 against a local GlitchTip 6.2.6, the version the monitoring server runs: a real 500 from the API and a report from the web reporter arrived with only the fields below, and none of what the failing request carried.
+
+What a report may contain is gated: the reporter files are in the information-policy class ([`docs/release-policy.md`](../release-policy.md)), so widening the fields needs the owner's approval.
 
 ## What is reported
 
-- **API:** every request that ends with a 5xx answer in the API's error handler (the same errors `poii_unhandled_errors_total` counts, see [`monitoring.md`](monitoring.md)); a background job that fails for good with an unexpected error; an uncaught exception or unhandled rejection just before the process exits.
+- **API:** every request that ends with a 5xx answer in the API's error handler (the same errors `poii_unhandled_errors_total` counts, see [`monitoring.md`](monitoring.md)), except a deliberate refusal; a background job that fails for good with an unexpected error; an uncaught exception or unhandled rejection just before the process exits.
 - **Web app:** errors on the server side of a page, route handler, server action or the proxy, which Next hands to `onRequestError` in `apps/web/src/instrumentation.ts`.
-- **Not reported:** 4xx answers; a job's expected refusals (`bad_input`, `encrypted`, `hash_mismatch`, `upload_missing` and the other `JobFailed` codes, or a 4xx error); errors in the browser (see "Not covered" below).
+- **Not reported:** 4xx answers; `503 ai_disabled`, which is how every AI endpoint answers while AI is switched off (a deliberate refusal, still counted in the metrics); a job's expected refusals (`bad_input`, `encrypted`, `hash_mismatch`, `upload_missing` and the other `JobFailed` codes, or a 4xx error); errors in the browser (see "Not covered" below).
 
 POII uses no Sentry SDK and nothing that patches HTTP, `console` or `fetch`. Its own small reporter (`apps/api/src/error-tracking/`, `apps/web/src/lib/error-tracking.ts`) builds each report from a fixed list of fields and sends it as one Sentry envelope with `fetch`. Nothing is scrubbed afterwards, because nothing else is ever read.
 
@@ -21,7 +23,7 @@ POII uses no Sentry SDK and nothing that patches HTTP, `console` or `fetch`. Its
 | `server_name` | `api` or `web`. |
 | `release` | The build's commit (`GIT_SHA`), as `/health/ready` shows it. |
 | `environment` | `POII_ERROR_TRACKING_ENVIRONMENT`, for example `staging`; left out when unset. |
-| tags (API) | `request_id` (only when it is a UUID: a client can send its own `x-request-id`), `method`, `route` (the route template such as `/v1/sources/:id`, the same as the metrics use; `unmatched` when no route answered), `status_class` (`5xx`), `code` (POII's error code such as `internal` or `ai_disabled`), and for a database error `db_code` (the SQLSTATE) and `db_constraint` (the constraint name). For a job: `job_kind` (a kind the code registers, otherwise `other`) and `job_code` (its failure code, `job_error` when it has none). For a process crash: `origin` (`uncaughtException` or `unhandledRejection`). |
+| tags (API) | `request_id` (only when it is a UUID: a client can send its own `x-request-id`), `method`, `route` (the route template such as `/v1/sources/:id`, the same as the metrics use; `unmatched` when no route answered), `status_class` (`5xx`), `code` (POII's error code such as `internal`), and for a database error `db_code` (the SQLSTATE) and `db_constraint` (the constraint name). For a job: `job_kind` (a kind the code registers, otherwise `other`) and `job_code` (its failure code, `job_error` when it has none). For a process crash: `origin` (`uncaughtException` or `unhandledRejection`). |
 | tags (web) | `route` (Next's route template such as `/sources/[id]`), `route_type` (`render`, `route`, `action` or `proxy`), `method`, `digest` (the number Next shows on its error page, so a report can be found from what a person saw), and when a call to the API failed, the API's `code` and `request_id`. |
 | exception type | The error's class name, for example `DrizzleQueryError`, `TypeError`, `AppError`. |
 | exception value | A fixed text: `Unhandled <class name>`. For an `AppError`, its message only when it is one of POII's fixed texts (`AI execution is off; use the manual path`, `Request context was not resolved`), otherwise `AppError <code>`: most `AppError` messages are built with a name, a status or a file name in them. |
@@ -113,7 +115,7 @@ The request that caused it carried the revision's text in its body; the database
 
    The deploy workflow changes only `API_IMAGE`, `WEB_IMAGE` and `GIT_SHA` there and keeps every other line; it hides every value of 8 characters or more in its logs, so the DSN does not appear there either. Never paste the DSN into an issue, a PR or a chat.
 3. **Deploy** the service (or wait for the next merge). The API's start line shows it is on: `{"event":"api.started",…,"errorTracking":true}`.
-4. The `api` and `web` containers send to the GlitchTip host over HTTPS. They reach the internet through Dokploy's shared network, as the API does for AI providers; the private `backend` network stays internal. If the monitoring server only accepts known addresses, allow the app server's address there.
+4. The `api` and `web` containers send to the GlitchTip host over HTTPS. They reach the internet through Dokploy's shared network, as the API does for AI providers; the private `backend` network stays internal. GlitchTip accepts a report by the DSN's key, not by the sender's address.
 
 ## 2. Check that a test report arrives
 

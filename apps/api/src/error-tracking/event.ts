@@ -168,6 +168,12 @@ export const FIXED_APP_ERROR_MESSAGES: ReadonlySet<string> = new Set([
   'AI execution is off; use the manual path',
 ]);
 
+/**
+ * Error codes that are a deliberate refusal answered with a 5xx, not a fault: `ai_disabled` is how the `off` AI adapter
+ * answers every AI endpoint while AI is switched off. They are still counted in the metrics; they are never reported.
+ */
+export const NOT_REPORTED_CODES: ReadonlySet<string> = new Set(['ai_disabled']);
+
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]{0,99}$/;
 
 /** The error's class name (`DatabaseError`, `DrizzleQueryError`, `AppError` …); `NonError` for a thrown non-error. */
