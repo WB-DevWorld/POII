@@ -327,7 +327,6 @@ export interface ReporterOptions {
   fetch?: typeof fetch;
   now?: () => number;
   log?: (line: string) => void;
-  timeoutMs?: number;
   root?: string;
 }
 
@@ -344,7 +343,6 @@ export class WebErrorReporter {
   private readonly inflight = new Set<Promise<void>>();
   private readonly fetch: typeof fetch;
   private readonly log: (line: string) => void;
-  private readonly timeoutMs: number;
   private failing = false;
   private droppedLoggedFor = Number.NaN;
 
@@ -355,7 +353,6 @@ export class WebErrorReporter {
     this.limiter = new ReportLimiter(undefined, undefined, options.now ?? Date.now);
     this.fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.log = options.log ?? (line => console.warn(line));
-    this.timeoutMs = options.timeoutMs ?? REPORT_TIMEOUT_MS;
   }
 
   /** Builds and sends a report in the background. Never throws, never waits. */
@@ -375,12 +372,12 @@ export class WebErrorReporter {
     }
   }
 
-  /** Waits for the reports in flight, at most `timeoutMs`. */
-  async flush(timeoutMs: number = this.timeoutMs): Promise<void> {
+  /** Waits for the reports in flight, at most `waitMs`. */
+  async flush(waitMs: number = REPORT_TIMEOUT_MS): Promise<void> {
     if (this.inflight.size === 0) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limit = new Promise<void>(resolve => {
-      timer = setTimeout(resolve, timeoutMs);
+      timer = setTimeout(resolve, waitMs);
     });
     await Promise.race([Promise.allSettled([...this.inflight]), limit]);
     clearTimeout(timer);
@@ -393,7 +390,8 @@ export class WebErrorReporter {
         method: 'POST',
         headers: { 'content-type': 'application/x-sentry-envelope', 'x-sentry-auth': authHeader(dsn) },
         body,
-        signal: AbortSignal.timeout(this.timeoutMs),
+        // GlitchTip, never the API, and in the background: a stuck report delays no answer (test/timeouts.test.ts).
+        signal: AbortSignal.timeout(REPORT_TIMEOUT_MS),
         cache: 'no-store',
       });
       await response.body?.cancel().catch(() => undefined);

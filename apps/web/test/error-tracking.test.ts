@@ -6,8 +6,8 @@ import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import { ApiError, ApiTimeoutError } from '../src/lib/api';
 import {
-  buildEvent, envelope, framePath, parseDsn, ReportLimiter, requestTags, settingsFromEnv, stackFrames, webReporter, WebErrorReporter,
-  type ErrorEvent,
+  buildEvent, envelope, framePath, parseDsn, REPORT_TIMEOUT_MS, ReportLimiter, requestTags, settingsFromEnv, stackFrames, webReporter,
+  WebErrorReporter, type ErrorEvent,
 } from '../src/lib/error-tracking';
 
 const CANARY = 'CANARY-7f3e source text';
@@ -83,6 +83,10 @@ describe('onRequestError (instrumentation.ts) against a fake ingest server', () 
     await webReporter()!.flush();
 
     assert.equal(arrivals.length, 3);
+    // The three were sent at once, so they may arrive in any order.
+    const typeOf = (body: string) => eventOf(body).exception.values[0].type;
+    const order = ['Error', 'ApiError', 'ApiTimeoutError'];
+    arrivals.sort((a, b) => order.indexOf(typeOf(a.body)) - order.indexOf(typeOf(b.body)));
     for (const arrival of arrivals) {
       assertNoCanary(JSON.stringify(arrival), 'the arrival (URL, headers, envelope)');
       assert.ok(!arrival.body.includes('203.0.113.9') && !arrival.body.includes('poii_session'));
@@ -137,6 +141,7 @@ describe('the web reporter on its own', () => {
   });
 
   test('limits: 30 a minute, one per fingerprint a minute; never throws; failures logged once without the DSN', async () => {
+    assert.equal(REPORT_TIMEOUT_MS, 2_000, 'a report is given up after 2 s');
     let now = 0;
     const limiter = new ReportLimiter(undefined, undefined, () => now);
     assert.equal(Array.from({ length: 35 }, (_, i) => limiter.check(`k${i}`)).filter(o => o === 'send').length, 30);
