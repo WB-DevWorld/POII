@@ -5,10 +5,15 @@
 //
 // POII_BACKUP_LARGE_MB sets the size of text plus originals (default 24, so the suite stays quick; the PR's local run
 // used 320). The numbers are printed as one `backup.large` JSON line.
+//
+// A second test runs the scheduled backup runner on the same workspace with age encryption on (ADR-0015 §8), to a local
+// directory, then decrypts the file in a stream with the private key given at that moment, as the drill does. Both
+// are measured the same way and printed as one `backup.large.encrypted` line. The key pair is made by the test.
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -18,6 +23,13 @@ import { runInNewContext } from 'node:vm';
 import { after, before, describe, test } from 'node:test';
 import { BackupView, JobView, RestoreJobResult } from '@poii/contracts';
 import { newId } from '../src/common/util.js';
+import { BackupService } from '../src/modules/backup/backup.service.js';
+import { newAgeKeyPair } from '../src/modules/backup/age-stage.js';
+import { AGE_MAGIC } from '../src/modules/backup/stream-format.js';
+import { decryptBackupFile } from '../src/ops/age-files.js';
+import { runBackup } from '../src/ops/backup-runner.js';
+import { LocalDirTarget } from '../src/ops/backup-target.js';
+import { checkBackupFile } from '../src/ops/drill.js';
 import { source, sourceArrival, sourceRevision } from '../src/db/schema/index.js';
 import { JobRunner } from '../src/jobs/job-runner.js';
 import { revisionStorageKey } from '../src/modules/sources/sources.service.js';
@@ -81,6 +93,8 @@ describe(`poii.backup v2 with a large synthetic workspace (${TOTAL_MB} MB of tex
   let c1: Client;
   let c2: Client;
   let work: string;
+  /** Set by the first test: the size of the workspace's text plus originals. */
+  let dataBytes = 0;
 
   before(async () => {
     db1 = await createFreshDatabase();
@@ -134,7 +148,7 @@ describe(`poii.backup v2 with a large synthetic workspace (${TOTAL_MB} MB of tex
       originalBytes += bytes.byteLength;
       sources++;
     }
-    const dataBytes = textBytes + originalBytes;
+    dataBytes = textBytes + originalBytes;
     const seedSeconds = (Date.now() - started) / 1000;
 
     // Backup.
@@ -205,5 +219,53 @@ describe(`poii.backup v2 with a large synthetic workspace (${TOTAL_MB} MB of tex
     const bound = Math.max(160 * MB, dataBytes / 3);
     assert.ok(backupPeak - backupBaseline < bound, `backup grew RSS by ${numbers.backup.growthMB} MB for ${numbers.dataMB} MB of data`);
     assert.ok(restorePeak - restoreBaseline < bound, `restore grew RSS by ${numbers.restore.growthMB} MB for ${numbers.dataMB} MB of data`);
+  });
+
+  test('with age encryption on, the scheduled runner and the decryption stay flat in memory too', { timeout: 30 * 60_000 }, async () => {
+    assert.ok(dataBytes > 0, 'the first test seeded the workspace');
+    const { identity, recipient } = await newAgeKeyPair();
+    const dir = join(work, 'encrypted');
+
+    gc();
+    const backupBaseline = process.memoryUsage().rss;
+    const backupSampler = sampleRss();
+    const backupStarted = Date.now();
+    const result = await runBackup({
+      db: api1!.db, backupService: api1!.app.get(BackupService), target: new LocalDirTarget(dir), keep: 30, encryption: { recipients: [recipient] },
+    });
+    const backupPeak = backupSampler.stop();
+    const backupSeconds = (Date.now() - backupStarted) / 1000;
+    assert.equal(result.status, 'succeeded', String(result.error));
+    const stored = join(dir, result.objectKey!);
+    assert.match(result.objectKey!, /.ndjson.gz.age$/);
+    const head = Buffer.alloc(AGE_MAGIC.length);
+    const handle = await open(stored, 'r');
+    await handle.read(head, 0, head.byteLength, 0);
+    await handle.close();
+    assert.equal(head.toString('latin1'), AGE_MAGIC);
+
+    gc();
+    const decryptBaseline = process.memoryUsage().rss;
+    const decryptSampler = sampleRss();
+    const decryptStarted = Date.now();
+    const plain = join(work, 'decrypted.ndjson.gz');
+    const read = await decryptBackupFile(stored, plain, [identity]);
+    const decryptPeak = decryptSampler.stop();
+    const decryptSeconds = (Date.now() - decryptStarted) / 1000;
+    assert.equal(read.byteLength, result.pointer!.byteLength);
+    assert.equal(read.sha256, result.pointer!.sha256);
+    const checked = await checkBackupFile(plain);
+    assert.equal(checked.contentSha256, result.pointer!.contentSha256, 'the decrypted file is the backup the pointer describes');
+
+    const numbers = {
+      event: 'backup.large.encrypted', dataMB: +(dataBytes / MB).toFixed(1), fileMB: +(statSync(stored).size / MB).toFixed(1),
+      plainFileMB: +(statSync(plain).size / MB).toFixed(1), backupSeconds, decryptSeconds,
+      backup: { baselineRssMB: +(backupBaseline / MB).toFixed(1), peakRssMB: +(backupPeak / MB).toFixed(1), growthMB: +((backupPeak - backupBaseline) / MB).toFixed(1) },
+      decrypt: { baselineRssMB: +(decryptBaseline / MB).toFixed(1), peakRssMB: +(decryptPeak / MB).toFixed(1), growthMB: +((decryptPeak - decryptBaseline) / MB).toFixed(1) },
+    };
+    console.info(JSON.stringify(numbers));
+    const bound = Math.max(160 * MB, dataBytes / 3);
+    assert.ok(backupPeak - backupBaseline < bound, `encrypted backup grew RSS by ${numbers.backup.growthMB} MB for ${numbers.dataMB} MB of data`);
+    assert.ok(decryptPeak - decryptBaseline < bound, `decryption grew RSS by ${numbers.decrypt.growthMB} MB for ${numbers.dataMB} MB of data`);
   });
 });

@@ -7,20 +7,29 @@
 //   drop-db <name>...                           drop databases (missing ones are fine)
 //   wait-ready <baseUrl> [seconds]              poll /health/ready until 200
 //   seed <baseUrl> <fixturesDir> <stateFile>    load the three public fixtures and a small decision history
-//   verify <baseUrl> <backupDir> <stateFile> <databaseUrl>
+//   test-keypair                                print a new age key pair for one drill run, as an identity file (the
+//                                               public key on a `# public key:` line, then the private key). A TEST
+//                                               key: the script keeps it in memory and never writes it to disk
+//   verify <baseUrl> <backupDir> <stateFile> <databaseUrl> [--identity-file <path> | --identity-stdin]
 //                                               check latest.json's poii.backup v2 file on its own (size, SHA-256,
 //                                               every line against its trailer), send it through the resumable upload
-//                                               API, restore it with the restore job, then check counts, spans, readiness
+//                                               API, restore it with the restore job, then check counts, spans, readiness.
+//                                               An encrypted file (ADR-0015 §8) is first decrypted in a stream with the
+//                                               private key given at that moment, from the file or standard input, into
+//                                               a temporary file that is removed afterwards; the key is never logged
 import { createHash } from 'node:crypto';
 import { createReadStream, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { mkdtemp, open, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { createGunzip } from 'node:zlib';
 import pg from 'pg';
 import { canonicalJson } from '../common/util.js';
+import { ageIdentityFile, newAgeKeyPair } from '../modules/backup/age-stage.js';
+import { decryptBackupFile, readIdentityFile, readIdentityStdin } from './age-files.js';
 import type { BackupPointer } from './backup-runner.js';
 
 const DRILL_DB = /^poii_drill_[a-z0-9_]{1,40}$/;
@@ -234,16 +243,63 @@ async function waitForJob(base: string, id: string, seconds = 900): Promise<any>
   }
 }
 
-async function verify(base: string, backupDir: string, stateFile: string, url: string): Promise<void> {
+/** Where the private key comes from for an encrypted backup: `--identity-file <path>`, `--identity-stdin`, or nowhere. */
+export type KeySource = { file: string } | 'stdin' | null;
+
+function keySource(args: string[]): KeySource {
+  if (args.length === 0) return null;
+  if (args[0] === '--identity-stdin' && args.length === 1) return 'stdin';
+  if (args[0] === '--identity-file' && args[1] && args.length === 2) return { file: args[1] };
+  throw new Error('verify takes --identity-file <path> or --identity-stdin after its four arguments');
+}
+
+/**
+ * The plain .ndjson.gz file the pointer names: the file itself, or, when it is encrypted, a temporary copy decrypted
+ * in a stream with the key given now, after checking the encrypted bytes against the pointer. `done` removes the copy.
+ */
+export async function plainFile(pointer: BackupPointer, stored: string, keys: KeySource): Promise<{ path: string; done: () => Promise<void> }> {
+  if (!pointer.encryption) return { path: stored, done: async () => undefined };
+  same(pointer.encryption.scheme, 'age', 'encryption scheme named by the pointer');
+  check(stored.endsWith('.age'), 'an encrypted backup is named ….age');
+  if (!keys) {
+    throw new Error(`The backup is encrypted with age to ${pointer.encryption.recipients.length} public key(s): give the private key with --identity-file <path> or --identity-stdin`);
+  }
+  const identities = keys === 'stdin' ? await readIdentityStdin() : await readIdentityFile(keys.file);
+  const dir = await mkdtemp(join(tmpdir(), 'poii-drill-plain-'));
+  const done = () => rm(dir, { recursive: true, force: true });
+  try {
+    const path = join(dir, 'backup.ndjson.gz');
+    const encrypted = await decryptBackupFile(stored, path, identities);
+    same(encrypted.byteLength, pointer.byteLength, 'encrypted file byte length');
+    same(encrypted.sha256, pointer.sha256, 'encrypted file SHA-256');
+    console.info(JSON.stringify({ event: 'drill.decrypted', objectKey: pointer.objectKey, recipients: pointer.encryption.recipients.length }));
+    return { path, done };
+  } catch (error) {
+    await done();
+    throw error;
+  }
+}
+
+async function verify(base: string, backupDir: string, stateFile: string, url: string, keys: KeySource = null): Promise<void> {
   const state = JSON.parse(readFileSync(stateFile, 'utf8')) as DrillState;
   const pointer = JSON.parse(readFileSync(join(backupDir, 'latest.json'), 'utf8')) as BackupPointer;
   same([pointer.format, pointer.formatVersion], ['poii.backup-pointer', 2], 'pointer format');
   same([pointer.backupFormat, pointer.backupFormatVersion], ['poii.backup', 2], 'backup format named by the pointer');
   same(pointer.workspaceId, state.workspaceId, 'backed-up workspace');
-  const path = join(backupDir, pointer.objectKey);
+  const plain = await plainFile(pointer, join(backupDir, pointer.objectKey), keys);
+  try {
+    await verifyPlain(base, plain.path, state, pointer, url);
+  } finally {
+    await plain.done();
+  }
+}
+
+async function verifyPlain(base: string, path: string, state: DrillState, pointer: BackupPointer, url: string): Promise<void> {
   const file = await checkBackupFile(path);
-  same(file.byteLength, pointer.byteLength, 'file byte length');
-  same(file.sha256, pointer.sha256, 'file SHA-256');
+  if (!pointer.encryption) {
+    same(file.byteLength, pointer.byteLength, 'file byte length');
+    same(file.sha256, pointer.sha256, 'file SHA-256');
+  }
   same([file.header.format, file.header.formatVersion, file.header.workspace.id], ['poii.backup', 2, pointer.workspaceId], 'file header');
   same(file.contentSha256, pointer.contentSha256, 'content SHA-256 (export_run.content_sha256)');
   same(file.tables, Object.fromEntries(Object.entries(pointer.tables).filter(([, n]) => n > 0)), 'rows per table against the pointer');
@@ -355,8 +411,13 @@ async function run(args: string[]): Promise<void> {
       await seed(rest[0]!, rest[1]!, rest[2]!);
       return;
     case 'verify':
-      await verify(rest[0]!, rest[1]!, rest[2]!, rest[3]!);
+      await verify(rest[0]!, rest[1]!, rest[2]!, rest[3]!, keySource(rest.slice(4)));
       return;
+    case 'test-keypair': {
+      const { identity, recipient } = await newAgeKeyPair();
+      process.stdout.write(ageIdentityFile(identity, recipient, 'POII restore drill: TEST key pair for this run only. Never use it for real backups.'));
+      return;
+    }
     default:
       throw new Error(`Unknown drill command: ${command ?? '(none)'}`);
   }

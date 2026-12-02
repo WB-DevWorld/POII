@@ -17,7 +17,8 @@ import { assertStorageKey, type StoragePort } from '../../ports/storage.js';
 import { applyStages, gzipStream, tap, type BackupSink, type BackupSource, type ByteStage } from './backup-io.js';
 import { BACKUP_TABLES, backupTable, storedColumns, timeColumns, type BackupTable } from './registry.js';
 import {
-  BACKUP_FORMAT, BackupFormatError, coalesce, gunzip, ORIGINAL_PART_BYTES, sniffBackup, splitLines, STREAM_SUFFIX, STREAM_VERSION,
+  BACKUP_FORMAT, BackupFormatError, coalesce, ENCRYPTED_BACKUP_MESSAGE, gunzip, ORIGINAL_PART_BYTES, sniffBackup, splitLines, STREAM_SUFFIX,
+  STREAM_VERSION,
   StreamEncoder, StreamReader, type StreamHeader, type StreamTrailer,
 } from './stream-format.js';
 
@@ -52,7 +53,7 @@ export interface StreamBackupOptions {
   via?: string;
   /** Where the bytes go. Default: the storage port at `backups/<id>.poii-backup.ndjson.gz`, recorded as the export's storage key. */
   sink?: BackupSink;
-  /** Stages after compression (step 3: encryption). */
+  /** Stages after compression (ADR-0015 §8: age encryption, from the backup runner). */
   stages?: readonly ByteStage[];
   /** Extra manifest fields saying where the file went. */
   destination?: Record<string, unknown>;
@@ -398,6 +399,11 @@ export class StreamBackup {
   private async reader(open: BackupSource, stages: readonly ByteStage[] | undefined, onBytes: (n: number) => void): Promise<StreamReader> {
     const raw = tap(applyStages(await open(), stages), chunk => onBytes(chunk.byteLength));
     const { kind, stream, close } = await sniffBackup(raw);
+    if (kind === 'age') {
+      // Still encrypted after the stages: the key that opens it is never on the server (ADR-0015 §8).
+      await close();
+      throw new BackupFormatError('encrypted', ENCRYPTED_BACKUP_MESSAGE);
+    }
     if (kind === 'v1-json') {
       await close();
       throw new BackupFormatError('not_a_backup', 'This file is not a POII v2 backup');

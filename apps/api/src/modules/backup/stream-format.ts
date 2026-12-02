@@ -329,10 +329,20 @@ export class StreamReader {
   }
 }
 
-/** What kind of backup a byte stream holds, from its first bytes. */
-export type BackupKind = 'v2-gzip' | 'v2-plain' | 'v1-json';
+/**
+ * The first bytes of an age-encrypted file (https://age-encryption.org/v1), binary or armored. The scheduled runner
+ * encrypts what it sends off the server this way (ADR-0015 §8, `age-stage.ts`); the format inside is unchanged.
+ */
+export const AGE_MAGIC = 'age-encryption.org/v1\n';
+export const AGE_ARMOR_BEGIN = '-----BEGIN AGE ENCRYPTED FILE-----';
 
-/** Looks at the first bytes (gzip magic, or a first JSON line naming format version 2) without consuming the stream. */
+/** Why POII refuses an encrypted backup: it never receives the private key that opens one. */
+export const ENCRYPTED_BACKUP_MESSAGE = 'This backup is encrypted (age). POII never receives the private key that opens it: decrypt the file on your own computer first (for example `age -d -i <your key file> -o backup.ndjson.gz <file>.age`), then restore the decrypted .ndjson.gz file';
+
+/** What kind of backup a byte stream holds, from its first bytes. `age`: an encrypted file, to be decrypted first. */
+export type BackupKind = 'v2-gzip' | 'v2-plain' | 'v1-json' | 'age';
+
+/** Looks at the first bytes (gzip magic, age's first line, or a first JSON line naming format version 2) without consuming the stream. */
 export async function sniffBackup(source: AsyncIterable<Uint8Array>): Promise<{ kind: BackupKind; stream: AsyncIterable<Uint8Array>; close: () => Promise<void> }> {
   const iterator = source[Symbol.asyncIterator]();
   const head: Uint8Array[] = [];
@@ -362,6 +372,8 @@ export async function sniffBackup(source: AsyncIterable<Uint8Array>): Promise<{ 
     if (!ended) await iterator.return?.(undefined);
   };
   if (first.byteLength >= 2 && first[0] === 0x1f && first[1] === 0x8b) return { kind: 'v2-gzip', stream, close };
+  const start = first.subarray(0, 64).toString('latin1');
+  if (start.startsWith(AGE_MAGIC) || start.trimStart().startsWith(AGE_ARMOR_BEGIN)) return { kind: 'age', stream, close };
   const newline = first.indexOf(10);
   if (newline > 0) {
     try {

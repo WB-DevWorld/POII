@@ -1,6 +1,7 @@
 // Backup runner entry point (#16): `pnpm --filter @poii/api backup:run` locally, `node dist/backup-cli.js` in the image.
 // Reads DATABASE_URL, POII_STORAGE_ADAPTER/POII_STORAGE_LOCAL_DIR (original bytes) and POII_BACKUP_* (target,
-// retention); writes one poii.backup v2 file (streamed) plus latest.json; prints one JSON line per step; exits 1 on any
+// retention, the age public keys it encrypts to); writes one poii.backup v2 file (streamed, encrypted when
+// POII_BACKUP_AGE_RECIPIENTS is set) plus latest.json; prints one JSON line per step; exits 1 on any
 // failure. Only the storage adapter is constructed: no identity adapter, so no web URL, session or token settings are
 // needed (the run acts as the workspace owner read from the database, see ops/backup-runner.ts).
 import 'reflect-metadata';
@@ -37,7 +38,10 @@ export async function main(env: NodeJS.ProcessEnv = process.env, log = (event: R
   const db = createDb(settings.databaseUrl, 2);
   try {
     const backupService = new BackupService(db, storageFor(settings), noIdentity, settings);
-    return await runBackup({ db, backupService, target: createBackupTarget(backup), keep: backup.keep, log });
+    return await runBackup({
+      db, backupService, target: createBackupTarget(backup), keep: backup.keep, log,
+      encryption: backup.ageRecipients.length ? { recipients: backup.ageRecipients } : null,
+    });
   } finally {
     await db.close();
   }

@@ -98,6 +98,20 @@ services:
       # ADR-0015 §8: the bearer token the monitoring agent sends to GET /metrics, which it scrapes as
       # http://poii-api-internal:3001/metrics (docs/runbooks/monitoring.md). Unset: the route answers 404. Never on web.
       POII_METRICS_TOKEN: ${POII_METRICS_TOKEN:-}
+      # Backups (docs/runbooks/backup-and-restore-drill.md §4): read by `node dist/backup-cli.js`, which a Dokploy schedule
+      # runs inside this container. An s3 target needs the owner's age public key (age1…); the private key never comes
+      # here, and the API refuses to start if one appears in any POII_BACKUP_* value (ADR-0015 §8).
+      POII_BACKUP_TARGET: ${POII_BACKUP_TARGET:-}
+      POII_BACKUP_LOCAL_DIR: ${POII_BACKUP_LOCAL_DIR:-}
+      POII_BACKUP_KEEP: ${POII_BACKUP_KEEP:-30}
+      POII_BACKUP_AGE_RECIPIENTS: ${POII_BACKUP_AGE_RECIPIENTS:-}
+      POII_BACKUP_S3_ENDPOINT: ${POII_BACKUP_S3_ENDPOINT:-}
+      POII_BACKUP_S3_BUCKET: ${POII_BACKUP_S3_BUCKET:-}
+      POII_BACKUP_S3_ACCESS_KEY: ${POII_BACKUP_S3_ACCESS_KEY:-}
+      POII_BACKUP_S3_SECRET_KEY: ${POII_BACKUP_S3_SECRET_KEY:-}
+      POII_BACKUP_S3_REGION: ${POII_BACKUP_S3_REGION:-}
+      POII_BACKUP_S3_PREFIX: ${POII_BACKUP_S3_PREFIX:-poii/}
+      POII_BACKUP_S3_TIMEOUT_MS: ${POII_BACKUP_S3_TIMEOUT_MS:-}
     volumes: [poii_storage:/data/storage]
     expose: ["3001"]
     networks:

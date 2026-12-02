@@ -4,12 +4,15 @@
 #   1. fresh database poii_drill_<random>_src, migrated; API started on a random port
 #   2. the three public fixtures loaded through that API with a small decision history (confirm, reject, supersede)
 #   3. a backup taken with the backup runner (backup-cli) into a temporary local directory: a poii.backup v2 file
-#      (gzip-compressed lines) and latest.json
+#      (gzip-compressed lines) encrypted with age to a TEST key pair made for this run (ADR-0015 §8), and latest.json
 #   4. another empty database poii_drill_<random>_dst, migrated; a second API started on a random port
-#   5. the file named by latest.json checked on its own (size, SHA-256, every line against its trailer), sent through
-#      the resumable upload API and restored by the restore job; counts checked against the manifest (and counted
-#      again in the database); a known record resolves to its exact span; /health/ready reports ready
+#   5. the file named by latest.json decrypted in a stream with the TEST private key, given on standard input as the
+#      owner gives theirs at that moment, then checked on its own (size, SHA-256, every line against its trailer), sent
+#      through the resumable upload API and restored by the restore job; counts checked against the manifest (and
+#      counted again in the database); a known record resolves to its exact span; /health/ready reports ready
 #   6. both databases dropped, elapsed time printed. Any mismatch exits non-zero.
+# The TEST key pair lives only in this shell's memory: the private key is never written to disk, logged or committed.
+# POII_DRILL_ENCRYPT=0 runs the drill without encryption.
 set -euo pipefail
 
 : "${TEST_DATABASE_URL:?TEST_DATABASE_URL is required (a PostgreSQL role allowed to create databases)}"
@@ -81,12 +84,22 @@ start_api src "$src_url" "$src_port" "$work/storage-src"
 step "source API ready on port $src_port; loading fixtures"
 tool seed "http://127.0.0.1:$src_port" "$root/fixtures" "$work/state.json"
 
-step "taking a backup with the backup runner"
+# A TEST key pair for this run only (ADR-0015 §8: CI uses a test key pair). Kept in a shell variable, never exported,
+# never written to disk; the runner gets only the public key, as the server does.
+test_identity=""
+test_recipient=""
+if [ "${POII_DRILL_ENCRYPT:-1}" != 0 ]; then
+  test_identity=$(tool test-keypair)
+  test_recipient=$(printf '%s\n' "$test_identity" | sed -n 's/^# public key: //p')
+  [ -n "$test_recipient" ] || { echo "the drill could not make its test key pair"; exit 1; }
+fi
+
+step "taking a backup with the backup runner${test_recipient:+ (encrypted with age to the test key)}"
 (
   cd "$api_dir"
   DATABASE_URL="$src_url" POII_STORAGE_LOCAL_DIR="$work/storage-src" POII_BACKUP_TARGET=local \
     POII_BACKUP_LOCAL_DIR="$work/backups" POII_BACKUP_KEEP=30 WEB_BASE_URL="http://localhost:3000" \
-    node --import tsx src/backup-cli.ts
+    POII_BACKUP_AGE_RECIPIENTS="$test_recipient" node --import tsx src/backup-cli.ts
 ) >"$work/backup.log"
 grep -q '"status":"succeeded"' "$work/backup.log" || { cat "$work/backup.log"; exit 1; }
 step "backup written: $(ls "$work/backups" | tr '\n' ' ')"
@@ -97,4 +110,9 @@ migrate "$dst_url" >/dev/null
 dst_port=$(tool free-port)
 start_api dst "$dst_url" "$dst_port" "$work/storage-dst"
 step "restoring into the empty install on port $dst_port and verifying"
-tool verify "http://127.0.0.1:$dst_port" "$work/backups" "$work/state.json" "$dst_url"
+if [ -n "$test_identity" ]; then
+  # The private key goes in on standard input at this moment, as the owner gives theirs in a real drill.
+  printf '%s\n' "$test_identity" | tool verify "http://127.0.0.1:$dst_port" "$work/backups" "$work/state.json" "$dst_url" --identity-stdin
+else
+  tool verify "http://127.0.0.1:$dst_port" "$work/backups" "$work/state.json" "$dst_url"
+fi

@@ -1,3 +1,5 @@
+import { refuseAgePrivateKeys } from './modules/backup/age-stage.js';
+
 export interface Settings {
   databaseUrl: string;
   port: number;
@@ -35,6 +37,8 @@ export const DEFAULT_UPLOAD_MAX_BYTES = 4 * 1024 * 1024 * 1024;
 export const DEFAULT_DISK_ALERT_PERCENT = 75;
 
 export function config(env: NodeJS.ProcessEnv = process.env): Settings {
+  // ADR-0015 §8: the server holds only the age key that locks backups. A private key in a backup setting stops the start.
+  refuseAgePrivateKeys(env);
   const databaseUrl = env.DATABASE_URL;
   if (!databaseUrl) throw new Error('Missing DATABASE_URL');
   const identityAdapter = env.POII_IDENTITY_ADAPTER ?? 'local-owner';

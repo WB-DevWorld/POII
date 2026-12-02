@@ -13,6 +13,7 @@
     "lint": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
     "backup:run": "tsx src/backup-cli.ts",
+    "backup:age": "tsx src/backup-age-cli.ts",
     "passages:backfill": "tsx src/ops/passages-backfill.ts"
   },
   "dependencies": {
@@ -21,6 +22,7 @@
     "@nestjs/platform-express": "12.6.0",
     "@poii/contracts": "workspace:*",
     "@prometheus-io/client": "0.16.1",
+    "age-encryption": "0.3.1",
     "better-auth": "1.7.27",
     "drizzle-orm": "0.45.4",
     "jose": "6.2.18",
