@@ -58,6 +58,24 @@ export function latestPerRecord<T extends { record: { id: string } }>(changes: r
   return changes.filter(c => (seen.has(c.record.id) ? false : (seen.add(c.record.id), true)));
 }
 
+/**
+ * Where a source came from, in a word or two, as Start's "Continue reading" puts it before the date (sketch 1): the
+ * chat app an import came from, the platform someone named when pasting, "Sample", or else `fallback` (how it came
+ * in). An imported title already starts with its app ("ChatGPT · …"); that start is dropped so it is not said twice.
+ */
+export function sourceOrigin(
+  source: { title: string; origin?: Record<string, unknown> | null },
+  fallback: string,
+): { label: string; title: string } {
+  const o = source.origin ?? {};
+  const provider = o.provider === 'chatgpt' ? 'ChatGPT' : o.provider === 'claude' ? 'Claude' : null;
+  const platform = typeof o.platform === 'string' && o.platform.trim() ? o.platform.trim().slice(0, 40) : null;
+  const label = provider ?? platform ?? (o.sample === true ? 'Sample' : fallback);
+  const prefix = `${label} · `;
+  const title = source.title.startsWith(prefix) && source.title.length > prefix.length ? source.title.slice(prefix.length) : source.title;
+  return { label, title };
+}
+
 /** "line 20", or "lines 13–15". */
 export function lineRange(start: number, end: number): string {
   return start === end ? `line ${start}` : `lines ${start}–${end}`;

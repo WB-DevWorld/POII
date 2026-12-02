@@ -54,6 +54,22 @@
   border-style: dashed;
 }
 
+/* "Add as evidence to an existing record…": a link under the choices, as the sketch's popover ends with it. */
+.cite {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--on-action);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.cite:focus-visible {
+  outline: var(--focus-width) solid var(--on-action);
+  outline-offset: var(--focus-offset);
+}
+
 @media (forced-colors: active) {
   .kind {
     border-color: LinkText;

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ReadingBlock } from '@poii/contracts';
 import {
-  BLOCKS_PER_PAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, pageCount, pageOf, pageParam, piecesOf,
-  primaryMark, readingReturn, shownText,
+  BLOCKS_PER_PAGE, blockHasMark, coveringMark, filterParam, foldRuns, headingTitle, idParam, markStateOf, matchesFilter, outlineOf, pageCount, pageOf,
+  pageParam, piecesOf, primaryMark, readingReturn, shownText,
 } from '../src/lib/reading';
 
 const mark = (evidenceId: string, startChar: number, endChar: number) => ({ evidenceId, startChar, endChar });
@@ -144,4 +144,41 @@ test('an action in the reading view goes back to the reading view only, keeping 
   );
   assert.equal(readingReturn(form({ readSource: '../../admin' }), 'x'), null);
   assert.equal(readingReturn(form({}), 'x'), null);
+});
+
+test('a heading reads in the outline without its Markdown markers', () => {
+  assert.equal(headingTitle('## Standing requirements'), 'Standing requirements');
+  assert.equal(headingTitle('# Adapt the **experience**, not the `person` #'), 'Adapt the experience, not the person');
+  assert.equal(headingTitle('### snake_case stays'), 'snake_case stays');
+  assert.equal(headingTitle('##   '), 'Untitled part');
+  assert.equal(headingTitle(`# ${'word '.repeat(30)}`).length, 80);
+});
+
+test('a document outline lists its headings, the marks in each part, and the page each is on', () => {
+  const text = ['# Plan', 'Intro.', '## Requirements', 'One. Two.', '## Later', 'Three.', '#### Deep', 'Four.'].join('\n');
+  const at = (s: string) => text.indexOf(s);
+  const block = (type: 'heading' | 'paragraph', s: string, level?: number): ReadingBlock => {
+    const start = at(s);
+    const end = start + s.length;
+    return (type === 'heading' ? { type, level: level!, start, end, ranges: [[start, end]] } : { type, start, end, ranges: [[start, end]] }) as ReadingBlock;
+  };
+  const blocks = [
+    block('heading', '# Plan', 1), block('paragraph', 'Intro.'),
+    block('heading', '## Requirements', 2), block('paragraph', 'One. Two.'),
+    block('heading', '## Later', 2), block('paragraph', 'Three.'),
+    block('heading', '#### Deep', 4), block('paragraph', 'Four.'),
+  ];
+  const marks = [{ startChar: at('One.') }, { startChar: at('Two.') }, { startChar: at('Four.') }];
+  const outline = outlineOf({ kind: 'document', blocks }, text, marks);
+  // "Plan" counts every mark under it; "Deep" is three levels down from the top and is left out.
+  assert.deepEqual(
+    outline.map(e => [e.title, e.depth, e.marks, e.page, e.at]),
+    [['Plan', 0, 3, 1, 0], ['Requirements', 1, 2, 1, 2], ['Later', 1, 1, 1, 4]],
+  );
+  // A conversation, or a document with one heading, has no outline.
+  assert.deepEqual(outlineOf({ kind: 'conversation', blocks }, text, marks), []);
+  assert.deepEqual(outlineOf({ kind: 'document', blocks: blocks.slice(0, 2) }, text, marks), []);
+  // A heading past the first page opens that page.
+  const long = [...Array.from({ length: BLOCKS_PER_PAGE }, () => block('paragraph', 'Intro.')), block('heading', '# Plan', 1), block('heading', '## Later', 2)];
+  assert.deepEqual(outlineOf({ kind: 'document', blocks: long }, text, []).map(e => e.page), [2, 2]);
 });

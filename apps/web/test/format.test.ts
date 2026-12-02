@@ -19,6 +19,7 @@ import {
   midSentence,
   modelName,
   parseConflictLines,
+  sourceOrigin,
 } from '../src/lib/format';
 import { guessMediaType, looksBinary } from '../src/lib/upload';
 
@@ -220,4 +221,19 @@ test('upload helpers', () => {
   assert.equal(guessMediaType('a', ''), 'text/plain');
   assert.equal(looksBinary('abc\u0000def'), true);
   assert.equal(looksBinary('plain text'), false);
+});
+
+test('where a source came from, said once: the chat app, a named platform, the sample, or how it came in', () => {
+  assert.deepEqual(sourceOrigin({ title: 'ChatGPT · Lanternfish backup window', origin: { provider: 'chatgpt' } }, 'Chat import'), {
+    label: 'ChatGPT',
+    title: 'Lanternfish backup window',
+  });
+  assert.deepEqual(sourceOrigin({ title: 'Claude · Plans', origin: { provider: 'claude' } }, 'Chat import'), { label: 'Claude', title: 'Plans' });
+  // A title that is only the prefix, or that a person renamed, is kept as it is.
+  assert.deepEqual(sourceOrigin({ title: 'ChatGPT · ', origin: { provider: 'chatgpt' } }, 'Chat import'), { label: 'ChatGPT', title: 'ChatGPT · ' });
+  assert.deepEqual(sourceOrigin({ title: 'Depot plan', origin: { provider: 'chatgpt' } }, 'Chat import'), { label: 'ChatGPT', title: 'Depot plan' });
+  assert.deepEqual(sourceOrigin({ title: 'Standup', origin: { platform: '  Slack ' } }, 'Pasted'), { label: 'Slack', title: 'Standup' });
+  assert.deepEqual(sourceOrigin({ title: 'Try POII', origin: { sample: true } }, 'Pasted'), { label: 'Sample', title: 'Try POII' });
+  assert.deepEqual(sourceOrigin({ title: 'notes.md', origin: {} }, 'Uploaded file'), { label: 'Uploaded file', title: 'notes.md' });
+  assert.deepEqual(sourceOrigin({ title: 'x', origin: null }, 'Pasted'), { label: 'Pasted', title: 'x' });
 });

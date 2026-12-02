@@ -122,6 +122,51 @@ export function shownText(text: string, block: Pick<ReadingBlock, 'ranges'>): st
   return block.ranges.map(([s, e]) => text.slice(s, e)).join('\n');
 }
 
+/** How many headings "In this document" lists at most; a longer outline leads on through the pages. */
+export const OUTLINE_MAX = 60;
+
+/** One heading of a document, for "In this document" (sketch 3): which block it is, its page, and the marks in its part. */
+export type OutlineEntry = { at: number; level: number; depth: number; title: string; page: number; marks: number };
+
+/** A heading's words for the outline: on one line, without the Markdown markers that the text keeps. */
+export function headingTitle(raw: string): string {
+  const flat = raw.replace(/\s+/g, ' ').replace(/^#{1,6}\s*/, '').replace(/\s+#+\s*$/, '').replace(/[*`]+/g, '').trim();
+  if (!flat) return 'Untitled part';
+  return flat.length > 80 ? `${flat.slice(0, 79).trimEnd()}…` : flat;
+}
+
+/**
+ * A document's outline: its headings in order, each with the number of marks that start in its part (up to the next
+ * heading of the same or a higher level, so a part counts the parts under it) and its depth under the top level
+ * used. Only the top three levels are listed. Empty for a conversation, and for a document with fewer than two
+ * headings, where an outline would not help.
+ */
+export function outlineOf(
+  layout: { kind: string; blocks: readonly ReadingBlock[] },
+  text: string,
+  marks: readonly { startChar: number }[],
+): OutlineEntry[] {
+  if (layout.kind !== 'document') return [];
+  const headings = layout.blocks.flatMap((b, at) => (b.type === 'heading' ? [{ b, at }] : []));
+  if (headings.length < 2) return [];
+  const top = Math.min(...headings.map(h => h.b.level));
+  return headings
+    .map(({ b, at }, i) => {
+      const next = headings.slice(i + 1).find(h => h.b.level <= b.level);
+      const end = next ? next.b.start : Number.POSITIVE_INFINITY;
+      return {
+        at,
+        level: b.level,
+        depth: b.level - top,
+        title: headingTitle(shownText(text, b)),
+        page: Math.floor(at / BLOCKS_PER_PAGE) + 1,
+        marks: marks.filter(m => m.startChar >= b.start && m.startChar < end).length,
+      };
+    })
+    .filter(e => e.depth <= 2)
+    .slice(0, OUTLINE_MAX);
+}
+
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** `?mark=<evidence id>` or `?revision=<revision id>`: anything that is not an id is ignored. */
 export function idParam(value: string | string[] | undefined): string | undefined {

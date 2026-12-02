@@ -16,6 +16,22 @@
   text-overflow: ellipsis;
 }
 
+/* On a phone the title asks "Where would you like to start?" instead of "Start", with no greeting under it, as the
+   sketch "Phone start" has it. display: none keeps the other title from being drawn or read out. */
+.titlePhone {
+  display: none;
+}
+
+@media (max-width: 37.49em) {
+  .titleWide,
+  .greeting {
+    display: none;
+  }
+  .titlePhone {
+    display: block;
+  }
+}
+
 .lede {
   font-size: 1.0625rem;
   max-width: 70ch;
@@ -218,6 +234,16 @@
 
 .changeKind[data-code='reject'] {
   color: var(--danger);
+}
+
+/* "New here? Try the two-minute sample conversation", at the foot of Start once there is something to read. */
+.newHere {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0 0 1rem;
+  max-width: 70ch;
 }
 
 .status {

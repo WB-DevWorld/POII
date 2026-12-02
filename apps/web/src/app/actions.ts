@@ -399,12 +399,23 @@ export async function updateRecordAction(_state: ActionState, fd: FormData): Pro
   redirect(`/records/${id}?notice=edited`);
 }
 
-/** Adds one more cited span to a record that already exists (the "cite a passage" form on a source page). */
+/**
+ * Adds one more cited span to a record that already exists: the "cite a passage" form on a source page, or "Add as
+ * evidence to an existing record" in the reading view (sketch 3), which goes back to the reading view with the new
+ * mark open.
+ */
 export async function addEvidenceAction(_state: ActionState, fd: FormData): Promise<ActionState> {
   const id = trimmed(fd, 'recordId');
+  let target: string;
   try {
     const sourceId = trimmed(fd, 'sourceId');
-    if (!UUID.test(id) || !UUID.test(sourceId)) throw new InputProblem('Open the source from the record ("Cite another passage") and try again.');
+    if (!UUID.test(id) || !UUID.test(sourceId)) {
+      throw new InputProblem(
+        trimmed(fd, 'readSource')
+          ? 'Choose the record this passage is evidence for.'
+          : 'Open the source from the record ("Cite another passage") and try again.',
+      );
+    }
     const startChar = int(fd, 'startChar', 'Start offset');
     const endChar = int(fd, 'endChar', 'End offset');
     if (endChar <= startChar) throw new InputProblem('Select a passage first: the end offset must be after the start offset.');
@@ -416,11 +427,15 @@ export async function addEvidenceAction(_state: ActionState, fd: FormData): Prom
       endChar,
       role: trimmed(fd, 'evidenceRole') === 'supporting' ? 'supporting' : 'primary',
     };
-    await apiJson(`/v1/records/${encodeURIComponent(id)}/evidence`, { method: 'POST', body: evidence });
+    const record = await apiJson<RecordDetail>(`/v1/records/${encodeURIComponent(id)}/evidence`, { method: 'POST', body: evidence });
+    const added = record.evidence.find(
+      e => e.sourceId === sourceId && e.locator.startChar === startChar && e.locator.endChar === endChar && (!revisionId || e.locator.revisionId === revisionId),
+    );
+    target = readingReturn(fd, 'evidence-added', added?.id ?? null) ?? `/records/${id}?notice=evidence-added`;
   } catch (error) {
     return failure(error);
   }
-  redirect(`/records/${id}?notice=evidence-added`);
+  redirect(target);
 }
 
 export async function removeEvidenceAction(_state: ActionState, fd: FormData): Promise<ActionState> {
