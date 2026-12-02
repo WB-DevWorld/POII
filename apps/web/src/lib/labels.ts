@@ -21,6 +21,7 @@ import type {
   BrowseView,
   EvidenceRole,
   IdentifierKind,
+  KnownByState,
   LabelKind,
   LifecycleStatus,
   LinkKind,
@@ -144,6 +145,20 @@ export const tokenStatusTerms: Record<'active' | 'expired' | 'revoked', Term> = 
   active: { label: 'Active', meaning: 'The token works until it expires or is revoked.' },
   expired: { label: 'Expired', meaning: 'The token reached its end date and no longer works.' },
   revoked: { label: 'Revoked', meaning: 'A person stopped the token; it no longer works.' },
+};
+
+/**
+ * "Do your AI tools know?" on a record's page (`/v1/records/:id/known-by`): what one export for AI tools says about
+ * the record, compared with the record as it stands.
+ */
+export const knownByStateTerms: Vocabulary<KnownByState> = {
+  up_to_date: { label: 'Up to date', meaning: 'Made after the record last changed, and it shows the record as it stands.' },
+  out_of_date: {
+    label: 'Out of date',
+    meaning: 'Made before the record last changed, or it still shows a replaced record as current. Make a new one.',
+  },
+  withheld: { label: 'Withheld: never sent to AI', meaning: 'Left out on purpose: the record quotes a source marked "Never send to AI".' },
+  not_included: { label: 'Not included', meaning: 'It does not hold this record: it was not chosen, or this kind of record never goes in.' },
 };
 
 /** Staleness of a current decision (`/v1/decisions/current`). */
@@ -349,6 +364,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Quoted passage after a source changes', field: 'anchorResult', terms: anchorResultTerms },
   { heading: 'History', field: 'changeKind', terms: changeKindTerms },
   { heading: 'Current decisions: last seen', field: 'staleness.label', terms: stalenessTerms },
+  { heading: 'Do your AI tools know?', field: 'state (known by)', terms: knownByStateTerms },
   { heading: 'Marks in the reading view', field: 'review state, or replaced', terms: markStateTerms },
   { heading: 'Import library: compared with POII', field: 'existingState', terms: importStateTerms },
   { heading: 'Import library: your choice', field: 'decision', terms: importDecisionTerms },

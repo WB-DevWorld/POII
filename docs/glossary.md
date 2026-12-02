@@ -151,6 +151,17 @@ API field: `staleness.label`
 | Not seen lately | `stale` | Last seen in practice a while ago. Worth checking it still holds. |
 | Never checked | `unknown` | Nobody has recorded seeing it in practice. |
 
+### Do your AI tools know?
+
+API field: `state` in `GET /v1/records/:id/known-by` (files for coding agents and packs for AI)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Up to date | `up_to_date` | Made after the record last changed, and it shows the record as it stands. |
+| Out of date | `out_of_date` | Made before the record last changed, or it still shows a replaced record as current. Make a new one. |
+| Withheld: never sent to AI | `withheld` | Left out on purpose: the record quotes a source marked "Never send to AI". |
+| Not included | `not_included` | It does not hold this record: it was not chosen, or this kind of record never goes in. |
+
 ### Marks in the reading view
 
 API field: `reviewState`, or replaced (a confirmed record with a confirmed successor: `supersededByReviewState: "confirmed"`)

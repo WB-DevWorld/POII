@@ -18,6 +18,8 @@ import { ExportsController } from './modules/exports/exports.controller.js';
 import { ExportsService } from './modules/exports/exports.service.js';
 import { AgentInstructionsController } from './modules/exports/agent-instructions.controller.js'; // #19
 import { AgentInstructionsService } from './modules/exports/agent-instructions.service.js'; // #19
+import { KnownByController } from './modules/exports/known-by.controller.js'; // ADR-0015 §3, "Do your AI tools know?"
+import { KnownByService } from './modules/exports/known-by.service.js';
 import { IdentityController } from './modules/identity/identity.controller.js';
 import { IdentityService } from './modules/identity/identity.service.js';
 import { RecordsController } from './modules/records/records.controller.js';
@@ -30,7 +32,7 @@ import { PassageIndexer } from './modules/sources/passage-indexer.service.js';
 import { RecognitionService } from './modules/sources/recognition.service.js';
 import { LinksController } from './modules/sources/links.controller.js'; // ADR-0015 §6 level 7
 import { LinksService } from './modules/sources/links.service.js';
-import { ChangesController, ViewsController } from './modules/views/views.controller.js';
+import { ChangesController, QuestionsController, ViewsController } from './modules/views/views.controller.js';
 import { ViewsService } from './modules/views/views.service.js';
 import type { AiExecutionPort } from './ports/ai-execution.js';
 import type { IdentityPort } from './ports/identity.js';
@@ -108,10 +110,11 @@ export function createPorts(settings: Settings, db: Db): Ports {
 export function createApp(settings: Settings, db: Db = createDb(settings.databaseUrl), ports: Ports = createPorts(settings, db)) {
   @Module({
     controllers: [
-      HealthController, IdentityController, SourcesController, RecordsController, ViewsController, ChangesController, SearchController,
+      HealthController, IdentityController, SourcesController, RecordsController, ViewsController, QuestionsController, ChangesController, SearchController,
       ExportsController, BackupController,
       AiController, // #13 AI
       AgentInstructionsController, // #19
+      KnownByController, // ADR-0015 §3
       ...AUTH_CONTROLLERS, // #14 auth and tokens
       ImportsController, // #20
       JobsController, UploadsController, // ADR-0017
@@ -136,6 +139,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       LinksService, // ADR-0015 §6 level 7
       AiService, // #13 AI
       AgentInstructionsService, // #19
+      KnownByService,
       ...AUTH_PROVIDERS, // #14 auth and tokens
       ImportsService, // #20
       JobRunner, JobsService, UploadsService, // ADR-0017

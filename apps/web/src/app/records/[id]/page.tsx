@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import type { ActorView, MeResponse, RecordDetail, RecordSummary } from '@poii/contracts';
+import type { ActorView, MeResponse, RecordDetail, RecordKnownBy, RecordSummary } from '@poii/contracts';
 import { lifecycleStatuses } from '@poii/contracts';
 import {
   confirmRecordAction,
@@ -16,12 +16,13 @@ import { RecordStory } from '@/components/RecordStory';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordFields, TimeInputs } from '@/components/RecordFields';
 import { apiTry } from '@/lib/api';
-import { actorName, conflictSourceList, conflictsFor, formatTime, inputFromIso, lineRange } from '@/lib/format';
+import { actorName, conflictSourceList, conflictsFor, formatDay, formatTime, inputFromIso, lineRange } from '@/lib/format';
 import {
   authorityTerms,
   changeKindTerms,
   codeTitle,
   evidenceRoleTerms,
+  knownByStateTerms,
   labelOf,
   lifecycleStatusTerms,
   recordKindTerms,
@@ -78,7 +79,12 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   const record = result.data;
   // The story's "said around it": the other records quoting the same source as this one's first passage.
   const storySource = record.evidence.find(e => e.available && e.sourceId)?.sourceId;
-  const around = storySource ? await apiTry<RecordSummary[]>(`/v1/sources/${encodeURIComponent(storySource)}/records`) : null;
+  const [around, knownBy] = await Promise.all([
+    storySource ? apiTry<RecordSummary[]>(`/v1/sources/${encodeURIComponent(storySource)}/records`) : null,
+    // "Do your AI tools know?" (sketch 4): only a confirmed record goes to AI tools at all.
+    record.reviewState === 'confirmed' ? apiTry<RecordKnownBy>(`/v1/records/${encodeURIComponent(record.id)}/known-by`) : null,
+  ]);
+  const known = knownBy?.ok ? knownBy.data : null;
   const canConfirm = me.ok ? me.data.capabilities.canConfirm : true;
   const canDelete = me.ok ? me.data.capabilities.canDelete : true;
   const isCandidate = record.reviewState === 'candidate';
@@ -171,59 +177,64 @@ export default async function RecordPage({ params, searchParams }: { params: Par
       ) : null}
       <div className={s.storyRow}>
         <RecordStory record={record} related={around?.ok ? around.data : []} />
-        {sidePanel ? (
+        {sidePanel || known ? (
           // Sketch 4, "A decision, told as a story": where it stands and what can be done, beside the story.
           <aside className={s.side} aria-label="Where it stands and what you can do" data-testid="story-side">
-            <section className={`card ${s.sideCard}`} aria-labelledby="where-it-stands">
-              <h2 id="where-it-stands" className={s.sideTitle}>Where does it stand?</h2>
-              <ul className={s.stages} role="list">
-                {QUICK_STAGES.map(stage => (
-                  <li key={stage}>
-                    {record.lifecycleStatus === stage ? (
-                      <p className={`${s.stage} ${s.stageNow}`} data-code={stage} data-testid="stage-now">
-                        <strong>{labelOf(lifecycleStatusTerms, stage)}</strong>
-                        <span className={s.stageHint}>now · {STAGE_HINT[stage]}</span>
-                      </p>
-                    ) : quickStageOk ? (
-                      <ActionForm action={setStatusAction} aria-label={`Set the stage to ${labelOf(lifecycleStatusTerms, stage)}`} testId={`stage-${stage}`}>
-                        <input type="hidden" name="recordId" value={record.id} />
-                        {/* Keep what is recorded about when it was seen; this only moves the stage. */}
-                        <input type="hidden" name="observedAtStatus" value={record.observedAtStatus} />
-                        {record.observedAtStatus === 'known' ? <input type="hidden" name="observedAt" value={inputFromIso(record.observedAt)} /> : null}
-                        <SubmitButton className={`secondary ${s.stage}`} name="lifecycleStatus" value={stage}>
-                          {labelOf(lifecycleStatusTerms, stage)}
-                          <span className={s.stageHint}>{STAGE_HINT[stage]}</span>
-                        </SubmitButton>
-                      </ActionForm>
-                    ) : (
-                      <p className={s.stage}>{labelOf(lifecycleStatusTerms, stage)}</p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              <p className="hint">
-                {quickStageOk
-                  ? 'Changing the stage is saved with your name and the time.'
-                  : 'Its time seen in practice has competing values: change the stage under "Edit".'}
-              </p>
-            </section>
-            <section className={`card ${s.sideCard}`} aria-label="Change it">
-              <ul className={s.sideLinks}>
-                <li>
-                  <a className="button secondary" href={`/records/${record.id}?edit=1#edit`}>
-                    {isConfirmed ? 'Edit its stage and times' : 'Edit the wording (keeps history)'}
-                  </a>
-                </li>
-                <li>
-                  <a className="button secondary" href={`/records/${record.id}/supersede`}>Replace with a newer {labelOf(recordKindTerms, record.kind).toLowerCase()}</a>
-                </li>
-                {canChangeEvidence ? (
-                  <li>
-                    <a className="button secondary" href="#cite-another">Add more evidence</a>
-                  </li>
-                ) : null}
-              </ul>
-            </section>
+            {sidePanel ? (
+              <>
+                <section className={`card ${s.sideCard}`} aria-labelledby="where-it-stands">
+                  <h2 id="where-it-stands" className={s.sideTitle}>Where does it stand?</h2>
+                  <ul className={s.stages} role="list">
+                    {QUICK_STAGES.map(stage => (
+                      <li key={stage}>
+                        {record.lifecycleStatus === stage ? (
+                          <p className={`${s.stage} ${s.stageNow}`} data-code={stage} data-testid="stage-now">
+                            <strong>{labelOf(lifecycleStatusTerms, stage)}</strong>
+                            <span className={s.stageHint}>now · {STAGE_HINT[stage]}</span>
+                          </p>
+                        ) : quickStageOk ? (
+                          <ActionForm action={setStatusAction} aria-label={`Set the stage to ${labelOf(lifecycleStatusTerms, stage)}`} testId={`stage-${stage}`}>
+                            <input type="hidden" name="recordId" value={record.id} />
+                            {/* Keep what is recorded about when it was seen; this only moves the stage. */}
+                            <input type="hidden" name="observedAtStatus" value={record.observedAtStatus} />
+                            {record.observedAtStatus === 'known' ? <input type="hidden" name="observedAt" value={inputFromIso(record.observedAt)} /> : null}
+                            <SubmitButton className={`secondary ${s.stage}`} name="lifecycleStatus" value={stage}>
+                              {labelOf(lifecycleStatusTerms, stage)}
+                              <span className={s.stageHint}>{STAGE_HINT[stage]}</span>
+                            </SubmitButton>
+                          </ActionForm>
+                        ) : (
+                          <p className={s.stage}>{labelOf(lifecycleStatusTerms, stage)}</p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="hint">
+                    {quickStageOk
+                      ? 'Changing the stage is saved with your name and the time.'
+                      : 'Its time seen in practice has competing values: change the stage under "Edit".'}
+                  </p>
+                </section>
+                <section className={`card ${s.sideCard}`} aria-label="Change it">
+                  <ul className={s.sideLinks}>
+                    <li>
+                      <a className="button secondary" href={`/records/${record.id}?edit=1#edit`}>
+                        {isConfirmed ? 'Edit its stage and times' : 'Edit the wording (keeps history)'}
+                      </a>
+                    </li>
+                    <li>
+                      <a className="button secondary" href={`/records/${record.id}/supersede`}>Replace with a newer {labelOf(recordKindTerms, record.kind).toLowerCase()}</a>
+                    </li>
+                    {canChangeEvidence ? (
+                      <li>
+                        <a className="button secondary" href="#cite-another">Add more evidence</a>
+                      </li>
+                    ) : null}
+                  </ul>
+                </section>
+              </>
+            ) : null}
+            {known ? <KnownByBox known={known} kind={record.kind} /> : null}
           </aside>
         ) : null}
       </div>
@@ -545,6 +556,99 @@ export default async function RecordPage({ params, searchParams }: { params: Par
           </ActionForm>
         </details>
       ) : null}
+    </section>
+  );
+}
+
+/** Kinds of record the files for coding agents hold (the API's AGENT_INSTRUCTION_KINDS, #19). */
+const AGENT_FILE_KINDS: ReadonlySet<string> = new Set(['decision', 'requirement']);
+
+/** One export's state about this record: the word, with its code kept in data-code and the tooltip. */
+function KnownState({ state }: { state: RecordKnownBy['packs'][number]['state'] }) {
+  return (
+    <span className={s.knownState} data-code={state} title={codeTitle(knownByStateTerms, state)} data-testid="known-by-state">
+      {labelOf(knownByStateTerms, state)}
+    </span>
+  );
+}
+
+/**
+ * Sketch 4, "Do your AI tools know?": what the files for coding agents, the newest packs for AI and the tools reading
+ * POII live were given about this record, and whether that still matches it. Making a new export is one step away.
+ */
+function KnownByBox({ known, kind }: { known: RecordKnownBy; kind: string }) {
+  const agentKind = AGENT_FILE_KINDS.has(kind);
+  return (
+    <section className={`card ${s.sideCard}`} aria-labelledby="known-by" data-testid="known-by">
+      <h2 id="known-by" className={s.sideTitle}>Do your AI tools know?</h2>
+      <ul className={s.known} role="list">
+        <li data-testid="known-by-agent-files">
+          <span className={s.knownWhat}>
+            Files for coding agents <span className={s.stageHint}>AGENTS.md, CLAUDE.md</span>
+          </span>
+          {known.agentFiles ? (
+            <span className={s.knownHow}>
+              <KnownState state={known.agentFiles.state} />
+              <span className={s.stageHint}>made {formatDay(known.agentFiles.generatedAt)}</span>
+            </span>
+          ) : (
+            <span className={s.stageHint}>Never made</span>
+          )}
+        </li>
+        {known.packs.length ? (
+          known.packs.map(p => (
+            <li key={p.exportRunId} data-testid="known-by-pack">
+              <span className={s.knownWhat}>
+                <a href={`/export?run=${p.exportRunId}`}>Pack for AI{p.title ? ` “${p.title}”` : ''}</a>
+              </span>
+              <span className={s.knownHow}>
+                <KnownState state={p.state} />
+                <span className={s.stageHint}>made {formatDay(p.generatedAt)}</span>
+              </span>
+            </li>
+          ))
+        ) : (
+          <li data-testid="known-by-pack">
+            <span className={s.knownWhat}>Packs for AI</span>
+            <span className={s.stageHint}>None made yet</span>
+          </li>
+        )}
+        {known.liveReaderCount ? (
+          known.liveReaders.length ? (
+            known.liveReaders.map((r, i) => (
+              <li key={`${r.name}-${i}`} data-testid="known-by-live">
+                <span className={s.knownWhat}>{r.name} reads POII live</span>
+                <span className={s.stageHint}>
+                  sees each change on its next request · {r.lastUsedAt ? `last used ${formatDay(r.lastUsedAt)}` : 'not used yet'}
+                </span>
+              </li>
+            ))
+          ) : (
+            <li data-testid="known-by-live">
+              <span className={s.knownWhat}>
+                {known.liveReaderCount === 1 ? 'One tool reads' : `${known.liveReaderCount} tools read`} POII live
+              </span>
+              <span className={s.stageHint}>they see each change on their next request</span>
+            </li>
+          )
+        ) : null}
+      </ul>
+      {known.aiAllowed ? (
+        <ul className={s.sideLinks}>
+          <li>
+            <a className="button secondary" href="/export?for=ai#new-pack">Make an updated pack</a>
+          </li>
+          {agentKind ? (
+            <li>
+              <a className="button secondary" href="/export/agent-instructions">Make new files for coding agents</a>
+            </li>
+          ) : null}
+        </ul>
+      ) : (
+        <p className="hint" data-testid="known-by-never-send">
+          It quotes a source marked &quot;Never send to AI&quot;, so packs and files for AI tools leave it out.
+        </p>
+      )}
     </section>
   );
 }

@@ -6,39 +6,55 @@ import { Icon } from '@/components/Icon';
 import { greetingName } from '@/lib/greeting';
 import { PageNotice } from '@/components/PageNotice';
 import { apiTry } from '@/lib/api';
-import { actorName, countLabel, formatDay, latestPerRecord, sourceOrigin } from '@/lib/format';
+import { actorName, countLabel, formatDay, latestPerRecord, sinceWords, sourceOrigin } from '@/lib/format';
 import { changeKindTerms, codeTitle, labelOf, sourceKindTerms } from '@/lib/labels';
 import { type SearchParams } from '@/lib/notices';
+import { recordVisit } from '@/lib/visit';
 import s from './start.module.css';
 
 // Start (ADR-0015 §3), after the reading-first sketches: what waits for review first, then three ways in, in plain
-// words (bring something in; continue reading; see what is decided), then what changed lately. An empty workspace
-// shows what to do first and offers a made-up sample conversation to try things on.
+// words (bring something in; continue reading; see what is decided), then what changed since the person's last visit
+// (this week, on a first visit). An empty workspace shows what to do first and offers a made-up sample conversation
+// to try things on.
 //
 // Shown at /start always, and at / when the person opens POII on Start (app/page.tsx, the opening screen).
 
 const LIMIT = 200;
 const RECENT = 6;
 const CHANGES = 5;
+/** Changes read to count what changed since the last visit (the list shows CHANGES records). */
+const SINCE_CHANGES = 100;
+/** Sources read to count those brought in since the last visit (the list shows RECENT). */
+const SINCE_SOURCES = 50;
+/** Decisions not seen working for a while, named under "since your last visit" as things to check. */
+const CHECKS = 2;
 const DAY = 24 * 60 * 60 * 1000;
 
 export async function StartScreen({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
   const weekAgo = new Date(Date.now() - 7 * DAY).toISOString();
+  // The root layout has already noted this request as part of a visit; this is the same answer (lib/visit).
+  const visit = await recordVisit();
+  const since = visit?.previousVisitAt ?? null;
   const [ready, recent, waiting, decisions, changes, me] = await Promise.all([
     apiTry<HealthReady>('/health/ready'),
-    apiTry<SourceView[]>(`/v1/sources?limit=${RECENT}`),
+    apiTry<SourceView[]>(`/v1/sources?limit=${since ? SINCE_SOURCES : RECENT}`),
     apiTry<RecordSummary[]>(`/v1/records?reviewState=candidate&limit=${LIMIT}`),
     apiTry<CurrentDecision[]>('/v1/decisions/current'),
     // Enough to fill the list with different records: several changes to one record show once.
-    apiTry<ChangeView[]>(`/v1/changes?since=${encodeURIComponent(weekAgo)}&limit=${CHANGES * 6}`),
+    apiTry<ChangeView[]>(`/v1/changes?since=${encodeURIComponent(since ?? weekAgo)}&limit=${since ? SINCE_CHANGES : CHANGES * 6}`),
     apiTry<MeResponse>('/v1/me'),
   ]);
   const empty = recent.ok && recent.data.length === 0;
   const waitingCount = waiting.ok ? waiting.data.length : null;
   const decided = decisions.ok ? decisions.data : null;
-  const changed = changes.ok ? latestPerRecord(changes.data).slice(0, CHANGES) : [];
+  const perRecord = changes.ok ? latestPerRecord(changes.data) : [];
+  const changed = perRecord.slice(0, CHANGES);
   const canPropose = me.ok && me.data.capabilities.canPropose;
+  // Since the last visit (sketch "Start"): what changed, what was brought in, and decisions to check.
+  const broughtIn = since && recent.ok ? recent.data.filter(x => x.createdAt >= since).length : 0;
+  const checks = since && decided ? decided.filter(d => d.staleness.label === 'stale').slice(0, CHECKS) : [];
+  const decisionsChanged = since ? perRecord.filter(c => c.record.kind === 'decision').length : 0;
 
   return (
     <section className={s.start}>
@@ -108,7 +124,7 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
             <h2 id="way-continue">Continue reading</h2>
             {recent.ok ? (
               <ul className={s.rows}>
-                {recent.data.map(source => {
+                {recent.data.slice(0, RECENT).map(source => {
                   // Where it came from first ("ChatGPT · 30 Nov 2026 · 4 waiting"), as the sketch has it.
                   const origin = sourceOrigin(source, labelOf(sourceKindTerms, source.kind));
                   return (
@@ -143,7 +159,15 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
             decided.length ? (
               <>
                 <p className={s.hint}>
-                  {decided.length === 1 ? 'One decision is current.' : `${countLabel(decided.length, LIMIT)} decisions are current.`}
+                  {decided.length === 1 ? 'One decision is current' : `${countLabel(decided.length, LIMIT)} decisions are current`}
+                  {decisionsChanged ? (
+                    // The phone sketch: "64 decisions · 2 changed since your last visit".
+                    <span data-testid="start-decided-since">
+                      {'; '}
+                      {countLabel(decisionsChanged, SINCE_CHANGES)} changed since your last visit
+                    </span>
+                  ) : null}
+                  .
                 </p>
                 <ul className={s.rows}>
                   {decided.slice(0, 3).map(d => (
@@ -169,7 +193,55 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
         </section>
       </div>
 
-      {changed.length ? (
+      {since ? (
+        // Since the last visit (sketch "Start"): when it was, then what changed, what came in and what to check.
+        <section className={s.changed} aria-labelledby="start-changed" data-testid="start-changed" data-since="visit">
+          <div className={s.changedHead}>
+            <h2 id="start-changed">
+              What changed since your last visit{' '}
+              <span className={s.since} data-testid="start-since">
+                · {sinceWords(since)}
+              </span>
+            </h2>
+            <a href={`/picture?since=${since.slice(0, 10)}`}>All changes</a>
+          </div>
+          {changed.length || broughtIn || checks.length ? (
+            <ul>
+              {changed.map((c, i) => (
+                <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} />
+              ))}
+              {broughtIn ? (
+                <li data-testid="start-brought-in">
+                  <span className={s.changeKind} data-code="new">New</span>
+                  <span>
+                    <a href="/sources">
+                      {broughtIn === 1 ? 'One source' : `${countLabel(broughtIn, SINCE_SOURCES)} sources`} brought in
+                    </a>
+                    {waitingCount ? (
+                      <span className={s.hint}>
+                        {' · '}
+                        {countLabel(waitingCount, LIMIT)} {waitingCount === 1 ? 'suggestion' : 'suggestions'} waiting
+                      </span>
+                    ) : null}
+                  </span>
+                </li>
+              ) : null}
+              {checks.map(d => (
+                <li key={`check-${d.record.id}`} data-testid="start-check">
+                  <span className={s.changeKind} data-code="check" title="Not seen working for more than 30 days">
+                    Check
+                  </span>
+                  <span>
+                    “<a href={`/records/${d.record.id}`}>{d.record.title}</a>” was last seen working on {formatDay(d.staleness.lastObservedAt)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className={s.hint} data-testid="start-nothing-since">Nothing has changed since then.</p>
+          )}
+        </section>
+      ) : changed.length ? (
         <section className={s.changed} aria-labelledby="start-changed" data-testid="start-changed">
           <div className={s.changedHead}>
             <h2 id="start-changed">What changed this week</h2>
@@ -177,15 +249,7 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
           </div>
           <ul>
             {changed.map((c, i) => (
-              <li key={`${c.record.id}-${c.versionNo}-${i}`}>
-                <span className={s.changeKind} data-code={c.changeKind} title={codeTitle(changeKindTerms, c.changeKind)}>
-                  {labelOf(changeKindTerms, c.changeKind)}
-                </span>
-                <span>
-                  <a href={`/records/${c.record.id}`}>{c.record.title}</a>
-                  <span className={s.hint}> · {actorName(c.changedByDisplayName)}, {formatDay(c.changedAt)}</span>
-                </span>
-              </li>
+              <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} />
             ))}
           </ul>
         </section>
@@ -205,5 +269,20 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
         {' · '}AI assistance {ready.ok && ready.data.aiEnabled ? 'on' : 'off'} · <a href="/glossary">What the words mean</a>
       </p>
     </section>
+  );
+}
+
+/** One change in "what changed": its kind, the record, who and when. */
+function ChangeRow({ change: c }: { change: ChangeView }) {
+  return (
+    <li>
+      <span className={s.changeKind} data-code={c.changeKind} title={codeTitle(changeKindTerms, c.changeKind)}>
+        {labelOf(changeKindTerms, c.changeKind)}
+      </span>
+      <span>
+        <a href={`/records/${c.record.id}`}>{c.record.title}</a>
+        <span className={s.hint}> · {actorName(c.changedByDisplayName)}, {formatDay(c.changedAt)}</span>
+      </span>
+    </li>
   );
 }

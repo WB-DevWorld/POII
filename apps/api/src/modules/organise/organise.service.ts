@@ -5,8 +5,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   BrowseQuery, BrowseResponse, CreateFolderRequest, CreateProjectRequest, FilingRequest, FolderView, PersonSettings, ProjectView,
-  SourceFiling, UnfilingRequest, UpdateFolderRequest, UpdatePersonSettings, UpdateProjectRequest,
+  SourceFiling, UnfilingRequest, UpdateFolderRequest, UpdatePersonSettings, UpdateProjectRequest, VisitResponse,
 } from '@poii/contracts';
+import { VISIT_GAP_MINUTES } from '@poii/contracts';
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, notExists, sql, type SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import { requireCapability } from '../../authorization/authorization.js';
@@ -26,6 +27,8 @@ type ProjectRow = typeof project.$inferSelect;
 type FolderRow = typeof folder.$inferSelect;
 
 const DEFAULT_SETTINGS: PersonSettings = { openingScreen: 'start' };
+/** The person_setting key of a person's visits; not a setting, so `settings` never returns it. */
+const VISIT_KEY = 'visit';
 
 @Injectable()
 export class OrganiseService {
@@ -446,5 +449,37 @@ export class OrganiseService {
       await audit(tx, ctx, 'settings.updated', 'actor', ctx.actor.id, { changes: input });
     });
     return this.settings(ctx);
+  }
+
+  // ----- a person's visits (ADR-0015 §3, "what changed since your last visit") ------------------------
+
+  /**
+   * Notes that the person is here and answers when their previous visit ended. One row per person and workspace
+   * (`person_setting`, key `visit`, never part of their settings). A visit ends after VISIT_GAP_MINUTES without
+   * one; the first call after such a gap starts a new visit and remembers when the last one ended. One statement, so
+   * the pages and calls of one moment agree on which visit they belong to. No audit event: it changes nothing.
+   */
+  async visit(ctx: RequestContext): Promise<VisitResponse> {
+    requireCapability(ctx.actor, 'read');
+    const now = new Date();
+    const at = now.toISOString();
+    const gapStart = new Date(now.getTime() - VISIT_GAP_MINUTES * 60_000).toISOString();
+    const first = JSON.stringify({ lastSeenAt: at, visitStartedAt: at, previousVisitAt: null });
+    const result = await this.db.orm.execute(sql`
+      INSERT INTO person_setting (workspace_id, actor_id, key, value, updated_at)
+      VALUES (${ctx.workspace.id}, ${ctx.actor.id}, ${VISIT_KEY}, ${first}::jsonb, ${at}::timestamptz)
+      ON CONFLICT (workspace_id, actor_id, key) DO UPDATE SET
+        value = CASE
+          WHEN COALESCE((person_setting.value->>'lastSeenAt')::timestamptz, '-infinity') < ${gapStart}::timestamptz
+            THEN jsonb_build_object('lastSeenAt', ${at}::text, 'visitStartedAt', ${at}::text, 'previousVisitAt', person_setting.value->'lastSeenAt')
+          ELSE person_setting.value || jsonb_build_object('lastSeenAt', ${at}::text)
+        END,
+        updated_at = ${at}::timestamptz
+      RETURNING value`);
+    const value = (result.rows[0]?.value ?? {}) as { visitStartedAt?: unknown; previousVisitAt?: unknown };
+    return {
+      visitStartedAt: typeof value.visitStartedAt === 'string' ? value.visitStartedAt : at,
+      previousVisitAt: typeof value.previousVisitAt === 'string' ? value.previousVisitAt : null,
+    };
   }
 }

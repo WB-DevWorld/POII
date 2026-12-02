@@ -31,7 +31,8 @@ test('beside the story: where it stands, moved in one press, keeping when it was
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/records/${record.id}`);
   const side = page.getByTestId('story-side');
-  await expect(side.getByRole('heading', { level: 2 })).toHaveText('Where does it stand?');
+  // First in the panel; "Do your AI tools know?" follows it on a confirmed record.
+  await expect(side.getByRole('heading', { level: 2 }).first()).toHaveText('Where does it stand?');
   await expect(side.getByTestId('stage-now')).toContainText('Decided');
   // Beside the story from 1200 px, not under it.
   const [sideBox, storyBox] = await Promise.all([side.boundingBox(), page.getByTestId('record-story').boundingBox()]);

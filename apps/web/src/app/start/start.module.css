@@ -236,6 +236,18 @@
   color: var(--danger);
 }
 
+/* "Check": a decision not seen working for a while, named among what changed since the last visit. */
+.changeKind[data-code='check'] {
+  color: var(--warn);
+}
+
+/* "· since Wed 26 Nov" after "What changed since your last visit". */
+.since {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: var(--text-md);
+}
+
 /* "New here? Try the two-minute sample conversation", at the foot of Start once there is something to read. */
 .newHere {
   display: flex;

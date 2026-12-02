@@ -22,6 +22,35 @@ export function formatDay(iso: string | null | undefined): string {
   return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
 }
 
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/**
+ * When a past moment was, as "since …" puts it on Start (sketch 1, "since Wed 26 Nov"): the time when it was today,
+ * the weekday and day when it was this year, and the full day otherwise. UTC, like every time on screen.
+ */
+export function sinceWords(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return `since ${iso}`;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (date.toISOString().slice(0, 10) === now.toISOString().slice(0, 10)) {
+    return `since ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC today`;
+  }
+  return `since ${weekdayDay(iso, now)}`;
+}
+
+/**
+ * A day as the picture names it ("as it was on Wed 26 Nov"): the weekday and day when it is this year, the full day
+ * otherwise. UTC.
+ */
+export function weekdayDay(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  if (date.getUTCFullYear() === now.getUTCFullYear()) {
+    return `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
+  }
+  return formatDay(iso);
+}
+
 // ----- names and words in running text --------------------------------------------------------------
 
 const FAMILY = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d+))?(?:-\d{8})?$/i;

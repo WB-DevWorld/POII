@@ -11,6 +11,91 @@
   max-width: 70ch;
 }
 
+/* The view (sketch): "Area: <project>" and "as of today / as it was on <day>", then what it shows. */
+.view {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 1rem 0 0.25rem;
+}
+
+/* "Area" and its list. Sized by its own basis, not by the longest project name, so a long name never makes the page
+   scroll sideways on a phone: the list shrinks to the line and the browser shortens the shown name. */
+.field {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 0 1 20rem;
+  min-width: 0;
+}
+
+.field label {
+  margin: 0;
+  flex: none;
+}
+
+.field select {
+  min-height: 2.75rem;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.when label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  min-height: 2.75rem;
+}
+
+.when input[type='date'] {
+  min-height: 2.75rem;
+  width: auto;
+}
+
+.showing {
+  color: var(--muted);
+  margin: 0.25rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.showing strong {
+  color: var(--fg);
+}
+
+/* Decisions grouped by project, or by folder within an area. */
+.group + .group {
+  margin-top: 1rem;
+}
+
+.group h3 {
+  font-size: var(--text-md);
+  margin: 0.75rem 0 0.25rem;
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.count {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: var(--text-sm);
+}
+
 .columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
