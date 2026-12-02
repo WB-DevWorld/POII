@@ -854,13 +854,13 @@
 }
 
 /* "Keys: J and K move between marks…" (sketch 11), drawn by the browser once the keys work. */
-.keysHint {
+.shortcutHint {
   margin: 0 0 1rem;
   color: var(--muted);
   font-size: var(--text-xs);
 }
 
-.keysHint kbd {
+.shortcutHint kbd {
   padding: 0 0.3em;
   border: 1px solid var(--line-strong);
   border-radius: 0.25rem;

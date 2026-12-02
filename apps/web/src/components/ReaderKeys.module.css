@@ -20,7 +20,7 @@
   font-size: var(--text-lg);
 }
 
-.keys {
+.shortcutList {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   gap: 0.5rem 1rem;
@@ -28,11 +28,11 @@
   margin: 0 0 1rem;
 }
 
-.keys dd {
+.shortcutList dd {
   margin: 0;
 }
 
-.keys kbd {
+.shortcutList kbd {
   display: inline-block;
   min-width: 1.75rem;
   padding: 0.1rem 0.4rem;

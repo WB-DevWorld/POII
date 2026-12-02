@@ -66,7 +66,7 @@ export function ReaderKeys({ links }: { links: ReaderKeyLinks }) {
   return (
     <dialog ref={dialog} className={styles.dialog} aria-labelledby="reader-keys-title" data-testid="reader-keys">
       <h2 id="reader-keys-title" className={styles.title}>Keys for reading</h2>
-      <dl className={styles.keys}>
+      <dl className={styles.shortcutList}>
         <dt><kbd>J</kbd> <kbd>K</kbd></dt>
         <dd>Next and previous mark</dd>
         <dt><kbd>[</kbd> <kbd>]</kbd></dt>

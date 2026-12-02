@@ -1023,7 +1023,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               </p>
             </section>
           ) : null}
-          <ReaderKeysHint className={s.keysHint} />
+          <ReaderKeysHint className={s.shortcutHint} />
         </aside>
 
         {showPicture ? (
