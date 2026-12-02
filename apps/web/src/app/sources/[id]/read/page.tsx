@@ -414,6 +414,16 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             Select any words in the text to mark them as a decision, requirement, fact or open question, or to give them a label.
           </p>
         ) : null}
+        {canPropose && me.ok && me.data.aiEnabled && view.source.aiAllowed ? (
+          // The sketch's dashed "Find decisions with AI": dashed like every AI suggestion, since all it can make is
+          // suggestions. It leads to the AI page, which previews exactly what would be sent before anything is.
+          <p className={s.aiFind}>
+            <a href={`/sources/${encodeURIComponent(view.source.id)}/ai`} data-testid="reader-ai">
+              Find decisions with AI
+            </a>
+            <span className={s.aiFindHint}> Shows what would be sent and its cost first; what it finds waits for your review.</span>
+          </p>
+        ) : null}
         <PageNotice notice={sp.notice} />
         {view.revision.isCurrent ? null : (
           <p className="notice warn" role="status">

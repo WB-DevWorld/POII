@@ -1,0 +1,88 @@
+/* A record's page, top part (sketch 4, "A decision, told as a story"): the story, and beside it from 1200 px where
+   it stands and what can be done. Narrower, the panel follows the story. Window media queries, never containment
+   (a fixed sheet inside the page must stay on the screen). */
+.storyRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (min-width: 75rem) {
+  .storyRow:has(> .side) {
+    grid-template-columns: minmax(0, 70ch) minmax(16rem, 22rem);
+  }
+  .side {
+    position: sticky;
+    top: 1rem;
+  }
+}
+
+.side {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  margin: 1rem 0;
+}
+
+.sideCard {
+  margin: 0;
+}
+
+.sideTitle {
+  margin: 0 0 0.75rem;
+  font-size: var(--text-md);
+}
+
+.stages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.stages form {
+  display: block;
+}
+
+/* One stage: its word, and in plain words what it means. The current one is outlined, not pressable. */
+.stage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  width: 100%;
+  min-height: 2.75rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  text-align: left;
+  justify-content: flex-start;
+}
+
+.stageNow {
+  border: 2px solid var(--fg);
+  background: var(--surface-2);
+}
+
+.stageHint {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.sideLinks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.sideLinks a {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+}
