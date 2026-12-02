@@ -5,8 +5,9 @@ import { test } from 'node:test';
 import { AUTH_SESSION_COOKIE, AUTH_SESSION_COOKIE_SECURE, CSRF_HEADER as CONTRACT_CSRF_HEADER } from '@poii/contracts';
 import { AUTH_BASE_PATH, AUTH_COOKIE_PREFIX, HTTP_AUTH_PATHS } from '../src/adapters/better-auth.identity.js';
 import {
-  assertNotCrossSite, bearerSecret, clientAddress, CSRF_HEADER, isTokenSecret, newTokenSecret, sameDigest, sha256,
+  assertNotCrossSite, bearerSecret, clientAddress, CSRF_HEADER, isCloudflareAddress, isTokenSecret, newTokenSecret, sameDigest, sha256,
 } from '../src/adapters/identity-secrets.js';
+import { CLOUDFLARE_IPV4_RANGES, CLOUDFLARE_IPV6_RANGES } from '../src/adapters/identity-cloudflare-ranges.js';
 import { can, canManageAccess, requireAccessManagement, requireCapability, type AuthorizableActor } from '../src/authorization/authorization.js';
 import { AppError } from '../src/common/errors.js';
 import { config } from '../src/config.js';
@@ -57,6 +58,67 @@ test('client address for the rate limiter: the socket address unless a trusted p
   assert.equal(clientAddress(headers, '10.0.0.5', true), '198.51.100.7', 'the right-most entry, appended by the trusted proxy');
   assert.equal(clientAddress({}, '10.0.0.5', true), '10.0.0.5');
   assert.equal(clientAddress({}, undefined, false), undefined);
+});
+
+// ADR-0015 §8, Cloudflare proxy. The edge addresses are from Cloudflare's published ranges; the clients are from the
+// documentation ranges (RFC 5737, RFC 3849).
+test('Cloudflare ranges: inside and outside, both families, IPv4-mapped IPv6, never a list or a name', () => {
+  for (const inside of ['173.245.48.0', '173.245.63.255', '104.16.1.2', '104.27.255.255', '172.71.0.9', '::ffff:162.158.4.4', '2400:cb00::1', '2a06:98c7:ffff::1']) {
+    assert.equal(isCloudflareAddress(inside), true, inside);
+  }
+  for (const outside of [
+    '173.245.64.0', '104.28.0.1', '198.51.100.7', '10.0.0.5', '127.0.0.1', '2001:db8::1', '2a06:98c8::1', '::ffff:198.51.100.7',
+    '173.245.48.1, 198.51.100.7', '173.245.48.1:443', 'cloudflare.com', '', undefined,
+  ]) {
+    assert.equal(isCloudflareAddress(outside), false, String(outside));
+  }
+  assert.ok(CLOUDFLARE_IPV4_RANGES.length >= 10 && CLOUDFLARE_IPV6_RANGES.length >= 5);
+  for (const range of [...CLOUDFLARE_IPV4_RANGES, ...CLOUDFLARE_IPV6_RANGES]) assert.equal(isCloudflareAddress(range.split('/')[0]), true, range);
+});
+
+test('client address behind Cloudflare: CF-Connecting-IP counts only when the setting is on and the peer is Cloudflare', () => {
+  const edge = '172.70.4.9';
+  const viaCloudflare = { 'x-forwarded-for': edge, 'cf-connecting-ip': '203.0.113.50' };
+  // Off (the default): the edge is the client, as before the setting existed.
+  assert.equal(clientAddress(viaCloudflare, '10.0.0.5', true), edge);
+  // On, through the trusted web app: the edge server's own header names the browser.
+  assert.equal(clientAddress(viaCloudflare, '10.0.0.5', true, 'cf-connecting-ip'), '203.0.113.50');
+  assert.equal(clientAddress({ 'x-forwarded-for': '2a06:98c0::7', 'cf-connecting-ip': '2001:db8::42' }, undefined, true, 'cf-connecting-ip'), '2001:db8::42');
+  assert.equal(clientAddress({ 'x-forwarded-for': `198.51.100.1, ${edge}`, 'cf-connecting-ip': '203.0.113.50' }, undefined, true, 'cf-connecting-ip'), '203.0.113.50',
+    'only the right-most entry is the peer');
+  // On, straight from a Cloudflare socket (no trusted proxy in between).
+  assert.equal(clientAddress({ 'cf-connecting-ip': '203.0.113.51' }, `::ffff:${edge}`, false, 'cf-connecting-ip'), '203.0.113.51');
+
+  // Someone who reaches the origin directly cannot choose an address: the peer is not Cloudflare, so the header is ignored.
+  const direct = { 'x-forwarded-for': '198.51.100.7', 'cf-connecting-ip': '203.0.113.50' };
+  assert.equal(clientAddress(direct, '10.0.0.5', true, 'cf-connecting-ip'), '198.51.100.7');
+  assert.equal(clientAddress({ 'x-forwarded-for': `${edge}, 198.51.100.7`, 'cf-connecting-ip': '203.0.113.50' }, undefined, true, 'cf-connecting-ip'), '198.51.100.7',
+    'a Cloudflare address written earlier in the chain by the caller proves nothing');
+  assert.equal(clientAddress({ 'cf-connecting-ip': '203.0.113.50' }, '198.51.100.9', false, 'cf-connecting-ip'), '198.51.100.9');
+  // Without a trusted proxy, X-Forwarded-For naming Cloudflare is the caller's own claim.
+  assert.equal(clientAddress({ 'x-forwarded-for': edge, 'cf-connecting-ip': '203.0.113.50' }, '198.51.100.9', false, 'cf-connecting-ip'), '198.51.100.9');
+
+  // From Cloudflare, a header that is not exactly one address leaves the edge as the client.
+  for (const bad of ['', 'unknown', '203.0.113.50, 203.0.113.51', '203.0.113.50:443', 'fe80::1%eth0', `${'1'.repeat(46)}`]) {
+    assert.equal(clientAddress({ 'x-forwarded-for': edge, 'cf-connecting-ip': bad }, undefined, true, 'cf-connecting-ip'), edge, JSON.stringify(bad));
+  }
+  assert.equal(clientAddress({ 'x-forwarded-for': edge, 'cf-connecting-ip': ['203.0.113.50', '203.0.113.51'] }, undefined, true, 'cf-connecting-ip'), edge);
+  assert.equal(clientAddress({ 'x-forwarded-for': edge }, undefined, true, 'cf-connecting-ip'), edge);
+});
+
+test('POII_CLIENT_IP_HEADER: unset by default, cf-connecting-ip in any case and with trust proxy, anything else refuses to start', () => {
+  const base = { DATABASE_URL: 'postgres://unused/x', POII_TRUST_PROXY: 'true' };
+  assert.equal(config(base).auth.clientIpHeader, null);
+  assert.equal(config({ DATABASE_URL: 'postgres://unused/x', POII_CLIENT_IP_HEADER: '' }).auth.clientIpHeader, null);
+  for (const trust of [undefined, 'false', '1']) {
+    assert.throws(() => config({ DATABASE_URL: 'postgres://unused/x', POII_TRUST_PROXY: trust, POII_CLIENT_IP_HEADER: 'cf-connecting-ip' }),
+      /POII_CLIENT_IP_HEADER needs POII_TRUST_PROXY=true/, String(trust));
+  }
+  assert.equal(config({ ...base, POII_CLIENT_IP_HEADER: '' }).auth.clientIpHeader, null);
+  assert.equal(config({ ...base, POII_CLIENT_IP_HEADER: ' CF-Connecting-IP ' }).auth.clientIpHeader, 'cf-connecting-ip');
+  for (const value of ['x-forwarded-for', 'x-real-ip', 'true-client-ip', 'true']) {
+    assert.throws(() => config({ ...base, POII_CLIENT_IP_HEADER: value }), /POII_CLIENT_IP_HEADER must be cf-connecting-ip or unset/, value);
+  }
 });
 
 test('Better Auth surface: mounted at /v1/auth, cookie names match the contract, only the endpoints POII uses', () => {

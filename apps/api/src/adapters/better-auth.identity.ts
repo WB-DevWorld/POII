@@ -39,7 +39,8 @@ export const SYNTHETIC_OWNER_EMAIL = 'owner@poii.invalid';
 export const AUTH_COOKIE_PREFIX = 'poii';
 /**
  * The only header Better Auth reads the client address from (rate limiting, session metadata). The mount
- * middleware always overwrites it: the socket address, or the trusted proxy's X-Forwarded-For entry.
+ * middleware always overwrites it: the socket address, or the trusted proxy's X-Forwarded-For entry, or (with
+ * POII_CLIENT_IP_HEADER, for a request from a Cloudflare address only) CF-Connecting-IP. See clientAddress.
  */
 export const CLIENT_IP_HEADER = 'x-poii-client-ip';
 /** Better Auth endpoints reachable over HTTP. Everything else it ships answers 404; sign-up answers 403. */
@@ -225,10 +226,10 @@ export class BetterAuthIdentity implements IdentityPort {
    */
   httpHandlers(): NodeMiddleware[] {
     const handler = toNodeHandler(this.auth);
-    const trustProxy = this.settings.auth.trustProxy;
+    const { trustProxy, clientIpHeader } = this.settings.auth;
     return [
       (req, _res, next) => {
-        const address = clientAddress(req.headers, req.socket.remoteAddress, trustProxy);
+        const address = clientAddress(req.headers, req.socket.remoteAddress, trustProxy, clientIpHeader);
         delete req.headers[CLIENT_IP_HEADER];
         if (address) req.headers[CLIENT_IP_HEADER] = address;
         this.ensureReady().then(() => next(), next);
