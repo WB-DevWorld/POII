@@ -18,7 +18,7 @@ import { apiJson, toProblem, type Problem } from '@/lib/api';
 import { API_LONG_TIMEOUT_MS } from '@/lib/timeouts';
 import { isoFromInput, parseConflictLines, type TimeConflictValue } from '@/lib/format';
 import { guessMediaType, looksBinary } from '@/lib/upload';
-import { filterParam } from '@/lib/reading';
+import { readingReturn } from '@/lib/reading';
 import { SAMPLE_CONVERSATION, SAMPLE_DECISION, SAMPLE_TITLE, sampleSpan } from '@/lib/sample';
 
 class InputProblem extends Error {
@@ -247,27 +247,7 @@ export async function deleteSourceAction(_state: ActionState, fd: FormData): Pro
 }
 
 // ----- records ----------------------------------------------------------------------------------
-
-/**
- * ADR-0015 §3: an action taken in the reading view goes back there, to the same mark, with its notice. The form
- * names the source (`readSource`) and optionally the revision and the mark; only ids are accepted, so the
- * redirect can only ever lead to a reading page. Null when the form did not come from the reading view.
- */
-function readingReturn(fd: FormData, notice: string, mark?: string | null): string | null {
-  const source = trimmed(fd, 'readSource');
-  if (!source || !UUID.test(source)) return null;
-  const query = new URLSearchParams();
-  const revision = trimmed(fd, 'readRevision');
-  if (revision && UUID.test(revision)) query.set('revision', revision);
-  const target = mark ?? trimmed(fd, 'readMark');
-  if (target && UUID.test(target)) query.set('mark', target);
-  const review = trimmed(fd, 'readReview'); // ADR-0015 §4: back into the import review queue
-  if (review && UUID.test(review)) query.set('review', review);
-  const show = filterParam(trimmed(fd, 'readShow')); // the marks filter in use (?show=), only a known one
-  if (show) query.set('show', show);
-  query.set('notice', notice);
-  return `/sources/${source}/read?${query.toString()}${target && UUID.test(target) ? `#mark-${target}` : ''}`;
-}
+// An action taken in the reading view goes back there with readingReturn (lib/reading.ts).
 
 function evidenceFrom(fd: FormData): EvidenceInput[] {
   const evidence: EvidenceInput[] = [];

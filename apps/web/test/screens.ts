@@ -1,7 +1,7 @@
 // Shared helpers for the screen checks (ADR-0015 §7 and its Targets table: accessibility and screen sizes):
 // - SCREEN_PAGES: every page the browser suite can reach. A new screen adds itself here in one line, and from then on
 //   a11y.spec.ts runs axe on it and screens.spec.ts lays it out at every size.
-// - SCREEN_SIZES: 320, 390, 768, 1024, 1440 and 2560 px wide, in portrait and landscape, and 200% zoom.
+// - SCREEN_SIZES: 320, 390, 768, 1024, 1440 and 2560 px wide, in portrait and landscape, 200% zoom, and 1920 px.
 // - expectNoSeriousAxeFindings / expectSoundLayout: the assertions. No pixel baselines, so fonts that render
 //   differently on Linux CI never fail a run.
 // - screenSeed(): a small fictional workspace made through the API once per spec file, so pages that need an id
@@ -48,7 +48,9 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'A source', path: s => `/sources/${s.sourceId}` },
   { name: 'A source with links, finding another', path: s => `/sources/${s.linkedSourceId}?linkq=${s.word}` },
   { name: 'Linking two sources', path: s => `/sources/${s.linkedSourceId}?linkTo=${s.sourceId}` },
+  // From 1920 px, the topic pane under the folder pane, or alone. The "Label this passage" card: reader-labels.spec.ts.
   { name: 'Reading a source', path: s => `/sources/${s.sourceId}/read` },
+  { name: 'Reading a source in no folder, with labels', path: s => `/sources/${s.linkedSourceId}/read` },
   { name: 'Draft records with AI', path: s => `/sources/${s.sourceId}/ai` },
   { name: 'Waiting for review', path: '/records?reviewState=candidate' },
   { name: 'All records', path: '/records' },
@@ -91,7 +93,8 @@ export async function openScreen(page: Page, path: string, what = path) {
 export type ScreenSize = { name: string; width: number; height: number; deviceScaleFactor?: number; touch?: boolean };
 
 /**
- * The widths of the Targets table, each in both orientations, and 200% zoom. Zooming a 1280×720 or 1920×1080
+ * The widths of the Targets table, each in both orientations, 200% zoom, and 1920×1080, the narrowest window that
+ * lays the reading view out in three columns (its folder and topic panes from 120em). Zooming a 1280×720 or 1920×1080
  * window to 200% gives a 640×360 or 960×540 CSS-pixel viewport at twice the pixel density: the same layout as real
  * browser zoom, which Playwright cannot set directly. (320 px wide is also 1280 px at 400%, WCAG 1.4.10.)
  */
@@ -106,6 +109,7 @@ export const SCREEN_SIZES: ScreenSize[] = [
   { name: '1366×1024 large tablet landscape', width: 1366, height: 1024, touch: true },
   { name: '1440×900 laptop', width: 1440, height: 900 },
   { name: '900×1440 laptop portrait', width: 900, height: 1440 },
+  { name: '1920×1080 desktop', width: 1920, height: 1080 },
   { name: '2560×1440 wide screen', width: 2560, height: 1440 },
   { name: '1440×2560 wide screen portrait', width: 1440, height: 2560 },
   { name: '1280×720 at 200% zoom', width: 640, height: 360, deviceScaleFactor: 2 },
@@ -199,6 +203,19 @@ async function makeSeed(): Promise<ScreenSeed> {
     await post('/v1/assignments', { labelId: topic.id, target: { sourceId: source.id } });
     const passage = quote(decisionText)[0]!;
     await post('/v1/assignments', { labelId: narrower.id, target: { ...passage, revisionId: currentRevision.id } });
+    // The summary is in no folder: its reading view shows the topic pane alone in the side column on a wide screen,
+    // with the topic on the summary and a mention with a long name on one of its passages.
+    await post('/v1/assignments', { labelId: topic.id, target: { sourceId: summary.id } });
+    const summaryNote = 'The summary adds a note on the driver rota for the depot team';
+    const summaryText = (await (await api.get(`/v1/sources/${summary.id}`)).json()) as { currentRevision: { id: string; contentText: string } };
+    const noteAt = summaryText.currentRevision.contentText.indexOf(summaryNote);
+    const mention = await post('/v1/labels', {
+      kind: 'mention', mentionType: 'organisation', name: `Harbour depot planning and rota office, north quay ${runId}`,
+    });
+    await post('/v1/assignments', {
+      labelId: mention.id,
+      target: { sourceId: summary.id, revisionId: summaryText.currentRevision.id, startChar: noteAt, endChar: noteAt + summaryNote.length },
+    });
     const tag = await post('/v1/labels', { kind: 'tag', name: `planning-${runId}` });
     const ruleResponse = await api.post('/v1/rules', {
       data: { name: `Delivery planning gets a tag (${runId})`, condition: { titleContains: sourceTitle }, action: { folderId: folder.id, labelId: tag.id } },

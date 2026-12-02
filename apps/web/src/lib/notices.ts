@@ -45,6 +45,10 @@ const notices: Record<string, string> = {
   'label-unarchived': 'Unarchived. It can be used again.',
   'label-added': 'Label added. The source itself did not change.',
   'tag-created-added': 'New tag created and added. The source itself did not change.',
+  'passage-labelled': 'Label added to the passage. The source itself did not change.',
+  'tag-created-passage-labelled': 'New tag created and added to the passage. The source itself did not change.',
+  'passage-label-suggested':
+    'Label suggested for the passage. A person with authority confirms or rejects it. The source itself did not change.',
   'label-removed': 'Label taken off. The source itself did not change.',
   'suggestion-confirmed': 'Confirmed. The label is on it now.',
   'suggestion-rejected': 'Rejected. The same suggestion will not come back.',

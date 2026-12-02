@@ -49,6 +49,11 @@
   outline-offset: var(--focus-offset);
 }
 
+/* "Label" is not a kind of record: a dashed edge sets it a little apart from the kinds before it. */
+.label {
+  border-style: dashed;
+}
+
 @media (forced-colors: active) {
   .kind {
     border-color: LinkText;

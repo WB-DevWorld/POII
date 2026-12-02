@@ -128,3 +128,43 @@ export function idParam(value: string | string[] | undefined): string | undefine
   const v = Array.isArray(value) ? value[0] : value;
   return v && ID.test(v) ? v.toLowerCase() : undefined;
 }
+
+/**
+ * The mark that stands for a passage [start, end) in the text being read: one quoting exactly that passage, else the
+ * shortest one around it. Undefined when no mark covers all of it.
+ */
+export function coveringMark<M extends MarkLike>(marks: readonly M[], start: number, end: number): M | undefined {
+  const exact = marks.find(m => m.startChar === start && m.endChar === end);
+  if (exact) return exact;
+  let best: M | undefined;
+  for (const m of marks) {
+    if (m.startChar <= start && m.endChar >= end && (!best || m.endChar - m.startChar < best.endChar - best.startChar)) best = m;
+  }
+  return best;
+}
+
+/**
+ * ADR-0015 §3: an action taken in the reading view goes back there, to the same mark, with its notice. The form
+ * names the source (`readSource`) and optionally the revision, the mark, the import review batch (`readReview`) and
+ * the marks filter in use (`readShow`). Only ids and known filters are taken, so the redirect can only ever lead to
+ * a reading page. Null when the form did not come from the reading view.
+ */
+export function readingReturn(fd: Pick<FormData, 'get'>, notice: string, mark?: string | null): string | null {
+  const field = (name: string) => {
+    const value = fd.get(name);
+    return typeof value === 'string' ? value.trim() : '';
+  };
+  const source = field('readSource');
+  if (!source || !ID.test(source)) return null;
+  const query = new URLSearchParams();
+  const revision = field('readRevision');
+  if (revision && ID.test(revision)) query.set('revision', revision);
+  const target = mark ?? field('readMark');
+  if (target && ID.test(target)) query.set('mark', target);
+  const review = field('readReview'); // ADR-0015 §4: back into the import review queue
+  if (review && ID.test(review)) query.set('review', review);
+  const show = filterParam(field('readShow')); // the marks filter in use (?show=), only a known one
+  if (show) query.set('show', show);
+  query.set('notice', notice);
+  return `/sources/${source}/read?${query.toString()}${target && ID.test(target) ? `#mark-${target}` : ''}`;
+}

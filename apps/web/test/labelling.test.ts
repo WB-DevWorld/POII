@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { FolderView, ImportBatchView, LabelView, ProjectView } from '@poii/contracts';
+import type { AssignmentView, FolderView, ImportBatchView, LabelView, ProjectView } from '@poii/contracts';
 import {
   actionParts, andList, appliedItems, broaderLine, choiceValue, conditionParts, excerpt, exportProjectText, knownExportProjects, labelsHref,
-  matchLabel, narrowerIds, parseExportProjectValue, parseLabelsPlace, parseSynonyms, passageHref, returnPath, topicChoices, topicTree,
+  matchLabel, narrowerIds, parseExportProjectValue, parseLabelsPlace, parseSynonyms, passageHref, readerLabels, returnPath, topicChoices, topicTree,
 } from '../src/lib/labelling';
 
 // Topics, tags, mentions and rules (ADR-0015 §6): the pure helpers the pages, their actions and the source page's
@@ -161,4 +161,48 @@ test('the rule form knows export projects from import batches and from projects 
   assert.deepEqual(parseExportProjectValue('chatgpt:g-p-b'), { provider: 'chatgpt', id: 'g-p-b' });
   assert.equal(parseExportProjectValue('gemini:x'), null);
   assert.equal(parseExportProjectValue('chatgpt:'), null);
+});
+
+test('the topic pane: labels on the source and its passages, each once, by kind and name; suggestions counted', () => {
+  const source = uuid();
+  const shown = uuid();
+  const older = uuid();
+  const on = (l: LabelView, extra: Partial<AssignmentView> = {}): AssignmentView => ({
+    id: uuid(), label: { id: l.id, kind: l.kind, name: l.name }, target: 'source', sourceId: source, revisionId: null, startChar: null,
+    endChar: null, recordId: null, madeBy: 'person', madeByActorId: uuid(), ruleId: null, aiModel: null, state: 'confirmed', confidence: null,
+    createdAt: '2026-12-01T00:00:00.000Z', decidedAt: '2026-12-01T00:00:00.000Z', ...extra,
+  });
+  const passage = (l: LabelView, revisionId: string, startChar: number, endChar: number, extra: Partial<AssignmentView> = {}) =>
+    on(l, { target: 'passage', revisionId, startChar, endChar, ...extra });
+  const person = label('Ada', { kind: 'mention', mentionType: 'person' });
+  const pane = readerLabels(
+    [
+      on(water),
+      passage(solar, older, 5, 9),
+      passage(solar, shown, 40, 50),
+      passage(solar, shown, 10, 20),
+      on(solar),
+      on(budgetTag, { madeBy: 'rule', ruleId: uuid() }),
+      passage(person, shown, 0, 3, { state: 'suggested', madeBy: 'agent' }),
+      on(energy, { state: 'rejected' }),
+      on(panels, { target: 'record', sourceId: null, recordId: uuid() }),
+      on(budgetTopic, { state: 'suggested', madeBy: 'agent' }),
+    ],
+    shown,
+  );
+  assert.deepEqual(pane.groups.map(g => [g.kind, g.labels.map(l => l.label.name)]), [
+    ['topic', ['Solar', 'Water']],
+    ['tag', ['budget']],
+  ], 'by kind, then by name; rejected, suggested and record labels are not listed');
+  const solarEntry = pane.groups[0]!.labels[0]!;
+  assert.equal(solarEntry.onSource, true);
+  assert.deepEqual(solarEntry.passages, [
+    { revisionId: shown, startChar: 10, endChar: 20 },
+    { revisionId: shown, startChar: 40, endChar: 50 },
+    { revisionId: older, startChar: 5, endChar: 9 },
+  ], 'the version being read first, in text order');
+  assert.equal(pane.groups[1]!.labels[0]!.byRule, true);
+  assert.equal(pane.groups[0]!.labels[1]!.byRule, false);
+  assert.equal(pane.waiting, 2, 'suggestions on the source and on a passage');
+  assert.deepEqual(readerLabels([], shown), { groups: [], waiting: 0 });
 });

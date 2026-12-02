@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ReadingBlock } from '@poii/contracts';
 import {
-  BLOCKS_PER_PAGE, blockHasMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, pageCount, pageOf, pageParam, piecesOf, primaryMark,
-  shownText,
+  BLOCKS_PER_PAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, pageCount, pageOf, pageParam, piecesOf,
+  primaryMark, readingReturn, shownText,
 } from '../src/lib/reading';
 
 const mark = (evidenceId: string, startChar: number, endChar: number) => ({ evidenceId, startChar, endChar });
@@ -106,4 +106,42 @@ test('the mark filters: a kind, or waiting for review; anything else shows every
   assert.equal(matchesFilter(m('fact', 'candidate'), 'waiting'), true);
   assert.equal(matchesFilter(m('decision', 'confirmed'), 'waiting'), false);
   assert.equal(matchesFilter(m('decision', 'rejected'), 'waiting'), false);
+});
+
+test('the mark standing for a labelled passage: the one quoting exactly it, else the shortest one around it', () => {
+  const marks = [mark('wide', 0, 100), mark('narrow', 10, 40), mark('exact', 20, 30), mark('apart', 50, 60)];
+  assert.equal(coveringMark(marks, 20, 30)?.evidenceId, 'exact');
+  assert.equal(coveringMark(marks, 15, 35)?.evidenceId, 'narrow');
+  assert.equal(coveringMark(marks, 35, 55)?.evidenceId, 'wide');
+  assert.equal(coveringMark(marks.slice(1), 35, 55), undefined, 'no mark covers all of it');
+  assert.equal(coveringMark([], 0, 1), undefined);
+});
+
+test('an action in the reading view goes back to the reading view only, keeping the version, the queue and the filter', () => {
+  const source = '0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b';
+  const revision = '1b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b';
+  const review = '2b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b';
+  const evidence = '3b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b';
+  const form = (fields: Record<string, string>) => {
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(fields)) fd.set(k, v);
+    return fd;
+  };
+  assert.equal(readingReturn(form({ readSource: source }), 'passage-labelled'), `/sources/${source}/read?notice=passage-labelled`);
+  assert.equal(
+    readingReturn(form({ readSource: source, readRevision: revision, readReview: review, readShow: 'fact' }), 'passage-labelled'),
+    `/sources/${source}/read?revision=${revision}&review=${review}&show=fact&notice=passage-labelled`,
+  );
+  assert.equal(
+    readingReturn(form({ readSource: source, readMark: evidence }), 'confirmed'),
+    `/sources/${source}/read?mark=${evidence}&notice=confirmed#mark-${evidence}`,
+  );
+  assert.equal(readingReturn(form({ readSource: source }), 'marked', evidence), `/sources/${source}/read?mark=${evidence}&notice=marked#mark-${evidence}`);
+  // Anything that is not an id or a known filter is dropped; without a source there is no way back.
+  assert.equal(
+    readingReturn(form({ readSource: source, readRevision: '../x', readReview: 'https://elsewhere.example', readShow: 'everything' }), 'x'),
+    `/sources/${source}/read?notice=x`,
+  );
+  assert.equal(readingReturn(form({ readSource: '../../admin' }), 'x'), null);
+  assert.equal(readingReturn(form({}), 'x'), null);
 });

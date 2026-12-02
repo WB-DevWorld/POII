@@ -8,7 +8,9 @@ import styles from './SelectToMark.module.css';
 // ADR-0015 §3, "marking from text": select any passage in the reading view and choose what it is. Every piece of
 // shown text carries its offset in the raw revision text (`data-o`), so a selection maps back to exact
 // [start, end) offsets; labels and line breaks in between are skipped. The bar sits at the bottom of the screen,
-// away from the phone's own selection menu. Choosing a kind opens the form to save the suggestion.
+// away from the phone's own selection menu. Choosing a kind opens the form to save the suggestion; "Label" opens the
+// form to put a topic, tag or mention on the passage (ADR-0015 §6). Both are plain links to `?select=`, which the
+// page renders on the server, so the forms themselves work without JavaScript.
 
 type Span = { start: number; end: number };
 
@@ -57,7 +59,8 @@ export function SelectToMark({ containerId, base, kinds }: { containerId: string
 
   if (!span) return null;
   const tooLong = span.end - span.start > MAX_PASSAGE;
-  const link = (kind: string) => `${base}${base.includes('?') ? '&' : '?'}select=${span.start}-${span.end}&kind=${kind}#new-mark`;
+  const select = `${base}${base.includes('?') ? '&' : '?'}select=${span.start}-${span.end}`;
+  const link = (kind: string) => `${select}&kind=${kind}#new-mark`;
   return (
     // Pressing the bar must not clear the selection, or the bar would vanish before the click lands.
     <div className={styles.bar} role="region" aria-label="Mark the selected passage" data-testid="select-to-mark" onMouseDown={e => e.preventDefault()}>
@@ -72,6 +75,10 @@ export function SelectToMark({ containerId, base, kinds }: { containerId: string
                 <span aria-hidden="true">{shapeOf(k.code)}</span> {k.label}
               </a>
             ))}
+            {/* Or give the passage a topic, tag or mention: the reading view's "Label this passage" card. */}
+            <a className={`${styles.kind} ${styles.label}`} href={`${select}&label=1#new-label`} data-action="label">
+              Label
+            </a>
           </div>
         </>
       )}

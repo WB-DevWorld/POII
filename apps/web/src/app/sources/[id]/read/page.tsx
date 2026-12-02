@@ -1,26 +1,29 @@
 import type { Metadata } from 'next';
 import {
-  recordKinds, type BrowseResponse, type CurrentDecision, type MeResponse, type ReadingBlock, type ReadingMark, type ReadingView, type RecordDetail,
-  type SourceFiling,
+  recordKinds, type AssignmentView, type BrowseResponse, type CurrentDecision, type LabelView, type MeResponse, type ReadingBlock, type ReadingMark,
+  type ReadingView, type RecordDetail, type SourceFiling,
 } from '@poii/contracts';
 import { confirmRecordAction, markPassageAction, rejectRecordAction, setStatusAction } from '@/app/actions';
+import { labelPassageAction } from '@/app/labels/actions';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { CodeTag } from '@/components/Badges';
 import { PageNotice } from '@/components/PageNotice';
 import { ReviewBar } from '@/components/ReviewBar';
 import { SelectToMark } from '@/components/SelectToMark';
 import { LinksSummary } from '@/components/SourceLinks';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { apiTry } from '@/lib/api';
+import { apiTry, query as apiQuery } from '@/lib/api';
 import { browseQuery, filesHref, readingPlace, rowBadge } from '@/lib/files';
 import { actorName, formatDay, formatTime, midSentence } from '@/lib/format';
+import { LABEL_LIMIT, choiceValue, excerpt, labelKindGroups, passageHref, plural, readerLabels, type ReaderPassage } from '@/lib/labelling';
 import {
-  anchorResultTerms, browseViewTerms, codeTitle, labelOf, lifecycleStatusTerms, markStateTerms, recordKindPlurals, recordKindTerms, shapeOf,
-  statedRoleTerms, statementModeTerms,
+  anchorResultTerms, assignmentMadeByTerms, browseViewTerms, codeTitle, labelKindTerms, labelOf, lifecycleStatusTerms, markStateTerms,
+  recordKindPlurals, recordKindTerms, shapeOf, statedRoleTerms, statementModeTerms,
 } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import {
-  BLOCKS_PER_PAGE, MAX_PASSAGE, blockHasMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, pageCount, pageOf, pageParam,
-  piecesOf, primaryMark, type MarkFilter, type Run,
+  BLOCKS_PER_PAGE, MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, pageCount, pageOf,
+  pageParam, piecesOf, primaryMark, type MarkFilter, type Run,
 } from '@/lib/reading';
 import s from './reading.module.css';
 
@@ -36,10 +39,14 @@ import s from './reading.module.css';
 // (`?show=`): the list narrows, marks of other kinds go quiet in the text, and no text is ever hidden by a filter.
 //
 // The breadcrumb names where the source is filed (Files and folders › project › folder), and from 1920 px an
-// extra pane lists what else is in that folder, as in the sketch "Large screen: five panes".
+// extra column lists what else is in that folder, as in the sketch "Large screen: five panes", and under it the
+// topics, tags and mentions on this source and on its passages (sketch 11). A passage picked with `?select=` and
+// `label=1` opens "Label this passage" instead of "Mark this passage" (ADR-0015 §6).
 
 /** How many neighbours the folder pane lists before it links to the folder itself. */
 const NEARBY = 30;
+/** How many passages the topic pane lists under one label before it leads to the label's page for the rest. */
+const PASSAGES_SHOWN = 5;
 
 export const metadata: Metadata = { title: 'Read' };
 
@@ -101,34 +108,45 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const text = view.revision.contentText;
   const base = `/sources/${encodeURIComponent(view.source.id)}/read`;
   const show = filterParam(first(sp.show));
-  /** A link within this reading view. The filter carries over unless `show` names another one (null: every mark). */
-  const href = (q: { mark?: string; page?: number; show?: MarkFilter | null }) => {
+  /**
+   * A link within this reading view. The filter carries over unless `show` names another one (null: every mark).
+   * `select` picks a passage, as selecting it does (the "Mark this passage" card).
+   */
+  const href = (q: { mark?: string; page?: number; show?: MarkFilter | null; select?: { start: number; end: number } }) => {
     const query = new URLSearchParams();
     if (!view.revision.isCurrent) query.set('revision', view.revision.id);
     if (reviewBatch) query.set('review', reviewBatch); // stay in the import review queue
     const filter = q.show === undefined ? show : q.show;
     if (filter) query.set('show', filter);
     if (q.mark) query.set('mark', q.mark);
+    if (q.select) query.set('select', `${q.select.start}-${q.select.end}`);
     if (q.page && q.page > 1) query.set('page', String(q.page));
     const qs = query.toString();
-    return `${base}${qs ? `?${qs}` : ''}${q.mark ? `#mark-${q.mark}` : ''}`;
+    return `${base}${qs ? `?${qs}` : ''}${q.mark ? `#mark-${q.mark}` : q.select ? '#new-mark' : ''}`;
   };
 
   const byId = new Map<string, ReadingMark>(view.marks.map(m => [m.evidenceId, m]));
   const newSpan = selectParam(first(sp.select), text.length);
+  /** `?select=…&label=1`: the picked passage gets a label rather than a mark. */
+  const labelling = !!newSpan && first(sp.label) === '1';
   const selected = !newSpan && markId ? byId.get(markId) : undefined;
   const replaceQuery = selected ? (first(sp.replace) ?? '').trim().slice(0, 200) : '';
   const blocks = view.layout.blocks;
   const pages = pageCount(blocks);
   const page = selected ? pageOf(blocks, selected.startChar) : newSpan ? pageOf(blocks, newSpan.start) : pageParam(first(sp.page), pages);
   const shown = blocks.slice((page - 1) * BLOCKS_PER_PAGE, page * BLOCKS_PER_PAGE);
-  const [detail, me, decisions, filing] = await Promise.all([
+  const [detail, me, decisions, filing, assignments, labelChoices] = await Promise.all([
     selected ? apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(selected.recordId)}`) : null,
     apiTry<MeResponse>('/v1/me'),
     selected && first(sp.replace) !== undefined ? apiTry<CurrentDecision[]>('/v1/decisions/current') : null,
     apiTry<SourceFiling>(`/v1/sources/${encodeURIComponent(view.source.id)}/filing`),
+    apiTry<AssignmentView[]>(`/v1/assignments${apiQuery({ sourceId: view.source.id, limit: 500 })}`),
+    labelling ? apiTry<LabelView[]>(`/v1/labels${apiQuery({ limit: LABEL_LIMIT })}`) : null,
   ]);
-  // Where it is filed, and what else is there. Neither is needed to read, so a failure only leaves them out.
+  // Where it is filed, what else is there, and its labels. None of it is needed to read, so a failure only leaves
+  // it out.
+  const topics = assignments.ok ? readerLabels(assignments.data, view.revision.id) : null;
+  const labels = labelChoices?.ok ? labelChoices.data : [];
   const place = filing.ok ? readingPlace(filing.data) : null;
   const placeHref = place ? filesHref(place.folder ? { project: place.project.id, folder: place.folder.id } : { project: place.project.id }) : null;
   const nearby = place
@@ -136,7 +154,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     : null;
   const canConfirm = me.ok && me.data.capabilities.canConfirm;
   const canPropose = me.ok && me.data.capabilities.canPropose;
-  // Fields that bring an action taken here back to this place (app/actions.ts readingReturn). Acting on a mark
+  // Fields that bring an action taken here back to this place (lib/reading.ts readingReturn). Acting on a mark
   // keeps the filter in use; saving a new mark does not, so the new mark never opens quiet under another kind.
   const back = (mark?: string) => (
     <>
@@ -161,6 +179,24 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   /** The marks the filter keeps: the rail lists only these, and the others go quiet in the text. */
   const kept = (m: ReadingMark) => !show || matchesFilter(m, show);
   const listed = view.marks.filter(kept);
+
+  /**
+   * Where a labelled passage is, from the topic pane: the mark on it when there is one; else the passage picked, as
+   * the label's own page links it; a passage too long to pick opens the page it starts on. A passage in another
+   * version opens that version.
+   */
+  const passageLink = (p: ReaderPassage): { href: string; text: string } => {
+    if (p.revisionId !== view.revision.id) {
+      return { href: passageHref(view.source.id, p.revisionId, p.startChar, p.endChar), text: 'On a passage in another version' };
+    }
+    const quoted = `On a passage: “${excerpt(text, p.startChar, p.endChar, 80)}”`;
+    const mark = coveringMark(view.marks, p.startChar, p.endChar);
+    if (mark) return { href: href({ mark: mark.evidenceId }), text: quoted };
+    if (selectParam(`${p.startChar}-${p.endChar}`, text.length)) return { href: href({ select: { start: p.startChar, end: p.endChar } }), text: quoted };
+    return { href: href({ page: pageOf(blocks, p.startChar) }), text: quoted };
+  };
+  const showTopics = !!topics && (topics.groups.length > 0 || topics.waiting > 0);
+  const showPlace = !!place && !!nearby?.ok && nearby.data.items.length > 0;
 
   // Folding (conversations only): a message is folded when nothing in it is marked and it does not hold the open
   // mark or the passage being marked, so whatever the address points at is always in view.
@@ -288,7 +324,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   return (
     <div className={s.reader} data-testid="reader">
       {reviewBatch ? <ReviewBar batchId={reviewBatch} sourceId={view.source.id} /> : null}
-      <header className={s.head}>
+      <header className={s.head} id="reader-head">
         <nav className={s.crumbs} aria-label="Where this source is" data-testid="reader-crumbs">
           {place ? (
             <>
@@ -362,7 +398,9 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           </p>
         ) : null}
         {canPropose ? (
-          <p className={s.tip}>Select any words in the text to mark them as a decision, requirement, fact or open question.</p>
+          <p className={s.tip}>
+            Select any words in the text to mark them as a decision, requirement, fact or open question, or to give them a label.
+          </p>
         ) : null}
         <PageNotice notice={sp.notice} />
         {view.revision.isCurrent ? null : (
@@ -373,28 +411,92 @@ export default async function ReadPage({ params, searchParams }: { params: Param
       </header>
 
       <div className={s.layout}>
-        {place && nearby?.ok && nearby.data.items.length ? (
-          // Only on very wide screens (reading.module.css); the breadcrumb leads to the same folder everywhere else.
-          <nav className={s.place} aria-labelledby="reader-place-title" data-testid="reader-place">
-            <h2 id="reader-place-title" className={s.placeTitle}>{place.folder?.name ?? place.project.name}</h2>
-            <ol className={s.placeList}>
-              {nearby.data.items.map(({ source }) => (
-                <li key={source.id}>
-                  <a href={`/sources/${encodeURIComponent(source.id)}/read`} aria-current={source.id === view.source.id ? 'page' : undefined}>
-                    <span className={s.placeItem}>{source.title}</span>
-                    <span className={s.placeMeta} data-tone={rowBadge(source).tone}>
-                      {formatDay(source.createdAt)} · {rowBadge(source).text}
-                    </span>
+        {showPlace || showTopics ? (
+          // Only on very wide screens (reading.module.css): one sticky column beside the text. Everywhere else the
+          // breadcrumb leads to the same folder, and the source's page lists its labels.
+          <div className={s.side} data-testid="reader-side">
+            {showPlace && place && nearby?.ok ? (
+              <nav className={s.place} aria-labelledby="reader-place-title" data-testid="reader-place">
+                <h2 id="reader-place-title" className={s.placeTitle}>{place.folder?.name ?? place.project.name}</h2>
+                <ol className={s.placeList}>
+                  {nearby.data.items.map(({ source }) => (
+                    <li key={source.id}>
+                      <a href={`/sources/${encodeURIComponent(source.id)}/read`} aria-current={source.id === view.source.id ? 'page' : undefined}>
+                        <span className={s.placeItem}>{source.title}</span>
+                        <span className={s.placeMeta} data-tone={rowBadge(source).tone}>
+                          {formatDay(source.createdAt)} · {rowBadge(source).text}
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                </ol>
+                {nearby.data.total > nearby.data.items.length ? (
+                  <a className={s.placeMore} href={placeHref ?? '/files'}>All {nearby.data.total} in {place.folder?.name ?? place.project.name}</a>
+                ) : (
+                  <a className={s.placeMore} href={placeHref ?? '/files'}>Open in Files and folders</a>
+                )}
+              </nav>
+            ) : null}
+            {showTopics && topics ? (
+              <section className={s.topics} aria-labelledby="reader-topics-title" data-testid="reader-topics">
+                <h2 id="reader-topics-title" className={s.placeTitle}>Topics and tags</h2>
+                {topics.groups.length ? (
+                  topics.groups.map(group => (
+                    <div key={group.kind} className={s.topicGroup} data-testid="reader-topic-group" data-label-kind={group.kind}>
+                      <h3 className={s.topicKind} data-code={group.kind} title={codeTitle(labelKindTerms, group.kind)}>
+                        {labelKindGroups.find(g => g.kind === group.kind)?.heading} · {group.labels.length}
+                      </h3>
+                      <ul className={s.topicList}>
+                        {group.labels.map(entry => (
+                          <li key={entry.label.id} className={s.topic} data-testid="reader-topic" data-label={entry.label.id}>
+                            <a className={s.topicName} href={`/labels/${entry.label.id}`}>
+                              {entry.label.name}
+                            </a>
+                            {entry.onSource ? (
+                              <span className={s.topicWhere} data-testid="reader-topic-source">
+                                On this source
+                                {entry.byRule ? (
+                                  <>
+                                    {' '}
+                                    <CodeTag terms={assignmentMadeByTerms} code="rule" testId="by-rule" />
+                                  </>
+                                ) : null}
+                              </span>
+                            ) : null}
+                            {entry.passages.slice(0, PASSAGES_SHOWN).map(p => {
+                              const link = passageLink(p);
+                              return (
+                                <a
+                                  key={`${p.revisionId}:${p.startChar}:${p.endChar}`}
+                                  className={s.topicPassage}
+                                  href={link.href}
+                                  data-testid="reader-topic-passage"
+                                >
+                                  {link.text}
+                                </a>
+                              );
+                            })}
+                            {entry.passages.length > PASSAGES_SHOWN ? (
+                              <a className={s.topicPassage} href={`/labels/${entry.label.id}`}>
+                                {plural(entry.passages.length - PASSAGES_SHOWN, 'more passage', 'more passages')}
+                              </a>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))
+                ) : (
+                  <p className={s.topicWhere}>No label is on it yet.</p>
+                )}
+                {topics.waiting ? (
+                  <a className={s.placeMore} href={`/sources/${encodeURIComponent(view.source.id)}#labels`} data-testid="reader-topics-waiting">
+                    {plural(topics.waiting, 'suggestion', 'suggestions')} waiting
                   </a>
-                </li>
-              ))}
-            </ol>
-            {nearby.data.total > nearby.data.items.length ? (
-              <a className={s.placeMore} href={placeHref ?? '/files'}>All {nearby.data.total} in {place.folder?.name ?? place.project.name}</a>
-            ) : (
-              <a className={s.placeMore} href={placeHref ?? '/files'}>Open in Files and folders</a>
-            )}
-          </nav>
+                ) : null}
+              </section>
+            ) : null}
+          </div>
         ) : null}
         <article className={s.text} id="reading-text" aria-label="Source text" data-testid="reading-text" data-kind={view.layout.kind}>
           {shown.length ? foldRuns(shown, foldable).map(renderRun) : <p className="hint">This version has no text to show.</p>}
@@ -410,7 +512,58 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         </article>
 
         <aside className={s.rail} aria-label="Marked passages">
-          {newSpan ? (
+          {newSpan && labelling ? (
+            <section className={s.card} id="new-label" data-testid="new-label" aria-labelledby="new-label-title">
+              <h2 id="new-label-title" className={s.cardTitle}>Label this passage</h2>
+              <blockquote className={s.quote}>{text.slice(newSpan.start, newSpan.end)}</blockquote>
+              {canPropose ? (
+                <ActionForm action={labelPassageAction} aria-label="Label this passage" className={s.labelForm} testId="new-label-form">
+                  <input type="hidden" name="sourceId" value={view.source.id} />
+                  <input type="hidden" name="revisionId" value={view.revision.id} />
+                  <input type="hidden" name="startChar" value={newSpan.start} />
+                  <input type="hidden" name="endChar" value={newSpan.end} />
+                  {back()}
+                  {/* A label does not touch the marks, so the filter in use stays. */}
+                  {show ? <input type="hidden" name="readShow" value={show} /> : null}
+                  <label htmlFor="new-label-input">Topic, tag or mention</label>
+                  <input
+                    id="new-label-input"
+                    name="label"
+                    list="new-label-choices"
+                    maxLength={200}
+                    autoComplete="off"
+                    required
+                    aria-describedby="new-label-hint"
+                  />
+                  <datalist id="new-label-choices">
+                    {labels.map(l => (
+                      <option
+                        key={l.id}
+                        value={choiceValue(l, labels)}
+                        label={`${labelOf(labelKindTerms, l.kind)}${l.synonyms.length ? ` · also ${l.synonyms.join(', ')}` : ''}`}
+                      />
+                    ))}
+                  </datalist>
+                  <p id="new-label-hint" className="hint">
+                    Choose a label from the list, by its name or a synonym, or type a new name and make it a tag.
+                    {canConfirm ? '' : ' It is saved as a suggestion until a person with authority confirms it.'}
+                  </p>
+                  <div className={s.labelButtons}>
+                    <SubmitButton name="mode" value="existing">Add label</SubmitButton>
+                    <SubmitButton className="secondary" name="mode" value="tag">Create as a new tag</SubmitButton>
+                  </div>
+                </ActionForm>
+              ) : (
+                <p className="hint">Your access can read but not add labels.</p>
+              )}
+              <p className={s.cardNav}>
+                <a href={href({ page })}>Cancel</a>
+                <a href="/labels">All topics and tags</a>
+              </p>
+            </section>
+          ) : null}
+
+          {newSpan && !labelling ? (
             <section className={s.card} id="new-mark" data-testid="new-mark" aria-labelledby="new-mark-title">
               <h2 id="new-mark-title" className={s.cardTitle}>Mark this passage</h2>
               <blockquote className={s.quote}>{text.slice(newSpan.start, newSpan.end)}</blockquote>
