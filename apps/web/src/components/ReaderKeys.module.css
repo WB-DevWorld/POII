@@ -1,0 +1,46 @@
+/* The list of the reading view's keys, opened with "?". A modal dialog: the browser keeps focus inside it and Escape
+   closes it. */
+.dialog {
+  width: min(26rem, calc(100vw - 2rem));
+  padding: 1.25rem 1.375rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-sheet);
+  font-family: var(--font-sans);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+
+.title {
+  margin: 0 0 0.75rem;
+  font-size: var(--text-lg);
+}
+
+.shortcutList {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+  align-items: center;
+  margin: 0 0 1rem;
+}
+
+.shortcutList dd {
+  margin: 0;
+}
+
+.shortcutList kbd {
+  display: inline-block;
+  min-width: 1.75rem;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  text-align: center;
+}

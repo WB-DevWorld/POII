@@ -195,6 +195,78 @@
   }
 }
 
+/* The current-picture pane (sketch 11): a fourth column after the marks, from 1920 px only. Smaller screens reach
+   the picture from the menu. */
+.picture {
+  display: none;
+}
+
+@media (min-width: 120em) {
+  .layout:has(> .picture) {
+    grid-template-columns: minmax(0, var(--read-measure)) minmax(16rem, 1fr) minmax(15rem, 18rem);
+  }
+  .layout:has(> .side):has(> .picture) {
+    grid-template-columns: minmax(14rem, 18rem) minmax(0, var(--read-measure)) minmax(16rem, 1fr) minmax(15rem, 18rem);
+  }
+  .picture {
+    display: block;
+    min-width: 0;
+    position: sticky;
+    top: 1rem;
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    padding: 1rem;
+    font-family: var(--font-sans);
+  }
+}
+
+.pictureHead {
+  margin: 0.75rem 0 0.25rem;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pictureList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+}
+
+/* Each item a whole-row link, so its shape stays with its first words and the row is easy to hit. */
+.pictureList li {
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.pictureList a {
+  display: block;
+  padding: 0.6rem 0;
+}
+
+/* "Confirmed", "Created"…: a small line over the record it names. */
+.pictureKind {
+  display: block;
+  padding-top: 0.4rem;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.pictureKind + a {
+  padding-top: 0.1rem;
+}
+
+.pictureKind[data-code='reject'] {
+  color: var(--danger);
+}
+
 .placeTitle {
   margin: 0 0 0.5rem;
   font-size: var(--text-md);
@@ -723,6 +795,79 @@
   overflow-wrap: anywhere;
 }
 
+/* "In this document" and "How marking works" (sketch 3): small boxes at the end of the rail. */
+.outline,
+.howTo {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 0.875rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.boxTitle {
+  margin: 0 0 0.35rem;
+  font-size: var(--text-md);
+}
+
+.howTo p {
+  margin: 0;
+  color: var(--fg-2);
+  font-size: var(--text-sm);
+}
+
+.outlineList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.outlineList li[data-depth='1'] {
+  padding-left: 0.875rem;
+}
+
+.outlineList li[data-depth='2'] {
+  padding-left: 1.75rem;
+}
+
+.outlineList a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.outlineList a:hover .outlineName {
+  text-decoration: underline;
+}
+
+.outlineName {
+  overflow-wrap: anywhere;
+}
+
+.outlineCount {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  white-space: pre;
+}
+
+/* "Keys: J and K move between marks…" (sketch 11), drawn by the browser once the keys work. */
+.shortcutHint {
+  margin: 0 0 1rem;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.shortcutHint kbd {
+  padding: 0 0.3em;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.25rem;
+  background: var(--surface);
+  font-family: var(--font-mono);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .card {
     animation: rise 120ms ease-out;
@@ -798,8 +943,17 @@
   gap: 0.5rem;
   align-items: flex-start;
   min-height: 2.75rem;
+  margin: 0;
   padding: 0.25rem 0;
+  font-weight: 400;
   overflow-wrap: anywhere;
+}
+
+/* The radio keeps its own size (inputs are full width by default), so the words get the row. */
+.choice input {
+  flex: none;
+  width: auto;
+  margin-top: 0.3rem;
 }
 
 .stage {

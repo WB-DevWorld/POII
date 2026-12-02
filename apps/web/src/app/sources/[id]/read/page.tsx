@@ -1,31 +1,32 @@
 import type { Metadata } from 'next';
 import { Fragment } from 'react';
 import {
-  recordKinds, type AssignmentView, type BrowseResponse, type CurrentDecision, type LabelView, type MeResponse, type ReadingBlock, type ReadingMark,
-  type ReadingView, type RecordDetail, type SourceFiling,
+  recordKinds, type AssignmentView, type BrowseResponse, type ChangeView, type CurrentDecision, type LabelView, type MeResponse, type ReadingBlock,
+  type ReadingMark, type ReadingView, type RecordDetail, type RecordSummary, type SearchResponse, type SourceFiling,
 } from '@poii/contracts';
-import { confirmRecordAction, markPassageAction, rejectRecordAction, setStatusAction } from '@/app/actions';
+import { addEvidenceAction, confirmRecordAction, markPassageAction, rejectRecordAction, setStatusAction } from '@/app/actions';
 import { labelPassageAction } from '@/app/labels/actions';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { CodeTag } from '@/components/Badges';
 import { PageNotice } from '@/components/PageNotice';
+import { ReaderKeys, ReaderKeysHint } from '@/components/ReaderKeys';
 import { ReviewBar } from '@/components/ReviewBar';
 import { SelectToMark } from '@/components/SelectToMark';
 import { LinksSummary } from '@/components/SourceLinks';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry, query as apiQuery } from '@/lib/api';
 import { browseQuery, filesHref, readingPlace, rowBadge } from '@/lib/files';
-import { actorName, formatDay, formatTime, midSentence } from '@/lib/format';
+import { actorName, formatDay, formatTime, latestPerRecord, midSentence } from '@/lib/format';
 import { LABEL_LIMIT, choiceValue, excerpt, labelKindGroups, passageHref, plural, readerLabels, type ReaderPassage } from '@/lib/labelling';
 import {
-  anchorResultTerms, assignmentMadeByTerms, browseViewTerms, codeTitle, labelKindTerms, labelOf, lifecycleStatusTerms, markStateTerms,
+  anchorResultTerms, assignmentMadeByTerms, browseViewTerms, changeKindTerms, codeTitle, labelKindTerms, labelOf, lifecycleStatusTerms, markStateTerms,
   recordKindPlurals, recordKindTerms, shapeOf, statedRoleTerms, statementModeTerms,
 } from '@/lib/labels';
 import { markdownSpans, styledRuns } from '@/lib/markdown';
 import { first, type SearchParams } from '@/lib/notices';
 import {
-  BLOCKS_PER_PAGE, MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, pageCount, pageOf,
-  pageParam, piecesOf, primaryMark, type MarkFilter, type Run,
+  BLOCKS_PER_PAGE, MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, outlineOf, pageCount,
+  pageOf, pageParam, piecesOf, primaryMark, type MarkFilter, type Run,
 } from '@/lib/reading';
 import s from './reading.module.css';
 
@@ -43,12 +44,18 @@ import s from './reading.module.css';
 // The breadcrumb names where the source is filed (Files and folders › project › folder), and from 1920 px an
 // extra column lists what else is in that folder, as in the sketch "Large screen: five panes", and under it the
 // topics, tags and mentions on this source and on its passages (sketch 11). A passage picked with `?select=` and
-// `label=1` opens "Label this passage" instead of "Mark this passage" (ADR-0015 §6).
+// `label=1` opens "Label this passage" instead of "Mark this passage" (ADR-0015 §6); with `cite=1`, "Add as evidence
+// to an existing record" (sketch 3). A document with headings lists its parts ("In this document"), and from 1920 px a
+// fourth column shows the current picture (sketch 11). The keys J and K, [ and ], Escape and ? follow links the page
+// already shows (components/ReaderKeys.tsx).
 
 /** How many neighbours the folder pane lists before it links to the folder itself. */
 const NEARBY = 30;
 /** How many passages the topic pane lists under one label before it leads to the label's page for the rest. */
 const PASSAGES_SHOWN = 5;
+/** How many items the current-picture pane lists under each heading before it leads to the picture. */
+const PICTURE_SHOWN = 3;
+const WEEK = 7 * 24 * 60 * 60 * 1000;
 
 export const metadata: Metadata = { title: 'Read' };
 
@@ -131,20 +138,37 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const newSpan = selectParam(first(sp.select), text.length);
   /** `?select=…&label=1`: the picked passage gets a label rather than a mark. */
   const labelling = !!newSpan && first(sp.label) === '1';
+  /** `?select=…&cite=1`: the picked passage is added as evidence to a record that already exists (sketch 3). */
+  const citing = !!newSpan && !labelling && first(sp.cite) === '1';
+  const findQuery = citing ? (first(sp.find) ?? '').trim().slice(0, 200) : '';
   const selected = !newSpan && markId ? byId.get(markId) : undefined;
   const replaceQuery = selected ? (first(sp.replace) ?? '').trim().slice(0, 200) : '';
   const blocks = view.layout.blocks;
   const pages = pageCount(blocks);
   const page = selected ? pageOf(blocks, selected.startChar) : newSpan ? pageOf(blocks, newSpan.start) : pageParam(first(sp.page), pages);
   const shown = blocks.slice((page - 1) * BLOCKS_PER_PAGE, page * BLOCKS_PER_PAGE);
-  const [detail, me, decisions, filing, assignments, labelChoices] = await Promise.all([
+  const weekAgo = new Date(Date.now() - WEEK).toISOString();
+  const [detail, me, current, filing, assignments, labelChoices, found, questions, changes] = await Promise.all([
     selected ? apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(selected.recordId)}`) : null,
     apiTry<MeResponse>('/v1/me'),
-    selected && first(sp.replace) !== undefined ? apiTry<CurrentDecision[]>('/v1/decisions/current') : null,
+    // For the current-picture pane (sketch 11), and for "Confirm as replacing an earlier decision".
+    apiTry<CurrentDecision[]>('/v1/decisions/current'),
     apiTry<SourceFiling>(`/v1/sources/${encodeURIComponent(view.source.id)}/filing`),
     apiTry<AssignmentView[]>(`/v1/assignments${apiQuery({ sourceId: view.source.id, limit: 500 })}`),
     labelling ? apiTry<LabelView[]>(`/v1/labels${apiQuery({ limit: LABEL_LIMIT })}`) : null,
+    findQuery ? apiTry<SearchResponse>(`/v1/search${apiQuery({ q: findQuery, limit: 30 })}`) : null,
+    apiTry<RecordSummary[]>(`/v1/records${apiQuery({ kind: 'question', limit: 50 })}`),
+    apiTry<ChangeView[]>(`/v1/changes${apiQuery({ since: weekAgo, limit: 30 })}`),
   ]);
+  const decisions = selected && first(sp.replace) !== undefined ? current : null;
+  // The current picture, beside the marks from 1920 px (sketch 11): what is decided now, what is still open, and what
+  // changed this week, a few of each, leading to the whole picture. None of it is needed to read.
+  const picture = {
+    decided: current.ok ? current.data : [],
+    open: questions.ok ? questions.data.filter(q => q.reviewState !== 'rejected' && markStateOf(q) !== 'replaced') : [],
+    changed: changes.ok ? latestPerRecord(changes.data) : [],
+  };
+  const showPicture = picture.decided.length + picture.open.length + picture.changed.length > 0;
   // Where it is filed, what else is there, and its labels. None of it is needed to read, so a failure only leaves
   // it out.
   const topics = assignments.ok ? readerLabels(assignments.data, view.revision.id) : null;
@@ -156,6 +180,23 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     : null;
   const canConfirm = me.ok && me.data.capabilities.canConfirm;
   const canPropose = me.ok && me.data.capabilities.canPropose;
+  // The records the picked passage can be added to: those found by words, else those already marked in this source.
+  // A confirmed record takes more evidence only from a person who may confirm; a rejected one is left out.
+  const citable = (reviewState: string | null) => reviewState === 'candidate' || (reviewState === 'confirmed' && canConfirm);
+  const citeChoices: Array<{ id: string; title: string; kind: string; reviewState: string }> = !citing
+    ? []
+    : findQuery
+      ? found?.ok
+        ? found.data.hits
+            .filter(h => h.type === 'record' && citable(h.reviewState))
+            .map(h => ({ id: h.id, title: h.title, kind: h.kind ?? 'decision', reviewState: h.reviewState ?? 'candidate' }))
+        : []
+      : [...new Map(view.marks.filter(m => citable(m.record.reviewState)).map(m => [m.recordId, m])).values()].map(m => ({
+          id: m.recordId,
+          title: m.record.title,
+          kind: m.record.kind,
+          reviewState: m.record.reviewState,
+        }));
   // Fields that bring an action taken here back to this place (lib/reading.ts readingReturn). Acting on a mark
   // keeps the filter in use; saving a new mark does not, so the new mark never opens quiet under another kind.
   const back = (mark?: string) => (
@@ -181,6 +222,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   /** The marks the filter keeps: the rail lists only these, and the others go quiet in the text. */
   const kept = (m: ReadingMark) => !show || matchesFilter(m, show);
   const listed = view.marks.filter(kept);
+  /** "In this document" (sketch 3): the headings of a document, each with the marks in its part. */
+  const outline = outlineOf(view.layout, text, view.marks);
 
   /**
    * Where a labelled passage is, from the topic pane: the mark on it when there is one; else the passage picked, as
@@ -285,7 +328,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   }
 
   function renderBlock(block: ReadingBlock, i: number) {
-    const key = `b${(page - 1) * BLOCKS_PER_PAGE + i}`;
+    const at = (page - 1) * BLOCKS_PER_PAGE + i;
+    const key = `b${at}`;
     switch (block.type) {
       case 'message':
         return (
@@ -299,7 +343,12 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         );
       case 'heading': {
         const Tag = `h${Math.min(6, block.level + 1)}` as 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
-        return <Tag key={key} className={s.heading}>{renderLines(block, key)}</Tag>;
+        // `part-<n>`: where "In this document" leads.
+        return (
+          <Tag key={key} id={`part-${at}`} className={s.heading}>
+            {renderLines(block, key)}
+          </Tag>
+        );
       }
       case 'note':
         return <p key={key} className={`${s.flow} ${s.note}`}>{renderLines(block, key)}</p>;
@@ -329,6 +378,24 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const position = selected ? order.indexOf(selected) : -1;
   const previous = position > 0 ? order[position - 1] : undefined;
   const next = position >= 0 && position + 1 < order.length ? order[position + 1] : undefined;
+  // The keys (sketch 11) follow the links the page shows: J and K the next and previous mark (the first and the last
+  // one when none is open), Escape the mark card's Close, [ and ] the neighbours listed in the folder pane.
+  const siblings = nearby?.ok ? nearby.data.items.map(i => i.source.id) : [];
+  const here = siblings.indexOf(view.source.id);
+  const readHref = (sourceId: string | undefined) => (sourceId ? `/sources/${encodeURIComponent(sourceId)}/read` : undefined);
+  const keyLinks = {
+    next: selected ? (next ? href({ mark: next.evidenceId }) : undefined) : listed[0] ? href({ mark: listed[0].evidenceId }) : undefined,
+    previous: selected
+      ? previous
+        ? href({ mark: previous.evidenceId })
+        : undefined
+      : listed.length
+        ? href({ mark: listed[listed.length - 1]!.evidenceId })
+        : undefined,
+    close: selected ? href({ page }) : undefined,
+    previousSource: here > 0 ? readHref(siblings[here - 1]) : undefined,
+    nextSource: here >= 0 ? readHref(siblings[here + 1]) : undefined,
+  };
   const alsoHere = selected
     ? view.marks.filter(m => m !== selected && m.startChar < selected.endChar && m.endChar > selected.startChar)
     : [];
@@ -585,7 +652,59 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             </section>
           ) : null}
 
-          {newSpan && !labelling ? (
+          {newSpan && citing ? (
+            <section className={s.card} id="new-evidence" data-testid="new-evidence" aria-labelledby="new-evidence-title">
+              <h2 id="new-evidence-title" className={s.cardTitle}>Add as evidence to an existing record</h2>
+              <blockquote className={s.quote}>{text.slice(newSpan.start, newSpan.end)}</blockquote>
+              <form method="get" action={`${base}#new-evidence`} className={s.find} role="search" aria-label="Search the records">
+                {view.revision.isCurrent ? null : <input type="hidden" name="revision" value={view.revision.id} />}
+                {reviewBatch ? <input type="hidden" name="review" value={reviewBatch} /> : null}
+                {show ? <input type="hidden" name="show" value={show} /> : null}
+                <input type="hidden" name="select" value={`${newSpan.start}-${newSpan.end}`} />
+                <input type="hidden" name="cite" value="1" />
+                <label htmlFor="new-evidence-find">Find the record</label>
+                <input id="new-evidence-find" name="find" type="search" defaultValue={findQuery} maxLength={200} placeholder="Words from its title or text" />
+                <button type="submit" className="secondary">Find</button>
+              </form>
+              {found && !found.ok ? <ProblemNotice problem={found.problem} title="The search did not work." /> : null}
+              {citeChoices.length ? (
+                <ActionForm action={addEvidenceAction} aria-label="Add the passage as evidence" testId="new-evidence-form">
+                  <input type="hidden" name="sourceId" value={view.source.id} />
+                  <input type="hidden" name="revisionId" value={view.revision.id} />
+                  <input type="hidden" name="startChar" value={newSpan.start} />
+                  <input type="hidden" name="endChar" value={newSpan.end} />
+                  {back()}
+                  <fieldset>
+                    <legend>{findQuery ? `Records found for “${findQuery}”` : 'Records marked in this source'}</legend>
+                    {citeChoices.map(r => (
+                      <label key={r.id} className={s.choice}>
+                        <input type="radio" name="recordId" value={r.id} required />{' '}
+                        <span>
+                          <span aria-hidden="true">{shapeOf(r.kind)}</span> {r.title}{' '}
+                          <span className={s.cardHint}>
+                            {labelOf(recordKindTerms, r.kind)} · {r.reviewState === 'confirmed' ? 'confirmed' : 'awaiting review'}
+                          </span>
+                        </span>
+                      </label>
+                    ))}
+                  </fieldset>
+                  <SubmitButton>Add as evidence</SubmitButton>
+                </ActionForm>
+              ) : found?.ok || !findQuery ? (
+                <p className="hint" data-testid="new-evidence-none">
+                  {findQuery
+                    ? 'No record you can add evidence to matches these words. Try other words.'
+                    : 'No record is marked in this source yet. Find one by words from its title or text.'}
+                </p>
+              ) : null}
+              <p className="hint">The record keeps the passages it already quotes, and the change is kept in its history.</p>
+              <p className={s.cardNav}>
+                <a href={href({ page })}>Cancel</a>
+              </p>
+            </section>
+          ) : null}
+
+          {newSpan && !labelling && !citing ? (
             <section className={s.card} id="new-mark" data-testid="new-mark" aria-labelledby="new-mark-title">
               <h2 id="new-mark-title" className={s.cardTitle}>Mark this passage</h2>
               <blockquote className={s.quote}>{text.slice(newSpan.start, newSpan.end)}</blockquote>
@@ -878,8 +997,84 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               </ul>
             </details>
           ) : null}
+
+          {outline.length ? (
+            <nav className={s.outline} aria-labelledby="reader-outline-title" data-testid="reader-outline">
+              <h2 id="reader-outline-title" className={s.boxTitle}>In this document</h2>
+              <ol className={s.outlineList}>
+                {outline.map(e => (
+                  <li key={e.at} data-depth={e.depth}>
+                    <a href={`${href({ page: e.page })}#part-${e.at}`}>
+                      <span className={s.outlineName}>{e.title}</span>
+                      {e.marks ? <span className={s.outlineCount}> · {plural(e.marks, 'mark', 'marks')}</span> : null}
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+          ) : null}
+
+          {canPropose ? (
+            <section className={s.howTo} aria-labelledby="reader-how-title" data-testid="reader-how">
+              <h2 id="reader-how-title" className={s.boxTitle}>How marking works</h2>
+              <p>
+                Select any words, choose what they are, and POII saves a record that quotes exactly those words. The{' '}
+                {view.layout.kind === 'conversation' ? 'conversation' : 'document'} itself never changes. Works with AI switched off.
+              </p>
+            </section>
+          ) : null}
+          <ReaderKeysHint className={s.shortcutHint} />
         </aside>
+
+        {showPicture ? (
+          <aside className={s.picture} aria-labelledby="reader-picture-title" data-testid="reader-picture">
+            <h2 id="reader-picture-title" className={s.boxTitle}>The current picture</h2>
+            {picture.decided.length ? (
+              <>
+                <h3 className={s.pictureHead}>Decided now · {picture.decided.length}</h3>
+                <ul className={s.pictureList}>
+                  {picture.decided.slice(0, PICTURE_SHOWN).map(d => (
+                    <li key={d.record.id}>
+                      <a href={`/records/${d.record.id}`}>{d.record.title}</a>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {picture.open.length ? (
+              <>
+                <h3 className={s.pictureHead}>Still open · {picture.open.length}</h3>
+                <ul className={s.pictureList}>
+                  {picture.open.slice(0, PICTURE_SHOWN).map(q => (
+                    <li key={q.id}>
+                      <a href={`/records/${q.id}`}>
+                        <span aria-hidden="true">{shapeOf('question')}</span> {q.title}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {picture.changed.length ? (
+              <>
+                <h3 className={s.pictureHead}>Changed this week</h3>
+                <ul className={s.pictureList}>
+                  {picture.changed.slice(0, PICTURE_SHOWN).map((c, i) => (
+                    <li key={`${c.record.id}-${i}`}>
+                      <span className={s.pictureKind} data-code={c.changeKind} title={codeTitle(changeKindTerms, c.changeKind)}>
+                        {labelOf(changeKindTerms, c.changeKind)}
+                      </span>
+                      <a href={`/records/${c.record.id}`}>{c.record.title}</a>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            <a className={s.placeMore} href="/picture">Open the whole picture</a>
+          </aside>
+        ) : null}
       </div>
+      <ReaderKeys links={keyLinks} />
       {canPropose ? (
         <SelectToMark
           containerId="reading-text"

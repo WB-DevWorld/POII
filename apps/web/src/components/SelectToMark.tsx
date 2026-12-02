@@ -80,6 +80,10 @@ export function SelectToMark({ containerId, base, kinds }: { containerId: string
               Label
             </a>
           </div>
+          {/* Or quote it for a record that already exists (sketch 3): the reading view's "Add as evidence" card. */}
+          <a className={styles.cite} href={`${select}&cite=1#new-evidence`} data-action="cite">
+            Add as evidence to an existing record…
+          </a>
         </>
       )}
     </div>

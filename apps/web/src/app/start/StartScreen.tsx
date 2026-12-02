@@ -6,8 +6,8 @@ import { Icon } from '@/components/Icon';
 import { greetingName } from '@/lib/greeting';
 import { PageNotice } from '@/components/PageNotice';
 import { apiTry } from '@/lib/api';
-import { actorName, countLabel, formatDay, latestPerRecord } from '@/lib/format';
-import { changeKindTerms, codeTitle, labelOf } from '@/lib/labels';
+import { actorName, countLabel, formatDay, latestPerRecord, sourceOrigin } from '@/lib/format';
+import { changeKindTerms, codeTitle, labelOf, sourceKindTerms } from '@/lib/labels';
 import { type SearchParams } from '@/lib/notices';
 import s from './start.module.css';
 
@@ -38,10 +38,16 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
   const waitingCount = waiting.ok ? waiting.data.length : null;
   const decided = decisions.ok ? decisions.data : null;
   const changed = changes.ok ? latestPerRecord(changes.data).slice(0, CHANGES) : [];
+  const canPropose = me.ok && me.data.capabilities.canPropose;
 
   return (
     <section className={s.start}>
-      <h1>Start</h1>
+      {/* On a phone the title asks instead, as the sketch "Phone start" has it. Only one of the two is ever drawn or
+          read out (display: none), so the page always has exactly one main heading. */}
+      <h1 className={s.titleWide}>Start</h1>
+      <h1 className={s.titlePhone} data-testid="start-ask">
+        Where would you like to start?
+      </h1>
       <Greeting name={me.ok ? greetingName(me.data.actor.displayName) : null} className={s.greeting} />
       <PageNotice notice={sp.notice} />
       <p className={s.lede}>What you decided, where it came from, and what is still open. Everything works with AI switched off.</p>
@@ -70,7 +76,10 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
           <p className={s.hint}>Paste a chat, upload a file, or open your ChatGPT or Claude export. The original is kept exactly as it was.</p>
           <ul className={s.links}>
             <li>
-              <a className="button" href="/sources/new">Paste or upload</a>
+              <a className="button" href="/sources/new#src-content">Paste a chat</a>
+            </li>
+            <li>
+              <a className="button secondary" href="/sources/new#src-file">Upload a file</a>
             </li>
             <li>
               <a className="button secondary" href="/imports">Open an export</a>
@@ -99,22 +108,26 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
             <h2 id="way-continue">Continue reading</h2>
             {recent.ok ? (
               <ul className={s.rows}>
-                {recent.data.map(source => (
-                  <li key={source.id}>
-                    <a href={`/sources/${source.id}/read`} className={s.row}>
-                      <span className={s.rowTitle}>{source.title}</span>
-                      <span className={s.rowMeta}>
-                        {formatDay(source.createdAt)}
-                        {source.candidateCount ? (
-                          <>
-                            {' · '}
-                            <span className={s.waitingCount}>{source.candidateCount} waiting</span>
-                          </>
-                        ) : null}
-                      </span>
-                    </a>
-                  </li>
-                ))}
+                {recent.data.map(source => {
+                  // Where it came from first ("ChatGPT · 30 Nov 2026 · 4 waiting"), as the sketch has it.
+                  const origin = sourceOrigin(source, labelOf(sourceKindTerms, source.kind));
+                  return (
+                    <li key={source.id}>
+                      <a href={`/sources/${source.id}/read`} className={s.row}>
+                        <span className={s.rowTitle}>{origin.title}</span>
+                        <span className={s.rowMeta} data-testid="start-row-meta">
+                          {origin.label} · {formatDay(source.createdAt)}
+                          {source.candidateCount ? (
+                            <>
+                              {' · '}
+                              <span className={s.waitingCount}>{source.candidateCount} waiting</span>
+                            </>
+                          ) : null}
+                        </span>
+                      </a>
+                    </li>
+                  );
+                })}
               </ul>
             ) : (
               <p className={s.hint}>The sources could not be loaded.</p>
@@ -176,6 +189,15 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
             ))}
           </ul>
         </section>
+      ) : null}
+
+      {!empty && canPropose ? (
+        // Not only for an empty workspace: the sketch keeps the sample in reach at the foot of Start.
+        <ActionForm action={createSampleAction} aria-label="Try POII on a sample conversation" className={s.newHere} testId="start-new-here">
+          <span>New here?</span>
+          <SubmitButton className="secondary">Try the two-minute sample conversation</SubmitButton>
+          <span className={s.hint}>You can’t break anything: the originals never change.</span>
+        </ActionForm>
       ) : null}
 
       <p className={s.status}>
