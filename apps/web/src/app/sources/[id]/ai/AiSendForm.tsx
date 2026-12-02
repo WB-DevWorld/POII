@@ -86,7 +86,7 @@ export function AiSendForm({ previewId, sourceId, providerLabel, startChar, endC
     <form action={formAction} onSubmit={onSubmit} aria-label="Send to AI" data-testid="ai-send-form" aria-busy={pending}>
       {problem ? (
         <>
-          <ProblemNotice problem={problem} title="Nothing was sent." />
+          <ProblemNotice problem={problem} title={problem.code === 'api_timeout' ? 'Sent; no answer yet.' : 'Nothing was sent.'} />
           {explainAiCode(problem.code) ? <p className="hint">{explainAiCode(problem.code)}</p> : null}
           {problem.code === 'cap_reached' || problem.code === 'ai_disabled' ? (
             <p data-testid="ai-manual-path">

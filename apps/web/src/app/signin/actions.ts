@@ -10,6 +10,7 @@ import { apiRaw, ApiError, toProblem } from '@/lib/api';
 import { parseSessionSetCookie, safeNextPath, SESSION_COOKIE, sessionCookieOptions } from '@/lib/session';
 import { accessLobbyMessage } from './accesslobby/flow';
 import { startFlow } from './accesslobby/start';
+import { clientAddressHeaders } from './client-address';
 
 const text = (fd: FormData, name: string): string => {
   const value = fd.get(name);
@@ -44,12 +45,14 @@ export async function signInAction(_state: ActionState, fd: FormData): Promise<A
   if (!login || !password) return { ok: false, problem: { code: 'invalid_input', message: 'Enter your login and password.' } };
   let response: Response;
   try {
-    // The browser's address as this server saw it, for the API's rate limiter (used only with POII_TRUST_PROXY=true).
-    const client = (await headers()).get('x-forwarded-for')?.split(',').map(p => p.trim()).filter(Boolean).pop();
+    // The browser's address as this server saw it, for the API's rate limiter (used only with POII_TRUST_PROXY=true;
+    // CF-Connecting-IP only with POII_CLIENT_IP_HEADER and from a Cloudflare address, see ./client-address).
+    const incoming = await headers();
+    const relay = clientAddressHeaders(name => incoming.get(name));
     response = await apiRaw('/v1/auth/sign-in/username', {
       method: 'POST',
       body: { username: login, password },
-      ...(client && client.length <= 64 ? { headers: { 'x-forwarded-for': client } } : {}),
+      ...(Object.keys(relay).length ? { headers: relay } : {}),
     });
   } catch (error) {
     return { ok: false, problem: toProblem(error) };

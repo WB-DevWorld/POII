@@ -16,6 +16,7 @@ ALIASES = {'db': 'poii-db-internal', 'api': 'poii-api-internal'}
 # The PostgreSQL image: a 17.x tag of the Docker official image from the ECR mirror, pinned by its index digest.
 DB_IMAGE = re.compile(r'^public\.ecr\.aws/docker/library/postgres:17(\.\d+)?(-[a-z]+)?@sha256:[0-9a-f]{64}$')
 STORAGE = '/data/storage'
+ORIGIN_PULL_LABEL = re.compile(r'^traefik\.http\.routers\.[A-Za-z0-9_-]+\.tls\.options$')
 APP_UID = '1000'
 
 errors = []
@@ -143,6 +144,17 @@ def main(argv):
     for name in ('db', 'storage-init', 'migrate', 'web'):
         check('POII_METRICS_TOKEN' not in (services[name].get('environment') or {}), f'{name} must not receive POII_METRICS_TOKEN')
 
+    # Cloudflare proxy (docs/runbooks/cloudflare.md): the client-address header is off by default, and the only label
+    # in source Compose is the one per routed service that attaches the origin-pull TLS option, inert by default.
+    check(str(services['api']['environment'].get('POII_CLIENT_IP_HEADER', '')) == '',
+          'POII_CLIENT_IP_HEADER stays empty by default (set it per environment once the host is behind Cloudflare)')
+    for name, service in services.items():
+        for key, value in (service.get('labels') or {}).items():
+            inert = key == 'poii.origin-pull' and value == 'off'
+            origin_pull = bool(ORIGIN_PULL_LABEL.match(key)) and value == 'poii-origin-pull@file'
+            check(name in ('api', 'web') and (inert or origin_pull),
+                  f'{name} has an unexpected label {key}; only the origin-pull TLS option label belongs in source Compose')
+
 
 if __name__ == '__main__':
     try:
@@ -154,5 +166,5 @@ if __name__ == '__main__':
             print(f'Compose check failed: {message}', file=sys.stderr)
         sys.exit(1)
     print('Compose: internal network only, no host ports, digest-pinned images (PostgreSQL too), app containers as a '
-          'normal user, memory and CPU limits on every service, unique internal names, AI off by default, metrics token '
-          'only on the API')
+          'normal user, memory and CPU limits on every service, unique internal names, AI and the Cloudflare settings off by '
+          'default, metrics token only on the API')

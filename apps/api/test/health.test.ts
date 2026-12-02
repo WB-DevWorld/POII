@@ -22,8 +22,12 @@ test('health endpoints report liveness and readiness', { skip: !process.env.TEST
   await app.listen(0, '127.0.0.1');
   try {
     const base = await app.getUrl();
-    const live = await (await fetch(`${base}/health/live`)).json();
-    assert.deepEqual(live, { status: 'ok', version: 'test-sha' });
+    const liveResponse = await fetch(`${base}/health/live`);
+    assert.equal(liveResponse.headers.get('cache-control'), 'no-store', 'public through the proxy, never cached (ADR-0015 §8)');
+    assert.deepEqual(await liveResponse.json(), { status: 'ok', version: 'test-sha' });
+    for (const path of ['/health/disk', '/health/version']) {
+      assert.equal((await fetch(`${base}${path}`)).headers.get('cache-control'), 'no-store', path);
+    }
     const readyResponse = await fetch(`${base}/health/ready`);
     assert.equal(readyResponse.status, 200);
     assert.equal(readyResponse.headers.get('cache-control'), 'no-store');

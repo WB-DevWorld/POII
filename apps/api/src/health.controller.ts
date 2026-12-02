@@ -43,9 +43,11 @@ export class HealthController {
     @Inject('DB') private readonly db: Db,
   ) {}
 
+  /** no-store like every other answer here: /health is public, and behind the Cloudflare proxy nothing of it is cached. */
   @Get('live')
-  live() {
-    return { status: 'ok', version: this.settings.version };
+  live(@Res() res: Response) {
+    res.setHeader('cache-control', 'no-store');
+    res.json({ status: 'ok', version: this.settings.version });
   }
 
   @Get('ready')

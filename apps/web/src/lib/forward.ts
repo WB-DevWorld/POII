@@ -3,7 +3,7 @@
 // parts are streamed straight through, never held whole. Only the paths the route handlers name are reachable.
 import { apiUrl, currentSession } from './api';
 import { sessionHeaders } from './session';
-import { API_LONG_TIMEOUT_MS } from './timeouts';
+import { API_LONG_TIMEOUT_MS, API_TRANSFER_TIMEOUT_MS } from './timeouts';
 
 export async function forwardToApi(request: Request, apiPath: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE'): Promise<Response> {
   const url = apiUrl(apiPath);
@@ -24,7 +24,9 @@ export async function forwardToApi(request: Request, apiPath: string, method: 'G
       // Required by Node's fetch to send a streamed body.
       ...(method === 'PUT' || method === 'POST' ? { duplex: 'half' } : {}),
       cache: 'no-store',
-      signal: AbortSignal.timeout(API_LONG_TIMEOUT_MS),
+      // PUT carries an upload part, streamed from the browser as it arrives: its limit covers that transfer. Every
+      // other call answers within API_LONG_TIMEOUT_MS, below the Cloudflare proxy's 100 s (./timeouts).
+      signal: AbortSignal.timeout(method === 'PUT' ? API_TRANSFER_TIMEOUT_MS : API_LONG_TIMEOUT_MS),
     } as RequestInit);
     const body = await response.text();
     return new Response(body, {

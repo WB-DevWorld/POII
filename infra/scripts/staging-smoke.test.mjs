@@ -18,12 +18,15 @@ const OLD_SHA = 'c'.repeat(40);
  * Mock staging host. `version` is the SHA the API reports; `rootStatus` the web root's status code.
  * `signIn` makes it behave like an instance that requires sign-in: every signed-out page request is
  * redirected (307) to `signInTarget`, and `/signin` answers `signInStatus`. `altSvc` is sent as the
- * `Alt-Svc` header of every response, as a reverse proxy would add it.
+ * `Alt-Svc` header of every response, as a reverse proxy would add it. `server` and `cfRay` are sent as the
+ * `Server` and `CF-Ray` headers, as Cloudflare's proxy adds them (`server: 'cloudflare'` and a ray id).
  */
-async function startStaging({ version = SHA, rootStatus = 200, signIn = false, signInStatus = 200, signInTarget = '/signin', altSvc = null } = {}) {
+async function startStaging({ version = SHA, rootStatus = 200, signIn = false, signInStatus = 200, signInTarget = '/signin', altSvc = null, server: serverName = null, cfRay = null } = {}) {
   const state = { version, rootStatus };
   const server = http.createServer((req, res) => {
     if (altSvc) res.setHeader('alt-svc', altSvc);
+    if (serverName) res.setHeader('server', serverName);
+    if (cfRay) res.setHeader('cf-ray', cfRay);
     const json = (code, body) => {
       res.writeHead(code, { 'content-type': 'application/json' });
       res.end(JSON.stringify(body));
@@ -143,14 +146,64 @@ describe('staging-smoke.sh check', () => {
     }
   });
 
-  test('fails when the host offers HTTP/3, on a plain and on a sign-in instance', async () => {
+  test('fails when the origin offers HTTP/3, on a plain and on a sign-in instance', async () => {
     for (const signIn of [false, true]) {
       const staging = await startStaging({ signIn, altSvc: 'h3=":443"; ma=2592000' });
       try {
         const result = await runSmoke('check', { POII_WEB_BASE_URL: staging.url });
         assert.equal(result.code, 1, result.stdout + result.stderr);
-        assert.match(result.stdout, /FAIL {2}the web host offers HTTP\/3 \(Alt-Svc names h3\)/);
+        assert.match(result.stdout, /FAIL {2}the origin offers HTTP\/3 \(Alt-Svc names h3 and the answer did not come through Cloudflare\)/);
         assert.match(result.stderr, /1 staging smoke check\(s\) failed/);
+      } finally {
+        await staging.close();
+      }
+    }
+  });
+
+  // ADR-0015 §8, Cloudflare proxy, precondition 4: behind the proxy the browser speaks HTTP/3 to Cloudflare's edge
+  // only, which reaches the origin over TCP. That offer is accepted; the origin's own offer still fails.
+  const CLOUDFLARE = { server: 'cloudflare', cfRay: '8c1f2e3d4a5b6c7d-FRA' };
+
+  test('accepts an HTTP/3 offer made by Cloudflare for this host, on a plain and on a sign-in instance', async () => {
+    for (const [signIn, altSvc] of [[false, 'h3=":443"; ma=86400'], [true, 'h3=":443"; ma=86400, h3-29=":443"; ma=86400']]) {
+      const staging = await startStaging({ signIn, altSvc, ...CLOUDFLARE });
+      try {
+        const result = await runSmoke('check', { POII_WEB_BASE_URL: staging.url });
+        assert.equal(result.code, 0, result.stdout + result.stderr);
+        assert.match(result.stdout, /PASS {2}HTTP\/3 offered by Cloudflare's proxy, not by the origin \(server: cloudflare and cf-ray present/);
+      } finally {
+        await staging.close();
+      }
+    }
+  });
+
+  test('an HTTP/3 offer without both signs of Cloudflare counts as the origin\'s and fails', async () => {
+    const cases = [
+      { server: 'cloudflare' },
+      { cfRay: CLOUDFLARE.cfRay },
+      { server: 'Traefik', cfRay: CLOUDFLARE.cfRay },
+      { server: 'cloudflare-imitation', cfRay: CLOUDFLARE.cfRay },
+    ];
+    for (const signs of cases) {
+      const staging = await startStaging({ altSvc: 'h3=":443"; ma=86400', ...signs });
+      try {
+        const result = await runSmoke('check', { POII_WEB_BASE_URL: staging.url });
+        assert.equal(result.code, 1, JSON.stringify(signs) + result.stdout + result.stderr);
+        assert.match(result.stdout, /FAIL {2}the origin offers HTTP\/3/, JSON.stringify(signs));
+      } finally {
+        await staging.close();
+      }
+    }
+  });
+
+  test('an HTTP/3 offer through Cloudflare that names another host or port fails', async () => {
+    const offers = ['h3="elsewhere.example.invalid:443"; ma=86400', 'h3=":8443"; ma=86400', 'h3=":443"; ma=86400, h3="elsewhere.example.invalid:443"'];
+    for (const altSvc of offers) {
+      const staging = await startStaging({ altSvc, ...CLOUDFLARE });
+      try {
+        const result = await runSmoke('check', { POII_WEB_BASE_URL: staging.url });
+        assert.equal(result.code, 1, altSvc + result.stdout + result.stderr);
+        assert.match(result.stdout, /FAIL {2}the HTTP\/3 offer names another host or port/, altSvc);
       } finally {
         await staging.close();
       }

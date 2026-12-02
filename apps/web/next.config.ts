@@ -3,6 +3,14 @@ import { SHARED_HEADERS, STATIC_FILE_POLICY, STATIC_FILE_SOURCES } from './src/l
 
 const noStore = { key: 'Cache-Control', value: 'private, no-store, max-age=0' };
 
+/**
+ * ADR-0015 §8, Cloudflare proxy: "static files are cached; private pages stay no-store". Every path except the static
+ * files (STATIC_FILE_SOURCES: Next's content-hashed build files, which Next itself marks immutable for a year, and the
+ * public icon and manifest) is a page, a server action, a route handler or a redirect, and says no-store, so neither
+ * Cloudflare nor any other shared cache keeps a copy. A page also carries a per-request nonce, so a copy would break.
+ */
+export const PRIVATE_PATHS = '/:path((?!_next/static/|_next/image|icon\\.svg$|manifest\\.webmanifest$|favicon\\.ico$).*)';
+
 // Release images are built with the 40-hex source commit in GIT_SHA (apps/web/Dockerfile). Naming the deployment
 // after it lets Next notice a page that was loaded from the previous release and load the next page fully
 // instead of mixing two builds. Local builds have no commit and keep Next's default.
@@ -22,14 +30,7 @@ const config: NextConfig = {
       // its nonce, HSTS) come from src/proxy.ts. See src/lib/security-headers.ts.
       { source: '/:path*', headers: SHARED_HEADERS },
       ...STATIC_FILE_SOURCES.map(source => ({ source, headers: [{ key: 'Content-Security-Policy', value: STATIC_FILE_POLICY }] })),
-      { source: '/sources/:path*', headers: [noStore] },
-      { source: '/records/:path*', headers: [noStore] },
-      { source: '/search', headers: [noStore] },
-      { source: '/decisions', headers: [noStore] },
-      { source: '/export', headers: [noStore] },
-      { source: '/export/:path*', headers: [noStore] },
-      { source: '/backup', headers: [noStore] },
-      { source: '/backup/:path*', headers: [noStore] },
+      { source: PRIVATE_PATHS, headers: [noStore] },
       { source: '/', headers: [noStore] },
     ];
   },

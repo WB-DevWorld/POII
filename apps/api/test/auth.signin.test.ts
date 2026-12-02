@@ -375,6 +375,33 @@ describe('local sign-in and restore (integration)', { skip: skipIntegration }, (
   });
 });
 
+// ADR-0015 §8, Cloudflare proxy. The web app passes on the peer Traefik saw (X-Forwarded-For) and Cloudflare's
+// CF-Connecting-IP; the edge address is from Cloudflare's published ranges, the browsers from RFC 5737.
+describe('local sign-in behind the Cloudflare proxy (integration)', { skip: skipIntegration }, () => {
+  test('POII_CLIENT_IP_HEADER: browsers behind one Cloudflare edge get their own rate-limit bucket and session address; a direct caller cannot pick one', async () => {
+    const database = await createFreshDatabase();
+    const api = await startSigninApi(database.url, { POII_CLIENT_IP_HEADER: 'cf-connecting-ip' });
+    const edge = '172.70.4.9';
+    const signIn = (peer: string, client: string, password: string) =>
+      session(api.base, { address: peer }).post('/v1/auth/sign-in/username', { username: 'owner', password }, { 'cf-connecting-ip': client });
+    try {
+      for (let i = 0; i < 3; i++) assert.equal((await signIn(edge, '203.0.113.10', `wrong password ${i}`)).status, 401);
+      const other = await signIn(edge, '203.0.113.11', OWNER_PASSWORD);
+      assert.equal(other.status, 200, 'another browser behind the same edge server is not blocked');
+      const stored = await api.db.orm.execute(sql`SELECT ip_address FROM auth_session ORDER BY created_at DESC LIMIT 1`);
+      assert.equal((stored.rows[0] as { ip_address: string }).ip_address, '203.0.113.11', 'the session records the browser, not the edge');
+      assert.equal((await signIn(edge, '203.0.113.10', OWNER_PASSWORD)).status, 429, 'the browser that guessed is blocked');
+
+      // Straight to the origin (not a Cloudflare address): a different CF-Connecting-IP on every try changes nothing.
+      for (let i = 0; i < 3; i++) assert.equal((await signIn('198.51.100.30', `203.0.113.${20 + i}`, `wrong password ${i}`)).status, 401);
+      assert.equal((await signIn('198.51.100.30', '203.0.113.99', OWNER_PASSWORD)).status, 429, 'a chosen CF-Connecting-IP does not escape the limit');
+    } finally {
+      await api.close();
+      await database.drop();
+    }
+  });
+});
+
 // Last in this file: it uses the socket address 127.0.0.1, whose rate-limit bucket is shared in this process.
 describe('local sign-in without a trusted proxy (integration)', { skip: skipIntegration }, () => {
   test('X-Forwarded-For is ignored: every attempt from this socket shares one rate-limit bucket', async () => {

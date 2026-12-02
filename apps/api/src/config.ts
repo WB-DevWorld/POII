@@ -155,6 +155,12 @@ export interface AuthSettings {
   sessionTtlHours: number;
   /** Take the client address for Better Auth's rate limiter from X-Forwarded-For (only when the API is reachable solely through a trusted proxy such as the web app). */
   trustProxy: boolean;
+  /**
+   * ADR-0015 §8, Cloudflare proxy (POII_CLIENT_IP_HEADER): take the client address from this header, but only for a
+   * request whose peer (the trusted proxy's X-Forwarded-For entry, or the socket) is one of Cloudflare's published
+   * addresses. Null (unset): the peer is the client address, as before.
+   */
+  clientIpHeader: 'cf-connecting-ip' | null;
   /** Better Auth `secret`: signs the session cookie. Required (at least 32 characters) under local-signin. */
   sessionSecret: string | undefined;
   /** The API's own base URL (Better Auth `baseURL`); Better Auth's endpoints live under `${apiBaseUrl}/v1/auth`. */
@@ -197,7 +203,19 @@ function authSettings(env: NodeJS.ProcessEnv, identityAdapter: string): AuthSett
   if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.pathname !== '/' || parsed.search || parsed.hash) {
     throw new Error('POII_API_BASE_URL must be an http(s) origin without a path, for example http://localhost:3001');
   }
-  return { ownerLogin, bootstrapPassword, sessionTtlHours, trustProxy: env.POII_TRUST_PROXY === 'true', sessionSecret, apiBaseUrl: parsed.origin };
+  const clientIpHeader = (env.POII_CLIENT_IP_HEADER ?? '').trim().toLowerCase();
+  if (clientIpHeader !== '' && clientIpHeader !== 'cf-connecting-ip') {
+    throw new Error('POII_CLIENT_IP_HEADER must be cf-connecting-ip or unset (docs/runbooks/cloudflare.md)');
+  }
+  // The Cloudflare edge is recognised in the web container's X-Forwarded-For entry; without trust proxy the API sees
+  // only the web container and the setting would do nothing, silently.
+  if (clientIpHeader !== '' && env.POII_TRUST_PROXY !== 'true') {
+    throw new Error('POII_CLIENT_IP_HEADER needs POII_TRUST_PROXY=true (docs/runbooks/cloudflare.md)');
+  }
+  return {
+    ownerLogin, bootstrapPassword, sessionTtlHours, trustProxy: env.POII_TRUST_PROXY === 'true',
+    clientIpHeader: clientIpHeader === 'cf-connecting-ip' ? clientIpHeader : null, sessionSecret, apiBaseUrl: parsed.origin,
+  };
 }
 
 // #17 AccessLobby OIDC (ADR-0012) -------------------------------------------------------------------

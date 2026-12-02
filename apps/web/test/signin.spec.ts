@@ -31,6 +31,10 @@ test('sign-in journey: redirect → wrong password → sign in → write → sig
     await expect(page.locator('input[name="next"]')).toHaveValue('/decisions');
     await expect(page.getByTestId('sign-out')).toHaveCount(0);
     expect(await sessionCookie(context)).toBeNull();
+    // The redirect depends on who asks: no shared cache (Cloudflare's) may keep it (ADR-0015 §8; caching.spec.ts).
+    const redirect = await context.request.get('/decisions', { maxRedirects: 0 });
+    expect(redirect.status()).toBe(307);
+    expect(redirect.headers()['cache-control']).toBe('private, no-store, max-age=0');
   });
 
   await test.step('a wrong password shows the error and stays signed out', async () => {

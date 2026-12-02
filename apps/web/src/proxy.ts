@@ -12,6 +12,9 @@ import { PATH_HEADER, SESSION_COOKIE, sessionHeaders } from '@/lib/session';
 import { API_SESSION_CHECK_TIMEOUT_MS } from '@/lib/timeouts';
 
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
+// The answers the proxy makes itself depend on who asks (the sign-in redirect, the refusal): never kept by a shared
+// cache such as Cloudflare's (ADR-0015 §8). Pages get the same from next.config.ts.
+const NO_STORE = 'private, no-store, max-age=0';
 
 function crossSite(request: NextRequest): boolean {
   const site = request.headers.get('sec-fetch-site');
@@ -53,7 +56,10 @@ async function route(request: NextRequest, policy: string): Promise<NextResponse
   if (request.nextUrl.pathname.startsWith('/signin')) return pass(request, policy);
   if (!SAFE.has(request.method)) {
     if (crossSite(request)) {
-      return NextResponse.json({ error: 'cross_site_request', message: 'Changes can only be made from POII itself.' }, { status: 403 });
+      return NextResponse.json(
+        { error: 'cross_site_request', message: 'Changes can only be made from POII itself.' },
+        { status: 403, headers: { 'cache-control': NO_STORE } },
+      );
     }
     return pass(request, policy);
   }
@@ -75,6 +81,7 @@ async function route(request: NextRequest, policy: string): Promise<NextResponse
   const next = `${request.nextUrl.pathname}${request.nextUrl.search}`;
   if (next !== '/') target.searchParams.set('next', next);
   const redirect = NextResponse.redirect(target);
+  redirect.headers.set('cache-control', NO_STORE);
   if (session) redirect.cookies.delete(SESSION_COOKIE);
   return redirect;
 }

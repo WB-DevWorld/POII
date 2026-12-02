@@ -127,7 +127,7 @@ test('the limit also ends an answer whose body stops arriving', async () => {
 
 test('a timeout reads as whole seconds, and a refused connection stays api_unreachable', async () => {
   assert.equal(toProblem(new ApiTimeoutError(API_TIMEOUT_MS, 'req-2')).message, 'The API did not answer within 15 seconds.');
-  assert.ok(API_LONG_TIMEOUT_MS > 900_000, 'longer than the longest provider wait the API allows');
+  assert.equal(toProblem(new ApiTimeoutError(API_LONG_TIMEOUT_MS, 'req-3')).message, 'The API did not answer within 80 seconds.');
   const previous = process.env.API_INTERNAL_URL;
   process.env.API_INTERNAL_URL = 'http://127.0.0.1:9';
   try {

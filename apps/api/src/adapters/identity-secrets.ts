@@ -3,8 +3,10 @@
 // the client address handed to Better Auth's rate limiter. Password hashing and sessions belong to Better
 // Auth (better-auth.identity.ts); nothing here hashes passwords or issues sessions. No secret is ever logged.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { BlockList, isIP } from 'node:net';
 import { AppError } from '../common/errors.js';
 import type { IdentityRequest } from '../ports/identity.js';
+import { CLOUDFLARE_IPV4_RANGES, CLOUDFLARE_IPV6_RANGES } from './identity-cloudflare-ranges.js';
 
 // ----- owner-token secrets -------------------------------------------------------------------------
 
@@ -81,12 +83,49 @@ export function originOf(url: string): string | undefined {
 
 // ----- client address ------------------------------------------------------------------------------
 
+/** The only header POII_CLIENT_IP_HEADER may name (ADR-0015 §8, Cloudflare proxy). */
+export type ClientIpHeader = 'cf-connecting-ip';
+
+/** Cloudflare's published ranges (identity-cloudflare-ranges.ts, refreshed by infra/scripts/cloudflare-ranges.mjs). */
+const CLOUDFLARE = (() => {
+  const list = new BlockList();
+  for (const [family, ranges] of [['ipv4', CLOUDFLARE_IPV4_RANGES], ['ipv6', CLOUDFLARE_IPV6_RANGES]] as const) {
+    for (const range of ranges) {
+      const [network, bits] = range.split('/');
+      list.addSubnet(network!, Number(bits), family);
+    }
+  }
+  return list;
+})();
+
 /**
- * The address a request comes from, for Better Auth's rate limiter: the socket address, or, only when the
- * API sits behind a trusted proxy (POII_TRUST_PROXY=true, e.g. the web app), the right-most
- * X-Forwarded-For entry that proxy appended. Undefined when neither is known.
+ * Exactly one IP address, as written (an IPv4-mapped IPv6 address `::ffff:a.b.c.d` as plain IPv4). Undefined for
+ * anything else: no value, a repeated header, a list, a port, a zone or a name.
  */
-export function clientAddress(headers: IdentityRequest['headers'], socketAddress: string | undefined, trustProxy: boolean): string | undefined {
+function oneAddress(value: string | string[] | undefined): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (trimmed.length > 45) return undefined;
+  const address = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(trimmed)?.[1] ?? trimmed;
+  return isIP(address) && !address.includes('%') ? address : undefined;
+}
+
+/** True only for one address inside Cloudflare's published ranges. */
+export function isCloudflareAddress(address: string | undefined): boolean {
+  const one = oneAddress(address);
+  if (!one) return false;
+  try {
+    return CLOUDFLARE.check(one, isIP(one) === 4 ? 'ipv4' : 'ipv6');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The peer that connected to POII: the socket address, or, only when the API sits behind a trusted proxy
+ * (POII_TRUST_PROXY=true, e.g. the web app), the right-most X-Forwarded-For entry that proxy appended.
+ */
+function peerAddress(headers: IdentityRequest['headers'], socketAddress: string | undefined, trustProxy: boolean): string | undefined {
   if (trustProxy) {
     const raw = headers['x-forwarded-for'];
     const forwarded = Array.isArray(raw) ? raw.join(',') : raw;
@@ -94,4 +133,22 @@ export function clientAddress(headers: IdentityRequest['headers'], socketAddress
     if (last && last.length <= 64) return last;
   }
   return socketAddress;
+}
+
+/**
+ * The address a request comes from, for Better Auth's rate limiter and session records: the peer (see peerAddress).
+ * With `clientIpHeader` (POII_CLIENT_IP_HEADER=cf-connecting-ip), a request whose peer is one of Cloudflare's published
+ * addresses is taken to come from the single address in that header instead, which Cloudflare's edge sets itself.
+ * From any other peer the header is ignored, so nobody who reaches the origin directly can choose their address.
+ * Undefined when nothing is known.
+ */
+export function clientAddress(
+  headers: IdentityRequest['headers'], socketAddress: string | undefined, trustProxy: boolean, clientIpHeader: ClientIpHeader | null = null,
+): string | undefined {
+  const peer = peerAddress(headers, socketAddress, trustProxy);
+  if (clientIpHeader && isCloudflareAddress(peer)) {
+    const relayed = oneAddress(headers[clientIpHeader]);
+    if (relayed) return relayed;
+  }
+  return peer;
 }
