@@ -4,6 +4,18 @@
   max-width: 72rem;
 }
 
+/* "Good afternoon, Frank." (sketch 1): one line under the title, so the page does not move when the browser sets it. */
+.greeting {
+  margin: -0.25rem 0 0.25rem;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+  color: var(--fg-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .lede {
   font-size: 1.0625rem;
   max-width: 70ch;

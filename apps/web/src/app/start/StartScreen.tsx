@@ -1,7 +1,9 @@
-import type { ChangeView, CurrentDecision, HealthReady, RecordSummary, SourceView } from '@poii/contracts';
+import type { ChangeView, CurrentDecision, HealthReady, MeResponse, RecordSummary, SourceView } from '@poii/contracts';
 import { createSampleAction } from '@/app/actions';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { Greeting } from '@/components/Greeting';
 import { Icon } from '@/components/Icon';
+import { greetingName } from '@/lib/greeting';
 import { PageNotice } from '@/components/PageNotice';
 import { apiTry } from '@/lib/api';
 import { actorName, countLabel, formatDay, latestPerRecord } from '@/lib/format';
@@ -23,13 +25,14 @@ const DAY = 24 * 60 * 60 * 1000;
 export async function StartScreen({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
   const weekAgo = new Date(Date.now() - 7 * DAY).toISOString();
-  const [ready, recent, waiting, decisions, changes] = await Promise.all([
+  const [ready, recent, waiting, decisions, changes, me] = await Promise.all([
     apiTry<HealthReady>('/health/ready'),
     apiTry<SourceView[]>(`/v1/sources?limit=${RECENT}`),
     apiTry<RecordSummary[]>(`/v1/records?reviewState=candidate&limit=${LIMIT}`),
     apiTry<CurrentDecision[]>('/v1/decisions/current'),
     // Enough to fill the list with different records: several changes to one record show once.
     apiTry<ChangeView[]>(`/v1/changes?since=${encodeURIComponent(weekAgo)}&limit=${CHANGES * 6}`),
+    apiTry<MeResponse>('/v1/me'),
   ]);
   const empty = recent.ok && recent.data.length === 0;
   const waitingCount = waiting.ok ? waiting.data.length : null;
@@ -39,6 +42,7 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
   return (
     <section className={s.start}>
       <h1>Start</h1>
+      <Greeting name={me.ok ? greetingName(me.data.actor.displayName) : null} className={s.greeting} />
       <PageNotice notice={sp.notice} />
       <p className={s.lede}>What you decided, where it came from, and what is still open. Everything works with AI switched off.</p>
       <p className={s.otherWays} data-testid="start-other-ways">

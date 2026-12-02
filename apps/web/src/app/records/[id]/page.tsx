@@ -24,12 +24,22 @@ import {
   evidenceRoleTerms,
   labelOf,
   lifecycleStatusTerms,
+  recordKindTerms,
   statedRoleTerms,
   statementModeTerms,
   timeStatusTerms,
 } from '@/lib/labels';
-import type { SearchParams } from '@/lib/notices';
+import { first, type SearchParams } from '@/lib/notices';
 import { spanHref } from '@/lib/offsets';
+import s from './record.module.css';
+
+/** The stages the story's side panel offers in one press (sketch 4); "Change stage" below offers every one. */
+const QUICK_STAGES = ['decided', 'implemented', 'observed'] as const;
+const STAGE_HINT: Record<(typeof QUICK_STAGES)[number], string> = {
+  decided: 'agreed, not built yet',
+  implemented: 'built and released',
+  observed: 'working for real',
+};
 
 export const metadata: Metadata = { title: 'Record' };
 
@@ -86,6 +96,11 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   ];
   // What a competing time value can be said to come from: those sources, and any other a stored value names.
   const timeSources = conflictSourceList(citedSources.map(([sourceId, title]) => ({ id: sourceId, title })), conflicts);
+  // The story's side panel (sketch 4): for a decision or a requirement that is not rejected, to whoever may propose.
+  const canPropose = me.ok ? me.data.capabilities.canPropose : false;
+  const sidePanel = canPropose && record.reviewState !== 'rejected' && (record.kind === 'decision' || record.kind === 'requirement');
+  // One press changes only the stage and keeps the observed time as it is; competing observed times need "Edit".
+  const quickStageOk = record.observedAtStatus !== 'conflicting';
 
   return (
     <section>
@@ -154,7 +169,64 @@ export default async function RecordPage({ params, searchParams }: { params: Par
           </div>
         </section>
       ) : null}
-      <RecordStory record={record} related={around?.ok ? around.data : []} />
+      <div className={s.storyRow}>
+        <RecordStory record={record} related={around?.ok ? around.data : []} />
+        {sidePanel ? (
+          // Sketch 4, "A decision, told as a story": where it stands and what can be done, beside the story.
+          <aside className={s.side} aria-label="Where it stands and what you can do" data-testid="story-side">
+            <section className={`card ${s.sideCard}`} aria-labelledby="where-it-stands">
+              <h2 id="where-it-stands" className={s.sideTitle}>Where does it stand?</h2>
+              <ul className={s.stages} role="list">
+                {QUICK_STAGES.map(stage => (
+                  <li key={stage}>
+                    {record.lifecycleStatus === stage ? (
+                      <p className={`${s.stage} ${s.stageNow}`} data-code={stage} data-testid="stage-now">
+                        <strong>{labelOf(lifecycleStatusTerms, stage)}</strong>
+                        <span className={s.stageHint}>now · {STAGE_HINT[stage]}</span>
+                      </p>
+                    ) : quickStageOk ? (
+                      <ActionForm action={setStatusAction} aria-label={`Set the stage to ${labelOf(lifecycleStatusTerms, stage)}`} testId={`stage-${stage}`}>
+                        <input type="hidden" name="recordId" value={record.id} />
+                        {/* Keep what is recorded about when it was seen; this only moves the stage. */}
+                        <input type="hidden" name="observedAtStatus" value={record.observedAtStatus} />
+                        {record.observedAtStatus === 'known' ? <input type="hidden" name="observedAt" value={inputFromIso(record.observedAt)} /> : null}
+                        <SubmitButton className={`secondary ${s.stage}`} name="lifecycleStatus" value={stage}>
+                          {labelOf(lifecycleStatusTerms, stage)}
+                          <span className={s.stageHint}>{STAGE_HINT[stage]}</span>
+                        </SubmitButton>
+                      </ActionForm>
+                    ) : (
+                      <p className={s.stage}>{labelOf(lifecycleStatusTerms, stage)}</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p className="hint">
+                {quickStageOk
+                  ? 'Changing the stage is saved with your name and the time.'
+                  : 'Its time seen in practice has competing values: change the stage under "Edit".'}
+              </p>
+            </section>
+            <section className={`card ${s.sideCard}`} aria-label="Change it">
+              <ul className={s.sideLinks}>
+                <li>
+                  <a className="button secondary" href={`/records/${record.id}?edit=1#edit`}>
+                    {isConfirmed ? 'Edit its stage and times' : 'Edit the wording (keeps history)'}
+                  </a>
+                </li>
+                <li>
+                  <a className="button secondary" href={`/records/${record.id}/supersede`}>Replace with a newer {labelOf(recordKindTerms, record.kind).toLowerCase()}</a>
+                </li>
+                {canChangeEvidence ? (
+                  <li>
+                    <a className="button secondary" href="#cite-another">Add more evidence</a>
+                  </li>
+                ) : null}
+              </ul>
+            </section>
+          </aside>
+        ) : null}
+      </div>
       {record.body ? <div className="record-body">{record.body}</div> : null}
 
       <div className="grid-2 side-by-side">
@@ -260,7 +332,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
         ))}
       </ul>
       {canChangeEvidence ? (
-        <div className="card" data-testid="cite-another">
+        <div className="card" id="cite-another" data-testid="cite-another">
           <h3>Cite another passage</h3>
           <p className="hint">
             A record can quote more than one passage. Open the source that holds it, select the text, and add it to this record.
@@ -355,7 +427,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
       </div>
 
       {record.reviewState !== 'rejected' ? (
-        <details className="card edit" open={false}>
+        <details className="card edit" id="edit" open={first(sp.edit) === '1'}>
           <summary>
             <strong>Edit</strong>
             {isConfirmed ? ' (stage and times only)' : ''}
