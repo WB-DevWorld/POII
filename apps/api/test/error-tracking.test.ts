@@ -392,7 +392,10 @@ describe('sending', () => {
     reporter.captureRequest(new Error('d'), { ...facts, code: 'd' });
     await reporter.flush();
     assert.deepEqual(logs.slice(1).map(l => JSON.parse(l)), [{ event: 'error_tracking.sending_again' }, { event: 'error_tracking.send_failed', reason: 'status_500' }]);
-    for (const line of logs) assert.ok(!line.includes('publickey') && !line.includes('errors.example.com'), line);
+    // Neither the DSN's key nor its host may appear in a log line. The host comes from the DSN itself rather than a
+    // hostname literal, which CodeQL would read as an incomplete URL check (alert 36); this is a never-leak check.
+    const dsn = new URL(DSN);
+    for (const line of logs) assert.ok(!line.includes(dsn.username) && !line.includes(dsn.hostname), line);
     // A hanging ingest: flush gives up after the timeout, and the request side never waited at all.
     const hanging = recordingReporter({ timeoutMs: 50, respond: () => new Promise<Response>(() => undefined) });
     const started = Date.now();
