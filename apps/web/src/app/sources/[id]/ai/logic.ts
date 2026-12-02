@@ -1,5 +1,6 @@
 // #13 AI: pure helpers for the per-action AI preview page (unit-tested in test/ai.test.ts).
 import type { AiProvider } from '@poii/contracts';
+import { API_LONG_TIMEOUT_MS } from '../../../../lib/timeouts';
 
 export type AiAvailability = 'never_send' | 'off' | 'on';
 
@@ -72,6 +73,11 @@ export function explainAiCode(code: string): string | null {
       return 'The selected text is too long for one AI action. Nothing was sent. Choose a shorter part of the source.';
     case 'provider_unavailable':
       return 'That provider is not set up on this POII instance. Nothing was sent.';
+    case 'api_timeout':
+      // ADR-0015 §8: behind the Cloudflare proxy the page stops waiting before the proxy does; the API does not stop.
+      return `The text was sent, but the provider had not answered within ${API_LONG_TIMEOUT_MS / 1000} seconds. POII keeps waiting for it: ` +
+        'the candidates it proposes are saved and appear under Records as awaiting review, and the cost is recorded either way. ' +
+        'This preview cannot be sent again.';
     default:
       return null;
   }
