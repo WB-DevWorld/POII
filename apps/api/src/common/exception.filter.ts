@@ -1,7 +1,9 @@
 import { Catch, HttpException, Inject, Optional, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common';
 import type { ApiError } from '@poii/contracts';
 import { v7 } from 'uuid';
-import { ApiMetrics } from '../metrics/metrics.js';
+import { ErrorReporter } from '../error-tracking/reporter.js';
+import { ApiMetrics, routeLabel, type HttpRequestLike } from '../metrics/metrics.js';
+import { pgCode, pgConstraint } from './db-error.js';
 import { AppError } from './errors.js';
 import type { PoiiRequest, PoiiResponse } from './request-context.js';
 
@@ -12,23 +14,6 @@ const HTTP_CODES: Record<number, string> = {
 
 const isZodError = (e: unknown): e is { issues: unknown[] } =>
   !!e && typeof e === 'object' && (e as { name?: unknown }).name === 'ZodError' && Array.isArray((e as { issues?: unknown }).issues);
-
-/** Postgres errors arrive directly or wrapped (DrizzleQueryError.cause). */
-function pgCode(e: unknown): string | undefined {
-  for (let current = e, depth = 0; current && typeof current === 'object' && depth < 3; current = (current as { cause?: unknown }).cause, depth++) {
-    const code = (current as { code?: unknown }).code;
-    if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return code;
-  }
-  return undefined;
-}
-
-function pgConstraint(e: unknown): string | undefined {
-  for (let current = e, depth = 0; current && typeof current === 'object' && depth < 3; current = (current as { cause?: unknown }).cause, depth++) {
-    const constraint = (current as { constraint?: unknown }).constraint;
-    if (typeof constraint === 'string') return constraint;
-  }
-  return undefined;
-}
 
 export function toErrorBody(exception: unknown, requestId: string): { status: number; body: ApiError } {
   if (exception instanceof AppError) {
@@ -69,7 +54,10 @@ function describeForLog(exception: unknown): string {
 /** { error, message, requestId, details? } for every failure; never a stack trace. */
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
-  constructor(@Optional() @Inject(ApiMetrics) private readonly metrics?: ApiMetrics) {}
+  constructor(
+    @Optional() @Inject(ApiMetrics) private readonly metrics?: ApiMetrics,
+    @Optional() @Inject(ErrorReporter) private readonly reporter?: ErrorReporter,
+  ) {}
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const http = host.switchToHttp();
@@ -84,6 +72,10 @@ export class ApiExceptionFilter implements ExceptionFilter {
       }));
       // ADR-0015 §8: counted by its error code only (poii_unhandled_errors_total).
       this.metrics?.unhandledError(body.error);
+      // ADR-0015 §8 error tracking: the same errors, reported from allowlisted facts only (never the request itself).
+      this.reporter?.captureRequest(exception, {
+        requestId, method: req.method, route: routeLabel(req as PoiiRequest & HttpRequestLike), status, code: body.error,
+      });
     }
     res.setHeader('x-request-id', requestId);
     res.setHeader('cache-control', 'no-store');

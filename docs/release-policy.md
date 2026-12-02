@@ -21,7 +21,7 @@ Gated changes go through the `production-gated` GitHub environment with the owne
 ## Gated classes
 
 - Identity, auth, sessions, permissions or tokens.
-- Information policy: disclosure, retention, deletion.
+- Information policy: disclosure, retention, deletion, and what an error report sends out of the server (error tracking).
 - Canonical ownership, the data model, schema and migrations, and the export and context-pack format.
 - Destructive or backward-incompatible migrations.
 - New spending, provider code, or changes to the caps.

@@ -2,9 +2,10 @@
 // held under a lease that a heartbeat renews, retried with backoff, and handed back when the API stops. A job runs
 // as the actor who asked for it; its handler checks that actor's capabilities again, as a request would.
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, Optional, type OnModuleDestroy } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import { requireCapability, type Capability } from '../authorization/authorization.js';
+import { AppError } from '../common/errors.js';
 import type { RequestContext } from '../common/request-context.js';
 import { DB, SETTINGS } from '../common/tokens.js';
 import { newId } from '../common/util.js';
@@ -12,6 +13,7 @@ import type { Settings } from '../config.js';
 import type { Db } from '../db/client.js';
 import { actor, job, workspace } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
+import { ErrorReporter } from '../error-tracking/reporter.js';
 
 export type JobRow = typeof job.$inferSelect;
 
@@ -74,6 +76,7 @@ export class JobRunner implements OnModuleDestroy {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(SETTINGS) private readonly settings: Settings,
+    @Optional() @Inject(ErrorReporter) private readonly reporter?: ErrorReporter,
   ) {}
 
   /** Each kind of job has one handler and the capability its actor must still hold when it runs. */
@@ -199,6 +202,11 @@ export class JobRunner implements OnModuleDestroy {
     const final = error instanceof JobFailed || (error as { status?: number }).status === 403 || row.attempts >= row.maxAttempts;
     console.warn(JSON.stringify({ event: final ? 'job.failed' : 'job.retry', jobId: row.id, kind: row.kind, attempts: row.attempts, code }));
     if (final) {
+      // ADR-0015 §8 error tracking: only an unexpected failure is reported (kind and code; never the message or payload).
+      // A JobFailed (bad input, a missing upload, a damaged backup …) or a 4xx AppError is a refusal, not a bug.
+      if (!(error instanceof JobFailed) && !(error instanceof AppError && error.status < 500)) {
+        this.reporter?.captureJob(error, { kind: this.handlers.has(row.kind) ? row.kind : 'other', code });
+      }
       await this.finish(row.id, { status: 'failed', error: { code, message } });
       return;
     }

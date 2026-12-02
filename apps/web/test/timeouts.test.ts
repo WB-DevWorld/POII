@@ -43,6 +43,11 @@ test('the server waits on the API only through these limits; the transfer limit 
   const allowed = new Set(['API_TIMEOUT_MS', 'API_LONG_TIMEOUT_MS', 'API_SESSION_CHECK_TIMEOUT_MS']);
   for (const { file, limit } of waits) {
     if (file === 'lib/api.ts' && /^(number\b|timeoutMs$)/.test(limit)) continue; // the parameter and its type; API_TIMEOUT_MS by default
+    // Error reports go to GlitchTip in the background, never to the API, and no answer waits for them (ADR-0015 §8).
+    if (file === 'lib/error-tracking.ts') {
+      assert.equal(limit, 'REPORT_TIMEOUT_MS', file);
+      continue;
+    }
     if (file === 'lib/forward.ts') {
       assert.equal(limit, "method === 'PUT' ? API_TRANSFER_TIMEOUT_MS : API_LONG_TIMEOUT_MS", file);
       continue;

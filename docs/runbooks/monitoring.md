@@ -67,4 +67,4 @@ ADR-0015 §8 asks that the memory each tool uses is reported before it is added.
 
 - The monitoring server, the agent's own configuration, server and PostgreSQL exporters, dashboards and where alerts are sent: the monitoring repository.
 - Certificate expiry and the outside view of `/health`: [`uptime-and-disk-alert.md`](uptime-and-disk-alert.md).
-- Error tracking with stack traces: not built. The API counts 5xx errors by code here and writes an `api.error` log line per error, without request bodies or source text.
+- Error tracking with stack traces: [`error-tracking.md`](error-tracking.md). The same 5xx errors this page counts by code are reported there, from an allowlist of fields that never holds a request body or source text.
