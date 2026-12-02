@@ -82,6 +82,11 @@ export class JobRunner implements OnModuleDestroy {
     this.handlers.set(kind, { handler, capability });
   }
 
+  /** The kinds that have a handler: a fixed set from the code, which the metrics use as labels (ADR-0015 §8). */
+  kinds(): string[] {
+    return [...this.handlers.keys()].sort();
+  }
+
   /** Starts polling. Called by main.ts (and by tests that want a runner); command-line tools never start one. */
   start(): void {
     if (this.timer || this.stopping) return;

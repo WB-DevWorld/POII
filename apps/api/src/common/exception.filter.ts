@@ -1,6 +1,7 @@
-import { Catch, HttpException, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common';
+import { Catch, HttpException, Inject, Optional, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common';
 import type { ApiError } from '@poii/contracts';
 import { v7 } from 'uuid';
+import { ApiMetrics } from '../metrics/metrics.js';
 import { AppError } from './errors.js';
 import type { PoiiRequest, PoiiResponse } from './request-context.js';
 
@@ -68,6 +69,8 @@ function describeForLog(exception: unknown): string {
 /** { error, message, requestId, details? } for every failure; never a stack trace. */
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
+  constructor(@Optional() @Inject(ApiMetrics) private readonly metrics?: ApiMetrics) {}
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const http = host.switchToHttp();
     const req = http.getRequest<PoiiRequest>();
@@ -79,6 +82,8 @@ export class ApiExceptionFilter implements ExceptionFilter {
         event: 'api.error', requestId, method: req.method, path: (req.originalUrl ?? req.url).split('?')[0],
         error: describeForLog(exception),
       }));
+      // ADR-0015 §8: counted by its error code only (poii_unhandled_errors_total).
+      this.metrics?.unhandledError(body.error);
     }
     res.setHeader('x-request-id', requestId);
     res.setHeader('cache-control', 'no-store');

@@ -79,6 +79,9 @@ import { OrganiseService } from './modules/organise/organise.service.js';
 import { AssignmentsController, LabelsController, RulesController } from './modules/labels/labels.controller.js';
 import { LabelsService } from './modules/labels/labels.service.js';
 import { RulesService } from './modules/labels/rules.service.js';
+// ADR-0015 §8 monitoring
+import { ApiMetrics, RouteTemplateInterceptor } from './metrics/metrics.js';
+import { MetricsController } from './metrics/metrics.controller.js';
 
 export { DB, SETTINGS };
 
@@ -115,6 +118,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ProjectsController, FoldersController, FilingController, // ADR-0015 §5
       LabelsController, AssignmentsController, RulesController, // ADR-0015 §6
       LinksController, // ADR-0015 §6 level 7
+      MetricsController, // ADR-0015 §8 monitoring
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -123,6 +127,8 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       { provide: STORAGE_PORT, useValue: ports.storage },
       { provide: AI_EXECUTION_PORT, useValue: ports.ai },
       { provide: APP_FILTER, useClass: ApiExceptionFilter },
+      // ADR-0015 §8: first, so the route template is known even when the context interceptor refuses the request.
+      { provide: APP_INTERCEPTOR, useClass: RouteTemplateInterceptor },
       { provide: APP_INTERCEPTOR, useClass: ContextInterceptor },
       IdentityService, SourcesService, RecordsService, ViewsService, SearchService, ExportsService, BackupService,
       RecognitionService, PassageIndexer, // ADR-0015 §6 and §8
@@ -136,6 +142,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       OrganiseService, // ADR-0015 §5
       LabelsService, RulesService, // ADR-0015 §6
       BackupJobs, // ADR-0015 §8 backups at any size
+      ApiMetrics, // ADR-0015 §8 monitoring
     ],
   })
   class AppModule implements NestModule {
@@ -153,6 +160,9 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
  */
 export function configureHttpApp(app: INestApplication, ports: Ports): void {
   const http = app as NestExpressApplication;
+  // ADR-0015 §8: counts and times every request for GET /metrics, so it goes first; only while POII_METRICS_TOKEN is set.
+  const metrics = app.get(ApiMetrics);
+  if (metrics.enabled) http.use(metrics.middleware());
   // #14 auth and tokens
   const signin = signInAdapter(ports);
   if (signin) http.use(AUTH_BASE_PATH, ...signin.httpHandlers());

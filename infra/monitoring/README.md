@@ -1,0 +1,63 @@
+# POII alert rules
+
+`poii-alerts.yml` holds the Prometheus alert rules for POII's own metrics (ADR-0015 §8, Monitoring). The monitoring server (Prometheus, Grafana and Alertmanager) and its configuration live in a separate private repository; it loads this file. How the metrics reach it, and the token they need: [`docs/runbooks/monitoring.md`](../../docs/runbooks/monitoring.md).
+
+## What the rules expect
+
+- The agent on the app server scrapes each POII API at `http://poii-api-internal:3001/metrics` with `job="poii-api"`, and adds an `environment` label (`staging` or `production`) to the target. The alerts group by `environment` and name it in their summary.
+- Recording and remote-write settings are up to the monitoring repository; these rules use only the series below and `up`.
+
+## Alerts
+
+| Alert | Fires when | Severity |
+| --- | --- | --- |
+| `PoiiApiDown` | `up` is 0 for 2 minutes | critical |
+| `PoiiMetricsMissing` | no `up` for `job="poii-api"` has arrived for 10 minutes (the agent or its sending is down; nothing else can fire then) | warning |
+| `PoiiHighErrorRate` | more than 1% of answers were 5xx over 5 minutes | critical |
+| `PoiiSlowResponses` | the 95th percentile of response time is above 1.5 s over 10 minutes. Left out, because they move whole files or wait for a provider by design: upload parts, restore, both backup routes that hand over a backup, export downloads, and AI runs (`/v1/ai/execute`) | warning |
+| `PoiiBackupMissing` | no scheduled backup has succeeded for 26 hours (also when none ever has) | critical |
+| `PoiiBackupFailed` | the newest scheduled backup run failed | critical |
+| `PoiiDiskFilling` | the storage disk is more than 75% full for 5 minutes (the same figure as `/health/disk`) | warning |
+| `PoiiJobsFailing` | a background job of some kind failed for good in the last hour | warning |
+| `PoiiJobsWaiting` | a queued job has been due for more than 15 minutes | warning |
+| `PoiiAiSpendNearCap` | spent plus reserved AI spend is above 80% of a provider's monthly cap | warning |
+| `PoiiMetricsPartUnreadable` | POII could not read one part of its figures (jobs, backups, disk, AI) more than twice in 15 minutes, so the alerts built on it may stay silent | warning |
+
+Memory, CPU and PostgreSQL alerts for the server itself, and certificate expiry, belong to the monitoring repository (node and PostgreSQL exporters, the uptime service); they are not POII's own metrics.
+
+## Metrics
+
+All labels come from a small fixed set. None carries a path, an id, a title, a query, a request body or source text.
+
+| Metric | Type | Labels |
+| --- | --- | --- |
+| `poii_http_requests_total` | counter | `method` (GET, POST, … or OTHER), `route` (template such as `/v1/sources/:id`, `/v1/auth/*` for sign-in, `unmatched` for no route), `status_class` (`2xx` … `5xx`, `aborted` when the client left first) |
+| `poii_http_request_duration_seconds` | histogram, buckets 5 ms to 10 s (1.5 s is one) | `route` |
+| `poii_http_server_errors_total` | counter of 5xx answers | `route` |
+| `poii_unhandled_errors_total` | counter of errors that the API's error handler turned into a 5xx answer | `code` (the API's error code, such as `internal`; anything unexpected is `other`) |
+| `poii_jobs` | gauge: jobs now queued, running or failed (ADR-0017) | `kind` (the kinds the code registers; anything else `other`), `status` |
+| `poii_job_oldest_queued_age_seconds` | gauge: how long the oldest queued job has been due (a job waiting out a retry back-off counts from when it is due again) | `kind` |
+| `poii_job_last_failure_timestamp_seconds` | gauge: when a job last failed for good, 0 if never | `kind` |
+| `poii_backup_last_success_timestamp_seconds` | gauge: when the newest successful scheduled run finished (`ops_backup_run`), 0 if never | |
+| `poii_backup_last_run_timestamp_seconds` | gauge: when the newest scheduled run started, 0 if none | |
+| `poii_backup_last_run_status` | gauge: 1 for the newest run's status, 0 for the others | `status` (`running`, `succeeded`, `failed`) |
+| `poii_backup_page_last_timestamp_seconds` | gauge: when the newest backup made from the Backup page was made (an `export_run` of kind `backup` that no scheduled run wrote), 0 if none; `time() - x` is the time since | |
+| `poii_storage_disk_used_ratio` | gauge, 0 to 1 | |
+| `poii_ai_month_spent_usd`, `poii_ai_month_reserved_usd`, `poii_ai_month_cap_usd` | gauges: this calendar month (UTC), amounts only | `provider` (`anthropic`, `openai`) |
+| `poii_db_pool_connections`, `poii_db_pool_max_connections` | gauges | `state` (`total`, `idle`, `waiting`) |
+| `poii_metrics_collect_errors_total` | counter | `part` (`jobs`, `backups`, `disk`, `ai`) |
+| `poii_build_info` | gauge, always 1 | `version` (the commit) |
+| `process_*`, `nodejs_*` | Node's default metrics: CPU, resident memory, heap, event loop lag and use, GC, handles | as the library sets them |
+
+Times are Unix timestamps rather than ages, so they stay right however long a scrape is delayed; an age is `time() - <metric>`.
+
+## Checking the rules
+
+Both commands run Prometheus's own tool from its image (no install), from this directory:
+
+```sh
+docker run --rm --entrypoint promtool -v "$PWD:/rules:ro" -w /rules prom/prometheus:v3.16.0 check rules poii-alerts.yml
+docker run --rm --entrypoint promtool -v "$PWD:/rules:ro" -w /rules prom/prometheus:v3.16.0 test rules poii-alerts.test.yml
+```
+
+`poii-alerts.test.yml` feeds each alert the data it is meant for and checks that it fires, with its exact wording, and that it stays quiet otherwise. In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front so the container paths are not rewritten.

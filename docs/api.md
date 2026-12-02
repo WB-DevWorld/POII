@@ -95,6 +95,12 @@ Revisions stored before passages existed are indexed by a backfill: the API star
 
 `GET /health/disk` → `{ status }`: 200 `ok` while the filesystem holding `POII_STORAGE_LOCAL_DIR` is less full than `POII_DISK_ALERT_PERCENT` (default 75, from 1 to 100; counted as `df` counts it), 503 `low` at or above it and also when the free space cannot be read. The body never carries numbers or paths; the API logs them (`health.disk_low` at warn level, `health.disk_unreadable` at error level). Always `cache-control: no-store`; readiness never depends on it. For the external uptime monitor: `docs/runbooks/uptime-and-disk-alert.md`.
 
+For the monitoring agent only, not part of the public API (ADR-0015 §8, `docs/runbooks/monitoring.md`):
+
+| Method | Path | Response | Notes |
+| --- | --- | --- | --- |
+| GET | `/metrics` | Prometheus text (`text/plain; version=0.0.4`) | Needs `Authorization: Bearer <POII_METRICS_TOKEN>`, compared in constant time: `401 unauthorized` without it or with another value, `404 not_found` while the variable is unset. No signed-in person; outside `/v1`; never routed by Dokploy (only `/health` is) and never forwarded by the web app (which reaches only `/v1` and `/health`). Labels are route templates (`/v1/sources/:id`), methods, status classes, job kinds and states, error codes and AI providers: never a path, an id, a title, a query, a body or source text. Always `cache-control: no-store`. Metric names and alert rules: `infra/monitoring/README.md`. |
+
 ## Attribution rules and error codes
 
 - `statedRole: owner` requires `statedByActorId` to be the workspace owner (it defaults to the owner when omitted). `statedRole: assistant` requires an `ai_assistant` actor, and an `ai_assistant` actor can only be cited with role `assistant`. Violations return `400 attribution_mismatch`. `statementMode: ai_extracted` from a human caller returns `400 ai_extracted_not_allowed`.
