@@ -103,6 +103,10 @@ services:
       # ADR-0015 §8: the bearer token the monitoring agent sends to GET /metrics, which it scrapes as
       # http://poii-api-internal:3001/metrics (docs/runbooks/monitoring.md). Unset: the route answers 404. Never on web.
       POII_METRICS_TOKEN: ${POII_METRICS_TOKEN:-}
+      # ADR-0015 §8 error tracking (docs/runbooks/error-tracking.md): the GlitchTip DSN reports go to, and the
+      # environment they name. Empty, the default: nothing is sent. The same two lines on web, and on no other service.
+      POII_ERROR_TRACKING_DSN: ${POII_ERROR_TRACKING_DSN:-}
+      POII_ERROR_TRACKING_ENVIRONMENT: ${POII_ERROR_TRACKING_ENVIRONMENT:-}
       # Backups (docs/runbooks/backup-and-restore-drill.md §4): read by `node dist/backup-cli.js`, which a Dokploy schedule
       # runs inside this container. An s3 target needs the owner's age public key (age1…); the private key never comes
       # here, and the API refuses to start if one appears in any POII_BACKUP_* value (ADR-0015 §8).
@@ -141,6 +145,9 @@ services:
       WEB_BASE_URL: ${WEB_BASE_URL:?}
       API_INTERNAL_URL: http://poii-api-internal:3001
       GIT_SHA: ${GIT_SHA:?}
+      # ADR-0015 §8 error tracking, server-side errors only; the browser never receives the DSN. Empty: nothing is sent.
+      POII_ERROR_TRACKING_DSN: ${POII_ERROR_TRACKING_DSN:-}
+      POII_ERROR_TRACKING_ENVIRONMENT: ${POII_ERROR_TRACKING_ENVIRONMENT:-}
     expose: ["3000"]
     networks: [backend]
     # As for api: the same TLS option on both routers of the host, or Traefik uses neither (docs/runbooks/cloudflare.md).

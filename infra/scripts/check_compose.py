@@ -18,6 +18,7 @@ DB_IMAGE = re.compile(r'^public\.ecr\.aws/docker/library/postgres:17(\.\d+)?(-[a
 STORAGE = '/data/storage'
 ORIGIN_PULL_LABEL = re.compile(r'^traefik\.http\.routers\.[A-Za-z0-9_-]+\.tls\.options$')
 APP_UID = '1000'
+ERROR_TRACKING_KEYS = ('POII_ERROR_TRACKING_DSN', 'POII_ERROR_TRACKING_ENVIRONMENT')
 
 errors = []
 
@@ -144,6 +145,18 @@ def main(argv):
     for name in ('db', 'storage-init', 'migrate', 'web'):
         check('POII_METRICS_TOKEN' not in (services[name].get('environment') or {}), f'{name} must not receive POII_METRICS_TOKEN')
 
+    # Error tracking (ADR-0015 §8, docs/runbooks/error-tracking.md): off until an environment sets the DSN, and only the
+    # API and the web app receive it (the other services never report errors).
+    for name in ('api', 'web'):
+        environment = services[name].get('environment') or {}
+        for key in ERROR_TRACKING_KEYS:
+            if check(key in environment, f'{name} must receive {key} (empty by default)'):
+                check(str(environment.get(key) or '') == '',
+                      f'{key} must have no default on {name}: error tracking stays off until an environment sets it')
+    for name in ('db', 'storage-init', 'migrate'):
+        for key in ERROR_TRACKING_KEYS:
+            check(key not in (services[name].get('environment') or {}), f'{name} must not receive {key}')
+
     # Cloudflare proxy (docs/runbooks/cloudflare.md): the client-address header is off by default, and the only label
     # in source Compose is the one per routed service that attaches the origin-pull TLS option, inert by default.
     check(str(services['api']['environment'].get('POII_CLIENT_IP_HEADER', '')) == '',
@@ -167,4 +180,4 @@ if __name__ == '__main__':
         sys.exit(1)
     print('Compose: internal network only, no host ports, digest-pinned images (PostgreSQL too), app containers as a '
           'normal user, memory and CPU limits on every service, unique internal names, AI and the Cloudflare settings off by '
-          'default, metrics token only on the API')
+          'default, metrics token only on the API, error tracking off by default and only on the API and the web app')

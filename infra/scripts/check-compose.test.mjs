@@ -155,6 +155,29 @@ describe('check_compose.py', { skip }, () => {
     fails(/migrate must not receive POII_METRICS_TOKEN/, c => { c.services.migrate.environment.POII_METRICS_TOKEN = 'x'; });
   });
 
+  test('error tracking reaches the API and the web app only, and has no default', () => {
+    const dsn = 'https://publickey@errors.example.com/1';
+    for (const name of ['api', 'web']) {
+      assert.equal(rendered.services[name].environment.POII_ERROR_TRACKING_DSN, '', name);
+      assert.equal(rendered.services[name].environment.POII_ERROR_TRACKING_ENVIRONMENT, '', name);
+    }
+    const set = render({ POII_ERROR_TRACKING_DSN: dsn, POII_ERROR_TRACKING_ENVIRONMENT: 'staging' });
+    for (const name of ['api', 'web']) {
+      assert.equal(set.services[name].environment.POII_ERROR_TRACKING_DSN, dsn, name);
+      assert.equal(set.services[name].environment.POII_ERROR_TRACKING_ENVIRONMENT, 'staging', name);
+    }
+    for (const name of ['db', 'storage-init', 'migrate']) {
+      assert.ok(!JSON.stringify(set.services[name]).includes('POII_ERROR_TRACKING'), `${name} receives nothing of it`);
+    }
+    fails(/POII_ERROR_TRACKING_DSN must have no default on api/, c => { c.services.api.environment.POII_ERROR_TRACKING_DSN = dsn; });
+    fails(/POII_ERROR_TRACKING_DSN must have no default on web/, c => { c.services.web.environment.POII_ERROR_TRACKING_DSN = dsn; });
+    fails(/POII_ERROR_TRACKING_ENVIRONMENT must have no default on web/, c => { c.services.web.environment.POII_ERROR_TRACKING_ENVIRONMENT = 'production'; });
+    fails(/migrate must not receive POII_ERROR_TRACKING_DSN/, c => { c.services.migrate.environment.POII_ERROR_TRACKING_DSN = ''; });
+    fails(/db must not receive POII_ERROR_TRACKING_ENVIRONMENT/, c => { c.services.db.environment.POII_ERROR_TRACKING_ENVIRONMENT = ''; });
+    fails(/storage-init must not receive POII_ERROR_TRACKING_DSN/, c => { c.services['storage-init'].environment = { POII_ERROR_TRACKING_DSN: '' }; });
+    fails(/web must receive POII_ERROR_TRACKING_DSN/, c => { delete c.services.web.environment.POII_ERROR_TRACKING_DSN; });
+  });
+
   test('the real Dockerfiles end with the unprivileged user node', () => {
     for (const file of ['apps/api/Dockerfile', 'apps/web/Dockerfile']) {
       const lines = readFileSync(join(REPO, file), 'utf8').split('\n').map(line => line.trim());
