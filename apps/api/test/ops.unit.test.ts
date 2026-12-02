@@ -8,6 +8,7 @@ import { createServer } from 'node:http';
 import { describe, test } from 'node:test';
 import { parseListObjectsV2, S3Target } from '../src/ops/backup-target.js';
 import { backupObjectName, fileTime, parseBackupName, selectForDeletion } from '../src/ops/backup-runner.js';
+import { newAgeKeyPair } from '../src/modules/backup/age-stage.js';
 import { backupSettings } from '../src/ops/ops-config.js';
 import { EMPTY_SHA256, signV4, uriEncode } from '../src/ops/sigv4.js';
 
@@ -235,6 +236,11 @@ describe('backup naming, retention selection and settings', () => {
     assert.deepEqual(parseBackupName(name), { workspaceId: '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', time: '2026-10-10T08-09-10-123Z' });
     // v1 documents written before v2 still parse, so retention prunes them.
     assert.deepEqual(parseBackupName(name.replace('.ndjson.gz', '.json')), { workspaceId: '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', time: '2026-10-10T08-09-10-123Z' });
+    // Encrypted files (ADR-0015 §8) end in .age and parse the same way.
+    assert.equal(backupObjectName('0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', new Date('2026-10-10T08:09:10.123Z'), true), `${name}.age`);
+    assert.deepEqual(parseBackupName(`${name}.age`), { workspaceId: '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', time: '2026-10-10T08-09-10-123Z' });
+    assert.equal(parseBackupName(`${name}.age.tmp`), null);
+    assert.equal(parseBackupName(name.replace('.ndjson.gz', '.json.age')), null);
     assert.equal(parseBackupName(`${name}.tmp`), null);
     assert.equal(parseBackupName('latest.json'), null);
     assert.equal(fileTime(new Date('2026-01-02T03:04:05.006Z')), '2026-01-02T03-04-05-006Z');
@@ -247,26 +253,38 @@ describe('backup naming, retention selection and settings', () => {
       { key: 'latest.json', size: 1, lastModified: null }, { key: 'notes.txt', size: 1, lastModified: null }];
     assert.deepEqual(selectForDeletion(objects, 2), [at('2026-10-01T00:00:00Z').key, at('2026-10-02T00:00:00Z').key], 'oldest first');
     assert.deepEqual(selectForDeletion(objects, 30), []);
+    // Plain and encrypted files are one series, pruned by the time in their names.
+    const mixed = [{ ...at('2026-10-05T00:00:00Z'), key: `${at('2026-10-05T00:00:00Z').key}.age` }, ...objects];
+    assert.deepEqual(selectForDeletion(mixed, 2), [at('2026-10-01T00:00:00Z').key, at('2026-10-02T00:00:00Z').key, at('2026-10-03T00:00:00Z').key]);
     // The document a run just wrote is never deleted, even if its name sorts as older (clock skew).
     const justWritten = at('2026-10-02T00:00:00Z').key;
     assert.deepEqual(selectForDeletion(objects, 2, justWritten), [at('2026-10-01T00:00:00Z').key]);
   });
 
-  test('backup settings: local by default, s3 needs every credential, keep is at least 1', () => {
-    assert.deepEqual(backupSettings({ POII_BACKUP_LOCAL_DIR: '/b' }), { target: 'local', keep: 30, localDir: '/b', s3: null });
+  test('backup settings: local by default, s3 needs every credential and an age public key, keep is at least 1', async () => {
+    const { recipient } = await newAgeKeyPair();
+    assert.deepEqual(backupSettings({ POII_BACKUP_LOCAL_DIR: '/b' }), { target: 'local', keep: 30, ageRecipients: [], localDir: '/b', s3: null });
+    assert.deepEqual(backupSettings({ POII_BACKUP_LOCAL_DIR: '/b', POII_BACKUP_AGE_RECIPIENTS: ` ${recipient}
+` }).ageRecipients, [recipient]);
     assert.throws(() => backupSettings({}), /POII_BACKUP_LOCAL_DIR/);
     assert.throws(() => backupSettings({ POII_BACKUP_LOCAL_DIR: '/b', POII_BACKUP_KEEP: '0' }), /POII_BACKUP_KEEP/);
     assert.throws(() => backupSettings({ POII_BACKUP_TARGET: 'ftp' }), /Unsupported POII_BACKUP_TARGET/);
     assert.throws(() => backupSettings({ POII_BACKUP_TARGET: 's3', POII_BACKUP_S3_ENDPOINT: 'https://x' }), /POII_BACKUP_S3_BUCKET/);
     const s3 = backupSettings({
       POII_BACKUP_TARGET: 's3', POII_BACKUP_S3_ENDPOINT: 'https://x', POII_BACKUP_S3_BUCKET: 'b', POII_BACKUP_S3_ACCESS_KEY: 'k',
-      POII_BACKUP_S3_SECRET_KEY: 's', POII_BACKUP_KEEP: '7', POII_BACKUP_S3_PREFIX: 'team/poii',
+      POII_BACKUP_S3_SECRET_KEY: 's', POII_BACKUP_KEEP: '7', POII_BACKUP_S3_PREFIX: 'team/poii', POII_BACKUP_AGE_RECIPIENTS: recipient,
     });
     assert.equal(s3.keep, 7);
+    assert.deepEqual(s3.ageRecipients, [recipient]);
     assert.deepEqual(s3.s3, {
       endpoint: 'https://x', bucket: 'b', accessKeyId: 'k', secretAccessKey: 's', region: 'us-east-1', prefix: 'team/poii/', timeoutMs: null,
     });
-    const base = { POII_BACKUP_TARGET: 's3', POII_BACKUP_S3_ENDPOINT: 'https://x', POII_BACKUP_S3_BUCKET: 'b', POII_BACKUP_S3_ACCESS_KEY: 'k', POII_BACKUP_S3_SECRET_KEY: 's' };
+    const base = {
+      POII_BACKUP_TARGET: 's3', POII_BACKUP_S3_ENDPOINT: 'https://x', POII_BACKUP_S3_BUCKET: 'b', POII_BACKUP_S3_ACCESS_KEY: 'k', POII_BACKUP_S3_SECRET_KEY: 's',
+      POII_BACKUP_AGE_RECIPIENTS: recipient,
+    };
+    // ADR-0015 §8: a bucket off the server never receives a readable backup.
+    assert.throws(() => backupSettings({ ...base, POII_BACKUP_AGE_RECIPIENTS: '' }), /POII_BACKUP_AGE_RECIPIENTS is required when POII_BACKUP_TARGET=s3/);
     assert.equal(backupSettings({ ...base, POII_BACKUP_S3_TIMEOUT_MS: '120000' }).s3!.timeoutMs, 120000);
     assert.throws(() => backupSettings({ ...base, POII_BACKUP_S3_TIMEOUT_MS: 'soon' }), /POII_BACKUP_S3_TIMEOUT_MS/);
   });

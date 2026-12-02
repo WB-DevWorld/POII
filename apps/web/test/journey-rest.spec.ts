@@ -683,6 +683,21 @@ test('a backup is made in the background and downloads as one compressed file ho
   await expect(restoreForm.getByTestId('problem')).toHaveAttribute('data-code', 'truncated', { timeout: 60_000 });
   await expect(restoreForm.getByTestId('problem')).toContainText('The backup file is incomplete');
 
+  // An encrypted backup from the scheduled backup (ADR-0015 §8, `….ndjson.gz.age`): the page says to decrypt it on your own
+  // computer first and sends nothing. The same bytes under a plain name reach the API, which refuses them for the same
+  // reason: it never holds the private key. (The first line is age's; the rest stands in for an encrypted file.)
+  const sealed = Buffer.concat([Buffer.from('age-encryption.org/v1\n-> X25519 c3RhbmQtaW4\nc3RhbmQtaW4\n--- c3RhbmQtaW4\n'), Buffer.alloc(4096, 7)]);
+  await expect(page.getByTestId('encrypted-backup-hint')).toContainText('only your private key opens them');
+  restoreForm = await restore(page, { name: 'poii-backup-nightly.ndjson.gz.age', mimeType: 'application/octet-stream', buffer: sealed });
+  await expect(restoreForm.getByTestId('problem')).toHaveAttribute('data-code', 'encrypted');
+  await expect(restoreForm.getByTestId('problem')).toContainText('Decrypt the file on your own computer first');
+  await expect(restoreForm.getByTestId('restore-progress')).toHaveCount(0);
+  restoreForm = await restore(page, { name: 'renamed.ndjson.gz', mimeType: 'application/gzip', buffer: sealed });
+  // The API's own words (under the plain ones), so this waits for the API's answer, not the notice above.
+  await expect(restoreForm.getByTestId('problem')).toContainText('POII never receives the private key', { timeout: 60_000 });
+  await expect(restoreForm.getByTestId('problem')).toHaveAttribute('data-code', 'encrypted');
+  await expect(restoreForm.getByTestId('problem')).toContainText('POII never asks for the private key');
+
   // The real backup is refused here, because this workspace holds data. Nothing changes.
   restoreForm = await restore(page, path);
   await expect(restoreForm.getByTestId('problem')).toHaveAttribute('data-code', 'workspace_not_empty', { timeout: 60_000 });

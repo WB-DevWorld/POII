@@ -1,9 +1,9 @@
 // Where a backup's bytes go and where they come from (poii.backup v2). The format code produces and consumes plain
-// byte streams; everything about the destination sits behind these few types, so that step 3 of ADR-0015 (age
-// encryption, and a versioned bucket off the server) adds a stage and a sink without touching the format:
+// byte streams; everything about the destination sits behind these few types, so step 3 of ADR-0015 §8 (age
+// encryption, age-stage.ts, and a versioned bucket off the server) adds a stage and a sink without touching the format:
 //
-//   rows → lines → gzip → [stages, e.g. encrypt] → sink (storage port, backup target, …)
-//   source → [stages, e.g. decrypt] → gunzip → lines → rows
+//   rows → lines → gzip → [stages: age encrypt, by the backup runner] → sink (storage port, backup target, …)
+//   source → [stages: age decrypt, only where the owner gives the key] → gunzip → lines → rows
 import { pipeline, Readable } from 'node:stream';
 import { createGzip } from 'node:zlib';
 

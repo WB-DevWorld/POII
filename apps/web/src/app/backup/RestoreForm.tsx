@@ -5,7 +5,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import type { JobView, RestoreJobResult } from '@poii/contracts';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import type { Problem } from '@/lib/api';
-import { finished, formatBytes, percent, restoreMessage } from '@/lib/backup';
+import { finished, formatBytes, isEncryptedBackupName, percent, restoreMessage } from '@/lib/backup';
 import { sendFile, UploadProblem, type FileLike, type UploaderDeps } from '@/lib/uploader';
 import styles from './backup.module.css';
 
@@ -42,6 +42,12 @@ export function RestoreForm() {
     const file = input.current?.files?.[0] as FileLike | undefined;
     if (!file) {
       setPhase({ kind: 'problem', title: 'Choose a file first.', problem: { code: 'invalid_input', message: 'Choose a backup file (.ndjson.gz, or an older .json backup).' } });
+      return;
+    }
+    // ADR-0015 §8: an encrypted backup opens only with the owner's private key, which never comes to POII; ProblemNotice
+    // says what to do, from the code. Said before anything is sent. A renamed .age file is refused by the API instead.
+    if (isEncryptedBackupName(file.name)) {
+      setPhase({ kind: 'problem', title: 'This backup is encrypted.', problem: { code: 'encrypted', message: `${file.name} ends in .age; nothing was sent.` } });
       return;
     }
     try {

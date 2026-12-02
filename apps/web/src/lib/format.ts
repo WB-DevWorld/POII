@@ -237,6 +237,15 @@ export function countLabel(count: number, limit: number): string {
   return count >= limit ? `${limit}+` : String(count);
 }
 
+/**
+ * Why an encrypted backup (`….ndjson.gz.age`, from the scheduled backup, ADR-0015 §8) is not restored as it is, and what
+ * to do. POII never receives the private key that opens it, so the owner decrypts it on their own computer first.
+ */
+export const ENCRYPTED_BACKUP_HELP =
+  'This backup is encrypted, and POII never asks for the private key that opens it. Nothing was changed. Decrypt the file on your own '
+  + 'computer first, with the private key you keep offline (for example: age -d -i your-key.txt -o backup.ndjson.gz the-file.age), '
+  + 'then choose the decrypted .ndjson.gz file here.';
+
 /** Plain-words explanation for API error codes the UI meets; falls back to the API's own message. */
 export function explainCode(code: string): string | null {
   switch (code) {
@@ -253,6 +262,8 @@ export function explainCode(code: string): string | null {
     case 'invalid_backup':
     case 'not_a_backup':
       return 'That file is not a POII backup this version can restore. Nothing was changed.';
+    case 'encrypted':
+      return ENCRYPTED_BACKUP_HELP;
     case 'truncated':
       return 'The backup file is incomplete: it was cut short, for example by a download that stopped early. Nothing was changed. Download the backup again.';
     case 'hash_mismatch':
