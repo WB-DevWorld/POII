@@ -90,10 +90,15 @@
   }
 }
 
-/* The third column only when there are details to show; an empty place gives the list the room. */
-@media (width >= 80em) {
+/* The third column only when there are details to show, and only from 1600 px (100em), where the page also widens
+   to the shell's --page-wide: at 1280 px with the side menu, three columns left the list a third of the width and
+   every title wrapped (staging walk-through, 1 Dec 2026). Below that the details sit under the list. */
+@media (width >= 100em) {
+  :global(.page):has(.layout > .details) {
+    max-width: var(--page-wide);
+  }
   .layout:has(> .details) {
-    grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr) minmax(17rem, 21rem);
+    grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr) minmax(19rem, 24rem);
   }
   .layout:has(> .details) > .tree {
     grid-row: auto;

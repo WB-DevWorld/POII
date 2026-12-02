@@ -1,0 +1,40 @@
+/* The records list: on a suggestion, Confirm and Reject right in the row (the review sketch's quick actions). */
+.review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem 1rem;
+  margin-top: 0.5rem;
+}
+
+.confirm {
+  display: flex;
+}
+
+.reject {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.reject summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin: 0;
+  color: var(--accent);
+}
+
+.reject label {
+  margin-top: 0.25rem;
+}
+
+.rejectRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.rejectRow input {
+  flex: 1 1 14rem;
+  min-width: 0;
+}

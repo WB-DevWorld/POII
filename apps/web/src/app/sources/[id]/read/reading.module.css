@@ -296,6 +296,32 @@
   margin: 0 0 1rem;
 }
 
+/* Markdown, styled but kept as written (lib/markdown.ts): bold and italic as such, code in the code font, and the
+   markers themselves (**, `, ``` lines) in the muted colour, still readable and still part of what is quoted. */
+.md_strong {
+  font-weight: 700;
+}
+
+.md_em {
+  font-style: italic;
+}
+
+.md_code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  border-radius: 0.2em;
+  padding: 0.05em 0.15em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.md_syntax {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+
 .line {
   display: inline;
 }

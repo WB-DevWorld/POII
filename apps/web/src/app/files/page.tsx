@@ -206,7 +206,8 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
           ) : projectsResult.ok ? (
             <p className={s.hint}>No projects yet. A project holds folders; a source can be filed in several.</p>
           ) : null}
-          <Tool label="New project" testId="new-project" open={projectsResult.ok && projects.length === 0}>
+          {/* Closed until wanted, even with no project yet: open, it pushed the files themselves off a phone's first screen. */}
+          <Tool label="New project" testId="new-project">
             <ActionForm action={createProjectAction} aria-label="New project">
               <label htmlFor="new-project-name">Name</label>
               <input id="new-project-name" name="name" required maxLength={200} autoComplete="off" />

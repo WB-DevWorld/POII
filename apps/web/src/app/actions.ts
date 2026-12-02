@@ -18,6 +18,7 @@ import { apiJson, toProblem, type Problem } from '@/lib/api';
 import { API_LONG_TIMEOUT_MS } from '@/lib/timeouts';
 import { isoFromInput, parseConflictLines, type TimeConflictValue } from '@/lib/format';
 import { guessMediaType, looksBinary } from '@/lib/upload';
+import { recordsListReturn } from '@/lib/notices';
 import { readingReturn } from '@/lib/reading';
 import { SAMPLE_CONVERSATION, SAMPLE_DECISION, SAMPLE_TITLE, sampleSpan } from '@/lib/sample';
 
@@ -450,7 +451,7 @@ export async function confirmRecordAction(_state: ActionState, fd: FormData): Pr
     return failure(error);
   }
   const notice = antecedent ? 'confirmed-replacing' : 'confirmed';
-  redirect(readingReturn(fd, notice) ?? `/records/${id}?notice=${notice}`);
+  redirect(readingReturn(fd, notice) ?? recordsListReturn(trimmed(fd, 'listReturn'), notice) ?? `/records/${id}?notice=${notice}`);
 }
 
 export async function rejectRecordAction(_state: ActionState, fd: FormData): Promise<ActionState> {
@@ -462,7 +463,7 @@ export async function rejectRecordAction(_state: ActionState, fd: FormData): Pro
   } catch (error) {
     return failure(error);
   }
-  redirect(readingReturn(fd, 'rejected') ?? `/records/${id}?notice=rejected`);
+  redirect(readingReturn(fd, 'rejected') ?? recordsListReturn(trimmed(fd, 'listReturn'), 'rejected') ?? `/records/${id}?notice=rejected`);
 }
 
 export async function setStatusAction(_state: ActionState, fd: FormData): Promise<ActionState> {

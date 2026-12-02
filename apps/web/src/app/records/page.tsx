@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
-import type { RecordSummary } from '@poii/contracts';
+import type { MeResponse, RecordSummary } from '@poii/contracts';
 import { lifecycleStatuses, recordKinds, reviewStates } from '@poii/contracts';
+import { confirmRecordAction, rejectRecordAction } from '@/app/actions';
+import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AiBadge, Attribution, KindBadge, ReviewBadge, StatusBadge } from '@/components/Badges';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
@@ -8,13 +10,21 @@ import { apiTry, query } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { labelOf, lifecycleStatusTerms, recordKindTerms, reviewStateTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
+import s from './records.module.css';
 
-export const metadata: Metadata = { title: 'Records' };
+// Records, and with `?reviewState=candidate` the list of what waits for review (the menu's "Waiting for review").
+// Whoever may confirm can confirm or reject a suggestion right in the list, and lands back on it; replacing an
+// earlier decision, editing and evidence stay on the record's own page.
 
 const PAGE = 50;
 
 function pick<T extends string>(value: string | undefined, allowed: readonly T[]): T | undefined {
   return value && (allowed as readonly string[]).includes(value) ? (value as T) : undefined;
+}
+
+export async function generateMetadata({ searchParams }: { searchParams: SearchParams }): Promise<Metadata> {
+  const sp = await searchParams;
+  return { title: first(sp.reviewState) === 'candidate' ? 'Waiting for review' : 'Records' };
 }
 
 export default async function RecordsPage({ searchParams }: { searchParams: SearchParams }) {
@@ -24,16 +34,31 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
   const lifecycleStatus = pick(first(sp.lifecycleStatus), lifecycleStatuses);
   const offset = Math.max(0, Number(first(sp.offset) ?? 0) || 0);
   const filters = { kind, reviewState, lifecycleStatus };
-  const result = await apiTry<RecordSummary[]>(`/v1/records${query({ ...filters, limit: PAGE, offset })}`);
+  const [result, me] = await Promise.all([
+    apiTry<RecordSummary[]>(`/v1/records${query({ ...filters, limit: PAGE, offset })}`),
+    apiTry<MeResponse>('/v1/me'),
+  ]);
+  const canConfirm = me.ok && me.data.capabilities.canConfirm;
+  const waitingList = reviewState === 'candidate';
+  // Where a confirm or reject made here comes back to: this list, with its filters (app/actions.ts).
+  const here = `/records${query({ ...filters, offset: offset || undefined })}`;
 
   return (
     <section>
-      <h1>Records</h1>
-      <p className="lede">
-        Facts, requirements, decisions and open questions, each quoting its evidence. Who said something and who confirmed
-        it are shown separately. To add a record, open a <a href="/sources">source</a> and select the passage it rests on.
-        The words used are explained in the <a href="/glossary">glossary</a>.
-      </p>
+      <h1>{waitingList ? 'Waiting for review' : 'Records'}</h1>
+      {waitingList ? (
+        <p className="lede">
+          Suggestions nobody has confirmed or rejected yet, newest first. Confirm what was really decided or said; reject
+          the rest with a reason. Either way the record is kept with its history. To replace an earlier decision, open the
+          record.
+        </p>
+      ) : (
+        <p className="lede">
+          Facts, requirements, decisions and open questions, each quoting its evidence. Who said something and who
+          confirmed it are shown separately. To add a record, open a <a href="/sources">source</a> and select the passage it
+          rests on. The words used are explained in the <a href="/glossary">glossary</a>.
+        </p>
+      )}
       <PageNotice notice={sp.notice} />
       <form method="get" className="filters" aria-label="Filter records">
         <div>
@@ -71,11 +96,11 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
       {!result.ok ? (
         <ProblemNotice problem={result.problem} title="Records could not be loaded." />
       ) : result.data.length === 0 ? (
-        <p className="muted">No records match.</p>
+        <p className="muted">{waitingList ? 'Nothing waits for review.' : 'No records match.'}</p>
       ) : (
         <ul className="record-list" data-testid="records-list">
           {result.data.map(r => (
-            <li key={r.id}>
+            <li key={r.id} data-record-id={r.id}>
               <a href={`/records/${r.id}`} className="record-title">{r.title}</a>
               <div className="row tags">
                 <KindBadge kind={r.kind} />
@@ -90,6 +115,27 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
                 <Attribution by={r.statedByDisplayName} role={r.statedRole} mode={r.statementMode} />
                 <span className="hint">saved {formatTime(r.recordedAt)} · version {r.versionNo}</span>
               </div>
+              {r.reviewState === 'candidate' && canConfirm ? (
+                <div className={s.review} data-testid="row-review">
+                  <ActionForm action={confirmRecordAction} aria-label={`Confirm: ${r.title}`} className={s.confirm} testId="row-confirm">
+                    <input type="hidden" name="recordId" value={r.id} />
+                    <input type="hidden" name="listReturn" value={here} />
+                    <SubmitButton>Confirm</SubmitButton>
+                  </ActionForm>
+                  <details className={s.reject}>
+                    <summary>Reject…</summary>
+                    <ActionForm action={rejectRecordAction} aria-label={`Reject: ${r.title}`} testId="row-reject">
+                      <input type="hidden" name="recordId" value={r.id} />
+                      <input type="hidden" name="listReturn" value={here} />
+                      <label htmlFor={`reject-${r.id}`}>Why it is rejected</label>
+                      <div className={s.rejectRow}>
+                        <input id={`reject-${r.id}`} name="reason" required maxLength={2000} />
+                        <SubmitButton className="secondary">Reject</SubmitButton>
+                      </div>
+                    </ActionForm>
+                  </details>
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>
