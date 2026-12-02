@@ -36,7 +36,8 @@ export type ScreenSeed = {
   ruleId: string;
 };
 
-export type ScreenPage = { name: string; path: string | ((seed: ScreenSeed) => string) };
+/** `menu: false`: a page shown without the app's menu (sign-in), checked for that instead. */
+export type ScreenPage = { name: string; path: string | ((seed: ScreenSeed) => string); menu?: false };
 
 /** Every page the suite can reach. Add a page in one line: `{ name, path }`, the path a string or built from the seed. */
 export const SCREEN_PAGES: ScreenPage[] = [
@@ -80,7 +81,7 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Undoing a rule', path: s => `/rules?undo=${s.ruleId}#confirm-${s.ruleId}` },
   { name: 'Glossary', path: '/glossary' },
   { name: 'Account', path: '/account' },
-  { name: 'Sign in', path: '/signin' },
+  { name: 'Sign in', path: '/signin', menu: false },
   { name: 'Page not found', path: '/no-such-page' },
 ];
 
@@ -306,12 +307,24 @@ const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.right, b.right) - Mat
 /**
  * No horizontal scroll; the navigation and exactly one main heading are visible, inside the window's width, not
  * clipped and not overlapping; every navigation control is at least 44×44 px and overlaps no other; the header's
- * items do not overlap. Measured at the top of the page, as it first appears.
+ * items do not overlap. Measured at the top of the page, as it first appears. A page without the menu (sign-in,
+ * `menu: false`) must show none, and is checked for the rest.
  */
-export async function expectSoundLayout(page: Page, what: string) {
+export async function expectSoundLayout(page: Page, what: string, { menu = true }: { menu?: boolean } = {}) {
   const layout = await measure(page);
   const width = Math.min(layout.viewport.width, layout.viewport.client);
   expect(layout.scrollWidth, `${what}: the page scrolls sideways (content ${layout.scrollWidth} px, window ${width} px)`).toBeLessThanOrEqual(width);
+
+  if (!menu) {
+    expect(layout.nav, `${what}: no navigation on this page`).toBeNull();
+    expect(layout.headings, `${what}: exactly one main heading is visible`).toHaveLength(1);
+    const heading = layout.headings[0]!;
+    expect(heading.left, `${what}: the heading starts inside the window`).toBeGreaterThanOrEqual(-0.5);
+    expect(heading.right, `${what}: the heading ends inside the window`).toBeLessThanOrEqual(width + 0.5);
+    expect(heading.clipped, `${what}: the heading's text is clipped`).toBe(false);
+    expect(heading.coveredBy, `${what}: something covers the heading`).toBeNull();
+    return;
+  }
 
   expect(layout.nav, `${what}: the navigation is visible`).not.toBeNull();
   const nav = layout.nav!;

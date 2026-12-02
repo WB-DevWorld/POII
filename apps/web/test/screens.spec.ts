@@ -13,7 +13,7 @@ for (const size of SCREEN_SIZES) {
       const seed = await screenSeed();
       for (const screen of SCREEN_PAGES) {
         await openScreen(page, pathOf(screen, seed), screen.name);
-        await expectSoundLayout(page, `${screen.name} at ${size.name}`);
+        await expectSoundLayout(page, `${screen.name} at ${size.name}`, { menu: screen.menu !== false });
         await saveScreenshot(page, `${size.name} ${screen.name}`);
       }
     });

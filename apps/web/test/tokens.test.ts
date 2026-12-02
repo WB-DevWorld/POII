@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { accountNav, moreNav, openingRedirect, primaryNav } from '../src/lib/navigation';
+import { accountNav, moreNav, openingRedirect, primaryNav, showsMenu } from '../src/lib/navigation';
 
 // The design tokens in globals.css (ADR-0015 §7, WCAG 2.2 AA): every text colour reaches 4.5:1 on the surfaces it
 // is used on, every line that carries meaning (record kinds and states, form-control borders, the focus ring)
@@ -145,4 +145,9 @@ test('Start stays one step away whatever the opening screen: the menu leads to /
   assert.equal(openingRedirect('ask'), null);
   assert.equal(openingRedirect('somewhere'), null);
   assert.equal(openingRedirect(undefined), null);
+});
+
+test('the sign-in pages show no menu; every other page does', () => {
+  for (const path of ['/signin', '/signin/accesslobby/signed-out']) assert.equal(showsMenu(path), false, path);
+  for (const path of ['/', '/start', '/signing', '/files', '/tokens', '/account']) assert.equal(showsMenu(path), true, path);
 });
