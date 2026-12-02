@@ -2,6 +2,120 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## Step 3 of ADR-0015, first part: encrypted backups, POII's own metrics, Cloudflare readiness, and the release workflow fixes — 2026-12-02 UTC
+
+These are POII's side of step 3, the rest of the staging walk-through, and two fixes to the release workflows that GitHub's incident of the same afternoon exposed. Nothing here switches the Cloudflare proxy on, sends a backup off the server, or touches production.
+
+The owner's approvals, quoted from chat. Each gated PR was also approved by the owner on GitHub on its head commit, and merged by the owner.
+
+- [#152](https://github.com/WB-DevWorld/POII/pull/152) `f1ca537`, merged 13:25 UTC. "POII GATED APPROVED: PR #152", typed in the Design implementation session's chat at 13:15. GitHub approval on `9e62904` at 13:14.
+  - The sign-in page shows no menu, and the token list gets the full width. Layout only.
+  - Run locally: web unit 134/134, browser 170/170, the sign-in journey 1/1.
+- [#154](https://github.com/WB-DevWorld/POII/pull/154) `656e058`, 14:05 UTC. "POII GATED APPROVED: PR #154", typed in the Design implementation session's chat at 13:57. GitHub approval on `95b1587` at 13:56.
+  - `GET /metrics` on the API, for a monitoring agent on the internal network. It answers 404 while `POII_METRICS_TOKEN` is unset and 401 for a wrong token. Labels are route templates and fixed values, never ids, titles or source text; a test checks a distinctive title never appears.
+  - 11 alert rules in `infra/monitoring/poii-alerts.yml`; `promtool check rules` and `promtool test rules` pass.
+  - The web app now reaches only `/v1` and `/health` on the API (`apiUrl()` refuses anything else before a request is made).
+  - Run locally: API 283/283, compose tests 10/10, release-policy tests 15/15, web unit 142/142, browser 174/174.
+- [#153](https://github.com/WB-DevWorld/POII/pull/153) `0084bd0`, 14:23 UTC. "POII GATED APPROVED: PR #153", typed in the Design implementation session's chat at 13:57 and in the agent's chat at 14:00. GitHub approval on `cb1266e` at 14:15.
+  - Scheduled backups are encrypted with age when `POII_BACKUP_AGE_RECIPIENTS` holds public keys. The server never holds a private key: the API refuses to start if one is given. An `s3` target requires recipients.
+  - An uploaded `.age` file is refused with the code `encrypted`; no page asks for a key. The restore drill takes the key only at that moment, on stdin or from a file.
+  - Run locally: API 301/301; the restore drill encrypted (19.7 s) and plain (16.9 s); memory stays flat at 320 MB and 640 MB. After the rebase: browser 10/10.
+  - Not run against a real Backblaze B2 bucket; a local stand-in only.
+  - For the owner to confirm, from the PR: an `s3` target refusing to run without recipients, and no separate `pg_dump` (the encrypted v2 file already carries every row and every original).
+- [#156](https://github.com/WB-DevWorld/POII/pull/156) `52e05fe`, 16:23 UTC. "POII GATED APPROVED: PR #156", typed in the fix-staging-deploy session's chat at 14:27. GitHub approval on `0bc6c46` at 14:27.
+  - Dependabot ignores major versions of `@types/node`, so the types stay on the runtime's Node 24. It replaces Dependabot's #104.
+  - Run locally: release-policy tests 15/15.
+- [#158](https://github.com/WB-DevWorld/POII/pull/158) `bdd887c`, 16:44 UTC. "POII GATED APPROVED PR158", typed in the agent's chat at 16:24. GitHub approval on `37c3bc3` at 16:24.
+  - **No wait over 100 s:** the web app waits at most 80 s for the API; before, it waited up to 930 s for AI, imports, context packs and downloads. A send to AI that outlasts it is reported as sent and still running. The API keeps waiting for the provider and saves the drafts and the cost (`ai.caller-gone.test.ts`, MOCKED slow provider).
+  - **Client address:** `POII_CLIENT_IP_HEADER=cf-connecting-ip` (needs `POII_TRUST_PROXY=true`) takes the address from `CF-Connecting-IP` only when the peer is in Cloudflare's published ranges. Otherwise the header is ignored. `infra/scripts/cloudflare-ranges.mjs` checks and refreshes the list.
+  - **HTTP/3:** the staging smoke accepts an `h3` offer only when the answer carries `server: cloudflare` and `cf-ray` and names this host on port 443.
+  - **Caching:** every path but the static files is `private, no-store`, including the proxy's redirect and refusal. `/health/live` says `no-store` like the rest of the API.
+  - **Compose:** `POII_CLIENT_IP_HEADER` and `POII_UPLOAD_CHUNK_BYTES` pass through. One inert label per routed service can attach the origin-pull TLS option, and `check_compose.py` allows nothing else.
+  - The owner's steps are in [docs/runbooks/cloudflare.md](docs/runbooks/cloudflare.md). Nothing on Cloudflare, Dokploy or the server was changed or called. Cloudflare's public address lists were read once, without credentials, to seed `identity-cloudflare-ranges.ts`.
+  - Run locally before the rebase: API 282/282, web unit 145/145, browser 175/175, the local-signin browser run 1/1, `infra/scripts` 190 passed and 1 skipped (the CI-only Docker check).
+  - After rebasing onto `43ff2ac`: API 312/312, web unit 148/148, `infra/scripts` 191 passed and 1 skipped, browser 176/176, the compose check as CI renders it, `forbidden-material.sh`.
+- [#161](https://github.com/WB-DevWorld/POII/pull/161) `f3b495c`, 18:49 UTC. "POII GATED APPROVAL PR161" at 18:19, then "POII GATED APPROVED PR161" at 18:20 and again at 18:27, all in the agent's chat. GitHub approval on `ce10bab` at 18:26.
+  - Dependabot: NestJS 12.6.0 to 12.6.3 (`common`, `core`, `platform-express`), `better-auth` 1.7.27 to 1.7.29, `@types/node` 24.19.2 to 24.19.4, `@axe-core/playwright` 4.14.0 to 4.14.1, `@types/react` 19.3.0 to 19.3.1.
+  - CI's `verify` passed on the PR. The agent ran nothing locally for it.
+- [#160](https://github.com/WB-DevWorld/POII/pull/160) `a9c802f`, 19:09 UTC. "POII GATED APPROVED PR160", typed in the agent's chat at about 18:30. GitHub approval on `6d02759` at 18:19.
+  - Dependabot: `github/codeql-action` `init` and `analyze` from v3 to v4 in `codeql.yml`. CodeQL's `analyze` passed on the PR.
+- [#162](https://github.com/WB-DevWorld/POII/pull/162) `6bcb695`, 19:51 UTC. "POII GATED APPROVED PR162", typed in the agent's chat at 18:27. GitHub approval on `4187d29` at 18:22.
+  - Publish's manual start and the main CI catch-up find CI runs through the commit's check runs (`infra/scripts/ci-passed.mjs`), not through GitHub's filtered run list, which lagged by over an hour.
+  - Classify re-runs no longer cancel each other, and a pending review run heals a failed or cancelled one.
+  - Run locally: `ci-passed.test.mjs` 13 pass, `risk-classify.test.mjs` 7 pass, `main-ci-catchup.test.mjs` 18 pass.
+  - **First real run:** after its merge, publish found the passing CI run of `6bcb695` on its first look, and the staging deploy followed without help.
+
+Routine, merged by auto-merge:
+
+- [#151](https://github.com/WB-DevWorld/POII/pull/151) `4cf47c0`, 13:12 UTC: the rest of the owner's staging walk-through: "Waiting for review" can confirm or reject in place, review first, files, the file pickers, and Markdown. Run locally: web unit 139/139, browser 174/174.
+- [#155](https://github.com/WB-DevWorld/POII/pull/155) `739535f`, 14:33 UTC: the never-send tests look for the sentence, not a bare number that a random record id can contain. Before, #153's CI failed once by chance (run 46897967041). Run locally: both files 26/26.
+- [#157](https://github.com/WB-DevWorld/POII/pull/157) `43ff2ac`, 14:47 UTC: fold-outs laid out as rows show their arrow again. Run locally: web unit 142/142, browser 174 plus `polish.spec.ts` 3/3.
+- [#159](https://github.com/WB-DevWorld/POII/pull/159) `fce95dd`, 15:53 UTC: "Where does it stand?" beside a decision's story, Find decisions with AI, and Start's greeting. Run locally: web unit 145/145, browser 179/179.
+- [#163](https://github.com/WB-DevWorld/POII/pull/163) `29f2e3b`, 19:12 UTC: the current picture and the keys at 1920 px and up, add as evidence, the outline, and Start's ways in. Run locally: web unit 153/153, browser 185/185. After the fix below, the feature's spec and `screens.spec.ts` ran 26/26.
+
+Who built what:
+
+- Helpers of the agent built #153, #154 and #158 from written briefs. The agent reviewed:
+  - in #153, the key handling;
+  - in #154, the token check and `apiUrl()`;
+  - in #158, the client-address rule, the timeouts, the cache rule and the labels.
+- The agent rebased each of those three. It regenerated the lockfile of #153 after #154. In #158 it kept both sets of checks in `check_compose.py`.
+- The agent built #155 and this entry.
+- The Design implementation session built #151, #152, #157, #159 and #163.
+- The fix-staging-deploy session built #156 and #162.
+- Dependabot opened #160 and #161.
+
+Outside this repository:
+
+- **Monitoring.** The owner chose to host it on a second server at another provider (OVHcloud). The stack is kept in a separate private repository:
+  - On the monitoring server: Prometheus, Grafana, Alertmanager, a blackbox prober, and a write gateway that takes only authenticated remote writes. With the owner's permission, the agent turned on that server's firewall and turned HTTP/3 off.
+  - On the app server: an agent (Prometheus in agent mode, cAdvisor and node-exporter) and one relay per POII environment, joined to that environment's internal network.
+  - A test alert was sent; Alertmanager's log showed no notification errors.
+  - Observed at about 18:50 UTC: POII staging scraped (`up` 1), 92 POII series, and `poii_build_info` at `52e05fe`.
+  - PoiiApiDown cleared once `POII_METRICS_TOKEN` was set on POII staging and staging was deployed. Until then the API answered 404, as #154 intends.
+  - PoiiBackupMissing fires, rightly: staging has no scheduled off-server backup yet.
+
+Found on the way and fixed:
+
+- **A race when reading the key file:** CodeQL found one in #153, where the private key file is read for the drill and for decrypting. The file is now checked and read through one open handle.
+- **A test that failed by chance:** #155.
+- **The release-workflow races:** #162.
+- **#163's image scan:** gitleaks' generic-api-key rule matched a CSS-module mapping (`keysHint:"…_keysHint"`) in a built web chunk. The classes were renamed, and no scan rule changed.
+
+Found, not changed:
+
+- **GitHub's incident with webhooks and Actions,** from late afternoon (still open at 20:08 UTC):
+  - **Lost push events.** GitHub lost the push events of three merges: #161 (`f3b495c`), #160 (`a9c802f`) and #163 (`29f2e3b`). The agent dispatched CI on `main` as its app: 46946035343 for `f3b495c`, 46948574414 for `a9c802f` (cancelled once `29f2e3b` replaced it), and 46950096829 for `29f2e3b`. A CI run the app dispatches raises `workflow_run`, so publish and the staging deploy followed.
+  - **A late event.** The lost push of `f3b495c` arrived later, so `f3b495c` was published and deployed twice. The second deploy said it "already serves `f3b495c09aad`; it is deployed again".
+  - **A skipped deploy.** One deploy came from that late publish while `main` was already at `29f2e3b`, and was skipped (46949915680), as the overlap guard intends.
+  - **A failed manual publish.** The agent's manual publish of `bdd887c` at 17:51 (46934824712) failed with "No successful CI run on main", because of the lagging run list. `bdd887c` never went to staging on its own; `f3b495c` carries it.
+  - **Classify runs cancelled each other.** Overlapping re-runs at 18:23–18:28 cancelled each other on #160 and #161. A cancelled run still counted as a failed required check until the agent re-ran each one alone.
+  - **#162's checks.** Its push of `4187d29` was lost. The fix-staging-deploy session closed and reopened the PR at 18:55, which started CI and kept the owner's approval.
+  - **The pull request lists.** The list pages missed #162 and #163 for a while.
+- **One uptime monitor** pointed at a path that doesn't exist. The disk check is `/health/disk`. This is for the owner.
+- **Follow-up from #158:** AI execution should become a background job (ADR-0017).
+- **The release manifests** of these deploys are not recorded under `infra/releases/` (a gated path).
+
+Observed on staging. These deploy runs succeeded, each with its smoke checks; the commit each installed:
+
+- 46883650104: `fed7538`, 12:42 UTC. The entry below lists it as running.
+- 46888504328: `5b9ad99`, 13:10.
+- 46893819898: `f1ca537`, 13:40.
+- 46901018070: `656e058`, 14:19.
+- 46904863821: `0084bd0`, 14:39.
+- 46909961102: `43ff2ac`, 15:04.
+- 46930977860: `52e05fe`, 17:03.
+- 46950505316 and 46951230977: `f3b495c`, 19:22 and 19:24.
+- 46953788131: `29f2e3b`, 19:37.
+- 46959561153: `6bcb695`, 20:07. `/health/ready` reported this version afterwards.
+- Not observed: anything behind the owner's sign-in.
+
+Next: the rest of step 3, mostly the owner's steps.
+
+- **Backups:** the Backblaze B2 bucket and its write-only key, the age key pair, the Dokploy settings and the schedule, then the first real drill.
+- **Cloudflare:** the runbook's steps.
+- **Production on the shared server:** this ends with the activation phrase.
+
 ## Step 2 of ADR-0015: the remaining screens and the follow-ups — 2026-12-01 to 2026-12-02 UTC
 
 These finish step 2: the screens for the organising and recognition APIs, and the small follow-ups found while building them.
