@@ -253,7 +253,8 @@ export async function labelPassageAction(_state: ActionState, fd: FormData): Pro
     const notice = assignment.state === 'suggested' ? 'passage-label-suggested' : chosen.created ? 'tag-created-passage-labelled' : 'passage-labelled';
     // To the reading view's header, where the notice is. Without a #part of its own, the browser would keep the
     // form's #new-label after the redirect, an anchor the page no longer has.
-    back = `${readingReturn(fd, notice) ?? `/sources/${sourceId}/read?notice=${notice}`}#reader-head`;
+    // Any #part readingReturn added (a mark) gives way to the header's, so the address carries one fragment.
+    back = `${(readingReturn(fd, notice) ?? `/sources/${sourceId}/read?notice=${notice}`).split('#')[0]}#reader-head`;
   } catch (error) {
     return failure(error);
   }
