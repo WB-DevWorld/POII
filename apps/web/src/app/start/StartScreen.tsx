@@ -4,7 +4,7 @@ import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { Icon } from '@/components/Icon';
 import { PageNotice } from '@/components/PageNotice';
 import { apiTry } from '@/lib/api';
-import { countLabel, formatDay } from '@/lib/format';
+import { actorName, countLabel, formatDay, latestPerRecord } from '@/lib/format';
 import { changeKindTerms, codeTitle, labelOf } from '@/lib/labels';
 import { type SearchParams } from '@/lib/notices';
 import s from './start.module.css';
@@ -28,12 +28,13 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
     apiTry<SourceView[]>(`/v1/sources?limit=${RECENT}`),
     apiTry<RecordSummary[]>(`/v1/records?reviewState=candidate&limit=${LIMIT}`),
     apiTry<CurrentDecision[]>('/v1/decisions/current'),
-    apiTry<ChangeView[]>(`/v1/changes?since=${encodeURIComponent(weekAgo)}&limit=${CHANGES}`),
+    // Enough to fill the list with different records: several changes to one record show once.
+    apiTry<ChangeView[]>(`/v1/changes?since=${encodeURIComponent(weekAgo)}&limit=${CHANGES * 6}`),
   ]);
   const empty = recent.ok && recent.data.length === 0;
   const waitingCount = waiting.ok ? waiting.data.length : null;
   const decided = decisions.ok ? decisions.data : null;
-  const changed = changes.ok ? changes.data.slice(0, CHANGES) : [];
+  const changed = changes.ok ? latestPerRecord(changes.data).slice(0, CHANGES) : [];
 
   return (
     <section className={s.start}>
@@ -165,7 +166,7 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
                 </span>
                 <span>
                   <a href={`/records/${c.record.id}`}>{c.record.title}</a>
-                  <span className={s.hint}> · {c.changedByDisplayName}, {formatDay(c.changedAt)}</span>
+                  <span className={s.hint}> · {actorName(c.changedByDisplayName)}, {formatDay(c.changedAt)}</span>
                 </span>
               </li>
             ))}

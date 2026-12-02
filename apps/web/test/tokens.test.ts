@@ -94,6 +94,17 @@ test('the page frame and the shell carry no containment, transform or filter (a 
   }
 });
 
+test('every box a table scrolls in is positioned, so a hidden column label cannot escape it and widen a phone page', () => {
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const scrollBoxes = [...plain.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(
+    ([selector, , body]) => /\btable\b|\.table-wrap\b/.test(selector!) && /overflow-x\s*:\s*auto/.test(body!),
+  );
+  assert.ok(scrollBoxes.length >= 2, 'found the .table-wrap and the phone table scroll boxes');
+  for (const [, selector, body] of scrollBoxes) {
+    assert.match(body!, /position\s*:\s*relative/, `${selector!.trim()} scrolls sideways, so it must be position: relative`);
+  }
+});
+
 test('navigation: one label and one short word per item, the current page found from path and query', () => {
   const items = [...primaryNav, ...moreNav, accountNav];
   assert.equal(new Set(items.map(i => i.href)).size, items.length, 'no address listed twice');

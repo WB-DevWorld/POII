@@ -89,6 +89,25 @@
   font-size: var(--text-sm);
 }
 
+/* The way to the list of marks when it comes after the text (under 1200 px). */
+.toList {
+  margin: 0.5rem 0 0;
+}
+
+.toList a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  min-height: 2.75rem;
+  font-weight: 600;
+}
+
+@media (min-width: 75rem) {
+  .toList {
+    display: none;
+  }
+}
+
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -668,12 +687,10 @@
 }
 
 /* Last, so it wins over the card's own rules above. */
-/* Phones, tablets and narrow windows: the rail comes first as a folded list, and an open mark is a sheet: at the
-   bottom on a phone (with a handle, as the sketches draw it), at the right edge on a tablet or a narrow window. */
+/* Phones, tablets and narrow windows: the text comes first and the list of marks after it (the header's "Go to the
+   list of marks" leads there), as the phone and tablet sketches have it. An open mark is a sheet: at the bottom on a
+   phone (with a handle, as the sketches draw it), at the right edge on a tablet or a narrow window. */
 @media (max-width: 74.99rem) {
-  .rail {
-    order: -1;
-  }
   .card {
     position: fixed;
     margin: 0;
