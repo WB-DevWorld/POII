@@ -2,8 +2,9 @@
 // A model that is not listed here cannot be used: the cap cannot be enforced without a price.
 //
 // Anthropic: https://platform.claude.com/docs/en/about-claude/pricing (read 2026-10-10)
-// OpenAI:    https://developers.openai.com/api/docs/pricing (read 2026-10-10). Listed rates apply to prompts up to 272K input
-//            tokens; above that the whole request costs 2x input and 1.5x output (openaiLong below).
+// OpenAI:    https://developers.openai.com/api/docs/pricing (read 2026-12-03; gpt-5.6-sol corrected from 4 / 20 to 5 / 30).
+//            Listed rates apply to prompts up to 272K input tokens; above that the whole request costs 2x input and
+//            1.5x output (openaiLong below).
 //
 // Cost in micro-USD of `n` tokens at `p` USD per million tokens is exactly n * p.
 import type { AiProviderName } from '../ports/ai-execution.js';
@@ -39,7 +40,7 @@ export const PRICES: Record<AiProviderName, Record<string, ModelPrice>> = {
     'gpt-6.1-sol': openaiLong(2, 10),
     'gpt-6-sol': openaiLong(2, 10),
     'gpt-6-luna': openaiLong(0.1, 0.5),
-    'gpt-5.6-sol': openaiLong(4, 20),
+    'gpt-5.6-sol': openaiLong(5, 30),
     'gpt-5.6-terra': openaiLong(2, 12),
     'gpt-5.6-luna': openaiLong(0.2, 1.2),
   },

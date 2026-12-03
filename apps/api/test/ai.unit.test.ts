@@ -84,6 +84,15 @@ test('pricing: micro-USD from tokens, long-context tier, every default model pri
   const sol = priceOf('openai', 'gpt-6.1-sol')!;
   assert.equal(costMicroUsd(sol, 272_000, 1000), 272_000 * 2 + 1000 * 10, 'at 272K input tokens: listed rates');
   assert.equal(costMicroUsd(sol, 272_001, 1000), 272_001 * 4 + 1000 * 15, 'above 272K: 2x input, 1.5x output');
+  // The OpenAI standard rates up to 272K input tokens, USD per MTok (input, output), as the pricing page listed them on
+  // 2026-12-03. gpt-5.6-sol was 4 / 20 here until then.
+  assert.deepEqual(Object.fromEntries(Object.entries(PRICES.openai).map(([model, p]) => [model, [p.inputUsdPerMTok, p.outputUsdPerMTok]])), {
+    'gpt-6-astra': [10, 50], 'gpt-6.1-sol': [2, 10], 'gpt-6-sol': [2, 10], 'gpt-6-luna': [0.1, 0.5],
+    'gpt-5.6-sol': [5, 30], 'gpt-5.6-terra': [2, 12], 'gpt-5.6-luna': [0.2, 1.2],
+  });
+  const sol56 = priceOf('openai', 'gpt-5.6-sol')!;
+  assert.equal(costMicroUsd(sol56, 1000, 1000), 1000 * 5 + 1000 * 30);
+  assert.equal(costMicroUsd(sol56, 272_001, 1000), 272_001 * 10 + 1000 * 45, 'above 272K: 10 and 45, as listed');
   for (const [model, price] of Object.entries(PRICES.openai)) {
     assert.deepEqual(price.longContext, {
       overInputTokens: 272_000, inputUsdPerMTok: price.inputUsdPerMTok * 2, outputUsdPerMTok: price.outputUsdPerMTok * 1.5,
