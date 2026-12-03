@@ -17,10 +17,13 @@ export type Capability =
   // ADR-0016 slice 2: create, list and revoke read-only share links, and see their view log. Owner only for now. A link
   // that includes never-send material also needs `delete` (as loosening a project's never-send default does), so that
   // stays the owner's even if `share` is given to another role later.
-  | 'share';
+  | 'share'
+  // ADR-0015 §11 (step 6): change the AI caps (daily and monthly, per provider). Owner only; the change also needs the
+  // password entered again (modules/ai/ai-caps.service.ts), so a session left open is not enough.
+  | 'manage_caps';
 export const capabilities: readonly Capability[] = [
   'read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work',
-  'manage_organising', 'share',
+  'manage_organising', 'share', 'manage_caps',
 ];
 
 /**
@@ -33,8 +36,8 @@ export const memberRoles: readonly MemberRole[] = ['owner', 'approver', 'viewer'
 const ROLE_CAPABILITIES: Record<MemberRole, ReadonlySet<Capability>> = {
   owner: new Set(capabilities),
   // Read; propose; confirm, reject and replace records, and confirm or reject label and link suggestions. No delete,
-  // AI, tokens, settings, backup, restore, people, rules, label merges or archiving, share links, or anyone else's jobs,
-  // uploads and import batches.
+  // AI, caps, tokens, settings, backup, restore, people, rules, label merges or archiving, share links, or anyone else's
+  // jobs, uploads and import batches.
   approver: new Set<Capability>(['read', 'propose', 'confirm']),
   viewer: new Set<Capability>(['read']),
 };

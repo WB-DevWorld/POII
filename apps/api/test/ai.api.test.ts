@@ -39,7 +39,7 @@ describe('AI-assisted extraction (integration, MOCKED provider responses)', { sk
       for (const provider of ['anthropic', 'openai'] as const) {
         const model = settings.ai[provider].model;
         registrations.set(provider, {
-          provider, model, price: priceOf(provider, model)!, capMicro: Math.round(settings.ai[provider].monthlyCapUsd * 1_000_000),
+          provider, model, price: priceOf(provider, model)!,
           create: () => {
             constructed.push(provider);
             return provider === 'anthropic'
@@ -79,8 +79,8 @@ describe('AI-assisted extraction (integration, MOCKED provider responses)', { sk
     const s = AiStatusResponse.parse(status.body);
     assert.equal(s.enabled, true);
     assert.equal(s.defaultProvider, 'anthropic');
-    assert.deepEqual(s.providers.map(p => [p.provider, p.configured, p.model, p.monthlyCapUsd]), [
-      ['anthropic', true, 'claude-opus-5-5', 20], ['openai', true, 'gpt-6.1-sol', 30],
+    assert.deepEqual(s.providers.map(p => [p.provider, p.configured, p.model, p.monthlyCapUsd, p.dailyCapUsd]), [
+      ['anthropic', true, 'claude-opus-5-5', 20, 2], ['openai', true, 'gpt-6.1-sol', 30, 2],
     ]);
     assert.ok(!JSON.stringify(status.body).includes(FAKE_KEY));
     const usage = AiUsageResponse.parse((await c.get('/v1/ai/usage')).body);

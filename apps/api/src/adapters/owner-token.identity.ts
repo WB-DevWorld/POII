@@ -32,6 +32,11 @@ export class OwnerTokenIdentity implements IdentityPort {
     this.inner.invalidate();
   }
 
+  /** ADR-0015 §11: the wrapped adapter's password check, when it has passwords (local-signin); absent otherwise. */
+  get verifyPassword(): IdentityPort['verifyPassword'] {
+    return this.inner.verifyPassword?.bind(this.inner);
+  }
+
   async resolve(request: IdentityRequest): Promise<ResolvedIdentity> {
     const secret = bearerSecret(request);
     if (secret === undefined) {

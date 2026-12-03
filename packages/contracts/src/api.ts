@@ -35,7 +35,7 @@ export type MemberRole = z.infer<typeof MemberRole>;
 /** The capabilities of apps/api/src/authorization/authorization.ts, the single authorisation path. */
 export const Capability = z.enum([
   'read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work',
-  'manage_organising', 'share',
+  'manage_organising', 'share', 'manage_caps',
 ]);
 export type Capability = z.infer<typeof Capability>;
 
@@ -760,8 +760,12 @@ export const AiPreviewResponse = z.object({
   maxOutputTokens: z.number().int().positive(),
   /** Upper estimate (estimated input plus the maximum output); this amount is reserved against the cap on execute. */
   estimatedCostUsd: z.number().nonnegative(),
+  /** What is left of the monthly cap in force now. */
   remainingCapUsd: z.number().nonnegative(),
   monthlyCapUsd: z.number().nonnegative(),
+  /** ADR-0015 §11: the daily cap in force and what is left of it today (UTC). Execute must fit both. */
+  dailyCapUsd: z.number().nonnegative(),
+  remainingDailyCapUsd: z.number().nonnegative(),
   expiresAt: IsoTime,
 });
 export type AiPreviewResponse = z.infer<typeof AiPreviewResponse>;
@@ -793,17 +797,29 @@ export const AiExecuteResponse = z.object({
 });
 export type AiExecuteResponse = z.infer<typeof AiExecuteResponse>;
 
-export const AiUsageProvider = z.object({
-  provider: AiProvider,
+/** One period's ledger against its cap in force: spent (settled), reserved (calls in flight), remaining, calls. */
+export const AiUsagePeriod = z.object({
   capUsd: z.number().nonnegative(),
   spentUsd: z.number().nonnegative(),
   reservedUsd: z.number().nonnegative(),
   remainingUsd: z.number().nonnegative(),
   calls: z.number().int().nonnegative(),
 });
+export type AiUsagePeriod = z.infer<typeof AiUsagePeriod>;
+/** The month at the top level (as before) and, since ADR-0015 §11, today (UTC) in `daily`. */
+export const AiUsageProvider = AiUsagePeriod.extend({
+  provider: AiProvider,
+  daily: AiUsagePeriod,
+});
 export const AiUsageResponse = z.object({
   /** Calendar month in UTC, YYYY-MM. */
   month: z.string().regex(/^\d{4}-\d{2}$/),
+  /** When the monthly figures start again: the first instant of the next UTC month. */
+  monthResetsAt: IsoTime,
+  /** Calendar day in UTC, YYYY-MM-DD. */
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  /** When the daily figures start again: the next UTC midnight. */
+  dayResetsAt: IsoTime,
   providers: z.array(AiUsageProvider),
 });
 export type AiUsageResponse = z.infer<typeof AiUsageResponse>;
@@ -816,7 +832,9 @@ export const AiStatusResponse = z.object({
     configured: z.boolean(),
     model: z.string(),
     reason: z.string().nullable(),
+    /** The caps in force (stored by the owner, or the setting); `GET /v1/ai/caps` says which. */
     monthlyCapUsd: z.number().nonnegative(),
+    dailyCapUsd: z.number().nonnegative(),
     pricing: z.object({ inputUsdPerMTok: z.number(), outputUsdPerMTok: z.number() }).nullable(),
   })),
   previewTtlSeconds: z.number().int().positive(),
@@ -825,6 +843,56 @@ export const AiStatusResponse = z.object({
   logRequestText: z.boolean(),
 });
 export type AiStatusResponse = z.infer<typeof AiStatusResponse>;
+
+// ADR-0015 §11 (release one, step 6): the caps in force, and changing one (the owner, with the password entered again).
+export const AiCapPeriod = z.enum(['daily', 'monthly']);
+export type AiCapPeriod = z.infer<typeof AiCapPeriod>;
+/** The highest cap `PUT /v1/ai/caps` accepts, per period, in USD (a guard against a slip of the keyboard; owner to confirm). */
+export const AI_CAP_MAX_USD: Readonly<Record<AiCapPeriod, number>> = { daily: 100, monthly: 1000 };
+/** True for a whole number of cents. */
+const wholeCents = (usd: number) => Math.abs(usd * 100 - Math.round(usd * 100)) < 1e-6;
+
+export const AiCapView = z.object({
+  provider: AiProvider,
+  period: AiCapPeriod,
+  /** The cap in force, in USD; 0 means AI with this provider is stopped for the period. */
+  capUsd: z.number().nonnegative(),
+  /** `stored`: the owner set it (it wins over the setting); `setting`: POII_AI_DAILY_CAP_USD_* or POII_AI_MONTHLY_CAP_USD_*. */
+  source: z.enum(['stored', 'setting']),
+  /** The setting, which applies again only if the stored value is gone (a restore starts from the settings). */
+  settingCapUsd: z.number().nonnegative(),
+  /** When the stored value was last changed, and by whom; null for a setting. */
+  changedAt: IsoTime.nullable(),
+  changedByActorId: Id.nullable(),
+});
+export type AiCapView = z.infer<typeof AiCapView>;
+
+/** `GET /v1/ai/caps` (capability `read`) and the reply of `PUT /v1/ai/caps`. */
+export const AiCapsResponse = z.object({
+  /** Every provider, daily then monthly. */
+  caps: z.array(AiCapView),
+  maxCapUsd: z.object({ daily: z.number().positive(), monthly: z.number().positive() }),
+  /** Whether this actor may change caps here: the `manage_caps` capability, and a sign-in with a password (local-signin). */
+  canChange: z.boolean(),
+});
+export type AiCapsResponse = z.infer<typeof AiCapsResponse>;
+
+/**
+ * `PUT /v1/ai/caps` (capability `manage_caps`): one cap, in USD with at most two decimals, from 0 (stopped) to
+ * AI_CAP_MAX_USD for the period. `currentPassword` is the signed-in person's password, entered again; it is checked and
+ * never stored, logged or audited.
+ */
+export const AiCapChangeRequest = z.object({
+  provider: AiProvider,
+  period: AiCapPeriod,
+  capUsd: z.number().nonnegative().refine(wholeCents, 'capUsd has at most two decimals (whole cents)'),
+  currentPassword: z.string().min(1).max(128),
+}).superRefine((value, ctx) => {
+  if (value.capUsd > AI_CAP_MAX_USD[value.period]) {
+    ctx.addIssue({ code: 'custom', path: ['capUsd'], message: `A ${value.period} cap is at most USD ${AI_CAP_MAX_USD[value.period]}` });
+  }
+});
+export type AiCapChangeRequest = z.infer<typeof AiCapChangeRequest>;
 // end #13 AI ------------------------------------------------------------------------------------------
 // #16 ops
 /** GET /health/version: what is running. Informational; readiness never depends on it. */

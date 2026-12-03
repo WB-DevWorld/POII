@@ -80,13 +80,16 @@ export function config(env: NodeJS.ProcessEnv = process.env): Settings {
 // #13 AI ----------------------------------------------------------------------------------------------
 // AI execution settings (ADR-0007). A provider is available only when POII_AI_ENABLED=true and its key is
 // set; otherwise the `off` adapter answers every AI endpoint with 503 ai_disabled. Caps are USD per
-// provider per calendar month (UTC), enforced inside POII.
+// provider per calendar month and per calendar day (UTC), enforced inside POII. These settings are the starting
+// values: a cap the owner stored (PUT /v1/ai/caps, ADR-0015 §11) wins over them.
 export type AiProviderSetting = 'anthropic' | 'openai';
 
 export interface AiProviderSettings {
   apiKey: string | null;
   model: string;
   monthlyCapUsd: number;
+  /** ADR-0015 §11: the starting daily cap (USD 2 per provider, default, owner to confirm). */
+  dailyCapUsd: number;
 }
 
 export interface AiSettings {
@@ -102,6 +105,8 @@ export interface AiSettings {
 }
 
 export const AI_DEFAULT_MODELS: Record<AiProviderSetting, string> = { anthropic: 'claude-opus-5-5', openai: 'gpt-6.1-sol' };
+/** ADR-0015 §11: the starting daily cap per provider, in USD (default, owner to confirm). */
+export const AI_DEFAULT_DAILY_CAP_USD = 2;
 
 /** POII_METRICS_TOKEN: unset or empty turns `GET /metrics` off; when set it must be long enough not to be guessed. */
 export const MIN_METRICS_TOKEN_LENGTH = 32;
@@ -138,11 +143,13 @@ export function aiConfig(env: NodeJS.ProcessEnv = process.env): AiSettings {
       apiKey: key('ANTHROPIC_API_KEY'),
       model: env.POII_AI_ANTHROPIC_MODEL?.trim() || AI_DEFAULT_MODELS.anthropic,
       monthlyCapUsd: numberEnv(env, 'POII_AI_MONTHLY_CAP_USD_ANTHROPIC', 20, 0, 100_000, false),
+      dailyCapUsd: numberEnv(env, 'POII_AI_DAILY_CAP_USD_ANTHROPIC', AI_DEFAULT_DAILY_CAP_USD, 0, 100_000, false),
     },
     openai: {
       apiKey: key('OPENAI_API_KEY'),
       model: env.POII_AI_OPENAI_MODEL?.trim() || AI_DEFAULT_MODELS.openai,
       monthlyCapUsd: numberEnv(env, 'POII_AI_MONTHLY_CAP_USD_OPENAI', 30, 0, 100_000, false),
+      dailyCapUsd: numberEnv(env, 'POII_AI_DAILY_CAP_USD_OPENAI', AI_DEFAULT_DAILY_CAP_USD, 0, 100_000, false),
     },
     logRequestText: env.POII_AI_LOG_REQUEST_TEXT === 'true',
     previewTtlSeconds: numberEnv(env, 'POII_AI_PREVIEW_TTL_SECONDS', 900, 10, 86_400),

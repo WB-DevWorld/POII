@@ -98,6 +98,9 @@ services:
       POII_AI_ENABLED: ${POII_AI_ENABLED:-false}
       POII_AI_MONTHLY_CAP_USD_ANTHROPIC: ${POII_AI_MONTHLY_CAP_USD_ANTHROPIC:-20}
       POII_AI_MONTHLY_CAP_USD_OPENAI: ${POII_AI_MONTHLY_CAP_USD_OPENAI:-30}
+      # ADR-0015 §11: the starting daily caps (USD per provider per UTC day); a cap the owner sets in POII wins.
+      POII_AI_DAILY_CAP_USD_ANTHROPIC: ${POII_AI_DAILY_CAP_USD_ANTHROPIC:-2}
+      POII_AI_DAILY_CAP_USD_OPENAI: ${POII_AI_DAILY_CAP_USD_OPENAI:-2}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       # ADR-0015 §8: the bearer token the monitoring agent sends to GET /metrics, which it scrapes as

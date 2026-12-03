@@ -1,22 +1,49 @@
-// #13 AI endpoints (docs/api.md, "AI-assisted extraction"). With the `off` adapter every one answers 503 ai_disabled.
-import { Body, Controller, Get, HttpCode, Inject, Param, Post } from '@nestjs/common';
+// #13 AI endpoints (docs/api.md, "AI-assisted extraction"). With the `off` adapter every one answers 503 ai_disabled,
+// except the caps (ADR-0015 §11), which the owner can read and set before AI is switched on.
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Req, Res } from '@nestjs/common';
 import {
-  AiExecuteRequest, AiPreviewRequest, type AiExecuteResponse, type AiPreviewResponse, type AiStatusResponse, type AiUsageResponse,
+  AiCapChangeRequest, AiExecuteRequest, AiPreviewRequest, type AiCapsResponse, type AiExecuteResponse, type AiPreviewResponse,
+  type AiStatusResponse, type AiUsageResponse,
 } from '@poii/contracts';
 import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
-import { Ctx, type RequestContext } from '../../common/request-context.js';
+import { Ctx, type PoiiRequest, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
+import { AiCapsService, CapPasswordRateLimited } from './ai-caps.service.js';
 import { AiService, requireAiExecute } from './ai.service.js';
 
 @Controller('v1/ai')
 export class AiController {
-  constructor(@Inject(AiService) private readonly ai: AiService) {}
+  constructor(
+    @Inject(AiService) private readonly ai: AiService,
+    @Inject(AiCapsService) private readonly caps: AiCapsService,
+  ) {}
 
   @Get('status')
-  status(@Ctx() ctx: RequestContext): AiStatusResponse {
+  status(@Ctx() ctx: RequestContext): Promise<AiStatusResponse> {
     requireCapability(ctx.actor, 'read');
     return this.ai.status(ctx);
+  }
+
+  /** ADR-0015 §11: every cap in force, stored or from the settings. Answers with AI off too. */
+  @Get('caps')
+  listCaps(@Ctx() ctx: RequestContext): Promise<AiCapsResponse> {
+    requireCapability(ctx.actor, 'read');
+    return this.caps.list(ctx);
+  }
+
+  /** ADR-0015 §11: sets one cap. The owner only (`manage_caps`), with the password entered again. Answers with AI off too. */
+  @Put('caps')
+  async changeCap(
+    @Ctx() ctx: RequestContext, @Body() body: unknown, @Req() req: PoiiRequest, @Res({ passthrough: true }) res: PoiiResponse,
+  ): Promise<AiCapsResponse> {
+    requireCapability(ctx.actor, 'manage_caps');
+    try {
+      return await this.caps.change(ctx, parse(AiCapChangeRequest, body), req);
+    } catch (error) {
+      if (error instanceof CapPasswordRateLimited) res.setHeader('retry-after', String(error.retryAfterSeconds));
+      throw error;
+    }
   }
 
   @Get('usage')

@@ -43,7 +43,7 @@ All labels come from a small fixed set. None carries a path, an id, a title, a q
 | `poii_backup_last_run_status` | gauge: 1 for the newest run's status, 0 for the others | `status` (`running`, `succeeded`, `failed`) |
 | `poii_backup_page_last_timestamp_seconds` | gauge: when the newest backup made from the Backup page was made (an `export_run` of kind `backup` that no scheduled run wrote), 0 if none; `time() - x` is the time since | |
 | `poii_storage_disk_used_ratio` | gauge, 0 to 1 | |
-| `poii_ai_month_spent_usd`, `poii_ai_month_reserved_usd`, `poii_ai_month_cap_usd` | gauges: this calendar month (UTC), amounts only | `provider` (`anthropic`, `openai`) |
+| `poii_ai_month_spent_usd`, `poii_ai_month_reserved_usd`, `poii_ai_month_cap_usd` | gauges: this calendar month (UTC), amounts only; the cap is the one in force (stored by the owner in POII, else `POII_AI_MONTHLY_CAP_USD_*`) | `provider` (`anthropic`, `openai`) |
 | `poii_db_pool_connections`, `poii_db_pool_max_connections` | gauges | `state` (`total`, `idle`, `waiting`) |
 | `poii_metrics_collect_errors_total` | counter | `part` (`jobs`, `backups`, `disk`, `ai`) |
 | `poii_build_info` | gauge, always 1 | `version` (the commit) |

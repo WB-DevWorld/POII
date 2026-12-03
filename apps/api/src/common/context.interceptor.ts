@@ -16,9 +16,12 @@ const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
  * Restore is idempotent by itself and replaces the workspace; backups are too large to keep as replies.
  * AI previews carry source text in their reply and must never be stored as a replay (#13 AI).
  * Token creation is excluded too: its response holds the token secret, which must never be stored (#14). So is creating
- * an invitation or a share link, whose response holds the link's secret (ADR-0016).
+ * an invitation or a share link, whose response holds the link's secret (ADR-0016). Changing an AI cap carries the
+ * password in its body, and the stored request hash would be a hash of it (ADR-0015 §11); setting a cap is idempotent.
  */
-const NOT_IDEMPOTENT_BY_KEY = new Set(['/v1/restore', '/v1/backup', '/v1/ai/preview', '/v1/tokens', '/v1/people/invitations', '/v1/share-links']);
+const NOT_IDEMPOTENT_BY_KEY = new Set([
+  '/v1/restore', '/v1/backup', '/v1/ai/preview', '/v1/tokens', '/v1/people/invitations', '/v1/share-links', '/v1/ai/caps',
+]);
 /** /v1/auth/* is Better Auth's own handler (local-signin), mounted before Nest; nothing there is resolved per request. */
 const AUTH_PREFIX = '/v1/auth/';
 /**

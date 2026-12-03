@@ -142,6 +142,9 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   ops_backup_run: 'operational: backup runner history',
   idempotency_key: 'operational: stored replies of retried requests',
   ai_preview: 'operational: a single-use preview that expires within minutes',
+  // ADR-0015 §11: a cap is this install's spending limit, changed only by the owner with the password entered again; a
+  // backup must not raise it. A restore starts from the settings (POII_AI_*_CAP_USD_*); the changes stay in the audit log.
+  ai_cap: 'spending: AI caps stored on this install (a restore starts from the settings)',
   // Sign-in and access configuration (secrets and sessions): a restored install keeps its own.
   owner_token: 'sign-in: owner tokens (only secret hashes, tied to this install)',
   auth_user: 'sign-in: Better Auth users',

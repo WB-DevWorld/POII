@@ -10,9 +10,12 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { audit } from '../../common/audit.js';
 import type { RequestContext } from '../../common/request-context.js';
-import { AI_EXECUTION_PORT, DB } from '../../common/tokens.js';
+import { AI_EXECUTION_PORT, DB, SETTINGS } from '../../common/tokens.js';
 import { iso, newId } from '../../common/util.js';
 import { requireCapability, type AuthorizableActor } from '../../authorization/authorization.js';
+import { capsInForce } from '../../ai/caps.js';
+import { microToUsd } from '../../ai/pricing.js';
+import type { Settings } from '../../config.js';
 import type { Db } from '../../db/client.js';
 import { actor, record, recordEvidence, source, sourceRevision } from '../../db/schema/index.js';
 import type { ActorRow, Exec, RecordRow } from '../../db/types.js';
@@ -34,17 +37,27 @@ export function requireAiExecute(who: AuthorizableActor): void {
 export class AiService {
   constructor(
     @Inject(DB) private readonly db: Db,
+    @Inject(SETTINGS) private readonly settings: Settings,
     @Inject(AI_EXECUTION_PORT) private readonly ai: AiExecutionPort,
   ) {}
 
-  status(ctx: RequestContext): AiStatusResponse {
+  /** The configuration, with the caps in force for this workspace (ADR-0015 §11: stored by the owner, or the settings). */
+  async status(ctx: RequestContext): Promise<AiStatusResponse> {
     requireCapability(ctx.actor, 'read');
-    return this.ai.status();
+    const status = this.ai.status();
+    const caps = await capsInForce(this.db.orm, this.settings, ctx.workspace.id);
+    return {
+      ...status,
+      providers: status.providers.map(p => ({
+        ...p, monthlyCapUsd: microToUsd(caps[p.provider].monthly.capMicro), dailyCapUsd: microToUsd(caps[p.provider].daily.capMicro),
+      })),
+    };
   }
 
   async usage(ctx: RequestContext): Promise<AiUsageResponse> {
     requireCapability(ctx.actor, 'read');
-    return this.ai.usage();
+    const usage = await this.ai.usage(ctx);
+    return { ...usage, monthResetsAt: iso(usage.monthResetsAt), dayResetsAt: iso(usage.dayResetsAt) };
   }
 
   async preview(ctx: RequestContext, input: PreviewInput): Promise<AiPreviewResponse> {

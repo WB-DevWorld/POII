@@ -24,7 +24,7 @@ import { AppError } from '../common/errors.js';
 import { notAMember } from '../common/membership.js';
 import { newId } from '../common/util.js';
 import type { Db } from '../db/client.js';
-import { actor, auditEvent, authUser, betterAuthSchema, workspace, workspaceMember } from '../db/schema/index.js';
+import { actor, auditEvent, authAccount, authUser, betterAuthSchema, workspace, workspaceMember } from '../db/schema/index.js';
 import type { ActorRow, WorkspaceRow } from '../db/types.js';
 import type { IdentityPort, IdentityRequest, ResolvedIdentity } from '../ports/identity.js';
 import { assertNotCrossSite, clientAddress, header, originOf } from './identity-secrets.js';
@@ -327,6 +327,27 @@ export class BetterAuthIdentity implements IdentityPort {
       }
       throw error;
     }
+  }
+
+  /**
+   * ADR-0015 §11: whether `password` is the current password of the sign-in user of this person actor (the request's
+   * own actor, resolved from its session). Reads the user's credential account and runs Better Auth's own verifier (its
+   * scrypt), so it creates, extends and ends no session and writes nothing. False for a person without a password, and
+   * for a password outside 1 to 128 characters (never hashed); a person without a password costs the same hashing work
+   * as a wrong password. Rate limiting is the caller's (as for every POII route; Better Auth limits only its own).
+   */
+  async verifyPassword(actorId: string, password: string): Promise<boolean> {
+    if (password.length === 0 || password.length > MAX_PASSWORD_LENGTH) return false;
+    await this.ensureReady();
+    const context = await this.auth.$context;
+    const row = (await this.db.orm.select({ hash: authAccount.password }).from(authAccount)
+      .innerJoin(authUser, eq(authUser.id, authAccount.userId))
+      .where(and(eq(authUser.actorId, actorId), eq(authAccount.providerId, 'credential'))).limit(1))[0];
+    if (!row?.hash) {
+      await context.password.hash(password);
+      return false;
+    }
+    return context.password.verify({ hash: row.hash, password });
   }
 
   /**

@@ -25,6 +25,7 @@ export function providerStatuses(settings: Settings): AiProviderStatus[] {
       model: s.model,
       reason,
       monthlyCapUsd: s.monthlyCapUsd,
+      dailyCapUsd: s.dailyCapUsd,
       pricing: price ? { inputUsdPerMTok: price.inputUsdPerMTok, outputUsdPerMTok: price.outputUsdPerMTok } : null,
     };
   });
@@ -42,7 +43,6 @@ export function createAiExecution(settings: Settings, db: Db, fetchImpl: FetchLi
       provider: status.provider,
       model: s.model,
       price: priceOf(status.provider, s.model)!,
-      capMicro: Math.round(s.monthlyCapUsd * 1_000_000),
       create: status.provider === 'anthropic'
         ? () => new AnthropicAiExecution({ apiKey, model: s.model, fetch: fetchImpl })
         : () => new OpenAiAiExecution({ apiKey, model: s.model, fetch: fetchImpl }),
