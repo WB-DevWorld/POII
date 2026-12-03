@@ -731,6 +731,16 @@ export const aiProviders = ['anthropic', 'openai'] as const;
 export const AiProvider = z.enum(aiProviders);
 export type AiProvider = z.infer<typeof AiProvider>;
 
+/**
+ * ADR-0018 §1: three tiers of model per provider; the task decides the tier, the settings each tier's model. `top` is
+ * used only when a person chooses it, never as a fallback and never picked by POII.
+ */
+export const AiTier = z.enum(['small', 'mid', 'top']);
+export type AiTier = z.infer<typeof AiTier>;
+/** The AI tasks built so far. `find_decisions`: candidate records in a span of one source; its own tier is `mid`. */
+export const AiTask = z.enum(['find_decisions']);
+export type AiTask = z.infer<typeof AiTask>;
+
 export const AiPreviewRequest = z.object({
   sourceId: Id,
   /** Defaults to the source's current revision. */
@@ -741,6 +751,10 @@ export const AiPreviewRequest = z.object({
   /** Existing records sent as "already recorded" context. */
   recordIds: z.array(Id).max(20).default([]),
   provider: AiProvider.optional(),
+  /** ADR-0018: the task (the only one built, and the default, is `find_decisions`). */
+  task: AiTask.default('find_decisions'),
+  /** A tier a person chose; defaults to the task's own tier. `top` needs the capability `ai_execute`. */
+  tier: AiTier.optional(),
 });
 export type AiPreviewRequest = z.infer<typeof AiPreviewRequest>;
 
@@ -748,6 +762,14 @@ export const AiPreviewResponse = z.object({
   previewId: Id,
   provider: AiProvider,
   model: z.string(),
+  task: AiTask,
+  /** The tier whose model this preview uses, and the task's own tier (they differ only when a person chose another). */
+  tier: AiTier,
+  defaultTier: AiTier,
+  /** ADR-0018 §4: the price table the estimate used, as the date its prices were read (YYYY-MM-DD). Execute refuses another. */
+  priceVersion: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  /** The same request at the task's own tier, when this preview uses another and that tier is available. */
+  comparedToDefault: z.object({ tier: AiTier, model: z.string(), estimatedCostUsd: z.number().nonnegative() }).nullable(),
   /** Exactly what will be sent as the single user message, byte for byte. */
   promptText: z.string(),
   promptSha256: z.string(),
@@ -800,6 +822,10 @@ export const AiReplyCost = z.object({
   /** This call's cost in USD, as counted against the caps (the same as `usage.costUsd`). */
   callUsd: z.number().nonnegative(),
   basis: z.enum(['reported', 'estimate', 'not_billed']),
+  /** ADR-0018 §4: the price table the call was settled at (YYYY-MM-DD). */
+  priceVersion: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  /** Input tokens read from the provider's cache (part of the input); null when the provider reported no usage. */
+  cacheReadTokens: z.number().int().nonnegative().nullable(),
   /**
    * The running total of what the reply belongs to. Today a reply is always an extraction from one source, so `kind`
    * is `source` and `id` the source; Ask POII chats will add their own kind.
@@ -823,14 +849,20 @@ export const AiExecuteResponse = z.object({
   previewId: Id,
   provider: AiProvider,
   model: z.string(),
+  task: AiTask,
+  tier: AiTier,
   outcome: AiOutcome,
   /** Readable problems (malformed output, dropped candidates, provider errors). Never contains prompt text. */
   errors: z.array(z.string()),
   /** The candidate records created (reviewState candidate, statementMode ai_extracted). Never confirmed. */
   records: z.array(RecordSummary),
   usage: z.object({
+    /** The whole input, cached parts included. */
     inputTokens: z.number().int().nonnegative().nullable(),
     outputTokens: z.number().int().nonnegative().nullable(),
+    /** ADR-0018 §4: the parts of the input settled at the cache-read and the cache-write price; null without reported usage. */
+    cacheReadTokens: z.number().int().nonnegative().nullable(),
+    cacheWriteTokens: z.number().int().nonnegative().nullable(),
     reservedUsd: z.number().nonnegative(),
     costUsd: z.number().nonnegative(),
     /** True when the cost comes from the provider's reported usage. */
@@ -859,18 +891,46 @@ export const AiUsageResponse = z.object({
 });
 export type AiUsageResponse = z.infer<typeof AiUsageResponse>;
 
+/** ADR-0018 §4: a model's prices, USD per million tokens; `longContext` the rates for the whole request above its threshold. */
+const AiRates = {
+  inputUsdPerMTok: z.number().nonnegative(),
+  outputUsdPerMTok: z.number().nonnegative(),
+  cacheWriteUsdPerMTok: z.number().nonnegative(),
+  cacheReadUsdPerMTok: z.number().nonnegative(),
+};
+export const AiModelPricing = z.object({
+  ...AiRates,
+  longContext: z.object({ overInputTokens: z.number().int().positive(), ...AiRates }).nullable(),
+});
+export type AiModelPricing = z.infer<typeof AiModelPricing>;
+
 export const AiStatusResponse = z.object({
   enabled: z.boolean(),
   defaultProvider: AiProvider.nullable(),
+  /** ADR-0018 §4: the price table's version, the date its prices were read (YYYY-MM-DD): "prices as of". */
+  priceVersion: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  /** Each task and its own tier. */
+  tasks: z.array(z.object({ task: AiTask, tier: AiTier })),
   providers: z.array(z.object({
     provider: AiProvider,
+    /** At least one tier can be used. */
     configured: z.boolean(),
+    /** The model of finding decisions' own tier (`mid`); `tiers` lists all three. */
     model: z.string(),
     reason: z.string().nullable(),
     /** The caps in force (stored by the owner, or the setting); `GET /v1/ai/caps` says which. */
     monthlyCapUsd: z.number().nonnegative(),
     dailyCapUsd: z.number().nonnegative(),
+    /** The list price of `model`. */
     pricing: z.object({ inputUsdPerMTok: z.number(), outputUsdPerMTok: z.number() }).nullable(),
+    /** ADR-0018 §2: each tier's model, whether it can be used (or why not) and its prices. */
+    tiers: z.array(z.object({
+      tier: AiTier,
+      model: z.string(),
+      available: z.boolean(),
+      reason: z.string().nullable(),
+      pricing: AiModelPricing.nullable(),
+    })),
   })),
   previewTtlSeconds: z.number().int().positive(),
   maxInputChars: z.number().int().positive(),
