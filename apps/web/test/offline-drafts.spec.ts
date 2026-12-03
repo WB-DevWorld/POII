@@ -94,7 +94,8 @@ async function sourceWithDecision(request: APIRequestContext, title: string, lin
 
 test('offline, what was typed into a new source stays on this device, comes back on the same form, and goes once the person sends it', async ({ page, context }) => {
   const title = `Typed offline ${Date.now()}`;
-  const text = 'We agreed to keep the reports in the shared folder.';
+  // Unique text too: POII answers a source with the same content as an earlier one with that one.
+  const text = `We agreed to keep the reports in the shared folder (${title}).`;
   const requests = recordRequests(page);
   await page.goto('/sources/new');
   await context.setOffline(true);
@@ -292,7 +293,7 @@ test('without JavaScript the forms with drafts post as before, and nothing is ke
   const title = `Posted without JavaScript ${Date.now()}`;
   await page.goto('/sources/new');
   await page.getByLabel('Title').fill(title);
-  await page.getByLabel('Paste text or Markdown').fill('Plain form, no script.');
+  await page.getByLabel('Paste text or Markdown').fill(`Plain form, no script (${title}).`);
   await page.getByRole('button', { name: 'Save source' }).click();
   await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\?notice=/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
