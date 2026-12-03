@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "version": "0.1.0",
-  "description": "Read-only MCP server for POII (stdio). Wraps the POII HTTP API with an owner token of scope read.",
+  "description": "MCP server for POII (stdio): six read tools and two propose tools over the POII HTTP API, with an owner token (scope read, or propose).",
   "engines": {
     "node": ">=24"
   },
