@@ -84,9 +84,14 @@ describe('onRequestError (instrumentation.ts) against a fake ingest server', () 
 
     assert.equal(arrivals.length, 3);
     // The three were sent at once, so they may arrive in any order.
-    const typeOf = (body: string) => eventOf(body).exception.values[0].type;
-    const order = ['Error', 'ApiError', 'ApiTimeoutError'];
-    arrivals.sort((a, b) => order.indexOf(typeOf(a.body)) - order.indexOf(typeOf(b.body)));
+    // Not by exception type alone: ApiError sets no name of its own, so it reports as "Error", like the first one. The
+    // API's code tag tells them apart.
+    const rank = (body: string) => {
+      const event = eventOf(body);
+      if (event.exception.values[0].type === 'ApiTimeoutError') return 2;
+      return event.tags.code === undefined ? 0 : 1;
+    };
+    arrivals.sort((a, b) => rank(a.body) - rank(b.body));
     for (const arrival of arrivals) {
       assertNoCanary(JSON.stringify(arrival), 'the arrival (URL, headers, envelope)');
       assert.ok(!arrival.body.includes('203.0.113.9') && !arrival.body.includes('poii_session'));
