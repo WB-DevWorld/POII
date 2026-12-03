@@ -24,6 +24,7 @@ import type { Db } from '../../db/client.js';
 import { actor, authSession, authUser, invitation, ownerToken, workspace, workspaceMember, type InvitationRow } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
 import type { IdentityPort } from '../../ports/identity.js';
+import { revokeLinksCreatedBy } from '../sharing/share-links.service.js';
 
 type CreateInvitation = z.output<typeof CreateInvitationRequest>;
 type AcceptInvitation = z.output<typeof AcceptInvitationRequest>;
@@ -127,8 +128,8 @@ export class PeopleService {
   }
 
   /**
-   * Removes a person: the membership is ended (kept for history), every sign-in session of theirs is deleted and any
-   * owner token they made is revoked, in one transaction; their next request gets 401 membership_removed. The owner
+   * Removes a person: the membership is ended (kept for history), every sign-in session of theirs is deleted, and any
+   * owner token and share link they made is revoked, in one transaction; their next request gets 401 membership_removed. The owner
    * cannot be removed. Removing twice is a no-op.
    */
   async remove(ctx: RequestContext, actorId: string): Promise<void> {
@@ -149,7 +150,11 @@ export class PeopleService {
         await tx.update(ownerToken).set({ revokedAt: at }).where(inArray(ownerToken.id, tokens.map(t => t.id)));
         await tx.update(actor).set({ revokedAt: at }).where(and(inArray(actor.id, tokens.map(t => t.actorId)), isNull(actor.revokedAt)));
       }
-      await audit(tx, ctx, 'member.removed', 'actor', actorId, { role: row.role, sessionsEnded: ended.length, tokensRevoked: tokens.length });
+      // ADR-0016 slice 2: the share links they made stop working too.
+      const linksRevoked = await revokeLinksCreatedBy(tx, ctx, actorId, at);
+      await audit(tx, ctx, 'member.removed', 'actor', actorId, {
+        role: row.role, sessionsEnded: ended.length, tokensRevoked: tokens.length, shareLinksRevoked: linksRevoked,
+      });
     });
   }
 

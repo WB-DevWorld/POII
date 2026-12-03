@@ -16,9 +16,9 @@ const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
  * Restore is idempotent by itself and replaces the workspace; backups are too large to keep as replies.
  * AI previews carry source text in their reply and must never be stored as a replay (#13 AI).
  * Token creation is excluded too: its response holds the token secret, which must never be stored (#14). So is creating
- * an invitation, whose response holds the link's secret (ADR-0016).
+ * an invitation or a share link, whose response holds the link's secret (ADR-0016).
  */
-const NOT_IDEMPOTENT_BY_KEY = new Set(['/v1/restore', '/v1/backup', '/v1/ai/preview', '/v1/tokens', '/v1/people/invitations']);
+const NOT_IDEMPOTENT_BY_KEY = new Set(['/v1/restore', '/v1/backup', '/v1/ai/preview', '/v1/tokens', '/v1/people/invitations', '/v1/share-links']);
 /** /v1/auth/* is Better Auth's own handler (local-signin), mounted before Nest; nothing there is resolved per request. */
 const AUTH_PREFIX = '/v1/auth/';
 /**
@@ -26,6 +26,11 @@ const AUTH_PREFIX = '/v1/auth/';
  * They are answered without resolving an actor; the link's secret is their only credential (modules/people).
  */
 export const PUBLIC_INVITATION_PREFIX = '/v1/invitations/';
+/**
+ * ADR-0016 §6: a shared item is read by someone without a session (a guest with the link). Answered without resolving
+ * an actor; the link's secret is the only credential, and the read stays inside the link's workspace (modules/sharing).
+ */
+export const PUBLIC_SHARED_PREFIX = '/v1/shared/';
 
 /** Lower-case path without trailing slashes ('/' stays '/'). */
 export function normalizedPath(path: string): string {
@@ -34,7 +39,7 @@ export function normalizedPath(path: string): string {
 }
 
 /**
- * For every /v1 request except /v1/auth/* and /v1/invitations/*: resolves the actor and workspace through the identity
+ * For every /v1 request except /v1/auth/*, /v1/invitations/* and /v1/shared/*: resolves the actor and workspace through the identity
  * port (which also checks a person's membership in that workspace, ADR-0016), then applies
  * Idempotency-Key semantics to mutating calls (same key + same body → the stored first response;
  * same key + different body → 409 idempotency_mismatch).
@@ -54,7 +59,7 @@ export class ContextInterceptor implements NestInterceptor {
     // Express matches routes case-insensitively and ignores a trailing slash: decide on the normalized path.
     const route = normalizedPath(path);
     if (route !== '/v1' && !route.startsWith('/v1/')) return next.handle();
-    if (route.startsWith(AUTH_PREFIX) || route.startsWith(PUBLIC_INVITATION_PREFIX)) return next.handle();
+    if (route.startsWith(AUTH_PREFIX) || route.startsWith(PUBLIC_INVITATION_PREFIX) || route.startsWith(PUBLIC_SHARED_PREFIX)) return next.handle();
 
     const resolved = await this.identity.resolve({ headers: req.headers, method: req.method });
     // The identity port normally checks the membership (OwnerTokenIdentity wraps every adapter); a port composed

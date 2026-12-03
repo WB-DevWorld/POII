@@ -46,6 +46,76 @@ export async function currentRecordRows(exec: Exec, workspaceId: string, kind: R
   )).orderBy(desc(record.recordedAt), desc(record.id));
 }
 
+/**
+ * The current decisions (`GET /v1/decisions/current`) of one workspace, without the capability check: the method below
+ * checks `read` for a caller, and a share link (modules/sharing, ADR-0016 §6) reads its own workspace's picture.
+ * `ai` (#18, X-POII-AI-Context): decisions derived from never-send sources show their title and ids only.
+ * `asOf` (ADR-0015 §3, "as it was on"): the decisions that counted at that moment, as they were then, with the
+ * approval given by then; without it, as they are now. `projectId` (an area): only those quoting a source filed there.
+ */
+export async function currentDecisionsOf(
+  exec: Exec, workspaceId: string, ai = false, options: PictureOptions = {},
+): Promise<Array<CurrentDecision | WithheldCurrentDecision>> {
+  const { asOf, projectId } = options;
+  let rows: RecordRow[];
+  let successorsThen: Map<string, Successor> | null = null;
+  if (asOf) {
+    const then = await asOfState(exec, workspaceId, asOf);
+    rows = then.rows.filter(r => r.kind === 'decision' && r.reviewState === 'confirmed' && !then.replaced.has(r.id)).sort(byRecordedDesc);
+    successorsThen = then.successors;
+  } else {
+    rows = await currentRecordRows(exec, workspaceId, 'decision');
+  }
+  const places = await placesOf(exec, workspaceId, rows.map(r => r.id));
+  rows = inArea(rows, places, projectId);
+  if (!rows.length) return [];
+  const ids = rows.map(r => r.id);
+  const built = await toSummaries(exec, rows);
+  const summaries = successorsThen ? withSuccessorsAsOf(built, successorsThen) : built;
+  const evidence = await loadEvidence(exec, ids);
+  const approvals = await loadApprovals(exec, ids);
+  const withheld = ai ? await neverSendRecordIds(exec, ids) : new Set<string>();
+  const now = asOf ?? new Date();
+  const out: Array<CurrentDecision | WithheldCurrentDecision> = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    const recordApprovals = (approvals.get(row.id) ?? []).filter(a => !asOf || Date.parse(a.approvedAt) <= asOf.getTime());
+    const latest = recordApprovals[recordApprovals.length - 1];
+    if (!latest) continue; // confirmed only through an approval; a row without one is not shown as current
+    if (withheld.has(row.id)) {
+      out.push({ record: withheldRecord(summaries[i]!), contentWithheld: true });
+      continue;
+    }
+    const list = evidence.get(row.id) ?? [];
+    out.push({
+      record: summaries[i]!,
+      approval: latest,
+      replaced: await replacedChain(exec, workspaceId, row, latest.antecedentRecordId),
+      primaryEvidence: list.find(e => e.role === 'primary') ?? list[0] ?? null,
+      staleness: stalenessOf(row.observedAtStatus === 'known' ? row.observedAt : null, now),
+      filedIn: places.get(row.id) ?? [],
+    });
+  }
+  return out;
+}
+
+/** The records this decision replaced, nearest first (oldest last). */
+export async function replacedChain(exec: Exec, workspaceId: string, row: RecordRow, antecedent: string | null) {
+  const chain: CurrentDecision['replaced'] = [];
+  const seen = new Set([row.id]);
+  let nextId = row.supersedesRecordId ?? antecedent;
+  while (nextId && !seen.has(nextId)) {
+    seen.add(nextId);
+    const prev = (await exec.select().from(record).where(and(eq(record.id, nextId), eq(record.workspaceId, workspaceId))))[0];
+    if (!prev) break;
+    const prevApproval = (await exec.select().from(approval).where(eq(approval.recordId, prev.id))
+      .orderBy(desc(approval.approvedAt)).limit(1))[0];
+    chain.push({ id: prev.id, title: prev.title, approvedAt: iso(prevApproval?.approvedAt ?? null) });
+    nextId = prev.supersedesRecordId ?? prevApproval?.antecedentRecordId ?? null;
+  }
+  return chain;
+}
+
 @Injectable()
 export class ViewsService {
   constructor(@Inject(DB) private readonly db: Db) {}
@@ -57,48 +127,7 @@ export class ViewsService {
    */
   async currentDecisions(ctx: RequestContext, ai = false, options: PictureOptions = {}): Promise<Array<CurrentDecision | WithheldCurrentDecision>> {
     requireCapability(ctx.actor, 'read');
-    const exec = this.db.orm;
-    const { asOf, projectId } = options;
-    let rows: RecordRow[];
-    let successorsThen: Map<string, Successor> | null = null;
-    if (asOf) {
-      const then = await asOfState(exec, ctx.workspace.id, asOf);
-      rows = then.rows.filter(r => r.kind === 'decision' && r.reviewState === 'confirmed' && !then.replaced.has(r.id)).sort(byRecordedDesc);
-      successorsThen = then.successors;
-    } else {
-      rows = await currentRecordRows(exec, ctx.workspace.id, 'decision');
-    }
-    const places = await placesOf(exec, ctx.workspace.id, rows.map(r => r.id));
-    rows = inArea(rows, places, projectId);
-    if (!rows.length) return [];
-    const ids = rows.map(r => r.id);
-    const built = await toSummaries(exec, rows);
-    const summaries = successorsThen ? withSuccessorsAsOf(built, successorsThen) : built;
-    const evidence = await loadEvidence(exec, ids);
-    const approvals = await loadApprovals(exec, ids);
-    const withheld = ai ? await neverSendRecordIds(exec, ids) : new Set<string>();
-    const now = asOf ?? new Date();
-    const out: Array<CurrentDecision | WithheldCurrentDecision> = [];
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[i]!;
-      const recordApprovals = (approvals.get(row.id) ?? []).filter(a => !asOf || Date.parse(a.approvedAt) <= asOf.getTime());
-      const latest = recordApprovals[recordApprovals.length - 1];
-      if (!latest) continue; // confirmed only through an approval; a row without one is not shown as current
-      if (withheld.has(row.id)) {
-        out.push({ record: withheldRecord(summaries[i]!), contentWithheld: true });
-        continue;
-      }
-      const list = evidence.get(row.id) ?? [];
-      out.push({
-        record: summaries[i]!,
-        approval: latest,
-        replaced: await this.replacedChain(exec, ctx.workspace.id, row, latest.antecedentRecordId),
-        primaryEvidence: list.find(e => e.role === 'primary') ?? list[0] ?? null,
-        staleness: stalenessOf(row.observedAtStatus === 'known' ? row.observedAt : null, now),
-        filedIn: places.get(row.id) ?? [],
-      });
-    }
-    return out;
+    return currentDecisionsOf(this.db.orm, ctx.workspace.id, ai, options);
   }
 
   /**
@@ -136,23 +165,6 @@ export class ViewsService {
     const summaries = successorsThen ? withSuccessorsAsOf(built, successorsThen) : built;
     const withheld = ai ? await neverSendRecordIds(exec, rows.map(r => r.id)) : new Set<string>();
     return summaries.map(s => (withheld.has(s.id) ? withheldRecord(s) : s));
-  }
-
-  /** The records this decision replaced, nearest first (oldest last). */
-  private async replacedChain(exec: Exec, workspaceId: string, row: RecordRow, antecedent: string | null) {
-    const chain: CurrentDecision['replaced'] = [];
-    const seen = new Set([row.id]);
-    let nextId = row.supersedesRecordId ?? antecedent;
-    while (nextId && !seen.has(nextId)) {
-      seen.add(nextId);
-      const prev = (await exec.select().from(record).where(and(eq(record.id, nextId), eq(record.workspaceId, workspaceId))))[0];
-      if (!prev) break;
-      const prevApproval = (await exec.select().from(approval).where(eq(approval.recordId, prev.id))
-        .orderBy(desc(approval.approvedAt)).limit(1))[0];
-      chain.push({ id: prev.id, title: prev.title, approvedAt: iso(prevApproval?.approvedAt ?? null) });
-      nextId = prev.supersedesRecordId ?? prevApproval?.antecedentRecordId ?? null;
-    }
-    return chain;
   }
 
   /**
