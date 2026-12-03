@@ -13,20 +13,22 @@ import type { RequestContext } from '../../common/request-context.js';
 import { AI_EXECUTION_PORT, DB, SETTINGS } from '../../common/tokens.js';
 import { iso, newId } from '../../common/util.js';
 import { requireCapability, type AuthorizableActor } from '../../authorization/authorization.js';
-import { capsInForce } from '../../ai/caps.js';
+import { capsInForce, ledgerUsage } from '../../ai/caps.js';
 import { microToUsd } from '../../ai/pricing.js';
 import type { Settings } from '../../config.js';
 import type { Db } from '../../db/client.js';
 import { actor, record, recordEvidence, source, sourceRevision } from '../../db/schema/index.js';
 import type { ActorRow, Exec, RecordRow } from '../../db/types.js';
 import { computeLocator } from '../../domain/locator.js';
-import type { AiExecution, AiExecutionPort, AiProviderName } from '../../ports/ai-execution.js';
+import type { AiCapLeft, AiExecution, AiExecutionPort, AiProviderName } from '../../ports/ai-execution.js';
 import { appendVersion, toSummaries } from '../records/records.repository.js';
 
 type PreviewInput = z.output<typeof AiPreviewRequest>;
 type ExecuteInput = z.output<typeof AiExecuteRequest>;
 
 const PROVIDER_LABEL: Record<AiProviderName, string> = { anthropic: 'Anthropic', openai: 'OpenAI' };
+
+const capLeft = (left: AiCapLeft) => ({ ...left, resetsAt: left.resetsAt.toISOString() });
 
 /** Executing spends provider budget: the `ai_execute` capability (authorization.ts) belongs to the owner's role only (ADR-0016); tokens may preview, never spend. */
 export function requireAiExecute(who: AuthorizableActor): void {
@@ -54,9 +56,13 @@ export class AiService {
     };
   }
 
+  /**
+   * The ledger against the caps in force. With AI off it is read here, so the owner still sees what was spent and the
+   * caps page shows the same figures before AI is switched on (ADR-0015 §11).
+   */
   async usage(ctx: RequestContext): Promise<AiUsageResponse> {
     requireCapability(ctx.actor, 'read');
-    const usage = await this.ai.usage(ctx);
+    const usage = this.ai.enabled ? await this.ai.usage(ctx) : await ledgerUsage(this.db.orm, this.settings, ctx.workspace.id, new Date());
     return { ...usage, monthResetsAt: iso(usage.monthResetsAt), dayResetsAt: iso(usage.dayResetsAt) };
   }
 
@@ -84,6 +90,9 @@ export class AiService {
       errors: [...result.errors, ...errors],
       records,
       usage: result.usage,
+      cost: result.cost && {
+        ...result.cost, daily: capLeft(result.cost.daily), monthly: capLeft(result.cost.monthly),
+      },
     };
   }
 

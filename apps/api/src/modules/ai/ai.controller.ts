@@ -1,5 +1,5 @@
 // #13 AI endpoints (docs/api.md, "AI-assisted extraction"). With the `off` adapter every one answers 503 ai_disabled,
-// except the caps (ADR-0015 §11), which the owner can read and set before AI is switched on.
+// except the caps and the usage (ADR-0015 §11), which the owner can read and set before AI is switched on.
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Req, Res } from '@nestjs/common';
 import {
   AiCapChangeRequest, AiExecuteRequest, AiPreviewRequest, type AiCapsResponse, type AiExecuteResponse, type AiPreviewResponse,
@@ -46,6 +46,7 @@ export class AiController {
     }
   }
 
+  /** The ledger against the caps in force, today and this month. Answers with AI off too (ADR-0015 §11). */
   @Get('usage')
   usage(@Ctx() ctx: RequestContext): Promise<AiUsageResponse> {
     requireCapability(ctx.actor, 'read');
@@ -66,7 +67,10 @@ export class AiController {
     return this.ai.getPreview(ctx, parseId(id));
   }
 
-  /** 200: the provider was called (see `outcome`); candidate records were created when it proposed any. */
+  /**
+   * 200: the provider was called (see `outcome`); candidate records were created when it proposed any. `cost` is the
+   * reply's cost, its source's running total and what is left today and this month (ADR-0015 §11).
+   */
   @Post('execute')
   @HttpCode(200)
   execute(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<AiExecuteResponse> {

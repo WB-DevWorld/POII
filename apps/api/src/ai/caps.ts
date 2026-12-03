@@ -11,12 +11,13 @@
 //
 // Which cap applies: the one the owner stored for the request's workspace (`ai_cap`, PUT /v1/ai/caps), otherwise the
 // setting (POII_AI_DAILY_CAP_USD_*, POII_AI_MONTHLY_CAP_USD_*).
+// The same ledger gives the running total of what a reply belongs to (subjectTotals; ADR-0015 §11, cost on every reply).
 import { and, eq, gte, lt, min, sql } from 'drizzle-orm';
 import { AppError } from '../common/errors.js';
 import type { Settings } from '../config.js';
-import { aiCap, aiUsage } from '../db/schema/index.js';
+import { aiCap, aiPreview, aiUsage } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
-import type { AiProviderName, AiUsagePeriod, AiUsageRow } from '../ports/ai-execution.js';
+import type { AiProviderName, AiSubject, AiUsageInfo, AiUsagePeriod, AiUsageRow } from '../ports/ai-execution.js';
 import { aiProviderNames } from '../ports/ai-execution.js';
 import { microToUsd, usdToMicro } from './pricing.js';
 
@@ -78,6 +79,49 @@ export function usagePeriod(capMicro: number, totals: PeriodTotals): AiUsagePeri
 /** One provider's month (the top-level figures, as before) and day. */
 export function usageRow(provider: AiProviderName, caps: ProviderCaps, month: PeriodTotals, day: PeriodTotals): AiUsageRow {
   return { provider, ...usagePeriod(caps.monthly.capMicro, month), daily: usagePeriod(caps.daily.capMicro, day) };
+}
+
+/**
+ * GET /v1/ai/usage: the month and the UTC day holding `now`, per provider, against the caps in force for a workspace.
+ * Only the ledger is read, so it answers with AI off too (the owner reads what was spent, as the caps page shows it).
+ */
+export async function ledgerUsage(exec: Exec, settings: Pick<Settings, 'ai'>, workspaceId: string, now: Date): Promise<AiUsageInfo> {
+  const month = currentMonth(now);
+  const caps = await capsInForce(exec, settings, workspaceId);
+  const providers: AiUsageRow[] = [];
+  for (const provider of aiProviderNames) {
+    providers.push(usageRow(provider, caps[provider], await monthTotals(exec, provider, month), await dayTotals(exec, provider, now)));
+  }
+  return { month, monthResetsAt: monthResetsAt(now), day: currentDay(now), dayResetsAt: dayWindow(now).end, providers };
+}
+
+// ----- the running total of what a reply belongs to (ADR-0015 §11, cost on every reply) -------------------------
+
+export interface SubjectTotals {
+  /** Settled costs plus calls in progress at their reserved upper estimate. */
+  totalMicro: number;
+  /** The part of the total that is an estimate: calls in progress, and settled calls whose provider reported no usage. */
+  estimatedMicro: number;
+  calls: number;
+}
+
+/**
+ * Every AI call made for a subject in a workspace, across providers, days and months. A source's calls are the ledger
+ * rows of the previews that worked on it (`ai_usage.preview_id` is the preview's id; `ai_preview.source_id` its
+ * source). Previews go with their source, so a deleted source has no total; the ledger rows stay for the caps.
+ */
+export async function subjectTotals(exec: Exec, workspaceId: string, subject: AiSubject): Promise<SubjectTotals> {
+  const row = (await exec.select({
+    settled: sql<string>`coalesce(sum(${aiUsage.actualMicroUsd}) filter (where ${aiUsage.state} = 'settled'), 0)`,
+    reserved: sql<string>`coalesce(sum(${aiUsage.reservedMicroUsd}) filter (where ${aiUsage.state} = 'reserved'), 0)`,
+    unreported: sql<string>`coalesce(sum(${aiUsage.actualMicroUsd}) filter (where ${aiUsage.state} = 'settled' and ${aiUsage.inputTokens} is null), 0)`,
+    calls: sql<string>`count(*)`,
+  }).from(aiUsage)
+    .innerJoin(aiPreview, eq(aiPreview.id, aiUsage.previewId))
+    .where(and(eq(aiUsage.workspaceId, workspaceId), eq(aiPreview.workspaceId, workspaceId), eq(aiPreview.sourceId, subject.id))))[0];
+  const settled = Number(row?.settled ?? 0);
+  const reserved = Number(row?.reserved ?? 0);
+  return { totalMicro: settled + reserved, estimatedMicro: reserved + Number(row?.unreported ?? 0), calls: Number(row?.calls ?? 0) };
 }
 
 // ----- which cap applies (ADR-0015 §11) ------------------------------------------------------------------------------
