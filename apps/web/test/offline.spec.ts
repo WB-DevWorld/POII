@@ -185,3 +185,19 @@ test('share links are never stored: online and offline, nothing under /s/ or /sh
     expect(url.href.includes(secret), 'no stored address contains the secret').toBe(false);
   }
 });
+
+test("a guest opening a share link gets no service worker and nothing in the browser's Cache Storage", async ({ browser, baseURL }) => {
+  const guest = await (await browser.newContext({ baseURL })).newPage();
+  try {
+    await guest.goto(`/s/poii_shr_${'G'.repeat(43)}`);
+    await guest.waitForLoadState('networkidle');
+    const state = () => guest.evaluate(async () => ({ workers: (await navigator.serviceWorker.getRegistrations()).length, caches: (await caches.keys()).length }));
+    expect(await state()).toEqual({ workers: 0, caches: 0 });
+    // The same browser registers it on any other page, so the check above would see one.
+    await guest.goto('/offline');
+    await controlled(guest);
+    expect((await state()).workers).toBe(1);
+  } finally {
+    await guest.context().close();
+  }
+});

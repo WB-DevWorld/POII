@@ -17,6 +17,14 @@ export function serviceWorkerUrl(gitSha: string | undefined): string {
   return gitSha && /^[0-9a-f]{40}$/.test(gitSha) ? `${SERVICE_WORKER_SCRIPT}?release=${gitSha.slice(0, 12)}` : SERVICE_WORKER_SCRIPT;
 }
 
+/**
+ * Whether a page registers the worker. A share link's page (/s/…, ADR-0016) does not: its reader is a guest, not a
+ * member, so POII leaves nothing on their device. A worker already there (the owner opening their own link) stays.
+ */
+export function registersWorker(pathname: string): boolean {
+  return !/^\/s(?:\/|$)/.test(pathname);
+}
+
 export function ServiceWorkerRegistration({ gitSha }: { gitSha?: string }) {
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
@@ -25,6 +33,7 @@ export function ServiceWorkerRegistration({ gitSha }: { gitSha?: string }) {
       void navigator.serviceWorker.getRegistrations().then(all => all.forEach(registration => void registration.unregister()), () => undefined);
       return;
     }
+    if (!registersWorker(window.location.pathname)) return;
     navigator.serviceWorker.register(serviceWorkerUrl(gitSha), { scope: '/', updateViaCache: 'none' }).catch(() => undefined);
   }, [gitSha]);
   return null;

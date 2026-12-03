@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { showsMenu } from '../src/lib/navigation';
 import { isOfflinePage, OFFLINE_PATH } from '../src/lib/offline';
-import { SERVICE_WORKER_SCRIPT, serviceWorkerUrl } from '../src/lib/service-worker';
+import { registersWorker, SERVICE_WORKER_SCRIPT, serviceWorkerUrl } from '../src/lib/service-worker';
 
 const ORIGIN = 'http://127.0.0.1:3000';
 const code = readFileSync(join(__dirname, '..', 'public', 'sw.js'), 'utf8');
@@ -234,6 +234,13 @@ test('share links are never stored or answered from a cache: a page there goes t
   shell.delete(`${ORIGIN}/s/${secret}/picture.png`);
   assert.equal(JSON.stringify(sw.stored()), before, 'nothing under a share link was stored');
   assert.equal(Object.values(sw.stored()).flat().some(path => /^\/(s\/|sharing)/.test(path)), false);
+});
+
+test("a share link's page registers no worker: its guest is not a member; every other page does", () => {
+  for (const path of ['/s/poii_shr_x', '/s', '/s/']) assert.equal(registersWorker(path), false, path);
+  for (const path of ['/', '/start', '/sharing', '/sharing/x', '/sources', '/search', '/settings/people', '/offline', '/signin']) {
+    assert.equal(registersWorker(path), true, path);
+  }
 });
 
 test('the offline page shows no menu', () => {
