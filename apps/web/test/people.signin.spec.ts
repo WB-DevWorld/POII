@@ -88,6 +88,8 @@ test('people journey: invite → join → the link is spent → remove → signe
     await expect(p.getByTestId('invitation-role')).toContainText('join as a viewer');
     await expect(p.getByTestId('invitation-until')).toContainText('This link works once');
     await expect(p.getByRole('navigation', { name: 'Primary' })).toHaveCount(0);
+    await expect(p.getByTestId('header-search')).toHaveCount(0);
+    await expect(p.getByTestId('ai-pill')).toHaveCount(0);
     await expect(p.locator('meta[name="referrer"]')).toHaveAttribute('content', 'no-referrer');
     await expectNoSeriousAxeFindings(p, 'Join POII');
   });
@@ -113,6 +115,7 @@ test('people journey: invite → join → the link is spent → remove → signe
     expect(await hasSession(joined!.context)).toBe(true);
     await p.setViewportSize({ width: 1440, height: 900 });
     await expect(p.getByRole('navigation', { name: 'Primary' })).toBeVisible();
+    await expect(p.getByTestId('ai-pill')).toBeVisible();
     // A viewer's menu has the reading pages only: no Import, Backup, Tokens or People.
     const nav = p.getByRole('navigation', { name: 'Primary' });
     for (const name of ['Sources', 'Current decisions', 'Export', 'Glossary']) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();

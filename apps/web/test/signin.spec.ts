@@ -53,6 +53,8 @@ test('sign-in journey: redirect → wrong password → sign in → write → sig
     // The page itself, not only the address: the redirect must render the requested page, signed in.
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Current decisions');
     await expect(page.getByTestId('sign-out')).toBeVisible();
+    // The header comes back with the menu: the sign-in page showed only the POII mark.
+    await expect(page.getByTestId('ai-pill')).toBeVisible();
   });
 
   await test.step('the session cookie is HttpOnly and out of reach of page scripts', async () => {
@@ -75,6 +77,7 @@ test('sign-in journey: redirect → wrong password → sign in → write → sig
     await page.getByTestId('sign-out').click();
     await expect(page).toHaveURL(/\/signin\?signedOut=1$/);
     await expect(page.getByTestId('notice')).toHaveText('Signed out.');
+    await expect(page.getByTestId('ai-pill')).toHaveCount(0);
     expect(await sessionCookie(context)).toBeNull();
     await page.goto('/decisions');
     await expect(page).toHaveURL(SIGNIN_WITH_NEXT);
