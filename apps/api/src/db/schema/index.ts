@@ -316,3 +316,4 @@ export * from './recognition.js'; // ADR-0015 §6 recognition levels 5 and 7
 export * from './identity.js';
 export * from './auth.js';
 export * from './people.js'; // ADR-0016 slice 1 people and invitations
+export * from './share-links.js'; // ADR-0016 slice 2 share links

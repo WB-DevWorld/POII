@@ -1,6 +1,6 @@
 {
-  "version": 5,
-  "description": "Where sensitive code actually lives, as case-insensitive regular expressions on repository paths. check-coverage.mjs (run in CI) fails when a tracked file matches an area but no gated rule in risk-classes.json matches it. Adding a file in one of these areas therefore forces a classifier update in the same PR. Changing this file is itself gated. Version 2 (2026-10-10) adds AGENTS.md and SOURCE-OF-TRUTH.md to release-enforcement. Version 3 (2026-10-10) adds scripts/ to release-enforcement. apps/mcp/ is an identity-session-token area. Version 4 (2026-12-02) adds the error-reporting area: the code that decides what an error report sends out of the server (ADR-0015 §8). Version 5 (2026-12-02): people, memberships and invitations (ADR-0016 slice 1) are an identity-session-token area, because a person's membership and role decide every permission.",
+  "version": 6,
+  "description": "Where sensitive code actually lives, as case-insensitive regular expressions on repository paths. check-coverage.mjs (run in CI) fails when a tracked file matches an area but no gated rule in risk-classes.json matches it. Adding a file in one of these areas therefore forces a classifier update in the same PR. Changing this file is itself gated. Version 2 (2026-10-10) adds AGENTS.md and SOURCE-OF-TRUTH.md to release-enforcement. Version 3 (2026-10-10) adds scripts/ to release-enforcement. apps/mcp/ is an identity-session-token area. Version 4 (2026-12-02) adds the error-reporting area: the code that decides what an error report sends out of the server (ADR-0015 §8). Version 5 (2026-12-02): people, memberships and invitations (ADR-0016 slice 1) are an identity-session-token area, because a person's membership and role decide every permission. Version 6 (2026-12-03): share links (ADR-0016 slice 2) are an identity-session-token area, because a link is a credential that opens one item to anyone who holds it: the sharing module, paths named share-link(s) or sharing under apps/api/src and apps/web/src, and the shared page apps/web/src/app/s/.",
   "areas": [
     {
       "area": "identity-session-token",
@@ -11,7 +11,10 @@
         "^apps/api/src/common/(request-context|context\\.interceptor)\\.ts$",
         "^apps/web/src/(middleware|proxy)\\.ts$",
         "^apps/mcp/",
-        "^apps/(api|web)/src/(.*/)?(people|invitations?|members?|membership)([-_./]|$)"
+        "^apps/(api|web)/src/(.*/)?(people|invitations?|members?|membership)([-_./]|$)",
+        "^apps/api/src/modules/sharing/",
+        "^apps/(api|web)/src/(.*/)?(share-links?|sharing)([-_./]|$)",
+        "^apps/web/src/app/s/"
       ],
       "exclude": [
         "\\.test\\.",

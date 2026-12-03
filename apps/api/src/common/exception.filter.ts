@@ -42,9 +42,9 @@ export function toErrorBody(exception: unknown, requestId: string): { status: nu
   return { status: 500, body: { error: 'internal', message: 'Internal error', requestId } };
 }
 
-/** The request path for a log line; an invitation link's secret (ADR-0016) never reaches a log. */
+/** The request path for a log line; the secret of an invitation or a share link (ADR-0016) never reaches a log. */
 export function loggedPath(req: Pick<PoiiRequest, 'originalUrl' | 'url'>): string {
-  return (req.originalUrl ?? req.url).split('?')[0]!.replace(/^(\/v1\/invitations\/)[^/]+/i, '$1:secret');
+  return (req.originalUrl ?? req.url).split('?')[0]!.replace(/^(\/v1\/(?:invitations|shared)\/)[^/]+/i, '$1:secret');
 }
 
 /** Server-side log line. Query errors carry their parameters (possibly source text) in the message: never log those. */
