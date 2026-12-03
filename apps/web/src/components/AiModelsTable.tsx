@@ -28,15 +28,15 @@ export function AiModelsTable({ status, providers, id }: { status: AiStatusRespo
             {providers.flatMap(p =>
               p.tiers.map(t => (
                 <tr key={`${p.provider}-${t.tier}`} data-provider={p.provider} data-tier={t.tier} data-available={t.available}>
-                  <th scope="row">
+                  <td>
                     {providerLabel(p.provider)} ·{' '}
                     <span data-code={t.tier} title={codeTitle(aiTierTerms, t.tier)}>
                       {tierLabel(t.tier)}
                     </span>
                     {usedFor(status, t) ? <div className="hint">{usedFor(status, t)}</div> : null}
-                  </th>
+                  </td>
                   <td>
-                    <span className="mono break">{t.model}</span>
+                    <span className="mono nowrap">{t.model}</span>
                     {t.available ? null : <div className="hint break">Not available: {t.reason}</div>}
                   </td>
                   <td>{t.pricing ? formatRate(t.pricing.inputUsdPerMTok) : '—'}</td>
