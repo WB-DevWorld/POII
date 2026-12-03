@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
+import type { ReadingView } from '@poii/contracts';
+import { markdownSpans } from '../src/lib/markdown';
+import { pageOf, readingPages } from '../src/lib/reading';
 import { expect, test } from './security-guard';
 
 // The reading view (ADR-0015 §3) against the real built API and web app, AI and peers off. Data is made through
@@ -436,4 +439,81 @@ test.describe('without JavaScript', () => {
     await expect(counts.getByRole('link', { name: 'Facts · 1', exact: true })).toHaveAttribute('aria-current', 'true');
     await expect(page.locator('mark[data-kind="decision"]')).toHaveAttribute('data-dimmed', 'true');
   });
+});
+
+test('a long conversation is paged by size: a message longer than a page goes on over pages, and a mark or a passage on a later page opens that page', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const words = 'we keep one region for now and review the costs every month while the backup runs nightly at two'.split(' ');
+  const say = (length: number, seed: number) => {
+    let text = '';
+    for (let i = seed; text.length < length; i += 7) text += `${text ? ' ' : ''}${words[i % words.length]}${i % 11 === 0 ? '.' : ''}`;
+    return text;
+  };
+  const title = `Pages ${runId}`;
+  const archive = `The archive moves to cold storage in March (${runId}).`;
+  const final = `The final decision stays open (${runId}).`;
+  const content = conversation(title, [
+    ...Array.from({ length: 6 }, (_, i) => [i % 2 ? 'assistant' : 'user', say(12_000, i)] as ['user' | 'assistant', string]),
+    ['assistant', `${say(40_000, 7)} ${archive} ${say(30_000, 8)}`],
+    ['user', `Last of all. ${final}`],
+  ]);
+  const source = await post(request, '/v1/sources', { title, kind: 'paste', content });
+  const decision = await record(request, source.id, content, final, 'decision');
+  const evidence = decision.evidence[0].id;
+
+  // The pages as the reading view makes them (lib/reading.ts), from what the API sends it.
+  const reading: ReadingView = await (await request.get(`${api}/v1/sources/${source.id}/reading`)).json();
+  const pages = readingPages(reading.layout.blocks, content, reading.marks, markdownSpans(content));
+  expect(pages.length).toBeGreaterThanOrEqual(5);
+  const long = pages.flatMap((p, i) => p.parts.filter(part => part.at === 7).map(part => ({ page: i + 1, part })));
+  expect(long.length, 'the long message is cut into parts').toBeGreaterThanOrEqual(3);
+  const pager = page.getByRole('navigation', { name: 'Pages of this source' });
+
+  await page.goto(`/sources/${source.id}/read`);
+  await expect(pager).toContainText(`Page 1 of ${pages.length}`);
+  await pager.getByRole('link', { name: 'Next page' }).click();
+  await expect(page).toHaveURL(new RegExp(`/read\\?page=2$`));
+  await expect(pager).toContainText(`Page 2 of ${pages.length}`);
+  await pager.getByRole('link', { name: 'Previous page' }).click();
+  await expect(pager).toContainText(`Page 1 of ${pages.length}`);
+
+  // The list of marks pages with the text: on the first page it leads to the page holding the mark, which lists it;
+  // the mark opens in view, quoting exactly its passage.
+  const markPage = pageOf(pages, content.indexOf(final));
+  expect(markPage).toBe(pages.length);
+  await expect(page.getByTestId('mark-list')).toHaveCount(0);
+  await expect(page.getByTestId('marks')).toContainText('None on this page.');
+  await page.getByTestId('mark-pages').getByRole('link', { name: `Page ${markPage} · 1 mark`, exact: true }).click();
+  await expect(pager).toContainText(`Page ${markPage} of ${pages.length}`);
+  await expect(page.getByTestId('mark-pages')).toHaveCount(0);
+  await page.getByTestId('mark-list').getByRole('link').first().click();
+  await expect(page).toHaveURL(new RegExp(`mark=${evidence}#mark-${evidence}$`));
+  await expect(pager).toContainText(`Page ${markPage} of ${pages.length}`);
+  await expect(page.locator(`#mark-${evidence}`)).toBeInViewport();
+  await expect(page.locator(`mark[data-evidence="${evidence}"] [data-o]`)).toHaveText(final);
+  await expect(page.getByTestId('mark-card').locator('blockquote')).toHaveText(final);
+
+  // A passage in the middle of the long message (?select=, as a label's page links it) opens the page with that part.
+  const at = content.indexOf(archive);
+  const holding = long.find(({ part }) => part.block.ranges.some(([a, b]) => a <= at && at + archive.length <= b))!;
+  expect(holding, 'the passage is within one part').toBeTruthy();
+  await page.goto(`/sources/${source.id}/read?select=${at}-${at + archive.length}`);
+  await expect(page.getByTestId('new-mark').locator('blockquote')).toHaveText(archive);
+  await expect(pager).toContainText(`Page ${holding.page} of ${pages.length}`);
+  const message = page.getByTestId('message').filter({ hasText: archive });
+  await expect(message).toHaveCount(1);
+  // Each part says where the rest of the message is; the speaker line is on every part.
+  if (holding.part.continued) await expect(message).toContainText('Continued from the previous page');
+  if (holding.part.continues) await expect(message).toContainText('Continues on the next page');
+  await expect(message.locator('header')).toContainText('Assistant');
+  // Only this page's part is in the page: the text shown is exactly the part's slices.
+  expect((await message.locator('[data-o]').allTextContents()).join('')).toBe(holding.part.block.ranges.map(([a, b]) => content.slice(a, b)).join(''));
+
+  // Selecting words on a later page marks exactly them: the offsets are the raw text's.
+  await page.goto(`/sources/${source.id}/read?page=${holding.page}`);
+  await selectText(page, archive);
+  await page.getByTestId('select-to-mark').getByRole('link', { name: 'Decision' }).click();
+  await expect(page).toHaveURL(new RegExp(`page=${holding.page}&select=${at}-${at + archive.length}&kind=decision#new-mark$`));
+  await expect(page.getByTestId('new-mark').locator('blockquote')).toHaveText(archive);
+  await expect(pager).toContainText(`Page ${holding.page} of ${pages.length}`);
 });

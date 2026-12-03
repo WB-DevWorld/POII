@@ -34,6 +34,8 @@ export type ScreenSeed = {
   narrowerLabelId: string;
   /** A rule that adds a tag to the source. */
   ruleId: string;
+  /** A conversation long enough to page by size: its second message runs over pages, its one mark is on the last. */
+  longSourceId: string;
 };
 
 /** `menu: false`: a page shown without the app's menu (sign-in), checked for that instead. */
@@ -57,6 +59,7 @@ export const SCREEN_PAGES: ScreenPage[] = [
   // A mark's card open: a bottom sheet on a phone, a side sheet on a tablet or a phone on its side. The checks see
   // that it never covers the page's title (on a 568×320 phone it once did, as a bottom sheet).
   { name: 'Reading a source, a mark open', path: s => `/sources/${s.sourceId}/read?mark=${s.decisionEvidenceId}` },
+  { name: 'Reading a long source, a page in the middle', path: s => `/sources/${s.longSourceId}/read?page=2` },
   { name: 'Draft records with AI', path: s => `/sources/${s.sourceId}/ai` },
   { name: 'Waiting for review', path: '/records?reviewState=candidate' },
   { name: 'All records', path: '/records' },
@@ -244,10 +247,33 @@ async function makeSeed(): Promise<ScreenSeed> {
     // A token, so the Tokens page shows its table (with a hidden "Actions" column label) at every width: without
     // one, a phone page widened by that label went unseen (staging, 1 Dec 2026). Its secret is never read.
     await post('/v1/tokens', { name: `Screen check ${runId}`, scopes: ['read'], expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+    // A conversation long enough to page (lib/reading.ts readingPages): its second message runs over several pages, so
+    // page 2 is the middle of a message ("Continued…", "Continues…"), and its one mark is on the last page, so the
+    // list of marks leads there.
+    const words = 'the depot opens at six and the drivers load the vans before the morning round'.split(' ');
+    const prose = (length: number) => {
+      let text = '';
+      for (let i = 0; text.length < length; i++) text += `${text ? ' ' : ''}${words[(i * 7) % words.length]}${i % 12 === 11 ? '.' : ''}`;
+      return text;
+    };
+    const longDecision = `The depot opens at six from March (${runId}).`;
+    const longContent = [
+      `# Depot rota ${runId}`,
+      '',
+      ...[['user', 'Sam', prose(10_000)], ['assistant', 'Assistant', prose(60_000)], ['user', 'Sam', longDecision]].flatMap(([role, who, text], i) => [
+        `### Message ${i + 1} · ${role} · ${who} · time unknown`, '', `> ${text}`, '',
+      ]),
+    ].join('\n');
+    const long = await post('/v1/sources', { title: `Depot rota, a long conversation ${runId}`, kind: 'paste', content: longContent });
+    const longAt = longContent.indexOf(longDecision);
+    await post('/v1/records', {
+      kind: 'decision', title: `The depot opens at six (${runId})`, statedRole: 'owner', statementMode: 'quoted',
+      evidence: [{ sourceId: long.id, startChar: longAt, endChar: longAt + longDecision.length }],
+    });
     return {
       runId, word, sourceId: source.id, sourceTitle, decisionId: decision.id, decisionEvidenceId: decision.evidence![0]!.id,
       candidateId: candidate.id, linkedSourceId: summary.id,
-      labelId: topic.id, narrowerLabelId: narrower.id, ruleId: rule.rule.id,
+      labelId: topic.id, narrowerLabelId: narrower.id, ruleId: rule.rule.id, longSourceId: long.id,
     };
   } finally {
     await api.dispose();

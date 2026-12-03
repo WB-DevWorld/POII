@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ReadingBlock } from '@poii/contracts';
+import { markdownSpans } from '../src/lib/markdown';
 import {
-  BLOCKS_PER_PAGE, blockHasMark, coveringMark, filterParam, foldRuns, headingTitle, idParam, markStateOf, matchesFilter, outlineOf, pageCount, pageOf,
-  pageParam, piecesOf, primaryMark, readingReturn, shownText,
+  PAGE_COSTS, PAGE_WEIGHT, blockHasMark, coveringMark, filterParam, foldRuns, headingTitle, idParam, markStateOf, matchesFilter, outlineOf, pageOf,
+  pageParam, piecesOf, primaryMark, readingPages, readingReturn, shownText, type ReadingPage,
 } from '../src/lib/reading';
 
 const mark = (evidenceId: string, startChar: number, endChar: number) => ({ evidenceId, startChar, endChar });
@@ -43,15 +44,160 @@ test('the state of a mark: replaced only when a confirmed successor exists', () 
   assert.equal(markStateOf({ reviewState: 'rejected', supersededByReviewState: null }), 'rejected');
 });
 
-test('long texts are paged by blocks, and a mark opens the page that holds it', () => {
-  const blocks: ReadingBlock[] = Array.from({ length: BLOCKS_PER_PAGE * 2 + 5 }, (_, i) => ({
-    type: 'paragraph', start: i * 10, end: i * 10 + 8, ranges: [[i * 10, i * 10 + 8]],
-  }));
-  assert.equal(pageCount(blocks), 3);
-  assert.equal(pageCount([]), 1);
-  assert.equal(pageOf(blocks, 5), 1);
-  assert.equal(pageOf(blocks, BLOCKS_PER_PAGE * 10 + 3), 2);
-  assert.equal(pageOf(blocks, 999_999), 1, 'an offset outside every block opens the first page');
+// ----- pages by size -----
+
+/** A document of paragraphs, one line each, blank lines between, and its blocks. */
+function paragraphs(lines: readonly string[]): { text: string; blocks: ReadingBlock[] } {
+  const blocks: ReadingBlock[] = [];
+  let text = '';
+  for (const line of lines) {
+    if (text) text += '\n\n';
+    blocks.push({ type: 'paragraph', start: text.length, end: text.length + line.length, ranges: [[text.length, text.length + line.length]] });
+    text += line;
+  }
+  return { text, blocks };
+}
+
+/** Every offset the pages show, in order: the parts' slices, a cut slice put back together. */
+function shownOffsets(pages: readonly ReadingPage[]): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (const p of pages) {
+    for (const part of p.parts) {
+      for (const [a, b] of part.block.ranges) {
+        const last = out[out.length - 1];
+        if (last && last[1] === a && a !== b) last[1] = b;
+        else out.push([a, b]);
+      }
+    }
+  }
+  return out;
+}
+
+const weightOf = (chars: number) => PAGE_COSTS.block + PAGE_COSTS.line + 2 * chars;
+
+test('a long text is paged by size: whole blocks while they fit, in order, each exactly once', () => {
+  const { text, blocks } = paragraphs(Array.from({ length: 50 }, (_, i) => `Paragraph ${String(i).padStart(2, '0')} ${'word '.repeat(30)}`.trim()));
+  const budget = weightOf(blocks[0]!.end - blocks[0]!.start) * 7 + 10; // seven paragraphs a page
+  const pages = readingPages(blocks, text, [], [], budget);
+  assert.deepEqual(pages.map(p => p.parts.length), [7, 7, 7, 7, 7, 7, 7, 1]);
+  assert.deepEqual(pages.flatMap(p => p.parts.map(part => part.at)), blocks.map((_, i) => i));
+  for (const part of pages.flatMap(p => p.parts)) {
+    assert.equal(part.block, blocks[part.at], 'a block that fits is shown whole, as the layout has it');
+    assert.equal(part.continued || part.continues, false);
+  }
+  assert.equal(pages[0]!.start, 0);
+  for (let i = 1; i < pages.length; i++) assert.equal(pages[i]!.start, blocks[i * 7 - 1]!.end, 'a page answers from where the one before ends');
+
+  // The default budget holds about 20,000 characters of plain prose, and one page is always there.
+  const prose = paragraphs(Array.from({ length: 400 }, () => 'We keep one region for now and review the costs every month.'.repeat(10)));
+  const shown = readingPages(prose.blocks, prose.text)[0]!.parts.reduce((n, p) => n + p.block.end - p.block.start, 0);
+  assert.ok(shown > 18_000 && shown <= PAGE_WEIGHT / 2, String(shown));
+  assert.deepEqual(readingPages([], ''), [{ start: 0, parts: [] }]);
+});
+
+test('a block longer than a page is cut into parts between words, and nothing of it is lost or repeated', () => {
+  const words = Array.from({ length: 3000 }, (_, i) => `w${i}`).join(' ');
+  const { text, blocks } = paragraphs(['Before.', words, 'After.']);
+  const pages = readingPages(blocks, text, [], [], 4000);
+  const parts = pages.flatMap(p => p.parts).filter(p => p.at === 1);
+  assert.ok(parts.length > 5, String(parts.length));
+  assert.deepEqual(parts.map(p => [p.continued, p.continues]), parts.map((_, i) => [i > 0, i < parts.length - 1]));
+  assert.ok(pages.every(p => p.parts.filter(q => q.at === 1).length <= 1), 'at most one part a page');
+  for (const part of parts.slice(1)) {
+    const [a] = part.block.ranges[0]!;
+    assert.equal(text[a - 1], ' ', 'a part begins right after a space');
+    assert.notEqual(text[a], ' ');
+    assert.equal(part.block.start, blocks[1]!.start, "a part keeps the block's own start and end");
+  }
+  assert.deepEqual(shownOffsets(pages), blocks.map(b => b.ranges[0]!), 'the parts put back together are the text, every offset unchanged');
+  for (const p of pages) assert.ok(p.parts.length > 0);
+  // Where a passage opens: the page showing its first character.
+  for (const [i, p] of pages.entries()) {
+    for (const [a, b] of p.parts.flatMap(part => part.block.ranges)) {
+      assert.equal(pageOf(pages, a), i + 1);
+      assert.equal(pageOf(pages, b - 1), i + 1);
+    }
+  }
+});
+
+test('a message longer than a page keeps all its lines, and a line longer than a page is cut too', () => {
+  const lines = ['short line', 'x'.repeat(9000), 'last line'];
+  const header = '### Message 1 · user · Sam · time unknown';
+  const text = `${header}\n\n${lines.map(l => `> ${l}`).join('\n')}`;
+  let at = header.length + 2;
+  const ranges = lines.map(l => {
+    const r: [number, number] = [at + 2, at + 2 + l.length];
+    at += l.length + 3;
+    return r;
+  });
+  const message: ReadingBlock = { type: 'message', index: 1, role: 'user', speaker: 'Sam', at: null, start: 0, end: text.length, ranges };
+  const pages = readingPages([message], text, [], [], 6000);
+  assert.ok(pages.length >= 3, String(pages.length));
+  assert.deepEqual(shownOffsets(pages), ranges, 'a cut without a space is a hard cut, and still loses nothing');
+  assert.equal(pageOf(pages, 0), 1, 'the header opens the first part');
+  assert.equal(pageOf(pages, text.length - 1), pages.length);
+});
+
+test('a very long line is weighed once, not once a page: three million characters page in well under a second', () => {
+  const { text, blocks } = paragraphs(['word '.repeat(600_000).trim()]);
+  const started = performance.now();
+  const pages = readingPages(blocks, text);
+  const took = performance.now() - started;
+  assert.ok(pages.length > 100, String(pages.length));
+  assert.deepEqual(shownOffsets(pages), blocks.map(b => b.ranges[0]!));
+  assert.ok(took < 1500, `${Math.round(took)} ms`);
+});
+
+test('a cut avoids the inside of a mark, and never splits a character written as two code units', () => {
+  const words = Array.from({ length: 600 }, (_, i) => `w${i}`).join(' ');
+  const { text, blocks } = paragraphs([words]);
+  const free = readingPages(blocks, text, [], [], 1600);
+  const firstCut = free[1]!.parts[0]!.block.ranges[0]![0];
+  // A mark around the place it would cut: the cut moves before the mark.
+  const mark = { startChar: firstCut - 40, endChar: firstCut + 40, record: { title: 'A decision' } };
+  const marked = readingPages(blocks, text, [mark], [], 1600 + PAGE_COSTS.mark + 4 * 'A decision'.length + PAGE_COSTS.marked);
+  const cut = marked[1]!.parts[0]!.block.ranges[0]![0];
+  assert.ok(cut <= mark.startChar || cut >= mark.endChar, `cut ${cut} is outside the mark ${mark.startChar}-${mark.endChar}`);
+  assert.equal(pageOf(marked, mark.startChar), cut <= mark.startChar ? 2 : 1, 'the mark opens the page that shows its start');
+
+  const faces = '😀'.repeat(2000);
+  const emoji = paragraphs([faces]);
+  const pages = readingPages(emoji.blocks, emoji.text, [], [], 3000);
+  for (const p of pages.slice(1)) {
+    const [a] = p.parts[0]!.block.ranges[0]!;
+    assert.equal(a % 2, 0, 'a part starts on a whole character');
+  }
+  assert.deepEqual(shownOffsets(pages), emoji.blocks.map(b => b.ranges[0]!));
+});
+
+test('what a page holds is weighed as the response sends it: escaped and multi-byte characters, styling and marks weigh more', () => {
+  const holds = (line: string, marks: Parameters<typeof readingPages>[2] = [], styled = false) => {
+    const { text, blocks } = paragraphs(Array.from({ length: 200 }, () => line));
+    const pages = readingPages(blocks, text, marks, styled ? markdownSpans(text) : [], 20_000);
+    return pages[0]!.parts.length;
+  };
+  const plain = holds('a'.repeat(100));
+  assert.ok(holds('"'.repeat(100)) < plain / 2, 'quotes are escaped in both copies');
+  assert.ok(holds('é'.repeat(100)) < plain, 'two bytes in UTF-8');
+  assert.ok(holds('中'.repeat(100)) < holds('é'.repeat(100)), 'three bytes in UTF-8');
+  assert.ok(holds('a `b` '.repeat(20), [], true) < holds('a `b` '.repeat(20)), 'each Markdown run is a span of its own');
+  const { text } = paragraphs(Array.from({ length: 200 }, () => 'a'.repeat(100)));
+  const marks = Array.from({ length: 40 }, (_, i) => ({ startChar: i * 102, endChar: i * 102 + 50, record: { title: 'A decision about the region' } }));
+  assert.equal(text.slice(102, 104), 'aa');
+  assert.ok(holds('a'.repeat(100), marks) < plain, 'marks add their labels');
+});
+
+test('a mark or a passage opens the page it starts on; an address past the text, the last page', () => {
+  const { text, blocks } = paragraphs(Array.from({ length: 30 }, (_, i) => `Paragraph ${i}. ${'word '.repeat(40)}`.trim()));
+  const pages = readingPages(blocks, text, [], [], weightOf(blocks[0]!.end - blocks[0]!.start) * 4 + 10);
+  assert.equal(pages.length, 8);
+  assert.equal(pageOf(pages, 0), 1);
+  assert.equal(pageOf(pages, blocks[3]!.end - 1), 1);
+  assert.equal(pageOf(pages, blocks[4]!.start), 2);
+  assert.equal(pageOf(pages, blocks[4]!.start - 1), 2, 'a blank line before a page opens the page after it');
+  assert.equal(pageOf(pages, blocks[29]!.start + 3), 8);
+  assert.equal(pageOf(pages, 999_999), 8);
+  assert.equal(pageOf([{ start: 0, parts: [] }], 5), 1);
   assert.equal(pageParam('2', 3), 2);
   assert.equal(pageParam('9', 3), 3);
   for (const bad of [undefined, '', '0', '-1', '1.5', 'x']) assert.equal(pageParam(bad, 3), 1, String(bad));
@@ -169,16 +315,18 @@ test('a document outline lists its headings, the marks in each part, and the pag
     block('heading', '#### Deep', 4), block('paragraph', 'Four.'),
   ];
   const marks = [{ startChar: at('One.') }, { startChar: at('Two.') }, { startChar: at('Four.') }];
-  const outline = outlineOf({ kind: 'document', blocks }, text, marks);
+  const one = readingPages(blocks, text);
+  const outline = outlineOf({ kind: 'document', blocks }, text, marks, one);
   // "Plan" counts every mark under it; "Deep" is three levels down from the top and is left out.
   assert.deepEqual(
     outline.map(e => [e.title, e.depth, e.marks, e.page, e.at]),
     [['Plan', 0, 3, 1, 0], ['Requirements', 1, 2, 1, 2], ['Later', 1, 1, 1, 4]],
   );
   // A conversation, or a document with one heading, has no outline.
-  assert.deepEqual(outlineOf({ kind: 'conversation', blocks }, text, marks), []);
-  assert.deepEqual(outlineOf({ kind: 'document', blocks: blocks.slice(0, 2) }, text, marks), []);
-  // A heading past the first page opens that page.
-  const long = [...Array.from({ length: BLOCKS_PER_PAGE }, () => block('paragraph', 'Intro.')), block('heading', '# Plan', 1), block('heading', '## Later', 2)];
-  assert.deepEqual(outlineOf({ kind: 'document', blocks: long }, text, []).map(e => e.page), [2, 2]);
+  assert.deepEqual(outlineOf({ kind: 'conversation', blocks }, text, marks, one), []);
+  assert.deepEqual(outlineOf({ kind: 'document', blocks: blocks.slice(0, 2) }, text, marks, one), []);
+  // A heading past the first page opens that page: pages of two blocks each here.
+  const twos = readingPages(blocks, text, [], [], 2 * (PAGE_COSTS.block + PAGE_COSTS.line) + 2 * 30);
+  assert.deepEqual(twos.map(p => p.parts.length), [2, 2, 2, 2]);
+  assert.deepEqual(outlineOf({ kind: 'document', blocks }, text, marks, twos).map(e => e.page), [1, 2, 3]);
 });
