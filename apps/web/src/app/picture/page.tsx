@@ -2,11 +2,12 @@ import type { Metadata } from 'next';
 import type { ChangeView, CurrentDecision, ProjectView, RecordSummary } from '@poii/contracts';
 import { StatusBadge } from '@/components/Badges';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { ReplacedBy } from '@/components/ReplacedBy';
 import { apiTry } from '@/lib/api';
 import { actorName, formatDay, formatTime, weekdayDay } from '@/lib/format';
 import { changeKindTerms, codeTitle, labelOf, markStateTerms, recordKindTerms, shapeOf, stalenessTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
-import { dayOf, endOfDay, groupDecisions, onParam, pastDayOffered } from '@/lib/picture';
+import { dayOf, endOfDay, groupDecisions, onParam, pastDayOffered, replacedByIndex, replacementIn } from '@/lib/picture';
 import { markStateOf } from '@/lib/reading';
 import { recordVisit } from '@/lib/visit';
 import s from './picture.module.css';
@@ -23,12 +24,21 @@ export const metadata: Metadata = { title: 'The current picture' };
 const LIMIT = 200;
 const DAY = 24 * 60 * 60 * 1000;
 
-/** `?since=YYYY-MM-DD`; when absent or not a date, the day shown "as it was on", else a week ago. */
-function sinceParam(value: string | undefined, on: string | null, now = new Date()): { date: string; iso: string } {
+/**
+ * `?since=YYYY-MM-DD`, or `?since=visit` for the moment the last visit ended (Start's "All changes since your last
+ * visit", so both count the same changes). When absent or neither: the day shown "as it was on", else a week ago.
+ */
+function sinceParam(
+  value: string | undefined,
+  on: string | null,
+  previousVisitAt: string | null,
+  now = new Date(),
+): { date: string; iso: string; visit: boolean } {
+  if (value === 'visit' && previousVisitAt) return { date: previousVisitAt.slice(0, 10), iso: previousVisitAt, visit: true };
   const match = /^\d{4}-\d{2}-\d{2}$/.exec(value ?? on ?? '');
   const parsed = match ? new Date(`${match[0]}T00:00:00.000Z`) : null;
   const at = parsed && !Number.isNaN(parsed.getTime()) ? parsed : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 7 * DAY);
-  return { date: at.toISOString().slice(0, 10), iso: at.toISOString() };
+  return { date: at.toISOString().slice(0, 10), iso: at.toISOString(), visit: false };
 }
 
 /** A query string from the values that are set. */
@@ -51,19 +61,28 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
   // "As it was on": a past day, unless the person chose today.
   const on = first(sp.when) === 'today' ? null : onParam(first(sp.on), now);
   const sinceGiven = first(sp.since);
-  const since = sinceParam(sinceGiven, on, now);
   const [projects, visit] = await Promise.all([apiTry<ProjectView[]>('/v1/projects'), recordVisit()]);
+  const since = sinceParam(sinceGiven, on, visit?.previousVisitAt ?? null, now);
   const areas = projects.ok ? projects.data : [];
   const area = areas.find(p => p.id === first(sp.area)) ?? null;
   const view = query({ asOf: on ? endOfDay(on) : null, projectId: area?.id });
-  const [decisions, questions, waiting, changes] = await Promise.all([
+  const [decisions, questions, waiting, changes, currentNow] = await Promise.all([
     apiTry<CurrentDecision[]>(`/v1/decisions/current${view}`),
     apiTry<RecordSummary[]>(`/v1/questions/open${view}`),
     apiTry<RecordSummary[]>(`/v1/records?reviewState=candidate&limit=${LIMIT}`),
     apiTry<ChangeView[]>(`/v1/changes?since=${encodeURIComponent(since.iso)}&limit=100`),
+    // The whole picture as it is now, to name replacements (which may be outside the area, or after the day shown).
+    on || area ? apiTry<CurrentDecision[]>('/v1/decisions/current') : null,
   ]);
   const open = questions.ok ? questions.data : [];
   const groups = decisions.ok ? groupDecisions(decisions.data, area?.id ?? null) : null;
+  const current = currentNow ? (currentNow.ok ? currentNow.data : []) : decisions.ok ? decisions.data : [];
+  const currentById = new Map(current.map(d => [d.record.id, d]));
+  // As it was on a day: which of the decisions then have been replaced since, and by what.
+  const replacedSince = on ? replacedByIndex(current) : null;
+  const decisionItem = (d: CurrentDecision) => (
+    <DecisionItem key={d.record.id} d={d} replacedBy={replacedSince?.get(d.record.id) ?? null} />
+  );
   const offered = on ?? pastDayOffered(visit?.previousVisitAt ?? null, now);
   const todayHref = `/picture${query({ area: area?.id, since: sinceGiven })}`;
 
@@ -131,15 +150,11 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
                   <h3>
                     {g.label} <span className={s.count}>{g.decisions.length}</span>
                   </h3>
-                  <ul className={s.items}>
-                    {g.decisions.map(d => <DecisionItem key={d.record.id} d={d} />)}
-                  </ul>
+                  <ul className={s.items}>{g.decisions.map(decisionItem)}</ul>
                 </section>
               ))
             ) : (
-              <ul className={s.items}>
-                {decisions.data.map(d => <DecisionItem key={d.record.id} d={d} />)}
-              </ul>
+              <ul className={s.items}>{decisions.data.map(decisionItem)}</ul>
             )
           ) : (
             <p className={s.empty}>
@@ -209,7 +224,18 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
       </section>
 
       <section aria-labelledby="changed" className={s.part} data-testid="picture-changed">
-        <h2 id="changed">{on && !sinceGiven ? `Changed since ${weekdayDay(on, now)}` : `What changed since ${since.date}`}</h2>
+        <h2 id="changed">
+          {since.visit
+            ? 'What changed since your last visit'
+            : on && !sinceGiven
+              ? `Changed since ${weekdayDay(on, now)}`
+              : `What changed since ${weekdayDay(since.iso, now)}`}
+        </h2>
+        {since.visit ? (
+          <p className={s.intro} data-testid="picture-since-visit">
+            Since {formatTime(since.iso)}, when your last visit ended.
+          </p>
+        ) : null}
         <form method="get" action="/picture" className={s.since}>
           {area ? <input type="hidden" name="area" value={area.id} /> : null}
           {on ? <input type="hidden" name="on" value={on} /> : null}
@@ -228,7 +254,7 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
                       {labelOf(changeKindTerms, c.changeKind)}
                     </strong>
                     {' · '}
-                    <a href={`/records/${c.record.id}`}>{c.record.title}</a>
+                    <ChangedRecord change={c} current={currentById} />
                     {' · '}
                     {actorName(c.changedByDisplayName)}
                   </span>
@@ -237,7 +263,7 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
               ))}
             </ol>
           ) : (
-            <p className={s.empty}>Nothing changed since {since.date}.</p>
+            <p className={s.empty}>Nothing changed since {since.visit ? 'your last visit' : weekdayDay(since.iso, now)}.</p>
           )
         ) : (
           <ProblemNotice problem={changes.problem} title="The changes could not be loaded." />
@@ -249,9 +275,19 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
   );
 }
 
-/** One decision in the picture: its title, stage and day; who confirmed it and when; the way back to where it was said. */
-function DecisionItem({ d }: { d: CurrentDecision }) {
+/** A changed record by its title, or the sketch's "“X” was replaced by “Y”" when the change confirmed a replacement. */
+function ChangedRecord({ change, current }: { change: ChangeView; current: Map<string, CurrentDecision> }) {
+  const replacement = replacementIn(change, current);
+  return replacement ? <ReplacedBy replacement={replacement} /> : <a href={`/records/${change.record.id}`}>{change.record.title}</a>;
+}
+
+/**
+ * One decision in the picture: its title, stage and day; who confirmed it and when; what it replaced and, as it was on
+ * a day, what has replaced it since (the sketch's notes); the way back to where it was said.
+ */
+function DecisionItem({ d, replacedBy }: { d: CurrentDecision; replacedBy: CurrentDecision | null }) {
   const read = d.primaryEvidence ? readHref(d.primaryEvidence) : null;
+  const [earlier, ...before] = d.replaced;
   return (
     <li>
       <span className={s.decisionHead}>
@@ -261,12 +297,22 @@ function DecisionItem({ d }: { d: CurrentDecision }) {
       </span>
       <span className={s.meta}>
         Confirmed by {d.approval.approvedByDisplayName}, {formatTime(d.approval.approvedAt)}
-        {d.replaced.length ? ` · replaces ${d.replaced.length === 1 ? 'an earlier decision' : `${d.replaced.length} earlier decisions`}` : ''}
         {' · '}
         <span data-code={d.staleness.label} title={codeTitle(stalenessTerms, d.staleness.label)}>
           {labelOf(stalenessTerms, d.staleness.label)}
         </span>
       </span>
+      {earlier ? (
+        <span className={s.meta} data-testid="picture-replaced">
+          Replaced “<a href={`/records/${earlier.id}`}>{earlier.title}</a>”{earlier.approvedAt ? ` (${formatDay(earlier.approvedAt)})` : ''}
+          {before.length ? ` and ${before.length === 1 ? 'one earlier decision' : `${before.length} earlier decisions`}` : ''}.
+        </span>
+      ) : null}
+      {replacedBy ? (
+        <span className={s.meta} data-testid="picture-replaced-since">
+          Since replaced by “<a href={`/records/${replacedBy.record.id}`}>{replacedBy.record.title}</a>” ({formatDay(replacedBy.approval.approvedAt)}).
+        </span>
+      ) : null}
       {read ? (
         <a href={read} className={s.back}>Read where it was said</a>
       ) : (
