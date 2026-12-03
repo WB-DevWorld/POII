@@ -1,0 +1,144 @@
+import type { Metadata } from 'next';
+import type { ActorView, AiCapPeriod, AiCapsResponse, AiCapView, AiProvider, AiUsagePeriod, AiUsageResponse } from '@poii/contracts';
+import { ProblemNotice } from '@/components/ProblemNotice';
+import { capSourceWords, formatUsd, NEEDS_SIGNIN, PROVIDER_LABEL } from '@/lib/ai-spending';
+import { apiTry } from '@/lib/api';
+import { formatTime } from '@/lib/format';
+import { currentMe } from '@/lib/me';
+import { CapChangeForm } from './CapChangeForm';
+
+// AI spending (ADR-0015 §11): each provider's daily and monthly limit, what was spent against it, and when each starts
+// again, for everyone who can read; the change form only for the owner (`manage_caps`) under password sign-in. Answers
+// with AI off too: the limits and the ledger are read whether or not AI is switched on.
+
+export const metadata: Metadata = { title: 'AI spending' };
+export const dynamic = 'force-dynamic';
+
+const PERIODS: AiCapPeriod[] = ['daily', 'monthly'];
+
+export default async function AiSpendingPage() {
+  const [caps, usage, me] = await Promise.all([
+    apiTry<AiCapsResponse>('/v1/ai/caps'),
+    apiTry<AiUsageResponse>('/v1/ai/usage'),
+    currentMe(),
+  ]);
+  // Who set a stored limit: only asked for when there is one.
+  const actors = caps.ok && caps.data.caps.some(c => c.source === 'stored') ? await apiTry<ActorView[]>('/v1/actors') : null;
+  const nameOf = new Map(actors?.ok ? actors.data.map(a => [a.id, a.displayName]) : []);
+  const mayManage = me?.allowed?.includes('manage_caps') ?? false;
+  const providers = Object.keys(PROVIDER_LABEL) as AiProvider[];
+
+  return (
+    <section>
+      <h1>AI spending</h1>
+      <p className="lede">
+        What AI has cost, and the limits that stop it. Each AI provider has a limit for the day and one for the month, in US
+        dollars. When a call would go over either, POII sends nothing and says so; adding records by hand keeps working.
+      </p>
+      {me && !me.aiEnabled ? (
+        <p className="notice" role="status" data-testid="ai-off">
+          AI is off on this POII, so nothing is sent to an AI provider and nothing is spent. The limits below apply once it is
+          switched on.
+        </p>
+      ) : null}
+      {!caps.ok ? <ProblemNotice problem={caps.problem} title="The limits could not be loaded." /> : null}
+      {!usage.ok ? <ProblemNotice problem={usage.problem} title="What was spent could not be loaded." /> : null}
+
+      {caps.ok
+        ? providers.map(provider => {
+            const headingId = `caps-${provider}`;
+            const used = usage.ok ? usage.data.providers.find(p => p.provider === provider) : undefined;
+            return (
+              <div className="card" key={provider} data-testid="ai-caps-provider" data-provider={provider}>
+                <h2 id={headingId}>{PROVIDER_LABEL[provider]}</h2>
+                {/* Its own scroll box on a phone, with no button in it: focusable, so the keyboard can scroll it too. */}
+                <div className="table-wrap" role="region" aria-labelledby={headingId} tabIndex={0}>
+                  <table data-testid="ai-caps-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Period</th>
+                        <th scope="col">Limit</th>
+                        <th scope="col">Spent</th>
+                        <th scope="col">In progress</th>
+                        <th scope="col">Left</th>
+                        <th scope="col">Starts again</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {PERIODS.map(period => {
+                        const cap = caps.data.caps.find(c => c.provider === provider && c.period === period);
+                        const figures: AiUsagePeriod | undefined = used ? (period === 'daily' ? used.daily : used) : undefined;
+                        return (
+                          <CapRow
+                            key={period}
+                            period={period}
+                            cap={cap}
+                            figures={figures}
+                            when={usage.ok ? (period === 'daily' ? usage.data.day : usage.data.month) : null}
+                            resetsAt={usage.ok ? (period === 'daily' ? usage.data.dayResetsAt : usage.data.monthResetsAt) : null}
+                            changedBy={cap?.changedByActorId ? nameOf.get(cap.changedByActorId) ?? null : null}
+                          />
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })
+        : null}
+      <p className="hint">
+        Days and months are in UTC. Spent is worked out from the usage each provider reports, at the list price; when a
+        provider reports none, the most the call could cost stays counted. In progress is what calls still waiting for an
+        answer may cost at most.
+      </p>
+
+      {caps.ok && caps.data.canChange ? (
+        <CapChangeForm maxCapUsd={caps.data.maxCapUsd} />
+      ) : mayManage ? (
+        // `break`: the setting names are long words that must wrap on a 320 px phone.
+        <p className="notice break" role="status" data-testid="caps-need-signin">
+          {NEEDS_SIGNIN}
+        </p>
+      ) : (
+        <p className="hint" data-testid="caps-owner-only">
+          Only the owner changes the limits.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function CapRow({
+  period,
+  cap,
+  figures,
+  when,
+  resetsAt,
+  changedBy,
+}: {
+  period: AiCapPeriod;
+  cap: AiCapView | undefined;
+  figures: AiUsagePeriod | undefined;
+  when: string | null;
+  resetsAt: string | null;
+  changedBy: string | null;
+}) {
+  const label = period === 'daily' ? 'Today' : 'This month';
+  return (
+    <tr data-period={period}>
+      <th scope="row">
+        {label}
+        {when ? <div className="hint mono">{when}</div> : null}
+      </th>
+      <td data-testid="cap-limit">
+        {cap ? formatUsd(cap.capUsd) : '—'}
+        {cap ? <div className="hint" data-code={cap.source}>{capSourceWords(cap, changedBy)}</div> : null}
+      </td>
+      <td data-testid="cap-spent">{figures ? formatUsd(figures.spentUsd) : '—'}</td>
+      <td>{figures ? formatUsd(figures.reservedUsd) : '—'}</td>
+      <td data-testid="cap-left">{figures ? formatUsd(figures.remainingUsd) : '—'}</td>
+      <td className="nowrap">{resetsAt ? formatTime(resetsAt) : '—'}</td>
+    </tr>
+  );
+}

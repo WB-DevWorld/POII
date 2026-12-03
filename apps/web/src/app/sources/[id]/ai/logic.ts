@@ -2,6 +2,9 @@
 import type { AiProvider } from '@poii/contracts';
 import { API_LONG_TIMEOUT_MS } from '../../../../lib/timeouts';
 
+// Money and limits are shared with the AI spending page (ADR-0015 §11).
+export { capWarning, formatUsd, wouldExceedCap } from '../../../../lib/ai-spending';
+
 export type AiAvailability = 'never_send' | 'off' | 'on';
 
 /** Never-send wins over everything: the page never offers AI for such a source (the API refuses it anyway). */
@@ -42,18 +45,6 @@ export function parsePreviewForm(fd: FormData): { ok: true; body: PreviewBody } 
   return { ok: true, body };
 }
 
-/** USD with enough precision for small AI costs: $0.0156, $1.25, $20.00. */
-export function formatUsd(value: number): string {
-  if (!Number.isFinite(value)) return '—';
-  if (value !== 0 && Math.abs(value) < 1) return `$${value.toFixed(4)}`;
-  return `$${value.toFixed(2)}`;
-}
-
-/** True when executing this preview would be refused with cap_reached. */
-export function wouldExceedCap(estimatedCostUsd: number, remainingCapUsd: number): boolean {
-  return remainingCapUsd <= 0 || estimatedCostUsd > remainingCapUsd;
-}
-
 /** Plain-language explanations for the AI error codes; null when the API's own message is enough. */
 export function explainAiCode(code: string): string | null {
   switch (code) {
@@ -62,7 +53,7 @@ export function explainAiCode(code: string): string | null {
     case 'ai_not_allowed':
       return 'This source, or a record quoting a source marked Never send to AI, may never be sent to an AI provider. Nothing was sent.';
     case 'cap_reached':
-      return "This provider's monthly spending limit is reached, or this action would go over it. Nothing was sent. Adding records by hand keeps working.";
+      return "This provider's daily or monthly spending limit is reached, or this action would go over it. Nothing was sent. Adding records by hand keeps working.";
     case 'preview_expired':
       return 'This preview has expired. Prepare a new one; nothing was sent.';
     case 'preview_used':

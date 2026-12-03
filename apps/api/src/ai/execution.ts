@@ -2,7 +2,8 @@
 //   preview: disclosure → prompt → estimate → stored preview (no prompt text stored) → audit (hash and ids).
 //   execute: preview checks → disclosure again → rebuild the prompt and prove it equals the preview (sha256)
 //            → reserve under the monthly and the daily cap in force (refuse: nothing sent) → construct the provider
-//            client → send exactly the previewed text → reconcile from reported usage → audit.
+//            client → send exactly the previewed text → reconcile from reported usage → audit → the reply's cost
+//            (ADR-0015 §11: this call, the source's running total, and what is left today and this month).
 // Provider clients are created only inside execute, after disclosure and the cap have passed.
 import { and, eq, isNull } from 'drizzle-orm';
 import { AppError, conflict, notFound } from '../common/errors.js';
@@ -13,13 +14,13 @@ import type { Settings } from '../config.js';
 import type { Db } from '../db/client.js';
 import { aiPreview } from '../db/schema/index.js';
 import type {
-  AiExecution, AiExecutionPort, AiPreview, AiPreviewRequest, AiProviderClient, AiProviderName, AiProviderStatus, AiStatusInfo,
-  AiUsageInfo, ProviderCallResult,
+  AiExecution, AiExecutionPort, AiPreview, AiPreviewRequest, AiProviderClient, AiProviderName, AiProviderStatus, AiReplyCost,
+  AiStatusInfo, AiUsageInfo, ProviderCallResult,
 } from '../ports/ai-execution.js';
-import { aiProviderNames } from '../ports/ai-execution.js';
 import { anchorCandidates } from './candidates.js';
 import {
-  capsInForce, currentDay, currentMonth, dayTotals, dayWindow, lockProvider, monthResetsAt, monthTotals, reserve, settle, usagePeriod, usageRow,
+  capsInForce, currentMonth, dayTotals, dayWindow, ledgerUsage, lockProvider, monthResetsAt, monthTotals, reserve, settle, subjectTotals,
+  usagePeriod,
 } from './caps.js';
 import { discloseForAi, type DisclosedMaterial } from './disclosure.js';
 import { costMicroUsd, estimateInputTokens, microToUsd, type ModelPrice } from './pricing.js';
@@ -61,24 +62,43 @@ export class GatedAiExecution implements AiExecutionPort {
   }
 
   async usage(ctx: RequestContext): Promise<AiUsageInfo> {
-    const now = this.now();
-    const month = currentMonth(now);
-    const caps = await capsInForce(this.db.orm, this.settings, ctx.workspace.id);
-    const providers = [];
-    for (const provider of aiProviderNames) {
-      providers.push(usageRow(provider, caps[provider], await monthTotals(this.db.orm, provider, month), await dayTotals(this.db.orm, provider, now)));
-    }
-    return { month, monthResetsAt: monthResetsAt(now), day: currentDay(now), dayResetsAt: dayWindow(now).end, providers };
+    return ledgerUsage(this.db.orm, this.settings, ctx.workspace.id, this.now());
   }
 
-  /** The monthly and daily caps in force for this provider in the request's workspace, and what is left of each now. */
+  /**
+   * The monthly and daily caps in force for this provider in the request's workspace, what is left of each now, and
+   * when each period starts again.
+   */
   private async remaining(ctx: RequestContext, provider: AiProviderName) {
     const now = this.now();
     const caps = (await capsInForce(this.db.orm, this.settings, ctx.workspace.id))[provider];
     return {
-      monthly: usagePeriod(caps.monthly.capMicro, await monthTotals(this.db.orm, provider, currentMonth(now))),
-      daily: usagePeriod(caps.daily.capMicro, await dayTotals(this.db.orm, provider, now)),
+      monthly: { ...usagePeriod(caps.monthly.capMicro, await monthTotals(this.db.orm, provider, currentMonth(now))), resetsAt: monthResetsAt(now) },
+      daily: { ...usagePeriod(caps.daily.capMicro, await dayTotals(this.db.orm, provider, now)), resetsAt: dayWindow(now).end },
     };
+  }
+
+  /**
+   * ADR-0015 §11, cost on every reply, read from the ledger once the call is settled: the call's cost, the running
+   * total of the source it worked on, and what is left of the provider's caps now. Null when the ledger cannot be read:
+   * the call is paid and settled by then, and its candidates must still be stored.
+   */
+  private async replyCost(
+    ctx: RequestContext, provider: AiProviderName, sourceId: string, callMicro: number, basis: AiReplyCost['basis'],
+  ): Promise<AiReplyCost | null> {
+    try {
+      const total = await subjectTotals(this.db.orm, ctx.workspace.id, { kind: 'source', id: sourceId });
+      const left = await this.remaining(ctx, provider);
+      return {
+        callUsd: microToUsd(callMicro),
+        basis,
+        total: { kind: 'source', id: sourceId, totalUsd: microToUsd(total.totalMicro), estimatedUsd: microToUsd(total.estimatedMicro), calls: total.calls },
+        daily: left.daily,
+        monthly: left.monthly,
+      };
+    } catch {
+      return null;
+    }
   }
 
   private defaultProvider(): AiProviderName | null {
@@ -243,6 +263,8 @@ export class GatedAiExecution implements AiExecutionPort {
         outputTokens: result.usage?.outputTokens ?? null, costUsd: microToUsd(actualMicro), usageReported: result.usage !== null,
       });
     });
+    const cost = await this.replyCost(ctx, provider, preview.sourceId, actualMicro,
+      result.usage ? 'reported' : result.notBilled ? 'not_billed' : 'estimate');
     return {
       previewId, provider, model: reg.model, sourceId: preview.sourceId, revisionId: preview.revisionId, promptSha256: preview.promptSha256,
       outcome: result.outcome, candidates: anchored.candidates, errors,
@@ -250,6 +272,7 @@ export class GatedAiExecution implements AiExecutionPort {
         inputTokens: result.usage?.inputTokens ?? null, outputTokens: result.usage?.outputTokens ?? null,
         reservedUsd: microToUsd(preview.estimatedCostMicroUsd), costUsd: microToUsd(actualMicro), reconciled: result.usage !== null,
       },
+      cost,
     };
   }
 }

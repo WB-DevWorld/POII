@@ -1,9 +1,13 @@
 'use client';
 
 // #13 AI: the "Send" step. Same pattern as ActionForm (native form bound to a server action, transition
-// submit with JavaScript), with its own state so the created candidates can be listed.
+// submit with JavaScript), with its own state so the created candidates can be listed. The reply shows its cost
+// (ADR-0015 §11): this call, the source's running total, and what is left today and this month.
+import type { AiCapPeriod } from '@poii/contracts';
 import { startTransition, useActionState, type FormEvent } from 'react';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { replyCostLines } from '@/lib/ai-spending';
+import { formatTime } from '@/lib/format';
 import { executeAiAction, type AiSendState } from './actions';
 import { aiPageHref, explainAiCode, formatUsd, manualPathHref } from './logic';
 
@@ -13,12 +17,15 @@ type Props = {
   providerLabel: string;
   startChar: number;
   endChar: number;
-  blockedByCap: boolean;
+  /** The limit sending this preview would go over (the month first, as the API checks), or null. */
+  blockedBy: AiCapPeriod | null;
+  /** When today and this month start again (GET /v1/ai/usage), when known. */
+  resetsAt: Record<AiCapPeriod, string> | null;
 };
 
 const KIND_LABEL: Record<string, string> = { fact: 'Fact', requirement: 'Requirement', decision: 'Decision', question: 'Open question' };
 
-export function AiSendForm({ previewId, sourceId, providerLabel, startChar, endChar, blockedByCap }: Props) {
+export function AiSendForm({ previewId, sourceId, providerLabel, startChar, endChar, blockedBy, resetsAt }: Props) {
   const [state, formAction, pending] = useActionState<AiSendState, FormData>(executeAiAction, null);
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -67,12 +74,30 @@ export function AiSendForm({ previewId, sourceId, providerLabel, startChar, endC
             </ul>
           </div>
         ) : null}
-        <p className="hint">
-          Cost {formatUsd(result.usage.costUsd)}
-          {result.usage.reconciled
-            ? ` from the provider's reported usage (${result.usage.inputTokens ?? '?'} input, ${result.usage.outputTokens ?? '?'} output tokens).`
-            : ` (no usage reported; ${result.usage.costUsd > 0 ? 'the reserved estimate is counted' : 'nothing was billed'}).`}
-        </p>
+        {result.cost ? (
+          <>
+            <h3>What it cost</h3>
+            <dl className="meta" data-testid="ai-cost" data-basis={result.cost.basis}>
+              {replyCostLines(result.cost, result.provider, result.usage).map(line => (
+                <div key={line.id} data-testid={`ai-cost-${line.id}`}>
+                  <dt>{line.label}</dt>
+                  <dd>{line.value}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="hint">
+              <a href="/settings/ai">AI spending</a> shows every limit and what was spent.
+            </p>
+          </>
+        ) : (
+          <p className="hint" data-testid="ai-cost">
+            Cost {formatUsd(result.usage.costUsd)}
+            {result.usage.reconciled
+              ? ` from the provider's reported usage (${result.usage.inputTokens ?? '?'} input, ${result.usage.outputTokens ?? '?'} output tokens).`
+              : ` (no usage reported; ${result.usage.costUsd > 0 ? 'the reserved estimate is counted' : 'nothing was billed'}).`}{' '}
+            The totals could not be read just now: <a href="/settings/ai">AI spending</a> shows them.
+          </p>
+        )}
         <p className="row">
           <a href={aiPageHref(sourceId, { start: startChar, end: endChar })}>Prepare another preview</a>
           <a href={`/sources/${encodeURIComponent(sourceId)}`}>Back to the source</a>
@@ -101,9 +126,11 @@ export function AiSendForm({ previewId, sourceId, providerLabel, startChar, endC
         </>
       ) : null}
       <input type="hidden" name="previewId" value={previewId} />
-      {blockedByCap ? (
-        <p className="notice warn" role="status" data-testid="ai-cap-warning">
-          This preview&apos;s estimate is more than what is left of the monthly cap, so sending will be refused and nothing will be sent.{' '}
+      {blockedBy ? (
+        <p className="notice warn" role="status" data-testid="ai-cap-warning" data-period={blockedBy}>
+          This preview&apos;s estimate is more than what is left of {blockedBy === 'daily' ? 'today’s' : 'this month’s'} limit for {providerLabel}, so
+          sending will be refused and nothing will be sent.
+          {resetsAt ? ` The ${blockedBy === 'daily' ? 'daily' : 'monthly'} limit starts again ${formatTime(resetsAt[blockedBy])}.` : ''}{' '}
           <a href={manual}>Add records by hand</a> instead.
         </p>
       ) : null}

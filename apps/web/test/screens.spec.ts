@@ -39,7 +39,7 @@ test.describe('the navigation per device class', () => {
     const sheet = page.locator('#nav-more');
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole('link')).toHaveText(
-      ['Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'Glossary', 'People', 'Shared links'],
+      ['Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'AI spending', 'Glossary', 'People', 'Shared links'],
       { useInnerText: true },
     );
     const box = await sheet.boundingBox();

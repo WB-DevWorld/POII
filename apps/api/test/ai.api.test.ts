@@ -452,10 +452,10 @@ describe('AI off (integration)', { skip: skipIntegration }, () => {
     await api?.close();
   });
 
-  test('every AI endpoint answers 503 ai_disabled; the manual path is unaffected', async () => {
+  test('every AI endpoint answers 503 ai_disabled, but for the ledger and the caps; the manual path is unaffected', async () => {
     const c = client(api.base);
     for (const [method, path] of [
-      ['get', '/v1/ai/status'], ['get', '/v1/ai/usage'], ['post', '/v1/ai/preview'], ['get', '/v1/ai/previews/01900000-0000-7000-8000-000000000000'],
+      ['get', '/v1/ai/status'], ['post', '/v1/ai/preview'], ['get', '/v1/ai/previews/01900000-0000-7000-8000-000000000000'],
       ['post', '/v1/ai/execute'],
     ] as const) {
       const r = method === 'get' ? await c.get(path) : await c.post(path, { sourceId: '01900000-0000-7000-8000-000000000000', previewId: '01900000-0000-7000-8000-000000000000' });
@@ -463,5 +463,12 @@ describe('AI off (integration)', { skip: skipIntegration }, () => {
       assert.equal(r.body.error, 'ai_disabled');
     }
     assert.equal((await c.get('/v1/me')).body.aiEnabled, false);
+    // ADR-0015 §11: the ledger is read with AI off too, against the caps in force, so the caps page shows the same figures.
+    const usage = await c.get('/v1/ai/usage');
+    assert.equal(usage.status, 200, JSON.stringify(usage.body));
+    const parsed = AiUsageResponse.parse(usage.body);
+    assert.equal(parsed.month, new Date().toISOString().slice(0, 7));
+    assert.deepEqual(parsed.providers.map(p => [p.provider, p.capUsd, p.daily.capUsd]), [['anthropic', 20, 2], ['openai', 30, 2]]);
+    assert.ok(Date.parse(parsed.dayResetsAt) > Date.now());
   });
 });

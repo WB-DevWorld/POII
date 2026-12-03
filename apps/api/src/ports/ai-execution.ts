@@ -63,6 +63,40 @@ export interface ExtractedCandidate {
 /** `out_of_credit`: the provider refused because the account has no API credit or quota left. Never retried. */
 export type AiOutcome = 'ok' | 'malformed' | 'refused' | 'truncated' | 'provider_error' | 'out_of_credit' | 'network_error';
 
+/**
+ * What an AI reply belongs to, for its running total (ADR-0015 §11). Today every reply is an extraction from one
+ * source, so it is that source; Ask POII chats (ADR-0015 §12) will add their own kind and reuse the rest.
+ */
+export interface AiSubject {
+  kind: 'source';
+  id: string;
+}
+
+/** What is left of one cap for the provider that answered, right after the call, and when the period starts again. */
+export interface AiCapLeft extends AiUsagePeriod {
+  resetsAt: Date;
+}
+
+/**
+ * ADR-0015 §11, cost on every reply: this call's cost, the running total of what the reply belongs to, and what is
+ * left today and this month of the provider's caps. Amounts follow the ledger: a call's cost comes from the provider's
+ * reported usage at the list price; without reported usage the preview's upper estimate stays counted (`estimate`);
+ * a refusal with the provider's error envelope counts nothing (`not_billed`).
+ */
+export interface AiReplyCost {
+  callUsd: number;
+  basis: 'reported' | 'estimate' | 'not_billed';
+  total: AiSubject & {
+    /** Every call for the subject so far, this one included, across providers and months. */
+    totalUsd: number;
+    /** The part of totalUsd that is an estimate: calls in progress, and calls whose provider reported no usage. */
+    estimatedUsd: number;
+    calls: number;
+  };
+  daily: AiCapLeft;
+  monthly: AiCapLeft;
+}
+
 export interface AiExecution {
   previewId: string;
   provider: AiProviderName;
@@ -75,6 +109,8 @@ export interface AiExecution {
   /** Readable problems: malformed output, dropped candidates, provider errors. Never contains prompt text. */
   errors: string[];
   usage: { inputTokens: number | null; outputTokens: number | null; reservedUsd: number; costUsd: number; reconciled: boolean };
+  /** Null only when the ledger could not be read after the call; the cost is settled and the candidates stored either way. */
+  cost: AiReplyCost | null;
 }
 
 export interface AiProviderStatus {

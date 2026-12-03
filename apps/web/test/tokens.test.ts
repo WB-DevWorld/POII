@@ -127,6 +127,7 @@ test('navigation: one label and one short word per item, the current page found 
   assert.deepEqual(current('/export/agent-instructions'), ['Export']);
   assert.deepEqual(current('/account'), ['Account']);
   assert.deepEqual(current('/settings/people'), ['People']);
+  assert.deepEqual(current('/settings/ai'), ['AI spending']);
   assert.deepEqual(current('/sharing'), ['Shared links']);
   assert.deepEqual(current('/sharing/0b7a6c1e-2f3d-4a5b-8c9d-0e1f2a3b4c5d'), ['Shared links']);
   assert.deepEqual(current('/picture'), ['The current picture']);
@@ -164,7 +165,7 @@ test('each role is offered only the pages it can use: a viewer reads, an approve
   // The capabilities of each role, as apps/api/src/authorization/authorization.ts gives them.
   assert.deepEqual(menu(['read']), reading);
   assert.deepEqual(menu(['read', 'propose', 'confirm']), [...reading.slice(0, 10), 'Import', 'Export', 'Glossary']);
-  const owner = menu(['read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share']);
+  const owner = menu(['read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps']);
   assert.deepEqual(owner, items.map(i => i.label));
   // Not known (the API did not answer): only the reading pages, as the API fails closed.
   assert.deepEqual(menu([]), reading);

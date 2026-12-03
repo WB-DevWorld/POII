@@ -1,5 +1,6 @@
 // #13 AI: per-action preview page (BUILD-BASELINE §4.2). Shows exactly the text that would be sent, the
-// provider, the model, the estimated cost and what is left of the monthly cap. Nothing is sent until "Send".
+// provider, the model, the estimated cost and what is left of the daily and the monthly limit (ADR-0015 §11).
+// Nothing is sent until "Send"; the reply then shows its cost (AiSendForm).
 import type { Metadata } from 'next';
 import type { AiPreviewResponse, AiStatusResponse, AiUsageResponse, MeResponse, SourceDetail } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
@@ -9,7 +10,7 @@ import { formatTime } from '@/lib/format';
 import { first, type SearchParams } from '@/lib/notices';
 import { previewAiAction } from './actions';
 import { AiSendForm } from './AiSendForm';
-import { aiAvailability, aiPageHref, explainAiCode, formatUsd, manualPathHref, wouldExceedCap } from './logic';
+import { aiAvailability, aiPageHref, capWarning, explainAiCode, formatUsd, manualPathHref } from './logic';
 
 export const metadata: Metadata = { title: 'Draft records with AI' };
 
@@ -110,7 +111,7 @@ export default async function AiPage({ params, searchParams }: { params: Params;
     <section>
       {header}
 
-      <h2>Monthly caps ({usage.ok ? usage.data.month : 'unknown'})</h2>
+      <h2>Spending limits (today and {usage.ok ? usage.data.month : 'this month'}, UTC)</h2>
       {usage.ok ? (
         <div className="table-wrap">
           <table data-testid="ai-usage">
@@ -118,9 +119,9 @@ export default async function AiPage({ params, searchParams }: { params: Params;
               <tr>
                 <th>Provider</th>
                 <th>Model</th>
-                <th>Spent</th>
-                <th>Reserved</th>
-                <th>Remaining of cap</th>
+                <th>Left today</th>
+                <th>Left this month</th>
+                <th>Spent this month</th>
               </tr>
             </thead>
             <tbody>
@@ -130,11 +131,13 @@ export default async function AiPage({ params, searchParams }: { params: Params;
                   <tr key={u.provider} data-provider={u.provider}>
                     <td>{PROVIDER_LABEL[u.provider] ?? u.provider}{p && !p.configured ? <span className="hint"> (not configured)</span> : null}</td>
                     <td className="mono">{p?.model ?? '—'}</td>
-                    <td>{formatUsd(u.spentUsd)}</td>
-                    <td>{formatUsd(u.reservedUsd)}</td>
-                    <td>
+                    <td data-period="daily">
+                      {formatUsd(u.daily.remainingUsd)} of {formatUsd(u.daily.capUsd)}
+                    </td>
+                    <td data-period="monthly">
                       {formatUsd(u.remainingUsd)} of {formatUsd(u.capUsd)}
                     </td>
+                    <td>{formatUsd(u.spentUsd)}{u.reservedUsd > 0 ? <span className="hint"> and {formatUsd(u.reservedUsd)} in progress</span> : null}</td>
                   </tr>
                 );
               })}
@@ -144,6 +147,9 @@ export default async function AiPage({ params, searchParams }: { params: Params;
       ) : (
         <ProblemNotice problem={usage.problem} title="Usage could not be loaded." />
       )}
+      <p className="hint">
+        Today starts again at {usage.ok ? formatTime(usage.data.dayResetsAt) : 'midnight UTC'}. <a href="/settings/ai">AI spending</a> shows every limit and what was spent.
+      </p>
 
       <h2>1. Choose what to send</h2>
       <ActionForm action={previewAiAction} aria-label="Prepare AI preview" className="card stack">
@@ -213,7 +219,13 @@ export default async function AiPage({ params, searchParams }: { params: Params;
               </dd>
             </div>
             <div>
-              <dt>Remaining cap</dt>
+              <dt>Left today</dt>
+              <dd data-testid="ai-remaining-daily">
+                {formatUsd(preview.data.remainingDailyCapUsd)} of {formatUsd(preview.data.dailyCapUsd)}
+              </dd>
+            </div>
+            <div>
+              <dt>Left this month</dt>
               <dd data-testid="ai-remaining">
                 {formatUsd(preview.data.remainingCapUsd)} of {formatUsd(preview.data.monthlyCapUsd)}
               </dd>
@@ -235,7 +247,8 @@ export default async function AiPage({ params, searchParams }: { params: Params;
             providerLabel={PROVIDER_LABEL[preview.data.provider] ?? preview.data.provider}
             startChar={preview.data.startChar}
             endChar={preview.data.endChar}
-            blockedByCap={wouldExceedCap(preview.data.estimatedCostUsd, preview.data.remainingCapUsd)}
+            blockedBy={capWarning(preview.data)}
+            resetsAt={usage.ok ? { daily: usage.data.dayResetsAt, monthly: usage.data.monthResetsAt } : null}
           />
         </section>
       ) : null}

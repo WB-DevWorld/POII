@@ -82,6 +82,8 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Glossary', path: '/glossary' },
   { name: 'Account', path: '/account' },
   { name: 'People', path: '/settings/people' },
+  // ADR-0015 §11: the limits and what was spent. Under local-owner (as here) the owner gets the "needs sign-in" note.
+  { name: 'AI spending', path: '/settings/ai' },
   { name: 'Sign in', path: '/signin', menu: false },
   // What the service worker shows when POII cannot be reached (ADR-0015 §10): kept on the device, so no menu.
   { name: 'The offline page', path: '/offline', menu: false },
