@@ -127,8 +127,9 @@ test('what changed since a date: only changes from that day on', async ({ page, 
   });
   const today = new Date().toISOString().slice(0, 10);
   await page.goto(`/picture?since=${today}`);
-  await expect(page.getByTestId('picture-changed').getByRole('heading')).toHaveText(`What changed since ${today}`);
+  // The day in words, as everywhere else ("Thu 3 Dec"), not as the address has it.
+  await expect(page.getByTestId('picture-changed').getByRole('heading')).toHaveText(/^What changed since \w{3} \d{1,2} \w{3}$/);
   await expect(page.getByTestId('picture-changed')).toContainText(`Office closes at six (${runId})`);
   await page.goto('/picture?since=2999-01-01');
-  await expect(page.getByTestId('picture-changed')).toContainText('Nothing changed since 2999-01-01.');
+  await expect(page.getByTestId('picture-changed')).toContainText('Nothing changed since 1 Jan 2999.');
 });

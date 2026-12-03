@@ -81,8 +81,13 @@
   margin-top: 1rem;
 }
 
+/* Group headings as the sketch has them: small capitals in the muted colour, so the decisions stay what is read. */
 .group h3 {
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
   margin: 0.75rem 0 0.25rem;
   display: flex;
   align-items: baseline;

@@ -241,11 +241,15 @@
   color: var(--warn);
 }
 
-/* "· since Wed 26 Nov" after "What changed since your last visit". */
+/* "since Wed 26 Nov", on the right of "What changed since your last visit" (under it when the line is too short). */
 .since {
   color: var(--muted);
-  font-weight: 400;
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
+}
+
+/* "All changes since your last visit", under the list. */
+.changed .more {
+  margin-top: 0.5rem;
 }
 
 /* "New here? Try the two-minute sample conversation", at the foot of Start once there is something to read. */

@@ -15,8 +15,8 @@ async function post(request: APIRequestContext, path: string, body: unknown, sta
   return r.json();
 }
 
-/** A confirmed decision quoting a new source of its own. */
-async function decision(request: APIRequestContext, title: string, extra: Record<string, unknown> = {}) {
+/** A confirmed decision quoting a new source of its own; `confirm` is the confirmation's body (say, what it replaces). */
+async function decision(request: APIRequestContext, title: string, extra: Record<string, unknown> = {}, confirm: Record<string, unknown> = {}) {
   const needle = `${title} ${runId}`;
   const content = `Plan\n\n${needle}.`;
   const source = await post(request, '/v1/sources', { title: `Plan for ${needle}`, kind: 'paste', content });
@@ -25,27 +25,44 @@ async function decision(request: APIRequestContext, title: string, extra: Record
     kind: 'decision', title: needle, statementMode: 'quoted', statedRole: 'owner',
     evidence: [{ sourceId: source.id, startChar, endChar: startChar + needle.length }], ...extra,
   });
-  await post(request, `/v1/records/${record.id}/confirm`, {}, 200);
+  await post(request, `/v1/records/${record.id}/confirm`, confirm, 200);
   return { record: record as { id: string; title: string }, sourceId: source.id as string };
 }
 
-type PgClient = { connect(): Promise<void>; query(sql: string, values?: unknown[]): Promise<unknown>; end(): Promise<void> };
+/** Text as a regular expression that matches it literally. */
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Ends the current visit as if it had ended `ago` ms ago, so the next page starts a new one (the API's 30-minute gap). */
-async function endVisitAgo(ago: number): Promise<string> {
+type PgClient ={ connect(): Promise<void>; query(sql: string, values?: unknown[]): Promise<unknown>; end(): Promise<void> };
+
+/** Runs SQL against the API's database under test, to move times back that no API lets anyone move. */
+async function withDb(why: string, run: (client: PgClient) => Promise<void>): Promise<void> {
   const databaseUrl = process.env.DATABASE_URL;
-  test.skip(!databaseUrl, 'needs DATABASE_URL (as the API under test does) to move the last visit back');
+  test.skip(!databaseUrl, `needs DATABASE_URL (as the API under test does) ${why}`);
   // pg is the API's dependency, not the web app's: load it from there instead of adding a dependency for one test.
   const pg = createRequire(join(__dirname, '..', '..', 'api', 'package.json'))('pg') as { Client: new (config: { connectionString: string }) => PgClient };
   const client = new pg.Client({ connectionString: databaseUrl! });
-  const at = new Date(Date.now() - ago).toISOString();
   await client.connect();
   try {
-    await client.query(`UPDATE person_setting SET value = jsonb_set(value, '{lastSeenAt}', to_jsonb($1::text)) WHERE key = 'visit'`, [at]);
+    await run(client);
   } finally {
     await client.end();
   }
+}
+
+/** Ends the current visit as if it had ended `ago` ms ago, so the next page starts a new one (the API's 30-minute gap). */
+async function endVisitAgo(ago: number): Promise<string> {
+  const at = new Date(Date.now() - ago).toISOString();
+  await withDb('to move the last visit back', client =>
+    client.query(`UPDATE person_setting SET value = jsonb_set(value, '{lastSeenAt}', to_jsonb($1::text)) WHERE key = 'visit'`, [at]).then(() => undefined));
   return at;
+}
+
+/** Moves a record's history and confirmation `days` back, as if it had been made and confirmed then. */
+async function backdate(recordId: string, days: number): Promise<void> {
+  await withDb('to move a confirmation back', async client => {
+    await client.query(`UPDATE record_version SET changed_at = changed_at - make_interval(days => $2) WHERE record_id = $1`, [recordId, days]);
+    await client.query(`UPDATE approval SET approved_at = approved_at - make_interval(days => $2) WHERE record_id = $1`, [recordId, days]);
+  });
 }
 
 test('Start: what changed since your last visit, with what came in and what to check', async ({ page, request }) => {
@@ -54,24 +71,40 @@ test('Start: what changed since your last visit, with what came in and what to c
     lifecycleStatus: 'observed', observedAtStatus: 'known', observedAt: new Date(Date.now() - 60 * DAY).toISOString(),
   });
   const fresh = await decision(request, 'Deploy routine changes on merge');
+  const old = await decision(request, 'Keep the backups on the server');
+  const replacing = await decision(request, 'Send the backups to object storage', {}, { antecedentRecordId: old.record.id, note: 'Off the server.' });
   await endVisitAgo(2 * 60 * 60 * 1000);
 
   await page.goto('/start');
   const changed = page.getByTestId('start-changed');
   await expect(changed).toHaveAttribute('data-since', 'visit');
-  await expect(changed.getByRole('heading', { level: 2 })).toContainText('What changed since your last visit');
-  await expect(changed.getByTestId('start-since')).toHaveText(/· since (\d\d:\d\d UTC today|\w{3} \d{1,2} \w{3})/);
+  await expect(changed.getByRole('heading', { level: 2 })).toHaveText('What changed since your last visit');
+  // When, on the right of the heading as the sketch has it ("since Wed 26 Nov").
+  await expect(changed.getByTestId('start-since')).toHaveText(/^since (\d\d:\d\d UTC today|\w{3} \d{1,2} \w{3})$/);
   await expect(changed).toContainText(fresh.record.title);
+  // The sketch's sentence for a replacement, both titles leading to their stories.
+  const sentence = changed.getByTestId('replaced-by').filter({ hasText: replacing.record.title });
+  await expect(sentence).toHaveText(`“${old.record.title}” was replaced by “${replacing.record.title}”`);
+  await expect(sentence.getByRole('link', { name: old.record.title })).toHaveAttribute('href', `/records/${old.record.id}`);
   await expect(changed.getByTestId('start-brought-in')).toContainText(/sources? brought in/);
   await expect(changed.getByTestId('start-check').filter({ hasText: stale.record.title })).toContainText('was last seen working on');
   await expect(changed.getByTestId('start-check').first().locator('[data-code="check"]')).toHaveText('Check');
-  await expect(changed.getByRole('link', { name: 'All changes' })).toHaveAttribute('href', /^\/picture\?since=\d{4}-\d{2}-\d{2}$/);
-  await expect(page.getByTestId('start-decided-since')).toContainText('changed since your last visit');
+  // The phone sketch: "64 decisions · 2 changed since your last visit".
+  await expect(page.getByTestId('start-decided').locator('p').first()).toHaveText(/^\d+ decisions · \d+ changed since your last visit$/);
 
   // Within the same visit, the same "since": opening Start again does not move it.
   const since = await changed.getByTestId('start-since').textContent();
   await page.reload();
   await expect(page.getByTestId('start-since')).toHaveText(since!);
+
+  // All changes since the last visit: the picture's list from the same moment, not from the start of that day.
+  await page.getByTestId('start-changed').getByRole('link', { name: 'All changes since your last visit' }).click();
+  await expect(page).toHaveURL(/\/picture\?since=visit$/);
+  const list = page.getByTestId('picture-changed');
+  await expect(list.getByRole('heading', { level: 2 })).toHaveText('What changed since your last visit');
+  await expect(list.getByTestId('picture-since-visit')).toContainText('when your last visit ended');
+  await expect(list).toContainText(fresh.record.title);
+  await expect(list.getByTestId('replaced-by').filter({ hasText: replacing.record.title })).toContainText(`“${old.record.title}” was replaced by`);
 });
 
 test('the current picture: one area grouped by folder, all areas by project, and as it was on a day', async ({ page, request }) => {
@@ -114,6 +147,33 @@ test('the current picture: one area grouped by folder, all areas by project, and
   await page.getByTestId('picture-when').getByRole('link', { name: 'Back to today' }).click();
   await expect(decided.getByRole('heading', { level: 2 })).toHaveText('Decided now');
   await expect(decided).toContainText(filed.record.title);
+});
+
+test('the picture names what a decision replaced, and as it was on a day, what has replaced it since', async ({ page, request }) => {
+  const old = await decision(request, 'Run the depot app on one box');
+  await backdate(old.record.id, 2); // confirmed two days ago
+  const replacing = await decision(request, 'Run the depot app on two boxes', {}, { antecedentRecordId: old.record.id, note: 'One box was not enough.' });
+
+  // Today: the replacing decision says what it replaced; the old one is not current.
+  await page.goto('/picture');
+  const decided = page.getByTestId('picture-decided');
+  const item = decided.getByRole('listitem').filter({ has: page.getByRole('link', { name: replacing.record.title, exact: true }) });
+  await expect(item.getByTestId('picture-replaced')).toHaveText(new RegExp(`^Replaced “${escape(old.record.title)}” \\(\\d{1,2} \\w{3} \\d{4}\\)\\.$`));
+  await expect(item.getByTestId('picture-replaced').getByRole('link')).toHaveAttribute('href', `/records/${old.record.id}`);
+  // The old one only appears in that note, not as a decision of its own.
+  await expect(decided.getByRole('link', { name: old.record.title, exact: true })).toHaveCount(1);
+
+  // Yesterday: the old one was decided then, and the picture says what has replaced it since.
+  const yesterday = new Date(Date.now() - DAY).toISOString().slice(0, 10);
+  await page.goto(`/picture?when=past&on=${yesterday}`);
+  const then = decided.getByRole('listitem').filter({ has: page.getByRole('link', { name: old.record.title, exact: true }) });
+  await expect(then.getByTestId('picture-replaced-since')).toHaveText(new RegExp(`^Since replaced by “${escape(replacing.record.title)}” \\(\\d{1,2} \\w{3} \\d{4}\\)\\.$`));
+  await expect(then.getByTestId('picture-replaced-since').getByRole('link')).toHaveAttribute('href', `/records/${replacing.record.id}`);
+  // The new one was not decided yet then: it only appears in that note.
+  await expect(decided.getByRole('link', { name: replacing.record.title, exact: true })).toHaveCount(1);
+  // What changed since that day: the replacement, as one sentence.
+  await expect(page.getByTestId('picture-changed').getByTestId('replaced-by').filter({ hasText: replacing.record.title }))
+    .toHaveText(`“${old.record.title}” was replaced by “${replacing.record.title}”`);
 });
 
 test('a very long project name never makes the picture scroll sideways on a 320 px phone', async ({ page, request }) => {

@@ -1,6 +1,6 @@
 // The current picture's view (ADR-0015 §3, sketch "The current picture"): one area (a project) or all of them, and
 // today or as it was on a past day; decisions grouped by where the sources they quote are filed. Pure helpers.
-import type { CurrentDecision, RecordPlace } from '@poii/contracts';
+import type { ChangeView, CurrentDecision, RecordPlace } from '@poii/contracts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -67,4 +67,33 @@ export function groupDecisions(decisions: CurrentDecision[], areaId: string | nu
   }
   if (!decisions.length || (groups.size === 1 && groups.has(''))) return null;
   return [...groups.values()].sort((a, b) => Number(a.key === '') - Number(b.key === '') || a.label.localeCompare(b.label));
+}
+
+/** The current decision that replaced each record, by the replaced record's id (the first that names it wins). */
+export function replacedByIndex(current: CurrentDecision[]): Map<string, CurrentDecision> {
+  const index = new Map<string, CurrentDecision>();
+  for (const d of current) {
+    for (const r of d.replaced) if (!index.has(r.id)) index.set(r.id, d);
+  }
+  return index;
+}
+
+export interface Replacement {
+  /** The decision it replaced most recently (`replaced` is newest first). */
+  earlier: CurrentDecision['replaced'][number];
+  /** How many more it replaced before that. */
+  more: number;
+  later: CurrentDecision;
+}
+
+/**
+ * The sketch's "“X” was replaced by “Y”": a confirmation of a decision that is current now and replaced others. A
+ * record stops counting when the one replacing it is confirmed, so only the confirmation says it; anything else is
+ * null and shows as the change it is.
+ */
+export function replacementIn(change: ChangeView, current: Map<string, CurrentDecision>): Replacement | null {
+  if (change.changeKind !== 'confirm') return null;
+  const later = current.get(change.record.id);
+  const earlier = later?.replaced[0];
+  return later && earlier ? { earlier, more: later.replaced.length - 1, later } : null;
 }

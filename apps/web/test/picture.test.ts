@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { CurrentDecision, RecordPlace } from '@poii/contracts';
-import { NOT_IN_A_FOLDER, NOT_IN_A_PROJECT, endOfDay, groupDecisions, onParam, pastDayOffered } from '../src/lib/picture';
+import type { ChangeView, CurrentDecision, RecordPlace } from '@poii/contracts';
+import { NOT_IN_A_FOLDER, NOT_IN_A_PROJECT, endOfDay, groupDecisions, onParam, pastDayOffered, replacedByIndex, replacementIn } from '../src/lib/picture';
 
 const now = new Date('2026-12-02T15:00:00.000Z');
 
@@ -63,4 +63,34 @@ test('no grouping when it says nothing: nothing filed, or nothing in a folder of
   assert.equal(groupDecisions([], null), null);
   // Decisions from an API older than areas carry no places at all.
   assert.equal(groupDecisions([{ record: { id: 'a' } } as unknown as CurrentDecision], null), null);
+});
+
+function replacing(id: string, replaced: string[]): CurrentDecision {
+  return {
+    record: { id, title: `Title ${id}` },
+    replaced: replaced.map(r => ({ id: r, title: `Title ${r}`, approvedAt: null })),
+  } as unknown as CurrentDecision;
+}
+function change(recordId: string, changeKind: ChangeView['changeKind']): ChangeView {
+  return { changeKind, record: { id: recordId } } as unknown as ChangeView;
+}
+
+test('what replaced each record: the current decision naming it, the first one when two do', () => {
+  const index = replacedByIndex([replacing('y', ['x', 'w']), replacing('z', ['x']), replacing('v', [])]);
+  assert.equal(index.get('x')?.record.id, 'y');
+  assert.equal(index.get('w')?.record.id, 'y');
+  assert.equal(index.get('y'), undefined, 'a current decision is replaced by nothing');
+  assert.equal(index.size, 2);
+});
+
+test('"X was replaced by Y" only for the confirmation of a current decision that replaced something', () => {
+  const current = new Map([replacing('y', ['x', 'w']), replacing('v', [])].map(d => [d.record.id, d]));
+  const found = replacementIn(change('y', 'confirm'), current);
+  assert.equal(found?.earlier.id, 'x', 'the newest replaced first');
+  assert.equal(found?.more, 1);
+  assert.equal(found?.later.record.id, 'y');
+  assert.equal(replacementIn(change('y', 'edit'), current), null, 'an edit is not when it replaced anything');
+  assert.equal(replacementIn(change('y', 'supersede'), current), null, 'linked, but not confirmed then');
+  assert.equal(replacementIn(change('v', 'confirm'), current), null, 'replaced nothing');
+  assert.equal(replacementIn(change('gone', 'confirm'), current), null, 'not current now');
 });
