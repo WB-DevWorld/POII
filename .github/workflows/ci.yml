@@ -72,6 +72,11 @@ jobs:
         run: bash infra/scripts/restore-drill.sh
       - run: pnpm test
       - run: pnpm build
+      # ADR-0015 Targets, page weight: the JavaScript a first load of each page needs, gzip, at most 170 KB a page, from
+      # the list Next writes at build time (apps/web/scripts/check-page-weight.ts prints the table). The browser smoke
+      # below checks that list against a cold load and measures the reading-view HTML (apps/web/test/page-weight.spec.ts).
+      - name: Page weight (JavaScript per page)
+        run: pnpm --filter @poii/web page-weight
       - name: Install Chromium for the core-journey smoke
         run: pnpm --filter @poii/web exec playwright install --with-deps chromium
       - name: Core-journey smoke (Playwright)
