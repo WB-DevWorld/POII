@@ -81,7 +81,10 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Undoing a rule', path: s => `/rules?undo=${s.ruleId}#confirm-${s.ruleId}` },
   { name: 'Glossary', path: '/glossary' },
   { name: 'Account', path: '/account' },
+  { name: 'People', path: '/settings/people' },
   { name: 'Sign in', path: '/signin', menu: false },
+  // Under local-owner every invitation is refused (invitations need local-signin): the refusal page, without a menu.
+  { name: 'An invitation link', path: `/invitations/poii_inv_${'S'.repeat(43)}`, menu: false },
   { name: 'Page not found', path: '/no-such-page' },
 ];
 

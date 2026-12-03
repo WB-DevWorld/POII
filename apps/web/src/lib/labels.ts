@@ -26,6 +26,7 @@ import type {
   LifecycleStatus,
   LinkKind,
   LinkMadeBy,
+  MemberRole,
   MentionType,
   OpeningScreen,
   RecordKind,
@@ -116,6 +117,16 @@ export const actorKindTerms: Vocabulary<ActorKind> = {
 export const authorityTerms: Vocabulary<Authority> = {
   owner: { label: 'owner', meaning: 'The workspace owner, who can confirm anything.' },
   delegated: { label: 'delegated', meaning: 'Someone the owner gave authority to confirm.' },
+};
+
+/** A person's role in the workspace (ADR-0016): fixed when they join; to change it, remove them and invite them again. */
+export const memberRoleTerms: Vocabulary<MemberRole> = {
+  owner: { label: 'Owner', meaning: 'Can do everything, including inviting and removing people. There is one owner, who cannot be removed.' },
+  approver: {
+    label: 'Approver',
+    meaning: 'Reads everything, adds sources and records, and confirms or rejects them. Their confirmations are recorded as delegated and name them.',
+  },
+  viewer: { label: 'Viewer', meaning: 'Reads everything and changes nothing.' },
 };
 
 export const evidenceRoleTerms: Vocabulary<EvidenceRole> = {
@@ -372,6 +383,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'What an import did', field: 'importOutcome', terms: importOutcomeTerms },
   { heading: 'People and programs', field: 'actor kind', terms: actorKindTerms },
   { heading: 'Authority to confirm', field: 'authority', terms: authorityTerms },
+  { heading: 'People: roles', field: 'role', terms: memberRoleTerms },
   { heading: 'Access tokens', field: 'token status', terms: tokenStatusTerms },
   { heading: 'How a source came in', field: 'source kind', terms: sourceKindTerms },
   { heading: 'Saved views in Files and folders', field: 'view', terms: browseViewTerms },

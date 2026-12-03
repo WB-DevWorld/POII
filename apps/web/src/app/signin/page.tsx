@@ -18,6 +18,8 @@ export const dynamic = 'force-dynamic';
 export default async function SignInPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const signedOut = first(params.signedOut);
+  // Joined by an invitation, but the sign-in after it did not work: the login and password they chose do (ADR-0016).
+  const joined = first(params.joined) === '1';
   const next = safeNextPath(first(params.next));
   // #17: AccessLobby is offered only when the API has it configured.
   const accessLobby = await accessLobbyStatus();
@@ -28,6 +30,11 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
       {signedOut ? (
         <p className="notice ok" role="status" data-testid="notice">
           {SIGNED_OUT[signedOut] ?? 'Signed out.'}
+        </p>
+      ) : null}
+      {joined ? (
+        <p className="notice ok" role="status" data-testid="notice">
+          You have joined POII. Sign in with the login and password you chose.
         </p>
       ) : null}
       {accessLobbyCode ? (

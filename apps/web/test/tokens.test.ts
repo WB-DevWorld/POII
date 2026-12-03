@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { accountNav, moreNav, openingRedirect, primaryNav, showsMenu } from '../src/lib/navigation';
+import { accountNav, moreNav, openingRedirect, peopleNav, primaryNav, showsMenu } from '../src/lib/navigation';
 
 // The design tokens in globals.css (ADR-0015 §7, WCAG 2.2 AA): every text colour reaches 4.5:1 on the surfaces it
 // is used on, every line that carries meaning (record kinds and states, form-control borders, the focus ring)
@@ -106,7 +106,7 @@ test('every box a table scrolls in is positioned, so a hidden column label canno
 });
 
 test('navigation: one label and one short word per item, the current page found from path and query', () => {
-  const items = [...primaryNav, ...moreNav, accountNav];
+  const items = [...primaryNav, ...moreNav, peopleNav, accountNav];
   assert.equal(new Set(items.map(i => i.href)).size, items.length, 'no address listed twice');
   assert.equal(new Set(items.map(i => i.label)).size, items.length, 'no label used twice');
   for (const item of items) {
@@ -126,6 +126,7 @@ test('navigation: one label and one short word per item, the current page found 
   assert.deepEqual(current('/records/abc/supersede'), ['All records']);
   assert.deepEqual(current('/export/agent-instructions'), ['Export']);
   assert.deepEqual(current('/account'), ['Account']);
+  assert.deepEqual(current('/settings/people'), ['People']);
   assert.deepEqual(current('/picture'), ['The current picture']);
   assert.deepEqual(current('/decisions'), ['Current decisions']);
   assert.deepEqual(current('/labels'), ['Topics and tags']);
@@ -147,7 +148,7 @@ test('Start stays one step away whatever the opening screen: the menu leads to /
   assert.equal(openingRedirect(undefined), null);
 });
 
-test('the sign-in pages show no menu; every other page does', () => {
-  for (const path of ['/signin', '/signin/accesslobby/signed-out']) assert.equal(showsMenu(path), false, path);
-  for (const path of ['/', '/start', '/signing', '/files', '/tokens', '/account']) assert.equal(showsMenu(path), true, path);
+test('the sign-in and invitation pages show no menu; every other page does', () => {
+  for (const path of ['/signin', '/signin/accesslobby/signed-out', '/invitations/poii_inv_x']) assert.equal(showsMenu(path), false, path);
+  for (const path of ['/', '/start', '/signing', '/files', '/tokens', '/account', '/settings/people', '/invitations']) assert.equal(showsMenu(path), true, path);
 });

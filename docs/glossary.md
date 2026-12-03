@@ -245,6 +245,16 @@ API field: `authority`
 | owner | `owner` | The workspace owner, who can confirm anything. |
 | delegated | `delegated` | Someone the owner gave authority to confirm. |
 
+### People: roles
+
+API field: `role` (`GET /v1/me`, `GET /v1/people`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Owner | `owner` | Can do everything, including inviting and removing people. There is one owner, who cannot be removed. |
+| Approver | `approver` | Reads everything, adds sources and records, and confirms or rejects them. Their confirmations are recorded as delegated and name them. |
+| Viewer | `viewer` | Reads everything and changes nothing. |
+
 ### Access tokens
 
 API field: `token status`
