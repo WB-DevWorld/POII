@@ -39,6 +39,11 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | Suggestion | assignment with `state: "suggested"` | A label an agent suggested. Only a person with authority confirms or rejects it; a rejected suggestion does not come back. |
 | Rule | organise rule | When a source matches (its export project, words in its title, how it came in), file it in a project or folder and add a label. It applies at once and then to every new source. |
 | By rule | `madeBy: "rule"`, `filedByRule` | What a rule did. Undoing the rule takes out exactly that, and nothing a person did. |
+| Owner | role `owner` (`workspace_member`) | The one person who runs the workspace. Can do everything, including inviting and removing people. Never invited, never removed. |
+| Approver | role `approver` | An invited person who reads, proposes, and confirms or rejects records. Their approvals carry authority `delegated` and name them. Cannot delete, use AI, back up, restore, or manage tokens or people. |
+| Viewer | role `viewer` | An invited person who can only read. |
+| Invitation | invitation (`POST /v1/people/invitations`) | A one-time link the owner gives someone to join with a role. Valid for 7 days, used once, can be withdrawn. |
+| Remove (a person) | `DELETE /v1/people/:actorId`, `removedAt` | Ends a person's access at once: their sessions end and their next request is refused. What they did stays, with their name. |
 
 ## Codes and their labels
 
