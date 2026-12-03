@@ -16,10 +16,11 @@ import { RecordsService } from './records.service.js';
 export class RecordsController {
   constructor(@Inject(RecordsService) private readonly records: RecordsService) {}
 
+  /** In AI context (#18) evidence may not cite a never-send source: 409 ai_not_allowed (ADR-0015 §13, as the connector). */
   @Post()
-  create(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<RecordDetail> {
+  create(@Ctx() ctx: RequestContext, @Body() body: unknown, @Headers(AI_CONTEXT_HEADER) aiContext?: string): Promise<RecordDetail> {
     requireCapability(ctx.actor, 'propose');
-    return this.records.create(ctx, parse(CreateRecordRequest, body));
+    return this.records.create(ctx, parse(CreateRecordRequest, body), 'create', aiContextRequested(aiContext));
   }
 
   @Get()
@@ -42,9 +43,11 @@ export class RecordsController {
 
   @Post(':id/evidence')
   @HttpCode(200)
-  addEvidence(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<RecordDetail> {
+  addEvidence(
+    @Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown, @Headers(AI_CONTEXT_HEADER) aiContext?: string,
+  ): Promise<RecordDetail> {
     requireCapability(ctx.actor, 'propose');
-    return this.records.addEvidence(ctx, parseId(id), parse(EvidenceInput, body));
+    return this.records.addEvidence(ctx, parseId(id), parse(EvidenceInput, body), aiContextRequested(aiContext));
   }
 
   @Delete(':id/evidence/:evidenceId')
@@ -76,9 +79,11 @@ export class RecordsController {
   }
 
   @Post(':id/supersede')
-  supersede(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<RecordDetail> {
+  supersede(
+    @Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown, @Headers(AI_CONTEXT_HEADER) aiContext?: string,
+  ): Promise<RecordDetail> {
     requireCapability(ctx.actor, 'propose');
-    return this.records.supersede(ctx, parseId(id), parse(SupersedeRecordRequest, body));
+    return this.records.supersede(ctx, parseId(id), parse(SupersedeRecordRequest, body), aiContextRequested(aiContext));
   }
 
   @Delete(':id')

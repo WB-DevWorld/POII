@@ -4,7 +4,7 @@ import type {
   SetStatusRequest, StatedRole, StatementMode, SupersedeRecordRequest, UpdateRecordRequest,
 } from '@poii/contracts';
 import type { WithheldRecord } from '@poii/contracts';
-import { neverSendRecordIds, recordsForAi, withheldRecord } from '../../ai/disclosure.js';
+import { assertSourceReadableByAi, neverSendRecordIds, recordsForAi, withheldRecord } from '../../ai/disclosure.js';
 import { and, asc, desc, eq, inArray, ne, or } from 'drizzle-orm';
 import type { z } from 'zod';
 import { audit } from '../../common/audit.js';
@@ -45,7 +45,11 @@ const timesOf = (row: RecordRow): Times => ({
 export class RecordsService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  async create(ctx: RequestContext, input: CreateRecord, changeKind: 'create' | 'supersede' = 'create'): Promise<RecordDetail> {
+  /**
+   * A new candidate. `ai` (#18, X-POII-AI-Context; always for the connector, ADR-0015 §13): the caller is an AI, which
+   * never sees never-send material, so evidence citing a never-send source is refused (409 ai_not_allowed).
+   */
+  async create(ctx: RequestContext, input: CreateRecord, changeKind: 'create' | 'supersede' = 'create', ai = false): Promise<RecordDetail> {
     requireCapability(ctx.actor, 'propose');
     const id = await this.db.orm.transaction(async tx => {
       const attribution = await this.resolveAttribution(tx, ctx, {
@@ -57,7 +61,7 @@ export class RecordsService {
         if (predecessor.reviewState === 'rejected') throw conflict('cannot_supersede_rejected', 'A rejected record cannot be superseded');
       }
       const evidence = [];
-      for (const item of input.evidence) evidence.push(await this.buildEvidence(tx, ctx, item));
+      for (const item of input.evidence) evidence.push(await this.buildEvidence(tx, ctx, item, ai));
       const recordId = newId();
       const row = (await tx.insert(record).values({
         id: recordId, workspaceId: ctx.workspace.id, kind: input.kind, title: input.title, body: input.body,
@@ -82,8 +86,15 @@ export class RecordsService {
     wanted: { statedByActorId: string | null; statedRole: StatedRole; statementMode: StatementMode },
     statementModeChanged: boolean,
   ) {
-    if (wanted.statementMode === 'ai_extracted' && statementModeChanged && ctx.actor.kind !== 'system') {
-      throw badRequest('ai_extracted_not_allowed', 'statementMode ai_extracted is reserved for the AI-execution path');
+    // ADR-0015 §13: an assistant acting through the connector states only its own candidates: stated by itself, in role
+    // assistant. It can never record that the owner, or anyone else, said something.
+    const assistantActing = ctx.actor.kind === 'ai_assistant';
+    if (assistantActing && (wanted.statedByActorId !== ctx.actor.id || wanted.statedRole !== 'assistant')) {
+      throw badRequest('attribution_mismatch', 'An assistant acting through the connector can only state its own candidates, in role assistant');
+    }
+    // AI output only: the AI-execution path (the system actor) and an assistant acting through the connector.
+    if (wanted.statementMode === 'ai_extracted' && statementModeChanged && ctx.actor.kind !== 'system' && !assistantActing) {
+      throw badRequest('ai_extracted_not_allowed', 'statementMode ai_extracted is reserved for AI output');
     }
     let statedByActorId = wanted.statedByActorId;
     // ADR-0016: "the owner" is the person whose active membership has the owner role, never an actor-row field.
@@ -111,8 +122,10 @@ export class RecordsService {
     return { statedByActorId, statedRole: wanted.statedRole, statementMode: wanted.statementMode };
   }
 
-  private async buildEvidence(exec: Exec, ctx: RequestContext, input: Evidence) {
+  /** `ai`: an AI caller may not cite a never-send source, checked before anything about its text is computed. */
+  private async buildEvidence(exec: Exec, ctx: RequestContext, input: Evidence, ai = false) {
     const src = await findSource(exec, ctx.workspace.id, input.sourceId);
+    if (ai) assertSourceReadableByAi(src);
     const revision = input.revisionId
       ? (await exec.select({ id: sourceRevision.id, text: sourceRevision.contentText }).from(sourceRevision)
         .where(and(eq(sourceRevision.id, input.revisionId), eq(sourceRevision.sourceId, src.id))))[0]
@@ -202,12 +215,12 @@ export class RecordsService {
     return loadDetail(this.db.orm, ctx.workspace.id, id);
   }
 
-  async addEvidence(ctx: RequestContext, id: string, input: Evidence): Promise<RecordDetail> {
+  async addEvidence(ctx: RequestContext, id: string, input: Evidence, ai = false): Promise<RecordDetail> {
     requireCapability(ctx.actor, 'propose');
     await this.db.orm.transaction(async tx => {
       const row = await findRecord(tx, ctx.workspace.id, id, true);
       if (row.reviewState === 'confirmed') requireCapability(ctx.actor, 'confirm');
-      const evidence = await this.buildEvidence(tx, ctx, input);
+      const evidence = await this.buildEvidence(tx, ctx, input, ai);
       await tx.insert(recordEvidence).values({ ...evidence.values, recordId: id });
       await recomputeRecordAiAllowed(tx, [id]);
       await changeRecord(tx, id, {}, 'evidence', ctx.actor.id, `Evidence ${evidence.values.id} added`);
@@ -288,9 +301,9 @@ export class RecordsService {
   }
 
   /** A new candidate that replaces :id once confirmed. The old record is unaffected until then. */
-  async supersede(ctx: RequestContext, id: string, input: Supersede): Promise<RecordDetail> {
+  async supersede(ctx: RequestContext, id: string, input: Supersede, ai = false): Promise<RecordDetail> {
     requireCapability(ctx.actor, 'propose');
-    return this.create(ctx, { ...input, supersedesRecordId: id }, 'supersede');
+    return this.create(ctx, { ...input, supersedesRecordId: id }, 'supersede', ai);
   }
 
   async remove(ctx: RequestContext, id: string): Promise<void> {

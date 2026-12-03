@@ -14,8 +14,9 @@ import { BetterAuthIdentity } from '../../adapters/better-auth.identity.js';
 import { OwnerTokenIdentity } from '../../adapters/owner-token.identity.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, headerValue, type PoiiRequest, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
-import { IDENTITY_PORT } from '../../common/tokens.js';
+import { DB, IDENTITY_PORT } from '../../common/tokens.js';
 import { parse } from '../../common/util.js';
+import type { Db } from '../../db/client.js';
 import type { IdentityPort } from '../../ports/identity.js';
 import { ExportsService } from '../exports/exports.service.js';
 import { RecordsService } from '../records/records.service.js';
@@ -23,6 +24,7 @@ import { SearchService } from '../search/search.service.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { ViewsService } from '../views/views.service.js';
 import { connectorReads, type ReadServices } from './connector-reads.js';
+import { connectorWrites, type WriteServices } from './connector-writes.js';
 import { ConnectorService, ConnectorUnauthorized } from './connector.service.js';
 
 @Controller('v1/connector')
@@ -72,14 +74,17 @@ export class ConnectorController {
   }
 }
 
+/** The POII scopes of the MCP endpoint, as a client asks for them when its 401 says so (RFC 6750 §3, MCP authorisation). */
+export const CONNECTOR_SCOPES = ['read', 'propose'] as const;
+
 /** The protected resource metadata (RFC 9728) of the MCP endpoint. */
 export function protectedResourceMetadata(resource: string, issuer: string) {
   return {
     resource,
     authorization_servers: [issuer],
-    // Only what the tools of this slice need. `propose` joins with the propose tools; offline_access is the client's to
-    // add (the MCP authorisation spec: not listed here).
-    scopes_supported: ['read'],
+    // What the tools need: `read` for the six read tools, `propose` for poii_save_source and poii_propose_candidate.
+    // offline_access is the client's to add (the MCP authorisation spec: not listed here).
+    scopes_supported: [...CONNECTOR_SCOPES],
     bearer_methods_supported: ['header'],
     resource_name: 'POII',
   };
@@ -131,15 +136,18 @@ export class ConnectorWellKnownController {
 
 /**
  * The MCP endpoint (streamable HTTP, stateless: one JSON response per POST, no session, no server-sent stream). Every
- * request needs a connector access token; then the six read tools of @poii/mcp-tools answer for the connection's
- * assistant actor, always as an AI context. Each tool call is audited (tool and outcome, never its arguments).
+ * request needs a connector access token; then the tools of @poii/mcp-tools answer for the connection's assistant actor,
+ * always as an AI context: the six read tools (scope read) and the two propose tools (scope propose). Each tool call is
+ * audited (tool, outcome and the ids it created or found, never its arguments or text).
  */
 @Controller('v1/mcp')
 export class ConnectorMcpController {
   private readonly reads: ReadServices;
+  private readonly writes: WriteServices;
 
   constructor(
     @Inject(ConnectorService) private readonly connector: ConnectorService,
+    @Inject(DB) db: Db,
     @Inject(ViewsService) views: ViewsService,
     @Inject(SearchService) search: SearchService,
     @Inject(RecordsService) records: RecordsService,
@@ -147,6 +155,7 @@ export class ConnectorMcpController {
     @Inject(ExportsService) exports: ExportsService,
   ) {
     this.reads = { views, search, records, sources, exports };
+    this.writes = { db, sources, records };
   }
 
   @All()
@@ -159,7 +168,7 @@ export class ConnectorMcpController {
     } catch (error) {
       if (!(error instanceof ConnectorUnauthorized)) throw error;
       // RFC 6750 §3 and RFC 9728 §5.1: where to find the resource metadata, and the scope to ask for.
-      const params = [`resource_metadata="${resourceMetadataUrl(resource)}"`, 'scope="read"'];
+      const params = [`resource_metadata="${resourceMetadataUrl(resource)}"`, `scope="${CONNECTOR_SCOPES.join(' ')}"`];
       if (error.error) params.push(`error="${error.error}"`, `error_description="${error.description}"`);
       res.setHeader('www-authenticate', `Bearer ${params.join(', ')}`);
       res.status(401).json({ error: error.error ?? 'unauthenticated', message: error.description, requestId });
@@ -177,7 +186,7 @@ export class ConnectorMcpController {
       res.status(405).json({ error: 'method_not_allowed', message: 'The POII MCP endpoint takes POST only', requestId });
       return;
     }
-    const server = createPoiiServer(connectorReads(this.reads, call.ctx), {
+    const server = createPoiiServer({ get: connectorReads(this.reads, call.ctx), post: connectorWrites(this.writes, call.ctx) }, {
       observe: event => this.connector.recordToolCall(call, event),
     });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

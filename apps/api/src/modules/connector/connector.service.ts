@@ -15,6 +15,7 @@ import {
   type ConnectorDecisionResponse, type ConnectorGrantView, type CreateConnectorClientRequest, type CreatedConnectorClientResponse,
 } from '@poii/contracts';
 import { verifyOAuthQueryParams } from '@better-auth/oauth-provider';
+import type { ToolCallEvent } from '@poii/mcp-tools';
 import { isAPIError } from 'better-auth/api';
 import { and, desc, eq, isNull, lt, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -413,10 +414,16 @@ export class ConnectorService {
     return this.limiter.hit(grantId);
   }
 
-  /** The audit row of one tool call: the tool and its outcome, attributed to the assistant actor. Never its arguments. */
-  async recordToolCall(call: ConnectorCall, event: { tool: string; ok: boolean; error?: string }): Promise<void> {
+  /**
+   * The audit row of one tool call: the tool and its outcome, attributed to the assistant actor; for a propose tool, what
+   * it did (created, deduplicated or replayed) and the id of the source or candidate. Never its arguments or any text.
+   */
+  async recordToolCall(call: ConnectorCall, event: ToolCallEvent): Promise<void> {
     await audit(this.db.orm, call.ctx, 'connector.tool_called', 'connector_grant', call.grantId, {
       tool: event.tool, ok: event.ok, ...(event.error ? { error: event.error } : {}),
+      ...(event.outcome ? { outcome: event.outcome } : {}),
+      ...(event.sourceId ? { sourceId: event.sourceId } : {}),
+      ...(event.recordId ? { recordId: event.recordId } : {}),
     });
   }
 }

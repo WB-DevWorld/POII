@@ -31,7 +31,7 @@ function signedRequest(search: Search): string {
 
 const SCOPE_TEXT: Record<ConnectorAuthorizationView['scopes'][number], string> = {
   read: 'Read your confirmed picture, search, records, quoted passages and context packs made for an AI. Material marked never to send to an AI stays withheld.',
-  propose: 'Propose new items, which wait for your review. (Not offered by POII yet.)',
+  propose: 'Save text you give it as a new source, and suggest decisions, facts, requirements and questions that quote an exact passage. Its suggestions wait for review by a person who can confirm them: it can never confirm them itself, and it cannot quote material marked never to send to an AI.',
 };
 
 export default async function ConnectorAuthorizePage({ searchParams }: { searchParams: Promise<Search> }) {
