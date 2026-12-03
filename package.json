@@ -7,7 +7,7 @@
   },
   "scripts": {
     "build": "pnpm -r build",
-    "contracts": "pnpm --filter @poii/contracts build",
+    "contracts": "pnpm --filter @poii/contracts --filter @poii/mcp-tools build",
     "typecheck": "pnpm run contracts && pnpm -r typecheck",
     "test": "pnpm run contracts && pnpm -r test",
     "lint": "pnpm run contracts && pnpm -r lint",

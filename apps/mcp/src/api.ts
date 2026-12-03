@@ -2,6 +2,7 @@
 // X-POII-AI-Context: 1, so the API applies the never-send-to-AI rule (docs/api.md). No retries: an error goes back
 // to the caller with the API's own code, and no other credential is ever tried.
 import { AI_CONTEXT_HEADER, WITHHELD_HEADER } from '@poii/contracts';
+import type { ApiGet, ApiResult } from '@poii/mcp-tools';
 
 export interface ApiConfig {
   /** Base URL of the POII API, e.g. http://127.0.0.1:3001 (no trailing /v1). */
@@ -10,9 +11,7 @@ export interface ApiConfig {
   token: string;
 }
 
-export type ApiResult =
-  | { ok: true; status: number; body: unknown; withheld: number | null }
-  | { ok: false; status: number; error: string; message: string; requestId: string | null; details?: unknown };
+export type { ApiGet, ApiResult };
 
 const TOKEN_PATTERN = /^poii_[A-Za-z0-9_-]{43}$/;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
@@ -36,7 +35,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   return { apiUrl: url.toString().replace(/\/+$/, ''), token };
 }
 
-export function createApiClient(config: ApiConfig, fetchImpl: typeof fetch = fetch) {
+export function createApiClient(config: ApiConfig, fetchImpl: typeof fetch = fetch): ApiGet {
   return async function get(path: string, query: Record<string, string | number | undefined> = {}): Promise<ApiResult> {
     const url = new URL(`${config.apiUrl}${path}`);
     for (const [key, value] of Object.entries(query)) if (value !== undefined) url.searchParams.set(key, String(value));
@@ -73,4 +72,3 @@ export function createApiClient(config: ApiConfig, fetchImpl: typeof fetch = fet
     return { ok: true, status: response.status, body, withheld: withheld === null ? null : Number(withheld) };
   };
 }
-export type ApiGet = ReturnType<typeof createApiClient>;

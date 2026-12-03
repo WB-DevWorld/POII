@@ -44,7 +44,8 @@ export class IdentityService {
       aiEnabled: this.settings.aiEnabled && this.ai.enabled,
       // ADR-0016: the role decides what the web app offers; the API still checks every call.
       role: roleOf(ctx.actor),
-      allowed: allCapabilities.filter(c => caps[c]),
+      // ADR-0015 §13: manage_connectors is offered only while the connector is on.
+      allowed: allCapabilities.filter(c => caps[c] && (c !== 'manage_connectors' || this.settings.connector !== null)),
     };
   }
 
