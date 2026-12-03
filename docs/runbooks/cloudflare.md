@@ -81,6 +81,68 @@ Not recommended: Cloudflare's 15-year Origin CA certificate. It never renews, so
    ```
 
    The issuer is Let's Encrypt and `notBefore` is today. In Traefik File System, `acme-cloudflare-dns.json` now lists `poii-staging.cetechbpa.com`. The staging smoke of the next deploy passes.
+
+   On Windows without `openssl`, the same check in PowerShell:
+
+   ```powershell
+   $name = 'poii-staging.cetechbpa.com'
+   $tcp = [System.Net.Sockets.TcpClient]::new($name, 443)
+   $ssl = [System.Net.Security.SslStream]::new($tcp.GetStream(), $false, [System.Net.Security.RemoteCertificateValidationCallback]{ $true })
+   $ssl.AuthenticateAsClient($name, $null, [System.Security.Authentication.SslProtocols]::Tls12, $false)
+   $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($ssl.RemoteCertificate)
+   "issuer=$($cert.Issuer)"
+   "notBefore=$($cert.NotBefore.ToUniversalTime().ToString('u'))"
+   "notAfter=$($cert.NotAfter.ToUniversalTime().ToString('u'))"
+   $cert.Dispose(); $ssl.Dispose(); $tcp.Dispose()
+   ```
+
+   Let's Encrypt dates `notBefore` one hour before it issues a certificate: one issued at 17:35 UTC shows 16:35.
+
+   To see which names a certificate file holds without showing its keys, in a terminal on the server:
+
+   ```sh
+   python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print([c['domain'] for r in d.values() for c in (r.get('Certificates') or [])])" /etc/dokploy/traefik/dynamic/acme-cloudflare-dns.json
+   ```
+
+   Never paste or screenshot the contents of `acme.json` or `acme-cloudflare-dns.json`: they hold private keys.
+
+   **If nothing changes** (after a few minutes `notBefore` is still the old date, no `acme-cloudflare-dns.json` appears, and Traefik's log says nothing): the old `letsencrypt` resolver still holds a certificate for the host in Dokploy's `acme.json`. Traefik asks a resolver for a certificate only when no certificate it already holds covers the name, and it logs that only at debug level. The old resolver also keeps renewing every certificate in its own file, used or not, so the old certificate would never go away by itself. Remove that one certificate from `acme.json`, and `cloudflare-dns` requests a new one. Do it when no deploy is running: for a minute or two the host has no valid certificate, and a deploy's smoke check would fail.
+
+   1. Keep a copy, in a terminal on the server (SSH, or Dokploy's server terminal). It holds private keys, so it goes in root's own folder:
+
+      ```sh
+      cp -p /etc/dokploy/traefik/dynamic/acme.json /root/acme.json.before-cloudflare-dns
+      ```
+
+   2. Remove only that host's certificate. The script changes nothing unless it finds exactly one:
+
+      ```sh
+      HOST=poii-staging.cetechbpa.com python3 - <<'PY'
+      import json, os
+      p = '/etc/dokploy/traefik/dynamic/acme.json'
+      host = os.environ['HOST']
+      d = json.load(open(p))
+      removed = 0
+      for r in d.values():
+          certs = r.get('Certificates') or []
+          keep = [c for c in certs if c.get('domain', {}).get('main') != host]
+          removed += len(certs) - len(keep)
+          r['Certificates'] = keep
+      if removed != 1:
+          raise SystemExit(f'expected 1 certificate for {host}, found {removed}; acme.json not changed')
+      with open(p, 'w') as f:
+          json.dump(d, f, indent=2)
+      print('removed 1 certificate; acme.json saved')
+      PY
+      ls -l /etc/dokploy/traefik/dynamic/acme.json
+      ```
+
+      It prints `removed 1 certificate`, and the `ls` line starts with `-rw-------` (if not: `chmod 600` on the file).
+   3. Settings → Web Server → Traefik → **Reload**.
+   4. After about 2 minutes, run the check above again: `notBefore` is today, and `acme-cloudflare-dns.json` exists and lists the host.
+
+   If after 5 minutes the host shows a certificate error or the old date, put the copy back with `cp -p /root/acme.json.before-cloudflare-dns /etc/dokploy/traefik/dynamic/acme.json`, Reload as in step 3, and send the agent the Traefik log lines that mention `acme` or `cloudflare`, after checking that no token appears in them. Once it works, delete the copy in `/root` after a few days. This happened on staging on 2026-12-03: the old certificate from 24 November still covered the host until it was removed.
+
    If the Domains form has no Custom choice: stop and tell the agent. The fallback is a small Traefik file that requests the certificate through `cloudflare-dns` for a router of its own; it needs writing for the installed Traefik version.
 5. Leave it for a day. Nothing else changes yet.
 6. **Renewal test** (do it again after Part C, with the proxy on). Traefik renews 30 days before expiry by the same DNS challenge. To make it happen now: Traefik File System → delete `acme-cloudflare-dns.json` → Settings → Web Server → Traefik → Reload. Traefik finds no certificate for the POII hosts and requests new ones; for a minute or two the POII hosts may show a certificate error (behind the proxy, Cloudflare's error 526).
