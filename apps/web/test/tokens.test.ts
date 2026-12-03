@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { accountNav, moreNav, openingRedirect, peopleNav, primaryNav, showsMenu } from '../src/lib/navigation';
+import { accountNav, moreNav, offered, openingRedirect, peopleNav, primaryNav, showsMenu } from '../src/lib/navigation';
 
 // The design tokens in globals.css (ADR-0015 §7, WCAG 2.2 AA): every text colour reaches 4.5:1 on the surfaces it
 // is used on, every line that carries meaning (record kinds and states, form-control borders, the focus ring)
@@ -151,4 +151,17 @@ test('Start stays one step away whatever the opening screen: the menu leads to /
 test('the sign-in and invitation pages show no menu; every other page does', () => {
   for (const path of ['/signin', '/signin/accesslobby/signed-out', '/invitations/poii_inv_x']) assert.equal(showsMenu(path), false, path);
   for (const path of ['/', '/start', '/signing', '/files', '/tokens', '/account', '/settings/people', '/invitations']) assert.equal(showsMenu(path), true, path);
+});
+
+test('each role is offered only the pages it can use: a viewer reads, an approver also imports, the owner has the rest', () => {
+  const items = [...primaryNav, ...moreNav, peopleNav];
+  const menu = (allowed: Parameters<typeof offered>[1]) => items.filter(i => offered(i, allowed)).map(i => i.label);
+  const reading = ['Start', 'Files and folders', 'Waiting for review', 'The current picture', 'Search', 'Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Export', 'Glossary'];
+  // The capabilities of each role, as apps/api/src/authorization/authorization.ts gives them.
+  assert.deepEqual(menu(['read']), reading);
+  assert.deepEqual(menu(['read', 'propose', 'confirm']), [...reading.slice(0, 10), 'Import', 'Export', 'Glossary']);
+  const owner = menu(['read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising']);
+  assert.deepEqual(owner, items.map(i => i.label));
+  // Not known (the API did not answer): only the reading pages, as the API fails closed.
+  assert.deepEqual(menu([]), reading);
 });

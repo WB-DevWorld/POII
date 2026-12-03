@@ -55,6 +55,9 @@ test('people journey: invite → join → the link is spent → remove → signe
     await page.getByRole('navigation', { name: 'Primary' }).getByTestId('nav-people').click();
     await expect(page).toHaveURL(/\/settings\/people$/);
     await expect(page.getByTestId('member-list').locator('td[data-code="owner"]')).toHaveCount(1);
+    // The owner's menu has the owner's pages.
+    const nav = page.getByRole('navigation', { name: 'Primary' });
+    for (const name of ['Import', 'Backup', 'Tokens', 'People']) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
   });
 
   await test.step('a viewer link is shown once and listed as not used yet', async () => {
@@ -110,6 +113,10 @@ test('people journey: invite → join → the link is spent → remove → signe
     expect(await hasSession(joined!.context)).toBe(true);
     await p.setViewportSize({ width: 1440, height: 900 });
     await expect(p.getByRole('navigation', { name: 'Primary' })).toBeVisible();
+    // A viewer's menu has the reading pages only: no Import, Backup, Tokens or People.
+    const nav = p.getByRole('navigation', { name: 'Primary' });
+    for (const name of ['Sources', 'Current decisions', 'Export', 'Glossary']) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
+    for (const name of ['Import', 'Backup', 'Tokens', 'People']) await expect(nav.getByRole('link', { name, exact: true })).toHaveCount(0);
     await expect(p.getByTestId('nav-people')).toHaveCount(0);
     await p.goto('/settings/people');
     await expect(p.getByTestId('people-not-allowed')).toBeVisible();
