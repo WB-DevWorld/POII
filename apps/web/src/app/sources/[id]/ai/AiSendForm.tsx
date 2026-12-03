@@ -6,7 +6,7 @@
 import type { AiCapPeriod } from '@poii/contracts';
 import { startTransition, useActionState, type FormEvent } from 'react';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { replyCostLines } from '@/lib/ai-spending';
+import { replyCostLines, tierLabel } from '@/lib/ai-spending';
 import { formatTime } from '@/lib/format';
 import { executeAiAction, type AiSendState } from './actions';
 import { aiPageHref, explainAiCode, formatUsd, manualPathHref } from './logic';
@@ -40,6 +40,9 @@ export function AiSendForm({ previewId, sourceId, providerLabel, startChar, endC
     return (
       <section className="card" data-testid="ai-result" data-outcome={result.outcome} aria-live="polite">
         <h2>Result</h2>
+        <p className="hint" data-testid="ai-result-model" data-tier={result.tier}>
+          Answered by {providerLabel} · {tierLabel(result.tier)} · <span className="mono">{result.model}</span>
+        </p>
         <p>
           {result.records.length === 0
             ? 'No records were drafted.'
@@ -93,7 +96,9 @@ export function AiSendForm({ previewId, sourceId, providerLabel, startChar, endC
           <p className="hint" data-testid="ai-cost">
             Cost {formatUsd(result.usage.costUsd)}
             {result.usage.reconciled
-              ? ` from the provider's reported usage (${result.usage.inputTokens ?? '?'} input, ${result.usage.outputTokens ?? '?'} output tokens).`
+              ? ` from the provider's reported usage (${result.usage.inputTokens ?? '?'} input${
+                result.usage.cacheReadTokens ? `, ${result.usage.cacheReadTokens} of them read from the cache` : ''
+              }, ${result.usage.outputTokens ?? '?'} output tokens).`
               : ` (no usage reported; ${result.usage.costUsd > 0 ? 'the reserved estimate is counted' : 'nothing was billed'}).`}{' '}
             The totals could not be read just now: <a href="/settings/ai">AI spending</a> shows them.
           </p>

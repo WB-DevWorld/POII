@@ -1,16 +1,21 @@
 // #13 AI: per-action preview page (BUILD-BASELINE §4.2). Shows exactly the text that would be sent, the
 // provider, the model, the estimated cost and what is left of the daily and the monthly limit (ADR-0015 §11).
-// Nothing is sent until "Send"; the reply then shows its cost (AiSendForm).
+// Nothing is sent until "Send"; the reply then shows its cost (AiSendForm). ADR-0018: the task's own tier of model is
+// chosen unless the person picks another; the preview names the task, the tier, the model, the price against the
+// task's own tier and the date of the prices.
 import type { Metadata } from 'next';
 import type { AiPreviewResponse, AiStatusResponse, AiUsageResponse, MeResponse, SourceDetail } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { AiModelsTable } from '@/components/AiModelsTable';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { AI_TIERS, comparedWords, pricesAsOf, tierLabel } from '@/lib/ai-spending';
 import { apiTry } from '@/lib/api';
 import { formatTime } from '@/lib/format';
+import { aiTaskTerms, aiTierTerms, codeTitle, labelOf } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { previewAiAction } from './actions';
 import { AiSendForm } from './AiSendForm';
-import { aiAvailability, aiPageHref, capWarning, explainAiCode, formatUsd, manualPathHref } from './logic';
+import { aiAvailability, aiPageHref, capWarning, explainAiCode, formatUsd, manualPathHref, PAGE_TASK } from './logic';
 
 export const metadata: Metadata = { title: 'Draft records with AI' };
 
@@ -103,6 +108,11 @@ export default async function AiPage({ params, searchParams }: { params: Params;
     previewId ? apiTry<AiPreviewResponse>(`/v1/ai/previews/${encodeURIComponent(previewId)}`) : Promise.resolve(null),
   ]);
   const providers = status.ok ? status.data.providers.filter(p => p.configured) : [];
+  // ADR-0018: the task's own tier unless the person chose another; Most capable only for someone who may spend.
+  const taskTier = (status.ok ? status.data.tasks.find(t => t.task === PAGE_TASK)?.tier : undefined) ?? 'mid';
+  const shownTier = preview?.ok ? preview.data.tier : taskTier;
+  const maySpend = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);
+  const usable = (tier: string) => !status.ok || providers.some(p => p.tiers.some(t => t.tier === tier && t.available));
   const shownStart = preview?.ok ? String(preview.data.startChar) : startParam ?? '';
   const shownEnd = preview?.ok ? String(preview.data.endChar) : endParam ?? '';
   const textLength = source.currentRevision.contentText.length;
@@ -118,7 +128,6 @@ export default async function AiPage({ params, searchParams }: { params: Params;
             <thead>
               <tr>
                 <th>Provider</th>
-                <th>Model</th>
                 <th>Left today</th>
                 <th>Left this month</th>
                 <th>Spent this month</th>
@@ -130,7 +139,6 @@ export default async function AiPage({ params, searchParams }: { params: Params;
                 return (
                   <tr key={u.provider} data-provider={u.provider}>
                     <td>{PROVIDER_LABEL[u.provider] ?? u.provider}{p && !p.configured ? <span className="hint"> (not configured)</span> : null}</td>
-                    <td className="mono">{p?.model ?? '—'}</td>
                     <td data-period="daily">
                       {formatUsd(u.daily.remainingUsd)} of {formatUsd(u.daily.capUsd)}
                     </td>
@@ -151,17 +159,40 @@ export default async function AiPage({ params, searchParams }: { params: Params;
         Today starts again at {usage.ok ? formatTime(usage.data.dayResetsAt) : 'midnight UTC'}. <a href="/settings/ai">AI spending</a> shows every limit and what was spent.
       </p>
 
+      {status.ok ? (
+        <>
+          <h2 id="ai-models-heading">Models and prices</h2>
+          <AiModelsTable status={status.data} providers={providers} id="ai-models-heading" />
+        </>
+      ) : (
+        <ProblemNotice problem={status.problem} title="The models and their prices could not be loaded." />
+      )}
+
       <h2>1. Choose what to send</h2>
       <ActionForm action={previewAiAction} aria-label="Prepare AI preview" className="card stack">
         <input type="hidden" name="sourceId" value={source.id} />
-        <label htmlFor="ai-provider">AI provider and model</label>
+        <label htmlFor="ai-provider">AI provider</label>
         <select id="ai-provider" name="provider" defaultValue={preview?.ok ? preview.data.provider : status.ok ? status.data.defaultProvider ?? '' : ''}>
           {providers.map(p => (
             <option key={p.provider} value={p.provider}>
-              {PROVIDER_LABEL[p.provider] ?? p.provider} · {p.model}
+              {PROVIDER_LABEL[p.provider] ?? p.provider}
             </option>
           ))}
         </select>
+        <label htmlFor="ai-tier">Model</label>
+        <select id="ai-tier" name="tier" defaultValue={shownTier} data-testid="ai-tier-choice">
+          {AI_TIERS.map(tier => (
+            <option key={tier} value={tier} disabled={!usable(tier) || (tier === 'top' && !maySpend)} title={codeTitle(aiTierTerms, tier)}>
+              {`${tierLabel(tier)}${tier === taskTier ? ` (the usual for ${labelOf(aiTaskTerms, PAGE_TASK).toLowerCase()})` : ''}${
+                !usable(tier) ? ' (not set up)' : tier === 'top' && !maySpend ? ' (only someone who may spend on AI)' : ''
+              }`}
+            </option>
+          ))}
+        </select>
+        <p className="hint">
+          The table above names each provider&apos;s model for each choice and its price. Most capable costs more; the preview
+          shows how much more before anything is sent.
+        </p>
         <div className="inline-fields">
           <div>
             <label htmlFor="ai-start">Start position (optional)</label>
@@ -200,9 +231,20 @@ export default async function AiPage({ params, searchParams }: { params: Params;
           </p>
           <dl className="meta">
             <div>
+              <dt>Task</dt>
+              <dd data-code={preview.data.task} title={codeTitle(aiTaskTerms, preview.data.task)}>
+                {labelOf(aiTaskTerms, preview.data.task)}
+              </dd>
+            </div>
+            <div>
               <dt>Provider and model</dt>
-              <dd>
-                {PROVIDER_LABEL[preview.data.provider] ?? preview.data.provider} · <span className="mono">{preview.data.model}</span>
+              <dd data-testid="ai-preview-model" data-tier={preview.data.tier}>
+                {PROVIDER_LABEL[preview.data.provider] ?? preview.data.provider} ·{' '}
+                <span data-code={preview.data.tier} title={codeTitle(aiTierTerms, preview.data.tier)}>{tierLabel(preview.data.tier)}</span> ·{' '}
+                <span className="mono">{preview.data.model}</span>
+                {preview.data.tier !== preview.data.defaultTier ? (
+                  <span className="hint"> (chosen; the usual is {tierLabel(preview.data.defaultTier)})</span>
+                ) : null}
               </dd>
             </div>
             <div>
@@ -215,9 +257,15 @@ export default async function AiPage({ params, searchParams }: { params: Params;
               <dt>Estimated cost (upper bound)</dt>
               <dd data-testid="ai-estimate">
                 {formatUsd(preview.data.estimatedCostUsd)} · about {preview.data.inputTokensEstimate} input tokens, at most{' '}
-                {preview.data.maxOutputTokens} output tokens
+                {preview.data.maxOutputTokens} output tokens · {pricesAsOf(preview.data.priceVersion)}
               </dd>
             </div>
+            {comparedWords(preview.data.estimatedCostUsd, preview.data.comparedToDefault) ? (
+              <div>
+                <dt>Against the usual model</dt>
+                <dd data-testid="ai-compared">{comparedWords(preview.data.estimatedCostUsd, preview.data.comparedToDefault)}</dd>
+              </div>
+            ) : null}
             <div>
               <dt>Left today</dt>
               <dd data-testid="ai-remaining-daily">

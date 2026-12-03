@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   actorKindTerms,
+  aiTaskTerms,
+  aiTierTerms,
   anchorResultTerms,
   assignmentMadeByTerms,
   assignmentStateTerms,
@@ -112,6 +114,9 @@ const assignmentTargets = (() => {
 })();
 const ruleConditionKeys = objectKeys('RuleCondition');
 const ruleActionKeys = objectKeys('RuleAction');
+// AI models per task (ADR-0018): zod enums in api.ts too.
+const aiTiers = enumCodes('AiTier');
+const aiTasks = enumCodes('AiTask');
 
 // ADR-0014: every contract code has exactly one label, and no two codes of a field share a label.
 const pairs: [readonly string[], Record<string, Term>, string][] = [
@@ -142,13 +147,17 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [assignmentTargets, assignmentTargetTerms, 'assignment target'],
   [ruleConditionKeys, ruleConditionTerms, 'rule condition'],
   [ruleActionKeys, ruleActionTerms, 'rule action'],
+  [aiTiers, aiTierTerms, 'AI tier'],
+  [aiTasks, aiTaskTerms, 'AI task'],
 ];
 
-test('the contract readers find the label, assignment and rule codes', () => {
+test('the contract readers find the label, assignment, rule and AI codes', () => {
   assert.deepEqual(labelKinds, ['topic', 'tag', 'mention']);
   assert.deepEqual(assignmentTargets, ['source', 'passage', 'record']);
   assert.deepEqual(ruleConditionKeys.sort(), ['exportProject', 'sourceKind', 'titleContains']);
   assert.deepEqual(ruleActionKeys.sort(), ['folderId', 'labelId', 'projectId']);
+  assert.deepEqual(aiTiers, ['small', 'mid', 'top']);
+  assert.deepEqual(aiTasks, ['find_decisions']);
 });
 
 test('every contract code has a label and a meaning, and labels are unique per field', () => {

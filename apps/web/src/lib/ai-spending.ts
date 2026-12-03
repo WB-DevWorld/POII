@@ -1,9 +1,10 @@
 // ADR-0015 §11: the words and figures for AI spending, shared by the AI page (the cost of every reply and the warning
 // before sending) and the AI spending page (/settings/ai: the limits, what was spent, and changing a limit). Pure and
 // unit-tested (test/ai-spending.test.ts). "Cap" is the API's word; people read "limit" (ADR-0014).
-import type { AiCapPeriod, AiCapView, AiProvider, AiReplyCost } from '@poii/contracts';
+import type { AiCapPeriod, AiCapView, AiProvider, AiReplyCost, AiTier } from '@poii/contracts';
 import type { Problem } from './api';
-import { formatTime } from './format';
+import { formatDay, formatTime } from './format';
+import { aiTierTerms, labelOf } from './labels';
 
 export const PROVIDER_LABEL: Record<AiProvider, string> = { anthropic: 'Anthropic', openai: 'OpenAI' };
 
@@ -17,26 +18,72 @@ export function formatUsd(value: number): string {
   return `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+/** A list price in USD per million tokens, to the thousandth where it has one: $2.50, $0.125, $0.01. */
+export function formatRate(usdPerMTok: number): string {
+  if (!Number.isFinite(usdPerMTok)) return '—';
+  return `$${usdPerMTok.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 })}`;
+}
+
+/**
+ * ADR-0018 §4: cost figures say which price table they used, as the date its prices were read: "prices as of 3 Dec 2026".
+ * `priceVersion` is that date (YYYY-MM-DD), from the API.
+ */
+export const pricesAsOf = (priceVersion: string): string => `prices as of ${formatDay(priceVersion)}`;
+
+/** A tier of AI model for people (ADR-0018 §1, labels.ts): "Quick", "Standard", "Most capable". */
+export const tierLabel = (tier: string): string => labelOf(aiTierTerms, tier);
+
+/** The tiers in their order, cheapest first. */
+export const AI_TIERS = Object.keys(aiTierTerms) as AiTier[];
+
+/**
+ * ADR-0018 §3: the preview names its price against the task's own tier, "about twice the cost of Standard
+ * (claude-sonnet-5-5, $0.0123)". Null when the preview uses the task's own tier, or that tier cannot be used.
+ */
+export function comparedWords(
+  estimatedCostUsd: number,
+  compared: { tier: AiTier; model: string; estimatedCostUsd: number } | null,
+): string | null {
+  if (!compared) return null;
+  const other = `${tierLabel(compared.tier)} (${compared.model}, ${formatUsd(compared.estimatedCostUsd)})`;
+  if (!(compared.estimatedCostUsd > 0)) return `${tierLabel(compared.tier)} would cost ${formatUsd(compared.estimatedCostUsd)} (${compared.model})`;
+  const ratio = estimatedCostUsd / compared.estimatedCostUsd;
+  if (ratio >= 0.95 && ratio < 1.05) return `about the same as ${other}`;
+  if (ratio < 0.95) return `about ${Math.max(1, Math.round(ratio * 100))}% of the cost of ${other}`;
+  const times = ratio >= 10 ? Math.round(ratio) : Math.round(ratio * 10) / 10;
+  return `about ${times === 2 ? 'twice' : `${times} times`} the cost of ${other}`;
+}
+
 /** "$1.98 of $2.00". */
 export const leftOf = (remainingUsd: number, capUsd: number): string => `${formatUsd(remainingUsd)} of ${formatUsd(capUsd)}`;
 
 const calls = (n: number) => `${n} AI call${n === 1 ? '' : 's'}`;
 
-/** How a reply's cost was found, after its amount: the ledger counts reported usage, else the upper estimate. */
+/** A reply's tokens as the API reports them: the whole input (cache reads included), the output, the cache reads. */
+export type ReplyTokens = { inputTokens: number | null; outputTokens: number | null; cacheReadTokens?: number | null };
+
+/**
+ * How a reply's cost was found, after its amount: the ledger counts reported usage, else the upper estimate. With the
+ * price table's version, the words say which prices were used (ADR-0018 §4); tokens read from the provider's cache are
+ * named, as they cost less than the rest of the input.
+ */
 export function costBasisWords(
   basis: AiReplyCost['basis'],
   provider: string,
-  tokens?: { inputTokens: number | null; outputTokens: number | null },
+  tokens?: ReplyTokens,
+  priceVersion?: string,
 ): string {
+  const atPrices = priceVersion ? `at the list ${pricesAsOf(priceVersion)}` : 'at the list price';
   switch (basis) {
     case 'reported': {
+      const cached = tokens?.cacheReadTokens ? `, ${tokens.cacheReadTokens.toLocaleString('en-US')} of them read from the cache` : '';
       const counted = tokens && tokens.inputTokens !== null && tokens.outputTokens !== null
-        ? ` (${tokens.inputTokens.toLocaleString('en-US')} tokens in, ${tokens.outputTokens.toLocaleString('en-US')} out)`
+        ? ` (${tokens.inputTokens.toLocaleString('en-US')} tokens in${cached}, ${tokens.outputTokens.toLocaleString('en-US')} out)`
         : '';
-      return `from the usage ${provider} reported${counted}, at the list price`;
+      return `from the usage ${provider} reported${counted}, ${atPrices}`;
     }
     case 'estimate':
-      return `an estimate: ${provider} reported no usage, so the most this call could cost is counted`;
+      return `an estimate: ${provider} reported no usage, so the most this call could cost is counted${priceVersion ? `, ${atPrices}` : ''}`;
     case 'not_billed':
       return `nothing is counted: ${provider} refused the request before working on it`;
   }
@@ -51,17 +98,18 @@ export function totalWords(total: AiReplyCost['total']): string {
 export type CostLine = { id: 'call' | 'total' | 'day' | 'month'; label: string; value: string };
 
 /**
- * The cost shown under every AI reply (ADR-0015 §11): this reply, the running total of the source it read, and what is
- * left today and this month with the provider that answered.
+ * The cost shown under every AI reply (ADR-0015 §11): this reply (its cache reads and the prices' date, ADR-0018 §4),
+ * the running total of the source it read, and what is left today and this month with the provider that answered.
  */
 export function replyCostLines(
   cost: AiReplyCost,
   provider: string,
-  tokens?: { inputTokens: number | null; outputTokens: number | null },
+  tokens?: ReplyTokens,
 ): CostLine[] {
   const name = providerLabel(provider);
+  const counted = tokens ? { ...tokens, cacheReadTokens: cost.cacheReadTokens } : undefined;
   return [
-    { id: 'call', label: 'This reply', value: `${formatUsd(cost.callUsd)}, ${costBasisWords(cost.basis, name, tokens)}` },
+    { id: 'call', label: 'This reply', value: `${formatUsd(cost.callUsd)}, ${costBasisWords(cost.basis, name, counted, cost.priceVersion)}` },
     { id: 'total', label: cost.total.kind === 'source' ? 'AI on this source so far' : 'So far', value: totalWords(cost.total) },
     { id: 'day', label: `Left today with ${name}`, value: `${leftOf(cost.daily.remainingUsd, cost.daily.capUsd)}; starts again ${formatTime(cost.daily.resetsAt)}` },
     { id: 'month', label: `Left this month with ${name}`, value: `${leftOf(cost.monthly.remainingUsd, cost.monthly.capUsd)}; starts again ${formatTime(cost.monthly.resetsAt)}` },

@@ -1,5 +1,5 @@
 // #13 AI: pure helpers for the per-action AI preview page (unit-tested in test/ai.test.ts).
-import type { AiProvider } from '@poii/contracts';
+import type { AiProvider, AiTask, AiTier } from '@poii/contracts';
 import { API_LONG_TIMEOUT_MS } from '../../../../lib/timeouts';
 
 // Money and limits are shared with the AI spending page (ADR-0015 §11).
@@ -13,22 +13,33 @@ export function aiAvailability(sourceAiAllowed: boolean, aiEnabled: boolean): Ai
   return aiEnabled ? 'on' : 'off';
 }
 
-export type PreviewBody = { sourceId: string; provider?: AiProvider; startChar?: number; endChar?: number };
+/** This page's one task (ADR-0018): finding decisions in a span of the source. */
+export const PAGE_TASK: AiTask = 'find_decisions';
+
+export type PreviewBody = { sourceId: string; task: AiTask; provider?: AiProvider; tier?: AiTier; startChar?: number; endChar?: number };
 
 const field = (fd: FormData, name: string): string => {
   const value = fd.get(name);
   return typeof value === 'string' ? value.trim() : '';
 };
 
-/** Reads the preview form: provider (optional) and an optional span given as both offsets or neither. */
+/**
+ * Reads the preview form: provider and model tier (both optional: the API takes the default provider and the task's
+ * own tier) and an optional span given as both offsets or neither. The task is always this page's.
+ */
 export function parsePreviewForm(fd: FormData): { ok: true; body: PreviewBody } | { ok: false; message: string } {
   const sourceId = field(fd, 'sourceId');
   if (!sourceId) return { ok: false, message: 'The source is missing.' };
-  const body: PreviewBody = { sourceId };
+  const body: PreviewBody = { sourceId, task: PAGE_TASK };
   const provider = field(fd, 'provider');
   if (provider) {
     if (provider !== 'anthropic' && provider !== 'openai') return { ok: false, message: 'Choose a configured provider.' };
     body.provider = provider;
+  }
+  const tier = field(fd, 'tier');
+  if (tier) {
+    if (tier !== 'small' && tier !== 'mid' && tier !== 'top') return { ok: false, message: 'Choose Quick, Standard or Most capable.' };
+    body.tier = tier;
   }
   const start = field(fd, 'startChar');
   const end = field(fd, 'endChar');
@@ -59,11 +70,15 @@ export function explainAiCode(code: string): string | null {
     case 'preview_used':
       return 'This preview was already sent once. Prepare a new one to send again.';
     case 'preview_stale':
-      return 'Something in the previewed material or the provider settings changed since the preview. Prepare a new one; nothing was sent.';
+      return 'Something in the previewed material, the provider settings or the price table changed since the preview. Prepare a new one; nothing was sent.';
     case 'span_too_large':
       return 'The selected text is too long for one AI action. Nothing was sent. Choose a shorter part of the source.';
     case 'provider_unavailable':
       return 'That provider is not set up on this POII instance. Nothing was sent.';
+    case 'tier_unavailable':
+      // ADR-0018 §3: POII never moves a request to another model by itself; the person chooses again.
+      return 'That model is not set up for this provider on this POII instance, so nothing was sent and no other model was used. ' +
+        'Choose another model or provider, or ask the owner to set a model with a price for it.';
     case 'api_timeout':
       // ADR-0015 §8: behind the Cloudflare proxy the page stops waiting before the proxy does; the API does not stop.
       return `The text was sent, but the provider had not answered within ${API_LONG_TIMEOUT_MS / 1000} seconds. POII keeps waiting for it: ` +
