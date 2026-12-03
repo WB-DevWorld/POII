@@ -1,11 +1,16 @@
 import type { Metadata, Viewport } from 'next';
+import { headers } from 'next/headers';
 import { connection } from 'next/server';
 import type { ReactNode } from 'react';
 import type { HealthReady } from '@poii/contracts';
 import { BrandMark, Icon } from '@/components/Icon';
 import { Nav } from '@/components/Nav';
 import { apiTry } from '@/lib/api';
+import { isOfflinePage } from '@/lib/offline';
+import { ServiceWorkerRegistration } from '@/lib/service-worker';
+import { PATH_HEADER } from '@/lib/session';
 import { recordVisit } from '@/lib/visit';
+import { OfflineFrame } from './offline/OfflineFrame';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -42,6 +47,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // Every page is rendered per request, never prerendered at build time: its scripts must carry the nonce of the
   // request's Content-Security-Policy (src/proxy.ts), or the browser refuses to run them.
   await connection();
+  // The offline page is kept on the device by the service worker: it gets a frame that names no one (ADR-0015 §10).
+  if (isOfflinePage((await headers()).get(PATH_HEADER))) return <OfflineFrame>{children}</OfflineFrame>;
   // Each page shown is part of the person's visit, so Start can say what changed since the last one (lib/visit).
   const [ready] = await Promise.all([apiTry<HealthReady>('/health/ready'), recordVisit()]);
   const aiOn = ready.ok && ready.data.aiEnabled === true;
@@ -78,6 +85,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <span>Own the knowledge, rent the intelligence.</span>
           </footer>
         </div>
+        <ServiceWorkerRegistration gitSha={process.env.GIT_SHA} />
       </body>
     </html>
   );

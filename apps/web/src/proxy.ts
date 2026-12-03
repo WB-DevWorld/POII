@@ -8,6 +8,7 @@
 //    Jobs 1 and 2 skip the sign-in pages, as they always have. Job 2 also skips opening an invitation (ADR-0016)
 //    and a shared page (ADR-0016 slice 2), which also gets X-Robots-Tag and Referrer-Policy: no-referrer.
 import { NextResponse, type NextRequest } from 'next/server';
+import { OFFLINE_PATH } from '@/lib/offline';
 import { isHttpsBaseUrl, newNonce, pagePolicy, STRICT_TRANSPORT_SECURITY } from '@/lib/security-headers';
 import { PATH_HEADER, SESSION_COOKIE, sessionHeaders } from '@/lib/session';
 import { SHARED_PAGE_HEADERS } from '@/lib/share-links';
@@ -62,6 +63,8 @@ async function route(request: NextRequest, policy: string): Promise<NextResponse
   // missing session leads) and no cross-site refusal (AccessLobby's back-channel logout is a cross-site POST;
   // the sign-in actions have Next's own Origin check). This is the prefix the matcher used to leave out.
   if (request.nextUrl.pathname.startsWith('/signin')) return pass(request, policy);
+  // The offline page names no one and is fetched by the service worker without a session (ADR-0015 §10, lib/offline).
+  if ((request.method === 'GET' || request.method === 'HEAD') && request.nextUrl.pathname === OFFLINE_PATH) return pass(request, policy);
   // An invitation (ADR-0016) is opened by someone who has no session yet, so showing it needs none: the page checks
   // the link itself. Joining posts like any other change, so the cross-site refusal below still applies to it.
   if (SAFE.has(request.method) && request.nextUrl.pathname.startsWith('/invitations/')) return pass(request, policy);
@@ -102,6 +105,7 @@ async function route(request: NextRequest, policy: string): Promise<NextResponse
 }
 
 export const config = {
-  // Everything except Next internals and static files (those get their headers from next.config.ts).
-  matcher: ['/((?!_next/static|_next/image|favicon\\.ico|manifest\\.webmanifest|icons/|.*\\.(?:png|svg|ico|webmanifest|txt)$).*)'],
+  // Everything except Next internals, static files and the service worker script (those get their headers from
+  // next.config.ts). The worker's script must never be redirected to sign-in: a browser refuses a redirected one.
+  matcher: ['/((?!_next/static|_next/image|favicon\\.ico|manifest\\.webmanifest|sw\\.js$|icons/|.*\\.(?:png|svg|ico|webmanifest|txt)$).*)'],
 };

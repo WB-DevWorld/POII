@@ -83,6 +83,8 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Account', path: '/account' },
   { name: 'People', path: '/settings/people' },
   { name: 'Sign in', path: '/signin', menu: false },
+  // What the service worker shows when POII cannot be reached (ADR-0015 §10): kept on the device, so no menu.
+  { name: 'The offline page', path: '/offline', menu: false },
   // Under local-owner every invitation is refused (invitations need local-signin): the refusal page, without a menu.
   { name: 'An invitation link', path: `/invitations/poii_inv_${'S'.repeat(43)}`, menu: false },
   // Shared links (ADR-0016 slice 2): the owner's list, and a guest's page for a link that does not exist (no menu).

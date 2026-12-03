@@ -1,0 +1,31 @@
+import type { Metadata } from 'next';
+
+// What the service worker (public/sw.js) shows when a page cannot be fetched (ADR-0015 §10). It keeps one copy of
+// this page on the device, so the page is plain and names no one: no menu, no API call, nothing about the person
+// (app/offline/OfflineFrame.tsx is its frame). It works without JavaScript like every page.
+//
+// Shown by the worker in place of the page that was asked for, the address stays that page's, so "Try again" (a link
+// to the current address) asks for it again. Opened at /offline itself, "Go to Start" is the way back in.
+//
+// The page never contains the address it is shown under (the worker stores one copy, fetched from /offline), and it
+// sends no referrer: that address may be a share link (/s/<secret>, ADR-0016), whose secret must not travel on.
+export const metadata: Metadata = { title: 'POII cannot be reached', referrer: 'no-referrer' };
+
+export default function OfflinePage() {
+  return (
+    <section className="card" data-testid="offline">
+      <h1>POII cannot be reached right now.</h1>
+      <p>This device may be offline, or POII may not be answering. Nothing was lost: what you saved is kept in POII.</p>
+      <p>When the connection is back, try again.</p>
+      <ul className="quick-links">
+        <li>
+          {/* An empty href is the current address: the page that could not be fetched. */}
+          <a className="button" href="" data-testid="try-again">Try again</a>
+        </li>
+        <li>
+          <a className="button secondary" href="/start">Go to Start</a>
+        </li>
+      </ul>
+    </section>
+  );
+}

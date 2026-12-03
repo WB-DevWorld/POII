@@ -109,6 +109,7 @@ export const accountNav: NavItem = {
  * stays.
  */
 export function showsMenu(pathname: string): boolean {
+  if (pathname === '/offline') return false; // ADR-0015 §10: the device keeps a copy of it, so it names no one.
   return !(pathname === '/signin' || pathname.startsWith('/signin/') || pathname.startsWith('/invitations/') || pathname.startsWith('/s/'));
 }
 
