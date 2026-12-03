@@ -70,7 +70,8 @@ function itemOf(path) {
   const m = ITEM.exec(path);
   if (!m || (m[1] === 'records' && m[3])) return null;
   const kind = m[1] === 'sources' ? 'source' : 'record';
-  return { key: `${kind}:${m[2]}`, copy: `/offline/${kind}/${m[2]}` };
+  // m[2] is a checked UUID; encoded all the same, so no character of it could ever change the copy's path.
+  return { key: `${kind}:${m[2]}`, copy: `/offline/${kind}/${encodeURIComponent(m[2])}` };
 }
 const itemOfKey = key => (/^source:/.test(key) ? itemOf(`/sources/${key.slice(7)}`) : /^record:/.test(key) ? itemOf(`/records/${key.slice(7)}`) : null);
 
@@ -154,6 +155,8 @@ let queue = Promise.resolve(); // One change to the store at a time, in the orde
 const serial = task => (queue = queue.then(task).catch(() => undefined));
 
 self.addEventListener('message', event => {
+  // Only POII's own pages can reach this worker; a message from any other origin is ignored all the same.
+  if (event.origin !== self.location.origin) return;
   const data = event.data;
   if (!data || typeof data !== 'object') return;
   if (data.type === 'poii-clear') {
@@ -185,6 +188,7 @@ async function keep(item, person) {
   if (response.status === 404 || response.status === 410) return forget(item);
   if (response.status !== 200 || response.type !== 'basic' || !/^text\/html/.test(response.headers.get('content-type') ?? '')) return;
   const html = withoutScripts(await response.text());
+  if (/<script/i.test(html)) return; // never expected after withoutScripts; should it happen, nothing is kept
   const meta = metaOf(html);
   if (!meta || meta.item !== item.key) return;
   if (meta.keep !== true) return meta.reason === 'unavailable' ? undefined : forget(item);
@@ -326,11 +330,25 @@ async function notify() {
   for (const client of await self.clients.matchAll({ type: 'window' })) client.postMessage({ type: 'poii-offline-changed' });
 }
 
-/** A copy without scripts: they are refused anyway (copyPolicy), and would need the build files of their release. */
-const withoutScripts = html =>
-  html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
-    .replace(/<link\b[^>]*>/gi, tag => (/\brel="modulepreload"/i.test(tag) || (/\brel="preload"/i.test(tag) && /\bas="script"/i.test(tag)) ? '' : tag));
+/**
+ * A copy without scripts: they are refused anyway (copyPolicy), and would need the build files of their release. Every
+ * script element goes, whatever its end tag looks like (`</script >`, `</script foo>`), then any opening tag left over.
+ * Each is repeated until nothing changes, so a removal can never join two halves into a new `<script`. keep() refuses a
+ * copy in which `<script` still appears.
+ */
+function withoutScripts(html) {
+  let out = html;
+  let previous;
+  do {
+    previous = out;
+    out = out.replace(/<script\b[\s\S]*?<\/script\b[^>]*>/gi, '');
+  } while (out !== previous);
+  do {
+    previous = out;
+    out = out.replace(/<script\b[^>]*>?/gi, '');
+  } while (out !== previous);
+  return out.replace(/<link\b[^>]*>/gi, tag => (/\brel="modulepreload"/i.test(tag) || (/\brel="preload"/i.test(tag) && /\bas="script"/i.test(tag)) ? '' : tag));
+}
 
 /** The one <meta name="poii-offline"> of a copy; null when there is none, or more than one. */
 function metaOf(html) {

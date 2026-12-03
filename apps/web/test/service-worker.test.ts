@@ -124,10 +124,10 @@ function worker(scriptPath = SERVICE_WORKER_SCRIPT, network: Network = () => new
     return response;
   }
 
-  /** A message from a page, as postMessage delivers it; resolves when the worker is done with it. */
-  async function message(data: unknown) {
+  /** A message from a page, as postMessage delivers it (with the page's origin); resolves when the worker is done with it. */
+  async function message(data: unknown, origin = ORIGIN) {
     const waits: Promise<unknown>[] = [];
-    handlers.get('message')!({ data, waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    handlers.get('message')!({ data, origin, waitUntil: (p: Promise<unknown>) => waits.push(p) });
     await Promise.all(waits);
   }
 
@@ -364,7 +364,7 @@ function keepMeta(item: string, over: Record<string, unknown> = {}): CopyMeta {
 function copyPage(meta: CopyMeta | null, body = '<main><h1>The copy</h1><form method="post"><button>Confirm</button></form></main>') {
   const html = [
     '<!DOCTYPE html><html><head>',
-    `<link rel="stylesheet" href="${SHEET.replace('&', '&amp;')}" data-precedence="next"/>`,
+    `<link rel="stylesheet" href="${SHEET.replaceAll('&', '&amp;')}" data-precedence="next"/>`,
     '<link rel="preload" as="script" fetchPriority="low" href="/_next/static/chunks/webpack-1e2f.js?dpl=abc"/>',
     '<link rel="modulepreload" href="/_next/static/chunks/x.js"/>',
     '<script src="/_next/static/chunks/main-app-2c3d.js?dpl=abc" async=""></script>',
@@ -393,6 +393,28 @@ function readingSite(copies: Record<string, () => Response | Promise<Response>>,
 
 const read = (path: string, extra: Record<string, unknown> = {}) => ({ type: 'poii-page', person: PERSON, path, check: false, ...extra });
 const copyKeys = (sw: ReturnType<typeof worker>) => (sw.stored()[READING_CACHE] ?? []).filter(path => path.startsWith('/offline/') && path !== STATE_KEY);
+
+test('scripts go from a copy whatever their end tag looks like, including halves that join once a script between them goes', async () => {
+  const body = '<main><h1>The copy</h1></main><script>a()</script\t\n bar><scr<script>x()</script>ipt>b()</script ><SCRIPT src="/x.js">';
+  const sw = worker(SERVICE_WORKER_SCRIPT, readingSite({ [`/offline/source/${SOURCE}`]: () => copyPage(keepMeta(`source:${SOURCE}`), body) }));
+  await sw.lifecycle('install');
+  await sw.message(read(`/sources/${SOURCE}/read`));
+  const html = await sw.store.get(READING_CACHE)!.get(`${ORIGIN}/offline/source/${SOURCE}`)!.clone().text();
+  assert.doesNotMatch(html, /<script|a\(\)|b\(\)|x\(\)/i);
+  assert.match(html, /<h1>The copy<\/h1>/);
+});
+
+test('a message from another origin is ignored: it neither keeps a copy nor clears one', async () => {
+  const elsewhere = 'https://elsewhere.example';
+  const sw = worker(SERVICE_WORKER_SCRIPT, readingSite({ [`/offline/source/${SOURCE}`]: () => copyPage(keepMeta(`source:${SOURCE}`)) }));
+  await sw.lifecycle('install');
+  await sw.message(read(`/sources/${SOURCE}/read`), elsewhere);
+  assert.deepEqual(copyKeys(sw), []);
+  await sw.message(read(`/sources/${SOURCE}/read`));
+  assert.deepEqual(copyKeys(sw), [`/offline/source/${SOURCE}`]);
+  await sw.message({ type: 'poii-clear' }, elsewhere);
+  assert.deepEqual(copyKeys(sw), [`/offline/source/${SOURCE}`]);
+});
 
 test('reading a source or a record keeps the copy the server made: no scripts, a policy that runs none, its stylesheet; offline it answers for that item', async () => {
   let up = true;
