@@ -76,7 +76,7 @@ Names only. Values never go into this repository, an issue, a pull request or a 
 | `API_IMAGE`, `WEB_IMAGE`, `GIT_SHA` | Dokploy; the manifests | the manifest's `api`, `web` and `sourceSha` (step 6) |
 | `POII_IDENTITY_ADAPTER`, `POII_OWNER_LOGIN` | Dokploy; not secret | as before: staging uses local sign-in (`local-signin`); the login only if it was not the default |
 | `POII_OWNER_BOOTSTRAP_PASSWORD` | removed after the first sign-in (ADR-0009); the owner's POII password is the owner's to keep | set for the first start (§4), removed after the restore (§5) |
-| `POII_AI_ENABLED`, `POII_AI_MONTHLY_CAP_USD_ANTHROPIC`, `POII_AI_MONTHLY_CAP_USD_OPENAI` | Dokploy; not secret | as before |
+| `POII_AI_ENABLED`, `POII_AI_MONTHLY_CAP_USD_ANTHROPIC`, `POII_AI_MONTHLY_CAP_USD_OPENAI`, `POII_AI_DAILY_CAP_USD_ANTHROPIC`, `POII_AI_DAILY_CAP_USD_OPENAI` | Dokploy; not secret | as before (caps the owner set in POII are not in a backup: set them again after the restore) |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | Dokploy; the providers' consoles | new keys from the consoles if the server may be compromised (§8); otherwise the same keys from wherever the owner keeps them |
 | `POII_METRICS_TOKEN` | Dokploy only: POII's environment, and the monitoring agent's settings, which are on the app server too | a new one, in both places ([monitoring.md §1](monitoring.md#1-set-the-token-in-dokploy)) |
 | `POII_BACKUP_TARGET`, `POII_BACKUP_S3_ENDPOINT`, `POII_BACKUP_S3_REGION`, `POII_BACKUP_S3_BUCKET`, `POII_BACKUP_S3_PREFIX`, `POII_BACKUP_KEEP` | Dokploy; the bucket's page in B2; not secret | as before, with the same prefix |
@@ -197,6 +197,7 @@ The procedure is [rollback and restore §2](rollback-and-restore.md#2-restore-th
    - The originals inside the backup do come back. The file carries every original's bytes, so the storage volume needs no restore of its own.
    - Not in any backup, by design ([backup-and-restore-drill.md §1](backup-and-restore-drill.md#1-what-a-backup-is)): sign-in users, sessions, owner tokens, AccessLobby links, jobs and uploads in progress, the import library's staging area, AI previews, and generated context-pack files. So everyone signs in again, any other person's sign-in is set up again, every owner token is issued again and given to whatever used it, unfinished imports and uploads start again, and context packs are generated again.
    - AI spending: POII's monthly figures are those of the backup's time. Spending after it is missing, so POII's caps may allow that much more this month. The providers' own consoles show the real figure.
+   - AI caps the owner set in POII (ADR-0015 §11) are not in a backup: POII starts from the settings (`POII_AI_MONTHLY_CAP_USD_*`, `POII_AI_DAILY_CAP_USD_*`) until the owner sets them again; the restored audit log shows the earlier values (`ai.cap_changed`).
    Check: the owner has the list of what to enter and issue again, and the message of §2 step 2 says so.
 
 ## 6. Outside the server
