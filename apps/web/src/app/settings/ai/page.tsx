@@ -96,7 +96,8 @@ export default async function AiSpendingPage() {
       {caps.ok && caps.data.canChange ? (
         <CapChangeForm maxCapUsd={caps.data.maxCapUsd} />
       ) : mayManage ? (
-        <p className="notice" role="status" data-testid="caps-need-signin">
+        // `break`: the setting names are long words that must wrap on a 320 px phone.
+        <p className="notice break" role="status" data-testid="caps-need-signin">
           {NEEDS_SIGNIN}
         </p>
       ) : (

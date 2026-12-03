@@ -26,7 +26,7 @@ export function CapChangeForm({ maxCapUsd }: { maxCapUsd: Record<AiCapPeriod, nu
     <div className="card" data-testid="cap-change">
       <h2>Change a limit</h2>
       {state && !state.ok ? (
-        <div className="notice danger" role="alert" data-testid="problem" data-code={state.problem.code}>
+        <div className="notice danger break" role="alert" data-testid="problem" data-code={state.problem.code}>
           <strong>The limit was not changed.</strong> {state.problem.message}
           <div className="hint">
             <span className="mono">{state.problem.code}</span>
