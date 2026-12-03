@@ -83,10 +83,19 @@ export const PAGE_ROUTES = [
 export type PageRoute = (typeof PAGE_ROUTES)[number];
 
 /**
- * Pages that never send timing: they have no menu (lib/navigation showsMenu), because the person reading them is not
- * signed in (signing in, an invitation, a guest's shared page) or the device keeps a copy of them (offline).
+ * Pages that never send timing. Either they have no menu (lib/navigation showsMenu), because the person reading them
+ * is not signed in (signing in, an invitation, a guest's shared page), or they are offline pages (lib/offline
+ * isOfflinePage), which the layout shows in OfflineFrame, without the menu or the collector, as the device keeps a
+ * copy of them.
  */
-export const NOT_TIMED_PAGES = ['/signin', '/invitations/[secret]', '/s/[secret]', '/offline'] as const;
+export const NOT_TIMED_PAGES = [
+  '/signin',
+  '/invitations/[secret]',
+  '/s/[secret]',
+  '/offline',
+  '/offline/record/[id]',
+  '/offline/source/[id]',
+] as const;
 
 const compiled = PAGE_ROUTES.map(route => ({
   route,

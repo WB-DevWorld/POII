@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import type { PageTimingReport } from '@poii/contracts';
 import { routeOfPage } from '../scripts/page-weight';
 import { showsMenu } from '../src/lib/navigation';
+import { isOfflinePage } from '../src/lib/offline';
 import {
   DESKTOP_MEDIA_QUERY, Interactions, LayoutShifts, MAX_REPORT_BYTES, NOT_TIMED_PAGES, PAGE_ROUTES, PAGE_TIMING_ENDPOINT, REPORT_LIMITS,
   deviceClassNow, deviceClassOf, leavesByForm, leavesByLink, pageRouteOf, reportOf, sendReport, startPageTiming, type TimingHost,
@@ -29,9 +30,11 @@ test('every page of the app is either timed (PAGE_ROUTES) or named as not timed,
   const listed = [...PAGE_ROUTES, ...NOT_TIMED_PAGES];
   assert.deepEqual([...pages].sort(), [...listed].sort(), 'a new page goes into PAGE_ROUTES (or NOT_TIMED_PAGES) in lib/page-timing.ts');
   assert.equal(new Set(listed).size, listed.length, 'no page is listed twice');
-  // Timed pages are the pages with the menu: a signed-in person's. The others never send (the layout leaves the collector out).
-  for (const route of PAGE_ROUTES) assert.ok(showsMenu(addressOf(route)), `${route} shows the menu`);
-  for (const route of NOT_TIMED_PAGES) assert.ok(!showsMenu(addressOf(route)), `${route} has no menu`);
+  // Timed pages are the pages with the menu: a signed-in person's. The others never send: the layout leaves the
+  // collector out where there is no menu, and shows offline pages in OfflineFrame, before the menu and the collector.
+  const collects = (route: string) => !isOfflinePage(addressOf(route)) && showsMenu(addressOf(route));
+  for (const route of PAGE_ROUTES) assert.ok(collects(route), `${route} shows the menu`);
+  for (const route of NOT_TIMED_PAGES) assert.ok(!collects(route), `${route} has no menu or is an offline page`);
   // Every template is one the API accepts.
   for (const route of PAGE_ROUTES) assert.ok(PAGE_ROUTE_TEMPLATE.test(route), `${route} fits the contract`);
 });
