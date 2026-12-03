@@ -2,7 +2,7 @@
 
 What POII reports to the self-hosted GlitchTip, what it never sends, and how to switch it on, check it and switch it off. ADR-0015 §8 ("error tracking that never captures request bodies or source text"). GlitchTip runs on the separate monitoring server and accepts Sentry's ingest protocol; its setup lives with the monitoring server, outside this repository. This runbook covers only POII's side.
 
-**Status: built, not switched on.** No environment has `POII_ERROR_TRACKING_DSN` set, so nothing is sent anywhere. Tested on 2026-12-02 against a local GlitchTip 6.2.6, the version the monitoring server runs: a real 500 from the API and a report from the web reporter arrived with only the fields below, and none of what the failing request carried.
+**Status: on for staging since 2026-12-03; production not yet.** Staging has `POII_ERROR_TRACKING_DSN` and `POII_ERROR_TRACKING_ENVIRONMENT=staging` set, and the test report of section 2 arrived and was resolved that day. Production sends nothing until the same is done there. Tested on 2026-12-02 against a local GlitchTip 6.2.6, the version the monitoring server runs: a real 500 from the API and a report from the web reporter arrived with only the fields below, and none of what the failing request carried.
 
 What a report may contain is gated: the reporter files are in the information-policy class ([`docs/release-policy.md`](../release-policy.md)), so widening the fields needs the owner's approval.
 
@@ -105,6 +105,14 @@ The request that caused it carried the revision's text in its body; the database
 
 ## 1. Switch it on for staging (Dokploy)
 
+0. **GlitchTip's first user, right after GlitchTip is installed.** Self-signup closes after the first user, so create that user before anyone else can. In Dokploy, open the monitoring service's container `glitchtip`, **Terminal**, `sh`. Dokploy's terminal opens in `/`, while the GlitchTip image keeps `manage.py` in `/code`:
+
+   ```sh
+   cd /code
+   ./manage.py createsuperuser
+   ```
+
+   It asks for an email and a new password, twice. Then the GlitchTip address shows its sign-in page, and that email and password sign in. If `/code` is missing in a later image, `find / -maxdepth 3 -name manage.py 2>/dev/null` shows where it moved.
 1. In GlitchTip, open (or create) the project for POII and copy its DSN from the project's client key settings. One project per environment keeps their issues and alerts apart; the `environment` field tells them apart as well.
 2. In Dokploy open the POII project, the Compose service of staging, tab **Environment**. Add two lines and save:
 
@@ -134,6 +142,8 @@ These print a status or one word, never the DSN.
   ```
 
   It prints `done`. If the report could not be sent, an `error_tracking.send_failed` line with its reason comes first.
+
+  **Without the server's own terminal:** in Dokploy, open staging's Compose service, tab **Containers**, the row ending in `-api-1`, and its terminal (`sh`). Dokploy's terminal opens in `/`, not in the image's working directory, so run `cd /app/apps/api` first. Then run the same `node --input-type=module -e "…"` command, without `docker exec <api container>`. The web check below works the same way from the row ending in `-web-1`; it needs no `cd`.
 - **In GlitchTip**, the project shows a new issue `Error: Unhandled Error` with the release of the commit staging serves, environment `staging` and the tag `origin`. Open the event (its JSON view, where GlitchTip offers one) and check that it holds only the fields listed above. Then resolve the issue.
 - **From the web container**, check that it reaches the GlitchTip host (the web app reports only real server errors, so there is no test report to send from it):
 
