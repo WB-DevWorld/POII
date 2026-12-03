@@ -1,8 +1,11 @@
 // #13 AI: the gated provider execution behind the AI-execution port (ADR-0007).
-//   preview: disclosure → prompt → estimate → stored preview (no prompt text stored) → audit (hash and ids).
-//   execute: preview checks → disclosure again → rebuild the prompt and prove it equals the preview (sha256)
-//            → reserve under the monthly and the daily cap in force (refuse: nothing sent) → construct the provider
-//            client → send exactly the previewed text → reconcile from reported usage → audit → the reply's cost
+//   preview: disclosure → the task's tier (or the one a person chose) → that tier's registration (refused when it is
+//            unavailable; never another tier or model) → prompt → estimate at the current price table → stored
+//            preview (no prompt text stored; the task, the tier and the price version) → audit (hash and ids).
+//   execute: preview checks (the same provider, tier, model and price version) → disclosure again → rebuild the prompt
+//            and prove it equals the preview (sha256) → reserve under the monthly and the daily cap in force (refuse:
+//            nothing sent) → construct the provider client → send exactly the previewed text → settle from reported
+//            usage, each part of the input at its own price (ADR-0018 §4) → audit → the reply's cost
 //            (ADR-0015 §11: this call, the source's running total, and what is left today and this month).
 // Provider clients are created only inside execute, after disclosure and the cap have passed.
 import { and, eq, isNull } from 'drizzle-orm';
@@ -10,32 +13,44 @@ import { AppError, conflict, notFound } from '../common/errors.js';
 import { audit } from '../common/audit.js';
 import type { RequestContext } from '../common/request-context.js';
 import { newId, sha256Hex } from '../common/util.js';
-import type { Settings } from '../config.js';
+import { aiModelSettingName, type Settings } from '../config.js';
 import type { Db } from '../db/client.js';
 import { aiPreview } from '../db/schema/index.js';
 import type {
-  AiExecution, AiExecutionPort, AiPreview, AiPreviewRequest, AiProviderClient, AiProviderName, AiProviderStatus, AiReplyCost,
-  AiStatusInfo, AiUsageInfo, ProviderCallResult,
+  AiDefaultTierEstimate, AiExecution, AiExecutionPort, AiPreview, AiPreviewRequest, AiProviderClient, AiProviderName, AiProviderStatus,
+  AiReplyCost, AiStatusInfo, AiTask, AiTier, AiUsageInfo, ProviderCallResult,
 } from '../ports/ai-execution.js';
+import { aiTasks, TASK_DEFAULT_TIER } from '../ports/ai-execution.js';
 import { anchorCandidates } from './candidates.js';
 import {
   capsInForce, currentMonth, dayTotals, dayWindow, ledgerUsage, lockProvider, monthResetsAt, monthTotals, reserve, settle, subjectTotals,
   usagePeriod,
 } from './caps.js';
 import { discloseForAi, type DisclosedMaterial } from './disclosure.js';
-import { costMicroUsd, estimateInputTokens, microToUsd, type ModelPrice } from './pricing.js';
+import {
+  estimateInputTokens, microToUsd, PRICE_VERSION, reservationMicroUsd, settleMicroUsd, splitUsage, type ModelPrice,
+} from './pricing.js';
 import { buildPrompt } from './prompt.js';
 
 /**
- * A configured provider: what preview needs (model, price) and a factory used only by execute. Its caps are read for
- * the request's workspace on each call (caps.ts capsInForce: stored by the owner, or the settings).
+ * One provider's tier (ADR-0018 §2): what preview needs (model, price) and a factory used only by execute. Its caps are
+ * read for the request's workspace on each call (caps.ts capsInForce: stored by the owner, or the settings); the caps are
+ * per provider, whatever the tier.
  */
 export interface ProviderRegistration {
   provider: AiProviderName;
+  tier: AiTier;
   model: string;
   price: ModelPrice;
+  /** Whether the request may write to the provider's prompt cache: the reservation then prices the input at the write price. */
+  mayWriteCache: boolean;
   create: () => AiProviderClient;
 }
+
+/** Every available tier of every configured provider; a provider is listed only with at least one tier. */
+export type ProviderRegistrations = Map<AiProviderName, Map<AiTier, ProviderRegistration>>;
+
+const TIER_WORDS: Record<AiTier, string> = { small: 'small (Quick)', mid: 'mid (Standard)', top: 'top (Most capable)' };
 
 export class GatedAiExecution implements AiExecutionPort {
   readonly name = 'providers';
@@ -44,7 +59,7 @@ export class GatedAiExecution implements AiExecutionPort {
   constructor(
     private readonly db: Db,
     private readonly settings: Settings,
-    private readonly registrations: Map<AiProviderName, ProviderRegistration>,
+    private readonly registrations: ProviderRegistrations,
     private readonly providerStatus: AiProviderStatus[],
     private readonly now: () => Date = () => new Date(),
   ) {}
@@ -53,6 +68,8 @@ export class GatedAiExecution implements AiExecutionPort {
     return {
       enabled: true,
       defaultProvider: this.defaultProvider(),
+      priceVersion: PRICE_VERSION,
+      tasks: aiTasks.map(task => ({ task, tier: TASK_DEFAULT_TIER[task] })),
       providers: this.providerStatus,
       previewTtlSeconds: this.settings.ai.previewTtlSeconds,
       maxInputChars: this.settings.ai.maxInputChars,
@@ -85,6 +102,7 @@ export class GatedAiExecution implements AiExecutionPort {
    */
   private async replyCost(
     ctx: RequestContext, provider: AiProviderName, sourceId: string, callMicro: number, basis: AiReplyCost['basis'],
+    priceVersion: string, cacheReadTokens: number | null,
   ): Promise<AiReplyCost | null> {
     try {
       const total = await subjectTotals(this.db.orm, ctx.workspace.id, { kind: 'source', id: sourceId });
@@ -92,6 +110,8 @@ export class GatedAiExecution implements AiExecutionPort {
       return {
         callUsd: microToUsd(callMicro),
         basis,
+        priceVersion,
+        cacheReadTokens,
         total: { kind: 'source', id: sourceId, totalUsd: microToUsd(total.totalMicro), estimatedUsd: microToUsd(total.estimatedMicro), calls: total.calls },
         daily: left.daily,
         monthly: left.monthly,
@@ -107,15 +127,53 @@ export class GatedAiExecution implements AiExecutionPort {
     return [...this.registrations.keys()][0] ?? null;
   }
 
-  private registration(provider: AiProviderName | undefined): ProviderRegistration {
+  /** True from the model's retirement date on (pricing.ts `retiresOn`): it cannot be used any more. */
+  private retired(reg: ProviderRegistration): boolean {
+    return reg.price.retiresOn !== undefined && this.now().toISOString().slice(0, 10) >= reg.price.retiresOn;
+  }
+
+  /** A provider's tier that can be used now, or undefined. */
+  private tierOf(provider: AiProviderName, tier: AiTier): ProviderRegistration | undefined {
+    const reg = this.registrations.get(provider)?.get(tier);
+    return reg && !this.retired(reg) ? reg : undefined;
+  }
+
+  /**
+   * The registration for a provider and tier. An unconfigured provider is `provider_unavailable`; a tier whose model
+   * cannot be used is `tier_unavailable`. Never another tier or model in its place (ADR-0018 §2, §3).
+   */
+  private registration(provider: AiProviderName | undefined, tier: AiTier): ProviderRegistration {
     const name = provider ?? this.defaultProvider();
-    const reg = name ? this.registrations.get(name) : undefined;
-    if (!reg) {
+    const tiers = name ? this.registrations.get(name) : undefined;
+    if (!name || !tiers) {
       throw conflict('provider_unavailable', `AI provider ${name ?? '(none)'} is not configured`, {
         configured: [...this.registrations.keys()],
       });
     }
+    const reg = this.tierOf(name, tier);
+    if (!reg) {
+      const status = this.providerStatus.find(p => p.provider === name)?.tiers.find(t => t.tier === tier);
+      const model = status?.model ?? tiers.get(tier)?.model ?? '(none)';
+      const reason = tiers.get(tier) ? `model ${model} is past its retirement date` : status?.reason ?? `model ${model} has no price`;
+      throw conflict('tier_unavailable',
+        `The ${TIER_WORDS[tier]} tier of ${name} cannot be used: ${reason}. POII never moves a task to another tier or model by itself; `
+        + `choose another tier, or the owner sets ${aiModelSettingName(name, tier)} to a model in the price table.`,
+        { provider: name, tier, model, available: [...tiers.keys()].filter(t => this.tierOf(name, t)) });
+    }
     return reg;
+  }
+
+  /** The same request at the task's own tier, for "about twice the cost"; null when that tier cannot be used. */
+  private defaultTierEstimate(
+    provider: AiProviderName, tier: AiTier, defaultTier: AiTier, inputTokensEstimate: number, maxOutputTokens: number,
+  ): AiDefaultTierEstimate | null {
+    if (tier === defaultTier) return null;
+    const reg = this.tierOf(provider, defaultTier);
+    if (!reg) return null;
+    return {
+      tier: defaultTier, model: reg.model,
+      estimatedCostUsd: microToUsd(reservationMicroUsd(reg.price, inputTokensEstimate, maxOutputTokens, reg.mayWriteCache)),
+    };
   }
 
   async preview(ctx: RequestContext, request: AiPreviewRequest): Promise<AiPreview> {
@@ -131,12 +189,16 @@ export class GatedAiExecution implements AiExecutionPort {
       }
       throw error;
     }
-    const reg = this.registration(request.provider);
+    // ADR-0018 §1: the task decides the tier unless a person chose one; the tier's model is never swapped for another.
+    const task: AiTask = request.task ?? 'find_decisions';
+    const defaultTier = TASK_DEFAULT_TIER[task];
+    const tier = request.tier ?? defaultTier;
+    const reg = this.registration(request.provider, tier);
     const promptText = buildPrompt(material.documentText, material.records);
     const promptSha256 = sha256Hex(promptText);
     const inputTokensEstimate = estimateInputTokens(promptText);
     const maxOutputTokens = this.settings.ai.maxOutputTokens;
-    const estimateMicro = costMicroUsd(reg.price, inputTokensEstimate, maxOutputTokens);
+    const estimateMicro = reservationMicroUsd(reg.price, inputTokensEstimate, maxOutputTokens, reg.mayWriteCache);
     const previewId = newId();
     const expiresAt = new Date(this.now().getTime() + this.settings.ai.previewTtlSeconds * 1000);
     await this.db.orm.transaction(async tx => {
@@ -144,10 +206,11 @@ export class GatedAiExecution implements AiExecutionPort {
         id: previewId, workspaceId: ctx.workspace.id, createdByActorId: ctx.actor.id, provider: reg.provider, model: reg.model,
         sourceId: material.source.id, revisionId: material.revisionId, startChar: material.startChar, endChar: material.endChar,
         recordIds: material.recordIds, promptSha256, promptChars: promptText.length, inputTokensEstimate, maxOutputTokens,
-        estimatedCostMicroUsd: estimateMicro, expiresAt,
+        estimatedCostMicroUsd: estimateMicro, expiresAt, priceVersion: PRICE_VERSION, task, tier,
       });
       await audit(tx, ctx, 'ai.previewed', 'source', material.source.id, {
-        previewId, provider: reg.provider, model: reg.model, revisionId: material.revisionId, startChar: material.startChar,
+        previewId, provider: reg.provider, model: reg.model, task, tier, priceVersion: PRICE_VERSION,
+        revisionId: material.revisionId, startChar: material.startChar,
         endChar: material.endChar, recordIds: material.recordIds, promptSha256, promptChars: promptText.length,
         inputTokensEstimate, maxOutputTokens, estimatedCostUsd: microToUsd(estimateMicro),
         // Only ever AI-allowed material reaches this point; text is logged only when the owner opted in.
@@ -156,7 +219,9 @@ export class GatedAiExecution implements AiExecutionPort {
     });
     const cap = await this.remaining(ctx, reg.provider);
     return {
-      previewId, provider: reg.provider, model: reg.model, promptText, promptSha256, sourceId: material.source.id,
+      previewId, provider: reg.provider, model: reg.model, task, tier, defaultTier, priceVersion: PRICE_VERSION,
+      comparedToDefault: this.defaultTierEstimate(reg.provider, tier, defaultTier, inputTokensEstimate, maxOutputTokens),
+      promptText, promptSha256, sourceId: material.source.id,
       revisionId: material.revisionId, startChar: material.startChar, endChar: material.endChar, recordIds: material.recordIds,
       inputTokensEstimate, maxOutputTokens, estimatedCostUsd: microToUsd(estimateMicro), remainingCapUsd: cap.monthly.remainingUsd,
       monthlyCapUsd: cap.monthly.capUsd, dailyCapUsd: cap.daily.capUsd, remainingDailyCapUsd: cap.daily.remainingUsd, expiresAt,
@@ -165,8 +230,8 @@ export class GatedAiExecution implements AiExecutionPort {
 
   /**
    * Loads a preview for viewing or executing: it must exist, be unused and unexpired, match the current
-   * provider configuration, pass disclosure again (the source or a record may have been marked never-send
-   * since), and rebuild to exactly the previewed bytes (sha256).
+   * provider configuration (the same tier, model and price table), pass disclosure again (the source or a record may
+   * have been marked never-send since), and rebuild to exactly the previewed bytes (sha256).
    */
   private async loadPreview(ctx: RequestContext, previewId: string, purpose: 'view' | 'execute') {
     const preview = (await this.db.orm.select().from(aiPreview)
@@ -175,9 +240,16 @@ export class GatedAiExecution implements AiExecutionPort {
     if (preview.executedAt) throw conflict('preview_used', 'This preview was already executed; create a new preview');
     if (preview.expiresAt.getTime() <= this.now().getTime()) throw conflict('preview_expired', 'This preview has expired; create a new preview');
     const provider = preview.provider as AiProviderName;
-    const reg = this.registrations.get(provider);
+    const tier = preview.tier as AiTier | null;
+    const reg = tier ? this.tierOf(provider, tier) : undefined;
     if (!reg || reg.model !== preview.model) {
-      throw conflict('preview_stale', 'The provider or model configuration changed since the preview; create a new preview');
+      throw conflict('preview_stale', 'The provider, tier or model configuration changed since the preview; create a new preview');
+    }
+    // ADR-0018 §4: a preview priced with another price table is refused, as a changed model is.
+    if (preview.priceVersion !== PRICE_VERSION) {
+      throw conflict('preview_stale',
+        `The AI prices changed since the preview (it was priced as of ${preview.priceVersion ?? 'an earlier price table'}, the prices are now as of ${PRICE_VERSION}); create a new preview`,
+        { priceVersion: preview.priceVersion, currentPriceVersion: PRICE_VERSION });
     }
     let material: DisclosedMaterial;
     try {
@@ -197,15 +269,18 @@ export class GatedAiExecution implements AiExecutionPort {
     if (sha256Hex(promptText) !== preview.promptSha256) {
       throw conflict('preview_stale', 'The previewed material changed since the preview (a context record was edited); create a new preview');
     }
-    return { preview, provider, reg, material, promptText };
+    return { preview, provider, reg, task: (preview.task ?? 'find_decisions') as AiTask, material, promptText };
   }
 
   /** The stored preview again, with its exact text rebuilt and verified. Sends nothing. */
   async getPreview(ctx: RequestContext, previewId: string): Promise<AiPreview> {
-    const { preview, provider, promptText } = await this.loadPreview(ctx, previewId, 'view');
+    const { preview, provider, reg, task, promptText } = await this.loadPreview(ctx, previewId, 'view');
     const cap = await this.remaining(ctx, provider);
+    const defaultTier = TASK_DEFAULT_TIER[task];
     return {
-      previewId, provider, model: preview.model, promptText, promptSha256: preview.promptSha256, sourceId: preview.sourceId,
+      previewId, provider, model: preview.model, task, tier: reg.tier, defaultTier, priceVersion: PRICE_VERSION,
+      comparedToDefault: this.defaultTierEstimate(provider, reg.tier, defaultTier, preview.inputTokensEstimate, preview.maxOutputTokens),
+      promptText, promptSha256: preview.promptSha256, sourceId: preview.sourceId,
       revisionId: preview.revisionId, startChar: preview.startChar, endChar: preview.endChar, recordIds: preview.recordIds,
       inputTokensEstimate: preview.inputTokensEstimate, maxOutputTokens: preview.maxOutputTokens,
       estimatedCostUsd: microToUsd(preview.estimatedCostMicroUsd), remainingCapUsd: cap.monthly.remainingUsd, monthlyCapUsd: cap.monthly.capUsd,
@@ -214,7 +289,7 @@ export class GatedAiExecution implements AiExecutionPort {
   }
 
   async execute(ctx: RequestContext, previewId: string): Promise<AiExecution> {
-    const { preview, provider, reg, material, promptText } = await this.loadPreview(ctx, previewId, 'execute');
+    const { preview, provider, reg, task, material, promptText } = await this.loadPreview(ctx, previewId, 'execute');
 
     const usageId = newId();
     const now = this.now();
@@ -228,7 +303,7 @@ export class GatedAiExecution implements AiExecutionPort {
       const caps = (await capsInForce(tx, this.settings, ctx.workspace.id))[provider];
       await reserve(tx, {
         id: usageId, workspaceId: ctx.workspace.id, actorId: ctx.actor.id, provider, model: reg.model, now, previewId,
-        promptSha256: preview.promptSha256, estimateMicro: preview.estimatedCostMicroUsd, caps,
+        promptSha256: preview.promptSha256, estimateMicro: preview.estimatedCostMicroUsd, caps, priceVersion: PRICE_VERSION, task, tier: reg.tier,
       });
     }, { isolationLevel: 'read committed' }).catch(async error => {
       if (error instanceof AppError && error.code === 'cap_reached') {
@@ -247,30 +322,38 @@ export class GatedAiExecution implements AiExecutionPort {
 
     const anchored = anchorCandidates(material.documentText, material.startChar, result.candidates);
     const errors = [...result.errors, ...anchored.errors];
-    // Reconcile: reported usage when there is some; nothing when the provider rejected the request with its error
-    // envelope; otherwise (transport failure, timeout, no envelope) the reservation stays spent.
+    // Settle: reported usage when there is some, each part of the input at its own price (ADR-0018 §4); nothing when the
+    // provider rejected the request with its error envelope; otherwise (transport failure, timeout, no envelope) the
+    // reservation stays spent.
+    const split = result.usage ? splitUsage(result.usage) : null;
     const actualMicro = result.usage
-      ? costMicroUsd(reg.price, result.usage.inputTokens, result.usage.outputTokens)
+      ? settleMicroUsd(reg.price, result.usage)
       : result.notBilled ? 0 : preview.estimatedCostMicroUsd;
+    const tokens = {
+      inputTokens: result.usage?.inputTokens ?? null,
+      outputTokens: result.usage?.outputTokens ?? null,
+      cacheReadTokens: split?.cacheReadTokens ?? null,
+      cacheWriteTokens: split?.cacheWriteTokens ?? null,
+    };
     await this.db.orm.transaction(async tx => {
-      await settle(tx, usageId, {
-        actualMicro, inputTokens: result.usage?.inputTokens ?? null, outputTokens: result.usage?.outputTokens ?? null, outcome: result.outcome,
-      });
+      await settle(tx, usageId, { actualMicro, ...tokens, outcome: result.outcome });
       await audit(tx, ctx, 'ai.executed', 'source', preview.sourceId, {
-        previewId, provider, model: reg.model, revisionId: preview.revisionId, startChar: preview.startChar, endChar: preview.endChar,
+        previewId, provider, model: reg.model, task, tier: reg.tier, priceVersion: PRICE_VERSION, revisionId: preview.revisionId,
+        startChar: preview.startChar, endChar: preview.endChar,
         recordIds: preview.recordIds, promptSha256: preview.promptSha256, outcome: result.outcome, httpStatus: result.httpStatus,
-        candidateCount: anchored.candidates.length, errors, inputTokens: result.usage?.inputTokens ?? null,
-        outputTokens: result.usage?.outputTokens ?? null, costUsd: microToUsd(actualMicro), usageReported: result.usage !== null,
+        candidateCount: anchored.candidates.length, errors, ...tokens,
+        // False when the provider did not say what it wrote to its cache: everything not read was settled as written.
+        cacheWritesReported: result.usage ? result.usage.cacheWriteTokens !== null : null,
+        costUsd: microToUsd(actualMicro), usageReported: result.usage !== null,
       });
     });
     const cost = await this.replyCost(ctx, provider, preview.sourceId, actualMicro,
-      result.usage ? 'reported' : result.notBilled ? 'not_billed' : 'estimate');
+      result.usage ? 'reported' : result.notBilled ? 'not_billed' : 'estimate', PRICE_VERSION, tokens.cacheReadTokens);
     return {
-      previewId, provider, model: reg.model, sourceId: preview.sourceId, revisionId: preview.revisionId, promptSha256: preview.promptSha256,
-      outcome: result.outcome, candidates: anchored.candidates, errors,
+      previewId, provider, model: reg.model, task, tier: reg.tier, sourceId: preview.sourceId, revisionId: preview.revisionId,
+      promptSha256: preview.promptSha256, outcome: result.outcome, candidates: anchored.candidates, errors,
       usage: {
-        inputTokens: result.usage?.inputTokens ?? null, outputTokens: result.usage?.outputTokens ?? null,
-        reservedUsd: microToUsd(preview.estimatedCostMicroUsd), costUsd: microToUsd(actualMicro), reconciled: result.usage !== null,
+        ...tokens, reservedUsd: microToUsd(preview.estimatedCostMicroUsd), costUsd: microToUsd(actualMicro), reconciled: result.usage !== null,
       },
       cost,
     };

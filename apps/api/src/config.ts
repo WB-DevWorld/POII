@@ -1,3 +1,4 @@
+import { TIER_DEFAULTS } from './ai/pricing.js';
 import { errorTrackingSettings, type ErrorTrackingSettings } from './error-tracking/event.js';
 import { refuseAgePrivateKeys } from './modules/backup/age-stage.js';
 
@@ -86,11 +87,15 @@ export function config(env: NodeJS.ProcessEnv = process.env): Settings {
 // set; otherwise the `off` adapter answers every AI endpoint with 503 ai_disabled. Caps are USD per
 // provider per calendar month and per calendar day (UTC), enforced inside POII. These settings are the starting
 // values: a cap the owner stored (PUT /v1/ai/caps, ADR-0015 §11) wins over them.
+// ADR-0018 §2: one model per provider and tier. The task decides the tier (finding decisions: mid); these settings decide
+// each tier's model. POII_AI_<PROVIDER>_MODEL keeps its name and meaning for finding decisions: it is the mid tier.
 export type AiProviderSetting = 'anthropic' | 'openai';
+export type AiTierSetting = 'small' | 'mid' | 'top';
 
 export interface AiProviderSettings {
   apiKey: string | null;
-  model: string;
+  /** The model of each tier (ADR-0018 §2). A tier whose model has no price is unavailable; nothing moves to another. */
+  models: Record<AiTierSetting, string>;
   monthlyCapUsd: number;
   /** ADR-0015 §11: the starting daily cap (USD 2 per provider, default, owner to confirm). */
   dailyCapUsd: number;
@@ -108,7 +113,13 @@ export interface AiSettings {
   timeoutMs: number;
 }
 
-export const AI_DEFAULT_MODELS: Record<AiProviderSetting, string> = { anthropic: 'claude-opus-5-5', openai: 'gpt-6.1-sol' };
+/** ADR-0018 §2: each provider's model per tier unless a setting names another (default, owner to confirm). */
+export const AI_DEFAULT_MODELS: Record<AiProviderSetting, Record<AiTierSetting, string>> = TIER_DEFAULTS;
+
+/** The settings naming each tier's model: `POII_AI_ANTHROPIC_MODEL_SMALL`, `POII_AI_ANTHROPIC_MODEL` (mid), `POII_AI_ANTHROPIC_MODEL_TOP`. */
+export function aiModelSettingName(provider: AiProviderSetting, tier: AiTierSetting): string {
+  return `POII_AI_${provider.toUpperCase()}_MODEL${tier === 'mid' ? '' : `_${tier.toUpperCase()}`}`;
+}
 /** ADR-0015 §11: the starting daily cap per provider, in USD (default, owner to confirm). */
 export const AI_DEFAULT_DAILY_CAP_USD = 2;
 
@@ -141,17 +152,21 @@ export function aiConfig(env: NodeJS.ProcessEnv = process.env): AiSettings {
     throw new Error(`Unsupported POII_AI_PROVIDER_DEFAULT: ${defaultProvider}`);
   }
   const key = (name: string) => env[name]?.trim() || null;
+  const models = (provider: AiProviderSetting): Record<AiTierSetting, string> => {
+    const model = (tier: AiTierSetting) => env[aiModelSettingName(provider, tier)]?.trim() || AI_DEFAULT_MODELS[provider][tier];
+    return { small: model('small'), mid: model('mid'), top: model('top') };
+  };
   return {
     defaultProvider,
     anthropic: {
       apiKey: key('ANTHROPIC_API_KEY'),
-      model: env.POII_AI_ANTHROPIC_MODEL?.trim() || AI_DEFAULT_MODELS.anthropic,
+      models: models('anthropic'),
       monthlyCapUsd: numberEnv(env, 'POII_AI_MONTHLY_CAP_USD_ANTHROPIC', 20, 0, 100_000, false),
       dailyCapUsd: numberEnv(env, 'POII_AI_DAILY_CAP_USD_ANTHROPIC', AI_DEFAULT_DAILY_CAP_USD, 0, 100_000, false),
     },
     openai: {
       apiKey: key('OPENAI_API_KEY'),
-      model: env.POII_AI_OPENAI_MODEL?.trim() || AI_DEFAULT_MODELS.openai,
+      models: models('openai'),
       monthlyCapUsd: numberEnv(env, 'POII_AI_MONTHLY_CAP_USD_OPENAI', 30, 0, 100_000, false),
       dailyCapUsd: numberEnv(env, 'POII_AI_DAILY_CAP_USD_OPENAI', AI_DEFAULT_DAILY_CAP_USD, 0, 100_000, false),
     },

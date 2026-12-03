@@ -8,6 +8,8 @@
 // label and keeps the code in `data-code` (and in the tooltip), so a test, a script or a curious reader can
 // still see exactly which code a word stands for. Change a label here and in docs/glossary.md together.
 import type {
+  AiTask,
+  AiTier,
   AssignmentMadeBy,
   AssignmentState,
   AssignmentView,
@@ -376,6 +378,24 @@ export const ruleActionTerms: Vocabulary<keyof RuleAction> = {
   labelId: { label: 'Add a label', meaning: 'Puts this label on the source, marked by rule.' },
 };
 
+/**
+ * ADR-0018 §1: the tiers of AI model (`tier` in `POST /v1/ai/preview` and `GET /v1/ai/status`). Each provider has one
+ * model per tier; the task picks the tier, and a person may choose another for one preview.
+ */
+export const aiTierTerms: Vocabulary<AiTier> = {
+  small: { label: 'Quick', meaning: 'The provider’s cheapest and fastest model, for organising and classifying.' },
+  mid: { label: 'Standard', meaning: 'The everyday model. Finding decisions uses it unless a person chooses another.' },
+  top: {
+    label: 'Most capable',
+    meaning: 'The provider’s strongest and most expensive model. Used only when a person chooses it, never by POII on its own.',
+  },
+};
+
+/** ADR-0018: the AI tasks (`task` in `POST /v1/ai/preview`). */
+export const aiTaskTerms: Vocabulary<AiTask> = {
+  find_decisions: { label: 'Finding decisions', meaning: 'Drafts candidate facts, requirements, decisions and questions from a part of one source.' },
+};
+
 /** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */
 export function labelOf(terms: Record<string, Term>, code: string | null | undefined): string {
   if (!code) return '';
@@ -427,4 +447,6 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'What a label is on', field: 'target (assignments)', terms: assignmentTargetTerms },
   { heading: 'Rules: when', field: 'condition (rules)', terms: ruleConditionTerms },
   { heading: 'Rules: then', field: 'action (rules)', terms: ruleActionTerms },
+  { heading: 'AI models', field: 'tier (AI)', terms: aiTierTerms },
+  { heading: 'AI tasks', field: 'task (AI)', terms: aiTaskTerms },
 ];

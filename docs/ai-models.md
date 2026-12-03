@@ -1,6 +1,8 @@
 # AI models and prices
 
-The prices POII uses to estimate, cap and show AI costs (ADR-0018). The code's copy is `PRICES` in `apps/api/src/ai/pricing.ts`; this page and that table change together. USD per million tokens, standard processing, global (no data residency).
+The prices POII uses to estimate, cap and show AI costs (ADR-0018). The code's copy is `PRICES` in `apps/api/src/ai/pricing.ts`; this page and that table change together, and `apps/api/test/ai-models-doc.test.ts` fails when they disagree (every rate of every row marked "yes" below, the tiers and the date the prices were read). USD per million tokens, standard processing, global (no data residency).
+
+The date in "Sources, read" is the price table's version (`PRICE_VERSION`): every preview and every ledger row records it, a preview priced with an older version cannot be sent, and the screens say "prices as of" that date. "Last checked" moves on its own when a check finds nothing new.
 
 **Last checked: 2026-12-03.**
 
@@ -24,11 +26,13 @@ The API section of <https://claude.com/pricing> could not be read; the Anthropic
 | mid | finding decisions, Ask POII | `claude-sonnet-5-5` | `gpt-6.2-sol` |
 | top | only when a person chooses it | `claude-opus-5-5` | `gpt-6.2-astra` |
 
+Each tier's model is a setting: `POII_AI_ANTHROPIC_MODEL_SMALL`, `POII_AI_ANTHROPIC_MODEL` (mid, the model of finding decisions, as before) and `POII_AI_ANTHROPIC_MODEL_TOP`, and the same three for OpenAI. A tier whose model is not in the table below is unavailable; POII never moves a task to another tier or model by itself.
+
 ## Anthropic
 
 | Model | Input | Output | Cache write 5 min | Cache write 1 h | Cache read | Batch in / out | In `pricing.ts` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `claude-fable-5-2` | 8 | 40 | 10 | 16 | 0.20 | 4 / 20 | no |
+| `claude-fable-5-2` | 8 | 40 | 10 | 16 | 0.20 | 4 / 20 | yes |
 | `claude-opus-5-5` | 4 | 20 | 5 | 8 | 0.20 | 2 / 10 | yes |
 | `claude-sonnet-5-5` | 2 | 10 | 2.50 | 4 | 0.10 | 1 / 5 | yes |
 | `claude-haiku-5-5`, prompt up to 100,000 tokens | 0.10 | 0.50 | 0.125 | 0.20 | 0.01 | 0.05 / 0.25 | yes |
@@ -51,20 +55,20 @@ Prompts up to 272,000 input tokens. Above that, the whole request costs 2× inpu
 
 | Model | Input | Output | Cached input | Cache write 30 min | Cache write 12 h | Batch in / out | Long in / out | In `pricing.ts` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `gpt-6.2-astra` | 8 | 40 | 0.40 | 10 | 20 | 4 / 20 | 16 / 60 | no |
-| `gpt-6.2-sol` | 2 | 10 | 0.10 | 2.50 | 5 | 1 / 5 | 4 / 15 | no |
+| `gpt-6.2-astra` | 8 | 40 | 0.40 | 10 | 20 | 4 / 20 | 16 / 60 | yes |
+| `gpt-6.2-sol` | 2 | 10 | 0.10 | 2.50 | 5 | 1 / 5 | 4 / 15 | yes |
 | `gpt-6.1-sol` | 2 | 10 | 0.10 | 2.50 | 5 | 1 / 5 | 4 / 15 | yes |
-| `gpt-6.1-terra` | 1 | 5 | 0.05 | 1.25 | 2.50 | 0.50 / 2.50 | 2 / 7.50 | no |
+| `gpt-6.1-terra` | 1 | 5 | 0.05 | 1.25 | 2.50 | 0.50 / 2.50 | 2 / 7.50 | yes |
 | `gpt-6-astra` | 10 | 50 | 1 | 12.50 | 25 | 5 / 25 | 20 / 75 | yes |
 | `gpt-6-sol` | 2 | 10 | 0.20 | 2.50 | 5 | 1 / 5 | 4 / 15 | yes |
 | `gpt-6-luna` | 0.10 | 0.50 | 0.01 | 0.125 | 0.25 | 0.05 / 0.25 | 0.20 / 0.75 | yes |
-| `gpt-5.6-sol` | 5 | 30 | 0.50 | 6.25 | 12.50 | 2.50 / 15 | 10 / 45 | yes, at 4 / 20 (wrong) |
+| `gpt-5.6-sol` | 5 | 30 | 0.50 | 6.25 | 12.50 | 2.50 / 15 | 10 / 45 | yes |
 | `gpt-5.6-terra` | 2 | 12 | 0.20 | 2.50 | 5 | 1 / 6 | 4 / 18 | yes |
 | `gpt-5.6-luna` | 0.20 | 1.20 | 0.02 | 0.25 | 0.50 | 0.10 / 0.60 | 0.40 / 1.80 | yes |
 
 - Caching is on by default for GPT-5.6 and later. A cache-write token is billed at the write price instead of the input price, not on top of it. Reads cost 0.05× input on GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Sol and GPT-6.1 Terra, 0.1× on the others. Nothing shorter than 1,024 tokens is cached.
 - Usage reports the whole input in `input_tokens`; `input_tokens_details.cached_tokens` and `input_tokens_details.cache_write_tokens` are parts of it (as the guide's cost example computes it).
-- A request with `prompt_cache_options.mode` `explicit` and no breakpoint neither reads nor writes the cache.
+- A request with `prompt_cache_options.mode` `explicit` and no breakpoint neither reads nor writes the cache. POII's one-shot requests (finding decisions) send exactly that; the first real OpenAI call checks that its `cache_write_tokens` is 0.
 - Not used: regional processing (+10%), fast, flex, ultrafast, background discounts, batch.
 - The GPT-6.x models above have a 1.05M-token context window and 128K output tokens.
 
@@ -73,14 +77,11 @@ Prompts up to 272,000 input tokens. Above that, the whole request costs 2× inpu
 1. Read the source pages above, signed out.
 2. Compare every row and rule here.
 3. Nothing changed: update "Last checked" only (a routine PR).
-4. Something changed: one gated PR (AI spend) changes this page and `apps/api/src/ai/pricing.ts` together, with the new date.
+4. Something changed: one gated PR (AI spend) changes this page and `apps/api/src/ai/pricing.ts` together, with the new date in "Sources, read" and in `PRICE_VERSION`. Previews made before it cannot be sent once it is deployed; ledger rows keep the cost they were settled at.
 5. A page that cannot be read is named in the PR, and its prices stay as they were. Never guess a price.
 
-## Differences from the code today
+## What the code leaves out
 
-Until the price-table PR of ADR-0018 §4 lands:
-
-- `pricing.ts` has no cache prices, no tiers and no version.
-- `claude-fable-5-2`, `gpt-6.2-astra`, `gpt-6.2-sol` and `gpt-6.1-terra` are missing, so they cannot be used.
-- `gpt-5.6-sol` is priced at 4 / 20 in code; OpenAI's page says 5 / 30.
-- The OpenAI client settles every input token at the input price; cache writes, billed at 1.25×, are not counted.
+- The 1-hour (Anthropic) and 12-hour (OpenAI) cache writes, and batch: POII never asks for them, so `pricing.ts` has no price for them (ADR-0018 §4).
+- Retirement: `pricing.ts` can hold a retirement date per model, from which the model cannot be used. None is set: Anthropic's dates above are "not before" commitments, not retirements, and OpenAI lists none of these models as deprecated.
+- A model that is not in `pricing.ts` cannot be used, in any tier.

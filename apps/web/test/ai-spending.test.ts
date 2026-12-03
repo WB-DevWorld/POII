@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AiCapView, AiReplyCost } from '@poii/contracts';
 import {
-  capChangeProblem, capSourceWords, capWarning, changedWords, costBasisWords, formatUsd, parseCapForm, replyCostLines, retryAfterOf,
-  totalWords,
+  AI_TIERS, capChangeProblem, capSourceWords, capWarning, changedWords, comparedWords, costBasisWords, formatRate, formatUsd, parseCapForm,
+  pricesAsOf, replyCostLines, retryAfterOf, tierLabel, totalWords,
 } from '../src/lib/ai-spending';
 
 /** AI_CAP_MAX_USD of the contracts (the web's unit tests import only types from there). */
@@ -21,6 +21,8 @@ const form = (entries: Record<string, string>) => {
 const cost: AiReplyCost = {
   callUsd: 0.015576,
   basis: 'reported',
+  priceVersion: '2026-12-03',
+  cacheReadTokens: 0,
   total: { kind: 'source', id: '01900000-0000-7000-8000-000000000001', totalUsd: 0.028780, estimatedUsd: 0, calls: 2 },
   daily: { capUsd: 2, spentUsd: 0.015576, reservedUsd: 0, remainingUsd: 1.984424, calls: 1, resetsAt: '2026-12-11T00:00:00.000Z' },
   monthly: { capUsd: 20, spentUsd: 0.5, reservedUsd: 0, remainingUsd: 19.5, calls: 9, resetsAt: '2027-01-01T00:00:00.000Z' },
@@ -38,10 +40,42 @@ test('the cost under a reply: this call and how it was found, the source so far,
   const lines = replyCostLines(cost, 'anthropic', { inputTokens: 1834, outputTokens: 412 });
   assert.deepEqual(lines.map(l => l.id), ['call', 'total', 'day', 'month']);
   assert.deepEqual(lines.map(l => l.label), ['This reply', 'AI on this source so far', 'Left today with Anthropic', 'Left this month with Anthropic']);
-  assert.equal(lines[0]!.value, '$0.0156, from the usage Anthropic reported (1,834 tokens in, 412 out), at the list price');
+  assert.equal(lines[0]!.value, '$0.0156, from the usage Anthropic reported (1,834 tokens in, 412 out), at the list prices as of 3 Dec 2026');
   assert.equal(lines[1]!.value, '$0.0288 over 2 AI calls');
   assert.equal(lines[2]!.value, '$1.98 of $2.00; starts again 2026-12-11 00:00 UTC');
   assert.equal(lines[3]!.value, '$19.50 of $20.00; starts again 2027-01-01 00:00 UTC');
+});
+
+test('ADR-0018 §4: a reply names the tokens read from the cache, and every cost says which prices it used', () => {
+  const cached = replyCostLines({ ...cost, cacheReadTokens: 1024 }, 'anthropic', { inputTokens: 1834, outputTokens: 412, cacheReadTokens: 7 });
+  assert.equal(
+    cached[0]!.value,
+    '$0.0156, from the usage Anthropic reported (1,834 tokens in, 1,024 of them read from the cache, 412 out), at the list prices as of 3 Dec 2026',
+    "the cost's own cache reads are named, not the usage's",
+  );
+  assert.equal(
+    replyCostLines({ ...cost, basis: 'estimate', cacheReadTokens: null }, 'openai', { inputTokens: null, outputTokens: null })[0]!.value,
+    '$0.0156, an estimate: OpenAI reported no usage, so the most this call could cost is counted, at the list prices as of 3 Dec 2026',
+  );
+  assert.equal(pricesAsOf('2026-12-03'), 'prices as of 3 Dec 2026');
+  assert.equal(formatRate(2.5), '$2.50');
+  assert.equal(formatRate(0.125), '$0.125');
+  assert.equal(formatRate(0.01), '$0.01');
+  assert.equal(formatRate(40), '$40.00');
+});
+
+test("ADR-0018 §1 and §3: the tiers by their labels, and a preview priced against the task's own tier", () => {
+  assert.deepEqual(AI_TIERS, ['small', 'mid', 'top']);
+  assert.deepEqual(AI_TIERS.map(tierLabel), ['Quick', 'Standard', 'Most capable']);
+  assert.equal(tierLabel('huge'), 'huge', 'an unknown tier is shown as it is');
+  const standard = { tier: 'mid' as const, model: 'claude-sonnet-5-5', estimatedCostUsd: 0.0123 };
+  assert.equal(comparedWords(0.0246, standard), 'about twice the cost of Standard (claude-sonnet-5-5, $0.0123)');
+  assert.equal(comparedWords(0.0492, standard), 'about 4 times the cost of Standard (claude-sonnet-5-5, $0.0123)');
+  assert.equal(comparedWords(0.03075, standard), 'about 2.5 times the cost of Standard (claude-sonnet-5-5, $0.0123)');
+  assert.equal(comparedWords(0.000615, standard), 'about 5% of the cost of Standard (claude-sonnet-5-5, $0.0123)');
+  assert.equal(comparedWords(0.0124, standard), 'about the same as Standard (claude-sonnet-5-5, $0.0123)');
+  assert.equal(comparedWords(0.0123, null), null, 'nothing to compare with');
+  assert.equal(comparedWords(0.01, { ...standard, estimatedCostUsd: 0 }), 'Standard would cost $0.00 (claude-sonnet-5-5)');
 });
 
 test('estimates are said to be estimates; a refused call says nothing was counted; at the limit nothing is left', () => {

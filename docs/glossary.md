@@ -448,3 +448,21 @@ API field: `action` (`GET /v1/rules`)
 | File it in a project | `projectId` | Files the source in this project, marked as filed by rule. |
 | File it in a folder | `folderId` | Files the source in this folder and its project, marked as filed by rule. |
 | Add a label | `labelId` | Puts this label on the source, marked by rule. |
+
+### AI models
+
+API field: `tier` (`POST /v1/ai/preview`, `GET /v1/ai/status`; ADR-0018). Each provider has one model per tier; `docs/ai-models.md` lists them with their prices.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Quick | `small` | The provider’s cheapest and fastest model, for organising and classifying. |
+| Standard | `mid` | The everyday model. Finding decisions uses it unless a person chooses another. |
+| Most capable | `top` | The provider’s strongest and most expensive model. Used only when a person chooses it, never by POII on its own. |
+
+### AI tasks
+
+API field: `task` (`POST /v1/ai/preview`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Finding decisions | `find_decisions` | Drafts candidate facts, requirements, decisions and questions from a part of one source. |

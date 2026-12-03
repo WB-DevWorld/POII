@@ -140,7 +140,10 @@ describe('AI enabled but the providers are down (integration, MOCKED unreachable
     const { pv, ex, actualMicro, httpStatus, costUsd } = await failedExecute('anthropic', 'refused');
     assert.equal(ex.outcome, 'network_error');
     assert.deepEqual(ex.errors, ['Anthropic could not be reached; it is unknown whether the request was processed.']);
-    assert.deepEqual(ex.usage, { inputTokens: null, outputTokens: null, reservedUsd: pv.estimatedCostUsd, costUsd: pv.estimatedCostUsd, reconciled: false });
+    assert.deepEqual(ex.usage, {
+      inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, reservedUsd: pv.estimatedCostUsd, costUsd: pv.estimatedCostUsd,
+      reconciled: false,
+    });
     assert.equal(actualMicro, micro(pv.estimatedCostUsd), 'a transport failure keeps the whole reservation (the cap errs on the safe side)');
     assert.equal(httpStatus, null);
     assert.equal(costUsd, pv.estimatedCostUsd);

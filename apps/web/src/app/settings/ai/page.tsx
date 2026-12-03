@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
-import type { ActorView, AiCapPeriod, AiCapsResponse, AiCapView, AiProvider, AiUsagePeriod, AiUsageResponse } from '@poii/contracts';
+import type {
+  ActorView, AiCapPeriod, AiCapsResponse, AiCapView, AiProvider, AiStatusResponse, AiUsagePeriod, AiUsageResponse,
+} from '@poii/contracts';
+import { AiModelsTable } from '@/components/AiModelsTable';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { capSourceWords, formatUsd, NEEDS_SIGNIN, PROVIDER_LABEL } from '@/lib/ai-spending';
 import { apiTry } from '@/lib/api';
@@ -9,7 +12,8 @@ import { CapChangeForm } from './CapChangeForm';
 
 // AI spending (ADR-0015 §11): each provider's daily and monthly limit, what was spent against it, and when each starts
 // again, for everyone who can read; the change form only for the owner (`manage_caps`) under password sign-in. Answers
-// with AI off too: the limits and the ledger are read whether or not AI is switched on.
+// with AI off too: the limits and the ledger are read whether or not AI is switched on. With AI on, the models of each
+// tier and their prices, with the date they were read (ADR-0018 §4: "prices as of").
 
 export const metadata: Metadata = { title: 'AI spending' };
 export const dynamic = 'force-dynamic';
@@ -17,10 +21,12 @@ export const dynamic = 'force-dynamic';
 const PERIODS: AiCapPeriod[] = ['daily', 'monthly'];
 
 export default async function AiSpendingPage() {
-  const [caps, usage, me] = await Promise.all([
+  const [caps, usage, me, status] = await Promise.all([
     apiTry<AiCapsResponse>('/v1/ai/caps'),
     apiTry<AiUsageResponse>('/v1/ai/usage'),
     currentMe(),
+    // Answers only with AI on (503 ai_disabled otherwise): then the section below is left out, without a notice.
+    apiTry<AiStatusResponse>('/v1/ai/status'),
   ]);
   // Who set a stored limit: only asked for when there is one.
   const actors = caps.ok && caps.data.caps.some(c => c.source === 'stored') ? await apiTry<ActorView[]>('/v1/actors') : null;
@@ -88,10 +94,21 @@ export default async function AiSpendingPage() {
           })
         : null}
       <p className="hint">
-        Days and months are in UTC. Spent is worked out from the usage each provider reports, at the list price; when a
-        provider reports none, the most the call could cost stays counted. In progress is what calls still waiting for an
-        answer may cost at most.
+        Days and months are in UTC. Spent is worked out from the usage each provider reports, each part at its own list
+        price (input, input read from the provider&apos;s cache, output); when a provider reports none, the most the call
+        could cost stays counted. In progress is what calls still waiting for an answer may cost at most.
       </p>
+
+      {status.ok ? (
+        <section data-testid="ai-models-section">
+          <h2 id="ai-models-heading">Models and prices</h2>
+          <p>
+            Each provider has three models: Quick, Standard and Most capable. Each task uses its own, and a person may choose
+            another in the preview. The owner sets the models on the server; a model without a price here cannot be used.
+          </p>
+          <AiModelsTable status={status.data} providers={status.data.providers} id="ai-models-heading" />
+        </section>
+      ) : null}
 
       {caps.ok && caps.data.canChange ? (
         <CapChangeForm maxCapUsd={caps.data.maxCapUsd} />
