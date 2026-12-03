@@ -1,6 +1,6 @@
 {
-  "version": 6,
-  "description": "Path-based risk classification for POII pull requests. A PR touching any gated path is gated. Labels can raise a PR to gated, never lower it. Unclassifiable changes are gated. Changing this file is itself gated. Version 2 (2026-10-10) widens every class to where the code actually lives; sensitive-areas.json and check-coverage.mjs fail CI when a sensitive file is not matched here. Version 3 (2026-10-10): `approvers` names the owner login; the classify check fails on every gated PR until each approver has an approving review on the PR head commit (owner-approval.mjs); AGENTS.md and SOURCE-OF-TRUTH.md join the release class. Version 4 (2026-10-10): scripts/** (the bot token script and the Claude Code hook) joins the release class; it was described as gated since version 2 but no glob matched it. apps/mcp/** (the MCP server that holds an owner token) joins the identity class. Version 5 (2026-12-02): error tracking (ADR-0015 §8) joins the information-policy class, because its allowlist decides what leaves the server: apps/api/src/error-tracking/**, apps/web/src/lib/error-tracking* and apps/web/src/instrumentation*. Version 6 (2026-12-02): people, roles and invitations (ADR-0016 slice 1) join the identity class: who is a member and with which role decides every permission. Paths named people*, invitation* and member* under apps/api/src and apps/web/src, and apps/api/src/modules/people/**.",
+  "version": 7,
+  "description": "Path-based risk classification for POII pull requests. A PR touching any gated path is gated. Labels can raise a PR to gated, never lower it. Unclassifiable changes are gated. Changing this file is itself gated. Version 2 (2026-10-10) widens every class to where the code actually lives; sensitive-areas.json and check-coverage.mjs fail CI when a sensitive file is not matched here. Version 3 (2026-10-10): `approvers` names the owner login; the classify check fails on every gated PR until each approver has an approving review on the PR head commit (owner-approval.mjs); AGENTS.md and SOURCE-OF-TRUTH.md join the release class. Version 4 (2026-10-10): scripts/** (the bot token script and the Claude Code hook) joins the release class; it was described as gated since version 2 but no glob matched it. apps/mcp/** (the MCP server that holds an owner token) joins the identity class. Version 5 (2026-12-02): error tracking (ADR-0015 §8) joins the information-policy class, because its allowlist decides what leaves the server: apps/api/src/error-tracking/**, apps/web/src/lib/error-tracking* and apps/web/src/instrumentation*. Version 6 (2026-12-02): people, roles and invitations (ADR-0016 slice 1) join the identity class: who is a member and with which role decides every permission. Paths named people*, invitation* and member* under apps/api/src and apps/web/src, and apps/api/src/modules/people/**. Version 7 (2026-12-03): read-only share links (ADR-0016 slice 2) join the identity class: a link is a credential that opens one item to anyone who holds it, and the code around it decides what a guest sees. apps/api/src/modules/sharing/**, paths named share* under apps/api/src and apps/web/src (and everything below them), and the shared page apps/web/src/app/s/**.",
   "approvers": [
     "wbdevworld"
   ],
@@ -78,7 +78,13 @@
         "apps/web/src/**/invitation*",
         "apps/web/src/**/invitation*/**",
         "apps/web/src/**/member*",
-        "apps/web/src/**/member*/**"
+        "apps/web/src/**/member*/**",
+        "apps/api/src/modules/sharing/**",
+        "apps/api/src/**/share*",
+        "apps/api/src/**/share*/**",
+        "apps/web/src/**/share*",
+        "apps/web/src/**/share*/**",
+        "apps/web/src/app/s/**"
       ]
     },
     {
