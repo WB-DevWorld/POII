@@ -2,10 +2,12 @@
 
 import { useState } from 'react';
 import type { ActorView } from '@poii/contracts';
+import { DraftForm } from '@/app/offline/DraftForm';
 import type { ActionState } from '@/lib/action-state';
+import type { DraftSpec } from '@/lib/offline-drafts-forms';
 import { titleFromExcerpt, type Span } from '@/lib/offsets';
 import { labelOf, recordKindTerms } from '@/lib/labels';
-import { ActionForm, SubmitButton } from './ActionForm';
+import { SubmitButton } from './ActionForm';
 import { RecordFields } from './RecordFields';
 import { SpanFields, spanSummary, useSpanSelection, type EvidenceRoleValue } from './SpanPicker';
 
@@ -19,6 +21,8 @@ type Props = {
   supersedable: { id: string; title: string; kind: string }[];
   initialSpan: Span | null;
   preId?: string;
+  /** Typed drafts (app/offline/DraftForm.tsx): the title and text stay on the device until they can be sent. */
+  draft?: DraftSpec;
 };
 
 type KeptSpan = Span & { role: EvidenceRoleValue };
@@ -28,7 +32,7 @@ type KeptSpan = Span & { role: EvidenceRoleValue };
  * follow. A candidate can cite several passages of this source: keep a span, then select the next one. Without
  * JavaScript the offset inputs can be typed by hand and the form still submits (with one span).
  */
-export function CandidateForm({ action, sourceId, sourceTitle, revisionId, content, actors, supersedable, initialSpan, preId = 'source-text' }: Props) {
+export function CandidateForm({ action, sourceId, sourceTitle, revisionId, content, actors, supersedable, initialSpan, preId = 'source-text', draft }: Props) {
   const [title, setTitle] = useState(initialSpan ? titleFromExcerpt(content.slice(initialSpan.start, initialSpan.end)) : '');
   const [kept, setKept] = useState<KeptSpan[]>([]);
   const selection = useSpanSelection({
@@ -49,7 +53,7 @@ export function CandidateForm({ action, sourceId, sourceTitle, revisionId, conte
   };
 
   return (
-    <ActionForm action={action} className="card candidate-form" aria-label="New record from the selected text" testId="candidate-form">
+    <DraftForm action={action} className="card candidate-form" aria-label="New record from the selected text" testId="candidate-form" draft={draft}>
       <h2 id="candidate">New record from the selected text</h2>
       <p className="hint">
         {enhanced
@@ -121,6 +125,6 @@ export function CandidateForm({ action, sourceId, sourceTitle, revisionId, conte
       <div className="row actions">
         <SubmitButton>Save for review</SubmitButton>
       </div>
-    </ActionForm>
+    </DraftForm>
   );
 }

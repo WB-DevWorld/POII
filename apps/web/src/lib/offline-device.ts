@@ -1,6 +1,7 @@
 // The reading store as a page sees it (ADR-0015 §10, offline reading): what is kept on this device, whether one item
 // is, and removing all of it. Browser only. The service worker (public/sw.js) is the only one that writes the store;
 // pages read it, and remove it at sign-out or when the person asks.
+import { DRAFTS_DB } from './offline-drafts';
 import { copyPath, decodeKept, itemFromKey, OFFLINE_HEADER, READING_CACHE, STATE_KEY, type KeptMeta } from './offline-store';
 
 /** "Some items kept by an earlier version of POII were removed" (the worker notes it when it drops an older store). */
@@ -49,8 +50,8 @@ export async function isKept(key: string): Promise<boolean> {
 /**
  * Removes everything offline reading keeps on this device: it tells the worker first, so that a copy it is making
  * is thrown away, then deletes the stores itself, in case no worker is running; and every IndexedDB database POII
- * made (none yet: typed drafts will keep theirs there). The shell (the offline page, build files, icons) names no one
- * and stays.
+ * made: the typed drafts (lib/offline-drafts.ts), by name too, for browsers that cannot list databases (Firefox
+ * before 126). The shell (the offline page, build files, icons) names no one and stays.
  */
 export async function clearDevice(): Promise<void> {
   try {
@@ -62,7 +63,10 @@ export async function clearDevice(): Promise<void> {
   if (hasCaches()) {
     for (const name of await caches.keys()) if (name.startsWith('poii-reading')) await caches.delete(name);
   }
-  if (typeof indexedDB !== 'undefined' && typeof indexedDB.databases === 'function') {
-    for (const db of await indexedDB.databases()) if (db.name?.startsWith('poii')) indexedDB.deleteDatabase(db.name);
+  if (typeof indexedDB !== 'undefined') {
+    indexedDB.deleteDatabase(DRAFTS_DB);
+    if (typeof indexedDB.databases === 'function') {
+      for (const db of await indexedDB.databases()) if (db.name?.startsWith('poii')) indexedDB.deleteDatabase(db.name);
+    }
   }
 }

@@ -9,6 +9,7 @@ import {
   setStatusAction,
   updateRecordAction,
 } from '@/app/actions';
+import { DraftForm } from '@/app/offline/DraftForm';
 import { OfflineMark } from '@/app/offline/OfflineMark';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AiBadge, AnchorBadge, CodeTag, KindBadge, ReviewBadge, StatusBadge, TimeValue } from '@/components/Badges';
@@ -33,7 +34,9 @@ import {
   timeStatusTerms,
 } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
-import { recordNotKept } from '@/lib/offline-store';
+import { draftSpec } from '@/lib/offline-drafts-forms';
+import { offlinePerson } from '@/lib/offline-person';
+import { recordDerived, recordNotKept } from '@/lib/offline-store';
 import { spanHref } from '@/lib/offsets';
 import s from './record.module.css';
 
@@ -56,10 +59,11 @@ function shortId(id: string) {
 export default async function RecordPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const { id } = await params;
   const sp = await searchParams;
-  const [result, me, actors] = await Promise.all([
+  const [result, me, actors, person] = await Promise.all([
     apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(id)}`),
     apiTry<MeResponse>('/v1/me'),
     apiTry<ActorView[]>('/v1/actors'),
+    offlinePerson(),
   ]);
 
   if (!result.ok) {
@@ -94,6 +98,9 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   const isConfirmed = record.reviewState === 'confirmed';
   const antecedentTitle = (antecedentId: string | null) =>
     antecedentId && record.supersedes?.id === antecedentId ? record.supersedes.title : null;
+  // Typed drafts (ADR-0015 §10): kept on the device when they cannot be sent, never for never-send material.
+  const draft = (form: 'record-confirm' | 'record-reject' | 'record-stage' | 'record-edit') =>
+    draftSpec(person, form, [record.id], `record:${record.id}`, recordDerived(record));
   const conflicts = record.timeConflicts ?? [];
   // The API lets a proposer change a candidate's evidence; on a confirmed record it asks for authority.
   const canChangeEvidence = isCandidate || (isConfirmed && canConfirm);
@@ -161,22 +168,22 @@ export default async function RecordPage({ params, searchParams }: { params: Par
                   {me.data.actor.authority ? ` with ${labelOf(authorityTerms, me.data.actor.authority)} authority` : ''}. Your name and the time are recorded.
                 </p>
               ) : null}
-              <ActionForm action={confirmRecordAction} aria-label="Confirm record">
+              <DraftForm action={confirmRecordAction} aria-label="Confirm record" draft={draft('record-confirm')}>
                 <input type="hidden" name="recordId" value={record.id} />
                 <label htmlFor="confirm-note">Note (optional)</label>
                 <input id="confirm-note" name="note" maxLength={2000} />
                 <SubmitButton>Confirm</SubmitButton>
-              </ActionForm>
+              </DraftForm>
             </div>
             <div className="card">
               <h3>Reject</h3>
               <p className="hint">The record is kept for history with your reason. It cannot be confirmed afterwards.</p>
-              <ActionForm action={rejectRecordAction} aria-label="Reject record">
+              <DraftForm action={rejectRecordAction} aria-label="Reject record" draft={draft('record-reject')}>
                 <input type="hidden" name="recordId" value={record.id} />
                 <label htmlFor="reject-reason">Reason</label>
                 <input id="reject-reason" name="reason" required maxLength={2000} />
                 <SubmitButton className="secondary">Reject</SubmitButton>
-              </ActionForm>
+              </DraftForm>
             </div>
           </div>
         </section>
@@ -403,7 +410,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
           <div className="card">
             <h3>Change stage</h3>
             <p className="hint">Where it stands now. Allowed on confirmed records too; the change is kept in the history.</p>
-            <ActionForm action={setStatusAction} aria-label="Change stage">
+            <DraftForm action={setStatusAction} aria-label="Change stage" draft={draft('record-stage')}>
               <input type="hidden" name="recordId" value={record.id} />
               <label htmlFor="status-status">Stage</label>
               <select id="status-status" name="lifecycleStatus" defaultValue={record.lifecycleStatus}>
@@ -428,7 +435,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
               <label htmlFor="status-note">Note (optional)</label>
               <input id="status-note" name="note" maxLength={2000} />
               <SubmitButton className="secondary">Set stage</SubmitButton>
-            </ActionForm>
+            </DraftForm>
           </div>
         ) : null}
         {record.reviewState !== 'rejected' ? (
@@ -455,7 +462,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
               To change those, replace it with a new version. Its stage and times can still change.
             </p>
           ) : null}
-          <ActionForm action={updateRecordAction} aria-label="Edit record">
+          <DraftForm action={updateRecordAction} aria-label="Edit record" draft={draft('record-edit')}>
             <input type="hidden" name="recordId" value={record.id} />
             {isConfirmed ? (
               <>
@@ -474,7 +481,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
             <label htmlFor="edit-note">Change note (optional)</label>
             <input id="edit-note" name="note" maxLength={2000} />
             <SubmitButton>Save changes</SubmitButton>
-          </ActionForm>
+          </DraftForm>
         </details>
       ) : null}
 

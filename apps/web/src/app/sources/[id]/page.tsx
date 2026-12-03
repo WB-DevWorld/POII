@@ -7,6 +7,7 @@ import {
   deleteSourceAction,
   updateSourceAction,
 } from '@/app/actions';
+import { DraftForm } from '@/app/offline/DraftForm';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AiBadge, Attribution, KindBadge, ReviewBadge, StatusBadge } from '@/components/Badges';
 import { AddEvidenceForm } from '@/components/AddEvidenceForm';
@@ -21,6 +22,8 @@ import { apiTry, query } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { currentMe } from '@/lib/me';
 import { addToParam, first, type SearchParams } from '@/lib/notices';
+import { draftSpec } from '@/lib/offline-drafts-forms';
+import { offlinePerson } from '@/lib/offline-person';
 import { lineOfOffset, parseSpanParams } from '@/lib/offsets';
 import { sharingHref } from '@/lib/share-links';
 
@@ -33,13 +36,14 @@ export default async function SourcePage({ params, searchParams }: { params: Par
   const sp = await searchParams;
   // `?addTo=<record id>`: the page was opened from a record to cite one more passage for it.
   const addTo = addToParam(sp.addTo);
-  const [detail, citing, actors, confirmed, target, me] = await Promise.all([
+  const [detail, citing, actors, confirmed, target, me, person] = await Promise.all([
     apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(id)}`),
     apiTry<RecordSummary[]>(`/v1/sources/${encodeURIComponent(id)}/records`),
     apiTry<ActorView[]>('/v1/actors'),
     apiTry<RecordSummary[]>('/v1/records?reviewState=confirmed&limit=200'),
     addTo ? apiTry<RecordDetail>(`/v1/records/${addTo}`) : null,
     currentMe(),
+    offlinePerson(),
   ]);
 
   if (!detail.ok) {
@@ -78,6 +82,8 @@ export default async function SourcePage({ params, searchParams }: { params: Par
   const spanRequested = first(sp.start) !== undefined || first(sp.end) !== undefined;
   const supersedable = confirmed.ok ? confirmed.data.filter(r => !r.supersededByRecordId).map(r => ({ id: r.id, title: r.title, kind: r.kind })) : [];
   const originEntries = Object.entries(source.origin ?? {}).filter(([, v]) => v !== null && v !== undefined && v !== '');
+  // Typed drafts (ADR-0015 §10): kept on the device when they cannot be sent, never for a never-send source.
+  const draft = (form: 'source-record' | 'source-revision') => draftSpec(person, form, [source.id], `source:${source.id}`, !source.aiAllowed);
 
   return (
     <section>
@@ -210,6 +216,7 @@ export default async function SourcePage({ params, searchParams }: { params: Par
         actors={actors.ok ? actors.data : []}
         supersedable={supersedable}
         initialSpan={span}
+        draft={draft('source-record')}
       />
       {!actors.ok ? <ProblemNotice problem={actors.problem} title="People and assistants could not be loaded." /> : null}
 
@@ -268,7 +275,7 @@ export default async function SourcePage({ params, searchParams }: { params: Par
         </div>
         <div className="card">
           <h3>Add a revision</h3>
-          <ActionForm action={addRevisionAction} aria-label="Add revision">
+          <DraftForm action={addRevisionAction} aria-label="Add revision" draft={draft('source-revision')}>
             <input type="hidden" name="sourceId" value={source.id} />
             <label htmlFor="rev-content">New content</label>
             <textarea id="rev-content" name="content" className="short" spellCheck={false} />
@@ -278,7 +285,7 @@ export default async function SourcePage({ params, searchParams }: { params: Par
             <input id="rev-note" name="note" maxLength={2000} />
             <p className="hint">Identical content changes nothing. POII looks for every quoted passage in the new revision and marks each one unchanged, moved or not found.</p>
             <SubmitButton className="secondary">Add revision</SubmitButton>
-          </ActionForm>
+          </DraftForm>
         </div>
         <div className="card danger-zone">
           <h3>Delete</h3>

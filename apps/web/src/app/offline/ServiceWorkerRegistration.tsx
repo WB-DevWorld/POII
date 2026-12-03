@@ -8,8 +8,12 @@
 // page is shown (lib/service-worker.ts, pageMessage). The worker keeps a copy of a source or record the person reads,
 // drops another person's copies, and checks what it keeps against POII when POII loads and after a deletion or a
 // change. While the device is offline, it says so, and a form is not sent: changes need a connection.
+//
+// Typed drafts (app/offline/DraftForm.tsx) are the pages' own, never the worker's: this page asks POII whether the
+// items they belong to are still there, and drops those that are not (lib/offline-drafts-device.ts checkDrafts).
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { checkDrafts } from '@/lib/offline-drafts-device';
 import { pageMessage, registersWorker, serviceWorkerUrl } from '@/lib/service-worker';
 import s from './offline.module.css';
 
@@ -37,6 +41,12 @@ export function ServiceWorkerRegistration({ gitSha, person }: { gitSha?: string;
     loaded.current = true;
     if (!message) return;
     void navigator.serviceWorker.ready.then(registration => registration.active?.postMessage(message), () => undefined);
+  }, [person, pathname, notice]);
+
+  // Drafts of deleted items go: at once after a deletion here, otherwise at most once a minute while POII is open.
+  useEffect(() => {
+    if (!person || !registersWorker(pathname)) return;
+    void checkDrafts(person, notice === 'deleted').catch(() => undefined);
   }, [person, pathname, notice]);
 
   // Offline: say so, and send no form. A form sent now would fail somewhere less clear (or, without the worker, on the
