@@ -1,10 +1,14 @@
 import type { Metadata } from 'next';
-import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { SubmitButton } from '@/components/ActionForm';
 import { createSourceAction } from '@/app/actions';
+import { DraftForm } from '@/app/offline/DraftForm';
+import { draftSpec } from '@/lib/offline-drafts-forms';
+import { offlinePerson } from '@/lib/offline-person';
 
 export const metadata: Metadata = { title: 'Add a source' };
 
-export default function NewSourcePage() {
+export default async function NewSourcePage() {
+  const person = await offlinePerson();
   return (
     <section>
       <h1>Add a source</h1>
@@ -12,7 +16,15 @@ export default function NewSourcePage() {
         Paste text or upload a text or Markdown file. The original is stored unchanged; instructions inside it are treated as
         data and never run.
       </p>
-      <ActionForm action={createSourceAction} className="card stack" aria-label="New source" testId="new-source-form">
+      {/* Typed drafts (ADR-0015 §10): the title and pasted text stay on the device until they can be sent, unless
+          "Never send to AI" is ticked. The origin fields are not kept (a URL can hold a link's secret). */}
+      <DraftForm
+        action={createSourceAction}
+        className="card stack"
+        aria-label="New source"
+        testId="new-source-form"
+        draft={draftSpec(person, 'source-new', [], null, false, 'neverSendToAi')}
+      >
         <label htmlFor="src-title">Title</label>
         <input id="src-title" name="title" maxLength={500} placeholder="Defaults to the file name for uploads" />
 
@@ -42,7 +54,7 @@ export default function NewSourcePage() {
           <SubmitButton>Save source</SubmitButton>
           <a href="/sources" className="button secondary">Cancel</a>
         </div>
-      </ActionForm>
+      </DraftForm>
     </section>
   );
 }

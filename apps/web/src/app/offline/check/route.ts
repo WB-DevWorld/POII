@@ -10,6 +10,9 @@ import { checkRecord, checkSource, itemFromKey, parseCheckRequest, type CheckIte
 // be on a device: the copy goes, and a new one is made if allowed), `changed` (a new copy is made), `same`, or
 // `unknown` (the API could not say: the copy stays). It reads with the person's session and changes nothing.
 //
+// The pages ask it too, about the items of typed drafts kept on the device (lib/offline-drafts-device.ts checkDrafts):
+// item ids only, with no digest, never what was typed. A draft goes when its item is `gone` or `withheld`.
+//
 // 401: nobody is signed in any more, or they may no longer read; 409: someone else is signed in. Either way the worker
 // drops every copy. A POST, so the proxy refuses it from another site; its answer depends on who asks and is never
 // stored.

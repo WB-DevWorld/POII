@@ -1,11 +1,15 @@
 import type { Metadata } from 'next';
 import type { ActorView, RecordDetail, SourceView } from '@poii/contracts';
 import { supersedeRecordAction } from '@/app/actions';
-import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { DraftForm } from '@/app/offline/DraftForm';
+import { SubmitButton } from '@/components/ActionForm';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordFields } from '@/components/RecordFields';
 import { apiTry } from '@/lib/api';
 import { conflictSourceList, lineRange } from '@/lib/format';
+import { draftSpec } from '@/lib/offline-drafts-forms';
+import { offlinePerson } from '@/lib/offline-person';
+import { recordDerived } from '@/lib/offline-store';
 
 export const metadata: Metadata = { title: 'Replace a record' };
 
@@ -13,10 +17,11 @@ type Params = Promise<{ id: string }>;
 
 export default async function SupersedePage({ params }: { params: Params }) {
   const { id } = await params;
-  const [result, actors, sources] = await Promise.all([
+  const [result, actors, sources, person] = await Promise.all([
     apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(id)}`),
     apiTry<ActorView[]>('/v1/actors'),
     apiTry<SourceView[]>('/v1/sources?limit=200'),
+    offlinePerson(),
   ]);
   if (!result.ok) {
     return (
@@ -44,7 +49,14 @@ export default async function SupersedePage({ params }: { params: Params }) {
         unchanged until someone with authority confirms the new one. Then the old record stops being current, and the
         confirmation records which record it replaced. Nothing is deleted.
       </p>
-      <ActionForm action={supersedeRecordAction} className="card stack" aria-label="Replacement record" testId="supersede-form">
+      {/* Typed drafts (ADR-0015 §10): the title and text stay on the device until they can be sent. */}
+      <DraftForm
+        action={supersedeRecordAction}
+        className="card stack"
+        aria-label="Replacement record"
+        testId="supersede-form"
+        draft={draftSpec(person, 'record-supersede', [record.id], `record:${record.id}`, recordDerived(record))}
+      >
         <input type="hidden" name="recordId" value={record.id} />
         <fieldset>
           <legend>Evidence to keep</legend>
@@ -98,7 +110,7 @@ export default async function SupersedePage({ params }: { params: Params }) {
           <SubmitButton>Save the replacement for review</SubmitButton>
           <a className="button secondary" href={`/records/${record.id}`}>Cancel</a>
         </div>
-      </ActionForm>
+      </DraftForm>
     </section>
   );
 }

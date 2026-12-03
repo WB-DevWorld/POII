@@ -5,6 +5,7 @@ import {
   type ReadingMark, type ReadingView, type RecordDetail, type RecordSummary, type SearchResponse, type SourceFiling,
 } from '@poii/contracts';
 import { addEvidenceAction, confirmRecordAction, markPassageAction, rejectRecordAction, setStatusAction } from '@/app/actions';
+import { DraftForm } from '@/app/offline/DraftForm';
 import { OfflineMark } from '@/app/offline/OfflineMark';
 import { labelPassageAction } from '@/app/labels/actions';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
@@ -25,7 +26,9 @@ import {
 } from '@/lib/labels';
 import { markdownSpans, styledRuns } from '@/lib/markdown';
 import { first, type SearchParams } from '@/lib/notices';
-import { sourceNotKept } from '@/lib/offline-store';
+import { draftSpec } from '@/lib/offline-drafts-forms';
+import { offlinePerson } from '@/lib/offline-person';
+import { recordDerived, sourceNotKept } from '@/lib/offline-store';
 import { sharingHref } from '@/lib/share-links';
 import {
   BLOCKS_PER_PAGE, MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, outlineOf, pageCount,
@@ -151,7 +154,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const page = selected ? pageOf(blocks, selected.startChar) : newSpan ? pageOf(blocks, newSpan.start) : pageParam(first(sp.page), pages);
   const shown = blocks.slice((page - 1) * BLOCKS_PER_PAGE, page * BLOCKS_PER_PAGE);
   const weekAgo = new Date(Date.now() - WEEK).toISOString();
-  const [detail, me, current, filing, assignments, labelChoices, found, questions, changes] = await Promise.all([
+  const [detail, me, current, filing, assignments, labelChoices, found, questions, changes, person] = await Promise.all([
     selected ? apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(selected.recordId)}`) : null,
     apiTry<MeResponse>('/v1/me'),
     // For the current-picture pane (sketch 11), and for "Confirm as replacing an earlier decision".
@@ -162,6 +165,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     findQuery ? apiTry<SearchResponse>(`/v1/search${apiQuery({ q: findQuery, limit: 30 })}`) : null,
     apiTry<RecordSummary[]>(`/v1/records${apiQuery({ kind: 'question', limit: 50 })}`),
     apiTry<ChangeView[]>(`/v1/changes${apiQuery({ since: weekAgo, limit: 30 })}`),
+    offlinePerson(),
   ]);
   const decisions = selected && first(sp.replace) !== undefined ? current : null;
   // The current picture, beside the marks from 1920 px (sketch 11): what is decided now, what is still open, and what
@@ -183,6 +187,11 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     : null;
   const canConfirm = me.ok && me.data.capabilities.canConfirm;
   const canPropose = me.ok && me.data.capabilities.canPropose;
+  // Typed drafts (ADR-0015 §10): kept on the device when they cannot be sent, never for never-send material. A mark's
+  // record whose details could not be loaded counts as never-send: its other evidence is not known.
+  const neverSendSource = !view.source.aiAllowed;
+  const markDraft = (form: 'record-confirm' | 'record-replace' | 'record-reject', recordId: string) =>
+    draftSpec(person, form, [recordId], `record:${recordId}`, neverSendSource || (detail?.ok ? recordDerived(detail.data) : true));
   // The records the picked passage can be added to: those found by words, else those already marked in this source.
   // A confirmed record takes more evidence only from a person who may confirm; a rejected one is left out.
   const citable = (reviewState: string | null) => reviewState === 'candidate' || (reviewState === 'confirmed' && canConfirm);
@@ -719,7 +728,12 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               <h2 id="new-mark-title" className={s.cardTitle}>Mark this passage</h2>
               <blockquote className={s.quote}>{text.slice(newSpan.start, newSpan.end)}</blockquote>
               {canPropose ? (
-                <ActionForm action={markPassageAction} aria-label="Save the marked passage for review" testId="new-mark-form">
+                <DraftForm
+                  action={markPassageAction}
+                  aria-label="Save the marked passage for review"
+                  testId="new-mark-form"
+                  draft={draftSpec(person, 'source-mark', [view.revision.id, `${newSpan.start}-${newSpan.end}`], `source:${view.source.id}`, neverSendSource)}
+                >
                   <input type="hidden" name="sourceId" value={view.source.id} />
                   <input type="hidden" name="revisionId" value={view.revision.id} />
                   <input type="hidden" name="startChar" value={newSpan.start} />
@@ -751,7 +765,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                   </p>
                   <input type="hidden" name="statementMode" value="quoted" />
                   <SubmitButton>Save for review</SubmitButton>
-                </ActionForm>
+                </DraftForm>
               ) : (
                 <p className="hint">Your access can read but not save suggestions.</p>
               )}
@@ -834,13 +848,13 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               </dl>
               {selected.record.reviewState === 'candidate' && canConfirm ? (
                 <div className={s.actions} data-testid="mark-actions">
-                  <ActionForm action={confirmRecordAction} aria-label="Confirm this record" testId="mark-confirm">
+                  <DraftForm action={confirmRecordAction} aria-label="Confirm this record" testId="mark-confirm" draft={markDraft('record-confirm', selected.recordId)}>
                     <input type="hidden" name="recordId" value={selected.recordId} />
                     {back(selected.evidenceId)}
                     <label htmlFor="mark-confirm-note">Note (optional)</label>
                     <input id="mark-confirm-note" name="note" maxLength={2000} />
                     <SubmitButton>Confirm</SubmitButton>
-                  </ActionForm>
+                  </DraftForm>
                   {selected.record.kind === 'decision' ? (
                     <details className={s.more} open={first(sp.replace) !== undefined} data-testid="mark-replace">
                       <summary className="fold">Confirm as replacing an earlier decision</summary>
@@ -860,7 +874,12 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                               .filter(d => words.every(w => d.record.title.toLowerCase().includes(w)))
                               .slice(0, 20);
                             return found.length ? (
-                              <ActionForm action={confirmRecordAction} aria-label="Confirm, replacing an earlier decision" testId="mark-replace-form">
+                              <DraftForm
+                                action={confirmRecordAction}
+                                aria-label="Confirm, replacing an earlier decision"
+                                testId="mark-replace-form"
+                                draft={markDraft('record-replace', selected.recordId)}
+                              >
                                 <input type="hidden" name="recordId" value={selected.recordId} />
                                 {back(selected.evidenceId)}
                                 <fieldset>
@@ -874,7 +893,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                                 <label htmlFor="mark-replace-note">Why it replaces it</label>
                                 <input id="mark-replace-note" name="note" required maxLength={2000} />
                                 <SubmitButton>Confirm and replace</SubmitButton>
-                              </ActionForm>
+                              </DraftForm>
                             ) : (
                               <p className="hint">No current decision matches. Try other words, or leave the field empty to list them all.</p>
                             );
@@ -887,13 +906,13 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                   ) : null}
                   <details className={s.more}>
                     <summary className="fold">Reject</summary>
-                    <ActionForm action={rejectRecordAction} aria-label="Reject this record" testId="mark-reject">
+                    <DraftForm action={rejectRecordAction} aria-label="Reject this record" testId="mark-reject" draft={markDraft('record-reject', selected.recordId)}>
                       <input type="hidden" name="recordId" value={selected.recordId} />
                       {back(selected.evidenceId)}
                       <label htmlFor="mark-reject-reason">Why it is rejected</label>
                       <input id="mark-reject-reason" name="reason" required maxLength={2000} />
                       <SubmitButton className="secondary">Reject</SubmitButton>
-                    </ActionForm>
+                    </DraftForm>
                     <p className="hint">It is kept for history with your reason, and cannot be confirmed afterwards.</p>
                   </details>
                 </div>
