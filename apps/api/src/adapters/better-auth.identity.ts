@@ -5,19 +5,26 @@
 // bootstrap from POII_OWNER_BOOTSTRAP_PASSWORD, and the CSRF header check on POII's own /v1 mutations.
 // #17: with POII_ACCESSLOBBY_ISSUER set, the AccessLobby plugin (accesslobby-oidc.auth-plugin.ts) adds AccessLobby
 // sign-in, explicit linking and back-channel logout to the same handler (ADR-0012).
+// ADR-0016 slice 1: besides the owner's user (the only one the bootstrap creates, identified by the synthetic owner
+// email), a sign-in user exists for each person who accepted an invitation (modules/people). Such a user signs in as
+// its own person actor, only while that person's membership is active: a session is never created otherwise, and
+// common/membership.ts refuses every request of a removed member. Only the owner's user is ever re-attached after a
+// restore, and only it may connect AccessLobby.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { APIError, createAuthMiddleware, isAPIError } from 'better-auth/api';
 import { toNodeHandler } from 'better-auth/node';
 import { username } from 'better-auth/plugins/username';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Settings } from '../config.js';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from '../config.js';
 import { AppError } from '../common/errors.js';
+import { notAMember } from '../common/membership.js';
 import { newId } from '../common/util.js';
 import type { Db } from '../db/client.js';
-import { actor, auditEvent, authUser, betterAuthSchema, workspace } from '../db/schema/index.js';
+import { actor, auditEvent, authUser, betterAuthSchema, workspace, workspaceMember } from '../db/schema/index.js';
 import type { ActorRow, WorkspaceRow } from '../db/types.js';
 import type { IdentityPort, IdentityRequest, ResolvedIdentity } from '../ports/identity.js';
 import { assertNotCrossSite, clientAddress, header, originOf } from './identity-secrets.js';
@@ -35,6 +42,13 @@ type NodeMiddleware = (req: IncomingMessage, res: ServerResponse, next: (error?:
 export const AUTH_BASE_PATH = '/v1/auth';
 /** Better Auth requires an email; the owner gets this reserved (RFC 2606), never-used address. No email is ever sent. */
 export const SYNTHETIC_OWNER_EMAIL = 'owner@poii.invalid';
+/** ADR-0016: an invited person's user gets a never-used address of its own under the same reserved domain. */
+export const syntheticMemberEmail = (id: string) => `member-${id}@poii.invalid`;
+/**
+ * ADR-0016: set only while PeopleService creates an invited person's user (createMemberUser). The user create hook
+ * accepts a user other than the owner's only inside it, and only with the address it names.
+ */
+const invitedSignUp = new AsyncLocalStorage<{ email: string }>();
 /** Cookie prefix: the session cookie is `poii.session_token` (`__Secure-poii.session_token` with Secure cookies). */
 export const AUTH_COOKIE_PREFIX = 'poii';
 /**
@@ -55,9 +69,15 @@ export interface BetterAuthIdentityOptions {
   log?: Log;
 }
 
+/** Whether a sign-in user may hold a session now (ADR-0016): the owner's always; an invited person's while a member. */
+type SessionVerdict = 'ok' | 'membership_removed' | 'not_a_member';
+
 function createAuth(db: Db, settings: SignInSettings, hooks: {
   ownerActorId: () => Promise<string>;
-  hasUser: () => Promise<boolean>;
+  /** Whether the owner's sign-in user exists (the bootstrap made it). */
+  hasOwnerUser: () => Promise<boolean>;
+  isOwnerUser: (userId: string) => Promise<boolean>;
+  sessionVerdict: (userId: string) => Promise<SessionVerdict>;
   audit: (userId: string, action: string, details?: Record<string, unknown>) => Promise<void>;
   /** #17: audit in the owner's workspace, attributed to the user's actor when given. */
   auditOwner: (action: string, details: Record<string, unknown>, userId?: string) => Promise<void>;
@@ -66,7 +86,9 @@ function createAuth(db: Db, settings: SignInSettings, hooks: {
   const webOrigin = originOf(settings.webBaseUrl);
   // #17 AccessLobby OIDC: its plugin and HTTP paths only when POII_ACCESSLOBBY_ISSUER is configured.
   const accessLobby = settings.accesslobby
-    ? accessLobbyPlugin({ db, client: new AccessLobbyClient(settings.accesslobby), audit: hooks.auditOwner, log: hooks.log })
+    ? accessLobbyPlugin({
+      db, client: new AccessLobbyClient(settings.accesslobby), audit: hooks.auditOwner, log: hooks.log, isOwnerUser: hooks.isOwnerUser,
+    })
     : undefined;
   const httpPaths: ReadonlySet<string> = accessLobby ? new Set([...HTTP_AUTH_PATHS, ...ACCESSLOBBY_AUTH_PATHS]) : HTTP_AUTH_PATHS;
   return betterAuth({
@@ -130,10 +152,10 @@ function createAuth(db: Db, settings: SignInSettings, hooks: {
           throw APIError.from('FORBIDDEN', { code: 'TOKEN_NOT_ALLOWED', message: 'Tokens cannot sign in or manage sessions' });
         }
         if (ctx.path.startsWith('/sign-up')) {
-          throw APIError.from('FORBIDDEN', { code: 'SIGN_UP_DISABLED', message: 'This install has a single owner; sign-up is not available' });
+          throw APIError.from('FORBIDDEN', { code: 'SIGN_UP_DISABLED', message: 'Sign-up is not available: the owner invites people (ADR-0016)' });
         }
         if (!httpPaths.has(ctx.path)) throw APIError.from('NOT_FOUND', { code: 'NOT_FOUND', message: 'Not found' });
-        if (ctx.path === '/sign-in/username' && !(await hooks.hasUser())) {
+        if (ctx.path === '/sign-in/username' && !(await hooks.hasOwnerUser())) {
           throw APIError.from('CONFLICT', {
             code: 'SIGNIN_NOT_CONFIGURED', message: 'No password is set up yet: set POII_OWNER_BOOTSTRAP_PASSWORD and restart the API',
           });
@@ -150,14 +172,30 @@ function createAuth(db: Db, settings: SignInSettings, hooks: {
     databaseHooks: {
       user: {
         create: {
-          // Owner-only mode: exactly one Better Auth user, attached to the owner actor. The unique index
-          // auth_user_single_owner enforces the same in the database.
+          // One owner user (the synthetic owner email), attached to the owner actor; every other user is an invited
+          // person's, created only inside PeopleService's accept, without an actor until that accept attaches one.
           before: async user => {
+            const invited = invitedSignUp.getStore();
+            if (invited && user.email === invited.email) return { data: { ...user, actorId: null } };
             // CONFLICT, not FORBIDDEN: Better Auth turns a 403 here into a silent generic sign-up response.
-            if (await hooks.hasUser()) {
-              throw APIError.from('CONFLICT', { code: 'OWNER_ONLY', message: 'This install has exactly one sign-in user, the owner' });
+            if (invited || user.email !== SYNTHETIC_OWNER_EMAIL || await hooks.hasOwnerUser()) {
+              throw APIError.from('CONFLICT', { code: 'OWNER_ONLY', message: 'The owner has one sign-in user; anyone else joins by an invitation' });
             }
             return { data: { ...user, actorId: await hooks.ownerActorId() } };
+          },
+        },
+      },
+      session: {
+        create: {
+          // ADR-0016: a removed person (or a user whose person is gone) never gets a session, by any sign-in method.
+          before: async session => {
+            const verdict = await hooks.sessionVerdict(session.userId);
+            if (verdict === 'membership_removed') {
+              throw APIError.from('UNAUTHORIZED', { code: 'MEMBERSHIP_REMOVED', message: 'You were removed from this workspace' });
+            }
+            if (verdict === 'not_a_member') {
+              throw APIError.from('UNAUTHORIZED', { code: 'NOT_A_MEMBER', message: 'You are not a member of this workspace' });
+            }
           },
         },
       },
@@ -188,7 +226,9 @@ export class BetterAuthIdentity implements IdentityPort {
     this.log = options.log ?? (event => console.info(JSON.stringify(event)));
     this.auth = createAuth(db, settings, {
       ownerActorId: async () => (await this.owner()).actor.id,
-      hasUser: () => this.hasUser(),
+      hasOwnerUser: () => this.hasOwnerUser(),
+      isOwnerUser: userId => this.isOwnerUser(userId),
+      sessionVerdict: userId => this.sessionVerdict(userId),
       audit: (userId, action) => this.auditUser(userId, action),
       auditOwner: (action, details, userId) => this.auditOwner(action, details, userId), // #17
       log: this.log,
@@ -216,7 +256,7 @@ export class BetterAuthIdentity implements IdentityPort {
     const found = await this.auth.api.getSession({ headers: new Headers({ cookie }) });
     if (!found) throw unauthenticated();
     assertNotCrossSite(request, this.trustedOrigins);
-    const owner = await this.actorOf(found.user.id, found.user.actorId ?? null);
+    const owner = await this.actorOf(found.user.id, found.user.actorId ?? null, found.user.email);
     return { ...owner, via: 'session' };
   }
 
@@ -240,18 +280,103 @@ export class BetterAuthIdentity implements IdentityPort {
     ];
   }
 
-  private async hasUser(): Promise<boolean> {
-    return (await this.db.orm.select({ id: authUser.id }).from(authUser).limit(1)).length > 0;
+  private async hasOwnerUser(): Promise<boolean> {
+    return (await this.db.orm.select({ id: authUser.id }).from(authUser).where(eq(authUser.email, SYNTHETIC_OWNER_EMAIL)).limit(1)).length > 0;
+  }
+
+  /** ADR-0016: whether this Better Auth user is the owner's (every other one came from an invitation). */
+  async isOwnerUser(userId: string): Promise<boolean> {
+    const row = (await this.db.orm.select({ email: authUser.email }).from(authUser).where(eq(authUser.id, userId)).limit(1))[0];
+    return row?.email === SYNTHETIC_OWNER_EMAIL;
+  }
+
+  /** ADR-0016: the owner's user may always sign in; an invited person's only while their person and membership are active. */
+  private async sessionVerdict(userId: string): Promise<SessionVerdict> {
+    const user = (await this.db.orm.select({ email: authUser.email, actorId: authUser.actorId }).from(authUser).where(eq(authUser.id, userId)).limit(1))[0];
+    if (!user) return 'not_a_member';
+    if (user.email === SYNTHETIC_OWNER_EMAIL) return 'ok';
+    if (!user.actorId) return 'not_a_member';
+    const row = (await this.db.orm.select({ removedAt: workspaceMember.removedAt, revokedAt: actor.revokedAt }).from(workspaceMember)
+      .innerJoin(actor, and(eq(actor.id, workspaceMember.actorId), eq(actor.workspaceId, workspaceMember.workspaceId)))
+      .where(eq(workspaceMember.actorId, user.actorId)).limit(1))[0];
+    if (!row) return 'not_a_member';
+    return row.removedAt || row.revokedAt ? 'membership_removed' : 'ok';
+  }
+
+  /**
+   * ADR-0016: creates an invited person's sign-in user, with no actor and no session yet (PeopleService attaches the
+   * new person in its accept transaction, then signs them in). Better Auth hashes the password and applies the same
+   * rules as for the owner (12 to 128 characters; login 3 to 30 letters, digits, `_` or `.`, unique, case-insensitive).
+   */
+  async createMemberUser(input: { login: string; password: string; displayName: string }): Promise<string> {
+    await this.ensureReady();
+    const email = syntheticMemberEmail(newId());
+    try {
+      const created = await invitedSignUp.run({ email }, () => this.auth.api.signUpEmail({
+        body: { name: input.displayName, email, password: input.password, username: input.login },
+      }));
+      return created.user.id;
+    } catch (error) {
+      const code = isAPIError(error) ? (error.body as { code?: string } | undefined)?.code : undefined;
+      if (code === 'USERNAME_IS_ALREADY_TAKEN') throw new AppError(409, 'login_taken', 'This login is already in use; choose another');
+      if (code === 'PASSWORD_TOO_SHORT' || code === 'PASSWORD_TOO_LONG') {
+        throw new AppError(400, 'invalid_password', `The password must be ${MIN_PASSWORD_LENGTH} to ${MAX_PASSWORD_LENGTH} characters`);
+      }
+      if (code === 'USERNAME_TOO_SHORT' || code === 'USERNAME_TOO_LONG' || code === 'INVALID_USERNAME') {
+        throw new AppError(400, 'invalid_login', 'The login must be 3 to 30 letters, digits, _ or .');
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * ADR-0016: accepting an invitation sets a session cookie, so it gets the same CSRF check as every cookie-authenticated
+   * change (a forged cross-site accept could otherwise sign a browser in as someone else).
+   */
+  assertSameSite(request: IdentityRequest): void {
+    assertNotCrossSite(request, this.trustedOrigins);
+  }
+
+  /** ADR-0016: whether a login is in use (logins are stored in lower case). */
+  async loginTaken(login: string): Promise<boolean> {
+    return (await this.db.orm.select({ id: authUser.id }).from(authUser).where(eq(authUser.username, login.toLowerCase())).limit(1)).length > 0;
+  }
+
+  /** ADR-0016: removes a user that never got its person (an accept that failed after the user was created). */
+  async discardUser(userId: string): Promise<void> {
+    await this.db.orm.delete(authUser).where(and(eq(authUser.id, userId), isNull(authUser.actorId)));
+  }
+
+  /**
+   * ADR-0016: signs a person in right after they accepted an invitation, exactly as a password sign-in would (a
+   * Better Auth session, its cookie in the returned Set-Cookie values). Server-side, with the client's address and
+   * user agent for the session row.
+   */
+  async signInMember(login: string, password: string, request: { headers: Record<string, string | string[] | undefined>; socket?: { remoteAddress?: string } }): Promise<string[]> {
+    const headers = new Headers();
+    const { trustProxy, clientIpHeader } = this.settings.auth;
+    const address = clientAddress(request.headers, request.socket?.remoteAddress, trustProxy, clientIpHeader);
+    if (address) headers.set(CLIENT_IP_HEADER, address);
+    const agent = header(request, 'user-agent');
+    if (agent) headers.set('user-agent', agent);
+    const result = await this.auth.api.signInUsername({ body: { username: login, password }, headers, returnHeaders: true });
+    return result.headers.getSetCookie();
   }
 
   private owner(): Promise<Owner> {
     return bootstrapOwnerWorkspace(this.db, this.settings.ownerDisplayName, this.name);
   }
 
-  /** The person actor a Better Auth user signs in as; re-attached to the current owner when it no longer exists (after a restore). */
-  private async actorOf(userId: string, actorId: string | null): Promise<Owner> {
+  /**
+   * The person actor a Better Auth user signs in as. The owner's user is re-attached to the current owner when its actor
+   * no longer exists (after a restore); any other user without its person has no access (ADR-0016).
+   */
+  private async actorOf(userId: string, actorId: string | null, email: string): Promise<Owner> {
     const row = actorId ? await this.person(actorId) : undefined;
-    if (!row) return this.reattach(userId);
+    if (!row) {
+      if (email !== SYNTHETIC_OWNER_EMAIL) throw notAMember();
+      return this.reattach(userId);
+    }
     if (row.actor.revokedAt) throw unauthenticated('This person has been revoked');
     return row;
   }
@@ -277,7 +402,8 @@ export class BetterAuthIdentity implements IdentityPort {
 
   private async bootstrap(): Promise<Owner> {
     const owner = await this.owner();
-    const user = (await this.db.orm.select({ id: authUser.id, actorId: authUser.actorId }).from(authUser).limit(1))[0];
+    const user = (await this.db.orm.select({ id: authUser.id, actorId: authUser.actorId }).from(authUser)
+      .where(eq(authUser.email, SYNTHETIC_OWNER_EMAIL)).limit(1))[0];
     const password = this.settings.auth.bootstrapPassword;
     if (user) {
       if (password) {
@@ -297,11 +423,11 @@ export class BetterAuthIdentity implements IdentityPort {
         body: { name: this.settings.ownerDisplayName, email: SYNTHETIC_OWNER_EMAIL, password, username: this.settings.auth.ownerLogin },
       });
     } catch (error) {
-      // Another API process may have created the owner first (auth_user_single_owner); anything else is fatal.
-      if (await this.hasUser()) return owner;
+      // Another API process may have created the owner first (auth_user_email_unique); anything else is fatal.
+      if (await this.hasOwnerUser()) return owner;
       throw error;
     }
-    if (!(await this.hasUser())) throw new Error('Better Auth did not create the owner user');
+    if (!(await this.hasOwnerUser())) throw new Error('Better Auth did not create the owner user');
     await this.db.orm.insert(auditEvent).values({
       id: newId(), workspaceId: owner.workspace.id, actorId: owner.actor.id, action: 'identity.owner_password_bootstrapped',
       targetType: 'actor', targetId: owner.actor.id, details: { login: this.settings.auth.ownerLogin.toLowerCase() },

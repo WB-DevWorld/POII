@@ -221,15 +221,15 @@ describe('local sign-in with Better Auth (integration)', { skip: skipIntegration
     assert.equal((await asToken.post('/v1/auth/revoke-sessions', {})).status, 403);
   });
 
-  test('owner-only: a second Better Auth user cannot be created, server-side or in the database', async () => {
+  test('one owner user: no second user is created server-side outside an invitation (ADR-0016), not even with the owner address', async () => {
     await assert.rejects(
       adapterOf(api).auth.api.signUpEmail({ body: { name: 'Second', email: 'second@poii.invalid', password: 'another long password', username: 'second' } }),
       (error: { body?: { code?: string } }) => error.body?.code === 'OWNER_ONLY',
     );
-    await assert.rejects(
-      api.db.orm.insert(authUser).values({ id: 'second-user', name: 'Second', email: 'second@poii.invalid', username: 'second' }),
-      (error: { cause?: { constraint?: string } }) => error.cause?.constraint === 'auth_user_single_owner',
-    );
+    // The owner's address is taken: Better Auth answers without creating anything (its enumeration protection).
+    await adapterOf(api).auth.api.signUpEmail({ body: { name: 'Second', email: SYNTHETIC_OWNER_EMAIL, password: 'another long password', username: 'second' } })
+      .catch(() => undefined);
+    // "Exactly one owner" is now the partial unique index workspace_member_one_owner (people.api.test.ts).
     assert.equal((await api.db.orm.select({ n: count() }).from(authUser))[0]!.n, 1);
   });
 

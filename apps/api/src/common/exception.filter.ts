@@ -42,6 +42,11 @@ export function toErrorBody(exception: unknown, requestId: string): { status: nu
   return { status: 500, body: { error: 'internal', message: 'Internal error', requestId } };
 }
 
+/** The request path for a log line; an invitation link's secret (ADR-0016) never reaches a log. */
+export function loggedPath(req: Pick<PoiiRequest, 'originalUrl' | 'url'>): string {
+  return (req.originalUrl ?? req.url).split('?')[0]!.replace(/^(\/v1\/invitations\/)[^/]+/i, '$1:secret');
+}
+
 /** Server-side log line. Query errors carry their parameters (possibly source text) in the message: never log those. */
 function describeForLog(exception: unknown): string {
   if (exception && typeof exception === 'object' && 'query' in exception && 'params' in exception) {
@@ -67,7 +72,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const { status, body } = toErrorBody(exception, requestId);
     if (status >= 500) {
       console.error(JSON.stringify({
-        event: 'api.error', requestId, method: req.method, path: (req.originalUrl ?? req.url).split('?')[0],
+        event: 'api.error', requestId, method: req.method, path: loggedPath(req),
         error: describeForLog(exception),
       }));
       // ADR-0015 §8: counted by its error code only (poii_unhandled_errors_total).
