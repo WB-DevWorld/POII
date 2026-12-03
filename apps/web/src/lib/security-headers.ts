@@ -38,6 +38,9 @@ export function newNonce(): string {
  * - Images: POII's own and data: URLs. Never a remote image, whatever an imported source contains.
  * - The browser talks to POII only (connect-src); no plugins, frames, <base> or posting forms elsewhere; no
  *   other site may frame POII.
+ * - The service worker and the manifest come from POII (ADR-0015 §10). worker-src is named rather than left to its
+ *   fallback, script-src, whose 'strict-dynamic' ignores 'self': registering /sw.js must not depend on how a browser
+ *   applies that to a worker. manifest-src says outright what default-src already allows.
  * - `dev` (next dev only) adds what React's development build needs: eval for its error stacks, inline styles
  *   for Next's error overlay.
  */
@@ -49,6 +52,8 @@ export function pagePolicy({ nonce, https, dev = false }: { nonce: string; https
     "img-src 'self' data:",
     "font-src 'self'",
     "connect-src 'self'",
+    "worker-src 'self'",
+    "manifest-src 'self'",
     "object-src 'none'",
     "frame-src 'none'",
     "base-uri 'none'",
@@ -67,6 +72,31 @@ export const STATIC_FILE_POLICY = "default-src 'none'; frame-ancestors 'none'";
 
 /** Paths of the static files the proxy skips (its matcher), which get STATIC_FILE_POLICY from next.config.ts. */
 export const STATIC_FILE_SOURCES = ['/_next/static/:path*', '/icon.svg', '/manifest.webmanifest', '/favicon.ico', '/icons/:path*'];
+
+/** The service worker's script (public/sw.js, ADR-0015 §10). The proxy skips it; next.config.ts gives it these headers. */
+export const SERVICE_WORKER_SOURCE = '/sw.js';
+
+/**
+ * The service worker's own policy. A worker's policy is the one on its script's response, and it governs what the
+ * worker itself does: every fetch() it makes (passing a page's request on, filling its cache) and any script it would
+ * import or evaluate. It does not govern the pages the worker serves: a page gets the policy on the response it is
+ * given. STATIC_FILE_POLICY's default-src 'none' would refuse every fetch, so each page would fall back to the offline
+ * page. Everything the worker fetches is POII's own: pages, Next's build files, the icons and the manifest. Which
+ * directive a browser checks when the worker passes on a page's request for a script, a stylesheet or an image is not
+ * the same everywhere (connect-src, or that kind's own directive), so default-src 'self' covers each of them and still
+ * refuses every other origin; there is no 'unsafe-eval'. frame-ancestors means nothing to a script and matches the
+ * static files' policy for header scans.
+ */
+export const SERVICE_WORKER_POLICY = "default-src 'self'; frame-ancestors 'none'";
+
+/**
+ * The service worker's headers. `no-cache`: the browser and any shared cache ask POII again before using a copy, so
+ * a new worker reaches devices at once (the browser also bypasses its own cache for it: `updateViaCache: 'none'`).
+ */
+export const SERVICE_WORKER_HEADERS: HeaderPair[] = [
+  { key: 'Cache-Control', value: 'no-cache' },
+  { key: 'Content-Security-Policy', value: SERVICE_WORKER_POLICY },
+];
 
 /** Powerful browser features POII never uses, switched off for POII and anything it could embed. */
 const DENIED_FEATURES = [

@@ -8,7 +8,8 @@ import { getPathMatch } from 'next/dist/shared/lib/router/utils/path-match';
 import nextConfig, { PRIVATE_PATHS } from '../next.config';
 import { SHARED_PAGE_HEADERS } from '../src/lib/share-links';
 import {
-  isHttpsBaseUrl, newNonce, pagePolicy, SHARED_HEADERS, STATIC_FILE_POLICY, STATIC_FILE_SOURCES, STRICT_TRANSPORT_SECURITY,
+  isHttpsBaseUrl, newNonce, pagePolicy, SERVICE_WORKER_HEADERS, SERVICE_WORKER_POLICY, SERVICE_WORKER_SOURCE, SHARED_HEADERS, STATIC_FILE_POLICY,
+  STATIC_FILE_SOURCES, STRICT_TRANSPORT_SECURITY,
 } from '../src/lib/security-headers';
 
 /** The directives of a policy, by name. */
@@ -45,6 +46,9 @@ test('the page policy allows only nonce-carrying scripts, POII-hosted styles and
   assert.deepEqual(policy.get('img-src'), ["'self'", 'data:']);
   assert.deepEqual(policy.get('font-src'), ["'self'"]);
   assert.deepEqual(policy.get('connect-src'), ["'self'"]);
+  // The service worker and the manifest (ADR-0015 §10): named, so registering /sw.js never falls back to script-src.
+  assert.deepEqual(policy.get('worker-src'), ["'self'"]);
+  assert.deepEqual(policy.get('manifest-src'), ["'self'"]);
   assert.deepEqual(policy.get('object-src'), ["'none'"]);
   assert.deepEqual(policy.get('frame-src'), ["'none'"]);
   assert.deepEqual(policy.get('base-uri'), ["'none'"]);
@@ -97,9 +101,12 @@ test('next.config.ts sends the shared headers everywhere and the static-file pol
   const rules = await nextConfig.headers!();
   const everywhere = rules.find(rule => rule.source === '/:path*');
   assert.deepEqual(everywhere?.headers, SHARED_HEADERS);
-  const staticRules = rules.filter(rule => rule.headers.some(h => h.key === 'Content-Security-Policy'));
+  const policyRules = rules.filter(rule => rule.headers.some(h => h.key === 'Content-Security-Policy'));
+  const staticRules = policyRules.filter(rule => rule.source !== SERVICE_WORKER_SOURCE);
   assert.deepEqual(staticRules.map(rule => rule.source), STATIC_FILE_SOURCES);
   for (const rule of staticRules) assert.deepEqual(rule.headers, [{ key: 'Content-Security-Policy', value: STATIC_FILE_POLICY }]);
+  // The service worker's script: its own policy and no-cache, and nothing else sets either for it.
+  assert.deepEqual(rules.filter(rule => rule.source === SERVICE_WORKER_SOURCE).map(rule => rule.headers), [SERVICE_WORKER_HEADERS]);
   // Caching (ADR-0015 §8, Cloudflare proxy): everything but the static files is no-store, so no shared cache keeps it.
   for (const source of ['/', PRIVATE_PATHS]) {
     const rule = rules.find(r => r.source === source);
@@ -107,21 +114,34 @@ test('next.config.ts sends the shared headers everywhere and the static-file pol
   }
   // Matched the way Next matches a rule's source (its own path-to-regexp).
   const isPrivate = getPathMatch(PRIVATE_PATHS, { strict: true, removeUnnamedParams: true });
-  for (const path of ['/', '/signin', '/sources/x/read', '/export/x/markdown', '/api/jobs/x', '/labels/topics.ttl', '/no-such-page', '/icon.svg.map']) {
+  for (const path of ['/', '/signin', '/offline', '/sources/x/read', '/export/x/markdown', '/api/jobs/x', '/labels/topics.ttl', '/no-such-page', '/icon.svg.map', '/sw.json', '/sw.js.map']) {
     assert.ok(isPrivate(path), `${path} is no-store`);
   }
   for (const path of ['/_next/static/chunks/app.js', '/_next/static/css/app.css', '/_next/image', '/icons/icon-192.png', ...STATIC_FILE_SOURCES.filter(s => !s.includes(':'))]) {
     assert.equal(isPrivate(path), false, `${path} may be cached`);
   }
+  assert.equal(isPrivate(SERVICE_WORKER_SOURCE), false, 'the service worker says no-cache, not no-store');
+});
+
+test('the service worker gets no-cache and a policy that lets it fetch from POII only', () => {
+  const headers = new Map(SERVICE_WORKER_HEADERS.map(h => [h.key.toLowerCase(), h.value]));
+  assert.equal(headers.get('cache-control'), 'no-cache');
+  assert.equal(headers.get('content-security-policy'), SERVICE_WORKER_POLICY);
+  const policy = directives(SERVICE_WORKER_POLICY);
+  // A worker's policy governs its own fetches: default-src 'none' (the static files' policy) would refuse every one.
+  assert.deepEqual(policy.get('default-src'), ["'self'"]);
+  assert.deepEqual(policy.get('frame-ancestors'), ["'none'"]);
+  assert.doesNotMatch(SERVICE_WORKER_POLICY, /unsafe|https?:|\*|data:|blob:/);
+  assert.notEqual(SERVICE_WORKER_POLICY, STATIC_FILE_POLICY);
 });
 
 test('the proxy matcher skips exactly the static files that next.config.ts gives the static-file policy', async () => {
   const { config } = await import('../src/proxy');
   const matcher = new RegExp(`^${config.matcher[0]}$`);
-  for (const path of ['/_next/static/chunks/app.js', '/icon.svg', '/manifest.webmanifest', '/favicon.ico', '/icons/icon-192.png', '/icons/screenshot-wide.png']) {
+  for (const path of ['/_next/static/chunks/app.js', '/icon.svg', '/manifest.webmanifest', '/favicon.ico', '/icons/icon-192.png', '/icons/screenshot-wide.png', SERVICE_WORKER_SOURCE]) {
     assert.equal(matcher.test(path), false, path);
   }
-  for (const path of ['/', '/signin', '/signin/accesslobby/callback', '/sources/new', '/search', '/export/x/markdown', '/backup/download']) {
+  for (const path of ['/', '/signin', '/signin/accesslobby/callback', '/sources/new', '/search', '/export/x/markdown', '/backup/download', '/offline', '/sw.json', '/sources/sw.js']) {
     assert.equal(matcher.test(path), true, path);
   }
 });
@@ -185,6 +205,25 @@ test('the sign-in pages get the headers but keep skipping the cross-site refusal
   const signin = await proxied('http://127.0.0.1:3000/signin?next=%2Frecords', {}, 'http://127.0.0.1:3000', 401);
   assert.equal(signin.headers.get('x-middleware-next'), '1');
   assert.equal(signin.headers.get('location'), null);
+});
+
+test('the offline page opens without a session, gets the page headers, and posting to it keeps the cross-site refusal (ADR-0015 §10)', async () => {
+  const base = 'http://127.0.0.1:3000';
+  // The service worker fetches it without cookies; even with the API saying "not signed in" it is not redirected.
+  for (const method of ['GET', 'HEAD']) {
+    const opened = await proxied(`${base}/offline`, { method }, base, 401);
+    assert.equal(opened.headers.get('x-middleware-next'), '1', method);
+    assert.equal(opened.headers.get('location'), null, method);
+    assert.match(opened.headers.get('content-security-policy') ?? '', /worker-src 'self'/, method);
+    assert.equal(opened.headers.get('x-middleware-request-x-poii-path'), '/offline', method);
+  }
+  const elsewhere = await proxied(`${base}/offline`, { method: 'POST', headers: { origin: 'https://elsewhere.example', 'sec-fetch-site': 'cross-site' } }, base, 401);
+  assert.equal(elsewhere.status, 403);
+  // Only /offline itself: a page below it, or one that merely starts the same, still sends a signed-out visitor to sign in.
+  for (const path of ['/offline/x', '/offlines']) {
+    const other = await proxied(`${base}${path}`, {}, base, 401);
+    assert.equal(other.status, 307, path);
+  }
 });
 
 test('an invitation opens without a session, but joining keeps the cross-site refusal (ADR-0016)', async () => {

@@ -21,6 +21,7 @@ const PAGES = [
   '/tokens',
   '/account',
   '/signin',
+  '/offline',
   '/no-such-page',
 ];
 
@@ -48,6 +49,9 @@ function expectPagePolicy(headers: Headers, what: string): string {
     `style-src 'self' 'nonce-${nonce}'`,
     "img-src 'self' data:",
     "connect-src 'self'",
+    // The service worker and the manifest (ADR-0015 §10).
+    "worker-src 'self'",
+    "manifest-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
