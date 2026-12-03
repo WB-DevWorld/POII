@@ -52,11 +52,11 @@ export class UploadsService implements OnModuleInit {
     };
   }
 
-  /** The sender's own upload; a person with authority may see any upload of the workspace. */
+  /** The sender's own upload; `oversee_work` (the owner) may see any upload of the workspace (ADR-0016). */
   private async find(exec: Exec, ctx: RequestContext, id: string, lock = false): Promise<UploadRow> {
     const query = exec.select().from(upload).where(and(
       eq(upload.id, id), eq(upload.workspaceId, ctx.workspace.id),
-      can(ctx.actor, 'confirm') ? undefined : eq(upload.createdByActorId, ctx.actor.id),
+      can(ctx.actor, 'oversee_work') ? undefined : eq(upload.createdByActorId, ctx.actor.id),
     ));
     const row = (await (lock ? query.for('update') : query))[0];
     if (!row) throw notFound('Upload');

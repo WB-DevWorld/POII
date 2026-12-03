@@ -6,6 +6,7 @@ import { Inject, Injectable, Optional, type OnModuleDestroy } from '@nestjs/comm
 import { and, eq, sql } from 'drizzle-orm';
 import { requireCapability, type Capability } from '../authorization/authorization.js';
 import { AppError } from '../common/errors.js';
+import { withMembership } from '../common/membership.js';
 import type { RequestContext } from '../common/request-context.js';
 import { DB, SETTINGS } from '../common/tokens.js';
 import { newId } from '../common/util.js';
@@ -143,7 +144,12 @@ export class JobRunner implements OnModuleDestroy {
     const where = (await this.db.orm.select().from(workspace).where(eq(workspace.id, row.workspaceId)))[0];
     if (!who || !where || who.workspaceId !== where.id) throw new JobFailed('actor_gone', 'The person or token that asked for this job no longer exists');
     if (who.revokedAt) throw new JobFailed('actor_revoked', 'The access that asked for this job was revoked');
-    return { actor: who, workspace: { id: where.id, name: where.name }, requestId: `job-${row.id}` };
+    // ADR-0016: a person's membership is checked again, as on every request; a removed person's jobs stop.
+    const acting = await withMembership(this.db.orm, who, where.id).catch((error: unknown) => {
+      if (error instanceof AppError) throw new JobFailed(error.code, 'The person who asked for this job is no longer a member of this workspace');
+      throw error;
+    });
+    return { actor: acting, workspace: { id: where.id, name: where.name }, requestId: `job-${row.id}` };
   }
 
   private async execute(row: JobRow): Promise<void> {

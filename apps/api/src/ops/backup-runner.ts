@@ -4,10 +4,11 @@
 // file is encrypted as a stage after compression and named `….ndjson.gz.age`; the server never holds the key that opens it.
 import type { RestoreResponse } from '@poii/contracts';
 import { and, asc, eq, isNull } from 'drizzle-orm';
+import { withMembership } from '../common/membership.js';
 import { newId } from '../common/util.js';
 import type { RequestContext } from '../common/request-context.js';
 import type { Db } from '../db/client.js';
-import { actor, opsBackupRun, workspace } from '../db/schema/index.js';
+import { actor, opsBackupRun, workspace, workspaceMember } from '../db/schema/index.js';
 import type { BackupService } from '../modules/backup/backup.service.js';
 import { AGE_FORMAT, AGE_MEDIA_TYPE, AGE_SUFFIX, ageEncryptStage, type AgeEncryption } from '../modules/backup/age-stage.js';
 import { fileTime, streamFileName } from '../modules/backup/stream-backup.js';
@@ -109,19 +110,22 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 /**
  * The workspace a scheduled backup covers and the person it acts as: the install's only workspace (release one has
- * exactly one; anything else fails the run rather than silently picking one) and its owner. Read from the database,
- * not the identity port, so it works without a request or session.
+ * exactly one; anything else fails the run rather than silently picking one) and its owner, the person of its active
+ * owner membership (ADR-0016). Read from the database, not the identity port, so it works without a request or session.
  */
 export async function backupContext(db: Db, runId: string): Promise<RequestContext> {
   const all = await db.orm.select().from(workspace).orderBy(asc(workspace.createdAt), asc(workspace.id)).limit(2);
   if (all.length === 0) throw new Error('Nothing to back up: this install has no workspace yet');
   if (all.length > 1) throw new Error('This install holds more than one workspace; the backup runner backs up exactly one and refuses to guess');
   const ws = all[0]!;
-  const owner = (await db.orm.select().from(actor)
-    .where(and(eq(actor.workspaceId, ws.id), eq(actor.kind, 'person'), eq(actor.authority, 'owner'), isNull(actor.revokedAt)))
-    .orderBy(asc(actor.createdAt), asc(actor.id)).limit(1))[0];
+  const owner = (await db.orm.select({ actor }).from(workspaceMember)
+    .innerJoin(actor, eq(actor.id, workspaceMember.actorId))
+    .where(and(
+      eq(workspaceMember.workspaceId, ws.id), eq(workspaceMember.role, 'owner'), isNull(workspaceMember.removedAt),
+      eq(actor.kind, 'person'), isNull(actor.revokedAt),
+    )).limit(1))[0]?.actor;
   if (!owner) throw new Error(`Workspace ${ws.id} has no active owner to perform the backup`);
-  return { actor: owner, workspace: { id: ws.id, name: ws.name }, requestId: `backup-run-${runId}` };
+  return { actor: await withMembership(db.orm, owner, ws.id), workspace: { id: ws.id, name: ws.name }, requestId: `backup-run-${runId}` };
 }
 
 export async function runBackup(deps: RunBackupDeps): Promise<BackupRunResult> {

@@ -1,17 +1,51 @@
-// The single authorization code path (ADR-0004, ADR-0009, docs/api.md capability table).
-// person with authority: everything; agent_token: read and/or propose, as its scopes allow; every other actor: nothing.
-// ai_execute (#13): sending text to an AI provider spends budget; only a person with authority, never a token.
-// Managing access (creating and revoking owner tokens) is reserved to the owner person.
+// The single authorization code path (ADR-0004, ADR-0009, ADR-0016 §4, docs/api.md capability table).
+// A person's capabilities come from the role of their active membership in the workspace (workspace_member). The
+// request context carries that role as `role` (common/membership.ts reads it on every request and before every job);
+// a person without one holds nothing (fail closed). An agent_token reads and/or proposes, as its scopes allow. Every
+// other actor holds nothing. No check compares an actor with "the owner": every check asks for a capability.
+// ai_execute (#13): sending text to an AI provider spends budget; never a token, and not an approver until the owner's
+// per-person AI allowance and daily cap exist (ADR-0015 §9 and step 6).
 import { AppError } from '../common/errors.js';
 import type { ActorRow } from '../db/types.js';
 
-export type Capability = 'read' | 'propose' | 'confirm' | 'delete' | 'ai_execute';
-export const capabilities: readonly Capability[] = ['read', 'propose', 'confirm', 'delete', 'ai_execute'];
+export type Capability =
+  | 'read' | 'propose' | 'confirm' | 'delete' | 'ai_execute'
+  // ADR-0016 slice 1: what used to be "a person with authority" or "the owner" in so many words. oversee_work: see and
+  // act on everyone's jobs, uploads and import batches (without it, only one's own).
+  | 'backup' | 'restore' | 'manage_tokens' | 'manage_people' | 'oversee_work';
+export const capabilities: readonly Capability[] = [
+  'read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work',
+];
+
+/**
+ * Release one's roles (ADR-0016 §4). Admin and contributor are designed but off: adding one is a value of the
+ * `member_role` enum and a line in ROLE_CAPABILITIES and ROLE_AUTHORITY.
+ */
+export type MemberRole = 'owner' | 'approver' | 'viewer';
+export const memberRoles: readonly MemberRole[] = ['owner', 'approver', 'viewer'];
+
+const ROLE_CAPABILITIES: Record<MemberRole, ReadonlySet<Capability>> = {
+  owner: new Set(capabilities),
+  // Read; propose; confirm, reject and replace records. No delete, AI, tokens, settings, backup, restore, people, or
+  // anyone else's jobs, uploads and import batches.
+  approver: new Set<Capability>(['read', 'propose', 'confirm']),
+  viewer: new Set<Capability>(['read']),
+};
+
+/** The authority an approval carries (ADR-0005): the owner's own, or delegated to an approver. */
+const ROLE_AUTHORITY: Record<MemberRole, 'owner' | 'delegated' | null> = { owner: 'owner', approver: 'delegated', viewer: null };
 
 /** Owner-token scopes. `propose` implies `read`. */
 export type TokenScope = 'read' | 'propose';
 
-export type AuthorizableActor = Pick<ActorRow, 'kind' | 'authority' | 'revokedAt'> & { details?: Record<string, unknown> | null };
+export type AuthorizableActor = Pick<ActorRow, 'kind' | 'authority' | 'revokedAt'> & {
+  details?: Record<string, unknown> | null;
+  /**
+   * For a person: the role of their active membership in the request's workspace, set by common/membership.ts from
+   * workspace_member. Never read from the actor row or from anything a request sends.
+   */
+  role?: MemberRole | null;
+};
 
 /**
  * The scopes an agent_token actor carries. The token identity adapter always sets them from the token row.
@@ -23,9 +57,18 @@ export function tokenScopes(actor: AuthorizableActor): TokenScope[] {
   return raw.filter((s): s is TokenScope => s === 'read' || s === 'propose');
 }
 
+/** A person's role in the request's workspace, or null (not a person, or no active membership was resolved). */
+export function roleOf(actor: AuthorizableActor): MemberRole | null {
+  if (actor.kind !== 'person' || !actor.role) return null;
+  return memberRoles.includes(actor.role) ? actor.role : null;
+}
+
 export function can(actor: AuthorizableActor, capability: Capability): boolean {
   if (actor.revokedAt) return false;
-  if (actor.kind === 'person' && actor.authority) return true;
+  if (actor.kind === 'person') {
+    const role = roleOf(actor);
+    return role !== null && ROLE_CAPABILITIES[role].has(capability);
+  }
   if (actor.kind === 'agent_token') {
     const scopes = tokenScopes(actor);
     if (capability === 'read') return scopes.includes('read') || scopes.includes('propose');
@@ -36,20 +79,32 @@ export function can(actor: AuthorizableActor, capability: Capability): boolean {
 }
 
 export function capabilitiesOf(actor: AuthorizableActor): Record<Capability, boolean> {
-  return {
-    read: can(actor, 'read'), propose: can(actor, 'propose'), confirm: can(actor, 'confirm'), delete: can(actor, 'delete'),
-    ai_execute: can(actor, 'ai_execute'),
-  };
+  return Object.fromEntries(capabilities.map(c => [c, can(actor, c)])) as Record<Capability, boolean>;
 }
 
 /**
- * Throws 403 unless the actor holds the capability. An actor that can otherwise use the API but lacks
- * authority gets `authority_required`; a token whose scopes do not cover a read or propose call gets
- * `scope_required`; an actor that cannot use the API at all gets `forbidden`.
+ * The authority an approval by this actor is recorded with: `owner` for the owner, `delegated` for an approver,
+ * null when the actor cannot confirm (ADR-0005: the approval names who confirmed; attribution stays separate).
+ */
+export function approvalAuthority(actor: AuthorizableActor): 'owner' | 'delegated' | null {
+  if (!can(actor, 'confirm')) return null;
+  const role = roleOf(actor);
+  return role ? ROLE_AUTHORITY[role] : null;
+}
+
+/**
+ * Throws 403 unless the actor holds the capability. A person whose role does not allow it gets `role_not_allowed`
+ * (with the role and the capability in `details`); a token whose scopes do not cover a read or propose call gets
+ * `scope_required`; a token asking for anything else gets `authority_required`; an actor that cannot use the API at
+ * all gets `forbidden`.
  */
 export function requireCapability(actor: AuthorizableActor, capability: Capability): void {
   if (can(actor, capability)) return;
   if (actor.revokedAt) throw new AppError(403, 'forbidden', 'This actor has been revoked');
+  const role = roleOf(actor);
+  if (role) {
+    throw new AppError(403, 'role_not_allowed', `Your role (${role}) does not allow this: it needs the ${capability} capability`, { role, capability });
+  }
   if (actor.kind === 'agent_token' && (capability === 'read' || capability === 'propose') && can(actor, 'read')) {
     throw new AppError(403, 'scope_required', `This token's scopes do not include ${capability}`);
   }
@@ -59,11 +114,12 @@ export function requireCapability(actor: AuthorizableActor, capability: Capabili
   throw new AppError(403, 'forbidden', `Actor kind ${actor.kind} may not use this capability (${capability})`);
 }
 
-/** Creating, listing and revoking owner tokens: only the owner person, never a token. */
+/** Creating, listing and revoking owner tokens: the `manage_tokens` capability (the owner's role), never a token. */
 export function canManageAccess(actor: AuthorizableActor): boolean {
-  return !actor.revokedAt && actor.kind === 'person' && actor.authority === 'owner';
+  return can(actor, 'manage_tokens');
 }
 
+/** requireCapability(actor, 'manage_tokens'), keeping the `owner_required` code the token routes have always answered. */
 export function requireAccessManagement(actor: AuthorizableActor): void {
   if (canManageAccess(actor)) return;
   if (actor.revokedAt) throw new AppError(403, 'forbidden', 'This actor has been revoked');

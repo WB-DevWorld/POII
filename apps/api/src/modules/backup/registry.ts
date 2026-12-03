@@ -150,6 +150,10 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   auth_verification: 'sign-in: verification values',
   identity_link: 'sign-in: AccessLobby identity links',
   accesslobby_session: 'sign-in: AccessLobby sessions',
+  // ADR-0016 slice 1. Carrying members in the backup format is a later, gated change; a restore makes the restored
+  // workspace's owner its only member, and the owner invites the others again.
+  workspace_member: 'sign-in: people and their roles (the restored owner becomes the only member)',
+  invitation: 'sign-in: invitations (only secret hashes, tied to this install)',
   // A staging area (ADR-0015 §4): an export being read into items before anything is imported.
   import_batch: 'staging area: import library batches',
   import_item: 'staging area: import library items',

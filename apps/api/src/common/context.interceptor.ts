@@ -6,6 +6,7 @@ import type { Db } from '../db/client.js';
 import { idempotencyKey } from '../db/schema/index.js';
 import type { IdentityPort } from '../ports/identity.js';
 import { badRequest, conflict } from './errors.js';
+import { withMembership } from './membership.js';
 import { headerValue, requestPath, type PoiiRequest, type PoiiResponse } from './request-context.js';
 import { DB, IDENTITY_PORT } from './tokens.js';
 import { canonicalJson, sha256Hex } from './util.js';
@@ -14,11 +15,17 @@ const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 /**
  * Restore is idempotent by itself and replaces the workspace; backups are too large to keep as replies.
  * AI previews carry source text in their reply and must never be stored as a replay (#13 AI).
- * Token creation is excluded too: its response holds the token secret, which must never be stored (#14).
+ * Token creation is excluded too: its response holds the token secret, which must never be stored (#14). So is creating
+ * an invitation, whose response holds the link's secret (ADR-0016).
  */
-const NOT_IDEMPOTENT_BY_KEY = new Set(['/v1/restore', '/v1/backup', '/v1/ai/preview', '/v1/tokens']);
+const NOT_IDEMPOTENT_BY_KEY = new Set(['/v1/restore', '/v1/backup', '/v1/ai/preview', '/v1/tokens', '/v1/people/invitations']);
 /** /v1/auth/* is Better Auth's own handler (local-signin), mounted before Nest; nothing there is resolved per request. */
 const AUTH_PREFIX = '/v1/auth/';
+/**
+ * ADR-0016: the invitation page's two calls (checking a link, accepting it) come from someone who has no session yet.
+ * They are answered without resolving an actor; the link's secret is their only credential (modules/people).
+ */
+export const PUBLIC_INVITATION_PREFIX = '/v1/invitations/';
 
 /** Lower-case path without trailing slashes ('/' stays '/'). */
 export function normalizedPath(path: string): string {
@@ -27,7 +34,8 @@ export function normalizedPath(path: string): string {
 }
 
 /**
- * For every /v1 request except /v1/auth/*: resolves the actor and workspace through the identity port, then applies
+ * For every /v1 request except /v1/auth/* and /v1/invitations/*: resolves the actor and workspace through the identity
+ * port (which also checks a person's membership in that workspace, ADR-0016), then applies
  * Idempotency-Key semantics to mutating calls (same key + same body → the stored first response;
  * same key + different body → 409 idempotency_mismatch).
  */
@@ -46,11 +54,16 @@ export class ContextInterceptor implements NestInterceptor {
     // Express matches routes case-insensitively and ignores a trailing slash: decide on the normalized path.
     const route = normalizedPath(path);
     if (route !== '/v1' && !route.startsWith('/v1/')) return next.handle();
-    if (route.startsWith(AUTH_PREFIX)) return next.handle();
+    if (route.startsWith(AUTH_PREFIX) || route.startsWith(PUBLIC_INVITATION_PREFIX)) return next.handle();
 
     const resolved = await this.identity.resolve({ headers: req.headers, method: req.method });
+    // The identity port normally checks the membership (OwnerTokenIdentity wraps every adapter); a port composed
+    // without that wrapper still gets the check here, so no person ever acts without an active membership.
+    const who = resolved.actor.kind === 'person' && resolved.actor.role === undefined
+      ? await withMembership(this.db.orm, resolved.actor, resolved.workspace.id)
+      : resolved.actor;
     const requestId = req.requestId ?? v7();
-    req.poii = { actor: resolved.actor, workspace: { id: resolved.workspace.id, name: resolved.workspace.name }, requestId };
+    req.poii = { actor: who, workspace: { id: resolved.workspace.id, name: resolved.workspace.name }, requestId };
 
     const method = req.method.toUpperCase();
     const key = headerValue(req, 'idempotency-key');

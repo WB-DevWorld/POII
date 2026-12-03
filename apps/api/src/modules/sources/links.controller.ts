@@ -2,6 +2,7 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import { AI_CONTEXT_HEADER, CreateLinkRequest, DecideLinkRequest, ListLinksQuery, WITHHELD_HEADER, type LinkView } from '@poii/contracts';
 import { aiContextRequested } from '../../ai/disclosure.js';
+import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
@@ -26,6 +27,7 @@ export class LinksController {
   /** 201 when linked or suggested; 200 when it was already there (or a suggestion was confirmed). */
   @Post('links')
   async create(@Ctx() ctx: RequestContext, @Body() body: unknown, @Res({ passthrough: true }) res: PoiiResponse): Promise<LinkView> {
+    requireCapability(ctx.actor, 'propose');
     const { view, created } = await this.links.link(ctx, parse(CreateLinkRequest, body));
     res.status(created ? 201 : 200);
     return view;
@@ -33,6 +35,7 @@ export class LinksController {
 
   @Patch('links/:id')
   decide(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<LinkView> {
+    requireCapability(ctx.actor, 'confirm');
     return this.links.decide(ctx, parseId(id), parse(DecideLinkRequest, body));
   }
 

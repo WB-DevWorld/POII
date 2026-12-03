@@ -18,7 +18,7 @@ export class BackupController {
   @Post('backup')
   @HttpCode(200)
   backup(@Ctx() ctx: RequestContext): Promise<BackupDocument> {
-    requireCapability(ctx.actor, 'confirm');
+    requireCapability(ctx.actor, 'backup');
     return this.backupService.backup(ctx);
   }
 
@@ -26,20 +26,20 @@ export class BackupController {
   @Post('backups')
   @HttpCode(202)
   startBackup(@Ctx() ctx: RequestContext): Promise<JobView> {
-    requireCapability(ctx.actor, 'confirm');
+    requireCapability(ctx.actor, 'backup');
     return this.jobs.startBackup(ctx);
   }
 
   @Get('backups')
   list(@Ctx() ctx: RequestContext): Promise<BackupView[]> {
-    requireCapability(ctx.actor, 'confirm');
+    requireCapability(ctx.actor, 'backup');
     return this.backupService.list(ctx);
   }
 
   /** The backup file, streamed: `application/gzip` for v2, JSON for v1. */
   @Get('backups/:id/download')
   async download(@Ctx() ctx: RequestContext, @Param('id') id: string, @Res({ passthrough: true }) res: PoiiResponse): Promise<StreamableFile> {
-    requireCapability(ctx.actor, 'confirm');
+    requireCapability(ctx.actor, 'backup');
     const file = await this.backupService.download(ctx, parseId(id));
     res.setHeader('cache-control', 'private, no-store');
     res.setHeader('x-content-type-options', 'nosniff');
@@ -65,7 +65,7 @@ export class BackupController {
   @Post('restore')
   @HttpCode(200)
   async restore(@Ctx() ctx: RequestContext, @Body() body: unknown, @Res({ passthrough: true }) res: PoiiResponse): Promise<RestoreResponse | JobView> {
-    requireCapability(ctx.actor, 'delete');
+    requireCapability(ctx.actor, 'restore');
     const request = parse(RestoreRequest, body);
     if ('uploadId' in request) {
       res.status(202);

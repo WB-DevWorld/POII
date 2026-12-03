@@ -11,7 +11,7 @@ import { conflict } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
 import { newId } from '../../common/util.js';
 import type { Db } from '../../db/client.js';
-import { actor, auditEvent, exportRun, idempotencyKey, record, source, sourceTombstone, workspace } from '../../db/schema/index.js';
+import { actor, auditEvent, exportRun, idempotencyKey, record, source, sourceTombstone, workspace, workspaceMember } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
 import { assertStorageKey, type StoragePort } from '../../ports/storage.js';
 import { applyStages, gzipStream, tap, type BackupSink, type BackupSource, type ByteStage } from './backup-io.js';
@@ -527,6 +527,8 @@ export class StreamBackup {
         await tx.delete(exportRun).where(eq(exportRun.workspaceId, previous));
         await tx.delete(actor).where(eq(actor.workspaceId, previous));
         await tx.delete(workspace).where(eq(workspace.id, previous));
+        // ADR-0016: a backup carries no memberships; the restored owner is the restored workspace's owner.
+        if (owner) await tx.insert(workspaceMember).values({ id: newId(), workspaceId: target, actorId: owner, role: 'owner', createdByActorId: owner });
 
         const restored = v1Counts(trailer.counts);
         await tx.insert(auditEvent).values({

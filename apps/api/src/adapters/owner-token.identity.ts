@@ -2,9 +2,13 @@
 // poii_…` resolves to the token's own agent_token actor, carrying the token's scopes; every other request goes
 // to the wrapped adapter (local-owner or local-signin). The token row is read on every request, so expiry
 // and revocation take effect immediately. An Authorization header never falls through to the wrapped adapter.
+// ADR-0016: whatever person the wrapped adapter resolves, this is where their membership in the workspace is checked
+// on every request (common/membership.ts); the role of the active membership goes with the actor, and a removed person
+// gets 401 membership_removed. Every adapter is wrapped by this class (app.module.ts identityFor).
 import { and, eq, isNull, lt, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { AppError } from '../common/errors.js';
+import { withMembership } from '../common/membership.js';
 import type { Db } from '../db/client.js';
 import { actor, ownerToken, workspace } from '../db/schema/index.js';
 import type { IdentityPort, IdentityRequest, ResolvedIdentity } from '../ports/identity.js';
@@ -30,7 +34,10 @@ export class OwnerTokenIdentity implements IdentityPort {
 
   async resolve(request: IdentityRequest): Promise<ResolvedIdentity> {
     const secret = bearerSecret(request);
-    if (secret === undefined) return this.inner.resolve(request);
+    if (secret === undefined) {
+      const resolved = await this.inner.resolve(request);
+      return { ...resolved, actor: await withMembership(this.db.orm, resolved.actor, resolved.workspace.id) };
+    }
     if (!isTokenSecret(secret)) throw invalid();
     const digest = sha256(secret);
     const owner = alias(actor, 'token_owner');
