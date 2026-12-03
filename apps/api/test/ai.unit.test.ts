@@ -6,19 +6,23 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { AnthropicAiExecution, ANTHROPIC_MESSAGES_URL, ANTHROPIC_VERSION } from '../src/adapters/anthropic.ai-execution.js';
+import { AnthropicAiExecution, ANTHROPIC_MESSAGES_URL, ANTHROPIC_VERSION, anthropicUsage } from '../src/adapters/anthropic.ai-execution.js';
 import { OffAiExecution } from '../src/adapters/off.ai-execution.js';
-import { OpenAiAiExecution, OPENAI_RESPONSES_URL } from '../src/adapters/openai.ai-execution.js';
+import { OpenAiAiExecution, OPENAI_RESPONSES_URL, openaiUsage } from '../src/adapters/openai.ai-execution.js';
 import { anchorCandidates, CANDIDATES_JSON_SCHEMA, parseCandidatesText } from '../src/ai/candidates.js';
 import { createAiExecution, providerStatuses } from '../src/ai/factory.js';
-import { costMicroUsd, estimateInputTokens, microToUsd, PRICES, priceOf } from '../src/ai/pricing.js';
+import {
+  costMicroUsd, estimateInputTokens, microToUsd, PRICE_VERSION, PRICES, priceOf, reservationMicroUsd, settleMicroUsd, splitUsage, TIER_DEFAULTS,
+} from '../src/ai/pricing.js';
 import { buildPrompt, documentMarker } from '../src/ai/prompt.js';
 import { splitsSurrogatePair } from '../src/ai/disclosure.js';
 import { GatedAiExecution } from '../src/ai/execution.js';
 import { AppError } from '../src/common/errors.js';
-import { aiConfig, config } from '../src/config.js';
+import { aiConfig, aiModelSettingName, config } from '../src/config.js';
 import type { Db } from '../src/db/client.js';
-import { requireAiExecute } from '../src/modules/ai/ai.service.js';
+import { AiService, requireAiExecute } from '../src/modules/ai/ai.service.js';
+import type { AiExecutionPort } from '../src/ports/ai-execution.js';
+import type { RequestContext } from '../src/common/request-context.js';
 import { FAKE_KEY, recorded, stubFetch } from './ai.helpers.js';
 
 const fixtureText = readFileSync(fileURLToPath(new URL('../../../fixtures/decision-chain.md', import.meta.url)), 'utf8');
@@ -85,24 +89,88 @@ test('pricing: micro-USD from tokens, long-context tier, every default model pri
   assert.equal(costMicroUsd(sol, 272_000, 1000), 272_000 * 2 + 1000 * 10, 'at 272K input tokens: listed rates');
   assert.equal(costMicroUsd(sol, 272_001, 1000), 272_001 * 4 + 1000 * 15, 'above 272K: 2x input, 1.5x output');
   // The OpenAI standard rates up to 272K input tokens, USD per MTok (input, output), as the pricing page listed them on
-  // 2026-12-03. gpt-5.6-sol was 4 / 20 here until then.
+  // 2026-12-03 (ADR-0018). gpt-5.6-sol was 4 / 20 here until then; GPT-6.2 Astra, GPT-6.2 Sol and GPT-6.1 Terra are new.
+  // test/ai-models-doc.test.ts compares every rate with docs/ai-models.md.
   assert.deepEqual(Object.fromEntries(Object.entries(PRICES.openai).map(([model, p]) => [model, [p.inputUsdPerMTok, p.outputUsdPerMTok]])), {
-    'gpt-6-astra': [10, 50], 'gpt-6.1-sol': [2, 10], 'gpt-6-sol': [2, 10], 'gpt-6-luna': [0.1, 0.5],
+    'gpt-6.2-astra': [8, 40], 'gpt-6.2-sol': [2, 10], 'gpt-6.1-sol': [2, 10], 'gpt-6.1-terra': [1, 5],
+    'gpt-6-astra': [10, 50], 'gpt-6-sol': [2, 10], 'gpt-6-luna': [0.1, 0.5],
     'gpt-5.6-sol': [5, 30], 'gpt-5.6-terra': [2, 12], 'gpt-5.6-luna': [0.2, 1.2],
   });
+  assert.ok(priceOf('anthropic', 'claude-fable-5-2'), 'Fable 5.2 is priced, so the owner may pick it for the top tier');
   const sol56 = priceOf('openai', 'gpt-5.6-sol')!;
   assert.equal(costMicroUsd(sol56, 1000, 1000), 1000 * 5 + 1000 * 30);
   assert.equal(costMicroUsd(sol56, 272_001, 1000), 272_001 * 10 + 1000 * 45, 'above 272K: 10 and 45, as listed');
   for (const [model, price] of Object.entries(PRICES.openai)) {
     assert.deepEqual(price.longContext, {
-      overInputTokens: 272_000, inputUsdPerMTok: price.inputUsdPerMTok * 2, outputUsdPerMTok: price.outputUsdPerMTok * 1.5,
+      overInputTokens: 272_000, inputUsdPerMTok: price.inputUsdPerMTok * 2, outputUsdPerMTok: Math.round(price.outputUsdPerMTok * 1500) / 1000,
+      cacheWriteUsdPerMTok: price.cacheWriteUsdPerMTok * 2, cacheReadUsdPerMTok: price.cacheReadUsdPerMTok * 2,
     }, model);
   }
+  assert.equal(PRICES.openai['gpt-5.6-luna']!.longContext!.outputUsdPerMTok, 1.8, 'exact, not 1.7999999999999998');
+  // Every listed price is a whole number of thousandths of a USD per MTok, so money is summed exactly in integers.
+  for (const price of [...Object.values(PRICES.anthropic), ...Object.values(PRICES.openai)]) {
+    for (const rates of [price, ...(price.longContext ? [price.longContext] : [])]) {
+      for (const value of [rates.inputUsdPerMTok, rates.outputUsdPerMTok, rates.cacheWriteUsdPerMTok, rates.cacheReadUsdPerMTok]) {
+        assert.ok(Math.abs(value * 1000 - Math.round(value * 1000)) < 1e-9, `${price.model}: ${value}`);
+      }
+    }
+    assert.equal(price.readOn, PRICE_VERSION, `${price.model} was read with the table`);
+  }
+  assert.equal(costMicroUsd(priceOf('anthropic', 'claude-haiku-5-5')!, 30, 0), 3, '30 tokens at 0.10 is 3 micro-USD exactly (floats said 3.0000000000000004)');
   const defaults = aiConfig({});
-  assert.ok(PRICES.anthropic[defaults.anthropic.model]);
-  assert.ok(PRICES.openai[defaults.openai.model]);
-  assert.ok(estimateInputTokens('abcdef') >= 2 + 400);
-  assert.ok(estimateInputTokens('ü'.repeat(300)) >= 200 + 400, 'multi-byte text is not underestimated');
+  for (const provider of ['anthropic', 'openai'] as const) {
+    for (const tier of ['small', 'mid', 'top'] as const) assert.ok(PRICES[provider][defaults[provider].models[tier]], `${provider} ${tier} is priced`);
+  }
+  assert.equal(estimateInputTokens('abcdef'), 3 + 400, 'one token per two UTF-8 bytes, plus 400');
+  assert.equal(estimateInputTokens('a'.repeat(30_000)), 15_000 + 400);
+  assert.ok(estimateInputTokens('ü'.repeat(300)) >= 300 + 400, 'multi-byte text is not underestimated');
+  assert.ok(estimateInputTokens('決'.repeat(300)) >= 450 + 400, 'three-byte characters: 1.5 tokens each');
+});
+
+test('pricing: each part of the input at its own price, the long-prompt rates on the whole input, unknown writes as writes (ADR-0018 §4)', () => {
+  const sonnet = priceOf('anthropic', 'claude-sonnet-5-5')!;
+  // 10,000 input tokens: 6,000 uncached, 1,000 written, 3,000 read; 500 output. 2 / 2.50 / 0.10 / 10 USD per MTok.
+  const usage = { inputTokens: 10_000, outputTokens: 500, cacheReadTokens: 3_000, cacheWriteTokens: 1_000 };
+  assert.deepEqual(splitUsage(usage), { uncachedInputTokens: 6_000, cacheWriteTokens: 1_000, cacheReadTokens: 3_000, outputTokens: 500 });
+  assert.equal(settleMicroUsd(sonnet, usage), 6_000 * 2 + 1_000 * 2.5 + 3_000 * 0.1 + 500 * 10);
+  // A provider that did not say what it wrote: everything not read is settled at the write price.
+  assert.deepEqual(splitUsage({ ...usage, cacheWriteTokens: null }), { uncachedInputTokens: 0, cacheWriteTokens: 7_000, cacheReadTokens: 3_000, outputTokens: 500 });
+  assert.equal(settleMicroUsd(sonnet, { ...usage, cacheWriteTokens: null }), 7_000 * 2.5 + 3_000 * 0.1 + 500 * 10);
+  // Nonsense never makes a part negative or larger than the input.
+  assert.deepEqual(splitUsage({ inputTokens: 100, outputTokens: 1, cacheReadTokens: 150, cacheWriteTokens: 50 }),
+    { uncachedInputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 100, outputTokens: 1 });
+  // Haiku 5.5: the whole input decides the rate, cache reads and writes included.
+  const haiku = priceOf('anthropic', 'claude-haiku-5-5')!;
+  const long = { inputTokens: 100_001, outputTokens: 1_000, cacheReadTokens: 60_000, cacheWriteTokens: 40_000 };
+  assert.equal(settleMicroUsd(haiku, long), Math.ceil(1 * 0.5 + 40_000 * 0.625 + 60_000 * 0.05 + 1_000 * 2.5));
+  assert.equal(settleMicroUsd(haiku, { ...long, inputTokens: 100_000, cacheReadTokens: 59_999 }),
+    Math.ceil(1 * 0.1 + 40_000 * 0.125 + 59_999 * 0.01 + 1_000 * 0.5), 'at 100,000 the listed rates');
+  // OpenAI above 272,000: 2x input and cache rates, 1.5x output.
+  const astra = priceOf('openai', 'gpt-6.2-astra')!;
+  assert.equal(settleMicroUsd(astra, { inputTokens: 300_000, outputTokens: 1_000, cacheReadTokens: 200_000, cacheWriteTokens: 0 }),
+    100_000 * 16 + 200_000 * 0.8 + 1_000 * 60);
+  // The measured call of 2026-11-25 (1,494 in, 2,822 out) on each default model, as ADR-0018 §2 lists it.
+  const measured = (provider: 'anthropic' | 'openai', model: string) => microToUsd(costMicroUsd(priceOf(provider, model)!, 1_494, 2_822));
+  assert.deepEqual([measured('anthropic', 'claude-haiku-5-5'), measured('openai', 'gpt-6-luna')], [0.001561, 0.001561]);
+  assert.deepEqual([measured('anthropic', 'claude-sonnet-5-5'), measured('openai', 'gpt-6.2-sol')], [0.031208, 0.031208]);
+  assert.equal(measured('anthropic', 'claude-opus-5-5'), 0.062416);
+  assert.deepEqual([measured('openai', 'gpt-6.2-astra'), measured('anthropic', 'claude-fable-5-2')], [0.124832, 0.124832]);
+  // The reservation: the estimated input at the write price only when the request may write to a cache.
+  assert.equal(reservationMicroUsd(sonnet, 1_000, 8_000, false), 1_000 * 2 + 8_000 * 10);
+  assert.equal(reservationMicroUsd(sonnet, 1_000, 8_000, true), 1_000 * 2.5 + 8_000 * 10);
+});
+
+test('pricing: a model past its retirement date has no price, so its tier cannot be used', () => {
+  const opus = PRICES.anthropic['claude-opus-5-5']!;
+  const saved = opus.retiresOn;
+  try {
+    opus.retiresOn = '2027-01-01';
+    assert.ok(priceOf('anthropic', 'claude-opus-5-5', new Date('2026-12-31T23:59:59Z')));
+    assert.equal(priceOf('anthropic', 'claude-opus-5-5', new Date('2027-01-01T00:00:00Z')), null);
+  } finally {
+    if (saved === undefined) delete opus.retiresOn;
+    else opus.retiresOn = saved;
+  }
 });
 
 test('config: AI defaults, caps and validation', () => {
@@ -117,6 +185,15 @@ test('config: AI defaults, caps and validation', () => {
   assert.equal(s.previewTtlSeconds, 900);
   assert.equal(s.maxOutputTokens, 8000);
   assert.equal(s.timeoutMs, 600_000, 'a long generation is not aborted client-side while the provider bills');
+  // ADR-0018 §2: the tiers' models by default (default, owner to confirm).
+  assert.deepEqual(s.anthropic.models, { small: 'claude-haiku-5-5', mid: 'claude-sonnet-5-5', top: 'claude-opus-5-5' });
+  assert.deepEqual(s.openai.models, { small: 'gpt-6-luna', mid: 'gpt-6.2-sol', top: 'gpt-6.2-astra' });
+  assert.deepEqual({ anthropic: s.anthropic.models, openai: s.openai.models }, TIER_DEFAULTS);
+  assert.deepEqual(['small', 'mid', 'top'].map(t => aiModelSettingName('anthropic', t as 'small')),
+    ['POII_AI_ANTHROPIC_MODEL_SMALL', 'POII_AI_ANTHROPIC_MODEL', 'POII_AI_ANTHROPIC_MODEL_TOP']);
+  const tiers = aiConfig({ POII_AI_ANTHROPIC_MODEL_SMALL: ' claude-haiku-4-5 ', POII_AI_ANTHROPIC_MODEL_TOP: 'claude-fable-5-2', POII_AI_OPENAI_MODEL: 'gpt-6.1-terra', POII_AI_OPENAI_MODEL_TOP: '' });
+  assert.deepEqual(tiers.anthropic.models, { small: 'claude-haiku-4-5', mid: 'claude-sonnet-5-5', top: 'claude-fable-5-2' });
+  assert.deepEqual(tiers.openai.models, { small: 'gpt-6-luna', mid: 'gpt-6.1-terra', top: 'gpt-6.2-astra' }, 'an empty setting keeps the default');
   const custom = aiConfig({
     POII_AI_PROVIDER_DEFAULT: 'openai', OPENAI_API_KEY: ' k ', POII_AI_OPENAI_MODEL: 'gpt-6-luna', POII_AI_MONTHLY_CAP_USD_OPENAI: '5.5',
     POII_AI_LOG_REQUEST_TEXT: 'true', POII_AI_PREVIEW_TTL_SECONDS: '60', POII_AI_DAILY_CAP_USD_ANTHROPIC: '0', POII_AI_DAILY_CAP_USD_OPENAI: '0.75',
@@ -125,7 +202,7 @@ test('config: AI defaults, caps and validation', () => {
   assert.equal(custom.openai.dailyCapUsd, 0.75);
   assert.equal(custom.defaultProvider, 'openai');
   assert.equal(custom.openai.apiKey, 'k');
-  assert.equal(custom.openai.model, 'gpt-6-luna');
+  assert.equal(custom.openai.models.mid, 'gpt-6-luna', 'POII_AI_OPENAI_MODEL keeps its meaning: the model of finding decisions');
   assert.equal(custom.openai.monthlyCapUsd, 5.5);
   assert.equal(custom.logRequestText, true);
   assert.equal(custom.previewTtlSeconds, 60);
@@ -137,22 +214,37 @@ test('config: AI defaults, caps and validation', () => {
   assert.throws(() => aiConfig({ POII_AI_DAILY_CAP_USD_ANTHROPIC: '100001' }), /POII_AI_DAILY_CAP_USD_ANTHROPIC/);
 });
 
-test('adapter selection: off unless enabled AND a key is set AND the model is priced', () => {
+test('adapter selection: off unless enabled AND a key is set AND some tier\'s model is priced', () => {
   const base = { DATABASE_URL: 'postgres://unused/x' };
   assert.ok(createAiExecution(config(base), noDb) instanceof OffAiExecution, 'disabled');
   assert.ok(createAiExecution(config({ ...base, ANTHROPIC_API_KEY: FAKE_KEY }), noDb) instanceof OffAiExecution, 'key without POII_AI_ENABLED');
   assert.ok(createAiExecution(config({ ...base, POII_AI_ENABLED: 'true' }), noDb) instanceof OffAiExecution, 'enabled without keys');
-  assert.ok(createAiExecution(config({ ...base, POII_AI_ENABLED: 'true', ANTHROPIC_API_KEY: FAKE_KEY, POII_AI_ANTHROPIC_MODEL: 'claude-unpriced' }), noDb) instanceof OffAiExecution,
-    'unpriced model: the cap could not be enforced');
+  const unpriced = {
+    ...base, POII_AI_ENABLED: 'true', ANTHROPIC_API_KEY: FAKE_KEY,
+    POII_AI_ANTHROPIC_MODEL_SMALL: 'claude-unpriced-s', POII_AI_ANTHROPIC_MODEL: 'claude-unpriced', POII_AI_ANTHROPIC_MODEL_TOP: 'claude-unpriced-t',
+  };
+  assert.ok(createAiExecution(config(unpriced), noDb) instanceof OffAiExecution, 'no tier priced: the cap could not be enforced');
   const on = createAiExecution(config({ ...base, POII_AI_ENABLED: 'true', OPENAI_API_KEY: FAKE_KEY }), noDb);
   assert.ok(on instanceof GatedAiExecution);
   const status = on.status();
   assert.equal(status.defaultProvider, 'openai');
+  assert.equal(status.priceVersion, PRICE_VERSION);
+  assert.deepEqual(status.tasks, [{ task: 'find_decisions', tier: 'mid' }]);
   assert.deepEqual(status.providers.map(p => [p.provider, p.configured]), [['anthropic', false], ['openai', true]]);
   assert.match(status.providers[0]!.reason!, /ANTHROPIC_API_KEY/);
+  assert.deepEqual(status.providers[1]!.tiers.map(t => [t.tier, t.model, t.available, t.pricing?.inputUsdPerMTok, t.pricing?.cacheWriteUsdPerMTok]), [
+    ['small', 'gpt-6-luna', true, 0.1, 0.125], ['mid', 'gpt-6.2-sol', true, 2, 2.5], ['top', 'gpt-6.2-astra', true, 8, 10],
+  ]);
+  assert.equal(status.providers[1]!.model, 'gpt-6.2-sol', 'model: finding decisions\' own tier');
   assert.ok(!JSON.stringify(status).includes(FAKE_KEY), 'status never exposes keys');
-  const statuses = providerStatuses(config({ ...base, POII_AI_ENABLED: 'true', ANTHROPIC_API_KEY: FAKE_KEY, POII_AI_ANTHROPIC_MODEL: 'claude-unpriced' }));
+  const statuses = providerStatuses(config(unpriced));
   assert.match(statuses[0]!.reason!, /price table/);
+  // One unpriced tier leaves the others usable and names the setting to change; nothing moves to another model.
+  const midOnly = providerStatuses(config({ ...base, POII_AI_ENABLED: 'true', ANTHROPIC_API_KEY: FAKE_KEY, POII_AI_ANTHROPIC_MODEL: 'claude-unpriced' }));
+  assert.equal(midOnly[0]!.configured, true);
+  assert.deepEqual(midOnly[0]!.tiers.map(t => [t.tier, t.available]), [['small', true], ['mid', false], ['top', true]]);
+  assert.match(midOnly[0]!.tiers[1]!.reason!, /claude-unpriced \(POII_AI_ANTHROPIC_MODEL\) is not in the price table/);
+  assert.equal(midOnly[0]!.pricing, null);
 });
 
 test('off adapter: every AI operation is 503 ai_disabled', async () => {
@@ -176,6 +268,25 @@ test('ai_execute: only the owner role may send; approvers, viewers, tokens and A
   assert.throws(() => requireAiExecute({ kind: 'person', authority: 'owner', revokedAt: new Date(), role: 'owner' }), denied);
 });
 
+test('the top tier needs ai_execute: whoever may spend chooses it (ADR-0018 §3); the other tiers stay open to a preview', async () => {
+  const previewed: unknown[] = [];
+  const port = { preview: async (_ctx: unknown, request: unknown) => { previewed.push(request); return { expiresAt: new Date(0) }; } } as unknown as AiExecutionPort;
+  const service = new AiService(noDb, aiConfig({}) as never, port);
+  const as = (actor: Record<string, unknown>) => ({ actor: { revokedAt: null, authority: null, ...actor }, workspace: { id: 'w' } }) as unknown as RequestContext;
+  const token = as({ kind: 'agent_token', details: { scopes: ['read', 'propose'] } });
+  const approver = as({ kind: 'person', authority: 'delegated', role: 'approver' });
+  const owner = as({ kind: 'person', authority: 'owner', role: 'owner' });
+  const request = (tier?: 'small' | 'mid' | 'top') => ({ sourceId: 's', recordIds: [], task: 'find_decisions' as const, ...(tier ? { tier } : {}) });
+  const forbidden = (e: unknown) => e instanceof AppError && e.status === 403;
+  await assert.rejects(service.preview(token, request('top')), forbidden, 'a token may preview, never spend: not the top tier');
+  await assert.rejects(service.preview(approver, request('top')), forbidden, 'an approver may not spend');
+  assert.equal(previewed.length, 0, 'refused before the port is asked');
+  await service.preview(token, request('small'));
+  await service.preview(approver, request());
+  await service.preview(owner, request('top'));
+  assert.equal(previewed.length, 3);
+});
+
 test('Anthropic client (MOCKED responses): request shape, the prompt is the only user message, usage parsed', async () => {
   const stub = stubFetch();
   stub.enqueue(recorded('anthropic.messages.ok.json'));
@@ -192,8 +303,9 @@ test('Anthropic client (MOCKED responses): request shape, the prompt is the only
   assert.deepEqual(call.body.messages, [{ role: 'user', content: prompt }]);
   assert.equal(call.body.system, undefined, 'no hidden system text');
   assert.deepEqual(call.body.output_config, { format: { type: 'json_schema', schema: CANDIDATES_JSON_SCHEMA } });
+  assert.ok(!JSON.stringify(call.body).includes('cache_control'), 'ADR-0018 §5: a one-shot request asks for no prompt caching');
   assert.equal(result.outcome, 'ok');
-  assert.deepEqual(result.usage, { inputTokens: 1834, outputTokens: 412 });
+  assert.deepEqual(result.usage, { inputTokens: 1834, outputTokens: 412, cacheReadTokens: 0, cacheWriteTokens: 0 });
   assert.equal(result.candidates.length, 4, 'raw candidates; anchoring happens later');
   assert.equal(result.errors.length, 0);
 });
@@ -205,7 +317,7 @@ test('Anthropic client (MOCKED responses): malformed text, error envelope, netwo
   const malformed = await client.extract('p', opts);
   assert.equal(malformed.outcome, 'malformed');
   assert.deepEqual(malformed.candidates, []);
-  assert.deepEqual(malformed.usage, { inputTokens: 1790, outputTokens: 40 });
+  assert.deepEqual(malformed.usage, { inputTokens: 1790, outputTokens: 40, cacheReadTokens: 0, cacheWriteTokens: 0 }, 'no cache fields: nothing cached');
 
   stub.enqueue(recorded('anthropic.error.401.json'));
   const unauthorized = await client.extract('p', opts);
@@ -249,11 +361,15 @@ test('OpenAI client (MOCKED responses): request shape, the prompt is the whole i
   assert.equal(call.body.input, prompt);
   assert.equal(call.body.instructions, undefined, 'no hidden instructions');
   assert.equal(call.body.store, false);
+  // ADR-0018 §5: a one-shot request opts out of prompt caching: explicit mode, and no breakpoint anywhere.
+  assert.deepEqual(call.body.prompt_cache_options, { mode: 'explicit' });
+  assert.ok(!JSON.stringify(call.body).includes('prompt_cache_breakpoint'));
+  assert.equal(call.body.prompt_cache_key, undefined);
   assert.equal(call.body.max_output_tokens, 4000);
   assert.deepEqual(call.body.text, { format: { type: 'json_schema', name: 'poii_candidates', schema: CANDIDATES_JSON_SCHEMA, strict: true } });
   assert.equal(ok.outcome, 'ok');
   assert.equal(ok.candidates.length, 2);
-  assert.deepEqual(ok.usage, { inputTokens: 1702, outputTokens: 980 });
+  assert.deepEqual(ok.usage, { inputTokens: 1702, outputTokens: 980, cacheReadTokens: 0, cacheWriteTokens: 0 });
   const refused = await client.extract(prompt, opts);
   assert.equal(refused.outcome, 'refused');
   assert.deepEqual(refused.candidates, []);
@@ -294,6 +410,25 @@ test('OpenAI client (MOCKED responses): no credit left is out_of_credit, an ordi
   assert.match(limited.errors[0]!, /rate_limit_exceeded/);
   assert.doesNotMatch(limited.errors[0]!, /credit/);
   assert.equal(stub.pending(), 0);
+});
+
+test('usage with cache tokens (MOCKED shapes from the providers\' documentation, read 2026-12-03)', () => {
+  // Anthropic reports the three parts; the whole input is their sum.
+  assert.deepEqual(anthropicUsage({ input_tokens: 50, output_tokens: 7, cache_creation_input_tokens: 1_000, cache_read_input_tokens: 4_000 }),
+    { inputTokens: 5_050, outputTokens: 7, cacheReadTokens: 4_000, cacheWriteTokens: 1_000 });
+  assert.deepEqual(anthropicUsage({ input_tokens: 50, output_tokens: 7, cache_creation_input_tokens: null, cache_read_input_tokens: null }),
+    { inputTokens: 50, outputTokens: 7, cacheReadTokens: 0, cacheWriteTokens: 0 });
+  // OpenAI reports the whole input; the guide's example: 12,000 in, 4,000 read, 7,000 written, 1,000 ordinary.
+  assert.deepEqual(openaiUsage({ input_tokens: 12_000, output_tokens: 10, input_tokens_details: { cached_tokens: 4_000, cache_write_tokens: 7_000 } }),
+    { inputTokens: 12_000, outputTokens: 10, cacheReadTokens: 4_000, cacheWriteTokens: 7_000 });
+  const sol = priceOf('openai', 'gpt-6.2-sol')!;
+  assert.equal(settleMicroUsd(sol, openaiUsage({ input_tokens: 12_000, output_tokens: 10, input_tokens_details: { cached_tokens: 4_000, cache_write_tokens: 7_000 } })),
+    1_000 * 2 + 7_000 * 2.5 + 4_000 * 0.1 + 10 * 10);
+  // Without `cache_write_tokens` the writes are unknown: null, and settled as writes.
+  assert.deepEqual(openaiUsage({ input_tokens: 12_000, output_tokens: 10, input_tokens_details: { cached_tokens: 4_000 } }),
+    { inputTokens: 12_000, outputTokens: 10, cacheReadTokens: 4_000, cacheWriteTokens: null });
+  assert.deepEqual(openaiUsage({ input_tokens: 12_000, output_tokens: 10 }), { inputTokens: 12_000, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: null });
+  assert.equal(settleMicroUsd(sol, openaiUsage({ input_tokens: 12_000, output_tokens: 10 })), 12_000 * 2.5 + 10 * 10);
 });
 
 test('spans never split a UTF-16 surrogate pair', () => {

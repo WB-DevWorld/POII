@@ -10,9 +10,8 @@ import {
 } from '@poii/contracts';
 import { AnthropicAiExecution } from '../src/adapters/anthropic.ai-execution.js';
 import { OpenAiAiExecution } from '../src/adapters/openai.ai-execution.js';
-import { GatedAiExecution, type ProviderRegistration } from '../src/ai/execution.js';
-import { providerStatuses } from '../src/ai/factory.js';
-import { priceOf } from '../src/ai/pricing.js';
+import { GatedAiExecution } from '../src/ai/execution.js';
+import { buildRegistrations, providerStatuses } from '../src/ai/factory.js';
 import { sha256Hex } from '../src/common/util.js';
 import type { AiProviderName } from '../src/ports/ai-execution.js';
 import { recorded, startAiApi, stubFetch, FAKE_KEY } from './ai.helpers.js';
@@ -35,21 +34,17 @@ describe('AI-assisted extraction (integration, MOCKED provider responses)', { sk
     api = await startAiApi(fresh.url, (settings, db) => {
       // The production factory's wiring, with a counter on client construction so tests can prove that no
       // provider client exists before disclosure and the cap have passed.
-      const registrations = new Map<AiProviderName, ProviderRegistration>();
-      for (const provider of ['anthropic', 'openai'] as const) {
-        const model = settings.ai[provider].model;
-        registrations.set(provider, {
-          provider, model, price: priceOf(provider, model)!,
-          create: () => {
-            constructed.push(provider);
-            return provider === 'anthropic'
-              ? new AnthropicAiExecution({ apiKey: FAKE_KEY, model, fetch: stub.fetch })
-              : new OpenAiAiExecution({ apiKey: FAKE_KEY, model, fetch: stub.fetch });
-          },
-        });
-      }
-      return new GatedAiExecution(db, settings, registrations, providerStatuses(settings));
-    }, { POII_AI_PROVIDER_DEFAULT: 'anthropic' });
+      // Finding decisions on the models these figures were worked out with (ADR-0018 §2: an install that sets
+      // POII_AI_<PROVIDER>_MODEL keeps that model for finding decisions). test/ai.tiers.api.test.ts covers the defaults.
+      const statuses = providerStatuses(settings);
+      const registrations = buildRegistrations(settings, statuses, (provider, model) => {
+        constructed.push(provider);
+        return provider === 'anthropic'
+          ? new AnthropicAiExecution({ apiKey: FAKE_KEY, model, fetch: stub.fetch })
+          : new OpenAiAiExecution({ apiKey: FAKE_KEY, model, fetch: stub.fetch });
+      });
+      return new GatedAiExecution(db, settings, registrations, statuses);
+    }, { POII_AI_PROVIDER_DEFAULT: 'anthropic', POII_AI_ANTHROPIC_MODEL: 'claude-opus-5-5', POII_AI_OPENAI_MODEL: 'gpt-6.1-sol' });
     c = client(api.base);
   });
 
@@ -151,7 +146,9 @@ describe('AI-assisted extraction (integration, MOCKED provider responses)', { sk
     assert.ok(!current.some(d => ex.records.some(r => r.id === d.record.id)), 'nothing AI-extracted is current');
 
     // Reconciled from the recorded usage: 1834 input and 412 output tokens at 4 and 20 USD per MTok.
-    assert.deepEqual(ex.usage, { inputTokens: 1834, outputTokens: 412, reservedUsd: pv.estimatedCostUsd, costUsd: 0.015576, reconciled: true });
+    assert.deepEqual(ex.usage, {
+      inputTokens: 1834, outputTokens: 412, cacheReadTokens: 0, cacheWriteTokens: 0, reservedUsd: pv.estimatedCostUsd, costUsd: 0.015576, reconciled: true,
+    });
     const usage = AiUsageResponse.parse((await c.get('/v1/ai/usage')).body);
     const anthropic = usage.providers.find(x => x.provider === 'anthropic')!;
     assert.deepEqual([anthropic.spentUsd, anthropic.reservedUsd, anthropic.remainingUsd, anthropic.calls], [0.015576, 0, 19.984424, 1]);

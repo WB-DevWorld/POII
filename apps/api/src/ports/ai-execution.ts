@@ -11,6 +11,20 @@ export type AiProviderName = (typeof aiProviderNames)[number];
 export const candidateKinds = ['fact', 'requirement', 'decision', 'question'] as const;
 export type CandidateKind = (typeof candidateKinds)[number];
 
+/**
+ * ADR-0018 §1: three tiers of model per provider. The task decides the tier; the settings decide each tier's model.
+ * `top` is used only when a person chooses it: never as a fallback, never picked by POII.
+ */
+export const aiTiers = ['small', 'mid', 'top'] as const;
+export type AiTier = (typeof aiTiers)[number];
+
+/** The AI tasks built so far. `find_decisions`: candidate records in a span of one source (ADR-0007). */
+export const aiTasks = ['find_decisions'] as const;
+export type AiTask = (typeof aiTasks)[number];
+
+/** ADR-0018 §1: the tier each task uses unless a person chooses another (default, owner to confirm). */
+export const TASK_DEFAULT_TIER: Readonly<Record<AiTask, AiTier>> = { find_decisions: 'mid' };
+
 /** What the caller asks to preview: one source span, optionally with existing records as context. */
 export interface AiPreviewRequest {
   sourceId: string;
@@ -23,12 +37,31 @@ export interface AiPreviewRequest {
   recordIds?: string[];
   /** Defaults to POII_AI_PROVIDER_DEFAULT, then the first configured provider. */
   provider?: AiProviderName;
+  /** ADR-0018: the task (today only `find_decisions`, the default) and, when a person chooses one, the tier. */
+  task?: AiTask;
+  /** Defaults to the task's tier (TASK_DEFAULT_TIER). Never changed by POII: an unavailable tier is refused. */
+  tier?: AiTier;
+}
+
+/** The same request at the task's own tier, for comparing prices (ADR-0018 §3: "about twice the cost"). */
+export interface AiDefaultTierEstimate {
+  tier: AiTier;
+  model: string;
+  estimatedCostUsd: number;
 }
 
 export interface AiPreview {
   previewId: string;
   provider: AiProviderName;
   model: string;
+  task: AiTask;
+  tier: AiTier;
+  /** The task's own tier; `tier` differs from it only when a person chose another. */
+  defaultTier: AiTier;
+  /** The price table the estimate used (its date, YYYY-MM-DD). Execute refuses a preview priced with another. */
+  priceVersion: string;
+  /** The same request at the task's own tier, when this preview uses another and that tier is available. */
+  comparedToDefault: AiDefaultTierEstimate | null;
   /** Exactly what will be sent as the single user message, byte for byte. Nothing else carries source text. */
   promptText: string;
   promptSha256: string;
@@ -86,6 +119,10 @@ export interface AiCapLeft extends AiUsagePeriod {
 export interface AiReplyCost {
   callUsd: number;
   basis: 'reported' | 'estimate' | 'not_billed';
+  /** The price table the call was settled at (its date). */
+  priceVersion: string;
+  /** Input tokens read from the provider's cache, part of the input; null when the provider reported no usage. */
+  cacheReadTokens: number | null;
   total: AiSubject & {
     /** Every call for the subject so far, this one included, across providers and months. */
     totalUsd: number;
@@ -101,6 +138,8 @@ export interface AiExecution {
   previewId: string;
   provider: AiProviderName;
   model: string;
+  task: AiTask;
+  tier: AiTier;
   sourceId: string;
   revisionId: string;
   promptSha256: string;
@@ -108,26 +147,62 @@ export interface AiExecution {
   candidates: ExtractedCandidate[];
   /** Readable problems: malformed output, dropped candidates, provider errors. Never contains prompt text. */
   errors: string[];
-  usage: { inputTokens: number | null; outputTokens: number | null; reservedUsd: number; costUsd: number; reconciled: boolean };
+  /**
+   * `inputTokens` is the whole input; `cacheReadTokens` and `cacheWriteTokens` are the parts of it settled at the cache
+   * prices (null when no usage was reported). ADR-0018 §4.
+   */
+  usage: {
+    inputTokens: number | null; outputTokens: number | null; cacheReadTokens: number | null; cacheWriteTokens: number | null;
+    reservedUsd: number; costUsd: number; reconciled: boolean;
+  };
   /** Null only when the ledger could not be read after the call; the cost is settled and the candidates stored either way. */
   cost: AiReplyCost | null;
 }
 
+/** USD per million tokens (pricing.ts), with the long-prompt rates where the model has them. */
+export interface AiModelPricing {
+  inputUsdPerMTok: number;
+  outputUsdPerMTok: number;
+  cacheWriteUsdPerMTok: number;
+  cacheReadUsdPerMTok: number;
+  longContext: {
+    overInputTokens: number; inputUsdPerMTok: number; outputUsdPerMTok: number; cacheWriteUsdPerMTok: number; cacheReadUsdPerMTok: number;
+  } | null;
+}
+
+/** ADR-0018 §2: one provider's model for one tier, and whether it can be used. */
+export interface AiTierStatus {
+  tier: AiTier;
+  model: string;
+  available: boolean;
+  /** Why the tier cannot be used, when it is not available. */
+  reason: string | null;
+  pricing: AiModelPricing | null;
+}
+
 export interface AiProviderStatus {
   provider: AiProviderName;
+  /** True when at least one tier can be used: AI on, the key set and the tier's model priced. */
   configured: boolean;
+  /** The model of finding decisions' own tier (mid), as before tiers existed; `tiers` lists all three. */
   model: string;
   /** Why the provider cannot be used, when it is not configured. */
   reason: string | null;
   /** The caps in force (stored by the owner, or the setting); see GET /v1/ai/caps for which. */
   monthlyCapUsd: number;
   dailyCapUsd: number;
+  /** The list price of `model`, input and output. */
   pricing: { inputUsdPerMTok: number; outputUsdPerMTok: number } | null;
+  tiers: AiTierStatus[];
 }
 
 export interface AiStatusInfo {
   enabled: boolean;
   defaultProvider: AiProviderName | null;
+  /** The price table's version: the date its prices were read (ADR-0018 §4). */
+  priceVersion: string;
+  /** Each task and the tier it uses unless a person chooses another. */
+  tasks: Array<{ task: AiTask; tier: AiTier }>;
   providers: AiProviderStatus[];
   previewTtlSeconds: number;
   maxInputChars: number;
@@ -190,12 +265,24 @@ export interface RawCandidate {
   quote: string;
 }
 
+/**
+ * Tokens of one call as the provider reported them. `inputTokens` is the whole input, cached parts included;
+ * `cacheReadTokens` and `cacheWriteTokens` are parts of it. `cacheWriteTokens` is null when the provider did not say how
+ * much it wrote to its cache (pricing.ts then settles everything not read from it at the write price).
+ */
+export interface ReportedUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number | null;
+}
+
 export interface ProviderCallResult {
   outcome: AiOutcome;
   candidates: RawCandidate[];
   errors: string[];
   /** Usage as the provider reported it; null when the provider reported none. */
-  usage: { inputTokens: number; outputTokens: number } | null;
+  usage: ReportedUsage | null;
   httpStatus: number | null;
   /** True when the provider answered non-2xx with its error envelope (rejected, nothing generated or billed). */
   notBilled: boolean;

@@ -68,6 +68,8 @@ export class AiService {
 
   async preview(ctx: RequestContext, input: PreviewInput): Promise<AiPreviewResponse> {
     requireCapability(ctx.actor, 'propose');
+    // ADR-0018 §3: the top tier only when a person who may spend chooses it (`ai_execute`; the owner today).
+    if (input.tier === 'top') requireAiExecute(ctx.actor);
     const preview = await this.ai.preview(ctx, input);
     return { ...preview, expiresAt: iso(preview.expiresAt) };
   }
@@ -86,6 +88,8 @@ export class AiService {
       previewId: result.previewId,
       provider: result.provider,
       model: result.model,
+      task: result.task,
+      tier: result.tier,
       outcome: result.outcome,
       errors: [...result.errors, ...errors],
       records,

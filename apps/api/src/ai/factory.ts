@@ -1,53 +1,105 @@
 // #13 AI: chooses the AI-execution adapter from configuration. A provider is available only when
-// POII_AI_ENABLED=true, its API key is set and its model has a price (the cap needs one). With no available
-// provider the `off` adapter answers every AI endpoint with 503 ai_disabled.
-import { AnthropicAiExecution } from '../adapters/anthropic.ai-execution.js';
+// POII_AI_ENABLED=true and its API key is set; each of its tiers (ADR-0018) only when the tier's model has a price
+// (the cap needs one). With no available tier anywhere the `off` adapter answers every AI endpoint with 503 ai_disabled.
+// One registration per provider and tier: the task picks the tier, the preview names it, and nothing ever moves a
+// task to another tier or model by itself.
+import { ANTHROPIC_ONE_SHOT_WRITES_CACHE, AnthropicAiExecution } from '../adapters/anthropic.ai-execution.js';
 import { OffAiExecution } from '../adapters/off.ai-execution.js';
-import { OpenAiAiExecution } from '../adapters/openai.ai-execution.js';
-import type { Settings } from '../config.js';
+import { OPENAI_ONE_SHOT_WRITES_CACHE, OpenAiAiExecution } from '../adapters/openai.ai-execution.js';
+import { aiModelSettingName, type Settings } from '../config.js';
 import type { Db } from '../db/client.js';
-import type { AiExecutionPort, AiProviderName, AiProviderStatus, FetchLike } from '../ports/ai-execution.js';
-import { aiProviderNames } from '../ports/ai-execution.js';
-import { GatedAiExecution, type ProviderRegistration } from './execution.js';
-import { priceOf } from './pricing.js';
+import type {
+  AiExecutionPort, AiModelPricing, AiProviderClient, AiProviderName, AiProviderStatus, AiTier, AiTierStatus, FetchLike,
+} from '../ports/ai-execution.js';
+import { aiProviderNames, aiTiers, TASK_DEFAULT_TIER } from '../ports/ai-execution.js';
+import { GatedAiExecution, type ProviderRegistration, type ProviderRegistrations } from './execution.js';
+import { priceOf, type ModelPrice } from './pricing.js';
 
-export function providerStatuses(settings: Settings): AiProviderStatus[] {
+const KEY_SETTING: Record<AiProviderName, string> = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY' };
+/** Whether a one-shot request may write to the provider's cache (ADR-0018 §5: neither does). */
+const ONE_SHOT_WRITES_CACHE: Record<AiProviderName, boolean> = { anthropic: ANTHROPIC_ONE_SHOT_WRITES_CACHE, openai: OPENAI_ONE_SHOT_WRITES_CACHE };
+
+/** A model's prices as GET /v1/ai/status lists them. */
+export function pricingView(price: ModelPrice): AiModelPricing {
+  const long = price.longContext;
+  return {
+    inputUsdPerMTok: price.inputUsdPerMTok,
+    outputUsdPerMTok: price.outputUsdPerMTok,
+    cacheWriteUsdPerMTok: price.cacheWriteUsdPerMTok,
+    cacheReadUsdPerMTok: price.cacheReadUsdPerMTok,
+    longContext: long
+      ? {
+        overInputTokens: long.overInputTokens, inputUsdPerMTok: long.inputUsdPerMTok, outputUsdPerMTok: long.outputUsdPerMTok,
+        cacheWriteUsdPerMTok: long.cacheWriteUsdPerMTok, cacheReadUsdPerMTok: long.cacheReadUsdPerMTok,
+      }
+      : null,
+  };
+}
+
+export function providerStatuses(settings: Settings, now: Date = new Date()): AiProviderStatus[] {
   return aiProviderNames.map(provider => {
     const s = settings.ai[provider];
-    const price = priceOf(provider, s.model);
-    const reason = !settings.aiEnabled ? 'POII_AI_ENABLED is not true'
-      : !s.apiKey ? `${provider === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'OPENAI_API_KEY'} is not set`
-        : !price ? `model ${s.model} is not in the price table, so the cap cannot be enforced`
-          : null;
+    const off = !settings.aiEnabled ? 'POII_AI_ENABLED is not true' : !s.apiKey ? `${KEY_SETTING[provider]} is not set` : null;
+    const tiers: AiTierStatus[] = aiTiers.map(tier => {
+      const model = s.models[tier];
+      const price = priceOf(provider, model, now);
+      const reason = off ?? (price ? null
+        : `model ${model} (${aiModelSettingName(provider, tier)}) is not in the price table, so the cap cannot be enforced`);
+      return { tier, model, available: reason === null, reason, pricing: price ? pricingView(price) : null };
+    });
+    // `model` and `pricing` describe finding decisions' own tier, as they did before tiers existed.
+    const own = tiers.find(t => t.tier === TASK_DEFAULT_TIER.find_decisions)!;
+    const configured = tiers.some(t => t.available);
     return {
       provider,
-      configured: reason === null,
-      model: s.model,
-      reason,
+      configured,
+      model: own.model,
+      reason: configured ? null : off ?? tiers.map(t => t.reason).join('; '),
       monthlyCapUsd: s.monthlyCapUsd,
       dailyCapUsd: s.dailyCapUsd,
-      pricing: price ? { inputUsdPerMTok: price.inputUsdPerMTok, outputUsdPerMTok: price.outputUsdPerMTok } : null,
+      pricing: own.pricing ? { inputUsdPerMTok: own.pricing.inputUsdPerMTok, outputUsdPerMTok: own.pricing.outputUsdPerMTok } : null,
+      tiers,
     };
   });
+}
+
+/** Builds a provider client for one model; tests pass their own (with a stub fetch). Called only inside execute. */
+export type ClientFactory = (provider: AiProviderName, model: string, apiKey: string) => AiProviderClient;
+
+export const providerClient = (fetchImpl: FetchLike): ClientFactory => (provider, model, apiKey) => provider === 'anthropic'
+  ? new AnthropicAiExecution({ apiKey, model, fetch: fetchImpl })
+  : new OpenAiAiExecution({ apiKey, model, fetch: fetchImpl });
+
+/** One registration per provider and available tier (ADR-0018 §2). */
+export function buildRegistrations(
+  settings: Settings, statuses: AiProviderStatus[], makeClient: ClientFactory, now: Date = new Date(),
+): ProviderRegistrations {
+  const registrations: ProviderRegistrations = new Map();
+  for (const status of statuses) {
+    const apiKey = settings.ai[status.provider].apiKey;
+    if (!status.configured || !apiKey) continue;
+    const byTier = new Map<AiTier, ProviderRegistration>();
+    for (const t of status.tiers) {
+      const price = t.available ? priceOf(status.provider, t.model, now) : null;
+      if (!price) continue;
+      byTier.set(t.tier, {
+        provider: status.provider,
+        tier: t.tier,
+        model: t.model,
+        price,
+        mayWriteCache: ONE_SHOT_WRITES_CACHE[status.provider],
+        create: () => makeClient(status.provider, t.model, apiKey),
+      });
+    }
+    if (byTier.size) registrations.set(status.provider, byTier);
+  }
+  return registrations;
 }
 
 export function createAiExecution(settings: Settings, db: Db, fetchImpl: FetchLike = (input, init) => fetch(input, init)): AiExecutionPort {
   if (!settings.aiEnabled) return new OffAiExecution();
   const statuses = providerStatuses(settings);
-  const registrations = new Map<AiProviderName, ProviderRegistration>();
-  for (const status of statuses) {
-    if (!status.configured) continue;
-    const s = settings.ai[status.provider];
-    const apiKey = s.apiKey!;
-    registrations.set(status.provider, {
-      provider: status.provider,
-      model: s.model,
-      price: priceOf(status.provider, s.model)!,
-      create: status.provider === 'anthropic'
-        ? () => new AnthropicAiExecution({ apiKey, model: s.model, fetch: fetchImpl })
-        : () => new OpenAiAiExecution({ apiKey, model: s.model, fetch: fetchImpl }),
-    });
-  }
+  const registrations = buildRegistrations(settings, statuses, providerClient(fetchImpl));
   if (!registrations.size) return new OffAiExecution();
   return new GatedAiExecution(db, settings, registrations, statuses);
 }

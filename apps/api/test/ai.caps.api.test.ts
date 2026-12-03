@@ -13,9 +13,8 @@ import {
 } from '@poii/contracts';
 import { AnthropicAiExecution } from '../src/adapters/anthropic.ai-execution.js';
 import { OpenAiAiExecution } from '../src/adapters/openai.ai-execution.js';
-import { GatedAiExecution, type ProviderRegistration } from '../src/ai/execution.js';
-import { providerStatuses } from '../src/ai/factory.js';
-import { priceOf } from '../src/ai/pricing.js';
+import { GatedAiExecution } from '../src/ai/execution.js';
+import { buildRegistrations, providerStatuses } from '../src/ai/factory.js';
 import { PasswordAttempts } from '../src/modules/ai/ai-caps.service.js';
 import type { AiProviderName, FetchLike } from '../src/ports/ai-execution.js';
 import { FAKE_KEY, recorded, startAiApi } from './ai.helpers.js';
@@ -45,18 +44,14 @@ describe('daily AI caps (integration, MOCKED provider responses, frozen clock)',
   before(async () => {
     fresh = await createFreshDatabase();
     api = await startAiApi(fresh.url, (settings, db) => {
-      const registrations = new Map<AiProviderName, ProviderRegistration>();
-      for (const provider of ['anthropic', 'openai'] as const) {
-        const model = settings.ai[provider].model;
-        registrations.set(provider, {
-          provider, model, price: priceOf(provider, model)!,
-          create: () => provider === 'anthropic'
-            ? new AnthropicAiExecution({ apiKey: FAKE_KEY, model, fetch: fetchStub })
-            : new OpenAiAiExecution({ apiKey: FAKE_KEY, model, fetch: fetchStub }),
-        });
-      }
-      return new GatedAiExecution(db, settings, registrations, providerStatuses(settings), () => clock);
-    }, { POII_AI_PROVIDER_DEFAULT: 'anthropic' });
+      // Finding decisions on the models these figures were worked out with (ADR-0018 §2: an install that sets
+      // POII_AI_<PROVIDER>_MODEL keeps that model for finding decisions). test/ai.tiers.api.test.ts covers the defaults.
+      const statuses = providerStatuses(settings, clock);
+      const registrations = buildRegistrations(settings, statuses, (provider, model) => provider === 'anthropic'
+        ? new AnthropicAiExecution({ apiKey: FAKE_KEY, model, fetch: fetchStub })
+        : new OpenAiAiExecution({ apiKey: FAKE_KEY, model, fetch: fetchStub }), clock);
+      return new GatedAiExecution(db, settings, registrations, statuses, () => clock);
+    }, { POII_AI_PROVIDER_DEFAULT: 'anthropic', POII_AI_ANTHROPIC_MODEL: 'claude-opus-5-5', POII_AI_OPENAI_MODEL: 'gpt-6.1-sol' });
     c = client(api.base);
   });
 

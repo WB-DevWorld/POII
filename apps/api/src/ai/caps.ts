@@ -2,7 +2,8 @@
 // Per provider, in USD, enforced inside POII on top of provider-side limits, for two periods: the calendar month and
 // the calendar day, both in UTC. The ledger is `ai_usage`:
 //   - before a call, the preview's upper estimate is reserved (state `reserved`), under a per-provider lock;
-//   - after it, the row is settled with the cost computed from the provider's reported usage.
+//   - after it, the row is settled with the cost pricing.ts computes from the provider's reported usage (ADR-0018 §4:
+//     uncached input, cache writes, cache reads and output each at its own price). This file only adds up micro-USD.
 // A call is refused (409 cap_reached, nothing sent) when, for the month or for the day, spent + reserved + this
 // estimate would exceed that period's cap. The month is the row's `month`; the day is the row's `created_at` (the
 // moment of the reservation), so a reservation counts against the day it was made, settled or not.
@@ -17,7 +18,7 @@ import { AppError } from '../common/errors.js';
 import type { Settings } from '../config.js';
 import { aiCap, aiPreview, aiUsage } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
-import type { AiProviderName, AiSubject, AiUsageInfo, AiUsagePeriod, AiUsageRow } from '../ports/ai-execution.js';
+import type { AiProviderName, AiSubject, AiTask, AiTier, AiUsageInfo, AiUsagePeriod, AiUsageRow } from '../ports/ai-execution.js';
 import { aiProviderNames } from '../ports/ai-execution.js';
 import { microToUsd, usdToMicro } from './pricing.js';
 
@@ -189,6 +190,10 @@ export interface Reservation {
   promptSha256: string;
   estimateMicro: number;
   caps: ProviderCaps;
+  /** ADR-0018: the price table the estimate used, the task and the tier. */
+  priceVersion: string;
+  task: AiTask;
+  tier: AiTier;
 }
 
 const wouldExceed = (capMicro: number, totals: PeriodTotals, estimateMicro: number): boolean => {
@@ -230,19 +235,25 @@ export async function reserve(tx: Exec, r: Reservation): Promise<void> {
   await tx.insert(aiUsage).values({
     id: r.id, workspaceId: r.workspaceId, actorId: r.actorId, provider: r.provider, model: r.model, month,
     previewId: r.previewId, promptSha256: r.promptSha256, state: 'reserved', reservedMicroUsd: r.estimateMicro, createdAt: r.now,
+    priceVersion: r.priceVersion, task: r.task, tier: r.tier,
   });
 }
 
 export async function settle(
   exec: Exec,
   id: string,
-  outcome: { actualMicro: number; inputTokens: number | null; outputTokens: number | null; outcome: string },
+  outcome: {
+    actualMicro: number; inputTokens: number | null; outputTokens: number | null; cacheReadTokens: number | null; cacheWriteTokens: number | null;
+    outcome: string;
+  },
 ): Promise<void> {
   await exec.update(aiUsage).set({
     state: 'settled',
     actualMicroUsd: outcome.actualMicro,
     inputTokens: outcome.inputTokens,
     outputTokens: outcome.outputTokens,
+    cacheReadTokens: outcome.cacheReadTokens,
+    cacheWriteTokens: outcome.cacheWriteTokens,
     outcome: outcome.outcome,
     settledAt: new Date(),
   }).where(eq(aiUsage.id, id));

@@ -1,5 +1,5 @@
 {
-  "_mocked": "MOCKED: hand-written, not captured from a live provider (no API keys exist yet). Shape follows the provider documentation read on 2026-10-10. Offsets refer to fixtures/decision-chain.md.",
+  "_mocked": "MOCKED: hand-written, not captured from a live provider (no API keys exist yet). Shape follows the provider documentation read on 2026-10-10; `input_tokens_details.cache_write_tokens` added from the prompt caching guide read on 2026-12-03 (0, as for a request that opts out of caching). Offsets refer to fixtures/decision-chain.md.",
   "status": 200,
   "body": {
     "id": "resp_mocked_01",
@@ -35,7 +35,8 @@
     "usage": {
       "input_tokens": 1702,
       "input_tokens_details": {
-        "cached_tokens": 0
+        "cached_tokens": 0,
+        "cache_write_tokens": 0
       },
       "output_tokens": 980,
       "output_tokens_details": {

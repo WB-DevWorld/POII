@@ -11,9 +11,9 @@ import { after, before, describe, test } from 'node:test';
 import { AiExecuteResponse, AiPreviewResponse, AiUsageResponse } from '@poii/contracts';
 import { AnthropicAiExecution } from '../src/adapters/anthropic.ai-execution.js';
 import { OpenAiAiExecution } from '../src/adapters/openai.ai-execution.js';
-import { GatedAiExecution, type ProviderRegistration } from '../src/ai/execution.js';
-import { providerStatuses } from '../src/ai/factory.js';
-import { priceOf } from '../src/ai/pricing.js';
+import { GatedAiExecution } from '../src/ai/execution.js';
+import { buildRegistrations, providerStatuses } from '../src/ai/factory.js';
+import { PRICE_VERSION } from '../src/ai/pricing.js';
 import type { AiProviderName, FetchLike } from '../src/ports/ai-execution.js';
 import { FAKE_KEY, recorded, startAiApi, stubFetch } from './ai.helpers.js';
 import { client, createFreshDatabase, nonce, skipIntegration, type Client, type TestApi } from './helpers.js';
@@ -41,18 +41,14 @@ describe('cost on every AI reply (integration, MOCKED provider responses, frozen
   before(async () => {
     fresh = await createFreshDatabase();
     api = await startAiApi(fresh.url, (settings, db) => {
-      const registrations = new Map<AiProviderName, ProviderRegistration>();
-      for (const provider of ['anthropic', 'openai'] as const) {
-        const model = settings.ai[provider].model;
-        registrations.set(provider, {
-          provider, model, price: priceOf(provider, model)!,
-          create: () => provider === 'anthropic'
-            ? new AnthropicAiExecution({ apiKey: FAKE_KEY, model, fetch: fetchStub })
-            : new OpenAiAiExecution({ apiKey: FAKE_KEY, model, fetch: fetchStub }),
-        });
-      }
-      return new GatedAiExecution(db, settings, registrations, providerStatuses(settings), () => clock);
-    }, { POII_AI_PROVIDER_DEFAULT: 'anthropic' });
+      // Finding decisions on the models these figures were worked out with (ADR-0018 §2: an install that sets
+      // POII_AI_<PROVIDER>_MODEL keeps that model for finding decisions). test/ai.tiers.api.test.ts covers the defaults.
+      const statuses = providerStatuses(settings, clock);
+      const registrations = buildRegistrations(settings, statuses, (provider, model) => provider === 'anthropic'
+        ? new AnthropicAiExecution({ apiKey: FAKE_KEY, model, fetch: fetchStub })
+        : new OpenAiAiExecution({ apiKey: FAKE_KEY, model, fetch: fetchStub }), clock);
+      return new GatedAiExecution(db, settings, registrations, statuses, () => clock);
+    }, { POII_AI_PROVIDER_DEFAULT: 'anthropic', POII_AI_ANTHROPIC_MODEL: 'claude-opus-5-5', POII_AI_OPENAI_MODEL: 'gpt-6.1-sol' });
     c = client(api.base);
   });
 
@@ -109,6 +105,8 @@ describe('cost on every AI reply (integration, MOCKED provider responses, frozen
     assert.deepEqual(ex.cost, {
       callUsd: ANTHROPIC_OK_USD,
       basis: 'reported',
+      priceVersion: PRICE_VERSION,
+      cacheReadTokens: 0,
       total: { kind: 'source', id: sourceId, totalUsd: ANTHROPIC_OK_USD, estimatedUsd: 0, calls: 1 },
       daily: { capUsd: 2, spentUsd: ANTHROPIC_OK_USD, reservedUsd: 0, remainingUsd: 1.984424, calls: 1, resetsAt: '2026-12-11T00:00:00.000Z' },
       monthly: { capUsd: 20, spentUsd: ANTHROPIC_OK_USD, reservedUsd: 0, remainingUsd: 19.984424, calls: 1, resetsAt: '2027-01-01T00:00:00.000Z' },

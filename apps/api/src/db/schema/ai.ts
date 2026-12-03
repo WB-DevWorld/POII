@@ -2,6 +2,9 @@
 // Previews keep no prompt text: execute rebuilds the prompt from the immutable revision and refuses unless
 // its sha256 equals the previewed one. Usage rows are the cap ledger and survive source deletion.
 // ADR-0015 §11 (migration 0015_ai_caps.sql): caps the owner stored, per workspace, and the index for the daily window.
+// ADR-0018 §4 (migration 0017_ai_models_per_task.sql): previews and ledger rows record the price table's version, the
+// task and the tier; ledger rows also the cache tokens. Nullable: rows made before it have none (one task, one model per
+// provider, no cache split), and a preview without a price version is refused at execute as stale.
 import { sql } from 'drizzle-orm';
 import { bigint, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { actor, source, sourceRevision, workspace } from './index.js';
@@ -26,9 +29,15 @@ export const aiPreview = pgTable('ai_preview', {
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   executedAt: timestamp('executed_at', { withTimezone: true }),
+  /** ADR-0018 §4: the price table the estimate used (its date, YYYY-MM-DD); execute refuses any other. */
+  priceVersion: text('price_version'),
+  /** ADR-0018 §1: the task (`find_decisions`) and the tier its model belongs to (`small`, `mid` or `top`). */
+  task: text('task'),
+  tier: text('tier'),
 }, table => [
   index('ai_preview_workspace_idx').on(table.workspaceId),
   check('ai_preview_provider_check', sql`${table.provider} IN ('anthropic', 'openai')`),
+  check('ai_preview_tier_check', sql`${table.tier} IN ('small', 'mid', 'top')`),
 ]);
 
 /**
@@ -51,15 +60,25 @@ export const aiUsage = pgTable('ai_usage', {
   outcome: text('outcome'),
   reservedMicroUsd: bigint('reserved_micro_usd', { mode: 'number' }).notNull(),
   actualMicroUsd: bigint('actual_micro_usd', { mode: 'number' }),
+  /** The whole input as reported, cached parts included. */
   inputTokens: integer('input_tokens'),
   outputTokens: integer('output_tokens'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   settledAt: timestamp('settled_at', { withTimezone: true }),
+  /** ADR-0018 §4: the price table the call was reserved and settled with (its date, YYYY-MM-DD). */
+  priceVersion: text('price_version'),
+  /** ADR-0018 §1: the task and the tier. */
+  task: text('task'),
+  tier: text('tier'),
+  /** ADR-0018 §4: the parts of `input_tokens` settled at the cache-read and the cache-write price. */
+  cacheReadTokens: integer('cache_read_tokens'),
+  cacheWriteTokens: integer('cache_write_tokens'),
 }, table => [
   index('ai_usage_provider_month_idx').on(table.provider, table.month),
   index('ai_usage_provider_created_idx').on(table.provider, table.createdAt),
   check('ai_usage_provider_check', sql`${table.provider} IN ('anthropic', 'openai')`),
   check('ai_usage_state_check', sql`${table.state} IN ('reserved', 'settled')`),
+  check('ai_usage_tier_check', sql`${table.tier} IN ('small', 'mid', 'top')`),
 ]);
 
 /**

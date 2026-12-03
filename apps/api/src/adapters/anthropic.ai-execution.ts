@@ -4,13 +4,17 @@
 // (type json_schema). Response: { model, content: [{ type: "thinking" | "text", ... }], stop_reason,
 // usage: { input_tokens, output_tokens, cache_creation_input_tokens?, cache_read_input_tokens? } };
 // errors: { type: "error", error: { type, message } }. Confirmed against the Claude API docs on 2026-10-10.
+// Usage (ADR-0018 §4, docs/ai-models.md, read 2026-12-03): `input_tokens` is the input NOT read from or written to the
+// cache; `cache_creation_input_tokens` was written to it and `cache_read_input_tokens` read from it; the whole input is
+// their sum. Each part is settled at its own price (pricing.ts).
 //
 // Deliberately not used: server-side refusal fallbacks (they would send the previewed text to a model other
-// than the one previewed, at that model's price) and prompt caching (one-shot extraction).
+// than the one previewed, at that model's price) and prompt caching: a one-shot request carries no `cache_control`,
+// so Anthropic writes nothing to its cache (ADR-0018 §5; chats are step 7).
 // This client is constructed only after disclosure has passed, and it is the only code that sends text.
 import { z } from 'zod';
 import { CANDIDATES_JSON_SCHEMA, parseCandidatesText } from '../ai/candidates.js';
-import type { AiProviderClient, FetchLike, ProviderCallResult } from '../ports/ai-execution.js';
+import type { AiProviderClient, FetchLike, ProviderCallResult, ReportedUsage } from '../ports/ai-execution.js';
 
 export const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
 export const ANTHROPIC_VERSION = '2023-06-01';
@@ -28,6 +32,9 @@ const MessageResponse = z.object({
 }).passthrough();
 
 const ErrorResponse = z.object({ error: z.object({ type: z.string().optional(), message: z.string().optional() }).passthrough() }).passthrough();
+
+/** ADR-0018 §5: a one-shot request carries no `cache_control`, so it never writes to Anthropic's prompt cache. */
+export const ANTHROPIC_ONE_SHOT_WRITES_CACHE = false;
 
 
 export class AnthropicAiExecution implements AiProviderClient {
@@ -88,13 +95,7 @@ export class AnthropicAiExecution implements AiProviderClient {
       return failure('malformed', 'Anthropic returned a response that is not a Messages API message; no candidates were created.', response.status, false);
     }
     const message = parsed.data;
-    const usage = message.usage
-      ? {
-        // Cache tokens are counted as input at the base price (conservative; caching is not used).
-        inputTokens: message.usage.input_tokens + (message.usage.cache_creation_input_tokens ?? 0) + (message.usage.cache_read_input_tokens ?? 0),
-        outputTokens: message.usage.output_tokens,
-      }
-      : null;
+    const usage = message.usage ? anthropicUsage(message.usage) : null;
     const text = message.content.filter(block => block.type === 'text').map(block => block.text ?? '').join('');
     if (message.stop_reason === 'refusal') {
       return { outcome: 'refused', candidates: [], errors: ['Anthropic declined the request; no candidates were created.'], usage, httpStatus: response.status, notBilled: false };
@@ -115,6 +116,18 @@ export class AnthropicAiExecution implements AiProviderClient {
       usage, httpStatus: response.status, notBilled: false,
     };
   }
+}
+
+/**
+ * Anthropic reports the three parts of the input separately, so its split is always known: a missing cache field is
+ * zero. Every cache write is settled at the 5-minute price, the only lifetime POII may ask for.
+ */
+export function anthropicUsage(usage: {
+  input_tokens: number; output_tokens: number; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null;
+}): ReportedUsage {
+  const cacheWriteTokens = usage.cache_creation_input_tokens ?? 0;
+  const cacheReadTokens = usage.cache_read_input_tokens ?? 0;
+  return { inputTokens: usage.input_tokens + cacheWriteTokens + cacheReadTokens, outputTokens: usage.output_tokens, cacheReadTokens, cacheWriteTokens };
 }
 
 function failure(outcome: ProviderCallResult['outcome'], message: string, httpStatus: number | null, notBilled: boolean): ProviderCallResult {
