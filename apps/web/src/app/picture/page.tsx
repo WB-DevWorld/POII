@@ -8,7 +8,9 @@ import { actorName, formatDay, formatTime, weekdayDay } from '@/lib/format';
 import { changeKindTerms, codeTitle, labelOf, markStateTerms, recordKindTerms, shapeOf, stalenessTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { dayOf, endOfDay, groupDecisions, onParam, pastDayOffered, replacedByIndex, replacementIn } from '@/lib/picture';
+import { currentMe } from '@/lib/me';
 import { markStateOf } from '@/lib/reading';
+import { sharingHref } from '@/lib/share-links';
 import { recordVisit } from '@/lib/visit';
 import s from './picture.module.css';
 
@@ -61,7 +63,7 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
   // "As it was on": a past day, unless the person chose today.
   const on = first(sp.when) === 'today' ? null : onParam(first(sp.on), now);
   const sinceGiven = first(sp.since);
-  const [projects, visit] = await Promise.all([apiTry<ProjectView[]>('/v1/projects'), recordVisit()]);
+  const [projects, visit, me] = await Promise.all([apiTry<ProjectView[]>('/v1/projects'), recordVisit(), currentMe()]);
   const since = sinceParam(sinceGiven, on, visit?.previousVisitAt ?? null, now);
   const areas = projects.ok ? projects.data : [];
   const area = areas.find(p => p.id === first(sp.area)) ?? null;
@@ -131,6 +133,14 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
         ) : (
           <>As of today, {weekdayDay(now.toISOString(), now)}</>
         )}
+        {me?.allowed?.includes('share') ? (
+          <>
+            {' · '}
+            <a href={sharingHref({ kind: 'picture', projectId: area?.id ?? null })} data-testid="share-item">
+              Share {area ? 'this area’s' : 'the'} picture by link
+            </a>
+          </>
+        ) : null}
       </p>
 
       <div className={s.columns}>

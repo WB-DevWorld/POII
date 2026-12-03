@@ -68,3 +68,22 @@
 .when {
   color: var(--muted);
 }
+
+/* A shared conversation's confirmed marks (ADR-0016 slice 2): the quoted words, and the mark's number before them. */
+.mark {
+  background: var(--mark);
+  color: var(--fg);
+  border-bottom: 2px solid var(--accent);
+  padding: 0 0.05em;
+}
+
+.ref {
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 0.75em;
+  font-weight: 600;
+  vertical-align: super;
+  line-height: 1;
+  margin: 0 0.1em;
+  padding: 0 0.15em;
+  text-decoration: none;
+}

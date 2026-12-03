@@ -1,0 +1,28 @@
+'use client';
+
+import { type RefObject, useEffect, useState } from 'react';
+
+/**
+ * Copies a link made to be sent on (an invitation, a share link). Drawn only once scripts run: without them there is
+ * nothing to copy with, and the read-only field beside it can be selected and copied by hand.
+ */
+export function CopyButton({ text, field, testId }: { text: string; field: RefObject<HTMLInputElement | null>; testId: string }) {
+  const [ready, setReady] = useState(false);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => setReady(true), []);
+  if (!ready) return null;
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      // No clipboard here (an insecure page, or the browser said no): select the link, so a copy shortcut takes it.
+      field.current?.select();
+    }
+  }
+  return (
+    <button type="button" className="secondary" onClick={copy} data-testid={testId}>
+      {copied ? 'Copied' : 'Copy the link'}
+    </button>
+  );
+}

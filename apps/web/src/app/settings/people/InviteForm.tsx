@@ -1,32 +1,11 @@
 'use client';
 
-import { type RefObject, useActionState, useEffect, useRef, useState } from 'react';
+import { useActionState, useRef } from 'react';
+import { CopyButton } from '@/components/CopyButton';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { formatTime } from '@/lib/format';
 import { labelOf, memberRoleTerms } from '@/lib/labels';
 import { createInvitationAction } from './actions';
-
-/** Copies the link. Drawn only once scripts run: without them there is nothing to copy with, and the field is there. */
-function CopyButton({ text, field }: { text: string; field: RefObject<HTMLInputElement | null> }) {
-  const [ready, setReady] = useState(false);
-  const [copied, setCopied] = useState(false);
-  useEffect(() => setReady(true), []);
-  if (!ready) return null;
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-    } catch {
-      // No clipboard here (an insecure page, or the browser said no): select the link, so a copy shortcut takes it.
-      field.current?.select();
-    }
-  }
-  return (
-    <button type="button" className="secondary" onClick={copy} data-testid="invitation-copy">
-      {copied ? 'Copied' : 'Copy the link'}
-    </button>
-  );
-}
 
 /**
  * Makes an invitation link and shows it this once; it is never stored or shown again (ADR-0016). `openIds` are the
@@ -50,7 +29,7 @@ export function InviteForm({ openIds }: { openIds: string[] | null }) {
           </p>
           <div className="row">
             <input ref={field} readOnly aria-label="Invitation link" className="mono" value={shown.link} onFocus={e => e.currentTarget.select()} />
-            <CopyButton text={shown.link} field={field} />
+            <CopyButton text={shown.link} field={field} testId="invitation-copy" />
           </div>
         </div>
       ) : null}

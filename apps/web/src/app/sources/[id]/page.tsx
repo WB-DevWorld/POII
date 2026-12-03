@@ -19,8 +19,10 @@ import { SourceLabels } from '@/components/SourceLabels';
 import { SourceText } from '@/components/SourceText';
 import { apiTry, query } from '@/lib/api';
 import { formatTime } from '@/lib/format';
+import { currentMe } from '@/lib/me';
 import { addToParam, first, type SearchParams } from '@/lib/notices';
 import { lineOfOffset, parseSpanParams } from '@/lib/offsets';
+import { sharingHref } from '@/lib/share-links';
 
 export const metadata: Metadata = { title: 'Source' };
 
@@ -31,12 +33,13 @@ export default async function SourcePage({ params, searchParams }: { params: Par
   const sp = await searchParams;
   // `?addTo=<record id>`: the page was opened from a record to cite one more passage for it.
   const addTo = addToParam(sp.addTo);
-  const [detail, citing, actors, confirmed, target] = await Promise.all([
+  const [detail, citing, actors, confirmed, target, me] = await Promise.all([
     apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(id)}`),
     apiTry<RecordSummary[]>(`/v1/sources/${encodeURIComponent(id)}/records`),
     apiTry<ActorView[]>('/v1/actors'),
     apiTry<RecordSummary[]>('/v1/records?reviewState=confirmed&limit=200'),
     addTo ? apiTry<RecordDetail>(`/v1/records/${addTo}`) : null,
+    currentMe(),
   ]);
 
   if (!detail.ok) {
@@ -90,6 +93,14 @@ export default async function SourcePage({ params, searchParams }: { params: Par
         >
           Read with marks
         </a>
+        {me?.allowed?.includes('share') ? (
+          <>
+            {' '}
+            <a className="button secondary" href={sharingHref({ kind: 'conversation', targetId: source.id })} data-testid="share-item">
+              Share…
+            </a>
+          </>
+        ) : null}
       </p>
       <p className="row tags">
         <span className="tag">{source.kind}</span>

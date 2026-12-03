@@ -74,11 +74,21 @@ export const peopleNav: NavItem = {
   needs: 'manage_people',
 };
 
+/** Shared links (ADR-0016 slice 2): what is shared by link, and turning links off. Only who may share (the owner). */
+export const sharingNav: NavItem = {
+  href: '/sharing',
+  label: 'Shared links',
+  short: 'Shared',
+  icon: 'share',
+  current: section('/sharing'),
+  needs: 'share',
+};
+
 /**
  * Whether the menu offers `item` to someone allowed `allowed`. A role sees only pages it can use (ADR-0016 §4): a
- * viewer gets no Import, and only the owner gets Backup, Tokens and People. When POII could not say what the person
- * may do (the API did not answer), `allowed` is empty and only the reading pages are offered: they fail closed, as the
- * API does.
+ * viewer gets no Import, and only the owner gets Backup, Tokens, People and Shared links. When POII could not say what
+ * the person may do (the API did not answer), `allowed` is empty and only the reading pages are offered: they fail
+ * closed, as the API does.
  */
 export function offered(item: NavItem, allowed: readonly Capability[]): boolean {
   return !item.needs || allowed.includes(item.needs);
@@ -95,10 +105,11 @@ export const accountNav: NavItem = {
 /**
  * Whether a page shows the app's menu. The sign-in pages do not: before signing in, every way in would lead straight
  * back to signing in (staging walk-through, 1 Dec 2026). Nor does an invitation (ADR-0016): the person opening it is
- * not a member yet. The header with the POII mark stays.
+ * not a member yet. Nor does a shared page (ADR-0016 slice 2): its reader is a guest. The header with the POII mark
+ * stays.
  */
 export function showsMenu(pathname: string): boolean {
-  return !(pathname === '/signin' || pathname.startsWith('/signin/') || pathname.startsWith('/invitations/'));
+  return !(pathname === '/signin' || pathname.startsWith('/signin/') || pathname.startsWith('/invitations/') || pathname.startsWith('/s/'));
 }
 
 /**

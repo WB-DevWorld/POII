@@ -5,10 +5,12 @@
 //    to /signin and drops a dead cookie. With local-owner the API always answers 200, so nothing changes. ADR-0009.
 // 3. Every response it handles, the sign-in pages included, gets a Content-Security-Policy with a fresh nonce,
 //    and Strict-Transport-Security when WEB_BASE_URL is https (ADR-0015 §8; see lib/security-headers.ts).
-//    Jobs 1 and 2 skip the sign-in pages, as they always have. Job 2 also skips opening an invitation (ADR-0016).
+//    Jobs 1 and 2 skip the sign-in pages, as they always have. Job 2 also skips opening an invitation (ADR-0016)
+//    and a shared page (ADR-0016 slice 2), which also gets X-Robots-Tag and Referrer-Policy: no-referrer.
 import { NextResponse, type NextRequest } from 'next/server';
 import { isHttpsBaseUrl, newNonce, pagePolicy, STRICT_TRANSPORT_SECURITY } from '@/lib/security-headers';
 import { PATH_HEADER, SESSION_COOKIE, sessionHeaders } from '@/lib/session';
+import { SHARED_PAGE_HEADERS } from '@/lib/share-links';
 import { API_SESSION_CHECK_TIMEOUT_MS } from '@/lib/timeouts';
 
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -40,6 +42,12 @@ function pass(request: NextRequest, policy: string) {
   return NextResponse.next({ request: { headers } });
 }
 
+/** A shared page gets its own headers on top of the shared ones (next.config.ts) and the page's meta tags. */
+function sharedPage(response: NextResponse): NextResponse {
+  for (const [name, value] of Object.entries(SHARED_PAGE_HEADERS)) response.headers.set(name, value);
+  return response;
+}
+
 export async function proxy(request: NextRequest) {
   const https = isHttpsBaseUrl(process.env.WEB_BASE_URL);
   const policy = pagePolicy({ nonce: newNonce(), https, dev: process.env.NODE_ENV === 'development' });
@@ -57,6 +65,10 @@ async function route(request: NextRequest, policy: string): Promise<NextResponse
   // An invitation (ADR-0016) is opened by someone who has no session yet, so showing it needs none: the page checks
   // the link itself. Joining posts like any other change, so the cross-site refusal below still applies to it.
   if (SAFE.has(request.method) && request.nextUrl.pathname.startsWith('/invitations/')) return pass(request, policy);
+  // A shared page (ADR-0016 slice 2) is read by a guest who has no account: the link's secret in the address is the
+  // only credential, and the page checks it with the API. It needs no session, is never indexed, and never passes its
+  // address (the secret) on as a referrer. It takes no changes, so anything but reading it is handled as below.
+  if (SAFE.has(request.method) && request.nextUrl.pathname.startsWith('/s/')) return sharedPage(pass(request, policy));
   if (!SAFE.has(request.method)) {
     if (crossSite(request)) {
       return NextResponse.json(

@@ -33,6 +33,9 @@ import type {
   ReviewState,
   RuleAction,
   RuleCondition,
+  ShareLinkKind,
+  ShareLinkState,
+  ShareViewerClient,
   SourceView,
   StatedRole,
   StatementMode,
@@ -156,6 +159,29 @@ export const tokenStatusTerms: Record<'active' | 'expired' | 'revoked', Term> = 
   active: { label: 'Active', meaning: 'The token works until it expires or is revoked.' },
   expired: { label: 'Expired', meaning: 'The token reached its end date and no longer works.' },
   revoked: { label: 'Revoked', meaning: 'A person stopped the token; it no longer works.' },
+};
+
+/** What a share link shows (`ShareLinkView.kind`, ADR-0016 slice 2). */
+export const shareKindTerms: Vocabulary<ShareLinkKind> = {
+  conversation: { label: 'Conversation', meaning: 'A conversation or document as it reads now, with the marks a person confirmed.' },
+  story: { label: 'Story of a record', meaning: 'One confirmed record: what it says, who said it, who confirmed it, its quoted evidence and its history.' },
+  picture: { label: 'Current picture', meaning: 'The decisions in force and the open questions, worked out each time the link is opened; for every project or one.' },
+  context_pack: { label: 'Context pack', meaning: 'A context pack made on the Export page, as it was made.' },
+};
+
+/** Whether a share link still opens (`ShareLinkView.state`). */
+export const shareLinkStateTerms: Vocabulary<ShareLinkState> = {
+  active: { label: 'Open', meaning: 'Anyone who has the link can read the item until the link expires or is turned off.' },
+  expired: { label: 'Expired', meaning: 'The link reached its end date and no longer opens.' },
+  revoked: { label: 'Turned off', meaning: 'The owner turned the link off; it no longer opens.' },
+};
+
+/** What opened a share link, as POII tells from the visitor's browser (`ShareViewEntry.client`); nothing else is kept. */
+export const shareViewerClientTerms: Vocabulary<ShareViewerClient> = {
+  browser_desktop: { label: 'Browser on a computer', meaning: 'Someone opened the link in a browser on a computer.' },
+  browser_mobile: { label: 'Browser on a phone', meaning: 'Someone opened the link in a browser on a phone or tablet.' },
+  bot: { label: 'Link preview or robot', meaning: 'A chat app making a preview of the link, or a program that reads pages by itself.' },
+  other: { label: 'Something else', meaning: 'A program POII could not tell apart.' },
 };
 
 /**
@@ -385,6 +411,9 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Authority to confirm', field: 'authority', terms: authorityTerms },
   { heading: 'People: roles', field: 'role', terms: memberRoleTerms },
   { heading: 'Access tokens', field: 'token status', terms: tokenStatusTerms },
+  { heading: 'Shared links: what they show', field: 'kind (share links)', terms: shareKindTerms },
+  { heading: 'Shared links: whether they open', field: 'state (share links)', terms: shareLinkStateTerms },
+  { heading: 'Shared links: what opened them', field: 'client (share link views)', terms: shareViewerClientTerms },
   { heading: 'How a source came in', field: 'source kind', terms: sourceKindTerms },
   { heading: 'Saved views in Files and folders', field: 'view', terms: browseViewTerms },
   { heading: 'Where POII opens', field: 'openingScreen', terms: openingScreenTerms },
