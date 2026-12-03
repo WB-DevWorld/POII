@@ -1,6 +1,7 @@
 // What the primary navigation lists, in plain words (ADR-0014), and which item is the current page.
 // One list for every device (ADR-0015 §7): the stylesheet decides whether it shows as a bottom bar, an icon rail
 // or a side menu. The order never changes with use (a stable menu; the Chameleon standard, "stable structure").
+import type { Capability } from '@poii/contracts';
 import type { IconName } from '@/components/Icon';
 
 export type NavItem = {
@@ -14,6 +15,11 @@ export type NavItem = {
   current: (pathname: string, search: URLSearchParams) => boolean;
   /** Shown in the phone's top bar instead of the bottom bar. */
   inPhoneHeader?: boolean;
+  /**
+   * What the person must be allowed to do for the page to be any use to them (`allowed` in GET /v1/me, ADR-0016 §4).
+   * Without it, everyone who can read sees the item. The API refuses what a role may not do whatever the menu shows.
+   */
+  needs?: Capability;
 };
 
 const section = (href: string) => (pathname: string) => pathname === href || pathname.startsWith(`${href}/`);
@@ -49,10 +55,12 @@ export const moreNav: NavItem[] = [
   // Labels and rules (ADR-0015 §6): topics, tags and mentions, and the rules that file and label new sources.
   { href: '/labels', label: 'Topics and tags', short: 'Topics', icon: 'labels', current: section('/labels') },
   { href: '/rules', label: 'Rules', short: 'Rules', icon: 'rules', current: section('/rules') },
-  { href: '/imports', label: 'Import', short: 'Import', icon: 'import', current: section('/imports') },
+  // Importing adds sources: an approver may, a viewer may not.
+  { href: '/imports', label: 'Import', short: 'Import', icon: 'import', current: section('/imports'), needs: 'propose' },
   { href: '/export', label: 'Export', short: 'Export', icon: 'export', current: section('/export') },
-  { href: '/backup', label: 'Backup', short: 'Backup', icon: 'backup', current: section('/backup') },
-  { href: '/tokens', label: 'Tokens', short: 'Tokens', icon: 'tokens', current: section('/tokens') },
+  // The owner's alone: making and restoring backups, and the tokens AI tools use.
+  { href: '/backup', label: 'Backup', short: 'Backup', icon: 'backup', current: section('/backup'), needs: 'backup' },
+  { href: '/tokens', label: 'Tokens', short: 'Tokens', icon: 'tokens', current: section('/tokens'), needs: 'manage_tokens' },
   { href: '/glossary', label: 'Glossary', short: 'Glossary', icon: 'glossary', current: section('/glossary') },
 ];
 
@@ -63,7 +71,18 @@ export const peopleNav: NavItem = {
   short: 'People',
   icon: 'people',
   current: section('/settings/people'),
+  needs: 'manage_people',
 };
+
+/**
+ * Whether the menu offers `item` to someone allowed `allowed`. A role sees only pages it can use (ADR-0016 §4): a
+ * viewer gets no Import, and only the owner gets Backup, Tokens and People. When POII could not say what the person
+ * may do (the API did not answer), `allowed` is empty and only the reading pages are offered: they fail closed, as the
+ * API does.
+ */
+export function offered(item: NavItem, allowed: readonly Capability[]): boolean {
+  return !item.needs || allowed.includes(item.needs);
+}
 
 export const accountNav: NavItem = {
   href: '/account',

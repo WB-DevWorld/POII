@@ -6,9 +6,10 @@
 // - 900 px and wider: a side menu with every item listed, which the person may collapse to the rail.
 // "More" is a native popover: it opens and closes without script, closes on Escape or a tap outside, and the
 // stylesheet shows its content as a plain list in the side menu. Nothing here needs hover.
+import type { Capability } from '@poii/contracts';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
-import { accountNav, MENU_COLLAPSED, MENU_COOKIE, MENU_EXPANDED, moreNav, peopleNav, primaryNav, showsMenu, type NavItem } from '@/lib/navigation';
+import { accountNav, MENU_COLLAPSED, MENU_COOKIE, MENU_EXPANDED, moreNav, offered, peopleNav, primaryNav, showsMenu, type NavItem } from '@/lib/navigation';
 import { Icon } from './Icon';
 
 const YEAR_SECONDS = 365 * 24 * 60 * 60;
@@ -25,13 +26,13 @@ function NavLink({ item, current, testId }: { item: NavItem; current: boolean; t
 
 export function AppNav({
   signedIn,
-  people,
+  allowed,
   initiallyCollapsed,
   signOut,
 }: {
   signedIn: boolean;
-  /** Whether this person may invite and remove people, so the menu offers People. */
-  people: boolean;
+  /** What this person may do (GET /v1/me): the menu offers only the pages their role can use. */
+  allowed: readonly Capability[];
   initiallyCollapsed: boolean;
   signOut: ReactNode;
 }) {
@@ -39,7 +40,8 @@ export function AppNav({
   const search = useSearchParams() ?? new URLSearchParams();
   const [collapsed, setCollapsed] = useState(initiallyCollapsed);
   const isCurrent = (item: NavItem) => item.current(pathname, new URLSearchParams(search.toString()));
-  const more = [...moreNav, ...(people ? [peopleNav] : []), ...(signedIn ? [accountNav] : [])];
+  const primary = primaryNav.filter(item => offered(item, allowed));
+  const more = [...moreNav, peopleNav].filter(item => offered(item, allowed)).concat(signedIn ? [accountNav] : []);
   const currentInMore = more.some(isCurrent);
 
   function toggle() {
@@ -60,7 +62,7 @@ export function AppNav({
         </button>
         <div id="nav-lists" className="nav-lists">
           <ul className="nav-list nav-primary">
-            {primaryNav.map(item => (
+            {primary.map(item => (
               <li key={item.href} className={item.inPhoneHeader ? 'nav-not-phone' : undefined}>
                 <NavLink item={item} current={isCurrent(item)} />
               </li>

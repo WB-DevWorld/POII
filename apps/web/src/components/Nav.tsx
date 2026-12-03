@@ -3,7 +3,7 @@
 //   local-owner there is no cookie and nothing changes.
 // - The menu cookie: whether the person collapsed the side menu to icons (ADR-0015 §7). Read here, so the page
 //   arrives already laid out the way they left it and nothing moves after it loads.
-// - What the person may do (ADR-0016, `allowed` in GET /v1/me): People shows only for whoever manages people.
+// - What the person may do (ADR-0016, `allowed` in GET /v1/me): the menu offers only the pages their role can use.
 import { cookies } from 'next/headers';
 import { signOutAction } from '@/app/signin/actions';
 import { currentMe } from '@/lib/me';
@@ -19,7 +19,7 @@ export async function Nav() {
   return (
     <AppNav
       signedIn={signedIn}
-      people={me?.allowed?.includes('manage_people') ?? false}
+      allowed={me?.allowed ?? []}
       initiallyCollapsed={collapsed}
       signOut={
         signedIn ? (
