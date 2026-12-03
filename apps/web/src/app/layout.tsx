@@ -9,10 +9,10 @@ import { apiTry, type Result } from '@/lib/api';
 import { showsMenu } from '@/lib/navigation';
 import { isOfflinePage } from '@/lib/offline';
 import { offlinePerson } from '@/lib/offline-person';
-import { ServiceWorkerRegistration } from '@/app/offline/ServiceWorkerRegistration';
 import { PATH_HEADER } from '@/lib/session';
 import { recordVisit } from '@/lib/visit';
 import { OfflineFrame } from './offline/OfflineFrame';
+import { ServiceWorkerRegistration } from './offline/ServiceWorkerRegistration';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -109,8 +109,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <span>Own the knowledge, rent the intelligence.</span>
           </footer>
         </div>
-        {/* Who is signed in, for offline reading: the worker keeps one person's copies at a time (lib/offline-person). */}
-        <ServiceWorkerRegistration gitSha={process.env.GIT_SHA} person={await offlinePerson()} />
+        {/* Who is signed in, for offline reading: the worker keeps one person's copies at a time (lib/offline-person).
+            A page without the menu tells it no one, and asks the API nothing for it. */}
+        <ServiceWorkerRegistration gitSha={process.env.GIT_SHA} person={withMenu ? await offlinePerson() : undefined} />
       </body>
     </html>
   );

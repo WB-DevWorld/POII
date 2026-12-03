@@ -119,7 +119,6 @@ export default async function RecordPage({ params, searchParams }: { params: Par
         <a href="/records">Records</a>
       </p>
       <h1 data-testid="record-title">{record.title}</h1>
-      <OfflineMark item={`record:${record.id}`} notKept={recordNotKept(record)} />
       <p className="row tags">
         <KindBadge kind={record.kind} />
         <ReviewBadge state={record.reviewState} />
@@ -132,6 +131,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
         <AiBadge allowed={record.aiAllowed} />
         <span className="hint">version {record.versionNo}</span>
       </p>
+      <OfflineMark item={`record:${record.id}`} notKept={recordNotKept(record)} />
       <PageNotice notice={sp.notice} />
       {record.reviewState === 'rejected' ? (
         <p className="notice danger" role="status">

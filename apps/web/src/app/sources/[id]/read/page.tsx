@@ -432,7 +432,6 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           )}
         </nav>
         <h1>{view.source.title}</h1>
-        <OfflineMark item={`source:${view.source.id}`} notKept={sourceNotKept(view.source, text.length)} />
         <p className={s.meta} data-testid="reader-summary">
           {view.layout.kind === 'conversation' ? `Conversation · ${messageCount} messages` : 'Document'} · Version {view.revision.revisionNo}
           {view.revision.isCurrent ? '' : ' (an earlier version)'} · {view.marks.length} marked {view.marks.length === 1 ? 'passage' : 'passages'}
@@ -450,6 +449,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           ) : null}
           <LinksSummary sourceId={view.source.id} revisionId={view.revision.isCurrent ? undefined : view.revision.id} />
         </p>
+        <OfflineMark item={`source:${view.source.id}`} notKept={sourceNotKept(view.source, text.length)} />
         {view.marks.length ? (
           // Each count is a filter: a link, so it works without JavaScript; the one in use is aria-current.
           <ul className={s.counts} aria-label="Show marks" data-testid="reader-counts">
