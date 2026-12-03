@@ -777,6 +777,48 @@ export type AiExecuteRequest = z.infer<typeof AiExecuteRequest>;
 export const AiOutcome = z.enum(['ok', 'malformed', 'refused', 'truncated', 'provider_error', 'out_of_credit', 'network_error']);
 export type AiOutcome = z.infer<typeof AiOutcome>;
 
+/** One period's ledger against its cap in force: spent (settled), reserved (calls in flight), remaining, calls. */
+export const AiUsagePeriod = z.object({
+  capUsd: z.number().nonnegative(),
+  spentUsd: z.number().nonnegative(),
+  reservedUsd: z.number().nonnegative(),
+  remainingUsd: z.number().nonnegative(),
+  calls: z.number().int().nonnegative(),
+});
+export type AiUsagePeriod = z.infer<typeof AiUsagePeriod>;
+
+/** ADR-0015 §11: what is left of one cap for the provider that answered, right after the call, and when it starts again. */
+export const AiCapLeft = AiUsagePeriod.extend({ resetsAt: IsoTime });
+export type AiCapLeft = z.infer<typeof AiCapLeft>;
+
+/**
+ * ADR-0015 §11, cost on every reply. Amounts follow the cap ledger: `callUsd` is the provider's reported usage at the
+ * list price (`basis` `reported`); without reported usage the preview's upper estimate stays counted (`estimate`); a
+ * refusal with the provider's error envelope counts nothing (`not_billed`).
+ */
+export const AiReplyCost = z.object({
+  /** This call's cost in USD, as counted against the caps (the same as `usage.costUsd`). */
+  callUsd: z.number().nonnegative(),
+  basis: z.enum(['reported', 'estimate', 'not_billed']),
+  /**
+   * The running total of what the reply belongs to. Today a reply is always an extraction from one source, so `kind`
+   * is `source` and `id` the source; Ask POII chats will add their own kind.
+   */
+  total: z.object({
+    kind: z.enum(['source']),
+    id: Id,
+    /** Every AI call for it so far, this one included, across providers and months: settled costs plus calls in progress at their reserved estimate. */
+    totalUsd: z.number().nonnegative(),
+    /** The part of `totalUsd` that is an estimate: calls in progress, and calls whose provider reported no usage. */
+    estimatedUsd: z.number().nonnegative(),
+    calls: z.number().int().nonnegative(),
+  }),
+  /** Today (UTC) and this month for the provider that answered, against the caps in force. */
+  daily: AiCapLeft,
+  monthly: AiCapLeft,
+});
+export type AiReplyCost = z.infer<typeof AiReplyCost>;
+
 export const AiExecuteResponse = z.object({
   previewId: Id,
   provider: AiProvider,
@@ -794,18 +836,11 @@ export const AiExecuteResponse = z.object({
     /** True when the cost comes from the provider's reported usage. */
     reconciled: z.boolean(),
   }),
+  /** ADR-0015 §11. Null only when the ledger could not be read after the call (the cost is settled and the candidates stored either way). */
+  cost: AiReplyCost.nullable(),
 });
 export type AiExecuteResponse = z.infer<typeof AiExecuteResponse>;
 
-/** One period's ledger against its cap in force: spent (settled), reserved (calls in flight), remaining, calls. */
-export const AiUsagePeriod = z.object({
-  capUsd: z.number().nonnegative(),
-  spentUsd: z.number().nonnegative(),
-  reservedUsd: z.number().nonnegative(),
-  remainingUsd: z.number().nonnegative(),
-  calls: z.number().int().nonnegative(),
-});
-export type AiUsagePeriod = z.infer<typeof AiUsagePeriod>;
 /** The month at the top level (as before) and, since ADR-0015 §11, today (UTC) in `daily`. */
 export const AiUsageProvider = AiUsagePeriod.extend({
   provider: AiProvider,
