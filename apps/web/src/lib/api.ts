@@ -60,8 +60,12 @@ export class ApiTimeoutError extends Error {
   }
 }
 
-/** `timeoutMs`: how long to wait for the complete answer (default API_TIMEOUT_MS; see ./timeouts). */
-export type JsonInit = Omit<RequestInit, 'body'> & { body?: unknown; idempotencyKey?: string; timeoutMs?: number };
+/**
+ * `timeoutMs`: how long to wait for the complete answer (default API_TIMEOUT_MS; see ./timeouts).
+ * `anonymous`: leave the browser's session out (the CSRF header and the web app's Origin still go), for the calls of
+ * someone who is not a member yet: an invitation is checked and accepted as nobody, whoever else is signed in here.
+ */
+export type JsonInit = Omit<RequestInit, 'body'> & { body?: unknown; idempotencyKey?: string; timeoutMs?: number; anonymous?: boolean };
 
 /** `/signin`, with `next` set to the page being rendered when the proxy told us which one it is. */
 export async function signInPath(): Promise<string> {
@@ -93,9 +97,9 @@ export async function currentSession(): Promise<string | undefined> {
 type Call = { init: RequestInit; timeoutMs: number; requestId: string };
 
 async function buildCall(init: JsonInit): Promise<Call> {
-  const { body, idempotencyKey, headers, timeoutMs = API_TIMEOUT_MS, signal, ...rest } = init;
+  const { body, idempotencyKey, headers, timeoutMs = API_TIMEOUT_MS, signal, anonymous = false, ...rest } = init;
   const requestId = crypto.randomUUID();
-  const extra: Record<string, string> = { 'x-request-id': requestId, ...sessionHeaders(await currentSession()) };
+  const extra: Record<string, string> = { 'x-request-id': requestId, ...sessionHeaders(anonymous ? undefined : await currentSession()) };
   if (idempotencyKey) extra['idempotency-key'] = idempotencyKey;
   const limit = AbortSignal.timeout(timeoutMs);
   return {

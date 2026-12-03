@@ -185,3 +185,22 @@ test('the sign-in pages get the headers but keep skipping the cross-site refusal
   assert.equal(signin.headers.get('x-middleware-next'), '1');
   assert.equal(signin.headers.get('location'), null);
 });
+
+test('an invitation opens without a session, but joining keeps the cross-site refusal (ADR-0016)', async () => {
+  const base = 'http://127.0.0.1:3000';
+  const link = `${base}/invitations/poii_inv_${'a'.repeat(43)}`;
+  // The API says "not signed in": opening the link is still not redirected to /signin.
+  const opened = await proxied(link, {}, base, 401);
+  assert.equal(opened.headers.get('x-middleware-next'), '1');
+  assert.equal(opened.headers.get('location'), null);
+  assert.ok(opened.headers.get('content-security-policy'));
+  // Joining is a POST: from another site it is refused like any other change; from POII itself it goes through.
+  const elsewhere = await proxied(link, { method: 'POST', headers: { origin: 'https://elsewhere.example', 'sec-fetch-site': 'cross-site' } }, base, 401);
+  assert.equal(elsewhere.status, 403);
+  const own = await proxied(link, { method: 'POST', headers: { origin: base, host: '127.0.0.1:3000', 'sec-fetch-site': 'same-origin' } }, base, 401);
+  assert.equal(own.headers.get('x-middleware-next'), '1');
+  // Only /invitations/<something>: the rest of the app still sends a signed-out visitor to sign in.
+  const other = await proxied(`${base}/settings/people`, {}, base, 401);
+  assert.equal(other.status, 307);
+  assert.match(other.headers.get('location') ?? '', /\/signin\?next=%2Fsettings%2Fpeople$/);
+});

@@ -5,7 +5,7 @@
 //    to /signin and drops a dead cookie. With local-owner the API always answers 200, so nothing changes. ADR-0009.
 // 3. Every response it handles, the sign-in pages included, gets a Content-Security-Policy with a fresh nonce,
 //    and Strict-Transport-Security when WEB_BASE_URL is https (ADR-0015 §8; see lib/security-headers.ts).
-//    Jobs 1 and 2 skip the sign-in pages, as they always have.
+//    Jobs 1 and 2 skip the sign-in pages, as they always have. Job 2 also skips opening an invitation (ADR-0016).
 import { NextResponse, type NextRequest } from 'next/server';
 import { isHttpsBaseUrl, newNonce, pagePolicy, STRICT_TRANSPORT_SECURITY } from '@/lib/security-headers';
 import { PATH_HEADER, SESSION_COOKIE, sessionHeaders } from '@/lib/session';
@@ -54,6 +54,9 @@ async function route(request: NextRequest, policy: string): Promise<NextResponse
   // missing session leads) and no cross-site refusal (AccessLobby's back-channel logout is a cross-site POST;
   // the sign-in actions have Next's own Origin check). This is the prefix the matcher used to leave out.
   if (request.nextUrl.pathname.startsWith('/signin')) return pass(request, policy);
+  // An invitation (ADR-0016) is opened by someone who has no session yet, so showing it needs none: the page checks
+  // the link itself. Joining posts like any other change, so the cross-site refusal below still applies to it.
+  if (SAFE.has(request.method) && request.nextUrl.pathname.startsWith('/invitations/')) return pass(request, policy);
   if (!SAFE.has(request.method)) {
     if (crossSite(request)) {
       return NextResponse.json(

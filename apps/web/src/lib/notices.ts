@@ -33,6 +33,8 @@ const notices: Record<string, string> = {
     'Filed. This project never sends its sources to AI, so this source is now never sent to AI, and neither is anything that quotes it. The stricter choice always wins.',
   'home-set': 'Home project changed. The source itself did not change.',
   unfiled: 'Taken out. The source is kept unchanged and can still be found by search and in its other places.',
+  // People (ADR-0016): someone joined by an invitation link and is signed in with the login they chose.
+  joined: 'Welcome. You have joined POII and are signed in with the login you chose.',
   'opening-start': 'Saved. POII opens on Start.',
   'opening-files': 'Saved. POII opens on Files and folders. Start stays in the menu.',
   // Topics, tags, mentions and rules (ADR-0015 §6). None of them changes a source, a revision or a record.

@@ -56,6 +56,15 @@ export const moreNav: NavItem[] = [
   { href: '/glossary', label: 'Glossary', short: 'Glossary', icon: 'glossary', current: section('/glossary') },
 ];
 
+/** People (ADR-0016): shown only to someone who may invite and remove people (`manage_people`, the owner). */
+export const peopleNav: NavItem = {
+  href: '/settings/people',
+  label: 'People',
+  short: 'People',
+  icon: 'people',
+  current: section('/settings/people'),
+};
+
 export const accountNav: NavItem = {
   href: '/account',
   label: 'Account',
@@ -66,10 +75,11 @@ export const accountNav: NavItem = {
 
 /**
  * Whether a page shows the app's menu. The sign-in pages do not: before signing in, every way in would lead straight
- * back to signing in (staging walk-through, 1 Dec 2026). The header with the POII mark stays.
+ * back to signing in (staging walk-through, 1 Dec 2026). Nor does an invitation (ADR-0016): the person opening it is
+ * not a member yet. The header with the POII mark stays.
  */
 export function showsMenu(pathname: string): boolean {
-  return !(pathname === '/signin' || pathname.startsWith('/signin/'));
+  return !(pathname === '/signin' || pathname.startsWith('/signin/') || pathname.startsWith('/invitations/'));
 }
 
 /**

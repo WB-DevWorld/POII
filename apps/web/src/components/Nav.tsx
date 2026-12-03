@@ -3,20 +3,23 @@
 //   local-owner there is no cookie and nothing changes.
 // - The menu cookie: whether the person collapsed the side menu to icons (ADR-0015 §7). Read here, so the page
 //   arrives already laid out the way they left it and nothing moves after it loads.
+// - What the person may do (ADR-0016, `allowed` in GET /v1/me): People shows only for whoever manages people.
 import { cookies } from 'next/headers';
 import { signOutAction } from '@/app/signin/actions';
+import { currentMe } from '@/lib/me';
 import { MENU_COLLAPSED, MENU_COOKIE } from '@/lib/navigation';
 import { SESSION_COOKIE } from '@/lib/session';
 import { AppNav } from './AppNav';
 import { Icon } from './Icon';
 
 export async function Nav() {
-  const store = await cookies();
+  const [store, me] = await Promise.all([cookies(), currentMe()]);
   const signedIn = store.has(SESSION_COOKIE);
   const collapsed = store.get(MENU_COOKIE)?.value === MENU_COLLAPSED;
   return (
     <AppNav
       signedIn={signedIn}
+      people={me?.allowed?.includes('manage_people') ?? false}
       initiallyCollapsed={collapsed}
       signOut={
         signedIn ? (
