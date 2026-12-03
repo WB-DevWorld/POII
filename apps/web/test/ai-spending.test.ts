@@ -1,0 +1,122 @@
+// ADR-0015 §11: the words and figures of AI spending (src/lib/ai-spending.ts), shared by the AI page (the cost of each
+// reply, the warning before sending) and the AI spending page (/settings/ai). The page in a browser: ai-caps.spec.ts and
+// ai-caps.signin.spec.ts; the API's figures: apps/api/test/ai.reply-cost.api.test.ts and ai.caps.api.test.ts.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { AiCapView, AiReplyCost } from '@poii/contracts';
+import {
+  capChangeProblem, capSourceWords, capWarning, changedWords, costBasisWords, formatUsd, parseCapForm, replyCostLines, retryAfterOf,
+  totalWords,
+} from '../src/lib/ai-spending';
+
+/** AI_CAP_MAX_USD of the contracts (the web's unit tests import only types from there). */
+const MAX = { daily: 100, monthly: 1000 };
+
+const form = (entries: Record<string, string>) => {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(entries)) fd.set(k, v);
+  return fd;
+};
+
+const cost: AiReplyCost = {
+  callUsd: 0.015576,
+  basis: 'reported',
+  total: { kind: 'source', id: '01900000-0000-7000-8000-000000000001', totalUsd: 0.028780, estimatedUsd: 0, calls: 2 },
+  daily: { capUsd: 2, spentUsd: 0.015576, reservedUsd: 0, remainingUsd: 1.984424, calls: 1, resetsAt: '2026-12-11T00:00:00.000Z' },
+  monthly: { capUsd: 20, spentUsd: 0.5, reservedUsd: 0, remainingUsd: 19.5, calls: 9, resetsAt: '2027-01-01T00:00:00.000Z' },
+};
+
+test('money: small costs keep four decimals, larger ones two, thousands are grouped', () => {
+  assert.equal(formatUsd(0), '$0.00');
+  assert.equal(formatUsd(0.015576), '$0.0156');
+  assert.equal(formatUsd(19.984424), '$19.98');
+  assert.equal(formatUsd(1000), '$1,000.00');
+  assert.equal(formatUsd(Number.NaN), '—');
+});
+
+test('the cost under a reply: this call and how it was found, the source so far, and what is left today and this month', () => {
+  const lines = replyCostLines(cost, 'anthropic', { inputTokens: 1834, outputTokens: 412 });
+  assert.deepEqual(lines.map(l => l.id), ['call', 'total', 'day', 'month']);
+  assert.deepEqual(lines.map(l => l.label), ['This reply', 'AI on this source so far', 'Left today with Anthropic', 'Left this month with Anthropic']);
+  assert.equal(lines[0]!.value, '$0.0156, from the usage Anthropic reported (1,834 tokens in, 412 out), at the list price');
+  assert.equal(lines[1]!.value, '$0.0288 over 2 AI calls');
+  assert.equal(lines[2]!.value, '$1.98 of $2.00; starts again 2026-12-11 00:00 UTC');
+  assert.equal(lines[3]!.value, '$19.50 of $20.00; starts again 2027-01-01 00:00 UTC');
+});
+
+test('estimates are said to be estimates; a refused call says nothing was counted; at the limit nothing is left', () => {
+  assert.match(costBasisWords('estimate', 'OpenAI'), /^an estimate: OpenAI reported no usage/);
+  assert.match(costBasisWords('not_billed', 'OpenAI'), /nothing is counted: OpenAI refused/);
+  assert.equal(costBasisWords('reported', 'OpenAI', { inputTokens: null, outputTokens: null }), 'from the usage OpenAI reported, at the list price');
+  assert.equal(totalWords({ ...cost.total, totalUsd: 0.5, estimatedUsd: 0.25, calls: 1 }), '$0.5000 over 1 AI call, of which $0.2500 is an estimate');
+  const atCap = replyCostLines({ ...cost, daily: { ...cost.daily, spentUsd: 2, remainingUsd: 0 } }, 'openai');
+  assert.equal(atCap[2]!.value, '$0.00 of $2.00; starts again 2026-12-11 00:00 UTC');
+});
+
+test('the warning before sending names the limit the estimate would go over: the month first, then the day', () => {
+  assert.equal(capWarning({ estimatedCostUsd: 0.05, remainingCapUsd: 10, remainingDailyCapUsd: 1 }), null);
+  assert.equal(capWarning({ estimatedCostUsd: 0.05, remainingCapUsd: 10, remainingDailyCapUsd: 0.04 }), 'daily');
+  assert.equal(capWarning({ estimatedCostUsd: 0.05, remainingCapUsd: 10, remainingDailyCapUsd: 0 }), 'daily', 'at the daily limit');
+  assert.equal(capWarning({ estimatedCostUsd: 0.05, remainingCapUsd: 0.01, remainingDailyCapUsd: 0.01 }), 'monthly', 'both: the month is named');
+  assert.equal(capWarning({ estimatedCostUsd: 0.05, remainingCapUsd: 0.05, remainingDailyCapUsd: 0.05 }), null, 'exactly what is left fits');
+});
+
+test('the change form: provider, period, whole cents within the bounds, and a password, passed on as typed', () => {
+  const ok = parseCapForm(form({ provider: 'openai', period: 'monthly', capUsd: ' $1,000 ', currentPassword: '  spaced password  ' }), MAX);
+  assert.deepEqual(ok, { ok: true, body: { provider: 'openai', period: 'monthly', capUsd: 1000, currentPassword: '  spaced password  ' } });
+  for (const [amount, usd] of [['0', 0], ['2.5', 2.5], ['2.50', 2.5], ['100', 100], ['$7.05', 7.05]] as const) {
+    const parsed = parseCapForm(form({ provider: 'anthropic', period: 'daily', capUsd: amount, currentPassword: 'x' }), MAX);
+    assert.ok(parsed.ok && parsed.body.capUsd === usd, `${amount}: ${JSON.stringify(parsed)}`);
+  }
+  const PW = 'Zq9 typed password';
+  const refused: Array<[Record<string, string>, RegExp]> = [
+    [{ provider: 'mindmesh', period: 'daily', capUsd: '1', currentPassword: PW }, /Anthropic or OpenAI/],
+    [{ provider: 'openai', period: 'weekly', capUsd: '1', currentPassword: PW }, /daily or the monthly/],
+    [{ provider: 'openai', period: 'daily', capUsd: '100.01', currentPassword: PW }, /daily limit is at most \$100\.00/],
+    [{ provider: 'openai', period: 'monthly', capUsd: '1000.01', currentPassword: PW }, /monthly limit is at most \$1,000\.00/],
+    [{ provider: 'openai', period: 'daily', capUsd: '1.005', currentPassword: PW }, /whole cents/],
+    [{ provider: 'openai', period: 'daily', capUsd: '-1', currentPassword: PW }, /whole cents/],
+    [{ provider: 'openai', period: 'daily', capUsd: 'ten', currentPassword: PW }, /whole cents/],
+    [{ provider: 'openai', period: 'daily', capUsd: '', currentPassword: PW }, /whole cents/],
+    [{ provider: 'openai', period: 'daily', capUsd: '5', currentPassword: '' }, /Enter your password/],
+    [{ provider: 'openai', period: 'daily', capUsd: '5', currentPassword: 'p'.repeat(129) }, /at most 128/],
+  ];
+  for (const [entries, message] of refused) {
+    const parsed = parseCapForm(form(entries), MAX);
+    assert.equal(parsed.ok, false, JSON.stringify(entries));
+    if (!parsed.ok) {
+      assert.match(parsed.message, message);
+      if (entries.currentPassword) assert.ok(!parsed.message.includes(entries.currentPassword), 'a refusal never repeats the password');
+    }
+  }
+});
+
+test('the API refusals of a change, in plain words, never with validation details', () => {
+  assert.match(capChangeProblem({ code: 'wrong_password', message: 'The password is not right; the cap was not changed' }, MAX).message, /not your password/);
+  assert.equal(
+    capChangeProblem({ code: 'rate_limited', message: 'Too many password attempts' }, MAX, 7).message,
+    'Too many wrong passwords in a short time, so the limit was not changed. Wait 7 seconds, then try again.',
+  );
+  assert.match(capChangeProblem({ code: 'rate_limited', message: '' }, MAX, 1).message, /Wait 1 second,/);
+  assert.match(capChangeProblem({ code: 'caps_need_local_signin', message: '' }, MAX).message, /runs without sign-in/);
+  const bounds = capChangeProblem({ code: 'validation_failed', message: 'Invalid', issues: ['capUsd: A daily cap is at most USD 100'] }, MAX);
+  assert.match(bounds.message, /from \$0 to \$100\.00 a day or \$1,000\.00 a month/);
+  assert.equal(bounds.issues, undefined);
+  assert.match(capChangeProblem({ code: 'role_not_allowed', message: '' }, MAX).message, /Only the owner/);
+  assert.deepEqual(capChangeProblem({ code: 'api_unreachable', message: 'The API could not be reached.', requestId: 'r1' }, MAX), {
+    code: 'api_unreachable', message: 'The API could not be reached.', requestId: 'r1',
+  });
+  assert.equal(retryAfterOf({ error: 'rate_limited', details: { retryAfterSeconds: 4 } }), 4);
+  assert.equal(retryAfterOf({ error: 'rate_limited' }), null);
+  assert.equal(retryAfterOf(null), null);
+});
+
+test('where a limit comes from, and the message after a change', () => {
+  const stored: AiCapView = {
+    provider: 'anthropic', period: 'daily', capUsd: 5, source: 'stored', settingCapUsd: 2, changedAt: '2026-12-03T10:15:00.000Z', changedByActorId: null,
+  };
+  assert.equal(capSourceWords(stored, 'Sam Owner'), 'set by Sam Owner on 2026-12-03 10:15 UTC (server setting $2.00)');
+  assert.equal(capSourceWords({ ...stored, source: 'setting', changedAt: null }, null), 'the server setting');
+  assert.equal(changedWords([stored], 'anthropic', 'daily'), 'The Anthropic daily limit is now $5.00.');
+  assert.equal(changedWords([{ ...stored, capUsd: 0 }], 'anthropic', 'daily'), 'The Anthropic daily limit is now $0.00: AI with it is stopped for the period.');
+});
