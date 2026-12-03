@@ -1,6 +1,8 @@
 # POII alert rules
 
-`poii-alerts.yml` holds the Prometheus alert rules for POII's own metrics (ADR-0015 §8, Monitoring). The monitoring server (Prometheus, Grafana and Alertmanager) and its configuration live in a separate private repository; it loads this file. How the metrics reach it, and the token they need: [`docs/runbooks/monitoring.md`](../../docs/runbooks/monitoring.md).
+`poii-alerts.yml` holds the Prometheus alert rules for POII's own metrics (ADR-0015 §8, Monitoring). The monitoring server (Prometheus, Grafana and Alertmanager) and its configuration live in a separate private repository; it loads this file.
+
+`poii-targets.yml` holds the queries for ADR-0015's speed and error targets as recording rules (API reads p95 ≤ 300 ms and writes p95 ≤ 800 ms, 5xx under 0.5%, LCP, INP and CLS at p75 per device class), over 7 days. The monitoring server does not load it today; how to read them, in Grafana's Explore or as recorded series: [`docs/runbooks/monitoring.md`](../../docs/runbooks/monitoring.md) §5. How the metrics reach it, and the token they need: [`docs/runbooks/monitoring.md`](../../docs/runbooks/monitoring.md).
 
 ## What the rules expect
 
@@ -31,9 +33,11 @@ All labels come from a small fixed set. None carries a path, an id, a title, a q
 
 | Metric | Type | Labels |
 | --- | --- | --- |
-| `poii_http_requests_total` | counter | `method` (GET, POST, … or OTHER), `route` (template such as `/v1/sources/:id`, `/v1/auth/*` for sign-in, `unmatched` for no route), `status_class` (`2xx` … `5xx`, `aborted` when the client left first) |
-| `poii_http_request_duration_seconds` | histogram, buckets 5 ms to 10 s (1.5 s is one) | `route` |
+| `poii_http_requests_total` | counter | `method` (GET, POST, … or OTHER), `route` (template such as `/v1/sources/:id`, `/v1/auth/*` for sign-in, `unmatched` for no route), `status_class` (`2xx` … `5xx`, `aborted` when the client left first), `kind` (below) |
+| `poii_http_request_duration_seconds` | histogram, buckets 5 ms to 10 s (0.3 s, 0.8 s and 1.5 s are three, so the targets and the alert read exactly) | `method`, `route`, `status_class`, `kind`, as above |
 | `poii_http_server_errors_total` | counter of 5xx answers | `route` |
+| `poii_web_vitals_lcp_seconds`, `poii_web_vitals_inp_seconds`, `poii_web_vitals_cls` | histograms of page timing from signed-in people's browsers (`POST /v1/page-timing`): LCP buckets 0.5 s to 20 s, INP 25 ms to 2 s, CLS 0.01 to 1 (2.5 s, 200 ms and 0.1 are edges) | `route` (a page's route template such as `/sources/[id]/read`; past 100 distinct ones, `other`), `device` (`phone` under 600 px, `desktop`) |
+| `poii_web_vitals_reports_total` | counter of page timing reports | `outcome` (`recorded`, `rate_limited`) |
 | `poii_unhandled_errors_total` | counter of errors that the API's error handler turned into a 5xx answer | `code` (the API's error code, such as `internal`; anything unexpected is `other`) |
 | `poii_jobs` | gauge: jobs now queued, running or failed (ADR-0017) | `kind` (the kinds the code registers; anything else `other`), `status` |
 | `poii_job_oldest_queued_age_seconds` | gauge: how long the oldest queued job has been due (a job waiting out a retry back-off counts from when it is due again) | `kind` |
@@ -49,6 +53,8 @@ All labels come from a small fixed set. None carries a path, an id, a title, a q
 | `poii_build_info` | gauge, always 1 | `version` (the commit) |
 | `process_*`, `nodejs_*` | Node's default metrics: CPU, resident memory, heap, event loop lag and use, GC, handles | as the library sets them |
 
+`kind` says which ADR-0015 target a request belongs to: `ai` (AI preview and run) and `import` (conversation imports, uploads, import batches, restore) are left out of the API speed target; `transfer` (backup and export downloads) counts; `monitoring` (`/metrics`, `/health/*`, page timing reports) is nobody's request; `standard` is every other route. The list is `ROUTE_KINDS` in `apps/api/src/metrics/metrics.ts`, and `metrics.api.test.ts` checks that every route named there exists.
+
 Times are Unix timestamps rather than ages, so they stay right however long a scrape is delayed; an age is `time() - <metric>`.
 
 ## Checking the rules
@@ -58,6 +64,8 @@ Both commands run Prometheus's own tool from its image (no install), from this d
 ```sh
 docker run --rm --entrypoint promtool -v "$PWD:/rules:ro" -w /rules prom/prometheus:v3.16.0 check rules poii-alerts.yml
 docker run --rm --entrypoint promtool -v "$PWD:/rules:ro" -w /rules prom/prometheus:v3.16.0 test rules poii-alerts.test.yml
+docker run --rm --entrypoint promtool -v "$PWD:/rules:ro" -w /rules prom/prometheus:v3.16.0 check rules poii-targets.yml
+docker run --rm --entrypoint promtool -v "$PWD:/rules:ro" -w /rules prom/prometheus:v3.16.0 test rules poii-targets.test.yml
 ```
 
-`poii-alerts.test.yml` feeds each alert the data it is meant for and checks that it fires, with its exact wording, and that it stays quiet otherwise. In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front so the container paths are not rewritten.
+`poii-alerts.test.yml` feeds each alert the data it is meant for and checks that it fires, with its exact wording, and that it stays quiet otherwise. `poii-targets.test.yml` feeds the target queries made-up traffic and checks each figure, including that AI, import and monitoring requests stay out of the API figures. In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front so the container paths are not rewritten.

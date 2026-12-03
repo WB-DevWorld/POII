@@ -1,0 +1,78 @@
+# The ADR-0015 speed and error targets as Prometheus recording rules, over the last 7 days, per environment.
+# How to read them: docs/runbooks/monitoring.md, "Reading the speed and error targets".
+#
+# The monitoring server does not load this file today (it loads poii-alerts.yml). Its repository can add it to get
+# the figures as named series for a dashboard; until then, paste an `expr` into Grafana's Explore against the
+# Prometheus data source. Each `expr` stands alone: none uses another rule's result.
+#
+# Two kinds of figure per target:
+# - `..._within_target:ratio_7d`: the share of requests (or page views) at or under the target. The targets are
+#   bucket edges of the histograms (apps/api/src/metrics/metrics.ts), so this is exact: the target is met when the
+#   share is at least 0.95 (API, p95) or 0.75 (pages, p75).
+# - `...:p95_7d` and `...:p75_7d`: the percentile itself, estimated within one bucket (histogram_quantile).
+# Requests of kind `ai`, `import` and `monitoring` are left out of the API figures (ADR-0015: "AI and imports
+# excluded"; monitoring is no person's request). Whole-file transfers (`transfer`) count, as the ADR names no
+# exception for them; use kind="standard" instead of kind=~"standard|transfer" to leave them out too.
+#
+# Checked with `promtool check rules` and `promtool test rules` (poii-targets.test.yml), as poii-alerts.yml is.
+groups:
+  - name: poii-targets
+    interval: 5m
+    rules:
+      # ----- API speed: reads (GET, HEAD) p95 ≤ 300 ms, writes (POST, PUT, PATCH, DELETE) p95 ≤ 800 ms ---------
+      - record: poii:api_read_within_target:ratio_7d
+        expr: |
+          sum by (environment) (rate(poii_http_request_duration_seconds_bucket{method=~"GET|HEAD", kind=~"standard|transfer", le="0.3"}[7d]))
+            / sum by (environment) (rate(poii_http_request_duration_seconds_count{method=~"GET|HEAD", kind=~"standard|transfer"}[7d]))
+      - record: poii:api_read_duration_seconds:p95_7d
+        expr: |
+          histogram_quantile(0.95, sum by (environment, le) (rate(poii_http_request_duration_seconds_bucket{method=~"GET|HEAD", kind=~"standard|transfer"}[7d])))
+      - record: poii:api_write_within_target:ratio_7d
+        expr: |
+          sum by (environment) (rate(poii_http_request_duration_seconds_bucket{method=~"POST|PUT|PATCH|DELETE", kind=~"standard|transfer", le="0.8"}[7d]))
+            / sum by (environment) (rate(poii_http_request_duration_seconds_count{method=~"POST|PUT|PATCH|DELETE", kind=~"standard|transfer"}[7d]))
+      - record: poii:api_write_duration_seconds:p95_7d
+        expr: |
+          histogram_quantile(0.95, sum by (environment, le) (rate(poii_http_request_duration_seconds_bucket{method=~"POST|PUT|PATCH|DELETE", kind=~"standard|transfer"}[7d])))
+      # Which routes are slow: the p95 of each method and route template, every kind (filter by `kind` to compare).
+      - record: poii:api_route_duration_seconds:p95_7d
+        expr: |
+          histogram_quantile(0.95, sum by (environment, method, route, kind, le) (rate(poii_http_request_duration_seconds_bucket[7d])))
+
+      # ----- Errors: under 0.5% of requests fail on POII's side (5xx) ---------------------------------------------
+      - record: poii:api_server_errors:ratio_7d
+        expr: |
+          sum by (environment) (rate(poii_http_requests_total{status_class="5xx", kind!="monitoring"}[7d]))
+            / sum by (environment) (rate(poii_http_requests_total{kind!="monitoring"}[7d]))
+
+      # ----- Page speed: LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1 at p75, phones and desktops separately --------------
+      - record: poii:web_vitals_lcp_within_target:ratio_7d
+        expr: |
+          sum by (environment, device) (rate(poii_web_vitals_lcp_seconds_bucket{le="2.5"}[7d]))
+            / sum by (environment, device) (rate(poii_web_vitals_lcp_seconds_count[7d]))
+      - record: poii:web_vitals_lcp_seconds:p75_7d
+        expr: |
+          histogram_quantile(0.75, sum by (environment, device, le) (rate(poii_web_vitals_lcp_seconds_bucket[7d])))
+      - record: poii:web_vitals_inp_within_target:ratio_7d
+        expr: |
+          sum by (environment, device) (rate(poii_web_vitals_inp_seconds_bucket{le="0.2"}[7d]))
+            / sum by (environment, device) (rate(poii_web_vitals_inp_seconds_count[7d]))
+      - record: poii:web_vitals_inp_seconds:p75_7d
+        expr: |
+          histogram_quantile(0.75, sum by (environment, device, le) (rate(poii_web_vitals_inp_seconds_bucket[7d])))
+      - record: poii:web_vitals_cls_within_target:ratio_7d
+        expr: |
+          sum by (environment, device) (rate(poii_web_vitals_cls_bucket{le="0.1"}[7d]))
+            / sum by (environment, device) (rate(poii_web_vitals_cls_count[7d]))
+      - record: poii:web_vitals_cls:p75_7d
+        expr: |
+          histogram_quantile(0.75, sum by (environment, device, le) (rate(poii_web_vitals_cls_bucket[7d])))
+      # Which pages are slow: the LCP p75 of each page route template and device class.
+      - record: poii:web_vitals_lcp_route_seconds:p75_7d
+        expr: |
+          histogram_quantile(0.75, sum by (environment, device, route, le) (rate(poii_web_vitals_lcp_seconds_bucket[7d])))
+      # How many page views the figures rest on (a handful is no verdict; each figure's own _count says per device),
+      # and how many reports the per-person limit dropped.
+      - record: poii:web_vitals_reports:increase_7d
+        expr: |
+          sum by (environment, outcome) (increase(poii_web_vitals_reports_total[7d]))

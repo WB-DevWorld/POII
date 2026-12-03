@@ -115,6 +115,14 @@ For the monitoring agent only, not part of the public API (ADR-0015 §8, `docs/r
 | --- | --- | --- | --- |
 | GET | `/metrics` | Prometheus text (`text/plain; version=0.0.4`) | Needs `Authorization: Bearer <POII_METRICS_TOKEN>`, compared in constant time: `401 unauthorized` without it or with another value, `404 not_found` while the variable is unset. No signed-in person; outside `/v1`; never routed by Dokploy (only `/health` is) and never forwarded by the web app (which reaches only `/v1` and `/health`). Labels are route templates (`/v1/sources/:id`), methods, status classes, job kinds and states, error codes and AI providers: never a path, an id, a title, a query, a body or source text. Always `cache-control: no-store`. Metric names and alert rules: `infra/monitoring/README.md`. |
 
+<!-- ADR-0015 Targets: page timing -->
+Page timing from people's browsers (ADR-0015 Targets, page speed; `docs/runbooks/monitoring.md` §5). The browser sends it to the web app's `POST /api/page-timing` (same origin, JSON, at most 1 KB), which checks it and passes only the checked fields on:
+
+| Method | Path | Body | Response | Notes |
+| --- | --- | --- | --- | --- |
+| POST | `/v1/page-timing` | `PageTimingReport`: `{ route, device, lcpMs?, inpMs?, cls? }`, strict, at least one number. `route` is a page's route template (`/sources/[id]/read`), never an address; `device` is `phone` or `desktop`. | 204 | A signed-in person with a role only: `401` without a session, `403 person_required` for a token or the AI assistant. More than 60 a minute from one person: `429 rate_limited` with `retry-after`. Adds the numbers to the `poii_web_vitals_*` histograms by route template and device class, and keeps nothing else: no row, no log line, no person. Counted only while `POII_METRICS_TOKEN` is set (204 either way). |
+<!-- /ADR-0015 Targets: page timing -->
+
 ## Attribution rules and error codes
 
 - `statedRole: owner` requires `statedByActorId` to be the workspace owner, the person with the active owner membership (it defaults to the owner when the owner creates the record and omits it). `statedRole: assistant` requires an `ai_assistant` actor, and an `ai_assistant` actor can only be cited with role `assistant`. Violations return `400 attribution_mismatch`. `statementMode: ai_extracted` ("Drafted by AI") is for AI output only: the AI-execution path and an assistant acting through the connector (ADR-0015 §13); from anyone else, a person or an owner token, it returns `400 ai_extracted_not_allowed`. An assistant acting through the connector states only its own candidates: `statedByActorId` itself, role `assistant` (anything else is `400 attribution_mismatch`).

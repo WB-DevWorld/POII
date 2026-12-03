@@ -13,7 +13,9 @@ import type { Db } from '../src/db/client.js';
 import { job, opsBackupRun } from '../src/db/schema/index.js';
 import type { JobRunner } from '../src/jobs/job-runner.js';
 import { bearerMatches } from '../src/metrics/metrics.controller.js';
-import { ApiMetrics, RouteTemplateInterceptor, errorCodeLabel, methodLabel, routeLabel, statusClass, type HttpRequestLike } from '../src/metrics/metrics.js';
+import {
+  ApiMetrics, NAMED_ROUTE_KINDS, RouteTemplateInterceptor, errorCodeLabel, methodLabel, routeLabel, statusClass, type HttpRequestLike,
+} from '../src/metrics/metrics.js';
 import { client, createFreshDatabase, nonce, skipIntegration, startApi, type Client, type TestApi } from './helpers.js';
 
 const TOKEN = `metrics-${randomUUID()}-${randomUUID()}`;
@@ -161,11 +163,14 @@ describe('GET /metrics', { skip: skipIntegration }, () => {
     assert.equal(sample(text, 'poii_backup_last_run_status{status="failed"}'), 0);
     assert.ok(!text.includes('poii_metrics_collect_errors_total{'), 'every part was read');
     assert.ok(!text.includes(TOKEN));
-    // Every POII metric the alert rules use exists, so a renamed metric cannot silence an alert.
-    const rules = readFileSync(new URL('../../../infra/monitoring/poii-alerts.yml', import.meta.url), 'utf8');
-    const used = new Set([...rules.matchAll(/\b(poii_[a-z0-9_]+)/g)].map(m => m[1]!.replace(/_bucket$/, '')));
-    assert.ok(used.size >= 10, `the rules use ${used.size} POII metrics`);
-    for (const name of used) assert.ok(text.includes(`# HELP ${name} `), `${name}, used by an alert rule, is exported`);
+    // Every POII metric the alert rules and the target figures use exists, so a renamed metric cannot silence an
+    // alert or empty a figure. (Recorded names are `poii:…`, which the pattern leaves out.)
+    for (const [file, least] of [['poii-alerts.yml', 10], ['poii-targets.yml', 5]] as const) {
+      const rules = readFileSync(new URL(`../../../infra/monitoring/${file}`, import.meta.url), 'utf8');
+      const used = new Set([...rules.matchAll(/\b(poii_[a-z0-9_]+)/g)].map(m => m[1]!.replace(/_(bucket|count|sum)$/, '')));
+      assert.ok(used.size >= least, `${file} uses ${used.size} POII metrics`);
+      for (const name of used) assert.ok(text.includes(`# HELP ${name} `), `${name}, used by ${file}, is exported`);
+    }
   });
 
   test('requests are counted under their route template; no title, id, query or text appears', async () => {
@@ -201,13 +206,21 @@ describe('GET /metrics', { skip: skipIntegration }, () => {
     assert.equal(response.status, 200);
     const text = await response.text();
 
-    assert.ok((sample(text, 'poii_http_requests_total{method="GET",route="/v1/sources/:id",status_class="2xx"}') ?? 0) >= 1);
-    assert.ok((sample(text, 'poii_http_requests_total{method="GET",route="/v1/sources/:id",status_class="4xx"}') ?? 0) >= 1);
-    assert.ok((sample(text, 'poii_http_requests_total{method="POST",route="/v1/sources",status_class="2xx"}') ?? 0) >= 1);
-    assert.ok((sample(text, 'poii_http_requests_total{method="GET",route="unmatched",status_class="4xx"}') ?? 0) >= 1);
-    assert.equal(sample(text, 'poii_http_requests_total{method="POST",route="/v1/sources",status_class="4xx"}'), 1);
-    assert.ok((sample(text, 'poii_http_request_duration_seconds_bucket{le="10",route="/v1/sources/:id"}') ?? 0) >= 2);
-    assert.ok(text.includes('poii_http_request_duration_seconds_bucket{le="1.5",route="/v1/sources/:id"}'));
+    assert.ok((sample(text, 'poii_http_requests_total{method="GET",route="/v1/sources/:id",status_class="2xx",kind="standard"}') ?? 0) >= 1);
+    assert.ok((sample(text, 'poii_http_requests_total{method="GET",route="/v1/sources/:id",status_class="4xx",kind="standard"}') ?? 0) >= 1);
+    assert.ok((sample(text, 'poii_http_requests_total{method="POST",route="/v1/sources",status_class="2xx",kind="standard"}') ?? 0) >= 1);
+    assert.ok((sample(text, 'poii_http_requests_total{method="GET",route="unmatched",status_class="4xx",kind="standard"}') ?? 0) >= 1);
+    assert.equal(sample(text, 'poii_http_requests_total{method="POST",route="/v1/sources",status_class="4xx",kind="standard"}'), 1);
+    assert.equal(sample(text, 'poii_http_requests_total{method="POST",route="/v1/backup",status_class="2xx",kind="transfer"}'), 1);
+    // The earlier scrapes are requests too, of no person: monitoring.
+    assert.ok((sample(text, 'poii_http_requests_total{method="GET",route="/metrics",status_class="2xx",kind="monitoring"}') ?? 0) >= 1);
+    // Timed by method, route, status class and kind; the targets' 0.3 s and 0.8 s are bucket edges.
+    const read = 'method="GET",route="/v1/sources/:id"';
+    assert.ok((sample(text, `poii_http_request_duration_seconds_bucket{le="10",${read},status_class="2xx",kind="standard"}`) ?? 0) >= 1);
+    assert.ok((sample(text, `poii_http_request_duration_seconds_bucket{le="10",${read},status_class="4xx",kind="standard"}`) ?? 0) >= 1);
+    for (const le of ['0.3', '0.8', '1.5']) {
+      assert.ok(text.includes(`poii_http_request_duration_seconds_bucket{le="${le}",${read},status_class="2xx",kind="standard"}`), `bucket ${le}`);
+    }
     assert.equal(sample(text, 'poii_http_server_errors_total{route="/v1/ai/previews/:id"}'), 1);
     assert.equal(sample(text, 'poii_unhandled_errors_total{code="ai_disabled"}'), 1);
     assert.equal(sample(text, 'poii_jobs{kind="other",status="failed"}'), 1);
@@ -226,6 +239,35 @@ describe('GET /metrics', { skip: skipIntegration }, () => {
       const route = match[1]!;
       assert.ok(route === 'unmatched' || route === '/v1/auth/*' || /^\/[a-z0-9/:._{}*-]*$/i.test(route), `route label ${route}`);
       assert.ok(!/[0-9a-f]{8}-[0-9a-f]{4}-/.test(route), `route label ${route} has no id`);
+    }
+  });
+
+  test('every route named as ai, import, transfer or monitoring exists and is labelled so', async () => {
+    const id = randomUUID();
+    const errors = console.error;
+    console.error = () => undefined; // Some of these answer 5xx with AI off; the error handler logs them.
+    try {
+      for (const { method, route } of NAMED_ROUTE_KINDS) {
+        const path = route.replace(/:[a-z]+/gi, id);
+        const reply = await fetch(`${api.base}${path}`, {
+          method,
+          headers: {
+            accept: 'application/json', 'content-type': 'application/json', ...(route === '/metrics' ? { authorization: `Bearer ${TOKEN}` } : {}),
+          },
+          // An empty object: refused by the contract before anything is changed or sent.
+          body: method === 'GET' ? undefined : '{}',
+        });
+        await reply.arrayBuffer();
+      }
+    } finally {
+      console.error = errors;
+    }
+    const text = await (await scrape(api.base, { authorization: `Bearer ${TOKEN}` })).text();
+    const lines = text.split('\n');
+    for (const { method, route, kind } of NAMED_ROUTE_KINDS) {
+      const series = lines.filter(line => line.startsWith(`poii_http_requests_total{method="${method}",route="${route}",`));
+      assert.ok(series.length > 0, `${method} ${route} is a real route (a request to it was counted under its template)`);
+      for (const line of series) assert.ok(line.includes(`,kind="${kind}"} `), `${line} is counted as ${kind}`);
     }
   });
 });
