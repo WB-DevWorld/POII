@@ -85,6 +85,8 @@ import { RulesService } from './modules/labels/rules.service.js';
 import { ApiMetrics, RouteTemplateInterceptor } from './metrics/metrics.js';
 import { MetricsController } from './metrics/metrics.controller.js';
 import { ErrorReporter } from './error-tracking/reporter.js'; // ADR-0015 §8 error tracking
+import { InvitationsController, PeopleController } from './modules/people/people.controller.js'; // ADR-0016 slice 1
+import { PeopleService } from './modules/people/people.service.js';
 
 export { DB, SETTINGS };
 
@@ -123,6 +125,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       LabelsController, AssignmentsController, RulesController, // ADR-0015 §6
       LinksController, // ADR-0015 §6 level 7
       MetricsController, // ADR-0015 §8 monitoring
+      PeopleController, InvitationsController, // ADR-0016 slice 1
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -148,6 +151,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       LabelsService, RulesService, // ADR-0015 §6
       BackupJobs, // ADR-0015 §8 backups at any size
       ApiMetrics, // ADR-0015 §8 monitoring
+      PeopleService, // ADR-0016 slice 1
       // ADR-0015 §8 error tracking: off (sends nothing) while POII_ERROR_TRACKING_DSN is unset.
       { provide: ErrorReporter, useFactory: (s: Settings) => new ErrorReporter(s.errorTracking, s.version), inject: [SETTINGS] },
     ],

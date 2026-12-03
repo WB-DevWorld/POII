@@ -359,6 +359,24 @@ describe('AccessLobby OIDC with explicit linking (integration; AccessLobby MOCKE
     const user = await ownerUser();
     assert.equal((await api.db.orm.select().from(actor).where(eq(actor.id, user.actorId!))).length, 1);
   });
+
+  test('ADR-0016: only the owner connects AccessLobby; an invited person is refused (403 OWNER_ONLY) and nothing is linked', async () => {
+    const owner = session(api.base);
+    assert.equal((await owner.signIn()).status, 200);
+    const invited = await owner.post('/v1/people/invitations', { role: 'approver' });
+    assert.equal(invited.status, 201, JSON.stringify(invited.body));
+    const member = session(api.base);
+    const accepted = await member.post(`/v1/invitations/${(invited.body.path as string).slice('/invitations/'.length)}/accept`, {
+      login: 'linker', password: 'a long member password', displayName: 'Linker',
+    });
+    assert.equal(accepted.status, 201, JSON.stringify(accepted.body));
+    const refused = await member.post('/v1/auth/accesslobby/link', {});
+    assert.equal(refused.status, 403, JSON.stringify(refused.body));
+    assert.equal(refused.body.code, 'OWNER_ONLY');
+    assert.equal((await links()).length, 0);
+    const started = await owner.post('/v1/auth/accesslobby/link', {});
+    assert.equal(started.status, 200, 'the owner still can');
+  });
 });
 
 describe('AccessLobby configuration', () => {

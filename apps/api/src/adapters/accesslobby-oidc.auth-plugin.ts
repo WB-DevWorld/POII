@@ -33,6 +33,8 @@ export interface AccessLobbyPluginDeps {
   /** Audit in the owner's workspace; `userId` names the Better Auth user whose actor is attributed (else none). */
   audit: (action: string, details: Record<string, unknown>, userId?: string) => Promise<void>;
   log: Log;
+  /** ADR-0016 slice 1: only the owner's sign-in user may connect AccessLobby (invited people sign in with a password). */
+  isOwnerUser: (userId: string) => Promise<boolean>;
 }
 
 /** Better Auth paths this plugin serves over HTTP (added to the adapter's allow-list when AccessLobby is configured). */
@@ -73,6 +75,7 @@ const MESSAGES: Record<string, string> = {
   IDENTITY_CONFLICT: 'AccessLobby now reports a different person for this account. The link needs a manual review; nothing was changed.',
   LINK_SESSION_MISMATCH: 'Your POII session ended or changed while connecting AccessLobby. Sign in with your password and connect again.',
   ALREADY_LINKED: 'An AccessLobby account is already connected. Disconnect it first.',
+  OWNER_ONLY: 'Only the owner can connect AccessLobby. Sign in with your password.',
   IDENTITY_ALREADY_LINKED: 'This AccessLobby account is already connected to a POII user.',
   PERSON_ALREADY_LINKED: 'This AccessLobby person is already connected to a POII user.',
   NO_LINK: 'No AccessLobby account is connected.',
@@ -100,7 +103,7 @@ function constraintOf(error: unknown): string | undefined {
 }
 
 export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
-  const { db, client, audit, log } = deps;
+  const { db, client, audit, log, isOwnerUser } = deps;
   const issuer = client.settings.issuer;
 
   /** Turns AccessLobby failures into Better Auth errors with a safe message; the reason goes to the log only. */
@@ -181,6 +184,7 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
         use: [sessionMiddleware],
       }, async ctx => {
         const { session, user } = ctx.context.session;
+        if (!(await isOwnerUser(user.id))) throw failure('FORBIDDEN', 'OWNER_ONLY');
         if (await linkOf(user.id)) throw failure('CONFLICT', 'ALREADY_LINKED');
         return ctx.json(await startFlow({ intent: 'link', userId: user.id, sessionId: session.id }, ctx));
       }),

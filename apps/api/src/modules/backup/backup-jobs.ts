@@ -42,8 +42,8 @@ export class BackupJobs implements OnModuleInit {
   ) {}
 
   onModuleInit() {
-    this.runner.register(CREATE_BACKUP, 'confirm', run => this.create(run));
-    this.runner.register(RESTORE_BACKUP, 'delete', run => this.restore(run));
+    this.runner.register(CREATE_BACKUP, 'backup', run => this.create(run));
+    this.runner.register(RESTORE_BACKUP, 'restore', run => this.restore(run));
   }
 
   /** The workspace's unfinished job of this kind (and payload), if any: asking twice starts one job. */
@@ -56,7 +56,7 @@ export class BackupJobs implements OnModuleInit {
 
   /** 202: the `backup.create` job (an unfinished one of this workspace is returned instead of a second). */
   async startBackup(ctx: RequestContext): Promise<JobView> {
-    requireCapability(ctx.actor, 'confirm');
+    requireCapability(ctx.actor, 'backup');
     const running = await this.unfinished(ctx, CREATE_BACKUP);
     if (running) return toJobView(running);
     return toJobView(await enqueueJob(this.db.orm, ctx, CREATE_BACKUP, {}, { maxAttempts: 3 }));
@@ -64,7 +64,7 @@ export class BackupJobs implements OnModuleInit {
 
   /** 202: the `backup.restore` job for a completed upload of a backup file. */
   async startRestore(ctx: RequestContext, uploadId: string): Promise<JobView> {
-    requireCapability(ctx.actor, 'delete');
+    requireCapability(ctx.actor, 'restore');
     const row = (await this.db.orm.select().from(upload).where(and(eq(upload.id, uploadId), eq(upload.workspaceId, ctx.workspace.id))))[0];
     if (!row) throw notFound('Upload');
     if (row.status !== 'complete' || !row.storageKey) {

@@ -1,7 +1,9 @@
 // Organising rules without AI (ADR-0015 §6). A rule looks at a source (its export project, words in its title, its
 // kind) and files it in a project or folder and/or attaches a label. It applies at once to what exists and then to
 // every new source, marks what it did "by rule", and can be undone: undoing takes out exactly what it filed and
-// attached and nothing a person did. Owner decisions: only a person with authority creates, runs or undoes a rule.
+// attached and nothing a person did. Owner decisions: only the owner (`manage_organising`, ADR-0016) creates, changes,
+// runs, undoes or removes a rule. Accepting an export project (`confirm`, so an approver may) makes and applies that
+// project's rule through forExportProject and runWith.
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { CreateRuleRequest, RuleAction, RuleCondition, RuleRunResponse, RuleUndoResponse, RuleView, UpdateRuleRequest } from '@poii/contracts';
 import { and, asc, count, eq, ilike, inArray, isNull, sql, type SQL } from 'drizzle-orm';
@@ -108,7 +110,7 @@ export class RulesService implements OnModuleInit {
 
   /** Creates a rule and applies it at once to every source it matches. */
   async create(ctx: RequestContext, input: z.output<typeof CreateRuleRequest>): Promise<RuleRunResponse> {
-    requireCapability(ctx.actor, 'confirm');
+    requireCapability(ctx.actor, 'manage_organising');
     const row = await this.db.orm.transaction(async tx => {
       await this.assertAction(tx, ctx, input.action);
       const created = (await tx.insert(organiseRule).values({
@@ -120,7 +122,10 @@ export class RulesService implements OnModuleInit {
     return this.runRow(ctx, row);
   }
 
-  /** The rule for an export project that files into `projectId`, made once (ADR-0015 §5: accepting an export project). */
+  /**
+   * The rule for an export project that files into `projectId`, made once (ADR-0015 §5: accepting an export project).
+   * `confirm`, not `manage_organising`: accepting export projects stays open to approvers (ADR-0016 slice 1).
+   */
   async forExportProject(ctx: RequestContext, ref: { provider: 'chatgpt' | 'claude'; id: string }, projectRow: { id: string; name: string }, exportName: string): Promise<RuleRow> {
     requireCapability(ctx.actor, 'confirm');
     const existing = (await this.db.orm.select().from(organiseRule).where(and(
@@ -143,7 +148,7 @@ export class RulesService implements OnModuleInit {
   }
 
   async update(ctx: RequestContext, id: string, input: z.output<typeof UpdateRuleRequest>): Promise<RuleView> {
-    requireCapability(ctx.actor, 'confirm');
+    requireCapability(ctx.actor, 'manage_organising');
     const row = await this.db.orm.transaction(async tx => {
       await this.find(tx, ctx, id);
       const after = (await tx.update(organiseRule).set({ ...input, updatedAt: new Date() }).where(eq(organiseRule.id, id)).returning())[0]!;
@@ -155,7 +160,7 @@ export class RulesService implements OnModuleInit {
 
   /** Applies the rule now to every source it matches (and turns it on). What it already did stays as it is. */
   async run(ctx: RequestContext, id: string): Promise<RuleRunResponse> {
-    requireCapability(ctx.actor, 'confirm');
+    requireCapability(ctx.actor, 'manage_organising');
     const row = await this.find(this.db.orm, ctx, id);
     if (!row.enabled) await this.db.orm.update(organiseRule).set({ enabled: true, updatedAt: new Date() }).where(eq(organiseRule.id, id));
     return this.runRow(ctx, { ...row, enabled: true });
@@ -163,6 +168,8 @@ export class RulesService implements OnModuleInit {
 
   /** Runs the rule over what it matches and over `extra` sources known to belong (an export batch's items). */
   async runWith(ctx: RequestContext, row: RuleRow, extra: string[]): Promise<RuleRunResponse> {
+    // Accepting an export project as a POII project (import library) is `confirm`, so an approver may do it; the rule it
+    // makes for that export project is applied here. Every other rule change is `manage_organising` (ADR-0016).
     requireCapability(ctx.actor, 'confirm');
     return this.runRow(ctx, row, extra);
   }
@@ -222,7 +229,7 @@ export class RulesService implements OnModuleInit {
    * rule off. Sources left without a home project get their earliest remaining project as home.
    */
   async undo(ctx: RequestContext, id: string): Promise<RuleUndoResponse> {
-    requireCapability(ctx.actor, 'confirm');
+    requireCapability(ctx.actor, 'manage_organising');
     const removed = await this.db.orm.transaction(async tx => {
       await this.find(tx, ctx, id);
       const projects = await tx.delete(sourceProject).where(eq(sourceProject.ruleId, id)).returning({ sourceId: sourceProject.sourceId });

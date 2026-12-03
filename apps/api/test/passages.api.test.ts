@@ -318,7 +318,8 @@ describe('passages, passage search and recognition (integration, fresh database)
     const person = (await api!.db.orm.insert(actor).values({
       id: newId(), workspaceId: other.id, kind: 'person', displayName: 'Second owner', authority: 'owner', details: {},
     }).returning())[0]!;
-    const ctx2: RequestContext = { actor: person, workspace: { id: other.id, name: other.name }, requestId: `ws2-${run}` };
+    // ADR-0016: a hand-made context carries the role common/membership.ts would have read for this owner.
+    const ctx2: RequestContext = { actor: { ...person, role: 'owner' }, workspace: { id: other.id, name: other.name }, requestId: `ws2-${run}` };
     const sources = api!.app.get(SourcesService);
     const theirs = await sources.create(ctx2, CreateSourceRequest.parse({ title: 'Second workspace copy', kind: 'paste', content: text }));
     assert.equal(theirs.created, true, 'deduplication stays inside a workspace too');

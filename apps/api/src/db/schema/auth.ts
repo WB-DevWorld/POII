@@ -3,8 +3,9 @@
 // tables are prefixed `auth_` (Better Auth `modelName`), columns are snake_case in PostgreSQL while the
 // TypeScript keys keep Better Auth's field names (the Drizzle adapter addresses columns by key).
 // Better Auth owns the rows: password hashes (its scrypt) live in auth_account.password, sessions in
-// auth_session. POII only reads auth_user.actor_id to map the signed-in user to its owner actor.
-import { sql } from 'drizzle-orm';
+// auth_session. POII only reads auth_user.actor_id to map the signed-in user to its person actor.
+// ADR-0016 slice 1: one sign-in user per person. The owner's user has the synthetic owner email; an invited person's
+// user gets a synthetic member address. "Exactly one owner" is now workspace_member_one_owner (schema/people.ts).
 import { boolean, index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { actor } from './index.js';
 
@@ -22,12 +23,12 @@ export const authUser = pgTable('auth_user', {
   /** Username plugin: the login, normalized to lower case. */
   username: text('username').unique('auth_user_username_unique'),
   displayUsername: text('display_username'),
-  /** The POII actor this user signs in as. Set null when a restore removes that actor; re-attached on next use. */
+  /**
+   * The POII person actor this user signs in as. Set null when a restore removes that actor: the owner's user is
+   * re-attached to the restored owner on next use; any other user stays without access.
+   */
   actorId: uuid('actor_id').references(() => actor.id, { onDelete: 'set null' }),
-}, () => [
-  // Owner-only mode: at most one sign-in user per install. Dropping this index is a contract change.
-  uniqueIndex('auth_user_single_owner').on(sql`(true)`),
-]);
+});
 
 export const authSession = pgTable('auth_session', {
   id: text('id').primaryKey(),

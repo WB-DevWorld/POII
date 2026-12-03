@@ -1,11 +1,12 @@
 // `local-owner` identity adapter (ADR-0004): every request is the single owner of the single workspace.
-// On first use it creates the workspace, the owner person (authority owner) and a system actor.
+// On first use it creates the workspace, the owner person (authority owner), the owner's membership (ADR-0016) and a
+// system actor.
 // Bootstrap is serialized by an advisory lock and is idempotent; the result is cached in memory.
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
 import type { Settings } from '../config.js';
 import type { Db } from '../db/client.js';
-import { actor, auditEvent, workspace } from '../db/schema/index.js';
+import { actor, auditEvent, workspace, workspaceMember } from '../db/schema/index.js';
 import { newId } from '../common/util.js';
 import type { ActorRow, WorkspaceRow } from '../db/types.js';
 import type { IdentityPort, IdentityRequest, ResolvedIdentity } from '../ports/identity.js';
@@ -56,7 +57,9 @@ export class LocalOwnerIdentity implements IdentityPort {
 
 /**
  * Creates the single workspace, its system actor and the owner person on first use (shared by the local
- * identity adapters). Serialized by an advisory lock and idempotent.
+ * identity adapters). Serialized by an advisory lock and idempotent. ADR-0016: the owner is the person of the
+ * workspace's active owner membership. A workspace without one (just restored: a backup carries no memberships) gets
+ * one for its owner person, the earliest person with authority `owner` that is not revoked.
  */
 export function bootstrapOwnerWorkspace(db: Db, ownerDisplayName: string, adapterName: string): Promise<{ actor: ActorRow; workspace: WorkspaceRow }> {
   return db.orm.transaction(async tx => {
@@ -76,15 +79,28 @@ export function bootstrapOwnerWorkspace(db: Db, ownerDisplayName: string, adapte
       }).returning())[0]!;
       created.push('system');
     }
-    let owner = (await tx.select().from(actor)
-      .where(and(eq(actor.workspaceId, ws.id), eq(actor.kind, 'person'), eq(actor.authority, 'owner'), isNull(actor.revokedAt)))
-      .orderBy(asc(actor.createdAt), asc(actor.id)).limit(1))[0];
+    const membership = (await tx.select({ id: workspaceMember.id, actor }).from(workspaceMember)
+      .innerJoin(actor, eq(actor.id, workspaceMember.actorId))
+      .where(and(eq(workspaceMember.workspaceId, ws.id), eq(workspaceMember.role, 'owner'), isNull(workspaceMember.removedAt)))
+      .limit(1))[0];
+    let owner = membership && !membership.actor.revokedAt ? membership.actor : undefined;
     if (!owner) {
-      owner = (await tx.insert(actor).values({
-        id: newId(), workspaceId: ws.id, kind: 'person', displayName: ownerDisplayName, authority: 'owner',
-        details: { identityAdapter: adapterName },
-      }).returning())[0]!;
-      created.push('owner');
+      // A revoked owner is replaced, as before memberships existed; its membership ends so the new owner can have one.
+      if (membership) await tx.update(workspaceMember).set({ removedAt: new Date() }).where(eq(workspaceMember.id, membership.id));
+      owner = (await tx.select().from(actor)
+        .where(and(eq(actor.workspaceId, ws.id), eq(actor.kind, 'person'), eq(actor.authority, 'owner'), isNull(actor.revokedAt)))
+        .orderBy(asc(actor.createdAt), asc(actor.id)).limit(1))[0];
+      if (!owner) {
+        owner = (await tx.insert(actor).values({
+          id: newId(), workspaceId: ws.id, kind: 'person', displayName: ownerDisplayName, authority: 'owner',
+          details: { identityAdapter: adapterName },
+        }).returning())[0]!;
+        created.push('owner');
+      }
+      await tx.insert(workspaceMember).values({
+        id: newId(), workspaceId: ws.id, actorId: owner.id, role: 'owner', invitedByActorId: null, createdByActorId: system.id,
+      });
+      created.push('owner_membership');
     }
     if (created.length) {
       await tx.insert(auditEvent).values({

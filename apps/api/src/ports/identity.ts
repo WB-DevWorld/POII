@@ -1,6 +1,7 @@
 // Identity port (ADR-0004, ADR-0009): resolves every request to an actor and its workspace. No module reads
 // sessions or tokens itself. Signing in and out, revoking sessions and changing the password are Better
 // Auth's own HTTP endpoints under /v1/auth (local-signin), not members of this port.
+import type { MemberRole } from '../authorization/authorization.js';
 import type { ActorRow, WorkspaceRow } from '../db/types.js';
 
 export interface IdentityRequest {
@@ -10,7 +11,8 @@ export interface IdentityRequest {
 }
 
 export interface ResolvedIdentity {
-  actor: ActorRow;
+  /** For a person, `role` is the role of their active membership in `workspace` (ADR-0016), set by the port's outer layer. */
+  actor: ActorRow & { role?: MemberRole | null };
   workspace: WorkspaceRow;
   /** How the request was authenticated. */
   via?: 'local-owner' | 'session' | 'token';

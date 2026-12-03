@@ -165,8 +165,8 @@ export class ExportsService {
     requireCapability(ctx.actor, 'read');
     const run = (await this.db.orm.select().from(exportRun).where(and(eq(exportRun.id, id), eq(exportRun.workspaceId, ctx.workspace.id))))[0];
     if (!run) throw notFound('Export');
-    // A backup contains everything, including never-send material: reading it back needs authority.
-    requireCapability(ctx.actor, run.kind === 'backup' ? 'confirm' : 'read');
+    // A backup contains everything, including never-send material: reading it back needs the `backup` capability.
+    requireCapability(ctx.actor, run.kind === 'backup' ? 'backup' : 'read');
     if (ai) {
       const early = await contextPackWithheldReason(this.db.orm, ctx.workspace.id, run);
       if (early) throw aiNotAllowed('This export is not readable in AI context', { exportRunId: run.id, reason: early });

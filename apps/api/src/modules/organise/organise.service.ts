@@ -131,8 +131,9 @@ export class OrganiseService {
 
   async updateProject(ctx: RequestContext, id: string, input: z.output<typeof UpdateProjectRequest>): Promise<ProjectView> {
     requireCapability(ctx.actor, 'propose');
-    // Turning the never-send default off loosens what later filings get (nothing already tightened): a person decides.
-    if (input.neverSendDefault === false) requireCapability(ctx.actor, 'confirm');
+    // Turning the never-send default off loosens what later filings get (nothing already tightened). Like changing a
+    // source's aiAllowed, that is the `delete` capability (the owner): an approver confirms records, not disclosure.
+    if (input.neverSendDefault === false) requireCapability(ctx.actor, 'delete');
     const row = await this.db.orm.transaction(async tx => {
       const before = await this.findProject(tx, ctx, id, true);
       const patch: Partial<typeof project.$inferInsert> = { updatedAt: new Date() };

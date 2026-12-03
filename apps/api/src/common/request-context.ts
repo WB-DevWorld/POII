@@ -1,10 +1,17 @@
 import { createParamDecorator, type ExecutionContext } from '@nestjs/common';
+import type { MemberRole } from '../authorization/authorization.js';
 import type { ActorRow, WorkspaceRow } from '../db/types.js';
 import { AppError } from './errors.js';
 
+/**
+ * The acting actor. For a person, `role` is the role of their active membership in the workspace (ADR-0016), read from
+ * workspace_member by common/membership.ts on every request; authorization.ts decides by it.
+ */
+export type ContextActor = ActorRow & { role?: MemberRole | null };
+
 /** Who is acting, in which workspace, for which request. Every service method takes one. */
 export interface RequestContext {
-  actor: ActorRow;
+  actor: ContextActor;
   workspace: Pick<WorkspaceRow, 'id' | 'name'>;
   requestId: string;
 }
@@ -24,7 +31,7 @@ export interface PoiiRequest {
 export interface PoiiResponse {
   statusCode: number;
   status(code: number): PoiiResponse;
-  setHeader(name: string, value: string): unknown;
+  setHeader(name: string, value: string | string[]): unknown;
   getHeader(name: string): unknown;
   json(body: unknown): unknown;
   end(): unknown;

@@ -149,12 +149,15 @@ test('off adapter: every AI operation is 503 ai_disabled', async () => {
   await assert.rejects(off.execute(), isDisabled);
 });
 
-test('ai_execute: only a person with authority may send; tokens and AI actors may not', () => {
-  requireAiExecute({ kind: 'person', authority: 'owner', revokedAt: null });
+test('ai_execute: only the owner role may send; approvers, viewers, tokens and AI actors may not', () => {
+  requireAiExecute({ kind: 'person', authority: 'owner', revokedAt: null, role: 'owner' });
   const denied = (e: unknown) => e instanceof AppError && e.status === 403;
+  assert.throws(() => requireAiExecute({ kind: 'person', authority: 'delegated', revokedAt: null, role: 'approver' }), denied);
+  assert.throws(() => requireAiExecute({ kind: 'person', authority: null, revokedAt: null, role: 'viewer' }), denied);
+  assert.throws(() => requireAiExecute({ kind: 'person', authority: 'owner', revokedAt: null }), denied, 'no membership, nothing');
   assert.throws(() => requireAiExecute({ kind: 'agent_token', authority: null, revokedAt: null }), denied);
   assert.throws(() => requireAiExecute({ kind: 'ai_assistant', authority: null, revokedAt: null }), denied);
-  assert.throws(() => requireAiExecute({ kind: 'person', authority: 'owner', revokedAt: new Date() }), denied);
+  assert.throws(() => requireAiExecute({ kind: 'person', authority: 'owner', revokedAt: new Date(), role: 'owner' }), denied);
 });
 
 test('Anthropic client (MOCKED responses): request shape, the prompt is the only user message, usage parsed', async () => {

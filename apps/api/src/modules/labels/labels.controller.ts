@@ -6,6 +6,7 @@ import {
   type AssignmentView, type LabelView, type RuleRunResponse, type RuleUndoResponse, type RuleView,
 } from '@poii/contracts';
 import { aiContextRequested } from '../../ai/disclosure.js';
+import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
@@ -37,11 +38,13 @@ export class LabelsController {
 
   @Post()
   create(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<LabelView> {
+    requireCapability(ctx.actor, 'propose');
     return this.labels.create(ctx, parse(CreateLabelRequest, body));
   }
 
   @Patch(':id')
   update(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<LabelView> {
+    requireCapability(ctx.actor, 'propose');
     return this.labels.update(ctx, parseId(id), parse(UpdateLabelRequest, body));
   }
 
@@ -49,6 +52,7 @@ export class LabelsController {
   @Post(':id/merge')
   @HttpCode(200)
   merge(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<LabelView> {
+    requireCapability(ctx.actor, 'manage_organising');
     return this.labels.merge(ctx, parseId(id), parse(MergeLabelRequest, body).into);
   }
 }
@@ -72,6 +76,7 @@ export class AssignmentsController {
   /** 201 when attached or suggested; 200 when it was already there (or a suggestion was confirmed). */
   @Post()
   async create(@Ctx() ctx: RequestContext, @Body() body: unknown, @Res({ passthrough: true }) res: PoiiResponse): Promise<AssignmentView> {
+    requireCapability(ctx.actor, 'propose');
     const { view, created } = await this.labels.assign(ctx, parse(CreateAssignmentRequest, body));
     res.status(created ? 201 : 200);
     return view;
@@ -79,6 +84,7 @@ export class AssignmentsController {
 
   @Patch(':id')
   decide(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<AssignmentView> {
+    requireCapability(ctx.actor, 'confirm');
     return this.labels.decide(ctx, parseId(id), parse(DecideAssignmentRequest, body));
   }
 
@@ -106,11 +112,13 @@ export class RulesController {
   /** 201. The rule applies at once to every source it matches. */
   @Post()
   create(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<RuleRunResponse> {
+    requireCapability(ctx.actor, 'manage_organising');
     return this.rules.create(ctx, parse(CreateRuleRequest, body));
   }
 
   @Patch(':id')
   update(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<RuleView> {
+    requireCapability(ctx.actor, 'manage_organising');
     return this.rules.update(ctx, parseId(id), parse(UpdateRuleRequest, body));
   }
 

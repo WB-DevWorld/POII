@@ -31,13 +31,13 @@ export function toJobView(row: JobRow): JobView {
   };
 }
 
-/** ADR-0017: people see their own jobs; a person with authority (confirm) sees every job of the workspace. */
+/** ADR-0017: people see their own jobs; `oversee_work` (the owner, ADR-0016) sees and cancels every job of the workspace. */
 @Injectable()
 export class JobsService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
   private visible(ctx: RequestContext) {
-    return can(ctx.actor, 'confirm') ? undefined : eq(job.createdByActorId, ctx.actor.id);
+    return can(ctx.actor, 'oversee_work') ? undefined : eq(job.createdByActorId, ctx.actor.id);
   }
 
   async get(ctx: RequestContext, id: string): Promise<JobView> {

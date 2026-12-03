@@ -29,11 +29,25 @@ export const ActorView = z.object({
 });
 export type ActorView = z.infer<typeof ActorView>;
 
+/** ADR-0016: a person's role in the workspace (release one). Admin and contributor come later. */
+export const MemberRole = z.enum(['owner', 'approver', 'viewer']);
+export type MemberRole = z.infer<typeof MemberRole>;
+/** The capabilities of apps/api/src/authorization/authorization.ts, the single authorisation path. */
+export const Capability = z.enum([
+  'read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work',
+  'manage_organising',
+]);
+export type Capability = z.infer<typeof Capability>;
+
 export const MeResponse = z.object({
   actor: ActorView,
   workspace: z.object({ id: Id, name: z.string() }),
   capabilities: z.object({ canConfirm: z.boolean(), canDelete: z.boolean(), canPropose: z.boolean() }),
   aiEnabled: z.boolean(),
+  /** ADR-0016: the person's role in this workspace; null for a token. */
+  role: MemberRole.nullable().optional(),
+  /** ADR-0016: every capability this actor holds (for example `manage_people` shows the People page). */
+  allowed: z.array(Capability).optional(),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 
@@ -1708,3 +1722,59 @@ export const CreateLinkRequest = z.object({
 }).refine(l => l.fromSourceId !== l.toSourceId, { message: 'A source does not link to itself', path: ['toSourceId'] });
 export const DecideLinkRequest = z.object({ state: z.enum(['confirmed', 'rejected']) });
 export const ListLinksQuery = z.object({ state: z.enum(['suggested', 'confirmed', 'rejected']).optional() });
+
+// ADR-0016 slice 1: people, roles and invitations ----------------------------------------------------
+// The owner invites one more person by a one-time link (7 days, used once, revocable; only its SHA-256 is stored) as an
+// approver or a viewer, and can remove them; removal takes effect on their next request. docs/api.md, People.
+
+/** The roles an invitation can give. The owner is never invited. */
+export const InvitableRole = z.enum(['approver', 'viewer']);
+export type InvitableRole = z.infer<typeof InvitableRole>;
+
+export const MemberView = z.object({
+  actorId: Id,
+  displayName: z.string(),
+  role: MemberRole,
+  /** Who created the invitation this person accepted; null for the owner. */
+  invitedByActorId: Id.nullable(),
+  joinedAt: IsoTime,
+  /** When the person was removed; the membership is kept for history. */
+  removedAt: IsoTime.nullable(),
+});
+export type MemberView = z.infer<typeof MemberView>;
+
+export const InvitationView = z.object({
+  id: Id,
+  role: InvitableRole,
+  createdAt: IsoTime,
+  expiresAt: IsoTime,
+  createdByActorId: Id,
+});
+export type InvitationView = z.infer<typeof InvitationView>;
+
+/** `GET /v1/people` (capability `manage_people`): every member, removed ones too, and the invitations still open. */
+export const PeopleResponse = z.object({ members: z.array(MemberView), invitations: z.array(InvitationView) });
+export type PeopleResponse = z.infer<typeof PeopleResponse>;
+
+export const CreateInvitationRequest = z.strictObject({ role: InvitableRole });
+export type CreateInvitationRequest = z.infer<typeof CreateInvitationRequest>;
+
+/** The only response that ever holds the link's secret, inside `path` (the web app's invitation page). */
+export const CreatedInvitationResponse = z.object({ invitation: InvitationView, path: z.string() });
+export type CreatedInvitationResponse = z.infer<typeof CreatedInvitationResponse>;
+
+/** `GET /v1/invitations/:secret`: what a valid link gives, and until when. Nothing about the workspace. */
+export const InvitationCheck = z.object({ role: InvitableRole, expiresAt: IsoTime });
+export type InvitationCheck = z.infer<typeof InvitationCheck>;
+
+/** The owner's rules: a login of 3 to 30 letters, digits, _ or . (case-insensitive), a password of 12 to 128 characters. */
+export const AcceptInvitationRequest = z.strictObject({
+  login: z.string().trim().regex(/^[A-Za-z0-9_.]{3,30}$/),
+  password: z.string().min(12).max(128),
+  displayName: z.string().trim().min(1).max(200),
+});
+export type AcceptInvitationRequest = z.infer<typeof AcceptInvitationRequest>;
+
+/** The new person, signed in: the session is in `Set-Cookie`, as after a password sign-in (`signedIn: false` when it could not be). */
+export const AcceptInvitationResponse = z.object({ actorId: Id, displayName: z.string(), role: InvitableRole, signedIn: z.boolean() });
+export type AcceptInvitationResponse = z.infer<typeof AcceptInvitationResponse>;

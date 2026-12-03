@@ -136,8 +136,8 @@ test('token scopes: read reads; propose reads and proposes; neither confirms, de
   const reader: AuthorizableActor = { kind: 'agent_token', authority: null, revokedAt: null, details: { scopes: ['read'] } };
   const proposer: AuthorizableActor = { kind: 'agent_token', authority: null, revokedAt: null, details: { scopes: ['propose'] } };
   const forged: AuthorizableActor = { kind: 'agent_token', authority: null, revokedAt: null, details: { scopes: ['confirm', 'delete'] } };
-  const owner: AuthorizableActor = { kind: 'person', authority: 'owner', revokedAt: null, details: {} };
-  const delegated: AuthorizableActor = { kind: 'person', authority: 'delegated', revokedAt: null, details: {} };
+  const owner: AuthorizableActor = { kind: 'person', authority: 'owner', revokedAt: null, details: {}, role: 'owner' };
+  const delegated: AuthorizableActor = { kind: 'person', authority: 'delegated', revokedAt: null, details: {}, role: 'approver' };
   assert.deepEqual([can(reader, 'read'), can(reader, 'propose'), can(reader, 'confirm'), can(reader, 'delete')], [true, false, false, false]);
   assert.deepEqual([can(proposer, 'read'), can(proposer, 'propose'), can(proposer, 'confirm'), can(proposer, 'delete')], [true, true, false, false]);
   assert.deepEqual([can(forged, 'read'), can(forged, 'propose'), can(forged, 'confirm'), can(forged, 'delete')], [false, false, false, false]);

@@ -12,7 +12,8 @@ import { AppError, badRequest, conflict, notFound } from '../../common/errors.js
 import type { RequestContext } from '../../common/request-context.js';
 import { DB } from '../../common/tokens.js';
 import { newId } from '../../common/util.js';
-import { requireCapability } from '../../authorization/authorization.js';
+import { approvalAuthority, requireCapability, roleOf } from '../../authorization/authorization.js';
+import { activeRoleOf } from '../../common/membership.js';
 import type { Db } from '../../db/client.js';
 import { actor, approval, record, recordEvidence, sourceRevision } from '../../db/schema/index.js';
 import type { Exec, RecordRow } from '../../db/types.js';
@@ -85,7 +86,8 @@ export class RecordsService {
       throw badRequest('ai_extracted_not_allowed', 'statementMode ai_extracted is reserved for the AI-execution path');
     }
     let statedByActorId = wanted.statedByActorId;
-    if (!statedByActorId && wanted.statedRole === 'owner' && ctx.actor.kind === 'person' && ctx.actor.authority === 'owner') {
+    // ADR-0016: "the owner" is the person whose active membership has the owner role, never an actor-row field.
+    if (!statedByActorId && wanted.statedRole === 'owner' && roleOf(ctx.actor) === 'owner') {
       statedByActorId = ctx.actor.id;
     }
     // Role assistant says which assistant it was. Without one the record read "stated by unknown, role assistant"
@@ -99,7 +101,7 @@ export class RecordsService {
       if (wanted.statedRole === 'assistant' && stated.kind !== 'ai_assistant') {
         throw badRequest('attribution_mismatch', 'statedRole assistant must name an ai_assistant actor');
       }
-      if (wanted.statedRole === 'owner' && !(stated.kind === 'person' && stated.authority === 'owner')) {
+      if (wanted.statedRole === 'owner' && !(stated.kind === 'person' && await activeRoleOf(exec, ctx.workspace.id, stated.id) === 'owner')) {
         throw badRequest('attribution_mismatch', 'statedRole owner must name the owner');
       }
       if (stated.kind === 'ai_assistant' && wanted.statedRole !== 'assistant' && wanted.statedRole !== 'unknown') {
@@ -230,10 +232,13 @@ export class RecordsService {
     return loadDetail(this.db.orm, ctx.workspace.id, id);
   }
 
-  /** The only way a record becomes confirmed: an approval by a person with authority, naming the antecedent. */
+  /**
+   * The only way a record becomes confirmed: an approval by a person with authority, naming the antecedent. The
+   * approval names who confirmed and carries the authority of their role: `owner`, or `delegated` for an approver.
+   */
   async confirm(ctx: RequestContext, id: string, input: Confirm): Promise<RecordDetail> {
     requireCapability(ctx.actor, 'confirm');
-    const authority = ctx.actor.authority;
+    const authority = approvalAuthority(ctx.actor);
     if (ctx.actor.kind !== 'person' || !authority) throw new AppError(403, 'authority_required', 'Only a person with authority can confirm');
     await this.db.orm.transaction(async tx => {
       const row = await findRecord(tx, ctx.workspace.id, id, true);
@@ -261,7 +266,7 @@ export class RecordsService {
       if (row.reviewState === 'rejected') throw conflict('already_rejected', 'The record is already rejected');
       if (row.reviewState === 'confirmed') throw conflict('already_confirmed', 'A confirmed record cannot be rejected; supersede it instead');
       await changeRecord(tx, id, { reviewState: 'rejected', rejectedAt: new Date(), rejectionReason: input.reason }, 'reject', ctx.actor.id, input.reason);
-      await audit(tx, ctx, 'record.rejected', 'record', id, { reason: input.reason });
+      await audit(tx, ctx, 'record.rejected', 'record', id, { reason: input.reason, authority: approvalAuthority(ctx.actor) });
     });
     return loadDetail(this.db.orm, ctx.workspace.id, id);
   }

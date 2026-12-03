@@ -22,7 +22,7 @@ import { requireCapability } from '../../authorization/authorization.js';
 import type { Db } from '../../db/client.js';
 import {
   actor, approval, auditEvent, exportRun, idempotencyKey, record, recordEvidence, recordVersion, source, sourceArrival,
-  sourceRevision, sourceTombstone, workspace,
+  sourceRevision, sourceTombstone, workspace, workspaceMember,
 } from '../../db/schema/index.js';
 import type { IdentityPort } from '../../ports/identity.js';
 import type { StoragePort } from '../../ports/storage.js';
@@ -145,14 +145,14 @@ export class BackupService {
 
   /** poii.backup v2: the workspace as a compressed stream, into the storage port (default) or the given sink. */
   async createStream(ctx: RequestContext, options: StreamBackupOptions = {}): Promise<StreamBackupResult> {
-    // A backup carries everything, including never-send-to-AI material: it needs a person with authority.
-    requireCapability(ctx.actor, 'confirm');
+    // A backup carries everything, including never-send-to-AI material: the `backup` capability (the owner's role).
+    requireCapability(ctx.actor, 'backup');
     return this.stream.create(ctx, options);
   }
 
   /** Restores a v2 stream into this empty workspace (checked whole first; one transaction). */
   async restoreStream(ctx: RequestContext, open: BackupSource, options: StreamRestoreOptions = {}): Promise<StreamRestoreResult> {
-    requireCapability(ctx.actor, 'delete');
+    requireCapability(ctx.actor, 'restore');
     try {
       return await this.stream.restore(ctx, open, options);
     } finally {
@@ -162,7 +162,7 @@ export class BackupService {
 
   /** Restores a backup file of either format: v2 as a stream, v1 (one JSON document) parsed whole. */
   async restoreFile(ctx: RequestContext, open: BackupSource, options: StreamRestoreOptions = {}): Promise<FileRestoreResult> {
-    requireCapability(ctx.actor, 'delete');
+    requireCapability(ctx.actor, 'restore');
     const { kind, stream, close } = await sniffBackup(await open());
     if (kind !== 'v1-json') {
       await close();
@@ -196,7 +196,7 @@ export class BackupService {
 
   /** Backups of this workspace, newest first, with whether the file is still in storage to download. */
   async list(ctx: RequestContext): Promise<BackupView[]> {
-    requireCapability(ctx.actor, 'confirm');
+    requireCapability(ctx.actor, 'backup');
     const rows = await this.db.orm.select().from(exportRun).where(and(eq(exportRun.workspaceId, ctx.workspace.id), eq(exportRun.kind, 'backup')))
       .orderBy(desc(exportRun.createdAt), desc(exportRun.id)).limit(100);
     const out: BackupView[] = [];
@@ -251,7 +251,7 @@ export class BackupService {
 
   /** A backup file kept in storage, as a stream to send. */
   async download(ctx: RequestContext, id: string): Promise<{ stream: Readable; fileName: string; contentType: string; byteLength: number | null }> {
-    requireCapability(ctx.actor, 'confirm');
+    requireCapability(ctx.actor, 'backup');
     const row = (await this.db.orm.select().from(exportRun)
       .where(and(eq(exportRun.id, id), eq(exportRun.workspaceId, ctx.workspace.id), eq(exportRun.kind, 'backup'))))[0];
     if (!row) throw notFound('Backup');
@@ -267,8 +267,8 @@ export class BackupService {
 
   async backup(ctx: RequestContext, options: BackupOptions = {}): Promise<BackupDocument> {
     const { via = 'http', sink, destination } = options;
-    // A backup carries everything, including never-send-to-AI material: it needs a person with authority.
-    requireCapability(ctx.actor, 'confirm');
+    // A backup carries everything, including never-send-to-AI material: the `backup` capability (the owner's role).
+    requireCapability(ctx.actor, 'backup');
     const ws = ctx.workspace.id;
     const data = await this.db.orm.transaction(async tx => {
       const wsRow = (await tx.select().from(workspace).where(eq(workspace.id, ws)))[0]!;
@@ -347,7 +347,7 @@ export class BackupService {
   }
 
   async restore(ctx: RequestContext, raw: Record<string, unknown>): Promise<RestoreResponse> {
-    requireCapability(ctx.actor, 'delete');
+    requireCapability(ctx.actor, 'restore');
     const doc = BackupDocument.parse(raw);
     const backupSha256 = sha256Hex(canonicalJson(doc));
     const target = doc.workspace.id;
@@ -426,6 +426,8 @@ export class BackupService {
       await tx.delete(workspace).where(eq(workspace.id, previous));
 
       const owner = rows.actors.find(a => a.kind === 'person' && a.authority === 'owner' && !a.revokedAt);
+      // ADR-0016: a backup carries no memberships; the restored owner is the restored workspace's owner.
+      if (owner) await tx.insert(workspaceMember).values({ id: newId(), workspaceId: target, actorId: owner.id, role: 'owner', createdByActorId: owner.id });
       const counts = countsOf(doc);
       await tx.insert(auditEvent).values({
         id: newId(), workspaceId: target, actorId: owner?.id ?? null, action: 'workspace.restored', targetType: 'workspace', targetId: target,

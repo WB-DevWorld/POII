@@ -25,7 +25,7 @@ type ExecuteInput = z.output<typeof AiExecuteRequest>;
 
 const PROVIDER_LABEL: Record<AiProviderName, string> = { anthropic: 'Anthropic', openai: 'OpenAI' };
 
-/** Executing spends provider budget: the `ai_execute` capability (authorization.ts) belongs to a person with authority only; tokens may preview, never spend. */
+/** Executing spends provider budget: the `ai_execute` capability (authorization.ts) belongs to the owner's role only (ADR-0016); tokens may preview, never spend. */
 export function requireAiExecute(who: AuthorizableActor): void {
   requireCapability(who, 'ai_execute');
 }

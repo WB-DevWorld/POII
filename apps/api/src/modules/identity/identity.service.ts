@@ -6,7 +6,7 @@ import { audit } from '../../common/audit.js';
 import type { RequestContext } from '../../common/request-context.js';
 import { AI_EXECUTION_PORT, DB, SETTINGS } from '../../common/tokens.js';
 import { iso, newId } from '../../common/util.js';
-import { capabilitiesOf, requireCapability } from '../../authorization/authorization.js';
+import { capabilities as allCapabilities, capabilitiesOf, requireCapability, roleOf } from '../../authorization/authorization.js';
 import type { Settings } from '../../config.js';
 import type { Db } from '../../db/client.js';
 import { actor } from '../../db/schema/index.js';
@@ -42,6 +42,9 @@ export class IdentityService {
       workspace: { id: ctx.workspace.id, name: ctx.workspace.name },
       capabilities: { canConfirm: caps.confirm, canDelete: caps.delete, canPropose: caps.propose },
       aiEnabled: this.settings.aiEnabled && this.ai.enabled,
+      // ADR-0016: the role decides what the web app offers; the API still checks every call.
+      role: roleOf(ctx.actor),
+      allowed: allCapabilities.filter(c => caps[c]),
     };
   }
 

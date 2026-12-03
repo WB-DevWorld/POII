@@ -99,9 +99,9 @@ export class ImportLibraryService implements OnModuleInit {
 
   // ----- batches -------------------------------------------------------------------------------------
 
-  /** The asker's own batches; a person with authority sees every batch of the workspace. */
+  /** The asker's own batches; `oversee_work` (the owner) sees every batch of the workspace (ADR-0016). */
   private mine(ctx: RequestContext) {
-    return can(ctx.actor, 'confirm') ? undefined : eq(importBatch.createdByActorId, ctx.actor.id);
+    return can(ctx.actor, 'oversee_work') ? undefined : eq(importBatch.createdByActorId, ctx.actor.id);
   }
 
   private async findBatch(ctx: RequestContext, id: string): Promise<BatchRow> {
@@ -155,7 +155,7 @@ export class ImportLibraryService implements OnModuleInit {
     requireCapability(ctx.actor, 'propose');
     const rows = await this.db.orm.select().from(upload).where(and(
       eq(upload.workspaceId, ctx.workspace.id), inArray(upload.id, input.uploadIds),
-      can(ctx.actor, 'confirm') ? undefined : eq(upload.createdByActorId, ctx.actor.id),
+      can(ctx.actor, 'oversee_work') ? undefined : eq(upload.createdByActorId, ctx.actor.id),
     ));
     const byId = new Map(rows.map(r => [r.id, r]));
     const missing = input.uploadIds.filter(id => !byId.has(id));

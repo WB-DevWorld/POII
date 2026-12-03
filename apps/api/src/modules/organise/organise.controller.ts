@@ -7,6 +7,7 @@ import {
 } from '@poii/contracts';
 import { z } from 'zod';
 import { aiContextRequested } from '../../ai/disclosure.js';
+import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
@@ -25,11 +26,13 @@ export class ProjectsController {
 
   @Post()
   create(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<ProjectView> {
+    requireCapability(ctx.actor, 'propose');
     return this.organise.createProject(ctx, parse(CreateProjectRequest, body));
   }
 
   @Patch(':id')
   update(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<ProjectView> {
+    requireCapability(ctx.actor, 'propose');
     return this.organise.updateProject(ctx, parseId(id), parse(UpdateProjectRequest, body));
   }
 
@@ -46,12 +49,14 @@ export class FoldersController {
 
   @Post()
   create(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<FolderView> {
+    requireCapability(ctx.actor, 'propose');
     return this.organise.createFolder(ctx, parse(CreateFolderRequest, body));
   }
 
   /** Rename or move (within its project). Moving a folder into itself or one of its own folders: 409 folder_cycle. */
   @Patch(':id')
   update(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<FolderView> {
+    requireCapability(ctx.actor, 'propose');
     return this.organise.updateFolder(ctx, parseId(id), parse(UpdateFolderRequest, body));
   }
 
@@ -70,12 +75,14 @@ export class FilingController {
   @Post('filing')
   @HttpCode(200)
   file(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<{ filed: number; tightened: number }> {
+    requireCapability(ctx.actor, 'propose');
     return this.organise.file(ctx, parse(FilingRequest, body));
   }
 
   @Post('filing/remove')
   @HttpCode(200)
   unfile(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<{ removed: number }> {
+    requireCapability(ctx.actor, 'propose');
     return this.organise.unfile(ctx, parse(UnfilingRequest, body));
   }
 
