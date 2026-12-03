@@ -26,7 +26,7 @@ Results are JSON text. An API error becomes a tool error whose text is `{ status
 
 The server refuses to start (exit 1, message on stderr) when either is missing or unusable; it never prints the token. Revoking the token in POII takes effect on the next tool call.
 
-Build once from the repository root: `pnpm install && pnpm --filter @poii/contracts build && pnpm --filter @poii/mcp build`. The entry point is `apps/mcp/dist/index.js` (Node 24 or later). In the snippets below replace `/path/to/poii` with the absolute path of your checkout (on Windows, forward slashes work: `C:/dev/poii/apps/mcp/dist/index.js`) and `poii_…` with your token.
+Build once from the repository root: `pnpm install && pnpm run contracts && pnpm --filter @poii/mcp build` (`pnpm run contracts` builds @poii/contracts and @poii/mcp-tools, which holds the tool definitions). The entry point is `apps/mcp/dist/index.js` (Node 24 or later). In the snippets below replace `/path/to/poii` with the absolute path of your checkout (on Windows, forward slashes work: `C:/dev/poii/apps/mcp/dist/index.js`) and `poii_…` with your token.
 
 Keep the token out of Git: do not commit a `.mcp.json` or `.cursor/mcp.json` that contains it.
 

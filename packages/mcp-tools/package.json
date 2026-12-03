@@ -1,0 +1,29 @@
+{
+  "name": "@poii/mcp-tools",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "POII's MCP read tools, shared by the stdio server (apps/mcp) and the connector endpoint of the API (ADR-0015 §13).",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@poii/contracts": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3"
+  }
+}

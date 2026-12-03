@@ -17,10 +17,13 @@
     "passages:backfill": "tsx src/ops/passages-backfill.ts"
   },
   "dependencies": {
+    "@better-auth/oauth-provider": "1.7.29",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@nestjs/common": "12.6.3",
     "@nestjs/core": "12.6.3",
     "@nestjs/platform-express": "12.6.3",
     "@poii/contracts": "workspace:*",
+    "@poii/mcp-tools": "workspace:*",
     "@prometheus-io/client": "0.16.1",
     "age-encryption": "0.3.1",
     "better-auth": "1.7.29",
