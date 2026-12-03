@@ -5,9 +5,9 @@ import { CodeTag } from '@/components/Badges';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry } from '@/lib/api';
 import { formatTime } from '@/lib/format';
-import { labelOf, shareKindTerms, shareLinkStateTerms, shareViewerClientTerms } from '@/lib/labels';
+import { shareKindTerms, shareLinkStateTerms, shareViewerClientTerms } from '@/lib/labels';
 import { currentMe } from '@/lib/me';
-import { itemHref, sharingHref, type ShareTarget } from '@/lib/share-links';
+import { itemHref, linkName, sharingHref, type ShareTarget } from '@/lib/share-links';
 import { revokeShareLinkAction } from '../actions';
 
 // One share link (ADR-0016 slice 2), for the owner: what it shows, until when, and each time it was opened. POII keeps
@@ -57,9 +57,13 @@ export default async function SharedLinkPage({ params }: { params: Promise<{ id:
   return (
     <section>
       <p className="crumbs"><a href="/sharing">Shared links</a></p>
-      <h1 data-testid="share-link-title">Shared link: {labelOf(shareKindTerms, link.kind).toLowerCase()}</h1>
+      <h1 data-testid="share-link-title">Shared link: {linkName(link)}</h1>
       <p className="row tags">
+        <CodeTag terms={shareKindTerms} code={link.kind} testId="share-link-kind" />
         <CodeTag terms={shareLinkStateTerms} code={link.state} tone={link.state === 'active' ? 'ok' : undefined} testId="share-link-state" />
+        {link.targetGone ? (
+          <span className="tag" data-testid="share-link-gone" title="The item was deleted, so the link no longer opens.">no longer in POII</span>
+        ) : null}
         {link.includeNeverSend ? (
           <span className="tag danger" data-code="include_never_send" title="This link also shows never-send material (includeNeverSend: true)">
             includes never-send
@@ -69,7 +73,13 @@ export default async function SharedLinkPage({ params }: { params: Promise<{ id:
       <dl className="meta">
         <div>
           <dt>Shows</dt>
-          <dd><a href={itemHref(link)} data-testid="share-link-item">{link.kind === 'picture' && !link.projectId ? 'The current picture, every project' : 'Open it in POII'}</a></dd>
+          <dd>
+            {link.targetGone ? (
+              <span data-testid="share-link-item">Nothing: it was deleted from POII</span>
+            ) : (
+              <a href={itemHref(link)} data-testid="share-link-item">Open it in POII</a>
+            )}
+          </dd>
         </div>
         <div>
           <dt>Made</dt>
@@ -84,13 +94,18 @@ export default async function SharedLinkPage({ params }: { params: Promise<{ id:
           <dd data-testid="share-link-count">{link.viewCount === 1 ? 'once' : `${link.viewCount} times`}</dd>
         </div>
       </dl>
+      {link.targetGone ? (
+        <p className="notice" role="status" data-testid="share-link-gone-note">
+          The item was deleted from POII, so this link no longer opens, and no new link can be made to it.
+        </p>
+      ) : null}
       {link.state === 'active' ? (
         <ActionForm action={revokeShareLinkAction} aria-label="Turn this link off" testId="share-link-revoke">
           <input type="hidden" name="linkId" value={link.id} />
           <p className="hint">Turning it off stops it at once, for everyone who has it. It cannot be turned on again; make a new link instead.</p>
           <SubmitButton className="secondary">Turn off</SubmitButton>
         </ActionForm>
-      ) : (
+      ) : link.targetGone ? null : (
         <p className="hint">
           This link no longer opens. <a href={sharingHref(target)}>Make a new link</a> to share it again.
         </p>

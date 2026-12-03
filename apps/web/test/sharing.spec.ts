@@ -111,6 +111,9 @@ test('a record’s story, shared by link: read by a guest, counted, turned off',
   // The owner sees the view: when, and roughly what opened it.
   await row.getByTestId('share-link-views').click();
   await expect(page).toHaveURL(/\/sharing\/[0-9a-f-]{36}$/);
+  // The link's page names the record as it is called now, and says what kind of item is shared.
+  await expect(page.getByTestId('share-link-title')).toHaveText(`Shared link: ${title}`);
+  await expect(page.getByTestId('share-link-kind')).toHaveAttribute('data-code', 'story');
   await expect(page.getByTestId('share-link-count')).toHaveText('2 times');
   // Newest first; only when and what kind of browser, from the words the shared page passed on.
   const clients = page.getByTestId('share-view-list').getByTestId('share-view-client');
@@ -178,10 +181,28 @@ test('a conversation, the current picture and a context pack, shared by link', a
     await expectNoSeriousAxeFindings(guest, 'a shared context pack', testInfo);
   });
 
-  // Every link is listed on Shared links, open ones first, each leading back to its item.
+  // Every link is listed on Shared links, open ones first, each named as its item is called now and leading to it.
   await page.goto('/sharing');
   const open = page.getByTestId('share-links-open');
   for (const kind of ['conversation', 'picture', 'context_pack']) await expect(open.locator(`a[data-code="${kind}"]`).first()).toBeVisible();
+  await expect(open.locator(`a[data-code="conversation"][href="/sources/${sourceId}/read"]`)).toHaveText(`Planning call ${title}`);
+  await expect(open.locator(`a[data-code="context_pack"][href="/export?run=${pack.exportRunId}"]`)).toHaveText(/^Context pack made \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
+  await expect(open.locator('a[data-code="picture"][href="/picture"]').first()).toHaveText('The current picture, every project');
+
+  // A record deleted after it was shared: its link is named by its kind only, said to be gone, and offers no new link.
+  const doomed = await post(request, '/v1/share-links', { kind: 'story', targetId: later.recordId });
+  const removed = await request.delete(`${api}/v1/records/${later.recordId}`);
+  expect(removed.status(), await removed.text()).toBe(204);
+  await page.goto('/sharing');
+  const goneRow = open.locator(`[data-share-link-id="${doomed.link.id}"]`);
+  await expect(goneRow.getByTestId('share-link-name')).toHaveText('A record');
+  await expect(goneRow.getByTestId('share-link-gone')).toHaveText('no longer in POII');
+  await expect(goneRow.locator('a[data-code]')).toHaveCount(0);
+  await goneRow.getByTestId('share-link-views').click();
+  await expect(page.getByTestId('share-link-title')).toHaveText('Shared link: A record');
+  await expect(page.getByTestId('share-link-gone-note')).toBeVisible();
+  await expect(page.getByTestId('share-link-item')).toHaveText('Nothing: it was deleted from POII');
+  await expect(page.getByRole('link', { name: 'Make a new link' })).toHaveCount(0);
 });
 
 test('only a confirmed record is shared, and never-send material only by the owner’s choice', async ({ page, request, browser, baseURL }) => {

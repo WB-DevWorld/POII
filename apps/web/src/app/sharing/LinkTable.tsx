@@ -3,13 +3,14 @@ import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { CodeTag } from '@/components/Badges';
 import { formatTime } from '@/lib/format';
 import { shareKindTerms, shareLinkStateTerms } from '@/lib/labels';
-import { itemHref } from '@/lib/share-links';
+import { itemHref, linkName } from '@/lib/share-links';
 import { revokeShareLinkAction } from './actions';
 
 /**
  * Share links as the owner sees them: what each shows, whether it still opens, until when, and how often it was
- * opened. Never the link itself, which POII does not keep. `item`: also name the item and lead to it (the list of
- * every link); on one item's page that is already the heading.
+ * opened. Never the link itself, which POII does not keep. `item`: also name the item, as it is called now, and lead
+ * to it (the list of every link); on one item's page that is already the heading. An item that was deleted is named
+ * by its kind only, and said to be gone: its links no longer open.
  */
 export function LinkTable({ links, labelledBy, item }: { links: ShareLinkView[]; labelledBy: string; item: boolean }) {
   return (
@@ -27,11 +28,22 @@ export function LinkTable({ links, labelledBy, item }: { links: ShareLinkView[];
         </thead>
         <tbody>
           {links.map(link => (
-            <tr key={link.id} data-share-link-id={link.id} data-state={link.state}>
+            <tr key={link.id} data-share-link-id={link.id} data-state={link.state} data-target-gone={link.targetGone || undefined}>
               {item ? (
                 <td>
-                  <a href={itemHref(link)} data-code={link.kind}>{shareKindTerms[link.kind].label}</a>
-                  {link.kind === 'picture' && !link.projectId ? <span className="hint"> (every project)</span> : null}
+                  {link.targetGone ? (
+                    <span data-code={link.kind} data-testid="share-link-name">{linkName(link)}</span>
+                  ) : (
+                    <a href={itemHref(link)} data-code={link.kind} data-testid="share-link-name">{linkName(link)}</a>
+                  )}
+                  {/* A title alone does not say whether the conversation or a record's story is shared. */}
+                  {link.kind === 'conversation' || link.kind === 'story' ? <span className="hint"> · {shareKindTerms[link.kind].label}</span> : null}
+                  {link.targetGone ? (
+                    <>
+                      {' '}
+                      <span className="tag" data-testid="share-link-gone" title="The item was deleted, so the link no longer opens.">no longer in POII</span>
+                    </>
+                  ) : null}
                 </td>
               ) : null}
               <td>

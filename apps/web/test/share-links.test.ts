@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { markedRuns } from '../src/lib/offsets';
 import {
-  createBody, EXPIRY_CHOICES, expiryFor, expiryWords, isLinkFor, isShareSecret, itemHref, SHARED_PAGE_HEADERS, sharedRefusal,
+  createBody, EXPIRY_CHOICES, expiryFor, expiryWords, isLinkFor, isShareSecret, itemHref, linkName, SHARED_PAGE_HEADERS, sharedRefusal,
   shareLinkUrl, shareProblemMessage, shareTarget, sharingHref,
 } from '../src/lib/share-links';
 
@@ -80,6 +80,21 @@ test('the owner is led back to the shared item in POII', () => {
   assert.equal(itemHref({ kind: 'picture', targetId: null, projectId: PROJECT }), `/picture?area=${PROJECT}`);
   assert.equal(itemHref({ kind: 'picture', targetId: null, projectId: null }), '/picture');
   assert.equal(itemHref({ kind: 'context_pack', targetId: ID, projectId: null }), `/export?run=${ID}`);
+});
+
+test('a link names its item as the API names it now, or by its kind once the item is gone', () => {
+  const name = (kind: 'conversation' | 'story' | 'picture' | 'context_pack', fields: { projectId?: string; targetTitle?: string; targetMadeAt?: string } = {}) =>
+    linkName({ kind, projectId: fields.projectId ?? null, targetTitle: fields.targetTitle ?? null, targetMadeAt: fields.targetMadeAt ?? null });
+  assert.equal(name('conversation', { targetTitle: 'Planning call' }), 'Planning call');
+  assert.equal(name('story', { targetTitle: 'Keep one region' }), 'Keep one region');
+  assert.equal(name('picture'), 'The current picture, every project');
+  assert.equal(name('picture', { projectId: PROJECT, targetTitle: 'Lanternfish' }), 'The current picture of Lanternfish');
+  assert.equal(name('context_pack', { targetMadeAt: '2026-11-26T10:38:12.000Z' }), 'Context pack made 2026-11-26 10:38 UTC');
+  // Gone: no name from the API.
+  assert.equal(name('conversation'), 'A conversation');
+  assert.equal(name('story'), 'A record');
+  assert.equal(name('picture', { projectId: PROJECT }), 'The current picture of an area');
+  assert.equal(name('context_pack'), 'A context pack');
 });
 
 test('refusals are plain words, never codes', () => {

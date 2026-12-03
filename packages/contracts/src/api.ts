@@ -1914,6 +1914,16 @@ export const ShareLinkView = z.object({
   targetId: Id.nullable(),
   /** `picture` only: the project the picture is limited to; null for the whole workspace. */
   projectId: Id.nullable(),
+  /**
+   * What the item is called now, so the owner can tell links apart: the source's title (`conversation`), the record's
+   * title (`story`), or the project's name (`picture` of one project). Null for the whole picture, for a context pack
+   * (named by `targetMadeAt`), and when the item is gone.
+   */
+  targetTitle: z.string().nullable(),
+  /** `context_pack` only: when the pack was made. Null otherwise, and when the export is gone. */
+  targetMadeAt: IsoTime.nullable(),
+  /** The item is no longer in POII (it was deleted), so the link answers 410 `share_link_target_gone`. */
+  targetGone: z.boolean(),
   includeNeverSend: z.boolean(),
   state: ShareLinkState,
   createdAt: IsoTime,

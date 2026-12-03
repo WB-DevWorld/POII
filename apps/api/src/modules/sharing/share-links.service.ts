@@ -25,6 +25,7 @@ import type { Db } from '../../db/client.js';
 import { shareLink, shareLinkView, type ShareLinkRow } from '../../db/schema/index.js';
 import type { ExportRunRow, Exec } from '../../db/types.js';
 import type { StoragePort } from '../../ports/storage.js';
+import { loadedTargetName, targetNames, type ShareTargetName } from './share-link-names.js';
 import { ShareRateLimits } from './share-rate-limit.js';
 import { viewerClient } from './share-viewer-client.js';
 import { buildSharedItem, loadTarget, neverSendReason, shareWithheld, targetGone, type ShareTarget } from './shared-item.js';
@@ -49,12 +50,18 @@ export function shareLinkState(row: Pick<ShareLinkRow, 'revokedAt' | 'expiresAt'
   return row.expiresAt.getTime() <= now.getTime() ? 'expired' : 'active';
 }
 
-export function toShareLinkView(row: ShareLinkRow, views: { count: number; last: Date | null } = { count: 0, last: null }, now = new Date()): ShareLinkView {
+export function toShareLinkView(
+  row: ShareLinkRow,
+  name: ShareTargetName,
+  views: { count: number; last: Date | null } = { count: 0, last: null },
+  now = new Date(),
+): ShareLinkView {
   return {
     id: row.id,
     kind: row.kind,
     targetId: row.targetId,
     projectId: row.projectId,
+    ...name,
     includeNeverSend: row.includeNeverSend,
     state: shareLinkState(row, now),
     createdAt: iso(row.createdAt),
@@ -142,10 +149,10 @@ export class ShareLinksService {
       });
       return created;
     });
-    return { link: toShareLinkView(row), path: sharePath(secret) };
+    return { link: toShareLinkView(row, loadedTargetName(loaded)), path: sharePath(secret) };
   }
 
-  /** The workspace's links, newest first, with their view counts. Never a secret. */
+  /** The workspace's links, newest first, with what their items are called now and their view counts. Never a secret. */
   async list(ctx: RequestContext, query: ListShareLinks): Promise<ShareLinkView[]> {
     requireCapability(ctx.actor, 'share');
     const rows = await this.db.orm.select().from(shareLink).where(and(
@@ -154,12 +161,15 @@ export class ShareLinksService {
       query.targetId ? eq(shareLink.targetId, query.targetId) : undefined,
     )).orderBy(desc(shareLink.createdAt), desc(shareLink.id)).limit(SHARE_LINKS_LIST_LIMIT);
     if (!rows.length) return [];
-    const counted = await this.db.orm.select({ id: shareLinkView.shareLinkId, n: count(), last: max(shareLinkView.viewedAt) }).from(shareLinkView)
-      .where(and(eq(shareLinkView.workspaceId, ctx.workspace.id), inArray(shareLinkView.shareLinkId, rows.map(r => r.id))))
-      .groupBy(shareLinkView.shareLinkId);
+    const [counted, names] = await Promise.all([
+      this.db.orm.select({ id: shareLinkView.shareLinkId, n: count(), last: max(shareLinkView.viewedAt) }).from(shareLinkView)
+        .where(and(eq(shareLinkView.workspaceId, ctx.workspace.id), inArray(shareLinkView.shareLinkId, rows.map(r => r.id))))
+        .groupBy(shareLinkView.shareLinkId),
+      targetNames(this.db.orm, ctx.workspace.id, rows),
+    ]);
     const by = new Map(counted.map(c => [c.id, { count: Number(c.n), last: c.last ? new Date(c.last) : null }]));
     const now = new Date();
-    return rows.map(r => toShareLinkView(r, by.get(r.id), now));
+    return rows.map(r => toShareLinkView(r, names.get(r.id)!, by.get(r.id), now));
   }
 
   /** One link's views, newest first: the time and the client class, nothing else. */

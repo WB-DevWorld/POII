@@ -3,6 +3,7 @@
 // both sides need, kept apart from the pages so they can be tested. The API decides everything again: a link's secret
 // is checked there, and what a guest sees is built there (docs/api.md, "Share links").
 import type { ShareLinkKind, ShareLinkView } from '@poii/contracts';
+import { formatTime } from './format';
 
 /**
  * What the proxy adds to a shared page (/s/<secret>): never indexed or archived, and its address, which holds the
@@ -107,6 +108,25 @@ export function itemHref(link: Pick<ShareLinkView, 'kind' | 'targetId' | 'projec
       return link.projectId ? `/picture?area=${link.projectId}` : '/picture';
     case 'context_pack':
       return `/export?run=${link.targetId}`;
+  }
+}
+
+/**
+ * What a link's item is called on Shared links and on the link's own page, as the API names it now (`targetTitle`,
+ * `targetMadeAt`): the source's or record's title, the picture of every project or of one, when a pack was made. The
+ * same words as the item's Share page. Without a name (the item is gone), only what kind of item it was.
+ */
+export function linkName(link: Pick<ShareLinkView, 'kind' | 'projectId' | 'targetTitle' | 'targetMadeAt'>): string {
+  switch (link.kind) {
+    case 'conversation':
+      return link.targetTitle ?? 'A conversation';
+    case 'story':
+      return link.targetTitle ?? 'A record';
+    case 'picture':
+      if (!link.projectId) return 'The current picture, every project';
+      return link.targetTitle ? `The current picture of ${link.targetTitle}` : 'The current picture of an area';
+    case 'context_pack':
+      return link.targetMadeAt ? `Context pack made ${formatTime(link.targetMadeAt)}` : 'A context pack';
   }
 }
 
