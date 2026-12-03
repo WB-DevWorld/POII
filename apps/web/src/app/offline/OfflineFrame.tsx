@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { BrandMark } from '@/components/Icon';
-import { ServiceWorkerRegistration } from '@/lib/service-worker';
+import { ServiceWorkerRegistration } from './ServiceWorkerRegistration';
 
 /**
  * The page frame of the offline page (ADR-0015 §10), in place of the root layout's. The service worker keeps a copy

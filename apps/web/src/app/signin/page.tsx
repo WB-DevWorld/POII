@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { ClearOfflineStore } from '@/app/offline/ClearOfflineStore';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { first, type SearchParams } from '@/lib/notices';
 import { safeNextPath } from '@/lib/session';
@@ -26,6 +27,8 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
   const accessLobbyCode = first(params.accesslobby);
   return (
     <section>
+      {/* ADR-0015 §10: whoever signed out or is about to sign in, the copies kept for reading offline go. */}
+      <ClearOfflineStore />
       <h1>Sign in</h1>
       {signedOut ? (
         <p className="notice ok" role="status" data-testid="notice">

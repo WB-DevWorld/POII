@@ -1,0 +1,54 @@
+/* Offline reading (ADR-0015 §10): the line on a kept copy, text kept as it was written, the list of what is kept and
+   the small mark on an item page. */
+.copy {
+  font-size: var(--text-sm);
+}
+
+.body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.list {
+  margin-top: var(--space-5);
+}
+
+.items {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-3) 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.items li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+.mark {
+  font-size: var(--text-sm);
+}
+
+/* Shown on every page while the device is offline (lib/service-worker.ts): above the page, the bottom bar and the
+   safe areas, never covering the text for long. */
+.banner {
+  position: fixed;
+  z-index: 30;
+  top: max(var(--space-2), env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--space-3));
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-sm);
+  background: var(--warn-bg);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}

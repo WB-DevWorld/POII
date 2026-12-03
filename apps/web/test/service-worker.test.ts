@@ -1,7 +1,10 @@
 // Unit tests of the service worker (public/sw.js, ADR-0015 §10) and the helpers around it. The worker runs in a
 // sandbox with a fake network and a fake Cache Storage, so each caching rule is checked on its own: what installing
-// stores, what activating drops, and which requests it answers, from where, and what it keeps. The browser suite
-// (test/offline.spec.ts) checks the same against the real built app in Chromium.
+// stores, what activating drops, and which requests it answers, from where, and what it keeps. Offline reading too:
+// which copies it keeps and which never (never-send, share links, RSC, the API, other sites, other people), the limits,
+// clearing at sign-out, a person change, and the check that drops deleted items. The browser suite
+// (test/offline.spec.ts) checks the same against the real built app in Chromium; the rules behind the copies are in
+// test/offline-store.test.ts.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,6 +12,9 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { showsMenu } from '../src/lib/navigation';
 import { isOfflinePage, OFFLINE_PATH } from '../src/lib/offline';
+import {
+  encodeMeta, MAX_AGE_DAYS, MAX_ITEM_BYTES, MAX_ITEMS, MAX_STORE_BYTES, OFFLINE_HEADER, OFFLINE_META_NAME, READING_CACHE, STATE_KEY, type CopyMeta, type KeptMeta,
+} from '../src/lib/offline-store';
 import { registersWorker, SERVICE_WORKER_SCRIPT, serviceWorkerUrl } from '../src/lib/service-worker';
 
 const ORIGIN = 'http://127.0.0.1:3000';
@@ -36,6 +42,10 @@ function worker(scriptPath = SERVICE_WORKER_SCRIPT, network: Network = () => new
   const handlers = new Map<string, (event: unknown) => void>();
   const store = new Map<string, Map<string, Response>>();
   const fetched: Array<{ url: string; init: RequestInit }> = [];
+  /** What the worker posted to the pages. */
+  const posted: unknown[] = [];
+  /** How many more copies `put` refuses, as a full quota does. */
+  const quota = { refuse: 0 };
   const href = (input: unknown) => new URL(typeof input === 'string' ? input : (input as { url: string }).url, ORIGIN).href;
   const fetchFake = async (input: unknown, init: RequestInit = {}) => {
     const url = href(input);
@@ -43,9 +53,21 @@ function worker(scriptPath = SERVICE_WORKER_SCRIPT, network: Network = () => new
     // A browser's fetch() gives same-origin answers the type "basic"; Node's Response says "default".
     return Object.defineProperty(await network(url, init), 'type', { value: 'basic' });
   };
+  // A stored answer keeps its type ("basic"), as in browsers; Node's clone() would say "default".
+  const copyOf = (response: Response | undefined) => (response ? Object.defineProperty(response.clone(), 'type', { value: response.type }) : undefined);
   const cacheOf = (entries: Map<string, Response>) => ({
-    match: async (input: unknown) => entries.get(href(input))?.clone(),
-    put: async (input: unknown, response: Response) => void entries.set(href(input), response),
+    match: async (input: unknown) => copyOf(entries.get(href(input))),
+    put: async (input: unknown, response: Response) => {
+      if (quota.refuse > 0 && href(input).includes('/offline/') && !href(input).endsWith(STATE_KEY)) {
+        quota.refuse--;
+        throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      }
+      // As in browsers, a put replaces an entry by adding it at the end.
+      entries.delete(href(input));
+      entries.set(href(input), response);
+    },
+    keys: async () => [...entries.keys()].map(url => ({ url })),
+    delete: async (input: unknown) => entries.delete(href(input)),
     addAll: async (inputs: unknown[]) => {
       for (const input of inputs) {
         const response = await fetchFake(input);
@@ -61,6 +83,15 @@ function worker(scriptPath = SERVICE_WORKER_SCRIPT, network: Network = () => new
     },
     keys: async () => [...store.keys()],
     delete: async (name: string) => store.delete(name),
+    has: async (name: string) => store.has(name),
+    // Never creates a cache, as in browsers.
+    match: async (input: unknown, options: { cacheName?: string } = {}) => {
+      for (const name of options.cacheName ? [options.cacheName] : [...store.keys()]) {
+        const found = store.get(name)?.get(href(input));
+        if (found) return copyOf(found);
+      }
+      return undefined;
+    },
   };
   class SandboxRequest extends Request {
     constructor(input: string, init?: RequestInit) {
@@ -70,11 +101,11 @@ function worker(scriptPath = SERVICE_WORKER_SCRIPT, network: Network = () => new
   const self = {
     location: new URL(scriptPath, ORIGIN),
     registration: {},
-    clients: { claim: async () => undefined },
+    clients: { claim: async () => undefined, matchAll: async () => [{ postMessage: (message: unknown) => posted.push(message) }] },
     skipWaiting: async () => undefined,
     addEventListener: (type: string, handler: (event: unknown) => void) => handlers.set(type, handler),
   };
-  runInNewContext(code, { self, caches, fetch: fetchFake, Request: SandboxRequest, Response, URL, Set, Error, TypeError });
+  runInNewContext(code, { self, caches, fetch: fetchFake, Request: SandboxRequest, Response, URL, Set, Error, TypeError, TextEncoder, TextDecoder, atob, btoa });
 
   async function lifecycle(type: 'install' | 'activate') {
     const waits: Promise<unknown>[] = [];
@@ -93,9 +124,23 @@ function worker(scriptPath = SERVICE_WORKER_SCRIPT, network: Network = () => new
     return response;
   }
 
+  /** A message from a page, as postMessage delivers it; resolves when the worker is done with it. */
+  async function message(data: unknown) {
+    const waits: Promise<unknown>[] = [];
+    handlers.get('message')!({ data, waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    await Promise.all(waits);
+  }
+
   /** Every stored URL, by cache name. */
   const stored = () => Object.fromEntries([...store].map(([name, entries]) => [name, [...entries.keys()].map(url => url.replace(ORIGIN, '')).sort()]));
-  return { lifecycle, request, stored, fetched, store };
+  /** The copies the reading store keeps, as the list reads them, newest first. */
+  const copies = () =>
+    [...(store.get(READING_CACHE) ?? new Map<string, Response>()).values()]
+      .map(response => response.headers.get(OFFLINE_HEADER))
+      .filter((header): header is string => !!header)
+      .map(header => JSON.parse(Buffer.from(header, 'base64url').toString('utf8')) as KeptMeta)
+      .sort((a, b) => b.storedAt - a.storedAt);
+  return { lifecycle, request, message, stored, copies, fetched, store, posted, quota };
 }
 
 /** A network that serves the offline page, its files, the manifest and whatever `pages` add; anything else is a 404. */
@@ -109,12 +154,13 @@ function site(pages: Record<string, () => Response> = {}): Network {
   };
 }
 
-const offline = (): Network => () => Promise.reject(new TypeError('Failed to fetch'));
+/** The network while the device is offline: every fetch fails, whatever it asks for. */
+const down = (): Promise<Response> => Promise.reject(new TypeError('Failed to fetch'));
 
-test('the offline page is /offline, with or without a query, and nothing else', () => {
+test('the offline page is /offline, with or without a query; the copies kept for offline reading live under it', () => {
   assert.equal(OFFLINE_PATH, '/offline');
-  for (const path of ['/offline', '/offline?x=1', '/offline#top']) assert.equal(isOfflinePage(path), true, path);
-  for (const path of [null, undefined, '', '/', '/offline/x', '/offlines', '/start?next=/offline', 'offline']) assert.equal(isOfflinePage(path), false, String(path));
+  for (const path of ['/offline', '/offline?x=1', '/offline#top', '/offline/x']) assert.equal(isOfflinePage(path), true, path);
+  for (const path of [null, undefined, '', '/', '/offlines', '/start?next=/offline', 'offline']) assert.equal(isOfflinePage(path), false, String(path));
 });
 
 test('each release registers a worker of its own; a local build registers the plain script', () => {
@@ -193,7 +239,7 @@ test('requests it must not touch go to the browser as they are: other sites, the
 test('a page goes to the network first and is never stored; when the network fails, the stored offline page answers', async () => {
   let up = true;
   const network = site({ '/records': () => new Response('<h1>All records</h1>'), '/broken': () => new Response('oops', { status: 500 }) });
-  const sw = worker(SERVICE_WORKER_SCRIPT, (url, init) => (up ? network(url, init) : offline()(url, init)));
+  const sw = worker(SERVICE_WORKER_SCRIPT, (url, init) => (up ? network(url, init) : down()));
   await sw.lifecycle('install');
   const before = JSON.stringify(sw.stored());
 
@@ -212,7 +258,7 @@ test('share links are never stored or answered from a cache: a page there goes t
   const pages = [`/s/${secret}`, `/s/${secret}?view=1`, '/sharing', '/sharing/0b7a6c1e-2f3d-4a5b-8c9d-0e1f2a3b4c5d'];
   let up = true;
   const network = site(Object.fromEntries(pages.map(path => [path.split('?')[0]!, () => new Response(`<h1>Shared ${secret}</h1>`)])));
-  const sw = worker(SERVICE_WORKER_SCRIPT, (url, init) => (up ? network(url.split('?')[0]!, init) : offline()(url, init)));
+  const sw = worker(SERVICE_WORKER_SCRIPT, (url, init) => (up ? network(url.split('?')[0]!, init) : down()));
   await sw.lifecycle('install');
   const before = JSON.stringify(sw.stored());
   // A copy that got into the cache some other way is never served either.
@@ -250,7 +296,7 @@ test('the offline page shows no menu', () => {
 });
 
 test('without a stored offline page, a failed page load is a network error, as without a worker', async () => {
-  const sw = worker(SERVICE_WORKER_SCRIPT, offline());
+  const sw = worker(SERVICE_WORKER_SCRIPT, down);
   const shown = await sw.request('/records', { mode: 'navigate' });
   assert.equal(shown!.type, 'error');
 });
@@ -283,7 +329,7 @@ test('the icons and the manifest answer from the cache at once and are refreshed
   }
   // With the network gone, the copy stored at install still answers.
   let up = true;
-  const installed = worker(SERVICE_WORKER_SCRIPT, (url, init) => (up ? site()(url, init) : offline()(url, init)));
+  const installed = worker(SERVICE_WORKER_SCRIPT, (url, init) => (up ? site()(url, init) : down()));
   await installed.lifecycle('install');
   up = false;
   assert.equal(await (await installed.request('/icons/apple-touch-icon.png'))!.text(), 'file /icons/apple-touch-icon.png');
@@ -291,5 +337,348 @@ test('the icons and the manifest answer from the cache at once and are refreshed
 
 test('the script stays small and hand-written: no imports, no eval, nothing but its own origin', () => {
   assert.doesNotMatch(code, /importScripts|\beval\(|new Function|https?:\/\//);
-  assert.ok(code.split('\n').length < 150, 'small enough to read in one go');
+  // It grew with offline reading (about half of it), and is still one file to read top to bottom.
+  assert.ok(code.split('\n').length < 400, 'small enough to read in one go');
+});
+
+// ----- offline reading ---------------------------------------------------------------------------------------------
+
+const PERSON = 'b'.repeat(32);
+const OTHER = 'c'.repeat(32);
+const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const SOURCE = uid(1);
+const RECORD = uid(101);
+const NONCE = 'bm9uY2Utb2YtdGhlLWNvcHk=';
+const SHEET = '/_next/static/css/app-0a1b.css?dpl=abc';
+const READING_SHELL = 'poii-shell-v1-local';
+
+function keepMeta(item: string, over: Record<string, unknown> = {}): CopyMeta {
+  return { v: 1, keep: true, item, person: PERSON, title: `Title of ${item}`, what: 'conversation', savedAt: '2026-12-03T10:00:00.000Z', digest: `d-${item}`, records: [], sources: [], ...over } as CopyMeta;
+}
+
+/**
+ * A copy as the server sends it (app/offline/source|record/[id]): Next's scripts, preloads and payload, the
+ * stylesheet, a form, the meta, and the page's own policy with its nonce. The payload repeats a meta tag (for someone
+ * else): only the real tag may count, and only once the scripts are gone.
+ */
+function copyPage(meta: CopyMeta | null, body = '<main><h1>The copy</h1><form method="post"><button>Confirm</button></form></main>') {
+  const html = [
+    '<!DOCTYPE html><html><head>',
+    `<link rel="stylesheet" href="${SHEET.replace('&', '&amp;')}" data-precedence="next"/>`,
+    '<link rel="preload" as="script" fetchPriority="low" href="/_next/static/chunks/webpack-1e2f.js?dpl=abc"/>',
+    '<link rel="modulepreload" href="/_next/static/chunks/x.js"/>',
+    '<script src="/_next/static/chunks/main-app-2c3d.js?dpl=abc" async=""></script>',
+    meta ? `<meta name="${OFFLINE_META_NAME}" content="${encodeMeta(meta)}"/>` : '',
+    '</head><body>',
+    body,
+    `<script>self.__next_f.push([1,"<meta name=\\"${OFFLINE_META_NAME}\\" content=\\"${encodeMeta({ ...keepMeta(`source:${SOURCE}`), person: OTHER })}\\"/>"])</script>`,
+    '</body></html>',
+  ].join('');
+  return new Response(html, {
+    headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': `default-src 'self'; script-src 'self' 'nonce-${NONCE}' 'strict-dynamic'; style-src 'self' 'nonce-${NONCE}'` },
+  });
+}
+
+type CheckBody = { person: string; items: Array<{ item: string; digest: string; records: string[]; sources: string[] }> };
+
+/** POII with copies at their /offline/… addresses and a check; everything else as site(). */
+function readingSite(copies: Record<string, () => Response | Promise<Response>>, check: (body: CheckBody) => Response = () => Response.json({ results: [] })): Network {
+  return (url, init) => {
+    const path = url.replace(ORIGIN, '');
+    if (path === '/offline/check') return check(JSON.parse(String(init.body)) as CheckBody);
+    if (copies[path]) return copies[path]!();
+    return site()(url, init);
+  };
+}
+
+const read = (path: string, extra: Record<string, unknown> = {}) => ({ type: 'poii-page', person: PERSON, path, check: false, ...extra });
+const copyKeys = (sw: ReturnType<typeof worker>) => (sw.stored()[READING_CACHE] ?? []).filter(path => path.startsWith('/offline/') && path !== STATE_KEY);
+
+test('reading a source or a record keeps the copy the server made: no scripts, a policy that runs none, its stylesheet; offline it answers for that item', async () => {
+  let up = true;
+  const network = readingSite({
+    [`/offline/source/${SOURCE}`]: () => copyPage(keepMeta(`source:${SOURCE}`)),
+    [`/offline/record/${RECORD}`]: () => copyPage(keepMeta(`record:${RECORD}`, { what: 'decision' }), '<main><h1>The record copy</h1></main>'),
+  });
+  const sw = worker(SERVICE_WORKER_SCRIPT, (url, init) => (up ? network(url, init) : down()));
+  await sw.lifecycle('install');
+  await sw.message(read(`/sources/${SOURCE}/read`));
+  await sw.message(read(`/records/${RECORD}`));
+
+  const asked = sw.fetched.find(f => f.url === `${ORIGIN}/offline/source/${SOURCE}`)!;
+  assert.equal(asked.init.credentials, 'same-origin', 'with the session: the copy is the person’s');
+  assert.equal(asked.init.redirect, 'error', 'never a page it was sent on to (sign-in, say)');
+  assert.deepEqual(sw.stored()[READING_CACHE], [SHEET, STATE_KEY, `/offline/record/${RECORD}`, `/offline/source/${SOURCE}`].sort());
+  const kept = sw.copies();
+  assert.deepEqual(kept.map(m => m.item), [`record:${RECORD}`, `source:${SOURCE}`], 'newest first');
+  assert.deepEqual(kept[1]!.sheets, [SHEET]);
+  assert.equal(kept[1]!.person, PERSON);
+  assert.ok(kept[1]!.bytes > 0 && kept[1]!.storedAt > 0);
+  assert.ok(sw.posted.some(m => (m as { type?: string }).type === 'poii-offline-changed'), 'the pages are told, so lists and marks look again');
+
+  const copy = sw.store.get(READING_CACHE)!.get(`${ORIGIN}/offline/source/${SOURCE}`)!.clone();
+  const html = await copy.text();
+  assert.doesNotMatch(html, /<script|modulepreload|as="script"/);
+  assert.match(html, /<h1>The copy<\/h1>/);
+  const policy = copy.headers.get('content-security-policy')!;
+  for (const part of ["default-src 'none'", `style-src 'self' 'nonce-${NONCE}'`, "form-action 'none'", "base-uri 'none'", "frame-ancestors 'none'"]) assert.ok(policy.includes(part), part);
+  assert.doesNotMatch(policy, /script-src|connect-src/, 'no script runs, nothing is fetched but stylesheets and images');
+
+  up = false;
+  for (const path of [`/sources/${SOURCE}/read?mark=${uid(7)}`, `/sources/${SOURCE}`]) {
+    assert.match(await (await sw.request(path, { mode: 'navigate' }))!.text(), /<h1>The copy<\/h1>/, path);
+  }
+  assert.match(await (await sw.request(`/records/${RECORD}`, { mode: 'navigate' }))!.text(), /The record copy/);
+  assert.match(await (await sw.request(`/records/${uid(102)}`, { mode: 'navigate' }))!.text(), /POII cannot be reached/, 'an item not kept: the offline page');
+  // The copy's stylesheet answers from the reading store when the shell (a newer release's) does not have it.
+  sw.store.get(READING_SHELL)!.delete(`${ORIGIN}${SHEET}`);
+  assert.equal(await (await sw.request(SHEET))!.text(), `file ${SHEET}`);
+});
+
+test('nothing is kept that the server did not mark "keep" for this item and this person, nor anything too large', async () => {
+  const other = (meta: CopyMeta) => () => copyPage(meta);
+  const cases: Array<[string, () => Response | Promise<Response>]> = [
+    ['never-send', other({ v: 1, keep: false, item: `source:${SOURCE}`, reason: 'never_send' })],
+    ['too long', other({ v: 1, keep: false, item: `source:${SOURCE}`, reason: 'too_long' })],
+    ['unavailable', other({ v: 1, keep: false, item: `source:${SOURCE}`, reason: 'unavailable' })],
+    ['no meta', () => copyPage(null)],
+    ['another item', other(keepMeta(`source:${uid(2)}`))],
+    ['another person', other(keepMeta(`source:${SOURCE}`, { person: OTHER }))],
+    ['two metas', () => copyPage(keepMeta(`source:${SOURCE}`), `<meta name="${OFFLINE_META_NAME}" content="${encodeMeta(keepMeta(`source:${SOURCE}`))}"/>`)],
+    ['an older format', other({ ...keepMeta(`source:${SOURCE}`), v: 2 } as unknown as CopyMeta)],
+    ['a server error', () => new Response('oops', { status: 500 })],
+    ['not a page', () => Response.json(keepMeta(`source:${SOURCE}`))],
+    ['sent to sign-in', () => Promise.reject(new TypeError('redirected'))],
+    ['larger than MAX_ITEM_BYTES', () => copyPage(keepMeta(`source:${SOURCE}`), `<p>${'x'.repeat(MAX_ITEM_BYTES)}</p>`)],
+  ];
+  for (const [name, answer] of cases) {
+    const sw = worker(SERVICE_WORKER_SCRIPT, readingSite({ [`/offline/source/${SOURCE}`]: answer }));
+    await sw.lifecycle('install');
+    await sw.message(read(`/sources/${SOURCE}/read`));
+    assert.deepEqual(copyKeys(sw), [], name);
+    assert.equal((sw.stored()[READING_CACHE] ?? []).some(path => path.startsWith('/_next/')), false, `${name}: no stylesheet either`);
+  }
+});
+
+test('a copy kept before goes when the server says the item is never-send or too long now, is deleted, or belongs to someone else; not when it cannot say', async () => {
+  for (const [name, answer, stays] of [
+    ['never-send now', () => copyPage({ v: 1, keep: false, item: `source:${SOURCE}`, reason: 'never_send' }), false],
+    ['too long now', () => copyPage({ v: 1, keep: false, item: `source:${SOURCE}`, reason: 'too_long' }), false],
+    ['deleted', () => new Response('gone', { status: 404 }), false],
+    ['someone else’s', () => copyPage(keepMeta(`source:${SOURCE}`, { person: OTHER })), false],
+    ['the API failed', () => copyPage({ v: 1, keep: false, item: `source:${SOURCE}`, reason: 'unavailable' }), true],
+    ['a server error', () => new Response('oops', { status: 503 }), true],
+    ['offline', () => down(), true],
+  ] as Array<[string, () => Response | Promise<Response>, boolean]>) {
+    let later = false;
+    const sw = worker(SERVICE_WORKER_SCRIPT, readingSite({ [`/offline/source/${SOURCE}`]: () => (later ? answer() : copyPage(keepMeta(`source:${SOURCE}`))) }));
+    await sw.lifecycle('install');
+    await sw.message(read(`/sources/${SOURCE}/read`));
+    assert.deepEqual(copyKeys(sw), [`/offline/source/${SOURCE}`], name);
+    later = true;
+    await sw.message(read(`/sources/${SOURCE}`));
+    assert.deepEqual(copyKeys(sw), stays ? [`/offline/source/${SOURCE}`] : [], name);
+    if (!stays) assert.equal((sw.stored()[READING_CACHE] ?? []).includes(SHEET), false, `${name}: its stylesheet went with it`);
+  }
+});
+
+test('only a page that shows a source or a record makes a copy, and only when a page says so: never a share link, the API, RSC or a navigation', async () => {
+  const sw = worker(SERVICE_WORKER_SCRIPT, readingSite({ [`/offline/source/${SOURCE}`]: () => copyPage(keepMeta(`source:${SOURCE}`)) }));
+  await sw.lifecycle('install');
+  const secret = `poii_shr_${'S'.repeat(43)}`;
+  for (const path of ['/start', '/sources', '/sources/new', `/sources/${SOURCE}/ai`, `/records/${RECORD}/supersede`, `/records/${RECORD}/read`, '/picture', `/s/${secret}`,
+    `/s/${SOURCE}`, `/sharing/${SOURCE}`, `/api/sources/${SOURCE}`, `/offline/source/${SOURCE}`, `/sources/${SOURCE.toUpperCase().replace(/0/g, 'A')}`, '']) {
+    await sw.message(read(path));
+  }
+  for (const data of [
+    { ...read(`/sources/${SOURCE}/read`), person: 'nobody' }, { ...read(`/sources/${SOURCE}/read`), person: undefined }, { ...read(`/sources/${SOURCE}/read`), type: 'other' },
+    null, 'poii-page', { type: 'poii-page', person: PERSON, path: 42 },
+  ]) {
+    await sw.message(data);
+  }
+  // Pages, RSC requests and the API pass by: the worker never keeps a page as it was shown.
+  await sw.request(`/sources/${SOURCE}/read`, { mode: 'navigate' });
+  assert.equal(await sw.request(`/sources/${SOURCE}/read?_rsc=1`, { headers: { RSC: '1' } }), undefined);
+  assert.equal(await sw.request(`/api/sources/${SOURCE}`), undefined);
+  assert.equal(sw.fetched.some(f => f.url.includes('/offline/source/')), false, 'no copy was even asked for');
+  assert.equal(sw.store.has(READING_CACHE), false);
+});
+
+test('the store keeps the newest MAX_ITEMS copies and MAX_STORE_BYTES in all, drops copies older than MAX_AGE_DAYS, and unused stylesheets', async () => {
+  const many = Array.from({ length: MAX_ITEMS + 2 }, (_, i) => uid(1000 + i));
+  const sw = worker(SERVICE_WORKER_SCRIPT, readingSite(Object.fromEntries(many.map(id => [`/offline/source/${id}`, () => copyPage(keepMeta(`source:${id}`))]))));
+  await sw.lifecycle('install');
+  for (const id of many) await sw.message(read(`/sources/${id}/read`));
+  assert.equal(sw.copies().length, MAX_ITEMS);
+  assert.deepEqual(sw.copies().map(m => m.item).slice(-1), [`source:${many[2]}`], 'the two read first went');
+
+  // An old copy goes the next time the store is kept in bounds.
+  const reading = sw.store.get(READING_CACHE)!;
+  const old = sw.copies()[0]!;
+  reading.set(`${ORIGIN}/offline/source/${uid(5000)}`, new Response('<h1>old</h1>', {
+    headers: { [OFFLINE_HEADER]: encodeMeta({ ...old, item: `source:${uid(5000)}`, storedAt: Date.now() - (MAX_AGE_DAYS + 1) * 86_400_000 }) },
+  }));
+  await sw.message(read(`/sources/${many[0]}/read`));
+  assert.equal(copyKeys(sw).includes(`/offline/source/${uid(5000)}`), false);
+
+  // Bytes: copies of 1.5 MB fill MAX_STORE_BYTES after a few.
+  const big = Array.from({ length: 8 }, (_, i) => uid(2000 + i));
+  const heavy = worker(SERVICE_WORKER_SCRIPT, readingSite(Object.fromEntries(big.map(id => [`/offline/source/${id}`, () => copyPage(keepMeta(`source:${id}`), `<p>${'y'.repeat(1_500_000)}</p>`)]))));
+  await heavy.lifecycle('install');
+  for (const id of big) await heavy.message(read(`/sources/${id}/read`));
+  const fit = Math.floor(MAX_STORE_BYTES / 1_500_100);
+  assert.equal(heavy.copies().length, fit);
+  assert.ok(heavy.copies().reduce((sum, m) => sum + m.bytes, 0) <= MAX_STORE_BYTES);
+  assert.deepEqual(heavy.copies().map(m => m.item), big.slice(-fit).reverse().map(id => `source:${id}`));
+});
+
+test('a full quota pushes out the oldest half and tries once more; failing again, nothing is kept and nothing breaks', async () => {
+  const ids = Array.from({ length: 5 }, (_, i) => uid(3000 + i));
+  const sw = worker(SERVICE_WORKER_SCRIPT, readingSite(Object.fromEntries(ids.map(id => [`/offline/source/${id}`, () => copyPage(keepMeta(`source:${id}`))]))));
+  await sw.lifecycle('install');
+  for (const id of ids.slice(0, 4)) await sw.message(read(`/sources/${id}/read`));
+  sw.quota.refuse = 1;
+  await sw.message(read(`/sources/${ids[4]}/read`));
+  assert.deepEqual(sw.copies().map(m => m.item), [ids[4], ids[3], ids[2]].map(id => `source:${id}`));
+  sw.quota.refuse = 10;
+  await sw.message(read(`/sources/${uid(3999)}/read`));
+  assert.equal(sw.copies().some(m => m.item === `source:${uid(3999)}`), false);
+});
+
+test('signing out clears every copy; a copy being made at that moment is thrown away; the shell, which names no one, stays', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => (release = resolve));
+  let slow = false;
+  const sw = worker(SERVICE_WORKER_SCRIPT, readingSite({
+    [`/offline/source/${SOURCE}`]: () => copyPage(keepMeta(`source:${SOURCE}`)),
+    [`/offline/record/${RECORD}`]: async () => {
+      if (slow) await gate;
+      return copyPage(keepMeta(`record:${RECORD}`));
+    },
+  }));
+  await sw.lifecycle('install');
+  await sw.message(read(`/sources/${SOURCE}/read`));
+  assert.equal(sw.copies().length, 1);
+  await sw.message({ type: 'poii-clear' });
+  assert.equal(sw.store.has(READING_CACHE), false);
+  assert.ok(sw.store.has(READING_SHELL), 'the offline page and its files stay');
+
+  slow = true;
+  const reading = sw.message(read(`/records/${RECORD}`));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const clearing = sw.message({ type: 'poii-clear' });
+  release();
+  await Promise.all([reading, clearing]);
+  assert.equal(sw.store.has(READING_CACHE), false, 'the copy that arrived after the clear was not kept');
+});
+
+test('another person signed in: their first page drops the copies of the last one, before anything else', async () => {
+  let person = PERSON;
+  const sw = worker(SERVICE_WORKER_SCRIPT, readingSite({ [`/offline/source/${SOURCE}`]: () => copyPage(keepMeta(`source:${SOURCE}`, { person })) }));
+  await sw.lifecycle('install');
+  await sw.message(read(`/sources/${SOURCE}/read`));
+  assert.equal(sw.copies()[0]!.person, PERSON);
+  await sw.message({ ...read('/start'), person: OTHER });
+  assert.equal(sw.store.has(READING_CACHE), false, 'nothing of the first person stays');
+  person = OTHER;
+  await sw.message({ ...read(`/sources/${SOURCE}/read`), person: OTHER });
+  assert.deepEqual(sw.copies().map(m => m.person), [OTHER]);
+});
+
+test('the check: deleted and withheld copies go, changed ones are made again, the rest stay; nobody or someone else signed in drops everything', async () => {
+  const [a, b, c, d] = [uid(4001), uid(4002), uid(4003), uid(4004)];
+  let later = false;
+  let statuses: Record<string, string> = {};
+  let checkStatus = 200;
+  const bodies: CheckBody[] = [];
+  const network = readingSite(
+    {
+      [`/offline/source/${a}`]: () => (later ? new Response('gone', { status: 404 }) : copyPage(keepMeta(`source:${a}`))),
+      [`/offline/source/${b}`]: () => copyPage(later ? { v: 1, keep: false, item: `source:${b}`, reason: 'never_send' } : keepMeta(`source:${b}`)),
+      [`/offline/source/${c}`]: () => copyPage(keepMeta(`source:${c}`, later ? { title: 'Renamed', digest: 'd2' } : {})),
+      [`/offline/record/${d}`]: () => copyPage(keepMeta(`record:${d}`, { sources: [a] })),
+    },
+    body => {
+      bodies.push(body);
+      return checkStatus === 200 ? Response.json({ results: body.items.map(it => ({ item: it.item, status: statuses[it.item] ?? 'same' })) }) : new Response('', { status: checkStatus });
+    },
+  );
+  const sw = worker(SERVICE_WORKER_SCRIPT, network);
+  await sw.lifecycle('install');
+  for (const path of [`/sources/${a}/read`, `/sources/${b}/read`, `/sources/${c}/read`, `/records/${d}`]) await sw.message(read(path));
+  assert.equal(sw.copies().length, 4);
+
+  later = true;
+  statuses = { [`source:${a}`]: 'gone', [`source:${b}`]: 'withheld', [`source:${c}`]: 'changed' };
+  bodies.length = 0;
+  await sw.message(read('/start', { check: true }));
+  const sent = bodies.at(-1)!;
+  assert.equal(sent.person, PERSON);
+  assert.deepEqual(sent.items.map(it => it.item).sort(), [`record:${d}`, `source:${a}`, `source:${b}`, `source:${c}`].sort());
+  assert.deepEqual(sent.items.find(it => it.item === `record:${d}`), { item: `record:${d}`, digest: `d-record:${d}`, records: [], sources: [a] });
+  const asked = sw.fetched.filter(f => f.url === `${ORIGIN}/offline/check`).at(-1)!;
+  assert.equal(asked.init.method, 'POST');
+  assert.equal(asked.init.credentials, 'same-origin');
+  assert.deepEqual(sw.copies().map(m => m.item).sort(), [`record:${d}`, `source:${c}`].sort());
+  assert.equal(sw.copies().find(m => m.item === `source:${c}`)!.title, 'Renamed', 'made again');
+
+  // At most once a minute unless a page asks (a new load, a deletion, a change).
+  const checks = () => sw.fetched.filter(f => f.url === `${ORIGIN}/offline/check`).length;
+  const before = checks();
+  await sw.message(read('/start'));
+  assert.equal(checks(), before);
+  await sw.message(read('/sources', { check: true }));
+  assert.equal(checks(), before + 1);
+
+  checkStatus = 503;
+  await sw.message(read('/start', { check: true }));
+  assert.equal(sw.copies().length, 2, 'POII could not say: everything stays');
+  for (const status of [401, 409]) {
+    later = false;
+    await sw.message(read(`/sources/${c}/read`));
+    assert.ok(sw.copies().length > 0);
+    checkStatus = status;
+    await sw.message(read('/start', { check: true }));
+    assert.equal(sw.store.has(READING_CACHE), false, `${status}: nobody, or someone else, is signed in`);
+    checkStatus = 200;
+  }
+});
+
+test('a new store format drops the older store when it activates and notes how many it held; a new release keeps the store and its stylesheets', async () => {
+  const first = worker(SERVICE_WORKER_SCRIPT, readingSite({ [`/offline/source/${SOURCE}`]: () => copyPage(keepMeta(`source:${SOURCE}`)) }));
+  await first.lifecycle('install');
+  await first.lifecycle('activate');
+  await first.message(read(`/sources/${SOURCE}/read`));
+
+  // The next release: the old shell goes, the reading store stays, and its copy still opens offline, styled.
+  const next = worker('/sw.js?release=0123456789ab', down);
+  for (const [name, entries] of first.store) next.store.set(name, entries);
+  next.store.set('poii-shell-v1-0123456789ab', new Map([[`${ORIGIN}/offline`, new Response('<h1>POII cannot be reached right now.</h1>')]]));
+  await next.lifecycle('activate');
+  assert.deepEqual([...next.store.keys()].sort(), ['poii-shell-v1-0123456789ab', READING_CACHE].sort());
+  assert.match(await (await next.request(`/sources/${SOURCE}/read`, { mode: 'navigate' }))!.text(), /The copy/);
+  assert.equal(await (await next.request(SHEET))!.text(), `file ${SHEET}`);
+
+  // A store of an older format: its copies go, and the list will say how many.
+  const later = worker(SERVICE_WORKER_SCRIPT, site());
+  const older = new Map<string, Response>();
+  for (const n of [1, 2]) older.set(`${ORIGIN}/offline/source/${uid(n)}`, new Response('x', { headers: { [OFFLINE_HEADER]: encodeMeta({ ...first.copies()[0]!, item: `source:${uid(n)}` }) } }));
+  later.store.set('poii-reading-v0', older);
+  await later.lifecycle('install');
+  await later.lifecycle('activate');
+  assert.equal(later.store.has('poii-reading-v0'), false);
+  const state = (await later.store.get(READING_CACHE)!.get(`${ORIGIN}${STATE_KEY}`)!.clone().json()) as { removed: { count: number; at: number } };
+  assert.equal(state.removed.count, 2);
+});
+
+test('the worker names the same store, keys and limits as src/lib/offline-store.ts', () => {
+  const constant = (name: string) => new RegExp(`^const ${name} = ([^;]+);`, 'm').exec(code)?.[1]?.replace(/^'|'$/g, '');
+  assert.equal(constant('READING'), READING_CACHE);
+  assert.equal(constant('STATE'), STATE_KEY);
+  assert.equal(constant('HEADER'), OFFLINE_HEADER);
+  assert.equal(constant('META'), OFFLINE_META_NAME);
+  assert.equal(Number(constant('MAX_ITEMS')), MAX_ITEMS);
+  assert.equal(Number(constant('MAX_ITEM_BYTES')), MAX_ITEM_BYTES);
+  assert.equal(Number(constant('MAX_STORE_BYTES')), MAX_STORE_BYTES);
+  assert.equal(Number(constant('MAX_AGE_DAYS')), MAX_AGE_DAYS);
 });

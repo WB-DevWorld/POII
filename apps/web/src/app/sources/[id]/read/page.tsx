@@ -5,6 +5,7 @@ import {
   type ReadingMark, type ReadingView, type RecordDetail, type RecordSummary, type SearchResponse, type SourceFiling,
 } from '@poii/contracts';
 import { addEvidenceAction, confirmRecordAction, markPassageAction, rejectRecordAction, setStatusAction } from '@/app/actions';
+import { OfflineMark } from '@/app/offline/OfflineMark';
 import { labelPassageAction } from '@/app/labels/actions';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { CodeTag } from '@/components/Badges';
@@ -24,6 +25,7 @@ import {
 } from '@/lib/labels';
 import { markdownSpans, styledRuns } from '@/lib/markdown';
 import { first, type SearchParams } from '@/lib/notices';
+import { sourceNotKept } from '@/lib/offline-store';
 import { sharingHref } from '@/lib/share-links';
 import {
   BLOCKS_PER_PAGE, MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, outlineOf, pageCount,
@@ -430,6 +432,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           )}
         </nav>
         <h1>{view.source.title}</h1>
+        <OfflineMark item={`source:${view.source.id}`} notKept={sourceNotKept(view.source, text.length)} />
         <p className={s.meta} data-testid="reader-summary">
           {view.layout.kind === 'conversation' ? `Conversation · ${messageCount} messages` : 'Document'} · Version {view.revision.revisionNo}
           {view.revision.isCurrent ? '' : ' (an earlier version)'} · {view.marks.length} marked {view.marks.length === 1 ? 'passage' : 'passages'}

@@ -1,0 +1,150 @@
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import type { RecordDetail } from '@poii/contracts';
+import { AnchorBadge, Attribution, CodeTag, KindBadge, ReviewBadge, StatusBadge, TimeValue } from '@/components/Badges';
+import { apiTry } from '@/lib/api';
+import { formatTime, lineRange } from '@/lib/format';
+import { authorityTerms, changeKindTerms, evidenceRoleTerms, labelOf, reviewStateTerms } from '@/lib/labels';
+import { offlinePerson } from '@/lib/offline-person';
+import { itemOfPath, recordMeta } from '@/lib/offline-store';
+import { CopyMetaTag, CopyNotice, NotKeptPage } from '../../CopyParts';
+import s from '../../offline.module.css';
+
+// The copy of a record that a device keeps for reading offline (ADR-0015 §10): its story, as the record page tells
+// it, without forms. The service worker fetches it after the person opens the record, and shows it, from the device,
+// when the record is opened without a connection.
+//
+// A derived record (never-send, lib/offline-store.ts) gets a page that says so and shows nothing of it. The passages
+// it quotes come from sources that may leave the server (a derived record is never kept); a deleted source's passage
+// is not shown. Records it replaced or that replaced it are links without titles: their own copies say what they are.
+
+export const metadata: Metadata = { title: 'Offline copy' };
+
+export default async function RecordCopyPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const item = itemOfPath(`/records/${id}`);
+  if (!item) notFound();
+  const key = `record:${item.id}`;
+  const [result, person] = await Promise.all([apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(item.id)}`), offlinePerson()]);
+  if (!result.ok && result.problem.status === 404) notFound();
+  if (!result.ok || !person) return <NotKeptPage item={key} reason="unavailable" />;
+
+  const record = result.data;
+  const meta = recordMeta(record, person, new Date());
+  if (!meta.keep) return <NotKeptPage item={key} reason={meta.reason} />;
+
+  const versions = [...record.versions].sort((a, b) => a.versionNo - b.versionNo);
+  const replacedBy = record.supersededBy;
+  return (
+    <article data-testid="offline-copy" data-item={meta.item}>
+      <CopyMetaTag meta={meta} />
+      <CopyNotice savedAt={meta.savedAt} />
+      <h1 data-testid="record-title">{record.title}</h1>
+      <p className="row tags">
+        <KindBadge kind={record.kind} />
+        <ReviewBadge state={record.reviewState} />
+        <StatusBadge status={record.lifecycleStatus} />
+        <span className="hint">version {record.versionNo}</span>
+      </p>
+      {record.rejectedAt ? (
+        <p className="notice danger" role="status">
+          Rejected {formatTime(record.rejectedAt)}
+          {record.rejectionReason ? `: ${record.rejectionReason}` : ''}
+        </p>
+      ) : null}
+      {replacedBy.length ? (
+        <p className="notice warn" role="status" data-testid="offline-replaced-by">
+          {replacedBy.some(r => r.reviewState === 'confirmed') ? 'Replaced by ' : 'A replacement waits for review: '}
+          {replacedBy.map((r, i) => (
+            <span key={r.id}>
+              {i ? ', ' : ''}
+              <a href={`/records/${encodeURIComponent(r.id)}`}>a later record</a> ({labelOf(reviewStateTerms, r.reviewState).toLowerCase()})
+            </span>
+          ))}
+          .
+        </p>
+      ) : null}
+      <p className={s.body} data-testid="offline-body">{record.body}</p>
+      <dl className="meta">
+        <div>
+          <dt>Who said it</dt>
+          <dd><Attribution by={record.statedByDisplayName} role={record.statedRole} mode={record.statementMode} /></dd>
+        </div>
+        <div>
+          <dt>In effect from</dt>
+          <dd><TimeValue value={record.effectiveAt} status={record.effectiveAtStatus} /></dd>
+        </div>
+        <div>
+          <dt>Last seen to hold</dt>
+          <dd><TimeValue value={record.observedAt} status={record.observedAtStatus} /></dd>
+        </div>
+        <div>
+          <dt>Recorded</dt>
+          <dd>{formatTime(record.recordedAt)}</dd>
+        </div>
+      </dl>
+      {record.supersedes ? (
+        <p>
+          It replaced <a href={`/records/${encodeURIComponent(record.supersedes.id)}`}>an earlier record</a>.
+        </p>
+      ) : null}
+      <h2>Confirmed</h2>
+      {record.approvals.length ? (
+        <ul className="plain">
+          {record.approvals.map(a => (
+            <li key={a.id}>
+              Confirmed by <strong>{a.approvedByDisplayName}</strong> <CodeTag terms={authorityTerms} code={a.authority} /> {formatTime(a.approvedAt)}
+              {a.note ? <span className="hint"> · {a.note}</span> : null}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="hint">Not confirmed.</p>
+      )}
+      <h2>Where it was said ({record.evidence.length})</h2>
+      {record.evidence.length ? (
+        <ul className="evidence" data-testid="offline-evidence">
+          {record.evidence.map(e => (
+            <li key={e.id}>
+              {e.available && e.sourceId ? (
+                <>
+                  <p className="row tags">
+                    <a href={`/sources/${encodeURIComponent(e.sourceId)}/read`}>{e.sourceTitle ?? 'A source'}</a>
+                    {e.revisionNo ? <span className="hint">version {e.revisionNo}</span> : null}
+                    <CodeTag terms={evidenceRoleTerms} code={e.role} />
+                    <AnchorBadge result={e.anchorResult} />
+                    <span className="hint">{lineRange(e.locator.startLine, e.locator.endLine)}</span>
+                  </p>
+                  <blockquote>{e.locator.excerpt}</blockquote>
+                </>
+              ) : (
+                <p className="hint">Quoted from a source that was deleted.</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="hint">No quoted passage.</p>
+      )}
+      <h2 id="history-title">History</h2>
+      <div className="table-wrap" role="region" aria-labelledby="history-title" tabIndex={0}>
+        <table data-testid="offline-history">
+          <thead>
+            <tr><th>Version</th><th>What changed</th><th>By</th><th>When</th><th>Note</th></tr>
+          </thead>
+          <tbody>
+            {versions.map(v => (
+              <tr key={v.versionNo}>
+                <td>{v.versionNo}</td>
+                <td><CodeTag terms={changeKindTerms} code={v.changeKind} /></td>
+                <td>{v.changedByDisplayName}</td>
+                <td className="nowrap">{formatTime(v.changedAt)}</td>
+                <td>{v.note ?? ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </article>
+  );
+}
