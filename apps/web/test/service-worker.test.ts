@@ -133,12 +133,14 @@ function worker(scriptPath = SERVICE_WORKER_SCRIPT, network: Network = () => new
 
   /** Every stored URL, by cache name. */
   const stored = () => Object.fromEntries([...store].map(([name, entries]) => [name, [...entries.keys()].map(url => url.replace(ORIGIN, '')).sort()]));
-  /** The copies the reading store keeps, as the list reads them, newest first. */
+  /** The copies the reading store keeps, as the list reads them, newest first. Of two kept in the same millisecond, the
+   * later one comes first, as in the worker's copiesIn: a store lists entries in the order they were put. */
   const copies = () =>
     [...(store.get(READING_CACHE) ?? new Map<string, Response>()).values()]
       .map(response => response.headers.get(OFFLINE_HEADER))
       .filter((header): header is string => !!header)
       .map(header => JSON.parse(Buffer.from(header, 'base64url').toString('utf8')) as KeptMeta)
+      .reverse()
       .sort((a, b) => b.storedAt - a.storedAt);
   return { lifecycle, request, message, stored, copies, fetched, store, posted, quota };
 }
