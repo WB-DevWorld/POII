@@ -1,8 +1,9 @@
 // #13 AI tables (ADR-0007). Changing this file is a gated change. Migration: drizzle/0002_ai_usage.sql.
 // Previews keep no prompt text: execute rebuilds the prompt from the immutable revision and refuses unless
 // its sha256 equals the previewed one. Usage rows are the cap ledger and survive source deletion.
+// ADR-0015 §11 (migration 0015_ai_caps.sql): caps the owner stored, per workspace, and the index for the daily window.
 import { sql } from 'drizzle-orm';
-import { bigint, check, index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { actor, source, sourceRevision, workspace } from './index.js';
 
 /** One preview: what would be sent, to whom, at what estimated cost, until when. Single use. */
@@ -32,7 +33,8 @@ export const aiPreview = pgTable('ai_preview', {
 
 /**
  * The cap ledger: one row per provider call. `reserved` rows count their reservation against the month's cap
- * until settled; `settled` rows count their actual cost (from the provider's reported usage).
+ * until settled; `settled` rows count their actual cost (from the provider's reported usage). The daily cap
+ * (ADR-0015 §11) counts the rows whose `created_at` (the moment of the reservation) falls on the UTC day.
  */
 export const aiUsage = pgTable('ai_usage', {
   id: uuid('id').primaryKey(),
@@ -55,6 +57,34 @@ export const aiUsage = pgTable('ai_usage', {
   settledAt: timestamp('settled_at', { withTimezone: true }),
 }, table => [
   index('ai_usage_provider_month_idx').on(table.provider, table.month),
+  index('ai_usage_provider_created_idx').on(table.provider, table.createdAt),
   check('ai_usage_provider_check', sql`${table.provider} IN ('anthropic', 'openai')`),
   check('ai_usage_state_check', sql`${table.state} IN ('reserved', 'settled')`),
 ]);
+
+/**
+ * ADR-0015 §11: a cap the owner set, per workspace, provider and period (`daily` or `monthly`), in micro-USD; 0 means
+ * stopped. Without a row the setting applies (POII_AI_DAILY_CAP_USD_*, POII_AI_MONTHLY_CAP_USD_*). One row per
+ * workspace, provider and period, changed in place; each change is in the audit log (`ai.cap_changed`, the old and the
+ * new value). Not in a backup: a restore starts from the settings, so a backup can never raise this install's caps.
+ * Foreign keys cascade with the workspace and its actors, as for share links, so that a restore (which replaces the
+ * empty bootstrap workspace) also removes them.
+ */
+export const aiCap = pgTable('ai_cap', {
+  id: uuid('id').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  provider: text('provider').notNull(),
+  period: text('period').notNull(),
+  capMicroUsd: bigint('cap_micro_usd', { mode: 'number' }).notNull(),
+  createdByActorId: uuid('created_by_actor_id').notNull().references(() => actor.id, { onDelete: 'cascade' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedByActorId: uuid('updated_by_actor_id').notNull().references(() => actor.id, { onDelete: 'cascade' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, table => [
+  uniqueIndex('ai_cap_workspace_provider_period_unique').on(table.workspaceId, table.provider, table.period),
+  check('ai_cap_provider_check', sql`${table.provider} IN ('anthropic', 'openai')`),
+  check('ai_cap_period_check', sql`${table.period} IN ('daily', 'monthly')`),
+  check('ai_cap_amount_check', sql`${table.capMicroUsd} >= 0`),
+]);
+
+export type AiCapRow = typeof aiCap.$inferSelect;

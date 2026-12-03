@@ -102,14 +102,18 @@ test('config: AI defaults, caps and validation', () => {
   assert.equal(s.anthropic.apiKey, null);
   assert.equal(s.anthropic.monthlyCapUsd, 20);
   assert.equal(s.openai.monthlyCapUsd, 30);
+  assert.equal(s.anthropic.dailyCapUsd, 2, 'ADR-0015 §11: USD 2 per provider per day (default, owner to confirm)');
+  assert.equal(s.openai.dailyCapUsd, 2);
   assert.equal(s.logRequestText, false);
   assert.equal(s.previewTtlSeconds, 900);
   assert.equal(s.maxOutputTokens, 8000);
   assert.equal(s.timeoutMs, 600_000, 'a long generation is not aborted client-side while the provider bills');
   const custom = aiConfig({
     POII_AI_PROVIDER_DEFAULT: 'openai', OPENAI_API_KEY: ' k ', POII_AI_OPENAI_MODEL: 'gpt-6-luna', POII_AI_MONTHLY_CAP_USD_OPENAI: '5.5',
-    POII_AI_LOG_REQUEST_TEXT: 'true', POII_AI_PREVIEW_TTL_SECONDS: '60',
+    POII_AI_LOG_REQUEST_TEXT: 'true', POII_AI_PREVIEW_TTL_SECONDS: '60', POII_AI_DAILY_CAP_USD_ANTHROPIC: '0', POII_AI_DAILY_CAP_USD_OPENAI: '0.75',
   });
+  assert.equal(custom.anthropic.dailyCapUsd, 0, '0 stops the provider');
+  assert.equal(custom.openai.dailyCapUsd, 0.75);
   assert.equal(custom.defaultProvider, 'openai');
   assert.equal(custom.openai.apiKey, 'k');
   assert.equal(custom.openai.model, 'gpt-6-luna');
@@ -119,6 +123,9 @@ test('config: AI defaults, caps and validation', () => {
   assert.throws(() => aiConfig({ POII_AI_PROVIDER_DEFAULT: 'mindmesh' }), /POII_AI_PROVIDER_DEFAULT/);
   assert.throws(() => aiConfig({ POII_AI_MONTHLY_CAP_USD_ANTHROPIC: 'twenty' }), /POII_AI_MONTHLY_CAP_USD_ANTHROPIC/);
   assert.throws(() => aiConfig({ POII_AI_MONTHLY_CAP_USD_ANTHROPIC: '-1' }), /POII_AI_MONTHLY_CAP_USD_ANTHROPIC/);
+  assert.throws(() => aiConfig({ POII_AI_DAILY_CAP_USD_OPENAI: 'two' }), /POII_AI_DAILY_CAP_USD_OPENAI/);
+  assert.throws(() => aiConfig({ POII_AI_DAILY_CAP_USD_ANTHROPIC: '-0.5' }), /POII_AI_DAILY_CAP_USD_ANTHROPIC/);
+  assert.throws(() => aiConfig({ POII_AI_DAILY_CAP_USD_ANTHROPIC: '100001' }), /POII_AI_DAILY_CAP_USD_ANTHROPIC/);
 });
 
 test('adapter selection: off unless enabled AND a key is set AND the model is priced', () => {

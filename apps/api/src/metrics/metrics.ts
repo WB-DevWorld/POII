@@ -10,7 +10,7 @@ import { Inject, Injectable, type CallHandler, type ExecutionContext, type NestI
 import { Counter, Gauge, Histogram, Registry, collectDefaultMetrics } from '@prometheus-io/client';
 import { and, desc, eq, inArray, notExists, sql } from 'drizzle-orm';
 import type { Observable } from 'rxjs';
-import { currentMonth, monthTotals } from '../ai/caps.js';
+import { currentMonth, installMonthlyCapMicro, monthTotals } from '../ai/caps.js';
 import { microToUsd } from '../ai/pricing.js';
 import { DB, SETTINGS } from '../common/tokens.js';
 import type { Settings } from '../config.js';
@@ -196,7 +196,7 @@ export class ApiMetrics {
       labelNames: ['provider'] as const, registers,
     });
     this.aiCap = new Gauge({
-      name: 'poii_ai_month_cap_usd', help: 'The monthly AI cap in USD, by provider (POII_AI_MONTHLY_CAP_USD_*).', labelNames: ['provider'] as const, registers,
+      name: 'poii_ai_month_cap_usd', help: 'The monthly AI cap in force in USD, by provider (stored by the owner, else POII_AI_MONTHLY_CAP_USD_*).', labelNames: ['provider'] as const, registers,
     });
     this.pool = new Gauge({
       name: 'poii_db_pool_connections', help: 'Database pool connections: total open, idle, and queries waiting for one.',
@@ -345,16 +345,17 @@ export class ApiMetrics {
     return () => this.diskUsed.set(used / 100);
   }
 
-  /** This month's ledger per provider (amounts only) against the configured cap. */
+  /** This month's ledger per provider (amounts only) against the monthly cap in force (ADR-0015 §11). */
   private async readAi(): Promise<() => void> {
     const month = currentMonth(new Date());
     const totals = await Promise.all(aiProviderNames.map(provider => monthTotals(this.db.orm, provider, month)));
+    const caps = await Promise.all(aiProviderNames.map(provider => installMonthlyCapMicro(this.db.orm, this.settings, provider)));
     return () => {
       aiProviderNames.forEach((provider, index) => {
         const total = totals[index]!;
         this.aiSpent.set({ provider }, microToUsd(total.spentMicro));
         this.aiReserved.set({ provider }, microToUsd(total.reservedMicro));
-        this.aiCap.set({ provider }, this.settings.ai[provider].monthlyCapUsd);
+        this.aiCap.set({ provider }, microToUsd(caps[index]!));
       });
     };
   }

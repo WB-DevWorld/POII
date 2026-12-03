@@ -1,8 +1,8 @@
 // #13 AI: the gated provider execution behind the AI-execution port (ADR-0007).
 //   preview: disclosure → prompt → estimate → stored preview (no prompt text stored) → audit (hash and ids).
 //   execute: preview checks → disclosure again → rebuild the prompt and prove it equals the preview (sha256)
-//            → reserve under the cap (refuse: nothing sent) → construct the provider client → send exactly
-//            the previewed text → reconcile from reported usage → audit.
+//            → reserve under the monthly and the daily cap in force (refuse: nothing sent) → construct the provider
+//            client → send exactly the previewed text → reconcile from reported usage → audit.
 // Provider clients are created only inside execute, after disclosure and the cap have passed.
 import { and, eq, isNull } from 'drizzle-orm';
 import { AppError, conflict, notFound } from '../common/errors.js';
@@ -18,17 +18,21 @@ import type {
 } from '../ports/ai-execution.js';
 import { aiProviderNames } from '../ports/ai-execution.js';
 import { anchorCandidates } from './candidates.js';
-import { currentMonth, lockProvider, monthTotals, reserve, settle, usageRow } from './caps.js';
+import {
+  capsInForce, currentDay, currentMonth, dayTotals, dayWindow, lockProvider, monthResetsAt, monthTotals, reserve, settle, usagePeriod, usageRow,
+} from './caps.js';
 import { discloseForAi, type DisclosedMaterial } from './disclosure.js';
 import { costMicroUsd, estimateInputTokens, microToUsd, type ModelPrice } from './pricing.js';
 import { buildPrompt } from './prompt.js';
 
-/** A configured provider: what preview needs (model, price, cap) and a factory used only by execute. */
+/**
+ * A configured provider: what preview needs (model, price) and a factory used only by execute. Its caps are read for
+ * the request's workspace on each call (caps.ts capsInForce: stored by the owner, or the settings).
+ */
 export interface ProviderRegistration {
   provider: AiProviderName;
   model: string;
   price: ModelPrice;
-  capMicro: number;
   create: () => AiProviderClient;
 }
 
@@ -56,18 +60,25 @@ export class GatedAiExecution implements AiExecutionPort {
     };
   }
 
-  async usage(): Promise<AiUsageInfo> {
-    const month = currentMonth(this.now());
+  async usage(ctx: RequestContext): Promise<AiUsageInfo> {
+    const now = this.now();
+    const month = currentMonth(now);
+    const caps = await capsInForce(this.db.orm, this.settings, ctx.workspace.id);
     const providers = [];
     for (const provider of aiProviderNames) {
-      const totals = await monthTotals(this.db.orm, provider, month);
-      providers.push(usageRow(provider, this.capMicro(provider), totals));
+      providers.push(usageRow(provider, caps[provider], await monthTotals(this.db.orm, provider, month), await dayTotals(this.db.orm, provider, now)));
     }
-    return { month, providers };
+    return { month, monthResetsAt: monthResetsAt(now), day: currentDay(now), dayResetsAt: dayWindow(now).end, providers };
   }
 
-  private capMicro(provider: AiProviderName): number {
-    return Math.round(this.settings.ai[provider].monthlyCapUsd * 1_000_000);
+  /** The monthly and daily caps in force for this provider in the request's workspace, and what is left of each now. */
+  private async remaining(ctx: RequestContext, provider: AiProviderName) {
+    const now = this.now();
+    const caps = (await capsInForce(this.db.orm, this.settings, ctx.workspace.id))[provider];
+    return {
+      monthly: usagePeriod(caps.monthly.capMicro, await monthTotals(this.db.orm, provider, currentMonth(now))),
+      daily: usagePeriod(caps.daily.capMicro, await dayTotals(this.db.orm, provider, now)),
+    };
   }
 
   private defaultProvider(): AiProviderName | null {
@@ -123,13 +134,12 @@ export class GatedAiExecution implements AiExecutionPort {
         ...(this.settings.ai.logRequestText ? { promptText } : {}),
       });
     });
-    const totals = await monthTotals(this.db.orm, reg.provider, currentMonth(this.now()));
-    const cap = usageRow(reg.provider, reg.capMicro, totals);
+    const cap = await this.remaining(ctx, reg.provider);
     return {
       previewId, provider: reg.provider, model: reg.model, promptText, promptSha256, sourceId: material.source.id,
       revisionId: material.revisionId, startChar: material.startChar, endChar: material.endChar, recordIds: material.recordIds,
-      inputTokensEstimate, maxOutputTokens, estimatedCostUsd: microToUsd(estimateMicro), remainingCapUsd: cap.remainingUsd,
-      monthlyCapUsd: cap.capUsd, expiresAt,
+      inputTokensEstimate, maxOutputTokens, estimatedCostUsd: microToUsd(estimateMicro), remainingCapUsd: cap.monthly.remainingUsd,
+      monthlyCapUsd: cap.monthly.capUsd, dailyCapUsd: cap.daily.capUsd, remainingDailyCapUsd: cap.daily.remainingUsd, expiresAt,
     };
   }
 
@@ -172,14 +182,14 @@ export class GatedAiExecution implements AiExecutionPort {
 
   /** The stored preview again, with its exact text rebuilt and verified. Sends nothing. */
   async getPreview(ctx: RequestContext, previewId: string): Promise<AiPreview> {
-    const { preview, provider, reg, promptText } = await this.loadPreview(ctx, previewId, 'view');
-    const cap = usageRow(provider, reg.capMicro, await monthTotals(this.db.orm, provider, currentMonth(this.now())));
+    const { preview, provider, promptText } = await this.loadPreview(ctx, previewId, 'view');
+    const cap = await this.remaining(ctx, provider);
     return {
       previewId, provider, model: preview.model, promptText, promptSha256: preview.promptSha256, sourceId: preview.sourceId,
       revisionId: preview.revisionId, startChar: preview.startChar, endChar: preview.endChar, recordIds: preview.recordIds,
       inputTokensEstimate: preview.inputTokensEstimate, maxOutputTokens: preview.maxOutputTokens,
-      estimatedCostUsd: microToUsd(preview.estimatedCostMicroUsd), remainingCapUsd: cap.remainingUsd, monthlyCapUsd: cap.capUsd,
-      expiresAt: preview.expiresAt,
+      estimatedCostUsd: microToUsd(preview.estimatedCostMicroUsd), remainingCapUsd: cap.monthly.remainingUsd, monthlyCapUsd: cap.monthly.capUsd,
+      dailyCapUsd: cap.daily.capUsd, remainingDailyCapUsd: cap.daily.remainingUsd, expiresAt: preview.expiresAt,
     };
   }
 
@@ -187,15 +197,18 @@ export class GatedAiExecution implements AiExecutionPort {
     const { preview, provider, reg, material, promptText } = await this.loadPreview(ctx, previewId, 'execute');
 
     const usageId = newId();
-    const month = currentMonth(this.now());
+    const now = this.now();
+    const month = currentMonth(now);
     await this.db.orm.transaction(async tx => {
       await lockProvider(tx, provider);
-      const claimed = await tx.update(aiPreview).set({ executedAt: this.now() })
+      const claimed = await tx.update(aiPreview).set({ executedAt: now })
         .where(and(eq(aiPreview.id, previewId), isNull(aiPreview.executedAt))).returning({ id: aiPreview.id });
       if (!claimed.length) throw conflict('preview_used', 'This preview was already executed; create a new preview');
+      // Read under the provider lock, which a cap change takes too: the caps in force at this moment apply.
+      const caps = (await capsInForce(tx, this.settings, ctx.workspace.id))[provider];
       await reserve(tx, {
-        id: usageId, workspaceId: ctx.workspace.id, actorId: ctx.actor.id, provider, model: reg.model, month, previewId,
-        promptSha256: preview.promptSha256, estimateMicro: preview.estimatedCostMicroUsd, capMicro: reg.capMicro,
+        id: usageId, workspaceId: ctx.workspace.id, actorId: ctx.actor.id, provider, model: reg.model, now, previewId,
+        promptSha256: preview.promptSha256, estimateMicro: preview.estimatedCostMicroUsd, caps,
       });
     }, { isolationLevel: 'read committed' }).catch(async error => {
       if (error instanceof AppError && error.code === 'cap_reached') {

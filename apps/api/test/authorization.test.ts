@@ -20,7 +20,7 @@ const revokedOwner: AuthorizableActor = { kind: 'person', authority: 'owner', re
 
 const writes: Capability[] = [
   'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising',
-  'share',
+  'share', 'manage_caps',
 ];
 
 function code(actor: AuthorizableActor, capability: Capability): string | null {
@@ -42,7 +42,7 @@ test('authorization: the owner role holds every capability', () => {
 
 test('authorization: an approver reads, proposes and confirms, and nothing else', () => {
   for (const c of ['read', 'propose', 'confirm'] as const) assert.equal(code(approver, c), null, c);
-  for (const c of ['delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share'] as const) {
+  for (const c of ['delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps'] as const) {
     assert.equal(code(approver, c), 'role_not_allowed', c);
   }
   try {
@@ -79,7 +79,7 @@ test('authorization: a person without a resolved membership holds nothing (fail 
 test('authorization: an agent token reads and proposes but never confirms or deletes', () => {
   assert.equal(code(token, 'read'), null);
   assert.equal(code(token, 'propose'), null);
-  for (const c of ['confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share'] as const) {
+  for (const c of ['confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps'] as const) {
     assert.equal(code(token, c), 'authority_required', c);
   }
 });

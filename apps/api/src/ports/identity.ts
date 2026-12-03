@@ -25,4 +25,10 @@ export interface IdentityPort {
   invalidate(): void;
   /** True when requests need a credential (sign-in session or token); absent or false for local-owner. */
   readonly requiresSignIn?: boolean;
+  /**
+   * ADR-0015 §11: whether `password` is the current password of the person who signs in as `actorId`, for an action
+   * that needs the password entered again (changing AI caps). Creates, extends and ends no session and writes nothing.
+   * Absent when the adapter has no passwords (local-owner): such an action is then refused.
+   */
+  readonly verifyPassword?: (actorId: string, password: string) => Promise<boolean>;
 }

@@ -44,6 +44,9 @@ export interface AiPreview {
   /** What is left of this provider's monthly cap now (cap minus spent minus reserved). */
   remainingCapUsd: number;
   monthlyCapUsd: number;
+  /** ADR-0015 §11: the daily cap in force and what is left of it today (UTC). A send must fit both. */
+  dailyCapUsd: number;
+  remainingDailyCapUsd: number;
   expiresAt: Date;
 }
 
@@ -80,7 +83,9 @@ export interface AiProviderStatus {
   model: string;
   /** Why the provider cannot be used, when it is not configured. */
   reason: string | null;
+  /** The caps in force (stored by the owner, or the setting); see GET /v1/ai/caps for which. */
   monthlyCapUsd: number;
+  dailyCapUsd: number;
   pricing: { inputUsdPerMTok: number; outputUsdPerMTok: number } | null;
 }
 
@@ -94,8 +99,8 @@ export interface AiStatusInfo {
   logRequestText: boolean;
 }
 
-export interface AiUsageRow {
-  provider: AiProviderName;
+/** One period's ledger against its cap: spent (settled), reserved (calls in flight) and what remains. */
+export interface AiUsagePeriod {
   capUsd: number;
   spentUsd: number;
   reservedUsd: number;
@@ -103,17 +108,31 @@ export interface AiUsageRow {
   calls: number;
 }
 
+/** A provider's month (top level, as before) and, since ADR-0015 §11, its UTC day. */
+export interface AiUsageRow extends AiUsagePeriod {
+  provider: AiProviderName;
+  daily: AiUsagePeriod;
+}
+
 export interface AiUsageInfo {
   /** Calendar month in UTC, YYYY-MM. */
   month: string;
+  /** When the month's figures start again (the first instant of the next UTC month). */
+  monthResetsAt: Date;
+  /** Calendar day in UTC, YYYY-MM-DD. */
+  day: string;
+  /** When the day's figures start again (the next UTC midnight). */
+  dayResetsAt: Date;
   providers: AiUsageRow[];
 }
 
 export interface AiExecutionPort {
   readonly name: string;
   readonly enabled: boolean;
+  /** What the configuration says; the caps are the settings (AiService puts the caps in force on them). */
   status(): AiStatusInfo;
-  usage(): Promise<AiUsageInfo>;
+  /** This month and this UTC day per provider, against the caps in force for the request's workspace. */
+  usage(ctx: RequestContext): Promise<AiUsageInfo>;
   preview(ctx: RequestContext, request: AiPreviewRequest): Promise<AiPreview>;
   /** A stored, unused, unexpired preview with its text rebuilt and verified. Sends nothing. */
   getPreview(ctx: RequestContext, previewId: string): Promise<AiPreview>;

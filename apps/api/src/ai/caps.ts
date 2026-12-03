@@ -1,36 +1,72 @@
-// #13 AI hard caps (ADR-0007, BUILD-BASELINE §8 item 9). Per provider per calendar month (UTC), in USD,
-// enforced inside POII on top of provider-side limits. The ledger is `ai_usage`:
+// #13 AI hard caps (ADR-0007, BUILD-BASELINE §8 item 9), with daily caps and caps the owner stores (ADR-0015 §11).
+// Per provider, in USD, enforced inside POII on top of provider-side limits, for two periods: the calendar month and
+// the calendar day, both in UTC. The ledger is `ai_usage`:
 //   - before a call, the preview's upper estimate is reserved (state `reserved`), under a per-provider lock;
 //   - after it, the row is settled with the cost computed from the provider's reported usage.
-// A call is refused (409 cap_reached, nothing sent) when spent + reserved + this estimate would exceed the cap.
+// A call is refused (409 cap_reached, nothing sent) when, for the month or for the day, spent + reserved + this
+// estimate would exceed that period's cap. The month is the row's `month`; the day is the row's `created_at` (the
+// moment of the reservation), so a reservation counts against the day it was made, settled or not.
 // A reservation that is never settled (process killed mid-call) keeps counting: the cap errs on the safe side.
-import { and, eq, sql } from 'drizzle-orm';
+// The ledger counts across the instance, as before; release one has one workspace per install.
+//
+// Which cap applies: the one the owner stored for the request's workspace (`ai_cap`, PUT /v1/ai/caps), otherwise the
+// setting (POII_AI_DAILY_CAP_USD_*, POII_AI_MONTHLY_CAP_USD_*).
+import { and, eq, gte, lt, min, sql } from 'drizzle-orm';
 import { AppError } from '../common/errors.js';
-import { aiUsage } from '../db/schema/index.js';
+import type { Settings } from '../config.js';
+import { aiCap, aiUsage } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
-import type { AiProviderName, AiUsageRow } from '../ports/ai-execution.js';
-import { microToUsd } from './pricing.js';
+import type { AiProviderName, AiUsagePeriod, AiUsageRow } from '../ports/ai-execution.js';
+import { aiProviderNames } from '../ports/ai-execution.js';
+import { microToUsd, usdToMicro } from './pricing.js';
 
+export const capPeriods = ['daily', 'monthly'] as const;
+export type CapPeriod = (typeof capPeriods)[number];
+
+/** Calendar month in UTC, YYYY-MM. */
 export const currentMonth = (now: Date): string => now.toISOString().slice(0, 7);
+/** Calendar day in UTC, YYYY-MM-DD. */
+export const currentDay = (now: Date): string => now.toISOString().slice(0, 10);
+
+/** The UTC day holding `now`: its first instant and the first instant of the next day (when the daily cap resets). */
+export function dayWindow(now: Date): { start: Date; end: Date } {
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  return { start, end: new Date(start.getTime() + 86_400_000) };
+}
+
+/** The first instant of the next UTC month (when the monthly cap resets). */
+export const monthResetsAt = (now: Date): Date => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
 
 export interface MonthTotals {
   spentMicro: number;
   reservedMicro: number;
   calls: number;
 }
+export type PeriodTotals = MonthTotals;
 
-export async function monthTotals(exec: Exec, provider: AiProviderName, month: string): Promise<MonthTotals> {
-  const row = (await exec.select({
-    spent: sql<string>`coalesce(sum(${aiUsage.actualMicroUsd}) filter (where ${aiUsage.state} = 'settled'), 0)`,
-    reserved: sql<string>`coalesce(sum(${aiUsage.reservedMicroUsd}) filter (where ${aiUsage.state} = 'reserved'), 0)`,
-    calls: sql<string>`count(*)`,
-  }).from(aiUsage).where(and(eq(aiUsage.provider, provider), eq(aiUsage.month, month))))[0];
+const totalsColumns = {
+  spent: sql<string>`coalesce(sum(${aiUsage.actualMicroUsd}) filter (where ${aiUsage.state} = 'settled'), 0)`,
+  reserved: sql<string>`coalesce(sum(${aiUsage.reservedMicroUsd}) filter (where ${aiUsage.state} = 'reserved'), 0)`,
+  calls: sql<string>`count(*)`,
+};
+
+function toTotals(row: { spent: string; reserved: string; calls: string } | undefined): PeriodTotals {
   return { spentMicro: Number(row?.spent ?? 0), reservedMicro: Number(row?.reserved ?? 0), calls: Number(row?.calls ?? 0) };
 }
 
-export function usageRow(provider: AiProviderName, capMicro: number, totals: MonthTotals): AiUsageRow {
+export async function monthTotals(exec: Exec, provider: AiProviderName, month: string): Promise<MonthTotals> {
+  return toTotals((await exec.select(totalsColumns).from(aiUsage).where(and(eq(aiUsage.provider, provider), eq(aiUsage.month, month))))[0]);
+}
+
+/** The ledger of the UTC day holding `now`: rows reserved from its first instant up to the next day's. */
+export async function dayTotals(exec: Exec, provider: AiProviderName, now: Date): Promise<PeriodTotals> {
+  const { start, end } = dayWindow(now);
+  return toTotals((await exec.select(totalsColumns).from(aiUsage)
+    .where(and(eq(aiUsage.provider, provider), gte(aiUsage.createdAt, start), lt(aiUsage.createdAt, end))))[0]);
+}
+
+export function usagePeriod(capMicro: number, totals: PeriodTotals): AiUsagePeriod {
   return {
-    provider,
     capUsd: microToUsd(capMicro),
     spentUsd: microToUsd(totals.spentMicro),
     reservedUsd: microToUsd(totals.reservedMicro),
@@ -39,7 +75,60 @@ export function usageRow(provider: AiProviderName, capMicro: number, totals: Mon
   };
 }
 
-/** Serializes reservations per provider across every API instance sharing the database. */
+/** One provider's month (the top-level figures, as before) and day. */
+export function usageRow(provider: AiProviderName, caps: ProviderCaps, month: PeriodTotals, day: PeriodTotals): AiUsageRow {
+  return { provider, ...usagePeriod(caps.monthly.capMicro, month), daily: usagePeriod(caps.daily.capMicro, day) };
+}
+
+// ----- which cap applies (ADR-0015 §11) ------------------------------------------------------------------------------
+
+/** A cap in force: the stored one (`stored`, with who changed it last and when) or the setting (`setting`). */
+export interface CapInForce {
+  capMicro: number;
+  source: 'stored' | 'setting';
+  settingMicro: number;
+  changedAt: Date | null;
+  changedByActorId: string | null;
+}
+export type ProviderCaps = Record<CapPeriod, CapInForce>;
+export type WorkspaceCaps = Record<AiProviderName, ProviderCaps>;
+
+/** The setting for one provider and period, in micro-USD. */
+export function settingCapMicro(settings: Pick<Settings, 'ai'>, provider: AiProviderName, period: CapPeriod): number {
+  const s = settings.ai[provider];
+  return usdToMicro(period === 'daily' ? s.dailyCapUsd : s.monthlyCapUsd);
+}
+
+/** Every cap in force for a workspace: the stored value where the owner set one, the setting otherwise. */
+export async function capsInForce(exec: Exec, settings: Pick<Settings, 'ai'>, workspaceId: string): Promise<WorkspaceCaps> {
+  const rows = await exec.select().from(aiCap).where(eq(aiCap.workspaceId, workspaceId));
+  const out = {} as WorkspaceCaps;
+  for (const provider of aiProviderNames) {
+    out[provider] = {} as ProviderCaps;
+    for (const period of capPeriods) {
+      const settingMicro = settingCapMicro(settings, provider, period);
+      const row = rows.find(r => r.provider === provider && r.period === period);
+      out[provider][period] = row
+        ? { capMicro: row.capMicroUsd, source: 'stored', settingMicro, changedAt: row.updatedAt, changedByActorId: row.updatedByActorId }
+        : { capMicro: settingMicro, source: 'setting', settingMicro, changedAt: null, changedByActorId: null };
+    }
+  }
+  return out;
+}
+
+/**
+ * The monthly cap for metrics, which have no request workspace: the lowest one stored for this provider, or the setting
+ * when none is stored. Release one has one workspace per install, so this is that workspace's cap in force.
+ */
+export async function installMonthlyCapMicro(exec: Exec, settings: Pick<Settings, 'ai'>, provider: AiProviderName): Promise<number> {
+  const row = (await exec.select({ lowest: min(aiCap.capMicroUsd) }).from(aiCap)
+    .where(and(eq(aiCap.provider, provider), eq(aiCap.period, 'monthly'))))[0];
+  return row?.lowest === null || row?.lowest === undefined ? settingCapMicro(settings, provider, 'monthly') : Number(row.lowest);
+}
+
+// ----- reserving and settling --------------------------------------------------------------------------------------
+
+/** Serializes reservations per provider across every API instance sharing the database (and cap changes with them). */
 export async function lockProvider(tx: Exec, provider: AiProviderName): Promise<void> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.ai.cap:${provider}`}))`);
 }
@@ -50,27 +139,53 @@ export interface Reservation {
   actorId: string;
   provider: AiProviderName;
   model: string;
-  month: string;
+  /** The moment of the reservation: its month and UTC day, and the row's `created_at`. */
+  now: Date;
   previewId: string;
   promptSha256: string;
   estimateMicro: number;
-  capMicro: number;
+  caps: ProviderCaps;
 }
 
-/** Reserves the estimate or throws 409 cap_reached. Call inside a transaction after lockProvider. */
-export async function reserve(tx: Exec, r: Reservation): Promise<void> {
-  const totals = await monthTotals(tx, r.provider, r.month);
+const wouldExceed = (capMicro: number, totals: PeriodTotals, estimateMicro: number): boolean => {
   const committed = totals.spentMicro + totals.reservedMicro;
-  if (committed >= r.capMicro || committed + r.estimateMicro > r.capMicro) {
-    throw new AppError(409, 'cap_reached', `The ${r.provider} cap for ${r.month} is reached (or this action would exceed it); nothing was sent. The manual path keeps working.`, {
-      ...usageRow(r.provider, r.capMicro, totals),
-      month: r.month,
+  return committed >= capMicro || committed + estimateMicro > capMicro;
+};
+
+/**
+ * Reserves the estimate or throws 409 cap_reached. Call inside a transaction after lockProvider. The month is checked
+ * first: when both periods have run out, the refusal names the month, because waiting for the next day would not help.
+ * `details` carries the period that ran out (`period`, `daily` or `monthly`) with its figures at the top level, as the
+ * monthly refusal always had them, when it resets (`resetsAt`), and both periods in `monthly` and `daily`.
+ */
+export async function reserve(tx: Exec, r: Reservation): Promise<void> {
+  const month = currentMonth(r.now);
+  const day = currentDay(r.now);
+  const monthly = await monthTotals(tx, r.provider, month);
+  const daily = await dayTotals(tx, r.provider, r.now);
+  const period: CapPeriod | null = wouldExceed(r.caps.monthly.capMicro, monthly, r.estimateMicro) ? 'monthly'
+    : wouldExceed(r.caps.daily.capMicro, daily, r.estimateMicro) ? 'daily'
+      : null;
+  if (period) {
+    const figures = { monthly: usagePeriod(r.caps.monthly.capMicro, monthly), daily: usagePeriod(r.caps.daily.capMicro, daily) };
+    const resetsAt = (period === 'monthly' ? monthResetsAt(r.now) : dayWindow(r.now).end).toISOString();
+    const message = period === 'monthly'
+      ? `The ${r.provider} cap for ${month} is reached (or this action would exceed it); nothing was sent. The manual path keeps working.`
+      : `The ${r.provider} daily cap for ${day} (UTC) is reached (or this action would exceed it); nothing was sent. It resets at ${resetsAt}. The manual path keeps working.`;
+    throw new AppError(409, 'cap_reached', message, {
+      provider: r.provider,
+      period,
+      ...figures[period],
+      month,
+      day,
+      resetsAt,
       estimatedCostUsd: microToUsd(r.estimateMicro),
+      ...figures,
     });
   }
   await tx.insert(aiUsage).values({
-    id: r.id, workspaceId: r.workspaceId, actorId: r.actorId, provider: r.provider, model: r.model, month: r.month,
-    previewId: r.previewId, promptSha256: r.promptSha256, state: 'reserved', reservedMicroUsd: r.estimateMicro,
+    id: r.id, workspaceId: r.workspaceId, actorId: r.actorId, provider: r.provider, model: r.model, month,
+    previewId: r.previewId, promptSha256: r.promptSha256, state: 'reserved', reservedMicroUsd: r.estimateMicro, createdAt: r.now,
   });
 }
 
