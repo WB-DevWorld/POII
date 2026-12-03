@@ -58,6 +58,8 @@ ALLOWED_IN_IMAGE=(
   '^etc/ssl/private/$'
   # "source.?pack" also reads "..._resource/package.json", a helper of @swc/helpers.
   '(^|/)node_modules/@swc/helpers/_/[a-z_]+_resource/package\.json$'
+  # "source.?pack" also reads "eventsource/package.json", a dependency of the MCP SDK (@modelcontextprotocol/sdk).
+  '(^|/)node_modules/eventsource/package\.json$'
 )
 ALLOWED_IN_DIR=(
   # Playwright stores each trace as data/<sha1>.zip. Its content is still read (archive depth 2).
