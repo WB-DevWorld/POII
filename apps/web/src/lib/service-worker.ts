@@ -1,9 +1,6 @@
-'use client';
-
-// Registers the service worker (public/sw.js; ADR-0015 §10) from the root layout, in production builds only. It
-// runs after the page has hydrated, so without JavaScript nothing happens, and a browser without service workers (or
-// one that refuses them, as some private windows do) simply goes on without one. Nothing here stores anything.
-import { useEffect } from 'react';
+// The service worker's address, where it registers, and what a page tells it (ADR-0015 §10). The component that
+// registers it and talks to it from every page is app/offline/ServiceWorkerRegistration.tsx; these helpers stay free
+// of React and styles, so the unit tests can load them.
 
 /** The worker's script, at the root so its scope can be the whole app. next.config.ts gives it its own headers. */
 export const SERVICE_WORKER_SCRIPT = '/sw.js';
@@ -25,16 +22,15 @@ export function registersWorker(pathname: string): boolean {
   return !/^\/s(?:\/|$)/.test(pathname);
 }
 
-export function ServiceWorkerRegistration({ gitSha }: { gitSha?: string }) {
-  useEffect(() => {
-    if (!('serviceWorker' in navigator)) return;
-    if (process.env.NODE_ENV !== 'production') {
-      // next dev: a worker left by a production build on the same address would keep serving its stored files here.
-      void navigator.serviceWorker.getRegistrations().then(all => all.forEach(registration => void registration.unregister()), () => undefined);
-      return;
-    }
-    if (!registersWorker(window.location.pathname)) return;
-    navigator.serviceWorker.register(serviceWorkerUrl(gitSha), { scope: '/', updateViaCache: 'none' }).catch(() => undefined);
-  }, [gitSha]);
-  return null;
+/** Notices after which the worker checks what it keeps at once: something was deleted, or a source changed. */
+const CHECK_NOTICES = new Set(['deleted', 'updated']);
+
+/**
+ * What a page tells the worker (sw.js, "poii-page"), or null when it tells nothing: nobody known is signed in, or a
+ * share link's page. `check`: compare what is kept with POII now, on the first page a browser loads and after a
+ * deletion or a change; between those the worker checks at most once a minute.
+ */
+export function pageMessage(person: string | undefined, pathname: string, notice: string | null, firstLoad: boolean) {
+  if (!person || !registersWorker(pathname)) return null;
+  return { type: 'poii-page', person, path: pathname, check: firstLoad || CHECK_NOTICES.has(notice ?? '') } as const;
 }

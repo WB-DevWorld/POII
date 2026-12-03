@@ -1,0 +1,206 @@
+// Unit tests of offline reading's rules (ADR-0015 §10, src/lib/offline-store.ts and the helpers around it): which
+// items a device may keep and which marks a copy shows (never-send left out, as the API's AI context leaves it out),
+// how a kept copy is checked again (deleted, never-send since, changed), the person key, the encoding the service
+// worker reads, and the sign-out header. The worker itself: test/service-worker.test.ts. In a browser: offline.spec.ts.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { EvidenceView, ReadingMark, ReadingView, RecordDetail, RecordSummary, SourceView } from '@poii/contracts';
+import { isOfflinePage } from '../src/lib/offline';
+import { personKey } from '../src/lib/offline-person';
+import { SIGNED_OUT_CLEAR_SITE_DATA, SIGNED_OUT_HEADER_RULE } from '../src/lib/offline-sign-out';
+import {
+  checkRecord, checkSource, copyPath, decodeKept, encodeMeta, itemFromKey, itemHref, itemOfPath, keptMarks, MAX_ITEMS, MAX_TEXT_CHARS, parseCheckRequest,
+  READING_CACHE, recordDerived, recordMeta, sourceMeta, whatWords, type CheckItem,
+} from '../src/lib/offline-store';
+import { pageMessage } from '../src/lib/service-worker';
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const SOURCE = id(1);
+const NEVER = id(2);
+const PERSON = 'a'.repeat(32);
+const NOW = new Date('2026-12-03T10:00:00Z');
+
+function summary(n: number, over: Partial<RecordSummary> = {}): RecordSummary {
+  return {
+    id: id(100 + n), kind: 'decision', title: `Decision ${n}`, reviewState: 'confirmed', lifecycleStatus: 'decided', statedRole: 'user', statementMode: 'explicit',
+    statedByDisplayName: 'Someone', recordedAt: NOW.toISOString(), effectiveAt: null, effectiveAtStatus: 'unknown', observedAt: null, observedAtStatus: 'unknown',
+    supersedesRecordId: null, supersededByRecordId: null, supersededByReviewState: null, aiAllowed: true, versionNo: 1, updatedAt: NOW.toISOString(), ...over,
+  } as RecordSummary;
+}
+
+function source(over: Partial<SourceView> = {}): SourceView {
+  return {
+    id: SOURCE, title: 'Hosting chat', kind: 'paste', mediaType: 'text/plain', origin: {}, originKey: null, aiAllowed: true, archivedAt: null,
+    createdAt: NOW.toISOString(), createdByActorId: id(9), recordCount: 3, candidateCount: 0,
+    currentRevision: { id: id(50), revisionNo: 1, contentSha256: 'x', byteLength: 10, lineCount: 1, note: null, createdAt: NOW.toISOString(), createdByActorId: id(9) },
+    ...over,
+  } as SourceView;
+}
+
+const markOf = (record: RecordSummary, at: number): ReadingMark =>
+  ({ evidenceId: id(200 + at), recordId: record.id, startChar: at, endChar: at + 4, anchorResult: 'exact', role: 'primary', record }) as ReadingMark;
+
+function reading(records: RecordSummary[], over: Partial<SourceView> = {}, text = 'We keep one region for now.'): ReadingView {
+  return {
+    source: source(over),
+    revision: { ...source().currentRevision, contentText: text, isCurrent: true },
+    layout: { kind: 'conversation', format: 'plain', blocks: [] },
+    marks: records.map((r, i) => markOf(r, i)),
+    elsewhere: [],
+  } as unknown as ReadingView;
+}
+
+function evidence(n: number, over: Partial<EvidenceView> = {}): EvidenceView {
+  return {
+    id: id(300 + n), sourceId: SOURCE, originalSourceId: SOURCE, sourceTitle: 'Hosting chat', revisionId: id(50), revisionNo: 1,
+    locator: { revisionId: id(50), startChar: 0, endChar: 4, startLine: 1, endLine: 1, excerpt: 'We k', excerptSha256: 'a'.repeat(64) },
+    role: 'primary', anchorResult: 'exact', available: true, sourceAiAllowed: true, ...over,
+  } as EvidenceView;
+}
+
+function detail(over: Partial<RecordDetail> = {}): RecordDetail {
+  return {
+    ...summary(1), body: 'We keep one region.', statedByActorId: null, timeConflicts: null, rejectedAt: null, rejectionReason: null, origin: null,
+    evidence: [evidence(1)], approvals: [], versions: [], supersededBy: [], supersedes: null, ...over,
+  } as RecordDetail;
+}
+
+const kept = (meta: ReturnType<typeof sourceMeta>): CheckItem => {
+  assert.equal(meta.keep, true);
+  if (!meta.keep) throw new Error('not kept');
+  return { item: meta.item, digest: meta.digest, records: meta.records, sources: meta.sources };
+};
+
+test('the items a device keeps: a source (its page or its reading view) and a record, by id only', () => {
+  assert.deepEqual(itemOfPath(`/sources/${SOURCE}`), { kind: 'source', id: SOURCE });
+  assert.deepEqual(itemOfPath(`/sources/${SOURCE}/read`), { kind: 'source', id: SOURCE });
+  assert.deepEqual(itemOfPath(`/records/${id(101)}`), { kind: 'record', id: id(101) });
+  for (const path of ['/sources', '/sources/new', `/sources/${SOURCE}/ai`, `/records/${id(101)}/read`, `/records/${id(101)}/supersede`, '/picture', `/s/${SOURCE}`,
+    `/sharing/${SOURCE}`, `/sources/ABCDEF00-0000-4000-8000-000000000001`, `/offline/source/${SOURCE}`, `/api/sources/${SOURCE}`]) {
+    assert.equal(itemOfPath(path), null, path);
+  }
+  assert.equal(copyPath({ kind: 'source', id: SOURCE }), `/offline/source/${SOURCE}`);
+  assert.equal(itemHref({ kind: 'source', id: SOURCE }), `/sources/${SOURCE}/read`);
+  assert.equal(itemHref({ kind: 'record', id: id(101) }), `/records/${id(101)}`);
+  assert.deepEqual(itemFromKey(`record:${id(101)}`), { kind: 'record', id: id(101) });
+  for (const key of ['', 'source', `picture:${SOURCE}`, 'source:x', `source:${SOURCE}:x`]) assert.equal(itemFromKey(key), null, key);
+  assert.equal(READING_CACHE, 'poii-reading-v1');
+});
+
+test('a never-send source is never kept, nor one too long; a copy shows only marks of records that may leave the server', () => {
+  const plain = summary(1);
+  const derived = summary(2, { aiAllowed: false, title: 'Quotes the secret source too' });
+  const rejected = summary(3, { reviewState: 'rejected' });
+  const view = reading([plain, derived, rejected]);
+  assert.deepEqual(keptMarks(view).map(m => m.recordId), [plain.id]);
+  const meta = sourceMeta(view, [plain, derived, rejected], PERSON, NOW);
+  assert.equal(meta.keep, true);
+  if (!meta.keep) return;
+  assert.deepEqual(meta.records, [plain.id], 'the derived and the rejected record are not in the copy');
+  assert.equal(meta.person, PERSON);
+  assert.equal(meta.what, 'conversation');
+  assert.equal(meta.savedAt, NOW.toISOString());
+  assert.equal(meta.digest.includes('Quotes the secret'), false, 'the digest names no record title');
+
+  assert.deepEqual(sourceMeta(reading([plain], { aiAllowed: false }), [plain], PERSON, NOW), { v: 1, keep: false, item: `source:${SOURCE}`, reason: 'never_send' });
+  assert.deepEqual(sourceMeta(reading([], {}, 'x'.repeat(MAX_TEXT_CHARS + 1)), [], PERSON, NOW), { v: 1, keep: false, item: `source:${SOURCE}`, reason: 'too_long' });
+});
+
+test('a record is never kept when it is derived: its own flag, or live evidence citing a never-send source', () => {
+  assert.equal(recordDerived(detail()), false);
+  assert.equal(recordDerived(detail({ aiAllowed: false })), true);
+  assert.equal(recordDerived(detail({ evidence: [evidence(1), evidence(2, { sourceId: NEVER, originalSourceId: NEVER, sourceAiAllowed: false })] })), true);
+  assert.deepEqual(recordMeta(detail({ aiAllowed: false }), PERSON, NOW), { v: 1, keep: false, item: `record:${id(101)}`, reason: 'never_send' });
+  // A deleted source's evidence (available: false) is not quoted in the copy, so the copy names no such source.
+  const meta = recordMeta(detail({ evidence: [evidence(1), evidence(2, { sourceId: null, originalSourceId: id(7), available: false, sourceAiAllowed: null })] }), PERSON, NOW);
+  assert.equal(meta.keep, true);
+  if (meta.keep) assert.deepEqual(meta.sources, [SOURCE]);
+});
+
+test('checking a kept source: deleted, never-send since, a shown record deleted or derived since, changed, the same', () => {
+  const a = summary(1);
+  const b = summary(2);
+  const item = kept(sourceMeta(reading([a, b]), [a, b], PERSON, NOW));
+  assert.equal(checkSource(item, source(), [a, b]), 'same');
+  assert.equal(checkSource(item, null, []), 'gone');
+  assert.equal(checkSource(item, source({ aiAllowed: false }), [a, b]), 'withheld');
+  assert.equal(checkSource(item, source({ recordCount: 2 }), [a]), 'withheld', 'a record shown in the copy was deleted');
+  assert.equal(checkSource(item, source(), [a, { ...b, aiAllowed: false }]), 'withheld', 'a record shown in the copy now cites never-send material');
+  assert.equal(checkSource(item, source(), [a, { ...b, versionNo: 2 }]), 'changed');
+  assert.equal(checkSource(item, source({ title: 'Renamed' }), [a, b]), 'changed');
+  assert.equal(checkSource(item, source({ currentRevision: { ...source().currentRevision, id: id(51) } }), [a, b]), 'changed');
+  assert.equal(checkSource(item, source({ recordCount: 4 }), [a, b, summary(3)]), 'changed', 'a new mark');
+  assert.equal(checkSource(item, source(), [a, b, summary(4, { aiAllowed: false })]), 'same', 'a new derived record is not in any copy');
+});
+
+test('checking a kept record: deleted, derived since, a quoted source deleted since, changed, the same', () => {
+  const record = detail({ approvals: [] });
+  const meta = recordMeta(record, PERSON, NOW);
+  assert.equal(meta.keep, true);
+  if (!meta.keep) return;
+  const item: CheckItem = { item: meta.item, digest: meta.digest, records: meta.records, sources: meta.sources };
+  assert.equal(checkRecord(item, record), 'same');
+  assert.equal(checkRecord(item, null), 'gone');
+  assert.equal(checkRecord(item, { ...record, aiAllowed: false }), 'withheld');
+  assert.equal(checkRecord(item, { ...record, evidence: [evidence(1, { sourceAiAllowed: false })] }), 'withheld');
+  assert.equal(checkRecord(item, { ...record, evidence: [evidence(1, { sourceId: null, available: false, sourceAiAllowed: null })] }), 'withheld', 'its quoted source was deleted');
+  assert.equal(checkRecord(item, { ...record, versionNo: 2 }), 'changed');
+  assert.equal(checkRecord(item, { ...record, supersededBy: [{ id: id(150), title: 'Newer', reviewState: 'candidate' }] }), 'changed');
+});
+
+test('a check request is the person and at most twice MAX_ITEMS well-formed items; anything else is refused', () => {
+  const item = { item: `source:${SOURCE}`, digest: 'd', records: [id(101)], sources: [] };
+  assert.deepEqual(parseCheckRequest({ person: PERSON, items: [item] }), { person: PERSON, items: [item] });
+  for (const body of [
+    null, 'x', {}, { person: 'nobody', items: [] }, { person: PERSON, items: 'x' }, { person: PERSON, items: Array(MAX_ITEMS * 2 + 1).fill(item) },
+    { person: PERSON, items: [{ ...item, item: 'picture:x' }] }, { person: PERSON, items: [{ ...item, records: ['not-an-id'] }] },
+    { person: PERSON, items: [{ ...item, digest: 1 }] }, { person: PERSON, items: [{ ...item, sources: undefined }] },
+  ]) {
+    assert.equal(parseCheckRequest(body), null, JSON.stringify(body)?.slice(0, 80));
+  }
+});
+
+test('metadata is plain ASCII both ways, whatever the title holds; only a kept copy of this format decodes', () => {
+  const meta = { v: 1, keep: true, item: `source:${SOURCE}`, person: PERSON, title: 'Café “quotes” <b>&amp;</b> 🚀', what: 'document', savedAt: NOW.toISOString(), digest: 'd', records: [], sources: [], storedAt: 1, bytes: 2, sheets: [] };
+  const text = encodeMeta(meta);
+  assert.match(text, /^[A-Za-z0-9_-]+$/);
+  assert.deepEqual(decodeKept(text), meta);
+  for (const other of [{ ...meta, v: 2 }, { ...meta, keep: false }, { ...meta, item: 'picture:x' }, { ...meta, storedAt: 'x' }]) assert.equal(decodeKept(encodeMeta(other)), null);
+  for (const bad of [null, undefined, '', 'not base64!', 'e30']) assert.equal(decodeKept(bad), null, String(bad));
+  assert.equal(whatWords('conversation'), 'Conversation');
+  assert.equal(whatWords('decision'), 'Decision');
+});
+
+test('the person key is 32 hex characters, the same for the same person and different for anyone else', () => {
+  const key = personKey(id(1), id(2));
+  assert.match(key, /^[0-9a-f]{32}$/);
+  assert.equal(personKey(id(1), id(2)), key);
+  assert.notEqual(personKey(id(1), id(3)), key, 'another person');
+  assert.notEqual(personKey(id(4), id(2)), key, 'another workspace');
+  assert.equal(key.includes(id(2).replace(/-/g, '').slice(0, 8)), false);
+});
+
+test('a page tells the worker who is signed in and where they are; a share link or an unknown person tells it nothing', () => {
+  assert.deepEqual(pageMessage(PERSON, `/sources/${SOURCE}/read`, null, true), { type: 'poii-page', person: PERSON, path: `/sources/${SOURCE}/read`, check: true });
+  assert.equal(pageMessage(PERSON, '/start', null, false)?.check, false);
+  assert.equal(pageMessage(PERSON, '/sources', 'deleted', false)?.check, true, 'after a deletion, a check at once');
+  assert.equal(pageMessage(PERSON, `/sources/${SOURCE}`, 'updated', false)?.check, true, 'after a change (never-send, say)');
+  assert.equal(pageMessage(PERSON, '/records', 'confirmed', false)?.check, false);
+  assert.equal(pageMessage(undefined, '/start', null, true), null);
+  assert.equal(pageMessage(PERSON, '/s/poii_shr_x', null, true), null);
+});
+
+test('the offline page and the copies under /offline/ get the frame that names no one', () => {
+  for (const path of ['/offline', '/offline?x=1', `/offline/source/${SOURCE}`, `/offline/record/${id(101)}`]) assert.equal(isOfflinePage(path), true, path);
+  for (const path of [null, '', '/', '/offlines', '/start?next=/offline', `/sources/${SOURCE}`]) assert.equal(isOfflinePage(path), false, String(path));
+});
+
+test('a sign-out from POII itself clears what the browser keeps; a link from elsewhere does not', () => {
+  assert.equal(SIGNED_OUT_CLEAR_SITE_DATA, '"storage"', 'not "cookies" (other apps on sibling hosts) and not "cache" (it can hang Chrome)');
+  assert.equal(SIGNED_OUT_HEADER_RULE.source, '/signin');
+  assert.deepEqual(SIGNED_OUT_HEADER_RULE.has, [
+    { type: 'query', key: 'signedOut' },
+    { type: 'header', key: 'sec-fetch-site', value: 'same-origin' },
+  ]);
+  assert.deepEqual(SIGNED_OUT_HEADER_RULE.headers, [{ key: 'Clear-Site-Data', value: '"storage"' }]);
+});

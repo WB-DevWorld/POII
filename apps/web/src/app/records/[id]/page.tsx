@@ -9,6 +9,7 @@ import {
   setStatusAction,
   updateRecordAction,
 } from '@/app/actions';
+import { OfflineMark } from '@/app/offline/OfflineMark';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AiBadge, AnchorBadge, CodeTag, KindBadge, ReviewBadge, StatusBadge, TimeValue } from '@/components/Badges';
 import { PageNotice } from '@/components/PageNotice';
@@ -32,6 +33,7 @@ import {
   timeStatusTerms,
 } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
+import { recordNotKept } from '@/lib/offline-store';
 import { spanHref } from '@/lib/offsets';
 import s from './record.module.css';
 
@@ -129,6 +131,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
         <AiBadge allowed={record.aiAllowed} />
         <span className="hint">version {record.versionNo}</span>
       </p>
+      <OfflineMark item={`record:${record.id}`} notKept={recordNotKept(record)} />
       <PageNotice notice={sp.notice} />
       {record.reviewState === 'rejected' ? (
         <p className="notice danger" role="status">

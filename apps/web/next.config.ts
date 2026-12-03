@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+import { SIGNED_OUT_HEADER_RULE } from './src/lib/offline-sign-out';
 import { SERVICE_WORKER_HEADERS, SERVICE_WORKER_SOURCE, SHARED_HEADERS, STATIC_FILE_POLICY, STATIC_FILE_SOURCES } from './src/lib/security-headers';
 
 const noStore = { key: 'Cache-Control', value: 'private, no-store, max-age=0' };
@@ -36,6 +37,8 @@ const config: NextConfig = {
       { source: SERVICE_WORKER_SOURCE, headers: SERVICE_WORKER_HEADERS },
       { source: PRIVATE_PATHS, headers: [noStore] },
       { source: '/', headers: [noStore] },
+      // Nothing remains after sign-out (ADR-0015 §10): see src/lib/offline-sign-out.ts.
+      SIGNED_OUT_HEADER_RULE,
     ];
   },
 };

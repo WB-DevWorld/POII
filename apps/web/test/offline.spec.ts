@@ -1,15 +1,21 @@
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
+import { READING_CACHE, STATE_KEY } from '../src/lib/offline-store';
 import { expect, test } from './security-guard';
 import { screenSeed } from './screens';
 
-// The service worker and the offline page (ADR-0015 §10), against the real built web app and API in Chromium. The
-// worker registers in a production build; after one visit, every page shows the stored offline page, styled, while
-// the browser is offline, and loads normally once it is back. What it stores is the offline page, Next's build files,
-// the icons and the manifest: no other page, no RSC payload, no API answer, nothing that names the person, and
-// nothing under a share link (/s/, /sharing). Each caching rule on its own: test/service-worker.test.ts. Without JavaScript the offline page is a page like any other
-// (SCREEN_PAGES: no-script.spec.ts, a11y.spec.ts, screens.spec.ts, caching.spec.ts).
+// The service worker, the offline page and offline reading (ADR-0015 §10), against the real built web app and API in
+// Chromium. The worker registers in a production build; after one visit, every page shows the stored offline page,
+// styled, while the browser is offline, and loads normally once it is back. Its shell holds the offline page, Next's
+// build files, the icons and the manifest: no other page, no RSC payload, no API answer, nothing that names the
+// person, and nothing under a share link (/s/, /sharing). Offline reading adds a second store: a script-free copy of
+// each source or record the person read (made by the server at /offline/source|record/<id>), never of a never-send
+// one, gone at sign-out and when the item is deleted, listed on /offline. Each rule on its own:
+// test/service-worker.test.ts and test/offline-store.test.ts. Without JavaScript the offline page and the copies are
+// pages like any other (SCREEN_PAGES: no-script.spec.ts, a11y.spec.ts, screens.spec.ts, caching.spec.ts).
 const api = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
 const OFFLINE_HEADING = 'POII cannot be reached right now.';
+/** How long the worker may take to fetch and keep a copy after a page is shown. */
+const KEEPING = { timeout: 20_000 };
 
 /** Waits until the service worker controls the page; its script URL and scope. */
 async function controlled(page: Page): Promise<{ script: string; scope: string }> {
@@ -20,6 +26,50 @@ async function controlled(page: Page): Promise<{ script: string; scope: string }
     }
     return { script: registration.active?.scriptURL ?? '', scope: registration.scope };
   });
+}
+
+/** The paths in the reading store (copies, their stylesheets, the store's state); empty when there is none. */
+async function readingPaths(page: Page): Promise<string[]> {
+  return page.evaluate(async name => {
+    if (!(await caches.has(name))) return [];
+    return (await (await caches.open(name)).keys()).map(request => new URL(request.url).pathname);
+  }, READING_CACHE);
+}
+
+/** What POII keeps in the browser beyond the shell: reading stores and IndexedDB databases, by name. */
+async function deviceStores(page: Page): Promise<{ reading: string[]; databases: string[] }> {
+  return page.evaluate(async () => ({
+    reading: (await caches.keys()).filter(name => name.startsWith('poii-reading')),
+    databases: (await indexedDB.databases()).map(db => db.name ?? '').filter(name => name.startsWith('poii')),
+  }));
+}
+
+/** Reads an item's page and waits until the worker says it keeps the copy (the page's small mark). */
+async function readAndKeep(page: Page, path: string) {
+  await page.goto(path);
+  await expect(page.getByTestId('offline-mark'), path).toHaveAttribute('data-state', 'kept', KEEPING);
+}
+
+async function post(request: APIRequestContext, path: string, data: unknown): Promise<{ id: string }> {
+  const response = await request.post(`${api}${path}`, { data });
+  expect(response.ok(), `${path}: ${response.status()}`).toBe(true);
+  return (await response.json()) as { id: string };
+}
+
+/** A source of its own for one test, with a decision quoting one line of it. */
+async function sourceWithDecision(request: APIRequestContext, title: string, line: string, { aiAllowed = true } = {}) {
+  const content = `${title}\n\nOwner: ${line}\n`;
+  const source = await post(request, '/v1/sources', { title, kind: 'paste', content, aiAllowed });
+  const startChar = content.indexOf(line);
+  const record = await post(request, '/v1/records', {
+    kind: 'decision',
+    title: `Decided: ${title}`,
+    lifecycleStatus: 'decided',
+    statedRole: 'owner',
+    statementMode: 'quoted',
+    evidence: [{ sourceId: source.id, startChar, endChar: startChar + line.length }],
+  });
+  return { sourceId: source.id, recordId: record.id };
 }
 
 /** Every URL in the browser's Cache Storage for POII, by cache name. */
@@ -85,9 +135,11 @@ test('the worker registers; offline, every page shows the stored offline page, s
   expect(new URL(worker.script).pathname).toBe('/sw.js');
   expect(worker.scope).toBe(new URL('/', baseURL).href);
 
-  // Browse online, with the worker in control: pages, an RSC request and API calls, none of which it may keep.
+  // Browse online, with the worker in control: pages, an RSC request and API calls, none of which it may keep, apart
+  // from the copy of the source read (offline reading).
   await page.goto(`/sources/${seed.sourceId}/read`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(seed.sourceTitle);
+  await expect(page.getByTestId('offline-mark')).toHaveAttribute('data-state', 'kept', KEEPING);
   await page.goto('/records');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Records');
   const sideRequests = await page.evaluate(async id => {
@@ -97,9 +149,10 @@ test('the worker registers; offline, every page shows the stored offline page, s
   }, seed.sourceId);
   expect(sideRequests[0]).toBe(200);
 
-  // Offline: any page, one seen before or not, shows the offline page under its own address.
+  // Offline: any page that is not a kept item, one seen before or not, shows the offline page under its own address.
+  // (The source read above is kept for reading offline: the next test.)
   await context.setOffline(true);
-  for (const path of ['/records', '/picture', `/sources/${seed.sourceId}`]) {
+  for (const path of ['/picture', `/sources/${seed.sourceId}/ai`, '/records']) {
     const response = await page.goto(path);
     expect(response?.status(), path).toBe(200);
     expect(page.url(), `${path}: the address stays the page asked for`).toBe(new URL(path, baseURL).href);
@@ -115,17 +168,22 @@ test('the worker registers; offline, every page shows the stored offline page, s
   // Back online: "Try again" asks for the same page, which loads.
   await context.setOffline(false);
   await page.getByTestId('try-again').click();
-  await expect(page).toHaveURL(new URL(`/sources/${seed.sourceId}`, baseURL).href);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(seed.sourceTitle);
-  await page.goto('/records');
+  await expect(page).toHaveURL(new URL('/records', baseURL).href);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Records');
   await expect(page.getByRole('navigation', { name: 'Primary' })).toBeVisible();
 
-  // Nothing personal is stored: only the offline page, Next's build files, the icons and the manifest.
+  // The shell holds nothing personal: only the offline page, Next's build files, the icons and the manifest. The
+  // reading store beside it holds the copy of the source read, its stylesheet and the store's state, nothing else.
   const stored = await storedUrls(page);
-  expect(Object.keys(stored)).toHaveLength(1);
-  expect(Object.keys(stored)[0]).toMatch(/^poii-shell-v\d+-(local|[0-9a-f]{12})$/);
-  const urls = Object.values(stored).flat().map(href => new URL(href));
+  expect(Object.keys(stored)).toHaveLength(2);
+  const shellName = Object.keys(stored).find(name => name !== READING_CACHE) ?? '';
+  expect(shellName).toMatch(/^poii-shell-v\d+-(local|[0-9a-f]{12})$/);
+  for (const href of stored[READING_CACHE] ?? []) {
+    const url = new URL(href);
+    const allowed = url.pathname === STATE_KEY || url.pathname === `/offline/source/${seed.sourceId}` || /^\/_next\/static\/.+\.css$/.test(url.pathname);
+    expect(allowed, `${url.pathname}: only the copy of what was read, its stylesheet and the state`).toBe(true);
+  }
+  const urls = (stored[shellName] ?? []).map(href => new URL(href));
   for (const url of urls) {
     const what = url.href;
     expect(url.origin, what).toBe(new URL(baseURL!).origin);
@@ -200,4 +258,297 @@ test("a guest opening a share link gets no service worker and nothing in the bro
   } finally {
     await guest.context().close();
   }
+});
+
+// ----- offline reading (ADR-0015 §10, step 5) ------------------------------------------------------------------------
+
+test('a source and a record read online open offline from the device: script-free copies, styled, that say what they are; /offline lists them', async ({ page, context, baseURL }) => {
+  test.setTimeout(120_000);
+  const seed = await screenSeed();
+  const problems: string[] = [];
+  page.on('pageerror', error => problems.push(error.message));
+  await page.goto('/start');
+  await controlled(page);
+
+  await readAndKeep(page, `/sources/${seed.sourceId}/read`);
+  await expect(page.getByTestId('offline-mark')).toContainText('Kept on this device for reading offline');
+  await readAndKeep(page, `/records/${seed.decisionId}`);
+
+  // What the device keeps: the server's copy with every script taken out, under a policy that runs none.
+  const copies = await page.evaluate(async name => {
+    const cache = await caches.open(name);
+    const out: Array<{ path: string; policy: string; text: string }> = [];
+    for (const request of await cache.keys()) {
+      const path = new URL(request.url).pathname;
+      if (!/^\/offline\/(source|record)\//.test(path)) continue;
+      const response = (await cache.match(request))!;
+      out.push({ path, policy: response.headers.get('content-security-policy') ?? '', text: await response.text() });
+    }
+    return out;
+  }, READING_CACHE);
+  expect(copies.map(copy => copy.path).sort()).toEqual([`/offline/record/${seed.decisionId}`, `/offline/source/${seed.sourceId}`].sort());
+  for (const copy of copies) {
+    expect(copy.text, copy.path).not.toMatch(/<script\b/i);
+    expect(copy.policy, copy.path).toMatch(/^default-src 'none'; style-src 'self' 'nonce-[^']+'; /);
+    expect(copy.policy, copy.path).not.toContain('script-src');
+  }
+
+  await context.setOffline(true);
+  // Both addresses of the source open its copy, under their own address.
+  for (const path of [`/sources/${seed.sourceId}/read`, `/sources/${seed.sourceId}`]) {
+    const response = await page.goto(path);
+    expect(response?.status(), path).toBe(200);
+    expect(page.url(), path).toBe(new URL(path, baseURL).href);
+    await expect(page.getByTestId('offline-copy'), path).toHaveAttribute('data-item', `source:${seed.sourceId}`);
+    await expect(page.getByRole('heading', { level: 1 }), path).toHaveText(seed.sourceTitle);
+    await expect(page.getByTestId('offline-copy-notice'), path).toContainText('Copy kept on this device');
+    await expect(page.getByTestId('offline-text'), path).toContainText('We keep the weekly delivery on Tuesdays.');
+    await expect(page.getByTestId('offline-copy-mark').first(), path).toContainText('Weekly delivery on Tuesdays');
+    await expect(page.getByRole('navigation', { name: 'Primary' }), path).toHaveCount(0);
+    expect(await page.evaluate(() => document.scripts.length), `${path}: no script`).toBe(0);
+    // Styled: the stylesheet kept with the copy applies (the notice's border comes from globals.css).
+    expect(await page.getByTestId('offline-copy-notice').evaluate(el => getComputedStyle(el).borderLeftStyle), path).toBe('solid');
+  }
+  await page.goto(`/records/${seed.decisionId}`);
+  await expect(page.getByTestId('offline-copy')).toHaveAttribute('data-item', `record:${seed.decisionId}`);
+  await expect(page.getByTestId('record-title')).toContainText('Weekly delivery on Tuesdays');
+  await expect(page.getByTestId('offline-evidence')).toContainText('We keep the weekly delivery on Tuesdays.');
+
+  // A page never read is not there: the offline page.
+  await page.goto(`/records/${seed.candidateId}`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(OFFLINE_HEADING);
+
+  // The offline page lists what is kept, newest first, and opens it.
+  await page.goto('/offline');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(OFFLINE_HEADING);
+  const items = page.getByTestId('offline-list-item');
+  await expect(items).toHaveCount(2);
+  await expect(items.first()).toHaveAttribute('data-item', `record:${seed.decisionId}`);
+  await expect(items.nth(1)).toHaveAttribute('data-item', `source:${seed.sourceId}`);
+  await items.nth(1).getByRole('link').click();
+  await expect(page).toHaveURL(new URL(`/sources/${seed.sourceId}/read`, baseURL).href);
+  await expect(page.getByTestId('offline-copy')).toHaveAttribute('data-item', `source:${seed.sourceId}`);
+  expect(problems, 'offline, the copies and the offline page run without errors').toEqual([]);
+
+  // Online again, the page itself.
+  await context.setOffline(false);
+  await page.goto(`/sources/${seed.sourceId}/read`);
+  await expect(page.getByRole('navigation', { name: 'Primary' })).toBeVisible();
+  await expect(page.getByTestId('offline-copy')).toHaveCount(0);
+});
+
+test('never-send material is never kept: its pages say so, offline it is not there, and a source turned never-send leaves the device', async ({ page, context, request }) => {
+  test.setTimeout(120_000);
+  const seed = await screenSeed();
+  const word = `neversend${Date.now().toString(36)}`;
+  const secret = await sourceWithDecision(request, `Board minutes ${word}`, `The acquisition talks continue (${word}).`, { aiAllowed: false });
+  const later = await sourceWithDecision(request, `Supplier call ${word}`, `We change the supplier in March (${word}).`);
+
+  // The server says "not kept" for both, and shows nothing of either: the worker has nothing to keep.
+  for (const path of [`/offline/source/${secret.sourceId}`, `/offline/record/${secret.recordId}`]) {
+    const response = await request.get(path);
+    expect(response.status(), path).toBe(200);
+    const html = await response.text();
+    expect(html, path).toContain('data-reason="never_send"');
+    expect(html.includes(word), `${path}: nothing of the item`).toBe(false);
+  }
+
+  await page.goto('/start');
+  await controlled(page);
+  await page.goto(`/sources/${secret.sourceId}/read`);
+  await expect(page.getByTestId('offline-mark')).toHaveAttribute('data-state', 'never-send');
+  await expect(page.getByTestId('offline-mark')).toHaveText('Not kept for reading offline: never sent to AI.');
+  // A record quoting it inherits never-send.
+  await page.goto(`/records/${secret.recordId}`);
+  await expect(page.getByTestId('offline-mark')).toHaveAttribute('data-state', 'never-send');
+  // Read last: once its copy is there, the worker has dealt with the pages before it (it works one at a time).
+  await readAndKeep(page, `/sources/${later.sourceId}/read`);
+  await readAndKeep(page, `/sources/${seed.sourceId}/read`);
+  const paths = await readingPaths(page);
+  expect(paths).toContain(`/offline/source/${later.sourceId}`);
+  expect(paths.filter(path => path.includes(secret.sourceId) || path.includes(secret.recordId))).toEqual([]);
+  const stored = await page.evaluate(async () => {
+    const texts: string[] = [];
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) if (!new URL(request.url).pathname.startsWith('/_next/static/')) texts.push(await (await cache.match(request))!.text());
+    }
+    return texts;
+  });
+  expect(stored.some(text => text.includes(`Board minutes ${word}`)), 'nothing stored names the never-send source').toBe(false);
+
+  // Turned never-send elsewhere (here: through the API): its copy goes when POII next loads, and no new one is made.
+  const patched = await request.patch(`${api}/v1/sources/${later.sourceId}`, { data: { aiAllowed: false } });
+  expect(patched.ok()).toBe(true);
+  await page.goto('/start');
+  await expect.poll(() => readingPaths(page), KEEPING).not.toContain(`/offline/source/${later.sourceId}`);
+  expect(await readingPaths(page)).toContain(`/offline/source/${seed.sourceId}`);
+
+  await context.setOffline(true);
+  for (const path of [`/sources/${secret.sourceId}/read`, `/records/${secret.recordId}`, `/sources/${later.sourceId}/read`]) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 }), path).toHaveText(OFFLINE_HEADING);
+    await expect(page.getByTestId('offline-copy'), path).toHaveCount(0);
+    expect((await page.content()).includes(word), `${path}: nothing of it`).toBe(false);
+  }
+  await context.setOffline(false);
+});
+
+test('after signing out nothing stays on the device: no copy, no reading store, no database; offline, nothing read before opens', async ({ page, context, baseURL }) => {
+  test.setTimeout(120_000);
+  const seed = await screenSeed();
+  // Under local-owner nobody signs in. A session cookie (which local-owner ignores) makes the menu offer "Sign out",
+  // and its action is the real one: it drops the cookie and ends on /signin?signedOut=1, as a sign-out under
+  // local-signin does (signin.spec.ts).
+  await context.addCookies([{ name: 'poii_session', value: 'offline-spec', url: baseURL! }]);
+  await page.goto('/start');
+  await controlled(page);
+  await readAndKeep(page, `/sources/${seed.sourceId}/read`);
+  await readAndKeep(page, `/records/${seed.decisionId}`);
+  // A database of POII's, as typed drafts will keep one (a later step): it goes too.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('poii-drafts-check', 1);
+        open.onupgradeneeded = () => open.result.createObjectStore('drafts');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const write = db.transaction('drafts', 'readwrite');
+          write.objectStore('drafts').put('A draft typed before signing out', 'one');
+          write.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          write.onerror = () => reject(write.error);
+        };
+      }),
+  );
+  expect(await deviceStores(page)).toEqual({ reading: [READING_CACHE], databases: ['poii-drafts-check'] });
+
+  await page.getByTestId('sign-out').click();
+  await expect(page).toHaveURL(/\/signin\?signedOut=1$/);
+  await expect(page.getByTestId('notice')).toHaveText('Signed out.');
+  await expect.poll(() => deviceStores(page), KEEPING).toEqual({ reading: [], databases: [] });
+
+  await context.setOffline(true);
+  for (const path of [`/sources/${seed.sourceId}/read`, `/records/${seed.decisionId}`]) {
+    // Clear-Site-Data may have removed the worker as well: then the browser shows its own error page, empty too.
+    const shown = await page.goto(path).then(
+      () => true,
+      () => false,
+    );
+    if (!shown) continue;
+    await expect(page.getByRole('heading', { level: 1 }), path).toHaveText(OFFLINE_HEADING);
+    await expect(page.getByTestId('offline-copy'), path).toHaveCount(0);
+    expect((await page.content()).includes(seed.sourceTitle), `${path}: nothing of what was read`).toBe(false);
+  }
+  await context.setOffline(false);
+});
+
+test('the sign-in page after a sign-out tells the browser to clear what POII stored, only when POII itself led there', async ({ request }) => {
+  const cases = [
+    { path: '/signin?signedOut=1', site: 'same-origin', clears: true },
+    { path: '/signin?signedOut=all', site: 'same-origin', clears: true },
+    { path: '/signin?signedOut=accesslobby', site: 'same-origin', clears: true },
+    // A link from another site, or an address typed in: the page still clears the reading store, the header does not.
+    { path: '/signin?signedOut=1', site: 'cross-site', clears: false },
+    { path: '/signin?signedOut=1', site: 'none', clears: false },
+    { path: '/signin', site: 'same-origin', clears: false },
+    { path: '/start?signedOut=1', site: 'same-origin', clears: false },
+  ];
+  for (const { path, site, clears } of cases) {
+    const response = await request.get(path, { headers: { 'sec-fetch-site': site }, maxRedirects: 0 });
+    expect(response.status(), `${path} (${site})`).toBe(200);
+    expect(response.headers()['clear-site-data'], `${path} (${site})`).toBe(clears ? '"storage"' : undefined);
+  }
+});
+
+test('a deleted item leaves the device: at once when deleted here, and when POII next loads when deleted elsewhere', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const word = `deletecheck${Date.now().toString(36)}`;
+  const here = await sourceWithDecision(request, `Deleted here ${word}`, `This source is deleted on this device (${word}).`);
+  const elsewhere = await sourceWithDecision(request, `Deleted elsewhere ${word}`, `This source is deleted on another device (${word}).`);
+  await page.goto('/start');
+  await controlled(page);
+  for (const id of [here.sourceId, elsewhere.sourceId]) await readAndKeep(page, `/sources/${id}/read`);
+  await page.goto('/offline');
+  await expect(page.getByTestId('offline-list-item')).toHaveCount(2);
+
+  // Deleted on this device: the page the deletion leads to has the worker check at once.
+  await page.goto(`/sources/${here.sourceId}`);
+  await page.getByLabel('I understand that derived evidence becomes unavailable').check();
+  await page.getByRole('button', { name: 'Delete source' }).click();
+  await expect(page).toHaveURL(/\/sources\?notice=deleted$/);
+  await expect.poll(() => readingPaths(page), KEEPING).not.toContain(`/offline/source/${here.sourceId}`);
+  expect(await readingPaths(page)).toContain(`/offline/source/${elsewhere.sourceId}`);
+
+  // Deleted elsewhere (another device; here through the API): gone once POII loads on this device again.
+  const deleted = await request.delete(`${api}/v1/sources/${elsewhere.sourceId}`, { data: {} });
+  expect(deleted.ok()).toBe(true);
+  await page.goto('/start');
+  await expect.poll(() => readingPaths(page), KEEPING).not.toContain(`/offline/source/${elsewhere.sourceId}`);
+
+  await page.goto('/offline');
+  await expect(page.getByTestId('offline-list-empty')).toBeVisible();
+  await expect(page.getByTestId('offline-list-item')).toHaveCount(0);
+});
+
+test('the check answers only for the person signed in, and is never stored', async ({ page, request }) => {
+  const seed = await screenSeed();
+  await page.goto('/start');
+  await controlled(page);
+  await readAndKeep(page, `/sources/${seed.sourceId}/read`);
+  // The store's state names whose copies it holds (a hash of the workspace and the person: lib/offline-person.ts).
+  const person = await page.evaluate(
+    async ([name, key]) => ((await (await caches.match(key!, { cacheName: name! }))!.json()) as { person: string }).person,
+    [READING_CACHE, STATE_KEY],
+  );
+  expect(person).toMatch(/^[0-9a-f]{32}$/);
+  const missing = crypto.randomUUID();
+  const items = [
+    { item: `source:${seed.sourceId}`, digest: 'an older copy', records: [], sources: [] },
+    { item: `record:${missing}`, digest: 'a copy', records: [], sources: [] },
+  ];
+  const answer = await request.post('/offline/check', { data: { person, items } });
+  expect(answer.status()).toBe(200);
+  expect(answer.headers()['cache-control']).toBe('private, no-store, max-age=0');
+  expect(await answer.json()).toEqual({
+    results: [
+      { item: `source:${seed.sourceId}`, status: 'changed' },
+      { item: `record:${missing}`, status: 'gone' },
+    ],
+  });
+  // Someone else's store: the worker drops it.
+  const other = await request.post('/offline/check', { data: { person: 'c'.repeat(32), items } });
+  expect(other.status()).toBe(409);
+  expect(await other.json()).toEqual({ error: 'other_person' });
+  expect((await request.post('/offline/check', { data: { person, items: 'all' } })).status()).toBe(400);
+  // From another site: refused before it is read.
+  expect((await request.post('/offline/check', { data: { person, items }, headers: { 'sec-fetch-site': 'cross-site' } })).status()).toBe(403);
+});
+
+test('someone else signed in on this device: the worker drops what the last person kept', async ({ page }) => {
+  const seed = await screenSeed();
+  await page.goto('/start');
+  await controlled(page);
+  await readAndKeep(page, `/sources/${seed.sourceId}/read`);
+  // What every page tells the worker (lib/service-worker.ts pageMessage), with another person's key.
+  await page.evaluate(() => navigator.serviceWorker.controller!.postMessage({ type: 'poii-page', person: 'c'.repeat(32), path: '/start', check: false }));
+  await expect.poll(() => readingPaths(page), KEEPING).toEqual([]);
+});
+
+test('offline, a page says so and sends no form: changes need a connection', async ({ page, context }) => {
+  await page.goto('/start');
+  await controlled(page);
+  await page.goto('/sources/new');
+  await expect(page.getByTestId('offline-banner')).toHaveCount(0);
+  await context.setOffline(true);
+  await expect(page.getByTestId('offline-banner')).toContainText('This device is offline. Changes need a connection to POII.');
+  await page.getByLabel('Title').fill('Typed while offline');
+  await page.getByRole('button', { name: 'Save source' }).click();
+  await expect(page.getByTestId('offline-banner')).toContainText('Not sent: changes need a connection to POII.');
+  await expect(page).toHaveURL(/\/sources\/new$/);
+  await context.setOffline(false);
+  await expect(page.getByTestId('offline-banner')).toHaveCount(0);
 });
