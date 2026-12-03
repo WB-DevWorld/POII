@@ -1,0 +1,53 @@
+import { expect, test } from './security-guard';
+
+// The installable app (ADR-0015 §10), against the real built web app: every page links the manifest, the icons and
+// the Apple touch icon with the iOS home-screen tags; the manifest and every file it lists answer 200 with the right
+// content type, without a session; and Chromium reads the manifest without errors and finds its icons. What the files
+// are (sizes, the maskable safe zone, opacity): test/install.test.ts.
+type ImageResource = { src: string; sizes: string; type: string; purpose?: string };
+type Manifest = { icons: ImageResource[]; screenshots: ImageResource[] };
+
+test('every page links the manifest, the icons and the Apple touch icon, and each one loads with its content type', async ({ page, request }) => {
+  await page.goto('/');
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/manifest.webmanifest');
+  const links = (rel: string) => page.locator(`link[rel="${rel}"]`).evaluateAll(tags =>
+    tags.map(tag => ({ href: tag.getAttribute('href'), sizes: tag.getAttribute('sizes'), type: tag.getAttribute('type') })));
+  expect(await links('icon')).toEqual([
+    { href: '/icon.svg', sizes: null, type: 'image/svg+xml' },
+    { href: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+    { href: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+  ]);
+  expect(await links('apple-touch-icon')).toEqual([{ href: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }]);
+  // iOS "Add to Home Screen": the name under the icon and the status bar; the manifest opens it in its own window.
+  await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute('content', 'POII');
+  await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveAttribute('content', 'default');
+  await expect(page.locator('meta[name="mobile-web-app-capable"]')).toHaveAttribute('content', 'yes');
+  // The browser colours stay as they were: light and dark (layout.tsx, viewport).
+  await expect(page.locator('meta[name="theme-color"]')).toHaveCount(2);
+  await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', /viewport-fit=cover/);
+
+  // The request context carries no cookie: these load without a session (the proxy's matcher leaves them out).
+  const response = await request.get('/manifest.webmanifest', { maxRedirects: 0 });
+  expect(response.status()).toBe(200);
+  expect(response.headers()['content-type']).toMatch(/^application\/manifest\+json\b/);
+  const manifest = (await response.json()) as Manifest;
+  const files = [...manifest.icons, ...manifest.screenshots, { src: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }];
+  expect(files.length).toBeGreaterThanOrEqual(7);
+  for (const file of files) {
+    const answer = await request.get(file.src, { maxRedirects: 0 });
+    expect(answer.status(), file.src).toBe(200);
+    expect(answer.headers()['content-type'], file.src).toBe(file.type);
+    expect(answer.headers()['x-content-type-options'], file.src).toBe('nosniff');
+    expect((await answer.body()).length, file.src).toBeGreaterThan(100);
+  }
+});
+
+test('Chromium reads the manifest without errors and finds no installability problem with it or its icons', async ({ page }) => {
+  await page.goto('/');
+  const cdp = await page.context().newCDPSession(page);
+  const manifest = await cdp.send('Page.getAppManifest', {});
+  expect(manifest.url).toMatch(/\/manifest\.webmanifest$/);
+  expect(manifest.errors).toEqual([]);
+  const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors');
+  expect(installabilityErrors.map(error => error.errorId)).toEqual([]);
+});
