@@ -11,10 +11,12 @@ import type { ActorRow } from '../db/types.js';
 export type Capability =
   | 'read' | 'propose' | 'confirm' | 'delete' | 'ai_execute'
   // ADR-0016 slice 1: what used to be "a person with authority" or "the owner" in so many words. oversee_work: see and
-  // act on everyone's jobs, uploads and import batches (without it, only one's own).
-  | 'backup' | 'restore' | 'manage_tokens' | 'manage_people' | 'oversee_work';
+  // act on everyone's jobs, uploads and import batches (without it, only one's own). manage_organising: the
+  // workspace's organising rules (create, change, run, undo, remove) and merging or archiving labels.
+  | 'backup' | 'restore' | 'manage_tokens' | 'manage_people' | 'oversee_work' | 'manage_organising';
 export const capabilities: readonly Capability[] = [
   'read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work',
+  'manage_organising',
 ];
 
 /**
@@ -26,8 +28,9 @@ export const memberRoles: readonly MemberRole[] = ['owner', 'approver', 'viewer'
 
 const ROLE_CAPABILITIES: Record<MemberRole, ReadonlySet<Capability>> = {
   owner: new Set(capabilities),
-  // Read; propose; confirm, reject and replace records. No delete, AI, tokens, settings, backup, restore, people, or
-  // anyone else's jobs, uploads and import batches.
+  // Read; propose; confirm, reject and replace records, and confirm or reject label and link suggestions. No delete,
+  // AI, tokens, settings, backup, restore, people, rules, label merges or archiving, or anyone else's jobs, uploads and
+  // import batches.
   approver: new Set<Capability>(['read', 'propose', 'confirm']),
   viewer: new Set<Capability>(['read']),
 };

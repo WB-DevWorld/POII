@@ -8,7 +8,7 @@ Authorization goes through the identity port on every request, and every check a
 | --- | --- | --- | --- | --- | --- |
 | `read` | yes | yes | yes | yes (`read` or `propose` scope) | no (AI never calls the API) |
 | `propose` (create sources, candidates, evidence, edits of candidates, projects, folders, filing, labels, links) | yes | yes | no | `propose` scope | no |
-| `confirm` (confirm, reject, supersede-and-confirm, set status of confirmed records; confirm or reject label and link suggestions; rules; merge labels; accept export projects) | yes | yes, recorded with authority `delegated` | no | **no** | no |
+| `confirm` (confirm, reject, supersede-and-confirm, set status of confirmed records; confirm or reject label and link suggestions; accept export projects, which makes and applies that project's rule) | yes | yes, recorded with authority `delegated` | no | **no** | no |
 | `delete` (delete, change `aiAllowed`, archive, loosen a project's never-send default, remove a backup file) | yes | no | no | **no** | no |
 | `ai_execute` (send text to an AI provider) | yes | no | no | **no** | no |
 | `backup` (make, list, download and read back backups) | yes | no | no | **no** | no |
@@ -16,8 +16,9 @@ Authorization goes through the identity port on every request, and every check a
 | `manage_tokens` (owner tokens) | yes | no | no | **no** | no |
 | `manage_people` (people and invitations) | yes | no | no | **no** | no |
 | `oversee_work` (see and cancel everyone's jobs, uploads and import batches; without it, one's own) | yes | no | no | **no** | no |
+| `manage_organising` (create, change, run, undo and remove rules; merge labels; archive or restore labels) | yes | no | no | **no** | no |
 
-A person whose role does not hold the capability gets `403 role_not_allowed` with `details: { role, capability }`. A viewer may still change their own display settings (`PATCH /v1/me/settings`), note a visit (`POST /v1/me/visit`), and use the read-class POSTs: context packs, the agent-instructions export and a conversation-import preview, which store an export record or nothing.
+A person whose role does not hold the capability gets `403 role_not_allowed` with `details: { role, capability }` (for example `{ role: 'approver', capability: 'manage_organising' }` on `POST /v1/rules`). A viewer may still change their own display settings (`PATCH /v1/me/settings`), note a visit (`POST /v1/me/visit`), and use the read-class POSTs: context packs, the agent-instructions export and a conversation-import preview, which store an export record or nothing.
 
 Mutating requests may send `Idempotency-Key: <opaque>`; a retry with the same key and body returns the first response. Different body with the same key is `409 idempotency_mismatch`.
 
@@ -115,7 +116,7 @@ For the monitoring agent only, not part of the public API (ADR-0015 §8, `docs/r
 
 - `statedRole: owner` requires `statedByActorId` to be the workspace owner, the person with the active owner membership (it defaults to the owner when the owner creates the record and omits it). `statedRole: assistant` requires an `ai_assistant` actor, and an `ai_assistant` actor can only be cited with role `assistant`. Violations return `400 attribution_mismatch`. `statementMode: ai_extracted` from a human caller returns `400 ai_extracted_not_allowed`.
 - `timeConflicts` is one list per record; the web app tags each note with `effective:` or `observed:` to show the conflict next to the right time.
-- Codes beyond those in the tables: `validation_failed` (400, zod issues in `details`), `not_found` (404), `authority_required`, `role_not_allowed` and `forbidden` (403), `membership_removed` and `not_a_member` (401), `already_confirmed`, `record_rejected`, `cannot_supersede_rejected`, `confirmed_record_immutable`, `record_has_confirmed_successor`, `last_evidence`, `revision_content_exists`, `idempotency_mismatch`, `workspace_not_empty`, `conflict` (all 409), `invalid_backup` (400).
+- Codes beyond those in the tables: `validation_failed` (400, zod issues in `details`), `not_found` (404), `authority_required`, `role_not_allowed` (with `details.role` and `details.capability`, one of the capabilities in the table above) and `forbidden` (403), `membership_removed` and `not_a_member` (401), `already_confirmed`, `record_rejected`, `cannot_supersede_rejected`, `confirmed_record_immutable`, `record_has_confirmed_successor`, `last_evidence`, `revision_content_exists`, `idempotency_mismatch`, `workspace_not_empty`, `conflict` (all 409), `invalid_backup` (400).
 - Changing `aiAllowed`, archiving and deleting require the `delete` capability; restoring needs `restore`; backing up, listing and downloading backups need `backup`. All three are the owner's only (ADR-0016).
 
 <!-- #13 AI -->
@@ -355,7 +356,7 @@ Rules look at a source (`exportProject` from its origin, `titleContains`, `sourc
 - They apply at once to every source they match, then to each new source, never to a duplicate or a restore.
 - What they did is marked "by rule".
 - A rule that files into a never-send project tightens the source, and the answer to the call that created the source already says so.
-- Rules are the owner's: creating, changing, running or undoing one needs a person with authority.
+- Rules are the owner's: creating, changing, running, undoing or removing one needs `manage_organising` (an approver gets `403 role_not_allowed`). Accepting an export project (`confirm`) makes and applies that project's rule, so an approver may do that.
 
 None of this changes a source, a revision or a record, and every change is audited.
 
@@ -365,8 +366,8 @@ None of this changes a source, a revision or a record, and every change is audit
 | GET | `/v1/labels/:id` | → `LabelView` | Also a merged label. |
 | GET | `/v1/labels/topics.ttl` | → `text/turtle` | The topic tree as SKOS: one `skos:ConceptScheme`, and per topic `skos:prefLabel`, `skos:altLabel` (synonyms), `skos:definition` (description), and `skos:broader` or `skos:topConceptOf`. Ids are `urn:poii:topic:<id>`. |
 | POST | `/v1/labels` | `CreateLabelRequest` → `LabelView` | 201. A mention needs `mentionType`; only topics take `parentLabelId` (`400 parent_not_topic`). |
-| PATCH | `/v1/labels/:id` | `UpdateLabelRequest` → `LabelView` | Rename, describe, set synonyms or `url`, or move a topic (`409 label_cycle` when it would sit under itself). `kind: 'topic'` promotes a tag (`400 label_not_promotable` for a mention). Archiving needs a person with authority. `409 label_merged`. |
-| POST | `/v1/labels/:id/merge` | `MergeLabelRequest` → `LabelView` | Merges into a label of the same kind (`400 label_kind_mismatch`), and returns the label it went into. Assignments move over; where both labels were on the same target, one stays, and it is confirmed if either was. Narrower topics and rules follow. The old name and synonyms become synonyms. Merging a topic into one of its own narrower topics is refused (`409 label_cycle`). Needs a person with authority. |
+| PATCH | `/v1/labels/:id` | `UpdateLabelRequest` → `LabelView` | Rename, describe, set synonyms or `url`, or move a topic (`409 label_cycle` when it would sit under itself). `kind: 'topic'` promotes a tag (`400 label_not_promotable` for a mention). Archiving or restoring needs `manage_organising` (the owner; an approver gets `403 role_not_allowed`). `409 label_merged`. |
+| POST | `/v1/labels/:id/merge` | `MergeLabelRequest` → `LabelView` | Merges into a label of the same kind (`400 label_kind_mismatch`), and returns the label it went into. Assignments move over; where both labels were on the same target, one stays, and it is confirmed if either was. Narrower topics and rules follow. The old name and synonyms become synonyms. Merging a topic into one of its own narrower topics is refused (`409 label_cycle`). Needs `manage_organising` (the owner; an approver gets `403 role_not_allowed`). |
 | GET | `/v1/assignments?labelId=&sourceId=&recordId=&state=&limit=` | → `AssignmentView[]` | Newest first. In AI context, assignments on a never-send source or record are left out and counted in `X-POII-Withheld`. |
 | POST | `/v1/assignments` | `CreateAssignmentRequest` → `AssignmentView` | `target` is `{ sourceId }`, `{ sourceId, revisionId, startChar, endChar }` or `{ recordId }`. 201 when attached or suggested. 200 when it was already there, or when a person confirmed a waiting suggestion or took back a rejection. `400 passage_out_of_range`, `409 label_merged`, `409 label_archived`, `409 suggestion_rejected`. |
 | PATCH | `/v1/assignments/:id` | `DecideAssignmentRequest` → `AssignmentView` | `state` `confirmed` or `rejected`. Needs a person with authority. |

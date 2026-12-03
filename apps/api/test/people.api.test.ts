@@ -16,7 +16,7 @@ import { newId } from '../src/common/util.js';
 import {
   actor, approval, auditEvent, authSession, authUser, idempotencyKey, invitation, workspaceMember,
 } from '../src/db/schema/index.js';
-import { session, startApiWith, startSigninApi, type Browserish } from './auth-helpers.js';
+import { DAY, fromNow, session, startApiWith, startSigninApi, type Browserish } from './auth-helpers.js';
 import { createFreshDatabase, skipIntegration, span, type TestApi } from './helpers.js';
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -318,6 +318,60 @@ describe('people and invitations under local-signin (integration)', { skip: skip
     await refused(await approver.patch(`/v1/projects/${project.body.id}`, { neverSendDefault: false }));
     const owned = await owner.patch(`/v1/projects/${project.body.id}`, { neverSendDefault: false });
     assert.equal(owned.status, 200, JSON.stringify(owned.body));
+  });
+
+  test('rules and merging or archiving labels are the owner\'s; an approver still decides label and link suggestions', async () => {
+    const { browser: approver } = await join('approver');
+    const refused = async (reply: { status: number; body: any }, what: string) => {
+      assert.equal(reply.status, 403, `${what}: ${JSON.stringify(reply.body)}`);
+      assert.equal(reply.body.error, 'role_not_allowed', what);
+      assert.equal(reply.body.details?.capability, 'manage_organising', what);
+    };
+    const tag = `org${Date.now()}`;
+    const project = await owner.post('/v1/projects', { name: `Organising ${tag}` });
+    assert.equal(project.status, 201, JSON.stringify(project.body));
+    const source = await owner.post('/v1/sources', { title: `Harbour ${tag}`, kind: 'paste', content: `Harbour ${tag}\nWe keep one region.\n` });
+    const other = await owner.post('/v1/sources', { title: `Quay ${tag}`, kind: 'paste', content: `Quay ${tag}\nWe keep two regions.\n` });
+    const from = await owner.post('/v1/labels', { kind: 'tag', name: `from ${tag}` });
+    const into = await owner.post('/v1/labels', { kind: 'tag', name: `into ${tag}` });
+    for (const r of [source, other, from, into]) assert.equal(r.status, 201, JSON.stringify(r.body));
+
+    // Rules: create, change, run, undo and remove are the owner's.
+    const ruleBody = { name: `Harbour ${tag}`, condition: { titleContains: `harbour ${tag}` }, action: { projectId: project.body.id } };
+    await refused(await approver.post('/v1/rules', ruleBody), 'create a rule');
+    const rule = await owner.post('/v1/rules', ruleBody);
+    assert.equal(rule.status, 201, JSON.stringify(rule.body));
+    const ruleId = rule.body.rule.id as string;
+    await refused(await approver.patch(`/v1/rules/${ruleId}`, { name: 'renamed' }), 'change a rule');
+    await refused(await approver.post(`/v1/rules/${ruleId}/run`, {}), 'run a rule');
+    await refused(await approver.post(`/v1/rules/${ruleId}/undo`, {}), 'undo a rule');
+    await refused(await approver.del(`/v1/rules/${ruleId}`), 'remove a rule');
+    assert.equal((await owner.post(`/v1/rules/${ruleId}/run`, {})).status, 200, 'the owner runs it');
+
+    // Labels: merging and archiving are the owner's; an approver still creates and renames.
+    await refused(await approver.post(`/v1/labels/${from.body.id}/merge`, { into: into.body.id }), 'merge labels');
+    await refused(await approver.patch(`/v1/labels/${from.body.id}`, { archived: true }), 'archive a label');
+    assert.equal((await approver.patch(`/v1/labels/${from.body.id}`, { description: 'renamed by an approver' })).status, 200);
+    assert.equal((await owner.patch(`/v1/labels/${into.body.id}`, { archived: true })).status, 200, 'the owner archives');
+    assert.equal((await owner.post(`/v1/labels/${from.body.id}/merge`, { into: (await owner.post('/v1/labels', { kind: 'tag', name: `target ${tag}` })).body.id })).status, 200, 'the owner merges');
+
+    // Suggestions made by an agent token: the approver confirms one and rejects the other.
+    const minted = await owner.post('/v1/tokens', { name: `suggester ${tag}`, scopes: ['propose'], expiresAt: fromNow(DAY) });
+    assert.equal(minted.status, 201, JSON.stringify(minted.body));
+    const agent = session(api.base, { bearer: minted.body.secret });
+    const label = await owner.post('/v1/labels', { kind: 'tag', name: `suggested ${tag}` });
+    const suggestion = await agent.post('/v1/assignments', { labelId: label.body.id, target: { sourceId: source.body.id } });
+    assert.equal(suggestion.status, 201, JSON.stringify(suggestion.body));
+    assert.equal(suggestion.body.state, 'suggested');
+    const decided = await approver.patch(`/v1/assignments/${suggestion.body.id}`, { state: 'confirmed' });
+    assert.equal(decided.status, 200, JSON.stringify(decided.body));
+    assert.equal(decided.body.state, 'confirmed');
+    const link = await agent.post('/v1/links', { fromSourceId: source.body.id, toSourceId: other.body.id, kind: 'supports' });
+    assert.equal(link.status, 201, JSON.stringify(link.body));
+    assert.equal(link.body.state, 'suggested');
+    const rejected = await approver.patch(`/v1/links/${link.body.id}`, { state: 'rejected' });
+    assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+    assert.equal(rejected.body.state, 'rejected');
   });
 
   test('removal takes effect on the next request: sessions are gone, sign-in is refused, the history stays', async () => {

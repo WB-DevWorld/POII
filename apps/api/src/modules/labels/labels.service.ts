@@ -2,8 +2,9 @@
 // are personal labels that can be merged and promoted to a topic; mentions name people, apps, technologies,
 // organisations, links and publications. Assignments attach a label to a source, a passage or a record: a person
 // with authority attaches (confirmed), an owner token suggests, a rule attaches by rule. Only a person with authority
-// decides suggestions. A rejected suggestion stays, so it does not come back. Nothing here changes a source, a
-// revision or a record.
+// (the owner or an approver) decides suggestions; merging and archiving labels are the owner's (`manage_organising`,
+// ADR-0016). A rejected suggestion stays, so it does not come back. Nothing here changes a source, a revision or a
+// record.
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   AssignmentView, CreateAssignmentRequest, CreateLabelRequest, DecideAssignmentRequest, LabelView, ListAssignmentsQuery, ListLabelsQuery,
@@ -131,7 +132,8 @@ export class LabelsService {
   /** Rename, describe, add synonyms, move a topic, promote a tag to a topic, archive. */
   async update(ctx: RequestContext, id: string, input: z.output<typeof UpdateLabelRequest>): Promise<LabelView> {
     requireCapability(ctx.actor, 'propose');
-    if (input.archived !== undefined) requireCapability(ctx.actor, 'confirm');
+    // ADR-0016: archiving or restoring a label is the owner's (manage_organising), as merging is.
+    if (input.archived !== undefined) requireCapability(ctx.actor, 'manage_organising');
     const row = await this.db.orm.transaction(async tx => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.labels:${ctx.workspace.id}`}))`);
       const before = await this.find(tx, ctx, id, true);
@@ -168,7 +170,7 @@ export class LabelsService {
    * topics and rules follow, the old name becomes a synonym, and the old id stays valid, leading to the new label.
    */
   async merge(ctx: RequestContext, id: string, into: string): Promise<LabelView> {
-    requireCapability(ctx.actor, 'confirm');
+    requireCapability(ctx.actor, 'manage_organising');
     if (id === into) throw badRequest('label_merge_self', 'A label cannot be merged into itself');
     const row = await this.db.orm.transaction(async tx => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.labels:${ctx.workspace.id}`}))`);

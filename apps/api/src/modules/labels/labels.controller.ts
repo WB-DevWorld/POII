@@ -52,7 +52,7 @@ export class LabelsController {
   @Post(':id/merge')
   @HttpCode(200)
   merge(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<LabelView> {
-    requireCapability(ctx.actor, 'confirm');
+    requireCapability(ctx.actor, 'manage_organising');
     return this.labels.merge(ctx, parseId(id), parse(MergeLabelRequest, body).into);
   }
 }
@@ -112,13 +112,13 @@ export class RulesController {
   /** 201. The rule applies at once to every source it matches. */
   @Post()
   create(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<RuleRunResponse> {
-    requireCapability(ctx.actor, 'confirm');
+    requireCapability(ctx.actor, 'manage_organising');
     return this.rules.create(ctx, parse(CreateRuleRequest, body));
   }
 
   @Patch(':id')
   update(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<RuleView> {
-    requireCapability(ctx.actor, 'confirm');
+    requireCapability(ctx.actor, 'manage_organising');
     return this.rules.update(ctx, parseId(id), parse(UpdateRuleRequest, body));
   }
 
