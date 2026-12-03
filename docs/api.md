@@ -6,8 +6,8 @@ Authorization goes through the identity port on every request, and every check a
 
 | Capability | owner | approver | viewer | agent token | AI actor |
 | --- | --- | --- | --- | --- | --- |
-| `read` | yes | yes | yes | yes (`read` or `propose` scope) | no (AI never calls the API) |
-| `propose` (create sources, candidates, evidence, edits of candidates, projects, folders, filing, labels, links) | yes | yes | no | `propose` scope | no |
+| `read` | yes | yes | yes | yes (`read` or `propose` scope) | only a connector's assistant (`read` or `propose` scope), through `/v1/mcp` alone; otherwise no (AI never calls the API) |
+| `propose` (create sources, candidates, evidence, edits of candidates, projects, folders, filing, labels, links) | yes | yes | no | `propose` scope | a connector's `propose` scope (no MCP tool uses it yet) |
 | `confirm` (confirm, reject, supersede-and-confirm, set status of confirmed records; confirm or reject label and link suggestions; accept export projects, which makes and applies that project's rule) | yes | yes, recorded with authority `delegated` | no | **no** | no |
 | `delete` (delete, change `aiAllowed`, archive, loosen a project's never-send default, remove a backup file) | yes | no | no | **no** | no |
 | `ai_execute` (send text to an AI provider) | yes | no | no | **no** | no |
@@ -19,6 +19,7 @@ Authorization goes through the identity port on every request, and every check a
 | `manage_organising` (create, change, run, undo and remove rules; merge labels; archive or restore labels) | yes | no | no | **no** | no |
 | `share` (create, list and revoke share links, and see their views; a link that includes never-send material also needs `delete`) | yes | no | no | **no** | no |
 | `manage_caps` (change the AI caps, with the password entered again; ADR-0015 §11) | yes | no | no | **no** | no |
+| `manage_connectors` (allow an assistant through the connector, register and disable its clients, revoke connections; offered only while the connector is on) | yes | no | no | **no** | no |
 
 A person whose role does not hold the capability gets `403 role_not_allowed` with `details: { role, capability }` (for example `{ role: 'approver', capability: 'manage_organising' }` on `POST /v1/rules`). A viewer may still change their own display settings (`PATCH /v1/me/settings`), note a visit (`POST /v1/me/visit`), and use the read-class POSTs: context packs, the agent-instructions export and a conversation-import preview, which store an export record or nothing.
 
@@ -431,3 +432,56 @@ Only a person with authority confirms or rejects. A rejected suggestion stays, s
 | POST | `/v1/links` | `CreateLinkRequest` → `LinkView` | 201 when linked or suggested. 200 when it was already there, or when a person confirmed a waiting suggestion or took back a rejection. A source does not link to itself (`400`). |
 | PATCH | `/v1/links/:id` | `DecideLinkRequest` → `LinkView` | `state` `confirmed` or `rejected`. Needs a person with authority. |
 | DELETE | `/v1/links/:id` | 204 | Removing a rejection lets the link be suggested again. Needs a person with authority. |
+
+## Connector (ADR-0015 §13)
+
+The connector lets an assistant such as claude.ai or ChatGPT read POII as a remote MCP server, after a person allows it. This first slice is the API side: an OAuth 2.1 authorisation server (Better Auth's `@better-auth/oauth-provider`) and a streamable-HTTP MCP endpoint with the six read tools of the stdio server (shared through `@poii/mcp-tools`). It is **off by default**: while `POII_CONNECTOR_ENABLED` is not `true`, every path in this section answers `404`, `/v1/me` does not offer `manage_connectors`, and nothing else changes.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `POII_CONNECTOR_ENABLED` | `false` | `true` switches the connector on. Needs `POII_IDENTITY_ADAPTER=local-signin` (the person who allows signs in to POII); the API refuses to start otherwise. |
+| `POII_API_BASE_URL` | | Must then be the API's **public https origin** (plain http only on a loopback address, for local runs). The issuer is `<origin>/v1/auth` and the protected resource (the MCP endpoint) `<origin>/v1/mcp`. It is also Better Auth's base URL. |
+| `POII_CONNECTOR_ACCESS_TOKEN_MINUTES` | `15` | Access token lifetime, 1 to 60. |
+| `POII_CONNECTOR_REFRESH_TOKEN_DAYS` | `30` | Refresh token lifetime, 1 to 90. A refresh token is issued only when the client asks for `offline_access`, and it rotates on every use. |
+| `POII_CONNECTOR_OPEN_REGISTRATION` | `false` | `true` opens dynamic client registration (RFC 7591) at `/v1/auth/oauth2/register` to anyone. Off, only the owner registers clients. |
+| `POII_CONNECTOR_RATE_LIMIT_PER_MINUTE` | `60` | MCP requests per connection per minute, 1 to 1000. |
+
+**The flow.**
+1. The owner registers the assistant as a client in POII (`POST /v1/connector/clients`) with the assistant's callback URL, and enters the client id (and the secret, for a confidential client) in the assistant's connector settings.
+2. The assistant calls `/v1/mcp` and gets `401` with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/v1/mcp", scope="read"`. It reads that document (RFC 9728), then the authorisation server's metadata (RFC 8414, the issuer's path inserted).
+3. The browser goes to `/v1/auth/oauth2/authorize` with PKCE (`S256` only; a request without it is refused) and `resource=<origin>/v1/mcp`. Better Auth checks the client, redirect URI, scopes and PKCE, then sends the browser to the web app's `/connector/authorize` with the request, signed. The web app asks a person who is not signed in to sign in first.
+4. The page shows `GET /v1/connector/authorization`. Allow or Deny goes to `POST /v1/connector/authorization`, and the browser returns to the assistant's callback URL with a code, `state` and `iss` (RFC 9207), or with `error=access_denied`.
+5. The assistant exchanges the code at `/v1/auth/oauth2/token` with its `code_verifier` (a missing or wrong verifier gets `400`, and the code stays usable until the right one comes; a code is used once). It gets an opaque access token `poii_mcp_at_…` and, with `offline_access`, a refresh token `poii_mcp_rt_…`.
+6. Each MCP request carries `Authorization: Bearer poii_mcp_at_…`.
+
+| Method | Path | Body → response | Notes |
+| --- | --- | --- | --- |
+| GET | `/.well-known/oauth-protected-resource/v1/mcp` | → protected resource metadata | `{ resource, authorization_servers: [issuer], scopes_supported: ['read'], bearer_methods_supported: ['header'], resource_name }`. Also at `/.well-known/oauth-protected-resource`. |
+| GET | `/.well-known/oauth-authorization-server/v1/auth` | → authorisation server metadata | Only what POII offers: authorize, token and revocation endpoints (and registration when open), scopes `read`, `propose`, `offline_access`, `code` with PKCE `S256`, grants `authorization_code` and `refresh_token`, client authentication `none`, `client_secret_basic`, `client_secret_post`, and the `iss` response parameter. Not an OpenID provider: no id tokens, no userinfo, no JWKS. Better Auth's own copy under `/v1/auth/.well-known/` answers `404`. |
+| GET | `/v1/auth/oauth2/authorize` | | Better Auth. Refused before sign-in: an unknown or disabled client, a redirect URI it did not register (a web client's must be https; a client on the person's computer may use a loopback address on any port), an unknown scope, no PKCE. |
+| POST | `/v1/auth/oauth2/token` | form | Better Auth. `authorization_code` and `refresh_token` grants; public clients authenticate with PKCE alone, confidential ones with HTTP Basic or `client_secret_post`. |
+| POST | `/v1/auth/oauth2/revoke` | form | Better Auth (RFC 7009). |
+| POST | `/v1/auth/oauth2/register` | JSON | Better Auth (RFC 7591), only with `POII_CONNECTOR_OPEN_REGISTRATION=true`; `404` otherwise. Better Auth's other endpoints (consent, introspection, userinfo, client management) are not reachable over HTTP. |
+| GET | `/v1/connector/authorization?oauthQuery=` | → `ConnectorAuthorizationView` | Any signed-in person. `oauthQuery` is the signed request the page received. `400 connector_request_invalid` (signature wrong or run out: start again from the assistant), `400 connector_client_unknown`. `canConnect`: whether this person may allow. |
+| POST | `/v1/connector/authorization` | `ConnectorDecisionRequest` → `ConnectorDecisionResponse` | Allow needs `manage_connectors` (`403 role_not_allowed`); anyone signed in may deny. Allowing records the connection (or keeps an active one) and is audited `connector.connected` or `connector.reconnected`; denying, `connector.denied`. Never stored for Idempotency-Key replay. |
+| GET | `/v1/connector/clients` | → `ConnectorClientView[]` | `manage_connectors`. Never a secret. |
+| POST | `/v1/connector/clients` | `CreateConnectorClientRequest` → `CreatedConnectorClientResponse` | 201. `manage_connectors`. Redirect URIs all https (a web client) or all http on a loopback address (a client on the person's computer), else `400 invalid_redirect_uri`. Public by default (PKCE, no secret); `confidential: true` returns a secret `poii_mcp_cs_…` this once (stored encrypted). PKCE is required either way. Audited `connector.client_registered`. Never stored for Idempotency-Key replay. |
+| DELETE | `/v1/connector/clients/:clientId` | → 204 | `manage_connectors`. Disables the client, revokes every connection it has and deletes its tokens. Audited `connector.client_disabled`. |
+| GET | `/v1/connector/grants` | → `ConnectorGrantView[]` | `manage_connectors`. Every connection, revoked ones too, newest first. |
+| DELETE | `/v1/connector/grants/:id` | → 204 | `manage_connectors`. Revokes the connection and its assistant actor and deletes its tokens: they stop on their next request. Audited `connector.revoked`. Connecting again makes a new connection with a new assistant actor. |
+| POST | `/v1/mcp` | MCP JSON-RPC | Streamable HTTP, stateless: one JSON response per POST, no session, no server-sent stream (`GET` and `DELETE` answer `405` with `Allow: POST` once authenticated). Without a valid token: `401` with the `WWW-Authenticate` header above, plus `error="invalid_token"` and `error_description` when a token was sent. Over the limit: `429 rate_limited` with `Retry-After`, per connection. |
+
+**Who and what.** A connection is a `connector_grant` row (workspace, the person who allowed it, the client, the scopes). Every MCP call is attributed to its own `ai_assistant` actor, named "<client name>, through the connector", whose `details.model` is null with `modelStatus: 'not_stated'` (#100: a client names its app, not reliably its model). Scopes are `read` and `propose`; the six tools of this slice need `read`, and there are no propose tools yet. `authorization.ts` gives such an actor `read` and `propose` by scope and nothing else: it never confirms, rejects, deletes, shares or manages anything, and a connector token is refused by every REST route (`401 invalid_token`); only `/v1/mcp` takes it. Only a person holding `manage_connectors` may allow: the owner, for now.
+
+**Every request** checks, in the database: the token is known (only its SHA-256 is stored), unrevoked, unexpired and meant for `<origin>/v1/mcp`; its client is enabled; an active connection exists for the client and the person, begun no later than the token; the assistant actor is not revoked; and the person who allowed it is still an active member holding `manage_connectors`. So revoking, disabling or removing takes effect on the next request.
+
+**Always AI context.** Every tool answers as `X-POII-AI-Context: 1` does (above): never-send material is withheld exactly the same way. Each tool call is audited as `connector.tool_called` on the connection, with the tool's name, `ok` and the error code, never its arguments or what it returned.
+
+**Not backed up.** `connector_grant` and Better Auth's `auth_oauth_*` tables are access data, not workspace data: after a restore, clients are registered and assistants connected again.
+
+**Exposing it** (not in this slice; nothing public routes to it yet):
+- A public https origin for the API, set as `POII_API_BASE_URL` with `POII_CONNECTOR_ENABLED=true` (and the other settings passed through Compose/Dokploy). The web app's `/connector/authorize` is served at `WEB_BASE_URL` as now.
+- Route to the API, and nothing else of it: `/v1/mcp`, `/v1/auth/oauth2/authorize`, `/v1/auth/oauth2/token`, `/v1/auth/oauth2/revoke` (and `/v1/auth/oauth2/register` if registration is opened), `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/v1/mcp` and `/.well-known/oauth-authorization-server/v1/auth`. No caching on any of them; the `Authorization` header and form bodies passed through unchanged.
+- The assistants' callback URLs to register: claude.ai, Claude Desktop and mobile use `https://claude.ai/api/mcp/auth_callback`; Claude Code a loopback address on any port (register `http://127.0.0.1/callback` and `http://localhost/callback`); ChatGPT `https://chatgpt.com/connector_platform_oauth_redirect` (or the one its management page shows). Claude reaches the server from Anthropic's published egress range, so a firewall in front must let it through, discovery included.
+- Neither Claude nor ChatGPT can register itself while open registration is off and POII offers no client ID metadata documents (CIMD): the owner registers each one and enters its client id in the assistant.
+- A real compatibility run with each assistant (`docs/compatibility-matrix.md`) before anyone relies on it.
