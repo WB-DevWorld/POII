@@ -92,6 +92,10 @@ test('a record’s story, shared by link: read by a guest, counted, turned off',
     await expect(guest.getByTestId('shared-approval').first()).toContainText('Confirmed by');
     // A guest gets no menu and no way into POII's pages; the address (the secret) is never sent on.
     await expect(guest.getByRole('navigation', { name: 'Primary' })).toHaveCount(0);
+    // Nor Search or the AI pill in the header: a guest is not told whether AI is set up here.
+    await expect(guest.getByTestId('header-search')).toHaveCount(0);
+    await expect(guest.getByTestId('ai-pill')).toHaveCount(0);
+    expect(await guest.content()).not.toMatch(/status-pill|AI-assisted extraction|AI assistance is off/);
     await expect(guest.locator('meta[name="referrer"]')).toHaveAttribute('content', 'no-referrer');
     await expect(guest.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
     await expect(guest.locator('meta[property^="og:"]')).toHaveCount(0);
