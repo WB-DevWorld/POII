@@ -1,3 +1,4 @@
 export * from './vocabulary.js';
 export * from './api.js';
 export * from './mindmesh-adapter.js'; // MindMesh adapter contract (ADR-0011): nothing in POII imports it at runtime yet.
+export * from './page-timing.js'; // ADR-0015 Targets: real-user page timing (POST /v1/page-timing)

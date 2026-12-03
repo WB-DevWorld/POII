@@ -1,13 +1,16 @@
 // ADR-0015 §8 Monitoring: POII's own metrics in the Prometheus text format, for the monitoring agent on the internal
 // Docker network (GET /metrics, see metrics.controller.ts and docs/runbooks/monitoring.md). Every label comes from a
-// small fixed set: methods, route templates such as /v1/sources/:id, status classes, job kinds and states named in
-// the code, error codes, AI providers. Never a raw path, an id, a title, a query, a request body or source text.
+// small fixed set: methods, route templates such as /v1/sources/:id, status classes, request kinds, job kinds and
+// states named in the code, error codes, AI providers, and for page timing from browsers (page-timing.controller.ts)
+// page route templates such as /sources/[id]/read (checked by the contract, at most MAX_PAGE_ROUTES) and two device
+// classes. Never a raw path, an id, a title, a query, a request body or source text.
 // The figures read from the database (jobs, backups, AI spend) are read again on each scrape, with cheap queries.
 import { statfs } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { Inject, Injectable, type CallHandler, type ExecutionContext, type NestInterceptor } from '@nestjs/common';
 import { Counter, Gauge, Histogram, Registry, collectDefaultMetrics } from '@prometheus-io/client';
+import type { PageTimingReport } from '@poii/contracts';
 import { and, desc, eq, inArray, notExists, sql } from 'drizzle-orm';
 import type { Observable } from 'rxjs';
 import { currentMonth, installMonthlyCapMicro, monthTotals } from '../ai/caps.js';
@@ -20,8 +23,62 @@ import { diskUsedPercent } from '../health.controller.js';
 import { JobRunner } from '../jobs/job-runner.js';
 import { aiProviderNames } from '../ports/ai-execution.js';
 
-/** Up to about 10 s; 1.5 s is a bucket edge because the slow-response alert compares the p95 with it. */
-export const DURATION_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 1.5, 2.5, 5, 10];
+/**
+ * Up to about 10 s. Bucket edges sit on every limit a rule compares with: 0.3 s and 0.8 s are the ADR-0015 targets for
+ * reads and writes at p95 (infra/monitoring/poii-targets.yml), 1.5 s the slow-response alert's.
+ */
+export const DURATION_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.3, 0.5, 0.8, 1, 1.5, 2.5, 5, 10];
+
+/**
+ * Real-user page timing (ADR-0015 Targets, page speed; POST /v1/page-timing). The targets (LCP 2.5 s, INP 200 ms,
+ * CLS 0.1 at p75) and the "poor" limits of Web Vitals (4 s, 500 ms, 0.25) are bucket edges, so whether the p75 is within
+ * a target is read from one bucket exactly, not estimated.
+ */
+export const LCP_BUCKETS = [0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10, 20];
+export const INP_BUCKETS = [0.025, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 1, 2];
+export const CLS_BUCKETS = [0.01, 0.025, 0.05, 0.1, 0.15, 0.25, 0.5, 1];
+/** At most this many page route templates are kept as labels per process; any further one is counted as `other`. */
+export const MAX_PAGE_ROUTES = 100;
+export const OTHER_PAGE_ROUTE = 'other';
+
+/**
+ * What a request is, for the API speed target (ADR-0015 Targets: "AI and imports excluded"): `ai` waits for an AI
+ * provider; `import` brings in an export, an upload or a backup to restore; `transfer` hands over a whole backup or
+ * export file, so its time is mostly the file's size over the connection; `monitoring` is no person's request (the
+ * health checks, the scrape, and the page timing a browser sends by itself); `standard` is everything else. Only the
+ * routes named here are not `standard`: a route added later counts towards the target until it is named here.
+ */
+export type RouteKind = 'standard' | 'ai' | 'import' | 'transfer' | 'monitoring';
+const ROUTE_KINDS: Readonly<Record<string, Exclude<RouteKind, 'standard'>>> = {
+  'POST /v1/ai/preview': 'ai',
+  'POST /v1/ai/execute': 'ai',
+  'POST /v1/imports/conversations/preview': 'import',
+  'POST /v1/imports/conversations': 'import',
+  'POST /v1/uploads': 'import',
+  'PUT /v1/uploads/:id/parts/:index': 'import',
+  'POST /v1/uploads/:id/complete': 'import',
+  'POST /v1/import-batches': 'import',
+  'POST /v1/import-batches/:id/import': 'import',
+  'POST /v1/restore': 'import',
+  'POST /v1/backup': 'transfer',
+  'GET /v1/backups/:id/download': 'transfer',
+  'GET /v1/exports/:id': 'transfer',
+  'GET /v1/exports/:id/files/:name': 'transfer',
+  'GET /metrics': 'monitoring',
+  'GET /health/live': 'monitoring',
+  'GET /health/ready': 'monitoring',
+  'GET /health/disk': 'monitoring',
+  'GET /health/version': 'monitoring',
+  'POST /v1/page-timing': 'monitoring',
+};
+/** Every method and route template that is not `standard`, for the test that each one still exists. */
+export const NAMED_ROUTE_KINDS: ReadonlyArray<{ method: string; route: string; kind: RouteKind }> = Object.entries(ROUTE_KINDS)
+  .map(([key, kind]) => ({ method: key.split(' ')[0]!, route: key.split(' ')[1]!, kind }));
+
+/** The kind of a request from its method label and route label (HEAD is answered by the GET route). */
+export function routeKind(method: string, route: string): RouteKind {
+  return ROUTE_KINDS[`${method === 'HEAD' ? 'GET' : method} ${route}`] ?? 'standard';
+}
 /** How long one part of a scrape may read before it is skipped (counted in poii_metrics_collect_errors_total). */
 export const COLLECT_TIMEOUT_MS = 5_000;
 
@@ -116,8 +173,13 @@ export class ApiMetrics {
   readonly enabled: boolean;
   private readonly registry = new Registry();
 
-  private readonly requests: Counter<'method' | 'route' | 'status_class'>;
-  private readonly duration: Histogram<'route'>;
+  private readonly requests: Counter<'method' | 'route' | 'status_class' | 'kind'>;
+  private readonly duration: Histogram<'method' | 'route' | 'status_class' | 'kind'>;
+  private readonly pageLcp: Histogram<'route' | 'device'>;
+  private readonly pageInp: Histogram<'route' | 'device'>;
+  private readonly pageCls: Histogram<'route' | 'device'>;
+  private readonly pageReports: Counter<'outcome'>;
+  private readonly pageRoutes = new Set<string>();
   private readonly serverErrors: Counter<'route'>;
   private readonly unhandled: Counter<'code'>;
   private readonly jobs: Gauge<'kind' | 'status'>;
@@ -143,12 +205,30 @@ export class ApiMetrics {
     this.enabled = settings.metricsToken !== null;
     const registers = [this.registry];
     this.requests = new Counter({
-      name: 'poii_http_requests_total', help: 'HTTP requests answered, by method, route template and status class (aborted: the client left first).',
-      labelNames: ['method', 'route', 'status_class'] as const, registers,
+      name: 'poii_http_requests_total',
+      help: 'HTTP requests answered, by method, route template, status class (aborted: the client left first) and kind (standard, ai, import, transfer, monitoring).',
+      labelNames: ['method', 'route', 'status_class', 'kind'] as const, registers,
     });
     this.duration = new Histogram({
-      name: 'poii_http_request_duration_seconds', help: 'Time from the request arriving to the last byte of the answer, by route template.',
-      labelNames: ['route'] as const, buckets: DURATION_BUCKETS, registers,
+      name: 'poii_http_request_duration_seconds',
+      help: 'Time from the request arriving to the last byte of the answer, by method, route template, status class and kind.',
+      labelNames: ['method', 'route', 'status_class', 'kind'] as const, buckets: DURATION_BUCKETS, registers,
+    });
+    this.pageLcp = new Histogram({
+      name: 'poii_web_vitals_lcp_seconds', help: 'Largest Contentful Paint of page views measured in people\'s browsers, by page route template and device class.',
+      labelNames: ['route', 'device'] as const, buckets: LCP_BUCKETS, registers,
+    });
+    this.pageInp = new Histogram({
+      name: 'poii_web_vitals_inp_seconds', help: 'Interaction to Next Paint of page views with an interaction, by page route template and device class.',
+      labelNames: ['route', 'device'] as const, buckets: INP_BUCKETS, registers,
+    });
+    this.pageCls = new Histogram({
+      name: 'poii_web_vitals_cls', help: 'Cumulative Layout Shift of page views (a score, no unit), by page route template and device class.',
+      labelNames: ['route', 'device'] as const, buckets: CLS_BUCKETS, registers,
+    });
+    this.pageReports = new Counter({
+      name: 'poii_web_vitals_reports_total', help: 'Page timing reports from browsers: recorded, or dropped because one person sent too many in a minute.',
+      labelNames: ['outcome'] as const, registers,
     });
     this.serverErrors = new Counter({
       name: 'poii_http_server_errors_total', help: 'HTTP answers with a 5xx status, by route template.', labelNames: ['route'] as const, registers,
@@ -227,11 +307,40 @@ export class ApiMetrics {
 
   observe(req: HttpRequestLike, res: HttpResponseLike, seconds: number): void {
     const route = routeLabel(req);
+    const method = methodLabel(req.method);
+    const kind = routeKind(method, route);
     const finished = res.writableFinished;
-    this.requests.inc({ method: methodLabel(req.method), route, status_class: finished ? statusClass(res.statusCode) : 'aborted' });
+    const status_class = finished ? statusClass(res.statusCode) : 'aborted';
+    this.requests.inc({ method, route, status_class, kind });
     if (!finished) return;
-    this.duration.observe({ route }, seconds);
+    this.duration.observe({ method, route, status_class, kind }, seconds);
     if (res.statusCode >= 500) this.serverErrors.inc({ route });
+  }
+
+  /**
+   * One page view's timing from a person's browser (POST /v1/page-timing), already checked against the contract. Only
+   * while metrics are on; nothing is kept but the histograms. Milliseconds arrive, seconds are recorded.
+   */
+  recordPageTiming(report: PageTimingReport): void {
+    if (!this.enabled) return;
+    const labels = { route: this.pageRouteLabel(report.route), device: report.device };
+    if (report.lcpMs !== undefined) this.pageLcp.observe(labels, report.lcpMs / 1000);
+    if (report.inpMs !== undefined) this.pageInp.observe(labels, report.inpMs / 1000);
+    if (report.cls !== undefined) this.pageCls.observe(labels, report.cls);
+    this.pageReports.inc({ outcome: 'recorded' });
+  }
+
+  /** A report refused because its sender went over the per-minute limit. */
+  pageTimingRateLimited(): void {
+    if (this.enabled) this.pageReports.inc({ outcome: 'rate_limited' });
+  }
+
+  /** The template as a label while fewer than MAX_PAGE_ROUTES are known; after that only the known ones keep theirs. */
+  private pageRouteLabel(route: string): string {
+    if (this.pageRoutes.has(route)) return route;
+    if (this.pageRoutes.size >= MAX_PAGE_ROUTES) return OTHER_PAGE_ROUTE;
+    this.pageRoutes.add(route);
+    return route;
   }
 
   /** Called by the API's exception filter for every error that becomes a 5xx answer. */

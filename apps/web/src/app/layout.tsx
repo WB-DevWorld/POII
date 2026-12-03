@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import type { HealthReady } from '@poii/contracts';
 import { BrandMark, Icon } from '@/components/Icon';
 import { Nav } from '@/components/Nav';
+import { PageTiming } from '@/components/PageTiming';
 import { apiTry, type Result } from '@/lib/api';
 import { showsMenu } from '@/lib/navigation';
 import { isOfflinePage } from '@/lib/offline';
@@ -112,6 +113,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         {/* Who is signed in, for offline reading: the worker keeps one person's copies at a time (lib/offline-person).
             A page without the menu tells it no one, and asks the API nothing for it. */}
         <ServiceWorkerRegistration gitSha={process.env.GIT_SHA} person={withMenu ? await offlinePerson() : undefined} />
+        {/* ADR-0015 Targets: how fast pages are for signed-in people, as route templates and numbers only. */}
+        {withMenu ? <PageTiming /> : null}
       </body>
     </html>
   );

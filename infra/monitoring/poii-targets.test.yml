@@ -1,0 +1,176 @@
+# Unit tests for poii-targets.yml: each figure comes out as the ADR-0015 target reads it, and the request kinds the
+# targets leave out (ai, import, monitoring) stay out. Run (from this directory, with Docker):
+#   docker run --rm --entrypoint promtool -v "$PWD:/rules:ro" -w /rules prom/prometheus:v3.16.0 test rules poii-targets.test.yml
+# 10 minutes of counters, one step a minute; every rule is a ratio or a percentile of rates, so the 7-day window
+# changes nothing.
+rule_files:
+  - poii-targets.yml
+evaluation_interval: 1m
+# Ratios and interpolated percentiles land a few units off in the last digit (0.9500000000000001); compare with a
+# tolerance.
+fuzzy_compare: true
+
+tests:
+  - interval: 1m
+    input_series:
+      # Reads, per minute: 19 standard (18 under 250 ms, 1 between 250 and 300 ms) and 1 transfer (between 300 and
+      # 500 ms): 95% within 300 ms, so the p95 is 300 ms exactly. Health checks (monitoring) are fast and many, and
+      # would lift the share if they counted.
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="GET", route="/v1/sources/:id", status_class="2xx", kind="standard", le="0.25"}'
+        values: '0+18x10'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="GET", route="/v1/sources/:id", status_class="2xx", kind="standard", le="0.3"}'
+        values: '0+19x10'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="GET", route="/v1/sources/:id", status_class="2xx", kind="standard", le="0.5"}'
+        values: '0+19x10'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="GET", route="/v1/sources/:id", status_class="2xx", kind="standard", le="+Inf"}'
+        values: '0+19x10'
+      - series: 'poii_http_request_duration_seconds_count{environment="staging", method="GET", route="/v1/sources/:id", status_class="2xx", kind="standard"}'
+        values: '0+19x10'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="GET", route="/v1/backups/:id/download", status_class="2xx", kind="transfer", le="0.25"}'
+        values: '0+0x10'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="GET", route="/v1/backups/:id/download", status_class="2xx", kind="transfer", le="0.3"}'
+        values: '0+0x10'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="GET", route="/v1/backups/:id/download", status_class="2xx", kind="transfer", le="0.5"}'
+        values: '0+1x10'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="GET", route="/v1/backups/:id/download", status_class="2xx", kind="transfer", le="+Inf"}'
+        values: '0+1x10'
+      - series: 'poii_http_request_duration_seconds_count{environment="staging", method="GET", route="/v1/backups/:id/download", status_class="2xx", kind="transfer"}'
+        values: '0+1x10'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="GET", route="/health/ready", status_class="2xx", kind="monitoring", le="0.25"}'
+        values: '0+500x10'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="GET", route="/health/ready", status_class="2xx", kind="monitoring", le="0.3"}'
+        values: '0+500x10'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="GET", route="/health/ready", status_class="2xx", kind="monitoring", le="0.5"}'
+        values: '0+500x10'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="GET", route="/health/ready", status_class="2xx", kind="monitoring", le="+Inf"}'
+        values: '0+500x10'
+      - series: 'poii_http_request_duration_seconds_count{environment="staging", method="GET", route="/health/ready", status_class="2xx", kind="monitoring"}'
+        values: '0+500x10'
+      # Writes, per minute: 20 standard, 18 within 800 ms (90%, under the target) and 2 between 0.8 and 1 s; and an AI
+      # run that waits for its provider, left out.
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="POST", route="/v1/sources", status_class="2xx", kind="standard", le="0.8"}'
+        values: '0+18x10'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="POST", route="/v1/sources", status_class="2xx", kind="standard", le="1"}'
+        values: '0+20x10'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="POST", route="/v1/sources", status_class="2xx", kind="standard", le="+Inf"}'
+        values: '0+20x10'
+      - series: 'poii_http_request_duration_seconds_count{environment="staging", method="POST", route="/v1/sources", status_class="2xx", kind="standard"}'
+        values: '0+20x10'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="POST", route="/v1/ai/execute", status_class="2xx", kind="ai", le="0.8"}'
+        values: '0+0x10'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="POST", route="/v1/ai/execute", status_class="2xx", kind="ai", le="1"}'
+        values: '0+0x10'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="POST", route="/v1/ai/execute", status_class="2xx", kind="ai", le="+Inf"}'
+        values: '0+5x10'
+      - series: 'poii_http_request_duration_seconds_count{environment="staging", method="POST", route="/v1/ai/execute", status_class="2xx", kind="ai"}'
+        values: '0+5x10'
+      # Errors, per minute: 1 server error in 200 requests (0.5%); failing health checks are left out.
+      - series: 'poii_http_requests_total{environment="staging", method="GET", route="/v1/sources/:id", status_class="2xx", kind="standard"}'
+        values: '0+199x10'
+      - series: 'poii_http_requests_total{environment="staging", method="GET", route="/v1/sources/:id", status_class="5xx", kind="standard"}'
+        values: '0+1x10'
+      - series: 'poii_http_requests_total{environment="staging", method="GET", route="/health/ready", status_class="5xx", kind="monitoring"}'
+        values: '0+100x10'
+      # Pages, per minute. Phones: 8 LCPs, 6 within 2.5 s (75%: the p75 is 2.5 s exactly), 4 within 2 s; 4 INPs, 3
+      # within 200 ms; 4 CLS, 2 within 0.1. Desktops: 10 LCPs, all within 2 s.
+      - series: 'poii_web_vitals_lcp_seconds_bucket{environment="staging", route="/sources/[id]/read", device="phone", le="2"}'
+        values: '0+4x10'
+      - series: 'poii_web_vitals_lcp_seconds_bucket{environment="staging", route="/sources/[id]/read", device="phone", le="2.5"}'
+        values: '0+6x10'
+      - series: 'poii_web_vitals_lcp_seconds_bucket{environment="staging", route="/sources/[id]/read", device="phone", le="4"}'
+        values: '0+8x10'
+      - series: 'poii_web_vitals_lcp_seconds_bucket{environment="staging", route="/sources/[id]/read", device="phone", le="+Inf"}'
+        values: '0+8x10'
+      - series: 'poii_web_vitals_lcp_seconds_count{environment="staging", route="/sources/[id]/read", device="phone"}'
+        values: '0+8x10'
+      - series: 'poii_web_vitals_lcp_seconds_bucket{environment="staging", route="/start", device="desktop", le="2"}'
+        values: '0+10x10'
+      - series: 'poii_web_vitals_lcp_seconds_bucket{environment="staging", route="/start", device="desktop", le="2.5"}'
+        values: '0+10x10'
+      - series: 'poii_web_vitals_lcp_seconds_bucket{environment="staging", route="/start", device="desktop", le="4"}'
+        values: '0+10x10'
+      - series: 'poii_web_vitals_lcp_seconds_bucket{environment="staging", route="/start", device="desktop", le="+Inf"}'
+        values: '0+10x10'
+      - series: 'poii_web_vitals_lcp_seconds_count{environment="staging", route="/start", device="desktop"}'
+        values: '0+10x10'
+      - series: 'poii_web_vitals_inp_seconds_bucket{environment="staging", route="/sources/[id]/read", device="phone", le="0.2"}'
+        values: '0+3x10'
+      - series: 'poii_web_vitals_inp_seconds_bucket{environment="staging", route="/sources/[id]/read", device="phone", le="+Inf"}'
+        values: '0+4x10'
+      - series: 'poii_web_vitals_inp_seconds_count{environment="staging", route="/sources/[id]/read", device="phone"}'
+        values: '0+4x10'
+      - series: 'poii_web_vitals_cls_bucket{environment="staging", route="/sources/[id]/read", device="phone", le="0.1"}'
+        values: '0+2x10'
+      - series: 'poii_web_vitals_cls_bucket{environment="staging", route="/sources/[id]/read", device="phone", le="+Inf"}'
+        values: '0+4x10'
+      - series: 'poii_web_vitals_cls_count{environment="staging", route="/sources/[id]/read", device="phone"}'
+        values: '0+4x10'
+      - series: 'poii_web_vitals_reports_total{environment="staging", outcome="recorded"}'
+        values: '0+12x10'
+    promql_expr_test:
+      - expr: poii:api_read_within_target:ratio_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:api_read_within_target:ratio_7d{environment="staging"}'
+            value: 0.95
+      # 0.3 less a rounding error of the interpolation (0.2999999999999998): compared within a billionth.
+      - expr: abs(poii:api_read_duration_seconds:p95_7d - 0.3) < bool 1e-9
+        eval_time: 10m
+        exp_samples:
+          - labels: '{environment="staging"}'
+            value: 1
+      - expr: poii:api_write_within_target:ratio_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:api_write_within_target:ratio_7d{environment="staging"}'
+            value: 0.9
+      - expr: poii:api_write_duration_seconds:p95_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:api_write_duration_seconds:p95_7d{environment="staging"}'
+            value: 0.9
+      - expr: poii:api_route_duration_seconds:p95_7d{route="/v1/ai/execute"}
+        eval_time: 10m
+        exp_samples:
+          # Everything is in the +Inf bucket: histogram_quantile answers the highest finite edge given.
+          - labels: 'poii:api_route_duration_seconds:p95_7d{environment="staging", method="POST", route="/v1/ai/execute", kind="ai"}'
+            value: 1
+      - expr: poii:api_server_errors:ratio_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:api_server_errors:ratio_7d{environment="staging"}'
+            value: 0.005
+      - expr: poii:web_vitals_lcp_within_target:ratio_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:web_vitals_lcp_within_target:ratio_7d{environment="staging", device="phone"}'
+            value: 0.75
+          - labels: 'poii:web_vitals_lcp_within_target:ratio_7d{environment="staging", device="desktop"}'
+            value: 1
+      - expr: poii:web_vitals_lcp_seconds:p75_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:web_vitals_lcp_seconds:p75_7d{environment="staging", device="phone"}'
+            value: 2.5
+          - labels: 'poii:web_vitals_lcp_seconds:p75_7d{environment="staging", device="desktop"}'
+            value: 1.5
+      - expr: poii:web_vitals_lcp_route_seconds:p75_7d{device="phone"}
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:web_vitals_lcp_route_seconds:p75_7d{environment="staging", device="phone", route="/sources/[id]/read"}'
+            value: 2.5
+      - expr: poii:web_vitals_inp_within_target:ratio_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:web_vitals_inp_within_target:ratio_7d{environment="staging", device="phone"}'
+            value: 0.75
+      - expr: poii:web_vitals_cls_within_target:ratio_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:web_vitals_cls_within_target:ratio_7d{environment="staging", device="phone"}'
+            value: 0.5
+      - expr: poii:web_vitals_reports:increase_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:web_vitals_reports:increase_7d{environment="staging", outcome="recorded"}'
+            value: 120
