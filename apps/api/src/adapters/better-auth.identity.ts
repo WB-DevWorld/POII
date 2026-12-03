@@ -10,6 +10,9 @@
 // its own person actor, only while that person's membership is active: a session is never created otherwise, and
 // common/membership.ts refuses every request of a removed member. Only the owner's user is ever re-attached after a
 // restore, and only it may connect AccessLobby.
+// ADR-0015 §13: with POII_CONNECTOR_ENABLED=true, the oauth-provider plugin (modules/connector/connector-oauth.ts) makes
+// the same instance an OAuth 2.1 authorisation server for the connector; its authorize, token and revoke endpoints (and
+// register, with open registration) join the HTTP allowlist, and only they accept a Basic client authentication header.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { betterAuth } from 'better-auth';
@@ -24,7 +27,7 @@ import { AppError } from '../common/errors.js';
 import { notAMember } from '../common/membership.js';
 import { newId } from '../common/util.js';
 import type { Db } from '../db/client.js';
-import { actor, auditEvent, authAccount, authUser, betterAuthSchema, workspace, workspaceMember } from '../db/schema/index.js';
+import { actor, auditEvent, authAccount, authUser, betterAuthSchema, oauthAuthSchema, workspace, workspaceMember } from '../db/schema/index.js';
 import type { ActorRow, WorkspaceRow } from '../db/types.js';
 import type { IdentityPort, IdentityRequest, ResolvedIdentity } from '../ports/identity.js';
 import { assertNotCrossSite, clientAddress, header, originOf } from './identity-secrets.js';
@@ -32,8 +35,10 @@ import { bootstrapOwnerWorkspace, isLoopbackUrl } from './local-owner.identity.j
 // #17 AccessLobby OIDC
 import { ACCESSLOBBY_AUTH_PATHS, accessLobbyPlugin } from './accesslobby-oidc.auth-plugin.js';
 import { AccessLobbyClient } from './accesslobby-oidc.identity.js';
+// ADR-0015 §13 connector
+import { CLIENT_AUTHENTICATION_PATHS, connectorAuthPaths, connectorOAuthPlugin } from '../modules/connector/connector-oauth.js';
 
-type SignInSettings = Pick<Settings, 'ownerDisplayName' | 'webBaseUrl' | 'auth'> & Partial<Pick<Settings, 'accesslobby'>>; // #17
+type SignInSettings = Pick<Settings, 'ownerDisplayName' | 'webBaseUrl' | 'auth'> & Partial<Pick<Settings, 'accesslobby' | 'connector'>>; // #17, ADR-0015 §13
 type Owner = { actor: ActorRow; workspace: WorkspaceRow };
 type Log = (event: Record<string, unknown>) => void;
 type NodeMiddleware = (req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void) => void;
@@ -90,13 +95,17 @@ function createAuth(db: Db, settings: SignInSettings, hooks: {
       db, client: new AccessLobbyClient(settings.accesslobby), audit: hooks.auditOwner, log: hooks.log, isOwnerUser: hooks.isOwnerUser,
     })
     : undefined;
-  const httpPaths: ReadonlySet<string> = accessLobby ? new Set([...HTTP_AUTH_PATHS, ...ACCESSLOBBY_AUTH_PATHS]) : HTTP_AUTH_PATHS;
+  // ADR-0015 §13 connector: the authorisation server, only when POII_CONNECTOR_ENABLED=true.
+  const connector = settings.connector ? connectorOAuthPlugin(settings.connector, settings.webBaseUrl) : undefined;
+  const httpPaths: ReadonlySet<string> = new Set([
+    ...HTTP_AUTH_PATHS, ...(accessLobby ? ACCESSLOBBY_AUTH_PATHS : []), ...(settings.connector ? connectorAuthPaths(settings.connector) : []),
+  ]);
   return betterAuth({
     appName: 'POII',
     baseURL: settings.auth.apiBaseUrl,
     basePath: AUTH_BASE_PATH,
     secret: settings.auth.sessionSecret,
-    database: drizzleAdapter(db.orm, { provider: 'pg', schema: betterAuthSchema }),
+    database: drizzleAdapter(db.orm, { provider: 'pg', schema: connector ? { ...betterAuthSchema, ...oauthAuthSchema } : betterAuthSchema }),
     trustedOrigins: webOrigin ? [webOrigin] : [],
     telemetry: { enabled: false },
     logger: {
@@ -143,12 +152,15 @@ function createAuth(db: Db, settings: SignInSettings, hooks: {
       disableCSRFCheck: false,
       ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
     },
-    plugins: accessLobby ? [username(), accessLobby] : [username()],
+    plugins: [username(), ...(accessLobby ? [accessLobby] : []), ...(connector ? [connector] : [])],
     hooks: {
       before: createAuthMiddleware(async ctx => {
         // Server-side auth.api calls (the bootstrap) carry no request and are trusted.
         if (!ctx.request) return;
-        if (ctx.request.headers.get('authorization') !== null) {
+        const authorization = ctx.request.headers.get('authorization');
+        // ADR-0015 §13: a connector client may authenticate itself with Basic at the token and revoke endpoints only.
+        const clientAuthentication = connector !== undefined && CLIENT_AUTHENTICATION_PATHS.has(ctx.path) && /^Basic\s/i.test(authorization ?? '');
+        if (authorization !== null && !clientAuthentication) {
           throw APIError.from('FORBIDDEN', { code: 'TOKEN_NOT_ALLOWED', message: 'Tokens cannot sign in or manage sessions' });
         }
         if (ctx.path.startsWith('/sign-up')) {
@@ -268,7 +280,15 @@ export class BetterAuthIdentity implements IdentityPort {
     const handler = toNodeHandler(this.auth);
     const { trustProxy, clientIpHeader } = this.settings.auth;
     return [
-      (req, _res, next) => {
+      (req, res, next) => {
+        // ADR-0015 §13: the connector's authorisation server metadata is served once, curated, at the RFC 8414 address
+        // (modules/connector); the copy the plugin would answer under /v1/auth is not offered.
+        if (req.url?.toLowerCase().startsWith('/.well-known/')) {
+          res.statusCode = 404;
+          res.setHeader('content-type', 'application/json');
+          res.end(JSON.stringify({ code: 'NOT_FOUND', message: 'Not found' }));
+          return;
+        }
         const address = clientAddress(req.headers, req.socket.remoteAddress, trustProxy, clientIpHeader);
         delete req.headers[CLIENT_IP_HEADER];
         if (address) req.headers[CLIENT_IP_HEADER] = address;

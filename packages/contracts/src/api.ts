@@ -35,7 +35,7 @@ export type MemberRole = z.infer<typeof MemberRole>;
 /** The capabilities of apps/api/src/authorization/authorization.ts, the single authorisation path. */
 export const Capability = z.enum([
   'read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work',
-  'manage_organising', 'share', 'manage_caps',
+  'manage_organising', 'share', 'manage_caps', 'manage_connectors',
 ]);
 export type Capability = z.infer<typeof Capability>;
 
@@ -2056,3 +2056,98 @@ export const SharedContextPack = z.object({
 /** `GET /v1/shared/:secret`: one item, all a shared page needs. */
 export const SharedItem = z.discriminatedUnion('kind', [SharedConversation, SharedStory, SharedPicture, SharedContextPack]);
 export type SharedItem = z.infer<typeof SharedItem>;
+
+// ADR-0015 §13 connector (step 8, first slice) ------------------------------------------------------
+// POII as an OAuth 2.1 authorisation server for its MCP endpoint, so an assistant such as Claude or ChatGPT can read
+// POII on a person's behalf after that person allowed it. Off unless POII_CONNECTOR_ENABLED=true; then every route below
+// exists, otherwise each answers 404. The OAuth endpoints themselves are Better Auth's (errors `{ error,
+// error_description }` as RFC 6749 says); these are POII's own around them. docs/api.md, "Connector (ADR-0015 §13)".
+
+/** What a connector may do: read, and later propose. Never confirm, reject, delete or manage anything. */
+export const ConnectorScope = z.enum(['read', 'propose']);
+export type ConnectorScope = z.infer<typeof ConnectorScope>;
+/** The display name of a connector's assistant actor: the client's name, then this. Its model is "not stated". */
+export const CONNECTOR_ASSISTANT_SUFFIX = ', through the connector';
+/** The signed authorisation request the web page received, passed back as it came (the page's query string, without `?`). */
+const OAuthQuery = z.string().min(1).max(8192);
+
+/** `GET /v1/connector/authorization?oauthQuery=`: what the consent page shows (any signed-in person). */
+export const ConnectorAuthorizationQuery = z.object({ oauthQuery: OAuthQuery });
+export type ConnectorAuthorizationQuery = z.infer<typeof ConnectorAuthorizationQuery>;
+export const ConnectorAuthorizationView = z.object({
+  client: z.object({
+    clientId: z.string(),
+    /** The name the owner gave the client when registering it (or the client's own, with open registration). */
+    name: z.string(),
+    /** Where the browser goes back to after the decision: the host of the request's redirect URI. */
+    redirectHost: z.string(),
+  }),
+  /** The POII scopes asked for. */
+  scopes: z.array(ConnectorScope),
+  /** True when the client asked to stay connected (a refresh token, scope `offline_access`). */
+  staysConnected: z.boolean(),
+  /** Whether this person may allow it (capability `manage_connectors`); anyone signed in may deny. */
+  canConnect: z.boolean(),
+  /** An active connection of this client for this person exists already; allowing again keeps it and its assistant actor. */
+  alreadyConnected: z.boolean(),
+});
+export type ConnectorAuthorizationView = z.infer<typeof ConnectorAuthorizationView>;
+
+/** `POST /v1/connector/authorization`: allow (capability `manage_connectors`) or deny the request. */
+export const ConnectorDecisionRequest = z.strictObject({ oauthQuery: OAuthQuery, decision: z.enum(['allow', 'deny']) });
+export type ConnectorDecisionRequest = z.infer<typeof ConnectorDecisionRequest>;
+/** Where to send the browser next: the client's redirect URI with a code (allow) or `error=access_denied` (deny). */
+export const ConnectorDecisionResponse = z.object({ redirectTo: z.string() });
+export type ConnectorDecisionResponse = z.infer<typeof ConnectorDecisionResponse>;
+
+/** A registered client as the owner sees it. Never its secret. */
+export const ConnectorClientView = z.object({
+  clientId: z.string(),
+  name: z.string(),
+  redirectUris: z.array(z.string()),
+  /** False: a public client (PKCE, no secret). True: it also authenticates with its secret at the token endpoint. */
+  confidential: z.boolean(),
+  /** `owner`: registered in POII. `open_registration`: registered itself while open registration was on. */
+  registeredBy: z.enum(['owner', 'open_registration']),
+  disabled: z.boolean(),
+  createdAt: IsoTime.nullable(),
+});
+export type ConnectorClientView = z.infer<typeof ConnectorClientView>;
+
+/**
+ * `POST /v1/connector/clients` (capability `manage_connectors`): register a client. Redirect URIs are exact: all https
+ * (a web client such as `https://claude.ai/api/mcp/auth_callback`) or all http on a loopback address (a client on this
+ * computer; any port matches). `confidential: true` returns a secret once.
+ */
+export const CreateConnectorClientRequest = z.strictObject({
+  name: z.string().trim().min(1).max(100),
+  redirectUris: z.array(z.url().max(2048)).min(1).max(10),
+  confidential: z.boolean().default(false),
+});
+export type CreateConnectorClientRequest = z.infer<typeof CreateConnectorClientRequest>;
+export const CreatedConnectorClientResponse = z.object({
+  client: ConnectorClientView,
+  /** Shown once, only for a confidential client; POII keeps it encrypted. */
+  clientSecret: z.string().nullable(),
+});
+export type CreatedConnectorClientResponse = z.infer<typeof CreatedConnectorClientResponse>;
+
+export const ConnectorGrantState = z.enum(['active', 'revoked']);
+export type ConnectorGrantState = z.infer<typeof ConnectorGrantState>;
+/** One connection a person allowed, as the owner sees it (`GET /v1/connector/grants`, newest first). */
+export const ConnectorGrantView = z.object({
+  id: Id,
+  clientId: z.string(),
+  clientName: z.string(),
+  scopes: z.array(ConnectorScope),
+  /** The ai_assistant actor its calls are attributed to ("<client name>, through the connector"). */
+  assistantActorId: Id,
+  assistantDisplayName: z.string(),
+  createdByActorId: Id,
+  state: ConnectorGrantState,
+  createdAt: IsoTime,
+  lastUsedAt: IsoTime.nullable(),
+  revokedAt: IsoTime.nullable(),
+  revokedByActorId: Id.nullable(),
+});
+export type ConnectorGrantView = z.infer<typeof ConnectorGrantView>;

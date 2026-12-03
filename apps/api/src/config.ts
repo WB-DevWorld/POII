@@ -29,6 +29,8 @@ export interface Settings {
   webBaseUrl: string;
   ai: AiSettings; // #13 AI
   accesslobby: AccessLobbySettings | null; // #17 AccessLobby OIDC: null unless POII_ACCESSLOBBY_ISSUER is set
+  /** ADR-0015 §13: the connector (OAuth authorisation server and MCP endpoint). Null unless POII_CONNECTOR_ENABLED=true. */
+  connector: ConnectorSettings | null;
   /** ADR-0017: how often the job runner looks for work. */
   jobs: { pollMs: number };
   /** ADR-0017: resumable uploads. */
@@ -51,6 +53,7 @@ export function config(env: NodeJS.ProcessEnv = process.env): Settings {
   if (identityAdapter !== 'local-owner' && identityAdapter !== 'local-signin') throw new Error(`Unsupported POII_IDENTITY_ADAPTER: ${identityAdapter}`);
   const storageAdapter = env.POII_STORAGE_ADAPTER ?? 'local';
   if (storageAdapter !== 'local') throw new Error(`Unsupported POII_STORAGE_ADAPTER: ${storageAdapter}`);
+  const auth = authSettings(env, identityAdapter); // #14 auth and tokens
   return {
     databaseUrl,
     port: Number(env.PORT ?? 3001),
@@ -58,7 +61,7 @@ export function config(env: NodeJS.ProcessEnv = process.env): Settings {
     identityAdapter,
     allowLocalOwnerRemote: env.POII_ALLOW_LOCAL_OWNER_REMOTE === 'true',
     ownerDisplayName: env.POII_OWNER_DISPLAY_NAME ?? 'Owner',
-    auth: authSettings(env, identityAdapter), // #14 auth and tokens
+    auth, // #14 auth and tokens
     storageAdapter,
     storageLocalDir: env.POII_STORAGE_LOCAL_DIR ?? '.poii-storage',
     diskAlertPercent: numberEnv(env, 'POII_DISK_ALERT_PERCENT', DEFAULT_DISK_ALERT_PERCENT, 1, 100, false),
@@ -74,6 +77,7 @@ export function config(env: NodeJS.ProcessEnv = process.env): Settings {
     webBaseUrl: env.WEB_BASE_URL ?? 'http://localhost:3000',
     ai: aiConfig(env), // #13 AI
     accesslobby: accessLobbySettings(env, identityAdapter), // #17 AccessLobby OIDC
+    connector: connectorSettings(env, identityAdapter, auth.apiBaseUrl), // ADR-0015 §13 connector
   };
 }
 
@@ -308,3 +312,51 @@ export function accessLobbySettings(env: NodeJS.ProcessEnv, identityAdapter: str
   };
 }
 // end #17 AccessLobby OIDC --------------------------------------------------------------------------
+
+// ADR-0015 §13 connector ---------------------------------------------------------------------------
+// POII as an OAuth 2.1 authorisation server (Better Auth's oauth-provider plugin) for one protected resource, its MCP
+// endpoint. Off unless POII_CONNECTOR_ENABLED=true; while off, every connector route answers 404 and no other setting
+// below is read. Issuer and resource derive from POII_API_BASE_URL, which must then be the origin the connector's
+// clients reach (https, or http on a loopback address for local tests).
+export interface ConnectorSettings {
+  /** The authorisation server's issuer: `${POII_API_BASE_URL}/v1/auth` (Better Auth's base URL and base path). */
+  issuer: string;
+  /** The protected resource (RFC 8707, RFC 9728): `${POII_API_BASE_URL}/v1/mcp`. */
+  resource: string;
+  /** Lifetime of an access token (POII_CONNECTOR_ACCESS_TOKEN_MINUTES, 1 to 60, default 15). */
+  accessTokenSeconds: number;
+  /** Lifetime of a refresh token (POII_CONNECTOR_REFRESH_TOKEN_DAYS, 1 to 90, default 30). */
+  refreshTokenSeconds: number;
+  /**
+   * Open dynamic client registration (RFC 7591) at /v1/auth/oauth2/register (POII_CONNECTOR_OPEN_REGISTRATION=true).
+   * Default off: the owner registers each client in POII and gives its client ID to the assistant.
+   */
+  openRegistration: boolean;
+  /** MCP requests per connection per minute (POII_CONNECTOR_RATE_LIMIT_PER_MINUTE, 1 to 1000, default 60). */
+  ratePerMinute: number;
+}
+
+/** The connector's paths, relative to POII_API_BASE_URL. */
+export const CONNECTOR_MCP_PATH = '/v1/mcp';
+
+export function connectorSettings(env: NodeJS.ProcessEnv, identityAdapter: string, apiBaseUrl: string): ConnectorSettings | null {
+  if (env.POII_CONNECTOR_ENABLED !== 'true') return null;
+  if (identityAdapter !== 'local-signin') {
+    throw new Error('POII_CONNECTOR_ENABLED needs POII_IDENTITY_ADAPTER=local-signin: a person consents to a connector from a signed-in session');
+  }
+  const base = apiBaseUrl;
+  const url = new URL(base);
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname.toLowerCase());
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
+    throw new Error('POII_CONNECTOR_ENABLED needs POII_API_BASE_URL set to the https origin the connector is reached at (plain http only on localhost)');
+  }
+  return {
+    issuer: `${base}/v1/auth`,
+    resource: `${base}${CONNECTOR_MCP_PATH}`,
+    accessTokenSeconds: numberEnv(env, 'POII_CONNECTOR_ACCESS_TOKEN_MINUTES', 15, 1, 60) * 60,
+    refreshTokenSeconds: numberEnv(env, 'POII_CONNECTOR_REFRESH_TOKEN_DAYS', 30, 1, 90) * 86_400,
+    openRegistration: env.POII_CONNECTOR_OPEN_REGISTRATION === 'true',
+    ratePerMinute: numberEnv(env, 'POII_CONNECTOR_RATE_LIMIT_PER_MINUTE', 60, 1, 1000),
+  };
+}
+// end ADR-0015 §13 connector -----------------------------------------------------------------------

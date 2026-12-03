@@ -20,7 +20,7 @@ const revokedOwner: AuthorizableActor = { kind: 'person', authority: 'owner', re
 
 const writes: Capability[] = [
   'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising',
-  'share', 'manage_caps',
+  'share', 'manage_caps', 'manage_connectors',
 ];
 
 function code(actor: AuthorizableActor, capability: Capability): string | null {
@@ -42,7 +42,7 @@ test('authorization: the owner role holds every capability', () => {
 
 test('authorization: an approver reads, proposes and confirms, and nothing else', () => {
   for (const c of ['read', 'propose', 'confirm'] as const) assert.equal(code(approver, c), null, c);
-  for (const c of ['delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps'] as const) {
+  for (const c of ['delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors'] as const) {
     assert.equal(code(approver, c), 'role_not_allowed', c);
   }
   try {
@@ -79,7 +79,7 @@ test('authorization: a person without a resolved membership holds nothing (fail 
 test('authorization: an agent token reads and proposes but never confirms or deletes', () => {
   assert.equal(code(token, 'read'), null);
   assert.equal(code(token, 'propose'), null);
-  for (const c of ['confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps'] as const) {
+  for (const c of ['confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors'] as const) {
     assert.equal(code(token, c), 'authority_required', c);
   }
 });
@@ -103,4 +103,36 @@ test('authorization: share links (ADR-0016 slice 2) are the owner\'s; including 
   assert.deepEqual([code(approver, 'share'), code(viewer, 'share'), code(token, 'share')], ['role_not_allowed', 'role_not_allowed', 'authority_required']);
   for (const actor of [approver, viewer, token]) assert.equal(can(actor, 'delete'), false, 'never-send stays with the owner even if share is widened');
   assert.ok(capabilities.includes('share'));
+});
+
+// ADR-0015 §13 connector.
+const connectorRead: AuthorizableActor = { kind: 'ai_assistant', authority: null, revokedAt: null, connector: { scopes: ['read'] } };
+const connectorPropose: AuthorizableActor = { kind: 'ai_assistant', authority: null, revokedAt: null, connector: { scopes: ['read', 'propose'] } };
+
+test('authorization: an assistant through the connector reads (and proposes with that scope) but never confirms, deletes or manages anything', () => {
+  assert.equal(code(connectorRead, 'read'), null);
+  assert.equal(code(connectorRead, 'propose'), 'scope_required');
+  assert.equal(code(connectorPropose, 'read'), null);
+  assert.equal(code(connectorPropose, 'propose'), null);
+  for (const actor of [connectorRead, connectorPropose]) {
+    for (const c of ['confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors'] as const) {
+      assert.equal(code(actor, c), 'authority_required', c);
+    }
+    assert.equal(approvalAuthority(actor), null, 'its approvals would carry no authority: it cannot confirm');
+  }
+});
+
+test('authorization: connector scopes count only on an ai_assistant, only as set by the token check, and not once revoked', () => {
+  // The same field on any other kind is ignored; scopes in the actor row's details are never read for an assistant.
+  assert.equal(can({ ...system, connector: { scopes: ['read'] } }, 'read'), false);
+  assert.equal(can({ ...plainPerson, connector: { scopes: ['read'] } }, 'read'), false);
+  assert.equal(can({ kind: 'ai_assistant', authority: null, revokedAt: null, details: { scopes: ['read', 'propose'] } }, 'read'), false);
+  assert.equal(can({ ...connectorRead, connector: { scopes: ['confirm' as never, 'delete' as never] } }, 'read'), false);
+  assert.equal(code({ ...connectorPropose, revokedAt: new Date() }, 'read'), 'forbidden');
+});
+
+test('authorization: connecting assistants (manage_connectors) is for the owner alone', () => {
+  assert.equal(code(owner, 'manage_connectors'), null);
+  assert.deepEqual([code(approver, 'manage_connectors'), code(viewer, 'manage_connectors')], ['role_not_allowed', 'role_not_allowed']);
+  assert.ok(capabilities.includes('manage_connectors'));
 });

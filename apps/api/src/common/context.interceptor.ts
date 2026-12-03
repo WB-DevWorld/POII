@@ -21,6 +21,8 @@ const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
  */
 const NOT_IDEMPOTENT_BY_KEY = new Set([
   '/v1/restore', '/v1/backup', '/v1/ai/preview', '/v1/tokens', '/v1/people/invitations', '/v1/share-links', '/v1/ai/caps',
+  // ADR-0015 §13: a registered client's secret, and a redirect carrying an authorisation code, are never stored either.
+  '/v1/connector/clients', '/v1/connector/authorization',
 ]);
 /** /v1/auth/* is Better Auth's own handler (local-signin), mounted before Nest; nothing there is resolved per request. */
 const AUTH_PREFIX = '/v1/auth/';
@@ -34,6 +36,11 @@ export const PUBLIC_INVITATION_PREFIX = '/v1/invitations/';
  * an actor; the link's secret is the only credential, and the read stays inside the link's workspace (modules/sharing).
  */
 export const PUBLIC_SHARED_PREFIX = '/v1/shared/';
+/**
+ * ADR-0015 §13: the connector's MCP endpoint takes a connector access token only, never a session or an owner token; it
+ * resolves its own actor (modules/connector) and exists only while the connector is on.
+ */
+export const CONNECTOR_MCP_ROUTE = '/v1/mcp';
 
 /** Lower-case path without trailing slashes ('/' stays '/'). */
 export function normalizedPath(path: string): string {
@@ -42,7 +49,7 @@ export function normalizedPath(path: string): string {
 }
 
 /**
- * For every /v1 request except /v1/auth/*, /v1/invitations/* and /v1/shared/*: resolves the actor and workspace through the identity
+ * For every /v1 request except /v1/auth/*, /v1/invitations/*, /v1/shared/* and /v1/mcp: resolves the actor and workspace through the identity
  * port (which also checks a person's membership in that workspace, ADR-0016), then applies
  * Idempotency-Key semantics to mutating calls (same key + same body → the stored first response;
  * same key + different body → 409 idempotency_mismatch).
@@ -63,6 +70,7 @@ export class ContextInterceptor implements NestInterceptor {
     const route = normalizedPath(path);
     if (route !== '/v1' && !route.startsWith('/v1/')) return next.handle();
     if (route.startsWith(AUTH_PREFIX) || route.startsWith(PUBLIC_INVITATION_PREFIX) || route.startsWith(PUBLIC_SHARED_PREFIX)) return next.handle();
+    if (route === CONNECTOR_MCP_ROUTE) return next.handle();
 
     const resolved = await this.identity.resolve({ headers: req.headers, method: req.method });
     // The identity port normally checks the membership (OwnerTokenIdentity wraps every adapter); a port composed

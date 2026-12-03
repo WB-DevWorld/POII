@@ -5,6 +5,9 @@
 // other actor holds nothing. No check compares an actor with "the owner": every check asks for a capability.
 // ai_execute (#13): sending text to an AI provider spends budget; never a token, and not an approver until the owner's
 // per-person AI allowance and daily cap exist (ADR-0015 §9 and step 6).
+// ADR-0015 §13 connector: an ai_assistant acting through the connector reads and/or proposes, as the scopes of its
+// connection and token allow (set only by the connector's token check), and never anything else: it never confirms,
+// rejects, deletes or manages anything. An ai_assistant without them holds nothing, as before.
 import { AppError } from '../common/errors.js';
 import type { ActorRow } from '../db/types.js';
 
@@ -20,10 +23,13 @@ export type Capability =
   | 'share'
   // ADR-0015 §11 (step 6): change the AI caps (daily and monthly, per provider). Owner only; the change also needs the
   // password entered again (modules/ai/ai-caps.service.ts), so a session left open is not enough.
-  | 'manage_caps';
+  | 'manage_caps'
+  // ADR-0015 §13: register connector clients, allow a connector to connect (consent), list and revoke connections. Owner
+  // only for now; a connection works only while the person who allowed it still holds this capability.
+  | 'manage_connectors';
 export const capabilities: readonly Capability[] = [
   'read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work',
-  'manage_organising', 'share', 'manage_caps',
+  'manage_organising', 'share', 'manage_caps', 'manage_connectors',
 ];
 
 /**
@@ -47,6 +53,14 @@ const ROLE_AUTHORITY: Record<MemberRole, 'owner' | 'delegated' | null> = { owner
 
 /** Owner-token scopes. `propose` implies `read`. */
 export type TokenScope = 'read' | 'propose';
+/** ADR-0015 §13: connector scopes, the same two. `propose` implies `read`. */
+export type ConnectorScope = TokenScope;
+export const connectorScopes: readonly ConnectorScope[] = ['read', 'propose'];
+
+/** What an ai_assistant may do through the connector: the scopes both its connection and its access token carry. */
+export interface ConnectorAccess {
+  scopes: readonly ConnectorScope[];
+}
 
 export type AuthorizableActor = Pick<ActorRow, 'kind' | 'authority' | 'revokedAt'> & {
   details?: Record<string, unknown> | null;
@@ -55,6 +69,11 @@ export type AuthorizableActor = Pick<ActorRow, 'kind' | 'authority' | 'revokedAt
    * workspace_member. Never read from the actor row or from anything a request sends.
    */
   role?: MemberRole | null;
+  /**
+   * For an ai_assistant acting through the connector: set by the connector's token check (modules/connector) from the
+   * active connection and the access token. Never read from the actor row or from anything a request sends.
+   */
+  connector?: ConnectorAccess | null;
 };
 
 /**
@@ -65,6 +84,12 @@ export function tokenScopes(actor: AuthorizableActor): TokenScope[] {
   const raw = actor.details?.scopes;
   if (!Array.isArray(raw)) return [];
   return raw.filter((s): s is TokenScope => s === 'read' || s === 'propose');
+}
+
+/** The connector scopes of an ai_assistant (empty for any other actor, or one not acting through the connector). */
+export function connectorScopesOf(actor: AuthorizableActor): ConnectorScope[] {
+  if (actor.kind !== 'ai_assistant' || !actor.connector || !Array.isArray(actor.connector.scopes)) return [];
+  return actor.connector.scopes.filter((s): s is ConnectorScope => s === 'read' || s === 'propose');
 }
 
 /** A person's role in the request's workspace, or null (not a person, or no active membership was resolved). */
@@ -79,8 +104,8 @@ export function can(actor: AuthorizableActor, capability: Capability): boolean {
     const role = roleOf(actor);
     return role !== null && ROLE_CAPABILITIES[role].has(capability);
   }
-  if (actor.kind === 'agent_token') {
-    const scopes = tokenScopes(actor);
+  if (actor.kind === 'agent_token' || actor.kind === 'ai_assistant') {
+    const scopes = actor.kind === 'agent_token' ? tokenScopes(actor) : connectorScopesOf(actor);
     if (capability === 'read') return scopes.includes('read') || scopes.includes('propose');
     if (capability === 'propose') return scopes.includes('propose');
     return false;
@@ -115,7 +140,7 @@ export function requireCapability(actor: AuthorizableActor, capability: Capabili
   if (role) {
     throw new AppError(403, 'role_not_allowed', `Your role (${role}) does not allow this: it needs the ${capability} capability`, { role, capability });
   }
-  if (actor.kind === 'agent_token' && (capability === 'read' || capability === 'propose') && can(actor, 'read')) {
+  if ((actor.kind === 'agent_token' || actor.kind === 'ai_assistant') && (capability === 'read' || capability === 'propose') && can(actor, 'read')) {
     throw new AppError(403, 'scope_required', `This token's scopes do not include ${capability}`);
   }
   if (can(actor, 'read')) {

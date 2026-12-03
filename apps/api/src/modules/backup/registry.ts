@@ -160,6 +160,16 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   // ADR-0016 slice 2: a share link is access to one item, like an invitation; a restore starts without any.
   share_link: 'access: share links (only secret hashes, tied to this install)',
   share_link_view: 'access: the view log of share links',
+  // ADR-0015 §13 connector: connections, registered clients, consents and token digests are access tied to this
+  // install, like sign-in; a restore starts without any connection and each connector is connected again.
+  connector_grant: 'access: connector connections (the restored workspace has none until connected again)',
+  auth_oauth_client: 'access: connector clients registered with this install',
+  auth_oauth_resource: 'access: the connector resource of this install',
+  auth_oauth_client_resource: 'access: connector clients linked to the resource',
+  auth_oauth_access_token: 'access: connector access tokens (only digests)',
+  auth_oauth_refresh_token: 'access: connector refresh tokens (only digests)',
+  auth_oauth_consent: 'access: connector consents',
+  auth_oauth_client_assertion: 'access: replay protection for client assertions',
   // A staging area (ADR-0015 §4): an export being read into items before anything is imported.
   import_batch: 'staging area: import library batches',
   import_item: 'staging area: import library items',
