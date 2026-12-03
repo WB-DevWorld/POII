@@ -10,8 +10,9 @@ import { checkRecord, checkSource, itemFromKey, parseCheckRequest, type CheckIte
 // be on a device: the copy goes, and a new one is made if allowed), `changed` (a new copy is made), `same`, or
 // `unknown` (the API could not say: the copy stays). It reads with the person's session and changes nothing.
 //
-// 401: nobody is signed in any more; 409: someone else is signed in. Either way the worker drops every copy. A POST,
-// so the proxy refuses it from another site; its answer depends on who asks and is never stored.
+// 401: nobody is signed in any more, or they may no longer read; 409: someone else is signed in. Either way the worker
+// drops every copy. A POST, so the proxy refuses it from another site; its answer depends on who asks and is never
+// stored.
 
 const NO_STORE = { 'cache-control': 'private, no-store, max-age=0' };
 
@@ -25,17 +26,20 @@ async function read<T>(path: string): Promise<Read<T>> {
   }
 }
 
+/** Deleted (404), or this person may no longer read it (403): either way the copy goes. Anything else says nothing. */
+const failed = (status: number): CheckStatus => (status === 404 || status === 403 ? 'gone' : 'unknown');
+
 async function statusOf(kept: CheckItem): Promise<CheckStatus> {
   const item = itemFromKey(kept.item)!;
   const id = encodeURIComponent(item.id);
   if (item.kind === 'source') {
     const [source, records] = await Promise.all([read<SourceView>(`/v1/sources/${id}`), read<RecordSummary[]>(`/v1/sources/${id}/records`)]);
-    if (!source.ok) return source.status === 404 ? 'gone' : 'unknown';
-    if (!records.ok) return records.status === 404 ? 'gone' : 'unknown';
+    if (!source.ok) return failed(source.status);
+    if (!records.ok) return failed(records.status);
     return checkSource(kept, source.data, records.data);
   }
   const record = await read<RecordDetail>(`/v1/records/${id}`);
-  if (!record.ok) return record.status === 404 ? 'gone' : 'unknown';
+  if (!record.ok) return failed(record.status);
   return checkRecord(kept, record.data);
 }
 
@@ -44,7 +48,8 @@ export async function POST(request: Request) {
   if (!body) return NextResponse.json({ error: 'invalid_check' }, { status: 400, headers: NO_STORE });
   const me = await read<MeResponse>('/v1/me');
   if (!me.ok) {
-    const signedOut = me.status === 401;
+    // 403: signed in, but no longer allowed to read here. The worker drops every copy, as when nobody is signed in.
+    const signedOut = me.status === 401 || me.status === 403;
     return NextResponse.json({ error: signedOut ? 'signed_out' : 'unavailable' }, { status: signedOut ? 401 : 503, headers: NO_STORE });
   }
   if (personKey(me.data.workspace.id, me.data.actor.id) !== body.person) {
