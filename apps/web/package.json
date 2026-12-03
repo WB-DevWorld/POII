@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
-    "smoke": "playwright test"
+    "smoke": "playwright test",
+    "icons": "node --import tsx scripts/make-icons.ts"
   },
   "dependencies": {
     "@poii/contracts": "workspace:*",

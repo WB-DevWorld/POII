@@ -10,9 +10,21 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: { default: 'POII', template: '%s · POII' },
-  description: 'Owner-controlled record of evidence, decisions, authority, change history and current state.',
+  description: 'Keep what was decided, who decided it and where it was said, quoted from your own conversations and documents.',
   manifest: '/manifest.webmanifest',
   applicationName: 'POII',
+  // The installable app (ADR-0015 §10). scripts/make-icons.ts renders the PNG icons from icon.svg. Files under
+  // /icons/ are outside the request proxy, so they load without a session. iOS "Add to Home Screen" takes the
+  // apple-touch-icon and the title below; the manifest's `display: standalone` opens the app in its own window.
+  icons: {
+    icon: [
+      { url: '/icon.svg', type: 'image/svg+xml' },
+      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+  },
+  appleWebApp: { capable: true, title: 'POII', statusBarStyle: 'default' },
 };
 
 export const viewport: Viewport = {

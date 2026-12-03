@@ -109,7 +109,7 @@ test('next.config.ts sends the shared headers everywhere and the static-file pol
   for (const path of ['/', '/signin', '/sources/x/read', '/export/x/markdown', '/api/jobs/x', '/labels/topics.ttl', '/no-such-page', '/icon.svg.map']) {
     assert.ok(isPrivate(path), `${path} is no-store`);
   }
-  for (const path of ['/_next/static/chunks/app.js', '/_next/static/css/app.css', '/_next/image', ...STATIC_FILE_SOURCES.filter(s => !s.includes(':'))]) {
+  for (const path of ['/_next/static/chunks/app.js', '/_next/static/css/app.css', '/_next/image', '/icons/icon-192.png', ...STATIC_FILE_SOURCES.filter(s => !s.includes(':'))]) {
     assert.equal(isPrivate(path), false, `${path} may be cached`);
   }
 });
@@ -117,7 +117,7 @@ test('next.config.ts sends the shared headers everywhere and the static-file pol
 test('the proxy matcher skips exactly the static files that next.config.ts gives the static-file policy', async () => {
   const { config } = await import('../src/proxy');
   const matcher = new RegExp(`^${config.matcher[0]}$`);
-  for (const path of ['/_next/static/chunks/app.js', '/icon.svg', '/manifest.webmanifest', '/favicon.ico']) {
+  for (const path of ['/_next/static/chunks/app.js', '/icon.svg', '/manifest.webmanifest', '/favicon.ico', '/icons/icon-192.png', '/icons/screenshot-wide.png']) {
     assert.equal(matcher.test(path), false, path);
   }
   for (const path of ['/', '/signin', '/signin/accesslobby/callback', '/sources/new', '/search', '/export/x/markdown', '/backup/download']) {
