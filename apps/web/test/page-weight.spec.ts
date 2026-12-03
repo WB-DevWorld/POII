@@ -6,7 +6,8 @@ import type { ReadingView } from '@poii/contracts';
 import {
   BUNDLE_STATS_FILE, JS_BUDGET_BYTES, READING_HTML_BUDGET_BYTES, chunkUrlPath, formatTable, judge, kb, parseBundleStats,
 } from '../scripts/page-weight';
-import { BLOCKS_PER_PAGE, pageCount } from '../src/lib/reading';
+import { markdownSpans } from '../src/lib/markdown';
+import { readingPages } from '../src/lib/reading';
 import { expect, test } from './security-guard';
 
 // Page weight, ADR-0015 "Targets" (scripts/page-weight.ts has the budgets and the rules), in a browser against the
@@ -120,36 +121,50 @@ test('a cold load of a page fetches only the JavaScript files the build lists fo
   expect(problems).toEqual([]);
 });
 
-// A long conversation as POII imports them: many messages of ordinary length. The reading view pages a source by
-// blocks (BLOCKS_PER_PAGE messages or paragraphs a page), so its first page holds the first 120 messages; and
-// a conversation of a few very long messages, which that paging never splits.
+// A long conversation as POII imports them: many messages of ordinary length; a conversation of a few very long
+// messages; and the first again as it looks once it has been worked on, with 40 marks, half of them on its first
+// page. The reading view pages a source by size (lib/reading.ts readingPages), and the list of marks with it, so each
+// opens on a page of about the same weight, the second with a message cut between two pages.
 const LONG_SOURCES = [
-  { id: 'html reading view: 400 messages of about 700 characters', messages: 400, length: 700 },
-  { id: 'html reading view: 60 messages of about 5,000 characters', messages: 60, length: 5000 },
+  { id: 'html reading view: 400 messages of about 700 characters', messages: 400, length: 700, marks: 0 },
+  { id: 'html reading view: 60 messages of about 5,000 characters', messages: 60, length: 5000, marks: 0 },
+  { id: 'html reading view: 400 messages with 40 marks', messages: 400, length: 700, marks: 40 },
 ];
 
 for (const long of LONG_SOURCES) {
   test(`${long.id}: the HTML before the rest is paged in`, async ({ page, request }) => {
-    const title = `Long ${runId}`;
+    test.setTimeout(120_000);
+    const title = `Long ${runId}${long.marks ? ', marked' : ''}`;
     const content = conversation(title, long.messages, long.length);
     expect(content.length, 'well over 100 KB of text').toBeGreaterThan(250_000);
     const source = await post(request, '/v1/sources', { title, kind: 'paste', content });
+    if (long.marks) {
+      // Each quotes the start of a message: half of them among the first 20 messages, the rest spread over all.
+      const layout: ReadingView = await (await request.get(`${api}/v1/sources/${source.id}/reading`)).json();
+      const messages = layout.layout.blocks.filter(b => b.type === 'message');
+      for (let k = 0; k < long.marks; k++) {
+        const [start] = messages[k < long.marks / 2 ? k % 20 : Math.floor((k * messages.length) / long.marks)]!.ranges[0]!;
+        await post(request, '/v1/records', {
+          kind: ['decision', 'requirement', 'fact', 'question'][k % 4], title: `Mark ${k}: we keep one region for now and review the costs monthly`,
+          statementMode: 'quoted', statedRole: 'owner', evidence: [{ sourceId: source.id, startChar: start, endChar: start + 80 }],
+        });
+      }
+    }
 
     const response = await page.goto(`/sources/${source.id}/read`);
     expect(response?.status()).toBe(200);
     const html = await response!.body();
     // What the first page holds: its share of the blocks (the title, then messages), and nothing of the next page.
     const reading: ReadingView = await (await request.get(`${api}/v1/sources/${source.id}/reading`)).json();
-    const blocks = reading.layout.blocks;
-    const pages = pageCount(blocks);
-    const shown = blocks.slice(0, BLOCKS_PER_PAGE).filter(b => b.type === 'message').length;
+    const text = reading.revision.contentText;
+    const pages = readingPages(reading.layout.blocks, text, reading.marks, markdownSpans(text));
+    const shown = pages[0]!.parts.filter(p => p.block.type === 'message').length;
     await expect(page.getByTestId('reading-text')).toHaveAttribute('data-kind', 'conversation');
     await expect(page.getByTestId('message')).toHaveCount(shown);
-    if (pages > 1) {
-      await expect(page.getByRole('navigation', { name: 'Pages of this source' })).toContainText(`Page 1 of ${pages}`);
-      const next = blocks[BLOCKS_PER_PAGE]!;
-      const [start, end] = next.ranges[0]!;
-      const nextText = content.slice(start, Math.min(end, start + 80));
+    if (pages.length > 1) {
+      await expect(page.getByRole('navigation', { name: 'Pages of this source' })).toContainText(`Page 1 of ${pages.length}`);
+      const [start, end] = pages[1]!.parts[0]!.block.ranges[0]!;
+      const nextText = text.slice(start, Math.min(end, start + 80));
       expect(html.includes(Buffer.from(nextText)), 'the next page is not in the HTML').toBe(false);
     } else {
       await expect(page.getByRole('navigation', { name: 'Pages of this source' })).toHaveCount(0);
@@ -157,8 +172,7 @@ for (const long of LONG_SOURCES) {
 
     // Where the bytes go: the page as HTML, and the same page again as the data React uses to take it over in the
     // browser (Next's inline `self.__next_f.push(…)` scripts).
-    const text = html.toString('utf8');
-    const flight = [...text.matchAll(/<script\b[^>]*>self\.__next_f\.push\([\s\S]*?<\/script>/g)].reduce((sum, m) => sum + Buffer.byteLength(m[0]), 0);
+    const flight = [...html.toString('utf8').matchAll(/<script\b[^>]*>self\.__next_f\.push\([\s\S]*?<\/script>/g)].reduce((sum, m) => sum + Buffer.byteLength(m[0]), 0);
     const verdict = judge(long.id, html.length, READING_HTML_BUDGET_BYTES);
     console.log(
       `\n${formatTable(

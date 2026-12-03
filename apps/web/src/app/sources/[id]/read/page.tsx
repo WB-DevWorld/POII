@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Fragment } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import {
   recordKinds, type AssignmentView, type BrowseResponse, type ChangeView, type CurrentDecision, type LabelView, type MeResponse, type ReadingBlock,
   type ReadingMark, type ReadingView, type RecordDetail, type RecordSummary, type SearchResponse, type SourceFiling,
@@ -31,8 +31,8 @@ import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived, sourceNotKept } from '@/lib/offline-store';
 import { sharingHref } from '@/lib/share-links';
 import {
-  BLOCKS_PER_PAGE, MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, outlineOf, pageCount,
-  pageOf, pageParam, piecesOf, primaryMark, type MarkFilter, type Run,
+  MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, outlineOf, pageOf, pageParam, piecesOf,
+  primaryMark, readingPages, type MarkFilter, type PagePart, type Run,
 } from '@/lib/reading';
 import s from './reading.module.css';
 
@@ -150,9 +150,17 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const selected = !newSpan && markId ? byId.get(markId) : undefined;
   const replaceQuery = selected ? (first(sp.replace) ?? '').trim().slice(0, 200) : '';
   const blocks = view.layout.blocks;
-  const pages = pageCount(blocks);
-  const page = selected ? pageOf(blocks, selected.startChar) : newSpan ? pageOf(blocks, newSpan.start) : pageParam(first(sp.page), pages);
-  const shown = blocks.slice((page - 1) * BLOCKS_PER_PAGE, page * BLOCKS_PER_PAGE);
+  // Markdown, styled but kept exactly as written (lib/markdown.ts).
+  const md = markdownSpans(text);
+  // Pages by size (lib/reading.ts readingPages): a mark or a picked passage opens the page it starts on.
+  const pageList = readingPages(blocks, text, view.marks, md);
+  const pages = pageList.length;
+  const page = selected
+    ? pageOf(pageList, selected.startChar)
+    : newSpan
+      ? pageOf(pageList, newSpan.start)
+      : pageParam(first(sp.page), pages);
+  const shown = pageList[page - 1]!.parts;
   const weekAgo = new Date(Date.now() - WEEK).toISOString();
   const [detail, me, current, filing, assignments, labelChoices, found, questions, changes, person] = await Promise.all([
     selected ? apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(selected.recordId)}`) : null,
@@ -234,8 +242,13 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   /** The marks the filter keeps: the rail lists only these, and the others go quiet in the text. */
   const kept = (m: ReadingMark) => !show || matchesFilter(m, show);
   const listed = view.marks.filter(kept);
+  // The list of marks pages with the text: this page's marks, then a link to each other page holding some.
+  const pageOfMark = new Map(listed.map(m => [m, pageOf(pageList, m.startChar)]));
+  const listedHere = listed.filter(m => pageOfMark.get(m) === page);
+  const listedElsewhere = new Map<number, number>();
+  for (const p of pageOfMark.values()) if (p !== page) listedElsewhere.set(p, (listedElsewhere.get(p) ?? 0) + 1);
   /** "In this document" (sketch 3): the headings of a document, each with the marks in its part. */
-  const outline = outlineOf(view.layout, text, view.marks);
+  const outline = outlineOf(view.layout, text, view.marks, pageList);
 
   /**
    * Where a labelled passage is, from the topic pane: the mark on it when there is one; else the passage picked, as
@@ -250,7 +263,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     const mark = coveringMark(view.marks, p.startChar, p.endChar);
     if (mark) return { href: href({ mark: mark.evidenceId }), text: quoted };
     if (selectParam(`${p.startChar}-${p.endChar}`, text.length)) return { href: href({ select: { start: p.startChar, end: p.endChar } }), text: quoted };
-    return { href: href({ page: pageOf(blocks, p.startChar) }), text: quoted };
+    return { href: href({ page: pageOf(pageList, p.startChar) }), text: quoted };
   };
   const showTopics = !!topics && (topics.groups.length > 0 || topics.waiting > 0);
   const showPlace = !!place && !!nearby?.ok && nearby.data.items.length > 0;
@@ -269,21 +282,28 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   /** Marks start where their first piece is drawn; that piece carries the mark's label and anchor. */
   const started = new Set<string>();
 
-  // Markdown, styled but kept exactly as written (lib/markdown.ts): each styled run is its own `data-o` span, so
-  // selecting and marking still map to the raw text, markers included.
-  const md = markdownSpans(text);
-  function styledText(start: number, end: number, key: string) {
-    return styledRuns(start, end, md).map((run, j) => (
-      <span key={`${key}-t${j}`} data-o={run.start} className={run.kind ? s[`md_${run.kind}`] : undefined}>
-        {text.slice(run.start, run.end)}
-      </span>
-    ));
+  // The text is sent twice, as HTML and again in the data React takes the page over with, and so is every element
+  // around it, so the markup stays lean: one `data-o` span per run of text, each Markdown run its own (styled but
+  // kept exactly as written), so selecting and marking still map to the raw text; the line breaks between a block's
+  // slices as plain text (the text flows with `white-space: pre-wrap`); short keys; no attribute without a value.
+  function styledText(start: number, end: number): ReactNode[] {
+    return styledRuns(start, end, md).map(run =>
+      run.kind ? (
+        <span key={run.start} data-o={run.start} className={s[`md_${run.kind}`]}>
+          {text.slice(run.start, run.end)}
+        </span>
+      ) : (
+        <span key={run.start} data-o={run.start}>
+          {text.slice(run.start, run.end)}
+        </span>
+      ),
+    );
   }
 
-  function renderRange(range: [number, number], key: string) {
-    return piecesOf(range, view.marks).map((piece, i) => {
+  function renderRange(range: [number, number]): ReactNode[] {
+    return piecesOf(range, view.marks).flatMap(piece => {
       const primary = primaryMark(piece.marks, byId);
-      if (!primary) return <Fragment key={`${key}-${i}`}>{styledText(piece.start, piece.end, `${key}-${i}`)}</Fragment>;
+      if (!primary) return styledText(piece.start, piece.end);
       const state = markStateOf(primary.record);
       const kind = primary.record.kind;
       // Every mark gets its label on the first piece where it is seen, overlapping marks included.
@@ -297,13 +317,13 @@ export default async function ReadPage({ params, searchParams }: { params: Param
       if (selected && piece.marks.includes(selected.evidenceId)) classes.push(s.selected);
       return (
         <mark
-          key={`${key}-${i}`}
+          key={`m${piece.start}`}
           className={classes.join(' ')}
           data-evidence={primary.evidenceId}
           data-kind={kind}
           data-state={state}
           data-marks={piece.marks.length}
-          data-dimmed={dimmed ? 'true' : undefined}
+          {...(dimmed ? { 'data-dimmed': 'true' } : {})}
         >
           {starting.map(m => {
             const mState = markStateOf(m.record);
@@ -313,7 +333,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                 id={`mark-${m.evidenceId}`}
                 className={`${s.tag} ${s[`kind_${m.record.kind}`]}${kept(m) ? '' : ` ${s.dim}`}`}
                 data-state={mState}
-                data-dimmed={kept(m) ? undefined : 'true'}
+                {...(kept(m) ? {} : { 'data-dimmed': 'true' })}
                 href={href({ mark: m.evidenceId })}
                 aria-label={`${labelOf(recordKindTerms, m.record.kind)}, ${labelOf(markStateTerms, mState).toLowerCase()}: ${m.record.title}`}
                 data-testid="mark-tag"
@@ -324,63 +344,68 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               </a>
             );
           })}
-          {styledText(piece.start, piece.end, `${key}-${i}`)}
+          {styledText(piece.start, piece.end)}
         </mark>
       );
     });
   }
 
-  function renderLines(block: ReadingBlock, key: string) {
-    return block.ranges.map((range, i) => (
-      <span key={`${key}-l${i}`} className={s.line}>
-        {renderRange(range, `${key}-l${i}`)}
-        {i + 1 < block.ranges.length ? '\n' : null}
-      </span>
-    ));
+  /** A block's slices on this page, a line break between two. */
+  function renderLines(block: ReadingBlock): ReactNode[] {
+    return block.ranges.flatMap((range, i) => (i ? ['\n', ...renderRange(range)] : renderRange(range)));
   }
 
-  function renderBlock(block: ReadingBlock, i: number) {
-    const at = (page - 1) * BLOCKS_PER_PAGE + i;
+  /** A block, or the part of one longer than a page that this page shows (lib/reading.ts readingPages). */
+  function renderBlock({ at, block, continued, continues }: PagePart) {
     const key = `b${at}`;
+    const before = continued ? <p className={s.continued}>Continued from the previous page</p> : null;
+    const after = continues ? <p className={s.continued}>Continues on the next page</p> : null;
     switch (block.type) {
       case 'message':
         return (
-          <section key={key} className={`${s.message} ${block.role === 'assistant' ? s.assistant : s.person}`} data-testid="message" data-role={block.role}>
+          <section key={key} className={s.message} data-testid="message" data-role={block.role}>
             <header className={s.messageHead}>
               <span className={s.speaker}>{speakerLabel(view, block)}</span>
               <span className={s.when}>{block.at ? formatTime(block.at) : 'time not recorded'}</span>
             </header>
-            <div className={s.flow}>{renderLines(block, key)}</div>
+            {before}
+            <div className={s.flow}>{renderLines(block)}</div>
+            {after}
           </section>
         );
       case 'heading': {
         const Tag = `h${Math.min(6, block.level + 1)}` as 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
         // `part-<n>`: where "In this document" leads.
-        return (
+        const heading = (
           <Tag key={key} id={`part-${at}`} className={s.heading}>
-            {renderLines(block, key)}
+            {renderLines(block)}
           </Tag>
         );
+        return before || after ? <Fragment key={key}>{before}{heading}{after}</Fragment> : heading;
       }
-      case 'note':
-        return <p key={key} className={`${s.flow} ${s.note}`}>{renderLines(block, key)}</p>;
-      default:
-        return <p key={key} className={`${s.flow} ${s.paragraph}`}>{renderLines(block, key)}</p>;
+      default: {
+        const paragraph = (
+          <p key={key} className={`${s.flow} ${block.type === 'note' ? s.note : s.paragraph}`}>
+            {renderLines(block)}
+          </p>
+        );
+        return before || after ? <Fragment key={key}>{before}{paragraph}{after}</Fragment> : paragraph;
+      }
     }
   }
 
   /** A run of messages without marks, folded into one control. The messages are in the page, with their offsets. */
-  function renderRun(run: Run<ReadingBlock>) {
-    if (!run.fold) return renderBlock(run.block, run.at);
+  function renderRun(run: Run<PagePart>) {
+    if (!run.fold) return renderBlock(run.block);
     return (
-      <details key={`fold${(page - 1) * BLOCKS_PER_PAGE + run.blocks[0]!.at}`} className={s.fold} data-testid="fold">
+      <details key={`fold${run.blocks[0]!.block.at}`} className={s.fold} data-testid="fold">
         <summary className={s.foldSummary}>
           <span>
             <span className={s.foldShow}>Show</span>
             <span className={s.foldHide}>Hide</span> {run.blocks.length} messages without marks
           </span>
         </summary>
-        {run.blocks.map(b => renderBlock(b.block, b.at))}
+        {run.blocks.map(b => renderBlock(b.block))}
       </details>
     );
   }
@@ -607,7 +632,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           </div>
         ) : null}
         <article className={s.text} id="reading-text" aria-label="Source text" data-testid="reading-text" data-kind={view.layout.kind}>
-          {shown.length ? foldRuns(shown, foldable).map(renderRun) : <p className="hint">This version has no text to show.</p>}
+          {shown.length ? foldRuns(shown, part => foldable(part.block)).map(renderRun) : <p className="hint">This version has no text to show.</p>}
           {pages > 1 ? (
             <nav className={s.pager} aria-label="Pages of this source">
               {page > 1 ? <a href={href({ page: page - 1 })}>Previous page</a> : <span />}
@@ -983,9 +1008,9 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                 <a href={href({ page, show: null })}>Show all marks</a>
               </p>
             ) : null}
-            {listed.length ? (
+            {listedHere.length ? (
               <ol className={s.markList} data-testid="mark-list" data-show={show ?? 'all'}>
-                {listed.map(m => {
+                {listedHere.map(m => {
                   const state = markStateOf(m.record);
                   return (
                     <li key={m.evidenceId} className={s[`kind_${m.record.kind}`]}>
@@ -1000,9 +1025,22 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                   );
                 })}
               </ol>
+            ) : listed.length ? (
+              <p className="hint">None on this page.</p>
             ) : view.marks.length ? null : (
               <p className="hint">Nothing in this version is marked yet.</p>
             )}
+            {listedElsewhere.size ? (
+              <ul className={s.markPages} aria-label="Marks on other pages" data-testid="mark-pages">
+                {[...listedElsewhere].sort(([a], [b]) => a - b).map(([p, n]) => (
+                  <li key={p}>
+                    <a href={href({ page: p })}>
+                      Page {p} · {plural(n, 'mark', 'marks')}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </details>
 
           {view.elsewhere.length ? (

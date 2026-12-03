@@ -426,8 +426,13 @@
   font-size: 0.875em;
 }
 
-.line {
-  display: inline;
+/* A message or a paragraph longer than a page is shown in parts, one a page (lib/reading.ts readingPages); each
+   part says where the rest is. */
+.continued {
+  margin: 0.4rem 0;
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
 }
 
 .heading {
@@ -774,6 +779,19 @@
   text-decoration: none;
   color: inherit;
   padding: 0.25rem 0;
+}
+
+/* The marks on the other pages of a long source, a link to each page (the list pages with the text). */
+.markPages {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+}
+
+.markPages a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
 }
 
 .markList a[aria-current='true'] .listTitle {

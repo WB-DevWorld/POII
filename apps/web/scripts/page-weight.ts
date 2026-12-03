@@ -43,28 +43,11 @@ export type KnownOverBudget = {
 export const GROWTH_ALLOWANCE = 0.05;
 
 /**
- * Every JavaScript budget is met (the heaviest page, a source, needed 148.9 KB on 2026-12-03). The reading view of a
- * long source is not: test/page-weight.spec.ts measures it and these entries keep it from growing until it is paged
- * by size.
+ * Every budget is met: the heaviest page's JavaScript, a source's, needed 148.9 KB on 2026-12-03, and the reading
+ * view pages a long source by size since then (lib/reading.ts readingPages), so the first page of the two long
+ * sources test/page-weight.spec.ts reads weighs about 80 KB of HTML. Nothing is over budget.
  */
-export const KNOWN_OVER_BUDGET: readonly KnownOverBudget[] = [
-  {
-    id: 'html reading view: 400 messages of about 700 characters',
-    recordedBytes: 333_700,
-    recordedOn: '2026-12-03',
-    why:
-      'the reading view pages by blocks (120 a page), not by size, so the first page holds 119 of the 400 messages; and ' +
-      "Next sends the page twice, as HTML and again as React's inline data (188 KB of it). 59.4 KB gzip",
-  },
-  {
-    id: 'html reading view: 60 messages of about 5,000 characters',
-    recordedBytes: 701_800,
-    recordedOn: '2026-12-03',
-    why:
-      'paging counts blocks, not bytes, so 60 long messages make one page and the whole 306 KB text is sent at once, ' +
-      "twice (HTML and React's inline data, 361 KB of it). 154.3 KB gzip",
-  },
-];
+export const KNOWN_OVER_BUDGET: readonly KnownOverBudget[] = [];
 
 export type Verdict = {
   ok: boolean;
