@@ -500,6 +500,53 @@ describe('share links under local-signin (integration)', { skip: skipIntegration
     }
   });
 
+  test('each link names its item as it is now: a title, a project’s name, when a pack was made, or gone', async () => {
+    const a = await source('names', ['We name things.', 'This one goes too.']);
+    const kept = await recordOf('decision', 'Names are kept', [[a, 'We name things.']]);
+    const doomed = await recordOf('fact', 'Name going away', [[a, 'This one goes too.']]);
+    const projectReply = await owner.post('/v1/projects', { name: 'Named area' });
+    assert.equal(projectReply.status, 201, JSON.stringify(projectReply.body));
+    const projectId = projectReply.body.id as string;
+    const pack = await owner.post('/v1/exports/context-pack', { destination: 'person', recordIds: [kept], title: 'Named pack' });
+    assert.equal(pack.status, 201, JSON.stringify(pack.body));
+
+    const conversation = await share({ kind: 'conversation', targetId: a.id });
+    const story = await share({ kind: 'story', targetId: kept });
+    const goneStory = await share({ kind: 'story', targetId: doomed });
+    const area = await share({ kind: 'picture', projectId });
+    const whole = await share({ kind: 'picture' });
+    const packLink = await share({ kind: 'context_pack', targetId: pack.body.exportRunId });
+    // The link just made names its item too.
+    assert.deepEqual(
+      [conversation, story, area, whole].map(l => [l.link.targetTitle, l.link.targetMadeAt, l.link.targetGone]),
+      [['Share names', null, false], ['Names are kept', null, false], ['Named area', null, false], [null, null, false]],
+    );
+    assert.equal(packLink.link.targetTitle, null);
+    assert.ok(packLink.link.targetMadeAt && !Number.isNaN(Date.parse(packLink.link.targetMadeAt)), 'a pack is named by when it was made');
+    assert.equal(packLink.link.targetGone, false);
+
+    // The list reads the names now: a renamed source shows its new title, a deleted record shows as gone.
+    assert.equal((await owner.patch(`/v1/sources/${a.id}`, { title: 'Share names, renamed' })).status, 200);
+    assert.equal((await owner.del(`/v1/records/${doomed}`)).status, 204);
+    const listed = new Map(ShareLinkView.array().parse((await owner.get('/v1/share-links')).body).map(l => [l.id, l]));
+    const names = (id: string) => {
+      const l = listed.get(id)!;
+      return [l.targetTitle, l.targetMadeAt, l.targetGone];
+    };
+    assert.deepEqual(names(conversation.link.id), ['Share names, renamed', null, false]);
+    assert.deepEqual(names(story.link.id), ['Names are kept', null, false]);
+    assert.deepEqual(names(goneStory.link.id), [null, null, true]);
+    assert.deepEqual(names(area.link.id), ['Named area', null, false]);
+    assert.deepEqual(names(whole.link.id), [null, null, false]);
+    assert.deepEqual(names(packLink.link.id), [null, packLink.link.targetMadeAt, false]);
+    await refused(goneStory.secret, 410, 'share_link_target_gone');
+
+    // A deleted source: its conversation link is gone as well.
+    assert.equal((await owner.del(`/v1/sources/${a.id}`, {})).status, 204);
+    const after = ShareLinkView.array().parse((await owner.get(`/v1/share-links?kind=conversation&targetId=${a.id}`)).body);
+    assert.deepEqual(after.map(l => [l.targetTitle, l.targetGone]), [[null, true]]);
+  });
+
   test('each successful read writes one view row holding the time and the client class only', async () => {
     const a = await source('views', ['Looked at.']);
     const link = await share({ kind: 'conversation', targetId: a.id });
