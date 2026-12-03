@@ -66,7 +66,7 @@ export const STRICT_TRANSPORT_SECURITY = 'max-age=31536000; includeSubDomains';
 export const STATIC_FILE_POLICY = "default-src 'none'; frame-ancestors 'none'";
 
 /** Paths of the static files the proxy skips (its matcher), which get STATIC_FILE_POLICY from next.config.ts. */
-export const STATIC_FILE_SOURCES = ['/_next/static/:path*', '/icon.svg', '/manifest.webmanifest', '/favicon.ico'];
+export const STATIC_FILE_SOURCES = ['/_next/static/:path*', '/icon.svg', '/manifest.webmanifest', '/favicon.ico', '/icons/:path*'];
 
 /** Powerful browser features POII never uses, switched off for POII and anything it could embed. */
 const DENIED_FEATURES = [

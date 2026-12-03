@@ -61,9 +61,10 @@ test('no page, route handler or proxy answer may be kept by a shared cache; buil
   }
   const stylesheet = await page.locator('link[rel="stylesheet"][href^="/_next/static/"]').first().getAttribute('href');
   if (stylesheet) expect((await request.get(stylesheet)).headers()['cache-control'], stylesheet).toBe('public, max-age=31536000, immutable');
-  for (const path of ['/icon.svg', '/manifest.webmanifest']) {
+  for (const path of ['/icon.svg', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/apple-touch-icon.png']) {
     const response = await request.get(path);
     expect(response.ok(), path).toBeTruthy();
     expect(response.headers()['cache-control'] ?? '', path).not.toMatch(/no-store|private/);
+    expect(response.headers()['content-security-policy'] ?? '', path).toBe("default-src 'none'; frame-ancestors 'none'");
   }
 });

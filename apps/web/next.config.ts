@@ -6,10 +6,10 @@ const noStore = { key: 'Cache-Control', value: 'private, no-store, max-age=0' };
 /**
  * ADR-0015 §8, Cloudflare proxy: "static files are cached; private pages stay no-store". Every path except the static
  * files (STATIC_FILE_SOURCES: Next's content-hashed build files, which Next itself marks immutable for a year, and the
- * public icon and manifest) is a page, a server action, a route handler or a redirect, and says no-store, so neither
+ * public icons, install screenshots and manifest) is a page, a server action, a route handler or a redirect, and says no-store, so neither
  * Cloudflare nor any other shared cache keeps a copy. A page also carries a per-request nonce, so a copy would break.
  */
-export const PRIVATE_PATHS = '/:path((?!_next/static/|_next/image|icon\\.svg$|manifest\\.webmanifest$|favicon\\.ico$).*)';
+export const PRIVATE_PATHS = '/:path((?!_next/static/|_next/image|icon\\.svg$|manifest\\.webmanifest$|favicon\\.ico$|icons/).*)';
 
 // Release images are built with the 40-hex source commit in GIT_SHA (apps/web/Dockerfile). Naming the deployment
 // after it lets Next notice a page that was loaded from the previous release and load the next page fully
