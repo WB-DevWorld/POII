@@ -20,6 +20,7 @@ const revokedOwner: AuthorizableActor = { kind: 'person', authority: 'owner', re
 
 const writes: Capability[] = [
   'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising',
+  'share',
 ];
 
 function code(actor: AuthorizableActor, capability: Capability): string | null {
@@ -41,7 +42,7 @@ test('authorization: the owner role holds every capability', () => {
 
 test('authorization: an approver reads, proposes and confirms, and nothing else', () => {
   for (const c of ['read', 'propose', 'confirm'] as const) assert.equal(code(approver, c), null, c);
-  for (const c of ['delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising'] as const) {
+  for (const c of ['delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share'] as const) {
     assert.equal(code(approver, c), 'role_not_allowed', c);
   }
   try {
@@ -78,7 +79,7 @@ test('authorization: a person without a resolved membership holds nothing (fail 
 test('authorization: an agent token reads and proposes but never confirms or deletes', () => {
   assert.equal(code(token, 'read'), null);
   assert.equal(code(token, 'propose'), null);
-  for (const c of ['confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising'] as const) {
+  for (const c of ['confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share'] as const) {
     assert.equal(code(token, c), 'authority_required', c);
   }
 });
@@ -94,4 +95,12 @@ test('authorization: AI actors and the system actor are denied, even with a role
 
 test('authorization: revocation takes effect immediately', () => {
   for (const actor of [revokedToken, revokedOwner]) for (const c of capabilities) assert.equal(code(actor, c), 'forbidden');
+});
+
+test('authorization: share links (ADR-0016 slice 2) are the owner\'s; including never-send also needs delete, which only the owner holds', () => {
+  assert.equal(code(owner, 'share'), null);
+  assert.equal(code(owner, 'delete'), null);
+  assert.deepEqual([code(approver, 'share'), code(viewer, 'share'), code(token, 'share')], ['role_not_allowed', 'role_not_allowed', 'authority_required']);
+  for (const actor of [approver, viewer, token]) assert.equal(can(actor, 'delete'), false, 'never-send stays with the owner even if share is widened');
+  assert.ok(capabilities.includes('share'));
 });

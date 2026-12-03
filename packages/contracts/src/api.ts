@@ -35,7 +35,7 @@ export type MemberRole = z.infer<typeof MemberRole>;
 /** The capabilities of apps/api/src/authorization/authorization.ts, the single authorisation path. */
 export const Capability = z.enum([
   'read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work',
-  'manage_organising',
+  'manage_organising', 'share',
 ]);
 export type Capability = z.infer<typeof Capability>;
 
@@ -1778,3 +1778,213 @@ export type AcceptInvitationRequest = z.infer<typeof AcceptInvitationRequest>;
 /** The new person, signed in: the session is in `Set-Cookie`, as after a password sign-in (`signedIn: false` when it could not be). */
 export const AcceptInvitationResponse = z.object({ actorId: Id, displayName: z.string(), role: InvitableRole, signedIn: z.boolean() });
 export type AcceptInvitationResponse = z.infer<typeof AcceptInvitationResponse>;
+
+// ADR-0016 slice 2: read-only share links -----------------------------------------------------------
+// The owner shares one item by a link: a conversation with its marks, a record's story, the current picture, or a
+// stored context pack (ADR-0016 §6, ADR-0015 §9). A link expires (30 days by default), can be revoked, leaves out
+// never-send material unless the owner includes it for that link, and logs every view with a coarse client class.
+// Only the SHA-256 of its secret is stored. docs/api.md, "Share links".
+
+export const ShareLinkKind = z.enum(['conversation', 'story', 'picture', 'context_pack']);
+export type ShareLinkKind = z.infer<typeof ShareLinkKind>;
+/** `active` until it expires or is revoked; a revoked link stays `revoked` after its expiry too. */
+export const ShareLinkState = z.enum(['active', 'expired', 'revoked']);
+export type ShareLinkState = z.infer<typeof ShareLinkState>;
+/** A coarse description of who opened a link, from the visitor's user agent; the user agent itself is never stored. */
+export const ShareViewerClient = z.enum(['browser_desktop', 'browser_mobile', 'bot', 'other']);
+export type ShareViewerClient = z.infer<typeof ShareViewerClient>;
+
+/** Default lifetime of a link, and the longest one that can be chosen. */
+export const SHARE_LINK_DEFAULT_DAYS = 30;
+export const SHARE_LINK_MAX_DAYS = 365;
+/**
+ * The header the web app sends with a shared page's read: the visitor's user agent, which the API reduces to a
+ * `ShareViewerClient` and then drops. Without it the request's own `User-Agent` is used.
+ */
+export const SHARE_VIEWER_AGENT_HEADER = 'x-poii-viewer-agent';
+
+/** A link as its owner sees it. Never its secret. */
+export const ShareLinkView = z.object({
+  id: Id,
+  kind: ShareLinkKind,
+  /** The source (`conversation`), record (`story`) or export run (`context_pack`); null for `picture`. */
+  targetId: Id.nullable(),
+  /** `picture` only: the project the picture is limited to; null for the whole workspace. */
+  projectId: Id.nullable(),
+  includeNeverSend: z.boolean(),
+  state: ShareLinkState,
+  createdAt: IsoTime,
+  createdByActorId: Id,
+  expiresAt: IsoTime,
+  revokedAt: IsoTime.nullable(),
+  revokedByActorId: Id.nullable(),
+  viewCount: z.number().int().nonnegative(),
+  lastViewedAt: IsoTime.nullable(),
+});
+export type ShareLinkView = z.infer<typeof ShareLinkView>;
+
+/**
+ * `POST /v1/share-links` (capability `share`; `includeNeverSend: true` also needs `delete`). `targetId` is required for
+ * every kind but `picture`, which takes none; `projectId` is for `picture` only. `expiresAt` defaults to 30 days from
+ * now and must be in the future and at most 365 days ahead.
+ */
+export const CreateShareLinkRequest = z.strictObject({
+  kind: ShareLinkKind,
+  targetId: Id.optional(),
+  projectId: Id.optional(),
+  expiresAt: IsoTime.optional(),
+  includeNeverSend: z.boolean().default(false),
+}).superRefine((value, ctx) => {
+  if (value.kind === 'picture' && value.targetId !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['targetId'], message: 'A picture link takes no targetId (use projectId to limit it to a project)' });
+  }
+  if (value.kind !== 'picture' && value.targetId === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['targetId'], message: `A ${value.kind} link needs a targetId` });
+  }
+  if (value.kind !== 'picture' && value.projectId !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['projectId'], message: 'Only a picture link takes a projectId' });
+  }
+});
+export type CreateShareLinkRequest = z.infer<typeof CreateShareLinkRequest>;
+
+/** The only response that ever holds the link's secret, inside `path` (the web app's shared page, `/s/<secret>`). */
+export const CreatedShareLinkResponse = z.object({ link: ShareLinkView, path: z.string() });
+export type CreatedShareLinkResponse = z.infer<typeof CreatedShareLinkResponse>;
+
+/** `GET /v1/share-links?kind=&targetId=`: the workspace's links, newest first. */
+export const ListShareLinksQuery = z.object({ kind: ShareLinkKind.optional(), targetId: Id.optional() });
+export type ListShareLinksQuery = z.infer<typeof ListShareLinksQuery>;
+
+/** `GET /v1/share-links/:id/views?limit=`: the newest views first (`limit` 1–500, default 100). */
+export const ShareLinkViewsQuery = z.object({ limit: z.coerce.number().int().min(1).max(500).default(100) });
+export const ShareViewEntry = z.object({ viewedAt: IsoTime, client: ShareViewerClient });
+export type ShareViewEntry = z.infer<typeof ShareViewEntry>;
+
+// What a shared page receives (`GET /v1/shared/:secret`, public). Only what the page shows: no workspace name, no actor
+// ids (people appear by display name), no ids of sources, revisions, evidence or projects, no tokens. Who said
+// something (attribution) stays apart from who confirmed it (approval), as in every other view.
+
+/** A record as a shared page shows it. */
+export const SharedRecord = z.object({
+  kind: RecordKind,
+  title: z.string(),
+  reviewState: ReviewState,
+  lifecycleStatus: LifecycleStatus,
+  statedRole: StatedRole,
+  statementMode: StatementMode,
+  statedByDisplayName: z.string().nullable(),
+  recordedAt: IsoTime,
+  effectiveAt: IsoTime.nullable(),
+  effectiveAtStatus: TimeStatus,
+  observedAt: IsoTime.nullable(),
+  observedAtStatus: TimeStatus,
+});
+export type SharedRecord = z.infer<typeof SharedRecord>;
+
+export const SharedApproval = z.object({
+  approvedByDisplayName: z.string(),
+  authority: Authority,
+  approvedAt: IsoTime,
+  note: z.string().nullable(),
+});
+export type SharedApproval = z.infer<typeof SharedApproval>;
+
+/** A quoted passage: the text as it was quoted, where it sits, and whether it is still found there. */
+export const SharedEvidence = z.object({
+  sourceTitle: z.string().nullable(),
+  revisionNo: z.number().int().nullable(),
+  role: EvidenceRole,
+  anchorResult: AnchorResult,
+  /** False when the source was deleted; `excerpt` then says so instead of quoting it. */
+  available: z.boolean(),
+  startLine: z.number().int().positive(),
+  endLine: z.number().int().positive(),
+  excerpt: z.string(),
+});
+export type SharedEvidence = z.infer<typeof SharedEvidence>;
+
+const SharedCommon = {
+  expiresAt: IsoTime,
+  /** Records left out because they are derived from never-send material (only when the link does not include it). */
+  withheld: z.number().int().nonnegative(),
+};
+
+/** A confirmed record quoting the conversation, with its passages in the revision shown. */
+export const SharedMark = z.object({
+  record: SharedRecord.extend({ body: z.string() }),
+  approval: SharedApproval.nullable(),
+  spans: z.array(z.object({
+    startChar: z.number().int().nonnegative(),
+    endChar: z.number().int().nonnegative(),
+    anchorResult: AnchorResult,
+    role: EvidenceRole,
+  })),
+});
+export type SharedMark = z.infer<typeof SharedMark>;
+
+export const SharedConversation = z.object({
+  kind: z.literal('conversation'),
+  ...SharedCommon,
+  source: z.object({ title: z.string(), kind: z.string(), mediaType: z.string(), createdAt: IsoTime }),
+  /** The current revision, laid out as `GET /v1/sources/:id/reading` lays it out. */
+  revision: z.object({ revisionNo: z.number().int().positive(), createdAt: IsoTime, contentText: z.string() }),
+  layout: ReadingLayout,
+  /** Confirmed records only (candidates are left out), ordered by their first passage. */
+  marks: z.array(SharedMark),
+});
+
+export const SharedStory = z.object({
+  kind: z.literal('story'),
+  ...SharedCommon,
+  record: SharedRecord.extend({
+    body: z.string(),
+    timeConflicts: z.array(z.object({ value: IsoTime.nullable(), note: z.string().optional() })).nullable(),
+    rejectedAt: IsoTime.nullable(),
+    rejectionReason: z.string().nullable(),
+  }),
+  evidence: z.array(SharedEvidence),
+  approvals: z.array(SharedApproval),
+  versions: z.array(z.object({
+    versionNo: z.number().int().positive(),
+    changeKind: z.enum(['create', 'edit', 'confirm', 'reject', 'supersede', 'status', 'evidence']),
+    changedByDisplayName: z.string(),
+    changedAt: IsoTime,
+    note: z.string().nullable(),
+  })),
+  /** The records it replaced, nearest first. */
+  replaced: z.array(SharedRecord),
+  /** The confirmed records that replaced it, nearest first. */
+  replacedBy: z.array(SharedRecord),
+});
+
+export const SharedDecision = z.object({
+  record: SharedRecord,
+  approval: SharedApproval,
+  /** Titles of the records this decision replaced, nearest first. */
+  replaced: z.array(z.object({ title: z.string(), approvedAt: IsoTime.nullable() })),
+  primaryEvidence: SharedEvidence.nullable(),
+  staleness: z.object({ lastObservedAt: IsoTime.nullable(), label: z.enum(['observed', 'stale', 'unknown']) }),
+});
+export type SharedDecision = z.infer<typeof SharedDecision>;
+
+export const SharedPicture = z.object({
+  kind: z.literal('picture'),
+  ...SharedCommon,
+  /** The project the link is limited to, by name; null for the whole workspace. */
+  project: z.object({ name: z.string() }).nullable(),
+  /** The current decisions, computed when the page is read (the rule of `GET /v1/decisions/current`). */
+  decisions: z.array(SharedDecision),
+  /** Confirmed questions still open (the rule of `GET /v1/questions/open`, without suggestions), newest first. */
+  openQuestions: z.array(SharedRecord),
+});
+
+export const SharedContextPack = z.object({
+  kind: z.literal('context_pack'),
+  ...SharedCommon,
+  /** The stored pack as `GET /v1/exports/:id` returns it, without actor ids. */
+  pack: ContextPackResponse,
+});
+
+/** `GET /v1/shared/:secret`: one item, all a shared page needs. */
+export const SharedItem = z.discriminatedUnion('kind', [SharedConversation, SharedStory, SharedPicture, SharedContextPack]);
+export type SharedItem = z.infer<typeof SharedItem>;

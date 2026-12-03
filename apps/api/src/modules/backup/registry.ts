@@ -154,6 +154,9 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   // workspace's owner its only member, and the owner invites the others again.
   workspace_member: 'sign-in: people and their roles (the restored owner becomes the only member)',
   invitation: 'sign-in: invitations (only secret hashes, tied to this install)',
+  // ADR-0016 slice 2: a share link is access to one item, like an invitation; a restore starts without any.
+  share_link: 'access: share links (only secret hashes, tied to this install)',
+  share_link_view: 'access: the view log of share links',
   // A staging area (ADR-0015 §4): an export being read into items before anything is imported.
   import_batch: 'staging area: import library batches',
   import_item: 'staging area: import library items',
