@@ -182,8 +182,10 @@ export class PeopleService {
         const ws = (await tx.select({ id: workspace.id, name: workspace.name }).from(workspace).where(eq(workspace.id, row.workspaceId)))[0]!;
         const person = (await tx.insert(actor).values({
           id: newId(), workspaceId: ws.id, kind: 'person', displayName: input.displayName,
-          // The actor's authority mirrors the role (ADR-0005): an approver's approvals are delegated; a viewer has none.
-          authority: role === 'approver' ? 'delegated' : null, details: {},
+          // No authority on the actor row: the role lives only in the membership (an approver's approvals are recorded
+          // as `delegated` from the role, authorization.ts). This also keeps an older API image, which decided by this
+          // column, from giving an invited person anything if the release is ever rolled back.
+          authority: null, details: {},
         }).returning())[0]!;
         await tx.insert(workspaceMember).values({
           id: newId(), workspaceId: ws.id, actorId: person.id, role, invitedByActorId: row.createdByActorId, joinedAt: new Date(),

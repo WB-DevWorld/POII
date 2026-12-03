@@ -278,7 +278,7 @@ describe('people and invitations under local-signin (integration)', { skip: skip
     const { browser: approver, actorId } = await join('approver', 'Ada Approver');
     const me = MeResponse.parse((await approver.get('/v1/me')).body);
     assert.equal(me.role, 'approver');
-    assert.equal(me.actor.authority, 'delegated');
+    assert.equal(me.actor.authority, null, 'the role lives in the membership, not on the actor row');
     assert.deepEqual(me.allowed, ['read', 'propose', 'confirm']);
     assert.deepEqual(me.capabilities, { canConfirm: true, canDelete: false, canPropose: true });
 
