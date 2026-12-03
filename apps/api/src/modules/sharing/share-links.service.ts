@@ -93,7 +93,7 @@ export class ShareLinksService {
 
   /**
    * A new link. The target must exist in the caller's workspace (404); a context pack must be a stored pack (409
-   * not_a_context_pack); without `includeNeverSend`, a target that is itself never-send is 409 share_never_send.
+   * not_a_context_pack); a story needs a confirmed record (409 not_confirmed); without `includeNeverSend`, a target that is itself never-send is 409 share_never_send.
    * The response is the only place the secret ever appears.
    */
   async create(ctx: RequestContext, input: CreateShareLink): Promise<CreatedShareLinkResponse> {
@@ -115,6 +115,13 @@ export class ShareLinksService {
       });
     });
     if (!loaded) throw notFound(({ conversation: 'Source', story: 'Record', picture: 'Project', context_pack: 'Export' } as const)[input.kind]);
+    // The owner's rule: AI output is a candidate until a person confirms it, so only a confirmed record's story leaves
+    // the workspace (a conversation's marks and the picture leave candidates out the same way).
+    if (loaded.kind === 'story' && loaded.record.reviewState !== 'confirmed') {
+      throw conflict('not_confirmed', "Only a confirmed record's story can be shared; a candidate is not shown until a person confirms it", {
+        recordId: loaded.record.id, reviewState: loaded.record.reviewState,
+      });
+    }
     if (!input.includeNeverSend) {
       const reason = await neverSendReason(this.db.orm, ctx.workspace.id, loaded);
       if (reason) {

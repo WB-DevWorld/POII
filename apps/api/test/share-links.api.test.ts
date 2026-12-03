@@ -307,6 +307,11 @@ describe('share links under local-signin (integration)', { skip: skipIntegration
     await bad({ kind: 'picture', projectId: newId() }, 404, 'not_found');
     await bad({ kind: 'context_pack', targetId: newId() }, 404, 'not_found');
 
+    // A candidate's story stays inside: only a confirmed record's story can be shared.
+    const suggestion = await recordOf('fact', 'Only a suggestion here', [[a, 'Checked.']], { candidate: true });
+    const notConfirmed = await bad({ kind: 'story', targetId: suggestion }, 409, 'not_confirmed');
+    assert.deepEqual(notConfirmed.body.details, { recordId: suggestion, reviewState: 'candidate' });
+
     // The agent-instructions export is an export run too, but not a context pack.
     const agentFiles = await owner.post('/v1/exports/agent-instructions', {});
     assert.equal(agentFiles.status, 201, JSON.stringify(agentFiles.body));
