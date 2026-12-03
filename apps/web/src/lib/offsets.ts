@@ -101,3 +101,30 @@ export function titleFromExcerpt(excerpt: string, max = 500): string {
 export function pointToOffset(chunkStart: number, offsetInChunk: number, chunkLength: number): number {
   return chunkStart + Math.min(Math.max(0, offsetInChunk), chunkLength);
 }
+
+/** A numbered stretch of text drawn as a mark (a shared conversation's confirmed marks, ADR-0016 slice 2). */
+export type NumberedSpan = { start: number; end: number; n: number };
+/** A piece of a text slice and the numbers of the marks over it (none for plain text). */
+export type MarkedRun = { start: number; end: number; marks: number[] };
+
+/**
+ * Cuts [start, end) where marks begin and end, so each piece is wholly inside or outside every mark. Pieces come in
+ * order and cover the slice exactly; marks outside it, or empty, change nothing.
+ */
+export function markedRuns(start: number, end: number, marks: readonly NumberedSpan[]): MarkedRun[] {
+  if (end <= start) return [];
+  const over = marks.filter(m => m.end > m.start && m.start < end && m.end > start);
+  const cuts = new Set([start, end]);
+  for (const m of over) {
+    cuts.add(Math.max(start, m.start));
+    cuts.add(Math.min(end, m.end));
+  }
+  const points = [...cuts].sort((a, b) => a - b);
+  const runs: MarkedRun[] = [];
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i] as number;
+    const b = points[i + 1] as number;
+    runs.push({ start: a, end: b, marks: over.filter(m => m.start < b && m.end > a).map(m => m.n) });
+  }
+  return runs;
+}

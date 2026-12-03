@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { NextRequest } from 'next/server';
 import { getPathMatch } from 'next/dist/shared/lib/router/utils/path-match';
 import nextConfig, { PRIVATE_PATHS } from '../next.config';
+import { SHARED_PAGE_HEADERS } from '../src/lib/share-links';
 import {
   isHttpsBaseUrl, newNonce, pagePolicy, SHARED_HEADERS, STATIC_FILE_POLICY, STATIC_FILE_SOURCES, STRICT_TRANSPORT_SECURITY,
 } from '../src/lib/security-headers';
@@ -203,4 +204,25 @@ test('an invitation opens without a session, but joining keeps the cross-site re
   const other = await proxied(`${base}/settings/people`, {}, base, 401);
   assert.equal(other.status, 307);
   assert.match(other.headers.get('location') ?? '', /\/signin\?next=%2Fsettings%2Fpeople$/);
+});
+
+test('a shared page opens without a session, is never indexed and sends no referrer (ADR-0016 slice 2)', async () => {
+  const base = 'http://127.0.0.1:3000';
+  const link = `${base}/s/poii_shr_${'b'.repeat(43)}`;
+  // The API says "not signed in": a guest reading the link is still not sent to /signin.
+  const opened = await proxied(link, {}, base, 401);
+  assert.equal(opened.headers.get('x-middleware-next'), '1');
+  assert.equal(opened.headers.get('location'), null);
+  assert.ok(opened.headers.get('content-security-policy'));
+  assert.equal(opened.headers.get('x-robots-tag'), SHARED_PAGE_HEADERS['x-robots-tag']);
+  assert.equal(opened.headers.get('referrer-policy'), 'no-referrer');
+  // A shared page takes no changes: a POST from another site is refused like any other.
+  const elsewhere = await proxied(link, { method: 'POST', headers: { origin: 'https://elsewhere.example', 'sec-fetch-site': 'cross-site' } }, base, 401);
+  assert.equal(elsewhere.status, 403);
+  // Only /s/<something>: the owner's Shared links pages, and every page that merely starts with "s", still need a session.
+  for (const path of ['/sharing', '/sources', '/search', '/s']) {
+    const other = await proxied(`${base}${path}`, {}, base, 401);
+    assert.equal(other.status, 307, path);
+    assert.equal(other.headers.get('x-robots-tag'), null, path);
+  }
 });

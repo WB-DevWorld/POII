@@ -7,8 +7,10 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry } from '@/lib/api';
 import { agentFileHref, exportKindLabel, isAgentInstructionsManifest, isAgentInstructionsRun } from '@/lib/agent-instructions'; // #19
 import { formatTime } from '@/lib/format';
+import { currentMe } from '@/lib/me';
 import { labelOf, lifecycleStatusTerms, recordKindTerms, reviewStateTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
+import { sharingHref } from '@/lib/share-links';
 
 export const metadata: Metadata = { title: 'Export' };
 
@@ -64,10 +66,13 @@ export default async function ExportPage({ searchParams }: { searchParams: Searc
   const sp = await searchParams;
   const runId = first(sp.run);
   const forAi = first(sp.for);
-  const [run, runs] = await Promise.all([
+  const [run, runs, me] = await Promise.all([
     runId ? apiTry<unknown>(`/v1/exports/${encodeURIComponent(runId)}`) : Promise.resolve(null),
     apiTry<ExportRun[]>('/v1/exports'),
+    currentMe(),
   ]);
+  // Share links (ADR-0016 slice 2): a stored context pack can be shared, by the owner.
+  const canShare = me?.allowed?.includes('share') ?? false;
 
   return (
     <section>
@@ -93,6 +98,11 @@ export default async function ExportPage({ searchParams }: { searchParams: Searc
             <a className="button secondary" href={`/export/${run.data.exportRunId}/json`} download data-testid="download-json">
               Download JSON
             </a>
+            {canShare ? (
+              <a className="button secondary" href={sharingHref({ kind: 'context_pack', targetId: run.data.exportRunId })} data-testid="share-item">
+                Share…
+              </a>
+            ) : null}
           </p>
           <ManifestTable title="Included" entries={run.data.manifest.included} testId="manifest-included" empty="No sources were included." />
           <ManifestTable title="Left out" entries={run.data.manifest.excluded} testId="manifest-excluded" empty="Nothing was left out." />
@@ -220,6 +230,7 @@ export default async function ExportPage({ searchParams }: { searchParams: Searc
                           <a href={`/export?run=${r.id}`}>Manifest</a>
                           <a href={`/export/${r.id}/markdown`} download>Markdown</a>
                           <a href={`/export/${r.id}/json`} download>JSON</a>
+                          {canShare ? <a href={sharingHref({ kind: 'context_pack', targetId: r.id })}>Share</a> : null}
                         </>
                       ) : (
                         <a href={`/export/${r.id}/json`} download>Backup JSON</a>

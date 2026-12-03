@@ -16,6 +16,7 @@ import { RecordStory } from '@/components/RecordStory';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordFields, TimeInputs } from '@/components/RecordFields';
 import { apiTry } from '@/lib/api';
+import { sharingHref } from '@/lib/share-links';
 import { actorName, conflictSourceList, conflictsFor, formatDay, formatTime, inputFromIso, lineRange } from '@/lib/format';
 import {
   authorityTerms,
@@ -104,6 +105,8 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   const timeSources = conflictSourceList(citedSources.map(([sourceId, title]) => ({ id: sourceId, title })), conflicts);
   // The story's side panel (sketch 4): for a decision or a requirement that is not rejected, to whoever may propose.
   const canPropose = me.ok ? me.data.capabilities.canPropose : false;
+  // Share links (ADR-0016 slice 2): only a confirmed record's story leaves POII, and only the owner shares.
+  const canShare = me.ok && (me.data.allowed?.includes('share') ?? false) && record.reviewState === 'confirmed';
   const sidePanel = canPropose && record.reviewState !== 'rejected' && (record.kind === 'decision' || record.kind === 'requirement');
   // One press changes only the stage and keeps the observed time as it is; competing observed times need "Edit".
   const quickStageOk = record.observedAtStatus !== 'conflicting';
@@ -470,6 +473,14 @@ export default async function RecordPage({ params, searchParams }: { params: Par
             <SubmitButton>Save changes</SubmitButton>
           </ActionForm>
         </details>
+      ) : null}
+
+      {canShare ? (
+        <div className="card" data-testid="share-item">
+          <h3>Share by link</h3>
+          <p className="hint">Let someone outside POII read this record’s story, read only, without an account.</p>
+          <a className="button secondary" href={sharingHref({ kind: 'story', targetId: record.id })}>Share…</a>
+        </div>
       ) : null}
 
       <details className="card" data-testid="technical-details">

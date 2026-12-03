@@ -1,0 +1,124 @@
+import type { Metadata } from 'next';
+import type { ShareLinkView, ShareViewEntry } from '@poii/contracts';
+import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { CodeTag } from '@/components/Badges';
+import { ProblemNotice } from '@/components/ProblemNotice';
+import { apiTry } from '@/lib/api';
+import { formatTime } from '@/lib/format';
+import { labelOf, shareKindTerms, shareLinkStateTerms, shareViewerClientTerms } from '@/lib/labels';
+import { currentMe } from '@/lib/me';
+import { itemHref, sharingHref, type ShareTarget } from '@/lib/share-links';
+import { revokeShareLinkAction } from '../actions';
+
+// One share link (ADR-0016 slice 2), for the owner: what it shows, until when, and each time it was opened. POII keeps
+// only when and a coarse kind of client for each view, never who opened it, their address or their browser.
+
+export const metadata: Metadata = { title: 'Shared link' };
+export const dynamic = 'force-dynamic';
+
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const VIEWS_SHOWN = 500;
+
+export default async function SharedLinkPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const me = await currentMe();
+  const notFound = (
+    <section>
+      <p className="crumbs"><a href="/sharing">Shared links</a></p>
+      <h1>Shared link</h1>
+      <p className="notice warn" role="status" data-testid="share-link-unknown">There is no such link. Every link is listed on Shared links.</p>
+    </section>
+  );
+  if (me && !me.allowed?.includes('share')) {
+    return (
+      <section>
+        <h1>Shared link</h1>
+        <p className="notice" role="status" data-testid="sharing-not-allowed">Only the owner shares items by link.</p>
+      </section>
+    );
+  }
+  if (!ID.test(id)) return notFound;
+  const [links, views] = await Promise.all([
+    apiTry<ShareLinkView[]>('/v1/share-links'),
+    apiTry<ShareViewEntry[]>(`/v1/share-links/${id}/views?limit=${VIEWS_SHOWN}`),
+  ]);
+  if (!links.ok) {
+    return (
+      <section>
+        <p className="crumbs"><a href="/sharing">Shared links</a></p>
+        <h1>Shared link</h1>
+        <ProblemNotice problem={links.problem} title="The link could not be loaded." />
+      </section>
+    );
+  }
+  const link = links.data.find(l => l.id === id.toLowerCase());
+  if (!link) return notFound;
+  const target: ShareTarget = link.kind === 'picture' ? { kind: 'picture', projectId: link.projectId } : { kind: link.kind, targetId: link.targetId ?? '' };
+  return (
+    <section>
+      <p className="crumbs"><a href="/sharing">Shared links</a></p>
+      <h1 data-testid="share-link-title">Shared link: {labelOf(shareKindTerms, link.kind).toLowerCase()}</h1>
+      <p className="row tags">
+        <CodeTag terms={shareLinkStateTerms} code={link.state} tone={link.state === 'active' ? 'ok' : undefined} testId="share-link-state" />
+        {link.includeNeverSend ? (
+          <span className="tag danger" data-code="include_never_send" title="This link also shows never-send material (includeNeverSend: true)">
+            includes never-send
+          </span>
+        ) : null}
+      </p>
+      <dl className="meta">
+        <div>
+          <dt>Shows</dt>
+          <dd><a href={itemHref(link)} data-testid="share-link-item">{link.kind === 'picture' && !link.projectId ? 'The current picture, every project' : 'Open it in POII'}</a></dd>
+        </div>
+        <div>
+          <dt>Made</dt>
+          <dd>{formatTime(link.createdAt)}</dd>
+        </div>
+        <div>
+          <dt>{link.state === 'revoked' ? 'Turned off' : link.state === 'expired' ? 'Expired' : 'Works until'}</dt>
+          <dd>{formatTime(link.state === 'revoked' ? link.revokedAt : link.expiresAt)}</dd>
+        </div>
+        <div>
+          <dt>Opened</dt>
+          <dd data-testid="share-link-count">{link.viewCount === 1 ? 'once' : `${link.viewCount} times`}</dd>
+        </div>
+      </dl>
+      {link.state === 'active' ? (
+        <ActionForm action={revokeShareLinkAction} aria-label="Turn this link off" testId="share-link-revoke">
+          <input type="hidden" name="linkId" value={link.id} />
+          <p className="hint">Turning it off stops it at once, for everyone who has it. It cannot be turned on again; make a new link instead.</p>
+          <SubmitButton className="secondary">Turn off</SubmitButton>
+        </ActionForm>
+      ) : (
+        <p className="hint">
+          This link no longer opens. <a href={sharingHref(target)}>Make a new link</a> to share it again.
+        </p>
+      )}
+      <h2 id="views-title">When it was opened</h2>
+      <p className="hint">POII notes only when, and roughly what opened it. It never keeps who it was, their address or their browser.</p>
+      {!views.ok ? (
+        <ProblemNotice problem={views.problem} title="The views could not be loaded." />
+      ) : views.data.length === 0 ? (
+        <p className="hint" data-testid="share-views-none">Nobody has opened it yet.</p>
+      ) : (
+        <div className="table-wrap" role="region" aria-labelledby="views-title" tabIndex={0}>
+          <table data-testid="share-view-list">
+            <thead>
+              <tr><th>When</th><th>Opened with</th></tr>
+            </thead>
+            <tbody>
+              {views.data.map((view, i) => (
+                <tr key={`${view.viewedAt}-${i}`}>
+                  <td className="nowrap">{formatTime(view.viewedAt)}</td>
+                  <td><CodeTag terms={shareViewerClientTerms} code={view.client} testId="share-view-client" /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {views.data.length === VIEWS_SHOWN ? <p className="hint">The newest {VIEWS_SHOWN} are shown.</p> : null}
+        </div>
+      )}
+    </section>
+  );
+}

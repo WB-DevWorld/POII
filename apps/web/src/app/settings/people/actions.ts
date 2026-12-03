@@ -3,12 +3,11 @@
 // People (ADR-0016 slice 1): the owner makes an invitation link (its secret is in this one response and nowhere
 // else), withdraws a link, and removes a person. Removing never deletes anything they did.
 import { revalidatePath } from 'next/cache';
-import { headers } from 'next/headers';
 import type { CreatedInvitationResponse, InvitableRole } from '@poii/contracts';
 import type { ActionState } from '@/lib/action-state';
 import { apiJson, toProblem, type Problem } from '@/lib/api';
+import { linkOrigin } from '@/lib/link-origin';
 import { invitationLink } from '@/lib/people';
-import { webOrigin } from '@/lib/session';
 
 export type InviteState = { ok: true; id: string; link: string; role: InvitableRole; expiresAt: string } | { ok: false; problem: Problem } | null;
 
@@ -33,16 +32,6 @@ function peopleProblem(problem: Problem): Problem {
     default:
       return problem;
   }
-}
-
-/** Where the link points: the web app's address (WEB_BASE_URL), else the address this request came in on. */
-async function linkOrigin(): Promise<string> {
-  const configured = webOrigin();
-  if (configured) return configured;
-  const incoming = await headers();
-  const host = incoming.get('x-forwarded-host') ?? incoming.get('host') ?? 'localhost';
-  const proto = incoming.get('x-forwarded-proto') ?? 'http';
-  return `${proto}://${host}`;
 }
 
 export async function createInvitationAction(_state: InviteState, fd: FormData): Promise<InviteState> {

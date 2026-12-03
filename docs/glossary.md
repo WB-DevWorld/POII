@@ -265,6 +265,38 @@ API field: `token status`
 | Expired | `expired` | The token reached its end date and no longer works. |
 | Revoked | `revoked` | A person stopped the token; it no longer works. |
 
+### Shared links: what they show
+
+API field: `kind` (`GET /v1/share-links`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Conversation | `conversation` | A conversation or document as it reads now, with the marks a person confirmed. |
+| Story of a record | `story` | One confirmed record: what it says, who said it, who confirmed it, its quoted evidence and its history. |
+| Current picture | `picture` | The decisions in force and the open questions, worked out each time the link is opened; for every project or one. |
+| Context pack | `context_pack` | A context pack made on the Export page, as it was made. |
+
+### Shared links: whether they open
+
+API field: `state` (`GET /v1/share-links`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Open | `active` | Anyone who has the link can read the item until the link expires or is turned off. |
+| Expired | `expired` | The link reached its end date and no longer opens. |
+| Turned off | `revoked` | The owner turned the link off; it no longer opens. |
+
+### Shared links: what opened them
+
+API field: `client` (`GET /v1/share-links/:id/views`). POII keeps only this, never the browser's own description or the visitor's address.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Browser on a computer | `browser_desktop` | Someone opened the link in a browser on a computer. |
+| Browser on a phone | `browser_mobile` | Someone opened the link in a browser on a phone or tablet. |
+| Link preview or robot | `bot` | A chat app making a preview of the link, or a program that reads pages by itself. |
+| Something else | `other` | A program POII could not tell apart. |
+
 ### How a source came in
 
 API field: `source kind`

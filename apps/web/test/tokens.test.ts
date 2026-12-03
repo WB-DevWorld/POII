@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { accountNav, moreNav, offered, openingRedirect, peopleNav, primaryNav, showsMenu } from '../src/lib/navigation';
+import { accountNav, moreNav, offered, openingRedirect, peopleNav, primaryNav, sharingNav, showsMenu } from '../src/lib/navigation';
 
 // The design tokens in globals.css (ADR-0015 §7, WCAG 2.2 AA): every text colour reaches 4.5:1 on the surfaces it
 // is used on, every line that carries meaning (record kinds and states, form-control borders, the focus ring)
@@ -106,7 +106,7 @@ test('every box a table scrolls in is positioned, so a hidden column label canno
 });
 
 test('navigation: one label and one short word per item, the current page found from path and query', () => {
-  const items = [...primaryNav, ...moreNav, peopleNav, accountNav];
+  const items = [...primaryNav, ...moreNav, peopleNav, sharingNav, accountNav];
   assert.equal(new Set(items.map(i => i.href)).size, items.length, 'no address listed twice');
   assert.equal(new Set(items.map(i => i.label)).size, items.length, 'no label used twice');
   for (const item of items) {
@@ -127,6 +127,8 @@ test('navigation: one label and one short word per item, the current page found 
   assert.deepEqual(current('/export/agent-instructions'), ['Export']);
   assert.deepEqual(current('/account'), ['Account']);
   assert.deepEqual(current('/settings/people'), ['People']);
+  assert.deepEqual(current('/sharing'), ['Shared links']);
+  assert.deepEqual(current('/sharing/0b7a6c1e-2f3d-4a5b-8c9d-0e1f2a3b4c5d'), ['Shared links']);
   assert.deepEqual(current('/picture'), ['The current picture']);
   assert.deepEqual(current('/decisions'), ['Current decisions']);
   assert.deepEqual(current('/labels'), ['Topics and tags']);
@@ -149,18 +151,20 @@ test('Start stays one step away whatever the opening screen: the menu leads to /
 });
 
 test('the sign-in and invitation pages show no menu; every other page does', () => {
-  for (const path of ['/signin', '/signin/accesslobby/signed-out', '/invitations/poii_inv_x']) assert.equal(showsMenu(path), false, path);
-  for (const path of ['/', '/start', '/signing', '/files', '/tokens', '/account', '/settings/people', '/invitations']) assert.equal(showsMenu(path), true, path);
+  for (const path of ['/signin', '/signin/accesslobby/signed-out', '/invitations/poii_inv_x', '/s/poii_shr_x']) assert.equal(showsMenu(path), false, path);
+  for (const path of ['/', '/start', '/signing', '/files', '/tokens', '/account', '/settings/people', '/invitations', '/sharing', '/sources', '/search', '/s']) {
+    assert.equal(showsMenu(path), true, path);
+  }
 });
 
 test('each role is offered only the pages it can use: a viewer reads, an approver also imports, the owner has the rest', () => {
-  const items = [...primaryNav, ...moreNav, peopleNav];
+  const items = [...primaryNav, ...moreNav, peopleNav, sharingNav];
   const menu = (allowed: Parameters<typeof offered>[1]) => items.filter(i => offered(i, allowed)).map(i => i.label);
   const reading = ['Start', 'Files and folders', 'Waiting for review', 'The current picture', 'Search', 'Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Export', 'Glossary'];
   // The capabilities of each role, as apps/api/src/authorization/authorization.ts gives them.
   assert.deepEqual(menu(['read']), reading);
   assert.deepEqual(menu(['read', 'propose', 'confirm']), [...reading.slice(0, 10), 'Import', 'Export', 'Glossary']);
-  const owner = menu(['read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising']);
+  const owner = menu(['read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share']);
   assert.deepEqual(owner, items.map(i => i.label));
   // Not known (the API did not answer): only the reading pages, as the API fails closed.
   assert.deepEqual(menu([]), reading);

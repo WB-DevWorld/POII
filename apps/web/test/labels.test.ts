@@ -25,6 +25,9 @@ import {
   openingScreenTerms,
   recordKindTerms,
   reviewStateTerms,
+  shareKindTerms,
+  shareLinkStateTerms,
+  shareViewerClientTerms,
   ruleActionTerms,
   ruleConditionTerms,
   statedRoleTerms,
@@ -68,6 +71,10 @@ const identifierKinds = enumCodes('IdentifierKind');
 const knownByStates = enumCodes('KnownByState');
 // People and invitations (ADR-0016): a zod enum in api.ts too.
 const memberRoles = enumCodes('MemberRole');
+// Share links (ADR-0016 slice 2): zod enums in api.ts too.
+const shareKinds = enumCodes('ShareLinkKind');
+const shareLinkStates = enumCodes('ShareLinkState');
+const shareViewerClients = enumCodes('ShareViewerClient');
 
 // Labels, assignments and rules (ADR-0015 §6): zod enums, the inline `target` enum of AssignmentView, and the keys of
 // a rule's condition and action objects.
@@ -125,6 +132,9 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [identifierKinds, identifierKindTerms, 'identifier kind'],
   [knownByStates, knownByStateTerms, 'known by state'],
   [memberRoles, memberRoleTerms, 'role'],
+  [shareKinds, shareKindTerms, 'share link kind'],
+  [shareLinkStates, shareLinkStateTerms, 'share link state'],
+  [shareViewerClients, shareViewerClientTerms, 'share view client'],
   [labelKinds, labelKindTerms, 'label kind'],
   [mentionTypes, mentionTypeTerms, 'mentionType'],
   [assignmentStates, assignmentStateTerms, 'assignment state'],

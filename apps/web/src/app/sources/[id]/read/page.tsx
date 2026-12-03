@@ -24,6 +24,7 @@ import {
 } from '@/lib/labels';
 import { markdownSpans, styledRuns } from '@/lib/markdown';
 import { first, type SearchParams } from '@/lib/notices';
+import { sharingHref } from '@/lib/share-links';
 import {
   BLOCKS_PER_PAGE, MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, outlineOf, pageCount,
   pageOf, pageParam, piecesOf, primaryMark, type MarkFilter, type Run,
@@ -438,6 +439,12 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         <p className={s.meta} data-testid="reader-origin">
           Brought in {formatDay(view.source.createdAt)} · the original is kept unchanged ·{' '}
           <a href={`/sources/${encodeURIComponent(view.source.id)}`}>Details of this source</a>
+          {me.ok && me.data.allowed?.includes('share') ? (
+            <>
+              {' · '}
+              <a href={sharingHref({ kind: 'conversation', targetId: view.source.id })} data-testid="share-item">Share by link</a>
+            </>
+          ) : null}
           <LinksSummary sourceId={view.source.id} revisionId={view.revision.isCurrent ? undefined : view.revision.id} />
         </p>
         {view.marks.length ? (
