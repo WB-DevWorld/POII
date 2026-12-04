@@ -66,21 +66,21 @@ tests:
   # Reading a source is slow (most answers between 1.5 s and 2.5 s); a slow backup download does not count.
   - interval: 1m
     input_series:
-      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", route="/v1/sources/:id", le="1"}'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", route="/v1/sources/:id", kind="standard", le="1"}'
         values: '0+1x20'
-      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", route="/v1/sources/:id", le="1.5"}'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", route="/v1/sources/:id", kind="standard", le="1.5"}'
         values: '0+1x20'
-      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", route="/v1/sources/:id", le="2.5"}'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", route="/v1/sources/:id", kind="standard", le="2.5"}'
         values: '0+10x20'
-      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", route="/v1/sources/:id", le="+Inf"}'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", route="/v1/sources/:id", kind="standard", le="+Inf"}'
         values: '0+10x20'
-      - series: 'poii_http_request_duration_seconds_bucket{environment="production", route="/v1/me", le="0.1"}'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="production", route="/v1/me", kind="standard", le="0.1"}'
         values: '0+10x20'
-      - series: 'poii_http_request_duration_seconds_bucket{environment="production", route="/v1/me", le="+Inf"}'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="production", route="/v1/me", kind="standard", le="+Inf"}'
         values: '0+10x20'
-      - series: 'poii_http_request_duration_seconds_bucket{environment="production", route="/v1/backups/:id/download", le="5"}'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="production", route="/v1/backups/:id/download", kind="transfer", le="5"}'
         values: '0+0x20'
-      - series: 'poii_http_request_duration_seconds_bucket{environment="production", route="/v1/backups/:id/download", le="+Inf"}'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="production", route="/v1/backups/:id/download", kind="transfer", le="+Inf"}'
         values: '0+10x20'
     alert_rule_test:
       - eval_time: 15m
@@ -90,6 +90,34 @@ tests:
             exp_annotations:
               summary: "POII staging: pages are slow"
               description: "Over the last 10 minutes, 1 request in 20 took longer than 2.444s (the limit is 1.5 seconds). Uploads, downloads, restores and AI runs are not counted."
+
+  # A slow AI run (every answer between 5 s and 10 s) does not count; the same slowness on a standard route does.
+  - interval: 1m
+    input_series:
+      - series: 'poii_http_request_duration_seconds_bucket{environment="production", route="/v1/ai/run", kind="ai", le="5"}'
+        values: '0+0x20'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="production", route="/v1/ai/run", kind="ai", le="10"}'
+        values: '0+10x20'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="production", route="/v1/ai/run", kind="ai", le="+Inf"}'
+        values: '0+10x20'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="production", route="/v1/me", kind="standard", le="0.1"}'
+        values: '0+10x20'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="production", route="/v1/me", kind="standard", le="+Inf"}'
+        values: '0+10x20'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", route="/v1/sources/:id", kind="standard", le="5"}'
+        values: '0+0x20'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", route="/v1/sources/:id", kind="standard", le="10"}'
+        values: '0+10x20'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", route="/v1/sources/:id", kind="standard", le="+Inf"}'
+        values: '0+10x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: PoiiSlowResponses
+        exp_alerts:
+          - exp_labels: { severity: warning, environment: staging }
+            exp_annotations:
+              summary: "POII staging: pages are slow"
+              description: "Over the last 10 minutes, 1 request in 20 took longer than 9.75s (the limit is 1.5 seconds). Uploads, downloads, restores and AI runs are not counted."
 
   # Backups: staging has never succeeded (0) and its last run failed; production succeeds every hour.
   - interval: 1m
