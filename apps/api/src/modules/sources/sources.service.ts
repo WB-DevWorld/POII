@@ -6,6 +6,7 @@ import type {
 import { MAX_SPAN_CHARS, type SourceSpanQuery, type SourceSpanView, type WithheldRecord } from '@poii/contracts';
 import { endSourceConsents } from '../../ai/consent.js';
 import { assertSourceReadableByAi, recordsForAi, splitsSurrogatePair } from '../../ai/disclosure.js';
+import { forgetResultsOfSource } from '../../ai/result-cache.js';
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { audit } from '../../common/audit.js';
@@ -167,13 +168,15 @@ export class SourcesService {
   /**
    * Makes a source never-send and recomputes every record that quotes it (records keep their own copy of the flag).
    * ADR-0019 §8: every AI consent on the source ends in the same transaction (`never_send`); a never-send arrival and
-   * tightenForPolicy (a never-send project, filing into one) both come through here.
+   * tightenForPolicy (a never-send project, filing into one) both come through here. ADR-0018 §6: so does every stored
+   * AI result made from or used for its text, and (through recomputeRecordAiAllowed) every one that used a record quoting it.
    */
   private async tightenNeverSend(tx: Exec, ctx: RequestContext, sourceId: string): Promise<SourceRow> {
     const row = (await tx.update(source).set({ aiAllowed: false })
       .where(and(eq(source.id, sourceId), eq(source.workspaceId, ctx.workspace.id))).returning())[0]!;
     await recomputeRecordAiAllowed(tx, await this.recordIdsCiting(tx, sourceId));
     await endSourceConsents(tx, ctx, sourceId, 'never_send');
+    await forgetResultsOfSource(tx, ctx.workspace.id, sourceId);
     return row;
   }
 
@@ -454,7 +457,11 @@ export class SourcesService {
         const recordIds = await this.recordIdsCiting(tx, id);
         await recomputeRecordAiAllowed(tx, recordIds);
         // ADR-0019 §8: marked never send to AI on the source page ends its AI consents; allowing it again brings none back.
-        if (patch.aiAllowed === false) await endSourceConsents(tx, ctx, id, 'never_send');
+        // ADR-0018 §6: its stored AI results go too, in this transaction; allowing it again brings none back either.
+        if (patch.aiAllowed === false) {
+          await endSourceConsents(tx, ctx, id, 'never_send');
+          await forgetResultsOfSource(tx, ctx.workspace.id, id);
+        }
       }
       await audit(tx, ctx, 'source.updated', 'source', id, {
         changes: Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v])),
@@ -487,7 +494,8 @@ export class SourcesService {
         id, workspaceId: ctx.workspace.id, originKey: row.originKey, lastContentSha256: revisions[revisions.length - 1]?.contentSha256 ?? null,
         deletedByActorId: ctx.actor.id, reason: input.reason ?? null,
       });
-      // Evidence was detached above (it keeps original_source_id); revisions cascade.
+      // Evidence was detached above (it keeps original_source_id); revisions cascade. ADR-0018 §6: so does every stored AI
+      // result made from or used for it (ai_result_input cascades, and its trigger deletes the result: migration 0019).
       await tx.delete(source).where(eq(source.id, id));
       // ADR-0019 §8: its AI consents end (`subject_deleted`); the rows stay as history and hold no text.
       await endSourceConsents(tx, ctx, id, 'subject_deleted');

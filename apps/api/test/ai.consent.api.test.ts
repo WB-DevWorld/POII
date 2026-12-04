@@ -126,8 +126,10 @@ describe('AI consent modes under local-signin (integration, MOCKED provider resp
     return AiConsentView.parse(r.body);
   }
 
+  // These tests are about sending under a consent, and some send the same material more than once: `reuse: false` ("Run
+  // again", ADR-0018 §6) keeps every run a provider call. Using a stored result is covered in ai.result-cache.api.test.ts.
   const runUnder = (consentId: string, body: Record<string, unknown>, who: Browserish = owner, headers?: Record<string, string>) =>
-    who.post('/v1/ai/run', { consentId, ...body }, headers);
+    who.post('/v1/ai/run', { consentId, reuse: false, ...body }, headers);
 
   async function ran(consentId: string, body: Record<string, unknown>) {
     const r = await runUnder(consentId, body);

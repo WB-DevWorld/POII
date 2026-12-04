@@ -5,6 +5,8 @@
 // ADR-0019: under a person's consent (`once` or `standing`), `run` does both steps in one request, bound by the same
 // stored preview and sha256, with disclosure at both steps; "what was sent" is rebuilt from the preview row
 // (apps/api/src/ai/disclosure-sent.ts, outside this port because it answers with AI off).
+// ADR-0018 §6: a preview names a stored result for exactly the same text, model and instructions (`reuse`); using it
+// (execute with `reuse`, or run, which prefers it) sends nothing and spends nothing (apps/api/src/ai/result-cache.ts).
 // The manual journey never depends on this port.
 import type { RequestContext } from '../common/request-context.js';
 
@@ -49,6 +51,41 @@ export interface AiPreviewRequest {
 /** ADR-0019 §5: a preview request sent under the caller's own consent, in one request (`POST /v1/ai/run`). */
 export interface AiRunRequest extends AiPreviewRequest {
   consentId: string;
+  /**
+   * ADR-0018 §6: left out or true, a stored result for exactly this text, model and instructions is used when there is
+   * one (nothing sent, nothing spent); false calls the provider again ("Run again") and replaces it.
+   */
+  reuse?: boolean;
+}
+
+/**
+ * ADR-0018 §6: a stored result for exactly the same text, model and instructions in this workspace. Using it sends
+ * nothing and spends nothing; its candidates are anchored again against the current text.
+ */
+export interface AiReuseOffer {
+  resultId: string;
+  task: AiTask;
+  provider: AiProviderName;
+  model: string;
+  tier: AiTier;
+  /** When the provider answered; the result is removed 90 days later (`expiresAt`). */
+  madeAt: Date;
+  expiresAt: Date;
+  lastUsedAt: Date | null;
+  /** What the call that made it cost, at the prices of `priceVersion`: reported usage, or the upper estimate without it. */
+  costThenUsd: number;
+  costBasis: 'reported' | 'estimate';
+  priceVersion: string;
+  /** How many candidates the stored answer holds, before they are anchored again and rejected ones are left out. */
+  candidateCount: number;
+  /** The preview of the call that made it: "what was sent" then. */
+  madeWithPreviewId: string;
+}
+
+/** A stored result as a reply used it: the offer, and how many of its candidates were left out as rejected before. */
+export interface AiReuseUsed extends AiReuseOffer {
+  /** Candidates not made again because a rejected AI candidate of the same model stands for each (ADR-0015 §6). */
+  leftOutRejected: number;
 }
 
 /** ADR-0019 §1: how a request was approved. `every_request` needs no consent row. */
@@ -92,6 +129,8 @@ export interface AiPreview {
   dailyCapUsd: number;
   remainingDailyCapUsd: number;
   expiresAt: Date;
+  /** ADR-0018 §6: the stored result for exactly this text, model and instructions, when there is one. */
+  reuse: AiReuseOffer | null;
 }
 
 /** One candidate the model proposed, located in the source revision (offsets already verified against the text). */
@@ -158,6 +197,8 @@ export interface AiExecution {
   tier: AiTier;
   sourceId: string;
   revisionId: string;
+  /** The context records sent with the text, as previewed. */
+  recordIds: string[];
   promptSha256: string;
   /** ADR-0019 §6: the length of the text sent, in UTF-16 code units; `GET /v1/ai/sent/:previewId` shows the text. */
   promptChars: number;
@@ -176,8 +217,15 @@ export interface AiExecution {
     inputTokens: number | null; outputTokens: number | null; cacheReadTokens: number | null; cacheWriteTokens: number | null;
     reservedUsd: number; costUsd: number; reconciled: boolean;
   };
-  /** Null only when the ledger could not be read after the call; the cost is settled and the candidates stored either way. */
+  /**
+   * Null when the reply used a stored result (`reuse`: nothing was sent or counted), or when the ledger could not be read
+   * after the call; the cost is settled and the candidates stored either way.
+   */
   cost: AiReplyCost | null;
+  /** ADR-0018 §6: the stored result this reply used instead of calling the provider; null when the provider was called. */
+  reuse: AiReuseUsed | null;
+  /** ADR-0018 §6: the stored result this reply's answer was kept as (complete answers only), or null. */
+  storedResultId: string | null;
 }
 
 /** USD per million tokens (pricing.ts), with the long-prompt rates where the model has them. */
@@ -273,7 +321,11 @@ export interface AiExecutionPort {
   preview(ctx: RequestContext, request: AiPreviewRequest): Promise<AiPreview>;
   /** A stored, unused, unexpired preview with its text rebuilt and verified. Sends nothing. */
   getPreview(ctx: RequestContext, previewId: string): Promise<AiPreview>;
-  execute(ctx: RequestContext, previewId: string): Promise<AiExecution>;
+  /**
+   * Sends the previewed text. ADR-0018 §6: with `reuse`, the stored result for exactly this text, model and instructions
+   * is used instead (409 reuse_unavailable when there is none any more; nothing is sent then either).
+   */
+  execute(ctx: RequestContext, previewId: string, options?: { reuse?: boolean }): Promise<AiExecution>;
   /**
    * ADR-0019 §5: preview and execute in one request under the caller's consent. `previewId` is the id the preview gets
    * (derived from the Idempotency-Key, so a retry can never send twice); a new id when omitted.
@@ -317,6 +369,11 @@ export interface ProviderCallResult {
   httpStatus: number | null;
   /** True when the provider answered non-2xx with its error envelope (rejected, nothing generated or billed). */
   notBilled: boolean;
+  /**
+   * True when the provider stopped before the answer was complete (the output limit, or another early stop), even when
+   * what it wrote parsed. ADR-0018 §6: such an answer is never stored for reuse.
+   */
+  stoppedEarly: boolean;
 }
 
 export interface AiProviderClient {

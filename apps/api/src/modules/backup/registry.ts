@@ -148,6 +148,11 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   // ADR-0019 §9 (default, owner to confirm): a consent is permission to spend without asking; a restore must never give
   // it. The ledger rows sent under one keep its id and mode (ai_usage, above); the grants and ends stay in the audit log.
   ai_consent: 'spending: AI consents (a restore never gives permission to spend; a restored workspace starts with none)',
+  // ADR-0018 §6 (default, owner to confirm): stored AI results are a cache of provider answers that expires after 90 days.
+  // A restore starts with none: the next request calls the provider again, and a never-send change made after the backup
+  // can never bring back an answer made from that text.
+  ai_result: 'cache: stored AI results for reuse (expire after 90 days; a restored workspace starts with none)',
+  ai_result_input: 'cache: what each stored AI result was made from and used for (goes with ai_result)',
   // Sign-in and access configuration (secrets and sessions): a restored install keeps its own.
   owner_token: 'sign-in: owner tokens (only secret hashes, tied to this install)',
   auth_user: 'sign-in: Better Auth users',

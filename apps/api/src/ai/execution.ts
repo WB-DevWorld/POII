@@ -13,6 +13,14 @@
 //            rebuilt prompt proven by its sha256, then under the provider's lock the consent read again, the caps and the
 //            ceiling (after the caps), then the send. The reply names the consent and what is left of it.
 // Provider clients are created only inside execute, after disclosure and the cap have passed.
+// ADR-0018 §6, reused results (result-cache.ts): after disclosure (and, under a consent, the scope) a preview looks up the
+//            stored result for exactly the same text, model, output limit and instructions in the workspace and names it
+//            (`reuse`). Using it (execute with `reuse: true`; run unless `reuse: false`) passes disclosure again, proves the
+//            sha256, reads the material again under share locks, claims the preview and audits `ai.result_reused`: no
+//            provider client, no reservation, no `ai_usage` row, no cap or ceiling used. Its candidates are anchored again
+//            against the current text, and a suggestion the same model made before that a person rejected is left out.
+//            A complete answer from the provider (`ok`, not stopped early) is stored in the settle transaction, replacing
+//            the entry for its key ("Run again"); nothing else is ever stored.
 import { and, eq, isNull } from 'drizzle-orm';
 import { AppError, conflict, notFound } from '../common/errors.js';
 import { audit } from '../common/audit.js';
@@ -20,7 +28,7 @@ import type { RequestContext } from '../common/request-context.js';
 import { newId, sha256Hex } from '../common/util.js';
 import type { Settings } from '../config.js';
 import type { Db } from '../db/client.js';
-import { aiPreview } from '../db/schema/index.js';
+import { aiPreview, aiResult } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
 import type {
   AiConsentModeName, AiDefaultTierEstimate, AiExecution, AiExecutionPort, AiPreview, AiPreviewRequest, AiProviderClient, AiProviderName,
@@ -35,11 +43,15 @@ import {
 import {
   checkScope, consentCost, consentInForce, consentTotals, type ConsentMode, type ConsentReservation, type ConsentRow,
 } from './consent.js';
-import { discloseForAi, type DisclosedMaterial } from './disclosure.js';
+import { aiNotAllowed, discloseForAi, type DisclosedMaterial } from './disclosure.js';
 import {
   estimateInputTokens, microToUsd, PRICE_VERSION, reservationMicroUsd, settleMicroUsd, splitUsage, type ModelPrice,
 } from './pricing.js';
 import { buildPrompt, INSTRUCTIONS_VERSION } from './prompt.js';
+import {
+  findResult, linkInputs, materialStillAllowed, rejectedSuggestions, resultKey, reuseOffer, reuseUnavailable, storeResult, suggestionKey,
+  type ResultMaterial,
+} from './result-cache.js';
 import { aiModelSettingName } from './settings.js';
 
 /**
@@ -84,6 +96,8 @@ interface PreviewUnder {
   /** The preview's id, when the caller fixes it (a run with an Idempotency-Key). An unused one of the caller's is replaced. */
   previewId?: string;
 }
+
+type PreviewRow = typeof aiPreview.$inferSelect;
 
 export class GatedAiExecution implements AiExecutionPort {
   readonly name = 'providers';
@@ -270,6 +284,10 @@ export class GatedAiExecution implements AiExecutionPort {
     const estimateMicro = reservationMicroUsd(reg.price, inputTokensEstimate, maxOutputTokens, reg.mayWriteCache);
     const previewId = under.previewId ?? newId();
     const expiresAt = new Date(this.now().getTime() + this.settings.ai.previewTtlSeconds * 1000);
+    // ADR-0018 §6: only after disclosure (and the scope) has passed, the stored result for exactly this request.
+    const stored = await findResult(this.db.orm, ctx.workspace.id, resultKey({
+      task, provider: reg.provider, model: reg.model, maxOutputTokens, instructionsVersion, promptSha256,
+    }), this.now());
     await this.db.orm.transaction(async tx => {
       if (under.previewId) {
         // A retry of a run with the same Idempotency-Key: an unused preview of the caller's is made again; one already
@@ -296,7 +314,7 @@ export class GatedAiExecution implements AiExecutionPort {
         revisionId: material.revisionId, startChar: material.startChar,
         endChar: material.endChar, recordIds: material.recordIds, promptSha256, promptChars: promptText.length,
         inputTokensEstimate, maxOutputTokens, estimatedCostUsd: microToUsd(estimateMicro),
-        ...consentFields, instructionsVersion, recordVersions,
+        ...consentFields, instructionsVersion, recordVersions, storedResultId: stored?.id ?? null,
         // Only ever AI-allowed material reaches this point; text is logged only when the owner opted in.
         ...(this.settings.ai.logRequestText ? { promptText } : {}),
       });
@@ -309,6 +327,23 @@ export class GatedAiExecution implements AiExecutionPort {
       revisionId: material.revisionId, startChar: material.startChar, endChar: material.endChar, recordIds: material.recordIds,
       inputTokensEstimate, maxOutputTokens, estimatedCostUsd: microToUsd(estimateMicro), remainingCapUsd: cap.monthly.remainingUsd,
       monthlyCapUsd: cap.monthly.capUsd, dailyCapUsd: cap.daily.capUsd, remainingDailyCapUsd: cap.daily.remainingUsd, expiresAt,
+      reuse: stored ? reuseOffer(stored) : null,
+    };
+  }
+
+  /** ADR-0018 §6: the key of the stored result for exactly what this preview sends. */
+  private previewKey(preview: PreviewRow, task: AiTask): string {
+    return resultKey({
+      task, provider: preview.provider as AiProviderName, model: preview.model, maxOutputTokens: preview.maxOutputTokens,
+      instructionsVersion: preview.instructionsVersion ?? 1, promptSha256: preview.promptSha256,
+    });
+  }
+
+  /** ADR-0018 §6: what a stored result is made from, or used for: the preview's span and each context record's version. */
+  private static materialOf(workspaceId: string, material: DisclosedMaterial): ResultMaterial {
+    return {
+      workspaceId, sourceId: material.source.id, revisionId: material.revisionId, startChar: material.startChar, endChar: material.endChar,
+      records: material.records.map(r => ({ id: r.id, versionNo: r.versionNo })),
     };
   }
 
@@ -361,6 +396,7 @@ export class GatedAiExecution implements AiExecutionPort {
   /** The stored preview again, with its exact text rebuilt and verified. Sends nothing. */
   async getPreview(ctx: RequestContext, previewId: string): Promise<AiPreview> {
     const { preview, provider, reg, task, promptText } = await this.loadPreview(ctx, previewId, 'view');
+    const stored = await findResult(this.db.orm, ctx.workspace.id, this.previewKey(preview, task), this.now());
     const cap = await this.remaining(ctx, provider);
     const defaultTier = TASK_DEFAULT_TIER[task];
     return {
@@ -371,6 +407,7 @@ export class GatedAiExecution implements AiExecutionPort {
       inputTokensEstimate: preview.inputTokensEstimate, maxOutputTokens: preview.maxOutputTokens,
       estimatedCostUsd: microToUsd(preview.estimatedCostMicroUsd), remainingCapUsd: cap.monthly.remainingUsd, monthlyCapUsd: cap.monthly.capUsd,
       dailyCapUsd: cap.daily.capUsd, remainingDailyCapUsd: cap.daily.remainingUsd, expiresAt: preview.expiresAt,
+      reuse: stored ? reuseOffer(stored) : null,
     };
   }
 
@@ -388,14 +425,40 @@ export class GatedAiExecution implements AiExecutionPort {
       await this.auditRunRefused(this.db.orm, ctx, request.sourceId, error);
       throw error;
     }
-    const preview = await this.createPreview(ctx, previewRequest, { consent, previewId: options.previewId });
-    return this.execute(ctx, preview.previewId);
+    const { reuse, ...previewOnly } = previewRequest;
+    const preview = await this.createPreview(ctx, previewOnly, { consent, previewId: options.previewId });
+    // ADR-0018 §6: under a consent a stored result is used unless the request says to run it again (`reuse: false`):
+    // the consent is to send and to spend, and using a stored result does neither.
+    return this.send(ctx, preview.previewId, reuse === false ? 'never' : 'preferred');
   }
 
-  async execute(ctx: RequestContext, previewId: string): Promise<AiExecution> {
-    const { preview, provider, reg, task, material, promptText } = await this.loadPreview(ctx, previewId, 'execute');
+  /**
+   * Ask every time (ADR-0019 §1): the person saw the preview and chose. `reuse: true` uses the stored result the preview
+   * named (409 reuse_unavailable when it is gone; nothing is sent then); left out or false sends the previewed text, at
+   * the previewed price, and the answer replaces the stored result ("Run again").
+   */
+  async execute(ctx: RequestContext, previewId: string, options: { reuse?: boolean } = {}): Promise<AiExecution> {
+    return this.send(ctx, previewId, options.reuse === true ? 'required' : 'never');
+  }
+
+  /**
+   * The execute path of both modes. `required`: the stored result or 409 reuse_unavailable; `preferred`: the stored
+   * result when there is one, otherwise the provider; `never`: the provider.
+   */
+  private async send(ctx: RequestContext, previewId: string, reuse: 'required' | 'preferred' | 'never'): Promise<AiExecution> {
+    const loaded = await this.loadPreview(ctx, previewId, 'execute');
+    const { preview, provider, reg, task, material, promptText } = loaded;
     const consentMode = preview.consentMode as AiConsentModeName;
     const consentFields = { consentId: preview.consentId, consentMode };
+    const key = this.previewKey(preview, task);
+    if (reuse !== 'never') {
+      try {
+        return await this.useStored(ctx, loaded, key);
+      } catch (error) {
+        // `preferred`: the entry went (expired, replaced, forgotten) between the lookup and the claim; send instead.
+        if (!(reuse === 'preferred' && error instanceof AppError && error.code === 'reuse_unavailable')) throw error;
+      }
+    }
 
     const usageId = newId();
     const now = this.now();
@@ -434,7 +497,7 @@ export class GatedAiExecution implements AiExecutionPort {
       const client = reg.create();
       result = await client.extract(promptText, { maxOutputTokens: preview.maxOutputTokens, timeoutMs: this.settings.ai.timeoutMs });
     } catch {
-      result = { outcome: 'network_error', candidates: [], errors: ['The provider call failed unexpectedly; no candidates were created.'], usage: null, httpStatus: null, notBilled: false };
+      result = { outcome: 'network_error', candidates: [], errors: ['The provider call failed unexpectedly; no candidates were created.'], usage: null, httpStatus: null, notBilled: false, stoppedEarly: false };
     }
 
     const anchored = anchorCandidates(material.documentText, material.startChar, result.candidates);
@@ -452,8 +515,20 @@ export class GatedAiExecution implements AiExecutionPort {
       cacheReadTokens: split?.cacheReadTokens ?? null,
       cacheWriteTokens: split?.cacheWriteTokens ?? null,
     };
+    let storedResultId: string | null = null;
     await this.db.orm.transaction(async tx => {
       await settle(tx, usageId, { actualMicro, ...tokens, outcome: result.outcome });
+      // ADR-0018 §6: only a complete answer is kept for reuse, as the provider returned it, replacing the entry for its key.
+      // In a savepoint: a failure to store loses the entry, never the settlement.
+      if (result.outcome === 'ok' && !result.stoppedEarly) {
+        storedResultId = await tx.transaction(sp => storeResult(sp, {
+          key, task, provider, model: reg.model, tier: reg.tier, instructionsVersion: preview.instructionsVersion ?? 1,
+          maxOutputTokens: preview.maxOutputTokens, promptSha256: preview.promptSha256, priceVersion: PRICE_VERSION, costMicro: actualMicro,
+          costBasis: result.usage ? 'reported' : 'estimate', previewId, actorId: ctx.actor.id,
+          answer: { candidates: result.candidates, errors: result.errors },
+          material: GatedAiExecution.materialOf(ctx.workspace.id, material), now: this.now(),
+        })).catch(() => null);
+      }
       await audit(tx, ctx, 'ai.executed', 'source', preview.sourceId, {
         previewId, ...consentFields, provider, model: reg.model, task, tier: reg.tier, priceVersion: PRICE_VERSION, revisionId: preview.revisionId,
         startChar: preview.startChar, endChar: preview.endChar,
@@ -461,19 +536,87 @@ export class GatedAiExecution implements AiExecutionPort {
         candidateCount: anchored.candidates.length, errors, ...tokens,
         // False when the provider did not say what it wrote to its cache: everything not read was settled as written.
         cacheWritesReported: result.usage ? result.usage.cacheWriteTokens !== null : null,
-        costUsd: microToUsd(actualMicro), usageReported: result.usage !== null,
+        costUsd: microToUsd(actualMicro), usageReported: result.usage !== null, storedResultId,
       });
     });
     const cost = await this.replyCost(ctx, provider, preview.sourceId, actualMicro,
       result.usage ? 'reported' : result.notBilled ? 'not_billed' : 'estimate', PRICE_VERSION, tokens.cacheReadTokens, consent);
     return {
       previewId, provider, model: reg.model, task, tier: reg.tier, sourceId: preview.sourceId, revisionId: preview.revisionId,
-      promptSha256: preview.promptSha256, promptChars: promptText.length, ...consentFields,
+      recordIds: preview.recordIds, promptSha256: preview.promptSha256, promptChars: promptText.length, ...consentFields,
       outcome: result.outcome, candidates: anchored.candidates, errors,
       usage: {
         ...tokens, reservedUsd: microToUsd(preview.estimatedCostMicroUsd), costUsd: microToUsd(actualMicro), reconciled: result.usage !== null,
       },
       cost,
+      reuse: null,
+      storedResultId,
+    };
+  }
+
+  /**
+   * ADR-0018 §6: answers with the stored result instead of the provider. Disclosure has passed again and the rebuilt text
+   * has been proven (loadPreview). In one transaction: the consent read again (a withdrawal stops a reuse too), the entry
+   * locked (409 reuse_unavailable when it is gone, and the preview is left unused), the material read again under share locks
+   * (a never-send change waits for this transaction, then deletes the entry), the preview claimed, this request's inputs
+   * linked to the entry (so the strictest setting of every source and record it served wins), and `ai.result_reused`
+   * audited. Nothing is reserved, sent, settled or counted against a cap or a ceiling.
+   */
+  private async useStored(
+    ctx: RequestContext, loaded: Awaited<ReturnType<GatedAiExecution['loadPreview']>>, key: string,
+  ): Promise<AiExecution> {
+    const { preview, provider, reg, task, material, promptText } = loaded;
+    const previewId = preview.id;
+    const consentMode = preview.consentMode as AiConsentModeName;
+    const consentFields = { consentId: preview.consentId, consentMode };
+    const resultMaterial = GatedAiExecution.materialOf(ctx.workspace.id, material);
+    const now = this.now();
+    const used = await this.db.orm.transaction(async tx => {
+      if (preview.consentId) await consentInForce(tx, ctx, preview.consentId, now);
+      const row = await findResult(tx, ctx.workspace.id, key, now, true);
+      if (!row) throw reuseUnavailable({ previewId });
+      if (!(await materialStillAllowed(tx, resultMaterial))) {
+        throw aiNotAllowed('The source or a selected record is now marked never send to AI; nothing from it is used', {
+          sourceId: preview.sourceId, recordIds: preview.recordIds,
+        });
+      }
+      const claimed = await tx.update(aiPreview).set({ executedAt: now })
+        .where(and(eq(aiPreview.id, previewId), isNull(aiPreview.executedAt))).returning({ id: aiPreview.id });
+      if (!claimed.length) throw conflict('preview_used', 'This preview was already executed; create a new preview');
+      await linkInputs(tx, row.id, resultMaterial);
+      await tx.update(aiResult).set({ lastUsedAt: now }).where(eq(aiResult.id, row.id));
+      // Anchored again against the current text: the sha256 proved it is the text the answer was made from.
+      const anchored = anchorCandidates(material.documentText, material.startChar, row.result.candidates);
+      const rejected = await rejectedSuggestions(tx, ctx.workspace.id, provider, reg.model, material.revisionId);
+      const candidates = anchored.candidates.filter(c => !rejected.has(suggestionKey(c.kind, c.startChar, c.endChar)));
+      const leftOutRejected = anchored.candidates.length - candidates.length;
+      await audit(tx, ctx, 'ai.result_reused', 'source', preview.sourceId, {
+        previewId, ...consentFields, resultId: row.id, provider, model: reg.model, task, tier: reg.tier, revisionId: preview.revisionId,
+        startChar: preview.startChar, endChar: preview.endChar, recordIds: preview.recordIds, promptSha256: preview.promptSha256,
+        madeAt: row.createdAt.toISOString(), madeWithPreviewId: row.previewId, costThenUsd: microToUsd(row.costMicroUsd),
+        priceVersion: row.priceVersion, candidateCount: candidates.length, leftOutRejected, costUsd: 0,
+      });
+      return {
+        offer: reuseOffer({ ...row, lastUsedAt: now }), candidates, leftOutRejected, errors: [...row.result.errors, ...anchored.errors],
+      };
+    }, { isolationLevel: 'read committed' }).catch(async error => {
+      if (error instanceof AppError && error.code === 'ai_not_allowed') {
+        await audit(this.db.orm, ctx, 'ai.execute_refused', 'source', preview.sourceId, {
+          previewId, reason: 'ai_not_allowed', reuse: true, ...(error.details as Record<string, unknown>),
+          ...(preview.consentId ? consentFields : {}),
+        });
+      }
+      await this.auditRunRefused(this.db.orm, ctx, preview.sourceId, error, { previewId, consentMode });
+      throw error;
+    });
+    return {
+      previewId, provider, model: reg.model, task, tier: reg.tier, sourceId: preview.sourceId, revisionId: preview.revisionId,
+      recordIds: preview.recordIds, promptSha256: preview.promptSha256, promptChars: promptText.length, ...consentFields,
+      outcome: 'ok', candidates: used.candidates, errors: used.errors,
+      usage: { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, reservedUsd: 0, costUsd: 0, reconciled: false },
+      cost: null,
+      reuse: { ...used.offer, leftOutRejected: used.leftOutRejected },
+      storedResultId: used.offer.resultId,
     };
   }
 }

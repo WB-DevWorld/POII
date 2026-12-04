@@ -4,6 +4,7 @@ import { config } from './config.js';
 import { configureHttpApp, createApp, signInAdapter } from './app.module.js';
 import { ErrorReporter, reportProcessErrors } from './error-tracking/reporter.js';
 import { JobRunner } from './jobs/job-runner.js';
+import { AiResultExpiry } from './modules/ai/ai-result-expiry.service.js';
 import { PassageIndexer } from './modules/sources/passage-indexer.service.js';
 
 const settings = config();
@@ -25,6 +26,8 @@ console.info(JSON.stringify({
 }));
 // ADR-0015 §8: index revisions stored before passages existed, in the background; readiness never waits for it.
 void app.get(PassageIndexer).start();
+// ADR-0018 §6: stored AI results are removed 90 days after they were made; swept now, then once a day.
+app.get(AiResultExpiry).start();
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(signal, async () => { await app.close(); await shutdown(); process.exit(0); });
 }

@@ -416,6 +416,32 @@ test('OpenAI client (MOCKED responses): no credit left is out_of_credit, an ordi
   assert.equal(stub.pending(), 0);
 });
 
+test('ADR-0018 §6: an answer the provider stopped early is marked so, even when what it wrote parses (MOCKED responses)', async () => {
+  const stub = stubFetch();
+  const anthropic = new AnthropicAiExecution({ apiKey: FAKE_KEY, model: 'claude-opus-5-5', fetch: stub.fetch });
+  const openai = new OpenAiAiExecution({ apiKey: FAKE_KEY, model: 'gpt-6.1-sol', fetch: stub.fetch });
+  const prompt = buildPrompt(fixtureText, []);
+  const ok = recorded('anthropic.messages.ok.json');
+  const withStop = (stop: string | null) => ({ ...ok, body: { ...(ok.body as Record<string, unknown>), stop_reason: stop } });
+  stub.enqueue(ok, withStop('max_tokens'), withStop('pause_turn'), withStop('refusal'));
+  const complete = await anthropic.extract(prompt, opts);
+  assert.deepEqual([complete.outcome, complete.stoppedEarly], ['ok', false]);
+  const atLimit = await anthropic.extract(prompt, opts);
+  assert.deepEqual([atLimit.outcome, atLimit.stoppedEarly], ['ok', true], 'the output limit: parsed, but never stored for reuse');
+  const paused = await anthropic.extract(prompt, opts);
+  assert.deepEqual([paused.outcome, paused.stoppedEarly], ['ok', true], 'any stop but end_turn or stop_sequence is early');
+  const refused = await anthropic.extract(prompt, opts);
+  assert.equal(refused.outcome, 'refused');
+
+  const done = recorded('openai.responses.ok.json');
+  stub.enqueue(done, { ...done, body: { ...(done.body as Record<string, unknown>), status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } } });
+  const openaiDone = await openai.extract(prompt, opts);
+  assert.deepEqual([openaiDone.outcome, openaiDone.stoppedEarly], ['ok', false]);
+  const openaiCut = await openai.extract(prompt, opts);
+  assert.equal(openaiCut.stoppedEarly, true);
+  assert.equal(stub.pending(), 0);
+});
+
 test('usage with cache tokens (MOCKED shapes from the providers\' documentation, read 2026-12-03)', () => {
   // Anthropic reports the three parts; the whole input is their sum.
   assert.deepEqual(anthropicUsage({ input_tokens: 50, output_tokens: 7, cache_creation_input_tokens: 1_000, cache_read_input_tokens: 4_000 }),

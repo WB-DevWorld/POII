@@ -45,6 +45,14 @@ export function aiModelSettingName(provider: AiProviderSetting, tier: AiTierSett
 /** ADR-0015 §11: the starting daily cap per provider, in USD (default, owner to confirm). */
 export const AI_DEFAULT_DAILY_CAP_USD = 2;
 
+/**
+ * ADR-0018 §6: a stored result (`ai_result`) is offered for 90 days after the provider answered, and the daily sweep
+ * removes it then (default, owner to confirm). Constants, not settings: changing them is a gated change here.
+ */
+export const AI_RESULT_KEEP_DAYS = 90;
+/** How often the API removes expired stored results: once a day, and once when it starts. */
+export const AI_RESULT_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
 /** `Settings.aiEnabled`: AI execution is off unless POII_AI_ENABLED is exactly `true`. */
 export function aiEnabledSetting(env: NodeJS.ProcessEnv): boolean {
   return env.POII_AI_ENABLED === 'true';
