@@ -12,15 +12,41 @@ COPY packages/mcp-tools packages/mcp-tools
 COPY apps/api apps/api
 RUN pnpm --filter @poii/contracts build && pnpm --filter @poii/mcp-tools build && pnpm --filter @poii/api build
 
+# What the image runs with: the production dependencies of @poii/api and of the workspace packages it imports, from
+# the same lockfile, and nothing of the web app, the test tools or the TypeScript toolchain.
+# --no-optional: better-auth lists next, react, react-dom and drizzle-kit as optional peer dependencies, and pnpm links
+# them because the workspace has them (web, and the API's own dev tools), so a plain production install still carries
+# Next, React, Playwright, drizzle-kit, esbuild and tsx. The API never loads them (it uses no better-auth integration for
+# Next or React, and no drizzle-kit at run time). The other optional peers it does load (drizzle-orm's pg,
+# better-auth's drizzle-orm, @nestjs/core's @nestjs/platform-express and a few more) are installed anyway as regular
+# dependencies and resolve, at the same versions, through pnpm's hoisted node_modules/.pnpm/node_modules. Besides
+# those, it drops only @types/pg and pg-cloudflare, which pg loads on Cloudflare Workers alone. A package the API needs
+# only as an optionalDependency (a platform binary, say) would be dropped too: make it a regular dependency.
+FROM public.ecr.aws/docker/library/node:24.22.3-alpine AS prod-deps
+WORKDIR /app
+RUN npm install -g pnpm@11.19.0
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY apps/api/package.json apps/api/package.json
+COPY packages/contracts/package.json packages/contracts/package.json
+COPY packages/mcp-tools/package.json packages/mcp-tools/package.json
+RUN pnpm install --frozen-lockfile --prod --no-optional --filter "@poii/api..."
+
 FROM public.ecr.aws/docker/library/node:24.22.3-alpine
 ARG GIT_SHA=unknown
 ENV NODE_ENV=production
 ENV GIT_SHA=${GIT_SHA}
 WORKDIR /app
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/packages/contracts ./packages/contracts
-COPY --from=build /app/packages/mcp-tools ./packages/mcp-tools
-COPY --from=build /app/apps/api ./apps/api
+# The workspace layout, as before: /app/node_modules holds the packages; each workspace its package.json (module type,
+# exports) and its node_modules links, @poii/contracts and @poii/mcp-tools pointing at /app/packages; the compiled code
+# in dist. Of apps/api/drizzle only the SQL files: `node dist/migrate.js` and /health/version read those; drizzle/meta
+# is drizzle-kit's, for writing new migrations.
+COPY --from=prod-deps /app/node_modules ./node_modules
+COPY --from=prod-deps /app/packages ./packages
+COPY --from=prod-deps /app/apps ./apps
+COPY --from=build /app/packages/contracts/dist ./packages/contracts/dist
+COPY --from=build /app/packages/mcp-tools/dist ./packages/mcp-tools/dist
+COPY --from=build /app/apps/api/dist ./apps/api/dist
+COPY --from=build /app/apps/api/drizzle/*.sql ./apps/api/drizzle/
 # The app runs as the image's unprivileged user `node` (uid 1000) and can write only to the storage directory; the code
 # stays owned by root. A new volume mounted at /data/storage starts with this directory's owner; an existing one is
 # re-owned by the storage-init step of compose.dokploy.yaml.
