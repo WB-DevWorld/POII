@@ -10,7 +10,8 @@ import { forgetResultsOfSource } from '../../ai/result-cache.js';
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { audit } from '../../common/audit.js';
-import { badRequest, conflict, notFound } from '../../common/errors.js';
+import { unexpectedFailure } from '../../common/background-failure.js';
+import { AppError, badRequest, conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
 import { DB, STORAGE_PORT } from '../../common/tokens.js';
 import { newId, sha256Hex } from '../../common/util.js';
@@ -159,7 +160,9 @@ export class SourcesService {
       try {
         await listener(ctx, row.id);
       } catch (error) {
-        const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+        // A refusal keeps its words; an unexpected error says its class and code only. Its message can hold a query and
+        // its parameters, here the identifiers recognition found in the text, and an audit row is read by people.
+        const message = (error instanceof AppError ? error.message : unexpectedFailure(error)).slice(0, 500);
         await audit(this.db.orm, ctx, 'source.after_create_failed', 'source', row.id, { message }).catch(() => undefined);
       }
     }

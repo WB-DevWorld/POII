@@ -1,7 +1,8 @@
 // What a failed job says about its failure, in its row and through the API (ADR-0017, ADR-0015 §8). A refusal POII
 // raises on purpose keeps its code and words. An unexpected error says only its class and code with a fixed sentence:
 // the message of a query error holds the query and its parameters, and for a failed source or passage insert those are
-// source text. The same holds for an upload's error, an import batch's error and an import item's error.
+// source text. The same holds for an upload's error, an import batch's error and an import item's error, for the audit
+// row of a step that fails after a source is created, and for the passage backfill's log line.
 // Real PostgreSQL on a fresh database. The failures are real database errors: a test trigger refuses a row that holds a
 // marker, as a constraint would, and quotes the value in its own message, as some PostgreSQL messages do.
 import 'reflect-metadata';
@@ -9,11 +10,12 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { ImportBatchView, ImportItemList, JobView, UploadView } from '@poii/contracts';
-import { DrizzleQueryError, eq, sql } from 'drizzle-orm';
+import { and, DrizzleQueryError, eq, inArray, sql } from 'drizzle-orm';
 import { badRequest } from '../src/common/errors.js';
 import type { RequestContext } from '../src/common/request-context.js';
-import { importItem, job, upload } from '../src/db/schema/index.js';
+import { auditEvent, importItem, job, sourceRevision, upload } from '../src/db/schema/index.js';
 import { enqueueJob, JobFailed, JobRunner } from '../src/jobs/job-runner.js';
+import { backfillPassages } from '../src/modules/sources/passages.js';
 import { SourcesService } from '../src/modules/sources/sources.service.js';
 import { client, createFreshDatabase, nonce, skipIntegration, startApi, type Client, type TestApi } from './helpers.js';
 
@@ -236,5 +238,48 @@ describe('the words a failed job keeps (integration, fresh database)', { skip: s
     for (const item of after) assert.ok(!item.importError?.includes(marker), item.importError ?? '');
     assert.ok(!QUERY_WORDS.test(items.text) && !items.text.includes('refused by the test'), items.text);
     assertLogsClean(marker);
+  });
+
+  test('a passage backfill that fails on the database logs the class and code, never the revision text', async () => {
+    const marker = `backfill-text-${nonce()}`;
+    const made = await c.post('/v1/sources', { title: 'Backfill note', kind: 'paste', content: `The partner said ${marker} in confidence.\n` });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    // As a revision stored before passages existed (ADR-0015 §8).
+    const revision = (await api!.db.orm.update(sourceRevision).set({ normalisedSha256: null })
+      .where(eq(sourceRevision.sourceId, made.body.id)).returning({ id: sourceRevision.id }))[0]!;
+    await refuse(marker);
+    const events: Array<Record<string, unknown>> = [];
+    const result = await backfillPassages(api!.db.orm, { log: event => { events.push(event); } });
+    assert.ok(result.failed >= 1);
+    assert.deepEqual(events.filter(e => e.event === 'passages.backfill.revision_failed' && e.revisionId === revision.id), [
+      { event: 'passages.backfill.revision_failed', revisionId: revision.id, error: 'DrizzleQueryError', code: 'P0001' },
+    ]);
+    for (const event of events) assertClean('a backfill log line', JSON.stringify(event), marker);
+  });
+
+  test('a step after a source is created that fails on the database is audited by class and code; a refusal keeps its words', async () => {
+    const marker = `listener-text-${nonce()}`;
+    let armed: 'query' | 'refusal' | null = null;
+    api!.app.get(SourcesService).onCreated(async () => {
+      if (armed === 'query') await api!.db.orm.execute(sql`SELECT ${marker}::int`);
+      if (armed === 'refusal') throw badRequest('rule_refused', 'The rule could not file this source');
+    });
+    try {
+      armed = 'query';
+      const failed = await c.post('/v1/sources', { title: 'Listener note', kind: 'paste', content: `A note ${nonce()}.\n` });
+      armed = 'refusal';
+      const refused = await c.post('/v1/sources', { title: 'Listener note two', kind: 'paste', content: `Another note ${nonce()}.\n` });
+      assert.equal(failed.status, 201, 'a failing step does not undo the source');
+      assert.equal(refused.status, 201);
+      const rows = await api!.db.orm.select().from(auditEvent)
+        .where(and(eq(auditEvent.action, 'source.after_create_failed'), inArray(auditEvent.targetId, [failed.body.id, refused.body.id])));
+      const details = new Map(rows.map(r => [r.targetId, r.details]));
+      // 22P02: PostgreSQL's own message quotes the value ("invalid input syntax for type integer: …").
+      assert.deepEqual(details.get(failed.body.id), { message: unexpected('DrizzleQueryError', '22P02') });
+      assert.deepEqual(details.get(refused.body.id), { message: 'The rule could not file this source' });
+      for (const row of rows) assertClean('an audit row', JSON.stringify(row), marker);
+    } finally {
+      armed = null;
+    }
   });
 });
