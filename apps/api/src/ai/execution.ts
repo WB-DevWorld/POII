@@ -35,6 +35,7 @@ import type {
   AiProviderStatus, AiReplyCost, AiRunRequest, AiStatusInfo, AiTask, AiTier, AiUsageInfo, ProviderCallResult,
 } from '../ports/ai-execution.js';
 import { aiTasks, TASK_DEFAULT_TIER } from '../ports/ai-execution.js';
+import { sendAllowance } from './allowance.js';
 import { anchorCandidates } from './candidates.js';
 import {
   capsInForce, currentMonth, dayTotals, dayWindow, ledgerUsage, lockProvider, monthResetsAt, monthTotals, reserve, settle, subjectTotals,
@@ -556,8 +557,9 @@ export class GatedAiExecution implements AiExecutionPort {
 
   /**
    * ADR-0018 §6: answers with the stored result instead of the provider. Disclosure has passed again and the rebuilt text
-   * has been proven (loadPreview). In one transaction: the consent read again (a withdrawal stops a reuse too), the entry
-   * locked (409 reuse_unavailable when it is gone, and the preview is left unused), the material read again under share locks
+   * has been proven (loadPreview). In one transaction: the consent read again (a withdrawal stops a reuse too), and the
+   * sender's AI allowance (ADR-0022: so does taking it away), the entry locked (409 reuse_unavailable when it is gone, and
+   * the preview is left unused), the material read again under share locks
    * (a never-send change waits for this transaction, then deletes the entry), the preview claimed, this request's inputs
    * linked to the entry (so the strictest setting of every source and record it served wins), and `ai.result_reused`
    * audited. Nothing is reserved, sent, settled or counted against a cap or a ceiling.
@@ -573,6 +575,8 @@ export class GatedAiExecution implements AiExecutionPort {
     const now = this.now();
     const used = await this.db.orm.transaction(async tx => {
       if (preview.consentId) await consentInForce(tx, ctx, preview.consentId, now);
+      // ADR-0022: the sender's role and AI allowance read again, as a send reads them under its provider's lock (caps.ts).
+      await sendAllowance(tx, { workspaceId: ctx.workspace.id, actorId: ctx.actor.id, provider, tier: reg.tier });
       const row = await findResult(tx, ctx.workspace.id, key, now, true);
       if (!row) throw reuseUnavailable({ previewId });
       if (!(await materialStillAllowed(tx, resultMaterial))) {

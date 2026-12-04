@@ -41,10 +41,11 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | Rule | organise rule | When a source matches (its export project, words in its title, how it came in), file it in a project or folder and add a label. It applies at once and then to every new source. |
 | By rule | `madeBy: "rule"`, `filedByRule` | What a rule did. Undoing the rule takes out exactly that, and nothing a person did. |
 | Owner | role `owner` (`workspace_member`) | The one person who runs the workspace. Can do everything, including inviting and removing people. Never invited, never removed. |
-| Approver | role `approver` | An invited person who reads, proposes, and confirms or rejects records. Their approvals carry authority `delegated` and name them. Cannot delete, use AI, back up, restore, change rules, merge or archive labels, or manage tokens or people. |
+| Approver | role `approver` | An invited person who reads, proposes, and confirms or rejects records. Their approvals carry authority `delegated` and name them. Uses AI only when the owner allows it (ADR-0022), within their own daily limit and never with a standing approval. Cannot delete, back up, restore, change rules, merge or archive labels, or manage tokens or people. |
 | Viewer | role `viewer` | An invited person who can only read. |
 | Invitation | invitation (`POST /v1/people/invitations`) | A one-time link the owner gives someone to join with a role. Valid for 7 days, used once, can be withdrawn. |
 | Remove (a person) | `DELETE /v1/people/:actorId`, `removedAt` | Ends a person's access at once: their sessions end and their next request is refused. What they did stays, with their name. |
+| AI allowance | `aiAllowance`, `PUT` and `DELETE /v1/people/:actorId/ai-allowance` | The owner lets one approver use AI, with the password entered again: a daily limit per provider of their own (the workspace’s limits apply too, and the first reached stops), and Most capable only if allowed. Off unless the owner turns it on; taking it away stops their next AI call. |
 
 ## Codes and their labels
 
@@ -253,7 +254,7 @@ API field: `role` (`GET /v1/me`, `GET /v1/people`)
 | Shown as | Code | Meaning |
 | --- | --- | --- |
 | Owner | `owner` | Can do everything, including inviting and removing people. There is one owner, who cannot be removed. |
-| Approver | `approver` | Reads everything, adds sources and records, and confirms or rejects them. Their confirmations are recorded as delegated and name them. |
+| Approver | `approver` | Reads everything, adds sources and records, and confirms or rejects them. Their confirmations are recorded as delegated and name them. Uses AI only when the owner allows it. |
 | Viewer | `viewer` | Reads everything and changes nothing. |
 
 ### Access tokens
@@ -636,3 +637,21 @@ API field: `leftOut` (`POST /v1/chats/:id/turns/:n/preview`; ADR-0020 §3)
 | Shown as | Code | Meaning |
 | --- | --- | --- |
 | No longer available to this chat | `left_out` | It is marked never send to AI now, so POII no longer sends it, or the answers that used it, in this chat. |
+
+### AI for approvers
+
+API field: `state` (`aiAllowance` in `GET /v1/people`, `GET /v1/ai/allowance`; ADR-0022)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| AI allowed | `on` | The owner allows this approver to use AI, within their own daily limit for each provider and the workspace’s limits. |
+| No AI | `off` | This approver may not send anything to AI. The owner can allow it on People. |
+
+### AI limits: whose
+
+API field: `scope` (`details` of `409 cap_reached`; ADR-0022)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Workspace limit | `workspace` | The daily or monthly limit for an AI provider that applies to everyone in the workspace. |
+| Own daily limit | `person` | The daily limit for an AI provider that the owner set for one approver. The workspace’s limits apply too. |

@@ -261,10 +261,12 @@ test('off adapter: every AI operation is 503 ai_disabled', async () => {
   await assert.rejects(off.execute(), isDisabled);
 });
 
-test('ai_execute: only the owner role may send; approvers, viewers, tokens and AI actors may not', () => {
+test('ai_execute: the owner role may send, an approver only with the owner’s allowance (ADR-0022); viewers, tokens and AI actors may not', () => {
   requireAiExecute({ kind: 'person', authority: 'owner', revokedAt: null, role: 'owner' });
+  requireAiExecute({ kind: 'person', authority: 'delegated', revokedAt: null, role: 'approver', aiAllowance: { topTier: false } });
   const denied = (e: unknown) => e instanceof AppError && e.status === 403;
   assert.throws(() => requireAiExecute({ kind: 'person', authority: 'delegated', revokedAt: null, role: 'approver' }), denied);
+  assert.throws(() => requireAiExecute({ kind: 'person', authority: null, revokedAt: null, role: 'viewer', aiAllowance: { topTier: true } }), denied);
   assert.throws(() => requireAiExecute({ kind: 'person', authority: null, revokedAt: null, role: 'viewer' }), denied);
   assert.throws(() => requireAiExecute({ kind: 'person', authority: 'owner', revokedAt: null }), denied, 'no membership, nothing');
   assert.throws(() => requireAiExecute({ kind: 'agent_token', authority: null, revokedAt: null }), denied);
@@ -272,7 +274,7 @@ test('ai_execute: only the owner role may send; approvers, viewers, tokens and A
   assert.throws(() => requireAiExecute({ kind: 'person', authority: 'owner', revokedAt: new Date(), role: 'owner' }), denied);
 });
 
-test('the top tier needs ai_execute: whoever may spend chooses it (ADR-0018 §3); the other tiers stay open to a preview', async () => {
+test('the top tier needs ai_top_tier (ADR-0018 §3, ADR-0022 §4): the owner, or an approver allowed it; the other tiers stay open to a preview', async () => {
   const previewed: unknown[] = [];
   const port = { preview: async (_ctx: unknown, request: unknown) => { previewed.push(request); return { expiresAt: new Date(0) }; } } as unknown as AiExecutionPort;
   const service = new AiService(noDb, aiConfig({}) as never, port);
@@ -280,15 +282,21 @@ test('the top tier needs ai_execute: whoever may spend chooses it (ADR-0018 §3)
   const token = as({ kind: 'agent_token', details: { scopes: ['read', 'propose'] } });
   const approver = as({ kind: 'person', authority: 'delegated', role: 'approver' });
   const owner = as({ kind: 'person', authority: 'owner', role: 'owner' });
+  const allowed = as({ kind: 'person', authority: 'delegated', role: 'approver', aiAllowance: { topTier: false } });
+  const allowedTop = as({ kind: 'person', authority: 'delegated', role: 'approver', aiAllowance: { topTier: true } });
   const request = (tier?: 'small' | 'mid' | 'top') => ({ sourceId: 's', recordIds: [], task: 'find_decisions' as const, ...(tier ? { tier } : {}) });
-  const forbidden = (e: unknown) => e instanceof AppError && e.status === 403;
-  await assert.rejects(service.preview(token, request('top')), forbidden, 'a token may preview, never spend: not the top tier');
-  await assert.rejects(service.preview(approver, request('top')), forbidden, 'an approver may not spend');
+  const forbidden = (capability: string) => (e: unknown) => e instanceof AppError && e.status === 403
+    && (e.code !== 'role_not_allowed' || (e.details as { capability?: string }).capability === capability);
+  await assert.rejects(service.preview(token, request('top')), forbidden('ai_top_tier'), 'a token may preview, never spend: not the top tier');
+  await assert.rejects(service.preview(approver, request('top')), forbidden('ai_top_tier'), 'an approver without the allowance may not spend');
+  await assert.rejects(service.preview(allowed, request('top')), forbidden('ai_top_tier'), 'an allowance without the top tier');
   assert.equal(previewed.length, 0, 'refused before the port is asked');
   await service.preview(token, request('small'));
   await service.preview(approver, request());
   await service.preview(owner, request('top'));
-  assert.equal(previewed.length, 3);
+  await service.preview(allowed, request('mid'));
+  await service.preview(allowedTop, request('top'));
+  assert.equal(previewed.length, 5);
 });
 
 test('Anthropic client (MOCKED responses): request shape, the prompt is the only user message, usage parsed', async () => {

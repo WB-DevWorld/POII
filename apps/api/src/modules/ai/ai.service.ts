@@ -43,9 +43,17 @@ const PROVIDER_LABEL: Record<AiProviderName, string> = { anthropic: 'Anthropic',
 
 const capLeft = (left: AiCapLeft) => ({ ...left, resetsAt: left.resetsAt.toISOString() });
 
-/** Executing spends provider budget: the `ai_execute` capability (authorization.ts) belongs to the owner's role only (ADR-0016); tokens may preview, never spend. */
+/**
+ * Executing spends provider budget: the `ai_execute` capability (authorization.ts) belongs to the owner's role, and to an
+ * approver while the owner's AI allowance for them is on (ADR-0022); tokens may preview, never spend.
+ */
 export function requireAiExecute(who: AuthorizableActor): void {
   requireCapability(who, 'ai_execute');
+}
+
+/** ADR-0018 §3, ADR-0022: choosing the top tier needs `ai_top_tier`: the owner, or an approver the owner allowed it. */
+export function requireTopTier(who: AuthorizableActor): void {
+  requireCapability(who, 'ai_top_tier');
 }
 
 @Injectable()
@@ -81,8 +89,8 @@ export class AiService {
 
   async preview(ctx: RequestContext, input: PreviewInput): Promise<AiPreviewResponse> {
     requireCapability(ctx.actor, 'propose');
-    // ADR-0018 §3: the top tier only when a person who may spend chooses it (`ai_execute`; the owner today).
-    if (input.tier === 'top') requireAiExecute(ctx.actor);
+    // ADR-0018 §3: the top tier only when a person allowed to choose it does (`ai_top_tier`; ADR-0022).
+    if (input.tier === 'top') requireTopTier(ctx.actor);
     return this.previewView(ctx, await this.ai.preview(ctx, input));
   }
 
@@ -109,6 +117,7 @@ export class AiService {
    */
   async run(ctx: RequestContext, input: RunInput, idempotencyKey: string | undefined): Promise<AiExecuteResponse> {
     requireAiExecute(ctx.actor);
+    if (input.tier === 'top') requireTopTier(ctx.actor);
     const previewId = idempotencyKey ? runPreviewId(ctx.workspace.id, ctx.actor.id, idempotencyKey) : undefined;
     return this.reply(ctx, await this.ai.run(ctx, input, { previewId }));
   }

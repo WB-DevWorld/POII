@@ -2,8 +2,9 @@
 // one provider and spend within a stated scope without being asked each time: `once` for one source, `standing` for the
 // whole workspace. It is never an approval of a record, adds no capability, and never covers never-send material.
 //
-// Who may (ADR-0019 §4): giving one needs `ai_execute` (the owner today); a standing one also needs `manage_caps` and
-// the password entered again, through the same check and attempt limit as the caps page (AiCapsService.confirmPassword).
+// Who may (ADR-0019 §4): giving one needs `ai_execute` (the owner, or an approver with the owner's AI allowance,
+// ADR-0022); a standing one also needs `manage_caps` (never an approver) and the password entered again, through the
+// same check and attempt limit as the caps page (AiCapsService.confirmPassword).
 // A person withdraws their own; `manage_caps` withdraws anyone's. Nobody gives one for someone else. Listing and
 // withdrawing answer with AI off. A consent never changes in place: giving another for the same provider and subject
 // replaces it in the same transaction (`replaced`). Grants, ends and refusals are audited, never with a password.
@@ -35,7 +36,7 @@ import { actor, aiConsent, aiPreview, aiUsage, source } from '../../db/schema/in
 import type { Exec } from '../../db/types.js';
 import type { AiExecutionPort, AiProviderName, AiTier } from '../../ports/ai-execution.js';
 import { AiCapsService } from './ai-caps.service.js';
-import { requireAiExecute } from './ai.service.js';
+import { requireAiExecute, requireTopTier } from './ai.service.js';
 
 type GrantInput = z.output<typeof AiConsentGrantRequest>;
 
@@ -117,8 +118,10 @@ export class AiConsentService {
    */
   async grant(ctx: RequestContext, input: GrantInput, request: PoiiRequest): Promise<AiConsentView> {
     if (!this.ai.enabled) throw aiDisabled();
-    // ADR-0018 §3: the top tier needs the right to choose it, which is `ai_execute` too (the owner today).
     requireAiExecute(ctx.actor);
+    // ADR-0018 §3, ADR-0022: a consent naming the top tier needs the right to choose it (`ai_top_tier`): the owner, or an
+    // approver the owner allowed it. An approver never gives a standing one: it needs `manage_caps` below.
+    if (input.tasks.some(t => t.tier === 'top')) requireTopTier(ctx.actor);
     const mode = input.mode;
     if (mode === 'standing') {
       requireCapability(ctx.actor, 'manage_caps');

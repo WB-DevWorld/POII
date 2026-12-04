@@ -61,9 +61,10 @@ export const moreNav: NavItem[] = [
   // The owner's alone: making and restoring backups, and the tokens AI tools use.
   { href: '/backup', label: 'Backup', short: 'Backup', icon: 'backup', current: section('/backup'), needs: 'backup' },
   { href: '/tokens', label: 'Tokens', short: 'Tokens', icon: 'tokens', current: section('/tokens'), needs: 'manage_tokens' },
-  // AI spending (ADR-0015 §11): the limits and what was spent. Only who may change the limits (the owner) gets the item;
-  // anyone who can read may still open the page and read the figures.
-  { href: '/settings/ai', label: 'AI spending', short: 'Spending', icon: 'spending', current: section('/settings/ai'), needs: 'manage_caps' },
+  // AI spending (ADR-0015 §11): the limits and what was spent. Offered to whoever may spend (`ai_execute`, ADR-0022): the
+  // owner, and an approver the owner allows AI, who finds their own daily limits there. Anyone who can read may still
+  // open the page and read the figures.
+  { href: '/settings/ai', label: 'AI spending', short: 'Spending', icon: 'spending', current: section('/settings/ai'), needs: 'ai_execute' },
   { href: '/glossary', label: 'Glossary', short: 'Glossary', icon: 'glossary', current: section('/glossary') },
 ];
 

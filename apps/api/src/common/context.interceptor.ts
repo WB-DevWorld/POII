@@ -25,6 +25,8 @@ const NOT_IDEMPOTENT_BY_KEY = new Set([
   // ADR-0015 §13: a registered client's secret, and a redirect carrying an authorisation code, are never stored either.
   '/v1/connector/clients', '/v1/connector/authorization',
 ]);
+/** ADR-0022: turning an approver's AI allowance on carries the owner's password, so it is never stored either. */
+const AI_ALLOWANCE_ROUTE = /^\/v1\/people\/[^/]+\/ai-allowance$/;
 /** /v1/auth/* is Better Auth's own handler (local-signin), mounted before Nest; nothing there is resolved per request. */
 const AUTH_PREFIX = '/v1/auth/';
 /**
@@ -84,7 +86,8 @@ export class ContextInterceptor implements NestInterceptor {
 
     const method = req.method.toUpperCase();
     const key = headerValue(req, 'idempotency-key');
-    if (key === undefined || !MUTATING.has(method) || NOT_IDEMPOTENT_BY_KEY.has(route) || route.startsWith('/v1/tokens/')) return next.handle();
+    if (key === undefined || !MUTATING.has(method) || NOT_IDEMPOTENT_BY_KEY.has(route) || route.startsWith('/v1/tokens/')
+      || AI_ALLOWANCE_ROUTE.test(route)) return next.handle();
     if (!key || key.length > 200) throw badRequest('invalid_idempotency_key', 'Idempotency-Key must be 1 to 200 characters');
 
     const workspaceId = resolved.workspace.id;

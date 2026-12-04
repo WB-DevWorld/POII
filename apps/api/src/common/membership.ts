@@ -1,8 +1,10 @@
 // ADR-0016 §3: a person's membership is checked on every request (ContextInterceptor) and before every job
 // (JobRunner), so a removal takes effect on the very next one. The role of the active membership is what
 // authorization.ts decides by; it never comes from the actor row or from the request.
+// ADR-0022: for an approver, the owner's AI allowance is read with the membership (one query), so taking it away also
+// takes effect on the next request; authorization.ts grants `ai_execute` (and `ai_top_tier`) from it.
 import { and, eq, isNull } from 'drizzle-orm';
-import { workspaceMember } from '../db/schema/index.js';
+import { memberAiAllowance, workspaceMember } from '../db/schema/index.js';
 import type { ActorRow, Exec } from '../db/types.js';
 import { AppError } from './errors.js';
 import type { MemberRole } from '../authorization/authorization.js';
@@ -20,11 +22,17 @@ export const notAMember = () => new AppError(401, 'not_a_member', 'You are not a
  */
 export async function withMembership(exec: Exec, who: ActorRow, workspaceId: string): Promise<ContextActor> {
   if (who.kind !== 'person') return who;
-  const row = (await exec.select({ role: workspaceMember.role, removedAt: workspaceMember.removedAt }).from(workspaceMember)
+  const row = (await exec.select({
+    role: workspaceMember.role, removedAt: workspaceMember.removedAt,
+    aiAllowed: memberAiAllowance.allowed, aiTopTier: memberAiAllowance.topTierAllowed,
+  }).from(workspaceMember)
+    .leftJoin(memberAiAllowance, and(eq(memberAiAllowance.workspaceId, workspaceMember.workspaceId), eq(memberAiAllowance.actorId, workspaceMember.actorId)))
     .where(and(eq(workspaceMember.workspaceId, workspaceId), eq(workspaceMember.actorId, who.id))).limit(1))[0];
   if (!row) throw notAMember();
   if (row.removedAt) throw membershipRemoved();
-  return { ...who, role: row.role };
+  // Only an approver's allowance counts (authorization.ts ignores it on any other role too).
+  const aiAllowance = row.role === 'approver' && row.aiAllowed === true ? { topTier: row.aiTopTier === true } : null;
+  return { ...who, role: row.role, aiAllowance };
 }
 
 /** The role of an actor's active membership in `workspaceId`, or null (not a member, or removed). */

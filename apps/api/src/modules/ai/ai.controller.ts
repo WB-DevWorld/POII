@@ -1,16 +1,17 @@
 // #13 AI endpoints (docs/api.md, "AI-assisted extraction"). With the `off` adapter every one answers 503 ai_disabled,
 // except the caps and the usage (ADR-0015 §11), which the owner can read and set before AI is switched on, and, since
-// ADR-0019, listing and withdrawing consents and "what was sent".
+// ADR-0019, listing and withdrawing consents and "what was sent", and since ADR-0022 the caller's own AI allowance.
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Req, Res } from '@nestjs/common';
 import {
   AiCapChangeRequest, AiConsentGrantRequest, AiExecuteRequest, AiPreviewRequest, AiRunRequest, type AiCapsResponse, type AiConsentDetail,
   type AiConsentsResponse, type AiConsentView, type AiExecuteResponse, type AiPreviewResponse, type AiSentView, type AiStatusResponse,
-  type AiUsageResponse,
+  type AiUsageResponse, type MyAiAllowanceResponse,
 } from '@poii/contracts';
 import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, headerValue, type PoiiRequest, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
+import { AiAllowanceService } from '../people/ai-allowance.service.js';
 import { AiCapsService, CapPasswordRateLimited } from './ai-caps.service.js';
 import { AiConsentService } from './ai-consent.service.js';
 import { AiService, requireAiExecute } from './ai.service.js';
@@ -21,6 +22,7 @@ export class AiController {
     @Inject(AiService) private readonly ai: AiService,
     @Inject(AiCapsService) private readonly caps: AiCapsService,
     @Inject(AiConsentService) private readonly consents: AiConsentService,
+    @Inject(AiAllowanceService) private readonly allowance: AiAllowanceService,
   ) {}
 
   @Get('status')
@@ -48,6 +50,16 @@ export class AiController {
       if (error instanceof CapPasswordRateLimited) res.setHeader('retry-after', String(error.retryAfterSeconds));
       throw error;
     }
+  }
+
+  /**
+   * ADR-0022: the caller's own AI allowance with their own figures for today, for an approver; `allowance` is null for
+   * anyone whose AI does not come from one (the owner, a viewer, a token). Answers with AI off too.
+   */
+  @Get('allowance')
+  myAllowance(@Ctx() ctx: RequestContext): Promise<MyAiAllowanceResponse> {
+    requireCapability(ctx.actor, 'read');
+    return this.allowance.mine(ctx);
   }
 
   /** The ledger against the caps in force, today and this month. Answers with AI off too (ADR-0015 §11). */

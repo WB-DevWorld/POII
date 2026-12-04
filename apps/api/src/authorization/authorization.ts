@@ -3,8 +3,11 @@
 // request context carries that role as `role` (common/membership.ts reads it on every request and before every job);
 // a person without one holds nothing (fail closed). An agent_token reads and/or proposes, as its scopes allow. Every
 // other actor holds nothing. No check compares an actor with "the owner": every check asks for a capability.
-// ai_execute (#13): sending text to an AI provider spends budget; never a token, and not an approver until the owner's
-// per-person AI allowance and daily cap exist (ADR-0015 §9 and step 6).
+// ai_execute (#13): sending text to an AI provider spends budget; never a token. The owner's role holds it, and an
+// approver only while the owner's per-person AI allowance is on (ADR-0022): `aiAllowance`, set by common/membership.ts
+// from member_ai_allowance on every request, like `role`. ai_top_tier: choosing the top tier of model (ADR-0018 §3), the
+// owner's role, or an approver whose allowance also allows the top tier. Every send reads the allowance again under the
+// provider's lock (ai/allowance.ts), so taking it away stops the next request.
 // ADR-0015 §13 connector: an ai_assistant acting through the connector reads and/or proposes, as the scopes of its
 // connection and token allow (set only by the connector's token check), and never anything else: it never confirms,
 // rejects, deletes or manages anything. An ai_assistant without them holds nothing, as before.
@@ -26,10 +29,13 @@ export type Capability =
   | 'manage_caps'
   // ADR-0015 §13: register connector clients, allow a connector to connect (consent), list and revoke connections. Owner
   // only for now; a connection works only while the person who allowed it still holds this capability.
-  | 'manage_connectors';
+  | 'manage_connectors'
+  // ADR-0022: choose the top tier of AI model (ADR-0018 §3) in a preview, a run or a consent. The owner's role; an
+  // approver only when the owner's AI allowance for them is on and allows the top tier.
+  | 'ai_top_tier';
 export const capabilities: readonly Capability[] = [
   'read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work',
-  'manage_organising', 'share', 'manage_caps', 'manage_connectors',
+  'manage_organising', 'share', 'manage_caps', 'manage_connectors', 'ai_top_tier',
 ];
 
 /**
@@ -42,11 +48,27 @@ export const memberRoles: readonly MemberRole[] = ['owner', 'approver', 'viewer'
 const ROLE_CAPABILITIES: Record<MemberRole, ReadonlySet<Capability>> = {
   owner: new Set(capabilities),
   // Read; propose; confirm, reject and replace records, and confirm or reject label and link suggestions. No delete,
-  // AI, caps, tokens, settings, backup, restore, people, rules, label merges or archiving, share links, or anyone else's
-  // jobs, uploads and import batches.
+  // caps, tokens, settings, backup, restore, people, rules, label merges or archiving, share links, or anyone else's
+  // jobs, uploads and import batches. AI only through the owner's allowance (APPROVER_AI below), never from the role.
   approver: new Set<Capability>(['read', 'propose', 'confirm']),
   viewer: new Set<Capability>(['read']),
 };
+
+/** ADR-0022: the only role an AI allowance can widen, and the only capabilities it adds. */
+const APPROVER_AI: ReadonlySet<Capability> = new Set<Capability>(['ai_execute', 'ai_top_tier']);
+
+/** Whether a role holds a capability by itself, without any allowance (the owner's role holds every one). */
+export function roleHolds(role: MemberRole, capability: Capability): boolean {
+  return ROLE_CAPABILITIES[role].has(capability);
+}
+
+/**
+ * ADR-0022: the owner's AI allowance for an approver, as it stands for this request: present only while it is on.
+ * `topTier`: the owner also allows the top tier.
+ */
+export interface AiAllowanceGrant {
+  topTier: boolean;
+}
 
 /** The authority an approval carries (ADR-0005): the owner's own, or delegated to an approver. */
 const ROLE_AUTHORITY: Record<MemberRole, 'owner' | 'delegated' | null> = { owner: 'owner', approver: 'delegated', viewer: null };
@@ -74,6 +96,12 @@ export type AuthorizableActor = Pick<ActorRow, 'kind' | 'authority' | 'revokedAt
    * active connection and the access token. Never read from the actor row or from anything a request sends.
    */
   connector?: ConnectorAccess | null;
+  /**
+   * ADR-0022: for an approver, the owner's AI allowance while it is on, set by common/membership.ts from
+   * member_ai_allowance. Counts only for a person whose role is `approver`; never read from the actor row or from
+   * anything a request sends.
+   */
+  aiAllowance?: AiAllowanceGrant | null;
 };
 
 /**
@@ -102,7 +130,9 @@ export function can(actor: AuthorizableActor, capability: Capability): boolean {
   if (actor.revokedAt) return false;
   if (actor.kind === 'person') {
     const role = roleOf(actor);
-    return role !== null && ROLE_CAPABILITIES[role].has(capability);
+    if (role === null) return false;
+    if (ROLE_CAPABILITIES[role].has(capability)) return true;
+    return role === 'approver' && APPROVER_AI.has(capability) && aiAllowanceAllows(actor.aiAllowance, capability);
   }
   if (actor.kind === 'agent_token' || actor.kind === 'ai_assistant') {
     const scopes = actor.kind === 'agent_token' ? tokenScopes(actor) : connectorScopesOf(actor);
@@ -111,6 +141,13 @@ export function can(actor: AuthorizableActor, capability: Capability): boolean {
     return false;
   }
   return false;
+}
+
+/** ADR-0022: an allowance in force gives `ai_execute`, and `ai_top_tier` only when it allows the top tier. */
+function aiAllowanceAllows(grant: AiAllowanceGrant | null | undefined, capability: Capability): boolean {
+  if (!grant || typeof grant !== 'object') return false;
+  if (capability === 'ai_execute') return true;
+  return capability === 'ai_top_tier' && grant.topTier === true;
 }
 
 export function capabilitiesOf(actor: AuthorizableActor): Record<Capability, boolean> {

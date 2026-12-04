@@ -159,6 +159,12 @@ export type CapChangeBody = { provider: AiProvider; period: AiCapPeriod; capUsd:
 /** Whole cents from 0, as the API takes them: "5", "5.5", "5.50", "$5.50" or "1,000". */
 const AMOUNT = /^\$?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$/;
 
+/** An amount in US dollars and whole cents from 0, as typed ("5", "2.50", "$1,000"); null when it is not one. */
+export function parseUsd(text: string): number | null {
+  const amount = AMOUNT.exec(text.trim());
+  return amount ? Number(`${amount[1]!.split(',').join('')}.${(amount[2] ?? '0').padEnd(2, '0')}`) : null;
+}
+
 /** The highest limit per period (the contracts' AI_CAP_MAX_USD, or `maxCapUsd` of GET /v1/ai/caps). */
 export type CapBounds = Record<AiCapPeriod, number>;
 
@@ -178,9 +184,8 @@ export function parseCapForm(fd: FormData, max: CapBounds): { ok: true; body: Ca
   if (provider !== 'anthropic' && provider !== 'openai') return { ok: false, message: 'Choose Anthropic or OpenAI.' };
   const period = text('period');
   if (period !== 'daily' && period !== 'monthly') return { ok: false, message: 'Choose the daily or the monthly limit.' };
-  const amount = AMOUNT.exec(text('capUsd').trim());
-  if (!amount) return { ok: false, message: `Give the new limit in US dollars and whole cents, for example 5 or 2.50, from $0 to ${boundsWords(max)}.` };
-  const capUsd = Number(`${amount[1]!.split(',').join('')}.${(amount[2] ?? '0').padEnd(2, '0')}`);
+  const capUsd = parseUsd(text('capUsd'));
+  if (capUsd === null) return { ok: false, message: `Give the new limit in US dollars and whole cents, for example 5 or 2.50, from $0 to ${boundsWords(max)}.` };
   if (capUsd > max[period]) {
     return { ok: false, message: `A ${PERIOD_LABEL[period]} limit is at most ${formatUsd(max[period])}: from $0 to ${boundsWords(max)}.` };
   }

@@ -1,5 +1,5 @@
 import { createParamDecorator, type ExecutionContext } from '@nestjs/common';
-import type { ConnectorAccess, MemberRole } from '../authorization/authorization.js';
+import type { AiAllowanceGrant, ConnectorAccess, MemberRole } from '../authorization/authorization.js';
 import type { ActorRow, WorkspaceRow } from '../db/types.js';
 import { AppError } from './errors.js';
 
@@ -7,9 +7,10 @@ import { AppError } from './errors.js';
  * The acting actor. For a person, `role` is the role of their active membership in the workspace (ADR-0016), read from
  * workspace_member by common/membership.ts on every request; authorization.ts decides by it. For an ai_assistant acting
  * through the connector (ADR-0015 §13), `connector` carries the scopes of its connection and token, set only by the
- * connector's token check.
+ * connector's token check. For an approver, `aiAllowance` is the owner's AI allowance while it is on (ADR-0022), read
+ * with the membership.
  */
-export type ContextActor = ActorRow & { role?: MemberRole | null; connector?: ConnectorAccess | null };
+export type ContextActor = ActorRow & { role?: MemberRole | null; connector?: ConnectorAccess | null; aiAllowance?: AiAllowanceGrant | null };
 
 /** Who is acting, in which workspace, for which request. Every service method takes one. */
 export interface RequestContext {

@@ -16,13 +16,18 @@
 // ADR-0019 §7: a call sent under a consent with a ceiling is also checked against that ceiling, in the same reservation and
 // after the caps (consent.ts checkCeiling), so a ceiling can stop AI before a cap does and never lets it past one; when
 // both would stop a call, the refusal names the cap.
-import { and, eq, gte, lt, min, sql } from 'drizzle-orm';
+// ADR-0022: an approver's AI comes from the owner's allowance, with the approver's own daily cap per provider. In the same
+// reservation, before the caps, the sender's role and allowance are read again (allowance.ts: 403 when taken away); then
+// the workspace's monthly cap, its daily cap, the person's own daily cap (their own ledger rows of the UTC day), and the
+// ceiling, in that order: both kinds of cap apply, the first reached stops, and `details.scope` says whose it was.
+import { and, eq, gte, inArray, lt, min, sql } from 'drizzle-orm';
 import { AppError } from '../common/errors.js';
 import type { Settings } from '../config.js';
 import { aiCap, aiPreview, aiUsage } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
 import type { AiProviderName, AiSubject, AiTask, AiTier, AiUsageInfo, AiUsagePeriod, AiUsageRow } from '../ports/ai-execution.js';
 import { aiProviderNames } from '../ports/ai-execution.js';
+import { sendAllowance } from './allowance.js';
 import { checkCeiling, type ConsentReservation } from './consent.js';
 import { microToUsd, usdToMicro } from './pricing.js';
 
@@ -69,6 +74,30 @@ export async function dayTotals(exec: Exec, provider: AiProviderName, now: Date)
   const { start, end } = dayWindow(now);
   return toTotals((await exec.select(totalsColumns).from(aiUsage)
     .where(and(eq(aiUsage.provider, provider), gte(aiUsage.createdAt, start), lt(aiUsage.createdAt, end))))[0]);
+}
+
+/**
+ * ADR-0022: one person's own ledger of the UTC day holding `now` for a provider: the rows they reserved from its first
+ * instant up to the next day's, settled or in progress. Their own daily cap counts these.
+ */
+export async function personDayTotals(exec: Exec, workspaceId: string, actorId: string, provider: AiProviderName, now: Date): Promise<PeriodTotals> {
+  const { start, end } = dayWindow(now);
+  return toTotals((await exec.select(totalsColumns).from(aiUsage).where(and(
+    eq(aiUsage.workspaceId, workspaceId), eq(aiUsage.actorId, actorId), eq(aiUsage.provider, provider),
+    gte(aiUsage.createdAt, start), lt(aiUsage.createdAt, end),
+  )))[0]);
+}
+
+/** personDayTotals for several people of one workspace at once, by `${actorId}:${provider}` (missing: nothing spent). */
+export async function personDayTotalsOf(exec: Exec, workspaceId: string, actorIds: string[], now: Date): Promise<Map<string, PeriodTotals>> {
+  const out = new Map<string, PeriodTotals>();
+  if (!actorIds.length) return out;
+  const { start, end } = dayWindow(now);
+  const rows = await exec.select({ actorId: aiUsage.actorId, provider: aiUsage.provider, ...totalsColumns }).from(aiUsage).where(and(
+    eq(aiUsage.workspaceId, workspaceId), inArray(aiUsage.actorId, actorIds), gte(aiUsage.createdAt, start), lt(aiUsage.createdAt, end),
+  )).groupBy(aiUsage.actorId, aiUsage.provider);
+  for (const row of rows) out.set(`${row.actorId}:${row.provider}`, toTotals(row));
+  return out;
 }
 
 export function usagePeriod(capMicro: number, totals: PeriodTotals): AiUsagePeriod {
@@ -226,8 +255,12 @@ const wouldExceed = (capMicro: number, totals: PeriodTotals, estimateMicro: numb
  * first: when both periods have run out, the refusal names the month, because waiting for the next day would not help.
  * `details` carries the period that ran out (`period`, `daily` or `monthly`) with its figures at the top level, as the
  * monthly refusal always had them, when it resets (`resetsAt`), and both periods in `monthly` and `daily`.
+ * ADR-0022: first the sender's allowance, read again under the lock (403 role_not_allowed when an approver's allowance,
+ * or its top tier, was taken away); after the workspace's caps, an approver's own daily cap (`scope: person`, its
+ * figures at the top level and in `person`). Workspace refusals say `scope: workspace`.
  */
 export async function reserve(tx: Exec, r: Reservation): Promise<void> {
+  const person = await sendAllowance(tx, { workspaceId: r.workspaceId, actorId: r.actorId, provider: r.provider, tier: r.tier });
   const month = currentMonth(r.now);
   const day = currentDay(r.now);
   const monthly = await monthTotals(tx, r.provider, month);
@@ -243,6 +276,7 @@ export async function reserve(tx: Exec, r: Reservation): Promise<void> {
       : `The ${r.provider} daily cap for ${day} (UTC) is reached (or this action would exceed it); nothing was sent. It resets at ${resetsAt}. The manual path keeps working.`;
     throw new AppError(409, 'cap_reached', message, {
       provider: r.provider,
+      scope: 'workspace',
       period,
       ...figures[period],
       month,
@@ -251,6 +285,28 @@ export async function reserve(tx: Exec, r: Reservation): Promise<void> {
       estimatedCostUsd: microToUsd(r.estimateMicro),
       ...figures,
     });
+  }
+  if (person) {
+    const mine = await personDayTotals(tx, r.workspaceId, r.actorId, r.provider, r.now);
+    if (wouldExceed(person.capMicro, mine, r.estimateMicro)) {
+      const own = usagePeriod(person.capMicro, mine);
+      const resetsAt = dayWindow(r.now).end.toISOString();
+      throw new AppError(409, 'cap_reached',
+        `Your own daily ${r.provider} limit for ${day} (UTC) is reached (or this action would exceed it); nothing was sent. `
+        + `It resets at ${resetsAt}; the owner sets it on People. The manual path keeps working.`, {
+          provider: r.provider,
+          scope: 'person',
+          period: 'daily',
+          ...own,
+          month,
+          day,
+          resetsAt,
+          estimatedCostUsd: microToUsd(r.estimateMicro),
+          person: own,
+          monthly: usagePeriod(r.caps.monthly.capMicro, monthly),
+          daily: usagePeriod(r.caps.daily.capMicro, daily),
+        });
+    }
   }
   if (r.consent) await checkCeiling(tx, r.consent, r.estimateMicro);
   await tx.insert(aiUsage).values({

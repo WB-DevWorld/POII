@@ -1,14 +1,17 @@
 import type { Metadata } from 'next';
 import {
-  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type ActorView, type AiCapPeriod, type AiCapsResponse, type AiCapView,
-  type AiConsentsResponse, type AiProvider, type AiStatusResponse, type AiUsagePeriod, type AiUsageResponse,
+  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type ActorView, type AiAllowanceView, type AiCapPeriod, type AiCapsResponse,
+  type AiCapView, type AiConsentsResponse, type AiProvider, type AiStatusResponse, type AiUsagePeriod, type AiUsageResponse,
+  type MyAiAllowanceResponse,
 } from '@poii/contracts';
 import { AiModelsTable } from '@/components/AiModelsTable';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { formatLimit } from '@/lib/ai-allowance';
 import { expiryChoices } from '@/lib/ai-consent';
-import { AI_TIERS, capSourceWords, formatUsd, NEEDS_SIGNIN, pricesAsOf, PROVIDER_LABEL, tierLabel } from '@/lib/ai-spending';
+import { AI_TIERS, capSourceWords, formatUsd, NEEDS_SIGNIN, pricesAsOf, PROVIDER_LABEL, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry } from '@/lib/api';
 import { formatTime } from '@/lib/format';
+import { aiAllowanceStateTerms, codeTitle, labelOf } from '@/lib/labels';
 import { currentMe } from '@/lib/me';
 import { first, type SearchParams } from '@/lib/notices';
 import { Approvals } from './Approvals';
@@ -20,6 +23,8 @@ import { StandingForm } from './StandingForm';
 // with AI off too: the limits and the ledger are read whether or not AI is switched on. With AI on, the models of each
 // tier and their prices, with the date they were read (ADR-0018 §4: "prices as of"). ADR-0019: "Your AI approvals",
 // with "Withdraw" on each one in force, the ended ones below, and the owner's "Give a standing approval" (Approvals).
+// ADR-0022: for an approver, "Your AI allowance": whether the owner allows them AI, their own daily limit per provider,
+// what they spent and have left today, and whether they may choose Most capable. Offered in the menu by `ai_execute`.
 
 export const metadata: Metadata = { title: 'AI spending' };
 export const dynamic = 'force-dynamic';
@@ -41,6 +46,8 @@ export default async function AiSpendingPage({ searchParams }: { searchParams: S
   const actors = caps.ok && caps.data.caps.some(c => c.source === 'stored') ? await apiTry<ActorView[]>('/v1/actors') : null;
   const nameOf = new Map(actors?.ok ? actors.data.map(a => [a.id, a.displayName]) : []);
   const mayManage = me?.allowed?.includes('manage_caps') ?? false;
+  // Only an approver has an allowance; for anyone else the API answers null, so it is not asked.
+  const mine = me?.role === 'approver' ? await apiTry<MyAiAllowanceResponse>('/v1/ai/allowance') : null;
   const providers = Object.keys(PROVIDER_LABEL) as AiProvider[];
 
   return (
@@ -107,6 +114,9 @@ export default async function AiSpendingPage({ searchParams }: { searchParams: S
         price (input, input read from the provider&apos;s cache, output); when a provider reports none, the most the call
         could cost stays counted. In progress is what calls still waiting for an answer may cost at most.
       </p>
+
+      {mine && !mine.ok ? <ProblemNotice problem={mine.problem} title="Your AI allowance could not be loaded." /> : null}
+      {mine?.ok && mine.data.allowance ? <MyAllowance allowance={mine.data.allowance} /> : null}
 
       {status.ok ? (
         <section data-testid="ai-models-section">
@@ -186,5 +196,53 @@ function CapRow({
       <td data-testid="cap-left">{figures ? formatUsd(figures.remainingUsd) : '—'}</td>
       <td className="nowrap">{resetsAt ? formatTime(resetsAt) : '—'}</td>
     </tr>
+  );
+}
+
+/** ADR-0022: the approver's own allowance, as the owner set it on People; the workspace's limits above apply too. */
+function MyAllowance({ allowance }: { allowance: AiAllowanceView }) {
+  const on = allowance.state === 'on';
+  return (
+    <div className="card" data-testid="my-ai-allowance" data-code={allowance.state}>
+      <h2 id="my-ai-allowance-title">Your AI allowance</h2>
+      <p>
+        <span className="tag" title={codeTitle(aiAllowanceStateTerms, allowance.state)}>{labelOf(aiAllowanceStateTerms, allowance.state)}</span>{' '}
+        {on
+          ? `The owner allows you to use AI within your own daily limit for each provider, and the workspace’s limits above apply too: the first one reached stops. Most capable is ${allowance.topTierAllowed ? 'allowed' : 'not allowed'}.`
+          : 'The owner has not allowed you to use AI, so nothing you do is sent to an AI provider. Ask them if you need it.'}
+      </p>
+      {on ? (
+        <div className="table-wrap" role="region" aria-labelledby="my-ai-allowance-title" tabIndex={0}>
+          <table data-testid="my-ai-allowance-table">
+            <thead>
+              <tr>
+                <th scope="col">Provider</th>
+                <th scope="col">Your daily limit</th>
+                <th scope="col">Spent today</th>
+                <th scope="col">In progress</th>
+                <th scope="col">Left today</th>
+              </tr>
+            </thead>
+            <tbody>
+              {allowance.providers.map(p => (
+                <tr key={p.provider} data-provider={p.provider}>
+                  <th scope="row">{providerLabel(p.provider)}</th>
+                  <td data-testid="my-ai-limit">{formatLimit(p.dailyCapUsd)}</td>
+                  <td>{formatUsd(p.spentUsd)}</td>
+                  <td>{formatUsd(p.reservedUsd)}</td>
+                  <td data-testid="my-ai-left">{formatUsd(p.remainingUsd)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+      {on ? (
+        <p className="hint">
+          Today is {allowance.day} (UTC); your limits start again {formatTime(allowance.dayResetsAt)}. What AI proposes stays a
+          candidate until someone confirms it.
+        </p>
+      ) : null}
+    </div>
   );
 }

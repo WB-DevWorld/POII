@@ -1,18 +1,26 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Req, Res } from '@nestjs/common';
 import {
-  AcceptInvitationRequest, CreateInvitationRequest, type AcceptInvitationResponse, type CreatedInvitationResponse, type InvitationCheck,
-  type PeopleResponse,
+  AcceptInvitationRequest, AiAllowanceSetRequest, CreateInvitationRequest, type AcceptInvitationResponse, type AiAllowanceView,
+  type CreatedInvitationResponse, type InvitationCheck, type PeopleResponse,
 } from '@poii/contracts';
 import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, type PoiiRequest, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
+import { CapPasswordRateLimited } from '../ai/ai-caps.service.js';
+import { AiAllowanceService } from './ai-allowance.service.js';
 import { PeopleService } from './people.service.js';
 
-/** People and invitations (ADR-0016 slice 1). Every route needs `manage_people`, which only the owner's role holds. */
+/**
+ * People and invitations (ADR-0016 slice 1). Every route needs `manage_people`, which only the owner's role holds. An
+ * approver's AI allowance (ADR-0022) also needs `manage_caps`; turning it on or changing it, the password entered again.
+ */
 @Controller('v1/people')
 export class PeopleController {
-  constructor(@Inject(PeopleService) private readonly people: PeopleService) {}
+  constructor(
+    @Inject(PeopleService) private readonly people: PeopleService,
+    @Inject(AiAllowanceService) private readonly allowance: AiAllowanceService,
+  ) {}
 
   @Get()
   list(@Ctx() ctx: RequestContext): Promise<PeopleResponse> {
@@ -40,6 +48,34 @@ export class PeopleController {
   async remove(@Ctx() ctx: RequestContext, @Param('actorId') actorId: string): Promise<void> {
     requireCapability(ctx.actor, 'manage_people');
     await this.people.remove(ctx, parseId(actorId));
+  }
+
+  /**
+   * ADR-0022: turns an approver's AI allowance on, or changes it, with the password entered again. Never stored for
+   * Idempotency-Key replay (the body carries the password). Answers with AI off too.
+   */
+  @Put(':actorId/ai-allowance')
+  async setAiAllowance(
+    @Ctx() ctx: RequestContext, @Param('actorId') actorId: string, @Body() body: unknown, @Req() req: PoiiRequest,
+    @Res({ passthrough: true }) res: PoiiResponse,
+  ): Promise<AiAllowanceView> {
+    requireCapability(ctx.actor, 'manage_people');
+    requireCapability(ctx.actor, 'manage_caps');
+    try {
+      return await this.allowance.set(ctx, parseId(actorId), parse(AiAllowanceSetRequest, body), req);
+    } catch (error) {
+      if (error instanceof CapPasswordRateLimited) res.setHeader('retry-after', String(error.retryAfterSeconds));
+      throw error;
+    }
+  }
+
+  /** ADR-0022: takes an approver's AI allowance away; no password. 204, also when it was already off. */
+  @Delete(':actorId/ai-allowance')
+  @HttpCode(204)
+  async removeAiAllowance(@Ctx() ctx: RequestContext, @Param('actorId') actorId: string): Promise<void> {
+    requireCapability(ctx.actor, 'manage_people');
+    requireCapability(ctx.actor, 'manage_caps');
+    await this.allowance.remove(ctx, parseId(actorId));
   }
 }
 

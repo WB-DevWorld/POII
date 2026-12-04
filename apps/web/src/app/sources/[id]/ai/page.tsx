@@ -133,10 +133,11 @@ export default async function AiPage({ params, searchParams }: { params: Params;
     apiTry<AiConsentsResponse>('/v1/ai/consents'),
   ]);
   const providers = status.ok ? status.data.providers.filter(p => p.configured) : [];
-  // ADR-0018: the task's own tier unless the person chose another; Most capable only for someone who may spend.
+  // ADR-0018: the task's own tier unless the person chose another; Most capable only for someone allowed it. ADR-0022:
+  // that is `ai_top_tier` (the owner, or an approver whose allowance includes it); `maySpend` decides only Most capable.
   const taskTier = (status.ok ? status.data.tasks.find(t => t.task === PAGE_TASK)?.tier : undefined) ?? 'mid';
   const shownTier = preview?.ok ? preview.data.tier : taskTier;
-  const maySpend = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);
+  const maySpend = me.ok && (me.data.allowed?.includes('ai_top_tier') ?? false);
   const usable = (tier: string) => !status.ok || providers.some(p => p.tiers.some(t => t.tier === tier && t.available));
   // The preview this page shows, and whether it was used: after a press without JavaScript the page is drawn again with
   // the preview used, and the send form is still drawn in its place so the press's reply shows (AiSendForm). The part
@@ -272,7 +273,7 @@ export default async function AiPage({ params, searchParams }: { params: Params;
           {AI_TIERS.map(tier => (
             <option key={tier} value={tier} disabled={!usable(tier) || (tier === 'top' && !maySpend)} title={codeTitle(aiTierTerms, tier)}>
               {`${tierLabel(tier)}${tier === taskTier ? ` (the usual for ${labelOf(aiTaskTerms, PAGE_TASK).toLowerCase()})` : ''}${
-                !usable(tier) ? ' (not set up)' : tier === 'top' && !maySpend ? ' (only someone who may spend on AI)' : ''
+                !usable(tier) ? ' (not set up)' : tier === 'top' && !maySpend ? ' (only someone allowed Most capable)' : ''
               }`}
             </option>
           ))}

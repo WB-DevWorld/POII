@@ -23,7 +23,7 @@ import type { RequestContext } from '../src/common/request-context.js';
 import { newId, sha256Hex } from '../src/common/util.js';
 import type { Settings } from '../src/config.js';
 import type { Db } from '../src/db/client.js';
-import { actor, workspace } from '../src/db/schema/index.js';
+import { actor, workspace, workspaceMember } from '../src/db/schema/index.js';
 import { AiResultExpiry } from '../src/modules/ai/ai-result-expiry.service.js';
 import { AiService } from '../src/modules/ai/ai.service.js';
 import { SourcesService } from '../src/modules/sources/sources.service.js';
@@ -457,6 +457,8 @@ describe('ADR-0018 §6 reused results (integration, MOCKED provider responses)',
     const person = (await api.db.orm.insert(actor).values({
       id: newId(), workspaceId: other.id, kind: 'person', displayName: 'Second owner', authority: 'owner', details: {},
     }).returning())[0]!;
+    // Every send reads the sender's membership again under the provider's lock (ADR-0022), as an install has it.
+    await api.db.orm.insert(workspaceMember).values({ id: newId(), workspaceId: other.id, actorId: person.id, role: 'owner', createdByActorId: person.id });
     const ctx2: RequestContext = { actor: { ...person, role: 'owner' }, workspace: { id: other.id, name: other.name }, requestId: `ws2-${run}` };
     const theirs = await api.app.get(SourcesService).create(ctx2, CreateSourceRequest.parse({ title: 'Second workspace copy', kind: 'paste', content }));
     const ai = api.app.get(AiService);
