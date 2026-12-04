@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Optional, type OnModuleDestroy } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import { requireCapability, type Capability } from '../authorization/authorization.js';
+import { backgroundFailed, type BackgroundFailure } from '../common/background-failure.js';
 import { AppError } from '../common/errors.js';
 import { withMembership } from '../common/membership.js';
 import type { RequestContext } from '../common/request-context.js';
@@ -91,12 +92,18 @@ export class JobRunner implements OnModuleDestroy {
     return [...this.handlers.keys()].sort();
   }
 
-  /** Starts polling. Called by main.ts (and by tests that want a runner); command-line tools never start one. */
+  /**
+   * Starts polling. Called by main.ts (and by tests that want a runner); command-line tools never start one.
+   * A tick never rejects: a failure (the database out of reach for a moment, above all) is logged and reported, and the
+   * next tick tries again. A job claimed before the failure keeps its lease and is taken over once the lease lapses.
+   */
   start(): void {
     if (this.timer || this.stopping) return;
     const tick = () => {
       if (this.stopping || this.running) return;
-      this.running = this.drain().finally(() => (this.running = null));
+      this.running = this.drain()
+        .catch((error: unknown) => this.failed(error, { event: 'job.runner.tick_failed', kind: 'job.runner', code: 'tick_failed' }))
+        .finally(() => (this.running = null));
     };
     this.timer = setInterval(tick, this.settings.jobs.pollMs);
     this.timer.unref();
@@ -154,7 +161,7 @@ export class JobRunner implements OnModuleDestroy {
 
   private async execute(row: JobRow): Promise<void> {
     this.current = row.id;
-    const heartbeat = setInterval(() => void this.renew(row.id), HEARTBEAT_MS);
+    const heartbeat = setInterval(() => void this.renew(row), HEARTBEAT_MS);
     heartbeat.unref();
     try {
       const entry = this.handlers.get(row.kind);
@@ -183,9 +190,20 @@ export class JobRunner implements OnModuleDestroy {
     }
   }
 
-  private async renew(id: string): Promise<void> {
-    await this.db.orm.update(job).set({ leaseUntil: sql`now() + make_interval(secs => ${LEASE_SECONDS})` })
-      .where(and(eq(job.id, id), eq(job.leaseOwner, this.owner))).catch(() => undefined);
+  /** The heartbeat. Never rejects: a failed renewal is reported, and the next one (or a progress update) tries again. */
+  private async renew(row: JobRow): Promise<void> {
+    try {
+      await this.db.orm.update(job).set({ leaseUntil: sql`now() + make_interval(secs => ${LEASE_SECONDS})` })
+        .where(and(eq(job.id, row.id), eq(job.leaseOwner, this.owner)));
+    } catch (error) {
+      const kind = this.handlers.has(row.kind) ? row.kind : 'other';
+      this.failed(error, { event: 'job.lease.renew_failed', kind, code: 'lease_renew_failed', fields: { jobId: row.id, kind } });
+    }
+  }
+
+  /** Logs and reports a failure outside a job's own run (never its message), through error tracking. Never throws. */
+  private failed(error: unknown, failure: BackgroundFailure): void {
+    backgroundFailed(error, failure, this.reporter);
   }
 
   private async cancelRequested(id: string): Promise<boolean> {
@@ -228,10 +246,16 @@ export class JobRunner implements OnModuleDestroy {
     if (this.timer) clearInterval(this.timer);
     const running = this.running;
     if (running) await Promise.race([running, new Promise(resolve => setTimeout(resolve, 5_000))]);
-    if (this.current) {
-      await this.db.orm.update(job).set({
-        status: 'queued', leaseOwner: null, leaseUntil: null, attempts: sql`greatest(${job.attempts} - 1, 0)`, updatedAt: new Date(),
-      }).where(and(eq(job.id, this.current), eq(job.leaseOwner, this.owner))).catch(() => undefined);
+    const current = this.current;
+    if (current) {
+      try {
+        await this.db.orm.update(job).set({
+          status: 'queued', leaseOwner: null, leaseUntil: null, attempts: sql`greatest(${job.attempts} - 1, 0)`, updatedAt: new Date(),
+        }).where(and(eq(job.id, current), eq(job.leaseOwner, this.owner)));
+      } catch (error) {
+        // Not handed back: the job keeps its lease, and a runner takes it over once the lease lapses.
+        this.failed(error, { event: 'job.lease.release_failed', kind: 'job.runner', code: 'lease_release_failed', fields: { jobId: current } });
+      }
     }
   }
 }
