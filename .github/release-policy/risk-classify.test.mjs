@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { repoRoot } from './check-coverage.mjs';
+import { gatedClasses, loadPolicy, repoRoot } from './check-coverage.mjs';
 
 const yml = readFileSync(join(repoRoot, '.github', 'workflows', 'risk-classify.yml'), 'utf8');
 
@@ -183,5 +183,63 @@ describe('risk-classify.yml classify script (GitHub MOCKED)', () => {
     assert.equal(result.risk, 'routine');
     assert.deepEqual(result.labelsAdded, ['risk:routine']);
     assert.deepEqual(result.reruns, [31]);
+  });
+});
+
+// GitHub lists a renamed or copied file under its new path, with the old one in `previous_filename`, and a removed
+// file under the path it was removed from. Before this, only `filename` was classed, so a routine PR could move a
+// gated file to a routine path and never wait for the owner.
+describe('risk-classify.yml: a renamed, copied or removed file counts by every path it touches (GitHub MOCKED)', () => {
+  const GATED = 'apps/api/src/auth/settings.ts';
+  const CLASS = 'identity-auth-permissions-tokens';
+  const ROUTINE = 'apps/web/src/lib/settings.ts';
+  const ROUTINE_TOO = 'apps/web/src/lib/preferences.ts';
+  const unapproved = files => classify({ event: 'pull_request', files, labels: [], reviews: [] });
+
+  test('the sample paths are gated and routine under the policy, as these tests take them', () => {
+    const policy = loadPolicy();
+    assert.ok(gatedClasses(GATED, policy).includes(CLASS), `${GATED} is in ${CLASS}`);
+    assert.deepEqual(gatedClasses(ROUTINE, policy), []);
+    assert.deepEqual(gatedClasses(ROUTINE_TOO, policy), []);
+  });
+
+  test('a gated file renamed to a routine path is gated, and the summary shows it as old → new', async () => {
+    const result = await unapproved([{ filename: ROUTINE, previous_filename: GATED, status: 'renamed' }]);
+    assert.equal(result.risk, 'gated');
+    assert.deepEqual(result.labelsAdded, ['risk:gated']);
+    assert.match(result.failed, /Gated PR without the required approval/);
+    assert.ok(result.summary.includes(`- \`${CLASS}\`: \`${GATED}\` → \`${ROUTINE}\`\n`), result.summary);
+  });
+
+  test('a gated file copied to a routine path is gated', async () => {
+    const result = await unapproved([{ filename: ROUTINE, previous_filename: GATED, status: 'copied' }]);
+    assert.equal(result.risk, 'gated');
+    assert.ok(result.summary.includes(`\`${GATED}\` → \`${ROUTINE}\``), result.summary);
+  });
+
+  test('a routine file renamed to a gated path is gated', async () => {
+    const result = await unapproved([{ filename: GATED, previous_filename: ROUTINE, status: 'renamed' }]);
+    assert.equal(result.risk, 'gated');
+    assert.match(result.failed, /Gated PR without the required approval/);
+    assert.ok(result.summary.includes(`- \`${CLASS}\`: \`${ROUTINE}\` → \`${GATED}\`\n`), result.summary);
+  });
+
+  test('a routine file renamed to another routine path stays routine', async () => {
+    const result = await unapproved([
+      { filename: ROUTINE_TOO, previous_filename: ROUTINE, status: 'renamed' },
+      { filename: 'apps/web/src/app/page.tsx', status: 'modified' },
+    ]);
+    assert.equal(result.failed, null);
+    assert.equal(result.risk, 'routine');
+    assert.deepEqual(result.labelsAdded, ['risk:routine']);
+    assert.match(result.summary, /No gated path touched/);
+  });
+
+  test('a removed gated file is gated, shown by the path it was removed from', async () => {
+    const result = await unapproved([{ filename: GATED, status: 'removed' }]);
+    assert.equal(result.risk, 'gated');
+    assert.deepEqual(result.labelsAdded, ['risk:gated']);
+    assert.match(result.failed, /Gated PR without the required approval/);
+    assert.ok(result.summary.includes(`- \`${CLASS}\`: \`${GATED}\`\n`), result.summary);
   });
 });

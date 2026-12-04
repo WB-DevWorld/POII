@@ -97,12 +97,17 @@ jobs:
               }
               return approvers;
             };
+            // A file counts by every path it touches. GitHub lists a renamed (or copied) file under its new path and
+            // gives the old one in `previous_filename`; both count, so moving a gated file to a routine path is gated.
+            // A removed file is listed under the path it was removed from.
             const gatedClasses = new Map();
             for (const file of files) {
+              const paths = [file.previous_filename, file.filename].filter(path => typeof path === 'string' && path !== '');
+              const shown = paths.map(path => `\`${path}\``).join(' → ');
               for (const rule of policy.gated) {
-                if (rule.paths.some(glob => globToRegex(glob).test(file.filename))) {
+                if (paths.some(path => rule.paths.some(glob => globToRegex(glob).test(path)))) {
                   if (!gatedClasses.has(rule.class)) gatedClasses.set(rule.class, []);
-                  gatedClasses.get(rule.class).push(file.filename);
+                  gatedClasses.get(rule.class).push(shown);
                 }
               }
             }
@@ -124,7 +129,7 @@ jobs:
             }
             let summary = `## Risk class: **${risk}**\n\n`;
             if (gatedClasses.size) {
-              for (const [cls, paths] of gatedClasses) summary += `- \`${cls}\`: ${paths.map(p => `\`${p}\``).join(', ')}\n`;
+              for (const [cls, shown] of gatedClasses) summary += `- \`${cls}\`: ${shown.join(', ')}\n`;
             }
             if (raisedByLabel) summary += '- raised to gated by label\n';
             // Set when this run's check passes: it then re-runs the other classify runs on this head that did not.
