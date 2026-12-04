@@ -2,6 +2,124 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## Step 6 consent modes and two release-policy fixes — 2026-12-04 UTC
+
+This entry covers #195 to #198. It follows the entry for #171 to #194 below. Nothing here switches AI on, makes a real AI call, or touches production. The facts come from GitHub (PRs, reviews, merge commits); no code was run to write this entry.
+
+Gated, each with the owner's approving review on GitHub and the owner's chat approval, which the ledger no longer quotes:
+
+- [#195](https://github.com/WB-DevWorld/POII/pull/195) `85fbb3a`, merged 10:06 UTC by GitHub's auto-merge after the owner's approval at 09:51. The gated class is AI spend, applied by label because `docs/**` is routine by path.
+  - **ADR-0019, AI consent modes.** Design only. Three modes: "Ask every time" (today's preview, then Send), "Ask once" (one source, with a ceiling and an expiry) and "Standing approval" (the whole workspace, the owner's, with the password typed again).
+  - Anything outside an approval's scope asks again: another task, provider, tier, model, price version or subject. A consent never changes in place; a new one replaces it.
+  - "What was sent" is shown for every reply without storing the prompt text. Approvals are not in backups, so a restore never gives permission to spend.
+- [#196](https://github.com/WB-DevWorld/POII/pull/196) `478a0f8`, merged 10:24 UTC (approval 10:14). Gated by path: AI spend and identity.
+  - **What changed:** the AI and sign-in settings moved out of `apps/api/src/config.ts`, which is routine by path, into two new gated files, `ai/settings.ts` and `auth/settings.ts`, byte for byte. Behaviour is unchanged. Before this, a routine PR could have changed a spending cap default and merged without approval.
+  - A new test fails if one of those settings is read from a routine file again. It fails on the old `main`.
+  - **Follow-up named:** files directly under `apps/api/src/ai/` were not on the coverage check's list; that is #198.
+- [#197](https://github.com/WB-DevWorld/POII/pull/197) `136edc8`, merged 11:11 UTC (approval 11:09). Gated by path: AI spend, data model (migration 0018, `ai_consent`), information policy and identity (one line: the consents route is never stored for replay, because a standing approval carries the password).
+  - **What changed for a person:** the API for ADR-0019. An approval can be given, listed and withdrawn (`/v1/ai/consents`). `POST /v1/ai/run` does the preview and the send in one request under an approval. `GET /v1/ai/sent/:previewId` shows what was sent.
+  - Approvals are not in backups. Nothing changes in the web app until the next PR: it still asks every time.
+  - **Run:** the provider is mocked in every test; no real AI call. Full API suite 465/465 on a fresh database, web unit tests 289/289.
+  - **Follow-up named:** the screens for consent modes come in the next PR.
+- [#198](https://github.com/WB-DevWorld/POII/pull/198) `bc023cc`, merged 11:50 UTC (approval 11:49). Gated: release policy.
+  - **What changed:** `sensitive-areas.json` goes from version 8 to 9, so the coverage check also lists files directly under `apps/api/src/ai/` (27 files, up from 20). Two patterns required a `/` that `src/` had already used.
+  - Nothing that was gated stops being gated: those files were already covered by `apps/api/src/ai/**` in `risk-classes.json`.
+
+## Steps 5, 6, 8 and 9 of ADR-0015, sharing and people: #164 to #194 — 2026-12-03 UTC
+
+This entry covers #164 and #170 to #194. #165 to #169 are in the entry below. It records the people and roles, share links, installing and offline use, AI caps, costs and models, the connector, and the first measurements against the release-one targets. #164 and #170 are the records of the two earlier entries. The facts come from GitHub; no code was run to write this entry. Every number of tests below is the PR's own report.
+
+Skipped numbers: none. Every number from #164 to #198 is a merged pull request, not an issue or a closed one.
+
+### Gated
+
+Each has the owner's approving review on GitHub, with the owner's chat approval, which is no longer quoted here. Who merged is named where it was the owner.
+
+People and roles (ADR-0016 slice 1):
+
+- [#171](https://github.com/WB-DevWorld/POII/pull/171) `590f066`, merged 00:46 by the owner. Identity, data model, release policy.
+  - The owner can invite an approver or a viewer by a one-time link, and remove them. Capabilities come only from the role of an active membership; a removed person is refused on the next request and their sessions end.
+  - Migration 0013. One active owner per workspace. Backups hold no memberships: after a restore only the owner has access, and everyone else is invited again.
+  - Choices put to the owner in the PR: only the owner sees the people list, rules and label merging are owner-only, never-send can only be loosened by the owner.
+  - **Follow-up named:** the web screens (#173).
+- [#173](https://github.com/WB-DevWorld/POII/pull/173) `703c6a2`, merged 10:15 by the owner. Identity.
+  - The People page (owner only) and the invitation page, where the invited person chooses a name, login and password. The invitation link is shown once.
+- [#175](https://github.com/WB-DevWorld/POII/pull/175) `1c1ca87`, merged 11:14. Identity, data model, release policy.
+  - The API for share links (ADR-0016 slice 2): a read-only link to one conversation, one record's story, the current picture or a context pack, for someone with no account. Migration 0014.
+  - Only the owner makes links. A never-send item is shared only if the owner ticks it and also holds delete. The reader sees the item as it is when opened, so marking it never-send closes the link at the next view.
+  - Not in this PR: the web pages (#178) and the links in backups (planned separately).
+- [#178](https://github.com/WB-DevWorld/POII/pull/178) `b0cbfc6`, merged 12:30 by the owner. Identity.
+  - "Share" on the conversation, a confirmed record, the picture and a context pack; the "Shared links" pages; and the guest page `/s/<secret>`, with no menu, no search engines and no referrer.
+- [#188](https://github.com/WB-DevWorld/POII/pull/188) `95c0302`, merged 17:12. Identity, data model.
+  - Found on staging after #178: links named only the kind of item. They now carry the item's title, a project's name or the date a pack was made, and say when the item is gone. No migration.
+
+AI caps, costs and models (ADR-0015 §11, step 6):
+
+- [#177](https://github.com/WB-DevWorld/POII/pull/177) `fa72e67`, merged 13:03. AI spend, identity, data model, release policy. Opened as a draft because step 6 comes after step 5.
+  - Daily AI caps per provider (USD 2 each to start), alongside the monthly ones. The owner can change a cap from POII after typing the password again, and every change is audited. Migration 0015.
+  - **Follow-up named:** the page for changing caps and the cost of every reply (#184).
+- [#182](https://github.com/WB-DevWorld/POII/pull/182) `4ae567c`, merged 14:44. AI spend, applied by label (docs only).
+  - ADR-0018: three tiers of model by task, prices with a version, prompt caching for Ask POII only, reused results kept 90 days and left out of backups. It names two faults in the code: a wrong OpenAI price, and OpenAI cache writes counted at the input rate. Both were fixed in #184 and #189.
+- [#184](https://github.com/WB-DevWorld/POII/pull/184) `940762b`, merged 16:18. AI spend, data model.
+  - Under every AI reply: what it cost and how that figure was reached, what the source has cost so far, and what is left of today's and this month's limit. A new page, "AI spending", shows the limits and lets the owner change them. The preview also warns about the daily limit. The wrong OpenAI price row was corrected.
+- [#189](https://github.com/WB-DevWorld/POII/pull/189) `e292d43`, merged 17:38. AI spend, data model. Migration 0017.
+  - ADR-0018 built: models per task (Quick, Standard, Most capable), prices with a version, cache tokens at their own prices, and a "Models and prices" table. Finding decisions moves to Standard. The top tier is never used without being chosen.
+  - New `ai_usage` columns travel in backups; an older backup restores them empty.
+  - Run: no real AI call and no real key. The full API suite on a fresh database had local connection timeouts under load; the failed files passed when rerun singly.
+  - **Follow-ups named:** a "try Most capable" button; and a policy gap, because `config.ts` held AI settings but was routine by path (#196, #198).
+
+Installing and offline use (ADR-0015 §10, step 5):
+
+- [#180](https://github.com/WB-DevWorld/POII/pull/180) `f30ff29`, merged 13:22. Information policy, identity, release policy.
+  - A service worker and an offline page. Pages always come from the network and are never stored; the worker keeps only the offline page and build files. A guest opening a share link gets no worker.
+  - **Follow-up named:** reading recent items offline (#186).
+- [#186](https://github.com/WB-DevWorld/POII/pull/186) `f6b2dcd`, merged 16:55. Information policy, identity.
+  - A source and a record can be read without a connection, from a copy made for that purpose and kept on the device. Never-send material is never kept, and sign-out clears the copies. Offline, forms stop with "Not sent".
+  - **Follow-up named:** drafts typed offline (#190).
+- [#190](https://github.com/WB-DevWorld/POII/pull/190) `838a094`, merged 18:09. Information policy.
+  - Text typed in a form that failed to send is kept on the device and shown again at the next visit, until the person sends or removes it. Nothing is sent automatically. Password, hidden and file fields are never kept.
+
+Connector for assistants (ADR-0015 §13, step 8), off by default:
+
+- [#179](https://github.com/WB-DevWorld/POII/pull/179) `467ba8a`, merged 15:07. Identity, data model, release policy. Opened as a draft, as step 8 comes after 5 to 7. Migration 0016.
+  - POII can act as an OAuth 2.1 authorisation server and serve the six read tools over MCP to an assistant the owner registers. The assistant is its own actor, only reads, and never sees never-send material. With `POII_CONNECTOR_ENABLED` off, merging changes nothing a person sees.
+  - Not in the PR: the public route, the designed consent page, and runs against the real assistants.
+- [#185](https://github.com/WB-DevWorld/POII/pull/185) `bc58a45`, merged 16:35. Identity, and two changes in the records module that the PR asks to be read as gated in meaning.
+  - An assistant can save text as a source and propose a candidate citing a passage; it cannot confirm anything. A candidate may no longer cite a never-send source in AI context.
+
+Measuring the targets (ADR-0015 Targets, step 9):
+
+- [#183](https://github.com/WB-DevWorld/POII/pull/183) `ed73b47`, merged 15:27. Release workflows (one CI step).
+  - CI now weighs each page's JavaScript (all pages within 170 KB gzip) and the reading view's HTML. The reading view was not within 100 KB (up to 702 KB for long messages). The release-one status records how each target is checked.
+  - **Follow-up named:** paging the reading view by size (#193).
+- [#191](https://github.com/WB-DevWorld/POII/pull/191) `920b689`, merged 21:10. Data model, raised to information policy and security by label.
+  - Every API request duration is labelled with its `kind` (`ai`, `import`, `transfer`, `monitoring`, `standard`), with buckets at exactly 300 ms and 800 ms. Signed-in pages send one timing report per view: the route template, phone or desktop, and three numbers, nothing more.
+  - No alert and no figure yet; figures exist once staging has been used with it deployed.
+  - **Follow-ups named:** `PoiiSlowResponses` could use `kind` instead of its route list, and the service worker could let `/api/*` bypass it.
+
+### Routine
+
+Merged by auto-merge, or by the agent as the bot, after CI passed:
+
+- [#164](https://github.com/WB-DevWorld/POII/pull/164) `e54970e`, 12-02 20:31: the ledger entry for #151 to #163.
+- [#170](https://github.com/WB-DevWorld/POII/pull/170) `87e7787`, 12-02 23:58: the ledger entry for #165 to #169.
+- [#172](https://github.com/WB-DevWorld/POII/pull/172) `f8e5e4c`, 12-03 00:51: Start and the picture say what replaced what. "All changes" on Start counts from the last visit, not from the start of that day; staging had listed a change Start had rightly left out. Web only.
+  - Still different from the sketches on purpose: the picture's view is a form so it works without JavaScript; values before and after a change need an API change, which would be gated.
+- [#174](https://github.com/WB-DevWorld/POII/pull/174) `3f11095`, 10:29: the menu offers each role only the pages it can use; if `/v1/me` does not answer, only the reading pages. **Follow-up named:** buttons such as "Add a source" still show to a viewer, and the API refuses them.
+- [#176](https://github.com/WB-DevWorld/POII/pull/176) `79da9a6`, 12:02: POII can be installed as an app, with icons, a manifest and install screenshots made from a made-up sample.
+- [#181](https://github.com/WB-DevWorld/POII/pull/181) `9dc9e22`, 14:37: guest, sign-in and invitation pages show only the POII mark; no Search and no AI pill, so a stranger cannot tell whether AI is set up. Found on staging after #178.
+- [#187](https://github.com/WB-DevWorld/POII/pull/187) `04be5b1`, 15:58: the error tracking runbook gains GlitchTip's first user and Dokploy's terminal. Error tracking has been on for staging since 2026-12-03.
+- [#192](https://github.com/WB-DevWorld/POII/pull/192) `82a8827`, 21:55: two web tests no longer depend on timing. One sorted three reports by a name two of them shared; the other listed copies by a time that can be equal. The code under test was right in both.
+- [#193](https://github.com/WB-DevWorld/POII/pull/193) `71432ab`, 22:35: the reading view pages by size. The first page's HTML is 76 to 83 KB in the three cases measured, down from 334 and 702 KB. The page-weight test enforces 100 KB. Deep links open the page holding the passage. The import preview and the shared page are not paged.
+- [#194](https://github.com/WB-DevWorld/POII/pull/194) `8a00560`, 23:09: the Cloudflare runbook, Part A step 4. On staging the old certificate still covered the host, so the new resolver was never asked. The runbook now says why and how to remove that one certificate safely, and how to check from Windows.
+
+Open after this entry:
+
+- The screens for consent modes (#197's follow-up), and the "try Most capable" button.
+- Links, views and members in the backup format.
+- The public route and real-assistant runs for the connector.
+- Whether the web app should hide buttons a role cannot use.
+
 ## Step 3 of ADR-0015, second part: release records, the rebuild plan, and error tracking — 2026-12-02 UTC
 
 This part follows #164 and covers #165 to #169. It records the staging releases since 27 November, writes the plan for rebuilding on a new server, and builds error tracking, which stays off until an environment sets its address. It also covers the Design implementation session's #167. Nothing here sends a backup off the server, switches the Cloudflare proxy on, or touches production.
