@@ -26,7 +26,8 @@ export default async function NewSourcePage() {
         draft={draftSpec(person, 'source-new', [], null, false, 'neverSendToAi')}
       >
         <label htmlFor="src-title">Title</label>
-        <input id="src-title" name="title" maxLength={500} placeholder="Defaults to the file name for uploads" />
+        <input id="src-title" name="title" maxLength={500} aria-describedby="src-title-hint" />
+        <p className="hint" id="src-title-hint">Defaults to the file name for uploads.</p>
 
         <label htmlFor="src-content">Paste text or Markdown</label>
         <textarea id="src-content" name="content" spellCheck={false} />
