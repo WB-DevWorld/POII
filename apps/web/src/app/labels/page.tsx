@@ -1,15 +1,17 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { MentionType, type LabelView, type MeResponse, type RuleView } from '@poii/contracts';
+import { MentionType, type LabelView, type MeResponse, type RuleView, type SuggestionsResponse } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { NewLabelGroups } from '@/components/Suggestions';
 import { apiTry, query } from '@/lib/api';
 import {
   LABEL_LIMIT, andList, broaderLine, labelsHref, narrowerIds, parseLabelsPlace, plural, topicChoices, topicTree, type LabelsPlace, type TopicNode,
 } from '@/lib/labelling';
 import { codeTitle, labelKindTerms, labelOf, mentionTypeTerms } from '@/lib/labels';
 import { type SearchParams } from '@/lib/notices';
+import { newLabelGroups, suggestionsApiPath, suggestionsHref } from '@/lib/suggestions';
 import {
   archiveLabelAction, createLabelAction, mergeLabelAction, moveTopicAction, promoteTagAction, saveLabelAction,
 } from './actions';
@@ -18,12 +20,16 @@ import s from './labels.module.css';
 // Topics and tags (ADR-0015 §6): the topic tree with its synonyms, the tags, and the mentions grouped by what they
 // name. Create a label of each kind; change one (rename, synonyms, description, move a topic, make a tag a topic,
 // merge, archive) in a panel that the address opens (`?change=<id>`); merging asks first, saying what moves. The
-// filter (`?q=`) matches names and synonyms. Everything is rendered on the server from the address, so it works
-// without JavaScript.
+// filter (`?q=`) matches names and synonyms. New labels an AI suggested wait above the lists, grouped by name, to be
+// created and confirmed or rejected together (ADR-0021 §10). Everything is rendered on the server from the address,
+// so it works without JavaScript.
 
 export const metadata: Metadata = { title: 'Topics and tags' };
 
 const MENTION_TYPES = MentionType.options;
+
+/** The new-label suggestions read for the groups at the top; the rest are on /suggestions. */
+const NEW_LABELS_SHOWN = 500;
 
 /** A small disclosure holding one form, so the page stays short until a tool is wanted. */
 function Tool({ label, testId, children, open = false }: { label: string; testId: string; children: ReactNode; open?: boolean }) {
@@ -92,10 +98,11 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
   const sp = await searchParams;
   const place = parseLabelsPlace(sp);
 
-  const [allResult, matchResult, meResult] = await Promise.all([
+  const [allResult, matchResult, meResult, newResult] = await Promise.all([
     apiTry<LabelView[]>(`/v1/labels${query({ limit: LABEL_LIMIT, archived: place.archived ? 'true' : undefined })}`),
     place.q ? apiTry<LabelView[]>(`/v1/labels${query({ q: place.q, limit: LABEL_LIMIT })}`) : null,
     apiTry<MeResponse>('/v1/me'),
+    apiTry<SuggestionsResponse>(suggestionsApiPath({ kind: 'new_label', limit: NEW_LABELS_SHOWN })),
   ]);
   const all = allResult.ok ? allResult.data : [];
   const live = all.filter(l => !l.archivedAt);
@@ -119,6 +126,8 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
   const mentions = shown.filter(l => l.kind === 'mention');
   const choices = topicChoices(live);
   const pathOf = (label: LabelView) => broaderLine(live, label.id).map(l => l.name).join(' › ');
+  const newLabels = newResult.ok ? newResult.data : null;
+  const groups = newLabels ? newLabelGroups(newLabels.items) : [];
 
   return (
     <section className={s.page}>
@@ -135,6 +144,9 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
           </a>
           <a className={s.textLink} href="/rules">
             Rules that add labels
+          </a>
+          <a className={s.textLink} href="/suggestions" data-testid="all-suggestions">
+            All suggestions
           </a>
         </p>
       </header>
@@ -161,6 +173,23 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
         <p className={s.lede} role="status" data-testid="labels-filtered">
           {shown.length ? `${plural(shown.length, 'label matches', 'labels match')} “${place.q}”, by name or synonym.` : `No label matches “${place.q}”.`}
         </p>
+      ) : null}
+
+      {!newResult.ok ? <ProblemNotice problem={newResult.problem} title="The suggested new labels could not be loaded." /> : null}
+      {groups.length ? (
+        <section id="new-labels" className={`${s.panel} ${s.newLabels}`} aria-labelledby="new-labels-title" data-testid="new-labels">
+          <h2 id="new-labels-title" className={s.panelTitle}>
+            New labels suggested by AI · {groups.length}
+          </h2>
+          <p className={s.hint}>
+            {canConfirm
+              ? 'None of these exists yet. Confirming creates the label and puts it where the AI suggested it; rejecting means the AI does not suggest it there again.'
+              : 'None of these exists yet. Only a person with authority creates and confirms them, or rejects them.'}{' '}
+            <a href={suggestionsHref({ kind: 'new_label' })}>See each one with why it was suggested</a>
+            {newLabels && newLabels.total > newLabels.items.length ? ` (the newest ${newLabels.items.length} of ${newLabels.total} are grouped here)` : ''}
+          </p>
+          <NewLabelGroups groups={groups} canConfirm={canConfirm} back="/labels" hash="new-labels" />
+        </section>
       ) : null}
 
       {changeProblem ? <ProblemNotice problem={changeProblem} title="That label could not be loaded." /> : null}

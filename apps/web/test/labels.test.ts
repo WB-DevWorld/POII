@@ -56,6 +56,8 @@ import {
   ruleConditionTerms,
   statedRoleTerms,
   statementModeTerms,
+  suggestionDropReasonTerms,
+  suggestionKindTerms,
   timeStatusTerms,
   type Term,
 } from '../src/lib/labels';
@@ -149,6 +151,9 @@ const aiConsentRequiredReasons = enumCodes('AiConsentRequiredReason');
 const aiConsentScopeReasons = enumCodes('AiConsentScopeReason');
 const aiConsentRenewals = enumCodes('AiConsentRenewal');
 const aiOutcomes = enumCodes('AiOutcome');
+// Organising suggestions (ADR-0021): zod enums in api.ts too.
+const suggestionKinds = enumCodes('SuggestionKind');
+const suggestionDropReasons = enumCodes('SuggestionDropReason');
 // The inline `basis` enum of AiReplyCost (how a cost was found).
 const aiCostBases = (() => {
   const match = /basis: z\.enum\(\[([^\]]*)\]\)/.exec(objectBody('AiReplyCost'));
@@ -244,6 +249,8 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [connectorScopes, connectorScopeTerms, 'connector scope'],
   [connectorGrantStates, connectorGrantStateTerms, 'connector connection state'],
   [connectorRegisteredBy, connectorRegisteredByTerms, 'connector registeredBy'],
+  [suggestionKinds, suggestionKindTerms, 'suggestion kind'],
+  [suggestionDropReasons, suggestionDropReasonTerms, 'suggestion drop reason'],
 ];
 
 test('the contract readers find the label, assignment, rule and AI codes', () => {
@@ -269,6 +276,10 @@ test('the contract readers find the label, assignment, rule and AI codes', () =>
   assert.deepEqual(connectorScopes, ['read', 'propose']);
   assert.deepEqual(connectorGrantStates, ['active', 'revoked']);
   assert.deepEqual(connectorRegisteredBy, ['owner', 'open_registration']);
+  assert.deepEqual(suggestionKinds, ['label', 'new_label', 'filing']);
+  assert.deepEqual(suggestionDropReasons, [
+    'unknown_ref', 'bad_new_label', 'not_allowed_here', 'quote_not_found', 'already_there', 'rejected_before', 'duplicate', 'over_limit',
+  ]);
 });
 
 test('ADR-0018 §6: a stored answer’s cost then has the words of a reply’s cost basis; Use it and Run again are its two choices', () => {

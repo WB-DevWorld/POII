@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import type { BrowseResponse, FolderView, ProjectView, SourceFiling, SourceView } from '@poii/contracts';
+import type { ActorView, BrowseResponse, FolderView, MeResponse, ProjectView, SourceFiling, SourceView, SuggestionsResponse } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { Icon } from '@/components/Icon';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { apiTry, type Problem } from '@/lib/api';
+import { SuggestionList } from '@/components/Suggestions';
+import { apiTry, type Problem, type Result } from '@/lib/api';
 import {
   BROWSE_VIEWS, FILES_PAGE, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, parsePlace, pathText, rowBadge,
   splitProjects, whereFrom, type FilesPlace, type FolderNode,
@@ -13,6 +14,7 @@ import {
 import { formatDay } from '@/lib/format';
 import { browseViewTerms, codeTitle, labelOf, sourceKindTerms } from '@/lib/labels';
 import { type SearchParams } from '@/lib/notices';
+import { SOURCE_SUGGESTIONS, actorNames, countBySource, suggestionsApiPath, suggestionsHref, type SuggestionsPlace } from '@/lib/suggestions';
 import {
   createFolderAction, createProjectAction, fileSourceAction, makeHomeAction, moveFolderAction, removeFolderAction, renameFolderAction,
   unfileSourceAction,
@@ -33,12 +35,29 @@ import s from './files.module.css';
 // from 900 px the tree sits beside the list with the details under it; under 900 px they stack. On a phone the
 // tree shows at the top level only (inside, the crumbs lead up and the folder rows lead down), and an item's
 // details open as a bottom sheet when it is chosen.
+//
+// Organising suggestions (ADR-0021 §10), dashed and apart from records waiting for review: each source in the list
+// says how many wait for it, a project or folder links to those waiting there, and the details list the chosen
+// source's filing and label suggestions with Confirm, "File it here" and Reject.
 
 export const metadata: Metadata = { title: 'Files and folders' };
 
 type Item = { source: SourceView; filing: SourceFiling };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The waiting suggestions read at once to count them for the sources listed; past it, each source is asked alone. */
+const COUNTED = 500;
+
+/** How many suggestions wait for each listed source: from the one read of this place, or else one small read each. */
+async function waitingCounts(ids: string[], here: Result<SuggestionsResponse>): Promise<Map<string, number>> {
+  if (here.ok && here.data.total <= here.data.items.length) return countBySource(here.data.items);
+  const each = await Promise.all(ids.map(id => apiTry<SuggestionsResponse>(suggestionsApiPath({ source: id, limit: 1 }))));
+  return new Map(ids.map((id, i) => {
+    const r = each[i];
+    return [id, r?.ok ? r.data.total : 0];
+  }));
+}
 
 /** Hidden fields that bring an action back to the place it was taken from (files/actions.ts, `at.*`). */
 function AtFields({ place }: { place: FilesPlace }) {
@@ -111,10 +130,19 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
   const sp = await searchParams;
   const asked = parsePlace(sp);
 
-  const [projectsResult, listResult, ...viewResults] = await Promise.all([
+  // The suggestions waiting here: in this folder, or in this project, or (everywhere and in saved views) all of them.
+  const where: SuggestionsPlace['where'] = asked.view
+    ? undefined
+    : asked.folder
+      ? { kind: 'folder', id: asked.folder }
+      : asked.project
+        ? { kind: 'project', id: asked.project }
+        : undefined;
+  const [projectsResult, listResult, hereResult, ...viewResults] = await Promise.all([
     // The archived projects too, for their fold at the end of the tree.
     apiTry<ProjectView[]>('/v1/projects?archived=true'),
     apiTry<BrowseResponse>(browseQuery(asked)),
+    apiTry<SuggestionsResponse>(suggestionsApiPath({ where, limit: COUNTED })),
     ...BROWSE_VIEWS.map(view => apiTry<BrowseResponse>(`/v1/browse?view=${view}&limit=1`)),
   ]);
   const { inUse: projects, archived: archivedProjects } = splitProjects(projectsResult.ok ? projectsResult.data : []);
@@ -159,6 +187,13 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
     else chosenProblem = !source.ok ? source.problem : !filing.ok ? filing.problem : null;
   }
   const explicit = !!place.item && !!chosen;
+  const [waiting, chosenSuggestions, actorsResult, meResult] = await Promise.all([
+    waitingCounts(items.map(i => i.source.id), hereResult),
+    chosen ? apiTry<SuggestionsResponse>(suggestionsApiPath({ source: chosen.source.id, limit: SOURCE_SUGGESTIONS })) : null,
+    chosen ? apiTry<ActorView[]>('/v1/actors') : null,
+    chosen ? apiTry<MeResponse>('/v1/me') : null,
+  ]);
+  const hereWaiting = where && hereResult.ok ? hereResult.data.total : 0;
 
   const title = folder?.name ?? project?.name ?? (place.view ? labelOf(browseViewTerms, place.view) : 'Files and folders');
   const note = place.view
@@ -354,6 +389,14 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
             </div>
           ) : null}
 
+          {hereWaiting && where ? (
+            <p className={s.suggestedHere}>
+              <a href={suggestionsHref({ where })} data-testid="files-suggestions-here">
+                {plural(hereWaiting, 'suggestion', 'suggestions')} for labels and folders waiting here
+              </a>
+            </p>
+          ) : null}
+
           <form method="get" action="/files" className={s.filter} role="search" aria-label="Filter by title">
             {place.view ? <input type="hidden" name="view" value={place.view} /> : null}
             {project && !place.view ? <input type="hidden" name="project" value={project.id} /> : null}
@@ -397,6 +440,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
               {items.map(({ source }) => {
                 const selected = chosen?.source.id === source.id;
                 const badge = rowBadge(source);
+                const suggested = waiting.get(source.id) ?? 0;
                 return (
                   <li key={source.id} className={s.row} data-selected={selected ? '' : undefined} data-testid="files-row" data-source={source.id}>
                     <span className={s.rowIcon}>
@@ -410,6 +454,16 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                         <span data-code={source.kind}>{labelOf(sourceKindTerms, source.kind)}</span> · {formatDay(source.createdAt)}
                         {source.aiAllowed ? '' : ' · Never sent to AI'}
                       </span>
+                      {suggested ? (
+                        <a
+                          className={s.rowSuggested}
+                          href={`${filesHref({ ...place, item: source.id })}#details-suggested`}
+                          aria-label={`${plural(suggested, 'suggestion', 'suggestions')} waiting: ${source.title}`}
+                          data-testid="files-row-suggestions"
+                        >
+                          {plural(suggested, 'suggestion', 'suggestions')} waiting
+                        </a>
+                      ) : null}
                     </span>
                     <span className={s.badge} data-tone={badge.tone}>{badge.text}</span>
                     <a
@@ -474,6 +528,9 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                 projects={projects}
                 foldersOf={foldersOf}
                 archived={new Set(archivedProjects.map(p => p.id))}
+                suggestions={chosenSuggestions}
+                names={actorNames(actorsResult?.ok ? actorsResult.data : [])}
+                canConfirm={meResult?.ok ? meResult.data.capabilities.canConfirm : true}
               />
             ) : null}
           </section>
@@ -483,10 +540,20 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
   );
 }
 
-/** `projects`: those in use, to file in. `archived`: the ids of archived projects, marked so where it is filed. */
-function Details({ item, place, projects, foldersOf, archived }: {
-  item: Item; place: FilesPlace; projects: ProjectView[]; foldersOf: Map<string, FolderView[]>; archived: Set<string>;
-}) {
+type DetailsProps = {
+  item: Item;
+  place: FilesPlace;
+  /** Those in use, to file in. */
+  projects: ProjectView[];
+  foldersOf: Map<string, FolderView[]>;
+  /** The ids of archived projects, marked so where it is filed. */
+  archived: Set<string>;
+  suggestions: Result<SuggestionsResponse> | null;
+  names: ReadonlyMap<string, string>;
+  canConfirm: boolean;
+};
+
+function Details({ item, place, projects, foldersOf, archived, suggestions, names, canConfirm }: DetailsProps) {
   const { source, filing } = item;
   const read = `/sources/${source.id}/read`;
   const filedIn = new Set(filing.projects.map(p => p.id));
@@ -574,6 +641,8 @@ function Details({ item, place, projects, foldersOf, archived }: {
         </p>
       )}
 
+      <Suggested source={source} place={place} suggestions={suggestions} names={names} canConfirm={canConfirm} />
+
       <h3 className={s.detailsHeading}>Marked in it</h3>
       <p className={s.marked} data-testid="details-marked">
         {markedText(source)}
@@ -622,5 +691,43 @@ function Details({ item, place, projects, foldersOf, archived }: {
       )}
       <p className={s.hint}>Filing, moving or taking out never changes the source or anything decided from it.</p>
     </>
+  );
+}
+
+/** The chosen source's waiting suggestions, filings first, then labels; each says who suggested it and why. */
+function Suggested({ source, place, suggestions, names, canConfirm }: Omit<DetailsProps, 'item' | 'projects' | 'foldersOf'> & { source: SourceView }) {
+  if (!suggestions) return null;
+  if (!suggestions.ok) return <ProblemNotice problem={suggestions.problem} title="Its suggestions could not be loaded." />;
+  const { items, total } = suggestions.data;
+  if (!items.length) return null;
+  const filings = items.filter(v => v.kind === 'filing');
+  const labels = items.filter(v => v.kind !== 'filing');
+  return (
+    <div id="details-suggested" className={s.suggested} data-testid="details-suggestions">
+      <h3 className={s.detailsHeading}>Suggested · {total}</h3>
+      <p className={s.hint}>
+        {canConfirm ? 'Suggested by AI or by an agent. Nothing counts until you confirm it.' : 'Only a person with authority confirms or rejects a suggestion.'}
+        {total > items.length ? (
+          <>
+            {' '}
+            <a href={suggestionsHref({ source: source.id })}>All {total}</a>
+          </>
+        ) : null}
+      </p>
+      <SuggestionList
+        groups={[
+          ...(filings.length ? [{ key: 'filing', heading: 'Where to file it', items: filings }] : []),
+          ...(labels.length ? [{ key: 'labels', heading: 'Labels', items: labels }] : []),
+        ]}
+        names={names}
+        canConfirm={canConfirm}
+        back={filesHref({ ...place, item: source.id })}
+        hash="details-suggested"
+        label={`Suggestions for ${source.title}`}
+        source={{ id: source.id }}
+        compact
+        testId="files-suggestions"
+      />
+    </div>
   );
 }

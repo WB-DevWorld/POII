@@ -248,7 +248,7 @@ export default async function SourcePage({ params, searchParams }: { params: Par
 
       <Recognition sourceId={source.id} revisionId={isCurrent ? undefined : revision.id} />
       <SourceLinks sourceId={source.id} searchParams={sp} />
-      <SourceLabels source={source} />
+      <SourceLabels source={source} actors={actors.ok ? actors.data : undefined} />
       <h2>Manage this source</h2>
       <div className="grid-2">
         <div className="card">
