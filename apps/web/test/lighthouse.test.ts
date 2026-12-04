@@ -161,6 +161,7 @@ test('the summary lists every page with its figures and verdict, and why a page 
   assert.equal(rows.length, 5);
   for (const row of rows) assert.equal(row.split(/(?<!\\)\|/).length, 9, row);
   assert.equal(summaryMarkdown([{ ...pages[0]!, name: 'A | B' }], '13.7.0').includes('A \\| B'), true, 'a | in a name does not break the table');
+  assert.equal(summaryMarkdown([{ ...pages[0]!, name: 'A \\| B' }], '13.7.0').includes('A \\\\\\| B'), true, 'a backslash before a | is escaped too');
 });
 
 test('report file names are plain', () => {

@@ -212,7 +212,8 @@ function verdictOf(p: PageOutcome): string {
 
 /** The summary as Markdown, for the job summary in CI and summary.md beside the reports. */
 export function summaryMarkdown(pages: readonly PageOutcome[], lighthouseVersion: string, runs = LAB_RUNS): string {
-  const cell = (s: string) => s.replace(/\|/g, '\\|');
+  // A table cell: a backslash is escaped first, so an escaped bar cannot be undone by one already in the text.
+  const cell = (s: string) => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
   const lines = [
     `### Page speed, lab: Lighthouse ${lighthouseVersion} on a mid-range phone over slow 4G`,
     '',
