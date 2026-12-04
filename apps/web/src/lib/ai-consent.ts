@@ -58,10 +58,11 @@ export function consentModelsWords(tasks: AiConsentView['tasks']): string {
     .join('; ');
 }
 
-/** What an approval covers: "This source" with its title, a source no longer held, or "Whole workspace". */
+/** What an approval covers: "This source" with its title, a source no longer held, "Whole workspace" or one organising run. */
 export function consentSubjectWords(subject: AiConsentView['subject']): string {
   if (subject.kind === 'workspace') return 'Whole workspace';
   if (subject.kind === 'chat') return 'One chat';
+  if (subject.kind === 'run') return 'One organising run';
   return subject.title ? `The source “${subject.title}”` : 'A source no longer held';
 }
 

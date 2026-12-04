@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { JobView, ListJobsQuery } from '@poii/contracts';
+import { ORGANISE_RUN_JOB_KIND, type JobView, type ListJobsQuery } from '@poii/contracts';
 import { and, desc, eq, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { can, requireCapability } from '../../authorization/authorization.js';
@@ -12,6 +12,7 @@ import type { Db } from '../../db/client.js';
 import { job } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
 import type { JobRow } from '../../jobs/job-runner.js';
+import { endRunApproval } from '../ai/organise-run.service.js';
 import { RESTORE_BACKUP } from '../backup/job-kinds.js';
 
 /**
@@ -100,11 +101,15 @@ export class JobsService {
         const after = (await tx.update(job).set({ status: 'cancelled', cancelRequested: true, finishedAt: new Date(), updatedAt: new Date() })
           .where(eq(job.id, id)).returning())[0]!;
         await audit(tx, ctx, 'job.cancelled', 'job', id, { kind: row.kind });
+        // ADR-0021 §9: cancelling an organising run also ends its own approval (`withdrawn`).
+        if (row.kind === ORGANISE_RUN_JOB_KIND) await endRunApproval(tx, ctx, id, 'withdrawn');
         return toJobView(after);
       }
       if (row.status === 'running' && !row.cancelRequested) {
         const after = (await tx.update(job).set({ cancelRequested: true, updatedAt: new Date() }).where(eq(job.id, id)).returning())[0]!;
         await audit(tx, ctx, 'job.cancel_requested', 'job', id, { kind: row.kind });
+        // The run's next request then finds its approval ended and stops (organise-run.service.ts).
+        if (row.kind === ORGANISE_RUN_JOB_KIND) await endRunApproval(tx, ctx, id, 'withdrawn');
         return toJobView(after);
       }
       return toJobView(row);

@@ -487,13 +487,14 @@ API field: `consentMode` (`POST /v1/ai/execute`, `POST /v1/ai/run`, `GET /v1/ai/
 
 ### AI approvals: what they cover
 
-API field: `subject.kind` (`GET /v1/ai/consents`, `POST /v1/ai/consents`; ADR-0019)
+API field: `subject.kind` (`GET /v1/ai/consents`, `POST /v1/ai/consents`; ADR-0019; `run`: `POST /v1/ai/organise/runs`, ADR-0021)
 
 | Shown as | Code | Meaning |
 | --- | --- | --- |
-| This source | `source` | The approval covers finding decisions in one source, with context records that quote it. |
+| This source | `source` | The approval covers the tasks it names in one source: finding decisions, with context records that quote it, or organising it. |
 | This chat | `chat` | The approval covers one Ask POII chat (not built yet). |
 | Whole workspace | `workspace` | A standing approval covers every source in the workspace. Material marked never send to AI is never sent, whatever an approval says. |
+| This run | `run` | The approval covers one organising run: the requests of that run only, for the sources on its list, fixed when it was approved. It ends when the run finishes or is cancelled. |
 
 ### AI approvals: in force or not
 
@@ -515,6 +516,7 @@ API field: `endReason` (`GET /v1/ai/consents`; ADR-0019)
 | Replaced | `replaced` | A new approval for the same provider and subject took its place. |
 | Ended: never send to AI | `never_send` | Its source was marked never send to AI. Allowing the source again does not bring the approval back. |
 | Ended: deleted | `subject_deleted` | Its source was deleted. The approval stays as history. |
+| Ended: run finished | `run_finished` | Its organising run finished, or stopped. A new run asks again. |
 
 ### What was sent: why it is not shown
 
@@ -686,3 +688,32 @@ API field: `registeredBy` (`GET /v1/connector/clients`; ADR-0015 §13)
 | --- | --- | --- |
 | Registered here | `owner` | The owner registered it in POII, on the Assistants page. |
 | Registered itself | `open_registration` | It registered itself while open registration was switched on (POII_CONNECTOR_OPEN_REGISTRATION). |
+
+### Organising runs: each source
+
+API field: `sources[].outcome` (the `result` of an `ai.organise_run` job, `GET /v1/jobs/:id`; ADR-0021 §9)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Organised | `sent` | POII sent its new passages and stored what the AI suggested. Every suggestion waits for a person to confirm it. |
+| Used an earlier answer | `reused` | An earlier answer for exactly the same text was used. Nothing was sent and nothing was spent. |
+| Nothing new | `nothing_new` | Every passage of the source was organised before, so nothing was sent. |
+| Skipped: never send to AI | `never_send` | The source was marked never send to AI after the run started, so it was skipped and nothing of it was sent. |
+| Not organised | `failed` | The provider answered with an error, or its answer could not be read whole, or the source could not be read. Nothing was stored from that request, and its passages stay new. |
+| Not reached | `not_sent` | The run has not reached this source yet, or it stopped first. Nothing of it was sent. |
+
+### Organising runs: why they ended
+
+API field: `stop` (the `result` of an `ai.organise_run` job, `GET /v1/jobs/:id`; ADR-0021 §9)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Finished | `finished` | The run went through its whole list. |
+| Stopped: limit reached | `cap_reached` | The daily or monthly AI spending limit was reached. Sources not reached were not sent. |
+| Stopped: approval limit reached | `ceiling` | The run reached the spending limit of its approval. Sources not reached were not sent. |
+| Stopped: approval withdrawn | `withdrawn` | The approval the run used was withdrawn or replaced. Nothing more was sent. |
+| Stopped: approval expired | `expired` | The approval the run used reached its end. Nothing more was sent. |
+| Stopped: no credit left | `out_of_credit` | The provider account has no credit left. Nothing more was sent. |
+| Cancelled | `cancelled` | A person cancelled the run. Its approval ended with it, and nothing more was sent. |
+| Stopped: approval does not cover it | `out_of_scope` | The approval no longer covers the run, for example because the model or the prices changed. Approve again to go on. |
+| Stopped: AI not available | `unavailable` | AI, the provider or the tier could no longer be used. Nothing more was sent. |

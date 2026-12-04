@@ -9,7 +9,7 @@
 // This file makes no AI call: the organising request (ADR-0021 slice 3) calls `storeIn` with the checked answer.
 import { Inject, Injectable } from '@nestjs/common';
 import {
-  SUGGESTION_NEW_LABEL_MAX_CHARS, SUGGESTIONS_MAX_PER_ANSWER,
+  ORGANISE_RUN_JOB_KIND, SUGGESTION_NEW_LABEL_MAX_CHARS, SUGGESTIONS_MAX_PER_ANSWER,
   type AiProvider, type DecideSuggestionsResponse, type ListSuggestionsQuery, type MentionType, type SuggestionDecision,
   type SuggestionDecisionResult, type SuggestionDropReason, type SuggestionKind, type SuggestionNotPossibleReason, type SuggestionView,
   type SuggestionsResponse,
@@ -389,6 +389,15 @@ export class SuggestionsService {
     if (query.labelId) {
       labels.push(sql`la.label_id = ${query.labelId}`);
       others.push(sql`os.result_label_id = ${query.labelId}`);
+    }
+    if (query.jobId) {
+      // ADR-0021 §9: an organising run keeps each request's preview id in its job's result; what those requests stored.
+      const previews = sql`SELECT (r->>'previewId')::uuid FROM job j
+        CROSS JOIN LATERAL jsonb_array_elements(coalesce(j.result->'sources', '[]'::jsonb)) s
+        CROSS JOIN LATERAL jsonb_array_elements(coalesce(s->'requests', '[]'::jsonb)) r
+        WHERE j.id = ${query.jobId} AND j.workspace_id = ${ws} AND j.kind = ${ORGANISE_RUN_JOB_KIND}`;
+      labels.push(sql`la.ai_preview_id IN (${previews})`);
+      others.push(sql`os.ai_preview_id IN (${previews})`);
     }
     const neverSendLabel = sql`(EXISTS (SELECT 1 FROM source s WHERE s.id = la.source_id AND NOT s.ai_allowed)
       OR EXISTS (SELECT 1 FROM record r WHERE r.id = la.record_id AND NOT r.ai_allowed))`;
