@@ -45,12 +45,16 @@ Times are on the stopwatch that started when you said "Begin", read as minutes:s
 | Seen | What |
 | --- | --- |
 | [ ] | Used the built-in "Try a sample conversation" button instead of the supplied conversation |
+| [ ] | Went to "Open an export" in task 1 (and whether they followed its link to "Add a source") |
 | [ ] | Used Search instead of Files and folders in task 2 |
 | [ ] | Found the conversation in task 2 through "Continue reading" on Start instead of Files and folders |
 | [ ] | Saved a suggestion for review but did not confirm it in task 3 |
 | [ ] | Chose a kind other than "Decision" for the passage |
-| [ ] | Pressed plain "Confirm" on the second decision (both now count as decided) in task 4 |
-| [ ] | Opened "Confirm as replacing an earlier decision" |
+| [ ] | Could not find the Sunday message in task 4 because it was folded ("Show … messages without marks") |
+| [ ] | Chose the Saturday decision under "Does it replace an earlier decision?" before confirming in task 4 |
+| [ ] | Pressed plain "Confirm" on the second decision in task 4 (the notice then asks "Does this replace an earlier decision?") |
+| [ ] | After a plain "Confirm", used the notice's "Choose which" and confirmed it as replacing the Saturday decision |
+| [ ] | On a phone, the open mark card hid the tab bar until they closed it |
 | [ ] | Took the "Write a replacement" route in task 4 |
 | [ ] | Could say the new date after opening "The current picture" |
 | [ ] | Could not select text on the phone (long press or drag) |

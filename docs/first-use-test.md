@@ -2,6 +2,14 @@
 
 This is the kit for the first-use test that ADR-0015 asks for (step 9 of its order, and the last sentence of its acceptance paragraph). The owner runs it with real people. You do not need to be a developer to follow it. Where a step needs a command on the computer, the owner can hand that one step to the builder agent.
 
+**Version.** The kit describes the screens as they are once PR #215 (the first-use fixes) is merged:
+- after saving, the conversation opens to be read;
+- the question "Does it replace an earlier decision?" is in sight, with an optional reason;
+- "Open an export" says which files it takes;
+- there is a hint for marking.
+
+Run the test on a version that includes PR #215. On an older version, tasks 1 and 4 look different from what is written here.
+
 Files in this kit:
 
 - this page: purpose, setup, the script, privacy, how to read the results, clean-up;
@@ -135,12 +143,12 @@ If they ask how to do something: "What would you try if I weren't here?" Write i
 
 **Read:** "Please bring the conversation called Plant sale chat into POII."
 
-**What they should find.** Start is titled "Start" on a computer and "Where would you like to start?" on a phone. It has three cards: "Bring in a conversation or document", "What to do first" (while the workspace is empty; afterwards "Continue reading") and "What's decided now". Under "Bring in a conversation or document" are three buttons: **Paste a chat**, **Upload a file** and **Open an export**. "Upload a file" and "Paste a chat" both lead to the form "Add a source" (the field "…or upload a file"; the text box "Paste text or Markdown"). **Save source** saves it.
+**What they should find.** Start is titled "Start" on a computer and "Where would you like to start?" on a phone. It has three cards: "Bring in a conversation or document", "What to do first" (while the workspace is empty; afterwards "Continue reading") and "What's decided now". Under "Bring in a conversation or document" are three buttons: **Paste a chat**, **Upload a file** and **Open an export**. The line under the buttons reads "Paste a chat, or upload a text or Markdown file. “Open an export” takes the data export from ChatGPT or Claude: the ZIP file, or the conversations.json inside it." "Upload a file" and "Paste a chat" both lead to the form "Add a source" (the field "…or upload a file"; the text box "Paste text or Markdown"). **Save source** saves it.
 
-**Success on screen.** The source's page, headed "Plant sale chat.md", opens with the notice "Saved." and a button "Read with marks". The conversation also shows under "Continue reading" on Start and in "Sources" (under More).
+**Success on screen.** The conversation opens to be read: the reading view, headed "Plant sale chat.md", with the notice "Saved. Select a passage to mark a decision." While nothing is marked, every message is shown, and a line above the text says "To mark a decision, select its words and choose Decision." The conversation also shows under "Continue reading" on Start and in "Sources" (under More).
 
 **Notes.**
-- "Open an export" is for ChatGPT or Claude export files (`conversations.json`), which this file is not. If they go there and cannot go on, that is a stuck moment; note it and say nothing.
+- "Open an export" is for the export files from ChatGPT or Claude, which this file is not. Its page says which files it takes. If they choose `Plant sale chat.md` there anyway, it says the file is not a ChatGPT or Claude export, with the link "Bring in a conversation or document" to "Add a source". If they follow the link and save the file there, the task is a Pass; count the visit as a dead end. If they cannot go on, that is a stuck moment; note it and say nothing.
 - If they press **Try a sample conversation**, that brings in the built-in backup-time sample, titled "Sample: choosing a backup time". That is not the task. When they say they are done, say once: "That is a sample the program makes. The one I meant is the file called Plant sale chat." Write it down as a help moment and let the clock run. Task 1 is then **Help**, not Pass.
 - If they type their own title, that is fine; use theirs in the later tasks.
 - If they choose the file but never press "Save source", nothing is saved. Note it.
@@ -161,10 +169,10 @@ If they ask how to do something: "What would you try if I weren't here?" Write i
 **Read:** "In this conversation, the club agreed on a day for their plant sale. Please find the place where they agreed on it, and make sure POII counts it as decided."
 
 **What they should find.**
-1. The conversation opens as a chat (heading: "Plant sale chat.md"). Message 3 from "Mira" holds: "Agreed: the plant sale will be on Saturday 14 June, from 10:00 to 14:00, in the village hall."
+1. The conversation opens as a chat (heading: "Plant sale chat.md"), every message shown, with the line "To mark a decision, select its words and choose Decision." above the text. Message 3 from "Mira" holds: "Agreed: the plant sale will be on Saturday 14 June, from 10:00 to 14:00, in the village hall."
 2. They **select** those words (on a computer, drag with the mouse; on a phone, press and hold a word, then drag the handles). A bar appears at the bottom of the screen: "Mark the selected words as", with **Fact**, **Requirement**, **Decision**, **Open question**, **Label**, and a link "Add as evidence to an existing record…". On a computer a box "How marking works" is beside the text.
 3. They choose **Decision**. The card "Mark this passage" opens: "It is a: Decision", "Short title" (already filled in from the passage), "Who said it", and the button **Save for review**.
-4. They press **Save for review**. The notice says "Saved for review and marked in the text. Nobody has confirmed it yet." The mark's card now offers **Confirm** (with "Note (optional)").
+4. They press **Save for review**. The notice says "Saved for review and marked in the text. Nobody has confirmed it yet." The mark's card now offers **Confirm** (with "Note (optional)"). Nothing else is decided yet, so the card asks nothing about replacing. From now on the hint line is gone, and the messages without marks fold away (see task 4).
 5. They press **Confirm**.
 
 **Success on screen.** The notice "Confirmed. Your name and the time were recorded with it." and the passage in message 3 marked as a confirmed decision. Start's card "What's decided now" also lists it.
@@ -180,13 +188,26 @@ If they ask how to do something: "What would you try if I weren't here?" Write i
 
 **What they should find.**
 1. Message 7 from "Mira" holds: "Change of plan: the plant sale moves to Sunday 15 June, from 10:00 to 14:00, in the village hall. This replaces the Saturday date."
-2. They select it, choose **Decision**, and press **Save for review**, as in task 3.
-3. In the card for the new mark, under the **Confirm** button, is a closed fold **Confirm as replacing an earlier decision**. They open it, press **Find** (the box "Find the earlier decision" may stay empty to list every current decision), choose the Saturday decision under "It replaces", write a reason in "Why it replaces it" (required), and press **Confirm and replace**.
+2. Message 7 is folded away. Since the first mark in task 3, the messages without marks are folded, and a line such as **Show 5 messages without marks** stands where they were. Message 7 is in the fold below message 3. They open that line (it then reads "Hide …") to see the messages.
+3. They select it, choose **Decision**, and press **Save for review**, as in task 3.
+4. The card for the new mark now has a section **Does it replace an earlier decision?**, in sight, above the Confirm button. It reads:
+   - the line "Choose it, then confirm. The earlier decision stops counting as decided; it is kept, with its history.";
+   - under **It replaces**, the Saturday decision as a choice (its short title and "Decided" with the day);
+   - the box "Why it replaces it (optional)";
+   - the button **Confirm, and it replaces an earlier decision**.
 
-**Success on screen.** The notice "Confirmed, replacing the earlier decision you chose. Your name, the time and your reason were recorded; the earlier decision is kept for history and no longer counts as current." The Saturday mark in message 3 now reads **Replaced**, and the card of the Sunday decision has a line "Replaces" naming the Saturday decision.
+   Below the section is the line "If it replaces nothing:" and the plain **Confirm**. With more than five decisions in force, a box "Find the earlier decision" with **Find** is added; in a clean workspace there is only the one. They choose the Saturday decision and press **Confirm, and it replaces an earlier decision**. The reason may stay empty.
+
+**Success on screen.**
+- The notice "Confirmed, replacing the earlier decision you chose. Your name, the time and any reason you gave were recorded; the earlier decision is kept for history and no longer counts as current."
+- The Saturday mark in message 3 now reads **Replaced**.
+- The card of the Sunday decision has a line "Replaces" naming the Saturday decision.
 
 **Notes.**
-- Pressing plain **Confirm** on the Sunday decision confirms it but does **not** replace the Saturday one: both then count as decided, and task 5 will show two dates. Mark **Fail** and tick the box.
+- **On a phone**, the mark's card is a sheet over the bottom of the screen, covering the tab bar. After task 3 it is still open. They may need to close it to see the text and folds, using **Close** (between "Previous mark" and "Next mark") at the foot of the card. Note it if they are stuck behind it; do not tell them.
+- **A plain Confirm on the Sunday decision** confirms it but does not by itself replace the Saturday one. The notice then reads "Confirmed. Your name and the time were recorded with it. Does this replace an earlier decision?", with the link **Choose which**.
+  - **Pass**, with a note that it was the long way round, if they follow that link, choose the Saturday decision under "Does it replace an earlier decision?" and press **Confirm as replacing it**. The success screen is then the same as above. POII keeps the plain confirmation in the history, shown as replaced, and confirms the Sunday words again as the replacement.
+  - **Fail** if they stop after the plain Confirm. Both then count as decided, and task 5 will show two dates. Tick the box either way.
 - The other route is the link "Write a replacement" in the Saturday decision's card (page "Replace: …"). It saves a replacement for review (notice "Replacement saved for review. The record it replaces stays current until someone with authority confirms the replacement."). If they stop there, mark **Fail**; if they go on and confirm it, **Pass**, with a note that it was the long way round.
 - Do not tell them an earlier decision has to be confirmed first. They did that in task 3.
 
@@ -199,6 +220,7 @@ If they ask how to do something: "What would you try if I weren't here?" Write i
 **Success on screen.** They are on "The current picture" and say "Sunday 15 June" (or "the Sunday") as the answer, read from the page.
 
 **Notes.**
+- **On a phone**, the Sunday decision's card is still open after task 4. It covers the tab bar, "Picture" included, so they must close it first (**Close**, at the foot of the card). If they look for the tabs and cannot see them, write down how long it took them to find the way.
 - If they open **Current decisions** (under More) or the "What's decided now" card on Start, they have the same answer in another place. The ADR names the current picture, so mark **Pass** only if they reach a page that shows what is decided now and say the right day, and write down the route.
 - If they say "Saturday", mark **Fail**: the two decisions were not linked in task 4, or they misread the page.
 
@@ -223,7 +245,7 @@ Fill in one [record sheet](first-use-test/record-sheet.md) per participant. For 
 - **The moment they got stuck:** which screen, and what they were reaching for.
 - **Their words:** what they said, as close as you can get, with no name in it.
 
-Tick the "checks" list on the sheet as well; it is built from the places where a step can go another way. Also write down: where they look first on Start (the three cards, the menu, or the sample button); whether they read the lines under the buttons; whether a word means nothing to them (for example "Never sent to AI", "Saved views", "Open question"); whether they ask "Did it save?"; and, on a phone, whether the phone's own copy menu covers POII's bar at the bottom.
+Tick the "checks" list on the sheet as well; it is built from the places where a step can go another way. Also write down: where they look first on Start (the three cards, the menu, or the sample button); whether they read the lines under the buttons; whether a word means nothing to them (for example "Never sent to AI", "Saved views", "Open question"); whether they ask "Did it save?"; and, on a phone, whether the phone's own copy menu covers POII's bar at the bottom, and whether an open mark card hides the tab bar from them.
 
 ## 6. Privacy and consent
 
