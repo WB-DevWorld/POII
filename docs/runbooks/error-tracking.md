@@ -170,6 +170,6 @@ ADR-0015 §8 asks that the memory each tool uses is reported before it is added.
 
 ## Not covered here
 
-- **Browser-side errors** are not reported. Reporting them would put a DSN in the page and need the GlitchTip host in the page policy's `connect-src`; that is a separate decision and change (follow-up).
+- **Browser-side errors** are not reported. Reporting them would put a DSN in the page and need the GlitchTip host in the page policy's `connect-src`; that is a separate decision and change (follow-up). They are counted, by page route template and a coarse kind only, in the API's metrics ([`monitoring.md`](monitoring.md) §5), as are the web app's own server errors.
 - The GlitchTip server, its projects, users, retention and alerts: the monitoring server's own setup.
 - Metrics and alerts: [`monitoring.md`](monitoring.md).
