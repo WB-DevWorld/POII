@@ -1,12 +1,13 @@
 // ADR-0020 §10, Ask POII's chat API (build step 3: chats without AI). The replies of starting a chat, saving a message,
 // sending and changing a chat carry ids and states, never text: they are stored for Idempotency-Key replay. Reads carry
-// the text, for people: in AI context (X-POII-AI-Context: 1) they answer 409 ai_not_allowed until never-send reaches
-// chats (ADR-0020 §12 step 4). The routes of AI answers (preview, send under a preview or a consent) answer 503
+// the text. In AI context (X-POII-AI-Context: 1, #18) a chat whose kept flag is never send to AI (the person marked it so,
+// or it holds an answer withheld from AI; ADR-0020 §8) is left out of the list and counted in X-POII-Withheld, and its
+// own reads answer 409 ai_not_allowed. The routes of AI answers (preview, send under a preview or a consent) answer 503
 // ai_disabled until the answer path is built (step 5); proposals come with step 6.
 import { Body, Controller, Get, Headers, Inject, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import {
   AddChatTurnRequest, AI_CONTEXT_HEADER, CHAT_MAX_TURNS, ChatDetailQuery, CreateChatRequest, ListChatsQuery, SendChatTurnRequest,
-  UpdateChatRequest,
+  UpdateChatRequest, WITHHELD_HEADER,
   type ChatCreatedResponse, type ChatDetail, type ChatTurnSavedResponse, type ChatTurnSentResponse, type ChatTurnView, type ChatUpdatedResponse,
   type ChatView,
 } from '@poii/contracts';
@@ -25,9 +26,14 @@ export class ChatsController {
   constructor(@Inject(ChatsService) private readonly chats: ChatsService) {}
 
   @Get()
-  list(@Ctx() ctx: RequestContext, @Query() query: unknown, @Headers(AI_CONTEXT_HEADER) aiContext?: string): Promise<ChatView[]> {
+  async list(
+    @Ctx() ctx: RequestContext, @Query() query: unknown, @Res({ passthrough: true }) res: PoiiResponse, @Headers(AI_CONTEXT_HEADER) aiContext?: string,
+  ): Promise<ChatView[]> {
     requireCapability(ctx.actor, 'read');
-    return this.chats.list(ctx, parse(ListChatsQuery, query), aiContextRequested(aiContext));
+    const ai = aiContextRequested(aiContext);
+    const parsed = parse(ListChatsQuery, query);
+    if (ai) res.setHeader(WITHHELD_HEADER, String(await this.chats.countNeverSend(ctx, parsed)));
+    return this.chats.list(ctx, parsed, ai);
   }
 
   /** 201: the chat's source with the first message, and turn 1 (`unsent`). Sends nothing. */

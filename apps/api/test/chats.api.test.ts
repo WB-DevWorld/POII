@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import {
   AI_CONTEXT_HEADER, ChatCreatedResponse, ChatDetail, ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnView, ChatUpdatedResponse,
-  ChatView, CreatedTokenResponse, ReadingView, SourceDetail,
+  ChatView, CreatedTokenResponse, ReadingView, SourceDetail, WITHHELD_HEADER,
 } from '@poii/contracts';
 import { and, asc, count, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { newId } from '../src/common/util.js';
@@ -454,11 +454,24 @@ describe('Ask POII chats without AI (integration, fresh database)', { skip: skip
     assert.equal((await revisionsOf(created.chatId)).length, 1);
   });
 
-  test('chats are not read in AI context until never-send reaches them', async () => {
-    for (const path of ['/v1/chats', `/v1/chats/${fx.chatA}`, `/v1/chats/${fx.chatA}/turns/1`]) {
+  test('in AI context a chat is read only while it may go to AI: a chat marked never send to AI is left out, counted and refused', async () => {
+    // Step 3 refused every read of a chat in AI context until never-send reached chats; step 4 brings it
+    // (chats-never-send.api.test.ts: the person's flag, withheld answers and the kept flag).
+    const closed = await start('Keep this chat away from AI?');
+    assert.equal((await c.patch(`/v1/sources/${closed.chatId}`, { aiAllowed: false })).status, 200);
+    for (const path of [`/v1/chats/${closed.chatId}`, `/v1/chats/${closed.chatId}/turns/1`, `/v1/sources/${closed.chatId}`]) {
       const reply = await call('get', path, undefined, AI);
       assert.equal(reply.status, 409, path);
       assert.equal(reply.body.error, 'ai_not_allowed');
+    }
+    const list = await call('get', '/v1/chats?limit=200', undefined, AI);
+    assert.equal(list.status, 200);
+    const ids = ChatView.array().parse(list.body).map(v => v.id);
+    assert.ok(!ids.includes(closed.chatId), 'left out');
+    assert.ok(ids.includes(fx.chatA!));
+    assert.equal(list.headers.get(WITHHELD_HEADER), '1', 'and counted, never named');
+    for (const path of [`/v1/chats/${fx.chatA}`, `/v1/chats/${fx.chatA}/turns/1`]) {
+      assert.equal((await call('get', path, undefined, AI)).status, 200, path);
     }
   });
 

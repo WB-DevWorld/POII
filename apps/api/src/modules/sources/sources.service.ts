@@ -16,7 +16,7 @@ import { DB, STORAGE_PORT } from '../../common/tokens.js';
 import { newId, sha256Hex } from '../../common/util.js';
 import { requireCapability } from '../../authorization/authorization.js';
 import type { Db } from '../../db/client.js';
-import { record, recordEvidence, source, sourceArrival, sourceRevision, sourceTombstone } from '../../db/schema/index.js';
+import { chat, record, recordEvidence, source, sourceArrival, sourceRevision, sourceTombstone } from '../../db/schema/index.js';
 import type { Exec, SourceRow } from '../../db/types.js';
 import { computeLocator, DELETED_EXCERPT, reanchor } from '../../domain/locator.js';
 import { normalisedSha256 } from '../../domain/normalise.js';
@@ -24,7 +24,7 @@ import { readingLayout } from '../../domain/reading-layout.js';
 import { countLines } from '../../domain/text.js';
 import type { StoragePort } from '../../ports/storage.js';
 import { CHAT_ORIGIN_KEY_PREFIX } from '../chats/chat-text.js'; // ADR-0020 Ask POII
-import { changeRecord, recomputeRecordAiAllowed, toSummaries } from '../records/records.repository.js';
+import { changeRecord, keepNeverSendFlags, toSummaries } from '../records/records.repository.js';
 import { writePassages } from './passages.js';
 import { findSource, revisionMetaColumns, revisionsOf, toRevisionMeta, toSourceViews } from './sources.repository.js';
 
@@ -39,6 +39,15 @@ export const revisionStorageKey = (sourceId: string, revisionId: string) => `sou
 
 /** ADR-0020 §1: a chat's text is added only by Ask POII. */
 const sourceIsChat = () => conflict('source_is_chat', 'This source is an Ask POII chat; only Ask POII adds text to it');
+
+/**
+ * ADR-0020 §8: the chat whose source this is, locked, or null for any other source. Every write to a chat locks its chat
+ * row before its source, as Ask POII does when it answers a turn, so the two never wait on each other in turn.
+ */
+async function lockChat(tx: Exec, workspaceId: string, sourceId: string) {
+  return (await tx.select({ sourceId: chat.sourceId, aiAllowedRequested: chat.aiAllowedRequested }).from(chat)
+    .where(and(eq(chat.sourceId, sourceId), eq(chat.workspaceId, workspaceId))).for('update'))[0] ?? null;
+}
 
 function assertStorableText(content: string) {
   if (content.includes('\u0000')) throw badRequest('invalid_content', 'Content may not contain NUL characters');
@@ -105,6 +114,9 @@ export class SourcesService {
         await writePassages(tx, {
           id: revisionId, sourceId, workspaceId: ctx.workspace.id, contentText: input.content, origin, title: input.title, createdByActorId: ctx.actor.id,
         });
+        // ADR-0020 §8: the passages of a never-send source are never-send passages from now on; a chat answer whose
+        // request held a message pasting one of them is withheld.
+        if (!input.aiAllowed) await keepNeverSendFlags(tx, { sourceIds: [sourceId] });
         const arrivalId = (await tx.insert(sourceArrival).values(arrival(sourceId, revisionId, 'created', false))
           .returning({ id: sourceArrival.id }))[0]!.id;
         await this.storage.put(key, bytes);
@@ -162,8 +174,10 @@ export class SourcesService {
    */
   async tightenForPolicy(tx: Exec, ctx: RequestContext, sourceIds: string[], cause: Record<string, unknown>): Promise<number> {
     if (!sourceIds.length) return 0;
-    const allowed = await tx.select({ id: source.id }).from(source)
-      .where(and(eq(source.workspaceId, ctx.workspace.id), inArray(source.id, sourceIds), eq(source.aiAllowed, true)));
+    // ADR-0020 §8: a chat is allowed by its person's own flag; its kept flag can be false for a withheld answer alone.
+    const allowed = await tx.select({ id: source.id }).from(source).leftJoin(chat, eq(chat.sourceId, source.id))
+      .where(and(eq(source.workspaceId, ctx.workspace.id), inArray(source.id, sourceIds),
+        sql`CASE WHEN ${source.kind} = 'chat' AND ${chat.sourceId} IS NOT NULL THEN ${chat.aiAllowedRequested} ELSE ${source.aiAllowed} END`));
     for (const { id } of allowed) {
       await this.tightenNeverSend(tx, ctx, id);
       await audit(tx, ctx, 'source.updated', 'source', id, { changes: { aiAllowed: false }, ...cause });
@@ -175,15 +189,21 @@ export class SourcesService {
    * Makes a source never-send and recomputes every record that quotes it (records keep their own copy of the flag).
    * ADR-0019 §8: every AI consent on the source ends in the same transaction (`never_send`); a never-send arrival and
    * tightenForPolicy (a never-send project, filing into one) both come through here. ADR-0018 §6: so does every stored
-   * AI result made from or used for its text, and (through recomputeRecordAiAllowed) every one that used a record quoting it.
+   * AI result made from or used for its text, and (through keepNeverSendFlags) every one that used a record quoting it.
+   * ADR-0020 §8: for an Ask POII chat the policy writes the person's own flag (`chat.ai_allowed_requested`), its kept
+   * flag follows, and its consents (subject `source` or `chat`) end; so do the answers of chats that used it.
    */
   private async tightenNeverSend(tx: Exec, ctx: RequestContext, sourceId: string): Promise<SourceRow> {
-    const row = (await tx.update(source).set({ aiAllowed: false })
-      .where(and(eq(source.id, sourceId), eq(source.workspaceId, ctx.workspace.id))).returning())[0]!;
-    await recomputeRecordAiAllowed(tx, await this.recordIdsCiting(tx, sourceId));
+    if (await lockChat(tx, ctx.workspace.id, sourceId)) {
+      await tx.update(chat).set({ aiAllowedRequested: false, updatedAt: new Date() }).where(eq(chat.sourceId, sourceId));
+      await keepNeverSendFlags(tx, { chatIds: [sourceId], sourceIds: [sourceId] });
+    } else {
+      await tx.update(source).set({ aiAllowed: false }).where(and(eq(source.id, sourceId), eq(source.workspaceId, ctx.workspace.id)));
+      await keepNeverSendFlags(tx, { recordIds: await this.recordIdsCiting(tx, sourceId), sourceIds: [sourceId] });
+    }
     await endSourceConsents(tx, ctx, sourceId, 'never_send');
     await forgetResultsOfSource(tx, ctx.workspace.id, sourceId);
-    return row;
+    return (await tx.select().from(source).where(eq(source.id, sourceId)))[0]!;
   }
 
   /** ADR-0015 §6: every arrival of content for one source, oldest first. */
@@ -410,6 +430,8 @@ export class SourcesService {
           id: revisionId, sourceId: id, workspaceId: ctx.workspace.id, contentText: input.content, origin: src.origin, title: src.title,
           createdByActorId: ctx.actor.id,
         });
+        // ADR-0020 §8: new passages of a never-send source are never-send passages (the message check of chats).
+        if (!src.aiAllowed) await keepNeverSendFlags(tx, { sourceIds: [id] });
         await recordArrival(inserted.id, 'revision_added');
         await this.storage.put(key, bytes);
         storedKey = key;
@@ -463,27 +485,39 @@ export class SourcesService {
     // Changing what may reach AI, or archiving (which removes a source from exports), is a policy change.
     if (input.aiAllowed !== undefined || input.archived !== undefined) requireCapability(ctx.actor, 'delete');
     const row = await this.db.orm.transaction(async tx => {
+      const chatRow = await lockChat(tx, ctx.workspace.id, id);
       const before = await findSource(tx, ctx.workspace.id, id, true);
       const patch: Partial<typeof source.$inferInsert> = {};
       if (input.title !== undefined && input.title !== before.title) patch.title = input.title;
-      if (input.aiAllowed !== undefined && input.aiAllowed !== before.aiAllowed) patch.aiAllowed = input.aiAllowed;
-      if (input.archived !== undefined && input.archived !== (before.archivedAt !== null)) patch.archivedAt = input.archived ? new Date() : null;
-      if (!Object.keys(patch).length) return before;
-      const after = (await tx.update(source).set(patch).where(eq(source.id, id)).returning())[0]!;
-      if (patch.aiAllowed !== undefined) {
-        const recordIds = await this.recordIdsCiting(tx, id);
-        await recomputeRecordAiAllowed(tx, recordIds);
-        // ADR-0019 §8: marked never send to AI on the source page ends its AI consents; allowing it again brings none back.
-        // ADR-0018 §6: its stored AI results go too, in this transaction; allowing it again brings none back either.
-        if (patch.aiAllowed === false) {
-          await endSourceConsents(tx, ctx, id, 'never_send');
-          await forgetResultsOfSource(tx, ctx.workspace.id, id);
-        }
+      // ADR-0020 §8: for an Ask POII chat the source page writes the person's own flag; `source.ai_allowed` is kept from it
+      // and from every answer's flag, so it is never written here.
+      let requested: boolean | undefined;
+      if (input.aiAllowed !== undefined && chatRow) {
+        if (input.aiAllowed !== chatRow.aiAllowedRequested) requested = input.aiAllowed;
+      } else if (input.aiAllowed !== undefined && input.aiAllowed !== before.aiAllowed) {
+        patch.aiAllowed = input.aiAllowed;
       }
+      if (input.archived !== undefined && input.archived !== (before.archivedAt !== null)) patch.archivedAt = input.archived ? new Date() : null;
+      if (!Object.keys(patch).length && requested === undefined) return before;
+      if (Object.keys(patch).length) await tx.update(source).set(patch).where(eq(source.id, id));
+      if (requested !== undefined) {
+        await tx.update(chat).set({ aiAllowedRequested: requested, updatedAt: new Date() }).where(eq(chat.sourceId, id));
+        await keepNeverSendFlags(tx, { chatIds: [id], sourceIds: [id] });
+      } else if (patch.aiAllowed !== undefined) {
+        await keepNeverSendFlags(tx, { recordIds: await this.recordIdsCiting(tx, id), sourceIds: [id] });
+      }
+      // ADR-0019 §8: marked never send to AI on the source page ends its AI consents; allowing it again brings none back.
+      // ADR-0018 §6: its stored AI results go too, in this transaction; allowing it again brings none back either.
+      // ADR-0020 §8: for a chat, the person's flag ends them (subject `source` or `chat`); a withheld answer alone does not.
+      if ((patch.aiAllowed ?? requested) === false) {
+        await endSourceConsents(tx, ctx, id, 'never_send');
+        await forgetResultsOfSource(tx, ctx.workspace.id, id);
+      }
+      const changes = { ...patch, ...(requested !== undefined ? { aiAllowed: requested } : {}) };
       await audit(tx, ctx, 'source.updated', 'source', id, {
-        changes: Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v])),
+        changes: Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v])),
       });
-      return after;
+      return (await tx.select().from(source).where(eq(source.id, id)))[0]!;
     });
     return (await toSourceViews(this.db.orm, [row]))[0]!;
   }
@@ -497,6 +531,7 @@ export class SourcesService {
   async remove(ctx: RequestContext, id: string, input: DeleteSource): Promise<void> {
     requireCapability(ctx.actor, 'delete');
     const keys = await this.db.orm.transaction(async tx => {
+      await lockChat(tx, ctx.workspace.id, id);
       const row = await findSource(tx, ctx.workspace.id, id, true);
       const revisions = await revisionsOf(tx, id);
       const recordIds = await this.recordIdsCiting(tx, id);
@@ -516,7 +551,8 @@ export class SourcesService {
       await tx.delete(source).where(eq(source.id, id));
       // ADR-0019 §8: its AI consents end (`subject_deleted`); the rows stay as history and hold no text.
       await endSourceConsents(tx, ctx, id, 'subject_deleted');
-      await recomputeRecordAiAllowed(tx, recordIds);
+      // ADR-0020 §8: chat answers that used it keep their flags (never brought back by what is gone).
+      await keepNeverSendFlags(tx, { recordIds, sourceIds: [id] });
       for (const recordId of recordIds) {
         await changeRecord(tx, recordId, {}, 'evidence', ctx.actor.id, `Source ${id} was deleted; its evidence is unavailable`);
       }

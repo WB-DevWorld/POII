@@ -34,6 +34,7 @@ import {
 import { connectorReads } from '../src/modules/connector/connector-reads.js';
 import { ConnectorService } from '../src/modules/connector/connector.service.js';
 import { OWNER_PASSWORD, TEST_SESSION_SECRET, WEB_ORIGIN, session, startSigninApi, testAddress, type Browserish } from './auth-helpers.js';
+import { allowAnswer, answeredChat, recordQuotingChat, withholdAnswer } from './chat-fixtures.js';
 import { createFreshDatabase, skipIntegration, type TestApi } from './helpers.js';
 
 /** Appears only in the never-send source. */
@@ -505,6 +506,34 @@ describe('connector, switched on (integration)', { skip: skipIntegration }, () =
     const replay = await raw(`${issuer}/oauth2/token`, form({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token!, client_id: clientId, resource }));
     assert.equal(replay.status, 400);
     assert.equal(replay.body.error, 'invalid_grant');
+  });
+
+  test('an Ask POII chat holding a withheld answer is left out: its span is refused, search misses it, a record quoting it is withheld', async () => {
+    // ADR-0020 §8: the connector reads source.ai_allowed, and a chat's is its kept flag; no change of its own.
+    const f = await answeredChat(owner, randomUUID().slice(0, 8));
+    const quoting = await recordQuotingChat(owner, f, `Ferry question ${f.chatWord}`);
+    const chatRev = (await owner.get(`/v1/sources/${f.chatId}`)).body.currentRevision.id as string;
+    const tokens = await connect();
+    const client = await mcpClient(tokens.access_token);
+    try {
+      const before = await call(client, 'poii_search', { query: f.chatWord });
+      assert.ok(before.text.includes(f.chatId), 'while it may go to AI, the chat is found like any source');
+
+      await withholdAnswer(owner, f);
+      const span = await call(client, 'poii_source_span', { sourceId: f.chatId, revisionId: chatRev, startChar: 0, endChar: 10 });
+      assert.deepEqual([span.isError, span.json.error], [true, 'ai_not_allowed']);
+      const record = await call(client, 'poii_record', { id: quoting });
+      assert.equal(record.json.contentWithheld, true);
+      const search = await call(client, 'poii_search', { query: f.chatWord });
+      assert.equal(search.isError, false);
+      assert.ok(!search.text.includes(f.chatId) && !search.text.includes(quoting) && !search.text.includes(f.message), 'not searched');
+
+      await allowAnswer(owner, f);
+      const again = await call(client, 'poii_source_span', { sourceId: f.chatId, revisionId: chatRev, startChar: 0, endChar: 1 });
+      assert.equal(again.isError, false, 'allowed again: served');
+    } finally {
+      await client.close();
+    }
   });
 
   test('a connector token never confirms or deletes: the REST API refuses it, and authorization.ts refuses its actor', async () => {

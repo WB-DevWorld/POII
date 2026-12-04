@@ -1,7 +1,12 @@
 // ADR-0020 Ask POII, build step 3: chats without AI. Starting a chat and saving messages, the append-only rules of a
 // chat's source, retrieval (§2), POII's own answers ("Find without AI", "Nothing POII found covers this"), and the chat
 // API. Nothing here calls a provider or sends anything out of POII: the answer path is step 5, and until it exists a turn
-// sent with AI answers 503 ai_disabled. Never-send for chats (the person's flag, the kept flag, answer flags) is step 4.
+// sent with AI answers 503 ai_disabled.
+//
+// Never-send for chats (step 4, ai/disclosure-chat.ts): a new message that pastes never-send material is refused before
+// anything is saved; the person's own flag (`chat.ai_allowed_requested`) decides whether a chat may send with AI; every
+// answer keeps its flag and the chat's source its kept flag (records.repository.ts keepNeverSendFlags); reads in AI
+// context leave a chat out while its kept flag is never send to AI.
 //
 // - A chat is a source of kind `chat` whose id is the chat's id (§1). Only this service creates one or adds text to it:
 //   POST /v1/sources/:id/revisions answers 409 source_is_chat, and the duplicate check of new sources skips chats.
@@ -17,9 +22,12 @@ import type {
   ChatView, CreateChatRequest, ListChatsQuery, SendChatTurnRequest, UpdateChatRequest,
 } from '@poii/contracts';
 import { CHAT_MAX_TURNS } from '@poii/contracts';
-import { and, asc, desc, eq, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
-import { aiNotAllowed } from '../../ai/disclosure.js';
+import {
+  assertChatMaySend, assertMessageMaySend, CHAT_NEVER_SEND_NOTE, chatState, LEFT_OUT_NOTE, leftOutNow, MESSAGE_NEVER_SEND, messageNeverSend,
+} from '../../ai/disclosure-chat.js';
+import { aiNotAllowed, assertSourceReadableByAi } from '../../ai/disclosure.js';
 import { audit } from '../../common/audit.js';
 import { AppError, badRequest, conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
@@ -33,6 +41,7 @@ import {
 } from '../../db/schema/index.js';
 import type { Exec, SourceRow } from '../../db/types.js';
 import { normalisedSha256 } from '../../domain/normalise.js';
+import { keepNeverSendFlags } from '../records/records.repository.js';
 import { countLines } from '../../domain/text.js';
 import type { AiExecutionPort, AiProviderName } from '../../ports/ai-execution.js';
 import { writePassages } from '../sources/passages.js';
@@ -64,8 +73,6 @@ const personOnly = () => new AppError(403, 'forbidden', 'Ask POII chats are star
 const answerPathNotBuilt = () => new AppError(503, 'ai_disabled', 'Ask POII answers with AI are not available yet; send with withoutAi to let POII answer with what it finds', {
   withoutAi: true,
 });
-/** Reads of chats in AI context wait for never-send to reach chats (ADR-0020 §12 step 4). */
-const notInAiContext = () => aiNotAllowed('Ask POII chats are not read in AI context yet; read the chat\'s source instead', {});
 
 function assertStorable(text: string) {
   if (text.includes('\u0000')) throw badRequest('invalid_content', 'A message may not contain NUL characters');
@@ -80,36 +87,58 @@ export class ChatsService {
 
   // ----- reads ----------------------------------------------------------------------------------------
 
-  /** `GET /v1/chats`: newest first; `mine=1` for the caller's own. */
+  /**
+   * `GET /v1/chats`: newest first; `mine=1` for the caller's own. In AI context (#18) a chat whose kept flag is never send
+   * to AI (the person's flag, or an answer withheld) is left out; countNeverSend gives how many.
+   */
   async list(ctx: RequestContext, query: ListChats, aiContext = false): Promise<ChatView[]> {
     requireCapability(ctx.actor, 'read');
-    if (aiContext) throw notInAiContext();
-    const archived = query.archived === 'true' ? isNotNull(source.archivedAt) : query.archived === 'false' ? isNull(source.archivedAt) : undefined;
     const rows = await chatWithSource(this.db.orm)
-      .where(and(eq(chat.workspaceId, ctx.workspace.id), archived, query.mine === '1' ? eq(chat.createdByActorId, ctx.actor.id) : undefined))
+      .where(and(this.listFilter(ctx, query), aiContext ? eq(source.aiAllowed, true) : undefined))
       .orderBy(desc(chat.createdAt), desc(chat.sourceId)).limit(query.limit).offset(query.offset);
     return toChatViews(this.db.orm, rows);
   }
 
-  /** `GET /v1/chats/:id`: the chat and its turns, newest first, in pages. */
+  /** #18: chats matching the list filter (ignoring paging) that are never send to AI; the X-POII-Withheld count. */
+  async countNeverSend(ctx: RequestContext, query: ListChats): Promise<number> {
+    requireCapability(ctx.actor, 'read');
+    const row = (await this.db.orm.select({ n: count() }).from(chat)
+      .innerJoin(source, and(eq(source.id, chat.sourceId), eq(source.kind, 'chat'), eq(source.workspaceId, chat.workspaceId)))
+      .where(and(this.listFilter(ctx, query), eq(source.aiAllowed, false))))[0];
+    return Number(row?.n ?? 0);
+  }
+
+  private listFilter(ctx: RequestContext, query: ListChats) {
+    const archived = query.archived === 'true' ? isNotNull(source.archivedAt) : query.archived === 'false' ? isNull(source.archivedAt) : undefined;
+    return and(eq(chat.workspaceId, ctx.workspace.id), archived, query.mine === '1' ? eq(chat.createdByActorId, ctx.actor.id) : undefined);
+  }
+
+  /**
+   * `GET /v1/chats/:id`: the chat and its turns, newest first, in pages, with what the next turn no longer sends and the
+   * chat's never-send note (ADR-0020 §8). In AI context (#18) a chat that is never send to AI is 409 ai_not_allowed.
+   */
   async detail(ctx: RequestContext, id: string, query: DetailQuery, aiContext = false): Promise<ChatDetail> {
     requireCapability(ctx.actor, 'read');
-    if (aiContext) throw notInAiContext();
     const found = await this.findChat(this.db.orm, ctx, id);
+    if (aiContext) assertSourceReadableByAi(found.source);
     const [view] = await toChatViews(this.db.orm, [found]);
     const page = await this.db.orm.select().from(chatTurn)
       .where(and(eq(chatTurn.chatId, id), query.before !== undefined ? lt(chatTurn.turnNo, query.before) : undefined))
       .orderBy(desc(chatTurn.turnNo)).limit(query.limit + 1);
     const turns = page.slice(0, query.limit);
     const nextBefore = page.length > query.limit ? turns[turns.length - 1]!.turnNo : null;
-    return { ...view!, turns: await toTurnViews(this.db.orm, id, turns), nextBefore };
+    const state = await chatState(this.db.orm, id, ctx.workspace.id);
+    const leftOut = leftOutNow(state);
+    const withheld = state.turns.some(t => (t.state === 'answered' || t.state === 'answered_without_ai') && !t.answerAiAllowed);
+    const neverSendNote = !found.chat.aiAllowedRequested ? CHAT_NEVER_SEND_NOTE : leftOut.length || withheld ? LEFT_OUT_NOTE : null;
+    return { ...view!, turns: await toTurnViews(this.db.orm, id, turns), nextBefore, leftOut, neverSendNote };
   }
 
   /** `GET /v1/chats/:id/turns/:n`: one turn and its state, for JobWatcher. */
   async turn(ctx: RequestContext, id: string, turnNo: number, aiContext = false): Promise<ChatTurnView> {
     requireCapability(ctx.actor, 'read');
-    if (aiContext) throw notInAiContext();
-    await this.findChat(this.db.orm, ctx, id);
+    const found = await this.findChat(this.db.orm, ctx, id);
+    if (aiContext) assertSourceReadableByAi(found.source);
     const row = (await this.db.orm.select().from(chatTurn).where(and(eq(chatTurn.chatId, id), eq(chatTurn.turnNo, turnNo))))[0];
     if (!row) throw notFound('Turn');
     return (await toTurnViews(this.db.orm, id, [row]))[0]!;
@@ -131,6 +160,8 @@ export class ChatsService {
     assertStorable(message);
     const scope: RetrievalScope = input.scope.kind === 'source' ? { kind: 'source', sourceId: input.scope.sourceId } : { kind: 'workspace' };
     return this.db.orm.transaction(async tx => {
+      // ADR-0020 §8: a message that pastes never-send material is refused before anything is saved.
+      await assertMessageMaySend(tx, ctx.workspace.id, message, null);
       if (scope.kind === 'source') await this.assertScopeSource(tx, ctx, scope.sourceId);
       // "Ask about this passage": checked now, kept in the origin (ids only) and read again when the first turn is answered.
       if (input.pinned) await pinnedPassage(tx, ctx.workspace.id, input.pinned, scope);
@@ -175,6 +206,7 @@ export class ChatsService {
     return this.db.orm.transaction(async tx => {
       const found = await this.findChat(tx, ctx, id, true);
       this.assertCanSend(ctx, found);
+      await assertMessageMaySend(tx, ctx.workspace.id, message, id);
       const turns = await tx.select({ turnNo: chatTurn.turnNo, state: chatTurn.state }).from(chatTurn)
         .where(eq(chatTurn.chatId, id)).orderBy(asc(chatTurn.turnNo));
       if (turns.some(t => t.state === 'waiting')) throw conflict('chat_turn_in_flight', 'A turn of this chat is waiting for its answer');
@@ -206,7 +238,10 @@ export class ChatsService {
       const found = await this.findChat(tx, ctx, id, true);
       this.assertCanSend(ctx, found);
       const turn = await this.sendableTurn(tx, id, turnNo);
-      if (!withoutAi) throw answerPathNotBuilt();
+      if (!withoutAi) {
+        await this.assertMaySendWithAi(tx, ctx, found, turn);
+        throw answerPathNotBuilt();
+      }
       await this.answerWithoutAi(tx, ctx, found, turn);
       return { reply: { chatId: id, turnNo, state: 'answered_without_ai' as const, jobId: null }, status: 200 as const };
     });
@@ -218,7 +253,8 @@ export class ChatsService {
     requireCapability(ctx.actor, 'ai_execute');
     const found = await this.findChat(this.db.orm, ctx, id);
     this.assertCanSend(ctx, found);
-    await this.sendableTurn(this.db.orm, id, turnNo);
+    const turn = await this.sendableTurn(this.db.orm, id, turnNo);
+    await this.assertMaySendWithAi(this.db.orm, ctx, found, turn);
     throw answerPathNotBuilt();
   }
 
@@ -269,7 +305,9 @@ export class ChatsService {
     const previous = turn.turnNo > 1
       ? (await tx.select().from(chatTurn).where(and(eq(chatTurn.chatId, turn.chatId), eq(chatTurn.turnNo, turn.turnNo - 1))))[0]
       : undefined;
-    const previousMessage = previous ? unquote(text.slice(previous.messageStartChar, previous.messageEndChar)) : null;
+    const previousText = previous ? unquote(text.slice(previous.messageStartChar, previous.messageEndChar)) : null;
+    // ADR-0020 §8: a message that pastes never-send material now is left out of the next turn, its search words included.
+    const previousMessage = previousText !== null && await messageNeverSend(tx, ctx.workspace.id, previousText, turn.chatId) ? null : previousText;
     const scope: RetrievalScope = found.chat.scopeKind === 'source'
       ? { kind: 'source', sourceId: found.chat.scopeSourceId! }
       : { kind: 'workspace' };
@@ -319,6 +357,8 @@ export class ChatsService {
       searchWords: words, answeredAt: now,
     }).where(eq(chatTurn.id, turn.id));
     await tx.update(chat).set({ updatedAt: now }).where(eq(chat.sourceId, found.chat.sourceId));
+    // ADR-0020 §8: the new answer's flag, from what it drew on and the person's message, and the chat's kept flag.
+    await keepNeverSendFlags(tx, { chatIds: [found.chat.sourceId] });
     // No text, no title: the counts and ids only.
     await audit(tx, ctx, 'chat.turn_answered', 'source', found.chat.sourceId, {
       turnNo: turn.turnNo, state: 'answered_without_ai', revisionId: revision.id, coverage: answer.coverage, found: counts, neverSendLeftOut,
@@ -403,6 +443,17 @@ export class ChatsService {
     if (found.chat.scopeKind === 'source' && found.chat.scopeSourceId === null) {
       throw conflict('chat_scope_gone', 'The one source this chat was about was deleted; the chat stays readable and cannot go on');
     }
+  }
+
+  /**
+   * ADR-0020 §1 and §8, before anything is sent with AI: the person's own flag (not the kept one: a withheld answer does
+   * not stop a chat), and the turn's message against never-send material now.
+   */
+  private async assertMaySendWithAi(exec: Exec, ctx: RequestContext, found: ChatWithSource, turn: ChatTurnRow): Promise<void> {
+    assertChatMaySend(found.chat);
+    const text = await newestText(exec, found.chat.sourceId);
+    const message = unquote(text.slice(turn.messageStartChar, turn.messageEndChar));
+    if (await messageNeverSend(exec, ctx.workspace.id, message, found.chat.sourceId)) throw aiNotAllowed(MESSAGE_NEVER_SEND, { check: 'message' });
   }
 
   /** The turn to send: the newest one, not waiting, not answered. */

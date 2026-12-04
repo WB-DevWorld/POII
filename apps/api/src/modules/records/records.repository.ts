@@ -3,8 +3,9 @@ import type {
   ApprovalView, EvidenceView, Locator, RecordDetail, RecordSummary, ReviewState,
 } from '@poii/contracts';
 import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { chatsTouchedBy, keepChatFlags } from '../../ai/disclosure-chat.js';
 import { forgetResultsOfNeverSendRecords } from '../../ai/result-cache.js';
-import { notFound } from '../../common/errors.js';
+import { AppError, notFound } from '../../common/errors.js';
 import { iso, newId } from '../../common/util.js';
 import {
   actor, approval, record, recordEvidence, recordVersion, source, sourceRevision,
@@ -229,9 +230,15 @@ export async function appendVersion(exec: Exec, row: RecordRow, changeKind: Chan
  * Permissions pass down: a record is AI-allowed only when every live cited source is. Evidence whose
  * source was deleted can no longer prove the source was allowed, so it never turns a record back to allowed.
  * ADR-0018 §6: every stored AI result that used one of these records as context, where the record is now never send to
- * AI, is deleted in the same transaction.
+ * AI, is deleted in the same transaction. ADR-0020 §8: the Ask POII chats that used one of them keep their answer flags
+ * and their kept flag too (keepNeverSendFlags).
  */
 export async function recomputeRecordAiAllowed(exec: Exec, recordIds: string[]): Promise<void> {
+  await keepNeverSendFlags(exec, { recordIds });
+}
+
+/** The flag of each record from the sources it quotes now (see recomputeRecordAiAllowed); nothing else. */
+async function updateRecordFlags(exec: Exec, recordIds: string[]): Promise<void> {
   if (!recordIds.length) return;
   await exec.execute(sql`
     UPDATE record r SET ai_allowed =
@@ -239,4 +246,38 @@ export async function recomputeRecordAiAllowed(exec: Exec, recordIds: string[]):
       AND (r.ai_allowed OR NOT EXISTS (SELECT 1 FROM record_evidence e WHERE e.record_id = r.id AND e.source_id IS NULL))
     WHERE r.id IN (${sql.join(recordIds.map(id => sql`${id}::uuid`), sql`, `)})`);
   await forgetResultsOfNeverSendRecords(exec, recordIds);
+}
+
+/** A chain of chats quoting each other's records that this many rounds do not settle is a bug, never a workspace. */
+const MAX_NEVER_SEND_ROUNDS = 100;
+
+/**
+ * ADR-0020 §8: keeps every flag derived from never-send, both ways, in the caller's transaction, after a source's or a
+ * record's flag changed (or a chat's own flag, or one of its answers):
+ * - `recordIds`: records to recompute from the sources they quote;
+ * - `sourceIds`: sources whose flag, or whose passages' standing, changed: the chats whose material names one, or whose
+ *   messages match one of its passages, are recomputed;
+ * - `chatIds`: chats to recompute whatever touched them (the person's flag changed, or a turn was answered).
+ * A chat whose kept flag changes is itself a source others quote: the records quoting it are recomputed next, then the
+ * chats that used those records, until nothing changes.
+ */
+export async function keepNeverSendFlags(
+  exec: Exec, start: { recordIds?: string[]; sourceIds?: string[]; chatIds?: string[] },
+): Promise<void> {
+  let recordIds = [...new Set(start.recordIds ?? [])];
+  let sourceIds = [...new Set(start.sourceIds ?? [])];
+  let chatIds = [...new Set(start.chatIds ?? [])];
+  for (let round = 0; recordIds.length || sourceIds.length || chatIds.length; round++) {
+    if (round >= MAX_NEVER_SEND_ROUNDS) throw new AppError(500, 'internal', 'Never-send flags did not settle');
+    await updateRecordFlags(exec, recordIds);
+    const touched = [...new Set([...chatIds, ...await chatsTouchedBy(exec, { recordIds, sourceIds })])];
+    const kept = touched.length ? await keepChatFlags(exec, touched) : { keptChanged: [], answersChanged: [] };
+    recordIds = kept.keptChanged.length
+      ? (await exec.selectDistinct({ recordId: recordEvidence.recordId }).from(recordEvidence)
+        .where(inArray(recordEvidence.sourceId, kept.keptChanged))).map(r => r.recordId)
+      : [];
+    // A withheld answer's own text becomes a never-send passage (and stops being one): messages that paste it are next.
+    sourceIds = kept.answersChanged;
+    chatIds = [];
+  }
 }

@@ -4,6 +4,7 @@
 // answer, POII's block) is read from the chat's newest revision: one text per chat, however many turns it holds.
 import type { ChatProposalView, ChatTurnItemView, ChatTurnView, ChatView } from '@poii/contracts';
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { WITHHELD_ANSWER_NOTE } from '../../ai/disclosure-chat.js';
 import { iso } from '../../common/util.js';
 import {
   actor, chat, chatMaterial, chatProposal, chatTurn, record, source, sourceRevision, type ChatRow, type ChatTurnRow,
@@ -118,6 +119,8 @@ export async function toTurnViews(exec: Exec, chatId: string, turns: ChatTurnRow
       },
       searchWords: turn.searchWords,
       answerAiAllowed: turn.answerAiAllowed,
+      // ADR-0020 §8: a withheld answer stays readable by people, with a note.
+      withheldNote: turn.answerRevisionId && !turn.answerAiAllowed ? WITHHELD_ANSWER_NOTE : null,
       previewId: turn.previewId,
       jobId: turn.jobId,
       // ADR-0020 §7: the cost of a turn's call and the chat's running total come with the answer path (step 5).

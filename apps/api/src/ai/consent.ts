@@ -265,18 +265,27 @@ export function perRequestMaxMicro(
  * ADR-0019 §4 and §8: every consent on a source ends in the transaction that marks the source never send to AI
  * (`never_send`) or deletes it (`subject_deleted`). POII ends it, so it has no `ended_by_actor_id`; the audit event names
  * the person whose change caused it. Allowing the source again later brings none back. Returns how many ended.
+ * ADR-0020 §1 and §8: a chat's id is its source's id, so the consents on the chat (subject `chat`) end here too: when the
+ * person's own flag (or a never-send project) marks it never send to AI, and when it is deleted. No caller comes here
+ * for a chat's kept flag alone: a withheld answer does not end a chat's consent.
  */
 export async function endSourceConsents(
   tx: Exec, ctx: RequestContext, sourceId: string, reason: Extract<AiConsentEndReason, 'never_send' | 'subject_deleted'>,
   cause: Record<string, unknown> = {},
 ): Promise<number> {
   const ended = await tx.update(aiConsent).set({ endedAt: new Date(), endedByActorId: null, endReason: reason })
-    .where(and(eq(aiConsent.workspaceId, ctx.workspace.id), eq(aiConsent.subjectKind, 'source'), eq(aiConsent.subjectId, sourceId), isNull(aiConsent.endedAt)))
-    .returning({ id: aiConsent.id, grantedByActorId: aiConsent.grantedByActorId, provider: aiConsent.provider, mode: aiConsent.mode });
+    .where(and(
+      eq(aiConsent.workspaceId, ctx.workspace.id), inArray(aiConsent.subjectKind, ['source', 'chat']), eq(aiConsent.subjectId, sourceId),
+      isNull(aiConsent.endedAt),
+    ))
+    .returning({
+      id: aiConsent.id, grantedByActorId: aiConsent.grantedByActorId, provider: aiConsent.provider, mode: aiConsent.mode,
+      subjectKind: aiConsent.subjectKind,
+    });
   for (const row of ended) {
     await audit(tx, ctx, 'ai.consent_ended', 'ai_consent', row.id, {
       reason, endedBy: 'poii', grantedByActorId: row.grantedByActorId, provider: row.provider, mode: row.mode,
-      subject: { kind: 'source', id: sourceId }, ...cause,
+      subject: { kind: row.subjectKind, id: sourceId }, ...cause,
     });
   }
   return ended.length;

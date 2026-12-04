@@ -3027,6 +3027,8 @@ export const ChatTurnView = z.object({
   counts: ChatTurnCounts,
   searchWords: z.array(z.string()),
   answerAiAllowed: z.boolean(),
+  /** ADR-0020 §8: the note under a withheld answer (it stays readable by people); null otherwise. Read only. */
+  withheldNote: z.string().nullable(),
   /** The preview sent (`GET /v1/ai/sent/:previewId` shows what was sent) and its job; null before. */
   previewId: Id.nullable(),
   jobId: Id.nullable(),
@@ -3073,5 +3075,15 @@ export const ChatDetail = ChatView.extend({
   turns: z.array(ChatTurnView),
   /** The `before` of the next page of earlier turns; null when there are none. */
   nextBefore: z.number().int().min(2).max(CHAT_MAX_TURNS).nullable(),
+  /**
+   * ADR-0020 §3 and §8: what the next turn's request no longer sends because it is never send to AI now (or gone), by
+   * earlier turn answered by a provider: items, a withheld answer, a message that pastes never-send material.
+   */
+  leftOut: z.array(ChatLeftOut),
+  /**
+   * ADR-0020 §1 and §8: why the chat cannot send (the person marked it never send to AI), or that something it used is
+   * never send to AI now and is no longer sent, with the answers that used it; null when neither.
+   */
+  neverSendNote: z.string().nullable(),
 });
 export type ChatDetail = z.infer<typeof ChatDetail>;
