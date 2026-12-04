@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Optional, type OnModuleDestroy } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import { requireCapability, type Capability } from '../authorization/authorization.js';
-import { backgroundFailed, type BackgroundFailure } from '../common/background-failure.js';
+import { backgroundFailed, unexpectedFailure, type BackgroundFailure } from '../common/background-failure.js';
 import { AppError } from '../common/errors.js';
 import { withMembership } from '../common/membership.js';
 import type { RequestContext } from '../common/request-context.js';
@@ -44,6 +44,22 @@ export class JobFailed extends Error {
   constructor(readonly code: string, message: string) {
     super(message);
   }
+}
+
+const OWN_CODE = /^[A-Za-z0-9_]{1,64}$/;
+
+/**
+ * A job's `error`, as its row stores it and `GET /v1/jobs/:id` returns it; an upload's and an import's own error reuse
+ * its message. A failure POII raises on purpose for people keeps its code and wording: JobFailed, AppError (a refusal or
+ * a validation code) and JobCancelled. Anything else is unexpected and says only its class and code (unexpectedFailure):
+ * its message can hold a query and its parameters (a failed passage or source insert holds source text), a file path or
+ * a piece of the data being read. Its code is the error's own when it has one of a plain shape, otherwise `job_error`.
+ */
+export function jobFailure(error: unknown): { code: string; message: string } {
+  if (error instanceof JobFailed || error instanceof AppError) return { code: error.code, message: error.message };
+  if (error instanceof JobCancelled) return { code: 'cancelled', message: error.message };
+  const own = (error as { code?: unknown } | null | undefined)?.code;
+  return { code: typeof own === 'string' && OWN_CODE.test(own) ? own : 'job_error', message: unexpectedFailure(error) };
 }
 
 const LEASE_SECONDS = 60;
@@ -221,8 +237,7 @@ export class JobRunner implements OnModuleDestroy {
       console.info(JSON.stringify({ event: 'job.cancelled', jobId: row.id, kind: row.kind }));
       return;
     }
-    const code = error instanceof JobFailed ? error.code : (error as { code?: string }).code ?? 'job_error';
-    const message = error instanceof Error ? error.message : String(error);
+    const { code, message } = jobFailure(error);
     const final = error instanceof JobFailed || (error as { status?: number }).status === 403 || row.attempts >= row.maxAttempts;
     console.warn(JSON.stringify({ event: final ? 'job.failed' : 'job.retry', jobId: row.id, kind: row.kind, attempts: row.attempts, code }));
     if (final) {

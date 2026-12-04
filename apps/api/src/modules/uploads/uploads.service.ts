@@ -16,7 +16,7 @@ import type { Settings } from '../../config.js';
 import type { Db } from '../../db/client.js';
 import { upload, uploadPart } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
-import { enqueueJob, JobFailed, JobRunner, type JobRun } from '../../jobs/job-runner.js';
+import { enqueueJob, JobFailed, jobFailure, JobRunner, type JobRun } from '../../jobs/job-runner.js';
 import type { StoragePort } from '../../ports/storage.js';
 
 type UploadRow = typeof upload.$inferSelect;
@@ -199,10 +199,10 @@ export class UploadsService implements OnModuleInit {
       await run.progress(row.chunkCount * 2, row.chunkCount * 2, 'Done');
       return { uploadId: id, sha256, byteLength: row.byteLength };
     } catch (error) {
-      // A failure no retry can fix, or the last attempt: the upload says so, so the sender can start again.
+      // A failure no retry can fix, or the last attempt: the upload says so, so the sender can start again. In the job's
+      // words: an unexpected error by its class and code only, never its message (jobFailure).
       if (error instanceof JobFailed || run.job.attempts >= run.job.maxAttempts) {
-        const message = error instanceof Error ? error.message : String(error);
-        await this.db.orm.update(upload).set({ status: 'failed', error: message, updatedAt: new Date() }).where(eq(upload.id, id));
+        await this.db.orm.update(upload).set({ status: 'failed', error: jobFailure(error).message, updatedAt: new Date() }).where(eq(upload.id, id));
       }
       throw error;
     }
