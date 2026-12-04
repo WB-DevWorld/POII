@@ -61,7 +61,7 @@ export interface ConnectorCall {
   grantId: string;
 }
 
-/** The Better Auth adapter behind the identity port (the connector requires local-signin; config.ts refuses otherwise). */
+/** The Better Auth adapter behind the identity port (the connector requires local-signin; auth/settings.ts refuses otherwise). */
 function signInOf(identity: IdentityPort): BetterAuthIdentity {
   const inner = identity instanceof OwnerTokenIdentity ? identity.inner : identity;
   if (!(inner instanceof BetterAuthIdentity)) throw new Error('The connector needs the local-signin identity adapter');

@@ -22,7 +22,7 @@ import { toNodeHandler } from 'better-auth/node';
 import { username } from 'better-auth/plugins/username';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Settings } from '../config.js';
-import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from '../config.js';
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from '../auth/settings.js';
 import { AppError } from '../common/errors.js';
 import { notAMember } from '../common/membership.js';
 import { newId } from '../common/util.js';

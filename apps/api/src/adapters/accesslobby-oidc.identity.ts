@@ -6,7 +6,7 @@
 // Nothing here logs or returns a token.
 import { authorizationCodeRequest, createAuthorizationURL } from 'better-auth/oauth2';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
-import type { AccessLobbySettings } from '../config.js';
+import type { AccessLobbySettings } from '../auth/settings.js';
 
 /** AccessLobby (discovery, token endpoint, JWKS or the identity API) cannot be reached or answered unusably. */
 export class AccessLobbyUnavailable extends Error {
