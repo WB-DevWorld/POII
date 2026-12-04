@@ -255,54 +255,63 @@ export class OrganiseService {
     ctx: RequestContext, input: z.output<typeof FilingRequest>, rule: { id: string } | null = null,
   ): Promise<{ filed: number; tightened: number }> {
     requireCapability(ctx.actor, 'propose');
+    return this.db.orm.transaction(tx => this.fileIn(tx, ctx, input, rule));
+  }
+
+  /**
+   * `file` in the caller's transaction: the one path for filing, also when a person confirms an AI filing suggestion
+   * (ADR-0021 §7), so a never-send project tightens the source the same way.
+   */
+  async fileIn(
+    tx: Exec, ctx: RequestContext, input: z.output<typeof FilingRequest>, rule: { id: string } | null = null,
+  ): Promise<{ filed: number; tightened: number }> {
+    requireCapability(ctx.actor, 'propose');
     const ids = [...new Set(input.sourceIds)];
-    return this.db.orm.transaction(async tx => {
-      await this.assertSources(tx, ctx, ids);
-      const target = input.folderId ? await this.findFolder(tx, ctx, input.folderId) : null;
-      const proj = await this.findProject(tx, ctx, target ? target.projectId : input.projectId!);
-      if (proj.archivedAt) throw conflict('project_archived', 'This project is archived');
-      let filed = 0;
-      for (const sourceId of ids) {
-        const intoProject = tx.insert(sourceProject).values({
-          workspaceId: ctx.workspace.id, sourceId, projectId: proj.id, filedByActorId: ctx.actor.id, filedByRule: !!rule, ruleId: rule?.id ?? null,
-        });
-        const inserted = await (rule
-          ? intoProject.onConflictDoNothing()
-          : intoProject.onConflictDoUpdate({
-            target: [sourceProject.sourceId, sourceProject.projectId],
-            set: { filedByRule: false, ruleId: null, filedByActorId: ctx.actor.id, filedAt: new Date() },
-            setWhere: eq(sourceProject.filedByRule, true),
-          })).returning({ id: sourceProject.sourceId });
-        let placed = inserted.length > 0;
-        if (input.home) {
-          await tx.update(sourceProject).set({ isHome: false }).where(and(eq(sourceProject.sourceId, sourceId), eq(sourceProject.isHome, true)));
-          await tx.update(sourceProject).set({ isHome: true }).where(and(eq(sourceProject.sourceId, sourceId), eq(sourceProject.projectId, proj.id)));
-        } else {
-          // A source's first project is its home.
-          const home = (await tx.select({ id: sourceProject.projectId }).from(sourceProject).where(and(eq(sourceProject.sourceId, sourceId), eq(sourceProject.isHome, true))))[0];
-          if (!home) await tx.update(sourceProject).set({ isHome: true }).where(and(eq(sourceProject.sourceId, sourceId), eq(sourceProject.projectId, proj.id)));
-        }
-        if (target) {
-          const folderRow = tx.insert(folderSource).values({
-            workspaceId: ctx.workspace.id, folderId: target.id, sourceId, filedByActorId: ctx.actor.id, ruleId: rule?.id ?? null,
-          });
-          const intoFolder = await (rule
-            ? folderRow.onConflictDoNothing()
-            : folderRow.onConflictDoUpdate({
-              target: [folderSource.folderId, folderSource.sourceId],
-              set: { ruleId: null, filedByActorId: ctx.actor.id, filedAt: new Date() },
-              setWhere: isNotNull(folderSource.ruleId),
-            })).returning({ id: folderSource.sourceId });
-          placed ||= intoFolder.length > 0;
-        }
-        if (placed) filed++;
+    await this.assertSources(tx, ctx, ids);
+    const target = input.folderId ? await this.findFolder(tx, ctx, input.folderId) : null;
+    const proj = await this.findProject(tx, ctx, target ? target.projectId : input.projectId!);
+    if (proj.archivedAt) throw conflict('project_archived', 'This project is archived');
+    let filed = 0;
+    for (const sourceId of ids) {
+      const intoProject = tx.insert(sourceProject).values({
+        workspaceId: ctx.workspace.id, sourceId, projectId: proj.id, filedByActorId: ctx.actor.id, filedByRule: !!rule, ruleId: rule?.id ?? null,
+      });
+      const inserted = await (rule
+        ? intoProject.onConflictDoNothing()
+        : intoProject.onConflictDoUpdate({
+          target: [sourceProject.sourceId, sourceProject.projectId],
+          set: { filedByRule: false, ruleId: null, filedByActorId: ctx.actor.id, filedAt: new Date() },
+          setWhere: eq(sourceProject.filedByRule, true),
+        })).returning({ id: sourceProject.sourceId });
+      let placed = inserted.length > 0;
+      if (input.home) {
+        await tx.update(sourceProject).set({ isHome: false }).where(and(eq(sourceProject.sourceId, sourceId), eq(sourceProject.isHome, true)));
+        await tx.update(sourceProject).set({ isHome: true }).where(and(eq(sourceProject.sourceId, sourceId), eq(sourceProject.projectId, proj.id)));
+      } else {
+        // A source's first project is its home.
+        const home = (await tx.select({ id: sourceProject.projectId }).from(sourceProject).where(and(eq(sourceProject.sourceId, sourceId), eq(sourceProject.isHome, true))))[0];
+        if (!home) await tx.update(sourceProject).set({ isHome: true }).where(and(eq(sourceProject.sourceId, sourceId), eq(sourceProject.projectId, proj.id)));
       }
-      const tightened = proj.neverSendDefault
-        ? await this.sources.tightenForPolicy(tx, ctx, ids, { cause: 'project_never_send', projectId: proj.id })
-        : 0;
-      await audit(tx, ctx, 'source.filed', 'project', proj.id, { sourceIds: ids, folderId: target?.id ?? null, home: input.home, ruleId: rule?.id ?? null, tightened });
-      return { filed, tightened };
-    });
+      if (target) {
+        const folderRow = tx.insert(folderSource).values({
+          workspaceId: ctx.workspace.id, folderId: target.id, sourceId, filedByActorId: ctx.actor.id, ruleId: rule?.id ?? null,
+        });
+        const intoFolder = await (rule
+          ? folderRow.onConflictDoNothing()
+          : folderRow.onConflictDoUpdate({
+            target: [folderSource.folderId, folderSource.sourceId],
+            set: { ruleId: null, filedByActorId: ctx.actor.id, filedAt: new Date() },
+            setWhere: isNotNull(folderSource.ruleId),
+          })).returning({ id: folderSource.sourceId });
+        placed ||= intoFolder.length > 0;
+      }
+      if (placed) filed++;
+    }
+    const tightened = proj.neverSendDefault
+      ? await this.sources.tightenForPolicy(tx, ctx, ids, { cause: 'project_never_send', projectId: proj.id })
+      : 0;
+    await audit(tx, ctx, 'source.filed', 'project', proj.id, { sourceIds: ids, folderId: target?.id ?? null, home: input.home, ruleId: rule?.id ?? null, tightened });
+    return { filed, tightened };
   }
 
   /** Sources left without a home project get their earliest remaining project as home. */

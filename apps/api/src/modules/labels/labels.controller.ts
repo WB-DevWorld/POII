@@ -1,9 +1,11 @@
 // Labels, assignments and rules (ADR-0015 §6).
 import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import {
-  AI_CONTEXT_HEADER, CreateAssignmentRequest, CreateLabelRequest, CreateRuleRequest, DecideAssignmentRequest, ListAssignmentsQuery, ListLabelsQuery,
-  MergeLabelRequest, UpdateLabelRequest, UpdateRuleRequest, WITHHELD_HEADER,
-  type AssignmentView, type LabelView, type RuleRunResponse, type RuleUndoResponse, type RuleView,
+  AI_CONTEXT_HEADER, CreateAssignmentRequest, CreateLabelRequest, CreateRuleRequest, DecideAssignmentRequest, DecideSuggestionRequest,
+  DecideSuggestionsRequest, ListAssignmentsQuery, ListLabelsQuery, ListSuggestionsQuery, MergeLabelRequest, UpdateLabelRequest, UpdateRuleRequest,
+  WITHHELD_HEADER,
+  type AssignmentView, type DecideSuggestionsResponse, type LabelView, type RuleRunResponse, type RuleUndoResponse, type RuleView,
+  type SuggestionView, type SuggestionsResponse,
 } from '@poii/contracts';
 import { aiContextRequested } from '../../ai/disclosure.js';
 import { requireCapability } from '../../authorization/authorization.js';
@@ -12,6 +14,7 @@ import { Ctx, type PoiiResponse, type RequestContext } from '../../common/reques
 import { parse } from '../../common/util.js';
 import { LabelsService } from './labels.service.js';
 import { RulesService } from './rules.service.js';
+import { SuggestionsService } from './suggestions.service.js';
 
 @Controller('v1/labels')
 export class LabelsController {
@@ -139,5 +142,41 @@ export class RulesController {
   @HttpCode(204)
   async remove(@Ctx() ctx: RequestContext, @Param('id') id: string): Promise<void> {
     await this.rules.remove(ctx, parseId(id));
+  }
+}
+
+/**
+ * Organising suggestions (ADR-0021): labels, new labels and filings waiting for a person with authority. Deciding
+ * checks `confirm` before reading the body, so a viewer, a token or a connected assistant gets 403 whatever it sends.
+ */
+@Controller('v1/suggestions')
+export class SuggestionsController {
+  constructor(@Inject(SuggestionsService) private readonly suggestions: SuggestionsService) {}
+
+  /** #18: in AI context, suggestions on never-send sources and records are left out and counted in X-POII-Withheld. */
+  @Get()
+  async list(
+    @Ctx() ctx: RequestContext, @Query() query: unknown, @Headers(AI_CONTEXT_HEADER) aiContext: string | undefined,
+    @Res({ passthrough: true }) res: PoiiResponse,
+  ): Promise<SuggestionsResponse> {
+    const ai = aiContextRequested(aiContext);
+    const { withheld, ...page } = await this.suggestions.list(ctx, parse(ListSuggestionsQuery, query), ai);
+    if (ai) res.setHeader(WITHHELD_HEADER, String(withheld));
+    return page;
+  }
+
+  /** Up to 200 decisions, each on its own; one result per decision. */
+  @Post('decide')
+  @HttpCode(200)
+  decideMany(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<DecideSuggestionsResponse> {
+    requireCapability(ctx.actor, 'confirm');
+    return this.suggestions.decideMany(ctx, parse(DecideSuggestionsRequest, body).decisions);
+  }
+
+  /** Decides one new label or filing. */
+  @Patch(':id')
+  decide(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<SuggestionView> {
+    requireCapability(ctx.actor, 'confirm');
+    return this.suggestions.decide(ctx, parseId(id), parse(DecideSuggestionRequest, body).state);
   }
 }
