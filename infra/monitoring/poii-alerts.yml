@@ -43,11 +43,13 @@ groups:
             The API's log has an `api.error` line for each, with its request id.
 
       - alert: PoiiSlowResponses
-        # Upload parts, restores and downloads move whole files, and an AI run waits for the provider: all are
-        # slow by design and left out.
+        # Requests that move whole files or wait for a provider are slow by design and left out by their `kind`
+        # (apps/api/src/metrics/metrics.ts, ROUTE_KINDS): `ai` (preview, execute, run), `import` (uploads and their
+        # parts, conversation imports, restore) and `transfer` (backup, backup download, exports and their files).
+        # A route added to ROUTE_KINDS is left out without editing this rule.
         expr: |
           histogram_quantile(0.95, sum by (environment, le) (rate(poii_http_request_duration_seconds_bucket{
-            route!~"/v1/uploads/:id/parts/:index|/v1/restore|/v1/backup|/v1/backups/:id/download|/v1/exports/:id|/v1/exports/:id/files/:name|/v1/ai/execute"
+            kind!~"ai|import|transfer"
           }[10m])))
           > 1.5
         labels:

@@ -16,7 +16,7 @@
 | `PoiiApiDown` | `up` is 0 for 2 minutes | critical |
 | `PoiiMetricsMissing` | no `up` for `job="poii-api"` has arrived for 10 minutes (the agent or its sending is down; nothing else can fire then) | warning |
 | `PoiiHighErrorRate` | more than 1% of answers were 5xx over 5 minutes | critical |
-| `PoiiSlowResponses` | the 95th percentile of response time is above 1.5 s over 10 minutes. Left out, because they move whole files or wait for a provider by design: upload parts, restore, both backup routes that hand over a backup, export downloads, and AI runs (`/v1/ai/execute`) | warning |
+| `PoiiSlowResponses` | the 95th percentile of response time is above 1.5 s over 10 minutes. Left out by the `kind` label the API puts on every request (`ai`, `import`, `transfer`), because they move whole files or wait for a provider by design: AI preview, execute and run (`/v1/ai/run` too), uploads and their parts, conversation imports, restore, backup and its download, and exports and their files | warning |
 | `PoiiBackupMissing` | no scheduled backup has succeeded for 26 hours (also when none ever has) | critical |
 | `PoiiBackupFailed` | the newest scheduled backup run failed | critical |
 | `PoiiDiskFilling` | the storage disk is more than 75% full for 5 minutes (the same figure as `/health/disk`) | warning |
