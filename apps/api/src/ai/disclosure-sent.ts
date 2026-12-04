@@ -1,0 +1,142 @@
+// ADR-0019 §6: "What was sent", on every reply and in every mode. The reply carries no prompt text; this view rebuilds the
+// single user message from what is stored and immutable (the source revision, the span, each context record at the
+// version sent, and the instructions' version) and shows it only when its sha256 equals the one stored in `ai_preview`
+// and `ai_usage`. All or nothing: a view never shows part of a request.
+//
+// Disclosure runs again on every view, before anything is rebuilt (discloseForAi, the same check as both steps of a
+// send). When anything fails, only what the ledger still holds is given (when, to which provider and model, under which
+// mode and consent, the cost and the sha256) with one reason: `never_send` (the source or a record in the request is now
+// never send to AI), `not_held` (the preview, the source, a record or a record's version is gone; previews go with their
+// source and are never in a backup) or `changed` (the rebuilt text does not match). It never reads the request-text log,
+// so it works the same whether the owner turned that on or not. Capability `read`; it answers with AI off.
+import type { AiSentUnavailableReason, AiSentView } from '@poii/contracts';
+import { and, desc, eq, inArray, lte } from 'drizzle-orm';
+import { AppError, notFound } from '../common/errors.js';
+import { iso, sha256Hex } from '../common/util.js';
+import { aiPreview, aiUsage, recordVersion } from '../db/schema/index.js';
+import type { Exec } from '../db/types.js';
+import type { CandidateKind } from '../ports/ai-execution.js';
+import { usageCost } from './caps.js';
+import { discloseForAi, neverSendRecordIds, type DisclosedMaterial } from './disclosure.js';
+import { microToUsd } from './pricing.js';
+import { buildPrompt, knownInstructionsVersion, type ContextRecord } from './prompt.js';
+
+type PreviewRow = typeof aiPreview.$inferSelect;
+
+/** Previews made before the instructions had a version used version 1 (prompt.ts). */
+const LEGACY_INSTRUCTIONS_VERSION = 1;
+
+class Unavailable extends Error {
+  constructor(readonly reason: AiSentUnavailableReason) {
+    super(reason);
+  }
+}
+
+/** Disclosure before anything is rebuilt: the same check as both steps of a send, with no limit on the span's length. */
+async function disclose(exec: Exec, workspaceId: string, preview: PreviewRow): Promise<DisclosedMaterial> {
+  try {
+    return await discloseForAi(exec, {
+      workspaceId, sourceId: preview.sourceId, revisionId: preview.revisionId, startChar: preview.startChar, endChar: preview.endChar,
+      recordIds: preview.recordIds,
+    }, Number.MAX_SAFE_INTEGER);
+  } catch (error) {
+    if (!(error instanceof AppError)) throw error;
+    if (error.code === 'ai_not_allowed') throw new Unavailable('never_send');
+    if (error.code === 'not_found') {
+      // Never-send comes first: a record that is gone does not hide one that is now never send to AI.
+      if ((await neverSendRecordIds(exec, preview.recordIds)).size) throw new Unavailable('never_send');
+      throw new Unavailable('not_held');
+    }
+    throw new Unavailable('changed');
+  }
+}
+
+/**
+ * Each context record as it was sent: the `record_version` snapshot at the version the preview recorded. A preview made
+ * before versions were recorded takes each record's newest version from before the preview (the text then has to match
+ * the sha256 as well, or nothing is shown).
+ */
+async function recordsAsSent(exec: Exec, preview: PreviewRow): Promise<ContextRecord[]> {
+  if (!preview.recordIds.length) return [];
+  const versions = preview.recordVersions;
+  if (versions && (versions.length !== preview.recordIds.length || versions.some((v, i) => v.id !== preview.recordIds[i]))) {
+    throw new Unavailable('changed');
+  }
+  const rows = await exec.select({ recordId: recordVersion.recordId, versionNo: recordVersion.versionNo, snapshot: recordVersion.snapshot })
+    .from(recordVersion)
+    .where(and(
+      inArray(recordVersion.recordId, preview.recordIds),
+      ...(versions ? [] : [lte(recordVersion.changedAt, preview.createdAt)]),
+    ))
+    .orderBy(desc(recordVersion.versionNo));
+  return preview.recordIds.map((id, i) => {
+    const wanted = versions?.[i]?.versionNo;
+    const row = rows.find(r => r.recordId === id && (wanted === undefined || r.versionNo === wanted));
+    if (!row) throw new Unavailable('not_held');
+    const snapshot = row.snapshot as { kind?: unknown; title?: unknown; body?: unknown };
+    if (typeof snapshot.kind !== 'string' || typeof snapshot.title !== 'string' || typeof snapshot.body !== 'string') {
+      throw new Unavailable('changed');
+    }
+    return { kind: snapshot.kind as CandidateKind, title: snapshot.title, body: snapshot.body };
+  });
+}
+
+/** The exact text that was sent, or the reason it cannot be shown. */
+async function rebuild(exec: Exec, workspaceId: string, preview: PreviewRow | undefined, ledgerSha256: string) {
+  if (!preview) throw new Unavailable('not_held');
+  const material = await disclose(exec, workspaceId, preview);
+  const records = await recordsAsSent(exec, preview);
+  const version = preview.instructionsVersion ?? LEGACY_INSTRUCTIONS_VERSION;
+  if (!knownInstructionsVersion(version)) throw new Unavailable('changed');
+  const promptText = buildPrompt(material.documentText, records, version);
+  const sha = sha256Hex(promptText);
+  if (sha !== preview.promptSha256 || sha !== ledgerSha256) throw new Unavailable('changed');
+  return { promptText, material };
+}
+
+/**
+ * `GET /v1/ai/sent/:previewId`: what was sent with this preview, for the request's workspace. 404 when nothing was sent
+ * with it (no ledger row): an unused preview has its own endpoint, `GET /v1/ai/previews/:id`.
+ */
+export async function sentView(exec: Exec, workspaceId: string, previewId: string): Promise<AiSentView> {
+  const usage = (await exec.select().from(aiUsage)
+    .where(and(eq(aiUsage.previewId, previewId), eq(aiUsage.workspaceId, workspaceId)))
+    .orderBy(aiUsage.createdAt).limit(1))[0];
+  if (!usage) throw notFound('Sent AI request');
+  const preview = (await exec.select().from(aiPreview)
+    .where(and(eq(aiPreview.id, previewId), eq(aiPreview.workspaceId, workspaceId))))[0];
+
+  let shown: Awaited<ReturnType<typeof rebuild>> | null = null;
+  let unavailableReason: AiSentUnavailableReason | null = null;
+  try {
+    shown = await rebuild(exec, workspaceId, preview, usage.promptSha256);
+  } catch (error) {
+    if (!(error instanceof Unavailable)) throw error;
+    unavailableReason = error.reason;
+  }
+  const cost = usageCost(usage);
+  return {
+    previewId,
+    sentAt: iso(usage.createdAt),
+    provider: usage.provider as AiSentView['provider'],
+    model: usage.model,
+    task: (usage.task ?? preview?.task ?? null) as AiSentView['task'],
+    tier: (usage.tier ?? preview?.tier ?? null) as AiSentView['tier'],
+    consentMode: usage.consentMode as AiSentView['consentMode'],
+    consentId: usage.consentId,
+    promptSha256: usage.promptSha256,
+    promptChars: preview?.promptChars ?? null,
+    costUsd: microToUsd(cost.micro),
+    basis: cost.basis,
+    outcome: (usage.outcome ?? null) as AiSentView['outcome'],
+    promptText: shown?.promptText ?? null,
+    unavailableReason,
+    sourceId: shown ? shown.material.source.id : null,
+    revisionId: shown ? shown.material.revisionId : null,
+    startChar: shown ? shown.material.startChar : null,
+    endChar: shown ? shown.material.endChar : null,
+    recordIds: shown ? shown.material.recordIds : [],
+    instructionsVersion: preview ? preview.instructionsVersion ?? LEGACY_INSTRUCTIONS_VERSION : null,
+    maxOutputTokens: preview?.maxOutputTokens ?? null,
+  };
+}

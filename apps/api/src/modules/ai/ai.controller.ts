@@ -1,15 +1,18 @@
 // #13 AI endpoints (docs/api.md, "AI-assisted extraction"). With the `off` adapter every one answers 503 ai_disabled,
-// except the caps and the usage (ADR-0015 §11), which the owner can read and set before AI is switched on.
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Req, Res } from '@nestjs/common';
+// except the caps and the usage (ADR-0015 §11), which the owner can read and set before AI is switched on, and, since
+// ADR-0019, listing and withdrawing consents and "what was sent".
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Req, Res } from '@nestjs/common';
 import {
-  AiCapChangeRequest, AiExecuteRequest, AiPreviewRequest, type AiCapsResponse, type AiExecuteResponse, type AiPreviewResponse,
-  type AiStatusResponse, type AiUsageResponse,
+  AiCapChangeRequest, AiConsentGrantRequest, AiExecuteRequest, AiPreviewRequest, AiRunRequest, type AiCapsResponse, type AiConsentDetail,
+  type AiConsentsResponse, type AiConsentView, type AiExecuteResponse, type AiPreviewResponse, type AiSentView, type AiStatusResponse,
+  type AiUsageResponse,
 } from '@poii/contracts';
 import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
-import { Ctx, type PoiiRequest, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
+import { Ctx, headerValue, type PoiiRequest, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
 import { AiCapsService, CapPasswordRateLimited } from './ai-caps.service.js';
+import { AiConsentService } from './ai-consent.service.js';
 import { AiService, requireAiExecute } from './ai.service.js';
 
 @Controller('v1/ai')
@@ -17,6 +20,7 @@ export class AiController {
   constructor(
     @Inject(AiService) private readonly ai: AiService,
     @Inject(AiCapsService) private readonly caps: AiCapsService,
+    @Inject(AiConsentService) private readonly consents: AiConsentService,
   ) {}
 
   @Get('status')
@@ -76,5 +80,62 @@ export class AiController {
   execute(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<AiExecuteResponse> {
     requireAiExecute(ctx.actor);
     return this.ai.execute(ctx, parse(AiExecuteRequest, body));
+  }
+
+  /**
+   * ADR-0019 §5: 200, preview and execute in one request under the caller's own consent (`consentId`); the reply of
+   * execute. 409 consent_required or consent_out_of_scope (with `details.reason`) when the consent does not cover it;
+   * nothing is sent then. Stored for Idempotency-Key replay (the reply carries no source text).
+   */
+  @Post('run')
+  @HttpCode(200)
+  run(@Ctx() ctx: RequestContext, @Body() body: unknown, @Req() req: PoiiRequest): Promise<AiExecuteResponse> {
+    requireAiExecute(ctx.actor);
+    return this.ai.run(ctx, parse(AiRunRequest, body), headerValue(req, 'idempotency-key'));
+  }
+
+  /** ADR-0019 §6: what was sent with this preview, rebuilt and shown only when its sha256 matches. Answers with AI off. */
+  @Get('sent/:previewId')
+  sent(@Ctx() ctx: RequestContext, @Param('previewId') previewId: string): Promise<AiSentView> {
+    requireCapability(ctx.actor, 'read');
+    return this.ai.sent(ctx, parseId(previewId));
+  }
+
+  /** ADR-0019 §9: the caller's consents, or everyone's with `manage_caps`, in force first. Answers with AI off. */
+  @Get('consents')
+  listConsents(@Ctx() ctx: RequestContext): Promise<AiConsentsResponse> {
+    requireCapability(ctx.actor, 'read');
+    return this.consents.list(ctx);
+  }
+
+  /** One consent and its uses, newest first: the caller's own, or anyone's with `manage_caps`. Answers with AI off. */
+  @Get('consents/:id')
+  getConsent(@Ctx() ctx: RequestContext, @Param('id') id: string): Promise<AiConsentDetail> {
+    requireCapability(ctx.actor, 'read');
+    return this.consents.get(ctx, parseId(id));
+  }
+
+  /**
+   * 201: gives a consent (`ai_execute`; `standing` also `manage_caps` and the password entered again). Never stored for
+   * Idempotency-Key replay: a standing grant carries the password.
+   */
+  @Post('consents')
+  async grantConsent(
+    @Ctx() ctx: RequestContext, @Body() body: unknown, @Req() req: PoiiRequest, @Res({ passthrough: true }) res: PoiiResponse,
+  ): Promise<AiConsentView> {
+    requireAiExecute(ctx.actor);
+    try {
+      return await this.consents.grant(ctx, parse(AiConsentGrantRequest, body), req);
+    } catch (error) {
+      if (error instanceof CapPasswordRateLimited) res.setHeader('retry-after', String(error.retryAfterSeconds));
+      throw error;
+    }
+  }
+
+  /** 204: withdraws a consent, the caller's own or (with `manage_caps`) anyone's; also when it has already ended. AI off too. */
+  @Delete('consents/:id')
+  @HttpCode(204)
+  async withdrawConsent(@Ctx() ctx: RequestContext, @Param('id') id: string): Promise<void> {
+    await this.consents.withdraw(ctx, parseId(id));
   }
 }

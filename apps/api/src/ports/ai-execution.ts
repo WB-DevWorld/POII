@@ -2,6 +2,9 @@
 // be sent, the provider, the model and the estimated cost; `execute` sends only that previewed text, bound
 // by a preview id that expires. Adapters: `off` (default, manual only) and the gated provider execution
 // (apps/api/src/ai/execution.ts) that wraps the Anthropic and OpenAI provider clients.
+// ADR-0019: under a person's consent (`once` or `standing`), `run` does both steps in one request, bound by the same
+// stored preview and sha256, with disclosure at both steps; "what was sent" is rebuilt from the preview row
+// (apps/api/src/ai/disclosure-sent.ts, outside this port because it answers with AI off).
 // The manual journey never depends on this port.
 import type { RequestContext } from '../common/request-context.js';
 
@@ -42,6 +45,14 @@ export interface AiPreviewRequest {
   /** Defaults to the task's tier (TASK_DEFAULT_TIER). Never changed by POII: an unavailable tier is refused. */
   tier?: AiTier;
 }
+
+/** ADR-0019 §5: a preview request sent under the caller's own consent, in one request (`POST /v1/ai/run`). */
+export interface AiRunRequest extends AiPreviewRequest {
+  consentId: string;
+}
+
+/** ADR-0019 §1: how a request was approved. `every_request` needs no consent row. */
+export type AiConsentModeName = 'every_request' | 'once' | 'standing';
 
 /** The same request at the task's own tier, for comparing prices (ADR-0018 §3: "about twice the cost"). */
 export interface AiDefaultTierEstimate {
@@ -132,6 +143,11 @@ export interface AiReplyCost {
   };
   daily: AiCapLeft;
   monthly: AiCapLeft;
+  /**
+   * ADR-0019 §7: under a consent, what it has spent so far (settled plus reserved, `estimatedUsd` the part that is an
+   * estimate) and what is left of its ceiling (null without a ceiling). Null in `every_request`.
+   */
+  consent: { ceilingUsd: number | null; spentUsd: number; estimatedUsd: number; remainingUsd: number | null } | null;
 }
 
 export interface AiExecution {
@@ -143,6 +159,11 @@ export interface AiExecution {
   sourceId: string;
   revisionId: string;
   promptSha256: string;
+  /** ADR-0019 §6: the length of the text sent, in UTF-16 code units; `GET /v1/ai/sent/:previewId` shows the text. */
+  promptChars: number;
+  /** ADR-0019: the mode the request was sent in, and the consent it used (null in `every_request`). */
+  consentMode: AiConsentModeName;
+  consentId: string | null;
   outcome: AiOutcome;
   candidates: ExtractedCandidate[];
   /** Readable problems: malformed output, dropped candidates, provider errors. Never contains prompt text. */
@@ -178,6 +199,11 @@ export interface AiTierStatus {
   /** Why the tier cannot be used, when it is not available. */
   reason: string | null;
   pricing: AiModelPricing | null;
+  /**
+   * ADR-0019 §5: the most one request can cost at this tier's model within POII's limits on input and output (the largest
+   * upper estimate it can reserve). Null when the model has no price.
+   */
+  perRequestMaxUsd: number | null;
 }
 
 export interface AiProviderStatus {
@@ -248,6 +274,11 @@ export interface AiExecutionPort {
   /** A stored, unused, unexpired preview with its text rebuilt and verified. Sends nothing. */
   getPreview(ctx: RequestContext, previewId: string): Promise<AiPreview>;
   execute(ctx: RequestContext, previewId: string): Promise<AiExecution>;
+  /**
+   * ADR-0019 §5: preview and execute in one request under the caller's consent. `previewId` is the id the preview gets
+   * (derived from the Idempotency-Key, so a retry can never send twice); a new id when omitted.
+   */
+  run(ctx: RequestContext, request: AiRunRequest, options?: { previewId?: string }): Promise<AiExecution>;
 }
 
 // ----- provider clients (constructed only after disclosure has passed) -----------------------------

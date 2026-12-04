@@ -2,9 +2,13 @@
 // The port does disclosure, caps and the provider call; this service turns returned candidates into
 // candidate records (statementMode ai_extracted, stated by the AI actor for provider and model) and never
 // confirms anything. Nothing in a provider answer can reach review state, approvals or other records.
+// ADR-0019: `run` sends under the caller's own consent in one request; candidates are made exactly as for execute, stated
+// by the AI actor whichever person's consent sent the request (the consent is on the call, never on the record).
+// "What was sent" (`sent`) is rebuilt from the stored preview and answers with AI off.
 import { Inject, Injectable } from '@nestjs/common';
 import type {
-  AiExecuteRequest, AiExecuteResponse, AiPreviewRequest, AiPreviewResponse, AiStatusResponse, AiUsageResponse, RecordSummary,
+  AiExecuteRequest, AiExecuteResponse, AiPreviewRequest, AiPreviewResponse, AiRunRequest, AiSentView, AiStatusResponse, AiUsageResponse,
+  RecordSummary,
 } from '@poii/contracts';
 import { and, eq, sql } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -14,6 +18,8 @@ import { AI_EXECUTION_PORT, DB, SETTINGS } from '../../common/tokens.js';
 import { iso, newId } from '../../common/util.js';
 import { requireCapability, type AuthorizableActor } from '../../authorization/authorization.js';
 import { capsInForce, ledgerUsage } from '../../ai/caps.js';
+import { sentView } from '../../ai/disclosure-sent.js';
+import { runPreviewId } from '../../ai/execution.js';
 import { microToUsd } from '../../ai/pricing.js';
 import type { Settings } from '../../config.js';
 import type { Db } from '../../db/client.js';
@@ -25,6 +31,7 @@ import { appendVersion, toSummaries } from '../records/records.repository.js';
 
 type PreviewInput = z.output<typeof AiPreviewRequest>;
 type ExecuteInput = z.output<typeof AiExecuteRequest>;
+type RunInput = z.output<typeof AiRunRequest>;
 
 const PROVIDER_LABEL: Record<AiProviderName, string> = { anthropic: 'Anthropic', openai: 'OpenAI' };
 
@@ -82,7 +89,27 @@ export class AiService {
 
   async execute(ctx: RequestContext, input: ExecuteInput): Promise<AiExecuteResponse> {
     requireAiExecute(ctx.actor);
-    const result = await this.ai.execute(ctx, input.previewId);
+    return this.reply(ctx, await this.ai.execute(ctx, input.previewId));
+  }
+
+  /**
+   * ADR-0019 §5: preview and execute in one request under the caller's own consent. With an Idempotency-Key the preview's
+   * id comes from it, so a retry while the first is on its way is refused (409 preview_used) and never sends twice.
+   */
+  async run(ctx: RequestContext, input: RunInput, idempotencyKey: string | undefined): Promise<AiExecuteResponse> {
+    requireAiExecute(ctx.actor);
+    const previewId = idempotencyKey ? runPreviewId(ctx.workspace.id, ctx.actor.id, idempotencyKey) : undefined;
+    return this.reply(ctx, await this.ai.run(ctx, input, { previewId }));
+  }
+
+  /** ADR-0019 §6: what was sent with a preview, rebuilt and proven by its sha256, or why it is not shown. AI off too. */
+  async sent(ctx: RequestContext, previewId: string): Promise<AiSentView> {
+    requireCapability(ctx.actor, 'read');
+    return sentView(this.db.orm, ctx.workspace.id, previewId);
+  }
+
+  /** The reply of execute and run: the candidates stored, the cost, the consent used and how to see what was sent. */
+  private async reply(ctx: RequestContext, result: AiExecution): Promise<AiExecuteResponse> {
     const { records, errors } = await this.createCandidates(ctx, result);
     return {
       previewId: result.previewId,
@@ -90,6 +117,10 @@ export class AiService {
       model: result.model,
       task: result.task,
       tier: result.tier,
+      consentMode: result.consentMode,
+      consentId: result.consentId,
+      promptSha256: result.promptSha256,
+      promptChars: result.promptChars,
       outcome: result.outcome,
       errors: [...result.errors, ...errors],
       records,

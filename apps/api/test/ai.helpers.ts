@@ -10,10 +10,11 @@ import type { LogLevel } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { LocalFsStorage } from '../src/adapters/local-fs.storage.js';
 import { LocalOwnerIdentity } from '../src/adapters/local-owner.identity.js';
-import { configureHttpApp, createApp } from '../src/app.module.js';
+import { configureHttpApp, createApp, identityFor } from '../src/app.module.js';
 import { config, type Settings } from '../src/config.js';
 import { createDb, type Db } from '../src/db/client.js';
 import type { AiExecutionPort, FetchLike } from '../src/ports/ai-execution.js';
+import { OWNER_PASSWORD, TEST_SESSION_SECRET, WEB_ORIGIN } from './auth-helpers.js';
 import type { TestApi } from './helpers.js';
 
 const recordedDir = fileURLToPath(new URL('./recorded/', import.meta.url));
@@ -73,7 +74,8 @@ export async function startAiApi(
   const settings = aiSettings(databaseUrl, storageDir, extraEnv);
   const db = createDb(databaseUrl, 4);
   const ports = {
-    identity: new LocalOwnerIdentity(db, settings),
+    // local-signin (startSigninAiApi) as in production: Better Auth with owner tokens in front of it.
+    identity: settings.identityAdapter === 'local-signin' ? identityFor(settings, db) : new LocalOwnerIdentity(db, settings),
     storage: new LocalFsStorage(settings.storageLocalDir),
     ai: buildAi(settings, db),
   };
@@ -90,4 +92,21 @@ export async function startAiApi(
       rmSync(storageDir, { recursive: true, force: true });
     },
   };
+}
+
+/**
+ * startAiApi under local-signin (Better Auth with the bootstrap password, owner tokens in front), for the paths that
+ * need the password entered again (ADR-0019: a standing consent). POII_TRUST_PROXY is on so each test browser presents
+ * its own client address, as startSigninApi does.
+ */
+export function startSigninAiApi(
+  databaseUrl: string,
+  buildAi: (settings: Settings, db: Db) => AiExecutionPort,
+  extraEnv: Record<string, string> = {},
+  logger: false | LogLevel[] = false,
+): Promise<TestApi> {
+  return startAiApi(databaseUrl, buildAi, {
+    POII_IDENTITY_ADAPTER: 'local-signin', POII_OWNER_BOOTSTRAP_PASSWORD: OWNER_PASSWORD, POII_SESSION_SECRET: TEST_SESSION_SECRET,
+    POII_TRUST_PROXY: 'true', WEB_BASE_URL: WEB_ORIGIN, ...extraEnv,
+  }, logger);
 }

@@ -18,9 +18,10 @@ const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
  * Token creation is excluded too: its response holds the token secret, which must never be stored (#14). So is creating
  * an invitation or a share link, whose response holds the link's secret (ADR-0016). Changing an AI cap carries the
  * password in its body, and the stored request hash would be a hash of it (ADR-0015 §11); setting a cap is idempotent.
+ * Giving an AI consent is never stored either: a standing one carries the password the same way (ADR-0019 §9).
  */
 const NOT_IDEMPOTENT_BY_KEY = new Set([
-  '/v1/restore', '/v1/backup', '/v1/ai/preview', '/v1/tokens', '/v1/people/invitations', '/v1/share-links', '/v1/ai/caps',
+  '/v1/restore', '/v1/backup', '/v1/ai/preview', '/v1/tokens', '/v1/people/invitations', '/v1/share-links', '/v1/ai/caps', '/v1/ai/consents',
   // ADR-0015 §13: a registered client's secret, and a redirect carrying an authorisation code, are never stored either.
   '/v1/connector/clients', '/v1/connector/authorization',
 ]);

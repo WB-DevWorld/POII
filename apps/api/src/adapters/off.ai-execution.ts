@@ -27,4 +27,8 @@ export class OffAiExecution implements AiExecutionPort {
   async execute(): Promise<AiExecution> {
     throw aiDisabled();
   }
+
+  async run(): Promise<AiExecution> {
+    throw aiDisabled();
+  }
 }

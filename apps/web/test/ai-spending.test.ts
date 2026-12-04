@@ -26,6 +26,8 @@ const cost: AiReplyCost = {
   total: { kind: 'source', id: '01900000-0000-7000-8000-000000000001', totalUsd: 0.028780, estimatedUsd: 0, calls: 2 },
   daily: { capUsd: 2, spentUsd: 0.015576, reservedUsd: 0, remainingUsd: 1.984424, calls: 1, resetsAt: '2026-12-11T00:00:00.000Z' },
   monthly: { capUsd: 20, spentUsd: 0.5, reservedUsd: 0, remainingUsd: 19.5, calls: 9, resetsAt: '2027-01-01T00:00:00.000Z' },
+  // ADR-0019 §7: the consent's part, null when the person asked every time.
+  consent: null,
 };
 
 test('money: small costs keep four decimals, larger ones two, thousands are grouped', () => {

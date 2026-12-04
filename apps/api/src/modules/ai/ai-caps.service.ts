@@ -4,6 +4,8 @@
 // Password attempts are limited like sign-in. Every change is audited with the old and the new value, never the
 // password; a wrong password is audited too. These endpoints answer whether AI is on or off, so the owner can set the
 // caps before switching AI on.
+// ADR-0019 §4: giving a standing AI consent asks for the password again through the same check (confirmPassword), with
+// the same attempt limit, counted together with this page.
 import { Inject, Injectable } from '@nestjs/common';
 import { AI_CAP_MAX_USD, type AiCapChangeRequest, type AiCapsResponse, type AiCapView } from '@poii/contracts';
 import { and, eq } from 'drizzle-orm';
@@ -120,6 +122,34 @@ export class AiCapsService {
     };
   }
 
+  /** True when the password can be entered again here (local-signin); without it no cap change or standing consent. */
+  get passwordCheckAvailable(): boolean {
+    return this.identity.verifyPassword !== undefined;
+  }
+
+  /**
+   * The password entered again, for a cap change and for a standing AI consent (ADR-0019 §4): the attempt limit first
+   * (429 rate_limited; per person and per address, one limiter for both), then the password. A wrong one is audited by
+   * `onWrong` and refused (403 wrong_password); a right one gives its attempt back. The password itself is never stored,
+   * logged or audited. Call only when `passwordCheckAvailable`.
+   */
+  async confirmPassword(
+    ctx: RequestContext, request: PoiiRequest, password: string, onWrong: () => Promise<void>, refusedMessage: string,
+  ): Promise<void> {
+    const verify = this.identity.verifyPassword;
+    if (!verify) throw new AppError(409, 'conflict', 'Password sign-in is off');
+    const { trustProxy, clientIpHeader } = this.settings.auth;
+    const address = clientAddress(request.headers, request.socket?.remoteAddress, trustProxy, clientIpHeader) ?? 'unknown';
+    const keys = [`actor:${ctx.actor.id}`, `address:${address}`];
+    const wait = this.attempts.take(keys);
+    if (wait !== null) throw new CapPasswordRateLimited(wait);
+    if (!(await verify.call(this.identity, ctx.actor.id, password))) {
+      await onWrong();
+      throw new AppError(403, 'wrong_password', refusedMessage);
+    }
+    this.attempts.giveBack(keys);
+  }
+
   /**
    * Sets one cap for the request's workspace: `manage_caps`, then password sign-in (409 caps_need_local_signin), then
    * the attempt limit (429 rate_limited), then the password (403 wrong_password, audited as ai.cap_change_refused).
@@ -128,20 +158,10 @@ export class AiCapsService {
    */
   async change(ctx: RequestContext, input: CapChange, request: PoiiRequest): Promise<AiCapsResponse> {
     requireCapability(ctx.actor, 'manage_caps');
-    const identity = this.identity;
-    if (!identity.verifyPassword) throw needLocalSignin();
-    const { trustProxy, clientIpHeader } = this.settings.auth;
-    const address = clientAddress(request.headers, request.socket?.remoteAddress, trustProxy, clientIpHeader) ?? 'unknown';
-    const keys = [`actor:${ctx.actor.id}`, `address:${address}`];
-    const wait = this.attempts.take(keys);
-    if (wait !== null) throw new CapPasswordRateLimited(wait);
-    if (!(await identity.verifyPassword(ctx.actor.id, input.currentPassword))) {
-      await audit(this.db.orm, ctx, 'ai.cap_change_refused', 'ai_cap', null, {
-        provider: input.provider, period: input.period, capUsd: input.capUsd, reason: 'wrong_password',
-      });
-      throw new AppError(403, 'wrong_password', 'The password is not right; the cap was not changed');
-    }
-    this.attempts.giveBack(keys);
+    if (!this.passwordCheckAvailable) throw needLocalSignin();
+    await this.confirmPassword(ctx, request, input.currentPassword, () => audit(this.db.orm, ctx, 'ai.cap_change_refused', 'ai_cap', null, {
+      provider: input.provider, period: input.period, capUsd: input.capUsd, reason: 'wrong_password',
+    }), 'The password is not right; the cap was not changed');
 
     const capMicro = usdToMicro(input.capUsd);
     await this.db.orm.transaction(async tx => {
