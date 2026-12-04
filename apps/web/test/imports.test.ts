@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  checkExportFile, formatSpan, isSelectable, MAX_EXPORT_FILE_BYTES, MAX_SELECTED, orderedSelection, parseExportText, toggleSelection,
+  checkExportFile, formatSpan, isSelectable, MAX_EXPORT_FILE_BYTES, MAX_SELECTED, NOT_AN_EXPORT_TEXT, notAnExport, orderedSelection, parseExportText,
+  toggleSelection,
 } from '../src/app/imports/logic';
 
 const rows = [
@@ -49,4 +50,16 @@ test('date span in UTC: range, single day, unknown', () => {
   assert.equal(formatSpan('2026-03-02T09:14:00.000Z', '2026-03-04T23:59:00.000Z'), '2 Mar 2026 – 4 Mar 2026');
   assert.equal(formatSpan('2026-03-02T09:14:00.000Z', '2026-03-02T23:00:00.000Z'), '2 Mar 2026');
   assert.equal(formatSpan(null, null), 'unknown');
+});
+
+test('a file that is not an export is named plainly, with where it does come in', () => {
+  assert.equal(notAnExport('conversations.json'), null);
+  assert.equal(notAnExport('CONVERSATIONS.JSON'), null);
+  assert.equal(notAnExport('export-2026-11-30.zip'), 'zip');
+  assert.equal(notAnExport('Plant sale chat.md'), 'other');
+  assert.equal(notAnExport('notes.txt'), 'other');
+  assert.equal(notAnExport('no-extension'), 'other');
+  assert.match(NOT_AN_EXPORT_TEXT.zip, /import library/);
+  assert.match(NOT_AN_EXPORT_TEXT.other, /not a ChatGPT or Claude export/);
+  assert.match(NOT_AN_EXPORT_TEXT.other, /pasting or uploading/);
 });

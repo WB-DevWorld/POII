@@ -7,6 +7,7 @@ import type {
   ActorView,
   ContextPackResponse,
   CreateRecordRequest,
+  CurrentDecision,
   EvidenceInput,
   RecordDetail,
   SourceView,
@@ -14,7 +15,7 @@ import type {
 } from '@poii/contracts';
 import { lifecycleStatuses, recordKinds, reviewStates, statedRoles, statementModes, timeStatuses } from '@poii/contracts';
 import type { ActionState } from '@/lib/action-state';
-import { apiJson, toProblem, type Problem } from '@/lib/api';
+import { apiJson, apiTry, toProblem, type Problem } from '@/lib/api';
 import { API_LONG_TIMEOUT_MS } from '@/lib/timeouts';
 import { isoFromInput, parseConflictLines, type TimeConflictValue } from '@/lib/format';
 import { guessMediaType, looksBinary } from '@/lib/upload';
@@ -173,8 +174,10 @@ export async function createSourceAction(_state: ActionState, fd: FormData): Pro
   } catch (error) {
     return failure(error);
   }
-  const notice = source.neverSendTightened ? 'deduplicated-never-send' : source.deduplicated ? 'deduplicated' : 'created';
-  redirect(`/sources/${source.id}?notice=${notice}`);
+  // Straight into the reading view (ADR-0015 §3, reading first), as the sample does: the next step is to select a
+  // passage there. The source's details stay one link away ("Details of this source").
+  const notice = source.neverSendTightened ? 'deduplicated-never-send' : source.deduplicated ? 'deduplicated' : 'created-read';
+  redirect(`/sources/${source.id}/read?notice=${notice}`);
 }
 
 /**
@@ -450,23 +453,99 @@ export async function removeEvidenceAction(_state: ActionState, fd: FormData): P
   redirect(`/records/${id}?notice=evidence-removed`);
 }
 
+/**
+ * Whether a decision just confirmed without naming an earlier one leaves other decisions counting as decided too, so
+ * the notice can ask whether it replaces one of them. A record written as a replacement already names the one it
+ * replaces. When the current decisions cannot be read, it does not ask.
+ */
+async function othersInForce(record: RecordDetail): Promise<boolean> {
+  if (record.kind !== 'decision' || record.supersedesRecordId || record.approvals.some(a => a.antecedentRecordId)) return false;
+  const current = await apiTry<CurrentDecision[]>('/v1/decisions/current');
+  return current.ok && current.data.some(d => d.record.id !== record.id);
+}
+
 export async function confirmRecordAction(_state: ActionState, fd: FormData): Promise<ActionState> {
   const id = trimmed(fd, 'recordId');
-  // ADR-0015 §3, "replace an earlier decision": the approval names the record this one replaces.
+  // ADR-0015 §3, "replace an earlier decision": the approval names the record this one replaces. The reason is
+  // optional, as the API has it; it is kept with the approval when given.
   const antecedent = trimmed(fd, 'antecedentRecordId');
+  let record: RecordDetail;
   try {
     const note = trimmed(fd, 'note');
-    if (fd.has('antecedentRecordId') && !antecedent) throw new InputProblem('Choose the earlier decision this one replaces.');
-    if (antecedent && !note) throw new InputProblem('Say in a few words why it replaces the earlier decision.');
-    await apiJson(`/v1/records/${id}/confirm`, {
+    if ((fd.has('replacing') || fd.has('antecedentRecordId')) && !antecedent) throw new InputProblem('Choose the earlier decision this one replaces.');
+    if (antecedent && !UUID.test(antecedent)) throw new InputProblem('Reload the page and try again.');
+    record = await apiJson<RecordDetail>(`/v1/records/${id}/confirm`, {
       method: 'POST',
       body: { ...(note ? { note } : {}), ...(antecedent ? { antecedentRecordId: antecedent } : {}) },
     });
   } catch (error) {
     return failure(error);
   }
-  const notice = antecedent ? 'confirmed-replacing' : 'confirmed';
-  redirect(readingReturn(fd, notice) ?? recordsListReturn(trimmed(fd, 'listReturn'), notice) ?? `/records/${id}?notice=${notice}`);
+  const notice = antecedent ? 'confirmed-replacing' : (await othersInForce(record)) ? 'confirmed-others' : 'confirmed';
+  // From the records list, "Choose which" needs to know which record was confirmed (`record=`).
+  const listed = recordsListReturn(trimmed(fd, 'listReturn'), notice, notice === 'confirmed-others' ? id : undefined);
+  redirect(readingReturn(fd, notice) ?? listed ?? `/records/${id}?notice=${notice}`);
+}
+
+/**
+ * "Does this replace an earlier decision? Choose which", for a decision already confirmed on its own while others
+ * count as decided (first-use findings, ADR-0015 step 9). A confirmed record takes no antecedent afterwards (the API
+ * answers 409 already_confirmed), so this uses the replace API as it is: a replacement of the earlier decision, written
+ * with this decision's words, attribution and passages, then confirmed by the same person, whose approval names this
+ * decision. Afterwards only the replacement counts: the earlier decision is superseded by it and this one is named by
+ * its approval. Both stay, with their history. Confirming stays the person's act, with their authority recorded.
+ */
+export async function replaceEarlierAction(_state: ActionState, fd: FormData): Promise<ActionState> {
+  const id = trimmed(fd, 'recordId');
+  const earlier = trimmed(fd, 'antecedentRecordId');
+  let replacement: RecordDetail;
+  try {
+    if (!earlier) throw new InputProblem('Choose the earlier decision this one replaces.');
+    if (!UUID.test(id) || !UUID.test(earlier) || id === earlier) throw new InputProblem('Reload the page and try again.');
+    const record = await apiJson<RecordDetail>(`/v1/records/${id}`);
+    if (record.kind !== 'decision' || record.reviewState !== 'confirmed') {
+      throw new InputProblem('Only a confirmed decision can be said to replace an earlier one this way.');
+    }
+    if (record.statementMode === 'ai_extracted') {
+      throw new InputProblem('This decision was found by AI, so POII cannot write it again in your name. Open the earlier decision and choose "Replace" there.');
+    }
+    const evidence: EvidenceInput[] = record.evidence
+      .filter(e => e.available && e.sourceId)
+      .map(e => ({
+        sourceId: e.sourceId as string,
+        revisionId: e.revisionId ?? e.locator.revisionId,
+        startChar: e.locator.startChar,
+        endChar: e.locator.endChar,
+        role: e.role,
+      }));
+    if (!evidence.length) throw new InputProblem('The passage this decision quotes can no longer be shown, so it cannot be written again.');
+    const body: CreateRecordRequest = {
+      kind: record.kind,
+      title: record.title,
+      body: record.body,
+      lifecycleStatus: record.lifecycleStatus,
+      statedByActorId: record.statedByActorId,
+      statedRole: record.statedRole,
+      statementMode: record.statementMode,
+      effectiveAt: record.effectiveAt,
+      effectiveAtStatus: record.effectiveAtStatus,
+      observedAt: record.observedAt,
+      observedAtStatus: record.observedAtStatus,
+      timeConflicts: record.timeConflicts,
+      evidence,
+    };
+    replacement = await apiJson<RecordDetail>(`/v1/records/${earlier}/supersede`, { method: 'POST', body });
+    const note = trimmed(fd, 'note');
+    await apiJson(`/v1/records/${replacement.id}/confirm`, {
+      method: 'POST',
+      body: { antecedentRecordId: id, ...(note ? { note } : {}) },
+    });
+  } catch (error) {
+    return failure(error);
+  }
+  const readSource = trimmed(fd, 'readSource');
+  const mark = replacement.evidence.find(e => e.sourceId === readSource)?.id ?? null;
+  redirect(readingReturn(fd, 'confirmed-replacing', mark) ?? `/records/${replacement.id}?notice=confirmed-replacing`);
 }
 
 export async function rejectRecordAction(_state: ActionState, fd: FormData): Promise<ActionState> {

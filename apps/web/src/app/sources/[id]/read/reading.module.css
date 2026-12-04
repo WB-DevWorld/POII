@@ -89,6 +89,20 @@
   font-size: var(--text-sm);
 }
 
+/* "To mark a decision, select its words and choose Decision", while nothing is marked yet (first-use findings,
+   ADR-0015 step 9): a callout above the text on every screen size, so a phone sees it before scrolling. It goes with
+   the first mark. */
+.markHint {
+  margin: 0.6rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
 /* "Find decisions with AI" (sketch 2): a dashed button, as AI suggestions are dashed everywhere in the reader. */
 .aiFind {
   display: flex;

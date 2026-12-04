@@ -1,0 +1,74 @@
+/* "Does it replace an earlier decision?", in sight where a decision is confirmed (first-use findings, ADR-0015
+   step 9): a quiet box of its own, so the question is seen before the plain Confirm. */
+.replace {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--kind-decision-line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.replace form {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.find {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.choices {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.choices legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.choice {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  min-height: 2.75rem;
+  margin: 0;
+  padding: 0.25rem 0;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+/* The radio keeps its own size (inputs are full width by default), so the words get the row. */
+.choice input {
+  flex: none;
+  width: auto;
+  margin-top: 0.3rem;
+}
+
+.when {
+  display: block;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* "If it replaces nothing": the plain Confirm after the question. */
+.plain {
+  margin: 0.25rem 0 0;
+  font-weight: 600;
+}

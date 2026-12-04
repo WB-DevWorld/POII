@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import type { ActorView, MeResponse, RecordDetail, RecordKnownBy, RecordSummary } from '@poii/contracts';
+import type { ActorView, CurrentDecision, MeResponse, RecordDetail, RecordKnownBy, RecordSummary } from '@poii/contracts';
 import { lifecycleStatuses } from '@poii/contracts';
 import {
   confirmRecordAction,
@@ -14,6 +14,7 @@ import { OfflineMark } from '@/app/offline/OfflineMark';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AiBadge, AnchorBadge, CodeTag, KindBadge, ReviewBadge, StatusBadge, TimeValue } from '@/components/Badges';
 import { PageNotice } from '@/components/PageNotice';
+import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/ReplaceChoice';
 import { RecordStory } from '@/components/RecordStory';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordFields, TimeInputs } from '@/components/RecordFields';
@@ -37,6 +38,7 @@ import { first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived, recordNotKept } from '@/lib/offline-store';
+import { replaceChoices, replacedBy } from '@/lib/replacing';
 import { spanHref } from '@/lib/offsets';
 import s from './record.module.css';
 
@@ -86,10 +88,14 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   const record = result.data;
   // The story's "said around it": the other records quoting the same source as this one's first passage.
   const storySource = record.evidence.find(e => e.available && e.sourceId)?.sourceId;
-  const [around, knownBy] = await Promise.all([
+  // "Does it replace an earlier decision?" (components/ReplaceChoice.tsx): asked of a decision that names none while
+  // others count as decided, before the plain Confirm; after a plain Confirm, `?replace=` (the notice's "Choose which").
+  const namesNone = record.kind === 'decision' && !record.supersedesRecordId && record.reviewState !== 'rejected';
+  const [around, knownBy, current] = await Promise.all([
     storySource ? apiTry<RecordSummary[]>(`/v1/sources/${encodeURIComponent(storySource)}/records`) : null,
     // "Do your AI tools know?" (sketch 4): only a confirmed record goes to AI tools at all.
     record.reviewState === 'confirmed' ? apiTry<RecordKnownBy>(`/v1/records/${encodeURIComponent(record.id)}/known-by`) : null,
+    record.kind === 'decision' && record.reviewState !== 'rejected' ? apiTry<CurrentDecision[]>('/v1/decisions/current') : null,
   ]);
   const known = knownBy?.ok ? knownBy.data : null;
   const canConfirm = me.ok ? me.data.capabilities.canConfirm : true;
@@ -119,6 +125,17 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   const sidePanel = canPropose && record.reviewState !== 'rejected' && (record.kind === 'decision' || record.kind === 'requirement');
   // One press changes only the stage and keeps the observed time as it is; competing observed times need "Edit".
   const quickStageOk = record.observedAtStatus !== 'conflicting';
+  const currentList = current?.ok ? current.data : [];
+  const thisCurrent = currentList.find(d => d.record.id === record.id);
+  // Replaced by a decision whose approval names this one: the record itself has no successor to show.
+  const replacedNow = isConfirmed && !record.supersededBy.some(r => r.reviewState === 'confirmed') ? replacedBy(currentList).get(record.id) : undefined;
+  const replaceQuery = (first(sp.replace) ?? '').trim().slice(0, 200);
+  const offer = namesNone ? replaceChoices(currentList, record.id, replaceQuery) : null;
+  const askReplace = !!offer && offer.total > 0 && isCandidate && canConfirm;
+  const askEarlier =
+    !!offer && offer.total > 0 && first(sp.replace) !== undefined && !!thisCurrent && !thisCurrent.replaced.length &&
+    !thisCurrent.approval.antecedentRecordId && canPropose && canConfirm;
+  const replaceFind = { action: `/records/${encodeURIComponent(record.id)}`, hidden: {}, query: replaceQuery };
 
   return (
     <section>
@@ -130,7 +147,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
         <KindBadge kind={record.kind} />
         <ReviewBadge state={record.reviewState} />
         <StatusBadge status={record.lifecycleStatus} />
-        {record.supersededBy.some(s => s.reviewState === 'confirmed') ? (
+        {record.supersededBy.some(s => s.reviewState === 'confirmed') || replacedNow ? (
           <span className="tag warn" data-code="superseded" title="A confirmed record replaced this one">replaced</span>
         ) : record.supersededBy.length ? (
           <span className="tag" data-code="replacement_pending" title="A replacement is awaiting review">replacement awaiting review</span>
@@ -139,7 +156,15 @@ export default async function RecordPage({ params, searchParams }: { params: Par
         <span className="hint">version {record.versionNo}</span>
       </p>
       <OfflineMark item={`record:${record.id}`} notKept={recordNotKept(record)} />
-      <PageNotice notice={sp.notice} />
+      <PageNotice notice={sp.notice} link={namesNone ? `/records/${encodeURIComponent(record.id)}?replace=#replace-earlier` : null} />
+      {replacedNow ? (
+        <p className="notice warn" role="status" data-testid="record-replaced-now">
+          No longer current: <a href={`/records/${replacedNow.record.id}`}>{replacedNow.record.title}</a> replaced it.
+        </p>
+      ) : null}
+      {askEarlier && offer ? (
+        <ReplaceEarlier recordId={record.id} choices={offer.shown} total={offer.total} find={replaceFind} id="record-earlier" testId="record-earlier" />
+      ) : null}
       {record.reviewState === 'rejected' ? (
         <p className="notice danger" role="status">
           Rejected {formatTime(record.rejectedAt)}
@@ -158,6 +183,8 @@ export default async function RecordPage({ params, searchParams }: { params: Par
                   <>
                     Confirming records that this replaces <a href={`/records/${record.supersedes.id}`}>{record.supersedes.title}</a>, which then stops being current.
                   </>
+                ) : askReplace ? (
+                  'Confirming it on its own replaces no earlier decision. If it does replace one, choose it first.'
                 ) : (
                   'Confirming replaces no earlier record.'
                 )}
@@ -168,8 +195,20 @@ export default async function RecordPage({ params, searchParams }: { params: Par
                   {me.data.actor.authority ? ` with ${labelOf(authorityTerms, me.data.actor.authority)} authority` : ''}. Your name and the time are recorded.
                 </p>
               ) : null}
+              {askReplace && offer ? (
+                <ReplaceChoice
+                  recordId={record.id}
+                  choices={offer.shown}
+                  total={offer.total}
+                  find={replaceFind}
+                  draft={draftSpec(person, 'record-replace', [record.id], `record:${record.id}`, recordDerived(record))}
+                  id="record-replace"
+                  testId="record-replace"
+                />
+              ) : null}
               <DraftForm action={confirmRecordAction} aria-label="Confirm record" draft={draft('record-confirm')}>
                 <input type="hidden" name="recordId" value={record.id} />
+                {askReplace ? <PlainConfirmLead /> : null}
                 <label htmlFor="confirm-note">Note (optional)</label>
                 <input id="confirm-note" name="note" maxLength={2000} />
                 <SubmitButton>Confirm</SubmitButton>

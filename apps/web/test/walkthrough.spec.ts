@@ -36,8 +36,15 @@ test('the waiting list has its own title, and a suggestion is confirmed or rejec
 
   const keepRow = page.locator(`[data-record-id="${keep}"]`);
   await keepRow.getByTestId('row-confirm').getByRole('button', { name: 'Confirm' }).click();
-  await expect(page).toHaveURL(/\/records\?kind=decision&reviewState=candidate&notice=confirmed$/);
+  // With other decisions in force (the shared test database has some), the notice asks whether it replaces one, and
+  // its "Choose which" leads to that record (first-use findings, ADR-0015 step 9).
+  await expect(page).toHaveURL(
+    new RegExp(`/records\\?kind=decision&reviewState=candidate&notice=confirmed(-others&record=${keep})?$`),
+  );
   await expect(page.getByText('Confirmed. Your name and the time were recorded with it.')).toBeVisible();
+  if (page.url().includes('confirmed-others')) {
+    await expect(page.getByTestId('notice-link')).toHaveAttribute('href', `/records/${keep}?replace=#replace-earlier`);
+  }
   await expect(page.locator(`[data-record-id="${keep}"]`)).toHaveCount(0);
 
   const dropRow = page.locator(`[data-record-id="${drop}"]`);

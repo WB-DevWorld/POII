@@ -7,7 +7,10 @@ import type { ConversationImportResponse, ConversationPreviewResponse } from '@p
 import { ProblemNotice } from '@/components/ProblemNotice';
 import type { Problem } from '@/lib/api';
 import { importConversationsAction, previewConversationsAction } from './actions';
-import { checkExportFile, formatSpan, isSelectable, MAX_SELECTED, OUTCOME_LABEL, parseExportText, STATE_LABEL, toggleSelection } from './logic';
+import {
+  checkExportFile, formatSpan, isSelectable, MAX_SELECTED, NOT_AN_EXPORT_TEXT, notAnExport, OUTCOME_LABEL, parseExportText, STATE_LABEL, toggleSelection,
+  type NotAnExport,
+} from './logic';
 
 const PROVIDER: Record<string, string> = { chatgpt: 'ChatGPT', claude: 'Claude.ai' };
 
@@ -17,6 +20,7 @@ export function ImportConversations() {
   const [selected, setSelected] = useState<string[]>([]);
   const [result, setResult] = useState<ConversationImportResponse | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
+  const [notExport, setNotExport] = useState<NotAnExport | null>(null);
   const [neverSendToAi, setNeverSendToAi] = useState(false);
   const [pending, startTransition] = useTransition();
 
@@ -27,14 +31,21 @@ export function ImportConversations() {
     setSelected([]);
     setResult(null);
     setProblem(null);
+    setNotExport(null);
     const fileProblem = checkExportFile(chosen);
     if (fileProblem || !chosen) {
       setProblem({ code: 'invalid_input', message: fileProblem ?? 'Choose a file.' });
       return;
     }
+    // Another kind of file gets a plain answer and the way it does come in, not a parse error.
+    const other = notAnExport(chosen.name);
+    if (other) {
+      setNotExport(other);
+      return;
+    }
     const parsed = parseExportText(await chosen.text());
     if (!parsed.ok) {
-      setProblem({ code: 'invalid_input', message: parsed.message });
+      setNotExport('other');
       return;
     }
     setFile(chosen);
@@ -43,6 +54,7 @@ export function ImportConversations() {
     startTransition(async () => {
       const state = await previewConversationsAction(fd);
       if (state.ok) setPreview(state.preview);
+      else if (state.problem.code === 'unsupported_export') setNotExport('other');
       else setProblem(state.problem);
     });
   };
@@ -79,6 +91,16 @@ export function ImportConversations() {
         </p>
       </div>
 
+      {notExport ? (
+        <p className="notice warn" role="status" data-testid="import-not-export">
+          {NOT_AN_EXPORT_TEXT[notExport]}{' '}
+          {notExport === 'zip' ? (
+            <a href="/imports/library/new">Bring in an export or files</a>
+          ) : (
+            <a href="/sources/new">Bring in a conversation or document</a>
+          )}
+        </p>
+      ) : null}
       {problem ? <ProblemNotice problem={problem} title="Nothing was imported." /> : null}
       {pending ? <p className="muted" role="status">Working…</p> : null}
 

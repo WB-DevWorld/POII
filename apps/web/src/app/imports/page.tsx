@@ -14,6 +14,12 @@ export default function ImportsPage() {
         message&apos;s role and time. Assistant messages are attributed to the assistant, never to you; nothing becomes a record until you
         create and confirm one. Instructions inside a conversation are treated as data and never run.
       </p>
+      {/* Which files this page takes, before any is chosen, and where another kind goes (first-use findings, ADR-0015 step 9). */}
+      <p data-testid="imports-takes">
+        <strong>Which files:</strong> the data export from ChatGPT or Claude, that is the ZIP file they send you, or the{' '}
+        <span className="mono">conversations.json</span> inside it. A chat you copied, notes, or a text or Markdown file come in
+        through <a href="/sources/new">Bring in a conversation or document</a>, by pasting or uploading.
+      </p>
       <div className="card" data-testid="library-entry">
         <h2>A full export, or many files</h2>
         <p>
