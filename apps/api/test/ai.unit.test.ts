@@ -24,6 +24,7 @@ import { AppError } from '../src/common/errors.js';
 import { aiConfig, aiModelSettingName, config } from '../src/config.js';
 import type { Db } from '../src/db/client.js';
 import { AiService, requireAiExecute } from '../src/modules/ai/ai.service.js';
+import { can } from '../src/authorization/authorization.js';
 import type { AiExecutionPort } from '../src/ports/ai-execution.js';
 import type { RequestContext } from '../src/common/request-context.js';
 import { FAKE_KEY, recorded, stubFetch } from './ai.helpers.js';
@@ -497,4 +498,15 @@ test('a run\'s preview id comes from its Idempotency-Key, per workspace and pers
   assert.notEqual(runPreviewId('w1', 'p2', 'key-1'), a);
   assert.notEqual(runPreviewId('w2', 'p1', 'key-1'), a);
   assert.notEqual(runPreviewId('w1', 'p1', 'key-2'), a);
+});
+
+test('ADR-0019 §10.6 a connector assistant, with every connector scope, can neither give, use nor withdraw another\'s consent', () => {
+  // POST /v1/ai/consents and POST /v1/ai/run both call requireAiExecute; withdrawing or seeing another person's consent
+  // needs manage_caps (ai-consent.service.ts visible()). The connector carries read and propose only.
+  const assistant = { kind: 'ai_assistant' as const, authority: null, revokedAt: null, connector: { scopes: ['read', 'propose'] as const } };
+  const denied = (e: unknown) => e instanceof AppError && e.status === 403;
+  assert.throws(() => requireAiExecute(assistant), denied);
+  assert.equal(can(assistant, 'ai_execute'), false);
+  assert.equal(can(assistant, 'manage_caps'), false);
+  assert.equal(can(assistant, 'read'), true, 'it may still list its own consents, of which it can have none');
 });
