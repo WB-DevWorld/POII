@@ -10,6 +10,7 @@
     "lint": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
     "smoke": "playwright test",
+    "lighthouse": "playwright test -c playwright.lighthouse.config.ts",
     "page-weight": "node --import tsx scripts/check-page-weight.ts",
     "icons": "node --import tsx scripts/make-icons.ts"
   },
@@ -25,6 +26,7 @@
     "@types/node": "24.19.4",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "lighthouse": "13.7.0",
     "tsx": "4.23.15",
     "typescript": "5.9.3"
   }

@@ -9,6 +9,7 @@ dist/
 *.sql.gz
 artifacts/
 playwright-report/
+lighthouse-report/
 test-results/
 .poii-storage/
 coverage/
