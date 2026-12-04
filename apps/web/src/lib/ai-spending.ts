@@ -1,7 +1,7 @@
 // ADR-0015 §11: the words and figures for AI spending, shared by the AI page (the cost of every reply and the warning
 // before sending) and the AI spending page (/settings/ai: the limits, what was spent, and changing a limit). Pure and
 // unit-tested (test/ai-spending.test.ts). "Cap" is the API's word; people read "limit" (ADR-0014).
-import type { AiCapPeriod, AiCapView, AiProvider, AiReplyCost, AiTier } from '@poii/contracts';
+import type { AiCapPeriod, AiCapView, AiConsentCost, AiProvider, AiReplyCost, AiTier } from '@poii/contracts';
 import type { Problem } from './api';
 import { formatDay, formatTime } from './format';
 import { aiTierTerms, labelOf } from './labels';
@@ -95,11 +95,25 @@ export function totalWords(total: AiReplyCost['total']): string {
   return `${formatUsd(total.totalUsd)} over ${calls(total.calls)}${estimate}`;
 }
 
-export type CostLine = { id: 'call' | 'total' | 'day' | 'month'; label: string; value: string };
+/**
+ * ADR-0019 §7: what one approval has counted so far (this call included) and what is left of its own spending limit:
+ * "$0.0156 spent, of which $0.0050 is an estimate; $0.98 left of its limit of $1.00". An approval without a limit of
+ * its own still stops at the daily and the monthly limit.
+ */
+export function consentSpendWords(consent: Pick<AiConsentCost, 'ceilingUsd' | 'spentUsd' | 'estimatedUsd' | 'remainingUsd'>): string {
+  const estimate = consent.estimatedUsd > 0 ? `, of which ${formatUsd(consent.estimatedUsd)} is an estimate` : '';
+  const left = consent.ceilingUsd === null
+    ? 'it has no spending limit of its own; the daily and monthly limits still apply'
+    : `${formatUsd(consent.remainingUsd ?? 0)} left of its limit of ${formatUsd(consent.ceilingUsd)}`;
+  return `${formatUsd(consent.spentUsd)} spent${estimate}; ${left}`;
+}
+
+export type CostLine = { id: 'call' | 'consent' | 'total' | 'day' | 'month'; label: string; value: string };
 
 /**
  * The cost shown under every AI reply (ADR-0015 §11): this reply (its cache reads and the prices' date, ADR-0018 §4),
- * the running total of the source it read, and what is left today and this month with the provider that answered.
+ * under an approval what the approval has spent and what is left of its limit (ADR-0019 §7), the running total of the
+ * source it read, and what is left today and this month with the provider that answered.
  */
 export function replyCostLines(
   cost: AiReplyCost,
@@ -110,6 +124,7 @@ export function replyCostLines(
   const counted = tokens ? { ...tokens, cacheReadTokens: cost.cacheReadTokens } : undefined;
   return [
     { id: 'call', label: 'This reply', value: `${formatUsd(cost.callUsd)}, ${costBasisWords(cost.basis, name, counted, cost.priceVersion)}` },
+    ...(cost.consent ? [{ id: 'consent' as const, label: 'Under your approval', value: consentSpendWords(cost.consent) }] : []),
     { id: 'total', label: cost.total.kind === 'source' ? 'AI on this source so far' : 'So far', value: totalWords(cost.total) },
     { id: 'day', label: `Left today with ${name}`, value: `${leftOf(cost.daily.remainingUsd, cost.daily.capUsd)}; starts again ${formatTime(cost.daily.resetsAt)}` },
     { id: 'month', label: `Left this month with ${name}`, value: `${leftOf(cost.monthly.remainingUsd, cost.monthly.capUsd)}; starts again ${formatTime(cost.monthly.resetsAt)}` },

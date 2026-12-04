@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AiCapView, AiReplyCost } from '@poii/contracts';
 import {
-  AI_TIERS, capChangeProblem, capSourceWords, capWarning, changedWords, comparedWords, costBasisWords, formatRate, formatUsd, parseCapForm,
+  AI_TIERS, capChangeProblem, capSourceWords, capWarning, changedWords, comparedWords, consentSpendWords, costBasisWords, formatRate, formatUsd, parseCapForm,
   pricesAsOf, replyCostLines, retryAfterOf, tierLabel, totalWords,
 } from '../src/lib/ai-spending';
 
@@ -155,4 +155,17 @@ test('where a limit comes from, and the message after a change', () => {
   assert.equal(capSourceWords({ ...stored, source: 'setting', changedAt: null }, null), 'the server setting');
   assert.equal(changedWords([stored], 'anthropic', 'daily'), 'The Anthropic daily limit is now $5.00.');
   assert.equal(changedWords([{ ...stored, capUsd: 0 }], 'anthropic', 'daily'), 'The Anthropic daily limit is now $0.00: AI with it is stopped for the period.');
+});
+
+test('ADR-0019 §7: under an approval the reply also says what the approval spent and what is left of its own limit', () => {
+  const consent = { ceilingUsd: 1, spentUsd: 0.015576, estimatedUsd: 0, remainingUsd: 0.984424 };
+  const lines = replyCostLines({ ...cost, consent }, 'anthropic', { inputTokens: 1834, outputTokens: 412 });
+  assert.deepEqual(lines.map(l => l.id), ['call', 'consent', 'total', 'day', 'month']);
+  assert.deepEqual(lines[1], { id: 'consent', label: 'Under your approval', value: '$0.0156 spent; $0.9844 left of its limit of $1.00' });
+  assert.equal(
+    consentSpendWords({ ceilingUsd: null, spentUsd: 0.42, estimatedUsd: 0.4, remainingUsd: null }),
+    '$0.4200 spent, of which $0.4000 is an estimate; it has no spending limit of its own; the daily and monthly limits still apply',
+  );
+  assert.equal(consentSpendWords({ ceilingUsd: 0.01, spentUsd: 0.01, estimatedUsd: 0, remainingUsd: 0 }), '$0.0100 spent; $0.00 left of its limit of $0.0100');
+  assert.deepEqual(replyCostLines(cost, 'anthropic').map(l => l.id), ['call', 'total', 'day', 'month'], 'asking every time: no approval line');
 });

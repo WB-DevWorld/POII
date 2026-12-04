@@ -5,8 +5,13 @@ import {
   actorKindTerms,
   aiConsentEndReasonTerms,
   aiConsentModeTerms,
+  aiConsentRenewalTerms,
+  aiConsentRequiredTerms,
+  aiConsentScopeTerms,
   aiConsentStateTerms,
   aiConsentSubjectTerms,
+  aiCostBasisTerms,
+  aiOutcomeTerms,
   aiSentUnavailableTerms,
   aiTaskTerms,
   aiTierTerms,
@@ -128,6 +133,16 @@ const aiConsentSubjects = enumCodes('AiConsentSubjectKind');
 const aiConsentStates = enumCodes('AiConsentState');
 const aiConsentEndReasons = enumCodes('AiConsentEndReason');
 const aiSentUnavailableReasons = enumCodes('AiSentUnavailableReason');
+const aiConsentRequiredReasons = enumCodes('AiConsentRequiredReason');
+const aiConsentScopeReasons = enumCodes('AiConsentScopeReason');
+const aiConsentRenewals = enumCodes('AiConsentRenewal');
+const aiOutcomes = enumCodes('AiOutcome');
+// The inline `basis` enum of AiReplyCost (how a cost was found).
+const aiCostBases = (() => {
+  const match = /basis: z\.enum\(\[([^\]]*)\]\)/.exec(objectBody('AiReplyCost'));
+  assert.ok(match?.[1], 'AiReplyCost.basis not found in api.ts');
+  return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1] ?? '');
+})();
 
 // ADR-0014: every contract code has exactly one label, and no two codes of a field share a label.
 const pairs: [readonly string[], Record<string, Term>, string][] = [
@@ -165,6 +180,11 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [aiConsentStates, aiConsentStateTerms, 'AI consent state'],
   [aiConsentEndReasons, aiConsentEndReasonTerms, 'AI consent end reason'],
   [aiSentUnavailableReasons, aiSentUnavailableTerms, 'AI sent unavailable reason'],
+  [aiConsentRequiredReasons, aiConsentRequiredTerms, 'AI consent required reason'],
+  [aiConsentScopeReasons, aiConsentScopeTerms, 'AI consent scope reason'],
+  [aiConsentRenewals, aiConsentRenewalTerms, 'AI consent renewal'],
+  [aiOutcomes, aiOutcomeTerms, 'AI outcome'],
+  [aiCostBases, aiCostBasisTerms, 'AI cost basis'],
 ];
 
 test('the contract readers find the label, assignment, rule and AI codes', () => {
@@ -179,6 +199,11 @@ test('the contract readers find the label, assignment, rule and AI codes', () =>
   assert.deepEqual(aiConsentStates, ['in_force', 'expired', 'ended']);
   assert.deepEqual(aiConsentEndReasons, ['withdrawn', 'replaced', 'never_send', 'subject_deleted']);
   assert.deepEqual(aiSentUnavailableReasons, ['never_send', 'not_held', 'changed']);
+  assert.deepEqual(aiConsentRequiredReasons, ['unknown', 'ended', 'expired']);
+  assert.deepEqual(aiConsentScopeReasons, ['task', 'provider', 'tier', 'model', 'price_version', 'subject', 'ceiling']);
+  assert.deepEqual(aiConsentRenewals, ['model', 'price_version']);
+  assert.deepEqual(aiOutcomes, ['ok', 'malformed', 'refused', 'truncated', 'provider_error', 'out_of_credit', 'network_error']);
+  assert.deepEqual(aiCostBases, ['reported', 'estimate', 'not_billed']);
 });
 
 test('every contract code has a label and a meaning, and labels are unique per field', () => {

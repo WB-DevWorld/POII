@@ -10,8 +10,13 @@
 import type {
   AiConsentEndReason,
   AiConsentMode,
+  AiConsentRenewal,
+  AiConsentRequiredReason,
+  AiConsentScopeReason,
   AiConsentState,
   AiConsentSubjectKind,
+  AiOutcome,
+  AiReplyCost,
   AiSentUnavailableReason,
   AiTask,
   AiTier,
@@ -437,6 +442,66 @@ export const aiSentUnavailableTerms: Vocabulary<AiSentUnavailableReason> = {
   changed: { label: 'Cannot be shown exactly', meaning: 'What POII can rebuild does not match what was sent, byte for byte, so it shows nothing rather than something else.' },
 };
 
+/**
+ * ADR-0019 §2: why POII asks again although a request named an approval (`details.reason` of `409 consent_required`).
+ * Nothing was sent; the page offers to approve again or to ask every time instead.
+ */
+export const aiConsentRequiredTerms: Vocabulary<AiConsentRequiredReason> = {
+  unknown: {
+    label: 'No approval',
+    meaning: 'There is no approval of yours in force for this: none was given, it was given before your current membership, or it is someone else’s.',
+  },
+  ended: { label: 'Approval ended', meaning: 'Your approval was withdrawn or replaced, or POII ended it because its source was marked never send to AI or deleted.' },
+  expired: { label: 'Approval expired', meaning: 'Your approval reached the end of its time. Every approval has one, so a forgotten approval ends.' },
+};
+
+/**
+ * ADR-0019 §2: the part of a request an approval does not cover (`details.reason` of `409 consent_out_of_scope`).
+ * Nothing was sent; the page offers to approve again with the scope filled in, changed only where needed.
+ */
+export const aiConsentScopeTerms: Vocabulary<AiConsentScopeReason> = {
+  task: { label: 'Another task', meaning: 'The request asks for a task the approval does not name. A task added to POII later is never covered by an earlier approval.' },
+  provider: { label: 'Another provider', meaning: 'The request goes to a provider the approval does not name. Each provider needs its own approval.' },
+  tier: { label: 'Another model', meaning: 'The request uses a model (Quick, Standard or Most capable) the approval does not name. Most capable is covered only when named.' },
+  model: { label: 'Model changed', meaning: 'The owner changed the model for that choice in the settings since the approval.' },
+  price_version: { label: 'Prices changed', meaning: 'POII’s AI price table changed since the approval.' },
+  subject: {
+    label: 'Outside the approval',
+    meaning: 'The request includes material the approval does not cover: another source, or a record that does not quote this source.',
+  },
+  ceiling: {
+    label: 'Over the approval’s limit',
+    meaning: 'What the approval has spent, plus the most this request could cost, would pass the approval’s own spending limit.',
+  },
+};
+
+/** ADR-0019 §9: why an approval still in force would make POII ask again (`needsRenewal`). */
+export const aiConsentRenewalTerms: Vocabulary<AiConsentRenewal> = {
+  model: { label: 'Model changed', meaning: 'The model of a choice it names changed in the settings since it was given. Approve again to use the new model.' },
+  price_version: { label: 'Prices changed', meaning: 'POII’s AI prices changed since it was given. Approve again at the new prices.' },
+};
+
+/** What became of an AI request (`outcome`, ADR-0007): shown with each use of an approval and on "What was sent". */
+export const aiOutcomeTerms: Vocabulary<AiOutcome> = {
+  ok: { label: 'Answered', meaning: 'The provider answered and POII read its answer. Every record drafted waits for a person to confirm it.' },
+  malformed: { label: 'Answer unreadable', meaning: 'The provider’s answer was not in the agreed format, so no records were drafted.' },
+  refused: { label: 'Declined', meaning: 'The provider declined the request, so no records were drafted.' },
+  truncated: { label: 'Answer cut short', meaning: 'The provider stopped at the limit on the answer’s length, and its answer could not be read whole.' },
+  provider_error: { label: 'Provider error', meaning: 'The provider answered with an error, for example too many requests at once. Nothing is counted for it.' },
+  out_of_credit: { label: 'No credit left', meaning: 'The provider account has no credit left. Nothing was drafted or charged.' },
+  network_error: {
+    label: 'No answer',
+    meaning: 'The provider could not be reached or did not answer in time. Whether it worked on the request is unknown, so the most it could cost stays counted.',
+  },
+};
+
+/** How the cost of an AI request was found (`basis`, ADR-0015 §11). */
+export const aiCostBasisTerms: Vocabulary<AiReplyCost['basis']> = {
+  reported: { label: 'Reported usage', meaning: 'Worked out from the usage the provider reported, each part at its list price.' },
+  estimate: { label: 'Estimate', meaning: 'The provider reported no usage, or the call is still on its way, so the most it could cost is counted.' },
+  not_billed: { label: 'Not billed', meaning: 'The provider refused the request before working on it, so nothing is counted.' },
+};
+
 /** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */
 export function labelOf(terms: Record<string, Term>, code: string | null | undefined): string {
   if (!code) return '';
@@ -495,4 +560,9 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'AI approvals: in force or not', field: 'state (AI approvals)', terms: aiConsentStateTerms },
   { heading: 'AI approvals: why they ended', field: 'endReason (AI approvals)', terms: aiConsentEndReasonTerms },
   { heading: 'What was sent: why it is not shown', field: 'unavailableReason', terms: aiSentUnavailableTerms },
+  { heading: 'AI approvals: why POII asks again', field: 'details.reason (consent_required)', terms: aiConsentRequiredTerms },
+  { heading: 'AI approvals: what they do not cover', field: 'details.reason (consent_out_of_scope)', terms: aiConsentScopeTerms },
+  { heading: 'AI approvals: approve again to keep using', field: 'needsRenewal', terms: aiConsentRenewalTerms },
+  { heading: 'AI answers', field: 'outcome (AI)', terms: aiOutcomeTerms },
+  { heading: 'AI costs: how they were found', field: 'basis (AI cost)', terms: aiCostBasisTerms },
 ];

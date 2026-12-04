@@ -517,3 +517,60 @@ API field: `unavailableReason` (`GET /v1/ai/sent/:previewId`; ADR-0019)
 | Now never send to AI | `never_send` | It was sent while it was allowed. The source or a record in it has since been marked never send to AI, so POII no longer shows it. |
 | No longer held | `not_held` | The source, a record in it or the stored request is gone (deleted, or not in a restored backup), so POII cannot rebuild it. |
 | Cannot be shown exactly | `changed` | What POII can rebuild does not match what was sent, byte for byte, so it shows nothing rather than something else. |
+
+### AI approvals: why POII asks again
+
+API field: `details.reason` of `409 consent_required` (`POST /v1/ai/run`; ADR-0019 §2). Nothing was sent; the page offers to approve again or to ask every time instead.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| No approval | `unknown` | There is no approval of yours in force for this: none was given, it was given before your current membership, or it is someone else’s. |
+| Approval ended | `ended` | Your approval was withdrawn or replaced, or POII ended it because its source was marked never send to AI or deleted. |
+| Approval expired | `expired` | Your approval reached the end of its time. Every approval has one, so a forgotten approval ends. |
+
+### AI approvals: what they do not cover
+
+API field: `details.reason` of `409 consent_out_of_scope` (`POST /v1/ai/run`; ADR-0019 §2). Nothing was sent; the page offers to approve again with the scope filled in, changed only where needed.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Another task | `task` | The request asks for a task the approval does not name. A task added to POII later is never covered by an earlier approval. |
+| Another provider | `provider` | The request goes to a provider the approval does not name. Each provider needs its own approval. |
+| Another model | `tier` | The request uses a model (Quick, Standard or Most capable) the approval does not name. Most capable is covered only when named. |
+| Model changed | `model` | The owner changed the model for that choice in the settings since the approval. |
+| Prices changed | `price_version` | POII’s AI price table changed since the approval. |
+| Outside the approval | `subject` | The request includes material the approval does not cover: another source, or a record that does not quote this source. |
+| Over the approval’s limit | `ceiling` | What the approval has spent, plus the most this request could cost, would pass the approval’s own spending limit. |
+
+### AI approvals: approve again to keep using
+
+API field: `needsRenewal` (`GET /v1/ai/consents`; ADR-0019 §9): an approval still in force that a request would find out of scope.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Model changed | `model` | The model of a choice it names changed in the settings since it was given. Approve again to use the new model. |
+| Prices changed | `price_version` | POII’s AI prices changed since it was given. Approve again at the new prices. |
+
+### AI answers
+
+API field: `outcome` (`POST /v1/ai/execute`, `POST /v1/ai/run`, `GET /v1/ai/consents/:id`, `GET /v1/ai/sent/:previewId`; ADR-0007)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Answered | `ok` | The provider answered and POII read its answer. Every record drafted waits for a person to confirm it. |
+| Answer unreadable | `malformed` | The provider’s answer was not in the agreed format, so no records were drafted. |
+| Declined | `refused` | The provider declined the request, so no records were drafted. |
+| Answer cut short | `truncated` | The provider stopped at the limit on the answer’s length, and its answer could not be read whole. |
+| Provider error | `provider_error` | The provider answered with an error, for example too many requests at once. Nothing is counted for it. |
+| No credit left | `out_of_credit` | The provider account has no credit left. Nothing was drafted or charged. |
+| No answer | `network_error` | The provider could not be reached or did not answer in time. Whether it worked on the request is unknown, so the most it could cost stays counted. |
+
+### AI costs: how they were found
+
+API field: `basis` (`cost` of `POST /v1/ai/execute` and `POST /v1/ai/run`, `GET /v1/ai/consents/:id`, `GET /v1/ai/sent/:previewId`; ADR-0015 §11)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Reported usage | `reported` | Worked out from the usage the provider reported, each part at its list price. |
+| Estimate | `estimate` | The provider reported no usage, or the call is still on its way, so the most it could cost is counted. |
+| Not billed | `not_billed` | The provider refused the request before working on it, so nothing is counted. |

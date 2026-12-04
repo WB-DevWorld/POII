@@ -1,0 +1,321 @@
+import type { APIRequestContext, Browser, Page } from '@playwright/test';
+import { startCleanInstall, type CleanInstall } from './clean-install';
+import { expectNoSeriousAxeFindings, expectSoundLayout } from './screens';
+import { expect, test } from './security-guard';
+
+// AI consent modes (ADR-0019) on the finding-decisions page, "Your AI approvals" on AI spending, and "What was sent",
+// with the real built API and web app. AI is on in a clean install of its own whose API answers the provider hosts
+// with a MOCKED provider (clean-install.ts, `mockAi`; mock-ai-provider.mjs): fake keys, and no request ever reaches a
+// real AI provider. Under local-owner (as in CI) the owner may approve once but not give a standing approval, which
+// needs the password entered again: ai-consent.signin.spec.ts gives one under local-signin.
+//
+// The tests run in order on the one install: each starts from what the one before left (an approval given, used,
+// refused, replaced, withdrawn). The API's own rules: apps/api/test/ai.consent*.api.test.ts.
+test.describe.configure({ mode: 'serial' });
+
+const runId = Date.now().toString(36);
+const DECISION = `Decision: ship the consent screens on Friday (${runId}).`;
+const DECISION_TITLE = `ship the consent screens on Friday (${runId})`;
+let clean: CleanInstall | undefined;
+let sourceId = '';
+
+const web = (path: string) => `${clean!.webUrl}${path}`;
+
+async function post(request: APIRequestContext, path: string, body: unknown, status = 201) {
+  const r = await request.post(`${clean!.apiUrl}${path}`, { data: body });
+  expect(r.status(), `${path}: ${await r.text()}`).toBe(status);
+  return r.json();
+}
+
+async function newSource(request: APIRequestContext, title: string): Promise<string> {
+  const content = `${title}.\nThe team met on Tuesday.\n${DECISION}\nLunch is at noon.\n`;
+  return (await post(request, '/v1/sources', { title, kind: 'paste', content })).id as string;
+}
+
+const modeLink = (page: Page, mode: string) => page.locator(`[data-testid="ai-ask-mode"][data-mode="${mode}"]`);
+
+/** Without JavaScript the form posts and the page comes back drawn whole; with it, the form answers in place. */
+async function approveOnce(page: Page) {
+  const form = page.getByTestId('ai-run-form');
+  await expect(form).toHaveAttribute('data-intent', 'approve');
+  await form.getByRole('button', { name: 'Approve and find decisions', exact: true }).click();
+}
+
+test.beforeAll(async () => {
+  test.setTimeout(180_000);
+  const databaseUrl = process.env.DATABASE_URL;
+  test.skip(!databaseUrl, 'needs DATABASE_URL (as the API under test does) to create the database of the clean install');
+  clean = await startCleanInstall(databaseUrl!, `consent_${runId}`, { mockAi: true });
+});
+
+test.afterAll(async () => {
+  await clean?.stop();
+  clean = undefined;
+});
+
+test('Ask once: the page starts in Ask every time; the once form shows the scope; approving finds decisions, with the approval’s part of the cost and what was sent', async ({ page, request }) => {
+  sourceId = await newSource(request, `Consent journey ${runId}`);
+
+  await test.step('the page starts in Ask every time, with no standing approval offered', async () => {
+    await page.goto(web(`/sources/${sourceId}/ai`));
+    await expect(page.getByTestId('ai-ask')).toHaveAttribute('data-mode', 'every_request');
+    await expect(page.getByTestId('ai-ask-mode')).toHaveCount(2);
+    await expect(modeLink(page, 'every_request')).toHaveAttribute('aria-current', 'true');
+    await expect(modeLink(page, 'every_request')).toContainText('Ask every time');
+    await expect(modeLink(page, 'once')).toContainText('Ask once');
+    await expect(modeLink(page, 'standing')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: '1. Choose what to send' })).toBeVisible();
+  });
+
+  await test.step('Ask once shows the whole scope, the limit filled in and the end', async () => {
+    await modeLink(page, 'once').click();
+    await expect(page).toHaveURL(/[?&]mode=once/);
+    await expect(page.getByTestId('ai-ask')).toHaveAttribute('data-mode', 'once');
+    await expect(modeLink(page, 'once')).toHaveAttribute('aria-current', 'true');
+    const scope = page.getByTestId('ai-once-scope-list');
+    await expect(scope).toContainText(`Consent journey ${runId}`);
+    await expect(scope).toContainText('Finding decisions');
+    await expect(page.getByTestId('ai-once-model')).toContainText('Anthropic · Standard');
+    await expect(page.getByTestId('ai-per-request-max')).toHaveText(/^\$\d/);
+    await expect(page.getByTestId('ai-once-left')).toContainText('today');
+    await expect(page.locator('#ai-ceiling')).toHaveValue('1.00');
+    await expect(page.locator('#ai-expiry')).toHaveValue('24');
+    await expect(page.locator('#ai-expiry option:checked')).toHaveText('24 hours');
+    await expect(page.getByRole('button', { name: 'Approve and find decisions', exact: true })).toBeVisible();
+    await expectNoSeriousAxeFindings(page, 'Ask once, before approving');
+  });
+
+  await test.step('approving finds decisions: drafts awaiting review, the cost with the approval’s part, and what was sent', async () => {
+    await approveOnce(page);
+    const result = page.getByTestId('ai-result');
+    await expect(result).toBeVisible({ timeout: 30_000 });
+    await expect(result).toHaveAttribute('data-mode', 'once');
+    await expect(result).toHaveAttribute('data-outcome', 'ok');
+    const drafted = page.getByTestId('ai-candidates').getByRole('listitem');
+    await expect(drafted).toHaveCount(1);
+    await expect(drafted).toContainText(DECISION_TITLE);
+    await expect(drafted).toContainText('Awaiting review');
+    await expect(drafted).toContainText('Drafted by AI');
+    await expect(page.getByTestId('ai-result-approval-note')).toContainText('It confirms nothing');
+    await expect(page.getByTestId('ai-cost-call')).toContainText('This reply');
+    await expect(page.getByTestId('ai-cost-consent')).toContainText('Under your approval');
+    await expect(page.getByTestId('ai-cost-consent')).toContainText('left of its limit of $1.00');
+    const sent = page.getByTestId('ai-sent');
+    await expect(sent.getByTestId('ai-sent-text')).toBeVisible();
+    await expect(sent.getByTestId('ai-sent-text')).toContainText(DECISION);
+    await expect(sent.getByTestId('ai-sent-proof')).toContainText('sha256');
+    await expect(sent).toContainText('no other text');
+    // The page is drawn again with the new approval's line above the reply.
+    await expect(page.getByTestId('ai-consent-line')).toHaveAttribute('data-mode', 'once');
+    await expectNoSeriousAxeFindings(page, 'Ask once, after approving');
+  });
+
+  await test.step('the draft is a candidate, never a confirmed record', async () => {
+    const records = await request.get(`${clean!.apiUrl}/v1/records?reviewState=candidate`);
+    expect(records.ok()).toBeTruthy();
+    const items = (await records.json()) as Array<{ title: string; reviewState: string }>;
+    expect(items.filter(r => r.title.includes(DECISION_TITLE)).map(r => r.reviewState)).toEqual(['candidate']);
+  });
+
+  await test.step('"What was sent" on its own page', async () => {
+    await page.getByTestId('ai-sent-link').click();
+    await expect(page).toHaveURL(new RegExp(`/sources/${sourceId}/ai/sent/[0-9a-f-]{36}$`));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('What was sent to AI');
+    await expect(page.getByTestId('ai-sent-model')).toContainText('Anthropic');
+    await expect(page.getByTestId('ai-sent-mode')).toHaveAttribute('data-code', 'once');
+    await expect(page.getByTestId('ai-sent-mode')).toContainText('Ask once');
+    await expect(page.getByTestId('ai-sent-consent')).toBeVisible();
+    await expect(page.getByTestId('ai-sent-text')).toContainText(DECISION);
+    await expectNoSeriousAxeFindings(page, 'What was sent');
+  });
+});
+
+test('with an approval in force the page starts in Ask once: its line, Find decisions under it, Ask every time instead, and Withdraw', async ({ page }) => {
+  await page.goto(web(`/sources/${sourceId}/ai`));
+  await expect(page.getByTestId('ai-ask')).toHaveAttribute('data-mode', 'once');
+  const line = page.getByTestId('ai-consent-line');
+  await expect(line).toContainText('Ask once');
+  await expect(line).toContainText('This source');
+  await expect(page.getByTestId('ai-consent-spent')).toContainText('spent over 1 AI call');
+  await expect(page.getByTestId('ai-consent-spent')).toContainText('left of its limit of $1.00');
+  await expect(page.getByTestId('ai-run-form')).toHaveAttribute('data-intent', 'consent');
+
+  await test.step('Find decisions sends under the approval without asking', async () => {
+    await page.getByTestId('ai-run-form').getByRole('button', { name: 'Find decisions', exact: true }).click();
+    await expect(page.getByTestId('ai-result')).toHaveAttribute('data-mode', 'once', { timeout: 30_000 });
+    await expect(page.getByTestId('ai-cost-consent')).toBeVisible();
+  });
+
+  await test.step('Ask every time instead: the preview steps, for this run, with the approval kept', async () => {
+    await page.getByTestId('ai-ask-every-time').click();
+    await expect(page).toHaveURL(/[?&]mode=every_request/);
+    await expect(page.getByTestId('ai-ask')).toHaveAttribute('data-mode', 'every_request');
+    await expect(page.getByRole('heading', { name: '1. Choose what to send' })).toBeVisible();
+    await expect(page.getByTestId('ai-every-time-note')).toContainText('stays in force');
+    await page.getByRole('button', { name: 'Prepare preview' }).click();
+    await expect(page.getByTestId('ai-prompt')).toContainText(DECISION);
+  });
+
+  await test.step('Withdraw ends it at once: the page asks every time again', async () => {
+    await page.goto(web(`/sources/${sourceId}/ai`));
+    await page.getByTestId('ai-withdraw-form').getByRole('button', { name: 'Withdraw', exact: true }).click();
+    await expect(page).toHaveURL(/[?&]withdrawn=/);
+    await expect(page.getByTestId('ai-withdrawn')).toContainText('Your approval is withdrawn');
+    await expect(page.getByTestId('ai-ask')).toHaveAttribute('data-mode', 'every_request');
+    await expect(page.getByTestId('ai-consent-line')).toHaveCount(0);
+  });
+});
+
+test('a refusal in plain words: a limit too low sends nothing; approving again fills in a higher limit and replaces the approval', async ({ page }) => {
+  await page.goto(web(`/sources/${sourceId}/ai?mode=once`));
+  await page.locator('#ai-ceiling').fill('0.01');
+  await approveOnce(page);
+  const problem = page.getByTestId('ai-run-problem');
+  await expect(problem).toHaveAttribute('data-code', 'consent_out_of_scope', { timeout: 30_000 });
+  await expect(problem).toHaveAttribute('data-reason', 'ceiling');
+  await expect(problem).toContainText('Nothing was sent.');
+  const words = page.getByTestId('ai-refusal-words');
+  await expect(words).toContainText('This request could pass your approval’s own limit');
+  await expect(words).toContainText('Approve again with a higher limit, or ask every time instead.');
+  await expect(words).not.toContainText('consent_');
+  await expect(page.getByTestId('ai-approval-given')).toBeVisible();
+  await expect(page.getByTestId('ai-result')).toHaveCount(0);
+  const again = page.getByTestId('ai-approve-again');
+  await expect(again).toHaveAttribute('href', /[?&]ceiling=\d+\.\d{2}(&|#|$)/);
+  await expect(again).toHaveAttribute('href', /[?&]replaces=[0-9a-f-]{36}/);
+  await expectNoSeriousAxeFindings(page, 'A refusal under an approval');
+
+  await again.click();
+  await expect(page.getByTestId('ai-approve-again-note')).toContainText('This replaces your earlier approval');
+  await expect(page.locator('#ai-ceiling')).not.toHaveValue('0.01');
+  await approveOnce(page);
+  await expect(page.getByTestId('ai-result')).toHaveAttribute('data-outcome', 'ok', { timeout: 30_000 });
+});
+
+test('Your AI approvals on AI spending: the one in force, the ended ones and why, its uses and what was sent, and Withdraw', async ({ page }) => {
+  await page.goto(web('/settings/ai'));
+  const approvals = page.getByTestId('ai-approvals');
+  await expect(approvals.getByRole('heading', { name: 'Your AI approvals' })).toBeVisible();
+  const inForce = page.getByTestId('ai-approvals-in-force').getByTestId('ai-approval');
+  await expect(inForce).toHaveCount(1);
+  await expect(inForce).toHaveAttribute('data-mode', 'once');
+  await expect(inForce).toContainText(`Consent journey ${runId}`);
+  const ended = page.getByTestId('ai-approvals-ended').getByTestId('ai-approval-end');
+  await expect(ended.filter({ hasText: 'Withdrawn' })).toHaveCount(1);
+  await expect(ended.filter({ hasText: 'Replaced' })).toHaveCount(1);
+  // Under local-owner a standing approval cannot be given here: it needs the password entered again.
+  await expect(page.getByTestId('standing-not-here')).toBeVisible();
+  await expect(page.getByTestId('standing-form')).toHaveCount(0);
+  await expectNoSeriousAxeFindings(page, 'Your AI approvals');
+
+  await test.step('one approval: its uses, each with what was sent', async () => {
+    await inForce.getByTestId('ai-approval-uses').click();
+    await expect(page).toHaveURL(/\/settings\/ai\/approvals\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('An AI approval');
+    const uses = page.getByTestId('ai-approval-use');
+    await expect(uses).toHaveCount(1);
+    await expect(uses).toContainText('Finding decisions');
+    await expect(uses).toContainText('Answered');
+    await expectNoSeriousAxeFindings(page, 'An AI approval');
+    await uses.getByTestId('ai-approval-use-sent').click();
+    await expect(page.getByTestId('ai-sent-text')).toContainText(DECISION);
+  });
+
+  await test.step('Withdraw on AI spending, with no password; a page still open under it then sends nothing and says why', async () => {
+    const other = await page.context().newPage();
+    await other.goto(web(`/sources/${sourceId}/ai`));
+    await expect(other.getByTestId('ai-run-form')).toHaveAttribute('data-intent', 'consent');
+
+    await page.goto(web('/settings/ai'));
+    await page.getByTestId('ai-approvals-in-force').getByTestId('ai-approval-withdraw').getByRole('button', { name: 'Withdraw', exact: true }).click();
+    await expect(page).toHaveURL(/\/settings\/ai\?withdrawn=[0-9a-f-]{36}/);
+    await expect(page.getByTestId('ai-approval-withdrawn')).toBeVisible();
+    await expect(page.getByTestId('ai-approvals-none')).toBeVisible();
+    await expect(page.getByTestId('ai-approvals-ended').getByTestId('ai-approval-end').filter({ hasText: 'Withdrawn' })).toHaveCount(2);
+
+    await other.getByTestId('ai-run-form').getByRole('button', { name: 'Find decisions', exact: true }).click();
+    const problem = other.getByTestId('ai-run-problem');
+    await expect(problem).toHaveAttribute('data-code', 'consent_required', { timeout: 30_000 });
+    await expect(problem).toHaveAttribute('data-reason', 'ended');
+    await expect(other.getByTestId('ai-refusal-words')).toHaveText('Your approval was withdrawn, so nothing was sent. Approve again, or ask every time instead.');
+    await expect(other.getByTestId('ai-approve-again')).toHaveAttribute('href', /[?&]mode=once/);
+    await expect(other.getByTestId('ai-result')).toHaveCount(0);
+    await other.close();
+  });
+});
+
+test('never send to AI after approving: the refusal says so, the approval ends, and What was sent no longer shows the text', async ({ page, request }) => {
+  const id = await newSource(request, `Consent never send ${runId}`);
+  await page.goto(web(`/sources/${id}/ai?mode=once`));
+  await approveOnce(page);
+  await expect(page.getByTestId('ai-result')).toHaveAttribute('data-outcome', 'ok', { timeout: 30_000 });
+  await page.getByTestId('ai-sent-link').click();
+  const sentUrl = page.url();
+  await expect(page.getByTestId('ai-sent-text')).toContainText(DECISION);
+
+  // The page is open under the approval when the source is marked never send to AI: the next press sends nothing.
+  await page.goto(web(`/sources/${id}/ai`));
+  await expect(page.getByTestId('ai-run-form')).toHaveAttribute('data-intent', 'consent');
+  const marked = await request.patch(`${clean!.apiUrl}/v1/sources/${id}`, { data: { aiAllowed: false } });
+  expect(marked.ok(), await marked.text()).toBeTruthy();
+  await page.getByTestId('ai-run-form').getByRole('button', { name: 'Find decisions', exact: true }).click();
+  await expect(page.getByTestId('ai-refusal-words')).toHaveText(
+    'This source was marked never send to AI after you approved. Nothing was sent, and your approval for it has ended. Adding records by hand works as usual.',
+    { timeout: 30_000 },
+  );
+  await expect(page.getByTestId('ai-approve-again'), 'no approval helps a never-send source').toHaveCount(0);
+  await expect(page.getByTestId('ai-manual-path')).toBeVisible();
+  await expect(page.getByTestId('ai-result')).toHaveCount(0);
+
+  await page.goto(sentUrl);
+  await expect(page.getByTestId('ai-sent-unavailable')).toHaveAttribute('data-code', 'never_send');
+  await expect(page.getByTestId('ai-sent-unavailable')).toContainText('It has since been marked never send to AI');
+  await expect(page.getByTestId('ai-sent-text')).toHaveCount(0);
+  expect(await page.content(), 'the never-send text is nowhere in the page').not.toContain(DECISION);
+
+  await page.goto(web('/settings/ai'));
+  const card = page.getByTestId('ai-approval').filter({ hasText: `Consent never send ${runId}` });
+  await expect(card.getByTestId('ai-approval-end')).toBeVisible();
+  await expect(card).toHaveAttribute('data-state', 'ended');
+});
+
+/** A context without JavaScript, at a phone's width, against the clean install. */
+async function phoneWithoutScript(browser: Browser) {
+  return browser.newContext({ javaScriptEnabled: false, viewport: { width: 360, height: 740 } });
+}
+
+test('without JavaScript, on a 360 px phone: approve and find decisions, the approval’s line, Withdraw, the approvals and What was sent', async ({ browser, request }) => {
+  const id = await newSource(request, `Consent no script ${runId}`);
+  const context = await phoneWithoutScript(browser);
+  const page = await context.newPage();
+  try {
+    await page.goto(web(`/sources/${id}/ai?mode=once`));
+    await expectSoundLayout(page, 'Ask once on a phone');
+    await approveOnce(page);
+    await expect(page.getByTestId('ai-result')).toHaveAttribute('data-outcome', 'ok', { timeout: 30_000 });
+    await expect(page.getByTestId('ai-cost-consent')).toBeVisible();
+    await expect(page.getByTestId('ai-sent-text')).toContainText(DECISION);
+    await expectSoundLayout(page, 'the reply under an approval on a phone');
+
+    await page.goto(web(`/sources/${id}/ai`));
+    await expect(page.getByTestId('ai-consent-line')).toBeVisible();
+    await expectSoundLayout(page, 'the approval’s line on a phone');
+
+    await page.goto(web('/settings/ai'));
+    await expect(page.getByTestId('ai-approvals-in-force').getByTestId('ai-approval')).toHaveCount(1);
+    await expectSoundLayout(page, 'Your AI approvals on a phone');
+    await page.getByTestId('ai-approvals-in-force').getByTestId('ai-approval-uses').click();
+    await expect(page.getByTestId('ai-approval-use')).toHaveCount(1);
+    await expectSoundLayout(page, 'An AI approval on a phone');
+    await page.getByTestId('ai-approval-use-sent').click();
+    await expect(page.getByTestId('ai-sent-text')).toContainText(DECISION);
+    await expectSoundLayout(page, 'What was sent on a phone');
+
+    await page.goto(web(`/sources/${id}/ai`));
+    await page.getByTestId('ai-withdraw-form').getByRole('button', { name: 'Withdraw', exact: true }).click();
+    await expect(page.getByTestId('ai-withdrawn')).toBeVisible();
+    await expect(page.getByTestId('ai-ask')).toHaveAttribute('data-mode', 'every_request');
+  } finally {
+    await context.close();
+  }
+});

@@ -3,17 +3,35 @@
 // Nothing is sent until "Send"; the reply then shows its cost (AiSendForm). ADR-0018: the task's own tier of model is
 // chosen unless the person picks another; the preview names the task, the tier, the model, the price against the
 // task's own tier and the date of the prices.
+//
+// ADR-0019: "How POII asks", above step 1. "Ask every time" is the preview flow above. "Ask once": the page shows the
+// scope (§5) and "Approve and find decisions" gives an approval for this source and sends at once. With an approval in
+// force (a `once` for this source, or a `standing` for the workspace) the page starts with it: one line names it, with
+// "Ask every time instead" (this run only) and "Withdraw", and "Find decisions" sends under it. "Standing approval"
+// shows only while one covers the request. Every reply shows the candidates, the cost with the approval's part and
+// what was sent (AiResult). An approval is to send and to spend, never a record's approval: every draft waits for a
+// person to confirm it.
 import type { Metadata } from 'next';
-import type { AiPreviewResponse, AiStatusResponse, AiUsageResponse, MeResponse, SourceDetail } from '@poii/contracts';
+import type { ReactNode } from 'react';
+import {
+  AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type AiConsentsResponse, type AiConsentView,
+  type AiPreviewResponse, type AiStatusResponse, type AiTier, type AiUsageResponse, type MeResponse, type SourceDetail,
+} from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AiModelsTable } from '@/components/AiModelsTable';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { AI_TIERS, comparedWords, pricesAsOf, tierLabel } from '@/lib/ai-spending';
-import { apiTry } from '@/lib/api';
+import {
+  consentModelsWords, consentsCovering, consentTimeWords, consentUseWords, expiryChoices, pickConsent, startingMode, type AskMode,
+} from '@/lib/ai-consent';
+import { AI_TIERS, comparedWords, leftOf, pricesAsOf, tierLabel } from '@/lib/ai-spending';
+import { apiTry, type Problem } from '@/lib/api';
 import { formatTime } from '@/lib/format';
-import { aiTaskTerms, aiTierTerms, codeTitle, labelOf } from '@/lib/labels';
+import { aiConsentModeTerms, aiConsentRenewalTerms, aiTaskTerms, aiTierTerms, codeTitle, labelOf } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
+import { withdrawConsentAction } from '../../../settings/ai/actions';
 import { previewAiAction } from './actions';
+import styles from './ai.module.css';
+import { AiRunForm, type TierChoice } from './AiRunForm';
 import { AiSendForm } from './AiSendForm';
 import { aiAvailability, aiPageHref, capWarning, explainAiCode, formatUsd, manualPathHref, PAGE_TASK } from './logic';
 
@@ -57,12 +75,14 @@ export default async function AiPage({ params, searchParams }: { params: Params;
       <h1>Draft records with AI</h1>
       <p className="lede">
         An AI reads the text you choose and drafts records from it. Every draft is saved awaiting review, marked &ldquo;Drafted by
-        AI&rdquo;, and counts only once a person confirms it. You see exactly what will be sent, and what it may cost, before anything is sent.
+        AI&rdquo;, and counts only once a person confirms it. You see what may be sent, and what it may cost, before anything is
+        sent, and every reply shows exactly what was sent.
       </p>
       <p className="lede">
-        An AI provider proposes candidate facts, requirements, decisions and questions from this source. Nothing is sent until you
-        press Send. The request then carries the text shown in the preview plus a fixed output schema, the model name and a token
-        limit, and no other text. Everything the provider returns stays a candidate until a person confirms it.
+        An AI provider proposes candidate facts, requirements, decisions and questions from this source. With &ldquo;Ask every
+        time&rdquo; nothing is sent until you press Send; with an approval, POII sends within the scope you approved. A request
+        carries only the text of the part you chose plus a fixed output schema, the model name and a token limit. Everything the
+        provider returns stays a candidate until a person confirms it.
       </p>
     </>
   );
@@ -102,10 +122,11 @@ export default async function AiPage({ params, searchParams }: { params: Params;
     );
   }
 
-  const [status, usage, preview] = await Promise.all([
+  const [status, usage, preview, consents] = await Promise.all([
     apiTry<AiStatusResponse>('/v1/ai/status'),
     apiTry<AiUsageResponse>('/v1/ai/usage'),
     previewId ? apiTry<AiPreviewResponse>(`/v1/ai/previews/${encodeURIComponent(previewId)}`) : Promise.resolve(null),
+    apiTry<AiConsentsResponse>('/v1/ai/consents'),
   ]);
   const providers = status.ok ? status.data.providers.filter(p => p.configured) : [];
   // ADR-0018: the task's own tier unless the person chose another; Most capable only for someone who may spend.
@@ -116,6 +137,25 @@ export default async function AiPage({ params, searchParams }: { params: Params;
   const shownStart = preview?.ok ? String(preview.data.startChar) : startParam ?? '';
   const shownEnd = preview?.ok ? String(preview.data.endChar) : endParam ?? '';
   const textLength = source.currentRevision.contentText.length;
+
+  // ADR-0019 §1: the approvals of this person in force that cover this source, and the mode the page starts in.
+  const actorId = me.ok ? me.data.actor.id : '';
+  const covering = consents.ok ? consentsCovering(consents.data.consents, actorId, source.id) : { once: [], standing: [] };
+  const defaultProvider = status.ok ? status.data.defaultProvider : null;
+  const once = pickConsent(covering.once, defaultProvider);
+  const standing = pickConsent(covering.standing, defaultProvider);
+  const mode: AskMode = startingMode(first(sp.mode), { once, standing }, !!previewId);
+  // "Approve again" names the approval it replaces: the page then shows the scope to approve, even while that one is in force.
+  const renewing = mode === 'once' && !!once && first(sp.replaces) === once.id;
+  const consent = mode === 'once' ? (renewing ? null : once) : mode === 'standing' ? standing : null;
+  const canGrant = consents.ok && consents.data.canGrant;
+  const span = { start: numberOrUndefined(shownStart), end: numberOrUndefined(shownEnd) };
+  const modeHref = (m: AskMode) => aiPageHref(source.id, { mode: m, ...span });
+  const modes: Array<{ mode: AskMode; meaning: string }> = [
+    { mode: 'every_request', meaning: 'POII shows exactly what it would send, and sends nothing until you press Send.' },
+    { mode: 'once', meaning: 'You approve once for this source, within a scope and a spending limit. POII then finds decisions in it without asking again until the approval ends.' },
+    ...(standing ? [{ mode: 'standing' as const, meaning: 'The standing approval for the whole workspace covers this source.' }] : []),
+  ];
 
   return (
     <section>
@@ -168,6 +208,44 @@ export default async function AiPage({ params, searchParams }: { params: Params;
         <ProblemNotice problem={status.problem} title="The models and their prices could not be loaded." />
       )}
 
+      <section aria-labelledby="ai-ask-heading" data-testid="ai-ask" data-mode={mode}>
+        <h2 id="ai-ask-heading">How POII asks</h2>
+        <ul className={styles.modes}>
+          {modes.map(m => (
+            <li key={m.mode}>
+              <a
+                className={styles.mode}
+                href={modeHref(m.mode)}
+                aria-current={m.mode === mode ? 'true' : undefined}
+                data-mode={m.mode}
+                data-testid="ai-ask-mode"
+                title={codeTitle(aiConsentModeTerms, m.mode)}
+              >
+                <span className={styles.modeName}>{labelOf(aiConsentModeTerms, m.mode)}</span>
+                <span className={styles.modeMeaning}>{m.meaning}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+        <p className="hint">
+          An approval lets POII send and spend within its scope. It confirms nothing: every draft waits for a person to confirm it.
+          Material marked never send to AI is never sent, whatever an approval says. <a href="/settings/ai#approvals">Your AI approvals</a>.
+        </p>
+        {first(sp.withdrawn) ? (
+          <p className="notice ok" role="status" data-testid="ai-withdrawn">
+            Your approval is withdrawn. POII asks again from the next request; a request already on its way finishes and is counted.
+          </p>
+        ) : null}
+        {mode === 'every_request' && (once ?? standing) ? (
+          <p className="hint" data-testid="ai-every-time-note">
+            This time POII asks every time. Your approval ({labelOf(aiConsentModeTerms, (once ?? standing)!.mode)}) stays in force:{' '}
+            <a href={modeHref((once ?? standing)!.mode)}>use it instead</a>.
+          </p>
+        ) : null}
+      </section>
+
+      {mode === 'every_request' ? (
+        <>
       <h2>1. Choose what to send</h2>
       <ActionForm action={previewAiAction} aria-label="Prepare AI preview" className="card stack">
         <input type="hidden" name="sourceId" value={source.id} />
@@ -286,7 +364,8 @@ export default async function AiPage({ params, searchParams }: { params: Params;
           <p className="hint mono break">
             {preview.data.promptText.length} characters · sha256 {preview.data.promptSha256}
           </p>
-          <pre className="source" data-testid="ai-prompt">
+          {/* Its own scroll box: focusable and named, so the keyboard can scroll it too. */}
+          <pre className="source" data-testid="ai-prompt" role="region" aria-label="The text that will be sent" tabIndex={0}>
             {preview.data.promptText}
           </pre>
           <AiSendForm
@@ -300,6 +379,30 @@ export default async function AiPage({ params, searchParams }: { params: Params;
           />
         </section>
       ) : null}
+        </>
+      ) : (
+        <ConsentModeSection
+          mode={mode}
+          consent={consent}
+          canGrant={canGrant}
+          consentsProblem={consents.ok ? null : consents.problem}
+          source={source}
+          status={status.ok ? status.data : null}
+          usage={usage.ok ? usage.data : null}
+          taskTier={taskTier}
+          maySpend={maySpend}
+          asked={{
+            provider: first(sp.provider),
+            tier: first(sp.tier),
+            keep: first(sp.keep),
+            replaces: first(sp.replaces),
+            ceiling: first(sp.ceiling),
+          }}
+          myConsents={consents.ok ? consents.data.consents.filter(c => c.grantedByActorId === actorId) : []}
+          startChar={shownStart}
+          endChar={shownEnd}
+        />
+      )}
 
       <p className="hint">
         Prefer to do it yourself? <a href={manualPathHref(source.id, numberOrUndefined(shownStart), numberOrUndefined(shownEnd))}>Add records by hand</a>.{' '}
@@ -311,4 +414,270 @@ export default async function AiPage({ params, searchParams }: { params: Params;
 
 function numberOrUndefined(value: string | undefined): number | undefined {
   return value !== undefined && /^\d+$/.test(value) ? Number(value) : undefined;
+}
+
+type Status = AiStatusResponse;
+type Usage = AiUsageResponse;
+
+/** What is left today and this month with one provider: "$1.98 of $2.00 today, $19.50 of $20.00 this month". */
+function leftWords(usage: Usage | null, provider: string): string | null {
+  const used = usage?.providers.find(u => u.provider === provider);
+  return used ? `${leftOf(used.daily.remainingUsd, used.daily.capUsd)} today, ${leftOf(used.remainingUsd, used.capUsd)} this month` : null;
+}
+
+/**
+ * ADR-0019 §5, "each later send": one line for the approval in force (its scope, what it has spent, what is left of its
+ * limit, its end, and what is left today and this month), with "Ask every time instead" for this run and "Withdraw".
+ */
+function ConsentLine({ consent, usage, sourceId, span }: { consent: AiConsentView; usage: Usage | null; sourceId: string; span: { start?: number; end?: number } }) {
+  const left = leftWords(usage, consent.provider);
+  const renewHref = consent.mode === 'once'
+    ? `${aiPageHref(sourceId, {
+      mode: 'once', provider: consent.provider, tier: consent.tasks.find(t => t.task === PAGE_TASK)?.tier, replaces: consent.id, ...span,
+    })}#ask-once`
+    : '/settings/ai#standing';
+  return (
+    <>
+      <h2 id="ai-approval-heading">Your approval</h2>
+      <div className="notice ok" data-testid="ai-consent-line" data-consent={consent.id} data-mode={consent.mode}>
+        <p>
+          <strong data-code={consent.mode} title={codeTitle(aiConsentModeTerms, consent.mode)}>{labelOf(aiConsentModeTerms, consent.mode)}</strong> ·{' '}
+          {consent.subject.kind === 'workspace' ? 'Whole workspace' : 'This source'} · {PROVIDER_LABEL[consent.provider] ?? consent.provider} ·{' '}
+          {consentModelsWords(consent.tasks)} · <span data-testid="ai-consent-spent">{consentUseWords(consent)}</span> · {consentTimeWords(consent)}
+          {left ? <> · left with {PROVIDER_LABEL[consent.provider] ?? consent.provider}: {left}</> : null}.
+        </p>
+        {consent.needsRenewal ? (
+          <p className="hint" data-testid="ai-consent-renewal" data-code={consent.needsRenewal}>
+            <strong>{labelOf(aiConsentRenewalTerms, consent.needsRenewal)}:</strong> POII will ask again. {aiConsentRenewalTerms[consent.needsRenewal].meaning}{' '}
+            <a href={renewHref}>Approve again</a>
+          </p>
+        ) : null}
+        <div className="row">
+          <a href={aiPageHref(sourceId, { mode: 'every_request', ...span })} data-testid="ai-ask-every-time">
+            Ask every time instead
+          </a>
+          <ActionForm action={withdrawConsentAction} className="bare inline" aria-label="Withdraw your approval" testId="ai-withdraw-form">
+            <input type="hidden" name="consentId" value={consent.id} />
+            <input type="hidden" name="back" value={`/sources/${sourceId}/ai`} />
+            <SubmitButton className="secondary compact">Withdraw</SubmitButton>
+          </ActionForm>
+          <a href={`/settings/ai/approvals/${encodeURIComponent(consent.id)}`}>What it was used for</a>
+        </div>
+      </div>
+    </>
+  );
+}
+
+type Asked = { provider?: string; tier?: string; keep?: string; replaces?: string; ceiling?: string };
+
+/** The tiers a `keep` parameter names that the chosen provider can use, without the chosen one. */
+function keptTiers(keep: string | undefined, tier: AiTier, usable: (tier: AiTier) => boolean): AiTier[] {
+  const named = new Set((keep ?? '').split(',').map(t => t.trim()));
+  return AI_TIERS.filter(t => named.has(t) && t !== tier && usable(t));
+}
+
+/**
+ * "How POII asks" is "Ask once" or "Standing approval": with an approval in force, its line and "Find decisions"; else
+ * the scope to approve (ADR-0019 §5, "once, when approving") and "Approve and find decisions". The form sits in the
+ * same place in both, so its reply stays on screen when the page is drawn again with the new approval's line.
+ */
+function ConsentModeSection(props: {
+  mode: 'once' | 'standing';
+  consent: AiConsentView | null;
+  canGrant: boolean;
+  consentsProblem: Problem | null;
+  source: SourceDetail;
+  status: Status | null;
+  usage: Usage | null;
+  taskTier: AiTier;
+  maySpend: boolean;
+  asked: Asked;
+  myConsents: AiConsentView[];
+  startChar: string;
+  endChar: string;
+}) {
+  const { source, status, consent } = props;
+  // A new key for every drawing of the form: one press sends once (ADR-0019 §5).
+  const runKey = crypto.randomUUID();
+  const providers = status ? status.providers.filter(p => p.configured) : [];
+  const span = { start: numberOrUndefined(props.startChar), end: numberOrUndefined(props.endChar) };
+  const common = {
+    sourceId: source.id,
+    runKey,
+    startChar: props.startChar,
+    endChar: props.endChar,
+    textLength: source.currentRevision.contentText.length,
+    maxInputChars: status?.maxInputChars ?? null,
+  };
+  let head: ReactNode = null;
+  let form: ReactNode = null;
+
+  if (consent) {
+    head = <ConsentLine consent={consent} usage={props.usage} sourceId={source.id} span={span} />;
+    const offered = status?.providers.find(p => p.provider === consent.provider);
+    const named = consent.tasks.filter(t => t.task === PAGE_TASK);
+    const tiers: TierChoice[] = AI_TIERS.map(tier => {
+      const inScope = named.find(t => t.tier === tier);
+      const usable = offered?.tiers.find(t => t.tier === tier)?.available ?? false;
+      const note = inScope ? inScope.model : 'not in your approval: POII asks again';
+      return {
+        tier,
+        label: `${tierLabel(tier)} (${note}${usable ? '' : ', not set up'})`,
+        disabled: !usable || (tier === 'top' && !props.maySpend),
+      };
+    });
+    form = (
+      <AiRunForm
+        key="run"
+        intent="consent"
+        {...common}
+        provider={consent.provider}
+        providerLabel={PROVIDER_LABEL[consent.provider] ?? consent.provider}
+        consentId={consent.id}
+        consentMode={consent.mode}
+        tiers={tiers}
+        defaultTier={named.some(t => t.tier === props.taskTier) ? props.taskTier : named[0]?.tier ?? props.taskTier}
+      />
+    );
+  } else if (props.consentsProblem) {
+    head = <ProblemNotice problem={props.consentsProblem} title="Your approvals could not be loaded, so nothing can be sent under one." />;
+  } else if (!props.canGrant) {
+    head = (
+      <p className="notice" role="status" data-testid="ai-once-not-allowed">
+        Only someone who may spend on AI gives an approval. <a href={aiPageHref(source.id, { mode: 'every_request', ...span })}>Ask every time</a>{' '}
+        instead: you can still prepare a preview and see exactly what would be sent.
+      </p>
+    );
+  } else {
+    const asked = props.asked;
+    const provider = providers.find(p => p.provider === asked.provider) ?? providers.find(p => p.provider === status?.defaultProvider) ?? providers[0];
+    const usable = (tier: AiTier) => provider?.tiers.find(t => t.tier === tier)?.available ?? false;
+    const askedTier = AI_TIERS.find(t => t === asked.tier);
+    const tier: AiTier = askedTier && usable(askedTier) && (askedTier !== 'top' || props.maySpend) ? askedTier : props.taskTier;
+    const chosen = provider?.tiers.find(t => t.tier === tier);
+    // Approving again replaces the person's approval for this source and provider, keeping the models it named.
+    const replaced = props.myConsents.find(c =>
+      c.id === asked.replaces && c.mode === 'once' && c.subject.kind === 'source' && c.subject.id === source.id && c.provider === provider?.provider);
+    const keep = replaced ? keptTiers(asked.keep, tier, usable) : [];
+    const ceiling = /^\d{1,4}(?:\.\d{1,2})?$/.test(asked.ceiling ?? '') ? Number(asked.ceiling).toFixed(2) : (AI_CONSENT_DEFAULT_CEILING_USD.once ?? 1).toFixed(2);
+    const perRequest = [tier, ...keep].map(t => provider?.tiers.find(x => x.tier === t)?.perRequestMaxUsd ?? null);
+    const perRequestMax = perRequest.every(v => v !== null) ? Math.max(...(perRequest as number[])) : null;
+    const hidden = { mode: 'once', start: span.start, end: span.end, keep: keep.length ? keep.join(',') : undefined, replaces: replaced?.id, ceiling: asked.ceiling };
+    head = (
+      <div data-testid="ai-once-scope">
+        <h2 id="ask-once">1. What you approve</h2>
+        <p>
+          With &ldquo;Ask once&rdquo; you approve once for this source. Until the approval ends or you withdraw it, POII finds decisions in
+          this source within the scope below without asking again, and each reply shows exactly what was sent. An approval confirms
+          nothing: every draft waits for a person to confirm it.
+        </p>
+        {replaced ? (
+          <p className="hint" data-testid="ai-approve-again-note">
+            This replaces your earlier approval for this source{keep.length ? ` and keeps ${keep.map(tierLabel).join(' and ')}` : ''}.
+          </p>
+        ) : null}
+        {provider ? (
+          <form method="get" action={`/sources/${encodeURIComponent(source.id)}/ai`} className={styles.choose} aria-label="Choose the provider and model to approve">
+            {Object.entries(hidden).map(([name, value]) => (value === undefined || value === '' ? null : <input key={name} type="hidden" name={name} value={String(value)} />))}
+            <div>
+              <label htmlFor="once-provider">AI provider</label>
+              <select id="once-provider" name="provider" defaultValue={provider.provider}>
+                {providers.map(p => (
+                  <option key={p.provider} value={p.provider}>
+                    {PROVIDER_LABEL[p.provider] ?? p.provider}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="once-tier">Model</label>
+              <select id="once-tier" name="tier" defaultValue={tier}>
+                {AI_TIERS.map(t => (
+                  <option key={t} value={t} disabled={!usable(t) || (t === 'top' && !props.maySpend)} title={codeTitle(aiTierTerms, t)}>
+                    {`${tierLabel(t)}${t === props.taskTier ? ` (the usual for ${labelOf(aiTaskTerms, PAGE_TASK).toLowerCase()})` : ''}${!usable(t) ? ' (not set up)' : ''}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <button type="submit" className="secondary">
+                Show this choice
+              </button>
+            </div>
+          </form>
+        ) : null}
+        {provider && chosen?.available ? (
+          <dl className="meta" data-testid="ai-once-scope-list">
+            <div>
+              <dt>Source</dt>
+              <dd>{source.title}</dd>
+            </div>
+            <div>
+              <dt>Task</dt>
+              <dd data-code={PAGE_TASK}>{labelOf(aiTaskTerms, PAGE_TASK)}</dd>
+            </div>
+            <div>
+              <dt>Provider and model</dt>
+              <dd data-testid="ai-once-model" data-tier={tier}>
+                {PROVIDER_LABEL[provider.provider] ?? provider.provider} · {tierLabel(tier)} · <span className="mono">{chosen.model}</span>
+                {keep.length ? (
+                  <span className="hint">
+                    {' '}
+                    and {keep.map(t => `${tierLabel(t)} (${provider.tiers.find(x => x.tier === t)?.model ?? ''})`).join(' and ')}
+                  </span>
+                ) : null}
+              </dd>
+            </div>
+            <div>
+              <dt>Prices</dt>
+              <dd>{status ? pricesAsOf(status.priceVersion) : '—'}</dd>
+            </div>
+            <div>
+              <dt>The most one request can cost</dt>
+              <dd data-testid="ai-per-request-max">{perRequestMax !== null ? formatUsd(perRequestMax) : 'not known'}</dd>
+            </div>
+            <div>
+              <dt>Left today and this month</dt>
+              <dd data-testid="ai-once-left">{leftWords(props.usage, provider.provider) ?? '—'}</dd>
+            </div>
+          </dl>
+        ) : (
+          <p className="notice warn" role="status" data-testid="ai-once-unavailable">
+            {provider ? `${tierLabel(tier)} is not set up for ${PROVIDER_LABEL[provider.provider] ?? provider.provider} on this POII.` : 'No AI provider is set up on this POII.'}{' '}
+            Choose another model or provider, or ask the owner to set one up.
+          </p>
+        )}
+        <p className="hint">
+          Your approval&apos;s own spending limit and when it ends are in the form below. A change of model or prices in POII&apos;s
+          settings, another model or more than this source makes POII ask again.
+        </p>
+      </div>
+    );
+    if (provider && chosen?.available) {
+      form = (
+        <AiRunForm
+          key="run"
+          intent="approve"
+          {...common}
+          provider={provider.provider}
+          providerLabel={PROVIDER_LABEL[provider.provider] ?? provider.provider}
+          tier={tier}
+          keep={keep.length ? keep.join(',') : undefined}
+          replaces={replaced?.id}
+          ceilingDefault={ceiling}
+          expiry={expiryChoices('once', AI_CONSENT_EXPIRY_HOURS)}
+          perRequestMax={perRequestMax !== null ? formatUsd(perRequestMax) : null}
+          maxCeiling={formatUsd(AI_CONSENT_MAX_CEILING_USD)}
+        />
+      );
+    }
+  }
+
+  return (
+    <section data-testid="ai-consent-mode" data-mode={props.mode}>
+      {head}
+      {consent || form ? <h2>{consent ? 'Find decisions' : '2. Find decisions'}</h2> : null}
+      {form}
+    </section>
+  );
 }

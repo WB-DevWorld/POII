@@ -1,5 +1,9 @@
-// #13 AI: pure helpers for the per-action AI preview page (unit-tested in test/ai.test.ts).
-import type { AiProvider, AiTask, AiTier } from '@poii/contracts';
+// #13 AI: pure helpers for the per-action AI preview page (unit-tested in test/ai.test.ts). ADR-0019: the run under an
+// approval, and every refusal of one in plain words.
+import type { AiConsentRequiredReason, AiConsentScopeReason, AiProvider, AiSentView, AiTask, AiTier } from '@poii/contracts';
+import { raisedCeiling } from '../../../../lib/ai-consent';
+import { formatUsd, pricesAsOf, providerLabel, tierLabel } from '../../../../lib/ai-spending';
+import { formatDay, formatTime } from '../../../../lib/format';
 import { API_LONG_TIMEOUT_MS } from '../../../../lib/timeouts';
 
 // Money and limits are shared with the AI spending page (ADR-0015 §11).
@@ -56,18 +60,161 @@ export function parsePreviewForm(fd: FormData): { ok: true; body: PreviewBody } 
   return { ok: true, body };
 }
 
-/** Plain-language explanations for the AI error codes; null when the API's own message is enough. */
-export function explainAiCode(code: string): string | null {
+/**
+ * What a refusal of a send under an approval says (`details` of `409 consent_required`, `consent_out_of_scope` and
+ * `ai_not_allowed`), read field by field: only these are kept, each only with the type it has. `consentMode` is the
+ * mode the page sent in, which the API does not repeat.
+ */
+export type AiRefusal = {
+  reason?: AiConsentRequiredReason | AiConsentScopeReason;
+  consentId?: string;
+  consentMode?: 'once' | 'standing';
+  endReason?: string;
+  expiredAt?: string;
+  provider?: string;
+  consentProvider?: string;
+  tier?: string;
+  consentTiers?: string[];
+  model?: string;
+  consentModel?: string;
+  priceVersion?: string;
+  currentPriceVersion?: string;
+  ceilingUsd?: number;
+  spentUsd?: number;
+  remainingUsd?: number;
+  estimatedCostUsd?: number;
+  recordIds?: string[];
+  sourceId?: string;
+};
+
+const REASONS = new Set(['unknown', 'ended', 'expired', 'task', 'provider', 'tier', 'model', 'price_version', 'subject', 'ceiling']);
+
+/** The `details` of an API error body as an AiRefusal; null when there are none. */
+export function refusalOf(body: unknown, consentMode?: 'once' | 'standing'): AiRefusal | null {
+  const details = (body as { details?: unknown } | null)?.details;
+  if (!details || typeof details !== 'object' || Array.isArray(details)) return consentMode ? { consentMode } : null;
+  const d = details as Record<string, unknown>;
+  const refusal: AiRefusal = consentMode ? { consentMode } : {};
+  const str = (key: string) => (typeof d[key] === 'string' ? (d[key] as string) : undefined);
+  const num = (key: string) => (typeof d[key] === 'number' && Number.isFinite(d[key]) ? (d[key] as number) : undefined);
+  const list = (key: string) => (Array.isArray(d[key]) && (d[key] as unknown[]).every(v => typeof v === 'string') ? (d[key] as string[]) : undefined);
+  const reason = str('reason');
+  if (reason && REASONS.has(reason)) refusal.reason = reason as AiRefusal['reason'];
+  for (const key of ['consentId', 'endReason', 'expiredAt', 'provider', 'consentProvider', 'tier', 'model', 'consentModel', 'priceVersion', 'currentPriceVersion', 'sourceId'] as const) {
+    const value = str(key);
+    if (value !== undefined) refusal[key] = value;
+  }
+  for (const key of ['ceilingUsd', 'spentUsd', 'remainingUsd', 'estimatedCostUsd'] as const) {
+    const value = num(key);
+    if (value !== undefined) refusal[key] = value;
+  }
+  for (const key of ['consentTiers', 'recordIds'] as const) {
+    const value = list(key);
+    if (value !== undefined) refusal[key] = value;
+  }
+  return refusal;
+}
+
+const OR_EVERY_TIME = 'Approve again, or ask every time instead.';
+
+/** ADR-0019 §2: one sentence (or two) per reason POII asks again; the page offers to approve again with the scope filled in. */
+function consentRequiredWords(refusal: AiRefusal | null | undefined): string {
+  switch (refusal?.reason) {
+    case 'expired':
+      return `Your approval expired${refusal.expiredAt ? ` on ${formatTime(refusal.expiredAt)}` : ''}, so nothing was sent. ${OR_EVERY_TIME}`;
+    case 'ended':
+      switch (refusal.endReason) {
+        case 'withdrawn':
+          return `Your approval was withdrawn, so nothing was sent. ${OR_EVERY_TIME}`;
+        case 'replaced':
+          return 'Your approval was replaced by a newer one, so nothing was sent. Reload the page to use the newer one, or ask every time instead.';
+        case 'never_send':
+          return NEVER_SEND_AFTER_APPROVAL;
+        case 'subject_deleted':
+          return 'Your approval ended because its source was deleted, so nothing was sent.';
+        default:
+          return `Your approval has ended, so nothing was sent. ${OR_EVERY_TIME}`;
+      }
+    default:
+      return `POII found no approval of yours in force for this, so nothing was sent. ${OR_EVERY_TIME}`;
+  }
+}
+
+const tiersWords = (tiers: string[] | undefined) => (tiers?.length ? tiers.map(tierLabel).join(' and ') : 'other models');
+
+/** ADR-0019 §2: one sentence per part of a request an approval does not cover (`consent_out_of_scope`). */
+function consentScopeWords(refusal: AiRefusal | null | undefined): string {
+  switch (refusal?.reason) {
+    case 'task':
+      return 'Your approval does not cover this task, so nothing was sent. Approve again with it added, or ask every time instead.';
+    case 'provider': {
+      const asked = refusal.provider ? providerLabel(refusal.provider) : 'this provider';
+      return `Your approval is for ${refusal.consentProvider ? providerLabel(refusal.consentProvider) : 'another provider'} and this request goes to ${asked}, ` +
+        `so nothing was sent. Approve for ${asked}, or ask every time instead.`;
+    }
+    case 'tier': {
+      const asked = refusal.tier ? tierLabel(refusal.tier) : 'this model';
+      return `Your approval names ${tiersWords(refusal.consentTiers)}, not ${asked}, so nothing was sent. ` +
+        `Approve again with ${asked} added, or ask every time instead.`;
+    }
+    case 'model':
+      return `The model for ${refusal.tier ? tierLabel(refusal.tier) : 'this choice'} changed in the settings since you approved` +
+        `${refusal.consentModel && refusal.model ? ` (from ${refusal.consentModel} to ${refusal.model})` : ''}, so nothing was sent. ` +
+        'Approve again to use the new model, or ask every time instead.';
+    case 'price_version':
+      return `POII’s AI prices changed since you approved${refusal.priceVersion && refusal.currentPriceVersion
+        ? ` (you approved at ${pricesAsOf(refusal.priceVersion)}; they are now ${pricesAsOf(refusal.currentPriceVersion)})` : ''}, so nothing was sent. ` +
+        'Approve again at the new prices, or ask every time instead.';
+    case 'subject':
+      return 'This request includes material your approval does not cover (another source, or a record that does not quote this source), ' +
+        'so nothing was sent. Leave it out, or ask every time instead.';
+    case 'ceiling':
+      return `This request could pass your approval’s own limit${refusal.ceilingUsd !== undefined && refusal.spentUsd !== undefined
+        ? `: it has spent ${formatUsd(refusal.spentUsd)} of ${formatUsd(refusal.ceilingUsd)}${refusal.estimatedCostUsd !== undefined
+          ? `, and this request may cost up to ${formatUsd(refusal.estimatedCostUsd)}` : ''}` : ''}. Nothing was sent. ` +
+        'Approve again with a higher limit, or ask every time instead.';
+    default:
+      return 'This request is outside your approval, so nothing was sent. Approve again with the scope it needs, or ask every time instead.';
+  }
+}
+
+/** ADR-0019 §8: the subject source was marked never send to AI after the person approved. */
+export const NEVER_SEND_AFTER_APPROVAL =
+  'This source was marked never send to AI after you approved. Nothing was sent, and your approval for it has ended. Adding records by hand works as usual.';
+/** ADR-0019 §8: a record the person included now quotes a never-send source; the approval stays. */
+export const NEVER_SEND_RECORD = 'A record you included now quotes a source marked never send to AI. Nothing was sent. Leave it out and send again.';
+
+/**
+ * Plain-language explanations for the AI error codes; null when the API's own message is enough. `refusal` carries the
+ * reason of a refusal under an approval (ADR-0019) and the mode the page sent in.
+ */
+export function explainAiCode(code: string, refusal?: AiRefusal | null): string | null {
   switch (code) {
     case 'ai_disabled':
       return 'AI is off on this POII instance. Nothing was sent. Add the record by hand: select the passage on the source and save it for review.';
     case 'ai_not_allowed':
+      if (refusal?.consentMode && refusal.recordIds?.length) return NEVER_SEND_RECORD;
+      if (refusal?.consentMode === 'once') return NEVER_SEND_AFTER_APPROVAL;
+      if (refusal?.consentMode === 'standing') {
+        return 'This source is marked never send to AI, so nothing from it is sent, whatever an approval says. Nothing was sent; your standing ' +
+          'approval stays for everything else. Adding records by hand works as usual.';
+      }
       return 'This source, or a record quoting a source marked Never send to AI, may never be sent to an AI provider. Nothing was sent.';
+    case 'consent_required':
+      return consentRequiredWords(refusal);
+    case 'consent_out_of_scope':
+      return consentScopeWords(refusal);
+    case 'consent_needs_local_signin':
+      return 'A standing approval needs your password entered again, and this POII runs without sign-in. Approve once for this source, or ask every time, instead.';
     case 'cap_reached':
       return "This provider's daily or monthly spending limit is reached, or this action would go over it. Nothing was sent. Adding records by hand keeps working.";
     case 'preview_expired':
       return 'This preview has expired. Prepare a new one; nothing was sent.';
     case 'preview_used':
+      if (refusal?.consentMode) {
+        // ADR-0019 §5: a second click while the first request is still on its way; the same key never sends twice.
+        return 'This request is already on its way, so it was not sent a second time. The candidates it proposes appear under Records as awaiting review.';
+      }
       return 'This preview was already sent once. Prepare a new one to send again.';
     case 'preview_stale':
       return 'Something in the previewed material, the provider settings or the price table changed since the preview. Prepare a new one; nothing was sent.';
@@ -89,6 +236,68 @@ export function explainAiCode(code: string): string | null {
   }
 }
 
+/** The form of a send under an approval (AiRunForm): what to send, and how. */
+export type RunForm = {
+  /** `approve`: give an approval to ask once, then send under it; `consent`: send under the approval in force. */
+  intent: 'approve' | 'consent';
+  run: PreviewBody;
+  /** The Idempotency-Key of this drawing of the form (ADR-0019 §5: a retry never sends twice). */
+  key: string;
+  consentId?: string;
+  consentMode?: 'once' | 'standing';
+};
+
+/** Reads the run form: the preview form's fields, plus the key, and for `consent` the approval it sends under. */
+export function parseRunForm(fd: FormData): { ok: true; form: RunForm } | { ok: false; message: string } {
+  const preview = parsePreviewForm(fd);
+  if (!preview.ok) return preview;
+  const intent = field(fd, 'intent');
+  if (intent !== 'approve' && intent !== 'consent') return { ok: false, message: 'Reload the page and try again.' };
+  const key = field(fd, 'runKey');
+  if (!/^[A-Za-z0-9-]{8,100}$/.test(key)) return { ok: false, message: 'Reload the page and try again.' };
+  const form: RunForm = { intent, run: preview.body, key };
+  if (intent === 'consent') {
+    const consentId = field(fd, 'consentId');
+    const consentMode = field(fd, 'consentMode');
+    if (!consentId || (consentMode !== 'once' && consentMode !== 'standing')) return { ok: false, message: 'The approval is missing. Reload the page.' };
+    form.consentId = consentId;
+    form.consentMode = consentMode;
+  }
+  return { ok: true, form };
+}
+
+/**
+ * ADR-0019 §2: "approve again with the scope filled in, changed only where needed". The "Ask once" form for this
+ * source, filled in from the request that was refused: the model asked for (with the models the approval named kept,
+ * after `tier`), a limit that covers the request (after `ceiling`), and the approval it replaces when it was this
+ * source's. Null when no approval could help: the source or a record is never send to AI, or the source is gone.
+ */
+export function approveAgainHref(
+  sourceId: string,
+  code: string,
+  refusal: AiRefusal | null,
+  asked: { provider?: string; tier?: string; startChar?: number; endChar?: number },
+  maxCeilingUsd: number,
+): string | null {
+  if (code !== 'consent_required' && code !== 'consent_out_of_scope') return null;
+  if (refusal?.reason === 'ended' && (refusal.endReason === 'never_send' || refusal.endReason === 'subject_deleted')) return null;
+  const params: Record<string, string | number | undefined> = {
+    mode: 'once',
+    provider: refusal?.reason === 'provider' ? refusal.provider ?? asked.provider : asked.provider,
+    tier: refusal?.reason === 'tier' ? refusal.tier ?? asked.tier : asked.tier,
+    start: asked.startChar,
+    end: asked.endChar,
+  };
+  if (refusal?.reason === 'tier' && refusal.consentTiers?.length) params.keep = refusal.consentTiers.join(',');
+  if (refusal?.reason === 'ceiling' && refusal.spentUsd !== undefined && refusal.estimatedCostUsd !== undefined) {
+    const raised = raisedCeiling(refusal.spentUsd, refusal.estimatedCostUsd, refusal.ceilingUsd ?? null, maxCeilingUsd);
+    params.ceiling = raised.toFixed(2);
+  }
+  // Only an approval to ask once for this source is replaced; a standing one is given again on AI spending.
+  if (refusal?.consentMode === 'once' && refusal.consentId && refusal.reason !== 'provider') params.replaces = refusal.consentId;
+  return `${aiPageHref(sourceId, params)}#ask-once`;
+}
+
 export const aiPageHref = (sourceId: string, params: Record<string, string | number | undefined> = {}): string => {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== '') search.set(key, String(value));
@@ -101,3 +310,24 @@ export const manualPathHref = (sourceId: string, startChar?: number, endChar?: n
   startChar !== undefined && endChar !== undefined
     ? `/sources/${encodeURIComponent(sourceId)}?start=${startChar}&end=${endChar}#span`
     : `/sources/${encodeURIComponent(sourceId)}`;
+
+/** Why there is no text, in the words of ADR-0019 §6, with the moment it was sent. */
+export function unavailableWords(view: Pick<AiSentView, 'unavailableReason' | 'sentAt'>): string {
+  const day = formatDay(view.sentAt);
+  switch (view.unavailableReason) {
+    case 'never_send':
+      return `Sent on ${day} while it was allowed. It has since been marked never send to AI, so POII no longer shows it here.`;
+    case 'not_held':
+      return `Sent on ${day}. The source, a record in it or the stored request is no longer held (deleted, or not in a restored backup), so POII cannot show it.`;
+    case 'changed':
+      return `Sent on ${day}. What POII can rebuild now does not match what was sent, byte for byte, so it shows nothing rather than something else.`;
+    default:
+      return `Sent on ${day}. POII cannot show it.`;
+  }
+}
+
+/** The note every view carries: the only other parts of the request. */
+export function requestNote(maxOutputTokens: number | null): string {
+  const limit = maxOutputTokens ? ` (${maxOutputTokens.toLocaleString('en-US')} tokens)` : '';
+  return `The request also carried the fixed answer format, the model name and the limit on the answer’s length${limit}, and no other text.`;
+}
