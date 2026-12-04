@@ -12,7 +12,7 @@
 //   (connector.controller.ts) completes the consent server-side, after checking who may connect.
 import { randomBytes } from 'node:crypto';
 import { oauthProvider } from '@better-auth/oauth-provider';
-import type { ConnectorSettings } from '../../config.js';
+import type { ConnectorSettings } from '../../auth/settings.js';
 import { OAUTH_MODEL_NAMES } from '../../db/schema/connector.js';
 
 export const CONNECTOR_ACCESS_TOKEN_PREFIX = 'poii_mcp_at_';

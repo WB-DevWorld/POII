@@ -6,7 +6,7 @@
 import { ANTHROPIC_ONE_SHOT_WRITES_CACHE, AnthropicAiExecution } from '../adapters/anthropic.ai-execution.js';
 import { OffAiExecution } from '../adapters/off.ai-execution.js';
 import { OPENAI_ONE_SHOT_WRITES_CACHE, OpenAiAiExecution } from '../adapters/openai.ai-execution.js';
-import { aiModelSettingName, type Settings } from '../config.js';
+import type { Settings } from '../config.js';
 import type { Db } from '../db/client.js';
 import type {
   AiExecutionPort, AiModelPricing, AiProviderClient, AiProviderName, AiProviderStatus, AiTier, AiTierStatus, FetchLike,
@@ -14,6 +14,7 @@ import type {
 import { aiProviderNames, aiTiers, TASK_DEFAULT_TIER } from '../ports/ai-execution.js';
 import { GatedAiExecution, type ProviderRegistration, type ProviderRegistrations } from './execution.js';
 import { priceOf, type ModelPrice } from './pricing.js';
+import { aiModelSettingName } from './settings.js';
 
 const KEY_SETTING: Record<AiProviderName, string> = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY' };
 /** Whether a one-shot request may write to the provider's cache (ADR-0018 §5: neither does). */

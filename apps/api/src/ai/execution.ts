@@ -13,7 +13,7 @@ import { AppError, conflict, notFound } from '../common/errors.js';
 import { audit } from '../common/audit.js';
 import type { RequestContext } from '../common/request-context.js';
 import { newId, sha256Hex } from '../common/util.js';
-import { aiModelSettingName, type Settings } from '../config.js';
+import type { Settings } from '../config.js';
 import type { Db } from '../db/client.js';
 import { aiPreview } from '../db/schema/index.js';
 import type {
@@ -31,6 +31,7 @@ import {
   estimateInputTokens, microToUsd, PRICE_VERSION, reservationMicroUsd, settleMicroUsd, splitUsage, type ModelPrice,
 } from './pricing.js';
 import { buildPrompt } from './prompt.js';
+import { aiModelSettingName } from './settings.js';
 
 /**
  * One provider's tier (ADR-0018 §2): what preview needs (model, price) and a factory used only by execute. Its caps are

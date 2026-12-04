@@ -258,7 +258,7 @@ Newest published immutable images, read on 2026-10-26 from the `release.txt` ins
 
 ### AI providers (configuration, not calls)
 
-Defaults in `apps/api/src/config.ts` and list prices in `apps/api/src/ai/pricing.ts` (prices read from the provider pages on 2026-10-10). Caps are enforced inside POII per provider per calendar month (UTC), on top of the providers' own limits.
+Defaults in `apps/api/src/ai/settings.ts` and list prices in `apps/api/src/ai/pricing.ts` (prices read from the provider pages on 2026-10-10). Caps are enforced inside POII per provider per calendar month (UTC), on top of the providers' own limits.
 
 | Provider | Model | List price, USD per MTok (in / out) | Monthly cap | Endpoint |
 | --- | --- | --- | --- | --- |
