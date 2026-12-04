@@ -814,6 +814,28 @@ export const AiCapLeft = AiUsagePeriod.extend({ resetsAt: IsoTime });
 export type AiCapLeft = z.infer<typeof AiCapLeft>;
 
 /**
+ * ADR-0019 §1: how POII asks before it sends. `every_request` ("Ask every time"): a preview the person sees, then
+ * execute. `once` ("Ask once") and `standing` ("Standing approval"): a consent the person gave, within a stated scope;
+ * `POST /v1/ai/run` sends under it and every reply shows what was sent. A consent is to send and to spend, never to
+ * confirm a record.
+ */
+export const AiConsentMode = z.enum(['every_request', 'once', 'standing']);
+export type AiConsentMode = z.infer<typeof AiConsentMode>;
+
+/**
+ * ADR-0019 §7: what one consent has counted against its ceiling so far, the call just made included: settled costs plus
+ * calls in progress at their reserved upper estimate (`spentUsd`), the part of it that is an estimate (calls in progress
+ * and calls whose provider reported no usage), and what is left of its ceiling (null when it has none).
+ */
+export const AiConsentCost = z.object({
+  ceilingUsd: z.number().positive().nullable(),
+  spentUsd: z.number().nonnegative(),
+  estimatedUsd: z.number().nonnegative(),
+  remainingUsd: z.number().nonnegative().nullable(),
+});
+export type AiConsentCost = z.infer<typeof AiConsentCost>;
+
+/**
  * ADR-0015 §11, cost on every reply. Amounts follow the cap ledger: `callUsd` is the provider's reported usage at the
  * list price (`basis` `reported`); without reported usage the preview's upper estimate stays counted (`estimate`); a
  * refusal with the provider's error envelope counts nothing (`not_billed`).
@@ -842,6 +864,8 @@ export const AiReplyCost = z.object({
   /** Today (UTC) and this month for the provider that answered, against the caps in force. */
   daily: AiCapLeft,
   monthly: AiCapLeft,
+  /** ADR-0019 §7: in `once` and `standing`, what the consent has spent and what is left of its ceiling; null in `every_request`. */
+  consent: AiConsentCost.nullable(),
 });
 export type AiReplyCost = z.infer<typeof AiReplyCost>;
 
@@ -870,6 +894,15 @@ export const AiExecuteResponse = z.object({
   }),
   /** ADR-0015 §11. Null only when the ledger could not be read after the call (the cost is settled and the candidates stored either way). */
   cost: AiReplyCost.nullable(),
+  /**
+   * ADR-0019 §5: how the person asked, and the consent the call was sent under (null in `every_request`). The text sent
+   * is never in the reply: `GET /v1/ai/sent/:previewId` rebuilds it and shows it only when its sha256 equals `promptSha256`.
+   */
+  consentMode: AiConsentMode,
+  consentId: Id.nullable(),
+  promptSha256: z.string(),
+  /** The length of the text sent, in UTF-16 code units. */
+  promptChars: z.number().int().nonnegative(),
 });
 export type AiExecuteResponse = z.infer<typeof AiExecuteResponse>;
 
@@ -930,6 +963,11 @@ export const AiStatusResponse = z.object({
       available: z.boolean(),
       reason: z.string().nullable(),
       pricing: AiModelPricing.nullable(),
+      /**
+       * ADR-0019 §5: the most one request can cost at this model within POII's limits on input and output (the largest
+       * upper estimate it can reserve), in USD; null when the model has no price.
+       */
+      perRequestMaxUsd: z.number().nonnegative().nullable(),
     })),
   })),
   previewTtlSeconds: z.number().int().positive(),
@@ -988,6 +1026,194 @@ export const AiCapChangeRequest = z.object({
   }
 });
 export type AiCapChangeRequest = z.infer<typeof AiCapChangeRequest>;
+
+// ADR-0019 (release one, step 6): AI consent modes. A consent ("an approval" on screen) is a person's own permission to
+// send and to spend within a stated scope; it never confirms a record. Only `ai_execute` gives or uses one; a standing
+// one also needs `manage_caps` and the password entered again.
+
+/** What a consent covers: one source (`once`, today), one chat (`once`, from step 7), or the whole workspace (`standing`). */
+export const AiConsentSubjectKind = z.enum(['source', 'chat', 'workspace']);
+export type AiConsentSubjectKind = z.infer<typeof AiConsentSubjectKind>;
+/** `in_force` until it reaches `expiresAt` (`expired`) or is ended (`ended`, with `endReason`). */
+export const AiConsentState = z.enum(['in_force', 'expired', 'ended']);
+export type AiConsentState = z.infer<typeof AiConsentState>;
+/**
+ * Why a consent ended: its person (or the owner) withdrew it; a new consent for the same provider and subject replaced
+ * it; or POII ended it because its source was marked never send to AI or deleted. Allowing the source again does not
+ * bring it back.
+ */
+export const AiConsentEndReason = z.enum(['withdrawn', 'replaced', 'never_send', 'subject_deleted']);
+export type AiConsentEndReason = z.infer<typeof AiConsentEndReason>;
+/** `409 consent_required`, `details.reason`: no consent in force (another person's id is `unknown` too). */
+export const AiConsentRequiredReason = z.enum(['unknown', 'ended', 'expired']);
+export type AiConsentRequiredReason = z.infer<typeof AiConsentRequiredReason>;
+/** `409 consent_out_of_scope`, `details.reason`: the part of the request the consent does not cover (ADR-0019 §2). */
+export const AiConsentScopeReason = z.enum(['task', 'provider', 'tier', 'model', 'price_version', 'subject', 'ceiling']);
+export type AiConsentScopeReason = z.infer<typeof AiConsentScopeReason>;
+/** A consent still in force that a request would find out of scope: a tier's model or the price table changed since. */
+export const AiConsentRenewal = z.enum(['model', 'price_version']);
+export type AiConsentRenewal = z.infer<typeof AiConsentRenewal>;
+/** ADR-0019 §6: why "What was sent" shows no text. */
+export const AiSentUnavailableReason = z.enum(['never_send', 'not_held', 'changed']);
+export type AiSentUnavailableReason = z.infer<typeof AiSentUnavailableReason>;
+
+/**
+ * ADR-0019 §2: how long a consent lasts when the grant names no end (`default`), and the longest it may last (`max`), in
+ * hours from when it is given (default, owner to confirm).
+ */
+export const AI_CONSENT_EXPIRY_HOURS: Readonly<Record<'once' | 'standing', { default: number; max: number }>> = {
+  once: { default: 24, max: 30 * 24 },
+  standing: { default: 90 * 24, max: 365 * 24 },
+};
+/** ADR-0019 §2: the ceiling a grant gets when it names none, in USD; `standing` has none (default, owner to confirm). */
+export const AI_CONSENT_DEFAULT_CEILING_USD: Readonly<Record<'once' | 'standing', number | null>> = { once: 1, standing: null };
+/** ADR-0019 §9: the largest ceiling, in USD, as for a monthly cap; the smallest is one cent. */
+export const AI_CONSENT_MAX_CEILING_USD = 1000;
+
+/** One task a consent covers, at one tier, with the model that tier had when it was given. */
+export const AiConsentTask = z.object({ task: AiTask, tier: AiTier, model: z.string() });
+export type AiConsentTask = z.infer<typeof AiConsentTask>;
+
+/**
+ * `GET /v1/ai/consents` (one per consent) and the reply of `POST /v1/ai/consents`. Amounts count the ledger rows sent
+ * under the consent: `spentUsd` is settled costs plus calls in progress at their reserved upper estimate, of which
+ * `reservedUsd` is in progress and `estimatedUsd` is an estimate; `remainingUsd` is what is left of the ceiling (null
+ * without one). `needsRenewal` names why a request would be out of scope although the consent is in force.
+ */
+export const AiConsentView = z.object({
+  id: Id,
+  mode: z.enum(['once', 'standing']),
+  state: AiConsentState,
+  grantedByActorId: Id,
+  grantedByDisplayName: z.string().nullable(),
+  /** `title` is the source's title while it exists; null for the workspace and for a deleted source. */
+  subject: z.object({ kind: AiConsentSubjectKind, id: Id.nullable(), title: z.string().nullable() }),
+  provider: AiProvider,
+  tasks: z.array(AiConsentTask).min(1),
+  /** The price table in force when it was given (YYYY-MM-DD). */
+  priceVersion: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  ceilingUsd: z.number().positive().nullable(),
+  spentUsd: z.number().nonnegative(),
+  reservedUsd: z.number().nonnegative(),
+  estimatedUsd: z.number().nonnegative(),
+  remainingUsd: z.number().nonnegative().nullable(),
+  calls: z.number().int().nonnegative(),
+  /** The most one request under it can cost, at the dearest of its models now (`perRequestMaxUsd` of the status); null without a price. */
+  perRequestMaxUsd: z.number().nonnegative().nullable(),
+  needsRenewal: AiConsentRenewal.nullable(),
+  createdAt: IsoTime,
+  expiresAt: IsoTime,
+  endedAt: IsoTime.nullable(),
+  /** Null when POII ended it (never send, deleted) or it has not ended. */
+  endedByActorId: Id.nullable(),
+  endReason: AiConsentEndReason.nullable(),
+  replacesConsentId: Id.nullable(),
+});
+export type AiConsentView = z.infer<typeof AiConsentView>;
+
+/** `GET /v1/ai/consents`: in force first, then the rest, newest first. */
+export const AiConsentsResponse = z.object({
+  consents: z.array(AiConsentView),
+  /** This actor may give a `once` consent (`ai_execute`). */
+  canGrant: z.boolean(),
+  /** This actor may give a `standing` consent: `ai_execute` and `manage_caps`, and a sign-in with a password (local-signin). */
+  canGrantStanding: z.boolean(),
+});
+export type AiConsentsResponse = z.infer<typeof AiConsentsResponse>;
+
+/** One call sent under a consent; `source`, `revision` and span are null once its preview went with its source. */
+export const AiConsentUse = z.object({
+  previewId: Id,
+  at: IsoTime,
+  task: AiTask.nullable(),
+  tier: AiTier.nullable(),
+  model: z.string(),
+  sourceId: Id.nullable(),
+  revisionId: Id.nullable(),
+  startChar: z.number().int().nonnegative().nullable(),
+  endChar: z.number().int().positive().nullable(),
+  costUsd: z.number().nonnegative(),
+  /** As in `AiReplyCost`; a call in progress counts its reserved upper estimate (`estimate`). */
+  basis: z.enum(['reported', 'estimate', 'not_billed']),
+  outcome: AiOutcome.nullable(),
+});
+export type AiConsentUse = z.infer<typeof AiConsentUse>;
+
+/** `GET /v1/ai/consents/:id`: one consent and its uses, newest first, at most 100. */
+export const AiConsentDetail = AiConsentView.extend({ uses: z.array(AiConsentUse).max(100) });
+export type AiConsentDetail = z.infer<typeof AiConsentDetail>;
+
+/**
+ * `POST /v1/ai/consents` (`ai_execute`; `standing` also `manage_caps` and `currentPassword`). `once` names one source,
+ * `standing` the workspace. Each task once per tier; the server fills in each tier's model and the price version. A
+ * missing `ceilingUsd` gets the mode's default (USD 1.00 for `once`, none for `standing`); `null` asks for none. A missing
+ * `expiresAt` gets the mode's default. `currentPassword` is checked and never stored, logged or audited.
+ */
+export const AiConsentGrantRequest = z.object({
+  mode: z.enum(['once', 'standing']),
+  subject: z.discriminatedUnion('kind', [z.object({ kind: z.literal('source'), id: Id }), z.object({ kind: z.literal('workspace') })]),
+  provider: AiProvider,
+  tasks: z.array(z.object({ task: AiTask, tier: AiTier })).min(1).max(AiTask.options.length * AiTier.options.length),
+  ceilingUsd: z.number().min(0.01).max(AI_CONSENT_MAX_CEILING_USD).refine(wholeCents, 'ceilingUsd has at most two decimals (whole cents)')
+    .nullable().optional(),
+  expiresAt: IsoTime.optional(),
+  replacesConsentId: Id.optional(),
+  currentPassword: z.string().min(1).max(128).optional(),
+}).superRefine((value, ctx) => {
+  const expected = value.mode === 'once' ? 'source' : 'workspace';
+  if (value.subject.kind !== expected) {
+    ctx.addIssue({ code: 'custom', path: ['subject', 'kind'], message: `A ${value.mode} consent covers ${value.mode === 'once' ? 'one source' : 'the whole workspace'}` });
+  }
+  const seen = new Set<string>();
+  for (const [index, t] of value.tasks.entries()) {
+    const key = `${t.task}:${t.tier}`;
+    if (seen.has(key)) ctx.addIssue({ code: 'custom', path: ['tasks', index], message: `${t.task} at ${t.tier} is named twice` });
+    seen.add(key);
+  }
+  if (value.mode === 'standing' && !value.currentPassword) {
+    ctx.addIssue({ code: 'custom', path: ['currentPassword'], message: 'A standing approval needs the password entered again' });
+  }
+});
+export type AiConsentGrantRequest = z.infer<typeof AiConsentGrantRequest>;
+
+/** `POST /v1/ai/run` (`ai_execute`): the preview request plus the consent to send under; answers `AiExecuteResponse`. */
+export const AiRunRequest = AiPreviewRequest.extend({ consentId: Id });
+export type AiRunRequest = z.infer<typeof AiRunRequest>;
+
+/**
+ * `GET /v1/ai/sent/:previewId` (capability `read`; answers with AI off): what was sent, rebuilt from the stored preview
+ * and shown only when its sha256 equals the one stored, all or nothing. Without text (`unavailableReason`), only what
+ * the ledger holds is given: when, to which provider and model, under which mode and consent, the cost and the sha256.
+ * The request also carried the fixed answer format, the model id and `maxOutputTokens`, and no other text.
+ */
+export const AiSentView = z.object({
+  previewId: Id,
+  /** When it was sent: the moment its cost was reserved. */
+  sentAt: IsoTime,
+  provider: AiProvider,
+  model: z.string(),
+  task: AiTask.nullable(),
+  tier: AiTier.nullable(),
+  consentMode: AiConsentMode,
+  consentId: Id.nullable(),
+  promptSha256: z.string(),
+  promptChars: z.number().int().nonnegative().nullable(),
+  costUsd: z.number().nonnegative().nullable(),
+  basis: z.enum(['reported', 'estimate', 'not_billed']).nullable(),
+  outcome: AiOutcome.nullable(),
+  /** The exact single user message; null with `unavailableReason`. */
+  promptText: z.string().nullable(),
+  unavailableReason: AiSentUnavailableReason.nullable(),
+  /** The material, while the text is shown; null (and empty) otherwise. */
+  sourceId: Id.nullable(),
+  revisionId: Id.nullable(),
+  startChar: z.number().int().nonnegative().nullable(),
+  endChar: z.number().int().positive().nullable(),
+  recordIds: z.array(Id),
+  instructionsVersion: z.number().int().positive().nullable(),
+  maxOutputTokens: z.number().int().positive().nullable(),
+});
+export type AiSentView = z.infer<typeof AiSentView>;
 // end #13 AI ------------------------------------------------------------------------------------------
 // #16 ops
 /** GET /health/version: what is running. Informational; readiness never depends on it. */

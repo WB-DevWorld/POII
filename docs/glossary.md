@@ -466,3 +466,54 @@ API field: `task` (`POST /v1/ai/preview`)
 | Shown as | Code | Meaning |
 | --- | --- | --- |
 | Finding decisions | `find_decisions` | Drafts candidate facts, requirements, decisions and questions from a part of one source. |
+
+### AI: how POII asks
+
+API field: `consentMode` (`POST /v1/ai/execute`, `POST /v1/ai/run`, `GET /v1/ai/sent/:previewId`; ADR-0019). On screen an AI consent is "an approval": it is to send and to spend, never to confirm a record.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Ask every time | `every_request` | POII shows exactly what it would send, and sends nothing until you press Send. |
+| Ask once | `once` | You approve once for one source, within a stated scope and spending limit. POII then sends within it without asking again, and each reply shows what was sent. |
+| Standing approval | `standing` | The owner approves, with the password, for the whole workspace within a stated scope, until it expires or is withdrawn. Each reply shows what was sent. |
+
+### AI approvals: what they cover
+
+API field: `subject.kind` (`GET /v1/ai/consents`, `POST /v1/ai/consents`; ADR-0019)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| This source | `source` | The approval covers finding decisions in one source, with context records that quote it. |
+| This chat | `chat` | The approval covers one Ask POII chat (not built yet). |
+| Whole workspace | `workspace` | A standing approval covers every source in the workspace. Material marked never send to AI is never sent, whatever an approval says. |
+
+### AI approvals: in force or not
+
+API field: `state` (`GET /v1/ai/consents`; ADR-0019)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| In force | `in_force` | POII may send within it until it expires or is withdrawn. |
+| Expired | `expired` | It reached its end. POII asks again. |
+| Ended | `ended` | It was withdrawn or replaced, or POII ended it. POII asks again. |
+
+### AI approvals: why they ended
+
+API field: `endReason` (`GET /v1/ai/consents`; ADR-0019)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Withdrawn | `withdrawn` | The person who gave it, or the owner, withdrew it. |
+| Replaced | `replaced` | A new approval for the same provider and subject took its place. |
+| Ended: never send to AI | `never_send` | Its source was marked never send to AI. Allowing the source again does not bring the approval back. |
+| Ended: deleted | `subject_deleted` | Its source was deleted. The approval stays as history. |
+
+### What was sent: why it is not shown
+
+API field: `unavailableReason` (`GET /v1/ai/sent/:previewId`; ADR-0019)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Now never send to AI | `never_send` | It was sent while it was allowed. The source or a record in it has since been marked never send to AI, so POII no longer shows it. |
+| No longer held | `not_held` | The source, a record in it or the stored request is gone (deleted, or not in a restored backup), so POII cannot rebuild it. |
+| Cannot be shown exactly | `changed` | What POII can rebuild does not match what was sent, byte for byte, so it shows nothing rather than something else. |

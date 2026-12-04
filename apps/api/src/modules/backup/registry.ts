@@ -145,6 +145,9 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   // ADR-0015 §11: a cap is this install's spending limit, changed only by the owner with the password entered again; a
   // backup must not raise it. A restore starts from the settings (POII_AI_*_CAP_USD_*); the changes stay in the audit log.
   ai_cap: 'spending: AI caps stored on this install (a restore starts from the settings)',
+  // ADR-0019 §9 (default, owner to confirm): a consent is permission to spend without asking; a restore must never give
+  // it. The ledger rows sent under one keep its id and mode (ai_usage, above); the grants and ends stay in the audit log.
+  ai_consent: 'spending: AI consents (a restore never gives permission to spend; a restored workspace starts with none)',
   // Sign-in and access configuration (secrets and sessions): a restored install keeps its own.
   owner_token: 'sign-in: owner tokens (only secret hashes, tied to this install)',
   auth_user: 'sign-in: Better Auth users',

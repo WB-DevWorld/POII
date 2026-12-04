@@ -5,14 +5,15 @@
 // the app starts until after it closed, and everything written in between is searched for the never-send text.
 // Covered while intercepted: creating never-send sources, a refused preview and a refused execute, AI-context
 // reads, an allowed AI execution in the same workspace, a provider failure, a rejected request and a 500 whose
-// failing database statement carries never-send text as a parameter.
+// failing database statement carries never-send text as a parameter; and (ADR-0019) consents: a refused grant, a run
+// under "Ask once", the source marked never-send afterwards, refused runs, a refused standing grant and "what was sent".
 // MOCKED: provider traffic is the stub fetch from ai.helpers.ts replaying test/recorded/ (no live provider is
 // called; the keys are fake). The 500 is forced with a CHECK constraint added to this test's own fresh database.
 // Everything else is real: HTTP, NestJS, Drizzle, PostgreSQL, disclosure, the exception filter.
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { AI_CONTEXT_HEADER, AiExecuteResponse, AiPreviewResponse, SourceView } from '@poii/contracts';
+import { AI_CONTEXT_HEADER, AiConsentView, AiExecuteResponse, AiPreviewResponse, AiSentView, SourceView } from '@poii/contracts';
 import { createAiExecution } from '../src/ai/factory.js';
 import { FAKE_KEY, recorded, startAiApi, stubFetch } from './ai.helpers.js';
 import { client, createFreshDatabase, fixture, nonce, skipIntegration, span, type Client, type TestApi } from './helpers.js';
@@ -190,6 +191,68 @@ describe('never-send content and the API process output (integration, MOCKED pro
     }
     assert.ok(!all.includes(FAKE_KEY), 'the provider key is not written either');
     assert.ok(!all.includes('Lanternfish uses BullMQ'), 'nor is the text of the allowed source that was sent');
+  });
+
+  test('under a consent (ADR-0019), never-send text and titles never reach stdout or stderr, a provider request or "what was sent"', async () => {
+    const SEALED = `zqconsentsealed${run}marker`;
+    const SEALED_TITLE = `Sealed approval ${run}`;
+    const LATER = `zqconsentlater${run}marker`;
+    const LATER_TITLE = `Approved then sealed ${run}`;
+    const DERIVED = `zqconsentderived${run}body`;
+    const marks = [SEALED, SEALED_TITLE, LATER, LATER_TITLE, DERIVED];
+    const paste = async (title: string, content: string, aiAllowed: boolean) => {
+      const r = await c.post('/v1/sources', { title, kind: 'paste', content, aiAllowed });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      return { ...SourceView.parse(r.body), content };
+    };
+    const once = (sourceId: string) => c.post('/v1/ai/consents', {
+      mode: 'once', subject: { kind: 'source', id: sourceId }, provider: 'anthropic', tasks: [{ task: 'find_decisions', tier: 'mid' }],
+    });
+    const callsBefore = stub.calls.length;
+
+    // A never-send source: no consent can cover it, and a record derived from it is refused as context.
+    const sealedText = `Sealed approval notes ${run}\nThe ${SEALED} terms stay private.\n`;
+    const sealed = await paste(SEALED_TITLE, sealedText, false);
+    const refusedGrant = await once(sealed.id);
+    assert.equal(refusedGrant.body.error, 'ai_not_allowed');
+    const derived = await c.post('/v1/records', {
+      kind: 'decision', title: `Derived approval ${run}`, body: `Details ${DERIVED}`, statementMode: 'quoted', statedRole: 'owner',
+      evidence: [{ sourceId: sealed.id, ...span(sealedText, `The ${SEALED} terms stay private.`) }],
+    });
+    assert.equal(derived.status, 201, JSON.stringify(derived.body));
+    // Without a password (local-owner) a standing approval is refused; the refusal carries none of the text either.
+    const standing = await c.post('/v1/ai/consents', {
+      mode: 'standing', subject: { kind: 'workspace' }, provider: 'anthropic', tasks: [{ task: 'find_decisions', tier: 'mid' }], currentPassword: SEALED,
+    });
+    assert.equal(standing.body.error, 'consent_needs_local_signin');
+
+    // Ask once on an allowed source: one run (MOCKED answer), then the source is marked never-send.
+    const laterText = fixture('decision-chain', `consent-${run}`).replace('Lanternfish', `Lanternfish ${LATER}`);
+    const later = await paste(LATER_TITLE, laterText, true);
+    const consent = AiConsentView.parse((await once(later.id)).body);
+    const withRecord = await c.post('/v1/ai/run', { consentId: consent.id, sourceId: later.id, recordIds: [derived.body.id] });
+    assert.equal(withRecord.body.error, 'ai_not_allowed', 'a never-send record is refused as context under a consent');
+    stub.enqueue(recorded('anthropic.messages.ok.json'));
+    const ran = await c.post('/v1/ai/run', { consentId: consent.id, sourceId: later.id });
+    assert.equal(ran.status, 200, JSON.stringify(ran.body));
+    const reply = AiExecuteResponse.parse(ran.body);
+    assert.equal(reply.consentMode, 'once');
+    assert.equal(stub.calls.length, callsBefore + 1);
+    assert.equal((await c.patch(`/v1/sources/${later.id}`, { aiAllowed: false })).status, 200);
+    const refusedRun = await c.post('/v1/ai/run', { consentId: consent.id, sourceId: later.id });
+    assert.deepEqual([refusedRun.body.error, refusedRun.body.details.reason, refusedRun.body.details.endReason], ['consent_required', 'ended', 'never_send']);
+    const view = AiSentView.parse((await c.get(`/v1/ai/sent/${reply.previewId}`)).body);
+    assert.deepEqual([view.unavailableReason, view.promptText], ['never_send', null]);
+    assert.equal(stub.calls.length, callsBefore + 1, 'nothing was sent after it became never-send');
+
+    const sentToProvider = JSON.stringify(stub.calls.slice(callsBefore));
+    for (const text of [SEALED, SEALED_TITLE, DERIVED, LATER_TITLE]) assert.ok(!sentToProvider.includes(text), `the provider requests do not contain ${text}`);
+    const replies = JSON.stringify([refusedGrant.body, standing.body, withRecord.body, ran.body, refusedRun.body, view]);
+    for (const text of marks) assert.ok(!replies.includes(text), `no reply or view contains ${text}`);
+    const all = output!.text().replace(ANSI, '');
+    for (const text of marks) {
+      assert.ok(!all.includes(text), `"${text}" must never be written to stdout or stderr; it was found in: ${all.split('\n').find(line => line.includes(text))?.slice(0, 200)}`);
+    }
   });
 
   test('the interception is undone: writes after restore reach the original writers', async () => {

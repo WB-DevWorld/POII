@@ -52,6 +52,7 @@ export type RouteKind = 'standard' | 'ai' | 'import' | 'transfer' | 'monitoring'
 const ROUTE_KINDS: Readonly<Record<string, Exclude<RouteKind, 'standard'>>> = {
   'POST /v1/ai/preview': 'ai',
   'POST /v1/ai/execute': 'ai',
+  'POST /v1/ai/run': 'ai',
   'POST /v1/imports/conversations/preview': 'import',
   'POST /v1/imports/conversations': 'import',
   'POST /v1/uploads': 'import',

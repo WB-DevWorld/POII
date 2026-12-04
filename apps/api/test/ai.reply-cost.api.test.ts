@@ -110,6 +110,7 @@ describe('cost on every AI reply (integration, MOCKED provider responses, frozen
       total: { kind: 'source', id: sourceId, totalUsd: ANTHROPIC_OK_USD, estimatedUsd: 0, calls: 1 },
       daily: { capUsd: 2, spentUsd: ANTHROPIC_OK_USD, reservedUsd: 0, remainingUsd: 1.984424, calls: 1, resetsAt: '2026-12-11T00:00:00.000Z' },
       monthly: { capUsd: 20, spentUsd: ANTHROPIC_OK_USD, reservedUsd: 0, remainingUsd: 19.984424, calls: 1, resetsAt: '2027-01-01T00:00:00.000Z' },
+      consent: null, // ADR-0019: a preview and execute without a consent is "ask every time"
     });
     assert.equal(ex.cost.callUsd, ex.usage.costUsd, 'the same figure as usage.costUsd');
     // The remaining figures are the ledger's, as GET /v1/ai/usage shows it at the same moment.

@@ -4,6 +4,7 @@ import type {
   ReadingQuery, ReadingView, RecordSummary, RevisionMeta, RevisionView, SourceArrivalView, SourceDetail, SourceView, UpdateSourceRequest,
 } from '@poii/contracts';
 import { MAX_SPAN_CHARS, type SourceSpanQuery, type SourceSpanView, type WithheldRecord } from '@poii/contracts';
+import { endSourceConsents } from '../../ai/consent.js';
 import { assertSourceReadableByAi, recordsForAi, splitsSurrogatePair } from '../../ai/disclosure.js';
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -163,11 +164,16 @@ export class SourcesService {
     return allowed.length;
   }
 
-  /** Makes a source never-send and recomputes every record that quotes it (records keep their own copy of the flag). */
+  /**
+   * Makes a source never-send and recomputes every record that quotes it (records keep their own copy of the flag).
+   * ADR-0019 §8: every AI consent on the source ends in the same transaction (`never_send`); a never-send arrival and
+   * tightenForPolicy (a never-send project, filing into one) both come through here.
+   */
   private async tightenNeverSend(tx: Exec, ctx: RequestContext, sourceId: string): Promise<SourceRow> {
     const row = (await tx.update(source).set({ aiAllowed: false })
       .where(and(eq(source.id, sourceId), eq(source.workspaceId, ctx.workspace.id))).returning())[0]!;
     await recomputeRecordAiAllowed(tx, await this.recordIdsCiting(tx, sourceId));
+    await endSourceConsents(tx, ctx, sourceId, 'never_send');
     return row;
   }
 
@@ -447,6 +453,8 @@ export class SourcesService {
       if (patch.aiAllowed !== undefined) {
         const recordIds = await this.recordIdsCiting(tx, id);
         await recomputeRecordAiAllowed(tx, recordIds);
+        // ADR-0019 §8: marked never send to AI on the source page ends its AI consents; allowing it again brings none back.
+        if (patch.aiAllowed === false) await endSourceConsents(tx, ctx, id, 'never_send');
       }
       await audit(tx, ctx, 'source.updated', 'source', id, {
         changes: Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v])),
@@ -481,6 +489,8 @@ export class SourcesService {
       });
       // Evidence was detached above (it keeps original_source_id); revisions cascade.
       await tx.delete(source).where(eq(source.id, id));
+      // ADR-0019 §8: its AI consents end (`subject_deleted`); the rows stay as history and hold no text.
+      await endSourceConsents(tx, ctx, id, 'subject_deleted');
       await recomputeRecordAiAllowed(tx, recordIds);
       for (const recordId of recordIds) {
         await changeRecord(tx, recordId, {}, 'evidence', ctx.actor.id, `Source ${id} was deleted; its evidence is unavailable`);

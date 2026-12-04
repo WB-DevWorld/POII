@@ -41,6 +41,7 @@ import type { StoragePort } from './ports/storage.js';
 import { createAiExecution } from './ai/factory.js';
 import { AiController } from './modules/ai/ai.controller.js';
 import { AiCapsService } from './modules/ai/ai-caps.service.js';
+import { AiConsentService } from './modules/ai/ai-consent.service.js';
 import { AiService } from './modules/ai/ai.service.js';
 // end #13 AI
 // #14 auth and tokens
@@ -151,7 +152,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       IdentityService, SourcesService, RecordsService, ViewsService, SearchService, ExportsService, BackupService,
       RecognitionService, PassageIndexer, // ADR-0015 §6 and §8
       LinksService, // ADR-0015 §6 level 7
-      AiService, AiCapsService, // #13 AI; ADR-0015 §11 caps
+      AiService, AiCapsService, AiConsentService, // #13 AI; ADR-0015 §11 caps; ADR-0019 consents
       AgentInstructionsService, // #19
       KnownByService,
       ...AUTH_PROVIDERS, // #14 auth and tokens

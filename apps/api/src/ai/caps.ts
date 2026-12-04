@@ -13,6 +13,9 @@
 // Which cap applies: the one the owner stored for the request's workspace (`ai_cap`, PUT /v1/ai/caps), otherwise the
 // setting (POII_AI_DAILY_CAP_USD_*, POII_AI_MONTHLY_CAP_USD_*).
 // The same ledger gives the running total of what a reply belongs to (subjectTotals; ADR-0015 §11, cost on every reply).
+// ADR-0019 §7: a call sent under a consent with a ceiling is also checked against that ceiling, in the same reservation and
+// after the caps (consent.ts checkCeiling), so a ceiling can stop AI before a cap does and never lets it past one; when
+// both would stop a call, the refusal names the cap.
 import { and, eq, gte, lt, min, sql } from 'drizzle-orm';
 import { AppError } from '../common/errors.js';
 import type { Settings } from '../config.js';
@@ -20,6 +23,7 @@ import { aiCap, aiPreview, aiUsage } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
 import type { AiProviderName, AiSubject, AiTask, AiTier, AiUsageInfo, AiUsagePeriod, AiUsageRow } from '../ports/ai-execution.js';
 import { aiProviderNames } from '../ports/ai-execution.js';
+import { checkCeiling, type ConsentReservation } from './consent.js';
 import { microToUsd, usdToMicro } from './pricing.js';
 
 export const capPeriods = ['daily', 'monthly'] as const;
@@ -111,6 +115,19 @@ export interface SubjectTotals {
  * rows of the previews that worked on it (`ai_usage.preview_id` is the preview's id; `ai_preview.source_id` its
  * source). Previews go with their source, so a deleted source has no total; the ledger rows stay for the caps.
  */
+/**
+ * One ledger row's cost as a reply shows it (ADR-0015 §11): settled with reported usage (`reported`), rejected by the
+ * provider with nothing billed (`not_billed`), or its reserved upper estimate, while in progress or when no usage was
+ * reported (`estimate`).
+ */
+export function usageCost(row: { state: string; reservedMicroUsd: number; actualMicroUsd: number | null; inputTokens: number | null }): {
+  micro: number; basis: 'reported' | 'estimate' | 'not_billed';
+} {
+  if (row.state !== 'settled' || row.actualMicroUsd === null) return { micro: row.reservedMicroUsd, basis: 'estimate' };
+  if (row.inputTokens !== null) return { micro: row.actualMicroUsd, basis: 'reported' };
+  return { micro: row.actualMicroUsd, basis: row.actualMicroUsd === 0 ? 'not_billed' : 'estimate' };
+}
+
 export async function subjectTotals(exec: Exec, workspaceId: string, subject: AiSubject): Promise<SubjectTotals> {
   const row = (await exec.select({
     settled: sql<string>`coalesce(sum(${aiUsage.actualMicroUsd}) filter (where ${aiUsage.state} = 'settled'), 0)`,
@@ -194,6 +211,8 @@ export interface Reservation {
   priceVersion: string;
   task: AiTask;
   tier: AiTier;
+  /** ADR-0019: the consent the call is sent under (its ceiling is checked after the caps); null in `every_request`. */
+  consent: ConsentReservation | null;
 }
 
 const wouldExceed = (capMicro: number, totals: PeriodTotals, estimateMicro: number): boolean => {
@@ -202,7 +221,8 @@ const wouldExceed = (capMicro: number, totals: PeriodTotals, estimateMicro: numb
 };
 
 /**
- * Reserves the estimate or throws 409 cap_reached. Call inside a transaction after lockProvider. The month is checked
+ * Reserves the estimate or throws 409 cap_reached (or, after the caps, 409 consent_out_of_scope with `ceiling` for a call
+ * under a consent whose ceiling it would pass). Call inside a transaction after lockProvider. The month is checked
  * first: when both periods have run out, the refusal names the month, because waiting for the next day would not help.
  * `details` carries the period that ran out (`period`, `daily` or `monthly`) with its figures at the top level, as the
  * monthly refusal always had them, when it resets (`resetsAt`), and both periods in `monthly` and `daily`.
@@ -232,10 +252,12 @@ export async function reserve(tx: Exec, r: Reservation): Promise<void> {
       ...figures,
     });
   }
+  if (r.consent) await checkCeiling(tx, r.consent, r.estimateMicro);
   await tx.insert(aiUsage).values({
     id: r.id, workspaceId: r.workspaceId, actorId: r.actorId, provider: r.provider, model: r.model, month,
     previewId: r.previewId, promptSha256: r.promptSha256, state: 'reserved', reservedMicroUsd: r.estimateMicro, createdAt: r.now,
     priceVersion: r.priceVersion, task: r.task, tier: r.tier,
+    consentId: r.consent?.id ?? null, consentMode: r.consent?.mode ?? 'every_request',
   });
 }
 

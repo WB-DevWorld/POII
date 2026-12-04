@@ -30,7 +30,8 @@ export interface DisclosedMaterial {
   /** revisionText.slice(startChar, endChar): the only source text that can reach a prompt. */
   documentText: string;
   recordIds: string[];
-  records: Array<ContextRecord & { id: string }>;
+  /** Each context record as it is now, with its version (ADR-0019 §6: the preview records `{ id, versionNo }`). */
+  records: Array<ContextRecord & { id: string; versionNo: number }>;
 }
 
 /** True when `offset` falls between the two halves of a UTF-16 surrogate pair. */
@@ -56,7 +57,9 @@ export async function discloseForAi(exec: Exec, input: DisclosureRequest, maxInp
   }
   let records: DisclosedMaterial['records'] = [];
   if (recordIds.length) {
-    const rows = await exec.select({ id: record.id, kind: record.kind, title: record.title, body: record.body, aiAllowed: record.aiAllowed })
+    const rows = await exec.select({
+      id: record.id, kind: record.kind, title: record.title, body: record.body, aiAllowed: record.aiAllowed, versionNo: record.versionNo,
+    })
       .from(record).where(and(eq(record.workspaceId, input.workspaceId), inArray(record.id, recordIds)));
     if (rows.length !== recordIds.length) throw notFound('Record');
     // The stored flag, and independently every live cited source (defence in depth: permissions pass down).
@@ -70,7 +73,7 @@ export async function discloseForAi(exec: Exec, input: DisclosureRequest, maxInp
     const byId = new Map(rows.map(r => [r.id, r]));
     records = recordIds.map(id => {
       const r = byId.get(id)!;
-      return { id: r.id, kind: r.kind, title: r.title, body: r.body };
+      return { id: r.id, kind: r.kind, title: r.title, body: r.body, versionNo: r.versionNo };
     });
   }
 

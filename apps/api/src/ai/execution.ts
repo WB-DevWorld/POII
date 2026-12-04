@@ -7,6 +7,11 @@
 //            nothing sent) → construct the provider client → send exactly the previewed text → settle from reported
 //            usage, each part of the input at its own price (ADR-0018 §4) → audit → the reply's cost
 //            (ADR-0015 §11: this call, the source's running total, and what is left today and this month).
+//   run (ADR-0019 §5): under the caller's own consent (`once` or `standing`), both steps in one request, in this order:
+//            the consent in force (409 consent_required) → disclosure (first check) → the scope, all but the ceiling
+//            (409 consent_out_of_scope) → the preview stored with the consent → the execute path: disclosure again, the
+//            rebuilt prompt proven by its sha256, then under the provider's lock the consent read again, the caps and the
+//            ceiling (after the caps), then the send. The reply names the consent and what is left of it.
 // Provider clients are created only inside execute, after disclosure and the cap have passed.
 import { and, eq, isNull } from 'drizzle-orm';
 import { AppError, conflict, notFound } from '../common/errors.js';
@@ -16,9 +21,10 @@ import { newId, sha256Hex } from '../common/util.js';
 import type { Settings } from '../config.js';
 import type { Db } from '../db/client.js';
 import { aiPreview } from '../db/schema/index.js';
+import type { Exec } from '../db/types.js';
 import type {
-  AiDefaultTierEstimate, AiExecution, AiExecutionPort, AiPreview, AiPreviewRequest, AiProviderClient, AiProviderName, AiProviderStatus,
-  AiReplyCost, AiStatusInfo, AiTask, AiTier, AiUsageInfo, ProviderCallResult,
+  AiConsentModeName, AiDefaultTierEstimate, AiExecution, AiExecutionPort, AiPreview, AiPreviewRequest, AiProviderClient, AiProviderName,
+  AiProviderStatus, AiReplyCost, AiRunRequest, AiStatusInfo, AiTask, AiTier, AiUsageInfo, ProviderCallResult,
 } from '../ports/ai-execution.js';
 import { aiTasks, TASK_DEFAULT_TIER } from '../ports/ai-execution.js';
 import { anchorCandidates } from './candidates.js';
@@ -26,11 +32,14 @@ import {
   capsInForce, currentMonth, dayTotals, dayWindow, ledgerUsage, lockProvider, monthResetsAt, monthTotals, reserve, settle, subjectTotals,
   usagePeriod,
 } from './caps.js';
+import {
+  checkScope, consentCost, consentInForce, consentTotals, type ConsentMode, type ConsentReservation, type ConsentRow,
+} from './consent.js';
 import { discloseForAi, type DisclosedMaterial } from './disclosure.js';
 import {
   estimateInputTokens, microToUsd, PRICE_VERSION, reservationMicroUsd, settleMicroUsd, splitUsage, type ModelPrice,
 } from './pricing.js';
-import { buildPrompt } from './prompt.js';
+import { buildPrompt, INSTRUCTIONS_VERSION } from './prompt.js';
 import { aiModelSettingName } from './settings.js';
 
 /**
@@ -52,6 +61,29 @@ export interface ProviderRegistration {
 export type ProviderRegistrations = Map<AiProviderName, Map<AiTier, ProviderRegistration>>;
 
 const TIER_WORDS: Record<AiTier, string> = { small: 'small (Quick)', mid: 'mid (Standard)', top: 'top (Most capable)' };
+
+/** The consent codes a run can be refused with; each refusal is audited as `ai.run_refused` (ADR-0019 §4). */
+const CONSENT_CODES = new Set(['consent_required', 'consent_out_of_scope']);
+
+/**
+ * ADR-0019 §5, "retries never send twice": the id a run's preview gets from its Idempotency-Key, for this workspace and
+ * person (an RFC 9562 version 8 UUID from a sha256). A retry while the first is still on its way finds that preview
+ * claimed and is refused (409 preview_used); once the first has answered, the stored reply is replayed.
+ */
+export function runPreviewId(workspaceId: string, actorId: string, idempotencyKey: string): string {
+  const h = sha256Hex(`poii.ai.run:${workspaceId}:${actorId}:${idempotencyKey}`).slice(0, 32).split('');
+  h[12] = '8';
+  h[16] = ((parseInt(h[16]!, 16) & 0x3) | 0x8).toString(16);
+  const x = h.join('');
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20, 32)}`;
+}
+
+/** What a preview is made under: nothing (`every_request`), or the caller's consent in force. */
+interface PreviewUnder {
+  consent: ConsentRow | null;
+  /** The preview's id, when the caller fixes it (a run with an Idempotency-Key). An unused one of the caller's is replaced. */
+  previewId?: string;
+}
 
 export class GatedAiExecution implements AiExecutionPort {
   readonly name = 'providers';
@@ -103,11 +135,13 @@ export class GatedAiExecution implements AiExecutionPort {
    */
   private async replyCost(
     ctx: RequestContext, provider: AiProviderName, sourceId: string, callMicro: number, basis: AiReplyCost['basis'],
-    priceVersion: string, cacheReadTokens: number | null,
+    priceVersion: string, cacheReadTokens: number | null, consent: ConsentReservation | null,
   ): Promise<AiReplyCost | null> {
     try {
       const total = await subjectTotals(this.db.orm, ctx.workspace.id, { kind: 'source', id: sourceId });
       const left = await this.remaining(ctx, provider);
+      // ADR-0019 §7: under a consent, what it has spent so far and what is left of its ceiling.
+      const consentPart = consent ? consentCost(consent.ceilingMicro, await consentTotals(this.db.orm, consent.id)) : null;
       return {
         callUsd: microToUsd(callMicro),
         basis,
@@ -116,10 +150,17 @@ export class GatedAiExecution implements AiExecutionPort {
         total: { kind: 'source', id: sourceId, totalUsd: microToUsd(total.totalMicro), estimatedUsd: microToUsd(total.estimatedMicro), calls: total.calls },
         daily: left.daily,
         monthly: left.monthly,
+        consent: consentPart,
       };
     } catch {
       return null;
     }
+  }
+
+  /** ADR-0019 §4: a consent refusal is audited as `ai.run_refused` with its code and reason; never prompt text. */
+  private async auditRunRefused(exec: Exec, ctx: RequestContext, sourceId: string, error: unknown, extra: Record<string, unknown> = {}) {
+    if (!(error instanceof AppError) || !CONSENT_CODES.has(error.code)) return;
+    await audit(exec, ctx, 'ai.run_refused', 'source', sourceId, { code: error.code, ...extra, ...(error.details as Record<string, unknown>) });
   }
 
   private defaultProvider(): AiProviderName | null {
@@ -178,6 +219,18 @@ export class GatedAiExecution implements AiExecutionPort {
   }
 
   async preview(ctx: RequestContext, request: AiPreviewRequest): Promise<AiPreview> {
+    return this.createPreview(ctx, request, { consent: null });
+  }
+
+  /**
+   * ADR-0019 §5 steps 1 to 4 for every mode: disclosure, then (under a consent) the scope, then the prompt, its hash and
+   * estimate, and the stored preview with the mode, the consent, the instructions' version and each context record's
+   * version, so that "what was sent" can rebuild it (§6).
+   */
+  private async createPreview(ctx: RequestContext, request: AiPreviewRequest, under: PreviewUnder): Promise<AiPreview> {
+    const consent = under.consent;
+    const consentMode: AiConsentModeName = consent ? (consent.mode as ConsentMode) : 'every_request';
+    const consentFields = { consentId: consent?.id ?? null, consentMode };
     let material: DisclosedMaterial;
     try {
       // Disclosure first: nothing else happens for a never-send source or record.
@@ -186,6 +239,7 @@ export class GatedAiExecution implements AiExecutionPort {
       if (error instanceof AppError && error.code === 'ai_not_allowed') {
         await audit(this.db.orm, ctx, 'ai.preview_refused', 'source', request.sourceId, {
           reason: 'ai_not_allowed', ...(error.details as Record<string, unknown>), requestedRecordIds: request.recordIds ?? [],
+          ...(consent ? consentFields : {}),
         });
       }
       throw error;
@@ -194,26 +248,55 @@ export class GatedAiExecution implements AiExecutionPort {
     const task: AiTask = request.task ?? 'find_decisions';
     const defaultTier = TASK_DEFAULT_TIER[task];
     const tier = request.tier ?? defaultTier;
-    const reg = this.registration(request.provider, tier);
-    const promptText = buildPrompt(material.documentText, material.records);
+    if (consent) {
+      // ADR-0019 §5 step 3: the scope, all but the ceiling (checked in the reservation, after the caps).
+      const provider = request.provider ?? (consent.provider as AiProviderName);
+      try {
+        await checkScope(this.db.orm, consent, {
+          provider, task, tier, model: this.settings.ai[provider].models[tier], sourceId: material.source.id, recordIds: material.recordIds,
+        });
+      } catch (error) {
+        await this.auditRunRefused(this.db.orm, ctx, material.source.id, error, { consentMode });
+        throw error;
+      }
+    }
+    const reg = this.registration(request.provider ?? (consent?.provider as AiProviderName | undefined), tier);
+    const instructionsVersion = INSTRUCTIONS_VERSION;
+    const recordVersions = material.records.map(r => ({ id: r.id, versionNo: r.versionNo }));
+    const promptText = buildPrompt(material.documentText, material.records, instructionsVersion);
     const promptSha256 = sha256Hex(promptText);
     const inputTokensEstimate = estimateInputTokens(promptText);
     const maxOutputTokens = this.settings.ai.maxOutputTokens;
     const estimateMicro = reservationMicroUsd(reg.price, inputTokensEstimate, maxOutputTokens, reg.mayWriteCache);
-    const previewId = newId();
+    const previewId = under.previewId ?? newId();
     const expiresAt = new Date(this.now().getTime() + this.settings.ai.previewTtlSeconds * 1000);
     await this.db.orm.transaction(async tx => {
+      if (under.previewId) {
+        // A retry of a run with the same Idempotency-Key: an unused preview of the caller's is made again; one already
+        // claimed (sent, or on its way) is never sent twice.
+        const existing = (await tx.select({
+          workspaceId: aiPreview.workspaceId, createdByActorId: aiPreview.createdByActorId, executedAt: aiPreview.executedAt,
+        }).from(aiPreview).where(eq(aiPreview.id, previewId)).for('update'))[0];
+        if (existing) {
+          if (existing.executedAt || existing.workspaceId !== ctx.workspace.id || existing.createdByActorId !== ctx.actor.id) {
+            throw conflict('preview_used', 'A request with this Idempotency-Key was already sent or is on its way; nothing was sent twice');
+          }
+          await tx.delete(aiPreview).where(eq(aiPreview.id, previewId));
+        }
+      }
       await tx.insert(aiPreview).values({
         id: previewId, workspaceId: ctx.workspace.id, createdByActorId: ctx.actor.id, provider: reg.provider, model: reg.model,
         sourceId: material.source.id, revisionId: material.revisionId, startChar: material.startChar, endChar: material.endChar,
         recordIds: material.recordIds, promptSha256, promptChars: promptText.length, inputTokensEstimate, maxOutputTokens,
         estimatedCostMicroUsd: estimateMicro, expiresAt, priceVersion: PRICE_VERSION, task, tier,
+        ...consentFields, instructionsVersion, recordVersions,
       });
       await audit(tx, ctx, 'ai.previewed', 'source', material.source.id, {
         previewId, provider: reg.provider, model: reg.model, task, tier, priceVersion: PRICE_VERSION,
         revisionId: material.revisionId, startChar: material.startChar,
         endChar: material.endChar, recordIds: material.recordIds, promptSha256, promptChars: promptText.length,
         inputTokensEstimate, maxOutputTokens, estimatedCostUsd: microToUsd(estimateMicro),
+        ...consentFields, instructionsVersion, recordVersions,
         // Only ever AI-allowed material reaches this point; text is logged only when the owner opted in.
         ...(this.settings.ai.logRequestText ? { promptText } : {}),
       });
@@ -262,11 +345,13 @@ export class GatedAiExecution implements AiExecutionPort {
       if (error instanceof AppError && error.code === 'ai_not_allowed') {
         await audit(this.db.orm, ctx, purpose === 'execute' ? 'ai.execute_refused' : 'ai.preview_refused', 'source', preview.sourceId, {
           previewId, reason: 'ai_not_allowed', ...(error.details as Record<string, unknown>),
+          ...(preview.consentId ? { consentId: preview.consentId, consentMode: preview.consentMode } : {}),
         });
       }
       throw error;
     }
-    const promptText = buildPrompt(material.documentText, material.records);
+    // Previews made before the instructions had a version used version 1 (prompt.ts).
+    const promptText = buildPrompt(material.documentText, material.records, preview.instructionsVersion ?? 1);
     if (sha256Hex(promptText) !== preview.promptSha256) {
       throw conflict('preview_stale', 'The previewed material changed since the preview (a context record was edited); create a new preview');
     }
@@ -289,14 +374,41 @@ export class GatedAiExecution implements AiExecutionPort {
     };
   }
 
+  /**
+   * ADR-0019 §5: preview and execute in one request under the caller's own consent. The consent is checked first (an id
+   * that is not the caller's, from their current membership and in force, is 409 consent_required), then disclosure, then
+   * the scope; the preview is stored with the consent and executed through the same path as execute.
+   */
+  async run(ctx: RequestContext, request: AiRunRequest, options: { previewId?: string } = {}): Promise<AiExecution> {
+    const { consentId, ...previewRequest } = request;
+    let consent: ConsentRow;
+    try {
+      consent = await consentInForce(this.db.orm, ctx, consentId, this.now());
+    } catch (error) {
+      await this.auditRunRefused(this.db.orm, ctx, request.sourceId, error);
+      throw error;
+    }
+    const preview = await this.createPreview(ctx, previewRequest, { consent, previewId: options.previewId });
+    return this.execute(ctx, preview.previewId);
+  }
+
   async execute(ctx: RequestContext, previewId: string): Promise<AiExecution> {
     const { preview, provider, reg, task, material, promptText } = await this.loadPreview(ctx, previewId, 'execute');
+    const consentMode = preview.consentMode as AiConsentModeName;
+    const consentFields = { consentId: preview.consentId, consentMode };
 
     const usageId = newId();
     const now = this.now();
     const month = currentMonth(now);
+    let consent: ConsentReservation | null = null;
     await this.db.orm.transaction(async tx => {
       await lockProvider(tx, provider);
+      // ADR-0019 §4: the consent is read again under the provider's lock, which a withdrawal takes too, so a withdrawal
+      // committed before this point stops the request; one committed after it lets this call finish and be counted.
+      if (preview.consentId) {
+        const row = await consentInForce(tx, ctx, preview.consentId, now);
+        consent = { id: row.id, mode: row.mode as ConsentMode, ceilingMicro: row.ceilingMicroUsd };
+      }
       const claimed = await tx.update(aiPreview).set({ executedAt: now })
         .where(and(eq(aiPreview.id, previewId), isNull(aiPreview.executedAt))).returning({ id: aiPreview.id });
       if (!claimed.length) throw conflict('preview_used', 'This preview was already executed; create a new preview');
@@ -305,11 +417,15 @@ export class GatedAiExecution implements AiExecutionPort {
       await reserve(tx, {
         id: usageId, workspaceId: ctx.workspace.id, actorId: ctx.actor.id, provider, model: reg.model, now, previewId,
         promptSha256: preview.promptSha256, estimateMicro: preview.estimatedCostMicroUsd, caps, priceVersion: PRICE_VERSION, task, tier: reg.tier,
+        consent,
       });
     }, { isolationLevel: 'read committed' }).catch(async error => {
       if (error instanceof AppError && error.code === 'cap_reached') {
-        await audit(this.db.orm, ctx, 'ai.cap_reached', 'source', preview.sourceId, { previewId, provider, month, ...(error.details as Record<string, unknown>) });
+        await audit(this.db.orm, ctx, 'ai.cap_reached', 'source', preview.sourceId, {
+          previewId, provider, month, ...(preview.consentId ? consentFields : {}), ...(error.details as Record<string, unknown>),
+        });
       }
+      await this.auditRunRefused(this.db.orm, ctx, preview.sourceId, error, { previewId, consentMode });
       throw error;
     });
 
@@ -339,7 +455,7 @@ export class GatedAiExecution implements AiExecutionPort {
     await this.db.orm.transaction(async tx => {
       await settle(tx, usageId, { actualMicro, ...tokens, outcome: result.outcome });
       await audit(tx, ctx, 'ai.executed', 'source', preview.sourceId, {
-        previewId, provider, model: reg.model, task, tier: reg.tier, priceVersion: PRICE_VERSION, revisionId: preview.revisionId,
+        previewId, ...consentFields, provider, model: reg.model, task, tier: reg.tier, priceVersion: PRICE_VERSION, revisionId: preview.revisionId,
         startChar: preview.startChar, endChar: preview.endChar,
         recordIds: preview.recordIds, promptSha256: preview.promptSha256, outcome: result.outcome, httpStatus: result.httpStatus,
         candidateCount: anchored.candidates.length, errors, ...tokens,
@@ -349,10 +465,11 @@ export class GatedAiExecution implements AiExecutionPort {
       });
     });
     const cost = await this.replyCost(ctx, provider, preview.sourceId, actualMicro,
-      result.usage ? 'reported' : result.notBilled ? 'not_billed' : 'estimate', PRICE_VERSION, tokens.cacheReadTokens);
+      result.usage ? 'reported' : result.notBilled ? 'not_billed' : 'estimate', PRICE_VERSION, tokens.cacheReadTokens, consent);
     return {
       previewId, provider, model: reg.model, task, tier: reg.tier, sourceId: preview.sourceId, revisionId: preview.revisionId,
-      promptSha256: preview.promptSha256, outcome: result.outcome, candidates: anchored.candidates, errors,
+      promptSha256: preview.promptSha256, promptChars: promptText.length, ...consentFields,
+      outcome: result.outcome, candidates: anchored.candidates, errors,
       usage: {
         ...tokens, reservedUsd: microToUsd(preview.estimatedCostMicroUsd), costUsd: microToUsd(actualMicro), reconciled: result.usage !== null,
       },

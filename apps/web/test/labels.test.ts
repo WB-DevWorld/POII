@@ -3,6 +3,11 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   actorKindTerms,
+  aiConsentEndReasonTerms,
+  aiConsentModeTerms,
+  aiConsentStateTerms,
+  aiConsentSubjectTerms,
+  aiSentUnavailableTerms,
   aiTaskTerms,
   aiTierTerms,
   anchorResultTerms,
@@ -117,6 +122,12 @@ const ruleActionKeys = objectKeys('RuleAction');
 // AI models per task (ADR-0018): zod enums in api.ts too.
 const aiTiers = enumCodes('AiTier');
 const aiTasks = enumCodes('AiTask');
+// AI consent modes (ADR-0019): zod enums in api.ts too.
+const aiConsentModes = enumCodes('AiConsentMode');
+const aiConsentSubjects = enumCodes('AiConsentSubjectKind');
+const aiConsentStates = enumCodes('AiConsentState');
+const aiConsentEndReasons = enumCodes('AiConsentEndReason');
+const aiSentUnavailableReasons = enumCodes('AiSentUnavailableReason');
 
 // ADR-0014: every contract code has exactly one label, and no two codes of a field share a label.
 const pairs: [readonly string[], Record<string, Term>, string][] = [
@@ -149,6 +160,11 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [ruleActionKeys, ruleActionTerms, 'rule action'],
   [aiTiers, aiTierTerms, 'AI tier'],
   [aiTasks, aiTaskTerms, 'AI task'],
+  [aiConsentModes, aiConsentModeTerms, 'AI consent mode'],
+  [aiConsentSubjects, aiConsentSubjectTerms, 'AI consent subject'],
+  [aiConsentStates, aiConsentStateTerms, 'AI consent state'],
+  [aiConsentEndReasons, aiConsentEndReasonTerms, 'AI consent end reason'],
+  [aiSentUnavailableReasons, aiSentUnavailableTerms, 'AI sent unavailable reason'],
 ];
 
 test('the contract readers find the label, assignment, rule and AI codes', () => {
@@ -158,6 +174,11 @@ test('the contract readers find the label, assignment, rule and AI codes', () =>
   assert.deepEqual(ruleActionKeys.sort(), ['folderId', 'labelId', 'projectId']);
   assert.deepEqual(aiTiers, ['small', 'mid', 'top']);
   assert.deepEqual(aiTasks, ['find_decisions']);
+  assert.deepEqual(aiConsentModes, ['every_request', 'once', 'standing']);
+  assert.deepEqual(aiConsentSubjects, ['source', 'chat', 'workspace']);
+  assert.deepEqual(aiConsentStates, ['in_force', 'expired', 'ended']);
+  assert.deepEqual(aiConsentEndReasons, ['withdrawn', 'replaced', 'never_send', 'subject_deleted']);
+  assert.deepEqual(aiSentUnavailableReasons, ['never_send', 'not_held', 'changed']);
 });
 
 test('every contract code has a label and a meaning, and labels are unique per field', () => {

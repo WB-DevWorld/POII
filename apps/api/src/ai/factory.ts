@@ -12,13 +12,14 @@ import type {
   AiExecutionPort, AiModelPricing, AiProviderClient, AiProviderName, AiProviderStatus, AiTier, AiTierStatus, FetchLike,
 } from '../ports/ai-execution.js';
 import { aiProviderNames, aiTiers, TASK_DEFAULT_TIER } from '../ports/ai-execution.js';
+import { perRequestMaxMicro } from './consent.js';
 import { GatedAiExecution, type ProviderRegistration, type ProviderRegistrations } from './execution.js';
-import { priceOf, type ModelPrice } from './pricing.js';
+import { microToUsd, priceOf, type ModelPrice } from './pricing.js';
 import { aiModelSettingName } from './settings.js';
 
 const KEY_SETTING: Record<AiProviderName, string> = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY' };
 /** Whether a one-shot request may write to the provider's cache (ADR-0018 §5: neither does). */
-const ONE_SHOT_WRITES_CACHE: Record<AiProviderName, boolean> = { anthropic: ANTHROPIC_ONE_SHOT_WRITES_CACHE, openai: OPENAI_ONE_SHOT_WRITES_CACHE };
+export const ONE_SHOT_WRITES_CACHE: Record<AiProviderName, boolean> = { anthropic: ANTHROPIC_ONE_SHOT_WRITES_CACHE, openai: OPENAI_ONE_SHOT_WRITES_CACHE };
 
 /** A model's prices as GET /v1/ai/status lists them. */
 export function pricingView(price: ModelPrice): AiModelPricing {
@@ -46,7 +47,11 @@ export function providerStatuses(settings: Settings, now: Date = new Date()): Ai
       const price = priceOf(provider, model, now);
       const reason = off ?? (price ? null
         : `model ${model} (${aiModelSettingName(provider, tier)}) is not in the price table, so the cap cannot be enforced`);
-      return { tier, model, available: reason === null, reason, pricing: price ? pricingView(price) : null };
+      // ADR-0019 §5: the most one request can cost at this model within POII's limits on input and output.
+      const perRequestMaxUsd = price
+        ? microToUsd(perRequestMaxMicro(price, settings.ai, ONE_SHOT_WRITES_CACHE[provider]))
+        : null;
+      return { tier, model, available: reason === null, reason, pricing: price ? pricingView(price) : null, perRequestMaxUsd };
     });
     // `model` and `pricing` describe finding decisions' own tier, as they did before tiers existed.
     const own = tiers.find(t => t.tier === TASK_DEFAULT_TIER.find_decisions)!;
