@@ -1,0 +1,469 @@
+import type { APIRequestContext, Browser, Locator, Page } from '@playwright/test';
+import { startCleanInstall, type CleanInstall } from './clean-install';
+import { expectNoSeriousAxeFindings, expectSoundLayout } from './screens';
+import { expect, test } from './security-guard';
+
+// Ask POII (ADR-0020 §9): /ask, a chat, a question's preview and "What was sent", with the real built API and web app.
+// AI is on in a clean install of its own whose API answers the provider hosts with a MOCKED provider (clean-install.ts,
+// `mockAi`; mock-ai-provider.mjs): fake keys, and no request ever reaches a real AI provider. The mock answers an Ask
+// POII request with one statement for each item it was sent, citing it, and a proposal for each passage holding a
+// "Decision:" sentence; a question that says "nothing covers" gets "Nothing covers this".
+//
+// The tests run in order on the one install, each from what the one before left. Every page is checked with axe at
+// desktop width and at 360 px, with and without JavaScript. The API's own rules: apps/api/test/chats*.api.test.ts.
+// The pages as SCREEN_PAGES (AI off): a11y.spec.ts, no-script.spec.ts, screens.spec.ts.
+test.describe.configure({ mode: 'serial' });
+
+const runId = Date.now().toString(36);
+const DECISION = `Decision: the weekly delivery leaves the depot on Thursdays (${runId}).`;
+const PROPOSAL_TITLE = `the weekly delivery leaves the depot on Thursdays (${runId})`;
+const QUESTION = 'When does the weekly delivery leave the depot?';
+const FOLLOW_UP = 'Which day does the weekly delivery leave, and who decided it?';
+const CHAT_URL = /\/ask\/([0-9a-f-]{36})(\?[^#]*)?#turn-(\d+)$/;
+let clean: CleanInstall | undefined;
+let sourceId = '';
+let sourceTitle = '';
+let chatId = '';
+
+const web = (path: string) => `${clean!.webUrl}${path}`;
+
+async function call(request: APIRequestContext, method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown) {
+  const r = await request.fetch(`${clean!.apiUrl}${path}`, { method, ...(body === undefined ? {} : { data: body }) });
+  expect(r.ok(), `${method} ${path}: ${r.status()} ${await r.text()}`).toBeTruthy();
+  return r.json();
+}
+
+/** A source about the weekly delivery, in paragraphs (each its own passage), with its decision confirmed as a record. */
+async function newSource(request: APIRequestContext, title: string): Promise<string> {
+  const content = [
+    `Depot planning, ${title}`,
+    '',
+    'The team met on Tuesday to plan the weekly delivery from the depot.',
+    '',
+    DECISION,
+    '',
+    'Lunch is at noon, after the planning.',
+    '',
+  ].join('\n');
+  const id = (await call(request, 'POST', '/v1/sources', { title, kind: 'paste', content })).id as string;
+  const at = content.indexOf(DECISION);
+  const record = await call(request, 'POST', '/v1/records', {
+    kind: 'decision', title: `Weekly delivery on Thursdays, ${title}`, lifecycleStatus: 'decided', statedRole: 'owner', statementMode: 'quoted',
+    evidence: [{ sourceId: id, startChar: at, endChar: at + DECISION.length }],
+  });
+  await call(request, 'POST', `/v1/records/${record.id}/confirm`, {});
+  return id;
+}
+
+/** Writes a question into a form and chooses how POII answers it. */
+async function write(form: Locator, message: string, how?: 'consent' | 'approve' | 'every_request' | 'without_ai') {
+  await form.getByTestId('ask-message-field').fill(message);
+  if (how) await form.locator(`[data-testid="ask-how-choice"][data-how="${how}"]`).check();
+}
+
+const send = (form: Locator) => form.getByRole('button', { name: 'Send', exact: true }).click();
+
+/** The chat opened at the question just sent (`#turn-<n>`): the chat's id. */
+async function chatOpened(page: Page, turnNo: number): Promise<string> {
+  await expect(page, `the chat opens at question ${turnNo}`).toHaveURL(new RegExp(`/ask/[0-9a-f-]{36}(\\?[^#]*)?#turn-${turnNo}$`), { timeout: 30_000 });
+  return CHAT_URL.exec(page.url())![1]!;
+}
+
+/** Every control of the page's own content is at least 44 px high (and the buttons 44 px wide). */
+async function expectTouchTargets(page: Page, what: string) {
+  const small = await page.evaluate(() => {
+    const shown = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return getComputedStyle(el).visibility !== 'hidden' && r.width > 0 && r.height > 0;
+    };
+    const controls = Array.from(document.querySelectorAll(
+      'main button, main select, main textarea, main summary, main label:has(> input[type="radio"]), main input:not([type="hidden"]):not([type="radio"])',
+    ));
+    return controls.filter(shown).map(el => {
+      const r = el.getBoundingClientRect();
+      return { name: (el.getAttribute('aria-label') ?? el.textContent ?? el.tagName).replace(/\s+/g, ' ').trim().slice(0, 60), width: r.width, height: r.height, button: el.tagName === 'BUTTON' };
+    }).filter(c => c.height < 43.5 || (c.button && c.width < 43.5));
+  });
+  expect(small, `${what}: controls smaller than 44 px`).toEqual([]);
+}
+
+/**
+ * axe on a page as a browser without JavaScript shows it. axe is a script, so it cannot run in that browser: the page's
+ * HTML as it arrived there goes into a page of a browser that may run axe's script, with the page's own scripts left
+ * out and what <noscript> holds shown, as a browser without JavaScript shows it. Its styles come from the web app.
+ */
+async function expectNoSeriousAxeFindingsWithoutScript(page: Page, browser: Browser, what: string) {
+  const html = (await page.content()).replace(/<script\b[\s\S]*?<\/script>/gi, '').replace(/<\/?noscript\b[^>]*>/gi, '');
+  const url = page.url().replace(/#.*$/, '');
+  const context = await browser.newContext({ viewport: page.viewportSize()!, hasTouch: true });
+  try {
+    const copy = await context.newPage();
+    await copy.route(u => u.href === url, route => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html }));
+    await copy.goto(url);
+    await expect(copy.locator('script:not([src*="axe"])')).toHaveCount(0);
+    await expectNoSeriousAxeFindings(copy, `${what}, as without JavaScript`);
+  } finally {
+    await context.close();
+  }
+}
+
+/** A context at a phone's width, with or without JavaScript. */
+async function phone(browser: Browser, javaScriptEnabled: boolean) {
+  return browser.newContext({ javaScriptEnabled, viewport: { width: 360, height: 740 }, hasTouch: true });
+}
+
+test.beforeAll(async () => {
+  test.setTimeout(180_000);
+  const databaseUrl = process.env.DATABASE_URL;
+  test.skip(!databaseUrl, 'needs DATABASE_URL (as the API under test does) to create the database of the clean install');
+  clean = await startCleanInstall(databaseUrl!, `ask_${runId}`, { mockAi: true });
+});
+
+test.afterAll(async () => {
+  await clean?.stop();
+  clean = undefined;
+});
+
+test('Ask once from /ask: Ctrl+Enter sends, the chat opens at the answer with labels, citations, Cost and What was sent', async ({ page, request }) => {
+  sourceTitle = `Ask journey ${runId}`;
+  sourceId = await newSource(request, sourceTitle);
+  const start = page.getByTestId('ask-start-form');
+
+  await test.step('/ask about one source: the question box, and the mode line at Ask once with what is approved', async () => {
+    await page.goto(web(`/ask?source=${sourceId}`));
+    await expect(page.getByRole('heading', { level: 1, name: 'Ask POII' })).toBeVisible();
+    await expect(page.getByTestId('ask-scope')).toHaveAttribute('data-code', 'source');
+    await expect(page.getByTestId('ask-scope')).toContainText(sourceTitle);
+    await expect(start.getByTestId('ask-how')).toHaveAttribute('data-checked', 'approve');
+    await expect(start.getByRole('radio', { name: 'Ask once: approve for this chat' })).toBeChecked();
+    await expect(start.getByTestId('ask-approval')).toBeVisible();
+    await expect(start.getByTestId('ask-approval-material')).toContainText(sourceTitle);
+    await expect(start.getByTestId('ask-model')).toHaveValue(/^anthropic:/);
+    await expect(start.getByTestId('ask-message-field')).toHaveAttribute('maxlength', '4000');
+    // "Ask every time" hides the approval; "Find without AI" hides the model too. Back to Ask once.
+    await start.getByRole('radio', { name: 'Ask every time' }).check();
+    await expect(start.getByTestId('ask-approval')).toBeHidden();
+    await start.getByRole('radio', { name: 'Find without AI' }).check();
+    await expect(start.getByTestId('ask-model')).toBeHidden();
+    await start.getByRole('radio', { name: 'Ask once: approve for this chat' }).check();
+    await expect(start.getByTestId('ask-approval')).toBeVisible();
+    await expectNoSeriousAxeFindings(page, '/ask about one source');
+  });
+
+  await test.step('Ctrl+Enter sends; the chat opens at the first question, and the live region says the answer is here', async () => {
+    const field = start.getByTestId('ask-message-field');
+    await field.fill(QUESTION);
+    await field.press('Control+Enter');
+    chatId = await chatOpened(page, 1);
+    await expect(page.getByTestId('ask-live')).toHaveText(/^The answer to question 1 is here, with \d+ statements?\.$/);
+  });
+
+  const turn = page.locator('#turn-1');
+  await test.step('the answer: its coverage, statements with labels, citations naming the source and revision, the quote in details', async () => {
+    await expect(turn).toHaveAttribute('data-state', 'answered');
+    await expect(turn.getByRole('heading', { level: 2 })).toContainText('Your question');
+    await expect(turn.getByTestId('ask-question')).toContainText(QUESTION);
+    await expect(turn.getByTestId('ask-coverage')).toHaveAttribute('data-code', 'answered');
+    await expect(turn.getByTestId('ask-statement')).not.toHaveCount(0);
+    await expect(turn.locator('[data-testid="ask-citation"][data-code="confirmed"]')).not.toHaveCount(0);
+    const cited = turn.getByTestId('ask-citation').filter({ has: page.getByTestId('ask-quote').filter({ hasText: DECISION }) }).first();
+    await expect(cited).toHaveAttribute('data-code', 'source');
+    await expect(cited.getByTestId('ask-citation-link')).toHaveText(`${sourceTitle}, revision 1`);
+    await expect(cited.getByTestId('ask-citation-link')).toHaveAttribute('href', new RegExp(`^/sources/${sourceId}/read\\?`));
+    await expect(cited.getByTestId('ask-quote')).toBeHidden();
+    await cited.locator('summary').click();
+    await expect(cited.getByTestId('ask-quote')).toBeVisible();
+    await expect(turn.getByTestId('ask-label').first()).not.toHaveText('');
+  });
+
+  await test.step('Where POII looked and Cost open; the approval for this chat shows under the chat', async () => {
+    const looked = turn.getByTestId('ask-looked');
+    await looked.locator('summary').click();
+    await expect(looked).toContainText(/\S/);
+    const cost = turn.getByTestId('ask-cost');
+    await cost.locator('summary').click();
+    await expect(cost).toContainText('$');
+    await expect(cost).toContainText('This chat so far');
+    await expect(page.getByTestId('ask-consent-line')).toHaveAttribute('data-mode', 'once');
+    await expect(page.getByTestId('ask-message-form').getByTestId('ask-how')).toHaveAttribute('data-checked', 'consent');
+    await expectNoSeriousAxeFindings(page, 'an answered chat');
+  });
+
+  await test.step('What was sent: the whole request, the system part and the message with the question', async () => {
+    await turn.getByTestId('ask-sent-link').click();
+    await expect(page).toHaveURL(new RegExp(`/ask/${chatId}/turns/1/sent$`));
+    await expect(page.getByRole('heading', { level: 1, name: 'What was sent to AI' })).toBeVisible();
+    await expect(page.getByTestId('ask-sent-mode')).toHaveAttribute('data-code', 'once');
+    await expect(page.getByTestId('ask-sent-model')).toContainText('Anthropic');
+    await expect(page.getByTestId('ask-sent-proof')).toContainText('sha256');
+    await expect(page.getByTestId('ask-request-system')).toHaveCount(1);
+    await expect(page.getByTestId('ask-request-message').last()).toContainText(QUESTION);
+    await expect(page.getByTestId('ask-request-message').last()).toContainText(DECISION);
+    await expectNoSeriousAxeFindings(page, 'What was sent for a question');
+  });
+});
+
+test('Propose as candidate: the proposal becomes one candidate awaiting review, never confirmed', async ({ page, request }) => {
+  await page.goto(web(`/ask/${chatId}`));
+  const proposal = page.locator('#turn-1').getByTestId('ask-proposal').filter({ hasText: PROPOSAL_TITLE });
+  await expect(proposal).toHaveCount(1);
+  await proposal.getByRole('button', { name: 'Propose as candidate', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/ask/${chatId}\\?notice=ask-proposed#proposal-1-\\d$`));
+  const proposed = page.locator('#turn-1').getByTestId('ask-proposal').filter({ hasText: PROPOSAL_TITLE }).getByTestId('ask-proposed');
+  await expect(proposed).toBeVisible();
+  await expect(page.locator('#turn-1').getByTestId('ask-proposal').filter({ hasText: PROPOSAL_TITLE }).getByTestId('ask-propose-form')).toHaveCount(0);
+  const recordId = (await proposed.getByRole('link').getAttribute('href'))!.split('/').pop()!;
+  const record = await call(request, 'GET', `/v1/records/${recordId}`);
+  expect(record.reviewState, 'a proposal becomes a candidate, never a confirmed record').toBe('candidate');
+  expect(record.approvals).toEqual([]);
+  await expectNoSeriousAxeFindings(page, 'a proposal proposed');
+});
+
+test('Ask every time: a follow-up opens its preview, which sends nothing until Send; Send answers it at #turn-2', async ({ page, request }) => {
+  await page.goto(web(`/ask/${chatId}`));
+  const box = page.getByTestId('ask-message-form');
+  await expect(page.getByRole('heading', { level: 2, name: 'Ask a follow-up question' })).toBeVisible();
+  await write(box, FOLLOW_UP, 'every_request');
+  await send(box);
+  await expect(page).toHaveURL(new RegExp(`/ask/${chatId}/turns/2/preview$`), { timeout: 30_000 });
+  await expect(page.getByRole('heading', { level: 1, name: 'What POII would send' })).toBeVisible();
+  await expect(page.getByTestId('ask-preview-estimate')).toContainText('$');
+  await expect(page.getByTestId('ask-preview-model')).toContainText('Anthropic');
+  await expect(page.getByTestId('ask-request-message').last()).toContainText(FOLLOW_UP);
+  // The question's earlier answer goes with it: the history is part of the request.
+  await expect(page.getByTestId('ask-request-message')).not.toHaveCount(1);
+  const unsent = await call(request, 'GET', `/v1/chats/${chatId}/turns/2`);
+  expect(unsent.state, 'opening the preview sends nothing').toBe('unsent');
+  await expectNoSeriousAxeFindings(page, 'a question’s preview');
+
+  await page.getByTestId('ask-preview-send').getByRole('button', { name: 'Send', exact: true }).click();
+  expect(await chatOpened(page, 2)).toBe(chatId);
+  await expect(page.locator('#turn-2')).toHaveAttribute('data-state', 'answered');
+  await expect(page.getByTestId('ask-live')).toHaveText(/^The answer to question 2 is here/);
+  await page.locator('#turn-2').getByTestId('ask-sent-link').click();
+  await expect(page.getByTestId('ask-sent-mode')).toHaveAttribute('data-code', 'every_request');
+  await expect(page.getByTestId('ask-request-message').last()).toContainText(FOLLOW_UP);
+});
+
+test('This did not help: the chat moves to the most capable model, asks for approval again, and the question is back in the box', async ({ page, request }) => {
+  await page.goto(web(`/ask/${chatId}`));
+  await expect(page.locator('#turn-1').getByTestId('ask-did-not-help')).toHaveCount(0);
+  await page.locator('#turn-2').getByTestId('ask-did-not-help').getByRole('button', { name: 'This did not help' }).click();
+  await expect(page).toHaveURL(/[?&]notice=ask-top/);
+  await expect(page).toHaveURL(/[?&]again=2[&#]/);
+  await expect(page).toHaveURL(/#ask-message$/);
+  await expect(page.getByRole('heading', { level: 2, name: 'Ask again' })).toBeVisible();
+  const box = page.getByTestId('ask-message-form');
+  await expect(box.getByTestId('ask-message-field')).toHaveValue(FOLLOW_UP);
+  // The approval for this chat covered Standard: the most capable model asks again (ADR-0020 §7).
+  await expect(box.getByTestId('ask-how-choice')).not.toHaveCount(0);
+  await expect(box.locator('[data-testid="ask-how-choice"][data-how="consent"]')).toHaveCount(0);
+  await expect(box.locator('[data-testid="ask-how-choice"][data-how="approve"]')).toHaveCount(1);
+  await expect(box.getByTestId('ask-approval-model')).toContainText('Most capable');
+  const chat = await call(request, 'GET', `/v1/chats/${chatId}?limit=1`);
+  expect(chat.tier).toBe('top');
+  expect(chat.turnCount, 'nothing was sent or saved').toBe(2);
+  await expectNoSeriousAxeFindings(page, 'Ask again');
+});
+
+test('Find without AI, and Nothing covers this, with and without AI', async ({ page }) => {
+  await test.step('Find without AI: POII lists what it finds, labelled; nothing was sent', async () => {
+    await page.goto(web(`/ask?source=${sourceId}`));
+    const start = page.getByTestId('ask-start-form');
+    await write(start, QUESTION, 'without_ai');
+    await expect(start.getByTestId('ask-approval')).toBeHidden();
+    await expect(start.getByTestId('ask-model')).toBeHidden();
+    await send(start);
+    await chatOpened(page, 1);
+    const turn = page.locator('#turn-1');
+    await expect(turn).toHaveAttribute('data-state', 'answered_without_ai');
+    await expect(turn.locator('[data-testid="ask-found-item"][data-code="confirmed"]')).not.toHaveCount(0);
+    await expect(turn.locator('[data-testid="ask-found-item"][data-code="source"]')).not.toHaveCount(0);
+    await expect(turn.getByTestId('ask-sent-link')).toHaveCount(0);
+    await expect(turn.getByTestId('ask-cost')).toHaveCount(0);
+    await expect(turn.getByTestId('ask-proposals')).toHaveCount(0);
+  });
+
+  await test.step('a follow-up nothing covers, without AI', async () => {
+    const box = page.getByTestId('ask-message-form');
+    await write(box, 'What did we choose for the canteen menu and the coffee machine?', 'without_ai');
+    await send(box);
+    await chatOpened(page, 2);
+    const turn = page.locator('#turn-2');
+    await expect(turn.getByTestId('ask-coverage')).toHaveAttribute('data-code', 'not_covered');
+    await expect(turn.getByTestId('ask-not-covered')).toBeVisible();
+    await expectNoSeriousAxeFindings(page, 'Find without AI and Nothing covers this');
+  });
+
+  await test.step('with AI: the provider says nothing covers the question', async () => {
+    await page.goto(web(`/ask?source=${sourceId}`));
+    const start = page.getByTestId('ask-start-form');
+    await write(start, 'I think nothing covers when the weekly delivery leaves the depot in winter. Does it?', 'approve');
+    await send(start);
+    await chatOpened(page, 1);
+    const turn = page.locator('#turn-1');
+    await expect(turn).toHaveAttribute('data-state', 'answered');
+    await expect(turn.getByTestId('ask-coverage')).toHaveAttribute('data-code', 'not_covered');
+    await expect(turn.getByTestId('ask-not-covered')).toBeVisible();
+    await expect(turn.getByTestId('ask-statement')).toHaveCount(0);
+    await expect(turn.getByTestId('ask-sent-link')).toBeVisible();
+  });
+});
+
+test('at 360 px with JavaScript: /ask, a chat, a preview and What was sent in one column, the message box in the flow', async ({ browser, request }) => {
+  // An unsent third question, so its preview has something to show.
+  await call(request, 'POST', `/v1/chats/${chatId}/turns`, { message: 'Does the depot open early on Thursdays for the weekly delivery?' });
+  const context = await phone(browser, true);
+  const page = await context.newPage();
+  try {
+    for (const [what, path] of [
+      ['/ask', `/ask?source=${sourceId}`],
+      ['a chat', `/ask/${chatId}`],
+      ['a question’s preview', `/ask/${chatId}/turns/3/preview`],
+      ['What was sent', `/ask/${chatId}/turns/1/sent`],
+    ] as const) {
+      await page.goto(web(path));
+      await expectSoundLayout(page, `${what} at 360 px`);
+      await expectTouchTargets(page, `${what} at 360 px`);
+      await expectNoSeriousAxeFindings(page, `${what} at 360 px`);
+    }
+    // The chat's message box is in the page's flow, never fixed over the keyboard.
+    await page.goto(web(`/ask?source=${sourceId}`));
+    await expect(page.getByTestId('ask-start-form').getByTestId('ask-message-field')).toBeVisible();
+    await page.goto(web(`/ask/${chatId}`));
+    expect(await page.locator('#ask-message').evaluate(el => getComputedStyle(el).position)).toBe('static');
+  } finally {
+    await context.close();
+  }
+});
+
+test('without JavaScript on a 360 px phone: ask once, the answer, What was sent, Propose as candidate, Ask every time, Find without AI', async ({ browser, request }) => {
+  const title = `Ask no script ${runId}`;
+  const id = await newSource(request, title);
+  const context = await phone(browser, false);
+  const page = await context.newPage();
+  try {
+    await page.goto(web(`/ask?source=${id}`));
+    await expectSoundLayout(page, '/ask without JavaScript');
+    await expectTouchTargets(page, '/ask without JavaScript');
+    await expectNoSeriousAxeFindingsWithoutScript(page, browser, '/ask without JavaScript');
+    const start = page.getByTestId('ask-start-form');
+    await expect(start.getByTestId('ask-approval')).toBeVisible();
+    await write(start, QUESTION);
+    await send(start);
+    const chat = await chatOpened(page, 1);
+    const turn = page.locator('#turn-1');
+    await expect(turn).toHaveAttribute('data-state', 'answered');
+    await expect(turn.getByTestId('ask-statement')).not.toHaveCount(0);
+    await expect(page.getByTestId('ask-live')).toHaveText(/^The answer to question 1 is here/);
+    await expectSoundLayout(page, 'a chat without JavaScript');
+    await expectTouchTargets(page, 'a chat without JavaScript');
+    await expectNoSeriousAxeFindingsWithoutScript(page, browser, 'a chat without JavaScript');
+
+    await turn.getByTestId('ask-sent-link').click();
+    await expect(page.getByTestId('ask-request-message').last()).toContainText(QUESTION);
+    await expectSoundLayout(page, 'What was sent without JavaScript');
+    await expectNoSeriousAxeFindingsWithoutScript(page, browser, 'What was sent without JavaScript');
+
+    await page.goto(web(`/ask/${chat}`));
+    const proposal = page.locator('#turn-1').getByTestId('ask-proposal').filter({ hasText: PROPOSAL_TITLE });
+    await proposal.getByRole('button', { name: 'Propose as candidate', exact: true }).click();
+    await expect(page).toHaveURL(/notice=ask-proposed/);
+    await expect(page.locator('#turn-1').getByTestId('ask-proposal').filter({ hasText: PROPOSAL_TITLE }).getByTestId('ask-proposed')).toBeVisible();
+
+    const box = page.getByTestId('ask-message-form');
+    await write(box, FOLLOW_UP, 'every_request');
+    await send(box);
+    // Without JavaScript the browser keeps the #part of the address it posted from when the redirect names none.
+    await expect(page).toHaveURL(new RegExp(`/ask/${chat}/turns/2/preview(#.*)?$`), { timeout: 30_000 });
+    await expectSoundLayout(page, 'a preview without JavaScript');
+    await expectTouchTargets(page, 'a preview without JavaScript');
+    await expectNoSeriousAxeFindingsWithoutScript(page, browser, 'a preview without JavaScript');
+    await page.getByTestId('ask-preview-send').getByRole('button', { name: 'Send', exact: true }).click();
+    await chatOpened(page, 2);
+    await expect(page.locator('#turn-2')).toHaveAttribute('data-state', 'answered');
+
+    await write(page.getByTestId('ask-message-form'), QUESTION, 'without_ai');
+    await send(page.getByTestId('ask-message-form'));
+    await chatOpened(page, 3);
+    await expect(page.locator('#turn-3')).toHaveAttribute('data-state', 'answered_without_ai');
+    await expect(page.locator('#turn-3').getByTestId('ask-found-item')).not.toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('the ways in: the menu, Start’s question box, Ask POII about this source and Ask about this passage', async ({ page }) => {
+  await test.step('the menu: "Ask POII", marked as the current page on /ask', async () => {
+    await page.goto(web('/ask'));
+    const link = page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Ask POII', exact: true });
+    await expect(link).toHaveAttribute('href', '/ask');
+    await expect(link).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('ask-chats').getByTestId('ask-chat')).not.toHaveCount(0);
+  });
+
+  await test.step('Start: a question box with Ask every time and Find without AI; it starts a chat', async () => {
+    await page.goto(web('/start'));
+    const form = page.getByTestId('start-ask-form');
+    await expect(form.getByTestId('ask-how-choice')).toHaveCount(2);
+    await write(form, QUESTION, 'without_ai');
+    await send(form);
+    await chatOpened(page, 1);
+    await expect(page.locator('#turn-1')).toHaveAttribute('data-state', 'answered_without_ai');
+  });
+
+  await test.step('the reading view: Ask POII about this source, and Ask about this passage in the selection bar', async () => {
+    await page.goto(web(`/sources/${sourceId}/read`));
+    await expect(page.getByTestId('reader-ask')).toHaveAttribute('href', new RegExp(`^/ask\\?source=${sourceId}`));
+    await page.locator('#reading-text').evaluate((root, text) => {
+      for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-o]'))) {
+        const node = el.firstChild;
+        const at = (node?.textContent ?? '').indexOf(text);
+        if (node && at >= 0) {
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + text.length);
+          const selection = window.getSelection()!;
+          selection.removeAllRanges();
+          selection.addRange(range);
+          return;
+        }
+      }
+      throw new Error(`not found: ${text}`);
+    }, DECISION);
+    await page.getByTestId('select-to-mark').getByRole('link', { name: 'Ask about this passage' }).click();
+    await expect(page).toHaveURL(new RegExp(`/ask\\?source=${sourceId}&revision=[0-9a-f-]{36}&select=\\d+-\\d+$`));
+    await expect(page.getByTestId('ask-pinned')).toHaveText(DECISION);
+    await expect(page.getByTestId('ask-scope')).toHaveAttribute('data-code', 'source');
+    const form = page.getByTestId('ask-start-form');
+    await write(form, 'Who decided this, and is it confirmed?', 'without_ai');
+    await send(form);
+    await chatOpened(page, 1);
+    await expect(page.locator('#turn-1').getByTestId('ask-found-item').first()).toContainText(sourceTitle);
+  });
+});
+
+test('a withheld answer: marking the source never send to AI withholds the answer that drew on it; people still read it', async ({ page, request }) => {
+  const title = `Ask withheld ${runId}`;
+  const id = await newSource(request, title);
+  await page.goto(web(`/ask?source=${id}`));
+  const start = page.getByTestId('ask-start-form');
+  await write(start, QUESTION, 'approve');
+  await send(start);
+  const chat = await chatOpened(page, 1);
+  await expect(page.locator('#turn-1')).toHaveAttribute('data-state', 'answered');
+  await expect(page.locator('#turn-1').getByTestId('ask-propose-form')).not.toHaveCount(0);
+
+  await call(request, 'PATCH', `/v1/sources/${id}`, { aiAllowed: false });
+  await page.goto(web(`/ask/${chat}`));
+  const turn = page.locator('#turn-1');
+  await expect(turn.getByTestId('ask-withheld')).toBeVisible();
+  await expect(turn.getByTestId('ask-statement')).not.toHaveCount(0);
+  await expect(turn.getByTestId('ask-propose-form')).toHaveCount(0);
+  await expectNoSeriousAxeFindings(page, 'a withheld answer');
+
+  await turn.getByTestId('ask-sent-link').click();
+  await expect(page.getByTestId('ask-sent-unavailable')).toHaveAttribute('data-code', 'never_send');
+  await expect(page.getByTestId('ask-request-message')).toHaveCount(0);
+  await expectNoSeriousAxeFindings(page, 'What was sent for a withheld answer');
+});
