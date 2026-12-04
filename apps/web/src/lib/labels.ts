@@ -60,6 +60,8 @@ import type {
   SourceView,
   StatedRole,
   StatementMode,
+  SuggestionDropReason,
+  SuggestionKind,
   TimeStatus,
 } from '@poii/contracts';
 
@@ -364,7 +366,7 @@ export const mentionTypeTerms: Vocabulary<MentionType> = {
 
 /** Whether a label on something is suggested, confirmed or rejected (`AssignmentView.state`). */
 export const assignmentStateTerms: Vocabulary<AssignmentState> = {
-  suggested: { label: 'Suggested', meaning: 'An agent suggested this label here. It waits until a person with authority confirms or rejects it.' },
+  suggested: { label: 'Suggested', meaning: 'An agent or an AI suggested this label here. It waits until a person with authority confirms or rejects it.' },
   confirmed: { label: 'Confirmed', meaning: 'The label is on it: a person with authority put it there or confirmed it, or one of your rules did.' },
   rejected: { label: 'Rejected', meaning: 'A person with authority rejected this suggestion. It is kept, so the same suggestion does not come back.' },
 };
@@ -374,7 +376,7 @@ export const assignmentMadeByTerms: Vocabulary<AssignmentMadeBy> = {
   person: { label: 'By a person', meaning: 'A person with authority put the label there.' },
   agent: { label: 'By an agent', meaning: 'An agent with an owner token suggested it. An agent only suggests.' },
   rule: { label: 'By rule', meaning: 'One of your rules put it there. Undoing the rule takes it out again.' },
-  ai: { label: 'By AI', meaning: 'An AI suggested it. Not used yet.' },
+  ai: { label: 'By AI', meaning: 'An AI suggested it when a person asked it to organise a source. It waits for a person with authority to confirm or reject it.' },
 };
 
 /** What a label is on (`AssignmentView.target`). */
@@ -382,6 +384,28 @@ export const assignmentTargetTerms: Vocabulary<AssignmentView['target']> = {
   source: { label: 'On a source', meaning: 'The label is on a whole source.' },
   passage: { label: 'On a passage', meaning: 'The label is on an exact passage of one version of a source.' },
   record: { label: 'On a record', meaning: 'The label is on a record.' },
+};
+
+/**
+ * ADR-0021: what an organising suggestion is (`SuggestionView.kind`). Nothing is created, labelled or filed until a person
+ * with authority confirms it.
+ */
+export const suggestionKindTerms: Vocabulary<SuggestionKind> = {
+  label: { label: 'Label', meaning: 'A topic, tag or mention that exists, suggested for a source or one of its passages.' },
+  new_label: { label: 'New label', meaning: 'A tag or mention that does not exist yet. Confirming it creates it and puts it on.' },
+  filing: { label: 'Filing', meaning: 'A project or folder to file the source in. Confirming it files the source there, as filing by hand does.' },
+};
+
+/** ADR-0021 §6: why an item of an AI's organising answer was left out (`dropped`). Nothing of it was stored. */
+export const suggestionDropReasonTerms: Vocabulary<SuggestionDropReason> = {
+  unknown_ref: { label: 'Not in the list sent', meaning: 'It named a label, project or folder that was not in the list POII sent, or no longer exists.' },
+  bad_new_label: { label: 'Not a usable new label', meaning: 'A new label must be a tag or a mention (with what it names), named on one line in at most 80 characters.' },
+  not_allowed_here: { label: 'Not allowed there', meaning: 'A project or folder is for a whole source, never a passage, and the passage must be one of this source’s.' },
+  quote_not_found: { label: 'Quote not found', meaning: 'The words it quoted as its reason are not in the passage it named.' },
+  already_there: { label: 'Already there', meaning: 'The same label or place is already on it, or already waits there.' },
+  rejected_before: { label: 'Rejected before', meaning: 'A person rejected the same suggestion there before, so it does not come back.' },
+  duplicate: { label: 'Duplicate', meaning: 'The answer suggested the same thing twice; the one with the higher estimate was kept.' },
+  over_limit: { label: 'Over the limit', meaning: 'One answer keeps at most 100 suggestions; the rest were left out.' },
 };
 
 /** The parts of a rule's condition (`RuleView.condition`): every part given must hold. */
@@ -650,6 +674,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'A label on something', field: 'state (assignments)', terms: assignmentStateTerms },
   { heading: 'Who put a label on', field: 'madeBy (assignments)', terms: assignmentMadeByTerms },
   { heading: 'What a label is on', field: 'target (assignments)', terms: assignmentTargetTerms },
+  { heading: 'Kinds of suggestion', field: 'kind (suggestions)', terms: suggestionKindTerms },
   { heading: 'Rules: when', field: 'condition (rules)', terms: ruleConditionTerms },
   { heading: 'Rules: then', field: 'action (rules)', terms: ruleActionTerms },
   { heading: 'AI models', field: 'tier (AI)', terms: aiTierTerms },
@@ -675,4 +700,5 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Assistants: what they may do', field: 'scopes (connector)', terms: connectorScopeTerms },
   { heading: 'Assistants: connections', field: 'state (connector connections)', terms: connectorGrantStateTerms },
   { heading: 'Assistants: how they were registered', field: 'registeredBy (connector)', terms: connectorRegisteredByTerms },
+  { heading: 'AI organising: why a suggestion was left out', field: 'dropped (AI organising)', terms: suggestionDropReasonTerms },
 ];

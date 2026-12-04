@@ -1,8 +1,9 @@
 import type { Metadata } from 'next';
 import { Fragment, type ReactNode } from 'react';
 import {
-  recordKinds, type AssignmentView, type BrowseResponse, type ChangeView, type CurrentDecision, type LabelView, type MeResponse, type ReadingBlock,
-  type ReadingMark, type ReadingView, type RecordDetail, type RecordSummary, type SearchResponse, type SourceFiling,
+  recordKinds, type ActorView, type AssignmentView, type BrowseResponse, type ChangeView, type CurrentDecision, type LabelView, type MeResponse,
+  type ReadingBlock, type ReadingMark, type ReadingView, type RecordDetail, type RecordSummary, type SearchResponse, type SourceFiling,
+  type SuggestionsResponse,
 } from '@poii/contracts';
 import { addEvidenceAction, confirmRecordAction, markPassageAction, rejectRecordAction, setStatusAction } from '@/app/actions';
 import { DraftForm } from '@/app/offline/DraftForm';
@@ -17,6 +18,7 @@ import { ReviewBar } from '@/components/ReviewBar';
 import { SearchCutNotice } from '@/components/SearchCutNotice';
 import { SelectToMark } from '@/components/SelectToMark';
 import { LinksSummary } from '@/components/SourceLinks';
+import { SuggestionList } from '@/components/Suggestions';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry, query as apiQuery } from '@/lib/api';
 import { browseQuery, filesHref, readingPlace, rowBadge } from '@/lib/files';
@@ -33,6 +35,7 @@ import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived, sourceNotKept } from '@/lib/offline-store';
 import { replaceChoices, replacedBy } from '@/lib/replacing';
 import { sharingHref } from '@/lib/share-links';
+import { SOURCE_SUGGESTIONS, actorNames, suggestionsApiPath } from '@/lib/suggestions';
 import {
   MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, outlineOf, pageOf, pageParam, piecesOf,
   primaryMark, readingPages, type MarkFilter, type MarkState, type PagePart, type Run,
@@ -61,11 +64,17 @@ import s from './reading.module.css';
 // From the first-use test (ADR-0015 step 9): a source with no marks yet says how to mark a decision and folds nothing
 // away; a decision awaiting review asks "Does it replace an earlier decision?" before the plain Confirm whenever
 // others count as decided (components/ReplaceChoice.tsx); and a decision an approval named as replaced reads Replaced.
+//
+// Organising suggestions (ADR-0021 §10), dashed and said in words: from 1920 px the topic pane lists the first few
+// with Confirm and Reject; narrower, the header leads to them on the source's page. In the import review queue they
+// sit in the review bar, with "Confirm all N for this conversation" beside "Done with this one".
 
 /** How many neighbours the folder pane lists before it links to the folder itself. */
 const NEARBY = 30;
 /** How many passages the topic pane lists under one label before it leads to the label's page for the rest. */
 const PASSAGES_SHOWN = 5;
+/** How many organising suggestions the topic pane lists before it leads to the source's page for the rest. */
+const SUGGESTIONS_SHOWN = 10;
 /** How many items the current-picture pane lists under each heading before it leads to the picture. */
 const PICTURE_SHOWN = 3;
 const WEEK = 7 * 24 * 60 * 60 * 1000;
@@ -169,7 +178,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
       : pageParam(first(sp.page), pages);
   const shown = pageList[page - 1]!.parts;
   const weekAgo = new Date(Date.now() - WEEK).toISOString();
-  const [detail, me, current, filing, assignments, labelChoices, found, questions, changes, person] = await Promise.all([
+  const [detail, me, current, filing, assignments, labelChoices, found, questions, changes, person, organising] = await Promise.all([
     selected ? apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(selected.recordId)}`) : null,
     apiTry<MeResponse>('/v1/me'),
     // For the current-picture pane (sketch 11), for "Does it replace an earlier decision?", and for what was replaced.
@@ -181,6 +190,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     apiTry<RecordSummary[]>(`/v1/records${apiQuery({ kind: 'question', limit: 50 })}`),
     apiTry<ChangeView[]>(`/v1/changes${apiQuery({ since: weekAgo, limit: 30 })}`),
     offlinePerson(),
+    apiTry<SuggestionsResponse>(suggestionsApiPath({ source: view.source.id, limit: SOURCE_SUGGESTIONS })),
   ]);
   // The decisions in force: what a decision awaiting review can replace, and what the approvals of those in force
   // named as replaced (lib/replacing.ts).
@@ -192,6 +202,10 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     const state = markStateOf(m.record);
     return state === 'confirmed' && replacedNow.has(m.recordId) ? 'replaced' : state;
   };
+  // Organising suggestions waiting on this source, and the names of who suggested and who asked (only when some wait).
+  const suggested = organising.ok ? organising.data : { items: [], total: 0 };
+  const actors = suggested.items.length ? await apiTry<ActorView[]>('/v1/actors') : null;
+  const names = actorNames(actors?.ok ? actors.data : []);
   // The current picture, beside the marks from 1920 px (sketch 11): what is decided now, what is still open, and what
   // changed this week, a few of each, leading to the whole picture. None of it is needed to read.
   const picture = {
@@ -284,7 +298,13 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     if (selectParam(`${p.startChar}-${p.endChar}`, text.length)) return { href: href({ select: { start: p.startChar, end: p.endChar } }), text: quoted };
     return { href: href({ page: pageOf(pageList, p.startChar) }), text: quoted };
   };
-  const showTopics = !!topics && (topics.groups.length > 0 || topics.waiting > 0);
+  const suggestedCount = organising.ok ? suggested.total : (topics?.waiting ?? 0);
+  const showTopics = (!!topics && topics.groups.length > 0) || suggestedCount > 0;
+  // Where a decision on a suggestion comes back to: this version, and the review queue when reading from it.
+  const readerBack = `${base}${[view.revision.isCurrent ? '' : `revision=${view.revision.id}`, reviewBatch ? `review=${reviewBatch}` : '']
+    .filter(Boolean)
+    .reduce((q, part, i) => `${q}${i ? '&' : '?'}${part}`, '')}`;
+  const suggestionSource = { id: view.source.id, revisionId: view.revision.id, text };
   const showPlace = !!place && !!nearby?.ok && nearby.data.items.length > 0;
 
   // Folding (conversations only): a message is folded when nothing in it is marked and it does not hold the open
@@ -482,7 +502,13 @@ export default async function ReadPage({ params, searchParams }: { params: Param
 
   return (
     <div className={s.reader} data-testid="reader">
-      {reviewBatch ? <ReviewBar batchId={reviewBatch} sourceId={view.source.id} /> : null}
+      {reviewBatch ? (
+        <ReviewBar
+          batchId={reviewBatch}
+          sourceId={view.source.id}
+          suggestions={{ ...suggested, names, canConfirm, back: readerBack, source: suggestionSource }}
+        />
+      ) : null}
       <header className={s.head} id="reader-head">
         <nav className={s.crumbs} aria-label="Where this source is" data-testid="reader-crumbs">
           {place ? (
@@ -587,6 +613,15 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             <span className={s.aiFindHint}> Shows what would be sent and its cost first; what it finds waits for your review.</span>
           </p>
         ) : null}
+        {suggestedCount && !reviewBatch ? (
+          // Under 1920 px the topic pane is not shown; this leads to the suggestions on the source's page. Dashed, and
+          // said in words, like every suggestion.
+          <p className={s.suggestedLink}>
+            <a href={`/sources/${encodeURIComponent(view.source.id)}#suggested`} data-testid="reader-suggested">
+              {plural(suggestedCount, 'suggestion', 'suggestions')} for labels and folders waiting
+            </a>
+          </p>
+        ) : null}
         {/* After acting on a mark, its outcome shows in the mark's card, beside what to do next (below). */}
         {selected ? null : <PageNotice notice={sp.notice} />}
         {view.revision.isCurrent ? null : (
@@ -623,10 +658,10 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                 )}
               </nav>
             ) : null}
-            {showTopics && topics ? (
-              <section className={s.topics} aria-labelledby="reader-topics-title" data-testid="reader-topics">
+            {showTopics ? (
+              <section id="reader-topics" className={s.topics} aria-labelledby="reader-topics-title" data-testid="reader-topics">
                 <h2 id="reader-topics-title" className={s.placeTitle}>Topics and tags</h2>
-                {topics.groups.length ? (
+                {topics?.groups.length ? (
                   topics.groups.map(group => (
                     <div key={group.kind} className={s.topicGroup} data-testid="reader-topic-group" data-label-kind={group.kind}>
                       <h3 className={s.topicKind} data-code={group.kind} title={codeTitle(labelKindTerms, group.kind)}>
@@ -675,9 +710,24 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                 ) : (
                   <p className={s.topicWhere}>No label is on it yet.</p>
                 )}
-                {topics.waiting ? (
+                {suggested.items.length && !reviewBatch ? (
+                  <div className={s.topicSuggested} data-testid="reader-suggestions">
+                    <h3 className={s.topicKind}>Suggested · {suggested.total}</h3>
+                    <SuggestionList
+                      groups={[{ key: 'reader', items: suggested.items.slice(0, SUGGESTIONS_SHOWN) }]}
+                      names={names}
+                      canConfirm={canConfirm}
+                      back={readerBack}
+                      hash="reader-topics"
+                      label="Suggestions for this source"
+                      source={suggestionSource}
+                      compact
+                    />
+                  </div>
+                ) : null}
+                {suggestedCount ? (
                   <a className={s.placeMore} href={`/sources/${encodeURIComponent(view.source.id)}#labels`} data-testid="reader-topics-waiting">
-                    {plural(topics.waiting, 'suggestion', 'suggestions')} waiting
+                    {plural(suggestedCount, 'suggestion', 'suggestions')} waiting
                   </a>
                 ) : null}
               </section>

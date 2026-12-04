@@ -92,6 +92,8 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Changing a label', path: s => `/labels?change=${s.labelId}#change` },
   { name: 'Merging a label', path: s => `/labels?change=${s.narrowerLabelId}&into=${s.labelId}#merge` },
   { name: 'A label', path: s => `/labels/${s.labelId}` },
+  // ADR-0021 §10: every organising suggestion waiting, with bulk Confirm and Reject (organise-suggestions.spec.ts fills it).
+  { name: 'All suggestions', path: '/suggestions' },
   { name: 'Rules', path: '/rules' },
   { name: 'Undoing a rule', path: s => `/rules?undo=${s.ruleId}#confirm-${s.ruleId}` },
   { name: 'Glossary', path: '/glossary' },
