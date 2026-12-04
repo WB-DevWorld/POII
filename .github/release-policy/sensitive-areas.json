@@ -1,6 +1,6 @@
 {
-  "version": 9,
-  "description": "Where sensitive code actually lives, as case-insensitive regular expressions on repository paths. check-coverage.mjs (run in CI) fails when a tracked file matches an area but no gated rule in risk-classes.json matches it. Adding a file in one of these areas therefore forces a classifier update in the same PR. Changing this file is itself gated. Version 2 (2026-10-10) adds AGENTS.md and SOURCE-OF-TRUTH.md to release-enforcement. Version 3 (2026-10-10) adds scripts/ to release-enforcement. apps/mcp/ is an identity-session-token area. Version 4 (2026-12-02) adds the error-reporting area: the code that decides what an error report sends out of the server (ADR-0015 §8). Version 5 (2026-12-02): people, memberships and invitations (ADR-0016 slice 1) are an identity-session-token area, because a person's membership and role decide every permission. Version 6 (2026-12-03): share links (ADR-0016 slice 2) are an identity-session-token area, because a link is a credential that opens one item to anyone who holds it: the sharing module, paths named share-link(s) or sharing under apps/api/src and apps/web/src, and the shared page apps/web/src/app/s/. Version 7 (2026-12-03) adds the device-storage area: what the service worker keeps on a person's device (ADR-0015 §10), which offline reading will extend to reading data: apps/web/public/sw.js, and paths named service-worker or offline under apps/web/src. Version 8 (2026-12-03): the connector (ADR-0015 §13) is an identity-session-token area, because it issues access tokens to assistants and decides who may connect one and what its token reaches: paths named connector(s) under apps/api/src and apps/web/src, and packages/mcp-tools/ (the read tools it shares with apps/mcp/). Version 9 (2026-12-04): the AI area's first two patterns now also match files directly under apps/api/src/ai/ and apps/web/src/ai/ (for example pricing.ts, settings.ts and consent.ts). They needed a \"/\" before \"ai/\" that \"src/\" had already consumed, so check-coverage did not list those files as sensitive. They were gated all along by apps/api/src/ai/** in risk-classes.json; coverage would just not have noticed that glob being removed.",
+  "version": 10,
+  "description": "Where sensitive code actually lives, as case-insensitive regular expressions on repository paths. check-coverage.mjs (run in CI) fails when a tracked file matches an area but no gated rule in risk-classes.json matches it. Adding a file in one of these areas therefore forces a classifier update in the same PR. Changing this file is itself gated. Version 2 (2026-10-10) adds AGENTS.md and SOURCE-OF-TRUTH.md to release-enforcement. Version 3 (2026-10-10) adds scripts/ to release-enforcement. apps/mcp/ is an identity-session-token area. Version 4 (2026-12-02) adds the error-reporting area: the code that decides what an error report sends out of the server (ADR-0015 §8). Version 5 (2026-12-02): people, memberships and invitations (ADR-0016 slice 1) are an identity-session-token area, because a person's membership and role decide every permission. Version 6 (2026-12-03): share links (ADR-0016 slice 2) are an identity-session-token area, because a link is a credential that opens one item to anyone who holds it: the sharing module, paths named share-link(s) or sharing under apps/api/src and apps/web/src, and the shared page apps/web/src/app/s/. Version 7 (2026-12-03) adds the device-storage area: what the service worker keeps on a person's device (ADR-0015 §10), which offline reading will extend to reading data: apps/web/public/sw.js, and paths named service-worker or offline under apps/web/src. Version 8 (2026-12-03): the connector (ADR-0015 §13) is an identity-session-token area, because it issues access tokens to assistants and decides who may connect one and what its token reaches: paths named connector(s) under apps/api/src and apps/web/src, and packages/mcp-tools/ (the read tools it shares with apps/mcp/). Version 9 (2026-12-04): the AI area's first two patterns now also match files directly under apps/api/src/ai/ and apps/web/src/ai/ (for example pricing.ts, settings.ts and consent.ts). They needed a \"/\" before \"ai/\" that \"src/\" had already consumed, so check-coverage did not list those files as sensitive. They were gated all along by apps/api/src/ai/** in risk-classes.json; coverage would just not have noticed that glob being removed. Version 10 (2026-12-04): Ask POII (ADR-0020 §12, step 1) is in the AI area, because its chats spend AI money and send material to providers: the chats module apps/api/src/modules/chats/ and the chat pages apps/web/src/app/ask/, so a new file there cannot go ungated. The settings guard test apps/api/test/settings-gated.test.ts is in release-enforcement, because it keeps the AI and identity settings (now also the metrics bearer secret and the web app's address) in gated files.",
   "areas": [
     {
       "area": "identity-session-token",
@@ -66,7 +66,9 @@
         "^apps/(api|web)/src/(.*/)?ai/",
         "^apps/(api|web)/src/(.*[-_./])?ai([-_.]|/)[^/]*$",
         "^apps/api/src/.*(anthropic|openai|provider|disclos|budget|spend)[^/]*\\.ts$",
-        "^apps/api/src/.*(^|/|[-_.])caps?([-_.]|/)[^/]*$"
+        "^apps/api/src/.*(^|/|[-_.])caps?([-_.]|/)[^/]*$",
+        "^apps/api/src/modules/chats/",
+        "^apps/web/src/app/ask/"
       ],
       "exclude": [
         "\\.test\\."
@@ -108,7 +110,8 @@
         "^compose\\.dokploy\\.yaml$",
         "^docs/release-policy\\.md$",
         "^(AGENTS|SOURCE-OF-TRUTH)\\.md$",
-        "^scripts/"
+        "^scripts/",
+        "^apps/api/test/settings-gated\\.test\\.ts$"
       ],
       "exclude": []
     }

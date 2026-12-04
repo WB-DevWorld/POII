@@ -4,7 +4,8 @@
 // composes them into Settings and re-exports their names. This test reads every source file under apps/api/src and
 // fails when a file reads one of those settings but the repository's own classifier (.github/release-policy/
 // check-coverage.mjs, the same matcher as the classify workflow) does not gate that file in the setting's class, and
-// when config() changes a value those files return. No database.
+// when config() changes a value those files return. No database. This test is itself gated as
+// release-workflows-and-policy (risk-classes.json v10), so a routine PR cannot weaken it.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,7 +14,9 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { gatedClasses, loadPolicy } from '../../../.github/release-policy/check-coverage.mjs';
 import { aiConfig, aiEnabledSetting } from '../src/ai/settings.js';
-import { accessLobbySettings, authSettings, connectorSettings, identitySettings } from '../src/auth/settings.js';
+import {
+  accessLobbySettings, authSettings, connectorSettings, identitySettings, metricsTokenSetting, webBaseUrlSetting,
+} from '../src/auth/settings.js';
 import { config } from '../src/config.js';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
@@ -29,11 +32,12 @@ const GROUPS = [
   },
   {
     gatedClass: 'identity-auth-permissions-tokens',
-    what: 'identity settings (adapter, owner, sessions, client address, AccessLobby, connector)',
+    what: 'identity settings (adapter, owner, sessions, client address, web address, AccessLobby, connector, metrics secret)',
     home: 'apps/api/src/auth/settings.ts',
     prefixes: [
       'POII_IDENTITY_ADAPTER', 'POII_ALLOW_LOCAL_OWNER_REMOTE', 'POII_OWNER_', 'POII_SESSION_', 'POII_TRUST_PROXY',
-      'POII_CLIENT_IP_HEADER', 'POII_API_BASE_URL', 'POII_ACCESSLOBBY_', 'POII_CONNECTOR_', 'BETTER_AUTH_',
+      'POII_CLIENT_IP_HEADER', 'POII_API_BASE_URL', 'WEB_BASE_URL', 'POII_ACCESSLOBBY_', 'POII_CONNECTOR_', 'BETTER_AUTH_',
+      'POII_METRICS_TOKEN',
     ],
   },
 ].map(group => ({ ...group, pattern: new RegExp(`^(?:${group.prefixes.join('|')})[A-Z0-9_]*$`) }));
@@ -123,7 +127,7 @@ test('config() takes the gated settings as those files return them', () => {
       POII_OWNER_DISPLAY_NAME: 'Owner B', POII_ALLOW_LOCAL_OWNER_REMOTE: 'true', POII_TRUST_PROXY: 'true', POII_CLIENT_IP_HEADER: 'cf-connecting-ip',
       POII_API_BASE_URL: 'https://api.poii.test', WEB_BASE_URL: 'https://poii.test', POII_ACCESSLOBBY_ISSUER: 'https://lobby.test',
       POII_ACCESSLOBBY_CLIENT_ID: 'poii', POII_ACCESSLOBBY_API_URL: 'https://lobby.test/api', POII_CONNECTOR_ENABLED: 'true',
-      POII_CONNECTOR_ACCESS_TOKEN_MINUTES: '5',
+      POII_CONNECTOR_ACCESS_TOKEN_MINUTES: '5', POII_METRICS_TOKEN: 'm'.repeat(40),
     },
   ];
   for (const values of envs) {
@@ -136,6 +140,8 @@ test('config() takes the gated settings as those files return them', () => {
     assert.deepEqual(settings.auth, authSettings(env, identity.identityAdapter));
     assert.deepEqual(settings.accesslobby, accessLobbySettings(env, identity.identityAdapter));
     assert.deepEqual(settings.connector, connectorSettings(env, identity.identityAdapter, settings.auth.apiBaseUrl));
+    assert.equal(settings.webBaseUrl, webBaseUrlSetting(env));
+    assert.equal(settings.metricsToken, metricsTokenSetting(env));
     assert.equal(settings.aiEnabled, aiEnabledSetting(env));
     assert.deepEqual(settings.ai, aiConfig(env));
   }
