@@ -69,8 +69,9 @@ describe('backup registry (unit: the Drizzle schema)', () => {
       assert.equal(tableName(entry.table), entry.name);
       const columns = storedColumns(entry.table);
       if (entry.keyColumns) {
-        // Pages are read in the order of the table's own key: its primary key columns, exactly.
-        const primary = config.primaryKeys[0]?.columns.map(c => c.name) ?? [];
+        // Pages are read in the order of the table's own key: its primary key columns, exactly (a composite key, or
+        // one column that is the primary key itself, like chat.source_id).
+        const primary = config.primaryKeys[0]?.columns.map(c => c.name) ?? config.columns.filter(c => c.primary).map(c => c.name);
         assert.deepEqual(entry.keyColumns.map(k => columns[k]?.name), primary, `${entry.name}: keyColumns are its primary key`);
         assert.ok(!entry.rowBytes, `${entry.name}: large rows are read by id`);
       } else {

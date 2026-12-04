@@ -10,7 +10,8 @@ const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' });
 
 export const actorKind = pgEnum('actor_kind', ['person', 'ai_assistant', 'agent_token', 'system']);
 export const authority = pgEnum('authority', ['owner', 'delegated']);
-export const sourceKind = pgEnum('source_kind', ['paste', 'upload', 'import']);
+/** ADR-0020 §1: `chat` is an Ask POII chat, a source only Ask POII creates and adds text to (migration 0021). */
+export const sourceKind = pgEnum('source_kind', ['paste', 'upload', 'import', 'chat']);
 export const recordKind = pgEnum('record_kind', ['fact', 'requirement', 'decision', 'question']);
 export const reviewState = pgEnum('review_state', ['candidate', 'confirmed', 'rejected']);
 export const lifecycleStatus = pgEnum('lifecycle_status', ['proposed', 'decided', 'implemented', 'observed', 'unknown']);
@@ -319,3 +320,4 @@ export * from './auth.js';
 export * from './people.js'; // ADR-0016 slice 1 people and invitations
 export * from './share-links.js'; // ADR-0016 slice 2 share links
 export * from './connector.js'; // ADR-0015 §13 connector
+export * from './chat.js'; // ADR-0020 Ask POII

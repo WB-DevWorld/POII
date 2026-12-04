@@ -23,6 +23,11 @@ import {
   authorityTerms,
   memberRoleTerms,
   browseViewTerms,
+  chatCoverageTerms,
+  chatItemLabelTerms,
+  chatLeftOutTerms,
+  chatScopeTerms,
+  chatTurnStateTerms,
   codeTitle,
   evidenceRoleTerms,
   glossary,
@@ -41,6 +46,7 @@ import {
   shareKindTerms,
   shareLinkStateTerms,
   shareViewerClientTerms,
+  sourceKindTerms,
   ruleActionTerms,
   ruleConditionTerms,
   statedRoleTerms,
@@ -158,6 +164,16 @@ const aiReuseCostBases = (() => {
   assert.ok(match?.[1], 'AiReuseOffer.costBasis not found in api.ts');
   return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1] ?? '');
 })();
+// Ask POII (ADR-0020): zod enums in api.ts too, and the inline `kind` enum of SourceView.
+const chatScopes = enumCodes('ChatScopeKind');
+const chatTurnStates = enumCodes('ChatTurnState');
+const chatCoverages = enumCodes('ChatCoverage');
+const chatItemLabels = enumCodes('ChatItemLabel');
+const sourceKinds = (() => {
+  const match = /kind: z\.enum\(\[([^\]]*)\]\)/.exec(objectBody('SourceView'));
+  assert.ok(match?.[1], 'SourceView.kind not found in api.ts');
+  return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1] ?? '');
+})();
 
 // ADR-0014: every contract code has exactly one label, and no two codes of a field share a label.
 const pairs: [readonly string[], Record<string, Term>, string][] = [
@@ -201,6 +217,11 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [aiOutcomes, aiOutcomeTerms, 'AI outcome'],
   [aiCostBases, aiCostBasisTerms, 'AI cost basis'],
   [aiReuseChoices, aiReuseChoiceTerms, 'AI reuse choice'],
+  [sourceKinds, sourceKindTerms, 'source kind'],
+  [chatScopes, chatScopeTerms, 'chat scope'],
+  [chatTurnStates, chatTurnStateTerms, 'chat turn state'],
+  [chatCoverages, chatCoverageTerms, 'chat coverage'],
+  [chatItemLabels, chatItemLabelTerms, 'chat item label'],
 ];
 
 test('the contract readers find the label, assignment, rule and AI codes', () => {
@@ -209,7 +230,7 @@ test('the contract readers find the label, assignment, rule and AI codes', () =>
   assert.deepEqual(ruleConditionKeys.sort(), ['exportProject', 'sourceKind', 'titleContains']);
   assert.deepEqual(ruleActionKeys.sort(), ['folderId', 'labelId', 'projectId']);
   assert.deepEqual(aiTiers, ['small', 'mid', 'top']);
-  assert.deepEqual(aiTasks, ['find_decisions']);
+  assert.deepEqual(aiTasks, ['find_decisions', 'ask']);
   assert.deepEqual(aiConsentModes, ['every_request', 'once', 'standing']);
   assert.deepEqual(aiConsentSubjects, ['source', 'chat', 'workspace']);
   assert.deepEqual(aiConsentStates, ['in_force', 'expired', 'ended']);
@@ -230,6 +251,29 @@ test('ADR-0018 §6: a stored answer’s cost then has the words of a reply’s c
   assert.match(aiReuseChoiceTerms.true.meaning, /nothing is sent and nothing is spent/);
   assert.match(aiReuseChoiceTerms.true.meaning, /awaiting review/);
   assert.match(codeTitle(aiReuseChoiceTerms, 'false') ?? '', /\(code: false\)$/);
+});
+
+test('the contract readers find the Ask POII codes, and its labels are the ones ADR-0020 §9 gives', () => {
+  assert.deepEqual(sourceKinds, ['paste', 'upload', 'import', 'chat']);
+  assert.deepEqual(chatScopes, ['workspace', 'source']);
+  assert.deepEqual(chatTurnStates, ['unsent', 'waiting', 'answered', 'answered_without_ai', 'failed']);
+  assert.deepEqual(chatCoverages, ['answered', 'partly', 'not_covered']);
+  assert.deepEqual(chatItemLabels, ['confirmed', 'replaced', 'candidate', 'source']);
+  const label = (terms: Record<string, Term>) => Object.fromEntries(Object.entries(terms).map(([code, t]) => [code, t.label]));
+  assert.equal(sourceKindTerms.chat.label, 'Ask POII chat');
+  assert.equal(sourceKindTerms.import.label, 'Chat import', 'import stays "Chat import"');
+  assert.equal(aiTaskTerms.ask.label, 'Ask POII');
+  assert.deepEqual(label(chatCoverageTerms), { answered: 'Answered', partly: 'Partly answered', not_covered: 'Nothing found covers this' });
+  assert.deepEqual(label(chatItemLabelTerms), {
+    confirmed: 'Confirmed', replaced: 'Replaced', candidate: 'Awaiting review', source: 'From a source, not a record',
+  });
+  assert.deepEqual(label(chatTurnStateTerms), {
+    unsent: 'Not sent', waiting: 'Waiting for the answer', answered: 'Answered', answered_without_ai: 'Answered without AI', failed: 'No answer',
+  });
+  assert.deepEqual(label(chatScopeTerms), { workspace: 'Whole workspace', source: 'One source' });
+  assert.equal(chatLeftOutTerms.left_out.label, 'No longer available to this chat');
+  // The record labels of an answer are the review's and the reading view's own words, not new ones.
+  assert.equal(chatItemLabelTerms.candidate, reviewStateTerms.candidate);
 });
 
 test('every contract code has a label and a meaning, and labels are unique per field', () => {

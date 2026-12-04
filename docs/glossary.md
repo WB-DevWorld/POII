@@ -307,6 +307,7 @@ API field: `source kind`
 | Pasted | `paste` | Text pasted into POII. |
 | Uploaded file | `upload` | A file uploaded to POII. The file is kept exactly as it was. |
 | Chat import | `import` | A conversation brought in from a ChatGPT or Claude export, or from the import library. |
+| Ask POII chat | `chat` | A chat with Ask POII, kept as a source: your questions and its answers, each answer with the sources it used. |
 
 ### Saved views in Files and folders
 
@@ -467,6 +468,7 @@ API field: `task` (`POST /v1/ai/preview`)
 | Shown as | Code | Meaning |
 | --- | --- | --- |
 | Finding decisions | `find_decisions` | Drafts candidate facts, requirements, decisions and questions from a part of one source. |
+| Ask POII | `ask` | Answers a question from confirmed records first, citing each statement. It never confirms anything. |
 
 ### AI: how POII asks
 
@@ -584,3 +586,53 @@ API field: `reuse` (`POST /v1/ai/execute`, `POST /v1/ai/run`; ADR-0018 §6). A p
 | --- | --- | --- |
 | Use it | `true` | Use the answer POII already holds for exactly this text, model and instructions: nothing is sent and nothing is spent. Its drafts are made again, awaiting review, and suggestions rejected before are left out. |
 | Run again | `false` | Ask the provider again, at the usual price, although POII holds an answer for exactly this request. A complete answer replaces the stored one. |
+
+### Ask POII: what a chat draws on
+
+API field: `scope.kind` (`POST /v1/chats`, `GET /v1/chats`; ADR-0020)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Whole workspace | `workspace` | The chat may draw on every source and record in the workspace, except what is marked never send to AI. |
+| One source | `source` | The chat draws only on one source and the records that quote it. |
+
+### Ask POII: where a question stands
+
+API field: `state` (`GET /v1/chats/:id`, `GET /v1/chats/:id/turns/:n`; ADR-0020)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Not sent | `unsent` | Your message is saved in the chat. Nothing has been sent yet. |
+| Waiting for the answer | `waiting` | POII sent the question and is waiting for the answer. The page shows it when it comes. |
+| Answered | `answered` | The AI answered. Every statement kept points to a checked source; nothing was confirmed. |
+| Answered without AI | `answered_without_ai` | POII answered by itself with what it found, labelled, at no cost. Nothing was sent to AI. |
+| No answer | `failed` | There is no answer, for the reason shown. Send again to try once more. |
+
+### Ask POII: how far an answer covers it
+
+API field: `coverage` (`GET /v1/chats/:id`; ADR-0020 §4)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Answered | `answered` | What POII found answers the question. |
+| Partly answered | `partly` | What POII found answers part of the question; the answer says what is missing. |
+| Nothing found covers this | `not_covered` | Nothing POII found covers the question. POII says where it looked and never guesses. |
+
+### Ask POII: what an answer drew on
+
+API field: `label` of a chat's items, statements and citations (`GET /v1/chats/:id`; ADR-0020 §2). The first three are the words of the review and of marks in the reading view.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Confirmed | `confirmed` | A person with authority confirmed it. The confirmation is recorded with name and time. |
+| Replaced | `replaced` | Confirmed once, then replaced by a confirmed record. Kept for history; no longer current. |
+| Awaiting review | `candidate` | Saved, but nobody with authority has confirmed it yet. Agents and exports treat it as unconfirmed. |
+| From a source, not a record | `source` | A passage of a source that no record states. Nobody has confirmed it. |
+
+### Ask POII: no longer sent
+
+API field: `leftOut` (`POST /v1/chats/:id/turns/:n/preview`; ADR-0020 §3)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| No longer available to this chat | `left_out` | It is marked never send to AI now, so POII no longer sends it, or the answers that used it, in this chat. |

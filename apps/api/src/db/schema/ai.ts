@@ -11,8 +11,11 @@
 // ADR-0018 §6 (migration 0019_ai_result.sql): reused results. `ai_result` keeps a complete answer for exactly the same
 // text, model and instructions; `ai_result_input` links it to every source revision, passage and record whose text went
 // into it, so that never-send and deletion remove it in the same transaction.
+// ADR-0020 §3 (migration 0021_chat.sql): a preview of an Ask POII turn (task `ask`) names its turn, the first turn its
+// request sends (`history_from`) and what it left out (`left_out`); previews of finding decisions leave all three null.
 import { sql } from 'drizzle-orm';
 import { bigint, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { chatTurn } from './chat.js';
 import { actor, record, source, sourcePassage, sourceRevision, workspace } from './index.js';
 
 /** One preview: what would be sent, to whom, at what estimated cost, until when. Single use. */
@@ -56,13 +59,39 @@ export const aiPreview = pgTable('ai_preview', {
    * "What was sent" rebuilds from it. Null for other tasks.
    */
   taskInput: jsonb('task_input').$type<Record<string, unknown>>(),
+  /**
+   * ADR-0020 §3: for task `ask`, the chat turn (its source is the chat, its revision and span the person's message), the
+   * first turn whose messages the request sends (earlier ones were trimmed at the length limit), and what the request
+   * replaced by a fixed line because it is never send to AI now, by turn. The new items it sent are `chat_material` rows
+   * naming this preview. Goes with its turn. Null, all three, for every other task.
+   */
+  chatTurnId: uuid('chat_turn_id').references(() => chatTurn.id, { onDelete: 'cascade' }),
+  historyFrom: integer('history_from'),
+  leftOut: jsonb('left_out').$type<AiPreviewLeftOut[]>(),
 }, table => [
   index('ai_preview_workspace_idx').on(table.workspaceId),
+  index('ai_preview_chat_turn_idx').on(table.chatTurnId),
   check('ai_preview_provider_check', sql`${table.provider} IN ('anthropic', 'openai')`),
   check('ai_preview_tier_check', sql`${table.tier} IN ('small', 'mid', 'top')`),
   check('ai_preview_consent_mode_check', sql`${table.consentMode} IN ('every_request', 'once', 'standing')`),
   check('ai_preview_consent_check', sql`(${table.consentMode} = 'every_request') = (${table.consentId} IS NULL)`),
+  check('ai_preview_chat_check', sql`COALESCE(${table.task} = 'ask', false) = (${table.chatTurnId} IS NOT NULL)`),
+  check('ai_preview_chat_fields_check', sql`(${table.chatTurnId} IS NULL) = (${table.historyFrom} IS NULL) AND (${table.chatTurnId} IS NULL) = (${table.leftOut} IS NULL)`),
+  check('ai_preview_history_from_check', sql`${table.historyFrom} BETWEEN 1 AND 50`),
+  check('ai_preview_left_out_check', sql`jsonb_typeof(${table.leftOut}) = 'array'`),
 ]);
+
+/**
+ * ADR-0020 §3: one earlier turn's parts that a chat request no longer sends because they are never send to AI now: the
+ * keys of its items, its answer, its message. Each is replaced by a fixed line ("(This item is no longer available to
+ * this chat.)" and the like), so the request stays in order and "What was sent" can rebuild it.
+ */
+export interface AiPreviewLeftOut {
+  turnNo: number;
+  itemKeys: string[];
+  answer: boolean;
+  message: boolean;
+}
 
 /**
  * The cap ledger: one row per provider call. `reserved` rows count their reservation against the month's cap
