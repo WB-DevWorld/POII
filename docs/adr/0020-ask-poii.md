@@ -340,7 +340,7 @@ Each runs in CI with the provider mocked, in each of the three consent modes. To
 
 ### 12. The build, in small PRs
 
-1. **Release policy** (gated: release policy): `risk-classes.json` v10 puts `apps/web/src/app/ask/**` and `apps/api/src/modules/chats/**` under spending and caps; `sensitive-areas.json` v9 adds both to the AI area, so a new file there cannot go ungated. Today both paths are routine.
+1. **Release policy** (gated: release policy): `risk-classes.json` v10 puts `apps/web/src/app/ask/**` and `apps/api/src/modules/chats/**` under spending and caps; `sensitive-areas.json` v10 adds both to the AI area, so a new file there cannot go ungated. Built in #204; `sensitive-areas.json` became v10, not v9, because v9 had already gone to a fix of the AI area's patterns.
 2. **Data model and contract** (gated: data model; backups also export format): the migration (with the next free number), the schema, the contract types, the backup registry and `docs/backup-format.md`, the labels.
 3. **Chats without AI** (gated: information policy, and spending by v10): creating chats and saving messages, the append-only rules for chat sources, retrieval, POII's own answers ("Nothing covers this", "Find without AI"), and the chat API.
 4. **Never-send for chats** (gated: information policy): the person's flag and the kept flag, answer flags and their upkeep, the message check, left-out items, and consents ending for subject `chat`. With tests that share links, offline copies and the connector leave a withheld chat out.
@@ -375,14 +375,14 @@ Each runs in CI with the provider mocked, in each of the three consent modes. To
 | ADR-0007 and ADR-0017: AI calls run inside the request | Ask POII turns run as jobs, one attempt each, with a 120-second timeout of their own | Yes: AI spend |
 | ADR-0011: MindMesh may route AI calls | Not for chats until a contract v2 with caching and multi-turn | — |
 | `docs/backup-format.md` v2 | Five chat tables carried, without a change of format version | Yes: export format |
-| `risk-classes.json` v9, `sensitive-areas.json` v8 | v10 and v9: the chat pages and the chats module are AI spend | Yes: release policy |
+| `risk-classes.json` v9, `sensitive-areas.json` v8 | v10 and v10 (built in #204): the chat pages and the chats module are AI spend | Yes: release policy |
 | ADR-0015 §5: the opening screen Ask POII, disabled | Enabled; a menu item and a Start box | — |
 
 ## Consequences
 
 Nothing is built by this ADR. The build PRs, by file, with the class `.github/release-policy/risk-classes.json` (v9) gives each path today:
 
-- `.github/release-policy/risk-classes.json` and `sensitive-areas.json` (release policy): v10 and v9 (§12, PR 1).
+- `.github/release-policy/risk-classes.json` and `sensitive-areas.json` (release policy): both v10 (§12, PR 1, built in #204).
 - `apps/api/src/db/schema/chat.ts` (new), `schema/index.ts` and `schema/ai.ts`, and a migration under `apps/api/drizzle/` with its snapshot (data model; `ai.ts` also AI spend): `source_kind` `chat`, the five tables, the new columns of `ai_preview`. Expand only.
 - `packages/contracts/src/api.ts` (data model) and `docs/api.md` (routine path): §10.
 - `apps/api/src/modules/chats/*` (new; routine today, AI spend from v10): the chat API, turns and proposals.
