@@ -34,9 +34,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      # A manual start builds the head of main (github.sha), so this runs the script of the very commit it checks.
+      # Node runs the vulnerability scan below on every start, and the CI check of a manual start. A manual start
+      # builds the head of main (github.sha), so that check runs the script of the very commit it checks.
       - uses: actions/setup-node@v7
-        if: github.event_name == 'workflow_dispatch'
         with:
           node-version: 24.19.0
       # Reads the commit's check runs, then the run by id, and looks up to six times, ten seconds apart. The
@@ -49,6 +49,30 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
         run: node infra/scripts/ci-passed.mjs
       - uses: docker/setup-buildx-action@v4
+      # Known vulnerabilities, before anything is pushed (ADR-0015 Targets, Security). Each image is built into the
+      # runner's Docker first and scanned there with infra/scripts/image-vuln-scan.mjs, as ci.yml scans its own build.
+      # A HIGH or CRITICAL finding with a fixed version stops the run here: no such image reaches the registry, and no
+      # release record is written, so nothing deploys. Findings without a fixed version are listed in the run summary
+      # for the release checklist (docs/runbooks/security-checks.md). The pushes below are the same builds with the
+      # same inputs, answered from this builder's cache: the same layers.
+      - name: Build the API image for the vulnerability scan (not pushed)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          load: true
+          build-args: GIT_SHA=${{ github.event.workflow_run.head_sha || github.sha }}
+          tags: poii-api:candidate
+      - name: Build the web image for the vulnerability scan (not pushed)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          load: true
+          build-args: GIT_SHA=${{ github.event.workflow_run.head_sha || github.sha }}
+          tags: poii-web:candidate
+      - name: Scan the images for known vulnerabilities before they are pushed
+        run: node infra/scripts/image-vuln-scan.mjs poii-api:candidate poii-web:candidate
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
