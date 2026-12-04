@@ -15,10 +15,10 @@ import { newId } from '../../common/util.js';
 import { approvalAuthority, requireCapability, roleOf } from '../../authorization/authorization.js';
 import { activeRoleOf } from '../../common/membership.js';
 import type { Db } from '../../db/client.js';
-import { actor, approval, record, recordEvidence, sourceRevision } from '../../db/schema/index.js';
+import { actor, approval, record, recordEvidence, source, sourceRevision } from '../../db/schema/index.js';
 import type { Exec, RecordRow } from '../../db/types.js';
 import { computeLocator } from '../../domain/locator.js';
-import { DEFAULT_TIMES, mergeTimes, type Times } from '../../domain/times.js';
+import { DEFAULT_TIMES, mergeTimes, type TimeConflictValue, type Times } from '../../domain/times.js';
 import { findSource } from '../sources/sources.repository.js';
 import {
   appendVersion, changeRecord, findRecord, loadDetail, recomputeRecordAiAllowed, toSummaries,
@@ -41,13 +41,18 @@ const timesOf = (row: RecordRow): Times => ({
   timeConflicts: (row.timeConflicts as Times['timeConflicts']) ?? null,
 });
 
+/** The sources a record's competing time values name, lower-cased (ids are compared as PostgreSQL compares uuids). */
+const conflictSourceIds = (conflicts: TimeConflictValue[] | null | undefined): Set<string> =>
+  new Set((conflicts ?? []).flatMap(c => (c.sourceId ? [c.sourceId.toLowerCase()] : [])));
+
 @Injectable()
 export class RecordsService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
   /**
    * A new candidate. `ai` (#18, X-POII-AI-Context; always for the connector, ADR-0015 §13): the caller is an AI, which
-   * never sees never-send material, so evidence citing a never-send source is refused (409 ai_not_allowed).
+   * never sees never-send material, so evidence citing a never-send source is refused (409 ai_not_allowed), and so is a
+   * competing time value naming one.
    */
   async create(ctx: RequestContext, input: CreateRecord, changeKind: 'create' | 'supersede' = 'create', ai = false): Promise<RecordDetail> {
     requireCapability(ctx.actor, 'propose');
@@ -56,10 +61,14 @@ export class RecordsService {
         statedByActorId: input.statedByActorId ?? null, statedRole: input.statedRole, statementMode: input.statementMode,
       }, true);
       const times = mergeTimes(DEFAULT_TIMES, input, true);
+      // A replacement may keep the sources its predecessor's competing values name (the supersede form starts from them).
+      let alreadyNamed = new Set<string>();
       if (input.supersedesRecordId) {
         const predecessor = await findRecord(tx, ctx.workspace.id, input.supersedesRecordId);
         if (predecessor.reviewState === 'rejected') throw conflict('cannot_supersede_rejected', 'A rejected record cannot be superseded');
+        alreadyNamed = conflictSourceIds(timesOf(predecessor).timeConflicts);
       }
+      await this.checkTimeConflictSources(tx, ctx, times.timeConflicts, alreadyNamed, ai);
       const evidence = [];
       for (const item of input.evidence) evidence.push(await this.buildEvidence(tx, ctx, item, ai));
       const recordId = newId();
@@ -122,6 +131,36 @@ export class RecordsService {
     return { statedByActorId, statedRole: wanted.statedRole, statementMode: wanted.statementMode };
   }
 
+  /**
+   * The sources that competing time values name (`timeConflicts[].sourceId`). An id the record does not already name
+   * (`alreadyNamed`: its own list on an edit, its predecessor's on a replacement, none on a new record) must be a source
+   * of this workspace, archived ones included, as for evidence: otherwise 400 time_conflict_source_unknown, the same for
+   * a deleted source and for one of another workspace, which are never told apart. An id already named is kept as it
+   * is, so a record whose source was deleted since still loads and saves (its page links to a source page saying it is
+   * gone). `ai`: an AI caller may not name a never-send source, already named or not (409 ai_not_allowed), as it may not cite
+   * one: never-send is inherited by everything derived from a source.
+   */
+  private async checkTimeConflictSources(
+    exec: Exec, ctx: RequestContext, conflicts: TimeConflictValue[] | null, alreadyNamed: ReadonlySet<string>, ai: boolean,
+  ): Promise<void> {
+    // Lower-cased id → the id as sent, first occurrence.
+    const named = new Map<string, string>();
+    for (const c of conflicts ?? []) if (c.sourceId && !named.has(c.sourceId.toLowerCase())) named.set(c.sourceId.toLowerCase(), c.sourceId);
+    if (!named.size) return;
+    const found = await exec.select({ id: source.id, aiAllowed: source.aiAllowed }).from(source)
+      .where(and(eq(source.workspaceId, ctx.workspace.id), inArray(source.id, [...named.keys()])));
+    const live = new Map(found.map(s => [s.id.toLowerCase(), s]));
+    for (const [id, asSent] of named) {
+      const src = live.get(id);
+      if (!src && !alreadyNamed.has(id)) {
+        throw badRequest('time_conflict_source_unknown',
+          'A competing time value names a source that does not exist in this workspace: name one of its sources, or leave sourceId out',
+          { sourceId: asSent });
+      }
+      if (src && ai) assertSourceReadableByAi(src);
+    }
+  }
+
   /** `ai`: an AI caller may not cite a never-send source, checked before anything about its text is computed. */
   private async buildEvidence(exec: Exec, ctx: RequestContext, input: Evidence, ai = false) {
     const src = await findSource(exec, ctx.workspace.id, input.sourceId);
@@ -176,8 +215,11 @@ export class RecordsService {
     return { ...detail, versions: detail.versions.map(v => ({ ...v, snapshot: {} })) };
   }
 
-  /** Edits append a version. A confirmed record's content and attribution are immutable: supersede instead. */
-  async update(ctx: RequestContext, id: string, input: UpdateRecord): Promise<RecordDetail> {
+  /**
+   * Edits append a version. A confirmed record's content and attribution are immutable: supersede instead. `ai`
+   * (X-POII-AI-Context): a competing time value may not name a never-send source (409 ai_not_allowed).
+   */
+  async update(ctx: RequestContext, id: string, input: UpdateRecord, ai = false): Promise<RecordDetail> {
     requireCapability(ctx.actor, 'propose');
     await this.db.orm.transaction(async tx => {
       const row = await findRecord(tx, ctx.workspace.id, id, true);
@@ -207,6 +249,8 @@ export class RecordsService {
       if (changed('lifecycleStatus', input.lifecycleStatus)) patch.lifecycleStatus = input.lifecycleStatus!;
       const before = timesOf(row);
       const times = mergeTimes(before, input);
+      // Only a list sent now is checked: a record whose list is left alone keeps it, whatever it names.
+      if (input.timeConflicts) await this.checkTimeConflictSources(tx, ctx, input.timeConflicts, conflictSourceIds(before.timeConflicts), ai);
       if (JSON.stringify(times) !== JSON.stringify(before)) Object.assign(patch, times);
       if (!Object.keys(patch).length) return;
       await changeRecord(tx, id, patch, statusOnly ? 'status' : 'edit', ctx.actor.id, input.note ?? null);
