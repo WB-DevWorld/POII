@@ -88,6 +88,7 @@ import { RulesService } from './modules/labels/rules.service.js';
 import { ApiMetrics, RouteTemplateInterceptor } from './metrics/metrics.js';
 import { MetricsController } from './metrics/metrics.controller.js';
 import { PageTimingController } from './metrics/page-timing.controller.js'; // ADR-0015 Targets: real-user page timing
+import { WebErrorsController } from './metrics/web-errors.controller.js'; // ADR-0015 Targets: error counts from the web app
 import { ErrorReporter } from './error-tracking/reporter.js'; // ADR-0015 §8 error tracking
 import { InvitationsController, PeopleController } from './modules/people/people.controller.js'; // ADR-0016 slice 1
 import { PeopleService } from './modules/people/people.service.js';
@@ -136,6 +137,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       LinksController, // ADR-0015 §6 level 7
       MetricsController, // ADR-0015 §8 monitoring
       PageTimingController, // ADR-0015 Targets: page speed from people's browsers, into /metrics only
+      WebErrorsController, // ADR-0015 Targets: the web app's own errors and its browsers', into /metrics only
       PeopleController, InvitationsController, // ADR-0016 slice 1
       ShareLinksController, SharedController, // ADR-0016 slice 2
       ...(connector ? [ConnectorController, ConnectorMcpController, ConnectorWellKnownController] : []), // ADR-0015 §13

@@ -122,6 +122,13 @@ Page timing from people's browsers (ADR-0015 Targets, page speed; `docs/runbooks
 | --- | --- | --- | --- | --- |
 | POST | `/v1/page-timing` | `PageTimingReport`: `{ route, device, lcpMs?, inpMs?, cls? }`, strict, at least one number. `route` is a page's route template (`/sources/[id]/read`), never an address; `device` is `phone` or `desktop`. | 204 | A signed-in person with a role only: `401` without a session, `403 person_required` for a token or the AI assistant. More than 60 a minute from one person: `429 rate_limited` with `retry-after`. Adds the numbers to the `poii_web_vitals_*` histograms by route template and device class, and keeps nothing else: no row, no log line, no person. Counted only while `POII_METRICS_TOKEN` is set (204 either way). |
 <!-- /ADR-0015 Targets: page timing -->
+<!-- ADR-0015 Targets: web error counts -->
+Error counts from the web app (ADR-0015 Targets, errors; `docs/runbooks/monitoring.md` §5). The web server sends one for each of its own server errors (`apps/web/src/instrumentation.ts`, with the failing request's session); a browser sends one to the web app's `POST /api/web-errors` (same origin, JSON `{ kind, route }`, at most 256 bytes), which checks it and passes it on with `side: "browser"`:
+
+| Method | Path | Body | Response | Notes |
+| --- | --- | --- | --- | --- |
+| POST | `/v1/web-errors` | `WebErrorReport`: `{ side, kind, route }`, strict. `side` `server` with `kind` `page`, `action`, `route` or `proxy`; `side` `browser` with `kind` `error`, `rejection`, `page` or `form`. `route` is a route template of the web app (`/sources/[id]/read`, `/api/uploads/[id]`) or `other`, never an address. | 204 | A signed-in person with a role only: `401` without a session, `403 person_required` for a token or the AI assistant. More than 60 a minute from one person: `429 rate_limited` with `retry-after`. Adds one to `poii_web_server_errors_total` or `poii_web_browser_errors_total` by kind and route template, and keeps nothing else: no row, no log line, no person, never a message or a stack. Counted only while `POII_METRICS_TOKEN` is set (204 either way). |
+<!-- /ADR-0015 Targets: web error counts -->
 
 ## Attribution rules and error codes
 

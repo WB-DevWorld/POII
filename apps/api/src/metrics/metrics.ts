@@ -3,14 +3,16 @@
 // small fixed set: methods, route templates such as /v1/sources/:id, status classes, request kinds, job kinds and
 // states named in the code, error codes, AI providers, and for page timing from browsers (page-timing.controller.ts)
 // page route templates such as /sources/[id]/read (checked by the contract, at most MAX_PAGE_ROUTES) and two device
-// classes. Never a raw path, an id, a title, a query, a request body or source text.
+// classes, and for error counts from the web app (web-errors.controller.ts) the side, a kind named in the contract and
+// a route template of the web app (at most MAX_PAGE_ROUTES). Never a raw path, an id, a title, a query, a request body
+// or source text.
 // The figures read from the database (jobs, backups, AI spend) are read again on each scrape, with cheap queries.
 import { statfs } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { Inject, Injectable, type CallHandler, type ExecutionContext, type NestInterceptor } from '@nestjs/common';
 import { Counter, Gauge, Histogram, Registry, collectDefaultMetrics } from '@prometheus-io/client';
-import type { PageTimingReport } from '@poii/contracts';
+import type { PageTimingReport, WebErrorReport } from '@poii/contracts';
 import { and, desc, eq, inArray, notExists, sql } from 'drizzle-orm';
 import type { Observable } from 'rxjs';
 import { currentMonth, installMonthlyCapMicro, monthTotals } from '../ai/caps.js';
@@ -37,7 +39,10 @@ export const DURATION_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.3, 0.5, 
 export const LCP_BUCKETS = [0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10, 20];
 export const INP_BUCKETS = [0.025, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 1, 2];
 export const CLS_BUCKETS = [0.01, 0.025, 0.05, 0.1, 0.15, 0.25, 0.5, 1];
-/** At most this many page route templates are kept as labels per process; any further one is counted as `other`. */
+/**
+ * At most this many page route templates are kept as labels per process (for page timing, and again for the web app's
+ * error counts); any further one is counted as `other`.
+ */
 export const MAX_PAGE_ROUTES = 100;
 export const OTHER_PAGE_ROUTE = 'other';
 
@@ -71,6 +76,7 @@ const ROUTE_KINDS: Readonly<Record<string, Exclude<RouteKind, 'standard'>>> = {
   'GET /health/disk': 'monitoring',
   'GET /health/version': 'monitoring',
   'POST /v1/page-timing': 'monitoring',
+  'POST /v1/web-errors': 'monitoring',
 };
 /** Every method and route template that is not `standard`, for the test that each one still exists. */
 export const NAMED_ROUTE_KINDS: ReadonlyArray<{ method: string; route: string; kind: RouteKind }> = Object.entries(ROUTE_KINDS)
@@ -143,6 +149,14 @@ export const statusClass = (status: number): string => (status >= 100 && status 
 
 export const errorCodeLabel = (code: string): string => (ERROR_CODE.test(code) ? code : 'other');
 
+/** The template as a label while fewer than MAX_PAGE_ROUTES are known; after that only the known ones keep theirs. */
+function cappedRoute(known: Set<string>, route: string): string {
+  if (known.has(route)) return route;
+  if (known.size >= MAX_PAGE_ROUTES) return OTHER_PAGE_ROUTE;
+  known.add(route);
+  return route;
+}
+
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const limit = new Promise<never>((_, reject) => {
@@ -181,6 +195,10 @@ export class ApiMetrics {
   private readonly pageCls: Histogram<'route' | 'device'>;
   private readonly pageReports: Counter<'outcome'>;
   private readonly pageRoutes = new Set<string>();
+  private readonly webServerErrors: Counter<'kind' | 'route'>;
+  private readonly webBrowserErrors: Counter<'kind' | 'route'>;
+  private readonly webErrorReports: Counter<'side' | 'outcome'>;
+  private readonly webErrorRoutes = new Set<string>();
   private readonly serverErrors: Counter<'route'>;
   private readonly unhandled: Counter<'code'>;
   private readonly jobs: Gauge<'kind' | 'status'>;
@@ -230,6 +248,20 @@ export class ApiMetrics {
     this.pageReports = new Counter({
       name: 'poii_web_vitals_reports_total', help: 'Page timing reports from browsers: recorded, or dropped because one person sent too many in a minute.',
       labelNames: ['outcome'] as const, registers,
+    });
+    this.webServerErrors = new Counter({
+      name: 'poii_web_server_errors_total',
+      help: 'Server errors of the web app itself, for a signed-in person: by kind (page render, server action, route handler, proxy) and the web app\'s route template.',
+      labelNames: ['kind', 'route'] as const, registers,
+    });
+    this.webBrowserErrors = new Counter({
+      name: 'poii_web_browser_errors_total',
+      help: 'Failures only a signed-in person\'s browser saw: by kind (uncaught error, unhandled rejection, error page, error page after a form) and page route template.',
+      labelNames: ['kind', 'route'] as const, registers,
+    });
+    this.webErrorReports = new Counter({
+      name: 'poii_web_error_reports_total', help: 'Error counts from the web app (side server or browser): recorded, or dropped because one person sent too many in a minute.',
+      labelNames: ['side', 'outcome'] as const, registers,
     });
     this.serverErrors = new Counter({
       name: 'poii_http_server_errors_total', help: 'HTTP answers with a 5xx status, by route template.', labelNames: ['route'] as const, registers,
@@ -336,12 +368,25 @@ export class ApiMetrics {
     if (this.enabled) this.pageReports.inc({ outcome: 'rate_limited' });
   }
 
-  /** The template as a label while fewer than MAX_PAGE_ROUTES are known; after that only the known ones keep theirs. */
+  /**
+   * One failure the web app counted (POST /v1/web-errors), already checked against the contract: one more on the
+   * server or browser counter. Only while metrics are on; nothing else is kept.
+   */
+  recordWebError(report: WebErrorReport): void {
+    if (!this.enabled) return;
+    const labels = { kind: report.kind, route: cappedRoute(this.webErrorRoutes, report.route) };
+    if (report.side === 'server') this.webServerErrors.inc(labels);
+    else this.webBrowserErrors.inc(labels);
+    this.webErrorReports.inc({ side: report.side, outcome: 'recorded' });
+  }
+
+  /** An error count refused because its sender went over the per-minute limit. */
+  webErrorRateLimited(side: WebErrorReport['side']): void {
+    if (this.enabled) this.webErrorReports.inc({ side, outcome: 'rate_limited' });
+  }
+
   private pageRouteLabel(route: string): string {
-    if (this.pageRoutes.has(route)) return route;
-    if (this.pageRoutes.size >= MAX_PAGE_ROUTES) return OTHER_PAGE_ROUTE;
-    this.pageRoutes.add(route);
-    return route;
+    return cappedRoute(this.pageRoutes, route);
   }
 
   /** Called by the API's exception filter for every error that becomes a 5xx answer. */
