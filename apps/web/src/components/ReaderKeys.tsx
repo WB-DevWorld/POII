@@ -73,6 +73,8 @@ export function ReaderKeys({ links }: { links: ReaderKeyLinks }) {
         <dd>Previous and next source in this folder</dd>
         <dt><kbd>Esc</kbd></dt>
         <dd>Close the open mark</dd>
+        <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt>
+        <dd>In the text: choose words to mark; with <kbd>Shift</kbd>, select more; then <kbd>Tab</kbd> to say what they are</dd>
         <dt><kbd>?</kbd></dt>
         <dd>Show these keys</dd>
       </dl>

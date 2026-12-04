@@ -3,6 +3,7 @@ import type { ContextPackResponse } from '@poii/contracts';
 import { lifecycleStatuses, recordKinds, reviewStates } from '@poii/contracts';
 import { createContextPackAction } from '@/app/actions';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { ArrivalFocus } from '@/components/ArrivalFocus';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry } from '@/lib/api';
 import { agentFileHref, exportKindLabel, isAgentInstructionsManifest, isAgentInstructionsRun } from '@/lib/agent-instructions'; // #19
@@ -86,7 +87,11 @@ export default async function ExportPage({ searchParams }: { searchParams: Searc
       {run && !run.ok ? <ProblemNotice problem={run.problem} title="That export could not be loaded." /> : null}
       {run?.ok && isPack(run.data) ? (
         <div className="card" data-testid="manifest">
-          <h2>Pack generated {formatTime(run.data.manifest.generatedAt)}</h2>
+          {/* The pack just made: with JavaScript its heading takes focus, so the next Tab reaches the downloads. */}
+          <h2 id="pack-generated" tabIndex={-1}>
+            Pack generated {formatTime(run.data.manifest.generatedAt)}
+          </h2>
+          <ArrivalFocus target="pack-generated" />
           <p>
             For <strong>{run.data.manifest.destination === 'ai' ? 'an AI' : 'a person'}</strong> · {run.data.manifest.recordCount} records ·
             format {run.data.manifest.format} v{run.data.manifest.formatVersion}

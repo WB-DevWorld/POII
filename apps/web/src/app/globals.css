@@ -256,7 +256,7 @@ h3 { font-size: 1.05rem; line-height: var(--leading-tight); margin: 0 0 var(--sp
 /* Phone first: a bottom bar. Labels under the icons are the short words; the full words stay the accessible
    name (a visually hidden span), so "Waiting" is read as "Waiting for review". */
 .app-nav {
-  position: fixed; inset: auto 0 0 0; z-index: 10; /* below any sheet a page opens over it (the reading view's mark card is 20) */
+  position: fixed; inset: auto 0 0 0; z-index: 10; /* below any sheet a page opens (the reading view's mark card is 20); on a phone those sit on it, never over it */
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   border-top: 1px solid var(--line); background: var(--surface);
 }
