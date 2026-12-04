@@ -758,6 +758,43 @@ export const AiPreviewRequest = z.object({
 });
 export type AiPreviewRequest = z.infer<typeof AiPreviewRequest>;
 
+/**
+ * ADR-0018 §6, reused results: a stored answer for exactly the same text sent, provider, model, output limit and
+ * instructions, in this workspace, made within the last 90 days (default, owner to confirm). Shared among everyone in the
+ * workspace who may use AI there; never in a backup. Using it sends nothing and spends nothing (`reuseCostUsd` 0): no
+ * reservation, no ledger row, no cap or consent ceiling used. Its candidates are anchored again against the current text.
+ */
+export const AiReuseOffer = z.object({
+  resultId: Id,
+  task: AiTask,
+  provider: AiProvider,
+  model: z.string(),
+  tier: AiTier,
+  /** When the provider answered ("Already done on …"); the stored result is removed at `expiresAt`, 90 days later. */
+  madeAt: IsoTime,
+  expiresAt: IsoTime,
+  /** When it was last used instead of a call; null when never. */
+  lastUsedAt: IsoTime.nullable(),
+  /** What the call that made it cost then, at the prices of `priceVersion` (`reported` usage, or the upper `estimate`). */
+  costThenUsd: z.number().nonnegative(),
+  costBasis: z.enum(['reported', 'estimate']),
+  priceVersion: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  /** Using it costs nothing. */
+  reuseCostUsd: z.literal(0),
+  /** The candidates in the stored answer, before they are anchored again and rejected ones are left out. */
+  candidateCount: z.number().int().nonnegative(),
+  /** The preview of the call that made it: `GET /v1/ai/sent/:madeWithPreviewId` shows what was sent then. */
+  madeWithPreviewId: Id,
+});
+export type AiReuseOffer = z.infer<typeof AiReuseOffer>;
+
+/** ADR-0018 §6: the stored result a reply used, and how many of its candidates were left out as rejected before. */
+export const AiReuseUsed = AiReuseOffer.extend({
+  /** Candidates not made again: a person rejected the same model's suggestion of the same kind on the same span (ADR-0015 §6). */
+  leftOutRejected: z.number().int().nonnegative(),
+});
+export type AiReuseUsed = z.infer<typeof AiReuseUsed>;
+
 export const AiPreviewResponse = z.object({
   previewId: Id,
   provider: AiProvider,
@@ -789,10 +826,21 @@ export const AiPreviewResponse = z.object({
   dailyCapUsd: z.number().nonnegative(),
   remainingDailyCapUsd: z.number().nonnegative(),
   expiresAt: IsoTime,
+  /**
+   * ADR-0018 §6: the stored result for exactly this request, when there is one and the caller may use AI (`ai_execute`);
+   * otherwise null. Execute with `reuse: true` to use it, or without (`reuse: false`, "Run again") to call the provider at
+   * the estimate above; that answer then replaces it.
+   */
+  reuse: AiReuseOffer.nullable(),
 });
 export type AiPreviewResponse = z.infer<typeof AiPreviewResponse>;
 
-export const AiExecuteRequest = z.object({ previewId: Id });
+/**
+ * `reuse` (ADR-0018 §6): true uses the stored result the preview named instead of calling the provider (409
+ * reuse_unavailable when it is no longer held: nothing is sent and the preview stays usable); left out or false sends the
+ * previewed text ("Run again"), and a complete answer replaces the stored result.
+ */
+export const AiExecuteRequest = z.object({ previewId: Id, reuse: z.boolean().optional() });
 export type AiExecuteRequest = z.infer<typeof AiExecuteRequest>;
 
 /** `out_of_credit`: the provider refused because the account has no API credit or quota left (nothing billed). */
@@ -903,6 +951,14 @@ export const AiExecuteResponse = z.object({
   promptSha256: z.string(),
   /** The length of the text sent, in UTF-16 code units. */
   promptChars: z.number().int().nonnegative(),
+  /**
+   * ADR-0018 §6: the stored result this reply used instead of calling the provider, or null when the provider was called.
+   * With a reuse nothing was sent or counted: `outcome` is `ok`, `usage` is zero with null tokens, `cost` is null, and
+   * `GET /v1/ai/sent/:previewId` is 404; what was sent when the result was made is at `reuse.madeWithPreviewId`.
+   */
+  reuse: AiReuseUsed.nullable(),
+  /** The stored result this reply's answer is: the one used, or the one a complete answer was kept as; null otherwise. */
+  storedResultId: Id.nullable(),
 });
 export type AiExecuteResponse = z.infer<typeof AiExecuteResponse>;
 
@@ -1176,8 +1232,12 @@ export const AiConsentGrantRequest = z.object({
 });
 export type AiConsentGrantRequest = z.infer<typeof AiConsentGrantRequest>;
 
-/** `POST /v1/ai/run` (`ai_execute`): the preview request plus the consent to send under; answers `AiExecuteResponse`. */
-export const AiRunRequest = AiPreviewRequest.extend({ consentId: Id });
+/**
+ * `POST /v1/ai/run` (`ai_execute`): the preview request plus the consent to send under; answers `AiExecuteResponse`.
+ * `reuse` (ADR-0018 §6): left out or true uses the stored result for exactly this request when there is one (nothing sent,
+ * nothing spent, the consent's ceiling untouched); false calls the provider again ("Run again") and replaces it.
+ */
+export const AiRunRequest = AiPreviewRequest.extend({ consentId: Id, reuse: z.boolean().optional() });
 export type AiRunRequest = z.infer<typeof AiRunRequest>;
 
 /**

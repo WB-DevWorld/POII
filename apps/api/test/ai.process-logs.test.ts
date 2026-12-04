@@ -6,7 +6,8 @@
 // Covered while intercepted: creating never-send sources, a refused preview and a refused execute, AI-context
 // reads, an allowed AI execution in the same workspace, a provider failure, a rejected request and a 500 whose
 // failing database statement carries never-send text as a parameter; and (ADR-0019) consents: a refused grant, a run
-// under "Ask once", the source marked never-send afterwards, refused runs, a refused standing grant and "what was sent".
+// under "Ask once", the source marked never-send afterwards, refused runs, a refused standing grant and "what was sent";
+// and (ADR-0018 §6) a stored result made, offered and used again, then deleted when its source is marked never-send.
 // MOCKED: provider traffic is the stub fetch from ai.helpers.ts replaying test/recorded/ (no live provider is
 // called; the keys are fake). The 500 is forced with a CHECK constraint added to this test's own fresh database.
 // Everything else is real: HTTP, NestJS, Drizzle, PostgreSQL, disclosure, the exception filter.
@@ -15,6 +16,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { AI_CONTEXT_HEADER, AiConsentView, AiExecuteResponse, AiPreviewResponse, AiSentView, SourceView } from '@poii/contracts';
 import { createAiExecution } from '../src/ai/factory.js';
+import { AiResultExpiry } from '../src/modules/ai/ai-result-expiry.service.js';
 import { FAKE_KEY, recorded, startAiApi, stubFetch } from './ai.helpers.js';
 import { client, createFreshDatabase, fixture, nonce, skipIntegration, span, type Client, type TestApi } from './helpers.js';
 
@@ -252,6 +254,50 @@ describe('never-send content and the API process output (integration, MOCKED pro
     const all = output!.text().replace(ANSI, '');
     for (const text of marks) {
       assert.ok(!all.includes(text), `"${text}" must never be written to stdout or stderr; it was found in: ${all.split('\n').find(line => line.includes(text))?.slice(0, 200)}`);
+    }
+  });
+
+  test('stored AI results (ADR-0018 §6): never-send text never reaches stdout or stderr, a provider request after the change, or a stored result', async () => {
+    const HELD = `zqstored${run}marker`;
+    const HELD_TITLE = `Stored then sealed ${run}`;
+    const line = `The ${HELD} clause stays private.`;
+    const text = `Stored notes ${run}\nDecision: Lanternfish uses BullMQ on the existing Redis for release one.\n${line}\n`;
+    const created = await c.post('/v1/sources', { title: HELD_TITLE, kind: 'paste', content: text, aiAllowed: true });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const source = SourceView.parse(created.body);
+    // A MOCKED answer that quotes the text to be sealed, so the stored result holds it until the change.
+    const ok = recorded('anthropic.messages.ok.json');
+    const body = structuredClone(ok.body) as { content: Array<{ type: string; text?: string }> };
+    body.content = body.content.map(part => (part.type === 'text'
+      ? { ...part, text: JSON.stringify({ candidates: [{ kind: 'fact', title: `Clause ${HELD}`, body: '', quote: line, startChar: 0, endChar: 0 }] }) }
+      : part));
+    const first = AiPreviewResponse.parse((await c.post('/v1/ai/preview', { sourceId: source.id })).body);
+    stub.enqueue({ ...ok, _mocked: `${ok._mocked} Candidates replaced by the test.`, body });
+    const made = AiExecuteResponse.parse((await c.post('/v1/ai/execute', { previewId: first.previewId })).body);
+    assert.ok(made.storedResultId);
+    const held = async () => Number((await api!.db.pool.query('SELECT count(*)::int AS n FROM ai_result WHERE result::text LIKE $1', [`%${HELD}%`])).rows[0].n);
+    assert.equal(await held(), 1);
+    const offered = AiPreviewResponse.parse((await c.post('/v1/ai/preview', { sourceId: source.id })).body);
+    assert.equal(offered.reuse?.resultId, made.storedResultId);
+    const used = AiExecuteResponse.parse((await c.post('/v1/ai/execute', { previewId: offered.previewId, reuse: true })).body);
+    assert.equal(used.reuse?.resultId, made.storedResultId);
+    const pending = AiPreviewResponse.parse((await c.post('/v1/ai/preview', { sourceId: source.id })).body);
+    const callsBefore = stub.calls.length;
+
+    assert.equal((await c.patch(`/v1/sources/${source.id}`, { aiAllowed: false })).status, 200);
+    assert.equal(await held(), 0, 'no stored result holds the text after the change');
+    const refused = await c.post('/v1/ai/preview', { sourceId: source.id });
+    assert.equal(refused.body.error, 'ai_not_allowed');
+    const refusedReuse = await c.post('/v1/ai/execute', { previewId: pending.previewId, reuse: true });
+    assert.equal(refusedReuse.body.error, 'ai_not_allowed');
+    assert.equal(stub.calls.length, callsBefore, 'nothing was sent after the change');
+    assert.equal(await api!.app.get(AiResultExpiry).sweep(new Date()), 0, 'the daily sweep logs a count only');
+
+    const replies = JSON.stringify([refused.body, refusedReuse.body, used.reuse]);
+    for (const text of [HELD, HELD_TITLE]) assert.ok(!replies.includes(text), `no refusal or reuse reply contains ${text}`);
+    const all = output!.text().replace(ANSI, '');
+    for (const text of [HELD, HELD_TITLE]) {
+      assert.ok(!all.includes(text), `"${text}" must never be written to stdout or stderr; it was found in: ${all.split('\n').find(l => l.includes(text))?.slice(0, 200)}`);
     }
   });
 

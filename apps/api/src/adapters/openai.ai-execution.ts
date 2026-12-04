@@ -132,10 +132,10 @@ export class OpenAiAiExecution implements AiProviderClient {
     const usage = body.usage ? openaiUsage(body.usage) : null;
     const parts = body.output.filter(item => item.type === 'message').flatMap(item => item.content ?? []);
     if (parts.some(part => part.type === 'refusal')) {
-      return { outcome: 'refused', candidates: [], errors: ['OpenAI declined the request; no candidates were created.'], usage, httpStatus: response.status, notBilled: false };
+      return { outcome: 'refused', candidates: [], errors: ['OpenAI declined the request; no candidates were created.'], usage, httpStatus: response.status, notBilled: false, stoppedEarly: false };
     }
     if (body.status === 'failed') {
-      return { outcome: 'provider_error', candidates: [], errors: [`OpenAI reported a failed response (${(body.error?.message ?? 'no detail').slice(0, 300)}).`], usage, httpStatus: response.status, notBilled: false };
+      return { outcome: 'provider_error', candidates: [], errors: [`OpenAI reported a failed response (${(body.error?.message ?? 'no detail').slice(0, 300)}).`], usage, httpStatus: response.status, notBilled: false, stoppedEarly: false };
     }
     const text = parts.filter(part => part.type === 'output_text').map(part => part.text ?? '').join('');
     const result = parseCandidatesText(text);
@@ -144,10 +144,14 @@ export class OpenAiAiExecution implements AiProviderClient {
         outcome: result.malformed ? 'truncated' : 'ok',
         candidates: result.candidates,
         errors: [`OpenAI stopped early (${body.incomplete_details?.reason ?? 'incomplete'}); the answer may be incomplete.`, ...result.errors],
-        usage, httpStatus: response.status, notBilled: false,
+        usage, httpStatus: response.status, notBilled: false, stoppedEarly: true,
       };
     }
-    return { outcome: result.malformed ? 'malformed' : 'ok', candidates: result.candidates, errors: result.errors, usage, httpStatus: response.status, notBilled: false };
+    // ADR-0018 §6: only a `completed` response is a complete answer; any other status, or none, is never stored for reuse.
+    return {
+      outcome: result.malformed ? 'malformed' : 'ok', candidates: result.candidates, errors: result.errors, usage, httpStatus: response.status,
+      notBilled: false, stoppedEarly: body.status !== 'completed',
+    };
   }
 }
 
@@ -168,5 +172,5 @@ export function openaiUsage(usage: {
 }
 
 function failure(outcome: ProviderCallResult['outcome'], message: string, httpStatus: number | null, notBilled: boolean): ProviderCallResult {
-  return { outcome, candidates: [], errors: [message], usage: null, httpStatus, notBilled };
+  return { outcome, candidates: [], errors: [message], usage: null, httpStatus, notBilled, stoppedEarly: false };
 }

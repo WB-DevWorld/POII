@@ -8,9 +8,12 @@
 // ADR-0019 (migration 0018_ai_consent.sql): consents (`ai_consent`), and on previews and ledger rows the consent and the
 // mode a call was sent under; previews also the instructions' version and each context record's version, from which
 // GET /v1/ai/sent/:previewId rebuilds what was sent.
+// ADR-0018 §6 (migration 0019_ai_result.sql): reused results. `ai_result` keeps a complete answer for exactly the same
+// text, model and instructions; `ai_result_input` links it to every source revision, passage and record whose text went
+// into it, so that never-send and deletion remove it in the same transaction.
 import { sql } from 'drizzle-orm';
 import { bigint, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
-import { actor, source, sourceRevision, workspace } from './index.js';
+import { actor, record, source, sourcePassage, sourceRevision, workspace } from './index.js';
 
 /** One preview: what would be sent, to whom, at what estimated cost, until when. Single use. */
 export const aiPreview = pgTable('ai_preview', {
@@ -180,3 +183,96 @@ export const aiConsent = pgTable('ai_consent', {
 ]);
 
 export type AiConsentRow = typeof aiConsent.$inferSelect;
+
+/**
+ * What `ai_result.result` holds: the provider's answer as returned and parsed, before it was anchored against any text.
+ * Each candidate keeps the model's own quote and its offsets relative to the text sent (the span), so every use anchors
+ * it again against the current text (ai/candidates.ts anchorCandidates).
+ */
+export interface StoredAiAnswer {
+  candidates: Array<{ kind: 'fact' | 'requirement' | 'decision' | 'question'; title: string; body: string; quote: string; startChar: number; endChar: number }>;
+  /** The readable problems the answer itself carried (a dropped candidate, say). Never prompt text. */
+  errors: string[];
+}
+
+/**
+ * ADR-0018 §6: a reused result. One complete answer (outcome `ok`, not stopped early) for exactly the same text, model
+ * and instructions, offered instead of calling the provider again. `key` is the sha256 of the task, the provider, the
+ * model, the output limit, the instructions' version, the fixed answer format and the sha256 of the exact text sent
+ * (ai/result-cache.ts resultKey); there is no normalisation, because the stored offsets must fit the text. At most one
+ * per workspace and key: "Run again" replaces it. Entries never cross workspaces; within one they serve everyone allowed
+ * to use AI there (default, owner to confirm). Removed 90 days after `created_at` (AI_RESULT_KEEP_DAYS, default, owner to
+ * confirm), with every source, revision, passage or record it was derived from (ai_result_input), and when any of them
+ * becomes never send to AI. Not in a backup (default, owner to confirm): a restore can never bring back a result derived
+ * from something deleted since. Foreign keys cascade with the workspace and its actors, as for `ai_consent`.
+ */
+export const aiResult = pgTable('ai_result', {
+  id: uuid('id').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  /** Who caused it: the person whose call made it. */
+  createdByActorId: uuid('created_by_actor_id').notNull().references(() => actor.id, { onDelete: 'cascade' }),
+  key: text('key').notNull(),
+  task: text('task').notNull(),
+  provider: text('provider').notNull(),
+  model: text('model').notNull(),
+  /** The tier its model belonged to when it answered; not part of the key (the model is). */
+  tier: text('tier').notNull(),
+  instructionsVersion: integer('instructions_version').notNull(),
+  maxOutputTokens: integer('max_output_tokens').notNull(),
+  promptSha256: text('prompt_sha256').notNull(),
+  /** The price table the call was settled at, and what it cost then: reported usage, or the upper estimate without it. */
+  priceVersion: text('price_version').notNull(),
+  costMicroUsd: bigint('cost_micro_usd', { mode: 'number' }).notNull(),
+  costBasis: text('cost_basis').notNull(),
+  /** The preview of the call that made it ("what was sent" then). No foreign key, like ai_usage.preview_id. */
+  previewId: uuid('preview_id').notNull(),
+  result: jsonb('result').$type<StoredAiAnswer>().notNull(),
+  /** When the provider answered. */
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+}, table => [
+  uniqueIndex('ai_result_workspace_key_unique').on(table.workspaceId, table.key),
+  index('ai_result_created_idx').on(table.createdAt),
+  check('ai_result_provider_check', sql`${table.provider} IN ('anthropic', 'openai')`),
+  check('ai_result_tier_check', sql`${table.tier} IN ('small', 'mid', 'top')`),
+  check('ai_result_cost_basis_check', sql`${table.costBasis} IN ('reported', 'estimate')`),
+]);
+
+export type AiResultRow = typeof aiResult.$inferSelect;
+
+/**
+ * ADR-0018 §6: what went into a stored result, one row per input: a source revision with the span sent (`revision`), a
+ * passage (`passage`, for organising; finding decisions sends a span), or a context record at the version sent
+ * (`record`). The call that made it links its material, and each use links the material it was used for, so the
+ * strictest setting wins: when any of them becomes never send to AI the entry is deleted in that transaction
+ * (sources.service.ts, records.repository.ts). Each reference cascades, and the trigger `ai_result_input_gone`
+ * (migration 0019) deletes the entry whenever one of its input rows goes, so an entry never outlives a deleted source,
+ * revision, passage or record, whatever path deletes it.
+ */
+export const aiResultInput = pgTable('ai_result_input', {
+  id: uuid('id').primaryKey(),
+  resultId: uuid('result_id').notNull().references(() => aiResult.id, { onDelete: 'cascade' }),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(),
+  sourceId: uuid('source_id').references(() => source.id, { onDelete: 'cascade' }),
+  revisionId: uuid('revision_id').references(() => sourceRevision.id, { onDelete: 'cascade' }),
+  /** The span of the revision that was sent, in UTF-16 code units like every locator. */
+  startChar: integer('start_char'),
+  endChar: integer('end_char'),
+  passageId: uuid('passage_id').references(() => sourcePassage.id, { onDelete: 'cascade' }),
+  recordId: uuid('record_id').references(() => record.id, { onDelete: 'cascade' }),
+  recordVersionNo: integer('record_version_no'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, table => [
+  index('ai_result_input_result_idx').on(table.resultId),
+  index('ai_result_input_source_idx').on(table.sourceId),
+  index('ai_result_input_revision_idx').on(table.revisionId),
+  index('ai_result_input_passage_idx').on(table.passageId),
+  index('ai_result_input_record_idx').on(table.recordId),
+  check('ai_result_input_kind_check', sql`${table.kind} IN ('revision', 'passage', 'record')`),
+  check('ai_result_input_revision_check', sql`${table.kind} <> 'revision' OR (${table.sourceId} IS NOT NULL AND ${table.revisionId} IS NOT NULL AND ${table.startChar} IS NOT NULL AND ${table.endChar} IS NOT NULL)`),
+  check('ai_result_input_passage_check', sql`${table.kind} <> 'passage' OR (${table.passageId} IS NOT NULL AND ${table.sourceId} IS NOT NULL AND ${table.revisionId} IS NOT NULL)`),
+  check('ai_result_input_record_check', sql`${table.kind} <> 'record' OR (${table.recordId} IS NOT NULL AND ${table.recordVersionNo} IS NOT NULL)`),
+]);
+
+export type AiResultInputRow = typeof aiResultInput.$inferSelect;

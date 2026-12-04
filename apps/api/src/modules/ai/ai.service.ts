@@ -5,28 +5,34 @@
 // ADR-0019: `run` sends under the caller's own consent in one request; candidates are made exactly as for execute, stated
 // by the AI actor whichever person's consent sent the request (the consent is on the call, never on the record).
 // "What was sent" (`sent`) is rebuilt from the stored preview and answers with AI off.
+// ADR-0018 §6: a reply that used a stored result makes its candidates exactly as a call does (candidates, stated by the AI
+// actor of the provider and model that answered then), with the stored result and the date it answered in the version
+// note and the audit; never for a source or record that became never send to AI after the stored result was claimed.
+// A preview names a stored result only to a caller who may use AI (`ai_execute`).
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   AiExecuteRequest, AiExecuteResponse, AiPreviewRequest, AiPreviewResponse, AiRunRequest, AiSentView, AiStatusResponse, AiUsageResponse,
   RecordSummary,
 } from '@poii/contracts';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { audit } from '../../common/audit.js';
 import type { RequestContext } from '../../common/request-context.js';
 import { AI_EXECUTION_PORT, DB, SETTINGS } from '../../common/tokens.js';
 import { iso, newId } from '../../common/util.js';
-import { requireCapability, type AuthorizableActor } from '../../authorization/authorization.js';
+import { can, requireCapability, type AuthorizableActor } from '../../authorization/authorization.js';
 import { capsInForce, ledgerUsage } from '../../ai/caps.js';
 import { sentView } from '../../ai/disclosure-sent.js';
+import { neverSendRecordIds } from '../../ai/disclosure.js';
 import { runPreviewId } from '../../ai/execution.js';
 import { microToUsd } from '../../ai/pricing.js';
+import { reuseOfferView } from '../../ai/result-cache.js';
 import type { Settings } from '../../config.js';
 import type { Db } from '../../db/client.js';
 import { actor, record, recordEvidence, source, sourceRevision } from '../../db/schema/index.js';
 import type { ActorRow, Exec, RecordRow } from '../../db/types.js';
 import { computeLocator } from '../../domain/locator.js';
-import type { AiCapLeft, AiExecution, AiExecutionPort, AiProviderName } from '../../ports/ai-execution.js';
+import type { AiCapLeft, AiExecution, AiExecutionPort, AiPreview, AiProviderName } from '../../ports/ai-execution.js';
 import { appendVersion, toSummaries } from '../records/records.repository.js';
 
 type PreviewInput = z.output<typeof AiPreviewRequest>;
@@ -77,19 +83,24 @@ export class AiService {
     requireCapability(ctx.actor, 'propose');
     // ADR-0018 §3: the top tier only when a person who may spend chooses it (`ai_execute`; the owner today).
     if (input.tier === 'top') requireAiExecute(ctx.actor);
-    const preview = await this.ai.preview(ctx, input);
-    return { ...preview, expiresAt: iso(preview.expiresAt) };
+    return this.previewView(ctx, await this.ai.preview(ctx, input));
   }
 
   async getPreview(ctx: RequestContext, previewId: string): Promise<AiPreviewResponse> {
     requireCapability(ctx.actor, 'read');
-    const preview = await this.ai.getPreview(ctx, previewId);
-    return { ...preview, expiresAt: iso(preview.expiresAt) };
+    return this.previewView(ctx, await this.ai.getPreview(ctx, previewId));
   }
 
+  /** ADR-0018 §6: stored results are shared among those who may use AI in the workspace; nobody else is told of one. */
+  private previewView(ctx: RequestContext, preview: AiPreview): AiPreviewResponse {
+    const reuse = preview.reuse && can(ctx.actor, 'ai_execute') ? { ...reuseOfferView(preview.reuse), reuseCostUsd: 0 as const } : null;
+    return { ...preview, expiresAt: iso(preview.expiresAt), reuse };
+  }
+
+  /** Ask every time: `reuse: true` uses the stored result the preview named; otherwise the provider is called. */
   async execute(ctx: RequestContext, input: ExecuteInput): Promise<AiExecuteResponse> {
     requireAiExecute(ctx.actor);
-    return this.reply(ctx, await this.ai.execute(ctx, input.previewId));
+    return this.reply(ctx, await this.ai.execute(ctx, input.previewId, { reuse: input.reuse === true }));
   }
 
   /**
@@ -128,17 +139,31 @@ export class AiService {
       cost: result.cost && {
         ...result.cost, daily: capLeft(result.cost.daily), monthly: capLeft(result.cost.monthly),
       },
+      reuse: result.reuse && { ...reuseOfferView(result.reuse), reuseCostUsd: 0 as const },
+      storedResultId: result.storedResultId,
     };
   }
 
   private async createCandidates(ctx: RequestContext, result: AiExecution): Promise<{ records: RecordSummary[]; errors: string[] }> {
     if (!result.candidates.length) return { records: [], errors: [] };
+    const reuse = result.reuse;
+    let neverSend = false;
     const rows = await this.db.orm.transaction(async tx => {
-      const src = (await tx.select().from(source).where(and(eq(source.id, result.sourceId), eq(source.workspaceId, ctx.workspace.id))))[0];
+      // A reuse reads the source under a share lock, so a change to never-send either came first (and nothing is made) or
+      // waits until these candidates exist (and they then inherit it, as every derived record does).
+      const sourceQuery = tx.select().from(source).where(and(eq(source.id, result.sourceId), eq(source.workspaceId, ctx.workspace.id)));
+      const src = (await (reuse ? sourceQuery.for('share') : sourceQuery))[0];
       const revision = (await tx.select({ id: sourceRevision.id, text: sourceRevision.contentText }).from(sourceRevision)
         .where(and(eq(sourceRevision.id, result.revisionId), eq(sourceRevision.sourceId, result.sourceId))))[0];
       if (!src || !revision) return null;
+      // ADR-0018 §6: a never-send source or record never receives a reused result.
+      if (reuse && result.recordIds.length) await tx.select({ id: record.id }).from(record).where(inArray(record.id, result.recordIds)).for('share');
+      if (reuse && (!src.aiAllowed || (await neverSendRecordIds(tx, result.recordIds)).size)) {
+        neverSend = true;
+        return null;
+      }
       const assistant = await this.assistantActor(tx, ctx, result.provider, result.model);
+      const answered = reuse ? `; stored result ${reuse.resultId}, answered ${iso(reuse.madeAt)}` : '';
       const created: RecordRow[] = [];
       for (const candidate of result.candidates) {
         const recordId = newId();
@@ -151,14 +176,18 @@ export class AiService {
         await tx.insert(recordEvidence).values({
           id: newId(), recordId, sourceId: src.id, originalSourceId: src.id, revisionId: revision.id, locator, role: 'primary', anchorResult: 'exact',
         });
-        await appendVersion(tx, row, 'create', ctx.actor.id, `AI extraction, preview ${result.previewId} (${result.provider} ${result.model})`);
+        await appendVersion(tx, row, 'create', ctx.actor.id, `AI extraction, preview ${result.previewId} (${result.provider} ${result.model}${answered})`);
         await audit(tx, ctx, 'record.created', 'record', recordId, {
           kind: candidate.kind, evidenceCount: 1, statementMode: 'ai_extracted', previewId: result.previewId, provider: result.provider, model: result.model,
+          ...(reuse ? { reusedResultId: reuse.resultId, answeredAt: iso(reuse.madeAt) } : {}),
         });
         created.push(row);
       }
       return created;
     });
+    if (neverSend) {
+      return { records: [], errors: ['The source or a selected record was marked never send to AI; no candidates were made from the stored result.'] };
+    }
     if (!rows) return { records: [], errors: ['The source or its revision was deleted while the provider answered; no candidates were stored.'] };
     return { records: await toSummaries(this.db.orm, rows), errors: [] };
   }

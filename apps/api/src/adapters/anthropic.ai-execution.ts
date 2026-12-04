@@ -98,7 +98,7 @@ export class AnthropicAiExecution implements AiProviderClient {
     const usage = message.usage ? anthropicUsage(message.usage) : null;
     const text = message.content.filter(block => block.type === 'text').map(block => block.text ?? '').join('');
     if (message.stop_reason === 'refusal') {
-      return { outcome: 'refused', candidates: [], errors: ['Anthropic declined the request; no candidates were created.'], usage, httpStatus: response.status, notBilled: false };
+      return { outcome: 'refused', candidates: [], errors: ['Anthropic declined the request; no candidates were created.'], usage, httpStatus: response.status, notBilled: false, stoppedEarly: false };
     }
     const result = parseCandidatesText(text);
     if (message.stop_reason === 'max_tokens') {
@@ -106,14 +106,17 @@ export class AnthropicAiExecution implements AiProviderClient {
         outcome: result.malformed ? 'truncated' : 'ok',
         candidates: result.candidates,
         errors: ['Anthropic stopped at the output limit; the answer may be incomplete.', ...result.errors],
-        usage, httpStatus: response.status, notBilled: false,
+        usage, httpStatus: response.status, notBilled: false, stoppedEarly: true,
       };
     }
     return {
       outcome: result.malformed ? 'malformed' : 'ok',
       candidates: result.candidates,
       errors: result.errors,
+      // ADR-0018 §6: only an answer that ended on its own is complete (end_turn, or a stop sequence); any other stop
+      // reason, or none, is never stored for reuse.
       usage, httpStatus: response.status, notBilled: false,
+      stoppedEarly: message.stop_reason !== 'end_turn' && message.stop_reason !== 'stop_sequence',
     };
   }
 }
@@ -131,5 +134,5 @@ export function anthropicUsage(usage: {
 }
 
 function failure(outcome: ProviderCallResult['outcome'], message: string, httpStatus: number | null, notBilled: boolean): ProviderCallResult {
-  return { outcome, candidates: [], errors: [message], usage: null, httpStatus, notBilled };
+  return { outcome, candidates: [], errors: [message], usage: null, httpStatus, notBilled, stoppedEarly: false };
 }

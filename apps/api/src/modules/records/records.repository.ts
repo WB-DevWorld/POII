@@ -3,6 +3,7 @@ import type {
   ApprovalView, EvidenceView, Locator, RecordDetail, RecordSummary, ReviewState,
 } from '@poii/contracts';
 import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { forgetResultsOfNeverSendRecords } from '../../ai/result-cache.js';
 import { notFound } from '../../common/errors.js';
 import { iso, newId } from '../../common/util.js';
 import {
@@ -227,6 +228,8 @@ export async function appendVersion(exec: Exec, row: RecordRow, changeKind: Chan
 /**
  * Permissions pass down: a record is AI-allowed only when every live cited source is. Evidence whose
  * source was deleted can no longer prove the source was allowed, so it never turns a record back to allowed.
+ * ADR-0018 §6: every stored AI result that used one of these records as context, where the record is now never send to
+ * AI, is deleted in the same transaction.
  */
 export async function recomputeRecordAiAllowed(exec: Exec, recordIds: string[]): Promise<void> {
   if (!recordIds.length) return;
@@ -235,4 +238,5 @@ export async function recomputeRecordAiAllowed(exec: Exec, recordIds: string[]):
       NOT EXISTS (SELECT 1 FROM record_evidence e JOIN source s ON s.id = e.source_id WHERE e.record_id = r.id AND s.ai_allowed = false)
       AND (r.ai_allowed OR NOT EXISTS (SELECT 1 FROM record_evidence e WHERE e.record_id = r.id AND e.source_id IS NULL))
     WHERE r.id IN (${sql.join(recordIds.map(id => sql`${id}::uuid`), sql`, `)})`);
+  await forgetResultsOfNeverSendRecords(exec, recordIds);
 }
