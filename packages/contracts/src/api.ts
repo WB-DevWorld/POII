@@ -1213,31 +1213,41 @@ export const AiConsentDetail = AiConsentView.extend({ uses: z.array(AiConsentUse
 export type AiConsentDetail = z.infer<typeof AiConsentDetail>;
 
 /**
- * `POST /v1/ai/consents` (`ai_execute`; `standing` also `manage_caps` and `currentPassword`). `once` names one source,
- * `standing` the workspace. Each task once per tier; the server fills in each tier's model and the price version. A
+ * `POST /v1/ai/consents` (`ai_execute`; `standing` also `manage_caps` and `currentPassword`). `once` names one source or
+ * one of the caller's Ask POII chats (ADR-0020 §7), `standing` the workspace. A chat's consent names the task `ask` only,
+ * a source's never names it. Each task once per tier; the server fills in each tier's model and the price version. A
  * missing `ceilingUsd` gets the mode's default (USD 1.00 for `once`, none for `standing`); `null` asks for none. A missing
  * `expiresAt` gets the mode's default. `currentPassword` is checked and never stored, logged or audited.
  */
 export const AiConsentGrantRequest = z.object({
   mode: z.enum(['once', 'standing']),
-  subject: z.discriminatedUnion('kind', [z.object({ kind: z.literal('source'), id: Id }), z.object({ kind: z.literal('workspace') })]),
+  subject: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('source'), id: Id }), z.object({ kind: z.literal('chat'), id: Id }), z.object({ kind: z.literal('workspace') }),
+  ]),
   provider: AiProvider,
-  tasks: z.array(z.object({ task: AiSpanTask, tier: AiTier })).min(1).max(AiSpanTask.options.length * AiTier.options.length),
+  tasks: z.array(z.object({ task: AiTask, tier: AiTier })).min(1).max(AiTask.options.length * AiTier.options.length),
   ceilingUsd: z.number().min(0.01).max(AI_CONSENT_MAX_CEILING_USD).refine(wholeCents, 'ceilingUsd has at most two decimals (whole cents)')
     .nullable().optional(),
   expiresAt: IsoTime.optional(),
   replacesConsentId: Id.optional(),
   currentPassword: z.string().min(1).max(128).optional(),
 }).superRefine((value, ctx) => {
-  const expected = value.mode === 'once' ? 'source' : 'workspace';
-  if (value.subject.kind !== expected) {
-    ctx.addIssue({ code: 'custom', path: ['subject', 'kind'], message: `A ${value.mode} consent covers ${value.mode === 'once' ? 'one source' : 'the whole workspace'}` });
+  const allowed = value.mode === 'once' ? ['source', 'chat'] : ['workspace'];
+  if (!allowed.includes(value.subject.kind)) {
+    ctx.addIssue({ code: 'custom', path: ['subject', 'kind'], message: `A ${value.mode} consent covers ${value.mode === 'once' ? 'one source or one chat' : 'the whole workspace'}` });
   }
   const seen = new Set<string>();
   for (const [index, t] of value.tasks.entries()) {
     const key = `${t.task}:${t.tier}`;
     if (seen.has(key)) ctx.addIssue({ code: 'custom', path: ['tasks', index], message: `${t.task} at ${t.tier} is named twice` });
     seen.add(key);
+    // ADR-0020 §7: a chat is sent only with the task `ask`; a source's span is never sent with it.
+    if (value.subject.kind === 'chat' && t.task !== 'ask') {
+      ctx.addIssue({ code: 'custom', path: ['tasks', index, 'task'], message: 'An approval for a chat names the task ask only' });
+    }
+    if (value.subject.kind === 'source' && t.task === 'ask') {
+      ctx.addIssue({ code: 'custom', path: ['tasks', index, 'task'], message: 'An approval for a source cannot name the task ask; approve the chat instead' });
+    }
   }
   if (value.mode === 'standing' && !value.currentPassword) {
     ctx.addIssue({ code: 'custom', path: ['currentPassword'], message: 'A standing approval needs the password entered again' });

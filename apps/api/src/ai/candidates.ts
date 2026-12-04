@@ -83,7 +83,7 @@ export function parseCandidatesText(text: string | null | undefined): ParsedCand
 }
 
 /** Tolerates a Markdown code fence around the JSON (some models add one despite instructions). */
-function stripFence(text: string): string {
+export function stripFence(text: string): string {
   const trimmed = text.trim();
   const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n?```$/.exec(trimmed);
   return fenced ? fenced[1]! : trimmed;

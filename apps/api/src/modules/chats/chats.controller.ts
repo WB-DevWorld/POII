@@ -2,14 +2,15 @@
 // sending and changing a chat carry ids and states, never text: they are stored for Idempotency-Key replay. Reads carry
 // the text. In AI context (X-POII-AI-Context: 1, #18) a chat whose kept flag is never send to AI (the person marked it so,
 // or it holds an answer withheld from AI; ADR-0020 §8) is left out of the list and counted in X-POII-Withheld, and its
-// own reads answer 409 ai_not_allowed. The routes of AI answers (preview, send under a preview or a consent) answer 503
-// ai_disabled until the answer path is built (step 5); proposals come with step 6.
+// own reads answer 409 ai_not_allowed. The answer path (step 5): the preview of a turn (201, the exact request; never
+// stored for replay) and sending under a preview or a consent (202 with the job, or 200 when POII answered by itself);
+// with AI off both answer 503 ai_disabled. Proposals come with step 6.
 import { Body, Controller, Get, Headers, Inject, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import {
   AddChatTurnRequest, AI_CONTEXT_HEADER, CHAT_MAX_TURNS, ChatDetailQuery, CreateChatRequest, ListChatsQuery, SendChatTurnRequest,
   UpdateChatRequest, WITHHELD_HEADER,
-  type ChatCreatedResponse, type ChatDetail, type ChatTurnSavedResponse, type ChatTurnSentResponse, type ChatTurnView, type ChatUpdatedResponse,
-  type ChatView,
+  type ChatCreatedResponse, type ChatDetail, type ChatTurnPreviewResponse, type ChatTurnSavedResponse, type ChatTurnSentResponse,
+  type ChatTurnView, type ChatUpdatedResponse, type ChatView,
 } from '@poii/contracts';
 import { z } from 'zod';
 import { aiContextRequested } from '../../ai/disclosure.js';
@@ -78,14 +79,17 @@ export class ChatsController {
     return this.chats.turn(ctx, parseId(id), parseTurnNo(n), aiContextRequested(aiContext));
   }
 
-  /** "Ask every time": the exact request comes with the answer path (ADR-0020 §12 step 5); 503 ai_disabled until then. */
+  /** "Ask every time" (ADR-0020 §6): the exact request the job would send, its estimate and its limits. Sends nothing. */
   @Post(':id/turns/:n/preview')
-  preview(@Ctx() ctx: RequestContext, @Param('id') id: string, @Param('n') n: string): Promise<never> {
+  preview(@Ctx() ctx: RequestContext, @Param('id') id: string, @Param('n') n: string): Promise<ChatTurnPreviewResponse> {
     requireCapability(ctx.actor, 'ai_execute');
     return this.chats.preview(ctx, parseId(id), parseTurnNo(n));
   }
 
-  /** `{ withoutAi: true }`: 200, POII answered by itself at no cost. Under a preview or a consent: 503 until step 5. */
+  /**
+   * `{ withoutAi: true }`: 200, POII answered by itself at no cost. Under a preview or a consent: 202 with the job that
+   * sends it, or 200 when POII answered by itself (nothing found, nothing earlier carried).
+   */
   @Post(':id/turns/:n/send')
   async send(
     @Ctx() ctx: RequestContext, @Param('id') id: string, @Param('n') n: string, @Body() body: unknown,

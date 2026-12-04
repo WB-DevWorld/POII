@@ -233,7 +233,7 @@ test('adapter selection: off unless enabled AND a key is set AND some tier\'s mo
   const status = on.status();
   assert.equal(status.defaultProvider, 'openai');
   assert.equal(status.priceVersion, PRICE_VERSION);
-  assert.deepEqual(status.tasks, [{ task: 'find_decisions', tier: 'mid' }]);
+  assert.deepEqual(status.tasks, [{ task: 'find_decisions', tier: 'mid' }, { task: 'ask', tier: 'mid' }]);
   assert.deepEqual(status.providers.map(p => [p.provider, p.configured]), [['anthropic', false], ['openai', true]]);
   assert.match(status.providers[0]!.reason!, /ANTHROPIC_API_KEY/);
   assert.deepEqual(status.providers[1]!.tiers.map(t => [t.tier, t.model, t.available, t.pricing?.inputUsdPerMTok, t.pricing?.cacheWriteUsdPerMTok]), [

@@ -2,12 +2,14 @@
 //
 // Every revision of a chat starts with the one before, byte for byte, so every span of every turn (the message, the
 // answer, POII's block) is read from the chat's newest revision: one text per chat, however many turns it holds.
-import type { ChatProposalView, ChatTurnItemView, ChatTurnView, ChatView } from '@poii/contracts';
+import type { AiReplyCost, ChatCitationView, ChatProposalView, ChatStatementView, ChatTurnItemView, ChatTurnView, ChatView } from '@poii/contracts';
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { statementsOfBlock, strongestLabel } from '../../ai/ask-answer.js';
 import { WITHHELD_ANSWER_NOTE } from '../../ai/disclosure-chat.js';
 import { iso } from '../../common/util.js';
 import {
-  actor, chat, chatMaterial, chatProposal, chatTurn, record, source, sourceRevision, type ChatRow, type ChatTurnRow,
+  actor, chat, chatCitation, chatMaterial, chatProposal, chatTurn, record, source, sourceRevision, type ChatCitationRow, type ChatRow,
+  type ChatTurnRow,
 } from '../../db/schema/index.js';
 import type { Exec, SourceRow } from '../../db/types.js';
 import { unquote } from './chat-text.js';
@@ -57,8 +59,13 @@ export async function newestText(exec: Exec, chatId: string): Promise<string> {
   return row?.text ?? '';
 }
 
-/** Turns shaped for the person's screen, in the order given. */
-export async function toTurnViews(exec: Exec, chatId: string, turns: ChatTurnRow[]): Promise<ChatTurnView[]> {
+/**
+ * Turns shaped for the person's screen, in the order given. `costs` (ai/ask-cost.ts turnCosts) gives the cost of each
+ * turn sent with AI by its preview id, with the chat's running total.
+ */
+export async function toTurnViews(
+  exec: Exec, chatId: string, turns: ChatTurnRow[], costs: ReadonlyMap<string, AiReplyCost> = new Map(),
+): Promise<ChatTurnView[]> {
   if (!turns.length) return [];
   const text = await newestText(exec, chatId);
   const actors = await exec.select({ id: actor.id, kind: actor.kind, displayName: actor.displayName, details: actor.details }).from(actor)
@@ -71,6 +78,9 @@ export async function toTurnViews(exec: Exec, chatId: string, turns: ChatTurnRow
   const proposals = await exec.select().from(chatProposal).where(inArray(chatProposal.chatTurnId, turnIds))
     .orderBy(asc(chatProposal.chatTurnId), asc(chatProposal.proposalNo));
   const items = await resolveItems(exec, materials);
+  const citationRows = await exec.select().from(chatCitation).where(inArray(chatCitation.chatTurnId, turnIds))
+    .orderBy(asc(chatCitation.chatTurnId), asc(chatCitation.statementNo), asc(chatCitation.citationNo));
+  const citations = await resolveCitations(exec, citationRows);
 
   return turns.map(turn => {
     const answeredBy = turn.answeredByActorId ? actorBy.get(turn.answeredByActorId) : undefined;
@@ -97,9 +107,9 @@ export async function toTurnViews(exec: Exec, chatId: string, turns: ChatTurnRow
           model: isAi && typeof details.aiModel === 'string' ? details.aiModel : null,
           revisionId: turn.answerRevisionId,
           coverage: turn.coverage as NonNullable<ChatTurnView['answer']>['coverage'],
-          // ADR-0020 §12 step 5 builds the answers of a provider, with their statements and checked citations; POII's own
-          // answers (step 3) have none.
-          statements: [],
+          // ADR-0020 §4: the kept statements of a provider's answer, in its words, with their checked citations; POII's
+          // own answers have none.
+          statements: statementsOf(turn, slice(turn.answerStartChar, turn.answerEndChar), citationRows, citations),
           poiiText: slice(turn.poiiStartChar, turn.poiiEndChar),
           answeredAt: iso(turn.answeredAt),
         }
@@ -123,10 +133,73 @@ export async function toTurnViews(exec: Exec, chatId: string, turns: ChatTurnRow
       withheldNote: turn.answerRevisionId && !turn.answerAiAllowed ? WITHHELD_ANSWER_NOTE : null,
       previewId: turn.previewId,
       jobId: turn.jobId,
-      // ADR-0020 §7: the cost of a turn's call and the chat's running total come with the answer path (step 5).
-      cost: null,
+      // ADR-0020 §7: the cost of the turn's call, with the chat's running total; null for a turn sent without AI.
+      cost: turn.previewId ? costs.get(turn.previewId) ?? null : null,
     };
   });
+}
+
+/**
+ * The statements of an answer from a provider: its answer block (each statement on its own line with its keys) with the
+ * checked citations stored for it. A block that does not hold the turn's kept statements (it cannot happen: both are
+ * written together) shows none rather than mismatched ones.
+ */
+function statementsOf(
+  turn: ChatTurnRow, block: string | null, rows: ChatCitationRow[], citations: ReadonlyMap<string, ChatCitationView>,
+): ChatStatementView[] {
+  if (block === null || !turn.statementsKept) return [];
+  const parsed = statementsOfBlock(block, turn.statementsKept);
+  if (!parsed) return [];
+  const out: ChatStatementView[] = [];
+  for (const [i, statement] of parsed.entries()) {
+    const own = rows.filter(r => r.chatTurnId === turn.id && r.statementNo === i + 1).map(r => citations.get(r.id)!);
+    if (!own.length) return [];
+    out.push({ statementNo: i + 1, text: statement.text, label: strongestLabel(own.map(c => c.label)), citations: own });
+  }
+  return out;
+}
+
+/**
+ * Each checked citation as a reader opens it: a passage with its source's title, its revision number and its quote read
+ * from the revision at the place (null once the revision is gone); a record with its title read now. A record citation
+ * keeps no characters, only the quote's sha256, so its quote is null: the record opens at the version cited.
+ */
+async function resolveCitations(exec: Exec, rows: ChatCitationRow[]): Promise<Map<string, ChatCitationView>> {
+  const recordIds = [...new Set(rows.map(r => r.recordId).filter((id): id is string => !!id))];
+  const revisionIds = [...new Set(rows.map(r => r.revisionId).filter((id): id is string => !!id))];
+  const records = recordIds.length
+    ? await exec.select({ id: record.id, title: record.title }).from(record).where(inArray(record.id, recordIds))
+    : [];
+  const revisions = revisionIds.length
+    ? await exec.select({
+      id: sourceRevision.id, sourceId: sourceRevision.sourceId, revisionNo: sourceRevision.revisionNo, title: source.title, text: sourceRevision.contentText,
+    }).from(sourceRevision).innerJoin(source, eq(source.id, sourceRevision.sourceId)).where(inArray(sourceRevision.id, revisionIds))
+    : [];
+  const recordBy = new Map(records.map(r => [r.id, r]));
+  const revisionBy = new Map(revisions.map(r => [r.id, r]));
+  const out = new Map<string, ChatCitationView>();
+  for (const c of rows) {
+    const rec = c.recordId ? recordBy.get(c.recordId) : undefined;
+    const rev = c.revisionId ? revisionBy.get(c.revisionId) : undefined;
+    const live = c.recordId ? !!rec : !!rev && rev.sourceId === c.sourceId;
+    const quote = live && rev && c.startChar !== null && c.endChar !== null ? rev.text.slice(c.startChar, c.endChar) : null;
+    out.set(c.id, {
+      citationNo: c.citationNo,
+      itemKey: c.itemKey,
+      label: c.label as ChatCitationView['label'],
+      recordId: c.recordId,
+      recordVersionNo: c.recordVersionNo,
+      sourceId: c.sourceId,
+      revisionId: c.revisionId,
+      revisionNo: live && rev ? rev.revisionNo : null,
+      startChar: c.startChar,
+      endChar: c.endChar,
+      title: live ? (rec?.title ?? rev?.title ?? null) : null,
+      quote,
+      available: live,
+    });
+  }
+  return out;
 }
 
 /** Each material row as an item a reader opens: its title and revision number read now, or unavailable once gone. */

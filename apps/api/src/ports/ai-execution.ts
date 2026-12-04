@@ -23,12 +23,17 @@ export type CandidateKind = (typeof candidateKinds)[number];
 export const aiTiers = ['small', 'mid', 'top'] as const;
 export type AiTier = (typeof aiTiers)[number];
 
-/** The AI tasks built so far. `find_decisions`: candidate records in a span of one source (ADR-0007). */
-export const aiTasks = ['find_decisions'] as const;
+/**
+ * The AI tasks built so far. `find_decisions`: candidate records in a span of one source (ADR-0007). `ask`: one turn of an
+ * Ask POII chat (ADR-0020), previewed and sent through the chat (`previewAsk`, `sendAsk`), never as a span.
+ */
+export const aiTasks = ['find_decisions', 'ask'] as const;
 export type AiTask = (typeof aiTasks)[number];
+/** The tasks a span preview and a run may name: every task but `ask` (ADR-0020 §6). */
+export type AiSpanTask = Exclude<AiTask, 'ask'>;
 
 /** ADR-0018 §1: the tier each task uses unless a person chooses another (default, owner to confirm). */
-export const TASK_DEFAULT_TIER: Readonly<Record<AiTask, AiTier>> = { find_decisions: 'mid' };
+export const TASK_DEFAULT_TIER: Readonly<Record<AiTask, AiTier>> = { find_decisions: 'mid', ask: 'mid' };
 
 /** What the caller asks to preview: one source span, optionally with existing records as context. */
 export interface AiPreviewRequest {
@@ -42,8 +47,8 @@ export interface AiPreviewRequest {
   recordIds?: string[];
   /** Defaults to POII_AI_PROVIDER_DEFAULT, then the first configured provider. */
   provider?: AiProviderName;
-  /** ADR-0018: the task (today only `find_decisions`, the default) and, when a person chooses one, the tier. */
-  task?: AiTask;
+  /** ADR-0018: the task of a span (today only `find_decisions`, the default) and, when a person chooses one, the tier. */
+  task?: AiSpanTask;
   /** Defaults to the task's tier (TASK_DEFAULT_TIER). Never changed by POII: an unavailable tier is refused. */
   tier?: AiTier;
 }
@@ -147,11 +152,11 @@ export interface ExtractedCandidate {
 export type AiOutcome = 'ok' | 'malformed' | 'refused' | 'truncated' | 'provider_error' | 'out_of_credit' | 'network_error';
 
 /**
- * What an AI reply belongs to, for its running total (ADR-0015 §11). Today every reply is an extraction from one
- * source, so it is that source; Ask POII chats (ADR-0015 §12) will add their own kind and reuse the rest.
+ * What an AI reply belongs to, for its running total (ADR-0015 §11): an extraction from one source (`source`), or an Ask
+ * POII chat (`chat`, ADR-0020 §7: every `ask` call of its turns).
  */
 export interface AiSubject {
-  kind: 'source';
+  kind: 'source' | 'chat';
   id: string;
 }
 
@@ -331,6 +336,141 @@ export interface AiExecutionPort {
    * (derived from the Idempotency-Key, so a retry can never send twice); a new id when omitted.
    */
   run(ctx: RequestContext, request: AiRunRequest, options?: { previewId?: string }): Promise<AiExecution>;
+  /**
+   * ADR-0020 §3, §6 and §7: the request of one Ask POII turn, built and stored as a preview (ADR-0019 §5 steps 1 to 4:
+   * under the caller's consent when one is named, then disclosure of everything the request holds, its history included,
+   * then the scope, then the preview with its new items). Sends nothing.
+   */
+  previewAsk(ctx: RequestContext, request: AiAskRequest): Promise<AiAskPreview>;
+  /**
+   * ADR-0020 §6, the job's part (ADR-0019 §5 steps 5 and 6): disclosure again, the request rebuilt and its hash compared,
+   * the consent read again and the cost reserved under the provider's lock, the preview claimed, the call, the settlement.
+   * Never called twice for one preview: a claimed preview is 409 preview_used. The answer is returned unchecked.
+   */
+  sendAsk(ctx: RequestContext, previewId: string): Promise<AiAskSent>;
+}
+
+// ----- Ask POII (ADR-0020) ------------------------------------------------------------------------------
+
+/** ADR-0020 §3: one message of a chat's request, as sent: its role and its words. */
+export interface AiMessage {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+/** ADR-0020 §3 and §6: the whole request of a chat turn, in order: the system part, then every message. */
+export interface AiChatRequest {
+  system: string;
+  messages: AiMessage[];
+}
+
+/** What a person previews or sends for a chat turn. The provider and tier are the chat's (ADR-0020 §7). */
+export interface AiAskRequest {
+  chatId: string;
+  turnNo: number;
+  /** ADR-0019: the caller's consent (`once` naming this chat, or `standing` naming the task `ask`); null asks every time. */
+  consentId: string | null;
+}
+
+export type AiAskItemLabel = 'confirmed' | 'replaced' | 'candidate' | 'source';
+
+/** One new item of a turn's request: its key, kind and label, and the record at the version sent or the passage's place. */
+export interface AiAskItem {
+  key: string;
+  kind: 'record' | 'passage';
+  label: AiAskItemLabel;
+  recordId: string | null;
+  recordVersionNo: number | null;
+  sourceId: string | null;
+  revisionId: string | null;
+  startChar: number | null;
+  endChar: number | null;
+}
+
+/** ADR-0020 §3: an earlier turn's parts that a request replaced by a fixed line (never send to AI now, or gone). */
+export interface AiAskLeftOut {
+  turnNo: number;
+  itemKeys: string[];
+  answer: boolean;
+  message: boolean;
+}
+
+export interface AiAskPreview {
+  previewId: string;
+  chatId: string;
+  turnNo: number;
+  provider: AiProviderName;
+  model: string;
+  task: 'ask';
+  tier: AiTier;
+  defaultTier: AiTier;
+  priceVersion: string;
+  consentMode: AiConsentModeName;
+  consentId: string | null;
+  /** Exactly what the job sends, byte for byte, if nothing changes before it runs. */
+  request: AiChatRequest;
+  promptSha256: string;
+  promptChars: number;
+  /** The first turn whose messages the request sends; earlier ones were trimmed at the length limit. */
+  historyFrom: number;
+  leftOut: AiAskLeftOut[];
+  /** This turn's new items, in key order. */
+  items: AiAskItem[];
+  /** True when the request sends at least one earlier turn. */
+  hasHistory: boolean;
+  inputTokensEstimate: number;
+  maxOutputTokens: number;
+  /** The upper estimate: the whole request at the cache-write price plus the whole output limit (ADR-0018 §4, §5). */
+  estimatedCostUsd: number;
+  remainingCapUsd: number;
+  monthlyCapUsd: number;
+  dailyCapUsd: number;
+  remainingDailyCapUsd: number;
+  expiresAt: Date;
+}
+
+/**
+ * One item as a sent request held it, for the citation check (ADR-0020 §4): the text between its markers, and where a
+ * quote in it maps back to. Items the request left out are not listed: nothing may cite them.
+ */
+export interface AiAskSentItem {
+  key: string;
+  kind: 'record' | 'passage';
+  label: AiAskItemLabel;
+  /** The item's text as sent. */
+  text: string;
+  /** A record at the version sent: its title and body there (a quote must occur in one of them). */
+  record: { recordId: string; versionNo: number; kind: CandidateKind; title: string; body: string } | null;
+  /**
+   * A passage: its place, where its reader text starts in `text`, the map from the reader text back to the revision
+   * (`segments`: offsets in the reader text, `from` in the revision), and the revision's text.
+   */
+  passage: {
+    sourceId: string; revisionId: string; startChar: number; endChar: number; readerStart: number;
+    segments: Array<{ at: number; from: number; length: number }>; revisionText: string;
+  } | null;
+}
+
+/** The job's part of a turn, done: the call's outcome, the model's answer as returned (unchecked), and the cost. */
+export interface AiAskSent {
+  previewId: string;
+  chatId: string;
+  turnNo: number;
+  provider: AiProviderName;
+  model: string;
+  tier: AiTier;
+  consentMode: AiConsentModeName;
+  consentId: string | null;
+  promptSha256: string;
+  outcome: AiOutcome;
+  /** The model's answer text; data, checked before anything of it is shown or saved. Null when there is none. */
+  answerText: string | null;
+  /** Readable problems (provider errors, an early stop). Never contains request text. */
+  errors: string[];
+  /** Every item the request sent and did not leave out, by key: what the answer may cite. */
+  items: AiAskSentItem[];
+  usage: AiExecution['usage'];
+  cost: AiReplyCost | null;
 }
 
 // ----- provider clients (constructed only after disclosure has passed) -----------------------------
@@ -376,9 +516,29 @@ export interface ProviderCallResult {
   stoppedEarly: boolean;
 }
 
+/**
+ * ADR-0020 §6: the result of `answer`, as `ProviderCallResult` with the answer's text in place of candidates. `outcome`
+ * is `ok` when the provider answered (its text is parsed and checked by the caller), `truncated` when it stopped at the
+ * output limit, or the provider's refusal or failure.
+ */
+export interface ProviderAnswerResult {
+  outcome: AiOutcome;
+  text: string | null;
+  errors: string[];
+  usage: ReportedUsage | null;
+  httpStatus: number | null;
+  notBilled: boolean;
+  stoppedEarly: boolean;
+}
+
 export interface AiProviderClient {
   readonly provider: AiProviderName;
   readonly model: string;
   /** Sends `promptText` as the only user message and parses the structured candidates. Never throws. */
   extract(promptText: string, options: { maxOutputTokens: number; timeoutMs: number }): Promise<ProviderCallResult>;
+  /**
+   * ADR-0020 §6: sends a multi-turn request (the system part, then the messages, in order) with a JSON schema for the
+   * answer; with `cache`, the provider may cache the request's beginning (ADR-0018 §5). No streaming. Never throws.
+   */
+  answer(request: AiChatRequest, options: { maxOutputTokens: number; timeoutMs: number; schema: object; cache: boolean }): Promise<ProviderAnswerResult>;
 }

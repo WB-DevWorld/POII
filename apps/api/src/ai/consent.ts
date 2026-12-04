@@ -8,7 +8,8 @@
 //      (409 consent_required: `unknown`, `ended` with its end reason, `expired`); read again under the provider's lock
 //      in the transaction that reserves, so a withdrawal committed before it stops the request;
 //   3. checkScope: task, provider, tier, the tier's model, the price version and the subject, all but the ceiling
-//      (409 consent_out_of_scope with `details.reason`);
+//      (409 consent_out_of_scope with `details.reason`); for an Ask POII turn (ADR-0020 §7) the subject is the chat, and
+//      its material must lie within the chat's scope;
 //   5. checkCeiling: inside the reservation, after the caps (caps.ts reserve): what the consent has spent and reserved
 //      (its ledger rows) plus this request's upper estimate. A ceiling never lets AI past a cap.
 // It also ends a source's consents when the source becomes never-send or is deleted (sources.service.ts), and computes
@@ -104,8 +105,14 @@ export interface ScopeRequest {
   task: AiTask;
   tier: AiTier;
   model: string;
+  /** The source the request works on; for an Ask POII turn, the chat (its id is its source's). */
   sourceId: string;
   recordIds: string[];
+  /**
+   * ADR-0020 §7, an Ask POII turn: the chat's scope and the sources of the passages its request sends (`recordIds` are the
+   * records it sends). Absent for every other task.
+   */
+  chat?: { scopeKind: 'workspace' | 'source'; scopeSourceId: string | null; passageSourceIds: string[] };
 }
 
 /**
@@ -131,6 +138,7 @@ export async function checkScope(exec: Exec, consent: ConsentRow, request: Scope
   if (consent.priceVersion !== PRICE_VERSION) {
     throw consentOutOfScope('price_version', id, { priceVersion: consent.priceVersion, currentPriceVersion: PRICE_VERSION });
   }
+  if (request.chat) return checkChatSubject(exec, consent, request, request.chat);
   if (consent.subjectKind === 'workspace') return;
   const subject = { kind: consent.subjectKind, id: consent.subjectId };
   if (consent.subjectKind !== 'source' || request.sourceId !== consent.subjectId) {
@@ -140,6 +148,32 @@ export async function checkScope(exec: Exec, consent: ConsentRow, request: Scope
   if (!recordIds.length) return;
   const quoting = new Set((await exec.selectDistinct({ id: recordEvidence.recordId }).from(recordEvidence)
     .where(and(inArray(recordEvidence.recordId, recordIds), eq(recordEvidence.sourceId, consent.subjectId!)))).map(r => r.id));
+  const outside = recordIds.filter(r => !quoting.has(r));
+  if (outside.length) throw consentOutOfScope('subject', id, { subject, recordIds: outside });
+}
+
+/**
+ * ADR-0020 §7, the subject check for a chat: a `standing` consent covers every chat of the workspace; a `once` consent
+ * only the chat it names (a consent on a source never covers a chat, nor one chat another). Under a chat's own consent the
+ * material must lie within the chat's scope: anything allowed for a whole-workspace chat; for a one-source chat, passages
+ * of that source and records that quote it. Otherwise `subject`.
+ */
+async function checkChatSubject(exec: Exec, consent: ConsentRow, request: ScopeRequest, chat: NonNullable<ScopeRequest['chat']>): Promise<void> {
+  if (consent.subjectKind === 'workspace') return;
+  const id = consent.id;
+  const subject = { kind: consent.subjectKind, id: consent.subjectId };
+  if (consent.subjectKind !== 'chat' || request.sourceId !== consent.subjectId) {
+    throw consentOutOfScope('subject', id, { subject, chatId: request.sourceId });
+  }
+  if (chat.scopeKind === 'workspace') return;
+  const scopeSourceId = chat.scopeSourceId;
+  if (!scopeSourceId) throw consentOutOfScope('subject', id, { subject, chatId: request.sourceId, scope: 'gone' });
+  const passagesOutside = [...new Set(chat.passageSourceIds.filter(s => s !== scopeSourceId))];
+  if (passagesOutside.length) throw consentOutOfScope('subject', id, { subject, sourceIds: passagesOutside });
+  const recordIds = [...new Set(request.recordIds)];
+  if (!recordIds.length) return;
+  const quoting = new Set((await exec.selectDistinct({ id: recordEvidence.recordId }).from(recordEvidence)
+    .where(and(inArray(recordEvidence.recordId, recordIds), eq(recordEvidence.sourceId, scopeSourceId)))).map(r => r.id));
   const outside = recordIds.filter(r => !quoting.has(r));
   if (outside.length) throw consentOutOfScope('subject', id, { subject, recordIds: outside });
 }
