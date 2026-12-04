@@ -4,7 +4,8 @@
 // and revocation take effect immediately. An Authorization header never falls through to the wrapped adapter.
 // ADR-0016: whatever person the wrapped adapter resolves, this is where their membership in the workspace is checked
 // on every request (common/membership.ts); the role of the active membership goes with the actor, and a removed person
-// gets 401 membership_removed. Every adapter is wrapped by this class (app.module.ts identityFor).
+// gets 401 membership_removed. Every adapter is wrapped by this class (app.module.ts identityFor). A person resolved
+// just before a restore replaced the workspace is resolved again from the restored install, not refused (member()).
 import { and, eq, isNull, lt, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { AppError } from '../common/errors.js';
@@ -39,10 +40,7 @@ export class OwnerTokenIdentity implements IdentityPort {
 
   async resolve(request: IdentityRequest): Promise<ResolvedIdentity> {
     const secret = bearerSecret(request);
-    if (secret === undefined) {
-      const resolved = await this.inner.resolve(request);
-      return { ...resolved, actor: await withMembership(this.db.orm, resolved.actor, resolved.workspace.id) };
-    }
+    if (secret === undefined) return this.member(request);
     if (!isTokenSecret(secret)) throw invalid();
     const digest = sha256(secret);
     const owner = alias(actor, 'token_owner');
@@ -70,5 +68,29 @@ export class OwnerTokenIdentity implements IdentityPort {
       workspace: row.workspace,
       via: 'token',
     };
+  }
+
+  /**
+   * The wrapped adapter's actor with the role of their active membership. A restore replaces the workspace in one
+   * transaction, and only a restore deletes a workspace (modules/backup). A resolution made just before it committed
+   * (local-owner's cached owner, a session's person read a moment earlier) names a workspace that is gone when its
+   * membership is read. Then that resolution is stale, not refused: the adapter's cache is dropped and the request
+   * resolved once more, from the restored install, and that person's membership is checked as always. Every other
+   * refusal stands.
+   */
+  private async member(request: IdentityRequest): Promise<ResolvedIdentity> {
+    const resolved = await this.inner.resolve(request);
+    try {
+      return { ...resolved, actor: await withMembership(this.db.orm, resolved.actor, resolved.workspace.id) };
+    } catch (error) {
+      if (!(error instanceof AppError && error.code === 'not_a_member') || await this.workspaceExists(resolved.workspace.id)) throw error;
+    }
+    this.inner.invalidate();
+    const again = await this.inner.resolve(request);
+    return { ...again, actor: await withMembership(this.db.orm, again.actor, again.workspace.id) };
+  }
+
+  private async workspaceExists(id: string): Promise<boolean> {
+    return (await this.db.orm.select({ id: workspace.id }).from(workspace).where(eq(workspace.id, id)).limit(1)).length > 0;
   }
 }
