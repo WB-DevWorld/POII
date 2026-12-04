@@ -50,6 +50,12 @@ export const aiPreview = pgTable('ai_preview', {
   instructionsVersion: integer('instructions_version'),
   /** ADR-0019 §6: each context record at the version sent, in the order sent; null for previews made before it. */
   recordVersions: jsonb('record_versions').$type<Array<{ id: string; versionNo: number }>>(),
+  /**
+   * ADR-0021 §11 (migration 0020_organise): what an `organise` request held, as ids and offsets, never text: the passage
+   * spans sent in order, the vocabulary's ids in order, the ids already on the source, the part, the parts and the scope.
+   * "What was sent" rebuilds from it. Null for other tasks.
+   */
+  taskInput: jsonb('task_input').$type<Record<string, unknown>>(),
 }, table => [
   index('ai_preview_workspace_idx').on(table.workspaceId),
   check('ai_preview_provider_check', sql`${table.provider} IN ('anthropic', 'openai')`),
@@ -173,12 +179,13 @@ export const aiConsent = pgTable('ai_consent', {
     .where(sql`${table.endedAt} IS NULL AND ${table.subjectKind} = 'workspace'`),
   index('ai_consent_subject_idx').on(table.subjectKind, table.subjectId),
   check('ai_consent_mode_check', sql`${table.mode} IN ('once', 'standing')`),
-  check('ai_consent_subject_kind_check', sql`${table.subjectKind} IN ('source', 'chat', 'workspace')`),
+  // ADR-0021 §8 (migration 0020_organise): `run`, one organising run (mode `once`, the run's job id), ended `run_finished`.
+  check('ai_consent_subject_kind_check', sql`${table.subjectKind} IN ('source', 'chat', 'workspace', 'run')`),
   check('ai_consent_subject_check', sql`(${table.subjectKind} = 'workspace') = (${table.subjectId} IS NULL)`),
   check('ai_consent_mode_subject_check', sql`(${table.mode} = 'standing') = (${table.subjectKind} = 'workspace')`),
   check('ai_consent_provider_check', sql`${table.provider} IN ('anthropic', 'openai')`),
   check('ai_consent_ceiling_check', sql`${table.ceilingMicroUsd} IS NULL OR ${table.ceilingMicroUsd} >= 10000`),
-  check('ai_consent_end_reason_check', sql`${table.endReason} IN ('withdrawn', 'replaced', 'never_send', 'subject_deleted')`),
+  check('ai_consent_end_reason_check', sql`${table.endReason} IN ('withdrawn', 'replaced', 'never_send', 'subject_deleted', 'run_finished')`),
   check('ai_consent_ended_check', sql`(${table.endedAt} IS NULL) = (${table.endReason} IS NULL)`),
 ]);
 

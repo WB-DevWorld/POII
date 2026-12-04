@@ -69,15 +69,43 @@ export const labelAssignment = pgTable('label_assignment', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   decidedAt: timestamp('decided_at', { withTimezone: true }),
   decidedByActorId: uuid('decided_by_actor_id').references(() => actor.id),
+  // ADR-0021 §11 (migration 0020_organise): an AI suggestion's provenance. Empty on every other row. `made_by_actor_id`
+  // is the AI assistant actor (who suggested it), `requested_by_actor_id` the person who asked, `decided_by_actor_id`
+  // the person who confirmed or rejected it: three facts, kept apart.
+  /** `anthropic` or `openai`, with `ai_model`. */
+  aiProvider: text('ai_provider'),
+  /** The preview whose answer made it. No foreign key, like `ai_usage.preview_id`: previews go, this stays. */
+  aiPreviewId: uuid('ai_preview_id'),
+  /** The reused result (ADR-0018 §6) it came from. No foreign key: entries expire. */
+  aiResultId: uuid('ai_result_id'),
+  requestedByActorId: uuid('requested_by_actor_id').references(() => actor.id),
+  /** The evidence: [start, end) of an immutable revision of the source, equal to the quote when stored. */
+  evidenceRevisionId: uuid('evidence_revision_id').references(() => sourceRevision.id, { onDelete: 'cascade' }),
+  evidenceStartChar: integer('evidence_start_char'),
+  evidenceEndChar: integer('evidence_end_char'),
+  /** A passage target suggested by AI: the indexed passage's normalised hash, so a new revision cannot bring a rejection back. */
+  passageSha256: text('passage_sha256'),
 }, table => [
   uniqueIndex('label_assignment_unique').on(table.labelId, table.targetKey),
   index('label_assignment_source_idx').on(table.sourceId),
   index('label_assignment_record_idx').on(table.recordId),
   index('label_assignment_rule_idx').on(table.ruleId),
+  /** ADR-0021 §7: "the same label on the same passage text of the same source", for the rejection check. */
+  index('label_assignment_passage_hash_idx').on(table.labelId, table.sourceId, table.passageSha256),
   check('label_assignment_shape', sql`
     (${table.target} = 'source' AND ${table.sourceId} IS NOT NULL AND ${table.recordId} IS NULL AND ${table.revisionId} IS NULL)
     OR (${table.target} = 'passage' AND ${table.sourceId} IS NOT NULL AND ${table.revisionId} IS NOT NULL
         AND ${table.startChar} >= 0 AND ${table.endChar} > ${table.startChar} AND ${table.recordId} IS NULL)
     OR (${table.target} = 'record' AND ${table.recordId} IS NOT NULL AND ${table.sourceId} IS NULL AND ${table.revisionId} IS NULL)`),
   check('label_assignment_confidence', sql`${table.confidence} IS NULL OR (${table.confidence} >= 0 AND ${table.confidence} <= 1)`),
+  check('label_assignment_ai_provider', sql`${table.aiProvider} IS NULL OR ${table.aiProvider} IN ('anthropic', 'openai')`),
+  check('label_assignment_evidence', sql`
+    (${table.evidenceRevisionId} IS NULL AND ${table.evidenceStartChar} IS NULL AND ${table.evidenceEndChar} IS NULL)
+    OR (${table.evidenceRevisionId} IS NOT NULL AND ${table.evidenceStartChar} >= 0 AND ${table.evidenceEndChar} > ${table.evidenceStartChar})`),
+  check('label_assignment_passage_sha256', sql`${table.passageSha256} IS NULL OR ${table.target} = 'passage'`),
+  /** ADR-0021 §11: an AI row names its provider, model, confidence, evidence and the person who asked. */
+  check('label_assignment_ai', sql`${table.madeBy} <> 'ai' OR (
+    ${table.aiProvider} IS NOT NULL AND ${table.aiModel} IS NOT NULL AND ${table.confidence} IS NOT NULL
+    AND ${table.evidenceRevisionId} IS NOT NULL AND ${table.requestedByActorId} IS NOT NULL
+    AND (${table.target} <> 'passage' OR ${table.passageSha256} IS NOT NULL))`),
 ]);

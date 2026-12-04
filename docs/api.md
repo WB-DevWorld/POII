@@ -433,6 +433,33 @@ None of this changes a source, a revision or a record, and every change is audit
 | POST | `/v1/rules/:id/undo` | → `RuleUndoResponse` | Takes out exactly what the rule filed and attached, and turns it off. Filings a person took over stay, and so do assignments a person decided. Sources left without a home project get their earliest remaining project as home. |
 | DELETE | `/v1/rules/:id` | 204 | Undoes the rule, then removes it. |
 
+## Organising suggestions (ADR-0021)
+
+AI suggests how to organise a source, only when a person asks (ADR-0021 §2): labels for the source or one of its passages, a new tag or mention when nothing in the vocabulary fits, and a project or folder to file the source in. An owner token suggests labels too. Every suggestion waits, dashed on screen, until a person with authority confirms or rejects it. Three kinds:
+- `label`: an existing label. It is an assignment (`madeBy: ai`, or `agent` for a token), decided as `{ kind: 'assignment', id }`.
+- `new_label`: a tag or mention that does not exist yet. Nothing is created until a person confirms it.
+- `filing`: the source in a project, or in a folder (and so its project). Nothing is filed until a person confirms it.
+
+The last two are decided as `{ kind: 'suggestion', id }`.
+
+Who did what is kept apart: `madeByActorId` suggested it (the AI assistant actor of the provider and model, or the token), `requestedByActorId` asked AI for it, and `decidedByActorId` confirmed or rejected it. An AI suggestion carries its provider and model, the AI's own estimate (`confidence`), and its evidence: a span of an immutable revision of the source, with the quote it equals.
+
+Deciding:
+- Only a person with `confirm` decides (today the owner and an approver). A viewer, a token and a connected assistant get `403`.
+- Confirming a `label` makes the assignment `confirmed`, as `PATCH /v1/assignments/:id` does.
+- Confirming a `new_label` creates the tag or mention as the confirming person (`label.created` with cause `ai_suggestion`), or uses the label of that kind and name that exists by then, and attaches it `confirmed`, `madeBy: ai`, with the suggestion's provenance. It needs `propose` too, which both roles hold.
+- Confirming a `filing` files the source as filing by hand does (`POST /v1/filing`): a project marked never-send marks the source never send to AI, and a source's first project becomes its home.
+- Rejecting makes it `rejected`. The row stays.
+- A `new_label` or `filing` is decided once: deciding it the other way afterwards is `409 suggestion_decided`.
+
+A decided suggestion never comes back. The same suggestion is the same source, or the same passage text in the same source (by the passage's normalised hash, so a new revision or "Everything again" cannot bring it back), and the same label: by id, or by kind and name (or a synonym) before the label exists. Labels are followed through merges and promotions.
+
+| Method | Path | Body → response | Notes |
+| --- | --- | --- | --- |
+| GET | `/v1/suggestions?sourceId=&folderId=&projectId=&labelId=&kind=&state=&limit=&offset=` | → `SuggestionsResponse` | Newest first, all three kinds. `state` defaults to `suggested` (waiting). `folderId` and `projectId` match suggestions on the sources filed there and filings into it. `labelId` matches that label's suggestions, and new labels whose confirming led to it. `total` counts every match. In AI context, suggestions on a never-send source or record are left out and counted in `X-POII-Withheld`, as for assignments. Needs `read`. |
+| PATCH | `/v1/suggestions/:id` | `DecideSuggestionRequest` → `SuggestionView` | Decides one `new_label` or `filing`. `state` `confirmed` or `rejected`; deciding it again the same way changes nothing. `404` when it is gone (its source, project or folder was deleted), `409 project_archived`, `409 suggestion_decided`. Needs `confirm`, and `propose` to create a label. |
+| POST | `/v1/suggestions/decide` | `DecideSuggestionsRequest` → `DecideSuggestionsResponse` | 200. Up to 200 decisions (`[{ kind: 'assignment' \| 'suggestion', id, state }]` in `decisions`), each decided on its own: one that is no longer possible never stops the others. One result per decision, in order: `confirmed`, `rejected`, `unchanged`, or `not_possible` with its `reason` (`not_found`; `label_archived` when confirming a `label` whose label was archived since; `project_archived`; `suggestion_decided`), and `tightened` when a filing marked the source never send to AI. Needs `confirm`. |
+
 ## Typed links between sources (ADR-0015 §6, recognition level 7)
 
 Kinds: `same_as`, `replaces`, `supports`, `contradicts`, `mentions`, `comes_from`. Every kind except `same_as` reads "from … to …": the from-source replaces, supports or contradicts the to-source, or mentions it, or comes from it. `same_as` has no direction and is stored once per pair.
