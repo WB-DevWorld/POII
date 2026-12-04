@@ -1,0 +1,132 @@
+// ADR-0019 §9: one AI approval and what it was used for. Its scope, what it has spent, its own limit and its end (or why
+// it ended), "Withdraw" while it is in force, and each use, newest first (at most 100): when, the task and model, the
+// source and the part of it, the cost and how it was found, the answer, and "What was sent" for it (§6). The person's
+// own approval, or anyone's for the owner (the API answers 403 otherwise). A page of its own rather than a fold-out on
+// AI spending, so it needs no JavaScript and the list there stays short.
+import type { Metadata } from 'next';
+import type { AiConsentDetail, AiConsentUse } from '@poii/contracts';
+import { ProblemNotice } from '@/components/ProblemNotice';
+import { formatUsd, tierLabel } from '@/lib/ai-spending';
+import { apiTry } from '@/lib/api';
+import { formatTime } from '@/lib/format';
+import { aiCostBasisTerms, aiOutcomeTerms, aiSentUnavailableTerms, aiTaskTerms, codeTitle, labelOf } from '@/lib/labels';
+import { currentMe } from '@/lib/me';
+import { first, type SearchParams } from '@/lib/notices';
+import { ApprovalCard } from '../../Approvals';
+
+export const metadata: Metadata = { title: 'An AI approval' };
+export const dynamic = 'force-dynamic';
+
+type Params = Promise<{ id: string }>;
+
+export default async function ApprovalPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
+  const { id } = await params;
+  const sp = await searchParams;
+  const [detail, me] = await Promise.all([apiTry<AiConsentDetail>(`/v1/ai/consents/${encodeURIComponent(id)}`), currentMe()]);
+  const crumbs = (
+    <p className="crumbs">
+      <a href="/settings/ai">AI spending</a> / <a href="/settings/ai#approvals">Your AI approvals</a>
+    </p>
+  );
+  if (!detail.ok) {
+    return (
+      <section>
+        {crumbs}
+        <h1>An AI approval</h1>
+        <ProblemNotice
+          problem={detail.problem}
+          title={
+            detail.problem.code === 'forbidden'
+              ? 'Only the person who gave this approval, or the owner, can see it.'
+              : detail.problem.status === 404
+                ? 'There is no such approval.'
+                : 'The approval could not be loaded.'
+          }
+        />
+      </section>
+    );
+  }
+  const consent = detail.data;
+  return (
+    <section data-testid="ai-approval-page">
+      {crumbs}
+      <h1>An AI approval</h1>
+      <p className="lede">
+        What this approval lets POII send and spend, and every request sent under it. It is to send and to spend, never to confirm a
+        record: whatever came back is a draft until a person confirms it.
+      </p>
+      {first(sp.withdrawn) ? (
+        <p className="notice ok" role="status" data-testid="ai-approval-withdrawn">
+          The approval is withdrawn. POII asks again from the next request; a request already on its way finishes and is counted.
+        </p>
+      ) : null}
+      <ApprovalCard consent={consent} actorId={me?.actor.id ?? null} detail />
+
+      <h2 id="uses-heading">What it was used for</h2>
+      {consent.uses.length ? (
+        // Its own scroll box on a phone, with no button in it: focusable, so the keyboard can scroll it too.
+        <div className="table-wrap" role="region" aria-labelledby="uses-heading" tabIndex={0}>
+          <table data-testid="ai-approval-uses-table">
+            <thead>
+              <tr>
+                <th scope="col">When</th>
+                <th scope="col">Task and model</th>
+                <th scope="col">Part of the source</th>
+                <th scope="col">Cost</th>
+                <th scope="col">Answer</th>
+                <th scope="col">Sent</th>
+              </tr>
+            </thead>
+            <tbody>
+              {consent.uses.map(use => (
+                <UseRow key={use.previewId} use={use} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="hint" data-testid="ai-approval-unused">
+          Nothing was sent under this approval yet.
+        </p>
+      )}
+      {consent.uses.length >= 100 ? <p className="hint">The newest 100 uses are listed.</p> : null}
+    </section>
+  );
+}
+
+function UseRow({ use }: { use: AiConsentUse }) {
+  const sentHref = use.sourceId ? `/sources/${encodeURIComponent(use.sourceId)}/ai/sent/${encodeURIComponent(use.previewId)}` : null;
+  return (
+    <tr data-testid="ai-approval-use" data-preview={use.previewId}>
+      <td className="nowrap">{formatTime(use.at)}</td>
+      <td>
+        {use.task ? <span data-code={use.task} title={codeTitle(aiTaskTerms, use.task)}>{labelOf(aiTaskTerms, use.task)}</span> : 'AI request'}
+        {use.tier ? ` · ${tierLabel(use.tier)}` : ''}
+        <div className="hint mono break">{use.model}</div>
+      </td>
+      <td>
+        {use.sourceId ? (
+          <a href={`/sources/${encodeURIComponent(use.sourceId)}`}>
+            {use.startChar !== null && use.endChar !== null ? `characters ${use.startChar}–${use.endChar}` : 'the source'}
+          </a>
+        ) : (
+          <span title={codeTitle(aiSentUnavailableTerms, 'not_held')}>{labelOf(aiSentUnavailableTerms, 'not_held')}</span>
+        )}
+      </td>
+      <td>
+        {formatUsd(use.costUsd)}
+        <div className="hint" data-code={use.basis} title={codeTitle(aiCostBasisTerms, use.basis)}>{labelOf(aiCostBasisTerms, use.basis)}</div>
+      </td>
+      <td>{use.outcome ? <span data-code={use.outcome} title={codeTitle(aiOutcomeTerms, use.outcome)}>{labelOf(aiOutcomeTerms, use.outcome)}</span> : '—'}</td>
+      <td>
+        {sentHref ? (
+          <a href={sentHref} data-testid="ai-approval-use-sent">
+            What was sent
+          </a>
+        ) : (
+          <span title={codeTitle(aiSentUnavailableTerms, 'not_held')}>{labelOf(aiSentUnavailableTerms, 'not_held')}</span>
+        )}
+      </td>
+    </tr>
+  );
+}

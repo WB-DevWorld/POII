@@ -1,32 +1,41 @@
 import type { Metadata } from 'next';
-import type {
-  ActorView, AiCapPeriod, AiCapsResponse, AiCapView, AiProvider, AiStatusResponse, AiUsagePeriod, AiUsageResponse,
+import {
+  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type ActorView, type AiCapPeriod, type AiCapsResponse, type AiCapView,
+  type AiConsentsResponse, type AiProvider, type AiStatusResponse, type AiUsagePeriod, type AiUsageResponse,
 } from '@poii/contracts';
 import { AiModelsTable } from '@/components/AiModelsTable';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { capSourceWords, formatUsd, NEEDS_SIGNIN, PROVIDER_LABEL } from '@/lib/ai-spending';
+import { expiryChoices } from '@/lib/ai-consent';
+import { AI_TIERS, capSourceWords, formatUsd, NEEDS_SIGNIN, pricesAsOf, PROVIDER_LABEL, tierLabel } from '@/lib/ai-spending';
 import { apiTry } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { currentMe } from '@/lib/me';
+import { first, type SearchParams } from '@/lib/notices';
+import { Approvals } from './Approvals';
 import { CapChangeForm } from './CapChangeForm';
+import { StandingForm } from './StandingForm';
 
 // AI spending (ADR-0015 §11): each provider's daily and monthly limit, what was spent against it, and when each starts
 // again, for everyone who can read; the change form only for the owner (`manage_caps`) under password sign-in. Answers
 // with AI off too: the limits and the ledger are read whether or not AI is switched on. With AI on, the models of each
-// tier and their prices, with the date they were read (ADR-0018 §4: "prices as of").
+// tier and their prices, with the date they were read (ADR-0018 §4: "prices as of"). ADR-0019: "Your AI approvals",
+// with "Withdraw" on each one in force, the ended ones below, and the owner's "Give a standing approval" (Approvals).
 
 export const metadata: Metadata = { title: 'AI spending' };
 export const dynamic = 'force-dynamic';
 
 const PERIODS: AiCapPeriod[] = ['daily', 'monthly'];
 
-export default async function AiSpendingPage() {
-  const [caps, usage, me, status] = await Promise.all([
+export default async function AiSpendingPage({ searchParams }: { searchParams: SearchParams }) {
+  const sp = await searchParams;
+  const [caps, usage, me, status, consents] = await Promise.all([
     apiTry<AiCapsResponse>('/v1/ai/caps'),
     apiTry<AiUsageResponse>('/v1/ai/usage'),
     currentMe(),
     // Answers only with AI on (503 ai_disabled otherwise): then the section below is left out, without a notice.
     apiTry<AiStatusResponse>('/v1/ai/status'),
+    // ADR-0019: answers with AI off too; everyone's for the owner.
+    apiTry<AiConsentsResponse>('/v1/ai/consents'),
   ]);
   // Who set a stored limit: only asked for when there is one.
   const actors = caps.ok && caps.data.caps.some(c => c.source === 'stored') ? await apiTry<ActorView[]>('/v1/actors') : null;
@@ -122,6 +131,26 @@ export default async function AiSpendingPage() {
           Only the owner changes the limits.
         </p>
       )}
+
+      <Approvals
+        consents={consents}
+        actorId={me?.actor.id ?? null}
+        mayManage={mayManage}
+        aiEnabled={me?.aiEnabled ?? false}
+        withdrawn={!!first(sp.withdrawn)}
+        standingForm={
+          <StandingForm
+            tiers={AI_TIERS.map(tier => {
+              const findDecisions = status.ok ? status.data.tasks.find(t => t.task === 'find_decisions')?.tier ?? 'mid' : 'mid';
+              return { tier, label: tierLabel(tier), isDefault: tier === findDecisions };
+            })}
+            expiry={expiryChoices('standing', AI_CONSENT_EXPIRY_HOURS)}
+            defaultProvider={status.ok ? status.data.defaultProvider ?? 'anthropic' : 'anthropic'}
+            maxCeiling={formatUsd(AI_CONSENT_MAX_CEILING_USD)}
+            pricesAsOf={status.ok ? pricesAsOf(status.data.priceVersion) : 'prices in force'}
+          />
+        }
+      />
     </section>
   );
 }

@@ -87,6 +87,10 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'People', path: '/settings/people' },
   // ADR-0015 §11: the limits and what was spent. Under local-owner (as here) the owner gets the "needs sign-in" note.
   { name: 'AI spending', path: '/settings/ai' },
+  // ADR-0019: one approval and what was sent. With AI off (as here) neither exists, so these are their "not found"
+  // pages; ai-consent.spec.ts opens both with content, with AI on through the mocked provider.
+  { name: 'An AI approval', path: `/settings/ai/approvals/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
+  { name: 'What was sent to AI', path: s => `/sources/${s.sourceId}/ai/sent/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
   { name: 'Sign in', path: '/signin', menu: false },
   // What the service worker shows when POII cannot be reached (ADR-0015 §10): kept on the device, so no menu.
   { name: 'The offline page', path: '/offline', menu: false },
