@@ -1,0 +1,154 @@
+// ADR-0020 §7 and §9: the mode line of an Ask POII form, "How POII answers". One radio button per way the person may
+// choose (lib/ai-ask.ts howChoices), each with its meaning; under "Ask once" the scope of the approval it gives (this
+// chat, the task, the provider and model, the material, its own spending limit, USD 1.00 unless changed, and its end, 24
+// hours unless changed). Plain fields of the form around it, so it works without JavaScript; the stylesheet shows the
+// approval's fields only while "Ask once" is chosen. A server component: no script of its own.
+//
+// An approval is ADR-0019's: to send and to spend within its scope. It confirms nothing: no record is approved here.
+import s from '@/app/ask/ask.module.css';
+import type { ExpiryChoice } from '@/lib/ai-consent';
+import { howChoice, type AskHow } from '@/lib/ai-ask';
+
+export type ModelOption = { value: string; label: string; disabled: boolean };
+
+/** What "Ask once" approves, in words, and the defaults of its limit and its end. */
+export type ApprovalFacts = {
+  /** "The chat this question starts" or "This chat". */
+  chat: string;
+  /** "Whole workspace", or "One source: <title>". */
+  material: string;
+  /** The provider and model in words on a chat page; null where the form's select chooses them. */
+  model: string | null;
+  perRequestMax: string | null;
+  left: string | null;
+  ceilingDefault: string;
+  maxCeiling: string;
+  expiry: ExpiryChoice[];
+  /** The chat's earlier approval for this provider, which approving again replaces. */
+  replaces?: string;
+};
+
+type Props = {
+  /** Makes the ids of this form's fields unique on the page. */
+  idPrefix: string;
+  choices: AskHow[];
+  checked: AskHow;
+  /** The approval in force that covers the chat (`consent`). */
+  consent: { id: string; mode: 'once' | 'standing' } | null;
+  /** The provider and model select of a new chat; null on a chat page, where they are the chat's. */
+  models: { options: ModelOption[]; selected: string } | null;
+  approval: ApprovalFacts | null;
+};
+
+export function AskHowFields({ idPrefix, choices, checked, consent, models, approval }: Props) {
+  const id = (name: string) => `${idPrefix}-${name}`;
+  return (
+    <fieldset className={s.how} data-testid="ask-how" data-checked={checked}>
+      <legend>How POII answers</legend>
+      {choices.map(how => {
+        const words = howChoice(how, consent?.mode);
+        return (
+          <div key={how}>
+            <label className={s.choice} htmlFor={id(`how-${how}`)}>
+              <input
+                type="radio"
+                id={id(`how-${how}`)}
+                name="how"
+                value={how}
+                defaultChecked={how === checked}
+                aria-describedby={id(`how-${how}-meaning`)}
+                data-testid="ask-how-choice"
+                data-how={how}
+              />
+              {words.label}
+            </label>
+            <p className={s.meaning} id={id(`how-${how}-meaning`)}>
+              {words.meaning}
+            </p>
+          </div>
+        );
+      })}
+      {consent && choices.includes('consent') ? <input type="hidden" name="consentId" value={consent.id} /> : null}
+
+      {models && choices.some(how => how !== 'without_ai') ? (
+        <div className={s.model}>
+          <label htmlFor={id('model')}>Provider and model</label>
+          <select id={id('model')} name="model" defaultValue={models.selected} data-testid="ask-model" aria-describedby={id('model-hint')}>
+            {models.options.map(option => (
+              <option key={option.value} value={option.value} disabled={option.disabled}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <p className="hint" id={id('model-hint')}>
+            The chat keeps this provider and model for every question; a different one asks for approval again.
+          </p>
+        </div>
+      ) : null}
+
+      {approval && choices.includes('approve') ? (
+        <div className={s.approval} data-testid="ask-approval">
+          <p>What you approve</p>
+          <dl className="meta" data-testid="ask-approval-scope">
+            <div>
+              <dt>For</dt>
+              <dd>{approval.chat}</dd>
+            </div>
+            <div>
+              <dt>Task</dt>
+              <dd data-code="ask">Ask POII</dd>
+            </div>
+            <div>
+              <dt>Provider and model</dt>
+              <dd data-testid="ask-approval-model">{approval.model ?? 'The one chosen above'}</dd>
+            </div>
+            <div>
+              <dt>What it may draw on</dt>
+              <dd data-testid="ask-approval-material">{approval.material}</dd>
+            </div>
+            {approval.perRequestMax ? (
+              <div>
+                <dt>The most one question can cost</dt>
+                <dd>{approval.perRequestMax}</dd>
+              </div>
+            ) : null}
+            {approval.left ? (
+              <div>
+                <dt>Left today and this month</dt>
+                <dd>{approval.left}</dd>
+              </div>
+            ) : null}
+          </dl>
+          {approval.replaces ? <input type="hidden" name="replaces" value={approval.replaces} /> : null}
+          <label htmlFor={id('ceiling')}>Its own spending limit, in US dollars</label>
+          <input
+            id={id('ceiling')}
+            name="ceiling"
+            inputMode="decimal"
+            autoComplete="off"
+            maxLength={12}
+            defaultValue={approval.ceilingDefault}
+            aria-describedby={id('ceiling-hint')}
+            data-testid="ask-ceiling"
+          />
+          <p className="hint" id={id('ceiling-hint')}>
+            POII stops sending under this approval before it would pass this amount. Whole cents from $0.01 to {approval.maxCeiling}; leave it
+            empty for no limit of its own. It never raises the daily or monthly limit.
+          </p>
+          <label htmlFor={id('expiry')}>It ends after</label>
+          <select id={id('expiry')} name="expiry" defaultValue={String(approval.expiry.find(c => c.isDefault)?.hours ?? '')} data-testid="ask-expiry">
+            {approval.expiry.map(choice => (
+              <option key={choice.hours} value={choice.hours}>
+                {choice.label}
+              </option>
+            ))}
+          </select>
+          <p className="hint">
+            An approval lets POII send and spend within this scope. It confirms nothing: what POII proposes waits for a person. Material
+            marked never send to AI is never sent, whatever an approval says.
+          </p>
+        </div>
+      ) : null}
+    </fieldset>
+  );
+}

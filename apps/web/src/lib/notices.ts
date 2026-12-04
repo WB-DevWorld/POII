@@ -42,6 +42,11 @@ const notices: Record<string, string> = {
   joined: 'Welcome. You have joined POII and are signed in with the login you chose.',
   'opening-start': 'Saved. POII opens on Start.',
   'opening-files': 'Saved. POII opens on Files and folders. Start stays in the menu.',
+  'opening-ask': 'Saved. POII opens on Ask POII. Start stays in the menu.',
+  // Ask POII (ADR-0020 §5, §4). Nothing on its pages confirms a record.
+  'ask-proposed': 'Saved as a candidate, awaiting review. Nobody has confirmed it: a person with authority confirms or rejects it in the review queue or the reading view.',
+  'ask-top':
+    'This chat now uses the most capable model. Your last question is back in the message box; nothing was sent. POII asks for approval again before it sends with the new model.',
   // Topics, tags, mentions and rules (ADR-0015 §6). None of them changes a source, a revision or a record.
   'label-created': 'Label created.',
   'label-saved': 'Label saved.',

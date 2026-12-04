@@ -92,17 +92,18 @@ test.describe('the layout check itself', () => {
 });
 
 test.describe('the navigation per device class', () => {
-  test('phone: a bottom bar with four ways in and More; More opens a sheet with the rest', async ({ page }) => {
+  test('phone: a bottom bar with five ways in and More; More opens a sheet with the rest', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/');
     const nav = page.getByRole('navigation', { name: 'Primary' });
     const bar = await nav.boundingBox();
     expect(bar!.y + bar!.height).toBeCloseTo(844, 0);
-    await expect(nav.locator('.nav-primary .nav-short:visible')).toHaveText(['Start', 'Files', 'Waiting', 'Picture', 'More']);
+    await expect(nav.locator('.nav-primary .nav-short:visible')).toHaveText(['Start', 'Files', 'Waiting', 'Picture', 'Ask', 'More']);
     // Each item is named in full for screen readers, whatever short word shows under its icon.
     await expect(nav.getByRole('link', { name: 'Waiting for review' })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'The current picture' })).toHaveAttribute('href', '/picture');
     await expect(nav.getByRole('link', { name: 'Files and folders' })).toHaveAttribute('href', '/files');
+    await expect(nav.getByRole('link', { name: 'Ask POII' })).toHaveAttribute('href', '/ask');
     await expect(page.getByTestId('header-search')).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Glossary' })).toBeHidden();
 
@@ -200,7 +201,7 @@ test.describe('the navigation per device class', () => {
     const nav = page.getByRole('navigation', { name: 'Primary' });
     await expect(nav.getByRole('link', { name: 'Waiting for review' })).toHaveAttribute('aria-current', 'page');
     await expect(nav.getByRole('link', { name: 'All records' })).not.toHaveAttribute('aria-current', 'page');
-    for (const name of ['Start', 'Files and folders', 'Sources', 'The current picture', 'Search', 'Current decisions', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'Glossary']) {
+    for (const name of ['Start', 'Files and folders', 'Sources', 'The current picture', 'Ask POII', 'Search', 'Current decisions', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'Glossary']) {
       await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
     }
     await page.goto('/records');

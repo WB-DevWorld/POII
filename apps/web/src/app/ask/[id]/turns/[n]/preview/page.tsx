@@ -1,0 +1,170 @@
+// ADR-0019 §5 and ADR-0020 §7, "Ask every time": the preview of one question of a chat. It shows exactly what would be
+// sent (the instructions, then every message, history included), the provider and model, the estimate and what is
+// left today and this month, and sends nothing until Send. The API keeps no preview's text and gives no way to read
+// one back, so each visit makes a new preview (`POST /v1/chats/:id/turns/:n/preview`); Send sends the newest one, the
+// one on the page. Nothing is sent by opening this page. A server page; without JavaScript Send is a form post.
+import type { Metadata } from 'next';
+import type { AiUsageResponse, ChatDetail, ChatTurnPreviewResponse, MeResponse } from '@poii/contracts';
+import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { AskRequest } from '@/components/ai/AskRequest';
+import { ProblemNotice } from '@/components/ProblemNotice';
+import { explainAiCode } from '@/app/sources/[id]/ai/logic';
+import { chatHref, isId, labelCountWords, turnAnchor, turnParam } from '@/lib/ai-ask';
+import { capWarning, formatUsd, pricesAsOf, providerLabel, tierLabel } from '@/lib/ai-spending';
+import { apiTry, query } from '@/lib/api';
+import { formatTime } from '@/lib/format';
+import { aiTaskTerms, aiTierTerms, chatLeftOutTerms, codeTitle, labelOf } from '@/lib/labels';
+import { sendTurnAction } from '../../../../actions';
+import s from '../../../../ask.module.css';
+
+export const metadata: Metadata = { title: 'What POII would send' };
+
+type Params = Promise<{ id: string; n: string }>;
+
+export default async function TurnPreviewPage({ params }: { params: Params }) {
+  const { id, n } = await params;
+  const turnNo = turnParam(n);
+  const valid = isId(id) && turnNo !== null;
+  const [chat, me] = await Promise.all([
+    valid ? apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ limit: 1 })}`) : null,
+    apiTry<MeResponse>('/v1/me'),
+  ]);
+  const back = valid ? chatHref(id, {}, turnAnchor(turnNo)) : '/ask';
+  const crumbs = (
+    <p className="crumbs">
+      <a href="/ask">Ask POII</a> / {chat?.ok ? <a href={back}>{chat.data.title}</a> : <span>A chat</span>}
+    </p>
+  );
+  if (!valid || !chat?.ok) {
+    return (
+      <section className={s.page}>
+        {crumbs}
+        <h1>What POII would send</h1>
+        {chat && !chat.ok ? <ProblemNotice problem={chat.problem} title="The chat could not be loaded." /> : (
+          <p className="notice warn" role="status">There is no such question.</p>
+        )}
+        <p><a href={back}>Back to the chat</a></p>
+      </section>
+    );
+  }
+
+  // Making a preview sends nothing: it stores the request's sha256 and estimate, never its text.
+  const [preview, usage] = await Promise.all([
+    apiTry<ChatTurnPreviewResponse>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}/preview`, { method: 'POST' }),
+    apiTry<AiUsageResponse>('/v1/ai/usage'),
+  ]);
+
+  if (!preview.ok) {
+    const explanation = explainAiCode(preview.problem.code);
+    return (
+      <section className={s.page} data-testid="ask-preview-page">
+        {crumbs}
+        <h1>What POII would send</h1>
+        <ProblemNotice problem={preview.problem} title="POII cannot prepare this question for sending. Nothing was sent." />
+        {explanation ? <p className="hint">{explanation}</p> : null}
+        <p>
+          <a href={back}>Back to the chat</a>, where Find without AI still answers.
+        </p>
+      </section>
+    );
+  }
+
+  const p = preview.data;
+  const blocked = capWarning(p);
+  const resets = usage.ok ? (blocked === 'daily' ? usage.data.dayResetsAt : usage.data.monthResetsAt) : null;
+  const newItems = { confirmed: 0, replaced: 0, candidate: 0, source: 0 };
+  for (const item of p.items) newItems[item.label] += 1;
+  const mayUseAi = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);
+
+  return (
+    <section className={s.page} data-testid="ask-preview-page">
+      {crumbs}
+      <h1>What POII would send</h1>
+      <p className="lede">
+        Exactly what POII would send to {providerLabel(p.provider)} for question {p.turnNo}, and what it may cost. Nothing is sent until you
+        press Send. The answer is shown in the chat; nothing it says is recorded as a record or confirmed.
+      </p>
+      <dl className="meta" data-testid="ask-preview-facts">
+        <div>
+          <dt>Task</dt>
+          <dd data-code={p.task} title={codeTitle(aiTaskTerms, p.task)}>{labelOf(aiTaskTerms, p.task)}</dd>
+        </div>
+        <div>
+          <dt>Provider and model</dt>
+          <dd data-testid="ask-preview-model" data-tier={p.tier}>
+            {providerLabel(p.provider)} · <span data-code={p.tier} title={codeTitle(aiTierTerms, p.tier)}>{tierLabel(p.tier)}</span> ·{' '}
+            <span className="mono">{p.model}</span>
+            {p.tier !== p.defaultTier ? <span className="hint"> (the usual is {tierLabel(p.defaultTier)})</span> : null}
+          </dd>
+        </div>
+        <div>
+          <dt>Estimated cost (upper bound)</dt>
+          <dd data-testid="ask-preview-estimate">
+            {formatUsd(p.estimatedCostUsd)} · about {p.inputTokensEstimate.toLocaleString('en-US')} input tokens, at most{' '}
+            {p.maxOutputTokens.toLocaleString('en-US')} output tokens · {pricesAsOf(p.priceVersion)}. It assumes nothing is read from the cache.
+          </dd>
+        </div>
+        <div>
+          <dt>Left today</dt>
+          <dd data-testid="ask-preview-left-daily">{formatUsd(p.remainingDailyCapUsd)} of {formatUsd(p.dailyCapUsd)}</dd>
+        </div>
+        <div>
+          <dt>Left this month</dt>
+          <dd data-testid="ask-preview-left-monthly">{formatUsd(p.remainingCapUsd)} of {formatUsd(p.monthlyCapUsd)}</dd>
+        </div>
+        <div>
+          <dt>What it carries</dt>
+          <dd>
+            {p.historyFrom > 1 ? `The chat from question ${p.historyFrom} on` : 'The whole chat'}; for this question, {labelCountWords(newItems)}.
+          </dd>
+        </div>
+        <div>
+          <dt>This preview ends</dt>
+          <dd>{formatTime(p.expiresAt)}</dd>
+        </div>
+      </dl>
+      {p.leftOut.length ? (
+        <p className="hint" data-testid="ask-preview-left-out">
+          {chatLeftOutTerms.left_out.label}: from {p.leftOut.length === 1 ? `question ${p.leftOut[0]!.turnNo}` : `questions ${p.leftOut.map(l => l.turnNo).join(', ')}`},
+          replaced by a fixed line. {chatLeftOutTerms.left_out.meaning}
+        </p>
+      ) : null}
+
+      <h2>The request</h2>
+      <p className="hint mono break" data-testid="ask-preview-proof">
+        {p.promptChars.toLocaleString('en-US')} characters · sha256 {p.promptSha256}
+      </p>
+      <AskRequest system={p.system} messages={p.messages} tense="will be sent" />
+      <p className="hint">
+        The request also carries the fixed answer format, the model name and the limit on the answer&apos;s length, and no other text.
+      </p>
+
+      {blocked ? (
+        <p className="notice danger" role="alert" data-testid="ask-preview-blocked">
+          This would go over the {blocked} spending limit, so it cannot be sent.{resets ? ` The limit starts again ${formatTime(resets)}.` : ''} Find without AI
+          still answers.
+        </p>
+      ) : null}
+      <div className={s.actions}>
+        {!blocked && mayUseAi ? (
+          <ActionForm action={sendTurnAction} aria-label={`Send question ${p.turnNo}`} testId="ask-preview-send">
+            <input type="hidden" name="formKey" value={crypto.randomUUID()} />
+            <input type="hidden" name="chatId" value={id} />
+            <input type="hidden" name="turnNo" value={p.turnNo} />
+            <input type="hidden" name="how" value="every_request" />
+            <input type="hidden" name="previewId" value={p.previewId} />
+            <SubmitButton>Send</SubmitButton>
+          </ActionForm>
+        ) : null}
+        <ActionForm action={sendTurnAction} aria-label={`Answer question ${p.turnNo} without AI`} testId="ask-preview-without-ai">
+          <input type="hidden" name="formKey" value={crypto.randomUUID()} />
+          <input type="hidden" name="chatId" value={id} />
+          <input type="hidden" name="turnNo" value={p.turnNo} />
+          <input type="hidden" name="how" value="without_ai" />
+          <SubmitButton className="secondary">Find without AI instead</SubmitButton>
+        </ActionForm>
+        <a href={back}>Back to the chat</a>
+      </div>
+    </section>
+  );
+}

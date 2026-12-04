@@ -301,6 +301,9 @@ test('the contract readers find the Ask POII codes, and its labels are the ones 
   assert.equal(chatLeftOutTerms.left_out.label, 'No longer available to this chat');
   // The record labels of an answer are the review's and the reading view's own words, not new ones.
   assert.equal(chatItemLabelTerms.candidate, reviewStateTerms.candidate);
+  // The screens are built (ADR-0020 step 7): Ask POII can be the opening screen, and an approval can be for one chat.
+  assert.equal(openingScreenTerms.ask.label, 'Ask POII');
+  for (const term of [openingScreenTerms.ask, aiConsentSubjectTerms.chat]) assert.doesNotMatch(term.meaning, /not built/i);
 });
 
 test('every contract code has a label and a meaning, and labels are unique per field', () => {

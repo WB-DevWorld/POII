@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Fragment, type ReactNode } from 'react';
+import { Fragment } from 'react';
 import {
   recordKinds, type AssignmentView, type BrowseResponse, type ChangeView, type CurrentDecision, type LabelView, type MeResponse, type ReadingBlock,
   type ReadingMark, type ReadingView, type RecordDetail, type RecordSummary, type SearchResponse, type SourceFiling,
@@ -17,6 +17,8 @@ import { ReviewBar } from '@/components/ReviewBar';
 import { SearchCutNotice } from '@/components/SearchCutNotice';
 import { SelectToMark } from '@/components/SelectToMark';
 import { LinksSummary } from '@/components/SourceLinks';
+import { markedText } from '@/components/MarkedText';
+import { ASK_PINNED_MAX, askHref } from '@/lib/ai-ask';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry, query as apiQuery } from '@/lib/api';
 import { browseQuery, filesHref, readingPlace, rowBadge } from '@/lib/files';
@@ -26,7 +28,7 @@ import {
   anchorResultTerms, assignmentMadeByTerms, browseViewTerms, changeKindTerms, codeTitle, labelKindTerms, labelOf, lifecycleStatusTerms, markStateTerms,
   recordKindPlurals, recordKindTerms, shapeOf, statedRoleTerms, statementModeTerms,
 } from '@/lib/labels';
-import { markdownSpans, styledRuns } from '@/lib/markdown';
+import { markdownSpans } from '@/lib/markdown';
 import { first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
@@ -34,8 +36,8 @@ import { recordDerived, sourceNotKept } from '@/lib/offline-store';
 import { replaceChoices, replacedBy } from '@/lib/replacing';
 import { sharingHref } from '@/lib/share-links';
 import {
-  MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, outlineOf, pageOf, pageParam, piecesOf,
-  primaryMark, readingPages, type MarkFilter, type MarkState, type PagePart, type Run,
+  MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, outlineOf, pageOf, pageParam, readingPages,
+  type MarkFilter, type MarkState, type PagePart, type Run,
 } from '@/lib/reading';
 import s from './reading.module.css';
 
@@ -211,6 +213,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     : null;
   const canConfirm = me.ok && me.data.capabilities.canConfirm;
   const canPropose = me.ok && me.data.capabilities.canPropose;
+  // ADR-0020 §9: Ask POII about this source, or a passage of it: a source that may go to AI and is not a chat itself.
+  const askable = canPropose && view.source.aiAllowed && view.source.kind !== 'chat';
   // Typed drafts (ADR-0015 §10): kept on the device when they cannot be sent, never for never-send material. A mark's
   // record whose details could not be loaded counts as never-send: its other evidence is not known.
   const neverSendSource = !view.source.aiAllowed;
@@ -301,81 +305,11 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     !blockHasMark(b, view.marks) &&
     !held.some(([start, end]) => start < b.end && end > b.start);
 
-  /** Marks start where their first piece is drawn; that piece carries the mark's label and anchor. */
-  const started = new Set<string>();
-
-  // The text is sent twice, as HTML and again in the data React takes the page over with, and so is every element
-  // around it, so the markup stays lean: one `data-o` span per run of text, each Markdown run its own (styled but
-  // kept exactly as written), so selecting and marking still map to the raw text; the line breaks between a block's
-  // slices as plain text (the text flows with `white-space: pre-wrap`); short keys; no attribute without a value.
-  function styledText(start: number, end: number): ReactNode[] {
-    return styledRuns(start, end, md).map(run =>
-      run.kind ? (
-        <span key={run.start} data-o={run.start} className={s[`md_${run.kind}`]}>
-          {text.slice(run.start, run.end)}
-        </span>
-      ) : (
-        <span key={run.start} data-o={run.start}>
-          {text.slice(run.start, run.end)}
-        </span>
-      ),
-    );
-  }
-
-  function renderRange(range: [number, number]): ReactNode[] {
-    return piecesOf(range, view.marks).flatMap(piece => {
-      const primary = primaryMark(piece.marks, byId);
-      if (!primary) return styledText(piece.start, piece.end);
-      const state = stateOf(primary);
-      const kind = primary.record.kind;
-      // Every mark gets its label on the first piece where it is seen, overlapping marks included.
-      const starting = piece.marks.filter(m => !started.has(m)).map(m => byId.get(m)!).filter(Boolean);
-      for (const m of starting) started.add(m.evidenceId);
-      // Quiet when the filter keeps none of the marks on this piece; the text itself is always shown.
-      const dimmed = !piece.marks.some(id => kept(byId.get(id)!));
-      const classes = [s.mark, s[`kind_${kind}`], s[`state_${state}`]];
-      if (piece.marks.length > 1) classes.push(s.overlap);
-      if (dimmed) classes.push(s.dim);
-      if (selected && piece.marks.includes(selected.evidenceId)) classes.push(s.selected);
-      return (
-        <mark
-          key={`m${piece.start}`}
-          className={classes.join(' ')}
-          data-evidence={primary.evidenceId}
-          data-kind={kind}
-          data-state={state}
-          data-marks={piece.marks.length}
-          {...(dimmed ? { 'data-dimmed': 'true' } : {})}
-        >
-          {starting.map(m => {
-            const mState = stateOf(m);
-            return (
-              <a
-                key={m.evidenceId}
-                id={`mark-${m.evidenceId}`}
-                className={`${s.tag} ${s[`kind_${m.record.kind}`]}${kept(m) ? '' : ` ${s.dim}`}`}
-                data-state={mState}
-                {...(kept(m) ? {} : { 'data-dimmed': 'true' })}
-                href={href({ mark: m.evidenceId })}
-                aria-label={`${labelOf(recordKindTerms, m.record.kind)}, ${labelOf(markStateTerms, mState).toLowerCase()}: ${m.record.title}`}
-                data-testid="mark-tag"
-                data-evidence={m.evidenceId}
-              >
-                <span aria-hidden="true">{shapeOf(m.record.kind)}</span> {labelOf(recordKindTerms, m.record.kind)}
-                <span className={s.tagState}> · {labelOf(markStateTerms, mState).toLowerCase()}</span>
-              </a>
-            );
-          })}
-          {styledText(piece.start, piece.end)}
-        </mark>
-      );
-    });
-  }
-
-  /** A block's slices on this page, a line break between two. */
-  function renderLines(block: ReadingBlock): ReactNode[] {
-    return block.ranges.flatMap((range, i) => (i ? ['\n', ...renderRange(range)] : renderRange(range)));
-  }
+  // The text with its marks (components/MarkedText.tsx), the same renderer an Ask POII chat uses (ADR-0020 §9), with
+  // each mark's state as this page reads it: Replaced too for a confirmed decision an approval replaced.
+  const { renderLines } = markedText({
+    text, md, marks: view.marks, kept, stateOf, selectedId: selected?.evidenceId, markHref: m => href({ mark: m.evidenceId }),
+  });
 
   /** A block, or the part of one longer than a page that this page shows (lib/reading.ts readingPages). */
   function renderBlock({ at, block, continued, continues }: PagePart) {
@@ -585,6 +519,15 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               Find decisions with AI
             </a>
             <span className={s.aiFindHint}> Shows what would be sent and its cost first; what it finds waits for your review.</span>
+          </p>
+        ) : null}
+        {askable ? (
+          // ADR-0020 §9: a chat about this source alone ("One source"); it answers without AI too.
+          <p className={s.aiFind}>
+            <a href={askHref({ source: view.source.id })} data-testid="reader-ask">
+              Ask POII about this source
+            </a>
+            <span className={s.aiFindHint}> Answers from this source and the records that quote it, citing each statement.</span>
           </p>
         ) : null}
         {/* After acting on a mark, its outcome shows in the mark's card, beside what to do next (below). */}
@@ -1195,6 +1138,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           containerId="reading-text"
           base={href({ page })}
           kinds={recordKinds.map(k => ({ code: k, label: labelOf(recordKindTerms, k) }))}
+          ask={askable ? { href: askHref({ source: view.source.id, revision: view.revision.id }), max: ASK_PINNED_MAX } : undefined}
         />
       ) : null}
     </div>

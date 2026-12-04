@@ -7,8 +7,8 @@ import { type SearchParams } from '@/lib/notices';
 import { StartScreen } from './start/StartScreen';
 
 // The opening screen (ADR-0015 §1 and §5): where "/" leads is each person's own setting, chosen on the Account page.
-// Start (the default) is shown here directly; Files and folders is a redirect to /files. Ask POII is not built yet,
-// so it opens on Start until it is. When the setting cannot be read, POII opens on Start: never a dead end.
+// Start (the default) is shown here directly; Files and folders is a redirect to /files, and Ask POII to /ask
+// (ADR-0020 §9). When the setting cannot be read, POII opens on Start: never a dead end.
 // Start itself always stays at /start, which is where the menu's "Start" leads.
 
 // Shown here, Start is titled as at /start (WCAG 2.4.2), not with the bare name of the app. In full: the layout's

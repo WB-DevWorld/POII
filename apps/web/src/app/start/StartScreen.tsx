@@ -1,15 +1,23 @@
 import type { ChangeView, CurrentDecision, HealthReady, MeResponse, RecordSummary, SourceView } from '@poii/contracts';
 import { createSampleAction } from '@/app/actions';
+import { startChatAction } from '@/app/ask/actions';
+import a from '@/app/ask/ask.module.css';
+import { DraftForm } from '@/app/offline/DraftForm';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { AskHowFields } from '@/components/ai/AskHowFields';
+import { AskMessageField } from '@/components/ai/AskMessageField';
 import { Greeting } from '@/components/Greeting';
 import { Icon } from '@/components/Icon';
 import { greetingName } from '@/lib/greeting';
 import { PageNotice } from '@/components/PageNotice';
 import { ReplacedBy } from '@/components/ReplacedBy';
+import { ASK_MESSAGE_MAX, type AskHow } from '@/lib/ai-ask';
 import { apiTry } from '@/lib/api';
 import { actorName, countLabel, formatDay, latestPerRecord, sinceWords, sourceOrigin } from '@/lib/format';
 import { changeKindTerms, codeTitle, labelOf, sourceKindTerms } from '@/lib/labels';
 import { type SearchParams } from '@/lib/notices';
+import { draftSpec } from '@/lib/offline-drafts-forms';
+import { offlinePerson } from '@/lib/offline-person';
 import { type Replacement, replacementIn } from '@/lib/picture';
 import { recordVisit } from '@/lib/visit';
 import s from './start.module.css';
@@ -38,7 +46,7 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
   // The root layout has already noted this request as part of a visit; this is the same answer (lib/visit).
   const visit = await recordVisit();
   const since = visit?.previousVisitAt ?? null;
-  const [ready, recent, waiting, decisions, changes, me] = await Promise.all([
+  const [ready, recent, waiting, decisions, changes, me, person] = await Promise.all([
     apiTry<HealthReady>('/health/ready'),
     apiTry<SourceView[]>(`/v1/sources?limit=${since ? SINCE_SOURCES : RECENT}`),
     apiTry<RecordSummary[]>(`/v1/records?reviewState=candidate&limit=${LIMIT}`),
@@ -46,6 +54,7 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
     // Enough to fill the list with different records: several changes to one record show once.
     apiTry<ChangeView[]>(`/v1/changes?since=${encodeURIComponent(since ?? weekAgo)}&limit=${since ? SINCE_CHANGES : CHANGES * 6}`),
     apiTry<MeResponse>('/v1/me'),
+    offlinePerson(),
   ]);
   const empty = recent.ok && recent.data.length === 0;
   const waitingCount = waiting.ok ? waiting.data.length : null;
@@ -53,6 +62,10 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
   const perRecord = changes.ok ? latestPerRecord(changes.data) : [];
   const changed = perRecord.slice(0, CHANGES);
   const canPropose = me.ok && me.data.capabilities.canPropose;
+  // ADR-0020 §9: the Ask POII box, for people who may ask (`propose`). With AI on and `ai_execute`, "Ask every time" opens
+  // the question's preview first and sends nothing until Send; /ask offers every way, the approval included.
+  const askWithAi = me.ok && me.data.aiEnabled && (me.data.allowed?.includes('ai_execute') ?? false);
+  const askChoices: AskHow[] = askWithAi ? ['every_request', 'without_ai'] : ['without_ai'];
   // Since the last visit (sketch "Start"): what changed, what was brought in, and decisions to check.
   const newSources = since && recent.ok ? recent.data.filter(x => x.createdAt >= since) : [];
   const broughtIn = newSources.length;
@@ -114,6 +127,25 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
             </li>
           </ul>
         </section>
+
+        {canPropose ? (
+          <section className={s.way} aria-labelledby="way-ask" data-testid="start-ask-poii">
+            <span className={s.icon}><Icon name="chat" /></span>
+            <h2 id="way-ask">Ask POII</h2>
+            <p className={s.hint}>Ask about what you decided. POII answers from confirmed records first and shows what each statement rests on.</p>
+            <DraftForm action={startChatAction} aria-label="Ask POII a question" testId="start-ask-form" draft={draftSpec(person, 'ask-message', [], null, false)}>
+              <input type="hidden" name="formKey" value={crypto.randomUUID()} />
+              <label htmlFor="start-ask-message">Your question</label>
+              <AskMessageField id="start-ask-message" maxLength={ASK_MESSAGE_MAX} describedBy="start-ask-message-hint" className={a.messageField} rows={3} />
+              <p className={s.hint} id="start-ask-message-hint">At most {ASK_MESSAGE_MAX.toLocaleString('en-US')} characters. Send, or press Ctrl+Enter.</p>
+              <AskHowFields idPrefix="start-ask" choices={askChoices} checked={askChoices[0]!} consent={null} models={null} approval={null} />
+              <div className={a.send}>
+                <SubmitButton>Send</SubmitButton>
+                <a href="/ask">More ways to ask, and your chats</a>
+              </div>
+            </DraftForm>
+          </section>
+        ) : null}
 
         {empty ? (
           <section className={s.way} aria-labelledby="way-first" data-testid="start-first">

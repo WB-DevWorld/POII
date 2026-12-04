@@ -1,0 +1,332 @@
+// ADR-0020 §9: /ask/[id], one Ask POII chat. It opens at the latest turns (ten at a time, the newest last; "Earlier
+// questions" loads the ones before), each a section with a heading: the question drawn as the reading view draws the
+// chat's text, with its marks (components/MarkedText.tsx), and the answer with its details (ChatTurn.tsx). At the bottom,
+// the message box (4,000 characters) with the mode line and Send. A new answer is announced in a polite live region;
+// after a send the page opens at the new turn (`#turn-<n>`).
+//
+// A server page; its only scripts are the job watcher while an answer is on its way, draft saving and Ctrl+Enter.
+// Without JavaScript every action is a form post and a full page load, and "Check again" reloads while it waits.
+// Nothing here confirms or approves a record: marks are confirmed in the reading view, which every mark leads to.
+import type { Metadata } from 'next';
+import type { ReactNode } from 'react';
+import {
+  AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_MAX_TURNS, type AiConsentsResponse, type AiConsentView,
+  type AiStatusResponse, type AiUsageResponse, type ChatDetail, type ChatTurnView, type MeResponse, type ReadingView, type SourceView,
+} from '@poii/contracts';
+import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { AskHowFields, type ApprovalFacts } from '@/components/ai/AskHowFields';
+import { AskMessageField } from '@/components/ai/AskMessageField';
+import { markedText } from '@/components/MarkedText';
+import { PageNotice } from '@/components/PageNotice';
+import { ProblemNotice } from '@/components/ProblemNotice';
+import { DraftForm } from '@/app/offline/DraftForm';
+import { withdrawConsentAction } from '@/app/settings/ai/actions';
+import {
+  announcement, ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, chatHref, chatReadingHref, consentsForChat, coveringConsent, failureWords, howChoices, isId,
+  leftWords, modelValue, replacedConsent, startingHow, turnParam, type HowContext,
+} from '@/lib/ai-ask';
+import { consentModelsWords, consentTimeWords, consentUseWords, expiryChoices } from '@/lib/ai-consent';
+import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
+import { apiTry, query } from '@/lib/api';
+import { aiConsentModeTerms, chatScopeTerms, codeTitle, labelOf } from '@/lib/labels';
+import { markdownSpans } from '@/lib/markdown';
+import { first, type SearchParams } from '@/lib/notices';
+import { draftSpec } from '@/lib/offline-drafts-forms';
+import { offlinePerson } from '@/lib/offline-person';
+import { sendMessageAction, sendTurnAction } from '../actions';
+import s from '../ask.module.css';
+import { ChatTurn } from './ChatTurn';
+
+export const metadata: Metadata = { title: 'Ask POII chat' };
+
+type Params = Promise<{ id: string }>;
+
+/** The question of a turn as the reading view draws it, with its marks; null when the text does not line up. */
+function questionOf(turn: ChatTurnView, reading: ReadingView | null, render: ((range: readonly [number, number]) => ReactNode[]) | null): ReactNode | null {
+  if (!reading || !render) return null;
+  const blocks = reading.layout.blocks.filter(b => b.type === 'message' && b.start < turn.message.endChar && b.end > turn.message.startChar);
+  if (blocks.length !== 1) return null;
+  const block = blocks[0]!;
+  const text = reading.revision.contentText;
+  if (block.ranges.map(([a, b]) => text.slice(a, b)).join('\n') !== turn.message.text) return null;
+  return block.ranges.flatMap((range, i) => (i ? ['\n', ...render(range)] : render(range)));
+}
+
+export default async function ChatPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
+  const { id } = await params;
+  const sp = await searchParams;
+  // `?before=`: the turns before that one (the API's `nextBefore`, 2 to 51).
+  const beforeText = first(sp.before) ?? '';
+  const before = /^\d{1,2}$/.test(beforeText) && Number(beforeText) >= 2 && Number(beforeText) <= CHAT_MAX_TURNS + 1 ? Number(beforeText) : null;
+  if (!isId(id)) {
+    return (
+      <section className={s.page}>
+        <h1>Ask POII chat</h1>
+        <p className="notice warn" role="status">There is no chat at this address. <a href="/ask">Ask POII</a></p>
+      </section>
+    );
+  }
+  const [detail, reading, me, person] = await Promise.all([
+    apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ before: before ?? undefined, limit: 10 })}`),
+    apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(id)}/reading`),
+    apiTry<MeResponse>('/v1/me'),
+    offlinePerson(),
+  ]);
+
+  if (!detail.ok) {
+    return (
+      <section className={s.page}>
+        <p className="crumbs"><a href="/ask">Ask POII</a></p>
+        <h1>Ask POII chat</h1>
+        {detail.problem.status === 404 ? (
+          <p className="notice warn" role="status">This chat is not available. It may have been deleted.</p>
+        ) : (
+          <ProblemNotice problem={detail.problem} title="The chat could not be loaded." />
+        )}
+        <p><a href="/ask">Back to Ask POII</a></p>
+      </section>
+    );
+  }
+
+  const chat = detail.data;
+  const actorId = me.ok ? me.data.actor.id : '';
+  const mine = chat.createdByActorId === actorId;
+  const canPropose = me.ok && me.data.capabilities.canPropose;
+  const mayUseAi = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);
+  const aiOn = me.ok && me.data.aiEnabled;
+  const ai = mine && aiOn && mayUseAi;
+  const scopeSourceId = chat.scope.kind === 'source' ? chat.scope.sourceId : null;
+  const [status, consents, usage, scopeSource] = await Promise.all([
+    ai ? apiTry<AiStatusResponse>('/v1/ai/status') : null,
+    ai ? apiTry<AiConsentsResponse>('/v1/ai/consents') : null,
+    ai ? apiTry<AiUsageResponse>('/v1/ai/usage') : null,
+    scopeSourceId ? apiTry<SourceView>(`/v1/sources/${encodeURIComponent(scopeSourceId)}`) : null,
+  ]);
+
+  // The turns of this page, oldest first; the newest of the chat decides what the page offers.
+  const turns = [...chat.turns].reverse();
+  const newest = before ? undefined : turns[turns.length - 1];
+  const scopeGone = chat.scope.kind === 'source' && !chat.scope.sourceId;
+  const waiting = turns.some(t => t.state === 'waiting');
+
+  // The chat's provider and model: its own, or what it gets the first time it is sent with AI (the settings' provider at
+  // Ask POII's own tier).
+  const askTier = (status?.ok ? status.data.tasks.find(t => t.task === 'ask')?.tier : undefined) ?? ASK_DEFAULT_TIER;
+  const provider = chat.provider ?? (status?.ok ? status.data.defaultProvider : null);
+  const tier = chat.tier ?? askTier;
+  const offered = status?.ok && provider ? status.data.providers.find(p => p.provider === provider) : undefined;
+  const modelInfo = offered?.tiers.find(t => t.tier === tier);
+  const mineConsents = consents?.ok ? consentsForChat(consents.data.consents, actorId, chat.id) : [];
+  const covering: AiConsentView | null = coveringConsent(mineConsents, provider, tier);
+  const context: HowContext = {
+    aiOn: aiOn && !!modelInfo?.available,
+    mayUseAi,
+    canGrant: consents?.ok ? consents.data.canGrant : false,
+    chatMaySendAi: chat.aiAllowedRequested && !scopeGone,
+    consent: covering,
+    starting: false,
+  };
+  const choices = howChoices(context);
+  const checked = startingHow(context, first(sp.how));
+  const replaced = consents?.ok && provider ? replacedConsent(mineConsents, chat.id, provider) : null;
+  const material = chat.scope.kind === 'source'
+    ? `${labelOf(chatScopeTerms, 'source')}: ${scopeSource?.ok ? scopeSource.data.title : 'no longer held'}`
+    : labelOf(chatScopeTerms, 'workspace');
+  const approval: ApprovalFacts | null = provider && modelInfo
+    ? {
+      chat: 'This chat',
+      material,
+      model: `${providerLabel(provider)} · ${tierLabel(tier)} · ${modelInfo.model}`,
+      perRequestMax: modelInfo.perRequestMaxUsd !== null ? formatUsd(modelInfo.perRequestMaxUsd) : null,
+      left: leftWords(usage?.ok ? usage.data : null, provider),
+      ceilingDefault: (AI_CONSENT_DEFAULT_CEILING_USD.once ?? 1).toFixed(2),
+      maxCeiling: formatUsd(AI_CONSENT_MAX_CEILING_USD),
+      expiry: expiryChoices('once', AI_CONSENT_EXPIRY_HOURS),
+      ...(replaced && replaced.id !== covering?.id ? { replaces: replaced.id } : {}),
+    }
+    : null;
+  const modelField = provider ? <input type="hidden" name="model" value={modelValue(provider, tier)} /> : null;
+  const howFields = (prefix: string) => (
+    <AskHowFields idPrefix={prefix} choices={choices} checked={checked} consent={covering} models={null} approval={approval} />
+  );
+
+  // The chat's text as the reading view lays it out, with its marks; the question of each turn is drawn from it.
+  const view = reading.ok ? reading.data : null;
+  const renderer = view
+    ? markedText({
+      text: view.revision.contentText,
+      md: markdownSpans(view.revision.contentText),
+      marks: view.marks,
+      markHref: m => chatReadingHref(chat.id, m.evidenceId),
+      labelSuffix: ', open in the reading view',
+    }).renderRange
+    : null;
+  const textLength = view?.revision.contentText.length ?? 0;
+  const answerMarks = (turn: ChatTurnView, next: ChatTurnView | undefined) =>
+    (view?.marks ?? []).filter(m => m.startChar >= turn.message.endChar && m.startChar < (next ? next.message.startChar : textLength));
+
+  // "This did not help" (ADR-0020 §4): under the newest answer from a provider, while a more capable model is set up.
+  const topReady = !!offered?.tiers.find(t => t.tier === 'top')?.available;
+  const offerTop = (turn: ChatTurnView) =>
+    ai && turn === newest && !!turn.answer?.provider && chat.tier !== 'top' && topReady && chat.aiAllowedRequested && !chat.archivedAt;
+
+  // The question "This did not help" puts back in the box.
+  const againNo = turnParam(first(sp.again));
+  const againTurn = againNo
+    ? turns.find(t => t.turnNo === againNo) ?? (await apiTry<ChatTurnView>(`/v1/chats/${encodeURIComponent(chat.id)}/turns/${againNo}`).then(r => (r.ok ? r.data : undefined)))
+    : undefined;
+
+  const failed = first(sp.failed);
+  const canWrite = mine && canPropose;
+  const atLimit = chat.turnCount >= CHAT_MAX_TURNS;
+  const showBox = canWrite && !chat.archivedAt && !atLimit && !scopeGone && !waiting && !before;
+
+  /** Send for the newest question when it was not sent, or has no answer. */
+  const sendForm = (turn: ChatTurnView): ReactNode =>
+    canWrite && turn === newest && (turn.state === 'unsent' || turn.state === 'failed') && !chat.archivedAt && !scopeGone ? (
+      <ActionForm action={sendTurnAction} aria-label={`Send question ${turn.turnNo}`} testId="ask-send-turn-form" className={s.box}>
+        <input type="hidden" name="formKey" value={crypto.randomUUID()} />
+        <input type="hidden" name="chatId" value={chat.id} />
+        <input type="hidden" name="turnNo" value={turn.turnNo} />
+        {modelField}
+        {howFields(`turn-${turn.turnNo}`)}
+        <div className={s.send}>
+          <SubmitButton>{turn.state === 'failed' ? 'Send again' : 'Send'}</SubmitButton>
+        </div>
+      </ActionForm>
+    ) : null;
+
+  return (
+    <section className={s.page} data-testid="ask-chat-page" data-chat={chat.id}>
+      <p className="crumbs">
+        <a href="/ask">Ask POII</a>
+      </p>
+      <h1>{chat.title}</h1>
+      <p className={s.facts} data-testid="ask-chat-facts">
+        <span data-code={chat.scope.kind}>
+          {chat.scope.kind === 'source' && scopeSourceId && scopeSource?.ok ? (
+            <>
+              {labelOf(chatScopeTerms, 'source')}: <a href={`/sources/${encodeURIComponent(scopeSourceId)}/read`}>{scopeSource.data.title}</a>
+            </>
+          ) : (
+            material
+          )}
+        </span>
+        {mine ? '' : ` · started by ${chat.createdByDisplayName ?? 'someone'}`}
+        {chat.provider && chat.tier ? ` · ${providerLabel(chat.provider)} · ${tierLabel(chat.tier)}` : ''}
+        {chat.aiAllowedRequested ? '' : ' · never send to AI'} · <a href={chatReadingHref(chat.id)} data-testid="ask-reading-link">Open in the reading view</a>
+      </p>
+
+      <PageNotice notice={sp.notice} />
+      {first(sp.withdrawn) ? (
+        <p className="notice ok" role="status" data-testid="ask-withdrawn">
+          Your approval is withdrawn. POII asks again before it sends; a question already on its way finishes and is counted.
+        </p>
+      ) : null}
+      {failed && /^[a-z_]{1,40}$/.test(failed) ? (
+        <div className="notice danger" role="alert" data-testid="ask-failed" data-code={failed}>
+          <strong>Nothing was sent.</strong> {failureWords(failed)}
+          <div className="hint mono">{failed}</div>
+        </div>
+      ) : null}
+      {chat.neverSendNote ? (
+        <p className="notice warn" role="status" data-testid="ask-never-send-note">{chat.neverSendNote}</p>
+      ) : null}
+      {chat.archivedAt ? (
+        <p className="notice" role="status">This chat is archived: it is kept and readable, and sends nothing. Unarchive it on its source page to ask again.</p>
+      ) : null}
+      {scopeGone ? <p className="notice warn" role="status">{failureWords('chat_scope_gone')}</p> : null}
+      {!reading.ok ? <ProblemNotice problem={reading.problem} title="The chat's marks could not be loaded; its words are shown without them." /> : null}
+
+      {/* ADR-0020 §9: a new answer is announced here. Drawn on every load, so a refresh that brings the answer changes it. */}
+      <p className="visually-hidden" role="status" aria-live="polite" data-testid="ask-live">
+        {announcement(newest)}
+      </p>
+
+      {chat.nextBefore ? (
+        <p>
+          <a href={chatHref(chat.id, { before: chat.nextBefore })} data-testid="ask-earlier">Earlier questions</a>
+        </p>
+      ) : null}
+      {before ? (
+        <p>
+          <a href={chatHref(chat.id)}>The newest questions</a>
+        </p>
+      ) : null}
+
+      <ol className={s.turns} aria-label="Questions and answers">
+        {turns.map((turn, i) => (
+          <ChatTurn
+            key={turn.turnNo}
+            chatId={chat.id}
+            scope={chat.scope.kind}
+            turn={turn}
+            question={questionOf(turn, view, renderer)}
+            answerMarks={answerMarks(turn, turns[i + 1])}
+            leftOut={chat.leftOut.find(l => l.turnNo === turn.turnNo)}
+            mine={mine}
+            canPropose={canPropose}
+            offerTop={offerTop(turn)}
+            sendForm={sendForm(turn)}
+          />
+        ))}
+      </ol>
+      {!turns.length ? <p className="hint">This chat has no questions yet.</p> : null}
+
+      {ai && covering ? (
+        <div className="notice ok" data-testid="ask-consent-line" data-consent={covering.id} data-mode={covering.mode}>
+          <p>
+            <strong title={codeTitle(aiConsentModeTerms, covering.mode)}>Your approval: {labelOf(aiConsentModeTerms, covering.mode)}</strong> ·{' '}
+            {covering.subject.kind === 'workspace' ? 'Whole workspace' : 'This chat'} · {providerLabel(covering.provider)} · {consentModelsWords(covering.tasks)} ·{' '}
+            <span data-testid="ask-consent-spent">{consentUseWords(covering)}</span> · {consentTimeWords(covering)}.
+          </p>
+          <div className="row">
+            <ActionForm action={withdrawConsentAction} className="bare inline" aria-label="Withdraw your approval" testId="ask-withdraw-form">
+              <input type="hidden" name="consentId" value={covering.id} />
+              <input type="hidden" name="back" value={`/ask/${chat.id}`} />
+              <SubmitButton className="secondary">Withdraw</SubmitButton>
+            </ActionForm>
+            <a href={`/settings/ai/approvals/${encodeURIComponent(covering.id)}`}>What it was used for</a>
+          </div>
+        </div>
+      ) : null}
+
+      {showBox ? (
+        <section id="ask-message" className={`card ${s.box}`} aria-labelledby="ask-message-heading" data-testid="ask-message">
+          <h2 id="ask-message-heading">{againTurn ? 'Ask again' : 'Ask a follow-up question'}</h2>
+          <DraftForm
+            action={sendMessageAction}
+            aria-label="Ask POII a follow-up question"
+            testId="ask-message-form"
+            draft={draftSpec(person, 'ask-message', [chat.id], `source:${chat.id}`, !chat.aiAllowed)}
+          >
+            <input type="hidden" name="formKey" value={crypto.randomUUID()} />
+            <input type="hidden" name="chatId" value={chat.id} />
+            {modelField}
+            <label htmlFor="ask-message-field">Your question</label>
+            <AskMessageField
+              id="ask-message-field"
+              maxLength={ASK_MESSAGE_MAX}
+              describedBy="ask-message-hint"
+              className={s.messageField}
+              defaultValue={againTurn?.message.text}
+            />
+            <p className="hint" id="ask-message-hint">
+              At most {ASK_MESSAGE_MAX.toLocaleString('en-US')} characters. Send, or press Ctrl+Enter.
+            </p>
+            {howFields('ask-next')}
+            <div className={s.send}>
+              <SubmitButton>Send</SubmitButton>
+            </div>
+          </DraftForm>
+        </section>
+      ) : canWrite && atLimit ? (
+        <p className="notice" role="status" data-testid="ask-limit">
+          This chat holds the most questions a chat can ({CHAT_MAX_TURNS}). <a href="/ask">Continue in a new chat</a>
+        </p>
+      ) : !mine && !before ? (
+        <p className="hint" data-testid="ask-not-yours">Only the person who started this chat asks in it. <a href="/ask">Start your own chat</a></p>
+      ) : null}
+    </section>
+  );
+}
