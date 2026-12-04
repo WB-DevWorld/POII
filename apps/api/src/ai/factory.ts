@@ -9,9 +9,9 @@ import { OPENAI_ONE_SHOT_WRITES_CACHE, OpenAiAiExecution } from '../adapters/ope
 import type { Settings } from '../config.js';
 import type { Db } from '../db/client.js';
 import type {
-  AiExecutionPort, AiModelPricing, AiProviderClient, AiProviderName, AiProviderStatus, AiTier, AiTierStatus, FetchLike,
+  AiExecutionPort, AiModelPricing, AiProviderClient, AiProviderName, AiProviderStatus, AiTask, AiTier, AiTierStatus, FetchLike,
 } from '../ports/ai-execution.js';
-import { aiProviderNames, aiTiers, TASK_DEFAULT_TIER } from '../ports/ai-execution.js';
+import { aiProviderNames, aiTasks, aiTiers, TASK_DEFAULT_TIER } from '../ports/ai-execution.js';
 import { perRequestMaxMicro } from './consent.js';
 import { GatedAiExecution, type ProviderRegistration, type ProviderRegistrations } from './execution.js';
 import { microToUsd, priceOf, type ModelPrice } from './pricing.js';
@@ -47,11 +47,14 @@ export function providerStatuses(settings: Settings, now: Date = new Date()): Ai
       const price = priceOf(provider, model, now);
       const reason = off ?? (price ? null
         : `model ${model} (${aiModelSettingName(provider, tier)}) is not in the price table, so the cap cannot be enforced`);
-      // ADR-0019 §5: the most one request can cost at this model within POII's limits on input and output.
-      const perRequestMaxUsd = price
-        ? microToUsd(perRequestMaxMicro(price, settings.ai, ONE_SHOT_WRITES_CACHE[provider]))
-        : null;
-      return { tier, model, available: reason === null, reason, pricing: price ? pricingView(price) : null, perRequestMaxUsd };
+      // ADR-0019 §5: the most one request can cost at this model within POII's limits on input and output, per task
+      // (ADR-0021: organising's requests carry a vocabulary too); `perRequestMaxUsd` is finding decisions', as before.
+      const perTask = (task: AiTask) => (price ? microToUsd(perRequestMaxMicro(price, settings.ai, ONE_SHOT_WRITES_CACHE[provider], task)) : null);
+      const perRequestMaxUsdByTask = Object.fromEntries(aiTasks.map(task => [task, perTask(task)])) as Record<AiTask, number | null>;
+      return {
+        tier, model, available: reason === null, reason, pricing: price ? pricingView(price) : null,
+        perRequestMaxUsd: perRequestMaxUsdByTask.find_decisions, perRequestMaxUsdByTask,
+      };
     });
     // `model` and `pricing` describe finding decisions' own tier, as they did before tiers existed.
     const own = tiers.find(t => t.tier === TASK_DEFAULT_TIER.find_decisions)!;
