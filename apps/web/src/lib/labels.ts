@@ -8,6 +8,11 @@
 // label and keeps the code in `data-code` (and in the tooltip), so a test, a script or a curious reader can
 // still see exactly which code a word stands for. Change a label here and in docs/glossary.md together.
 import type {
+  AiConsentEndReason,
+  AiConsentMode,
+  AiConsentState,
+  AiConsentSubjectKind,
+  AiSentUnavailableReason,
   AiTask,
   AiTier,
   AssignmentMadeBy,
@@ -396,6 +401,42 @@ export const aiTaskTerms: Vocabulary<AiTask> = {
   find_decisions: { label: 'Finding decisions', meaning: 'Drafts candidate facts, requirements, decisions and questions from a part of one source.' },
 };
 
+/** ADR-0019 §1: how POII asks before it sends (`consentMode`). An approval is to send and to spend, never to confirm a record. */
+export const aiConsentModeTerms: Vocabulary<AiConsentMode> = {
+  every_request: { label: 'Ask every time', meaning: 'POII shows exactly what it would send, and sends nothing until you press Send.' },
+  once: { label: 'Ask once', meaning: 'You approve once for one source, within a stated scope and spending limit. POII then sends within it without asking again, and each reply shows what was sent.' },
+  standing: { label: 'Standing approval', meaning: 'The owner approves, with the password, for the whole workspace within a stated scope, until it expires or is withdrawn. Each reply shows what was sent.' },
+};
+
+/** ADR-0019 §2: what an AI approval covers (`subject.kind`). */
+export const aiConsentSubjectTerms: Vocabulary<AiConsentSubjectKind> = {
+  source: { label: 'This source', meaning: 'The approval covers finding decisions in one source, with context records that quote it.' },
+  chat: { label: 'This chat', meaning: 'The approval covers one Ask POII chat (not built yet).' },
+  workspace: { label: 'Whole workspace', meaning: 'A standing approval covers every source in the workspace. Material marked never send to AI is never sent, whatever an approval says.' },
+};
+
+/** ADR-0019 §9: whether an AI approval is in force (`state`). */
+export const aiConsentStateTerms: Vocabulary<AiConsentState> = {
+  in_force: { label: 'In force', meaning: 'POII may send within it until it expires or is withdrawn.' },
+  expired: { label: 'Expired', meaning: 'It reached its end. POII asks again.' },
+  ended: { label: 'Ended', meaning: 'It was withdrawn or replaced, or POII ended it. POII asks again.' },
+};
+
+/** ADR-0019 §4: why an AI approval ended (`endReason`). */
+export const aiConsentEndReasonTerms: Vocabulary<AiConsentEndReason> = {
+  withdrawn: { label: 'Withdrawn', meaning: 'The person who gave it, or the owner, withdrew it.' },
+  replaced: { label: 'Replaced', meaning: 'A new approval for the same provider and subject took its place.' },
+  never_send: { label: 'Ended: never send to AI', meaning: 'Its source was marked never send to AI. Allowing the source again does not bring the approval back.' },
+  subject_deleted: { label: 'Ended: deleted', meaning: 'Its source was deleted. The approval stays as history.' },
+};
+
+/** ADR-0019 §6: why "What was sent" shows no text (`unavailableReason`). */
+export const aiSentUnavailableTerms: Vocabulary<AiSentUnavailableReason> = {
+  never_send: { label: 'Now never send to AI', meaning: 'It was sent while it was allowed. The source or a record in it has since been marked never send to AI, so POII no longer shows it.' },
+  not_held: { label: 'No longer held', meaning: 'The source, a record in it or the stored request is gone (deleted, or not in a restored backup), so POII cannot rebuild it.' },
+  changed: { label: 'Cannot be shown exactly', meaning: 'What POII can rebuild does not match what was sent, byte for byte, so it shows nothing rather than something else.' },
+};
+
 /** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */
 export function labelOf(terms: Record<string, Term>, code: string | null | undefined): string {
   if (!code) return '';
@@ -449,4 +490,9 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Rules: then', field: 'action (rules)', terms: ruleActionTerms },
   { heading: 'AI models', field: 'tier (AI)', terms: aiTierTerms },
   { heading: 'AI tasks', field: 'task (AI)', terms: aiTaskTerms },
+  { heading: 'AI: how POII asks', field: 'consentMode', terms: aiConsentModeTerms },
+  { heading: 'AI approvals: what they cover', field: 'subject.kind (AI approvals)', terms: aiConsentSubjectTerms },
+  { heading: 'AI approvals: in force or not', field: 'state (AI approvals)', terms: aiConsentStateTerms },
+  { heading: 'AI approvals: why they ended', field: 'endReason (AI approvals)', terms: aiConsentEndReasonTerms },
+  { heading: 'What was sent: why it is not shown', field: 'unavailableReason', terms: aiSentUnavailableTerms },
 ];
