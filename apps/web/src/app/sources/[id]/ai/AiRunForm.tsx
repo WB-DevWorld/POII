@@ -8,13 +8,19 @@
 // A native form bound to the server action, so it works without JavaScript; with it, it submits in a transition like
 // ActionForm. Each drawing of the form carries its own Idempotency-Key (`runKey`): pressing twice sends once, and
 // after no answer the next press repeats the key, so the API replays the answer or says the request is on its way.
+//
+// ADR-0018 §6: under an approval POII uses a stored answer for exactly this request when it holds one (nothing is sent,
+// nothing is spent, the approval's limit is untouched). The form says so before the press and offers "Run again
+// instead" (`reuse: false`), a second submit button; a reply that used a stored answer offers it too. After no answer
+// only the button pressed is offered, with the same key, since another choice under that key would be another request.
 import type { AiTier } from '@poii/contracts';
-import { startTransition, useActionState, type FormEvent } from 'react';
+import { startTransition, useActionState, useState, type FormEvent } from 'react';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import type { ExpiryChoice } from '@/lib/ai-consent';
+import { aiReuseChoiceTerms, codeTitle, labelOf } from '@/lib/labels';
 import { runAiAction, type AiSendState } from './actions';
 import { AiResult } from './AiResult';
-import { aiPageHref, explainAiCode, manualPathHref } from './logic';
+import { aiPageHref, explainAiCode, manualPathHref, reuseChoiceOf, type ReuseChoice } from './logic';
 
 export type TierChoice = { tier: AiTier; label: string; disabled: boolean };
 
@@ -47,17 +53,61 @@ type Props = {
 export function AiRunForm(props: Props) {
   const { sourceId, runKey, provider, providerLabel } = props;
   const [state, formAction, pending] = useActionState<AiSendState, FormData>(runAiAction, null);
+  const [pressed, setPressed] = useState<ReuseChoice | null>(null);
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (pending) return;
-    const data = new FormData(event.currentTarget);
+    // The pressed button carries the choice (`reuse`), as it does when the form posts without JavaScript.
+    const data = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
+    setPressed(reuseChoiceOf(data));
     startTransition(() => formAction(data));
   };
   const start = /^\d+$/.test(props.startChar) ? Number(props.startChar) : undefined;
   const end = /^\d+$/.test(props.endChar) ? Number(props.endChar) : undefined;
+  const runAgainLabel = `${labelOf(aiReuseChoiceTerms, 'false')} instead`;
 
   if (state?.ok) {
-    return <AiResult result={state.result} sent={state.sent} sourceId={sourceId} providerLabel={providerLabel} startChar={start} endChar={end} />;
+    const { result } = state;
+    // A stored answer was used under the approval: the same request again, asking the provider this time.
+    const runAgain = result.reuse && result.consentId && result.consentMode !== 'every_request' ? (
+      <form
+        action={formAction}
+        onSubmit={onSubmit}
+        className="card stack"
+        aria-label="Run again instead, asking the provider"
+        data-testid="ai-run-again-form"
+        aria-busy={pending}
+      >
+        <input type="hidden" name="intent" value="consent" />
+        <input type="hidden" name="sourceId" value={sourceId} />
+        <input type="hidden" name="provider" value={result.provider} />
+        <input type="hidden" name="tier" value={result.tier} />
+        <input type="hidden" name="runKey" value={state.nextKey} />
+        <input type="hidden" name="consentId" value={result.consentId} />
+        <input type="hidden" name="consentMode" value={result.consentMode} />
+        <input type="hidden" name="startChar" value={state.span?.start ?? ''} />
+        <input type="hidden" name="endChar" value={state.span?.end ?? ''} />
+        <p className="hint" id="ai-run-again-after">
+          {runAgainLabel} sends the same part of the source to {providerLabel} under your approval, at the usual price, and its answer
+          replaces the stored one. Its drafts wait for review like these.
+        </p>
+        <div className="row actions">
+          <button
+            type="submit"
+            name="reuse"
+            value="false"
+            className="secondary"
+            title={codeTitle(aiReuseChoiceTerms, 'false')}
+            aria-describedby="ai-run-again-after"
+            disabled={pending}
+            aria-disabled={pending}
+          >
+            {pending ? 'Working…' : runAgainLabel}
+          </button>
+        </div>
+      </form>
+    ) : undefined;
+    return <AiResult result={result} sent={state.sent} sourceId={sourceId} startChar={state.span?.start ?? start} endChar={state.span?.end ?? end} runAgain={runAgain} />;
   }
 
   const failed = state && !state.ok ? state : null;
@@ -68,6 +118,13 @@ export function AiRunForm(props: Props) {
   const consentMode = granted?.mode ?? props.consentMode;
   const key = failed?.retryKey ?? runKey;
   const problem = failed?.problem ?? null;
+  // After no answer only the choice pressed, with the same key; otherwise the default and "Run again instead".
+  const choices: ReuseChoice[] = failed?.repeat ? [failed.repeat] : ['default', 'again'];
+  const labels: Record<ReuseChoice, string> = {
+    default: intent === 'approve' ? 'Approve and find decisions' : 'Find decisions',
+    again: intent === 'approve' ? `Approve and ${labelOf(aiReuseChoiceTerms, 'false').toLowerCase()}` : runAgainLabel,
+    use: labelOf(aiReuseChoiceTerms, 'true'),
+  };
   const manual = manualPathHref(sourceId, start, end);
   const explanation = problem && failed?.stage !== 'approve' ? explainAiCode(problem.code, failed?.refusal) : null;
 
@@ -186,10 +243,30 @@ export function AiRunForm(props: Props) {
         Leave both empty to use the whole current revision ({props.textLength} characters
         {props.maxInputChars ? `; at most ${props.maxInputChars} per request` : ''}).
       </p>
+      {choices.length > 1 ? (
+        <p className="hint" id="ai-run-reuse-note" data-testid="ai-run-reuse-note">
+          If POII already holds an answer for exactly this text and model, {labels.default} uses it: nothing is sent and it costs
+          nothing{intent === 'consent' ? ', not even against your approval’s limit' : ''}. {labels.again} asks {providerLabel} for a new
+          answer, at the usual price.
+        </p>
+      ) : null}
       <div className="row actions">
-        <button type="submit" disabled={pending} aria-disabled={pending}>
-          {pending ? 'Working…' : intent === 'approve' ? 'Approve and find decisions' : 'Find decisions'}
-        </button>
+        {choices.map((choice, index) => (
+          <button
+            key={choice}
+            type="submit"
+            name={choice === 'default' ? undefined : 'reuse'}
+            value={choice === 'again' ? 'false' : choice === 'use' ? 'true' : undefined}
+            className={index > 0 ? 'secondary' : undefined}
+            title={choice === 'again' ? codeTitle(aiReuseChoiceTerms, 'false') : undefined}
+            aria-describedby={choice === 'again' && choices.length > 1 ? 'ai-run-reuse-note' : undefined}
+            disabled={pending}
+            aria-disabled={pending}
+            data-choice={choice}
+          >
+            {pending && pressed === choice ? 'Working…' : labels[choice]}
+          </button>
+        ))}
       </div>
       <p className="hint">
         {intent === 'approve'

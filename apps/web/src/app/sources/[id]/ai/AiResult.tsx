@@ -2,12 +2,18 @@
 // awaiting review (AI output is a candidate until a person confirms it), the cost with the approval's part under an
 // approval (ADR-0015 §11, ADR-0019 §7), and what was sent (ADR-0019 §6). Rendered by AiSendForm ("Ask every time") and
 // AiRunForm ("Ask once", "Standing approval").
+//
+// ADR-0018 §6: a reply that used a stored answer sent nothing and spent nothing. Its cost says so, with the day the
+// answer was made; it names the suggestions left out because a person rejected them before; and "What was sent" is the
+// request that made the answer. Its drafts are candidates like any other.
+import type { ReactNode } from 'react';
 import type { AiExecuteResponse } from '@poii/contracts';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { replyCostLines, tierLabel } from '@/lib/ai-spending';
+import { pricesAsOf, providerLabel, replyCostLines, tierLabel } from '@/lib/ai-spending';
+import { formatDay, formatTime } from '@/lib/format';
 import { aiConsentModeTerms, codeTitle, labelOf } from '@/lib/labels';
 import type { SentResult } from './actions';
-import { aiPageHref, formatUsd, manualPathHref } from './logic';
+import { aiPageHref, formatUsd, leftOutWords, manualPathHref, reuseCostWords, sentPreviewId } from './logic';
 import { SentText } from './SentText';
 
 const KIND_LABEL: Record<string, string> = { fact: 'Fact', requirement: 'Requirement', decision: 'Decision', question: 'Open question' };
@@ -16,20 +22,34 @@ type Props = {
   result: AiExecuteResponse;
   sent: SentResult;
   sourceId: string;
-  providerLabel: string;
   startChar?: number;
   endChar?: number;
+  /** Under an approval, after a stored answer was used: the form to ask the provider instead ("Run again instead"). */
+  runAgain?: ReactNode;
 };
 
-export function AiResult({ result, sent, sourceId, providerLabel, startChar, endChar }: Props) {
-  const sentHref = `/sources/${encodeURIComponent(sourceId)}/ai/sent/${encodeURIComponent(result.previewId)}`;
+export function AiResult({ result, sent, sourceId, startChar, endChar, runAgain }: Props) {
+  const reuse = result.reuse;
+  // A reused answer was made by an earlier request, possibly for another source with exactly the same text: its page.
+  const sentSource = sent.ok && sent.view.sourceId ? sent.view.sourceId : sourceId;
+  const sentHref = `/sources/${encodeURIComponent(sentSource)}/ai/sent/${encodeURIComponent(sentPreviewId(result))}`;
   // "Ask every time" showed the text before it went: it is the same text, so it stays folded here.
   const showText = result.consentMode !== 'every_request';
+  const span = startChar !== undefined && endChar !== undefined ? { start: startChar, end: endChar } : {};
+  const leftOut = reuse ? leftOutWords(reuse.leftOutRejected) : null;
   return (
-    <section className="card" data-testid="ai-result" data-outcome={result.outcome} data-mode={result.consentMode} aria-live="polite">
+    <section
+      className="card"
+      data-testid="ai-result"
+      data-outcome={result.outcome}
+      data-mode={result.consentMode}
+      data-reused={reuse ? 'true' : undefined}
+      aria-live="polite"
+    >
       <h2>Result</h2>
       <p className="hint" data-testid="ai-result-model" data-tier={result.tier}>
-        Answered by {providerLabel} · {tierLabel(result.tier)} · <span className="mono">{result.model}</span> ·{' '}
+        Answered by {providerLabel(result.provider)} · {tierLabel(result.tier)} · <span className="mono">{result.model}</span>
+        {reuse ? <> on <time dateTime={reuse.madeAt} title={formatTime(reuse.madeAt)}>{formatDay(reuse.madeAt)}</time>, a stored answer</> : null} ·{' '}
         <span data-code={result.consentMode} title={codeTitle(aiConsentModeTerms, result.consentMode)}>
           {labelOf(aiConsentModeTerms, result.consentMode)}
         </span>
@@ -51,9 +71,17 @@ export function AiResult({ result, sent, sourceId, providerLabel, startChar, end
           ))}
         </ul>
       ) : null}
+      {leftOut ? (
+        <p className="hint" data-testid="ai-reuse-left-out" data-count={reuse?.leftOutRejected}>
+          {leftOut} A suggestion rejected from the same model on the same text does not come back.
+        </p>
+      ) : null}
       {result.consentMode !== 'every_request' ? (
         <p className="hint" data-testid="ai-result-approval-note">
-          Your approval let POII send without asking again. It confirms nothing: every draft waits for a person to confirm it.
+          {reuse
+            ? 'Nothing was sent under your approval, and nothing counted against its limit. '
+            : 'Your approval let POII send without asking again. '}
+          It confirms nothing: every draft waits for a person to confirm it.
         </p>
       ) : null}
       {result.outcome === 'out_of_credit' ? (
@@ -73,7 +101,27 @@ export function AiResult({ result, sent, sourceId, providerLabel, startChar, end
           </ul>
         </div>
       ) : null}
-      {result.cost ? (
+      {reuse ? (
+        <>
+          <h3>What it cost</h3>
+          <div className="notice ok" data-testid="ai-cost" data-reuse={reuse.resultId}>
+            <p>
+              <strong>{reuseCostWords(reuse)}</strong>
+            </p>
+            <p className="hint" data-testid="ai-cost-then">
+              The answer cost {reuse.costBasis === 'estimate' ? 'at most ' : ''}
+              {formatUsd(reuse.costThenUsd)} when it was made ({pricesAsOf(reuse.priceVersion)}). Using it counted nothing against
+              today&apos;s or this month&apos;s limit{result.consentMode !== 'every_request' ? ', nor against your approval’s own' : ''}.
+            </p>
+          </div>
+          {runAgain ?? (
+            <p className="hint" data-testid="ai-run-again-hint">
+              To ask {providerLabel(result.provider)} for a new answer, at the usual price,{' '}
+              <a href={aiPageHref(sourceId, span)}>prepare a new preview</a> and choose Run again.
+            </p>
+          )}
+        </>
+      ) : result.cost ? (
         <>
           <h3>What it cost</h3>
           <dl className="meta" data-testid="ai-cost" data-basis={result.cost.basis}>
@@ -101,6 +149,12 @@ export function AiResult({ result, sent, sourceId, providerLabel, startChar, end
       )}
       <section data-testid="ai-sent" aria-labelledby="ai-sent-heading">
         <h3 id="ai-sent-heading">What was sent</h3>
+        {reuse ? (
+          <p data-testid="ai-sent-reuse">
+            Nothing was sent this time. The stored answer was made from this text, sent on{' '}
+            <time dateTime={reuse.madeAt} title={formatTime(reuse.madeAt)}>{formatDay(reuse.madeAt)}</time>.
+          </p>
+        ) : null}
         {sent.ok ? (
           showText || sent.view.promptText === null ? (
             <SentText view={sent.view} />
@@ -120,7 +174,7 @@ export function AiResult({ result, sent, sourceId, providerLabel, startChar, end
         </p>
       </section>
       <p className="row">
-        <a href={aiPageHref(sourceId, startChar !== undefined && endChar !== undefined ? { start: startChar, end: endChar } : {})}>Find decisions again</a>
+        <a href={aiPageHref(sourceId, span)}>Find decisions again</a>
         <a href={`/sources/${encodeURIComponent(sourceId)}`}>Back to the source</a>
       </p>
     </section>

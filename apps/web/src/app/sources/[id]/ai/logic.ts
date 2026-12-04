@@ -1,6 +1,8 @@
 // #13 AI: pure helpers for the per-action AI preview page (unit-tested in test/ai.test.ts). ADR-0019: the run under an
-// approval, and every refusal of one in plain words.
-import type { AiConsentRequiredReason, AiConsentScopeReason, AiProvider, AiSentView, AiTask, AiTier } from '@poii/contracts';
+// approval, and every refusal of one in plain words. ADR-0018 §6: a stored answer offered, used or gone, in plain words.
+import type {
+  AiConsentRequiredReason, AiConsentScopeReason, AiProvider, AiReuseOffer, AiReuseUsed, AiSentView, AiTask, AiTier,
+} from '@poii/contracts';
 import { raisedCeiling } from '../../../../lib/ai-consent';
 import { formatUsd, pricesAsOf, providerLabel, tierLabel } from '../../../../lib/ai-spending';
 import { formatDay, formatTime } from '../../../../lib/format';
@@ -215,7 +217,8 @@ export function explainAiCode(code: string, refusal?: AiRefusal | null): string 
         // ADR-0019 §5: a second click while the first request is still on its way; the same key never sends twice.
         return 'This request is already on its way, so it was not sent a second time. The candidates it proposes appear under Records as awaiting review.';
       }
-      return 'This preview was already sent once. Prepare a new one to send again.';
+      // ADR-0018 §6: a preview is used once, by a send or by using its stored answer.
+      return 'This preview was already used once: sent, or its stored answer used. Prepare a new one to send again.';
     case 'preview_stale':
       return 'Something in the previewed material, the provider settings or the price table changed since the preview. Prepare a new one; nothing was sent.';
     case 'span_too_large':
@@ -231,10 +234,80 @@ export function explainAiCode(code: string, refusal?: AiRefusal | null): string 
       return `The text was sent, but the provider had not answered within ${API_LONG_TIMEOUT_MS / 1000} seconds. POII keeps waiting for it: ` +
         'the candidates it proposes are saved and appear under Records as awaiting review, and the cost is recorded either way. ' +
         'This preview cannot be sent again.';
+    case 'reuse_unavailable':
+      // ADR-0018 §6: the person chose the stored answer and it went (expired, replaced, or its material changed or became never send).
+      return 'The stored answer is no longer held, so nothing was sent and this preview can still be used. ' +
+        'Run again asks the provider for a new answer, at the usual price.';
     default:
       return null;
   }
 }
+
+/**
+ * ADR-0018 §6: what a press asks of a stored answer, the `reuse` of `POST /v1/ai/execute` and `POST /v1/ai/run`. `use`
+ * (true): the stored answer, sending nothing; `again` (false): ask the provider at the usual price; `default` (no button
+ * value): execute sends, and run uses a stored answer when POII holds one. The body always says which (`reuseBody`).
+ */
+export type ReuseChoice = 'use' | 'again' | 'default';
+
+/** The choice a form's pressed button carries (`reuse` = `true` or `false`); anything else is the default. */
+export function reuseChoiceOf(fd: FormData): ReuseChoice {
+  const value = field(fd, 'reuse');
+  return value === 'true' ? 'use' : value === 'false' ? 'again' : 'default';
+}
+
+/**
+ * The `reuse` of the request body for a choice, always set so the request says what it asks: `use` true, `again`
+ * false, and the default what the endpoint does by default: false for execute (send; true would refuse when no answer
+ * is held), true for run (a stored answer when held, else send).
+ */
+export const reuseBody = (choice: ReuseChoice, byDefault: boolean): { reuse: boolean } => ({
+  reuse: choice === 'use' ? true : choice === 'again' ? false : byDefault,
+});
+
+/** A form's Idempotency-Key (one per drawing of the form, ADR-0019 §5); undefined when it has none of the right shape. */
+export function runKeyOf(fd: FormData): string | undefined {
+  const key = field(fd, 'runKey');
+  return /^[A-Za-z0-9-]{8,100}$/.test(key) ? key : undefined;
+}
+
+/** No answer, or POII failed: the request may be on its way, so the next press repeats the same key. */
+export const mayBeOnItsWay = (problem: { code: string; status?: number }): boolean =>
+  problem.code === 'api_timeout' || problem.code === 'api_unreachable' || problem.code === 'unknown_error' || (problem.status ?? 0) >= 500;
+
+/**
+ * The key and the choice of the next press after a failed one. After no answer: the same key, and only the same choice
+ * (the API replays the first answer or says it is on its way; another choice under that key would be another request).
+ * After a refusal: a new key, and every choice again.
+ */
+export function nextPress(problem: { code: string; status?: number }, key: string, choice: ReuseChoice, newKey: () => string): { retryKey: string; repeat?: ReuseChoice } {
+  return mayBeOnItsWay(problem) ? { retryKey: key, repeat: choice } : { retryKey: newKey() };
+}
+
+/** "Already done on 3 Dec 2026 with Anthropic claude-…. It cost $0.0123 then; using it again costs nothing." */
+export function reuseOfferWords(offer: Pick<AiReuseOffer, 'madeAt' | 'provider' | 'model' | 'costThenUsd' | 'costBasis'>): string {
+  // `estimate`: the provider reported no usage, so the most it could cost was counted.
+  const cost = `${offer.costBasis === 'estimate' ? 'at most ' : ''}${formatUsd(offer.costThenUsd)}`;
+  return `Already done on ${formatDay(offer.madeAt)} with ${providerLabel(offer.provider)} ${offer.model}. It cost ${cost} then; using it again costs nothing.`;
+}
+
+/** The cost of a reply that used a stored answer. */
+export const reuseCostWords = (reuse: Pick<AiReuseUsed, 'madeAt'>): string => `Nothing sent, nothing spent. Used the answer from ${formatDay(reuse.madeAt)}.`;
+
+/** ADR-0015 §6, rejected suggestions do not come back: how many of the stored answer's were left out; null for none. */
+export function leftOutWords(count: number): string | null {
+  if (count <= 0) return null;
+  return count === 1 ? '1 suggestion rejected before was left out.' : `${count} suggestions rejected before were left out.`;
+}
+
+/** No answer in time after "Use it": a stored answer sends nothing, so pressing again only repeats the same request. */
+export const REUSE_NO_ANSWER =
+  `POII had not finished using the stored answer within ${API_LONG_TIMEOUT_MS / 1000} seconds. Nothing was sent to the provider. ` +
+  'Press Use it again: the same request is repeated, so its drafts are made once.';
+
+/** "What was sent" for a reply: its own preview, or for a reused answer the preview that made it (ADR-0018 §6). */
+export const sentPreviewId = (result: { previewId: string; reuse: Pick<AiReuseUsed, 'madeWithPreviewId'> | null }): string =>
+  result.reuse ? result.reuse.madeWithPreviewId : result.previewId;
 
 /** The form of a send under an approval (AiRunForm): what to send, and how. */
 export type RunForm = {
@@ -243,6 +316,8 @@ export type RunForm = {
   run: PreviewBody;
   /** The Idempotency-Key of this drawing of the form (ADR-0019 §5: a retry never sends twice). */
   key: string;
+  /** ADR-0018 §6: the default uses a stored answer when POII holds one; `again` ("Run again instead") asks the provider. */
+  reuse: ReuseChoice;
   consentId?: string;
   consentMode?: 'once' | 'standing';
 };
@@ -253,9 +328,9 @@ export function parseRunForm(fd: FormData): { ok: true; form: RunForm } | { ok: 
   if (!preview.ok) return preview;
   const intent = field(fd, 'intent');
   if (intent !== 'approve' && intent !== 'consent') return { ok: false, message: 'Reload the page and try again.' };
-  const key = field(fd, 'runKey');
-  if (!/^[A-Za-z0-9-]{8,100}$/.test(key)) return { ok: false, message: 'Reload the page and try again.' };
-  const form: RunForm = { intent, run: preview.body, key };
+  const key = runKeyOf(fd);
+  if (!key) return { ok: false, message: 'Reload the page and try again.' };
+  const form: RunForm = { intent, run: preview.body, key, reuse: reuseChoiceOf(fd) };
   if (intent === 'consent') {
     const consentId = field(fd, 'consentId');
     const consentMode = field(fd, 'consentMode');

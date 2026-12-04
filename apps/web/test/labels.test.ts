@@ -12,6 +12,7 @@ import {
   aiConsentSubjectTerms,
   aiCostBasisTerms,
   aiOutcomeTerms,
+  aiReuseChoiceTerms,
   aiSentUnavailableTerms,
   aiTaskTerms,
   aiTierTerms,
@@ -144,6 +145,20 @@ const aiCostBases = (() => {
   return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1] ?? '');
 })();
 
+// ADR-0018 §6, reused results: `reuse` is a boolean of the execute and run requests (its codes are its two values), and
+// the stored answer's `costBasis` is an inline enum of AiReuseOffer, read with the words of `basis`.
+const aiReuseChoices = (() => {
+  for (const name of ['AiExecuteRequest', 'AiRunRequest']) {
+    assert.match(api, new RegExp(String.raw`export const ${name} = [^;]*reuse: z\.boolean\(\)\.optional\(\)`), `${name}.reuse not found in api.ts`);
+  }
+  return ['true', 'false'];
+})();
+const aiReuseCostBases = (() => {
+  const match = /costBasis: z\.enum\(\[([^\]]*)\]\)/.exec(objectBody('AiReuseOffer'));
+  assert.ok(match?.[1], 'AiReuseOffer.costBasis not found in api.ts');
+  return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1] ?? '');
+})();
+
 // ADR-0014: every contract code has exactly one label, and no two codes of a field share a label.
 const pairs: [readonly string[], Record<string, Term>, string][] = [
   [recordKinds, recordKindTerms, 'kind'],
@@ -185,6 +200,7 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [aiConsentRenewals, aiConsentRenewalTerms, 'AI consent renewal'],
   [aiOutcomes, aiOutcomeTerms, 'AI outcome'],
   [aiCostBases, aiCostBasisTerms, 'AI cost basis'],
+  [aiReuseChoices, aiReuseChoiceTerms, 'AI reuse choice'],
 ];
 
 test('the contract readers find the label, assignment, rule and AI codes', () => {
@@ -204,6 +220,16 @@ test('the contract readers find the label, assignment, rule and AI codes', () =>
   assert.deepEqual(aiConsentRenewals, ['model', 'price_version']);
   assert.deepEqual(aiOutcomes, ['ok', 'malformed', 'refused', 'truncated', 'provider_error', 'out_of_credit', 'network_error']);
   assert.deepEqual(aiCostBases, ['reported', 'estimate', 'not_billed']);
+  assert.deepEqual(aiReuseCostBases, ['reported', 'estimate']);
+});
+
+test('ADR-0018 §6: a stored answer’s cost then has the words of a reply’s cost basis; Use it and Run again are its two choices', () => {
+  for (const basis of aiReuseCostBases) assert.ok(aiCostBasisTerms[basis as keyof typeof aiCostBasisTerms], `costBasis ${basis} has no label`);
+  assert.equal(labelOf(aiReuseChoiceTerms, 'true'), 'Use it');
+  assert.equal(labelOf(aiReuseChoiceTerms, 'false'), 'Run again');
+  assert.match(aiReuseChoiceTerms.true.meaning, /nothing is sent and nothing is spent/);
+  assert.match(aiReuseChoiceTerms.true.meaning, /awaiting review/);
+  assert.match(codeTitle(aiReuseChoiceTerms, 'false') ?? '', /\(code: false\)$/);
 });
 
 test('every contract code has a label and a meaning, and labels are unique per field', () => {

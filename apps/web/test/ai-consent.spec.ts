@@ -11,6 +11,11 @@ import { expect, test } from './security-guard';
 //
 // The tests run in order on the one install: each starts from what the one before left (an approval given, used,
 // refused, replaced, withdrawn). The API's own rules: apps/api/test/ai.consent*.api.test.ts.
+//
+// ADR-0018 §6: a send under an approval uses a stored answer for exactly the same text when POII holds one, which
+// sends and spends nothing. The tests below that send the same source again are about sending (a call under the
+// approval, its limit, its uses), so they press "Run again instead" or "Approve and run again"; ai-reuse.spec.ts covers
+// the stored answers themselves.
 test.describe.configure({ mode: 'serial' });
 
 const runId = Date.now().toString(36);
@@ -34,11 +39,14 @@ async function newSource(request: APIRequestContext, title: string): Promise<str
 
 const modeLink = (page: Page, mode: string) => page.locator(`[data-testid="ai-ask-mode"][data-mode="${mode}"]`);
 
-/** Without JavaScript the form posts and the page comes back drawn whole; with it, the form answers in place. */
-async function approveOnce(page: Page) {
+/**
+ * Without JavaScript the form posts and the page comes back drawn whole; with it, the form answers in place. "Approve and
+ * run again" asks the provider even when POII holds a stored answer for the same text (ADR-0018 §6).
+ */
+async function approveOnce(page: Page, button: 'Approve and find decisions' | 'Approve and run again' = 'Approve and find decisions') {
   const form = page.getByTestId('ai-run-form');
   await expect(form).toHaveAttribute('data-intent', 'approve');
-  await form.getByRole('button', { name: 'Approve and find decisions', exact: true }).click();
+  await form.getByRole('button', { name: button, exact: true }).click();
 }
 
 test.beforeAll(async () => {
@@ -140,8 +148,8 @@ test('with an approval in force the page starts in Ask once: its line, Find deci
   await expect(page.getByTestId('ai-consent-spent')).toContainText('left of its limit of $1.00');
   await expect(page.getByTestId('ai-run-form')).toHaveAttribute('data-intent', 'consent');
 
-  await test.step('Find decisions sends under the approval without asking', async () => {
-    await page.getByTestId('ai-run-form').getByRole('button', { name: 'Find decisions', exact: true }).click();
+  await test.step('Run again instead sends under the approval without asking (the same text: a stored answer would be used otherwise)', async () => {
+    await page.getByTestId('ai-run-form').getByRole('button', { name: 'Run again instead', exact: true }).click();
     await expect(page.getByTestId('ai-result')).toHaveAttribute('data-mode', 'once', { timeout: 30_000 });
     await expect(page.getByTestId('ai-cost-consent')).toBeVisible();
   });
@@ -169,7 +177,8 @@ test('with an approval in force the page starts in Ask once: its line, Find deci
 test('a refusal in plain words: a limit too low sends nothing; approving again fills in a higher limit and replaces the approval', async ({ page }) => {
   await page.goto(web(`/sources/${sourceId}/ai?mode=once`));
   await page.locator('#ai-ceiling').fill('0.01');
-  await approveOnce(page);
+  // A stored answer would be used at no cost, and no limit would be passed: ask the provider.
+  await approveOnce(page, 'Approve and run again');
   const problem = page.getByTestId('ai-run-problem');
   await expect(problem).toHaveAttribute('data-code', 'consent_out_of_scope', { timeout: 30_000 });
   await expect(problem).toHaveAttribute('data-reason', 'ceiling');
@@ -188,8 +197,10 @@ test('a refusal in plain words: a limit too low sends nothing; approving again f
   await again.click();
   await expect(page.getByTestId('ai-approve-again-note')).toContainText('This replaces your earlier approval');
   await expect(page.locator('#ai-ceiling')).not.toHaveValue('0.01');
-  await approveOnce(page);
+  // A call under the new approval: AI spending lists it among its uses.
+  await approveOnce(page, 'Approve and run again');
   await expect(page.getByTestId('ai-result')).toHaveAttribute('data-outcome', 'ok', { timeout: 30_000 });
+  await expect(page.getByTestId('ai-cost-consent')).toBeVisible();
 });
 
 test('Your AI approvals on AI spending: the one in force, the ended ones and why, its uses and what was sent, and Withdraw', async ({ page }) => {

@@ -25,6 +25,7 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | Saved in POII | recorded time (`recordedAt`) | When the record was saved. |
 | Context pack | context pack (`poii.context-pack`) | An export of records with their quoted evidence, for a colleague or an AI agent. |
 | Never send to AI | `aiAllowed: false` | The source and every record quoting it are never sent to an AI provider or put in an export for an AI. |
+| Stored answer, already done | stored result (`ai_result`, `reuse`) | An AI answer POII keeps for exactly the same text, model and instructions, for 90 days, shared in the workspace. Using it again sends nothing and costs nothing; its drafts wait for review like any other. Never kept for material marked never send to AI. |
 | Project, folder | project, folder (`parentFolderId`) | A way to find sources in Files and folders. Projects sit at the top; folders nest inside a project. |
 | File it in, take out | filing (`POST /v1/filing`, `POST /v1/filing/remove`) | Put a source in a project or folder, or take it out. The source and its records never change. |
 | Home project | `isHome` | The one project a source mainly belongs to, among the projects it is filed in. |
@@ -567,10 +568,19 @@ API field: `outcome` (`POST /v1/ai/execute`, `POST /v1/ai/run`, `GET /v1/ai/cons
 
 ### AI costs: how they were found
 
-API field: `basis` (`cost` of `POST /v1/ai/execute` and `POST /v1/ai/run`, `GET /v1/ai/consents/:id`, `GET /v1/ai/sent/:previewId`; ADR-0015 §11)
+API field: `basis` (`cost` of `POST /v1/ai/execute` and `POST /v1/ai/run`, `GET /v1/ai/consents/:id`, `GET /v1/ai/sent/:previewId`; ADR-0015 §11). A stored answer's cost then uses the same words (`costBasis` in `reuse`; ADR-0018 §6), never `not_billed`.
 
 | Shown as | Code | Meaning |
 | --- | --- | --- |
 | Reported usage | `reported` | Worked out from the usage the provider reported, each part at its list price. |
 | Estimate | `estimate` | The provider reported no usage, or the call is still on its way, so the most it could cost is counted. |
 | Not billed | `not_billed` | The provider refused the request before working on it, so nothing is counted. |
+
+### AI: an answer POII already holds
+
+API field: `reuse` (`POST /v1/ai/execute`, `POST /v1/ai/run`; ADR-0018 §6). A preview names the stored answer in `reuse` (when it was made, what it cost then); "Ask every time" offers both choices, and under an approval POII uses the stored answer unless the person chooses "Run again instead".
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Use it | `true` | Use the answer POII already holds for exactly this text, model and instructions: nothing is sent and nothing is spent. Its drafts are made again, awaiting review, and suggestions rejected before are left out. |
+| Run again | `false` | Ask the provider again, at the usual price, although POII holds an answer for exactly this request. A complete answer replaces the stored one. |
