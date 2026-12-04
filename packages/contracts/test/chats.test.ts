@@ -50,8 +50,8 @@ test('a turn is sent under one of a preview, a consent, or without AI', () => {
 });
 
 test('the task `ask` exists, but span previews and a consent for a source cannot name it (a chat is sent only through Ask POII)', () => {
-  assert.deepEqual(AiTask.options, ['find_decisions', 'ask']);
-  assert.deepEqual(AiSpanTask.options, ['find_decisions']);
+  assert.deepEqual(AiTask.options, ['find_decisions', 'ask', 'organise']);
+  assert.deepEqual(AiSpanTask.options, ['find_decisions', 'organise']);
   const preview = { sourceId: id, startChar: 0, endChar: 5 };
   assert.equal(AiPreviewRequest.parse(preview).task, 'find_decisions');
   assert.equal(AiPreviewRequest.safeParse({ ...preview, task: 'ask' }).success, false);

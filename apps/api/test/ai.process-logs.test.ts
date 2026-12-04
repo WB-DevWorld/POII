@@ -7,7 +7,8 @@
 // reads, an allowed AI execution in the same workspace, a provider failure, a rejected request and a 500 whose
 // failing database statement carries never-send text as a parameter; and (ADR-0019) consents: a refused grant, a run
 // under "Ask once", the source marked never-send afterwards, refused runs, a refused standing grant and "what was sent";
-// and (ADR-0018 §6) a stored result made, offered and used again, then deleted when its source is marked never-send.
+// and (ADR-0018 §6) a stored result made, offered and used again, then deleted when its source is marked never-send;
+// and (ADR-0021) organising: a refused never-send source and the names withheld for never-send material.
 // MOCKED: provider traffic is the stub fetch from ai.helpers.ts replaying test/recorded/ (no live provider is
 // called; the keys are fake). The 500 is forced with a CHECK constraint added to this test's own fresh database.
 // Everything else is real: HTTP, NestJS, Drizzle, PostgreSQL, disclosure, the exception filter.
@@ -297,6 +298,63 @@ describe('never-send content and the API process output (integration, MOCKED pro
     for (const text of [HELD, HELD_TITLE]) assert.ok(!replies.includes(text), `no refusal or reuse reply contains ${text}`);
     const all = output!.text().replace(ANSI, '');
     for (const text of [HELD, HELD_TITLE]) {
+      assert.ok(!all.includes(text), `"${text}" must never be written to stdout or stderr; it was found in: ${all.split('\n').find(l => l.includes(text))?.slice(0, 200)}`);
+    }
+  });
+
+  test('organising (ADR-0021): never-send text and titles, and the names withheld for them, never reach stdout or stderr, a provider request or "what was sent"', async () => {
+    const SEALED = `zqorganisesealed${run}marker`;
+    const SEALED_TITLE = `Sealed organising ${run}`;
+    // A tag on the never-send source, its project and folder, a never-send project, and a tag withheld after a preview.
+    const names = [`zqorgtag${run}`, `zqorgproject${run}`, `zqorgfolder${run}`, `zqorgnsdefault${run}`, `zqorglater${run}`];
+    const create = async (path: string, body: Record<string, unknown>) => {
+      const r = await c.post(path, body);
+      assert.ok(r.status === 200 || r.status === 201, `${path}: ${JSON.stringify(r.body)}`);
+      return r.body.id as string;
+    };
+    const sealed = await create('/v1/sources', {
+      title: SEALED_TITLE, kind: 'paste', content: `Sealed organising notes ${run}\nThe ${SEALED} terms stay private.\n`, aiAllowed: false,
+    });
+    await create('/v1/assignments', { labelId: await create('/v1/labels', { kind: 'tag', name: names[0] }), target: { sourceId: sealed } });
+    const project = await create('/v1/projects', { name: names[1] });
+    const folder = await create('/v1/folders', { projectId: project, name: names[2] });
+    assert.ok([200, 201].includes((await c.post('/v1/filing', { sourceIds: [sealed], folderId: folder })).status));
+    await create('/v1/projects', { name: names[3], neverSendDefault: true });
+    const later = await create('/v1/labels', { kind: 'tag', name: names[4] });
+    const callsBefore = stub.calls.length;
+
+    const refusedPreview = await c.post('/v1/ai/preview', { task: 'organise', sourceId: sealed });
+    assert.equal(refusedPreview.body.error, 'ai_not_allowed');
+    const open = await create('/v1/sources', {
+      title: `Open organising ${run}`, kind: 'paste', content: `Open organising notes ${run}\nThe queue moves to the new region.\n`, aiAllowed: true,
+    });
+    const preview = AiPreviewResponse.parse((await c.post('/v1/ai/preview', { task: 'organise', sourceId: open })).body);
+    assert.ok(preview.promptText.includes(names[4]!), 'a name still allowed is sent');
+    // A MOCKED organising answer: the recorded message with its text replaced.
+    const ok = recorded('anthropic.messages.ok.json');
+    const body = structuredClone(ok.body) as { content: Array<{ type: string; text?: string }> };
+    body.content = body.content.map(part => (part.type === 'text' ? { ...part, text: JSON.stringify({ suggestions: [] }) } : part));
+    stub.enqueue({ ...ok, _mocked: `${ok._mocked} Text replaced by an organising answer in the test.`, body });
+    const executed = AiExecuteResponse.parse((await c.post('/v1/ai/execute', { previewId: preview.previewId })).body);
+    assert.equal(executed.outcome, 'ok');
+    // That name attached to the never-send source after a second preview: refused at execute, and the first request is
+    // no longer shown in "what was sent".
+    const second = AiPreviewResponse.parse((await c.post('/v1/ai/preview', { task: 'organise', sourceId: open, scope: 'all' })).body);
+    await create('/v1/assignments', { labelId: later, target: { sourceId: sealed } });
+    const refusedExecute = await c.post('/v1/ai/execute', { previewId: second.previewId });
+    assert.equal(refusedExecute.body.error, 'ai_not_allowed');
+    const view = AiSentView.parse((await c.get(`/v1/ai/sent/${preview.previewId}`)).body);
+    assert.deepEqual([view.unavailableReason, view.promptText], ['never_send', null]);
+    assert.equal(stub.calls.length, callsBefore + 1, 'one request was sent');
+
+    const marks = [SEALED, SEALED_TITLE, ...names.slice(0, 4)];
+    const sentToProvider = JSON.stringify(stub.calls.slice(callsBefore));
+    for (const text of marks) assert.ok(!sentToProvider.includes(text), `the provider request does not contain ${text}`);
+    const replies = JSON.stringify([refusedPreview.body, preview, executed, refusedExecute.body, view]);
+    for (const text of marks) assert.ok(!replies.includes(text), `no reply or view contains ${text}`);
+    // Nothing the process writes holds a name, the sent one included.
+    const all = output!.text().replace(ANSI, '');
+    for (const text of [...marks, names[4]!]) {
       assert.ok(!all.includes(text), `"${text}" must never be written to stdout or stderr; it was found in: ${all.split('\n').find(l => l.includes(text))?.slice(0, 200)}`);
     }
   });

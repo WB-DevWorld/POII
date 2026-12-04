@@ -30,8 +30,16 @@
 //            against the current text, and a suggestion the same model made before that a person rejected is left out.
 //            A complete answer from the provider (`ok`, not stopped early) is stored in the settle transaction, replacing
 //            the entry for its key ("Run again"); nothing else is ever stored.
+// ADR-0021, organising (`organise`): the same two steps, asking every time, for one part of one source's passages (the
+// new ones, or all again) with the workspace's vocabulary (organise.ts). Disclosure at both steps also withholds every
+// label, project and folder name attached to never-send material (disclosure.ts withheldNames); the preview stores ids,
+// offsets and counts (`task_input`), from which execute rebuilds the text and proves it by its sha256. The provider is
+// asked for the organising answer format (`extract` with ORGANISE_FORMAT; finding decisions' is CANDIDATES_FORMAT, and
+// Ask POII's own `answer` call is unchanged); the answer is checked against the request and returned as items for the
+// labels module to store as `suggested` rows. `POST /v1/ai/run` refuses it (`400 not_for_task`): under a consent,
+// organising is always a run (ADR-0021 §9, its own slice).
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { AppError, conflict, notFound } from '../common/errors.js';
+import { AppError, badRequest, conflict, notFound } from '../common/errors.js';
 import { audit } from '../common/audit.js';
 import type { RequestContext } from '../common/request-context.js';
 import { newId, sha256Hex } from '../common/util.js';
@@ -39,16 +47,17 @@ import type { Settings } from '../config.js';
 import type { Db } from '../db/client.js';
 import { aiPreview, aiResult, chat, chatMaterial, chatTurn, source } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
+import type { SourceRow } from '../db/types.js';
 import type {
   AiAskPreview, AiAskRequest, AiAskSent, AiConsentModeName, AiDefaultTierEstimate, AiExecution, AiExecutionPort, AiPreview, AiPreviewRequest,
-  AiProviderClient, AiProviderName, AiProviderStatus, AiReplyCost, AiRunRequest, AiStatusInfo, AiSubject, AiTask, AiTier, AiUsageInfo,
-  ProviderAnswerResult, ProviderCallResult,
+  AiProviderClient, AiProviderName, AiProviderStatus, AiReplyCost, AiRunRequest, AiSpanTask, AiStatusInfo, AiSubject, AiTask, AiTier, AiUsageInfo,
+  OrganiseAnswer, OrganisePreviewInfo, ProviderAnswerResult, ProviderCallResult,
 } from '../ports/ai-execution.js';
 import { aiTasks, TASK_DEFAULT_TIER } from '../ports/ai-execution.js';
 import { sendAllowance } from './allowance.js';
 import { ASK_ANSWER_JSON_SCHEMA } from './ask-answer.js';
 import { askRequestSha256, AskRebuildError, prepareAsk, rebuildAsk, requestChars, requestText, type PreparedAsk } from './ask-request.js';
-import { anchorCandidates } from './candidates.js';
+import { anchorCandidates, CANDIDATES_FORMAT } from './candidates.js';
 import {
   capsInForce, currentMonth, dayTotals, dayWindow, ledgerUsage, lockProvider, monthResetsAt, monthTotals, reserve, settle, subjectTotals,
   usagePeriod,
@@ -56,14 +65,18 @@ import {
 import {
   checkScope, consentCost, consentInForce, consentTotals, type ConsentMode, type ConsentReservation, type ConsentRow,
 } from './consent.js';
-import { aiNotAllowed, discloseForAi, type DisclosedMaterial } from './disclosure.js';
+import { aiNotAllowed, assertOrganiseAllowed, discloseForAi, type DisclosedMaterial } from './disclosure.js';
+import {
+  ORGANISE_FORMAT, organiseAnswer, organiseInfo, organiseTaskInput, OrganiseUnavailable, planOrganise, rebuildOrganise, type OrganiseRebuilt,
+  type OrganiseTaskInput,
+} from './organise.js';
 import {
   estimateInputTokens, microToUsd, PRICE_VERSION, reservationMicroUsd, settleMicroUsd, splitUsage, type ModelPrice,
 } from './pricing.js';
-import { buildPrompt, INSTRUCTIONS_VERSION } from './prompt.js';
+import { buildPrompt, INSTRUCTIONS_VERSION, ORGANISE_INSTRUCTIONS_VERSION } from './prompt.js';
 import {
   findResult, linkInputs, materialStillAllowed, rejectedSuggestions, resultKey, reuseOffer, reuseUnavailable, storeResult, suggestionKey,
-  type ResultMaterial,
+  type ResultMaterial, type StoredOrganiseAnswer,
 } from './result-cache.js';
 import { aiModelSettingName } from './settings.js';
 
@@ -97,6 +110,44 @@ export const ASK_MAY_WRITE_CACHE = true;
 const CONSENT_CODES = new Set(['consent_required', 'consent_out_of_scope']);
 
 /**
+ * ADR-0021 §11: organising takes a source, a scope and a part, never a span, a revision or context records; finding
+ * decisions takes no scope or part. 400 not_for_task otherwise, before anything is read.
+ */
+function checkTaskFields(task: AiTask, request: AiPreviewRequest): void {
+  const given = (fields: Array<[string, boolean]>) => fields.filter(([, on]) => on).map(([name]) => name);
+  if (task === 'organise') {
+    const fields = given([
+      ['revisionId', request.revisionId !== undefined], ['startChar', request.startChar !== undefined], ['endChar', request.endChar !== undefined],
+      ['recordIds', (request.recordIds?.length ?? 0) > 0],
+    ]);
+    if (fields.length) {
+      throw badRequest('not_for_task', 'Organising works on the passages of a source’s current revision; it takes no span, revision or context records', { task, fields });
+    }
+    return;
+  }
+  const fields = given([['scope', request.scope !== undefined], ['part', request.part !== undefined]]);
+  if (fields.length) throw badRequest('not_for_task', 'Only organising takes a scope or a part', { task, fields });
+}
+
+/** What one request sends, whatever its task: the stored preview's fields, the text, and what a stored result is made from. */
+interface Prepared {
+  revisionId: string;
+  startChar: number;
+  endChar: number;
+  recordIds: string[];
+  recordVersions: Array<{ id: string; versionNo: number }>;
+  instructionsVersion: number;
+  promptText: string;
+  taskInput: OrganiseTaskInput | null;
+  organise: OrganisePreviewInfo | null;
+}
+
+/** ADR-0021: an organising request's span in its revision, from its first passage to its last (the preview row's span). */
+const organiseSpan = (input: OrganiseTaskInput) => ({
+  startChar: Math.min(...input.passages.map(p => p.start)), endChar: Math.max(...input.passages.map(p => p.end)),
+});
+
+/**
  * ADR-0019 §5, "retries never send twice": the id a run's preview gets from its Idempotency-Key, for this workspace and
  * person (an RFC 9562 version 8 UUID from a sha256). A retry while the first is still on its way finds that preview
  * claimed and is refused (409 preview_used); once the first has answered, the stored reply is replayed.
@@ -117,6 +168,21 @@ interface PreviewUnder {
 }
 
 type PreviewRow = typeof aiPreview.$inferSelect;
+
+/** A preview loaded for viewing or executing: its text rebuilt and proven, with what it was made from. */
+interface Loaded {
+  preview: PreviewRow;
+  provider: AiProviderName;
+  reg: ProviderRegistration;
+  /** Never `ask`: a chat turn's preview is refused before it is loaded (`source_is_chat`). */
+  task: AiSpanTask;
+  /** Finding decisions: the disclosed span and context records. */
+  material: DisclosedMaterial | null;
+  /** Organising: what the preview stored and the request rebuilt from it. */
+  organise: { input: OrganiseTaskInput; rebuilt: OrganiseRebuilt } | null;
+  promptText: string;
+  resultMaterial: ResultMaterial;
+}
 
 export class GatedAiExecution implements AiExecutionPort {
   readonly name = 'providers';
@@ -264,21 +330,25 @@ export class GatedAiExecution implements AiExecutionPort {
     const consent = under.consent;
     const consentMode: AiConsentModeName = consent ? (consent.mode as ConsentMode) : 'every_request';
     const consentFields = { consentId: consent?.id ?? null, consentMode };
-    let material: DisclosedMaterial;
+    // ADR-0018 §1: the task decides the tier unless a person chose one; the tier's model is never swapped for another.
+    const task: AiSpanTask = request.task ?? 'find_decisions';
+    checkTaskFields(task, request);
+    let material: DisclosedMaterial | null = null;
+    let organiseSource: SourceRow | null = null;
     try {
       // Disclosure first: nothing else happens for a never-send source or record.
-      material = await discloseForAi(this.db.orm, { ...request, workspaceId: ctx.workspace.id }, this.settings.ai.maxInputChars);
+      if (task === 'organise') organiseSource = await assertOrganiseAllowed(this.db.orm, ctx.workspace.id, request.sourceId);
+      else material = await discloseForAi(this.db.orm, { ...request, workspaceId: ctx.workspace.id }, this.settings.ai.maxInputChars);
     } catch (error) {
       if (error instanceof AppError && error.code === 'ai_not_allowed') {
         await audit(this.db.orm, ctx, 'ai.preview_refused', 'source', request.sourceId, {
           reason: 'ai_not_allowed', ...(error.details as Record<string, unknown>), requestedRecordIds: request.recordIds ?? [],
-          ...(consent ? consentFields : {}),
+          ...(task === 'organise' ? { task } : {}), ...(consent ? consentFields : {}),
         });
       }
       throw error;
     }
-    // ADR-0018 §1: the task decides the tier unless a person chose one; the tier's model is never swapped for another.
-    const task: AiTask = request.task ?? 'find_decisions';
+    const sourceId = material ? material.source.id : organiseSource!.id;
     const defaultTier = TASK_DEFAULT_TIER[task];
     const tier = request.tier ?? defaultTier;
     if (consent) {
@@ -286,17 +356,35 @@ export class GatedAiExecution implements AiExecutionPort {
       const provider = request.provider ?? (consent.provider as AiProviderName);
       try {
         await checkScope(this.db.orm, consent, {
-          provider, task, tier, model: this.settings.ai[provider].models[tier], sourceId: material.source.id, recordIds: material.recordIds,
+          provider, task, tier, model: this.settings.ai[provider].models[tier], sourceId, recordIds: material?.recordIds ?? [],
         });
       } catch (error) {
-        await this.auditRunRefused(this.db.orm, ctx, material.source.id, error, { consentMode });
+        await this.auditRunRefused(this.db.orm, ctx, sourceId, error, { consentMode });
         throw error;
       }
     }
     const reg = this.registration(request.provider ?? (consent?.provider as AiProviderName | undefined), tier);
-    const instructionsVersion = INSTRUCTIONS_VERSION;
-    const recordVersions = material.records.map(r => ({ id: r.id, versionNo: r.versionNo }));
-    const promptText = buildPrompt(material.documentText, material.records, instructionsVersion);
+    let prepared: Prepared;
+    if (material) {
+      prepared = {
+        revisionId: material.revisionId, startChar: material.startChar, endChar: material.endChar, recordIds: material.recordIds,
+        recordVersions: material.records.map(r => ({ id: r.id, versionNo: r.versionNo })), instructionsVersion: INSTRUCTIONS_VERSION,
+        promptText: buildPrompt(material.documentText, material.records, INSTRUCTIONS_VERSION), taskInput: null, organise: null,
+      };
+    } else {
+      // ADR-0021 §3, §4: the part's passages and the vocabulary; parts stay under the model's long-prompt threshold.
+      const plan = await planOrganise(this.db.orm, {
+        workspaceId: ctx.workspace.id, source: organiseSource!, scope: request.scope ?? 'new', part: request.part ?? 1,
+        maxInputChars: this.settings.ai.maxInputChars, longPromptTokens: reg.price.longContext?.overInputTokens ?? null,
+        estimateTokens: estimateInputTokens,
+      });
+      prepared = {
+        revisionId: plan.revisionId, ...organiseSpan(plan.taskInput), recordIds: [], recordVersions: [],
+        instructionsVersion: ORGANISE_INSTRUCTIONS_VERSION, promptText: plan.rebuilt.promptText, taskInput: plan.taskInput,
+        organise: organiseInfo(plan.taskInput),
+      };
+    }
+    const { instructionsVersion, recordVersions, promptText } = prepared;
     const promptSha256 = sha256Hex(promptText);
     const inputTokensEstimate = estimateInputTokens(promptText);
     const maxOutputTokens = this.settings.ai.maxOutputTokens;
@@ -323,17 +411,19 @@ export class GatedAiExecution implements AiExecutionPort {
       }
       await tx.insert(aiPreview).values({
         id: previewId, workspaceId: ctx.workspace.id, createdByActorId: ctx.actor.id, provider: reg.provider, model: reg.model,
-        sourceId: material.source.id, revisionId: material.revisionId, startChar: material.startChar, endChar: material.endChar,
-        recordIds: material.recordIds, promptSha256, promptChars: promptText.length, inputTokensEstimate, maxOutputTokens,
+        sourceId, revisionId: prepared.revisionId, startChar: prepared.startChar, endChar: prepared.endChar,
+        recordIds: prepared.recordIds, promptSha256, promptChars: promptText.length, inputTokensEstimate, maxOutputTokens,
         estimatedCostMicroUsd: estimateMicro, expiresAt, priceVersion: PRICE_VERSION, task, tier,
-        ...consentFields, instructionsVersion, recordVersions,
+        ...consentFields, instructionsVersion, recordVersions, taskInput: prepared.taskInput,
       });
-      await audit(tx, ctx, 'ai.previewed', 'source', material.source.id, {
+      await audit(tx, ctx, 'ai.previewed', 'source', sourceId, {
         previewId, provider: reg.provider, model: reg.model, task, tier, priceVersion: PRICE_VERSION,
-        revisionId: material.revisionId, startChar: material.startChar,
-        endChar: material.endChar, recordIds: material.recordIds, promptSha256, promptChars: promptText.length,
+        revisionId: prepared.revisionId, startChar: prepared.startChar,
+        endChar: prepared.endChar, recordIds: prepared.recordIds, promptSha256, promptChars: promptText.length,
         inputTokensEstimate, maxOutputTokens, estimatedCostUsd: microToUsd(estimateMicro),
         ...consentFields, instructionsVersion, recordVersions, storedResultId: stored?.id ?? null,
+        // ADR-0021: counts only, never a name or a passage's text.
+        ...(prepared.organise ? { organise: prepared.organise } : {}),
         // Only ever AI-allowed material reaches this point; text is logged only when the owner opted in.
         ...(this.settings.ai.logRequestText ? { promptText } : {}),
       });
@@ -342,16 +432,17 @@ export class GatedAiExecution implements AiExecutionPort {
     return {
       previewId, provider: reg.provider, model: reg.model, task, tier, defaultTier, priceVersion: PRICE_VERSION,
       comparedToDefault: this.defaultTierEstimate(reg.provider, tier, defaultTier, inputTokensEstimate, maxOutputTokens),
-      promptText, promptSha256, sourceId: material.source.id,
-      revisionId: material.revisionId, startChar: material.startChar, endChar: material.endChar, recordIds: material.recordIds,
+      promptText, promptSha256, sourceId,
+      revisionId: prepared.revisionId, startChar: prepared.startChar, endChar: prepared.endChar, recordIds: prepared.recordIds,
       inputTokensEstimate, maxOutputTokens, estimatedCostUsd: microToUsd(estimateMicro), remainingCapUsd: cap.monthly.remainingUsd,
       monthlyCapUsd: cap.monthly.capUsd, dailyCapUsd: cap.daily.capUsd, remainingDailyCapUsd: cap.daily.remainingUsd, expiresAt,
       reuse: stored ? reuseOffer(stored) : null,
+      organise: prepared.organise,
     };
   }
 
   /** ADR-0018 §6: the key of the stored result for exactly what this preview sends. */
-  private previewKey(preview: PreviewRow, task: AiTask): string {
+  private previewKey(preview: PreviewRow, task: AiSpanTask): string {
     return resultKey({
       task, provider: preview.provider as AiProviderName, model: preview.model, maxOutputTokens: preview.maxOutputTokens,
       instructionsVersion: preview.instructionsVersion ?? 1, promptSha256: preview.promptSha256,
@@ -369,15 +460,27 @@ export class GatedAiExecution implements AiExecutionPort {
   /**
    * Loads a preview for viewing or executing: it must exist, be unused and unexpired, match the current
    * provider configuration (the same tier, model and price table), pass disclosure again (the source or a record may
-   * have been marked never-send since), and rebuild to exactly the previewed bytes (sha256).
+   * have been marked never-send since; for organising, also every name it holds), and rebuild to exactly the previewed
+   * bytes (sha256).
    */
-  private async loadPreview(ctx: RequestContext, previewId: string, purpose: 'view' | 'execute') {
+  private async loadPreview(ctx: RequestContext, previewId: string, purpose: 'view' | 'execute'): Promise<Loaded> {
     const preview = (await this.db.orm.select().from(aiPreview)
       .where(and(eq(aiPreview.id, previewId), eq(aiPreview.workspaceId, ctx.workspace.id))))[0];
     if (!preview) throw notFound('Preview');
     // ADR-0020 §6: a turn of an Ask POII chat is sent from its chat, by a job, never as a span.
     if (preview.task === 'ask') throw new AppError(409, 'source_is_chat', 'This preview is a turn of an Ask POII chat; it is sent from its chat');
     const { provider, reg } = this.usablePreview(preview);
+    const task = (preview.task ?? 'find_decisions') as AiSpanTask;
+    const refused = async (error: unknown) => {
+      if (error instanceof AppError && error.code === 'ai_not_allowed') {
+        await audit(this.db.orm, ctx, purpose === 'execute' ? 'ai.execute_refused' : 'ai.preview_refused', 'source', preview.sourceId, {
+          previewId, reason: 'ai_not_allowed', ...(error.details as Record<string, unknown>),
+          ...(preview.consentId ? { consentId: preview.consentId, consentMode: preview.consentMode } : {}),
+        });
+      }
+      return error;
+    };
+    if (task === 'organise') return this.loadOrganise(ctx, preview, provider, reg, refused);
     let material: DisclosedMaterial;
     try {
       material = await discloseForAi(this.db.orm, {
@@ -385,20 +488,50 @@ export class GatedAiExecution implements AiExecutionPort {
         endChar: preview.endChar, recordIds: preview.recordIds,
       }, this.settings.ai.maxInputChars);
     } catch (error) {
-      if (error instanceof AppError && error.code === 'ai_not_allowed') {
-        await audit(this.db.orm, ctx, purpose === 'execute' ? 'ai.execute_refused' : 'ai.preview_refused', 'source', preview.sourceId, {
-          previewId, reason: 'ai_not_allowed', ...(error.details as Record<string, unknown>),
-          ...(preview.consentId ? { consentId: preview.consentId, consentMode: preview.consentMode } : {}),
-        });
-      }
-      throw error;
+      throw await refused(error);
     }
     // Previews made before the instructions had a version used version 1 (prompt.ts).
     const promptText = buildPrompt(material.documentText, material.records, preview.instructionsVersion ?? 1);
     if (sha256Hex(promptText) !== preview.promptSha256) {
       throw conflict('preview_stale', 'The previewed material changed since the preview (a context record was edited); create a new preview');
     }
-    return { preview, provider, reg, task: (preview.task ?? 'find_decisions') as AiTask, material, promptText };
+    return {
+      preview, provider, reg, task, material, organise: null, promptText, resultMaterial: GatedAiExecution.materialOf(ctx.workspace.id, material),
+    };
+  }
+
+  /**
+   * ADR-0021: an organising preview again. Disclosure at the second step: the source may still go to AI and no name the
+   * request holds is withheld now (409 ai_not_allowed). Then the text is rebuilt from `task_input`, the immutable revision
+   * and the names as they are now; a name renamed, a passage re-indexed or anything gone is `preview_stale`.
+   */
+  private async loadOrganise(
+    ctx: RequestContext, preview: PreviewRow, provider: AiProviderName, reg: ProviderRegistration, refused: (error: unknown) => Promise<unknown>,
+  ): Promise<Loaded> {
+    const input = organiseTaskInput(preview.taskInput);
+    if (!input) throw conflict('preview_stale', 'This organising preview cannot be read any more; create a new preview');
+    try {
+      await assertOrganiseAllowed(this.db.orm, ctx.workspace.id, preview.sourceId, input);
+    } catch (error) {
+      throw await refused(error);
+    }
+    let rebuilt: OrganiseRebuilt;
+    try {
+      rebuilt = await rebuildOrganise(this.db.orm, ctx.workspace.id, preview.sourceId, preview.revisionId, input, preview.instructionsVersion ?? 1);
+    } catch (error) {
+      if (!(error instanceof OrganiseUnavailable)) throw error;
+      throw conflict('preview_stale', 'A passage, label, project or folder of this preview is gone; create a new preview');
+    }
+    if (sha256Hex(rebuilt.promptText) !== preview.promptSha256) {
+      throw conflict('preview_stale', 'A name, the title or a path in this preview changed since; create a new preview');
+    }
+    return {
+      preview, provider, reg, task: 'organise', material: null, organise: { input, rebuilt }, promptText: rebuilt.promptText,
+      resultMaterial: {
+        workspaceId: ctx.workspace.id, sourceId: preview.sourceId, revisionId: preview.revisionId, startChar: preview.startChar,
+        endChar: preview.endChar, records: [], passageIds: rebuilt.passages.map(p => p.id),
+      },
+    };
   }
 
   /**
@@ -425,7 +558,7 @@ export class GatedAiExecution implements AiExecutionPort {
 
   /** The stored preview again, with its exact text rebuilt and verified. Sends nothing. */
   async getPreview(ctx: RequestContext, previewId: string): Promise<AiPreview> {
-    const { preview, provider, reg, task, promptText } = await this.loadPreview(ctx, previewId, 'view');
+    const { preview, provider, reg, task, promptText, organise } = await this.loadPreview(ctx, previewId, 'view');
     const stored = await findResult(this.db.orm, ctx.workspace.id, this.previewKey(preview, task), this.now());
     const cap = await this.remaining(ctx, provider);
     const defaultTier = TASK_DEFAULT_TIER[task];
@@ -438,6 +571,7 @@ export class GatedAiExecution implements AiExecutionPort {
       estimatedCostUsd: microToUsd(preview.estimatedCostMicroUsd), remainingCapUsd: cap.monthly.remainingUsd, monthlyCapUsd: cap.monthly.capUsd,
       dailyCapUsd: cap.daily.capUsd, remainingDailyCapUsd: cap.daily.remainingUsd, expiresAt: preview.expiresAt,
       reuse: stored ? reuseOffer(stored) : null,
+      organise: organise ? organiseInfo(organise.input) : null,
     };
   }
 
@@ -447,6 +581,10 @@ export class GatedAiExecution implements AiExecutionPort {
    * the scope; the preview is stored with the consent and executed through the same path as execute.
    */
   async run(ctx: RequestContext, request: AiRunRequest, options: { previewId?: string } = {}): Promise<AiExecution> {
+    // ADR-0021 §9: under a consent, organising is always a run over a list of sources (its own job), never this path.
+    if (request.task === 'organise') {
+      throw badRequest('not_for_task', 'Organising is not sent through POST /v1/ai/run; ask every time (preview, then execute) for one source', { task: request.task });
+    }
     const { consentId, ...previewRequest } = request;
     let consent: ConsentRow;
     try {
@@ -477,7 +615,7 @@ export class GatedAiExecution implements AiExecutionPort {
    */
   private async send(ctx: RequestContext, previewId: string, reuse: 'required' | 'preferred' | 'never'): Promise<AiExecution> {
     const loaded = await this.loadPreview(ctx, previewId, 'execute');
-    const { preview, provider, reg, task, material, promptText } = loaded;
+    const { preview, provider, reg, task, material, organise: organising, promptText } = loaded;
     const consentMode = preview.consentMode as AiConsentModeName;
     const consentFields = { consentId: preview.consentId, consentMode };
     const key = this.previewKey(preview, task);
@@ -525,12 +663,19 @@ export class GatedAiExecution implements AiExecutionPort {
     let result: ProviderCallResult;
     try {
       const client = reg.create();
-      result = await client.extract(promptText, { maxOutputTokens: preview.maxOutputTokens, timeoutMs: this.settings.ai.timeoutMs });
+      result = await client.extract(promptText, {
+        maxOutputTokens: preview.maxOutputTokens, timeoutMs: this.settings.ai.timeoutMs, format: organising ? ORGANISE_FORMAT : CANDIDATES_FORMAT,
+      });
     } catch {
       result = { outcome: 'network_error', candidates: [], errors: ['The provider call failed unexpectedly; no candidates were created.'], usage: null, httpStatus: null, notBilled: false, stoppedEarly: false };
     }
 
-    const anchored = anchorCandidates(material.documentText, material.startChar, result.candidates);
+    const complete = result.outcome === 'ok' && !result.stoppedEarly;
+    const anchored = material ? anchorCandidates(material.documentText, material.startChar, result.candidates) : { candidates: [], errors: [] };
+    // ADR-0021 §6: checked against the request; a malformed, truncated, refused or failed answer covers nothing (§3).
+    const organise: OrganiseAnswer | null = organising
+      ? organiseAnswer(organising.input, organising.rebuilt, result.outcome === 'ok' ? result.suggestions ?? [] : [], complete)
+      : null;
     const errors = [...result.errors, ...anchored.errors];
     // Settle: reported usage when there is some, each part of the input at its own price (ADR-0018 §4); nothing when the
     // provider rejected the request with its error envelope; otherwise (transport failure, timeout, no envelope) the
@@ -550,13 +695,15 @@ export class GatedAiExecution implements AiExecutionPort {
       await settle(tx, usageId, { actualMicro, ...tokens, outcome: result.outcome });
       // ADR-0018 §6: only a complete answer is kept for reuse, as the provider returned it, replacing the entry for its key.
       // In a savepoint: a failure to store loses the entry, never the settlement.
-      if (result.outcome === 'ok' && !result.stoppedEarly) {
+      if (complete) {
+        const answer = organising
+          ? { candidates: [], errors: result.errors, suggestions: result.suggestions ?? [] } satisfies StoredOrganiseAnswer
+          : { candidates: result.candidates, errors: result.errors };
         storedResultId = await tx.transaction(sp => storeResult(sp, {
           key, task, provider, model: reg.model, tier: reg.tier, instructionsVersion: preview.instructionsVersion ?? 1,
           maxOutputTokens: preview.maxOutputTokens, promptSha256: preview.promptSha256, priceVersion: PRICE_VERSION, costMicro: actualMicro,
-          costBasis: result.usage ? 'reported' : 'estimate', previewId, actorId: ctx.actor.id,
-          answer: { candidates: result.candidates, errors: result.errors },
-          material: GatedAiExecution.materialOf(ctx.workspace.id, material), now: this.now(),
+          costBasis: result.usage ? 'reported' : 'estimate', previewId, actorId: ctx.actor.id, answer,
+          material: loaded.resultMaterial, now: this.now(),
         })).catch(() => null);
       }
       await audit(tx, ctx, 'ai.executed', 'source', preview.sourceId, {
@@ -564,6 +711,8 @@ export class GatedAiExecution implements AiExecutionPort {
         startChar: preview.startChar, endChar: preview.endChar,
         recordIds: preview.recordIds, promptSha256: preview.promptSha256, outcome: result.outcome, httpStatus: result.httpStatus,
         candidateCount: anchored.candidates.length, errors, ...tokens,
+        // ADR-0021: counts only; the suggestions themselves are audited when stored.
+        ...(organise ? { organise: organiseAudit(organise, result.suggestions?.length ?? 0) } : {}),
         // False when the provider did not say what it wrote to its cache: everything not read was settled as written.
         cacheWritesReported: result.usage ? result.usage.cacheWriteTokens !== null : null,
         costUsd: microToUsd(actualMicro), usageReported: result.usage !== null, storedResultId,
@@ -581,6 +730,7 @@ export class GatedAiExecution implements AiExecutionPort {
       cost,
       reuse: null,
       storedResultId,
+      organise,
     };
   }
 
@@ -593,14 +743,11 @@ export class GatedAiExecution implements AiExecutionPort {
    * linked to the entry (so the strictest setting of every source and record it served wins), and `ai.result_reused`
    * audited. Nothing is reserved, sent, settled or counted against a cap or a ceiling.
    */
-  private async useStored(
-    ctx: RequestContext, loaded: Awaited<ReturnType<GatedAiExecution['loadPreview']>>, key: string,
-  ): Promise<AiExecution> {
-    const { preview, provider, reg, task, material, promptText } = loaded;
+  private async useStored(ctx: RequestContext, loaded: Loaded, key: string): Promise<AiExecution> {
+    const { preview, provider, reg, task, material, organise: organising, promptText, resultMaterial } = loaded;
     const previewId = preview.id;
     const consentMode = preview.consentMode as AiConsentModeName;
     const consentFields = { consentId: preview.consentId, consentMode };
-    const resultMaterial = GatedAiExecution.materialOf(ctx.workspace.id, material);
     const now = this.now();
     const used = await this.db.orm.transaction(async tx => {
       if (preview.consentId) await consentInForce(tx, ctx, preview.consentId, now);
@@ -619,18 +766,23 @@ export class GatedAiExecution implements AiExecutionPort {
       await linkInputs(tx, row.id, resultMaterial);
       await tx.update(aiResult).set({ lastUsedAt: now }).where(eq(aiResult.id, row.id));
       // Anchored again against the current text: the sha256 proved it is the text the answer was made from.
-      const anchored = anchorCandidates(material.documentText, material.startChar, row.result.candidates);
-      const rejected = await rejectedSuggestions(tx, ctx.workspace.id, provider, reg.model, material.revisionId);
+      const anchored = material ? anchorCandidates(material.documentText, material.startChar, row.result.candidates) : { candidates: [], errors: [] };
+      const rejected = material ? await rejectedSuggestions(tx, ctx.workspace.id, provider, reg.model, material.revisionId) : new Set<string>();
       const candidates = anchored.candidates.filter(c => !rejected.has(suggestionKey(c.kind, c.startChar, c.endChar)));
       const leftOutRejected = anchored.candidates.length - candidates.length;
+      // ADR-0021 §8: its suggestions pass the request's checks again, and the labels module's (a rejection since holds).
+      const organise = organising
+        ? organiseAnswer(organising.input, organising.rebuilt, (row.result as StoredOrganiseAnswer).suggestions ?? [], true)
+        : null;
       await audit(tx, ctx, 'ai.result_reused', 'source', preview.sourceId, {
         previewId, ...consentFields, resultId: row.id, provider, model: reg.model, task, tier: reg.tier, revisionId: preview.revisionId,
         startChar: preview.startChar, endChar: preview.endChar, recordIds: preview.recordIds, promptSha256: preview.promptSha256,
         madeAt: row.createdAt.toISOString(), madeWithPreviewId: row.previewId, costThenUsd: microToUsd(row.costMicroUsd),
         priceVersion: row.priceVersion, candidateCount: candidates.length, leftOutRejected, costUsd: 0,
+        ...(organise ? { organise: organiseAudit(organise, (row.result as StoredOrganiseAnswer).suggestions?.length ?? 0) } : {}),
       });
       return {
-        offer: reuseOffer({ ...row, lastUsedAt: now }), candidates, leftOutRejected, errors: [...row.result.errors, ...anchored.errors],
+        offer: reuseOffer({ ...row, lastUsedAt: now }), candidates, leftOutRejected, errors: [...row.result.errors, ...anchored.errors], organise,
       };
     }, { isolationLevel: 'read committed' }).catch(async error => {
       if (error instanceof AppError && error.code === 'ai_not_allowed') {
@@ -650,6 +802,7 @@ export class GatedAiExecution implements AiExecutionPort {
       cost: null,
       reuse: { ...used.offer, leftOutRejected: used.leftOutRejected },
       storedResultId: used.offer.resultId,
+      organise: used.organise,
     };
   }
 
@@ -895,4 +1048,12 @@ export class GatedAiExecution implements AiExecutionPort {
       cost,
     };
   }
+}
+
+/** ADR-0021: what the audit log keeps of an organising answer: counts and the part, never a name, a quote or a text. */
+function organiseAudit(answer: OrganiseAnswer, returned: number) {
+  return {
+    scope: answer.scope, part: answer.part, parts: answer.parts, returned, checked: answer.items.length, dropped: answer.dropped,
+    passages: answer.passageHashes.length, complete: answer.complete,
+  };
 }

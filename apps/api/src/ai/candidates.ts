@@ -2,7 +2,7 @@
 // never a crash. Offsets are checked against the exact text that was sent; a candidate whose quote does not
 // occur in it is dropped. Output is data: no field in it can change review state, authority or anything else.
 import { z } from 'zod';
-import { candidateKinds, type ExtractedCandidate, type RawCandidate } from '../ports/ai-execution.js';
+import { candidateKinds, type AiAnswerFormat, type ExtractedCandidate, type RawCandidate } from '../ports/ai-execution.js';
 
 export const MAX_CANDIDATES = 50;
 const MAX_TITLE = 500;
@@ -81,6 +81,13 @@ export function parseCandidatesText(text: string | null | undefined): ParsedCand
   if (items.length > MAX_CANDIDATES) errors.push(`Only the first ${MAX_CANDIDATES} of ${items.length} candidates were considered.`);
   return { candidates, errors, malformed: false };
 }
+
+/** Finding decisions' answer format: the candidates' schema and parser (the default of every provider client). */
+export const CANDIDATES_FORMAT: AiAnswerFormat = {
+  name: 'poii_candidates',
+  schema: CANDIDATES_JSON_SCHEMA,
+  parse: text => ({ ...parseCandidatesText(text), suggestions: [] }),
+};
 
 /** Tolerates a Markdown code fence around the JSON (some models add one despite instructions). */
 export function stripFence(text: string): string {

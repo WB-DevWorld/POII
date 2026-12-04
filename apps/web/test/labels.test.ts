@@ -252,7 +252,7 @@ test('the contract readers find the label, assignment, rule and AI codes', () =>
   assert.deepEqual(ruleConditionKeys.sort(), ['exportProject', 'sourceKind', 'titleContains']);
   assert.deepEqual(ruleActionKeys.sort(), ['folderId', 'labelId', 'projectId']);
   assert.deepEqual(aiTiers, ['small', 'mid', 'top']);
-  assert.deepEqual(aiTasks, ['find_decisions', 'ask']);
+  assert.deepEqual(aiTasks, ['find_decisions', 'ask', 'organise']);
   assert.deepEqual(aiConsentModes, ['every_request', 'once', 'standing']);
   assert.deepEqual(aiConsentSubjects, ['source', 'chat', 'workspace']);
   assert.deepEqual(aiConsentStates, ['in_force', 'expired', 'ended']);

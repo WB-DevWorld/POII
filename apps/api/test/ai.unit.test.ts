@@ -233,7 +233,7 @@ test('adapter selection: off unless enabled AND a key is set AND some tier\'s mo
   const status = on.status();
   assert.equal(status.defaultProvider, 'openai');
   assert.equal(status.priceVersion, PRICE_VERSION);
-  assert.deepEqual(status.tasks, [{ task: 'find_decisions', tier: 'mid' }, { task: 'ask', tier: 'mid' }]);
+  assert.deepEqual(status.tasks, [{ task: 'find_decisions', tier: 'mid' }, { task: 'ask', tier: 'mid' }, { task: 'organise', tier: 'small' }]);
   assert.deepEqual(status.providers.map(p => [p.provider, p.configured]), [['anthropic', false], ['openai', true]]);
   assert.match(status.providers[0]!.reason!, /ANTHROPIC_API_KEY/);
   assert.deepEqual(status.providers[1]!.tiers.map(t => [t.tier, t.model, t.available, t.pricing?.inputUsdPerMTok, t.pricing?.cacheWriteUsdPerMTok]), [
@@ -277,7 +277,7 @@ test('ai_execute: the owner role may send, an approver only with the owner’s a
 test('the top tier needs ai_top_tier (ADR-0018 §3, ADR-0022 §4): the owner, or an approver allowed it; the other tiers stay open to a preview', async () => {
   const previewed: unknown[] = [];
   const port = { preview: async (_ctx: unknown, request: unknown) => { previewed.push(request); return { expiresAt: new Date(0) }; } } as unknown as AiExecutionPort;
-  const service = new AiService(noDb, aiConfig({}) as never, port);
+  const service = new AiService(noDb, aiConfig({}) as never, port, {} as never);
   const as = (actor: Record<string, unknown>) => ({ actor: { revokedAt: null, authority: null, ...actor }, workspace: { id: 'w' } }) as unknown as RequestContext;
   const token = as({ kind: 'agent_token', details: { scopes: ['read', 'propose'] } });
   const approver = as({ kind: 'person', authority: 'delegated', role: 'approver' });

@@ -22,8 +22,9 @@ import {
   actor, aiResult, aiResultInput, record, recordEvidence, source, sourceRevision, type AiResultRow, type StoredAiAnswer,
 } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
-import type { AiProviderName, AiReuseOffer, AiTask, AiTier, CandidateKind } from '../ports/ai-execution.js';
+import type { AiProviderName, AiReuseOffer, AiSpanTask, AiTask, AiTier, CandidateKind, RawOrganiseSuggestion } from '../ports/ai-execution.js';
 import { CANDIDATES_JSON_SCHEMA } from './candidates.js';
+import { ORGANISE_JSON_SCHEMA } from './organise.js';
 import { microToUsd } from './pricing.js';
 import { AI_RESULT_KEEP_DAYS } from './settings.js';
 
@@ -34,9 +35,17 @@ export const RESULT_SCHEME_TAG = 'poii.ai.result.v1';
 
 /** The fixed answer format sent with every finding-decisions request: part of what the model was asked. */
 export const ANSWER_FORMAT_SHA256 = sha256Hex(JSON.stringify(CANDIDATES_JSON_SCHEMA));
+/**
+ * ADR-0021 §8: each task's own answer format; finding decisions' is unchanged, so its keys are too. A turn of an Ask POII
+ * chat (`ask`) is never kept for reuse, so it has none.
+ */
+export const TASK_ANSWER_FORMAT_SHA256: Readonly<Record<AiSpanTask, string>> = {
+  find_decisions: ANSWER_FORMAT_SHA256,
+  organise: sha256Hex(JSON.stringify(ORGANISE_JSON_SCHEMA)),
+};
 
 export interface ResultKeyParts {
-  task: AiTask;
+  task: AiSpanTask;
   provider: AiProviderName;
   model: string;
   maxOutputTokens: number;
@@ -48,8 +57,8 @@ export interface ResultKeyParts {
 /** ADR-0018 §6: the exact key of a stored result. */
 export function resultKey(parts: ResultKeyParts): string {
   return sha256Hex(JSON.stringify([
-    RESULT_SCHEME_TAG, parts.task, parts.provider, parts.model, parts.maxOutputTokens, parts.instructionsVersion, ANSWER_FORMAT_SHA256,
-    parts.promptSha256,
+    RESULT_SCHEME_TAG, parts.task, parts.provider, parts.model, parts.maxOutputTokens, parts.instructionsVersion,
+    TASK_ANSWER_FORMAT_SHA256[parts.task], parts.promptSha256,
   ]));
 }
 
@@ -79,7 +88,8 @@ export function reuseOffer(row: AiResultRow): AiReuseOffer {
     costThenUsd: microToUsd(row.costMicroUsd),
     costBasis: row.costBasis as AiReuseOffer['costBasis'],
     priceVersion: row.priceVersion,
-    candidateCount: row.result.candidates.length,
+    // ADR-0021: an organising answer holds suggestions, counted here as its items.
+    candidateCount: row.result.candidates.length + ((row.result as StoredOrganiseAnswer).suggestions?.length ?? 0),
     madeWithPreviewId: row.previewId,
   };
 }
@@ -98,6 +108,13 @@ export interface ResultMaterial {
   endChar: number;
   /** Each context record at the version sent, in the order sent. */
   records: Array<{ id: string; versionNo: number }>;
+  /** ADR-0021 §8: each passage of the revision an organising request sent. */
+  passageIds?: string[];
+}
+
+/** ADR-0021 §8: what an organising entry holds in `ai_result.result`: no candidates, and the answer's suggestions as returned. */
+export interface StoredOrganiseAnswer extends StoredAiAnswer {
+  suggestions: RawOrganiseSuggestion[];
 }
 
 /**
@@ -134,6 +151,10 @@ export async function linkInputs(tx: Exec, resultId: string, material: ResultMat
       ...base, id: newId(), kind: 'revision', sourceId: material.sourceId, revisionId: material.revisionId,
       startChar: material.startChar, endChar: material.endChar,
     });
+  }
+  for (const passageId of new Set(material.passageIds ?? [])) {
+    if (existing.some(i => i.kind === 'passage' && i.passageId === passageId)) continue;
+    rows.push({ ...base, id: newId(), kind: 'passage', passageId, sourceId: material.sourceId, revisionId: material.revisionId });
   }
   for (const r of material.records) {
     if (existing.some(i => i.kind === 'record' && i.recordId === r.id && i.recordVersionNo === r.versionNo)) continue;
