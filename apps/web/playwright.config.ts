@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { defineConfig } from '@playwright/test';
 
 // Core-journey smoke. Starts the built API and web app against the configured PostgreSQL.
@@ -5,6 +6,11 @@ const apiPort = Number(process.env.SMOKE_API_PORT ?? 3001);
 const webPort = Number(process.env.SMOKE_WEB_PORT ?? 3000);
 const apiUrl = `http://127.0.0.1:${apiPort}`;
 const webUrl = `http://127.0.0.1:${webPort}`;
+
+// The API's GET /metrics answers test/page-timing.spec.ts: a report sent as a page unloads shows in neither
+// Playwright's nor DevTools' network events, so the spec counts the reports the API recorded. Made per run unless
+// the environment brings one, and set here, before the workers start, so they inherit the same one.
+process.env.POII_METRICS_TOKEN ||= randomBytes(24).toString('hex');
 
 // POII_E2E_IDENTITY=local-signin runs only the sign-in journey (test/signin.spec.ts), with both servers under
 // the local-signin adapter. Without it everything else runs under whatever the environment says (local-owner in

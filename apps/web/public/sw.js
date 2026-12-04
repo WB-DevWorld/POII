@@ -17,7 +17,8 @@
 // - /_next/static/*: cache first (the shell, then the stylesheets kept with copies): Next names them after their content.
 // - The icons and the manifest: the stored copy at once, refreshed from the network for next time.
 // - Everything else goes to the network untouched: other sites, /api/*, RSC requests, server actions and every
-//   request that is not a GET.
+//   request that is not a GET. Where the browser has static routing (Chromium), /api/* does not even wait for the
+//   worker: a page timing report sent as a page unloads was lost while it did (lib/page-timing.ts).
 //
 // Offline reading. What may leave the server is decided by the server, never here: it makes a copy for the purpose
 // (app/offline/source|record/[id]) whose <meta name="poii-offline"> says "keep", for that item and that person, or
@@ -76,6 +77,8 @@ function itemOf(path) {
 const itemOfKey = key => (/^source:/.test(key) ? itemOf(`/sources/${key.slice(7)}`) : /^record:/.test(key) ? itemOf(`/records/${key.slice(7)}`) : null);
 
 self.addEventListener('install', event => {
+  // /api/* to the network (above); a browser without static routing, or refusing the rule, asks the fetch handler.
+  event.waitUntil((async () => event.addRoutes?.({ condition: { urlPattern: '/api/*' }, source: 'network' }))().catch(() => undefined));
   event.waitUntil((async () => {
     // Without cookies, so the stored copy cannot depend on who is signed in, and never a redirect (to sign-in, say).
     const page = await fetch(OFFLINE, { credentials: 'omit', cache: 'no-store', redirect: 'error' });

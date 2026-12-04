@@ -107,9 +107,10 @@ function worker(scriptPath = SERVICE_WORKER_SCRIPT, network: Network = () => new
   };
   runInNewContext(code, { self, caches, fetch: fetchFake, Request: SandboxRequest, Response, URL, Set, Error, TypeError, TextEncoder, TextDecoder, atob, btoa });
 
-  async function lifecycle(type: 'install' | 'activate') {
+  /** `extra`: what else the browser's event offers, such as InstallEvent.addRoutes (static routing). */
+  async function lifecycle(type: 'install' | 'activate', extra: Record<string, unknown> = {}) {
     const waits: Promise<unknown>[] = [];
-    handlers.get(type)!({ waitUntil: (p: Promise<unknown>) => waits.push(p) } satisfies Event);
+    handlers.get(type)!({ ...extra, waitUntil: (p: Promise<unknown>) => waits.push(p) });
     await Promise.all(waits);
   }
 
@@ -213,6 +214,25 @@ test('activating drops the older POII caches and leaves other caches alone', asy
   assert.deepEqual(Object.keys(sw.stored()).sort(), ['poii-shell-v1-0123456789ab', 'someone-else']);
 });
 
+test('where the browser has static routing, installing sends /api/* to the network without the worker; refused or missing, it installs all the same', async () => {
+  const rules: unknown[] = [];
+  const routed = worker('/sw.js?release=0123456789ab', site());
+  await routed.lifecycle('install', { addRoutes: async (rule: unknown) => void rules.push(rule) });
+  assert.equal(JSON.stringify(rules), JSON.stringify([{ condition: { urlPattern: '/api/*' }, source: 'network' }]));
+  // The browser reads the pattern against the script's address: this origin's /api/*, whatever the release's query.
+  const { URLPattern } = globalThis as unknown as { URLPattern: new (input: string, base: string) => { test(url: string): boolean } };
+  const pattern = new URLPattern('/api/*', `${ORIGIN}/sw.js?release=0123456789ab`);
+  for (const path of ['/api/page-timing', '/api/jobs/1?x=1']) assert.equal(pattern.test(`${ORIGIN}${path}`), true, path);
+  for (const url of [`${ORIGIN}/apix`, `${ORIGIN}/records`, `${ORIGIN}/offline`, 'https://elsewhere.example/api/x']) assert.equal(pattern.test(url), false, url);
+  assert.ok(routed.stored()['poii-shell-v1-0123456789ab']?.includes('/offline'));
+  const refusals = [async () => Promise.reject(new TypeError('unsupported condition')), () => { throw new TypeError('not now'); }];
+  for (const addRoutes of refusals) {
+    const refused = worker(SERVICE_WORKER_SCRIPT, site());
+    await refused.lifecycle('install', { addRoutes });
+    assert.ok(refused.stored()['poii-shell-v1-local']?.includes('/offline'), 'the offline page is stored all the same');
+  }
+});
+
 test('requests it must not touch go to the browser as they are: other sites, the API, RSC, server actions, every non-GET', async () => {
   const sw = worker(SERVICE_WORKER_SCRIPT, site());
   await sw.lifecycle('install');
@@ -222,6 +242,7 @@ test('requests it must not touch go to the browser as they are: other sites, the
     ['https://elsewhere.example/', { mode: 'navigate' }],
     ['/api/jobs/1', {}],
     ['/api/jobs/1', { mode: 'navigate' }],
+    ['/api/page-timing', { method: 'POST' }], // a page timing report, where the browser has no static routing
     ['/records?_rsc=1x2y', {}],
     ['/records', { headers: { RSC: '1', 'Next-Router-State-Tree': '%5B%5D' } }],
     ['/records', { headers: { rsc: '1' }, mode: 'navigate' }],
@@ -339,8 +360,8 @@ test('the icons and the manifest answer from the cache at once and are refreshed
 
 test('the script stays small and hand-written: no imports, no eval, nothing but its own origin', () => {
   assert.doesNotMatch(code, /importScripts|\beval\(|new Function|https?:\/\//);
-  // It grew with offline reading (about half of it), and is still one file to read top to bottom.
-  assert.ok(code.split('\n').length < 400, 'small enough to read in one go');
+  // It grew with offline reading (about half of it) and the /api/* route, and is still one file to read top to bottom.
+  assert.ok(code.split('\n').length < 410, 'small enough to read in one go');
 });
 
 // ----- offline reading ---------------------------------------------------------------------------------------------

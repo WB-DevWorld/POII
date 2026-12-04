@@ -12,7 +12,7 @@ import { showsMenu } from '../src/lib/navigation';
 import { isOfflinePage } from '../src/lib/offline';
 import {
   DESKTOP_MEDIA_QUERY, Interactions, LayoutShifts, MAX_REPORT_BYTES, NOT_TIMED_PAGES, PAGE_ROUTES, PAGE_TIMING_ENDPOINT, REPORT_LIMITS,
-  deviceClassNow, deviceClassOf, leavesByForm, leavesByLink, pageRouteOf, reportOf, sendReport, startPageTiming, type TimingHost,
+  deviceClassNow, deviceClassOf, pageRouteOf, reportOf, sendReport, startPageTiming, type TimingHost,
 } from '../src/lib/page-timing';
 import { checkedReport, readLimited } from '../src/lib/page-timing-intake';
 
@@ -138,13 +138,13 @@ class FakeTarget {
 type Entry = { entryType: string; startTime: number; duration?: number; value?: number; hadRecentInput?: boolean; interactionId?: number };
 
 function fakeWindow(options: { pathname?: string; visibility?: string; supported?: string[]; width?: number; interactionCount?: number } = {}) {
-  const observers: Array<{ type?: string; callback: (list: { getEntries(): Entry[] }) => void; connected: boolean }> = [];
+  const observers: Array<{ type?: string; callback: (list: { getEntries(): Entry[] }) => void; connected: boolean; waiting: Entry[] }> = [];
   const supported = options.supported ?? ['largest-contentful-paint', 'layout-shift', 'event', 'first-input'];
   class Observer {
     static readonly supportedEntryTypes = supported;
     private readonly record: (typeof observers)[number];
     constructor(callback: (list: { getEntries(): Entry[] }) => void) {
-      this.record = { callback, connected: true };
+      this.record = { callback, connected: true, waiting: [] };
       observers.push(this.record);
     }
     observe(init: Record<string, unknown>) {
@@ -152,6 +152,10 @@ function fakeWindow(options: { pathname?: string; visibility?: string; supported
     }
     disconnect() {
       this.record.connected = false;
+    }
+    /** What the browser measured but has not passed to the callback yet (`measure` below). */
+    takeRecords() {
+      return this.record.waiting.splice(0);
     }
   }
   const document = Object.assign(new FakeTarget(), { visibilityState: options.visibility ?? 'visible' });
@@ -177,6 +181,10 @@ function fakeWindow(options: { pathname?: string; visibility?: string; supported
     start: () => startPageTiming(host, report => sent.push(report)),
     emit(type: string, ...entries: Array<Omit<Entry, 'entryType'>>) {
       for (const o of observers) if (o.type === type && o.connected) o.callback({ getEntries: () => entries.map(e => ({ entryType: type, duration: 0, ...e })) });
+    },
+    /** Entries the browser has measured and not yet handed over: only takeRecords() gets them. */
+    measure(type: string, ...entries: Array<Omit<Entry, 'entryType'>>) {
+      for (const o of observers) if (o.type === type && o.connected) o.waiting.push(...entries.map(e => ({ entryType: type, duration: 0, ...e })));
     },
     at(ms: number) {
       now = ms;
@@ -230,54 +238,26 @@ test('leaving the page reports it; a page with nothing measured sends nothing', 
   assert.deepEqual(unsupported.sent, [], 'a browser that measures nothing sends nothing');
 });
 
-/** A clicked element inside a link (or none), as leavesByLink sees it. */
-function clickOn(href: string | null, link: { target?: string; download?: boolean } = {}, event: Record<string, unknown> = {}) {
-  const a = href === null ? null : { href: new URL(href, 'http://127.0.0.1:4940/start').href, target: link.target ?? '', hasAttribute: (name: string) => name === 'download' && !!link.download };
-  return { button: 0, defaultPrevented: false, target: { closest: (selector: string) => (selector === 'a[href]' ? a : null) }, ...event };
-}
-
-test('a plain click on a link to another page in this tab is leaving; anything else is not', () => {
-  const here = 'http://127.0.0.1:4940/start?show=all';
-  assert.equal(leavesByLink(clickOn('/files'), here), true);
-  assert.equal(leavesByLink(clickOn('/start?show=open'), here), true, 'another query is another page');
-  assert.equal(leavesByLink(clickOn('/start?show=all'), here), true, 'the same address loads the page again');
-  assert.equal(leavesByLink(clickOn('https://example.org/'), here), true, 'another site loads in this tab too');
-  assert.equal(leavesByLink(clickOn('/start?show=all#notes'), here), false, 'a jump within the page');
-  assert.equal(leavesByLink(clickOn('/files', { target: '_blank' }), here), false, 'opens in another tab');
-  assert.equal(leavesByLink(clickOn('/files', { download: true }), here), false, 'a download');
-  assert.equal(leavesByLink(clickOn('mailto:someone@example.org'), here), false);
-  assert.equal(leavesByLink(clickOn(null), here), false, 'not on a link');
-  assert.equal(leavesByLink({ button: 0 }, here), false, 'no element');
-  for (const event of [{ defaultPrevented: true }, { button: 1 }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }]) {
-    assert.equal(leavesByLink(clickOn('/files', {}, event), here), false, JSON.stringify(event));
-  }
-  assert.equal(leavesByForm({ target: { target: '', method: 'post' } }), true);
-  assert.equal(leavesByForm({ target: { target: '_self', method: 'get' } }), true);
-  assert.equal(leavesByForm({ defaultPrevented: true, target: { target: '', method: 'post' } }), false, "the page's script took it");
-  assert.equal(leavesByForm({ target: { target: '_blank', method: 'post' } }), false);
-  assert.equal(leavesByForm({ target: { target: '', method: 'dialog' } }), false);
-  assert.equal(leavesByForm({}), false);
-});
-
-test('following a link or sending a form reports the view at once, and only once', () => {
+test('following a link or sending a form is reported as the page unloads, with what the browser had not handed over yet: the click that left counts in INP', () => {
   const page = fakeWindow({ width: 1280 });
   page.start();
   page.emit('largest-contentful-paint', { startTime: 1200 });
-  page.host.fire('click', clickOn(`/sources/${ID}/read#top`));
-  assert.deepEqual(page.sent, [], 'a jump within the page is not leaving');
-  page.host.fire('click', clickOn('/files'));
-  assert.deepEqual(page.sent, [{ route: '/sources/[id]/read', device: 'desktop', lcpMs: 1200, cls: 0 }]);
+  page.emit('event', { startTime: 1500, duration: 48, interactionId: 4 });
+  page.host.fire('click', { button: 0, target: {} });
+  page.host.fire('submit', { target: { target: '', method: 'post' } });
+  assert.deepEqual(page.sent, [], 'a click or a submission sends nothing by itself');
+  page.measure('event', { startTime: 2000, duration: 260, interactionId: 5 }); // the click that leaves, not handed over yet
   page.host.fire('pagehide');
+  assert.deepEqual(page.sent, [{ route: '/sources/[id]/read', device: 'desktop', lcpMs: 1200, inpMs: 260, cls: 0 }]);
   page.hide();
-  assert.equal(page.sent.length, 1, 'the unload after it sends nothing more');
+  assert.equal(page.sent.length, 1, 'the page hidden as it unloads sends nothing more');
 
-  const form = fakeWindow({ pathname: '/records', width: 1280 });
-  form.start();
-  form.emit('largest-contentful-paint', { startTime: 800 });
-  form.host.fire('submit', { defaultPrevented: true, target: { target: '', method: 'post' } });
-  assert.deepEqual(form.sent, [], 'a form the page sends by script stays on the page');
-  form.host.fire('submit', { target: { target: '', method: 'post' } });
-  assert.deepEqual(form.sent, [{ route: '/records', device: 'desktop', lcpMs: 800, cls: 0 }]);
+  const hidden = fakeWindow({ width: 1280 });
+  hidden.start();
+  hidden.at(3000);
+  hidden.measure('largest-contentful-paint', { startTime: 900 }, { startTime: 3500 });
+  hidden.hide();
+  assert.deepEqual(hidden.sent, [{ route: '/sources/[id]/read', device: 'desktop', lcpMs: 900, cls: 0 }], 'nothing painted after the page was hidden');
 });
 
 test('a page opened in the background has no LCP, and no CLS until it has been in view', () => {
