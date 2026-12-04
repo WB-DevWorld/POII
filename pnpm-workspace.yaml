@@ -1,6 +1,9 @@
 packages:
   - apps/*
   - packages/*
+  # Tools for CI and local checks only. No Dockerfile copies their manifests, so no image installs their dependencies
+  # (tools/lighthouse: docs/lighthouse.md).
+  - tools/*
 allowBuilds:
   esbuild: true
   sharp: true

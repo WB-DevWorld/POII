@@ -37,7 +37,10 @@ ADR-0015's page speed target is "LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1 at p
   - `apps/web/playwright.lighthouse.config.ts` reuses the smoke's Playwright configuration and its servers.
   - `apps/web/scripts/lighthouse.ts` holds the budgets, the profile and the arithmetic.
   - `apps/web/test/lighthouse.test.ts` holds the unit tests.
-- **Dependency:** `lighthouse` 13.7.0 (Apache-2.0), a development dependency of `apps/web`. It is not in the web image: the standalone build does not trace it.
+- **Dependency:** `lighthouse` 13.7.0 (Apache-2.0), pinned in `pnpm-lock.yaml`. It is the only dependency of `tools/lighthouse`, a workspace package of its own, not of `apps/web`, so that it stays out of both images:
+  - The API image keeps the whole `node_modules` of its build stage, and that stage installs the dependencies of every manifest it copies, the web app's development dependencies included. As a dependency of `apps/web`, Lighthouse and its tree (Puppeteer, chromium-bidi, the trace engine) were in the API image, and the image scan (`infra/scripts/artifact-scan.sh image`) refused it.
+  - Neither Dockerfile copies `tools/*`, so neither build installs it. The web image holds only what the standalone build traces.
+  - `pnpm install` at the root installs it with the rest, as in CI, and `apps/web/test/lighthouse.lab.ts` runs its command line from `tools/lighthouse`. Nothing in `apps/web` imports it: `LabConfig` in `apps/web/scripts/lighthouse.ts` is the part of its configuration that is set.
 
 ## Budgets
 

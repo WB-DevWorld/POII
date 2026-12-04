@@ -1,0 +1,9 @@
+{
+  "name": "@poii/lighthouse",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Lighthouse for the page speed lab check in CI (apps/web/test/lighthouse.lab.ts, docs/lighthouse.md). A workspace package of its own so that no image installs it: the Dockerfiles copy only the manifests of apps/api, apps/web and packages/*, and the API image keeps the whole node_modules of its build.",
+  "devDependencies": {
+    "lighthouse": "13.7.0"
+  }
+}

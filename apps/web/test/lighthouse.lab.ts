@@ -20,6 +20,7 @@
 // workflow's choice (.github/workflows/ci.yml, "Page speed, lab").
 import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test } from '@playwright/test';
@@ -46,8 +47,12 @@ const reportDir = join(__dirname, '..', LIGHTHOUSE_REPORT_DIR);
 const outcomes: PageOutcome[] = [];
 let lighthouseVersion = 'unknown';
 
-/** Lighthouse's command line: an ES module, run as its own Node process (Playwright loads this file as CommonJS). */
-const LIGHTHOUSE_CLI = require.resolve('lighthouse/cli/index.js');
+/**
+ * Lighthouse's command line: an ES module, run as its own Node process (Playwright loads this file as CommonJS).
+ * Lighthouse is a dependency of tools/lighthouse, not of the web app, so that no image installs it
+ * (scripts/lighthouse.ts says why); it is resolved from there.
+ */
+const LIGHTHOUSE_CLI = createRequire(join(__dirname, '..', '..', '..', 'tools', 'lighthouse', 'package.json')).resolve('lighthouse/cli/index.js');
 // Playwright's Chromium runs without the sandbox on Linux, as Playwright itself launches it: GitHub's Ubuntu runners
 // allow no sandbox for a browser outside the system's own.
 const CHROME_FLAGS = ['--headless=new', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])];

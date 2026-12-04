@@ -17,7 +17,11 @@
 // Lighthouse cannot measure it. Total Blocking Time (how long the main thread was blocked, beyond 50 ms per task,
 // while the page loaded) is the lab stand-in Lighthouse and web.dev name for it; the budget is Lighthouse's own line
 // for a good TBT on mobile. The real INP comes from real users only.
-import type { Config } from 'lighthouse';
+//
+// Lighthouse is not a dependency of the web app but of tools/lighthouse, so that no image installs it (the API image
+// keeps the whole node_modules of its build, which installs the web app's development dependencies too). Nothing here
+// imports it: test/lighthouse.lab.ts runs its command line from there, and LabConfig below is the part of its
+// configuration this check sets.
 import { formatTable } from './page-weight';
 
 /** ADR-0015 Targets: LCP ≤ 2.5 s. */
@@ -51,10 +55,20 @@ export const PHONE_PROFILE = {
 } as const;
 
 /**
+ * The Lighthouse configuration file this check writes for Lighthouse's command line (`--config-path`): the part of
+ * Lighthouse's own `Config` type that is set here, with the same names (Lighthouse 13: `extends`, and in `settings`
+ * `onlyCategories`, `disableFullPageScreenshot` and `blankPage`).
+ */
+export type LabConfig = {
+  extends: 'lighthouse:default';
+  settings: { onlyCategories: string[]; disableFullPageScreenshot: boolean; blankPage?: string };
+};
+
+/**
  * The Lighthouse configuration: its default (mobile) with only the performance category, and no full-page screenshot
  * (it makes each report larger and adds nothing to the figures).
  */
-export const LAB_CONFIG: Config = {
+export const LAB_CONFIG: LabConfig = {
   extends: 'lighthouse:default',
   settings: { onlyCategories: ['performance'], disableFullPageScreenshot: true },
 };
@@ -71,7 +85,7 @@ export const LAB_CONFIG: Config = {
 export const BLANK_PAGE_PATH = '/icon.svg';
 
 /** LAB_CONFIG with the web app's own blank page (BLANK_PAGE_PATH on the origin of the pages measured). */
-export function labConfig(webUrl: string): Config {
+export function labConfig(webUrl: string): LabConfig {
   return { ...LAB_CONFIG, settings: { ...LAB_CONFIG.settings, blankPage: new URL(BLANK_PAGE_PATH, webUrl).toString() } };
 }
 
