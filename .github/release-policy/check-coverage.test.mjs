@@ -110,6 +110,34 @@ test('ordinary files are neither sensitive nor gated', () => {
   }
 });
 
+// Version 10: Ask POII (ADR-0020 §12, step 1), the settings moved out of config.ts, and the guard test that keeps them out.
+const SETTINGS_GUARD = 'apps/api/test/settings-gated.test.ts';
+const inClass = {
+  'apps/web/src/app/ask/page.tsx': 'spending-and-caps',
+  'apps/web/src/app/ask/[id]/page.tsx': 'spending-and-caps',
+  'apps/web/src/app/ask/[id]/turns/[n]/preview/page.tsx': 'spending-and-caps',
+  'apps/api/src/modules/chats/chats.service.ts': 'spending-and-caps',
+  'apps/api/src/modules/chats/chats.controller.ts': 'spending-and-caps',
+  'apps/api/src/auth/settings.ts': 'identity-auth-permissions-tokens',
+  'apps/api/src/ai/settings.ts': 'spending-and-caps',
+  [SETTINGS_GUARD]: 'release-workflows-and-policy',
+};
+
+test('Ask POII is AI spend, and the settings files and their guard test are gated in their class (v10)', () => {
+  for (const [file, gatedClass] of Object.entries(inClass)) {
+    assert.ok(gatedClasses(file, policy).includes(gatedClass), `${file} should be gated as ${gatedClass}`);
+    assert.ok(areasOf(file, areas).some(area => area.expectedClass.split(' or ').includes(gatedClass)),
+      `${file} should be in a sensitive area that expects ${gatedClass}`);
+  }
+  // The same class as the AI module and the AI pages before them.
+  assert.deepEqual(gatedClasses('apps/api/src/modules/chats/chats.service.ts', policy), gatedClasses('apps/api/src/modules/ai/ai.service.ts', policy));
+  assert.deepEqual(gatedClasses('apps/web/src/app/ask/page.tsx', policy), gatedClasses('apps/web/src/app/sources/[id]/ai/page.tsx', policy));
+  // A rename is classified by its new path only, so the guard must keep this one: moving or removing it fails here.
+  assert.ok(trackedFiles().includes(SETTINGS_GUARD), `${SETTINGS_GUARD} is tracked`);
+  // Only the guard: the other API tests stay routine.
+  assert.deepEqual(gatedClasses('apps/api/test/metrics.api.test.ts', policy), []);
+});
+
 test('uncovered() reports a sensitive file when the policy misses it', () => {
   const emptyPolicy = { gated: [] };
   const missing = uncovered(['apps/api/src/common/tokens.ts', 'README.md'], emptyPolicy, areas);

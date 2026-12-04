@@ -1,20 +1,22 @@
 import { aiConfig, aiEnabledSetting, type AiSettings } from './ai/settings.js';
 import {
-  accessLobbySettings, authSettings, connectorSettings, identitySettings, type AccessLobbySettings, type AuthSettings, type ConnectorSettings,
+  accessLobbySettings, authSettings, connectorSettings, identitySettings, metricsTokenSetting, webBaseUrlSetting, type AccessLobbySettings,
+  type AuthSettings, type ConnectorSettings,
 } from './auth/settings.js';
 import { errorTrackingSettings, type ErrorTrackingSettings } from './error-tracking/event.js';
 import { refuseAgePrivateKeys } from './modules/backup/age-stage.js';
 
-// The AI settings (#13) and the identity settings (#14, #17, the connector) live in files the release policy gates, so
-// that a change to a cap, a limit, a session or a sign-in rule waits for the owner; this file only composes them. Read
-// them there, not here: apps/api/test/settings-gated.test.ts fails otherwise. Their names stay importable from here.
+// The AI settings (#13) and the identity settings (#14, #17, the connector, the web app's address, the metrics bearer
+// secret) live in files the release policy gates, so that a change to a cap, a limit, a session, a sign-in rule or a
+// secret's rules waits for the owner; this file only composes them. Read them there, not here:
+// apps/api/test/settings-gated.test.ts fails otherwise. Their names stay importable from here.
 export {
   AI_DEFAULT_DAILY_CAP_USD, AI_DEFAULT_MODELS, aiConfig, aiModelSettingName,
   type AiProviderSetting, type AiProviderSettings, type AiSettings, type AiTierSetting,
 } from './ai/settings.js';
 export {
-  ACCESSLOBBY_WEB_PATHS, accessLobbySettings, CONNECTOR_MCP_PATH, connectorSettings, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH,
-  MIN_SESSION_SECRET_LENGTH, type AccessLobbySettings, type AuthSettings, type ConnectorSettings,
+  ACCESSLOBBY_WEB_PATHS, accessLobbySettings, CONNECTOR_MCP_PATH, connectorSettings, MAX_PASSWORD_LENGTH, MIN_METRICS_TOKEN_LENGTH,
+  MIN_PASSWORD_LENGTH, MIN_SESSION_SECRET_LENGTH, type AccessLobbySettings, type AuthSettings, type ConnectorSettings,
 } from './auth/settings.js';
 
 export interface Settings {
@@ -80,7 +82,7 @@ export function config(env: NodeJS.ProcessEnv = process.env): Settings {
     storageAdapter,
     storageLocalDir: env.POII_STORAGE_LOCAL_DIR ?? '.poii-storage',
     diskAlertPercent: numberEnv(env, 'POII_DISK_ALERT_PERCENT', DEFAULT_DISK_ALERT_PERCENT, 1, 100, false),
-    metricsToken: metricsToken(env),
+    metricsToken: metricsTokenSetting(env), // ADR-0015 §8, read in auth/settings.ts
     errorTracking: errorTrackingSettings(env),
     jobs: { pollMs: numberEnv(env, 'POII_JOBS_POLL_MS', 1000, 50, 60_000) },
     uploads: {
@@ -89,24 +91,11 @@ export function config(env: NodeJS.ProcessEnv = process.env): Settings {
       expireHours: numberEnv(env, 'POII_UPLOAD_EXPIRE_HOURS', 24, 1, 24 * 30),
     },
     aiEnabled: aiEnabledSetting(env),
-    webBaseUrl: env.WEB_BASE_URL ?? 'http://localhost:3000',
+    webBaseUrl: webBaseUrlSetting(env), // ADR-0004, read in auth/settings.ts
     ai: aiConfig(env), // #13 AI
     accesslobby: accessLobbySettings(env, identityAdapter), // #17 AccessLobby OIDC
     connector: connectorSettings(env, identityAdapter, auth.apiBaseUrl), // ADR-0015 §13 connector
   };
-}
-
-/** POII_METRICS_TOKEN: unset or empty turns `GET /metrics` off; when set it must be long enough not to be guessed. */
-export const MIN_METRICS_TOKEN_LENGTH = 32;
-
-function metricsToken(env: NodeJS.ProcessEnv): string | null {
-  const value = env.POII_METRICS_TOKEN;
-  if (value === undefined || value === '') return null;
-  // Sent in an HTTP header, so printable ASCII without spaces. The message never repeats the value.
-  if (!/^[!-~]+$/.test(value) || value.length < MIN_METRICS_TOKEN_LENGTH || value.length > 512) {
-    throw new Error(`POII_METRICS_TOKEN must be ${MIN_METRICS_TOKEN_LENGTH} to 512 printable characters without spaces`);
-  }
-  return value;
 }
 
 function numberEnv(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number, integer = true): number {

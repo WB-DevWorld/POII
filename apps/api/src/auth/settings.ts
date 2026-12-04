@@ -1,8 +1,8 @@
 // Identity settings, moved here from config.ts so that a change to them is gated as identity-auth-permissions-tokens
 // (apps/api/src/auth/**): the identity adapter, the owner's sign-in, session lifetime and secret, the client address,
-// AccessLobby and the connector decide who gets in. config.ts composes them into Settings and re-exports these names;
-// apps/api/test/settings-gated.test.ts fails when one of them is read anywhere the release policy does not gate as
-// identity-auth-permissions-tokens.
+// the web app's address, AccessLobby, the connector and the metrics bearer secret decide who gets in. config.ts composes
+// them into Settings and re-exports these names; apps/api/test/settings-gated.test.ts fails when one of them is read
+// anywhere the release policy does not gate as identity-auth-permissions-tokens.
 
 // The identity adapter and the owner (ADR-0004, #14 auth and tokens) -------------------------------------------------
 /** `Settings.identityAdapter`, `Settings.allowLocalOwnerRemote` and `Settings.ownerDisplayName` (see Settings). */
@@ -20,6 +20,15 @@ export function identitySettings(env: NodeJS.ProcessEnv): IdentitySettings {
     allowLocalOwnerRemote: env.POII_ALLOW_LOCAL_OWNER_REMOTE === 'true',
     ownerDisplayName: env.POII_OWNER_DISPLAY_NAME ?? 'Owner',
   };
+}
+
+/**
+ * `Settings.webBaseUrl` (WEB_BASE_URL), the web app's address. It decides Better Auth's trusted origin and whether the
+ * session cookie is `__Secure-`, refuses local-owner on a non-loopback address (ADR-0004), and starts the AccessLobby
+ * redirects and the connector's consent page.
+ */
+export function webBaseUrlSetting(env: NodeJS.ProcessEnv): string {
+  return env.WEB_BASE_URL ?? 'http://localhost:3000';
 }
 
 /** The same as config.ts's numberEnv, kept here so that a change to config.ts cannot change how these settings are read. */
@@ -165,7 +174,7 @@ export function accessLobbySettings(env: NodeJS.ProcessEnv, identityAdapter: str
   }
   if (!clientId || !/^[A-Za-z0-9._-]{1,128}$/.test(clientId)) throw new Error('POII_ACCESSLOBBY_CLIENT_ID is required (letters, digits, ., _ or -)');
   if (!apiUrl) throw new Error('POII_ACCESSLOBBY_API_URL is required (the AccessLobby API that answers GET /v1/me)');
-  const web = (env.WEB_BASE_URL ?? 'http://localhost:3000').replace(/\/+$/, '');
+  const web = webBaseUrlSetting(env).replace(/\/+$/, '');
   return {
     issuer: exactUrl('POII_ACCESSLOBBY_ISSUER', issuer),
     clientId,
@@ -230,3 +239,19 @@ export function connectorSettings(env: NodeJS.ProcessEnv, identityAdapter: strin
   };
 }
 // end ADR-0015 §13 connector -----------------------------------------------------------------------
+
+// ADR-0015 §8 metrics ------------------------------------------------------------------------------
+/** POII_METRICS_TOKEN: unset or empty turns `GET /metrics` off; when set it must be long enough not to be guessed. */
+export const MIN_METRICS_TOKEN_LENGTH = 32;
+
+/** `Settings.metricsToken`: the bearer secret the monitoring agent sends to `GET /metrics`, or null (the route answers 404). */
+export function metricsTokenSetting(env: NodeJS.ProcessEnv): string | null {
+  const value = env.POII_METRICS_TOKEN;
+  if (value === undefined || value === '') return null;
+  // Sent in an HTTP header, so printable ASCII without spaces. The message never repeats the value.
+  if (!/^[!-~]+$/.test(value) || value.length < MIN_METRICS_TOKEN_LENGTH || value.length > 512) {
+    throw new Error(`POII_METRICS_TOKEN must be ${MIN_METRICS_TOKEN_LENGTH} to 512 printable characters without spaces`);
+  }
+  return value;
+}
+// end ADR-0015 §8 metrics --------------------------------------------------------------------------
