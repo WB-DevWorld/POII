@@ -45,6 +45,12 @@ jobs:
             const pr = context.payload.pull_request;
             const number = pr.number;
             const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: number, per_page: 100 });
+            // GitHub lists at most 3000 files of a PR. A file it did not list cannot be classed, so a PR whose listing is
+            // shorter than its `changed_files` is gated. A review event's payload lacks the count; then it is asked for.
+            // A count that still cannot be read is treated the same way: unclassified counts as gated.
+            let changedFiles = pr.changed_files;
+            if (!Number.isInteger(changedFiles)) changedFiles = (await github.rest.pulls.get({ owner, repo, pull_number: number })).data.changed_files;
+            const unlisted = !Number.isInteger(changedFiles) || files.length < changedFiles;
             // The three functions below are the same code as .github/release-policy/{check-coverage,owner-approval}.mjs;
             // the tests there assert it. They are inlined because the base branch may not have the module yet.
             const globToRegex = glob => {
@@ -113,7 +119,7 @@ jobs:
             }
             const labels = pr.labels.map(label => label.name);
             const raisedByLabel = labels.includes('risk:gated');
-            const gated = gatedClasses.size > 0 || raisedByLabel;
+            const gated = gatedClasses.size > 0 || raisedByLabel || unlisted;
             const risk = gated ? 'gated' : 'routine';
             const want = gated ? 'risk:gated' : 'risk:routine';
             const drop = gated ? 'risk:routine' : 'risk:gated';
@@ -132,6 +138,10 @@ jobs:
               for (const [cls, shown] of gatedClasses) summary += `- \`${cls}\`: ${shown.join(', ')}\n`;
             }
             if (raisedByLabel) summary += '- raised to gated by label\n';
+            if (unlisted) {
+              const total = Number.isInteger(changedFiles) ? changedFiles : 'an unknown number of';
+              summary += `- GitHub listed ${files.length} of ${total} changed files; the rest could not be checked, so this waits for the owner\n`;
+            }
             // Set when this run's check passes: it then re-runs the other classify runs on this head that did not.
             let passes = !gated;
             if (!gated) summary += 'No gated path touched. Auto-merge is enabled once required checks pass.\n';

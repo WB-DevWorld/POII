@@ -42,14 +42,24 @@ const classifyRun = (id, event, conclusion, extra = {}) => ({ id, path: '.github
 
 /**
  * Runs the script. `checks` are the head's classify check runs, `runs` the workflow runs by id. `refuse(runId)`
- * returns an HTTP status to throw for that re-run; `listFails` makes the check-run lookup throw.
+ * returns an HTTP status to throw for that re-run; `listFails` makes the check-run lookup throw. `changedFiles` is
+ * the payload's count of changed files (a review payload has none); `countOnGet` is what pulls.get answers
+ * (default: as many as are listed).
  */
-async function classify({ event = 'pull_request_review', runId = 1, files = GATED_FILES, labels = ['risk:gated'], reviews = APPROVED, checks = [], runs = [], refuse, listFails } = {}) {
-  const calls = { reruns: [], lookups: 0, labelsAdded: [] };
+async function classify({ event = 'pull_request_review', runId = 1, files = GATED_FILES, labels = ['risk:gated'], reviews = APPROVED, checks = [], runs = [], refuse, listFails, changedFiles, countOnGet = files.length } = {}) {
+  const calls = { reruns: [], lookups: 0, labelsAdded: [], gets: 0 };
   const byId = new Map(runs.map(r => [r.id, r]));
   const httpError = status => Object.assign(new Error(`HTTP ${status}`), { status });
   const rest = {
-    pulls: { listFiles: async () => ({ data: files }), listReviews: async () => ({ data: reviews }) },
+    pulls: {
+      listFiles: async () => ({ data: files }),
+      listReviews: async () => ({ data: reviews }),
+      get: async params => {
+        calls.gets += 1;
+        assert.equal(params.pull_number, 156);
+        return { data: { number: 156, changed_files: countOnGet } };
+      },
+    },
     issues: {
       getLabel: async () => ({ data: {} }),
       createLabel: async () => ({ data: {} }),
@@ -84,7 +94,7 @@ async function classify({ event = 'pull_request_review', runId = 1, files = GATE
     repo: { owner: 'WB-DevWorld', repo: 'POII' },
     eventName: event,
     runId,
-    payload: { pull_request: { number: 156, head: { sha: HEAD }, labels: labels.map(name => ({ name })) } },
+    payload: { pull_request: { number: 156, head: { sha: HEAD }, labels: labels.map(name => ({ name })), ...(changedFiles === undefined ? {} : { changed_files: changedFiles }) } },
   };
   const core = {
     text: '', failed: null, outputs: {},
@@ -241,5 +251,58 @@ describe('risk-classify.yml: a renamed, copied or removed file counts by every p
     assert.deepEqual(result.labelsAdded, ['risk:gated']);
     assert.match(result.failed, /Gated PR without the required approval/);
     assert.ok(result.summary.includes(`- \`${CLASS}\`: \`${GATED}\`\n`), result.summary);
+  });
+});
+
+// GitHub lists at most 3000 files of a PR. Before this, a PR with more was classed by the files listed alone, so a
+// gated file past them was never seen.
+describe('risk-classify.yml: a PR whose changed files GitHub did not all list is gated (GitHub MOCKED)', () => {
+  const routineFiles = count => Array.from({ length: count }, (_, i) => ({ filename: `apps/web/src/app/notes/page-${i}.tsx`, status: 'added' }));
+  const why = (listed, total) => `- GitHub listed ${listed} of ${total} changed files; the rest could not be checked, so this waits for the owner\n`;
+
+  test('the sample files are routine under the policy, as these tests take them', () => {
+    const policy = loadPolicy();
+    for (const { filename } of [...routineFiles(2), ...ROUTINE_FILES]) assert.deepEqual(gatedClasses(filename, policy), [], filename);
+  });
+
+  test('a pull_request payload that counts more files than GitHub listed is gated, and the summary says why', async () => {
+    const result = await classify({ event: 'pull_request', files: routineFiles(3000), changedFiles: 3001, labels: [], reviews: [] });
+    assert.equal(result.gets, 0, 'the payload carries the count');
+    assert.equal(result.risk, 'gated');
+    assert.deepEqual(result.labelsAdded, ['risk:gated']);
+    assert.match(result.failed, /Gated PR without the required approval/);
+    assert.ok(result.summary.includes(why(3000, 3001)), result.summary);
+  });
+
+  test('a review payload has no count: it is asked for, and a count above the listing is gated until the owner approves', async () => {
+    const waiting = await classify({ files: ROUTINE_FILES, countOnGet: 2, labels: [], reviews: [] });
+    assert.equal(waiting.gets, 1);
+    assert.equal(waiting.risk, 'gated');
+    assert.match(waiting.failed, /Gated PR without the required approval/);
+    assert.ok(waiting.summary.includes(why(1, 2)), waiting.summary);
+    const approved = await classify({ files: ROUTINE_FILES, countOnGet: 2, labels: ['risk:gated'] });
+    assert.equal(approved.risk, 'gated');
+    assert.equal(approved.failed, null);
+  });
+
+  test('a count GitHub does not give is gated too', async () => {
+    const result = await classify({ files: ROUTINE_FILES, countOnGet: null, labels: [], reviews: [] });
+    assert.equal(result.risk, 'gated');
+    assert.ok(result.summary.includes(why(1, 'an unknown number of')), result.summary);
+  });
+
+  test('a listing as long as the count is classed as before', async () => {
+    for (const options of [
+      { event: 'pull_request', files: routineFiles(3000), changedFiles: 3000 },
+      { event: 'pull_request', files: ROUTINE_FILES, changedFiles: 1 },
+      { event: 'pull_request_review', files: ROUTINE_FILES, countOnGet: 1 },
+    ]) {
+      const result = await classify({ ...options, labels: [], reviews: [] });
+      assert.equal(result.failed, null);
+      assert.equal(result.risk, 'routine');
+      assert.deepEqual(result.labelsAdded, ['risk:routine']);
+      assert.doesNotMatch(result.summary, /GitHub listed/);
+      assert.match(result.summary, /No gated path touched/);
+    }
   });
 });
