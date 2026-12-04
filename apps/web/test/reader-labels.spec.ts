@@ -1,6 +1,7 @@
-import { request, type APIRequestContext, type Page } from '@playwright/test';
+import { request, type Page } from '@playwright/test';
 import { expect, test } from './security-guard';
 import { expectNoSeriousAxeFindings, SCREEN_SIZES, sizeOptions } from './screens';
+import { untracedAgent, type ApiCaller } from './untraced-agent';
 
 // Labels in the reading view (ADR-0015 §6, sketch 11), against the real built API and web app (local-owner, a
 // person with authority): from 1920 px a topic pane under the folder pane lists the topics, tags and mentions on the
@@ -9,7 +10,7 @@ import { expectNoSeriousAxeFindings, SCREEN_SIZES, sizeOptions } from './screens
 const apiUrl = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
 const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
-async function post<T = { id: string }>(api: APIRequestContext, path: string, data: unknown): Promise<T> {
+async function post<T = { id: string }>(api: ApiCaller, path: string, data: unknown): Promise<T> {
   const response = await api.post(path, { data });
   expect(response.ok(), `${path}: ${response.status()} ${await response.text()}`).toBeTruthy();
   return (await response.json()) as T;
@@ -81,8 +82,8 @@ async function makeSeed(): Promise<Seed> {
     // An agent's suggestion, waiting for a decision.
     const suggested = await post(api, '/v1/labels', { kind: 'tag', name: `suggested-${runId}` });
     const expiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
-    const { secret } = await post<{ secret: string }>(api, '/v1/tokens', { name: `reader labels ${runId}`, scopes: ['read', 'propose'], expiresAt });
-    const agent = await request.newContext({ baseURL: apiUrl, extraHTTPHeaders: { authorization: `Bearer ${secret}` } });
+    // The token stays out of the trace and the report (untraced-agent.ts).
+    const agent = await untracedAgent(apiUrl, { name: `reader labels ${runId}`, scopes: ['read', 'propose'], expiresAt });
     try {
       const made = await post<{ state: string }>(agent, '/v1/assignments', { labelId: suggested.id, target: { sourceId: source.id } });
       expect(made.state).toBe('suggested');
