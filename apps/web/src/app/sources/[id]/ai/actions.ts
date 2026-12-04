@@ -114,7 +114,10 @@ export async function runAiAction(_state: AiSendState, fd: FormData): Promise<Ai
   try {
     const result = await apiJson<AiExecuteResponse>('/v1/ai/run', {
       method: 'POST',
-      body: { ...form.run, consentId },
+      // ADR-0018 §6 (#202): under an approval the API reuses a stored answer unless told not to. This page does not show a
+      // reuse yet (its cost, its "What was sent" and the rejected drafts it leaves out), so it always sends, as it did
+      // before #202, until the reuse screens land.
+      body: { ...form.run, consentId, reuse: false },
       idempotencyKey: form.key,
       timeoutMs: API_LONG_TIMEOUT_MS,
     });
