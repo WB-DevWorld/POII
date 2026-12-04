@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import type { HealthReady } from '@poii/contracts';
 import { BrandMark, Icon } from '@/components/Icon';
 import { Nav } from '@/components/Nav';
+import { ErrorCounts } from '@/components/ErrorCounts';
 import { PageTiming } from '@/components/PageTiming';
 import { apiTry, type Result } from '@/lib/api';
 import { showsMenu } from '@/lib/navigation';
@@ -115,6 +116,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <ServiceWorkerRegistration gitSha={process.env.GIT_SHA} person={withMenu ? await offlinePerson() : undefined} />
         {/* ADR-0015 Targets: how fast pages are for signed-in people, as route templates and numbers only. */}
         {withMenu ? <PageTiming /> : null}
+        {/* ADR-0015 Targets: what failed in a signed-in person's browser, as route templates and a kind only. */}
+        {withMenu ? <ErrorCounts /> : null}
       </body>
     </html>
   );
