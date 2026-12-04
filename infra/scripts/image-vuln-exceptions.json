@@ -1,0 +1,4 @@
+{
+  "description": "Accepted known vulnerabilities in the container images, read by image-vuln-scan.mjs (ADR-0015 Targets, Security). A gated path: every change waits for the owner's approval. Each entry: \"id\" (CVE or GHSA), \"reason\" (why it is accepted, and why it cannot be fixed now), \"expires\" (YYYY-MM-DD, at most 90 days ahead; the finding fails again after that day), and optionally \"package\" (the package name, to narrow it). Empty unless an entry is justified in its pull request.",
+  "exceptions": []
+}
