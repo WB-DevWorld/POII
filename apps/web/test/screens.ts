@@ -328,9 +328,9 @@ type Layout = {
  * the header (asserted by expectSoundLayout), then every control and heading on the page for clipping and overlap:
  *
  * - Cut: a control (link, button, field, summary, anything focusable) or a heading whose box an ancestor with
- *   overflow hidden or clip cuts, or that runs off the window sideways; or whose own words are cut. Text shortened
- *   with an ellipsis is listed in `truncated` when its full words are elsewhere (a title, the control's name, the
- *   same words shown elsewhere on the page), and is a fault when they are not.
+ *   overflow hidden or clip cuts, or that runs off the window sideways; or whose own words are cut, an empty
+ *   field's placeholder included. Text shortened with an ellipsis is listed in `truncated` when its full words are
+ *   elsewhere (a title, the control's name, the same words shown elsewhere on the page), and is a fault when not.
  * - Overlap: two controls whose boxes (each line of a wrapped link on its own) cross by more than 2 px both ways;
  *   words drawn over a control they are not part of; a control that stays under a bar fixed to the top or bottom of
  *   the window (the phone's menu) however far the page scrolls.
@@ -488,12 +488,23 @@ function measureInBrowser(): Layout {
     if (shownText().split(all).length > 2) return 'the same words elsewhere on the page';
     return null;
   };
+  let ruler: CanvasRenderingContext2D | null | undefined;
   /**
-   * el's words cut by its own overflow: fine when shortened on purpose and readable elsewhere. A text field is left
-   * out: a value longer than its field scrolls inside it, as in every browser (a search word at 320 px, a long title).
+   * el's words cut by its own overflow: fine when shortened on purpose and readable elsewhere. A text field's value
+   * is left out: one longer than its field scrolls inside it, as in every browser (a search word at 320 px, a long
+   * title). Its placeholder is POII's own hint and must fit: an empty one-line field is measured with its font.
    */
   const ownWords = (el: Element, name: string) => {
     const s = css(el);
+    if (el instanceof HTMLInputElement && !el.value && el.placeholder && !el.matches('[type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"]')) {
+      ruler ??= document.createElement('canvas').getContext('2d');
+      if (!ruler) return;
+      ruler.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+      const room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+      const needs = ruler.measureText(el.placeholder).width;
+      if (needs > room + 1) faults.push(`${name}: its placeholder is cut (${Math.round(needs)} px of words in ${Math.round(room)} px)`);
+      return;
+    }
     if (s.display === 'inline' || s.display === 'contents' || el.matches('input, textarea')) return;
     const cutX = (s.overflowX === 'hidden' || s.overflowX === 'clip') && el.scrollWidth > el.clientWidth + 1;
     const cutY = (s.overflowY === 'hidden' || s.overflowY === 'clip') && el.scrollHeight > el.clientHeight + 1;
