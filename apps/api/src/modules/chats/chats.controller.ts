@@ -4,15 +4,17 @@
 // or it holds an answer withheld from AI; ADR-0020 §8) is left out of the list and counted in X-POII-Withheld, and its
 // own reads answer 409 ai_not_allowed. The answer path (step 5): the preview of a turn (201, the exact request; never
 // stored for replay) and sending under a preview or a consent (202 with the job, or 200 when POII answered by itself);
-// with AI off both answer 503 ai_disabled. Proposals come with step 6.
+// with AI off both answer 503 ai_disabled. Proposals (step 6): "Propose as candidate" saves an AI-drafted proposal as a
+// candidate (201, or 200 with the same candidate when it was proposed before); nothing here confirms anything.
 import { Body, Controller, Get, Headers, Inject, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import {
-  AddChatTurnRequest, AI_CONTEXT_HEADER, CHAT_MAX_TURNS, ChatDetailQuery, CreateChatRequest, ListChatsQuery, SendChatTurnRequest,
-  UpdateChatRequest, WITHHELD_HEADER,
-  type ChatCreatedResponse, type ChatDetail, type ChatTurnPreviewResponse, type ChatTurnSavedResponse, type ChatTurnSentResponse,
-  type ChatTurnView, type ChatUpdatedResponse, type ChatView,
+  AddChatTurnRequest, AI_CONTEXT_HEADER, CHAT_MAX_TURNS, ChatDetailQuery, CreateChatRequest, ListChatsQuery, ProposeChatProposalRequest,
+  SendChatTurnRequest, UpdateChatRequest, WITHHELD_HEADER,
+  type ChatCreatedResponse, type ChatDetail, type ChatProposalSavedResponse, type ChatTurnPreviewResponse, type ChatTurnSavedResponse,
+  type ChatTurnSentResponse, type ChatTurnView, type ChatUpdatedResponse, type ChatView,
 } from '@poii/contracts';
 import { z } from 'zod';
+import { MAX_PROPOSALS } from '../../ai/ask-answer.js';
 import { aiContextRequested } from '../../ai/disclosure.js';
 import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
@@ -21,6 +23,7 @@ import { parse } from '../../common/util.js';
 import { ChatsService } from './chats.service.js';
 
 const parseTurnNo = (value: string): number => z.coerce.number().int().min(1).max(CHAT_MAX_TURNS).parse(value);
+const parseProposalNo = (value: string): number => z.coerce.number().int().min(1).max(MAX_PROPOSALS).parse(value);
 
 @Controller('v1/chats')
 export class ChatsController {
@@ -97,6 +100,22 @@ export class ChatsController {
   ): Promise<ChatTurnSentResponse> {
     requireCapability(ctx.actor, 'propose');
     const { reply, status } = await this.chats.send(ctx, parseId(id), parseTurnNo(n), parse(SendChatTurnRequest, body));
+    res.status(status);
+    return reply;
+  }
+
+  /**
+   * "Propose as candidate" (ADR-0020 §5): 201 with the candidate made from the AI-drafted proposal `i` of turn `n`, or
+   * 200 with the same candidate when it was proposed before. Ids only, never text: stored for Idempotency-Key replay.
+   */
+  @Post(':id/turns/:n/proposals/:i')
+  async propose(
+    @Ctx() ctx: RequestContext, @Param('id') id: string, @Param('n') n: string, @Param('i') i: string, @Body() body: unknown,
+    @Res({ passthrough: true }) res: PoiiResponse,
+  ): Promise<ChatProposalSavedResponse> {
+    requireCapability(ctx.actor, 'propose');
+    parse(ProposeChatProposalRequest, body ?? {});
+    const { reply, status } = await this.chats.propose(ctx, parseId(id), parseTurnNo(n), parseProposalNo(i));
     res.status(status);
     return reply;
   }

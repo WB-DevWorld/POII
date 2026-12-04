@@ -9,14 +9,17 @@
 // actor of the provider and model that answered then), with the stored result and the date it answered in the version
 // note and the audit; never for a source or record that became never send to AI after the stored result was claimed.
 // A preview names a stored result only to a caller who may use AI (`ai_execute`).
+// ADR-0020 §5: an Ask POII proposal a person proposes is written by insertAiCandidate too, the same path as these
+// candidates (stated by the AI actor that answered, created by the person who pressed "Propose as candidate").
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   AiExecuteRequest, AiExecuteResponse, AiPreviewRequest, AiPreviewResponse, AiRunRequest, AiSentView, AiStatusResponse, AiUsageResponse,
-  RecordSummary,
+  RecordKind, RecordSummary,
 } from '@poii/contracts';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { audit } from '../../common/audit.js';
+import { AppError } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
 import { AI_EXECUTION_PORT, DB, SETTINGS } from '../../common/tokens.js';
 import { iso, newId } from '../../common/util.js';
@@ -175,22 +178,18 @@ export class AiService {
       const answered = reuse ? `; stored result ${reuse.resultId}, answered ${iso(reuse.madeAt)}` : '';
       const created: RecordRow[] = [];
       for (const candidate of result.candidates) {
-        const recordId = newId();
-        const locator = computeLocator(revision.text, revision.id, candidate.startChar, candidate.endChar);
-        const row = (await tx.insert(record).values({
-          id: recordId, workspaceId: ctx.workspace.id, kind: candidate.kind, title: candidate.title, body: candidate.body,
-          reviewState: 'candidate', lifecycleStatus: 'unknown', statedByActorId: assistant.id, statedRole: 'assistant',
-          statementMode: 'ai_extracted', aiAllowed: src.aiAllowed, versionNo: 1, createdByActorId: ctx.actor.id,
-        }).returning())[0]!;
-        await tx.insert(recordEvidence).values({
-          id: newId(), recordId, sourceId: src.id, originalSourceId: src.id, revisionId: revision.id, locator, role: 'primary', anchorResult: 'exact',
-        });
-        await appendVersion(tx, row, 'create', ctx.actor.id, `AI extraction, preview ${result.previewId} (${result.provider} ${result.model}${answered})`);
-        await audit(tx, ctx, 'record.created', 'record', recordId, {
-          kind: candidate.kind, evidenceCount: 1, statementMode: 'ai_extracted', previewId: result.previewId, provider: result.provider, model: result.model,
-          ...(reuse ? { reusedResultId: reuse.resultId, answeredAt: iso(reuse.madeAt) } : {}),
-        });
-        created.push(row);
+        created.push(await insertAiCandidate(tx, ctx, {
+          assistant, kind: candidate.kind, title: candidate.title, body: candidate.body, aiAllowed: src.aiAllowed,
+          evidence: [{
+            sourceId: src.id, revisionId: revision.id, revisionText: revision.text, startChar: candidate.startChar, endChar: candidate.endChar,
+            role: 'primary',
+          }],
+          note: `AI extraction, preview ${result.previewId} (${result.provider} ${result.model}${answered})`,
+          auditDetails: {
+            previewId: result.previewId, provider: result.provider, model: result.model,
+            ...(reuse ? { reusedResultId: reuse.resultId, answeredAt: iso(reuse.madeAt) } : {}),
+          },
+        }));
       }
       return created;
     });
@@ -204,6 +203,53 @@ export class AiService {
   private async assistantActor(tx: Exec, ctx: RequestContext, provider: AiProviderName, model: string): Promise<ActorRow> {
     return aiAssistantActor(tx, ctx, provider, model);
   }
+}
+
+/** One AI candidate (insertAiCandidate): what it says, the AI actor that states it, and where it points. */
+export interface AiCandidateInput {
+  /** The ai_assistant actor of the provider and model that answered. It states the candidate; it never holds authority. */
+  assistant: Pick<ActorRow, 'id' | 'kind'>;
+  kind: RecordKind;
+  title: string;
+  body: string;
+  /** Permissions pass down: false when any source the evidence cites is never send to AI now (read under a lock). */
+  aiAllowed: boolean;
+  /** Each span in an immutable revision; the first is normally the primary evidence. */
+  evidence: Array<{
+    sourceId: string; revisionId: string; revisionText: string; startChar: number; endChar: number; role: 'primary' | 'supporting';
+  }>;
+  /** The first version's note: ids, names and keys, never source text. */
+  note: string;
+  /** Added to the `record.created` audit event: ids, names and keys, never text. */
+  auditDetails: Record<string, unknown>;
+}
+
+/**
+ * The one path every AI candidate takes (ADR-0007; ADR-0020 §5): the candidates of finding decisions and the proposals of
+ * Ask POII that a person proposes. A candidate, never confirmed: stated by the AI actor of the provider and model
+ * (`statedRole` `assistant`, `statementMode` `ai_extracted`), created by the person whose request made it. No approval is
+ * written here or anywhere an AI answer reaches; a person with authority confirms it later, elsewhere.
+ */
+export async function insertAiCandidate(tx: Exec, ctx: RequestContext, input: AiCandidateInput): Promise<RecordRow> {
+  if (input.assistant.kind !== 'ai_assistant') throw new AppError(500, 'internal', 'An AI candidate is stated by an ai_assistant actor');
+  if (!input.evidence.length) throw new AppError(500, 'internal', 'An AI candidate cites at least one passage');
+  const recordId = newId();
+  // Locators first: a span outside its revision is refused before anything is written.
+  const evidence = input.evidence.map(e => ({
+    id: newId(), recordId, sourceId: e.sourceId, originalSourceId: e.sourceId, revisionId: e.revisionId,
+    locator: computeLocator(e.revisionText, e.revisionId, e.startChar, e.endChar), role: e.role, anchorResult: 'exact' as const,
+  }));
+  const row = (await tx.insert(record).values({
+    id: recordId, workspaceId: ctx.workspace.id, kind: input.kind, title: input.title, body: input.body,
+    reviewState: 'candidate', lifecycleStatus: 'unknown', statedByActorId: input.assistant.id, statedRole: 'assistant',
+    statementMode: 'ai_extracted', aiAllowed: input.aiAllowed, versionNo: 1, createdByActorId: ctx.actor.id,
+  }).returning())[0]!;
+  await tx.insert(recordEvidence).values(evidence);
+  await appendVersion(tx, row, 'create', ctx.actor.id, input.note);
+  await audit(tx, ctx, 'record.created', 'record', recordId, {
+    kind: input.kind, evidenceCount: evidence.length, statementMode: 'ai_extracted', ...input.auditDetails,
+  });
+  return row;
 }
 
 /**

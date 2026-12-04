@@ -198,6 +198,13 @@ export const CreateRecordRequest = RecordTimes.extend({
   statementMode: StatementMode,
   supersedesRecordId: Id.optional(),
   evidence: z.array(EvidenceInput).min(1),
+  /**
+   * ADR-0020 §5: a person's own proposal from this Ask POII chat. Stated by the caller (`statedRole` `owner` for the owner,
+   * `third_party` for anyone else; `unknown` counts as not given) in their own words (`statementMode` `paraphrased`), and
+   * every evidence span lies within a passage a checked citation of the chat opened, or within the caller's own message in
+   * it (default, owner to confirm). A person only. Never confirmed: a candidate like any other.
+   */
+  fromChatId: Id.optional(),
 });
 export type CreateRecordRequest = z.infer<typeof CreateRecordRequest>;
 
@@ -2791,14 +2798,16 @@ export type ChatItemLabel = z.infer<typeof ChatItemLabel>;
 export const ChatItemKind = z.enum(['record', 'passage']);
 export type ChatItemKind = z.infer<typeof ChatItemKind>;
 /**
- * The error codes of Ask POII: all 409, except `chat_not_yours` (403: only the person who started a chat sends its turns).
- * ADR-0020 step 3: `chat_archived` (an archived chat takes no message and sends nothing until it is unarchived),
- * `chat_turn_answered` (an answered turn is not sent again; ask again in a new message) and `chat_turn_not_latest` (only
- * the newest turn is sent, so an answer always follows its own question in the chat's text).
+ * The error codes of Ask POII: all 409, except `chat_not_yours` (403: only the person who started a chat sends its turns)
+ * and `chat_proposal_evidence` (400). ADR-0020 step 3: `chat_archived` (an archived chat takes no message and sends
+ * nothing until it is unarchived), `chat_turn_answered` (an answered turn is not sent again; ask again in a new message)
+ * and `chat_turn_not_latest` (only the newest turn is sent, so an answer always follows its own question in the chat's
+ * text). Step 6: `chat_proposal_evidence` (`POST /v1/records` with `fromChatId`: a person's own proposal from a chat cites
+ * only a passage that a checked citation of the chat opened, or the person's own message in it).
  */
 export const ChatErrorCode = z.enum([
   'source_is_chat', 'chat_turn_in_flight', 'chat_turn_limit', 'chat_scope_gone', 'chat_not_yours',
-  'chat_archived', 'chat_turn_answered', 'chat_turn_not_latest',
+  'chat_archived', 'chat_turn_answered', 'chat_turn_not_latest', 'chat_proposal_evidence',
 ]);
 export type ChatErrorCode = z.infer<typeof ChatErrorCode>;
 
@@ -2872,10 +2881,16 @@ export type SendChatTurnRequest = z.infer<typeof SendChatTurnRequest>;
 export const ChatTurnSentResponse = z.strictObject({ chatId: Id, turnNo: TurnNo, state: ChatTurnState, jobId: Id.nullable() });
 export type ChatTurnSentResponse = z.infer<typeof ChatTurnSentResponse>;
 
-/** `POST /v1/chats/:id/turns/:n/proposals/:i` (`propose`): saves that AI-drafted proposal as a candidate. No body. */
+/**
+ * `POST /v1/chats/:id/turns/:n/proposals/:i` (`propose`, a person): saves that AI-drafted proposal as a candidate. No body.
+ * A person's own proposal goes through `POST /v1/records` with `fromChatId` instead.
+ */
 export const ProposeChatProposalRequest = z.strictObject({});
 export type ProposeChatProposalRequest = z.infer<typeof ProposeChatProposalRequest>;
-/** 201: the candidate's id. Stated by the AI actor that answered (`ai_extracted`), created by the caller; never confirmed. */
+/**
+ * 201: the candidate's id. Stated by the AI actor that answered (`ai_extracted`), created by the caller; never confirmed.
+ * 200 with the same id when the proposal was proposed before: proposing twice never makes two candidates.
+ */
 export const ChatProposalSavedResponse = z.strictObject({ chatId: Id, turnNo: TurnNo, proposalNo: z.number().int().min(1).max(5), recordId: Id });
 export type ChatProposalSavedResponse = z.infer<typeof ChatProposalSavedResponse>;
 
