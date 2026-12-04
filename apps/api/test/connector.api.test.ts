@@ -536,6 +536,38 @@ describe('connector, switched on (integration)', { skip: skipIntegration }, () =
     }
   });
 
+  // Release-one acceptance (ADR-0015, "citations resolve"): what a record or a context pack cites, read through the
+  // connector, opens again through the connector as the exact text with the same hash.
+  test('citations resolve through the connector: every passage a record or a context pack cites opens as its exact text, with the same hash', async () => {
+    const client = await mcpClient((await connect()).access_token);
+    try {
+      type Cited = { sourceId: string | null; revisionId: string; startChar: number; endChar: number; excerptSha256: string; excerpt?: string | null };
+      const opens = async (c: Cited) => {
+        const span = await call(client, 'poii_source_span', { sourceId: c.sourceId, revisionId: c.revisionId, startChar: c.startChar, endChar: c.endChar });
+        assert.equal(span.isError, false, span.text);
+        assert.equal(span.json.textSha256, c.excerptSha256, 'the span hash equals the citation hash');
+        assert.equal(createHash('sha256').update(span.json.text as string, 'utf8').digest('hex'), c.excerptSha256);
+        if (typeof c.excerpt === 'string') assert.equal(span.json.text, c.excerpt);
+        return span.json.text as string;
+      };
+
+      const record = await call(client, 'poii_record', { id: fx.allowedRecordId });
+      assert.equal(record.isError, false, record.text);
+      const evidence = record.json.evidence as Array<{ sourceId: string; locator: { revisionId: string; startChar: number; endChar: number; excerpt: string; excerptSha256: string } }>;
+      assert.equal(evidence.length, 1);
+      for (const e of evidence) assert.equal(await opens({ sourceId: e.sourceId, ...e.locator }), 'The release train leaves every Tuesday.');
+
+      const pack = await call(client, 'poii_context_pack', { id: fx.aiPackId });
+      assert.equal(pack.isError, false, pack.text);
+      const cited = (pack.json.json.records as Array<{ evidence: Array<Cited & { status: string }> }>).flatMap(r => r.evidence).filter(e => e.status === 'included');
+      assert.ok(cited.some(c => c.sourceId === fx.allowedId), 'the pack cites the allowed decision');
+      for (const c of cited) await opens(c);
+      assert.ok(!pack.text.includes(SECRET), 'never-send stays out of what the connector returns');
+    } finally {
+      await client.close();
+    }
+  });
+
   test('a connector token never confirms or deletes: the REST API refuses it, and authorization.ts refuses its actor', async () => {
     const tokens = await connect();
     const asConnector = session(api.base, { bearer: tokens.access_token, csrf: false, origin: null });
