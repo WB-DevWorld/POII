@@ -765,17 +765,22 @@ export const AiTier = z.enum(['small', 'mid', 'top']);
 export type AiTier = z.infer<typeof AiTier>;
 /**
  * The AI tasks. `find_decisions`: candidate records in a span of one source; its own tier is `mid`. `ask` (ADR-0020):
- * one turn of an Ask POII chat; its own tier is `mid`.
+ * one turn of an Ask POII chat; its own tier is `mid`. `organise` (ADR-0021): suggestions of labels, projects and folders
+ * for the passages of one source; its own tier is `small`.
  */
-export const AiTask = z.enum(['find_decisions', 'ask']);
+export const AiTask = z.enum(['find_decisions', 'ask', 'organise']);
 export type AiTask = z.infer<typeof AiTask>;
 /**
- * The tasks a span preview, a run and a consent may name. `ask` is not one of them: a chat turn is previewed and sent
- * through `/v1/chats` (ADR-0020 §6), and no consent may name `ask` until its answer path is built (ADR-0020 §12, step 5),
- * because a task never falls under a consent given before it existed (ADR-0019 §2).
+ * The tasks a preview (`POST /v1/ai/preview`) and a run may name: finding decisions in a span, and organising one
+ * source's passages (a run refuses `organise` until organising runs exist, ADR-0021 §9). `ask` is not one of them: a chat
+ * turn is previewed and sent through `/v1/chats` (ADR-0020 §6). A consent may name any task (AiConsentGrantRequest):
+ * `ask` only for a chat or the workspace, never for a source.
  */
 export const AiSpanTask = AiTask.exclude(['ask']);
 export type AiSpanTask = z.infer<typeof AiSpanTask>;
+/** ADR-0021 §3: `new`, only passages no earlier organising request of the source covered; `all`, every passage again. */
+export const AiOrganiseScope = z.enum(['new', 'all']);
+export type AiOrganiseScope = z.infer<typeof AiOrganiseScope>;
 
 export const AiPreviewRequest = z.object({
   sourceId: Id,
@@ -787,12 +792,41 @@ export const AiPreviewRequest = z.object({
   /** Existing records sent as "already recorded" context. */
   recordIds: z.array(Id).max(20).default([]),
   provider: AiProvider.optional(),
-  /** ADR-0018: the task (the only one for a span, and the default, is `find_decisions`). */
+  /** ADR-0018: the task: `find_decisions` (the default) for a span, or `organise` (ADR-0021) for one source's passages. */
   task: AiSpanTask.default('find_decisions'),
   /** A tier a person chose; defaults to the task's own tier. `top` needs the capability `ai_execute`. */
   tier: AiTier.optional(),
+  /**
+   * `organise` only (ADR-0021 §3, §4): which passages of the current revision (`new`, the default, or `all`) and which part
+   * of several (from 1, the default). `organise` takes no span, revision or context records (`400 not_for_task`).
+   */
+  scope: AiOrganiseScope.optional(),
+  part: z.number().int().min(1).max(10_000).optional(),
 });
 export type AiPreviewRequest = z.infer<typeof AiPreviewRequest>;
+
+/** ADR-0021: how many labels, projects and folders of the vocabulary. */
+const AiOrganiseNames = z.object({ labels: z.number().int().nonnegative(), projects: z.number().int().nonnegative(), folders: z.number().int().nonnegative() });
+/**
+ * ADR-0021 §4, §5: what an `organise` preview holds. `passages`: those of the current revision (`total`), those an earlier
+ * request covered (left out under `new`), those longer than one request may hold (left out, never cut), those still to
+ * send in every part, and those in this part. `vocabulary`: the names sent, those left out by the limits (the most used
+ * are kept), and those withheld because they are attached to material that is never sent to AI.
+ */
+export const AiOrganisePreview = z.object({
+  scope: AiOrganiseScope,
+  part: z.number().int().positive(),
+  parts: z.number().int().positive(),
+  passages: z.object({
+    total: z.number().int().nonnegative(),
+    covered: z.number().int().nonnegative(),
+    tooLong: z.number().int().nonnegative(),
+    toSend: z.number().int().nonnegative(),
+    inThisPart: z.number().int().positive(),
+  }),
+  vocabulary: z.object({ sent: AiOrganiseNames, leftOut: AiOrganiseNames, withheld: AiOrganiseNames }),
+});
+export type AiOrganisePreview = z.infer<typeof AiOrganisePreview>;
 
 /**
  * ADR-0018 §6, reused results: a stored answer for exactly the same text sent, provider, model, output limit and
@@ -868,6 +902,8 @@ export const AiPreviewResponse = z.object({
    * the estimate above; that answer then replaces it.
    */
   reuse: AiReuseOffer.nullable(),
+  /** ADR-0021: the part, the passages and the vocabulary of an `organise` preview; null for other tasks. */
+  organise: AiOrganisePreview.nullable(),
 });
 export type AiPreviewResponse = z.infer<typeof AiPreviewResponse>;
 
@@ -995,6 +1031,8 @@ export const AiExecuteResponse = z.object({
   reuse: AiReuseUsed.nullable(),
   /** The stored result this reply's answer is: the one used, or the one a complete answer was kept as; null otherwise. */
   storedResultId: Id.nullable(),
+  /** ADR-0021: what an `organise` answer stored (`records` is empty then); null for other tasks. */
+  organise: z.lazy(() => AiOrganiseReply).nullable(),
 });
 export type AiExecuteResponse = z.infer<typeof AiExecuteResponse>;
 
@@ -2309,6 +2347,21 @@ export type SuggestionDecisionResult = z.infer<typeof SuggestionDecisionResult>;
 /** One result per decision, in the order asked, each decided on its own. */
 export const DecideSuggestionsResponse = z.object({ results: z.array(SuggestionDecisionResult) });
 export type DecideSuggestionsResponse = z.infer<typeof DecideSuggestionsResponse>;
+
+/**
+ * ADR-0021 §3, §6: what one `organise` answer stored (`AiExecuteResponse.organise`). Every suggestion waits for a person
+ * (`GET /v1/suggestions?sourceId=`); `dropped` counts the items not stored, per reason; `covered` the passages this
+ * request covered, so that `new` leaves them out from then on (0 unless the answer was complete).
+ */
+export const AiOrganiseReply = z.object({
+  scope: AiOrganiseScope,
+  part: z.number().int().positive(),
+  parts: z.number().int().positive(),
+  suggestions: z.array(z.object({ kind: SuggestionKind, id: Id })),
+  dropped: z.partialRecord(SuggestionDropReason, z.number().int().positive()),
+  covered: z.number().int().nonnegative(),
+});
+export type AiOrganiseReply = z.infer<typeof AiOrganiseReply>;
 
 // ----- typed links between sources (ADR-0015 §6, recognition level 7) ----------------------------
 // A person with authority links (confirmed); an owner token or recognition suggests. Only a person with authority

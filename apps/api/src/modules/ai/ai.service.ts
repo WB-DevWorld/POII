@@ -11,10 +11,13 @@
 // A preview names a stored result only to a caller who may use AI (`ai_execute`).
 // ADR-0020 §5: an Ask POII proposal a person proposes is written by insertAiCandidate too, the same path as these
 // candidates (stated by the AI actor that answered, created by the person who pressed "Propose as candidate").
+// ADR-0021, organising: the checked answer is stored as `suggested` rows through SuggestionsService.storeIn, attributed
+// to the AI actor and never confirmed; a complete answer (or a reused result) also records its passages as covered, in
+// the same transaction. A reused result is never applied to a source that became never send to AI.
 import { Inject, Injectable } from '@nestjs/common';
 import type {
-  AiExecuteRequest, AiExecuteResponse, AiPreviewRequest, AiPreviewResponse, AiRunRequest, AiSentView, AiStatusResponse, AiUsageResponse,
-  RecordKind, RecordSummary,
+  AiExecuteRequest, AiExecuteResponse, AiOrganiseReply, AiPreviewRequest, AiPreviewResponse, AiRunRequest, AiSentView, AiStatusResponse,
+  AiUsageResponse, RecordKind, RecordSummary, SuggestionDropReason,
 } from '@poii/contracts';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -28,6 +31,7 @@ import { capsInForce, ledgerUsage } from '../../ai/caps.js';
 import { sentView } from '../../ai/disclosure-sent.js';
 import { neverSendRecordIds } from '../../ai/disclosure.js';
 import { runPreviewId } from '../../ai/execution.js';
+import { recordCoverage } from '../../ai/organise.js';
 import { microToUsd } from '../../ai/pricing.js';
 import { reuseOfferView } from '../../ai/result-cache.js';
 import type { Settings } from '../../config.js';
@@ -36,6 +40,7 @@ import { actor, record, recordEvidence, source, sourceRevision } from '../../db/
 import type { ActorRow, Exec, RecordRow } from '../../db/types.js';
 import { computeLocator } from '../../domain/locator.js';
 import type { AiCapLeft, AiExecution, AiExecutionPort, AiPreview, AiProviderName } from '../../ports/ai-execution.js';
+import { SuggestionsService, type StoreSuggestionsResult } from '../labels/suggestions.service.js';
 import { appendVersion, toSummaries } from '../records/records.repository.js';
 
 type PreviewInput = z.output<typeof AiPreviewRequest>;
@@ -65,6 +70,7 @@ export class AiService {
     @Inject(DB) private readonly db: Db,
     @Inject(SETTINGS) private readonly settings: Settings,
     @Inject(AI_EXECUTION_PORT) private readonly ai: AiExecutionPort,
+    @Inject(SuggestionsService) private readonly suggestions: SuggestionsService,
   ) {}
 
   /** The configuration, with the caps in force for this workspace (ADR-0015 §11: stored by the owner, or the settings). */
@@ -133,7 +139,9 @@ export class AiService {
 
   /** The reply of execute and run: the candidates stored, the cost, the consent used and how to see what was sent. */
   private async reply(ctx: RequestContext, result: AiExecution): Promise<AiExecuteResponse> {
-    const { records, errors } = await this.createCandidates(ctx, result);
+    const { records, errors, organise } = result.task === 'organise'
+      ? await this.storeSuggestions(ctx, result)
+      : { ...(await this.createCandidates(ctx, result)), organise: null };
     return {
       previewId: result.previewId,
       provider: result.provider,
@@ -153,7 +161,61 @@ export class AiService {
       },
       reuse: result.reuse && { ...reuseOfferView(result.reuse), reuseCostUsd: 0 as const },
       storedResultId: result.storedResultId,
+      organise,
     };
+  }
+
+  /**
+   * ADR-0021 §6, §3: an organising answer, stored as suggestions of the AI actor in one transaction with its coverage.
+   * Nothing is confirmed and nothing else changes. The source is read under a share lock, so a change to never-send
+   * either came first (and a reused result is not applied) or waits until this is stored.
+   */
+  private async storeSuggestions(
+    ctx: RequestContext, result: AiExecution,
+  ): Promise<{ records: RecordSummary[]; errors: string[]; organise: z.infer<typeof AiOrganiseReply> | null }> {
+    const answer = result.organise;
+    if (!answer) return { records: [], errors: [], organise: null };
+    const dropped: Partial<Record<SuggestionDropReason, number>> = { ...(answer.dropped as Partial<Record<SuggestionDropReason, number>>) };
+    const reply = (stored: StoreSuggestionsResult['stored'], covered: number) => ({
+      scope: answer.scope, part: answer.part, parts: answer.parts, suggestions: stored, dropped, covered,
+    });
+    if (!answer.items.length && !answer.complete) return { records: [], errors: [], organise: reply([], 0) };
+    const reuse = result.reuse;
+    let neverSend = false;
+    const done = await this.db.orm.transaction(async tx => {
+      const src = (await tx.select({ id: source.id, aiAllowed: source.aiAllowed }).from(source)
+        .where(and(eq(source.id, result.sourceId), eq(source.workspaceId, ctx.workspace.id))).for('share'))[0];
+      if (!src) return null;
+      // ADR-0018 §6: a never-send source never receives a reused result.
+      if (reuse && !src.aiAllowed) {
+        neverSend = true;
+        return null;
+      }
+      let stored: StoreSuggestionsResult['stored'] = [];
+      if (answer.items.length) {
+        const assistant = await this.assistantActor(tx, ctx, result.provider, result.model);
+        const out = await this.suggestions.storeIn(tx, ctx, {
+          sourceId: src.id, provider: result.provider, model: result.model, suggestedByActorId: assistant.id, previewId: result.previewId,
+          resultId: reuse?.resultId ?? null, items: answer.items,
+        });
+        stored = out.stored;
+        for (const [reason, n] of Object.entries(out.dropped) as Array<[SuggestionDropReason, number]>) dropped[reason] = (dropped[reason] ?? 0) + n;
+      }
+      const covered = answer.complete
+        ? await recordCoverage(tx, {
+          workspaceId: ctx.workspace.id, sourceId: src.id, actorId: ctx.actor.id, previewId: result.previewId, resultId: reuse?.resultId ?? null,
+          hashes: answer.passageHashes, now: new Date(),
+        })
+        : 0;
+      return { stored, covered };
+    });
+    if (neverSend) {
+      return {
+        records: [], errors: ['The source was marked never send to AI; no suggestions were stored from the stored result.'], organise: reply([], 0),
+      };
+    }
+    if (!done) return { records: [], errors: ['The source was deleted while the provider answered; no suggestions were stored.'], organise: reply([], 0) };
+    return { records: [], errors: [], organise: reply(done.stored, done.covered) };
   }
 
   private async createCandidates(ctx: RequestContext, result: AiExecution): Promise<{ records: RecordSummary[]; errors: string[] }> {
