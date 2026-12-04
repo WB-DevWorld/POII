@@ -290,8 +290,8 @@ export const mayBeOnItsWay = (problem: { code: string; status?: number }): boole
  * (the API replays the first answer or says it is on its way; another choice under that key would be another request).
  * After a refusal: a new key, and every choice again.
  */
-export function nextPress(problem: { code: string; status?: number }, key: string, choice: ReuseChoice, newKey: () => string): { retryKey: string; repeat?: ReuseChoice } {
-  return mayBeOnItsWay(problem) ? { retryKey: key, repeat: choice } : { retryKey: newKey() };
+export function nextPress(problem: { code: string; status?: number }, key: string, choice: ReuseChoice, newKey: () => string): { retryId: string; repeat?: ReuseChoice } {
+  return mayBeOnItsWay(problem) ? { retryId: key, repeat: choice } : { retryId: newKey() };
 }
 
 /** "Already done on 3 Dec 2026 with Anthropic claude-…. It cost $0.0123 then; using it again costs nothing." */

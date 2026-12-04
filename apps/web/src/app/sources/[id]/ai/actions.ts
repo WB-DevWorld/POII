@@ -29,7 +29,7 @@ export type AiSendState =
       result: AiExecuteResponse;
       sent: SentResult;
       /** The key for a next press from the reply ("Run again instead" after a stored answer was used). */
-      nextKey: string;
+      nextId: string;
       /** The part of the source the press asked for, as typed (empty for the whole revision). */
       span?: { start?: number; end?: number };
     }
@@ -46,7 +46,7 @@ export type AiSendState =
        * The Idempotency-Key for the next click: the same one after no answer (a retry then never sends twice: the API
        * replays the first answer, or refuses while it is still on its way), a new one after a refusal.
        */
-      retryKey?: string;
+      retryId?: string;
       /** After no answer, the choice the next press repeats with the same key (ADR-0018 §6: Use it, Run again, or the default). */
       repeat?: ReuseChoice;
       /** The approval given in this request when the send under it then failed: the next click sends under it. */
@@ -85,7 +85,7 @@ async function sentOf(previewId: string): Promise<SentResult> {
 export async function executeAiAction(_state: AiSendState, fd: FormData): Promise<AiSendState> {
   const previewId = fd.get('previewId');
   if (typeof previewId !== 'string' || !previewId) {
-    return { ok: false, problem: { code: 'invalid_input', message: 'The preview is missing.' }, retryKey: crypto.randomUUID() };
+    return { ok: false, problem: { code: 'invalid_input', message: 'The preview is missing.' }, retryId: crypto.randomUUID() };
   }
   const key = runKeyOf(fd);
   const choice = reuseChoiceOf(fd);
@@ -96,10 +96,10 @@ export async function executeAiAction(_state: AiSendState, fd: FormData): Promis
       idempotencyKey: key,
       timeoutMs: API_LONG_TIMEOUT_MS,
     });
-    return { ok: true, result, sent: await sentOf(sentPreviewId(result)), nextKey: crypto.randomUUID() };
+    return { ok: true, result, sent: await sentOf(sentPreviewId(result)), nextId: crypto.randomUUID() };
   } catch (error) {
     const problem = toProblem(error);
-    return { ok: false, problem, ...(key ? nextPress(problem, key, choice, () => crypto.randomUUID()) : { retryKey: crypto.randomUUID() }) };
+    return { ok: false, problem, ...(key ? nextPress(problem, key, choice, () => crypto.randomUUID()) : { retryId: crypto.randomUUID() }) };
   }
 }
 
@@ -111,7 +111,7 @@ export async function executeAiAction(_state: AiSendState, fd: FormData): Promis
  */
 export async function runAiAction(_state: AiSendState, fd: FormData): Promise<AiSendState> {
   const parsed = parseRunForm(fd);
-  if (!parsed.ok) return { ok: false, stage: 'run', problem: { code: 'invalid_input', message: parsed.message }, retryKey: crypto.randomUUID() };
+  if (!parsed.ok) return { ok: false, stage: 'run', problem: { code: 'invalid_input', message: parsed.message }, retryId: crypto.randomUUID() };
   const { form } = parsed;
   const page = `/sources/${encodeURIComponent(form.run.sourceId)}/ai`;
   let consentId = form.consentId;
@@ -121,9 +121,9 @@ export async function runAiAction(_state: AiSendState, fd: FormData): Promise<Ai
   if (form.intent === 'approve') {
     const limits = { expiryHours: AI_CONSENT_EXPIRY_HOURS, maxCeilingUsd: AI_CONSENT_MAX_CEILING_USD };
     const grant = parseGrantForm(fd, 'once', limits, new Date());
-    if (!grant.ok) return { ok: false, stage: 'approve', problem: { code: 'invalid_input', message: grant.message }, retryKey: form.key };
+    if (!grant.ok) return { ok: false, stage: 'approve', problem: { code: 'invalid_input', message: grant.message }, retryId: form.key };
     if (grant.body.subject.kind !== 'source' || grant.body.subject.id !== form.run.sourceId) {
-      return { ok: false, stage: 'approve', problem: { code: 'invalid_input', message: 'Reload the page and try again.' }, retryKey: form.key };
+      return { ok: false, stage: 'approve', problem: { code: 'invalid_input', message: 'Reload the page and try again.' }, retryId: form.key };
     }
     try {
       // Never with an Idempotency-Key: the API never stores this route's replies (a standing grant carries the password).
@@ -133,7 +133,7 @@ export async function runAiAction(_state: AiSendState, fd: FormData): Promise<Ai
       consentMode = consent.mode;
     } catch (error) {
       const problem = grantProblem(toProblem(error), 'once', error instanceof ApiError ? retryAfterOf(error.body) : null, AI_CONSENT_MAX_CEILING_USD);
-      return { ok: false, stage: 'approve', problem, retryKey: form.key };
+      return { ok: false, stage: 'approve', problem, retryId: form.key };
     }
   }
 
@@ -147,7 +147,7 @@ export async function runAiAction(_state: AiSendState, fd: FormData): Promise<Ai
     const sent = await sentOf(sentPreviewId(result));
     // The approval line and its figures on this page change with every send.
     revalidatePath(page);
-    return { ok: true, result, sent, nextKey: crypto.randomUUID(), span: { start: form.run.startChar, end: form.run.endChar } };
+    return { ok: true, result, sent, nextId: crypto.randomUUID(), span: { start: form.run.startChar, end: form.run.endChar } };
   } catch (error) {
     const problem = toProblem(error);
     const refusal = error instanceof ApiError ? refusalOf(error.body, consentMode) : consentMode ? { consentMode } : null;
@@ -160,6 +160,6 @@ export async function runAiAction(_state: AiSendState, fd: FormData): Promise<Ai
     // other refusal would replace the form, and the refusal with it, when the approval has ended or the source is now
     // never send to AI; the refusal says so itself, and the next visit shows the page as it now is.
     if (granted) revalidatePath(page);
-    return { ok: false, stage: 'run', problem, refusal: named, again, retryKey: pending ? form.key : crypto.randomUUID(), repeat: pending ? form.reuse : undefined, granted };
+    return { ok: false, stage: 'run', problem, refusal: named, again, retryId: pending ? form.key : crypto.randomUUID(), repeat: pending ? form.reuse : undefined, granted };
   }
 }

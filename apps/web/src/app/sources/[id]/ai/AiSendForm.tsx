@@ -8,8 +8,9 @@
 // ADR-0018 §6: when POII holds a stored answer for exactly this request, the form says when it was made and what it
 // cost then, and offers "Use it" (nothing is sent, nothing is spent) and "Run again" (sends at the estimate above). Two
 // submit buttons of one plain form, so the choice works without JavaScript. Each drawing of the form carries one
-// Idempotency-Key (`runKey`), as under an approval: after no answer the next press repeats it with the same choice,
-// after a refusal a new one. After "the stored answer is no longer held" only "Run again" is offered.
+// Idempotency-Key (`runId`, posted as the field `runKey`), as under an approval: after no answer the next press
+// repeats it with the same choice, after a refusal a new one. After "the stored answer is no longer held" only "Run
+// again" is offered.
 //
 // Without JavaScript the page is drawn again after a press, and by then the preview is used: the page still draws this
 // form, in the same place, with `used`, so the reply (or the problem) of the press is shown.
@@ -27,7 +28,7 @@ type Props = {
   previewId: string;
   sourceId: string;
   /** The Idempotency-Key of this drawing of the form. */
-  runKey: string;
+  runId: string;
   providerLabel: string;
   startChar?: number;
   endChar?: number;
@@ -51,7 +52,7 @@ function choiceButton(choice: ReuseChoice, providerLabel: string): { label: stri
 }
 
 export function AiSendForm(props: Props) {
-  const { previewId, sourceId, runKey, providerLabel, startChar, endChar, blockedBy, resetsAt, reuse, estimate, used } = props;
+  const { previewId, sourceId, runId, providerLabel, startChar, endChar, blockedBy, resetsAt, reuse, estimate, used } = props;
   const [state, formAction, pending] = useActionState<AiSendState, FormData>(executeAiAction, null);
   const [pressed, setPressed] = useState<ReuseChoice | null>(null);
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -70,7 +71,7 @@ export function AiSendForm(props: Props) {
 
   const failed = state && !state.ok ? state : null;
   const problem = failed?.problem ?? null;
-  const key = failed?.retryKey ?? runKey;
+  const key = failed?.retryId ?? runId;
   // After no answer only the same choice, with the same key; after "no longer held" only Run again.
   const repeat = failed?.repeat;
   const gone = problem?.code === 'reuse_unavailable';

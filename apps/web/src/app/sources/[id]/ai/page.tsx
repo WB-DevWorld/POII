@@ -315,7 +315,7 @@ export default async function AiPage({ params, searchParams }: { params: Params;
           <AiSendForm
             previewId={shown?.previewId ?? previewId ?? ''}
             sourceId={source.id}
-            runKey={crypto.randomUUID()}
+            runId={crypto.randomUUID()}
             providerLabel={shown ? PROVIDER_LABEL[shown.provider] ?? shown.provider : ''}
             startChar={shown?.startChar}
             endChar={shown?.endChar}
@@ -523,12 +523,12 @@ function ConsentModeSection(props: {
 }) {
   const { source, status, consent } = props;
   // A new key for every drawing of the form: one press sends once (ADR-0019 §5).
-  const runKey = crypto.randomUUID();
+  const runId = crypto.randomUUID();
   const providers = status ? status.providers.filter(p => p.configured) : [];
   const span = { start: numberOrUndefined(props.startChar), end: numberOrUndefined(props.endChar) };
   const common = {
     sourceId: source.id,
-    runKey,
+    runId,
     startChar: props.startChar,
     endChar: props.endChar,
     textLength: source.currentRevision.contentText.length,

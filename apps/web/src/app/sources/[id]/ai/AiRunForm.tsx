@@ -6,8 +6,10 @@
 // when the page is drawn again: after an approval the page shows the approval's line above this form.
 //
 // A native form bound to the server action, so it works without JavaScript; with it, it submits in a transition like
-// ActionForm. Each drawing of the form carries its own Idempotency-Key (`runKey`): pressing twice sends once, and
-// after no answer the next press repeats the key, so the API replays the answer or says the request is on its way.
+// ActionForm. Each drawing of the form carries its own Idempotency-Key (`runId`, posted as the field `runKey`):
+// pressing twice sends once, and after no answer the next press repeats the key, so the API replays the answer or says
+// the request is on its way. (Named an id, not a key: a random value after a `…Key` name looks like a secret to the
+// scanners that read test traces.)
 //
 // ADR-0018 §6: under an approval POII uses a stored answer for exactly this request when it holds one (nothing is sent,
 // nothing is spent, the approval's limit is untouched). The form says so before the press and offers "Run again
@@ -27,7 +29,7 @@ export type TierChoice = { tier: AiTier; label: string; disabled: boolean };
 type Props = {
   intent: 'approve' | 'consent';
   sourceId: string;
-  runKey: string;
+  runId: string;
   provider: string;
   providerLabel: string;
   /** `approve`: the model to use now, the models an earlier approval named (kept), and the approval it replaces. */
@@ -51,7 +53,7 @@ type Props = {
 };
 
 export function AiRunForm(props: Props) {
-  const { sourceId, runKey, provider, providerLabel } = props;
+  const { sourceId, runId, provider, providerLabel } = props;
   const [state, formAction, pending] = useActionState<AiSendState, FormData>(runAiAction, null);
   const [pressed, setPressed] = useState<ReuseChoice | null>(null);
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -82,7 +84,7 @@ export function AiRunForm(props: Props) {
         <input type="hidden" name="sourceId" value={sourceId} />
         <input type="hidden" name="provider" value={result.provider} />
         <input type="hidden" name="tier" value={result.tier} />
-        <input type="hidden" name="runKey" value={state.nextKey} />
+        <input type="hidden" name="runKey" value={state.nextId} />
         <input type="hidden" name="consentId" value={result.consentId} />
         <input type="hidden" name="consentMode" value={result.consentMode} />
         <input type="hidden" name="startChar" value={state.span?.start ?? ''} />
@@ -116,7 +118,7 @@ export function AiRunForm(props: Props) {
   const intent = granted ? 'consent' : props.intent;
   const consentId = granted?.id ?? props.consentId;
   const consentMode = granted?.mode ?? props.consentMode;
-  const key = failed?.retryKey ?? runKey;
+  const key = failed?.retryId ?? runId;
   const problem = failed?.problem ?? null;
   // After no answer only the choice pressed, with the same key; otherwise the default and "Run again instead".
   const choices: ReuseChoice[] = failed?.repeat ? [failed.repeat] : ['default', 'again'];

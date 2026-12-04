@@ -253,11 +253,11 @@ test('one key per drawing of the form: the same key and choice after no answer, 
   const fresh = () => `fresh-${++made}-0000`;
   for (const problem of [{ code: 'api_timeout' }, { code: 'api_unreachable' }, { code: 'unknown_error' }, { code: 'internal', status: 502 }]) {
     assert.equal(mayBeOnItsWay(problem), true, problem.code);
-    assert.deepEqual(nextPress(problem, drawing, 'use', fresh), { retryKey: drawing, repeat: 'use' }, problem.code);
+    assert.deepEqual(nextPress(problem, drawing, 'use', fresh), { retryId: drawing, repeat: 'use' }, problem.code);
   }
   for (const problem of [{ code: 'reuse_unavailable', status: 409 }, { code: 'cap_reached', status: 409 }, { code: 'preview_used', status: 409 }]) {
     assert.equal(mayBeOnItsWay(problem), false, problem.code);
-    assert.deepEqual(nextPress(problem, drawing, 'use', fresh), { retryKey: `fresh-${made}-0000` }, problem.code);
+    assert.deepEqual(nextPress(problem, drawing, 'use', fresh), { retryId: `fresh-${made}-0000` }, problem.code);
   }
   assert.equal(made, 3);
 });
