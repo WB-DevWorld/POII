@@ -3,7 +3,8 @@
 //   a11y.spec.ts runs axe on it and screens.spec.ts lays it out at every size.
 // - SCREEN_SIZES: 320, 390, 768, 1024, 1440 and 2560 px wide, in portrait and landscape, 200% zoom, and 1920 px.
 // - expectNoSeriousAxeFindings / expectSoundLayout: the assertions. No pixel baselines, so fonts that render
-//   differently on Linux CI never fail a run.
+//   differently on Linux CI never fail a run. expectSoundLayout measures boxes instead: no sideways scroll, and no
+//   control or heading cut or overlapping, on the whole page (measureInBrowser).
 // - screenSeed(): a small fictional workspace made through the API once per spec file, so pages that need an id
 //   (a source, a record) have one.
 import AxeBuilder from '@axe-core/playwright';
@@ -314,44 +315,301 @@ type Layout = {
   headings: Array<Box & { clipped: boolean; coveredBy: string | null }>;
   controls: Array<Box & { name: string }>;
   header: Array<Box & { name: string }>;
+  /** What a person would see as broken anywhere on the page: a control or heading cut or off the window, overlaps. */
+  faults: string[];
+  /** Words shortened on purpose with an ellipsis, each with where its full words are. */
+  truncated: string[];
+  /** How long the whole measurement took in the browser, in milliseconds. */
+  took: number;
 };
 
-/** Measures the page in the browser: the navigation, the main heading, the navigation's controls and the header. */
-async function measure(page: Page): Promise<Layout> {
-  return page.evaluate(() => {
-    const box = (el: Element) => {
-      const r = el.getBoundingClientRect();
-      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
-    };
-    const shown = (el: Element) => {
-      const style = getComputedStyle(el);
-      const r = el.getBoundingClientRect();
-      return style.display !== 'none' && style.visibility !== 'hidden' && r.width > 0 && r.height > 0;
-    };
-    const nav = document.querySelector('nav[aria-label="Primary"]');
-    const label = (el: Element) => (el.getAttribute('aria-label') ?? el.textContent ?? '').replace(/\s+/g, ' ').trim();
-    const headings = Array.from(document.querySelectorAll('main h1')).filter(shown).map(h => {
-      const b = box(h);
-      const hit = document.elementFromPoint(Math.min(Math.max(b.left + Math.min(b.width, 40) / 2, 0), window.innerWidth - 1), b.top + b.height / 2);
-      const covered = hit && !h.contains(hit) && !hit.contains(h) ? hit : null;
-      return {
-        ...b,
-        clipped: h.scrollWidth > h.clientWidth + 1,
-        coveredBy: covered ? `${covered.tagName.toLowerCase()}.${(covered as HTMLElement).className}` : null,
-      };
-    });
-    // The navigation's own controls in the layout (the closed "More" sheet is not shown, so it is not measured).
-    const controls = nav ? Array.from(nav.querySelectorAll('.nav-primary .nav-item, .nav-toggle, .nav-more:not(:popover-open) .nav-item')).filter(shown).map(el => ({ name: label(el), ...box(el) })) : [];
-    const header = Array.from(document.querySelectorAll('.site-header > *')).filter(shown).map(el => ({ name: label(el), ...box(el) }));
+/**
+ * Measures the page in the browser, in one call: the navigation, the main heading, the navigation's controls and
+ * the header (asserted by expectSoundLayout), then every control and heading on the page for clipping and overlap:
+ *
+ * - Cut: a control (link, button, field, summary, anything focusable) or a heading whose box an ancestor with
+ *   overflow hidden or clip cuts, or that runs off the window sideways; or whose own words are cut. Text shortened
+ *   with an ellipsis is listed in `truncated` when its full words are elsewhere (a title, the control's name, the
+ *   same words shown elsewhere on the page), and is a fault when they are not.
+ * - Overlap: two controls whose boxes (each line of a wrapped link on its own) cross by more than 2 px both ways;
+ *   words drawn over a control they are not part of; a control that stays under a bar fixed to the top or bottom of
+ *   the window (the phone's menu) however far the page scrolls.
+ *
+ * Left alone, on purpose: what is not drawn (display: none, visibility: hidden, opacity 0, closed <details> and
+ * popovers), visually hidden text (a clip-path or a box of 1 px), what sits wholly off the window (the skip link
+ * until focused, closed off-canvas sheets), and whatever a scroll box holds (a table that scrolls sideways): it can
+ * be scrolled to, and its overflow is clipped before anything is compared. A fixed layer (the phone's bottom bar, a
+ * sheet over the page) is compared only with what is in the same layer: the page scrolls under it by design.
+ */
+function measureInBrowser(): Layout {
+  const started = performance.now();
+  const box = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+  };
+  const shown = (el: Element) => {
+    const style = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    return style.display !== 'none' && style.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+  };
+  const nav = document.querySelector('nav[aria-label="Primary"]');
+  const label = (el: Element) => (el.getAttribute('aria-label') ?? el.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const headings = Array.from(document.querySelectorAll('main h1')).filter(shown).map(h => {
+    const b = box(h);
+    const hit = document.elementFromPoint(Math.min(Math.max(b.left + Math.min(b.width, 40) / 2, 0), window.innerWidth - 1), b.top + b.height / 2);
+    const covered = hit && !h.contains(hit) && !hit.contains(h) ? hit : null;
     return {
-      viewport: { width: window.innerWidth, height: window.innerHeight, client: document.documentElement.clientWidth },
-      scrollWidth: document.documentElement.scrollWidth,
-      nav: nav && shown(nav) ? box(nav) : null,
-      headings,
-      controls,
-      header,
+      ...b,
+      clipped: h.scrollWidth > h.clientWidth + 1,
+      coveredBy: covered ? `${covered.tagName.toLowerCase()}.${(covered as HTMLElement).className}` : null,
     };
   });
+  // The navigation's own controls in the layout (the closed "More" sheet is not shown, so it is not measured).
+  const controls = nav ? Array.from(nav.querySelectorAll('.nav-primary .nav-item, .nav-toggle, .nav-more:not(:popover-open) .nav-item')).filter(shown).map(el => ({ name: label(el), ...box(el) })) : [];
+  const header = Array.from(document.querySelectorAll('.site-header > *')).filter(shown).map(el => ({ name: label(el), ...box(el) }));
+
+  // ----- every control and heading: cut, off the window, overlapping -----
+  type Rect = { left: number; top: number; right: number; bottom: number };
+  type Around = {
+    /** Inside something hidden on purpose (a visually hidden box). */
+    hidden: boolean;
+    /** What every overflow box around it leaves visible (scroll boxes too). */
+    view: Rect;
+    /** The overflow: hidden or clip boxes around it, per axis, up to the first box that scrolls on that axis. */
+    cutX: { left: number; right: number; by: Element | null };
+    cutY: { top: number; bottom: number; by: Element | null };
+    /** A box around it scrolls on that axis: what it holds can be scrolled to. */
+    scrollsX: boolean;
+    scrollsY: boolean;
+  };
+  const SLACK = 2; // px: rounding, borders and the half pixels of anti-aliasing are not overlaps
+  const CONTROL = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+  const width = document.documentElement.clientWidth;
+  const height = window.innerHeight;
+  const root = document.documentElement;
+  const styles = new Map<Element, CSSStyleDeclaration>();
+  const css = (el: Element) => {
+    let s = styles.get(el);
+    if (!s) styles.set(el, (s = getComputedStyle(el)));
+    return s;
+  };
+  const words = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const nameOf = (el: Element) => {
+    const said = (el.getAttribute('aria-label') || words(el) || el.getAttribute('title') || el.getAttribute('placeholder') || el.getAttribute('name') || '').replace(/\s+/g, ' ').trim();
+    const first = (el.getAttribute('class') ?? '').trim().split(/\s+/)[0];
+    return `${el.tagName.toLowerCase()}${first ? `.${first}` : ''}${said ? ` "${said.length > 48 ? `${said.slice(0, 47)}…` : said}"` : ''}`;
+  };
+  const visible = (el: Element) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const meet = (a: Rect, b: Rect): Rect => ({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) });
+  const crossing = (a: Rect, b: Rect) => Math.min(Math.min(a.right, b.right) - Math.max(a.left, b.left), Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+  const empty = (r: Rect) => r.right - r.left < 1 || r.bottom - r.top < 1;
+  // Makes its positioned descendants (fixed ones too) its own: a transform, a filter, containment, a container.
+  const holds = (s: CSSStyleDeclaration) =>
+    s.transform !== 'none' || s.filter !== 'none' || s.perspective !== 'none' || s.containerType !== 'normal' || /paint|layout|strict|content/.test(s.contain) || /transform|filter|perspective/.test(s.willChange);
+  const topLayer = (el: Element) => el.matches(':popover-open, :modal');
+  /** The box whose overflow comes next around el: its parent, or for a positioned element its containing block. */
+  const clipParent = (el: Element): Element | null => {
+    if (topLayer(el)) return null;
+    const position = css(el).position;
+    let up = el.parentElement;
+    if (position === 'absolute') while (up && up !== root && css(up).position === 'static' && !holds(css(up))) up = up.parentElement;
+    if (position === 'fixed') while (up && up !== root && !holds(css(up))) up = up.parentElement;
+    return up && up !== root && up !== document.body ? up : null;
+  };
+  const NOWHERE: Around = {
+    hidden: false,
+    view: { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity },
+    cutX: { left: -Infinity, right: Infinity, by: null },
+    cutY: { top: -Infinity, bottom: Infinity, by: null },
+    scrollsX: false,
+    scrollsY: false,
+  };
+  const ownHidden = (s: CSSStyleDeclaration) => s.clipPath !== 'none' || (s.position !== 'static' && s.clip !== 'auto' && s.clip !== '');
+  const inside = new Map<Element, Around>();
+  /** What the boxes around el do to el's own box. */
+  const around = (el: Element): Around => {
+    const up = clipParent(el);
+    return up ? within(up) : NOWHERE;
+  };
+  /** What el and the boxes around it do to what el holds. */
+  const within = (el: Element): Around => {
+    const known = inside.get(el);
+    if (known) return known;
+    const outer = around(el);
+    const s = css(el);
+    let result = outer;
+    const clipsX = s.overflowX !== 'visible', clipsY = s.overflowY !== 'visible';
+    if (outer.hidden || ownHidden(s)) result = { ...outer, hidden: true };
+    else if ((clipsX || clipsY) && s.display !== 'inline' && s.display !== 'contents') {
+      const r = el.getBoundingClientRect();
+      const left = r.left + el.clientLeft, top = r.top + el.clientTop;
+      const pad = { left, top, right: left + el.clientWidth, bottom: top + el.clientHeight };
+      // A box of a pixel or less that clips: the visually hidden pattern.
+      if (r.width <= 1 || r.height <= 1) result = { ...outer, hidden: true };
+      else {
+        const scrollsX = s.overflowX === 'auto' || s.overflowX === 'scroll';
+        const scrollsY = s.overflowY === 'auto' || s.overflowY === 'scroll';
+        result = {
+          hidden: false,
+          view: meet(outer.view, { left: clipsX ? pad.left : -Infinity, right: clipsX ? pad.right : Infinity, top: clipsY ? pad.top : -Infinity, bottom: clipsY ? pad.bottom : Infinity }),
+          cutX: scrollsX ? NOWHERE.cutX : clipsX && !outer.scrollsX ? { left: Math.max(outer.cutX.left, pad.left), right: Math.min(outer.cutX.right, pad.right), by: el } : outer.cutX,
+          cutY: scrollsY ? NOWHERE.cutY : clipsY && !outer.scrollsY ? { top: Math.max(outer.cutY.top, pad.top), bottom: Math.min(outer.cutY.bottom, pad.bottom), by: el } : outer.cutY,
+          scrollsX: outer.scrollsX || scrollsX,
+          scrollsY: outer.scrollsY || scrollsY,
+        };
+      }
+    }
+    inside.set(el, result);
+    return result;
+  };
+  const layers = new Map<Element, Element | null>();
+  /** The fixed or top-layer element el is drawn in (null: the page itself). */
+  const layerOf = (el: Element): Element | null => {
+    if (layers.has(el)) return layers.get(el)!;
+    const layer = css(el).position === 'fixed' || topLayer(el) ? el : el.parentElement && el.parentElement !== root ? layerOf(el.parentElement) : null;
+    layers.set(el, layer);
+    return layer;
+  };
+
+  const faults: string[] = [];
+  const truncated: string[] = [];
+  type Item = { el: Element; name: string; layer: Element | null; box: Rect; parts: Rect[]; around: Around };
+  const items: Item[] = [];
+  const shownText = (() => {
+    let text: string | undefined;
+    return () => (text ??= document.body.innerText.replace(/\s+/g, ' '));
+  })();
+  /** Where the full words of el, shortened with an ellipsis, can be read; null when nowhere. */
+  const fullWords = (el: Element) => {
+    const all = words(el);
+    for (let up: Element | null = el; up; up = up.parentElement) if (up.getAttribute('title')?.includes(all)) return 'its title';
+    const control = el.closest(CONTROL);
+    if (control && control !== el && (control.getAttribute('aria-label') ?? words(control)).includes(all) && words(control) !== all) return `the name of ${nameOf(control)}`;
+    if (shownText().split(all).length > 2) return 'the same words elsewhere on the page';
+    return null;
+  };
+  /**
+   * el's words cut by its own overflow: fine when shortened on purpose and readable elsewhere. A text field is left
+   * out: a value longer than its field scrolls inside it, as in every browser (a search word at 320 px, a long title).
+   */
+  const ownWords = (el: Element, name: string) => {
+    const s = css(el);
+    if (s.display === 'inline' || s.display === 'contents' || el.matches('input, textarea')) return;
+    const cutX = (s.overflowX === 'hidden' || s.overflowX === 'clip') && el.scrollWidth > el.clientWidth + 1;
+    const cutY = (s.overflowY === 'hidden' || s.overflowY === 'clip') && el.scrollHeight > el.clientHeight + 1;
+    if (!cutX && !cutY) return;
+    const onPurpose = (cutX && s.textOverflow === 'ellipsis') || (cutY && s.webkitLineClamp !== 'none' && s.webkitLineClamp !== '');
+    const where = onPurpose ? fullWords(el) : null;
+    if (where) truncated.push(`${name} is shortened with an ellipsis; the full words are in ${where}`);
+    else faults.push(`${name}: its words are cut${onPurpose ? ' (an ellipsis, and the full words are nowhere else)' : ''}`);
+  };
+
+  for (const el of Array.from(document.body.querySelectorAll(`${CONTROL}, h1, h2, h3, h4, h5, h6`))) {
+    if (!visible(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    const at = around(el);
+    if (at.hidden || ownHidden(css(el))) continue;
+    const layer = layerOf(el);
+    // Wholly off the window on purpose: the skip link above the page, a sheet waiting off to one side.
+    if (r.right <= 0 || r.left >= width || r.bottom + (layer ? 0 : window.scrollY) <= 0) continue;
+    const name = nameOf(el);
+    if (r.left < at.cutX.left - SLACK || r.right > at.cutX.right + SLACK) faults.push(`${name} is cut at the side by ${nameOf(at.cutX.by!)} (overflow ${css(at.cutX.by!).overflowX})`);
+    else if (r.top < at.cutY.top - SLACK || r.bottom > at.cutY.bottom + SLACK) faults.push(`${name} is cut at the top or bottom by ${nameOf(at.cutY.by!)} (overflow ${css(at.cutY.by!).overflowY})`);
+    else if (!at.scrollsX && (r.left < -1 || r.right > width + 1)) faults.push(`${name} runs off the window sideways (${Math.round(r.left)} to ${Math.round(r.right)} px of ${width})`);
+    ownWords(el, name);
+    if (!el.matches(CONTROL)) continue;
+    const parts = Array.from(el.getClientRects()).map(p => meet(p, at.view)).filter(p => !empty(p));
+    if (parts.length) items.push({ el, name, layer, box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, parts, around: at });
+  }
+
+  // Shortened on purpose anywhere else (a short word under a menu icon, a greeting).
+  for (const el of Array.from(document.body.querySelectorAll('*'))) {
+    const s = css(el);
+    if (s.textOverflow !== 'ellipsis' || el.matches(`${CONTROL}, h1, h2, h3, h4, h5, h6`)) continue;
+    if (!visible(el) || within(el).hidden) continue;
+    ownWords(el, nameOf(el));
+  }
+
+  // Two controls crossing each other, in the same layer. Sorted by top, so the inner loop stops at the first
+  // control that starts below the current one's bottom.
+  items.sort((a, b) => a.box.top - b.box.top);
+  for (const [i, a] of items.entries()) {
+    for (const b of items.slice(i + 1)) {
+      if (b.box.top >= a.box.bottom) break;
+      if (a.layer !== b.layer || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      const most = Math.max(...a.parts.flatMap(p => b.parts.map(q => crossing(p, q))));
+      if (most > SLACK) faults.push(`${a.name} and ${b.name} overlap (by ${Math.round(most)} px)`);
+    }
+  }
+
+  // Words drawn over a control they are not part of (each line of each text on its own, as far as it is visible).
+  const visibleParent = new Map<Element, boolean>();
+  const range = document.createRange();
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const reported = new Set<string>();
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!/\S/.test(node.nodeValue ?? '')) continue;
+    const parent = node.parentElement;
+    if (!parent) continue;
+    let drawn = visibleParent.get(parent);
+    if (drawn === undefined) visibleParent.set(parent, (drawn = visible(parent) && !within(parent).hidden));
+    if (!drawn) continue;
+    const layer = layerOf(parent);
+    const view = within(parent).view;
+    range.selectNodeContents(node);
+    for (const line of Array.from(range.getClientRects())) {
+      const part = meet(line, view);
+      if (empty(part)) continue;
+      for (const item of items) {
+        if (item.layer !== layer || item.box.top >= part.bottom || item.box.bottom <= part.top || item.el.contains(node)) continue;
+        if (item.parts.some(p => crossing(p, part) > SLACK)) {
+          const fault = `the words "${(node.nodeValue ?? '').replace(/\s+/g, ' ').trim().slice(0, 40)}" are drawn over ${item.name}`;
+          if (!reported.has(fault)) faults.push(fault);
+          reported.add(fault);
+        }
+      }
+    }
+  }
+
+  // A bar fixed to the bottom (or top) of the window, across it, such as the phone's menu: every control of the
+  // page itself must be able to scroll clear of it. Sheets (taller than a third of the window) cover the page on
+  // purpose and close.
+  let clearTop = 0, clearBottom = height;
+  for (const layer of new Set(items.map(item => item.layer))) {
+    if (!layer) continue;
+    const r = layer.getBoundingClientRect();
+    if (r.width < width * 0.9 || r.height > height / 3) continue;
+    if (Math.abs(r.bottom - height) <= 1) clearBottom = Math.min(clearBottom, r.top);
+    else if (r.top <= 1) clearTop = Math.max(clearTop, r.bottom);
+  }
+  const furthest = root.scrollHeight - height;
+  for (const item of items) {
+    if (item.layer || item.around.scrollsY || item.around.view.bottom !== Infinity) continue;
+    const top = item.box.top + window.scrollY, bottom = item.box.bottom + window.scrollY;
+    if (bottom - top > clearBottom - clearTop) continue;
+    if (Math.max(0, bottom - clearBottom) > Math.min(furthest, top - clearTop) + SLACK) faults.push(`${item.name} stays under a bar fixed to the window however far the page scrolls`);
+  }
+
+  return {
+    viewport: { width: window.innerWidth, height: window.innerHeight, client: document.documentElement.clientWidth },
+    scrollWidth: document.documentElement.scrollWidth,
+    nav: nav && shown(nav) ? box(nav) : null,
+    headings,
+    controls,
+    header,
+    faults,
+    truncated,
+    took: performance.now() - started,
+  };
+}
+
+const measure = (page: Page): Promise<Layout> => page.evaluate(measureInBrowser);
+
+/** The clipping and overlap part of the measurement alone, for the test that proves the check sees what it should. */
+export async function layoutFaults(page: Page): Promise<{ faults: string[]; truncated: string[] }> {
+  const { faults, truncated } = await measure(page);
+  return { faults, truncated };
 }
 
 const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
@@ -360,12 +618,16 @@ const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.right, b.right) - Mat
  * No horizontal scroll; the navigation and exactly one main heading are visible, inside the window's width, not
  * clipped and not overlapping; every navigation control is at least 44×44 px and overlaps no other; the header's
  * items do not overlap. Measured at the top of the page, as it first appears. A page without the menu (sign-in,
- * `menu: false`) must show none, and is checked for the rest.
+ * `menu: false`) must show none, and is checked for the rest. Then every control and heading on the page: none cut,
+ * off the window or overlapping (see measureInBrowser; a soft assertion, so one run lists every page that fails).
+ * Returns the words shortened on purpose, for the report, and how long the browser took to measure.
  */
-export async function expectSoundLayout(page: Page, what: string, { menu = true }: { menu?: boolean } = {}) {
+export async function expectSoundLayout(page: Page, what: string, { menu = true }: { menu?: boolean } = {}): Promise<{ truncated: string[]; took: number }> {
   const layout = await measure(page);
   const width = Math.min(layout.viewport.width, layout.viewport.client);
   expect(layout.scrollWidth, `${what}: the page scrolls sideways (content ${layout.scrollWidth} px, window ${width} px)`).toBeLessThanOrEqual(width);
+  expect.soft(layout.faults, `${what}: controls or headings cut, off the window or overlapping`).toEqual([]);
+  const found = { truncated: layout.truncated, took: layout.took };
 
   if (!menu) {
     expect(layout.nav, `${what}: no navigation on this page`).toBeNull();
@@ -379,7 +641,7 @@ export async function expectSoundLayout(page: Page, what: string, { menu = true 
     expect(heading.right, `${what}: the heading ends inside the window`).toBeLessThanOrEqual(width + 0.5);
     expect(heading.clipped, `${what}: the heading's text is clipped`).toBe(false);
     expect(heading.coveredBy, `${what}: something covers the heading`).toBeNull();
-    return;
+    return found;
   }
 
   expect(layout.nav, `${what}: the navigation is visible`).not.toBeNull();
@@ -412,6 +674,7 @@ export async function expectSoundLayout(page: Page, what: string, { menu = true 
       expect(overlap(item, other), `${what}: header items "${item.name}" and "${other.name}" overlap`).toBeLessThanOrEqual(0.5);
     }
   }
+  return found;
 }
 
 /** With SCREENSHOT_DIR set, saves a full-page screenshot for a person to look at. Nothing compares pixels. */

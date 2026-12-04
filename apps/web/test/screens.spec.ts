@@ -1,24 +1,87 @@
 import { expect, test } from './security-guard';
-import { expectSoundLayout, openScreen, pathOf, saveScreenshot, SCREEN_PAGES, SCREEN_SIZES, screenSeed, sizeOptions } from './screens';
+import { expectSoundLayout, layoutFaults, openScreen, pathOf, saveScreenshot, SCREEN_PAGES, SCREEN_SIZES, screenSeed, sizeOptions } from './screens';
 
 // Screen sizes (ADR-0015 §7, Targets table): every page at 320, 390, 768, 1024, 1440 and 2560 px wide, in portrait
 // and landscape, and at 200% zoom: no sideways scroll, the navigation and the main heading visible without
-// clipping or overlap, navigation controls of at least 44 px. Assertions only, no pixel baselines (see screens.ts).
+// clipping or overlap, navigation controls of at least 44 px, and no control or heading anywhere on the page cut or
+// overlapping (measureInBrowser in screens.ts). Assertions only, no pixel baselines (see screens.ts).
 for (const size of SCREEN_SIZES) {
   test.describe(size.name, () => {
     test.use(sizeOptions(size));
 
-    test(`every page lays out at ${size.name}`, async ({ page }) => {
+    test(`every page lays out at ${size.name}`, async ({ page }, testInfo) => {
       test.setTimeout(240_000);
       const seed = await screenSeed();
+      const shortened: string[] = [];
+      let took = 0;
       for (const screen of SCREEN_PAGES) {
         await openScreen(page, pathOf(screen, seed), screen.name);
-        await expectSoundLayout(page, `${screen.name} at ${size.name}`, { menu: screen.menu !== false });
+        const found = await expectSoundLayout(page, `${screen.name} at ${size.name}`, { menu: screen.menu !== false });
+        shortened.push(...found.truncated.map(line => `${screen.name}: ${line}`));
+        took += found.took;
         await saveScreenshot(page, `${size.name} ${screen.name}`);
       }
+      // For a person to read: what is shortened on purpose (and where its full words are), and the measuring time.
+      testInfo.annotations.push({ type: `measured ${SCREEN_PAGES.length} pages in the browser`, description: `${Math.round(took)} ms` });
+      if (shortened.length) await testInfo.attach(`shortened on purpose at ${size.name}`, { body: shortened.join('\n'), contentType: 'text/plain' });
+      if (process.env.LAYOUT_LOG) console.log([`[${size.name}] measured in ${Math.round(took)} ms`, ...shortened].join('\n'));
     });
   });
 }
+
+test.describe('the layout check itself', () => {
+  test.use(sizeOptions(SCREEN_SIZES.find(size => size.width === 390)!));
+
+  test('it finds controls cut, off the window, overlapping, under words or under the bottom bar, and leaves what is hidden or scrolls on purpose', async ({ page }) => {
+    await openScreen(page, '/glossary');
+    expect(await layoutFaults(page), 'the page as it is').toEqual({ faults: [], truncated: [] });
+    // Made-up faults, styled through the style object (the Content-Security-Policy allows it, not style="").
+    await page.evaluate(() => {
+      const main = document.querySelector('main')!;
+      const add = <K extends keyof HTMLElementTagNameMap>(tag: K, parent: Element, style: Partial<CSSStyleDeclaration>, text = '') => {
+        const el = document.createElement(tag);
+        Object.assign(el.style, style);
+        el.textContent = text;
+        parent.append(el);
+        return el;
+      };
+      const narrow = add('div', main, { width: '150px', overflow: 'hidden' });
+      add('button', narrow, { width: '260px' }, 'Cut probe');
+      add('button', narrow, { width: '260px' }, 'Hidden probe').className = 'visually-hidden';
+      const closed = add('details', narrow, {});
+      add('summary', closed, {}, 'Fold');
+      add('button', closed, { width: '260px' }, 'Folded probe');
+      add('button', add('div', main, { width: '150px', overflowX: 'auto' }), { width: '260px' }, 'Scrolled probe');
+      add('button', document.body, { position: 'fixed', top: '200px', right: '-40px', width: '120px' }, 'Off probe');
+      const stack = add('div', main, { position: 'relative' });
+      add('button', stack, {}, 'Under probe');
+      add('a', stack, { position: 'absolute', top: '4px', left: '20px' }, 'Over probe').href = '#';
+      const worded = add('div', main, { position: 'relative', marginTop: '24px' });
+      add('button', worded, {}, 'Worded probe');
+      add('span', worded, { position: 'absolute', top: '4px', left: '8px' }, 'Loose words');
+      const shortened = { width: '60px', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' };
+      add('div', main, shortened, 'Shortened probe whose words are nowhere else');
+      add('div', main, shortened, 'Titled probe with its words in a title').title = 'Titled probe with its words in a title';
+      const valued = add('input', main, { width: '80px' });
+      valued.name = 'Value probe';
+      valued.value = 'A value longer than its field, which scrolls in it';
+      add('button', document.body, {}, 'Bottom probe'); // after the shell, so past the room it keeps for the bottom bar
+    });
+    const { faults, truncated } = await layoutFaults(page);
+    for (const fault of [
+      'button "Cut probe" is cut at the side by div',
+      'button "Off probe" runs off the window sideways',
+      'button "Under probe" and a "Over probe" overlap',
+      'the words "Loose words" are drawn over button "Worded probe"',
+      'div "Shortened probe whose words are nowhere else": its words are cut (an ellipsis, and the full words are nowhere else)',
+      'button "Bottom probe" stays under a bar fixed to the window',
+    ]) {
+      expect(faults.some(found => found.startsWith(fault)), `finds: ${fault}\nfound:\n${faults.join('\n')}`).toBe(true);
+    }
+    expect(faults.filter(found => /"(Hidden|Folded|Scrolled|Titled|Value) probe/.test(found)), 'leaves what is hidden or scrolls on purpose').toEqual([]);
+    expect(truncated).toEqual(['div "Titled probe with its words in a title" is shortened with an ellipsis; the full words are in its title']);
+  });
+});
 
 test.describe('the navigation per device class', () => {
   test('phone: a bottom bar with four ways in and More; More opens a sheet with the rest', async ({ page }) => {
