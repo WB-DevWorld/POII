@@ -61,6 +61,12 @@ export async function indexStoredRevision(exec: Exec, revision: RevisionToIndex)
   return count;
 }
 
+async function hasNewerRevision(exec: Exec, sourceId: string, revisionNo: number): Promise<boolean> {
+  const newer = await exec.select({ id: sourceRevision.id }).from(sourceRevision)
+    .where(and(eq(sourceRevision.sourceId, sourceId), gt(sourceRevision.revisionNo, revisionNo))).limit(1);
+  return newer.length > 0;
+}
+
 export interface BackfillOptions {
   /** Revisions listed per round; each is then indexed in its own transaction, so one large text at a time is in memory. */
   batchSize?: number;
@@ -105,10 +111,17 @@ export async function backfillPassages(exec: Exec, options: BackfillOptions = {}
           const row = (await tx.select({
             id: sourceRevision.id, sourceId: sourceRevision.sourceId, contentText: sourceRevision.contentText,
             createdByActorId: sourceRevision.createdByActorId, workspaceId: source.workspaceId, origin: source.origin, title: source.title,
+            kind: source.kind, revisionNo: sourceRevision.revisionNo,
           }).from(sourceRevision).innerJoin(source, eq(source.id, sourceRevision.sourceId))
             .where(and(eq(sourceRevision.id, id), isNull(sourceRevision.normalisedSha256)))
             .for('update', { of: sourceRevision }))[0];
-          return row ? indexStoredRevision(tx, row) : null;
+          if (!row) return null;
+          // ADR-0020 §1: of an Ask POII chat only the newest revision keeps passages (it holds every earlier one unchanged).
+          if (row.kind === 'chat' && await hasNewerRevision(tx, row.sourceId, row.revisionNo)) {
+            await tx.update(sourceRevision).set({ normalisedSha256: normalisedSha256(row.contentText) }).where(eq(sourceRevision.id, row.id));
+            return 0;
+          }
+          return indexStoredRevision(tx, row);
         });
         if (passages === null) continue;
         result.revisions++;

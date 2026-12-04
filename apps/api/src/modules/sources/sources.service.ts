@@ -7,7 +7,7 @@ import { MAX_SPAN_CHARS, type SourceSpanQuery, type SourceSpanView, type Withhel
 import { endSourceConsents } from '../../ai/consent.js';
 import { assertSourceReadableByAi, recordsForAi, splitsSurrogatePair } from '../../ai/disclosure.js';
 import { forgetResultsOfSource } from '../../ai/result-cache.js';
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { audit } from '../../common/audit.js';
 import { badRequest, conflict, notFound } from '../../common/errors.js';
@@ -23,6 +23,7 @@ import { normalisedSha256 } from '../../domain/normalise.js';
 import { readingLayout } from '../../domain/reading-layout.js';
 import { countLines } from '../../domain/text.js';
 import type { StoragePort } from '../../ports/storage.js';
+import { CHAT_ORIGIN_KEY_PREFIX } from '../chats/chat-text.js'; // ADR-0020 Ask POII
 import { changeRecord, recomputeRecordAiAllowed, toSummaries } from '../records/records.repository.js';
 import { writePassages } from './passages.js';
 import { findSource, revisionMetaColumns, revisionsOf, toRevisionMeta, toSourceViews } from './sources.repository.js';
@@ -35,6 +36,9 @@ type ListSources = z.output<typeof ListSourcesQuery>;
 type ReadingOptions = z.output<typeof ReadingQuery>;
 
 export const revisionStorageKey = (sourceId: string, revisionId: string) => `sources/${sourceId}/${revisionId}`;
+
+/** ADR-0020 §1: a chat's text is added only by Ask POII. */
+const sourceIsChat = () => conflict('source_is_chat', 'This source is an Ask POII chat; only Ask POII adds text to it');
 
 function assertStorableText(content: string) {
   if (content.includes('\u0000')) throw badRequest('invalid_content', 'Content may not contain NUL characters');
@@ -56,6 +60,8 @@ export class SourcesService {
   async create(ctx: RequestContext, input: CreateSource): Promise<{ view: SourceView; created: boolean; arrivalId: string }> {
     requireCapability(ctx.actor, 'propose');
     assertStorableText(input.content);
+    // ADR-0020 §1: only Ask POII creates a chat or adds text to one; its origin key is Ask POII's own.
+    if (input.originKey?.startsWith(CHAT_ORIGIN_KEY_PREFIX)) throw sourceIsChat();
     const sha = sha256Hex(input.content);
     const bytes = Buffer.from(input.content, 'utf8');
     let storedKey: string | null = null;
@@ -191,14 +197,19 @@ export class SourcesService {
     return rows.map(({ workspaceId: _w, requestId: _r, arrivedAt, ...rest }) => ({ ...rest, arrivedAt: arrivedAt.toISOString() }));
   }
 
+  /**
+   * ADR-0020 §1: the duplicate check never matches an Ask POII chat, so a paste that equals a chat's text becomes its own
+   * source (and a never-send arrival cannot reach a chat's flag this way). A chat's origin key is refused before this.
+   */
   private async findDuplicate(exec: Exec, workspaceId: string, originKey: string | null, sha: string): Promise<SourceRow | null> {
     if (originKey) {
       const byKey = (await exec.select().from(source).where(and(eq(source.workspaceId, workspaceId), eq(source.originKey, originKey))))[0];
+      if (byKey?.kind === 'chat') throw sourceIsChat();
       if (byKey) return byKey;
     }
     const byHash = (await exec.select({ s: source }).from(source)
       .innerJoin(sourceRevision, eq(sourceRevision.sourceId, source.id))
-      .where(and(eq(source.workspaceId, workspaceId), eq(sourceRevision.contentSha256, sha)))
+      .where(and(eq(source.workspaceId, workspaceId), eq(sourceRevision.contentSha256, sha), ne(source.kind, 'chat')))
       .orderBy(source.createdAt).limit(1))[0];
     return byHash?.s ?? null;
   }
@@ -264,11 +275,15 @@ export class SourcesService {
     const revisionNo = new Map(revisions.map(r => [r.id, r.revisionNo]));
     const marks: ReadingMark[] = [];
     const elsewhere: ReadingElsewhere[] = [];
+    // ADR-0020 §1: evidence on a chat is not re-anchored when the chat grows; every later revision starts with the one it
+    // was made on, byte for byte, so it shows there at the same characters.
+    const shownHere = (evidenceRevisionId: string | null) => evidenceRevisionId === meta.id || (row.kind === 'chat' && evidenceRevisionId !== null
+      && (revisionNo.get(evidenceRevisionId) ?? Number.POSITIVE_INFINITY) < meta.revisionNo);
     for (const e of evidence) {
       const summary = byId.get(e.recordId);
       if (!summary) continue;
       const locator = e.locator as unknown as Locator;
-      if (e.revisionId === meta.id) {
+      if (shownHere(e.revisionId)) {
         marks.push({
           evidenceId: e.id, recordId: e.recordId, startChar: locator.startChar, endChar: locator.endChar, anchorResult: e.anchorResult,
           role: e.role, record: summary,
@@ -358,6 +373,8 @@ export class SourcesService {
     try {
       return await this.db.orm.transaction(async tx => {
         const src = await findSource(tx, ctx.workspace.id, id, true);
+        // ADR-0020 §1: only Ask POII adds text to a chat, at its end and without re-anchoring (modules/chats).
+        if (src.kind === 'chat') throw sourceIsChat();
         const revisions = await revisionsOf(tx, id);
         const current = revisions[revisions.length - 1]!;
         const recordArrival = async (revisionId: string, outcome: ArrivalOutcome) => {

@@ -2714,8 +2714,16 @@ export type ChatItemLabel = z.infer<typeof ChatItemLabel>;
 /** An item is a record (at the version sent) or a passage (a source, revision and characters). */
 export const ChatItemKind = z.enum(['record', 'passage']);
 export type ChatItemKind = z.infer<typeof ChatItemKind>;
-/** The error codes of Ask POII: all 409, except `chat_not_yours` (403: only the person who started a chat sends its turns). */
-export const ChatErrorCode = z.enum(['source_is_chat', 'chat_turn_in_flight', 'chat_turn_limit', 'chat_scope_gone', 'chat_not_yours']);
+/**
+ * The error codes of Ask POII: all 409, except `chat_not_yours` (403: only the person who started a chat sends its turns).
+ * ADR-0020 step 3: `chat_archived` (an archived chat takes no message and sends nothing until it is unarchived),
+ * `chat_turn_answered` (an answered turn is not sent again; ask again in a new message) and `chat_turn_not_latest` (only
+ * the newest turn is sent, so an answer always follows its own question in the chat's text).
+ */
+export const ChatErrorCode = z.enum([
+  'source_is_chat', 'chat_turn_in_flight', 'chat_turn_limit', 'chat_scope_gone', 'chat_not_yours',
+  'chat_archived', 'chat_turn_answered', 'chat_turn_not_latest',
+]);
 export type ChatErrorCode = z.infer<typeof ChatErrorCode>;
 
 const TurnNo = z.number().int().min(1).max(CHAT_MAX_TURNS);
@@ -2808,6 +2816,17 @@ export const ChatItemView = z.object({
   endChar: z.number().int().positive().nullable(),
 });
 export type ChatItemView = z.infer<typeof ChatItemView>;
+/**
+ * ADR-0020 step 3: an item of a turn, with what a reader needs to open it: the items its request sent (step 5), or those
+ * POII found and listed when it answered without AI. `title` and `revisionNo` are read now, null once what it names is
+ * gone (`available` false). Read only (GET), never stored for replay.
+ */
+export const ChatTurnItemView = ChatItemView.extend({
+  revisionNo: z.number().int().positive().nullable(),
+  title: z.string().nullable(),
+  available: z.boolean(),
+});
+export type ChatTurnItemView = z.infer<typeof ChatTurnItemView>;
 
 /** What a request replaced by a fixed line because it is never send to AI now, by earlier turn. */
 export const ChatLeftOut = z.object({ turnNo: TurnNo, itemKeys: z.array(z.string()), answer: z.boolean(), message: z.boolean() });
@@ -2937,6 +2956,8 @@ export const ChatTurnView = z.object({
     answeredAt: IsoTime,
   }).nullable(),
   proposals: z.array(ChatProposalView),
+  /** The items of the request sent, or, for an answer without AI, those POII found and listed, in key order. */
+  items: z.array(ChatTurnItemView),
   counts: ChatTurnCounts,
   searchWords: z.array(z.string()),
   answerAiAllowed: z.boolean(),
