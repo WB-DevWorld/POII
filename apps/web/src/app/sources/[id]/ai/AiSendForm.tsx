@@ -21,7 +21,7 @@ import { formatTime } from '@/lib/format';
 import { aiReuseChoiceTerms, codeTitle, labelOf } from '@/lib/labels';
 import { executeAiAction, type AiSendState } from './actions';
 import { AiResult } from './AiResult';
-import { aiPageHref, explainAiCode, manualPathHref, REUSE_NO_ANSWER, reuseChoiceOf, reuseOfferWords, type ReuseChoice } from './logic';
+import { aiPageHref, explainAiCode, manualPathHref, REUSE_NO_ANSWER, reuseChoiceOf, reuseOfferWords, submittedFormData, type ReuseChoice } from './logic';
 
 type Props = {
   previewId: string;
@@ -58,7 +58,7 @@ export function AiSendForm(props: Props) {
     event.preventDefault();
     if (pending) return;
     // The pressed button carries the choice (`reuse`), as it does when the form posts without JavaScript.
-    const data = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
+    const data = submittedFormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
     setPressed(reuseChoiceOf(data));
     startTransition(() => formAction(data));
   };

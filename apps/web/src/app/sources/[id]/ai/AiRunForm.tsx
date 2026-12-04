@@ -20,7 +20,7 @@ import type { ExpiryChoice } from '@/lib/ai-consent';
 import { aiReuseChoiceTerms, codeTitle, labelOf } from '@/lib/labels';
 import { runAiAction, type AiSendState } from './actions';
 import { AiResult } from './AiResult';
-import { aiPageHref, explainAiCode, manualPathHref, reuseChoiceOf, type ReuseChoice } from './logic';
+import { aiPageHref, explainAiCode, manualPathHref, reuseChoiceOf, submittedFormData, type ReuseChoice } from './logic';
 
 export type TierChoice = { tier: AiTier; label: string; disabled: boolean };
 
@@ -58,7 +58,7 @@ export function AiRunForm(props: Props) {
     event.preventDefault();
     if (pending) return;
     // The pressed button carries the choice (`reuse`), as it does when the form posts without JavaScript.
-    const data = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
+    const data = submittedFormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
     setPressed(reuseChoiceOf(data));
     startTransition(() => formAction(data));
   };

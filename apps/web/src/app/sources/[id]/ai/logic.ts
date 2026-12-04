@@ -257,6 +257,16 @@ export function reuseChoiceOf(fd: FormData): ReuseChoice {
 }
 
 /**
+ * The form's fields and the pressed button's name and value, as the form sends them without JavaScript. The button is
+ * added by hand: browsers before 2023 ignore `new FormData(form, submitter)`'s second argument and would drop the choice.
+ */
+export function submittedFormData(form: HTMLFormElement, submitter: EventTarget | null): FormData {
+  const data = new FormData(form);
+  if (submitter instanceof HTMLButtonElement && submitter.name) data.append(submitter.name, submitter.value);
+  return data;
+}
+
+/**
  * The `reuse` of the request body for a choice, always set so the request says what it asks: `use` true, `again`
  * false, and the default what the endpoint does by default: false for execute (send; true would refuse when no answer
  * is held), true for run (a stored answer when held, else send).
