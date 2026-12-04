@@ -13,7 +13,9 @@
 // again" is offered.
 //
 // Without JavaScript the page is drawn again after a press, and by then the preview is used: the page still draws this
-// form, in the same place, with `used`, so the reply (or the problem) of the press is shown.
+// form, in the same place, with `used`, so the reply (or the problem) of the press is shown. The preview itself is no
+// longer drawn above it, so the reply then shows what was sent in full rather than folded; the part of the source comes
+// from the page's address (previewAiAction names it there).
 import type { AiCapPeriod, AiReuseOffer } from '@poii/contracts';
 import { startTransition, useActionState, useState, type FormEvent } from 'react';
 import { ProblemNotice } from '@/components/ProblemNotice';
@@ -44,15 +46,21 @@ type Props = {
   used?: Problem | null;
 };
 
-/** The button of each choice: its words, and the `reuse` value it carries (none for the default; the action sets `reuse: false`). */
-function choiceButton(choice: ReuseChoice, providerLabel: string): { label: string; value?: 'true' | 'false' } {
+/**
+ * The button of each choice: its words, and the `reuse` value it carries (none for the default; the action sets
+ * `reuse: false`). "This text" only while the preview is drawn above the form.
+ */
+function choiceButton(choice: ReuseChoice, providerLabel: string, textAbove: boolean): { label: string; value?: 'true' | 'false' } {
   if (choice === 'use') return { label: labelOf(aiReuseChoiceTerms, 'true'), value: 'true' };
   if (choice === 'again') return { label: labelOf(aiReuseChoiceTerms, 'false'), value: 'false' };
-  return { label: `Send exactly this text to ${providerLabel}` };
+  return { label: `Send ${textAbove ? 'exactly this text' : 'the same text'} to ${providerLabel}` };
 }
 
 export function AiSendForm(props: Props) {
-  const { previewId, sourceId, runId, providerLabel, startChar, endChar, blockedBy, resetsAt, reuse, estimate, used } = props;
+  const { previewId, sourceId, runId, startChar, endChar, blockedBy, resetsAt, reuse, estimate, used } = props;
+  const providerLabel = props.providerLabel || 'the AI provider';
+  // Drawn again without JavaScript after a press, the page no longer shows the preview above this form.
+  const textAbove = !used;
   const [state, formAction, pending] = useActionState<AiSendState, FormData>(executeAiAction, null);
   const [pressed, setPressed] = useState<ReuseChoice | null>(null);
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -66,7 +74,8 @@ export function AiSendForm(props: Props) {
   const manual = manualPathHref(sourceId, startChar, endChar);
 
   if (state?.ok) {
-    return <AiResult result={state.result} sent={state.sent} sourceId={sourceId} startChar={startChar} endChar={endChar} />;
+    // Without the preview above, the reply shows what was sent in full instead of folded.
+    return <AiResult result={state.result} sent={state.sent} sourceId={sourceId} startChar={startChar} endChar={endChar} textAbove={textAbove} />;
   }
 
   const failed = state && !state.ok ? state : null;
@@ -138,7 +147,7 @@ export function AiSendForm(props: Props) {
       {choices.length ? (
         <div className="row actions">
           {choices.map((choice, index) => {
-            const button = choiceButton(choice, providerLabel);
+            const button = choiceButton(choice, providerLabel, textAbove);
             return (
               <button
                 key={choice}
@@ -162,7 +171,7 @@ export function AiSendForm(props: Props) {
       )}
       {choices.includes('again') ? (
         <p className="hint" id="ai-run-again-hint" data-testid="ai-run-again-estimate">
-          Run again sends exactly the text above to {providerLabel}
+          Run again sends {textAbove ? 'exactly the text above' : 'the same text'} to {providerLabel}
           {estimate ? `, at most ${estimate} (the estimate above)` : ', at the usual price'}
           {offer ? ', and its answer replaces the stored one.' : '.'}
         </p>
