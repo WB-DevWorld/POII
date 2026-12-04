@@ -62,7 +62,12 @@ async function pickEarlier(page: Page, box: string, pair: Pair, tag: string) {
     await find.fill(`Mondays ${tag} ${runId}`);
     await page.getByTestId(box).getByRole('button', { name: 'Find' }).click();
   }
-  await page.getByTestId(`${box}-form`).getByRole('radio', { name: new RegExp(`^${pair.earlier.title.replace(/[()]/g, '\\$&')}`) }).check();
+  await page.getByTestId(`${box}-form`).getByRole('radio', { name: new RegExp(`^${escapeRegExp(pair.earlier.title)}`) }).check();
+}
+
+/** A title as a literal in a regular expression: every special character escaped, the backslash included. */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 async function currentIds(request: APIRequestContext): Promise<Array<{ id: string; title: string }>> {

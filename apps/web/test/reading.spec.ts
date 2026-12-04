@@ -173,7 +173,8 @@ test('replacing an earlier decision from the reading view: find it, pick it, say
   const choice = page.getByTestId('mark-replace');
   await expect(choice.getByRole('heading', { name: 'Does it replace an earlier decision?' })).toBeVisible();
   // The shared test database holds many decisions in force; with more than a few, the list is narrowed by words.
-  const find = choice.getByLabel('Find the earlier decision');
+  // The search form is named like its field, so ask for the field by its role.
+  const find = choice.getByRole('searchbox', { name: 'Find the earlier decision' });
   if (await find.count()) {
     await find.fill(`Tuesdays (${runId})`);
     await choice.getByRole('button', { name: 'Find' }).click();
