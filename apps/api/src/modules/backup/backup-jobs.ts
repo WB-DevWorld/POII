@@ -18,9 +18,9 @@ import { backfillPassages } from '../sources/passages.js';
 import { BackupService } from './backup.service.js';
 import { BackupCancelled } from './stream-backup.js';
 import { BackupFormatError } from './stream-format.js';
+import { CREATE_BACKUP, RESTORE_BACKUP } from './job-kinds.js';
 
-export const CREATE_BACKUP = 'backup.create';
-export const RESTORE_BACKUP = 'backup.restore';
+export { CREATE_BACKUP, RESTORE_BACKUP };
 
 /** Failures no retry can fix become JobFailed with their own code; a cancelled run becomes JobCancelled. */
 function settle(error: unknown): never {
@@ -102,13 +102,9 @@ export class BackupJobs implements OnModuleInit {
     } catch (error) {
       settle(error);
     }
-    // The asking person's bootstrap workspace was replaced: the job moves to the restored workspace and its owner, so
-    // the page that started it can still see how it ended.
-    if (!result.alreadyRestored && result.workspaceId !== run.ctx.workspace.id) {
-      await this.db.orm.update(job).set({
-        workspaceId: result.workspaceId, ...(result.ownerActorId ? { createdByActorId: result.ownerActorId } : {}), updatedAt: new Date(),
-      }).where(eq(job.id, run.job.id));
-    }
+    // The asking person's bootstrap workspace was replaced: the job moved to the restored workspace and its owner in the
+    // restore's own transaction (moveRestoreJob), so the page that started it sees how it ends, whichever side of the
+    // commit its request lands on.
     // ADR-0015 §8: passages, normalised hashes and identifiers are not in a backup. They are rebuilt here, after the
     // restore has committed, one revision at a time, so the restored workspace is searchable and recognisable when the
     // job ends. Should this stop early, the indexer at the next start finishes it.

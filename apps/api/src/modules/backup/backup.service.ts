@@ -26,6 +26,7 @@ import {
 } from '../../db/schema/index.js';
 import type { IdentityPort } from '../../ports/identity.js';
 import type { StoragePort } from '../../ports/storage.js';
+import { moveRestoreJob } from '../jobs/jobs.service.js';
 import type { BackupSource } from './backup-io.js';
 import { BackupFormatError, sniffBackup, STREAM_MEDIA_TYPE, STREAM_VERSION } from './stream-format.js';
 import {
@@ -189,7 +190,7 @@ export class BackupService {
     }
     const parsed = BackupDocument.safeParse(doc);
     if (!parsed.success) throw new BackupFormatError('not_a_backup', 'This file is not a POII backup this version can read');
-    const r = await this.restore(ctx, doc as Record<string, unknown>);
+    const r = await this.restore(ctx, doc as Record<string, unknown>, { jobId: options.jobId });
     const owner = parsed.data.actors.find(a => a.kind === 'person' && a.authority === 'owner' && !a.revokedAt);
     return { ...r, formatVersion: 1, backupSha256: sha256Hex(canonicalJson(parsed.data)), ownerActorId: (owner?.id as string | undefined) ?? null };
   }
@@ -346,7 +347,8 @@ export class BackupService {
     return doc;
   }
 
-  async restore(ctx: RequestContext, raw: Record<string, unknown>): Promise<RestoreResponse> {
+  /** Restores a v1 document into this empty workspace; `jobId` names the restore job when it runs as one. */
+  async restore(ctx: RequestContext, raw: Record<string, unknown>, options: { jobId?: string } = {}): Promise<RestoreResponse> {
     requireCapability(ctx.actor, 'restore');
     const doc = BackupDocument.parse(raw);
     const backupSha256 = sha256Hex(canonicalJson(doc));
@@ -418,6 +420,11 @@ export class BackupService {
       for (const part of chunk(rows.exportRuns, 500)) await tx.insert(exportRun).values(part.map(r => withDates(r, ['createdAt'])));
       for (const part of chunk(rows.arrivals, 500)) await tx.insert(sourceArrival).values(part.map(r => withDates(r, ['arrivedAt'])));
 
+      const owner = rows.actors.find(a => a.kind === 'person' && a.authority === 'owner' && !a.revokedAt);
+      // The restore job (a v1 file restored from an upload) moves with the workspace, committed together with it; before
+      // the bootstrap workspace's rows are locked for deleting, as in StreamBackup.restore.
+      if (options.jobId) await moveRestoreJob(tx, options.jobId, previous, target, owner?.id ?? null);
+
       // The empty bootstrap workspace is replaced by the restored one.
       await tx.delete(idempotencyKey).where(eq(idempotencyKey.workspaceId, previous));
       await tx.delete(auditEvent).where(eq(auditEvent.workspaceId, previous));
@@ -425,7 +432,6 @@ export class BackupService {
       await tx.delete(actor).where(eq(actor.workspaceId, previous));
       await tx.delete(workspace).where(eq(workspace.id, previous));
 
-      const owner = rows.actors.find(a => a.kind === 'person' && a.authority === 'owner' && !a.revokedAt);
       // ADR-0016: a backup carries no memberships; the restored owner is the restored workspace's owner.
       if (owner) await tx.insert(workspaceMember).values({ id: newId(), workspaceId: target, actorId: owner.id, role: 'owner', createdByActorId: owner.id });
       const counts = countsOf(doc);

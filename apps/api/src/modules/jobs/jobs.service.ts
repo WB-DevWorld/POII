@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { JobView, ListJobsQuery } from '@poii/contracts';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { can, requireCapability } from '../../authorization/authorization.js';
 import { audit } from '../../common/audit.js';
@@ -10,7 +10,32 @@ import { DB } from '../../common/tokens.js';
 import { iso } from '../../common/util.js';
 import type { Db } from '../../db/client.js';
 import { job } from '../../db/schema/index.js';
+import type { Exec } from '../../db/types.js';
 import type { JobRow } from '../../jobs/job-runner.js';
+import { RESTORE_BACKUP } from '../backup/job-kinds.js';
+
+/**
+ * The payload key under which a restore job keeps the workspace it replaced. Written only by moveRestoreJob, and read
+ * (JobsService.get) only for a job of the restore kind, so no other job's payload can widen where it is readable.
+ */
+const REPLACED_WORKSPACE = 'replacedWorkspaceId';
+
+/**
+ * A restore replaces the workspace that asked for it (modules/backup). Its job moves to the restored workspace and its
+ * owner inside the restore's own transaction, so the move commits together with the restore: no request sees the restored
+ * workspace without its restore job. The job keeps the workspace it replaced (JobsService.get). Call it after the
+ * transaction's last progress report, since the job's other writers (progress, the lease heartbeat) wait on this row until
+ * the commit; and before the replaced workspace's rows are deleted, so a cancel asked for at that moment either goes
+ * first or waits for the commit, and never deadlocks with the restore.
+ */
+export async function moveRestoreJob(tx: Exec, jobId: string, replaced: string, restored: string, ownerActorId: string | null): Promise<void> {
+  await tx.update(job).set({
+    workspaceId: restored,
+    ...(ownerActorId ? { createdByActorId: ownerActorId } : {}),
+    payload: sql`${job.payload} || jsonb_build_object(${REPLACED_WORKSPACE}::text, ${replaced}::text)`,
+    updatedAt: new Date(),
+  }).where(and(eq(job.id, jobId), eq(job.workspaceId, replaced)));
+}
 
 export function toJobView(row: JobRow): JobView {
   return {
@@ -40,9 +65,18 @@ export class JobsService {
     return can(ctx.actor, 'oversee_work') ? undefined : eq(job.createdByActorId, ctx.actor.id);
   }
 
+  /**
+   * A job of this workspace; or the restore job that replaced this workspace, so that a request whose membership was
+   * checked just before the restore committed still reads the job it is waiting on just after. Only such a request can
+   * name a replaced workspace: the workspace is gone once the restore commits, so no identity resolves to it afterwards.
+   */
   async get(ctx: RequestContext, id: string): Promise<JobView> {
     requireCapability(ctx.actor, 'read');
-    const row = (await this.db.orm.select().from(job).where(and(eq(job.id, id), eq(job.workspaceId, ctx.workspace.id), this.visible(ctx))))[0];
+    const here = or(
+      eq(job.workspaceId, ctx.workspace.id),
+      and(eq(job.kind, RESTORE_BACKUP), sql`${job.payload} ->> ${REPLACED_WORKSPACE}::text = ${ctx.workspace.id}::text`),
+    );
+    const row = (await this.db.orm.select().from(job).where(and(eq(job.id, id), here, this.visible(ctx))))[0];
     if (!row) throw notFound('Job');
     return toJobView(row);
   }

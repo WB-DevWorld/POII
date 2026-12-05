@@ -14,6 +14,7 @@ import type { Db } from '../../db/client.js';
 import { actor, auditEvent, exportRun, idempotencyKey, record, source, sourceTombstone, workspace, workspaceMember } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
 import { assertStorageKey, type StoragePort } from '../../ports/storage.js';
+import { moveRestoreJob } from '../jobs/jobs.service.js';
 import { applyStages, gzipStream, tap, type BackupSink, type BackupSource, type ByteStage } from './backup-io.js';
 import { BACKUP_TABLES, backupTable, storedColumns, timeColumns, type BackupTable } from './registry.js';
 import {
@@ -84,6 +85,7 @@ export interface StreamRestoreOptions {
   stages?: readonly ByteStage[];
   /** Size of the file, for progress while it is checked. */
   byteLength?: number | null;
+  /** The restore job: named in the audit event, and moved to the restored workspace in the restore's transaction. */
   jobId?: string;
   progress?: Progress;
   cancelled?: () => Promise<boolean>;
@@ -520,6 +522,11 @@ export class StreamBackup {
             await tx.execute(sql`UPDATE ${table} SET ${column} = v.target FROM (VALUES ${values}) AS v(id, target) WHERE ${table}.id = v.id`);
           }
         }
+        await report(totalRows, totalRows, 'Finishing the restore', true);
+        // The restore job moves with the workspace, committed together with it: after the last progress report (which
+        // writes the job row from another connection), and before the bootstrap workspace's rows are locked for deleting,
+        // so a cancel asked for at this moment either goes first or waits for the commit, and never deadlocks with it.
+        if (options.jobId) await moveRestoreJob(tx, options.jobId, previous, target, owner);
 
         // The empty bootstrap workspace is replaced by the restored one.
         await tx.delete(idempotencyKey).where(eq(idempotencyKey.workspaceId, previous));
@@ -538,7 +545,6 @@ export class StreamBackup {
             counts: restored, tables: trailer.counts, originals: trailer.originals, ...(options.jobId ? { jobId: options.jobId } : {}),
           },
         });
-        await report(totalRows, totalRows, 'Finishing the restore', true);
         return { workspaceId: target, formatVersion: 2 as const, backupSha256, restored, tables: trailer.counts, originals: trailer.originals, ownerActorId: owner };
       });
     } catch (error) {
