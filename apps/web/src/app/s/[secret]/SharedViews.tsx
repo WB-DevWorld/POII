@@ -222,7 +222,7 @@ export function SharedPackView({ item }: { item: Pack }) {
       )}
       <h2>The pack</h2>
       {/* It scrolls when long, so it takes the keyboard's focus too (axe: scrollable-region-focusable). */}
-      <pre className={`snapshot ${s.pack}`} tabIndex={0} aria-label="The pack, as Markdown" data-testid="shared-pack-markdown">{item.pack.markdown}</pre>
+      <pre className={`snapshot ${s.pack}`} tabIndex={0} role="region" aria-label="The pack, as Markdown" data-testid="shared-pack-markdown">{item.pack.markdown}</pre>
     </>
   );
 }
