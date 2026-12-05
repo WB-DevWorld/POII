@@ -16,7 +16,9 @@
     "backup:age": "tsx src/backup-age-cli.ts",
     "passages:backfill": "tsx src/ops/passages-backfill.ts",
     "synthetic:workspace": "tsx src/ops/synthetic-workspace.ts",
-    "search:speed": "tsx src/ops/search-speed.ts"
+    "search:speed": "tsx src/ops/search-speed.ts",
+    "synthetic:archive": "tsx src/ops/synthetic-archive.ts",
+    "import:big": "tsx src/ops/big-import.ts"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.29",

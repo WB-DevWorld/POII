@@ -15,6 +15,9 @@
 //   sources, so a search speed run knows words that match one source, a few, many or none;
 // - for some, a second revision (a re-import with more messages), and records citing a span of the current text.
 // About one source in ten is never-send.
+//
+// The same voice writes the conversations of a synthetic chat archive (syntheticConversation, for the "Big import"
+// target and ops/synthetic-archive.ts), from seeds of their own, so the sources above do not change.
 import { attributeBlocks, renderConversation, type ParsedConversation } from '../domain/conversation-import/index.js';
 
 /** Version of what this file generates. A change to the text, the sizes or the choices is a new version. */
@@ -499,8 +502,8 @@ function spanIn(rand: Rng, text: string, quoted: boolean): { startChar: number; 
  * Source `index` of a plan: its texts, origin, never-send setting, revisions and records. Deterministic: the same
  * seed, index and size always give the same source (and the same ids), whatever order sources are made in.
  */
-export function syntheticSource(plan: SyntheticPlan, index: number, actors: AssistantActors): SyntheticSource {
-  const rand = seededRng(`${plan.seed}:source:${index}`);
+/** What source `index` of a plan starts from: two topics, its code names and the voice its text is written in. */
+function voiceOf(plan: SyntheticPlan, index: number, rand: Rng) {
   const size = plan.sizes[index]!;
   const topicA = Math.floor(rand() * TOPICS.length);
   const topicB = (topicA + 1 + Math.floor(rand() * (TOPICS.length - 1))) % TOPICS.length;
@@ -514,6 +517,12 @@ export function syntheticSource(plan: SyntheticPlan, index: number, actors: Assi
     topicWords: topics.flatMap(t => t.words.flatMap(w => w.split(' '))),
     plants: [{ word: own, chance: 3 / sentences }, ...(shared ? [{ word: shared, chance: 2 / sentences }] : [])],
   };
+  return { size, topics, shared, own, v };
+}
+
+export function syntheticSource(plan: SyntheticPlan, index: number, actors: AssistantActors): SyntheticSource {
+  const rand = seededRng(`${plan.seed}:source:${index}`);
+  const { size, topics, shared, own, v } = voiceOf(plan, index, rand);
   const createdMs = Date.UTC(2025, 0, 1) + Math.floor(rand() * 600 * 86_400_000);
   const id = seededUuid(rand, 7, createdMs);
   const aiAllowed = rand() >= 0.1;
@@ -594,4 +603,44 @@ export function syntheticSource(plan: SyntheticPlan, index: number, actors: Assi
     });
   }
   return { ...source, records };
+}
+
+// ----- conversations for a synthetic chat archive ----------------------------------------------------------------
+
+/** A reply the app kept on another branch: the first answer to a question that was asked again. */
+export interface SyntheticBranch {
+  /** Index (from 1) of the current reply it is an alternative to; both answer the message before it. */
+  replaces: number;
+  messageId: string;
+  text: string;
+}
+
+/**
+ * Conversation `index` of a synthetic chat archive (ADR-0015 target "Big import", ops/synthetic-archive.ts): written in
+ * the same voice as syntheticSource, about `plan.sizes[index]` characters as the importer renders it, with the same code
+ * names. The provider changes only the ids and labels, never the text. One conversation in ten also has an older reply
+ * on another branch, as a regenerated answer leaves in a ChatGPT export. Deterministic from `<seed>:archive:<index>`.
+ */
+export function syntheticConversation(
+  plan: SyntheticPlan, index: number, provider: 'chatgpt' | 'claude',
+): { conversation: ParsedConversation; topics: string[]; branch: SyntheticBranch | null } {
+  const rand = seededRng(`${plan.seed}:archive:${index}`);
+  const { size, topics, shared, own, v } = voiceOf(plan, index, rand);
+  const createdMs = Date.UTC(2025, 0, 1) + Math.floor(rand() * 600 * 86_400_000);
+  const id = seededUuid(rand, 4);
+  const subject = title(v, topics[0]!.name);
+  const messages = conversationMessages(v, size, createdMs);
+  messages[0] = { ...messages[0]!, text: `${capitalise(own)}${shared ? ` and ${capitalise(shared)}` : ''}: ${subject}. ${messages[0]!.text}` };
+  const replies = messages.filter(m => m.role === 'assistant');
+  const branch = replies.length >= 2 && rand() < 0.1
+    ? { replaces: replies[Math.floor(rand() * replies.length)]!.index, messageId: seededUuid(rand, 4), text: paragraph(v, between(rand, 2, 5)) }
+    : null;
+  return {
+    conversation: {
+      provider, id, originKey: `${provider}:${id}`, title: subject, createdAt: messages[0]!.createdAt, updatedAt: messages[messages.length - 1]!.createdAt,
+      linearisation: provider === 'chatgpt' ? 'current_node' : 'array_order', messages, skippedMessageCount: 0, otherBranchMessageCount: branch ? 1 : 0,
+    },
+    topics: topics.map(t => t.name),
+    branch,
+  };
 }
