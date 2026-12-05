@@ -128,6 +128,45 @@ jobs:
           echo "::add-mask::$POII_SESSION_SECRET"
           export POII_OWNER_BOOTSTRAP_PASSWORD POII_SESSION_SECRET
           pnpm --filter @poii/web smoke
+      # ADR-0015 Targets, page speed, the lab half: Lighthouse's default mobile profile (a mid-range phone, CPU slowed 4x,
+      # slow 4G, simulated) on six key pages of the same build under local-owner, as the smoke runs it. A fresh database
+      # with the browser tests' fictional workspace, so the figures do not depend on what the smoke left behind; own
+      # ports. Budgets: LCP 2.5 s, CLS 0.1, and TBT 200 ms standing in for INP, which Lighthouse cannot measure
+      # (apps/web/scripts/lighthouse.ts, docs/lighthouse.md). The table goes to the job summary, the reports to the
+      # artifact below. Local addresses only: never point this at staging or any other server.
+      # REPORT-ONLY for the first two weeks, until 2026-12-18 (default, owner to confirm): continue-on-error keeps a page
+      # over budget, or a run that fails, from failing the job. To make the budgets a gate, delete that line.
+      - name: Page speed, lab (Lighthouse, a mid-range phone over slow 4G)
+        id: lighthouse
+        continue-on-error: true
+        timeout-minutes: 12
+        env:
+          DATABASE_URL: postgres://poii:test-only-password@127.0.0.1:5432/poii_lighthouse
+          SMOKE_API_PORT: "3201"
+          SMOKE_WEB_PORT: "3200"
+          WEB_BASE_URL: http://127.0.0.1:3200
+        run: |
+          docker exec "${{ job.services.postgres.id }}" psql -U poii -d postgres -v ON_ERROR_STOP=1 -qc 'CREATE DATABASE poii_lighthouse'
+          pnpm --filter @poii/api migrate
+          pnpm --filter @poii/web lighthouse
+      # The reports hold the measured pages (the fictional workspace) and their local addresses. Scanned like the smoke
+      # report before anything is uploaded, whether the run passed or not.
+      - name: Scan the Lighthouse reports before they are uploaded
+        id: lighthouse_report_scan
+        if: ${{ !cancelled() && (steps.lighthouse.outcome == 'success' || steps.lighthouse.outcome == 'failure') }}
+        run: |
+          if [ -d apps/web/lighthouse-report ]; then
+            bash infra/scripts/artifact-scan.sh dir apps/web/lighthouse-report
+          else
+            echo 'No Lighthouse report was written; nothing to scan or upload.'
+          fi
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.lighthouse_report_scan.outcome == 'success' }}
+        with:
+          name: poii-lighthouse-report
+          path: apps/web/lighthouse-report/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Validate Dokploy Compose configuration
         env:
           POSTGRES_PASSWORD: ci-only-placeholder
