@@ -13,6 +13,13 @@ const ENDPOINT = '/api/page-timing';
 const isReport = (request: Request) => request.method() === 'POST' && new URL(request.url()).pathname === ENDPOINT;
 const KEYS = new Set(['route', 'device', 'lcpMs', 'inpMs', 'cls']);
 const COPIES = 'page-timing-spec';
+/**
+ * The answers to a report the web app has checked and passed on: 204 when the API records it, 429 when the API refuses
+ * it under the per-person limit (more than 60 a minute). The whole browser suite runs as one person and every page it
+ * leaves sends a report, so whether a given minute is past the limit depends on the tests before; the limit itself has
+ * its own API test (apps/api/test/page-timing.api.test.ts).
+ */
+const TAKEN = [204, 429];
 
 const API = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
 
@@ -155,7 +162,7 @@ test('a page that is hidden (another tab, the home screen) is reported then, onc
     document.dispatchEvent(new Event('visibilitychange'));
   };
   await page.evaluate(hide);
-  expect((await (await sent).response())?.status()).toBe(204);
+  expect(TAKEN, 'the web app passed the report on').toContain((await (await sent).response())?.status());
   await page.evaluate(hide);
   await page.waitForTimeout(500);
   const bodies = await reportsSent(page);
@@ -186,7 +193,7 @@ test('nothing is sent from a page without the menu, nor from any page without Ja
 test('the route handler takes a report of one of POII\'s pages and refuses anything else, never cached', async ({ request }) => {
   const good = { route: '/sources/[id]/read', device: 'phone', lcpMs: 1500, cls: 0.02 };
   const taken = await request.post(ENDPOINT, { data: good });
-  expect(taken.status()).toBe(204);
+  expect(TAKEN, 'the web app passed the report on').toContain(taken.status());
   expect(taken.headers()['cache-control']).toContain('no-store');
 
   const refusals: Array<[unknown, number]> = [
