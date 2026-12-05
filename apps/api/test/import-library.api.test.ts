@@ -269,6 +269,66 @@ describe('import library (integration, fresh database)', { skip: skipIntegration
     assert.equal((await items(batch.id, `?q=${encodeURIComponent('Bulk 599')}`)).total, 1);
   });
 
+  /** A made-up ChatGPT conversation: the fictional fixture's first one under a new id and title. */
+  function made(id: string): Record<string, unknown> {
+    const one = JSON.parse(readFileSync(join(exportsDir, 'chatgpt-conversations.json'), 'utf8'))[0] as Record<string, unknown>;
+    return { ...one, conversation_id: id, id, title: `Made-up ${id}` };
+  }
+  const arrayOf = (...ids: string[]) => JSON.stringify(ids.map(made));
+
+  test('a current ChatGPT export split into conversations-000.json, conversations-001.json … is read as one list', async () => {
+    const zip = makeZip([
+      { name: 'conversations-000.json', data: arrayOf('split-a', 'split-b'), deflate: true },
+      { name: 'conversations-001.json', data: arrayOf('split-c', 'split-b'), deflate: true },
+      { name: 'Export/conversations-002.json', data: arrayOf('split-d') },
+      { name: 'conversations-abc.json', data: arrayOf('split-x') },
+      { name: 'my-conversations-000.json', data: arrayOf('split-y') },
+      { name: 'shared_conversations.json', data: '[]' },
+      { name: 'user.json', data: '{}' },
+      { name: 'index.html', data: '<html>…</html>' },
+      { name: 'file-0001.dat', data: Buffer.from([0, 1, 2, 3]) },
+    ]);
+    const batch = await readBatch([await uploadFile('chatgpt-split-export.zip', zip)]);
+    assert.equal(batch.status, 'ready');
+    assert.deepEqual(batch.counts, { conversations: 4, documents: 0, unreadable: 1 });
+    assert.equal(batch.problems.length, 1);
+    assert.match(batch.problems[0]!.reason, /conversation split-b appears more than once; this later copy is not listed/);
+    const list = (await items(batch.id)).items;
+    assert.deepEqual(list.map(i => [i.externalId, i.fileName]), [
+      ['split-a', 'conversations-000.json'], ['split-b', 'conversations-000.json'],
+      ['split-c', 'conversations-001.json'], ['split-d', 'Export/conversations-002.json'],
+    ], 'file order, then the order inside each file; a repeat is listed once, from the first file that has it');
+    assert.ok(list.every(i => i.kind === 'conversation' && i.provider === 'chatgpt' && i.messageCount! > 0));
+    const notRead = Object.fromEntries(batch.notRead.map(n => [n.kind, n]));
+    assert.deepEqual(notRead['other JSON files (account, feedback, shared links)'], {
+      kind: 'other JSON files (account, feedback, shared links)', count: 4, examples: ['conversations-abc.json', 'my-conversations-000.json', 'shared_conversations.json'],
+    }, 'a name that only looks like a split file is not read as conversations');
+    assert.equal(notRead['other files']!.count, 2);
+
+    // Each split file on its own, or several in one batch, still reads as before.
+    const parts = await readBatch([
+      await uploadFile('conversations-000.json', Buffer.from(arrayOf('part-a', 'part-b'))),
+      await uploadFile('conversations-001.json', Buffer.from(arrayOf('part-c'))),
+    ]);
+    assert.deepEqual(parts.counts, { conversations: 3, documents: 0, unreadable: 0 });
+    assert.deepEqual((await items(parts.id)).items.map(i => i.externalId), ['part-a', 'part-b', 'part-c']);
+  });
+
+  test('an archive with both conversations.json and split files lists each conversation once', async () => {
+    const zip = makeZip([
+      { name: 'conversations.json', data: arrayOf('both-a', 'both-b'), deflate: true },
+      { name: 'conversations-000.json', data: arrayOf('both-b', 'both-c'), deflate: true },
+      { name: 'conversations-001.json', data: arrayOf('both-d') },
+    ]);
+    const batch = await readBatch([await uploadFile('chatgpt-both.zip', zip)]);
+    assert.deepEqual(batch.counts, { conversations: 4, documents: 0, unreadable: 1 });
+    assert.deepEqual(batch.problems.map(p => p.reason), ['conversation both-b appears more than once; this later copy is not listed']);
+    assert.deepEqual((await items(batch.id)).items.map(i => [i.externalId, i.fileName]), [
+      ['both-a', 'conversations.json'], ['both-b', 'conversations.json'], ['both-c', 'conversations-000.json'], ['both-d', 'conversations-001.json'],
+    ]);
+    assert.deepEqual(batch.notRead, []);
+  });
+
   test('an upload that is not complete cannot be read, and a batch being read cannot be removed', async () => {
     const made = UploadView.parse((await c.post('/v1/uploads', { fileName: 'half.zip', byteLength: CHUNK * 2 })).body);
     const r = await c.post('/v1/import-batches', { uploadIds: [made.id] });
