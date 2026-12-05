@@ -46,8 +46,9 @@ test('a standing approval: the owner gives one with the password; a wrong one is
     await page.locator('#src-title').fill(title);
     await page.locator('#src-content').fill(`${title}.\n${DECISION}\nThe rest is small talk.\n`);
     await page.getByRole('button', { name: 'Save source', exact: true }).click();
-    await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\?notice=created/);
-    sourcePath = new URL(page.url()).pathname;
+    // A new source opens in the reading view (#215); the AI page hangs off the source itself.
+    await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\/read\?notice=created-read$/);
+    sourcePath = new URL(page.url()).pathname.replace(/\/read$/, '');
   });
 
   await test.step('the AI page offers no standing approval yet', async () => {
