@@ -40,7 +40,7 @@ Each run also writes one row to `ops_backup_run` (start, finish, target, object 
 | `POII_BACKUP_S3_TIMEOUT_MS` | Per-request timeout in milliseconds for every S3 request (at least 1000). Unset: 10 minutes for the upload, 60 s for list, get and delete. |
 | `POII_BACKUP_S3_PREFIX` | Key prefix inside the bucket (default `poii/`), so a shared bucket stays tidy. Retention only ever deletes `poii-backup-*.ndjson.gz`, `poii-backup-*.ndjson.gz.age` (and older `poii-backup-*.json`) objects directly under this prefix. |
 
-The runner also reads `DATABASE_URL` (plus whatever the database connection needs, as for the API) and `POII_STORAGE_ADAPTER`/`POII_STORAGE_LOCAL_DIR` (the originals). It builds only the storage adapter, not the identity adapter, so it needs no web URL, session or token settings. S3 requests are signed with AWS Signature Version 4 using `node:crypto` and `fetch`; there is no SDK. The runner needs outbound HTTPS to the endpoint. For `s3` the file is first spooled to a temporary file (the operating system's temporary directory; it is removed afterwards), because S3 needs the length and the payload hash before the body, then sent from disk in one PUT. With encryption on, what is spooled is already encrypted. One PUT takes up to 5 GiB; multipart uploads are not built yet (a 5 GiB encrypted file holds a workspace of several times that).
+The runner also reads `DATABASE_URL` (plus whatever the database connection needs, as for the API) and `POII_STORAGE_ADAPTER`/`POII_STORAGE_LOCAL_DIR` (the originals). It builds only the storage adapter, not the identity adapter, so it needs no web URL, session or token settings. S3 requests are signed with AWS Signature Version 4 using `node:crypto` and `fetch`; there is no SDK. The runner needs outbound HTTPS to the endpoint. For `s3` the file is first spooled to a temporary file (the operating system's temporary directory; it is removed afterwards), because S3 needs the length and the payload hash before the body, then sent from disk in one PUT. With encryption on, what is spooled is already encrypted. In the `api` container that directory is `/tmp`, in the container's own writable layer on the server's disk, not the storage volume: a run needs free space there as large as one backup file (1.03 GB for the workspace of 1 GB of text in §9). One PUT takes up to 5 GiB; multipart uploads are not built yet. In §9 the file was about as large as the workspace's text (1.03 GB for 1.07 GB of made-up text whose originals are the same bytes), which puts the limit near 5 GB of such text; real originals such as PDFs or images compress less, so check the first real file's size (`latest.json`'s `byteLength`) against the limit.
 
 Encryption uses the `age-encryption` package (typage, by age's author Filippo Valsorda, BSD-3-Clause, pinned to 0.3.1), which streams on web streams. Its dependencies are the audited `@noble/*` and `@scure/base` libraries (MIT). Any age tool opens the files: `age`, `rage`, or POII's own `backup:age` (§7).
 
@@ -96,7 +96,7 @@ What it does, start to finish, on fresh databases it creates and drops itself (`
 5. Gives the test private key to the check on standard input, as you give yours at that moment in a real drill. The check reads the encrypted file's size and SHA-256 against the pointer while decrypting it in a stream into a temporary file, then checks that file on its own, without POII's reader: it decompresses line by line, the SHA-256 of every line before the trailer matches the trailer and the pointer, and the rows per table match both. Then it sends the decrypted file through the resumable upload API (`/v1/uploads`, in parts), restores it with the restore job (`POST /v1/restore { uploadId }`, polled at `/v1/jobs/:id`) and checks: the job's counts equal the pointer's counts and its `backupSha256` the pointer's `contentSha256`; the same counts again straight from the restored database; the known successor decision resolves to its exact span (text and excerpt hash); it keeps its approval and antecedent; it is current and its predecessor is not; `/health/ready` answers `ready`. The temporary decrypted file is removed.
 6. Stops both APIs, drops both databases, removes its temporary directory, prints `RESTORE DRILL PASSED in <seconds> s`.
 
-`POII_DRILL_ENCRYPT=0 bash infra/scripts/restore-drill.sh` runs the same drill without encryption. The check step on its own: `node --import tsx src/ops/drill.ts verify <api> <backup dir> <state file> <database url> --identity-file <path>` (or `--identity-stdin`), from `apps/api`.
+`POII_DRILL_ENCRYPT=0 bash infra/scripts/restore-drill.sh` runs the same drill without encryption. The check step on its own: `node --import tsx src/ops/drill.ts verify <api> <backup dir> <state file> <database url> --identity-file <path>` (or `--identity-stdin`), from `apps/api`. With `-` for the state file it restores and checks any workspace, not only the seeded fixtures (the drill at real size, §9), and every run prints each step and each phase of the restore job with its seconds. A job may take `POII_DRILL_JOB_SECONDS` (default 900); a restore at real size needs more.
 
 **Passing means** a backup taken by the same runner the schedule uses, encrypted the same way, opens with the matching private key and restores into an empty install with every row, the original bytes, history and approvals intact, and the restored install serves the journey. Any mismatch prints the failed check and exits non-zero; the API logs are printed on failure.
 
@@ -185,3 +185,82 @@ Measured with encryption on, on 2026-12-02 on a developer machine (`apps/api/tes
 - Creating the Dokploy schedule (§4), and the first observed run recorded in `LIVE-ENVIRONMENT-FACTS.md`.
 - The first real drill with your own key (§7, step 5), and the pre-activation drill against a real staging backup (`rollback-and-restore.md` §3).
 - Confirming the builder's resolution that the encrypted v2 file replaces a separate `pg_dump` (§1).
+
+## 9. Drill at real size
+
+ADR-0015 §8 asks for a monthly restore drill that passes at real size. The drill in §6 restores the three fixtures; this one backs up and restores a workspace of the size release one is built for (2,000 sources and 1 GB of text, the search target's size), with the same commands as the schedule and the restore runbook, and checks the result against the original.
+
+**Run on 2026-12-05, once, on a shared development machine, not staging.** Windows 11, 16 threads, 32 GB; PostgreSQL 17 in Docker Desktop with default settings and 4 CPUs; other helpers' test runs alongside, and for most of the fill a second full-size fill. Staging's database has 1 CPU and 1 GB of memory, and its disk and network differ, so staging will be slower; these figures say what the code does at this size, not how long staging takes. Memory figures are Windows peak working sets of each process (`process.resourceUsage().maxRSS`), which run higher than Linux resident memory.
+
+### What it covered
+
+- **The workspace**: made up by `synthetic:workspace` (`docs/runbooks/search-speed.md`) with `--originals`, which also stores every revision's original bytes as an import does, so the backup carries originals: 2,000 sources (207 never-send), 2,154 revisions with 1.07 GB of text, 2,154 originals (1.07 GB), 6,006 records with one piece of evidence each, 2,154 arrivals, 1,450,093 passages; database 4.8 GB. It has no approvals, record versions, folders, labels or links: those are proven by the drill in §6 and `apps/api/test/backup-v2.api.test.ts` on small data.
+- **The backup**: exactly the schedule's command, `node dist/backup-cli.js` from `apps/api` of a build, with only `NODE_ENV=production`, `DATABASE_URL`, `POII_STORAGE_LOCAL_DIR` and `POII_BACKUP_*` set (the run started from an empty environment, which confirms §2: no web URL, session or token settings are needed), encrypted with age to a throwaway key. The target was a local folder. An `s3` target runs the same code up to the file and then spools it to a temporary file and sends it in one PUT (§2); no bucket, real or local, was used.
+- **The restore**: `rollback-and-restore.md` §2 steps 3 to 8 against an empty database and an empty storage folder: the file's SHA-256 against the pointer, `backup:age decrypt`, an empty database migrated with `node dist/migrate.js`, the API started on it with `node dist/main.js`, then the upload and the restore job through the API the Backup page calls.
+- **The checks**: `drill.ts verify … -` (the file on its own against the pointer and its trailer, the restore job's counts and SHA-256 against the pointer, the counts again from the restored database, `/health/ready`) and `drill.ts compare` (every main table in digests against the backed-up database, in key order: ids, never-send flags of sources and records, text hashes, storage keys, evidence excerpt hashes; every original byte for byte; the passages rebuilt to the same number; an allowed and a never-send source read plainly and in AI context, a never-send record withheld in AI context, and code-name searches with and without the AI-context header).
+
+### The commands
+
+From a checkout with dependencies installed, in Git Bash, `<folder>` outside the repository (it ends up holding the key and two readable copies of the workspace):
+
+```bash
+pnpm run contracts && pnpm --filter @poii/api build && cd apps/api
+# The workspace, in a fresh database (DROP it afterwards: about 5 GB)
+DATABASE_URL=<source db> node dist/migrate.js
+DATABASE_URL=<source db> POII_STORAGE_LOCAL_DIR=<folder>/storage-src \
+  node dist/ops/synthetic-workspace.js --sources 2000 --mb 1000 --seed poii --workers 3 --originals
+# A throwaway key pair (§7 step 1, with POII's tool); prints the public key
+node dist/backup-age-cli.js keygen <folder>/drill-key.txt
+# The backup, as the schedule runs it (§4)
+NODE_ENV=production DATABASE_URL=<source db> POII_STORAGE_LOCAL_DIR=<folder>/storage-src POII_BACKUP_TARGET=local \
+  POII_BACKUP_LOCAL_DIR=<folder>/target POII_BACKUP_AGE_RECIPIENTS=<age1… public key> node dist/backup-cli.js
+# rollback-and-restore.md §2 step 3: the file against the pointer, then decrypted with the key given now
+sha256sum <folder>/target/<objectKey from latest.json>      # equals latest.json's sha256
+node dist/backup-age-cli.js decrypt <folder>/target/<objectKey> <folder>/backup.ndjson.gz --identity-file <folder>/drill-key.txt
+# Steps 4 to 6: an empty database, migrated, and the API on it with an empty storage folder
+DATABASE_URL=<restore db> node dist/migrate.js
+NODE_ENV=production DATABASE_URL=<restore db> POII_STORAGE_LOCAL_DIR=<folder>/storage-dst PORT=4986 \
+  POII_IDENTITY_ADAPTER=local-owner POII_AI_ENABLED=false node dist/main.js &
+# Step 7 through the API, and the checks (verify decrypts the file again on its own, into the temporary directory)
+POII_DRILL_JOB_SECONDS=10800 node dist/ops/drill.js verify http://127.0.0.1:4986 <folder>/target - <restore db> --identity-file <folder>/drill-key.txt
+node dist/ops/drill.js compare <source db> <restore db> http://127.0.0.1:4986 <folder>/storage-src <folder>/storage-dst
+# Then stop the API, DROP both databases and delete <folder>
+```
+
+`apps/api/test/backup-drill-size.api.test.ts` runs the same steps at 30 sources in CI (with the runner called in process), and fails when a never-send flag is lost.
+
+### Figures
+
+The first run was cut off during the restore job's indexing: the machine went to sleep for almost eight hours, and the drill's own time limit, which counted the sleep, stopped it. The restore part (steps 4 to 8 and the checks) then ran again on the same backup file into a new empty database and storage folder, and passed. The figures are from that second run, with the first run's where it got that far; the backup, `sha256sum` and decryption ran once.
+
+| Step | Time | Size | Peak memory |
+| --- | --- | --- | --- |
+| Fill the workspace (3 writers, another full-size fill alongside) | 29.7 min, then 14 s `VACUUM (ANALYZE)` | database 4.8 GB, originals 1.07 GB in 2,154 files | |
+| Backup: `node dist/backup-cli.js`, encrypted | **3.2 min** (192 s) | file 1.03 GB (1,030,626,031 bytes) | runner 416 MB (241 MB for a 2 MB workspace) |
+| `sha256sum` of the file against the pointer | 8 s | | |
+| `backup:age decrypt` (with its check of every line) | 79 s | plain file 1.03 GB | 319 MB |
+| Empty database migrated | 10 s (5 s in the first run) | | |
+| API started on it | 26 s (8 s in the first run) | | |
+| `verify`'s own decryption, then its check of the file on its own (not runbook steps) | 51 s, then 80 s | 20,494 lines, 2,154 originals | |
+| Upload through `/v1/uploads` in 8 MiB parts, put together and checked on the server | 69 s (33 s of it putting together) | the file kept at `originals/<SHA-256>`, 1.03 GB | |
+| Restore job: checking the whole file | 2.4 min (146 s; 61 s in the first run) | | |
+| Restore job: rows and originals, in one transaction | 12.2 min (730 s; 719 s in the first run), 11.4 min of it the texts and originals | | |
+| Restore job: indexing the texts for search | **26 min** (1,559 s) | 1,450,093 passages | |
+| Restore job, in all | **40.6 min** (2,435 s) | database 4.7 GB; storage 2.1 GB (originals 1.07 GB, the upload 1.03 GB) | API 530 MB |
+| The rest of `verify` (counts from the restored database, `/health/ready`) | 56 s | | |
+| **Restore, end to end** (sha256sum, decrypt, migrate, start, upload, restore job) | **about 44 min** (2,627 s) | | |
+| `compare`: 13 table digests | 2.4 s | | |
+| `compare`: every original byte for byte | 97 s | 2,154 files, 1,074,764,645 bytes | |
+| `compare`: reads and searches through the API | 0.8 s | 4 searches | |
+
+Disk at peak: 15.8 GB (15,771,732,965 bytes, sampled every 5 s) for the drill's own files and databases together (the source database, its originals, the encrypted file, the hand-decrypted copy, `verify`'s own decrypted copy, the upload and the restored database and originals). A restore on a server needs much less than that: the restored database and originals, plus the file twice while its upload is put together, then once (`rollback-and-restore.md` §2, step 10): here 4.7 GB, 1.07 GB and 2.06 GB at most, about 7.8 GB.
+
+### What it found
+
+- **It passes.** All 13 table digests equal the backed-up database's, every original is the same byte for byte, and the 1,450,093 passages were rebuilt. The never-send flags of 207 sources and 571 records survived: a never-send source is refused in AI context and its record withheld (`never_send_to_ai`), and a search for a source's own code name finds exactly that source, while in AI context it leaves out the never-send one.
+- **The time is the database's work.** Of about 44 minutes end to end, the restore job took 40.6: indexing the texts for search 26 minutes, writing rows and originals 12.2, checking the file 2.4. Decryption (79 s) and the upload (69 s) are small. The 2-hour target is met here with about 75 minutes to spare. The job works on one database connection, so it uses about one CPU at a time however many the machine has; staging's single CPU also serves everything else the database does, and its disk differs, so only the staging drill (§8) says how long it takes there.
+- **The whole-text search column costs time and space for nothing.** `source_revision.search_vector` is computed from the whole text whenever a text is written; search reads the passages instead since migration 0011, which announced dropping the column in a later contract migration. Computing it for all 2,154 texts took 5.5 minutes in a query of its own, so it is a large part of the 11.4 minutes of writing texts and originals; it holds 226 MB and a 68 MB index. Indexing does not compute it again (PostgreSQL recomputes a stored generated column only when a column it reads changes; checked on PostgreSQL 17). Dropping it changes the data model and is the owner's call (gated).
+- **Indexing said nothing for 26 minutes.** The job showed 0 of 1 until it finished. Fixed: it now counts the texts waiting and reports how many are done after every batch, which the Backup page shows as a share (`apps/api/src/modules/backup/backup-jobs.ts`).
+- **Watching a long restore.** `drill.ts` waited at most 15 minutes for a job; the wait is now `POII_DRILL_JOB_SECONDS`. Five of its status checks failed while the job went on (four connections that failed, one HTTP 500 when the API's database pool timed out under the load); it now tries again up to five failures in a row. The Backup page already tries again after a failed answer, but a lost connection (a computer that sleeps, a dropped network) makes it say the file could not be sent while the restore goes on on the server; `rollback-and-restore.md` §2 step 7 now says how to check. The page is not changed here.
+- **The uploaded file stays.** The decrypted file sent in step 7 is kept on the storage volume under its SHA-256 (1.03 GB here), readable. Only the upload's own row, left over from the empty install, names it; backups carry the originals of source texts only, so later backups do not carry it, and nothing removes a finished upload. `rollback-and-restore.md` §2 now has a step 10 to delete it once the restore is verified.
+- **Space and memory on the server.** With an `s3` target the runner spools the file in the `api` container's `/tmp`, on the server's disk outside the storage volume (§2 now says so). The scheduled runner peaked at 416 MB here and runs inside the `api` container, under the same memory limit as the API (1 GB by default, `POII_API_MEMORY_LIMIT`); §7 measured its growth at under 80 MB for up to 640 MB of text, while here it peaked 175 MB above its peak for a tiny workspace, so whether both fit is for the first scheduled run at size on staging to show.

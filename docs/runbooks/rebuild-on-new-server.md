@@ -260,7 +260,7 @@ The procedure is [rollback and restore §2](rollback-and-restore.md#2-restore-th
 
 ## 9. Time and practice
 
-This has never been rehearsed. The times below are rough guesses from the linked runbooks. The restore drill takes about 20 s on a developer machine; downloading, decrypting and uploading a real backup take longer, and grow with the workspace.
+This has never been rehearsed. The times below are rough guesses from the linked runbooks. The restore drill takes about 20 s on a developer machine; downloading, decrypting and uploading a real backup take longer, and grow with the workspace. At release one's size (2,000 sources, 1 GB of text with its originals) the backup file is about 1 GB, and on a development machine decrypting it took 79 s and the restore about 44 min, 40.6 of them the restore job ([backup-and-restore-drill.md §9](backup-and-restore-drill.md#9-drill-at-real-size)); staging's database has one CPU, so expect it to be slower there.
 
 | Part | Rough time | What it waits on |
 | --- | --- | --- |
@@ -268,7 +268,7 @@ This has never been rehearsed. The times below are rough guesses from the linked
 | Server, Docker, Dokploy, Traefik (§3) | 1–2 h | the provider; the Dokploy install |
 | Staging service and first start (§4) | 45 min | pulling the images |
 | DNS and certificates (§6 step 1) | 5 min to a few hours | the records' time to live |
-| The data (§5) | 30–60 min today | download, decrypt, upload |
+| The data (§5) | 30–60 min today; at 1 GB of text about 45 min on a development machine plus the download, longer on staging | download, decrypt, upload; at size, the restore job (mostly indexing the texts for search) |
 | GitHub secrets, dry run, real deploy, smoke (§6 step 3, §7 steps 1–3) | 30–45 min | one workflow run, about 10 min |
 | Monitoring agent and uptime check (§6 steps 5–6) | about 1 h | the monitoring repository's steps |
 | Cloudflare again, if the proxy was on (§6 step 2) | 1–2 h, then days before the proxy goes on again | cloudflare.md's own waits |
