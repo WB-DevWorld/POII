@@ -9,6 +9,7 @@ import {
   actor, aiUsage, approval, auditEvent, exportRun, folder, folderSource, label, labelAssignment, organisePassageDone, organiseRule, organiseSuggestion,
   personSetting, project, record, recordEvidence, recordVersion, source, sourceArrival, sourceLink, sourceProject, sourceRevision, sourceTombstone,
 } from '../../db/schema/index.js';
+import { chat, chatCitation, chatMaterial, chatProposal, chatTurn } from '../../db/schema/index.js'; // ADR-0020 Ask POII
 import type { Exec } from '../../db/types.js';
 
 /** The `restored` counts of v1 (RestoreResponse), so v1 and v2 restores report the same way. */
@@ -67,6 +68,7 @@ export const tableName = (table: PgTable) => getTableConfig(table).name;
 const ofWorkspace = (column: PgColumn) => (_exec: Exec, ws: string) => eq(column, ws);
 const sourcesOf = (exec: Exec, ws: string) => exec.select({ id: source.id }).from(source).where(eq(source.workspaceId, ws));
 const recordsOf = (exec: Exec, ws: string) => exec.select({ id: record.id }).from(record).where(eq(record.workspaceId, ws));
+const chatTurnsOf = (exec: Exec, ws: string) => exec.select({ id: chatTurn.id }).from(chatTurn).where(eq(chatTurn.workspaceId, ws));
 
 /** In restore order: every foreign key points at a table earlier in the list (or at the same table, linked last). */
 export const BACKUP_TABLES: readonly BackupTable[] = [
@@ -134,6 +136,24 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   {
     name: 'organise_passage_done', table: organisePassageDone, label: 'passages already organised', scope: ofWorkspace(organisePassageDone.workspaceId),
     v1Key: null, hasWorkspaceId: true, keyColumns: ['sourceId', 'passageSha256'],
+  },
+  // Ask POII (ADR-0020 §10, migration 0021): a chat is a source (above); its turns, the material each request sent, the
+  // checked citations and the AI-drafted proposals. Carried so that never-send still reaches a restored chat's answers
+  // (chat_turn.answer_ai_allowed, chat.ai_allowed_requested). The previews they name are not (ai_preview), so "What was
+  // sent" answers not_held after a restore; the ledger rows are (ai_usage).
+  { name: 'chat', table: chat, label: 'Ask POII chats', scope: ofWorkspace(chat.workspaceId), v1Key: null, hasWorkspaceId: true, keyColumns: ['sourceId'] },
+  { name: 'chat_turn', table: chatTurn, label: 'Ask POII questions and answers', scope: ofWorkspace(chatTurn.workspaceId), v1Key: null, hasWorkspaceId: true },
+  {
+    name: 'chat_material', table: chatMaterial, label: 'what Ask POII sent', v1Key: null, hasWorkspaceId: false,
+    scope: (exec, ws) => inArray(chatMaterial.chatTurnId, chatTurnsOf(exec, ws)),
+  },
+  {
+    name: 'chat_citation', table: chatCitation, label: 'Ask POII citations', v1Key: null, hasWorkspaceId: false,
+    scope: (exec, ws) => inArray(chatCitation.chatTurnId, chatTurnsOf(exec, ws)),
+  },
+  {
+    name: 'chat_proposal', table: chatProposal, label: 'Ask POII proposals', v1Key: null, hasWorkspaceId: false,
+    scope: (exec, ws) => inArray(chatProposal.chatTurnId, chatTurnsOf(exec, ws)),
   },
 ];
 

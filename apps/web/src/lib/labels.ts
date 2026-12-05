@@ -23,6 +23,10 @@ import type {
   AssignmentMadeBy,
   AssignmentState,
   AssignmentView,
+  ChatCoverage,
+  ChatItemLabel,
+  ChatScopeKind,
+  ChatTurnState,
   ConversationImportOutcome,
   ConversationImportState,
   ImportDecision,
@@ -269,6 +273,7 @@ export const sourceKindTerms: Vocabulary<SourceView['kind']> = {
   paste: { label: 'Pasted', meaning: 'Text pasted into POII.' },
   upload: { label: 'Uploaded file', meaning: 'A file uploaded to POII. The file is kept exactly as it was.' },
   import: { label: 'Chat import', meaning: 'A conversation brought in from a ChatGPT or Claude export, or from the import library.' },
+  chat: { label: 'Ask POII chat', meaning: 'A chat with Ask POII, kept as a source: your questions and its answers, each answer with the sources it used.' },
 };
 
 /**
@@ -404,6 +409,7 @@ export const aiTierTerms: Vocabulary<AiTier> = {
 /** ADR-0018: the AI tasks (`task` in `POST /v1/ai/preview`). */
 export const aiTaskTerms: Vocabulary<AiTask> = {
   find_decisions: { label: 'Finding decisions', meaning: 'Drafts candidate facts, requirements, decisions and questions from a part of one source.' },
+  ask: { label: 'Ask POII', meaning: 'Answers a question from confirmed records first, citing each statement. It never confirms anything.' },
 };
 
 /** ADR-0019 §1: how POII asks before it sends (`consentMode`). An approval is to send and to spend, never to confirm a record. */
@@ -519,6 +525,44 @@ export const aiReuseChoiceTerms: Record<'true' | 'false', Term> = {
   },
 };
 
+/** ADR-0020 §9: what an Ask POII chat may draw on (`scope.kind`). */
+export const chatScopeTerms: Vocabulary<ChatScopeKind> = {
+  workspace: { label: 'Whole workspace', meaning: 'The chat may draw on every source and record in the workspace, except what is marked never send to AI.' },
+  source: { label: 'One source', meaning: 'The chat draws only on one source and the records that quote it.' },
+};
+
+/** ADR-0020 §9: where a turn of a chat stands (`state`). */
+export const chatTurnStateTerms: Vocabulary<ChatTurnState> = {
+  unsent: { label: 'Not sent', meaning: 'Your message is saved in the chat. Nothing has been sent yet.' },
+  waiting: { label: 'Waiting for the answer', meaning: 'POII sent the question and is waiting for the answer. The page shows it when it comes.' },
+  answered: { label: 'Answered', meaning: 'The AI answered. Every statement kept points to a checked source; nothing was confirmed.' },
+  answered_without_ai: { label: 'Answered without AI', meaning: 'POII answered by itself with what it found, labelled, at no cost. Nothing was sent to AI.' },
+  failed: { label: 'No answer', meaning: 'There is no answer, for the reason shown. Send again to try once more.' },
+};
+
+/** ADR-0020 §4: how far an answer covers the question (`coverage`). */
+export const chatCoverageTerms: Vocabulary<ChatCoverage> = {
+  answered: { label: 'Answered', meaning: 'What POII found answers the question.' },
+  partly: { label: 'Partly answered', meaning: 'What POII found answers part of the question; the answer says what is missing.' },
+  not_covered: { label: 'Nothing found covers this', meaning: 'Nothing POII found covers the question. POII says where it looked and never guesses.' },
+};
+
+/** ADR-0020 §2: what an item an answer drew on is (`label`), shown on each statement and citation. */
+export const chatItemLabelTerms: Vocabulary<ChatItemLabel> = {
+  confirmed: reviewStateTerms.confirmed,
+  replaced: markStateTerms.replaced,
+  candidate: reviewStateTerms.candidate,
+  source: { label: 'From a source, not a record', meaning: 'A passage of a source that no record states. Nobody has confirmed it.' },
+};
+
+/** ADR-0020 §3: what a chat no longer sends (`leftOut`), because it is marked never send to AI now. */
+export const chatLeftOutTerms: Record<'left_out', Term> = {
+  left_out: {
+    label: 'No longer available to this chat',
+    meaning: 'It is marked never send to AI now, so POII no longer sends it, or the answers that used it, in this chat.',
+  },
+};
+
 /** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */
 export function labelOf(terms: Record<string, Term>, code: string | null | undefined): string {
   if (!code) return '';
@@ -583,4 +627,9 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'AI answers', field: 'outcome (AI)', terms: aiOutcomeTerms },
   { heading: 'AI costs: how they were found', field: 'basis (AI cost)', terms: aiCostBasisTerms },
   { heading: 'AI: an answer POII already holds', field: 'reuse (AI)', terms: aiReuseChoiceTerms },
+  { heading: 'Ask POII: what a chat draws on', field: 'scope.kind (chats)', terms: chatScopeTerms },
+  { heading: 'Ask POII: where a question stands', field: 'state (chat turns)', terms: chatTurnStateTerms },
+  { heading: 'Ask POII: how far an answer covers it', field: 'coverage', terms: chatCoverageTerms },
+  { heading: 'Ask POII: what an answer drew on', field: 'label (chat items)', terms: chatItemLabelTerms },
+  { heading: 'Ask POII: no longer sent', field: 'leftOut', terms: chatLeftOutTerms },
 ];

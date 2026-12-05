@@ -54,8 +54,10 @@ const ts = IsoTime;
 const tsN = IsoTime.nullable();
 
 const ActorB = z.object({ id: Id, workspaceId: Id, kind: ActorKind, displayName: z.string(), authority: Authority.nullable(), details: json, createdAt: ts, revokedAt: tsN });
+// ADR-0020: a v1 document made from a workspace with Ask POII chats holds their sources (kind `chat`) and revisions, but
+// not the chat tables, which only v2 carries; such a source restores as it was, without its turns.
 const SourceB = z.object({
-  id: Id, workspaceId: Id, title: z.string(), kind: z.enum(['paste', 'upload', 'import']), mediaType: z.string(), origin: json,
+  id: Id, workspaceId: Id, title: z.string(), kind: z.enum(['paste', 'upload', 'import', 'chat']), mediaType: z.string(), origin: json,
   originKey: z.string().nullable(), aiAllowed: z.boolean(), archivedAt: tsN, createdAt: ts, createdByActorId: Id,
 });
 const RevisionB = z.object({
@@ -69,7 +71,7 @@ const TombstoneB = z.object({
 });
 const ArrivalB = z.object({
   id: Id, workspaceId: Id, sourceId: Id, revisionId: Id.nullable(), outcome: z.enum(['created', 'same_origin', 'same_content', 'revision_added']),
-  arrivedAt: ts, actorId: Id, requestId: z.string().nullable(), kind: z.enum(['paste', 'upload', 'import']), title: z.string(),
+  arrivedAt: ts, actorId: Id, requestId: z.string().nullable(), kind: z.enum(['paste', 'upload', 'import', 'chat']), title: z.string(),
   fileName: z.string().nullable(), originKey: z.string().nullable(), origin: json, contentSha256: z.string(),
   byteLength: z.number().int().nonnegative(), aiAllowedRequested: z.boolean(), neverSendTightened: z.boolean(), backfilled: z.boolean(),
 });

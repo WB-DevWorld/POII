@@ -94,7 +94,8 @@ export type RevisionView = z.infer<typeof RevisionView>;
 export const SourceView = z.object({
   id: Id,
   title: z.string(),
-  kind: z.enum(['paste', 'upload', 'import']),
+  /** ADR-0020: `chat` is an Ask POII chat, a source only Ask POII creates and adds text to. */
+  kind: z.enum(['paste', 'upload', 'import', 'chat']),
   mediaType: z.string(),
   origin: SourceOrigin,
   originKey: z.string().nullable(),
@@ -131,7 +132,7 @@ export const SourceArrivalView = z.object({
   outcome: ArrivalOutcome,
   arrivedAt: IsoTime,
   actorId: Id,
-  kind: z.enum(['paste', 'upload', 'import']),
+  kind: z.enum(['paste', 'upload', 'import', 'chat']),
   title: z.string(),
   fileName: z.string().nullable(),
   originKey: z.string().nullable(),
@@ -737,9 +738,19 @@ export type AiProvider = z.infer<typeof AiProvider>;
  */
 export const AiTier = z.enum(['small', 'mid', 'top']);
 export type AiTier = z.infer<typeof AiTier>;
-/** The AI tasks built so far. `find_decisions`: candidate records in a span of one source; its own tier is `mid`. */
-export const AiTask = z.enum(['find_decisions']);
+/**
+ * The AI tasks. `find_decisions`: candidate records in a span of one source; its own tier is `mid`. `ask` (ADR-0020):
+ * one turn of an Ask POII chat; its own tier is `mid`.
+ */
+export const AiTask = z.enum(['find_decisions', 'ask']);
 export type AiTask = z.infer<typeof AiTask>;
+/**
+ * The tasks a span preview, a run and a consent may name. `ask` is not one of them: a chat turn is previewed and sent
+ * through `/v1/chats` (ADR-0020 §6), and no consent may name `ask` until its answer path is built (ADR-0020 §12, step 5),
+ * because a task never falls under a consent given before it existed (ADR-0019 §2).
+ */
+export const AiSpanTask = AiTask.exclude(['ask']);
+export type AiSpanTask = z.infer<typeof AiSpanTask>;
 
 export const AiPreviewRequest = z.object({
   sourceId: Id,
@@ -751,8 +762,8 @@ export const AiPreviewRequest = z.object({
   /** Existing records sent as "already recorded" context. */
   recordIds: z.array(Id).max(20).default([]),
   provider: AiProvider.optional(),
-  /** ADR-0018: the task (the only one built, and the default, is `find_decisions`). */
-  task: AiTask.default('find_decisions'),
+  /** ADR-0018: the task (the only one for a span, and the default, is `find_decisions`). */
+  task: AiSpanTask.default('find_decisions'),
   /** A tier a person chose; defaults to the task's own tier. `top` needs the capability `ai_execute`. */
   tier: AiTier.optional(),
 });
@@ -897,11 +908,11 @@ export const AiReplyCost = z.object({
   /** Input tokens read from the provider's cache (part of the input); null when the provider reported no usage. */
   cacheReadTokens: z.number().int().nonnegative().nullable(),
   /**
-   * The running total of what the reply belongs to. Today a reply is always an extraction from one source, so `kind`
-   * is `source` and `id` the source; Ask POII chats will add their own kind.
+   * The running total of what the reply belongs to: an extraction from one source (`kind` `source`, `id` the source), or
+   * an Ask POII chat (`chat`, `id` the chat, every `ask` call of its turns; ADR-0020 §7).
    */
   total: z.object({
-    kind: z.enum(['source']),
+    kind: z.enum(['source', 'chat']),
     id: Id,
     /** Every AI call for it so far, this one included, across providers and months: settled costs plus calls in progress at their reserved estimate. */
     totalUsd: z.number().nonnegative(),
@@ -1209,7 +1220,7 @@ export const AiConsentGrantRequest = z.object({
   mode: z.enum(['once', 'standing']),
   subject: z.discriminatedUnion('kind', [z.object({ kind: z.literal('source'), id: Id }), z.object({ kind: z.literal('workspace') })]),
   provider: AiProvider,
-  tasks: z.array(z.object({ task: AiTask, tier: AiTier })).min(1).max(AiTask.options.length * AiTier.options.length),
+  tasks: z.array(z.object({ task: AiSpanTask, tier: AiTier })).min(1).max(AiSpanTask.options.length * AiTier.options.length),
   ceilingUsd: z.number().min(0.01).max(AI_CONSENT_MAX_CEILING_USD).refine(wholeCents, 'ceilingUsd has at most two decimals (whole cents)')
     .nullable().optional(),
   expiresAt: IsoTime.optional(),
@@ -1240,6 +1251,10 @@ export type AiConsentGrantRequest = z.infer<typeof AiConsentGrantRequest>;
 export const AiRunRequest = AiPreviewRequest.extend({ consentId: Id, reuse: z.boolean().optional() });
 export type AiRunRequest = z.infer<typeof AiRunRequest>;
 
+/** ADR-0020 §3: one message of a multi-turn request (an Ask POII chat), as sent: its role and its words. */
+export const AiMessage = z.object({ role: z.enum(['user', 'assistant']), text: z.string() });
+export type AiMessage = z.infer<typeof AiMessage>;
+
 /**
  * `GET /v1/ai/sent/:previewId` (capability `read`; answers with AI off): what was sent, rebuilt from the stored preview
  * and shown only when its sha256 equals the one stored, all or nothing. Without text (`unavailableReason`), only what
@@ -1263,6 +1278,12 @@ export const AiSentView = z.object({
   outcome: AiOutcome.nullable(),
   /** The exact single user message; null with `unavailableReason`. */
   promptText: z.string().nullable(),
+  /**
+   * ADR-0020 §3, for an Ask POII turn (task `ask`) only: the system part and every message of the request, history
+   * included, all or nothing (null with `unavailableReason`). Absent for every other task.
+   */
+  system: z.string().nullable().optional(),
+  messages: z.array(AiMessage).nullable().optional(),
   unavailableReason: AiSentUnavailableReason.nullable(),
   /** The material, while the text is shown; null (and empty) otherwise. */
   sourceId: Id.nullable(),
@@ -2657,3 +2678,313 @@ export const ConnectorGrantView = z.object({
   revokedByActorId: Id.nullable(),
 });
 export type ConnectorGrantView = z.infer<typeof ConnectorGrantView>;
+
+// ----- Ask POII (ADR-0020 §10) -------------------------------------------------------------------
+// A chat is a source of kind `chat` whose id is the chat's id. Answers come from confirmed records first, with checked
+// citations; nothing is confirmed from a chat. The replies of starting a chat, saving a message, sending, proposing and
+// changing a chat carry ids and states, never text, because they are stored for `Idempotency-Key` replay (owner question
+// #83); they are strict objects so that no text can be added to them by accident. Reads (GET) carry the text.
+
+/** ADR-0020 §1 (default, owner to confirm): the longest message, in UTF-16 code units, like every locator. */
+export const CHAT_MESSAGE_MAX_CHARS = 4000;
+/** ADR-0020 §1 (default, owner to confirm): the most turns a chat holds; then "Continue in a new chat". */
+export const CHAT_MAX_TURNS = 50;
+/** ADR-0020 §2: the longest passage "Ask about this passage" sends as the first item of the first turn. */
+export const CHAT_PINNED_MAX_CHARS = 4000;
+
+/** What a chat may draw on: the whole workspace, or one source and the records that quote it. */
+export const ChatScopeKind = z.enum(['workspace', 'source']);
+export type ChatScopeKind = z.infer<typeof ChatScopeKind>;
+/**
+ * Where a turn stands: the message is saved first (`unsent`); `waiting` while its job runs (one per chat); then answered
+ * by a provider (`answered`), answered by POII without AI (`answered_without_ai`), or not answered (`failed`, with its
+ * code; "Send again" makes a new preview).
+ */
+export const ChatTurnState = z.enum(['unsent', 'waiting', 'answered', 'answered_without_ai', 'failed']);
+export type ChatTurnState = z.infer<typeof ChatTurnState>;
+/** How far an answer covers the question; `not_covered`: POII says so, and where it looked, and never guesses. */
+export const ChatCoverage = z.enum(['answered', 'partly', 'not_covered']);
+export type ChatCoverage = z.infer<typeof ChatCoverage>;
+/**
+ * The label of an item a request sent, and of a citation and a statement (the strongest of its citations): a confirmed
+ * record that is current, a confirmed record replaced by a newer one, a candidate, or a passage of a source.
+ */
+export const ChatItemLabel = z.enum(['confirmed', 'replaced', 'candidate', 'source']);
+export type ChatItemLabel = z.infer<typeof ChatItemLabel>;
+/** An item is a record (at the version sent) or a passage (a source, revision and characters). */
+export const ChatItemKind = z.enum(['record', 'passage']);
+export type ChatItemKind = z.infer<typeof ChatItemKind>;
+/** The error codes of Ask POII: all 409, except `chat_not_yours` (403: only the person who started a chat sends its turns). */
+export const ChatErrorCode = z.enum(['source_is_chat', 'chat_turn_in_flight', 'chat_turn_limit', 'chat_scope_gone', 'chat_not_yours']);
+export type ChatErrorCode = z.infer<typeof ChatErrorCode>;
+
+const TurnNo = z.number().int().min(1).max(CHAT_MAX_TURNS);
+const ChatMessageText = z.string().min(1).max(CHAT_MESSAGE_MAX_CHARS).refine(text => text.trim().length > 0, 'The message is empty');
+const PriceVersion = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export const ChatScope = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('workspace') }),
+  z.strictObject({ kind: z.literal('source'), sourceId: Id }),
+]);
+export type ChatScope = z.infer<typeof ChatScope>;
+
+/** "Ask about this passage": a span of one revision, at most CHAT_PINNED_MAX_CHARS long. */
+export const ChatPinnedPassage = z.strictObject({
+  sourceId: Id,
+  revisionId: Id,
+  startChar: z.number().int().nonnegative(),
+  endChar: z.number().int().positive(),
+}).refine(p => p.endChar > p.startChar && p.endChar - p.startChar <= CHAT_PINNED_MAX_CHARS, {
+  message: `A pinned passage is 1 to ${CHAT_PINNED_MAX_CHARS} characters`, path: ['endChar'],
+});
+export type ChatPinnedPassage = z.infer<typeof ChatPinnedPassage>;
+
+/**
+ * `POST /v1/chats` (`propose`; `ai_execute` to answer with AI): starts a chat with its first message. Creates the source
+ * (kind `chat`, unfiled) and its first revision, and saves turn 1 (`unsent`). `provider` and `tier` default to the
+ * settings and the task's own tier when the caller may use AI; without AI the chat has neither.
+ */
+export const CreateChatRequest = z.strictObject({
+  message: ChatMessageText,
+  scope: ChatScope,
+  pinned: ChatPinnedPassage.optional(),
+  provider: AiProvider.optional(),
+  tier: AiTier.optional(),
+});
+export type CreateChatRequest = z.infer<typeof CreateChatRequest>;
+/** 201: ids and the state, never text. */
+export const ChatCreatedResponse = z.strictObject({ chatId: Id, turnNo: TurnNo, state: ChatTurnState });
+export type ChatCreatedResponse = z.infer<typeof ChatCreatedResponse>;
+
+/** `PATCH /v1/chats/:id` (the person who started it): at least one of them. Changing `provider` or `tier` asks again. */
+export const UpdateChatRequest = z.strictObject({
+  title: z.string().trim().min(1).max(500).optional(),
+  provider: AiProvider.optional(),
+  tier: AiTier.optional(),
+}).refine(body => body.title !== undefined || body.provider !== undefined || body.tier !== undefined, 'Nothing to change');
+export type UpdateChatRequest = z.infer<typeof UpdateChatRequest>;
+/** The reply of `PATCH /v1/chats/:id`: no title, which can hold the words of the first message. */
+export const ChatUpdatedResponse = z.strictObject({ chatId: Id, provider: AiProvider.nullable(), tier: AiTier.nullable(), updatedAt: IsoTime });
+export type ChatUpdatedResponse = z.infer<typeof ChatUpdatedResponse>;
+
+/** `POST /v1/chats/:id/turns` (the person who started it): saves the next message as a new revision of the chat. */
+export const AddChatTurnRequest = z.strictObject({ message: ChatMessageText });
+export type AddChatTurnRequest = z.infer<typeof AddChatTurnRequest>;
+/** 201: the message is saved; nothing is sent. */
+export const ChatTurnSavedResponse = z.strictObject({ chatId: Id, turnNo: TurnNo, state: ChatTurnState });
+export type ChatTurnSavedResponse = z.infer<typeof ChatTurnSavedResponse>;
+
+/**
+ * `POST /v1/chats/:id/turns/:n/send`: under the preview the person saw ("Ask every time", `ai_execute`), under a consent
+ * in force (`ai_execute`), or without AI (`propose`): POII answers with what it found, labelled, at no cost.
+ */
+export const SendChatTurnRequest = z.union([
+  z.strictObject({ previewId: Id }),
+  z.strictObject({ consentId: Id }),
+  z.strictObject({ withoutAi: z.literal(true) }),
+]);
+export type SendChatTurnRequest = z.infer<typeof SendChatTurnRequest>;
+/** `202` with the job (`waiting`), or `200` when POII answered by itself (`jobId` null). Ids and the state, never text. */
+export const ChatTurnSentResponse = z.strictObject({ chatId: Id, turnNo: TurnNo, state: ChatTurnState, jobId: Id.nullable() });
+export type ChatTurnSentResponse = z.infer<typeof ChatTurnSentResponse>;
+
+/** `POST /v1/chats/:id/turns/:n/proposals/:i` (`propose`): saves that AI-drafted proposal as a candidate. No body. */
+export const ProposeChatProposalRequest = z.strictObject({});
+export type ProposeChatProposalRequest = z.infer<typeof ProposeChatProposalRequest>;
+/** 201: the candidate's id. Stated by the AI actor that answered (`ai_extracted`), created by the caller; never confirmed. */
+export const ChatProposalSavedResponse = z.strictObject({ chatId: Id, turnNo: TurnNo, proposalNo: z.number().int().min(1).max(5), recordId: Id });
+export type ChatProposalSavedResponse = z.infer<typeof ChatProposalSavedResponse>;
+
+/** One new item of a turn's request: its key, kind and label, and the record at the version sent or the passage's place. */
+export const ChatItemView = z.object({
+  key: z.string().regex(/^[A-Z][1-9][0-9]{0,3}$/),
+  kind: ChatItemKind,
+  label: ChatItemLabel,
+  recordId: Id.nullable(),
+  recordVersionNo: z.number().int().positive().nullable(),
+  sourceId: Id.nullable(),
+  revisionId: Id.nullable(),
+  startChar: z.number().int().nonnegative().nullable(),
+  endChar: z.number().int().positive().nullable(),
+});
+export type ChatItemView = z.infer<typeof ChatItemView>;
+
+/** What a request replaced by a fixed line because it is never send to AI now, by earlier turn. */
+export const ChatLeftOut = z.object({ turnNo: TurnNo, itemKeys: z.array(z.string()), answer: z.boolean(), message: z.boolean() });
+export type ChatLeftOut = z.infer<typeof ChatLeftOut>;
+
+/**
+ * `POST /v1/chats/:id/turns/:n/preview` (`ai_execute`, the person who started it), for "Ask every time": the exact
+ * request, its estimate and its limits, as `POST /v1/ai/preview` gives them, and never stored for replay. `historyFrom`
+ * is the first turn whose messages it sends; `leftOut` what it no longer sends; `items` this turn's new material.
+ */
+export const ChatTurnPreviewResponse = z.object({
+  previewId: Id,
+  chatId: Id,
+  turnNo: TurnNo,
+  provider: AiProvider,
+  model: z.string(),
+  task: z.literal('ask'),
+  tier: AiTier,
+  defaultTier: AiTier,
+  priceVersion: PriceVersion,
+  system: z.string(),
+  messages: z.array(AiMessage).min(1),
+  promptSha256: z.string(),
+  promptChars: z.number().int().nonnegative(),
+  historyFrom: TurnNo,
+  leftOut: z.array(ChatLeftOut),
+  items: z.array(ChatItemView),
+  inputTokensEstimate: z.number().int().nonnegative(),
+  maxOutputTokens: z.number().int().positive(),
+  /** The upper estimate: the whole request at the cache-write price plus the whole output limit (ADR-0018 §4, §5). */
+  estimatedCostUsd: z.number().nonnegative(),
+  remainingCapUsd: z.number().nonnegative(),
+  monthlyCapUsd: z.number().nonnegative(),
+  dailyCapUsd: z.number().nonnegative(),
+  remainingDailyCapUsd: z.number().nonnegative(),
+  expiresAt: IsoTime,
+});
+export type ChatTurnPreviewResponse = z.infer<typeof ChatTurnPreviewResponse>;
+
+/** A checked citation: the place it resolved to, with the title and the quote while they are held. */
+export const ChatCitationView = z.object({
+  citationNo: z.number().int().min(1).max(5),
+  itemKey: z.string(),
+  label: ChatItemLabel,
+  recordId: Id.nullable(),
+  recordVersionNo: z.number().int().positive().nullable(),
+  sourceId: Id.nullable(),
+  revisionId: Id.nullable(),
+  revisionNo: z.number().int().positive().nullable(),
+  startChar: z.number().int().nonnegative().nullable(),
+  endChar: z.number().int().positive().nullable(),
+  /** The source's or the record's title; null once it is deleted. */
+  title: z.string().nullable(),
+  /** The quote, read from the stored text at the place; null once that text is gone. */
+  quote: z.string().nullable(),
+  available: z.boolean(),
+});
+export type ChatCitationView = z.infer<typeof ChatCitationView>;
+/** A kept statement, in the model's words, with the strongest label of its checked citations. */
+export const ChatStatementView = z.object({
+  statementNo: z.number().int().min(1).max(20),
+  text: z.string(),
+  label: ChatItemLabel,
+  citations: z.array(ChatCitationView).min(1).max(5),
+});
+export type ChatStatementView = z.infer<typeof ChatStatementView>;
+/** An AI-drafted candidate under an answer, citing a checked passage; `recordId` once a person proposed it. */
+export const ChatProposalView = z.object({
+  proposalNo: z.number().int().min(1).max(5),
+  kind: RecordKind,
+  title: z.string(),
+  body: z.string(),
+  itemKey: z.string(),
+  sourceId: Id,
+  revisionId: Id,
+  startChar: z.number().int().nonnegative(),
+  endChar: z.number().int().positive(),
+  recordId: Id.nullable(),
+  proposedByActorId: Id.nullable(),
+  proposedAt: IsoTime.nullable(),
+});
+export type ChatProposalView = z.infer<typeof ChatProposalView>;
+/** Items per label. */
+export const ChatLabelCounts = z.object({
+  confirmed: z.number().int().nonnegative(),
+  replaced: z.number().int().nonnegative(),
+  candidate: z.number().int().nonnegative(),
+  source: z.number().int().nonnegative(),
+});
+export type ChatLabelCounts = z.infer<typeof ChatLabelCounts>;
+/** What the citation check kept and removed, what retrieval found and sent, and the never-send matches left out (a count). */
+export const ChatTurnCounts = z.object({
+  statementsKept: z.number().int().nonnegative(),
+  statementsRemoved: z.number().int().nonnegative(),
+  citationsKept: z.number().int().nonnegative(),
+  citationsRemoved: z.number().int().nonnegative(),
+  found: ChatLabelCounts,
+  sent: ChatLabelCounts,
+  neverSendLeftOut: z.number().int().nonnegative(),
+});
+export type ChatTurnCounts = z.infer<typeof ChatTurnCounts>;
+
+/**
+ * One turn (`GET /v1/chats/:id/turns/:n`, and in `ChatDetail`): the person's message, attributed to the person; the
+ * answer, attributed to the AI actor of the provider and model (or to POII for an answer without AI), with its
+ * statements, citations and POII's own block; the proposals; the counts; and the cost. `answerAiAllowed` false: the
+ * answer is withheld from AI, because something in its request is never send to AI now; people still read it.
+ */
+export const ChatTurnView = z.object({
+  turnNo: TurnNo,
+  state: ChatTurnState,
+  failureCode: z.string().nullable(),
+  askedByActorId: Id,
+  askedByDisplayName: z.string().nullable(),
+  askedAt: IsoTime,
+  message: z.object({ revisionId: Id, startChar: z.number().int().nonnegative(), endChar: z.number().int().positive(), text: z.string() }),
+  answer: z.object({
+    answeredByActorId: Id,
+    answeredByDisplayName: z.string().nullable(),
+    provider: AiProvider.nullable(),
+    model: z.string().nullable(),
+    revisionId: Id,
+    coverage: ChatCoverage.nullable(),
+    statements: z.array(ChatStatementView),
+    /** POII's block: the sources of the citations, what POII removed, and where it looked. */
+    poiiText: z.string().nullable(),
+    answeredAt: IsoTime,
+  }).nullable(),
+  proposals: z.array(ChatProposalView),
+  counts: ChatTurnCounts,
+  searchWords: z.array(z.string()),
+  answerAiAllowed: z.boolean(),
+  /** The preview sent (`GET /v1/ai/sent/:previewId` shows what was sent) and its job; null before. */
+  previewId: Id.nullable(),
+  jobId: Id.nullable(),
+  /** The cost of this turn's call with the chat's running total (`total.kind` `chat`); null without a call. */
+  cost: AiReplyCost.nullable(),
+});
+export type ChatTurnView = z.infer<typeof ChatTurnView>;
+
+/** One chat (`GET /v1/chats`, newest first). Title, never-send (as kept), archiving and filing are its source's. */
+export const ChatView = z.object({
+  id: Id,
+  title: z.string(),
+  /** `sourceId` null with `kind` `source`: that source was deleted, and the chat can no longer send (`chat_scope_gone`). */
+  scope: z.object({ kind: ChatScopeKind, sourceId: Id.nullable() }),
+  createdByActorId: Id,
+  createdByDisplayName: z.string().nullable(),
+  provider: AiProvider.nullable(),
+  tier: AiTier.nullable(),
+  /** The source's flag as kept: false when the person marked it never send, or an answer of it is withheld (§8). */
+  aiAllowed: z.boolean(),
+  /** The person's own flag, which decides whether the chat may send. */
+  aiAllowedRequested: z.boolean(),
+  archivedAt: IsoTime.nullable(),
+  turnCount: z.number().int().nonnegative().max(CHAT_MAX_TURNS),
+  createdAt: IsoTime,
+  updatedAt: IsoTime,
+});
+export type ChatView = z.infer<typeof ChatView>;
+/** `GET /v1/chats` (`read`): `mine=1` for the caller's own chats. */
+export const ListChatsQuery = z.object({
+  mine: z.enum(['0', '1']).default('0'),
+  archived: z.enum(['true', 'false', 'all']).default('false'),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export type ListChatsQuery = z.infer<typeof ListChatsQuery>;
+/** `GET /v1/chats/:id` (`read`): its turns newest first, in pages; `before` asks for the turns before that one. */
+export const ChatDetailQuery = z.object({
+  before: z.coerce.number().int().min(2).max(CHAT_MAX_TURNS + 1).optional(),
+  limit: z.coerce.number().int().min(1).max(CHAT_MAX_TURNS).default(10),
+});
+export type ChatDetailQuery = z.infer<typeof ChatDetailQuery>;
+export const ChatDetail = ChatView.extend({
+  turns: z.array(ChatTurnView),
+  /** The `before` of the next page of earlier turns; null when there are none. */
+  nextBefore: z.number().int().min(2).max(CHAT_MAX_TURNS).nullable(),
+});
+export type ChatDetail = z.infer<typeof ChatDetail>;
