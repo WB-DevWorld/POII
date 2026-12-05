@@ -2,10 +2,15 @@
 
 // People (ADR-0016 slice 1): the owner makes an invitation link (its secret is in this one response and nowhere
 // else), withdraws a link, and removes a person. Removing never deletes anything they did.
+// ADR-0022: the owner allows an approver AI, changes it (both with the password entered again) or takes it away. The
+// password goes to the API in this one request and nowhere else: it is not logged, not returned in the action's state
+// and never put back into the form.
 import { revalidatePath } from 'next/cache';
-import type { CreatedInvitationResponse, InvitableRole } from '@poii/contracts';
+import { AI_CAP_MAX_USD, type AiAllowanceView, type CreatedInvitationResponse, type InvitableRole } from '@poii/contracts';
 import type { ActionState } from '@/lib/action-state';
-import { apiJson, toProblem, type Problem } from '@/lib/api';
+import { allowanceProblem, allowanceSavedWords, parseAllowanceForm } from '@/lib/ai-allowance';
+import { retryAfterOf } from '@/lib/ai-spending';
+import { ApiError, apiJson, toProblem, type Problem } from '@/lib/api';
 import { linkOrigin } from '@/lib/link-origin';
 import { invitationLink } from '@/lib/people';
 
@@ -76,4 +81,32 @@ export async function removeMemberAction(_state: ActionState, fd: FormData): Pro
   }
   revalidatePath(PATH);
   return { ok: true, message: 'Removed. They were signed out and can no longer sign in. Everything they did stays, with their name.' };
+}
+
+export async function setAiAllowanceAction(_state: ActionState, fd: FormData): Promise<ActionState> {
+  const actorId = String(fd.get('actorId') ?? '');
+  if (!ID.test(actorId)) return { ok: false, problem: { code: 'invalid_input', message: 'Unknown person.' } };
+  const parsed = parseAllowanceForm(fd, AI_CAP_MAX_USD.daily);
+  if (!parsed.ok) return { ok: false, problem: { code: 'invalid_input', message: parsed.message } };
+  let view: AiAllowanceView;
+  try {
+    // Never with an Idempotency-Key: the body carries the password, and the API never stores this route's replies.
+    view = await apiJson<AiAllowanceView>(`/v1/people/${actorId}/ai-allowance`, { method: 'PUT', body: parsed.body });
+  } catch (error) {
+    return { ok: false, problem: allowanceProblem(toProblem(error), AI_CAP_MAX_USD.daily, error instanceof ApiError ? retryAfterOf(error.body) : null) };
+  }
+  revalidatePath(PATH);
+  return { ok: true, message: allowanceSavedWords(view) };
+}
+
+export async function removeAiAllowanceAction(_state: ActionState, fd: FormData): Promise<ActionState> {
+  const actorId = String(fd.get('actorId') ?? '');
+  if (!ID.test(actorId)) return { ok: false, problem: { code: 'invalid_input', message: 'Unknown person.' } };
+  try {
+    await apiJson(`/v1/people/${actorId}/ai-allowance`, { method: 'DELETE' });
+  } catch (error) {
+    return { ok: false, problem: allowanceProblem(toProblem(error), AI_CAP_MAX_USD.daily) };
+  }
+  revalidatePath(PATH);
+  return { ok: true, message: 'AI taken away. Their next AI call is refused; a call already on its way finishes and is counted. Their approvals stay until they or you withdraw them.' };
 }

@@ -36,6 +36,8 @@ export type MemberRole = z.infer<typeof MemberRole>;
 export const Capability = z.enum([
   'read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work',
   'manage_organising', 'share', 'manage_caps', 'manage_connectors',
+  // ADR-0022: choose the top tier of AI model (ADR-0018 §3): the owner, or an approver the owner allowed it.
+  'ai_top_tier',
 ]);
 export type Capability = z.infer<typeof Capability>;
 
@@ -2316,6 +2318,68 @@ export const ListLinksQuery = z.object({ state: z.enum(['suggested', 'confirmed'
 export const InvitableRole = z.enum(['approver', 'viewer']);
 export type InvitableRole = z.infer<typeof InvitableRole>;
 
+// ADR-0022: the approver's own AI allowance, off by default. The owner allows an approver to use AI, within the
+// approver's own daily cap per provider, and may allow the top tier; the workspace's caps apply too, and the first
+// reached stops. docs/api.md, "People and invitations".
+
+/** `on`: the approver may send to AI within their own daily caps; `off`: never set, or taken away. */
+export const AiAllowanceState = z.enum(['on', 'off']);
+export type AiAllowanceState = z.infer<typeof AiAllowanceState>;
+/** Whose cap a `409 cap_reached` names (`details.scope`): the workspace's (per provider) or the person's own daily cap. */
+export const AiCapScope = z.enum(['workspace', 'person']);
+export type AiCapScope = z.infer<typeof AiCapScope>;
+/** The daily cap the allowance form fills in for each provider the first time, in USD (default, owner to confirm). */
+export const AI_ALLOWANCE_DEFAULT_DAILY_CAP_USD = 1;
+
+/** One provider's part of an allowance: the person's own daily cap, and their own figures for today (UTC). */
+export const AiAllowanceProviderDay = z.object({
+  provider: AiProvider,
+  /** 0 means nothing can be sent to this provider. */
+  dailyCapUsd: z.number().nonnegative(),
+  spentUsd: z.number().nonnegative(),
+  reservedUsd: z.number().nonnegative(),
+  remainingUsd: z.number().nonnegative(),
+  calls: z.number().int().nonnegative(),
+});
+export type AiAllowanceProviderDay = z.infer<typeof AiAllowanceProviderDay>;
+
+/** An approver's AI allowance, as the owner (`GET /v1/people`) and the approver themself (`GET /v1/ai/allowance`) see it. */
+export const AiAllowanceView = z.object({
+  actorId: Id,
+  state: AiAllowanceState,
+  topTierAllowed: z.boolean(),
+  /** When it was last turned on; null when it never was. */
+  allowedAt: IsoTime.nullable(),
+  /** When it was last changed (turned on, changed or taken away), and by whom; null when it never was. */
+  changedAt: IsoTime.nullable(),
+  changedByActorId: Id.nullable(),
+  /** Every provider, in the order of `aiProviders`. */
+  providers: z.array(AiAllowanceProviderDay),
+  /** The UTC day the figures are for, and when the daily caps start again. */
+  day: z.string(),
+  dayResetsAt: IsoTime,
+});
+export type AiAllowanceView = z.infer<typeof AiAllowanceView>;
+
+/**
+ * `PUT /v1/people/:actorId/ai-allowance` (`manage_people` and `manage_caps`): turns the allowance on, or changes it.
+ * Each daily cap is whole cents from 0 to AI_CAP_MAX_USD.daily. `currentPassword` is the owner's password, entered
+ * again; it is checked and never stored, logged or audited.
+ */
+export const AiAllowanceSetRequest = z.strictObject({
+  dailyCapUsd: z.strictObject({
+    anthropic: z.number().nonnegative().max(AI_CAP_MAX_USD.daily).refine(wholeCents, 'at most two decimals (whole cents)'),
+    openai: z.number().nonnegative().max(AI_CAP_MAX_USD.daily).refine(wholeCents, 'at most two decimals (whole cents)'),
+  }),
+  topTierAllowed: z.boolean(),
+  currentPassword: z.string().min(1).max(128),
+});
+export type AiAllowanceSetRequest = z.infer<typeof AiAllowanceSetRequest>;
+
+/** `GET /v1/ai/allowance`: the caller's own; null for anyone whose AI does not come from an allowance (owner, viewer, token). */
+export const MyAiAllowanceResponse = z.object({ allowance: AiAllowanceView.nullable() });
+export type MyAiAllowanceResponse = z.infer<typeof MyAiAllowanceResponse>;
+
 export const MemberView = z.object({
   actorId: Id,
   displayName: z.string(),
@@ -2325,6 +2389,8 @@ export const MemberView = z.object({
   joinedAt: IsoTime,
   /** When the person was removed; the membership is kept for history. */
   removedAt: IsoTime.nullable(),
+  /** ADR-0022: an approver's AI allowance (on or off); null for the owner, a viewer and anyone removed. */
+  aiAllowance: AiAllowanceView.nullable(),
 });
 export type MemberView = z.infer<typeof MemberView>;
 

@@ -11,6 +11,7 @@ import {
   AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type AiConsentView, type AiExecuteResponse, type AiPreviewResponse, type AiSentView,
 } from '@poii/contracts';
 import type { ActionState } from '@/lib/action-state';
+import { capScopeOf } from '@/lib/ai-allowance';
 import { grantProblem, parseGrantForm } from '@/lib/ai-consent';
 import { retryAfterOf } from '@/lib/ai-spending';
 import { ApiError, apiJson, toProblem, type Problem } from '@/lib/api';
@@ -51,6 +52,8 @@ export type AiSendState =
       repeat?: ReuseChoice;
       /** The approval given in this request when the send under it then failed: the next click sends under it. */
       granted?: Pick<AiConsentView, 'id' | 'mode'> | null;
+      /** Whose limit a `cap_reached` names (ADR-0022), so the form can say which one. */
+      scope?: ReturnType<typeof capScopeOf>;
     }
   | null;
 
@@ -105,7 +108,8 @@ export async function executeAiAction(_state: AiSendState, fd: FormData): Promis
     return { ok: true, result, sent: await sentOf(sentPreviewId(result)), nextId: crypto.randomUUID() };
   } catch (error) {
     const problem = toProblem(error);
-    return { ok: false, problem, ...(key ? nextPress(problem, key, choice, () => crypto.randomUUID()) : { retryId: crypto.randomUUID() }) };
+    const scope = error instanceof ApiError ? capScopeOf(error.body) : null;
+    return { ok: false, problem, ...(key ? nextPress(problem, key, choice, () => crypto.randomUUID()) : { retryId: crypto.randomUUID() }), scope };
   }
 }
 
@@ -166,6 +170,7 @@ export async function runAiAction(_state: AiSendState, fd: FormData): Promise<Ai
     // other refusal would replace the form, and the refusal with it, when the approval has ended or the source is now
     // never send to AI; the refusal says so itself, and the next visit shows the page as it now is.
     if (granted) revalidatePath(page);
-    return { ok: false, stage: 'run', problem, refusal: named, again, retryId: pending ? form.key : crypto.randomUUID(), repeat: pending ? form.reuse : undefined, granted };
+    const scope = error instanceof ApiError ? capScopeOf(error.body) : null;
+    return { ok: false, stage: 'run', problem, refusal: named, again, retryId: pending ? form.key : crypto.randomUUID(), repeat: pending ? form.reuse : undefined, granted, scope };
   }
 }

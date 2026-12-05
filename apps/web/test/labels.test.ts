@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   actorKindTerms,
+  aiAllowanceStateTerms,
+  aiCapScopeTerms,
   aiConsentEndReasonTerms,
   aiConsentModeTerms,
   aiConsentRenewalTerms,
@@ -150,6 +152,9 @@ const aiCostBases = (() => {
   assert.ok(match?.[1], 'AiReplyCost.basis not found in api.ts');
   return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1] ?? '');
 })();
+// The approver's own AI allowance (ADR-0022): zod enums in api.ts too.
+const aiAllowanceStates = enumCodes('AiAllowanceState');
+const aiCapScopes = enumCodes('AiCapScope');
 
 // ADR-0018 §6, reused results: `reuse` is a boolean of the execute and run requests (its codes are its two values), and
 // the stored answer's `costBasis` is an inline enum of AiReuseOffer, read with the words of `basis`.
@@ -222,6 +227,8 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [chatTurnStates, chatTurnStateTerms, 'chat turn state'],
   [chatCoverages, chatCoverageTerms, 'chat coverage'],
   [chatItemLabels, chatItemLabelTerms, 'chat item label'],
+  [aiAllowanceStates, aiAllowanceStateTerms, 'AI allowance state'],
+  [aiCapScopes, aiCapScopeTerms, 'AI cap scope'],
 ];
 
 test('the contract readers find the label, assignment, rule and AI codes', () => {
@@ -241,6 +248,8 @@ test('the contract readers find the label, assignment, rule and AI codes', () =>
   assert.deepEqual(aiConsentRenewals, ['model', 'price_version']);
   assert.deepEqual(aiOutcomes, ['ok', 'malformed', 'refused', 'truncated', 'provider_error', 'out_of_credit', 'network_error']);
   assert.deepEqual(aiCostBases, ['reported', 'estimate', 'not_billed']);
+  assert.deepEqual(aiAllowanceStates, ['on', 'off']);
+  assert.deepEqual(aiCapScopes, ['workspace', 'person']);
   assert.deepEqual(aiReuseCostBases, ['reported', 'estimate']);
 });
 

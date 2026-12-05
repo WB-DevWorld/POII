@@ -8,6 +8,8 @@
 // label and keeps the code in `data-code` (and in the tooltip), so a test, a script or a curious reader can
 // still see exactly which code a word stands for. Change a label here and in docs/glossary.md together.
 import type {
+  AiAllowanceState,
+  AiCapScope,
   AiConsentEndReason,
   AiConsentMode,
   AiConsentRenewal,
@@ -143,7 +145,7 @@ export const memberRoleTerms: Vocabulary<MemberRole> = {
   owner: { label: 'Owner', meaning: 'Can do everything, including inviting and removing people. There is one owner, who cannot be removed.' },
   approver: {
     label: 'Approver',
-    meaning: 'Reads everything, adds sources and records, and confirms or rejects them. Their confirmations are recorded as delegated and name them.',
+    meaning: 'Reads everything, adds sources and records, and confirms or rejects them. Their confirmations are recorded as delegated and name them. Uses AI only when the owner allows it.',
   },
   viewer: { label: 'Viewer', meaning: 'Reads everything and changes nothing.' },
 };
@@ -563,6 +565,18 @@ export const chatLeftOutTerms: Record<'left_out', Term> = {
   },
 };
 
+/** ADR-0022: whether an approver may use AI (`state` of an AI allowance). Off unless the owner allows it. */
+export const aiAllowanceStateTerms: Vocabulary<AiAllowanceState> = {
+  on: { label: 'AI allowed', meaning: 'The owner allows this approver to use AI, within their own daily limit for each provider and the workspace’s limits.' },
+  off: { label: 'No AI', meaning: 'This approver may not send anything to AI. The owner can allow it on People.' },
+};
+
+/** ADR-0022 §3: whose limit stopped an AI call (`details.scope` of `cap_reached`). */
+export const aiCapScopeTerms: Vocabulary<AiCapScope> = {
+  workspace: { label: 'Workspace limit', meaning: 'The daily or monthly limit for an AI provider that applies to everyone in the workspace.' },
+  person: { label: 'Own daily limit', meaning: 'The daily limit for an AI provider that the owner set for one approver. The workspace’s limits apply too.' },
+};
+
 /** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */
 export function labelOf(terms: Record<string, Term>, code: string | null | undefined): string {
   if (!code) return '';
@@ -632,4 +646,6 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Ask POII: how far an answer covers it', field: 'coverage', terms: chatCoverageTerms },
   { heading: 'Ask POII: what an answer drew on', field: 'label (chat items)', terms: chatItemLabelTerms },
   { heading: 'Ask POII: no longer sent', field: 'leftOut', terms: chatLeftOutTerms },
+  { heading: 'AI for approvers', field: 'state (AI allowance)', terms: aiAllowanceStateTerms },
+  { heading: 'AI limits: whose', field: 'scope (cap_reached)', terms: aiCapScopeTerms },
 ];

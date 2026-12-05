@@ -18,6 +18,7 @@
 import type { AiTier } from '@poii/contracts';
 import { startTransition, useActionState, useState, type FormEvent } from 'react';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { explainOwnLimit } from '@/lib/ai-allowance';
 import type { ExpiryChoice } from '@/lib/ai-consent';
 import { aiReuseChoiceTerms, codeTitle, labelOf } from '@/lib/labels';
 import { runAiAction, type AiSendState } from './actions';
@@ -128,7 +129,9 @@ export function AiRunForm(props: Props) {
     use: labelOf(aiReuseChoiceTerms, 'true'),
   };
   const manual = manualPathHref(sourceId, start, end);
-  const explanation = problem && failed?.stage !== 'approve' ? explainAiCode(problem.code, failed?.refusal) : null;
+  const explanation = problem && failed?.stage !== 'approve'
+    ? (explainOwnLimit(problem.code, failed?.scope) ?? explainAiCode(problem.code, failed?.refusal))
+    : null;
 
   return (
     <form

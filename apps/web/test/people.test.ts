@@ -55,7 +55,7 @@ test('every refusal of a link has a title and plain words; only a used link offe
 
 test('who is in: the owner first, then people still here by when they joined, then those removed, latest first', () => {
   const member = (actorId: string, role: MemberView['role'], joinedAt: string, removedAt: string | null = null): MemberView => ({
-    actorId, displayName: actorId, role, invitedByActorId: role === 'owner' ? null : 'owner', joinedAt, removedAt,
+    actorId, displayName: actorId, role, invitedByActorId: role === 'owner' ? null : 'owner', joinedAt, removedAt, aiAllowance: null,
   });
   const members = [
     member('gone-early', 'viewer', '2026-01-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z'),

@@ -1,17 +1,21 @@
 import type { Metadata } from 'next';
-import type { PeopleResponse } from '@poii/contracts';
+import { AI_ALLOWANCE_DEFAULT_DAILY_CAP_USD, AI_CAP_MAX_USD, type AiAllowanceView, type PeopleResponse } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { allowanceFormValues, allowanceLine, formatLimit } from '@/lib/ai-allowance';
 import { apiTry } from '@/lib/api';
 import { formatDay, formatTime } from '@/lib/format';
-import { codeTitle, labelOf, memberRoleTerms } from '@/lib/labels';
+import { aiAllowanceStateTerms, codeTitle, labelOf, memberRoleTerms } from '@/lib/labels';
 import { orderMembers } from '@/lib/people';
 import { removeMemberAction, withdrawInvitationAction } from './actions';
+import { AiAllowanceFold } from './AiAllowanceFold';
 import { InviteForm } from './InviteForm';
 
 // People (ADR-0016 slice 1), for the owner: invite someone by a one-time link as an approver or a viewer, see who is
 // in, withdraw a link nobody used yet, and remove a person. Removal never deletes what they did. Roles are fixed when
 // a person joins: to change one, remove them and invite them again.
+// ADR-0022: each approver's AI allowance in one line under their role, and a fold "AI allowance…" where the owner allows
+// AI (a daily limit per provider, Most capable or not, with the password) or takes it away (no password). Off by default.
 
 export const metadata: Metadata = { title: 'People' };
 export const dynamic = 'force-dynamic';
@@ -92,10 +96,18 @@ export default async function PeoplePage() {
                           </div>
                         ) : null}
                       </td>
-                      <td data-code={m.role} title={codeTitle(memberRoleTerms, m.role)}>{labelOf(memberRoleTerms, m.role)}</td>
+                      <td data-code={m.role} title={codeTitle(memberRoleTerms, m.role)}>
+                        {labelOf(memberRoleTerms, m.role)}
+                        {m.aiAllowance ? (
+                          <div className="hint" data-testid="member-ai" data-code={m.aiAllowance.state} title={codeTitle(aiAllowanceStateTerms, m.aiAllowance.state)}>
+                            {allowanceLine(m.aiAllowance)}
+                          </div>
+                        ) : null}
+                      </td>
                       <td className="nowrap">{formatDay(m.joinedAt)}</td>
                       <td>{m.invitedByActorId ? (nameOf.get(m.invitedByActorId) ?? 'Someone') : '—'}</td>
                       <td>
+                        {m.aiAllowance ? <AiAllowanceFoldFor actorId={m.actorId} name={m.displayName} allowance={m.aiAllowance} /> : null}
                         {m.role !== 'owner' && !m.removedAt ? (
                           <details data-testid="member-remove">
                             <summary className="fold">Remove…</summary>
@@ -117,11 +129,27 @@ export default async function PeoplePage() {
             </div>
             <p className="hint">
               A role is fixed when the person joins. To change it, remove them and invite them again. An approver’s
-              confirmations are recorded as delegated and name them.
+              confirmations are recorded as delegated and name them. An approver uses AI only when you allow it, within their
+              own daily limit; AI output stays a candidate until someone confirms it.
             </p>
           </div>
         </>
       )}
     </section>
+  );
+}
+
+/** ADR-0022: one approver's AI allowance: the form (turn on or change, with the password) and, while on, "Take AI away". */
+function AiAllowanceFoldFor({ actorId, name, allowance }: { actorId: string; name: string; allowance: AiAllowanceView }) {
+  const values = allowanceFormValues(allowance, AI_ALLOWANCE_DEFAULT_DAILY_CAP_USD);
+  return (
+    <AiAllowanceFold
+      actorId={actorId}
+      name={name}
+      on={allowance.state === 'on'}
+      dailyCapUsd={values.dailyCapUsd}
+      topTierAllowed={values.topTierAllowed}
+      maxDaily={formatLimit(AI_CAP_MAX_USD.daily)}
+    />
   );
 }

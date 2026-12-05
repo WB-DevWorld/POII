@@ -25,6 +25,7 @@ import { actor, authSession, authUser, invitation, ownerToken, workspace, worksp
 import type { Exec } from '../../db/types.js';
 import type { IdentityPort } from '../../ports/identity.js';
 import { revokeLinksCreatedBy } from '../sharing/share-links.service.js';
+import { allowanceViews } from './ai-allowance.service.js';
 
 type CreateInvitation = z.output<typeof CreateInvitationRequest>;
 type AcceptInvitation = z.output<typeof AcceptInvitationRequest>;
@@ -74,7 +75,10 @@ export class PeopleService {
     return inner;
   }
 
-  /** Every member (removed ones too, for history) and the invitations that can still be used. `manage_people` only. */
+  /**
+   * Every member (removed ones too, for history) and the invitations that can still be used. `manage_people` only. Each
+   * approver still in carries their AI allowance (ADR-0022), on or off, with today's figures; everyone else null.
+   */
   async list(ctx: RequestContext): Promise<PeopleResponse> {
     requireCapability(ctx.actor, 'manage_people');
     const members = await this.db.orm.select({ member: workspaceMember, displayName: actor.displayName }).from(workspaceMember)
@@ -84,6 +88,8 @@ export class PeopleService {
     const open = await this.db.orm.select().from(invitation)
       .where(and(eq(invitation.workspaceId, ctx.workspace.id), isNull(invitation.usedAt), isNull(invitation.revokedAt), gt(invitation.expiresAt, new Date())))
       .orderBy(desc(invitation.createdAt), desc(invitation.id));
+    const approvers = members.filter(({ member }) => member.role === 'approver' && !member.removedAt).map(({ member }) => member.actorId);
+    const allowances = await allowanceViews(this.db.orm, ctx.workspace.id, approvers, new Date());
     return {
       members: members.map(({ member, displayName }): MemberView => ({
         actorId: member.actorId,
@@ -92,6 +98,7 @@ export class PeopleService {
         invitedByActorId: member.invitedByActorId,
         joinedAt: iso(member.joinedAt),
         removedAt: iso(member.removedAt),
+        aiAllowance: allowances.get(member.actorId) ?? null,
       })),
       invitations: open.map(toInvitationView),
     };

@@ -25,7 +25,7 @@ Status: proposed (design only) · 2026-12-04 · Designs the slice ADR-0019 §4 l
 - **Both carry `workspace_id` and the person's actor id** (ADR-0016 §1), and cascade with the workspace and its actors, as `ai_cap` does.
 - **Not in backups** (**default, owner to confirm**), like `ai_cap`, `ai_consent` and `workspace_member`: a restore never gives anyone permission to spend. `apps/api/src/modules/backup/registry.ts` lists both as left out.
 - A person removed and invited again is a new person actor, so they start with none (ADR-0016 §3).
-- The migration is `apps/api/drizzle/0021_approver_ai.sql`: 0019 is the result cache (#202) and 0020 belongs to organising suggestions (ADR-0021). Expand only.
+- The migration is `apps/api/drizzle/0022_approver_ai.sql`: 0019 is the result cache (#202), 0020 organising suggestions (ADR-0021) and 0021 the Ask POII data model (ADR-0020). Expand only.
 
 ### 2. Who sets it
 
@@ -152,7 +152,7 @@ With the provider mocked, through the real HTTP API and a fresh database, and in
 
 Nothing is built by this ADR. The build PR, by file:
 
-- `apps/api/src/db/schema/people.ts` and `apps/api/drizzle/0021_approver_ai.sql` with its snapshot (data model, identity): the two tables.
+- `apps/api/src/db/schema/people.ts` and `apps/api/drizzle/0022_approver_ai.sql` with its snapshot (data model, identity): the two tables.
 - `apps/api/src/authorization/authorization.ts`, `apps/api/src/common/membership.ts`, `apps/api/src/common/request-context.ts` (identity): §5. `apps/api/src/common/context.interceptor.ts`: the PUT is never stored for Idempotency-Key replay.
 - `apps/api/src/ai/allowance.ts`, new, and `apps/api/src/ai/caps.ts` (AI spend): the person's day, and the checks of §3 and §6 inside the reservation. `apps/api/src/ai/execution.ts` only reads the allowance again when a stored result is used (§6); `apps/api/src/db/schema/ai.ts` does not change.
 - `apps/api/src/modules/people/` (identity): the endpoints of §9, the password check shared with `ai-caps.service.ts`.

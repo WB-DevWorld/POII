@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  approvalAuthority, can, capabilities, capabilitiesOf, requireCapability, roleOf, type AuthorizableActor, type Capability,
+  approvalAuthority, can, capabilities, capabilitiesOf, requireCapability, roleHolds, roleOf, type AuthorizableActor, type Capability,
 } from '../src/authorization/authorization.js';
 import { AppError } from '../src/common/errors.js';
 
@@ -19,8 +19,8 @@ const system: AuthorizableActor = { kind: 'system', authority: null, revokedAt: 
 const revokedOwner: AuthorizableActor = { kind: 'person', authority: 'owner', revokedAt: new Date(), role: 'owner' };
 
 const writes: Capability[] = [
-  'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising',
-  'share', 'manage_caps', 'manage_connectors',
+  'propose', 'confirm', 'delete', 'ai_execute', 'ai_top_tier', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work',
+  'manage_organising', 'share', 'manage_caps', 'manage_connectors',
 ];
 
 function code(actor: AuthorizableActor, capability: Capability): string | null {
@@ -42,7 +42,7 @@ test('authorization: the owner role holds every capability', () => {
 
 test('authorization: an approver reads, proposes and confirms, and nothing else', () => {
   for (const c of ['read', 'propose', 'confirm'] as const) assert.equal(code(approver, c), null, c);
-  for (const c of ['delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors'] as const) {
+  for (const c of ['delete', 'ai_execute', 'ai_top_tier', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors'] as const) {
     assert.equal(code(approver, c), 'role_not_allowed', c);
   }
   try {
@@ -79,7 +79,7 @@ test('authorization: a person without a resolved membership holds nothing (fail 
 test('authorization: an agent token reads and proposes but never confirms or deletes', () => {
   assert.equal(code(token, 'read'), null);
   assert.equal(code(token, 'propose'), null);
-  for (const c of ['confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors'] as const) {
+  for (const c of ['confirm', 'delete', 'ai_execute', 'ai_top_tier', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors'] as const) {
     assert.equal(code(token, c), 'authority_required', c);
   }
 });
@@ -115,7 +115,7 @@ test('authorization: an assistant through the connector reads (and proposes with
   assert.equal(code(connectorPropose, 'read'), null);
   assert.equal(code(connectorPropose, 'propose'), null);
   for (const actor of [connectorRead, connectorPropose]) {
-    for (const c of ['confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors'] as const) {
+    for (const c of ['confirm', 'delete', 'ai_execute', 'ai_top_tier', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors'] as const) {
       assert.equal(code(actor, c), 'authority_required', c);
     }
     assert.equal(approvalAuthority(actor), null, 'its approvals would carry no authority: it cannot confirm');
@@ -135,4 +135,50 @@ test('authorization: connecting assistants (manage_connectors) is for the owner 
   assert.equal(code(owner, 'manage_connectors'), null);
   assert.deepEqual([code(approver, 'manage_connectors'), code(viewer, 'manage_connectors')], ['role_not_allowed', 'role_not_allowed']);
   assert.ok(capabilities.includes('manage_connectors'));
+});
+
+// ADR-0022: the approver's own AI allowance.
+const allowed: AuthorizableActor = { ...approver, aiAllowance: { topTier: false } };
+const allowedTop: AuthorizableActor = { ...approver, aiAllowance: { topTier: true } };
+
+test('authorization: an approver with the owner’s AI allowance may spend (ai_execute), and the top tier only when allowed', () => {
+  assert.equal(code(allowed, 'ai_execute'), null);
+  assert.equal(code(allowed, 'ai_top_tier'), 'role_not_allowed');
+  assert.deepEqual((() => { try { requireCapability(allowed, 'ai_top_tier'); } catch (error) { return (error as AppError).details; } })(), { role: 'approver', capability: 'ai_top_tier' });
+  assert.equal(code(allowedTop, 'ai_execute'), null);
+  assert.equal(code(allowedTop, 'ai_top_tier'), null);
+  // Nothing else comes with it: never manage_caps (no standing approval, no workspace caps), never delete or people.
+  for (const actor of [allowed, allowedTop]) {
+    for (const c of ['delete', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors'] as const) {
+      assert.equal(code(actor, c), 'role_not_allowed', c);
+    }
+    assert.equal(approvalAuthority(actor), 'delegated', 'their confirmations stay delegated');
+  }
+  assert.equal(roleHolds('approver', 'ai_execute'), false, 'the role alone never spends');
+  assert.equal(roleHolds('owner', 'ai_top_tier'), true);
+});
+
+test('authorization: the allowance counts only on an approver; a viewer, a token, an assistant or a revoked person never gets it', () => {
+  for (const grant of [{ topTier: false }, { topTier: true }]) {
+    for (const actor of [
+      { ...viewer, aiAllowance: grant },
+      { ...plainPerson, aiAllowance: grant },
+      { ...token, aiAllowance: grant },
+      { ...connectorPropose, aiAllowance: grant },
+      { ...assistant, aiAllowance: grant },
+      { ...system, aiAllowance: grant },
+      { ...approver, aiAllowance: grant, revokedAt: new Date() },
+    ]) {
+      assert.equal(can(actor, 'ai_execute'), false, `${actor.kind}/${actor.role ?? '-'}`);
+      assert.equal(can(actor, 'ai_top_tier'), false, `${actor.kind}/${actor.role ?? '-'}`);
+    }
+  }
+  // Not a grant: null, or something a request might have smuggled in.
+  for (const aiAllowance of [null, undefined, true as never, 'on' as never]) {
+    assert.equal(can({ ...approver, aiAllowance }, 'ai_execute'), false, String(aiAllowance));
+  }
+  assert.equal(can({ ...approver, aiAllowance: { topTier: 'yes' as never } }, 'ai_top_tier'), false);
+  // The owner needs no allowance and holds the top tier by role.
+  assert.equal(code(owner, 'ai_top_tier'), null);
+  assert.equal(code(token, 'ai_top_tier'), 'authority_required');
 });

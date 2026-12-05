@@ -185,6 +185,10 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   // can never bring back an answer made from that text.
   ai_result: 'cache: stored AI results for reuse (expire after 90 days; a restored workspace starts with none)',
   ai_result_input: 'cache: what each stored AI result was made from and used for (goes with ai_result)',
+  // ADR-0022 (default, owner to confirm): an approver's AI allowance and own daily caps are permission to spend, and the
+  // people they belong to are not restored either; the changes stay in the audit log.
+  member_ai_allowance: 'spending: AI allowances of approvers (a restore never gives anyone permission to spend)',
+  member_ai_cap: 'spending: the own daily AI caps of approvers (a restore starts with none)',
   // Sign-in and access configuration (secrets and sessions): a restored install keeps its own.
   owner_token: 'sign-in: owner tokens (only secret hashes, tied to this install)',
   auth_user: 'sign-in: Better Auth users',

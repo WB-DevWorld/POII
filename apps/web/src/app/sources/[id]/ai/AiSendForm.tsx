@@ -19,6 +19,7 @@
 import type { AiCapPeriod, AiReuseOffer } from '@poii/contracts';
 import { startTransition, useActionState, useState, type FormEvent } from 'react';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { explainOwnLimit } from '@/lib/ai-allowance';
 import type { Problem } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { aiReuseChoiceTerms, codeTitle, labelOf } from '@/lib/labels';
@@ -104,7 +105,12 @@ export function AiSendForm(props: Props) {
   }
 
   const usedStored = repeat === 'use';
-  const explanation = problem ? (problem.code === 'api_timeout' && usedStored ? REUSE_NO_ANSWER : explainAiCode(problem.code)) : null;
+  // ADR-0022: a cap_reached names whose limit it was (the approver's own, or POII's); the hint says which.
+  const explanation = problem
+    ? problem.code === 'api_timeout' && usedStored
+      ? REUSE_NO_ANSWER
+      : (explainOwnLimit(problem.code, failed?.scope ?? null) ?? explainAiCode(problem.code))
+    : null;
   return (
     <form action={formAction} onSubmit={onSubmit} aria-label="Send to AI" data-testid="ai-send-form" aria-busy={pending}>
       {problem ? (
