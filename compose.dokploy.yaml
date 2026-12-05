@@ -105,6 +105,9 @@ services:
       POII_STORAGE_LOCAL_DIR: /data/storage
       # Upload part size in bytes; empty keeps the API's 8 MiB. Behind Cloudflare at most 100 MB per request.
       POII_UPLOAD_CHUNK_BYTES: ${POII_UPLOAD_CHUNK_BYTES:-}
+      # How many matching passages one search ranks at most (ADR-0015 §8, docs/runbooks/search-speed.md). Empty keeps the
+      # API's 5,000; a whole number from 1 sets another limit without a new image.
+      POII_SEARCH_RANK_LIMIT: ${POII_SEARCH_RANK_LIMIT:-}
       POII_AI_ENABLED: ${POII_AI_ENABLED:-false}
       POII_AI_MONTHLY_CAP_USD_ANTHROPIC: ${POII_AI_MONTHLY_CAP_USD_ANTHROPIC:-20}
       POII_AI_MONTHLY_CAP_USD_OPENAI: ${POII_AI_MONTHLY_CAP_USD_OPENAI:-30}
