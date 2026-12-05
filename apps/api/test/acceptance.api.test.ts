@@ -154,6 +154,9 @@ describe('release-one acceptance: sharing (integration, local-signin, fresh data
       ['POST', '/v1/connector/clients', '/v1/connector/clients', { name: 'approver client', redirectUris }],
       ['DELETE', '/v1/connector/clients/:clientId', `/v1/connector/clients/${connectorClient.client.clientId}`],
       ['DELETE', '/v1/connector/grants/:id', `/v1/connector/grants/${newId()}`],
+      ['POST', '/v1/chats/:id/turns/:n/preview', `/v1/chats/${newId()}/turns/1/preview`, {}],
+      ['PUT', '/v1/people/:actorId/ai-allowance', `/v1/people/${approverId}/ai-allowance`, { dailyCapUsd: { anthropic: 1, openai: 1 }, topTierAllowed: false, currentPassword: MEMBER_PASSWORD }],
+      ['DELETE', '/v1/people/:actorId/ai-allowance', `/v1/people/${approverId}/ai-allowance`],
     ];
     const notRefused: string[] = [];
     for (const [method, template, path, body] of refused) {
@@ -189,6 +192,10 @@ describe('release-one acceptance: sharing (integration, local-signin, fresh data
       'POST /v1/links': 'propose', 'PATCH /v1/links/:id': 'confirm a suggestion', 'DELETE /v1/links/:id': 'confirm: takes a link away, never a source',
       'POST /v1/page-timing': 'their own browser\'s timing',
       'POST /v1/web-errors': 'their own web app\'s error counts: a side, a kind and a page template, nothing stored',
+      'POST /v1/chats': 'their own chat: the first message saved, nothing sent',
+      'PATCH /v1/chats/:id': 'their own chat: its title, or the provider and tier it would use; nothing sent',
+      'POST /v1/chats/:id/turns': 'their own chat: a message saved, nothing sent',
+      'POST /v1/chats/:id/turns/:n/send': 'their own chat: POII answers without AI at no cost; an AI answer needs a preview or a consent, both refused above',
       'POST /v1/connector/authorization': 'anyone signed in may deny; allowing is refused (connector.api.test.ts)',
     };
     const refusedTemplates = new Set(refused.map(([method, template]) => `${method} ${template}`));
