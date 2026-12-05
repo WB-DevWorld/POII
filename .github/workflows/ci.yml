@@ -122,10 +122,13 @@ jobs:
       # applied only while no sign-in user exists, so the run must not depend on what earlier steps left behind.
       # Own ports, so it does not wait for the smoke's servers to let go of theirs. The password and the session
       # secret are made here, live only in this step's environment and are masked in the log; this run writes
-      # no trace and no HTML report (playwright.config.ts), so they reach no artifact either.
+      # no trace and no HTML report (playwright.config.ts), so they reach no artifact either. The connector is on in
+      # this run (ADR-0015 §13; it needs local-signin, and its API origin is the default loopback one), so the
+      # Assistants page is checked with it on (connector-settings.signin.spec.ts); the smoke above checks it off.
       - name: Sign-in journey under local-signin (Playwright)
         env:
           POII_E2E_IDENTITY: local-signin
+          POII_CONNECTOR_ENABLED: "true"
           DATABASE_URL: postgres://poii:test-only-password@127.0.0.1:5432/poii_e2e_signin
           SMOKE_API_PORT: "3101"
           SMOKE_WEB_PORT: "3100"
