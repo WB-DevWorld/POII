@@ -1,14 +1,16 @@
 // ADR-0015 targets, search speed: fills a fresh, migrated database with a synthetic workspace of made-up sources
 // (ops/synthetic-text.ts), for ops/search-speed.ts to measure. Never runs in CI at size; docs/runbooks/search-speed.md.
 //
-//   DATABASE_URL=… pnpm --filter @poii/api synthetic:workspace --sources 2000 --mb 1000 [--seed poii] [--workers 3]
+//   DATABASE_URL=… pnpm --filter @poii/api synthetic:workspace --sources 2000 --mb 1000 [--seed poii] [--workers 3] [--originals]
 //   node dist/ops/synthetic-workspace.js … (in the API image)
 //
 // It writes what an import writes, to the same tables and indexes: the source, its revisions (with the generated
 // whole-text tsvector), the passages and identifiers through the real writePassages (domain/passages.ts cuts them;
 // their tsvectors and the GIN index are built by PostgreSQL as for any import), and an arrival per revision. Records
 // with one piece of evidence each cite a span of the current text. Left out, because search reads none of them: the
-// stored original bytes (storage_key is null), audit events, record versions, folders and labels.
+// stored original bytes (storage_key is null), audit events, record versions, folders and labels. With --originals the
+// original bytes are stored too, as an import stores them (the revision's UTF-8 text under sources/<source>/<revision>
+// in the storage at POII_STORAGE_LOCAL_DIR), for the backup drill at size (docs/runbooks/backup-and-restore-drill.md §9).
 //
 // Refuses any database that already has a workspace, so it can never write into a real one. Records its parameters
 // in instance_info (key poii.synthetic-workspace), which search-speed reads. Ends with VACUUM (ANALYZE), as autovacuum
@@ -16,6 +18,7 @@
 import { fileURLToPath } from 'node:url';
 import { eq, sql } from 'drizzle-orm';
 import { bootstrapOwnerWorkspace } from '../adapters/local-owner.identity.js';
+import { LocalFsStorage } from '../adapters/local-fs.storage.js';
 import { newId, sha256Hex } from '../common/util.js';
 import { createDb, type Db } from '../db/client.js';
 import { actor, instanceInfo, record, recordEvidence, source, sourceArrival, sourceRevision, workspace } from '../db/schema/index.js';
@@ -23,6 +26,7 @@ import { computeLocator } from '../domain/locator.js';
 import { normalisedSha256 } from '../domain/normalise.js';
 import { countLines } from '../domain/text.js';
 import { writePassages } from '../modules/sources/passages.js';
+import type { StoragePort } from '../ports/storage.js';
 import { planSizes, SYNTHETIC_TEXT_VERSION, syntheticSource, type AssistantActors, type SyntheticPlan } from './synthetic-text.js';
 
 /** instance_info key of the marker a synthetic database carries. */
@@ -46,6 +50,8 @@ export interface FillOptions {
   seed: string;
   /** Sources written at once, each in its own transaction. */
   workers: number;
+  /** Store each revision's original bytes here, as an import does; absent: storage_key stays null. */
+  originals?: StoragePort;
   log?: (event: Record<string, unknown>) => void;
 }
 
@@ -55,6 +61,8 @@ export interface FillResult {
   passages: number;
   records: number;
   neverSend: number;
+  /** Original files stored (one per revision with --originals, else 0). */
+  originals: number;
   /** UTF-8 bytes of the current revisions, and of every revision. */
   currentTextBytes: number;
   allTextBytes: number;
@@ -84,9 +92,12 @@ async function assistantActor(db: Db, workspaceId: string, provider: 'chatgpt' |
   return id;
 }
 
-/** Writes one source with its revisions, passages, arrivals and records, in one transaction. */
+/** The key an import stores a revision's original under (revisionStorageKey in modules/sources/sources.service.ts). */
+const originalKey = (sourceId: string, revisionId: string) => `sources/${sourceId}/${revisionId}`;
+
+/** Writes one source with its revisions, passages, arrivals and records (and originals), in one transaction. */
 async function writeSource(
-  db: Db, plan: SyntheticPlan, index: number, ids: { workspaceId: string; ownerId: string; actors: AssistantActors },
+  db: Db, plan: SyntheticPlan, index: number, ids: { workspaceId: string; ownerId: string; actors: AssistantActors }, originals?: StoragePort,
 ): Promise<{ revisions: number; passages: number; records: number; neverSend: boolean; currentBytes: number; allBytes: number }> {
   const s = syntheticSource(plan, index, ids.actors);
   let passages = 0;
@@ -100,11 +111,13 @@ async function writeSource(
     for (const [n, revision] of s.revisions.entries()) {
       const bytes = Buffer.byteLength(revision.text, 'utf8');
       const sha = sha256Hex(revision.text);
+      const storageKey = originals ? originalKey(s.id, revision.id) : null;
       await tx.insert(sourceRevision).values({
         id: revision.id, sourceId: s.id, revisionNo: n + 1, contentText: revision.text, contentSha256: sha, byteLength: bytes,
-        lineCount: countLines(revision.text), storageKey: null, note: revision.note, createdByActorId: ids.ownerId,
+        lineCount: countLines(revision.text), storageKey, note: revision.note, createdByActorId: ids.ownerId,
         normalisedSha256: normalisedSha256(revision.text),
       });
+      if (originals && storageKey) await originals.put(storageKey, Buffer.from(revision.text, 'utf8'));
       passages += await writePassages(tx, {
         id: revision.id, sourceId: s.id, workspaceId: ids.workspaceId, contentText: revision.text, origin: s.origin, title: s.title,
         createdByActorId: ids.ownerId,
@@ -138,7 +151,7 @@ async function writeSource(
 const VACUUMED = ['source', 'source_revision', 'source_passage', 'source_identifier', 'source_arrival', 'record', 'record_evidence', 'actor'];
 
 export async function fillSyntheticWorkspace(databaseUrl: string, options: FillOptions): Promise<FillResult> {
-  const { sources, mb, seed, workers, log = () => undefined } = options;
+  const { sources, mb, seed, workers, originals, log = () => undefined } = options;
   if (!Number.isInteger(sources) || sources < 1 || sources > 100_000) throw new Error('--sources takes a whole number from 1 to 100000');
   if (!Number.isFinite(mb) || mb <= 0 || mb > 20_000) throw new Error('--mb takes a number above 0 and at most 20000');
   if (!Number.isInteger(workers) || workers < 1 || workers > 16) throw new Error('--workers takes a whole number from 1 to 16');
@@ -157,16 +170,17 @@ export async function fillSyntheticWorkspace(databaseUrl: string, options: FillO
     const actors: AssistantActors = { chatgpt: await assistantActor(db, ws.id, 'chatgpt'), claude: await assistantActor(db, ws.id, 'claude') };
     const plan: SyntheticPlan = { seed, sources, sizes: planSizes(seed, sources, mb * 1_000_000) };
     const ids = { workspaceId: ws.id, ownerId: owner.id, actors };
-    const totals = { sources: 0, revisions: 0, passages: 0, records: 0, neverSend: 0, currentTextBytes: 0, allTextBytes: 0 };
+    const totals = { sources: 0, revisions: 0, passages: 0, records: 0, neverSend: 0, originals: 0, currentTextBytes: 0, allTextBytes: 0 };
     const started = Date.now();
     const every = Math.max(1, Math.floor(sources / 20));
     let next = 0;
-    log({ event: 'synthetic.fill.started', sources, mb, seed, workers });
+    log({ event: 'synthetic.fill.started', sources, mb, seed, workers, originals: originals !== undefined });
     await Promise.all(Array.from({ length: workers }, async () => {
       for (let index = next++; index < sources; index = next++) {
-        const written = await writeSource(db, plan, index, ids);
+        const written = await writeSource(db, plan, index, ids, originals);
         totals.sources++;
         totals.revisions += written.revisions;
+        totals.originals += originals ? written.revisions : 0;
         totals.passages += written.passages;
         totals.records += written.records;
         totals.neverSend += written.neverSend ? 1 : 0;
@@ -191,7 +205,7 @@ export async function fillSyntheticWorkspace(databaseUrl: string, options: FillO
   }
 }
 
-export function fillOptionsFrom(args: string[]): Omit<FillOptions, 'log'> {
+export function fillOptionsFrom(args: string[]): Omit<FillOptions, 'log' | 'originals'> & { originals: boolean } {
   const value = (name: string, fallback: string) => {
     const at = args.indexOf(name);
     if (at === -1) return fallback;
@@ -200,18 +214,26 @@ export function fillOptionsFrom(args: string[]): Omit<FillOptions, 'log'> {
     return v;
   };
   for (const arg of args) {
-    if (arg.startsWith('--') && !['--sources', '--mb', '--seed', '--workers'].includes(arg)) throw new Error(`Unknown option ${arg}`);
+    if (arg.startsWith('--') && !['--sources', '--mb', '--seed', '--workers', '--originals'].includes(arg)) throw new Error(`Unknown option ${arg}`);
   }
   const seed = value('--seed', 'poii');
   if (!/^[\w.-]{1,64}$/.test(seed)) throw new Error('--seed takes 1 to 64 letters, digits, dots, dashes or underscores');
-  return { sources: Number(value('--sources', '200')), mb: Number(value('--mb', '100')), seed, workers: Number(value('--workers', '3')) };
+  return {
+    sources: Number(value('--sources', '200')), mb: Number(value('--mb', '100')), seed, workers: Number(value('--workers', '3')),
+    originals: args.includes('--originals'),
+  };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   try {
     const databaseUrl = process.env.DATABASE_URL;
     if (!databaseUrl) throw new Error('Missing DATABASE_URL');
-    await fillSyntheticWorkspace(databaseUrl, { ...fillOptionsFrom(process.argv.slice(2)), log: event => console.info(JSON.stringify(event)) });
+    const { originals, ...options } = fillOptionsFrom(process.argv.slice(2));
+    const storageDir = process.env.POII_STORAGE_LOCAL_DIR;
+    if (originals && !storageDir) throw new Error('--originals needs POII_STORAGE_LOCAL_DIR: the storage folder the API and the backup runner read');
+    await fillSyntheticWorkspace(databaseUrl, {
+      ...options, ...(originals ? { originals: new LocalFsStorage(storageDir!) } : {}), log: event => console.info(JSON.stringify(event)),
+    });
   } catch (error) {
     console.error(JSON.stringify({ event: 'synthetic.fill.error', error: error instanceof Error ? error.message : String(error) }));
     process.exitCode = 1;
