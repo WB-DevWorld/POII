@@ -44,3 +44,24 @@
   font-size: var(--text-sm);
   text-align: center;
 }
+
+/* The switch for the single keys (WCAG 2.1.4): a box of 24 px with its words beside it. */
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+}
+
+.setting input {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+}
+
+/* The same switch beside the hint under the reading view's panel. */
+.toggle {
+  margin-left: 0.25rem;
+  font-size: var(--text-xs);
+}
