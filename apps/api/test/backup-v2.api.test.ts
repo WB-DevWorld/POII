@@ -11,7 +11,9 @@ import { after, before, describe, test } from 'node:test';
 import { BackupView, JobView, RestoreJobResult } from '@poii/contracts';
 import { eq, sql } from 'drizzle-orm';
 import { newId } from '../src/common/util.js';
-import { aiUsage, exportRun, sourceRevision, source, sourceArrival } from '../src/db/schema/index.js';
+import {
+  aiUsage, exportRun, labelAssignment, organisePassageDone, organiseSuggestion, sourceArrival, sourcePassage, sourceRevision, source,
+} from '../src/db/schema/index.js';
 import { backfillPassages } from '../src/modules/sources/passages.js';
 import { revisionStorageKey } from '../src/modules/sources/sources.service.js';
 import { ORIGINAL_PART_BYTES } from '../src/modules/backup/stream-format.js';
@@ -109,7 +111,7 @@ describe('poii.backup v2: backup and restore as jobs (integration, fresh databas
     const pg = await made('/v1/labels', { kind: 'tag', name: 'postgres' });
     const pgsql = await made('/v1/labels', { kind: 'tag', name: 'PostgreSQL' });
     assert.equal((await c1.post(`/v1/labels/${pg.id}/merge`, { into: pgsql.id })).status, 200);
-    await made('/v1/labels', { kind: 'mention', name: 'Lanternfish', mentionType: 'app' });
+    const lanternfish = await made('/v1/labels', { kind: 'mention', name: 'Lanternfish', mentionType: 'app' });
     const rule = await c1.post('/v1/rules', {
       name: 'Rate limits go to Harbour', condition: { titleContains: 'intent' }, action: { projectId: harbour.id, labelId: queues.id },
     });
@@ -131,6 +133,44 @@ describe('poii.backup v2: backup and restore as jobs (integration, fresh databas
     await api1.db.orm.insert(aiUsage).values({
       id: newId(), workspaceId, actorId: owner, provider: 'openai', model: 'gpt-test', month: '2026-12', previewId: newId(),
       promptSha256: sha256('prompt'), state: 'settled', outcome: 'ok', reservedMicroUsd: 1200, actualMicroUsd: 900, inputTokens: 300, outputTokens: 40,
+    });
+    // AI organising suggestions (ADR-0021): an AI label on a passage (its provenance, evidence and passage hash), a
+    // waiting new tag, a rejected filing, a confirmed new label that led to an assignment, and a passage already
+    // organised. The organising request is a later slice; these rows are what it stores.
+    const passage = (await api1.db.orm.select().from(sourcePassage).where(eq(sourcePassage.revisionId, chain.currentRevision.id))
+      .orderBy(sourcePassage.ordinal))[1]!;
+    const ai = {
+      aiProvider: 'openai', aiModel: 'gpt-test', aiPreviewId: newId(), confidence: 0.75, evidenceRevisionId: passage.revisionId,
+      evidenceStartChar: passage.startChar, evidenceEndChar: passage.startChar + 4,
+    };
+    const onPassage = {
+      revisionId: passage.revisionId, startChar: passage.startChar, endChar: passage.endChar, passageSha256: passage.normalisedSha256,
+    };
+    const decided = { decidedAt: new Date('2026-12-01T10:00:00Z'), decidedByActorId: owner };
+    const aiLabel = newId();
+    await api1.db.orm.insert(labelAssignment).values({
+      id: aiLabel, workspaceId, labelId: lanternfish.id, target: 'passage', sourceId: chain.id, ...onPassage,
+      targetKey: `passage:${passage.revisionId}:${passage.startChar}:${passage.endChar}`, madeBy: 'ai', madeByActorId: assistant.id,
+      requestedByActorId: owner, state: 'confirmed', ...decided, ...ai,
+    });
+    const suggested = { workspaceId, createdByActorId: owner, madeByActorId: assistant.id, sourceId: chain.id, ...ai };
+    await api1.db.orm.insert(organiseSuggestion).values([
+      {
+        id: newId(), ...suggested, kind: 'new_label', target: 'source', labelKind: 'tag', labelName: 'Order routing',
+        matchKey: `new:tag:order routing@source:${chain.id}`,
+      },
+      {
+        id: newId(), ...suggested, kind: 'filing', target: 'source', projectId: harbour.id, matchKey: `project:${harbour.id}@source:${chain.id}`,
+        state: 'rejected', ...decided,
+      },
+      {
+        id: newId(), ...suggested, kind: 'new_label', target: 'passage', ...onPassage, labelKind: 'mention', labelName: 'Lanternfish',
+        mentionType: 'app', matchKey: `new:mention:lanternfish@passage:${chain.id}:${passage.normalisedSha256}`, state: 'confirmed', ...decided,
+        resultLabelId: lanternfish.id, resultAssignmentId: aiLabel,
+      },
+    ]);
+    await api1.db.orm.insert(organisePassageDone).values({
+      workspaceId, sourceId: chain.id, passageSha256: passage.normalisedSha256, createdByActorId: owner, aiPreviewId: ai.aiPreviewId,
     });
     const big = `${'Ledger line for the fictional Lanternfish depot, shelf 12, bin 4.\n'.repeat(Math.ceil((ORIGINAL_PART_BYTES * 2.5) / 66))}`;
     for (const title of ['large original', 'same bytes again']) {
@@ -212,6 +252,10 @@ describe('poii.backup v2: backup and restore as jobs (integration, fresh databas
     assert.deepEqual(order, header.tables.filter((t: string) => trailer.counts[t] > 0), 'rows grouped by table in the header order');
     assert.equal(trailer.counts.ai_usage, 1);
     assert.equal(trailer.counts.source_tombstone, 1);
+    assert.equal(trailer.counts.organise_suggestion, 3, 'organising suggestions are carried');
+    assert.equal(trailer.counts.organise_passage_done, 1, 'and the passages already organised');
+    const aiRow = all.find(l => l.t === 'label_assignment' && (l.r as { madeBy?: string }).madeBy === 'ai')?.r as Record<string, unknown> | undefined;
+    assert.ok(aiRow?.aiProvider && aiRow.passageSha256 && aiRow.requestedByActorId && aiRow.evidenceRevisionId, 'with an AI label’s provenance');
     assert.deepEqual(job.result?.counts, Object.fromEntries(Object.entries(mine.counts)));
 
     // Reading it back as a v1 export is refused with a pointer to the download.

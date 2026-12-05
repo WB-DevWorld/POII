@@ -111,22 +111,31 @@ export class LabelsService {
 
   async create(ctx: RequestContext, input: z.output<typeof CreateLabelRequest>): Promise<LabelView> {
     requireCapability(ctx.actor, 'propose');
-    const row = await this.db.orm.transaction(async tx => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.labels:${ctx.workspace.id}`}))`);
-      await this.assertNameFree(tx, ctx, input.kind, input.name);
-      if (input.parentLabelId) {
-        const parent = await this.usable(tx, ctx, input.parentLabelId);
-        if (parent.kind !== 'topic') throw badRequest('parent_not_topic', 'A broader topic must be a topic');
-      }
-      const created = (await tx.insert(label).values({
-        id: newId(), workspaceId: ctx.workspace.id, kind: input.kind, name: input.name, description: input.description,
-        parentLabelId: input.parentLabelId, synonyms: input.synonyms, mentionType: input.mentionType ?? null, url: input.url ?? null,
-        createdByActorId: ctx.actor.id,
-      }).returning())[0]!;
-      await audit(tx, ctx, 'label.created', 'label', created.id, { kind: input.kind, name: input.name, parentLabelId: input.parentLabelId });
-      return created;
-    });
+    const row = await this.db.orm.transaction(tx => this.createIn(tx, ctx, input));
     return (await this.views(this.db.orm, [row]))[0]!;
+  }
+
+  /**
+   * Creates a label in the caller's transaction, as the request's actor. `cause` goes into the audit event, for example
+   * `{ cause: 'ai_suggestion', suggestionId }` when confirming an AI suggestion creates it (ADR-0021 §7).
+   */
+  async createIn(
+    tx: Exec, ctx: RequestContext, input: z.output<typeof CreateLabelRequest>, cause: Record<string, unknown> = {},
+  ): Promise<LabelRow> {
+    requireCapability(ctx.actor, 'propose');
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.labels:${ctx.workspace.id}`}))`);
+    await this.assertNameFree(tx, ctx, input.kind, input.name);
+    if (input.parentLabelId) {
+      const parent = await this.usable(tx, ctx, input.parentLabelId);
+      if (parent.kind !== 'topic') throw badRequest('parent_not_topic', 'A broader topic must be a topic');
+    }
+    const created = (await tx.insert(label).values({
+      id: newId(), workspaceId: ctx.workspace.id, kind: input.kind, name: input.name, description: input.description,
+      parentLabelId: input.parentLabelId, synonyms: input.synonyms, mentionType: input.mentionType ?? null, url: input.url ?? null,
+      createdByActorId: ctx.actor.id,
+    }).returning())[0]!;
+    await audit(tx, ctx, 'label.created', 'label', created.id, { kind: input.kind, name: input.name, parentLabelId: input.parentLabelId, ...cause });
+    return created;
   }
 
   /** Rename, describe, add synonyms, move a topic, promote a tag to a topic, archive. */
@@ -178,10 +187,11 @@ export class LabelsService {
       const target = await this.usable(tx, ctx, into);
       if (from.kind !== target.kind) throw badRequest('label_kind_mismatch', 'Only labels of the same kind merge; promote the tag to a topic first');
       if (target.parentLabelId) await this.assertNotUnder(tx, from.id, target.parentLabelId);
-      // Where both labels are on the same target, the target's row stays; it becomes confirmed if the other one was.
-      await tx.execute(sql`UPDATE label_assignment t SET state = 'confirmed', decided_at = now(), decided_by_actor_id = ${ctx.actor.id}
-        FROM label_assignment f WHERE t.label_id = ${target.id} AND f.label_id = ${from.id} AND f.target_key = t.target_key
-          AND f.state = 'confirmed' AND t.state <> 'confirmed'`);
+      // Where both labels are on the same target, the stronger row stays (ADR-0021 §7): confirmed, then rejected, then
+      // suggested, so a rejection is never lost to a waiting suggestion. On a tie the target's row stays.
+      const strength = (alias: string) => sql.raw(`CASE ${alias}.state WHEN 'confirmed' THEN 3 WHEN 'rejected' THEN 2 ELSE 1 END`);
+      await tx.execute(sql`DELETE FROM label_assignment t USING label_assignment f
+        WHERE t.label_id = ${target.id} AND f.label_id = ${from.id} AND f.target_key = t.target_key AND ${strength('f')} > ${strength('t')}`);
       await tx.execute(sql`DELETE FROM label_assignment f USING label_assignment t
         WHERE f.label_id = ${from.id} AND t.label_id = ${target.id} AND t.target_key = f.target_key`);
       const moved = (await tx.update(labelAssignment).set({ labelId: target.id }).where(eq(labelAssignment.labelId, from.id)).returning({ id: labelAssignment.id })).length;
@@ -292,27 +302,51 @@ export class LabelsService {
   /** A person with authority confirms or rejects a suggestion (or rejects one confirmed before). */
   async decide(ctx: RequestContext, id: string, input: z.output<typeof DecideAssignmentRequest>): Promise<AssignmentView> {
     requireCapability(ctx.actor, 'confirm');
-    const row = await this.db.orm.transaction(async tx => {
-      const before = (await tx.select().from(labelAssignment).where(and(eq(labelAssignment.id, id), eq(labelAssignment.workspaceId, ctx.workspace.id))).for('update'))[0];
-      if (!before) throw notFound('Assignment');
-      if (before.state === input.state) return before;
-      const after = (await tx.update(labelAssignment).set({ state: input.state, decidedAt: new Date(), decidedByActorId: ctx.actor.id })
-        .where(eq(labelAssignment.id, id)).returning())[0]!;
-      await audit(tx, ctx, input.state === 'confirmed' ? 'label.assignment_confirmed' : 'label.assignment_rejected', 'label_assignment', id, {
-        labelId: before.labelId, targetKey: before.targetKey, was: before.state,
-      });
-      return after;
-    });
-    return (await this.assignmentViews(this.db.orm, [row]))[0]!;
+    const { after } = await this.db.orm.transaction(tx => this.decideIn(tx, ctx, id, input.state));
+    return (await this.assignmentViews(this.db.orm, [after]))[0]!;
   }
 
-  /** Takes a label off. A rejection is removed too, so the label may be suggested there again. */
+  /**
+   * Decides an assignment in the caller's transaction. Confirming one whose label was archived since is no longer
+   * possible (`409 label_archived`): an archived label takes no new assignments. Rejecting always is.
+   */
+  async decideIn(tx: Exec, ctx: RequestContext, id: string, state: 'confirmed' | 'rejected'): Promise<{ before: AssignmentRow; after: AssignmentRow }> {
+    requireCapability(ctx.actor, 'confirm');
+    const before = (await tx.select().from(labelAssignment).where(and(eq(labelAssignment.id, id), eq(labelAssignment.workspaceId, ctx.workspace.id))).for('update'))[0];
+    if (!before) throw notFound('Assignment');
+    if (before.state === state) return { before, after: before };
+    if (state === 'confirmed') {
+      const lab = (await tx.select({ archivedAt: label.archivedAt }).from(label).where(eq(label.id, before.labelId)))[0];
+      if (lab?.archivedAt) throw conflict('label_archived', 'This label is archived');
+    }
+    const after = (await tx.update(labelAssignment).set({ state, decidedAt: new Date(), decidedByActorId: ctx.actor.id })
+      .where(eq(labelAssignment.id, id)).returning())[0]!;
+    await audit(tx, ctx, state === 'confirmed' ? 'label.assignment_confirmed' : 'label.assignment_rejected', 'label_assignment', id, {
+      labelId: before.labelId, targetKey: before.targetKey, was: before.state,
+    });
+    return { before, after };
+  }
+
+  /**
+   * Takes a label off. A rejection is removed too, so the label may be suggested there again. A label that AI
+   * suggested and a person confirmed is marked rejected instead (ADR-0021 §7, default, owner to confirm), so AI does
+   * not suggest it there again; taking off that rejection afterwards removes it, as for any rejection.
+   */
   async unassign(ctx: RequestContext, id: string): Promise<void> {
     requireCapability(ctx.actor, 'confirm');
     await this.db.orm.transaction(async tx => {
-      const row = (await tx.delete(labelAssignment).where(and(eq(labelAssignment.id, id), eq(labelAssignment.workspaceId, ctx.workspace.id))).returning())[0];
-      if (!row) throw notFound('Assignment');
-      await audit(tx, ctx, 'label.unassigned', 'label_assignment', id, { labelId: row.labelId, targetKey: row.targetKey, state: row.state });
+      const where = and(eq(labelAssignment.id, id), eq(labelAssignment.workspaceId, ctx.workspace.id));
+      const found = (await tx.select().from(labelAssignment).where(where).for('update'))[0];
+      if (!found) throw notFound('Assignment');
+      if (found.madeBy === 'ai' && found.state === 'confirmed') {
+        await tx.update(labelAssignment).set({ state: 'rejected', decidedAt: new Date(), decidedByActorId: ctx.actor.id }).where(eq(labelAssignment.id, id));
+        await audit(tx, ctx, 'label.assignment_rejected', 'label_assignment', id, {
+          labelId: found.labelId, targetKey: found.targetKey, was: found.state, cause: 'taken_off',
+        });
+        return;
+      }
+      await tx.delete(labelAssignment).where(where);
+      await audit(tx, ctx, 'label.unassigned', 'label_assignment', id, { labelId: found.labelId, targetKey: found.targetKey, state: found.state });
     });
   }
 

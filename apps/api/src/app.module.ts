@@ -81,9 +81,10 @@ import { ImportLibraryService } from './modules/import-library/import-library.se
 import { FilingController, FoldersController, ProjectsController } from './modules/organise/organise.controller.js';
 import { OrganiseService } from './modules/organise/organise.service.js';
 // ADR-0015 §6 labels, assignments, rules
-import { AssignmentsController, LabelsController, RulesController } from './modules/labels/labels.controller.js';
+import { AssignmentsController, LabelsController, RulesController, SuggestionsController } from './modules/labels/labels.controller.js';
 import { LabelsService } from './modules/labels/labels.service.js';
 import { RulesService } from './modules/labels/rules.service.js';
+import { SuggestionsService } from './modules/labels/suggestions.service.js';
 // ADR-0015 §8 monitoring
 import { ApiMetrics, RouteTemplateInterceptor } from './metrics/metrics.js';
 import { MetricsController } from './metrics/metrics.controller.js';
@@ -137,6 +138,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ImportLibraryController, // ADR-0015 §4
       ProjectsController, FoldersController, FilingController, // ADR-0015 §5
       LabelsController, AssignmentsController, RulesController, // ADR-0015 §6
+      SuggestionsController, // ADR-0021 organising suggestions
       LinksController, // ADR-0015 §6 level 7
       MetricsController, // ADR-0015 §8 monitoring
       PageTimingController, // ADR-0015 Targets: page speed from people's browsers, into /metrics only
@@ -169,6 +171,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ImportLibraryService, // ADR-0015 §4
       OrganiseService, // ADR-0015 §5
       LabelsService, RulesService, // ADR-0015 §6
+      SuggestionsService, // ADR-0021 organising suggestions
       BackupJobs, // ADR-0015 §8 backups at any size
       ApiMetrics, // ADR-0015 §8 monitoring
       PeopleService, // ADR-0016 slice 1
