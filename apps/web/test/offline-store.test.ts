@@ -133,6 +133,19 @@ test('checking a kept source: deleted, never-send since, a shown record deleted 
   assert.equal(checkSource(item, source(), [a, b, summary(4, { aiAllowed: false })]), 'same', 'a new derived record is not in any copy');
 });
 
+test('an Ask POII chat is kept like any source while it may go to AI; one holding a withheld answer is never kept, and a kept copy goes', () => {
+  // ADR-0020 §8: the API reports a chat's kept flag as its aiAllowed, false once it holds an answer withheld from AI
+  // (apps/api/test/chats-never-send.api.test.ts drives that through real flags); offline copies need no change of their own.
+  const chat: Partial<SourceView> = { kind: 'chat', title: 'Ask POII chat', origin: { askPoii: true, format: 'poii.ask-chat', formatVersion: 1 } };
+  const plain = summary(1);
+  const item = kept(sourceMeta(reading([plain], chat), [plain], PERSON, NOW));
+  assert.equal(checkSource(item, source(chat), [plain]), 'same');
+  assert.deepEqual(sourceMeta(reading([plain], { ...chat, aiAllowed: false }), [plain], PERSON, NOW), { v: 1, keep: false, item: `source:${SOURCE}`, reason: 'never_send' });
+  assert.equal(checkSource(item, source({ ...chat, aiAllowed: false }), [plain]), 'withheld');
+  // A record quoting such a chat is derived: never kept.
+  assert.equal(recordDerived(detail({ aiAllowed: false, evidence: [evidence(1, { sourceTitle: 'Ask POII chat', sourceAiAllowed: false })] })), true);
+});
+
 test('checking a kept record: deleted, derived since, a quoted source deleted since, changed, the same', () => {
   const record = detail({ approvals: [] });
   const meta = recordMeta(record, PERSON, NOW);

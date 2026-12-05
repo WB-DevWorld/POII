@@ -20,6 +20,7 @@ import { actor, auditEvent, exportRun, idempotencyKey, shareLink, shareLinkView,
 import { FixedWindowLimiter, SHARE_READS_PER_ADDRESS, SHARE_READS_PER_LINK } from '../src/modules/sharing/share-rate-limit.js';
 import { viewerClient } from '../src/modules/sharing/share-viewer-client.js';
 import { session, startSigninApi, testAddress, type Browserish } from './auth-helpers.js';
+import { allowAnswer, answeredChat, recordQuotingChat, withholdAnswer } from './chat-fixtures.js';
 import { client, createFreshDatabase, skipIntegration, span, startApi, type TestApi } from './helpers.js';
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -460,6 +461,27 @@ describe('share links under local-signin (integration)', { skip: skipIntegration
 
     assert.equal((await owner.patch(`/v1/sources/${a.id}`, { aiAllowed: true })).status, 200);
     await read(conversation.secret);
+  });
+
+  test('an Ask POII chat holding a withheld answer is never-send to share links: links made before answer 410, new ones are refused', async () => {
+    // ADR-0020 §8: share links read source.ai_allowed, and a chat's is its kept flag; no change of their own.
+    const f = await answeredChat(owner, randomUUID().slice(0, 8));
+    const quoting = await recordQuotingChat(owner, f, `Ferry question ${f.chatWord}`);
+    const conversation = await share({ kind: 'conversation', targetId: f.chatId });
+    const story = await share({ kind: 'story', targetId: quoting });
+    for (const l of [conversation, story]) await read(l.secret);
+
+    await withholdAnswer(owner, f);
+    for (const l of [conversation, story]) await refused(l.secret, 410, 'share_link_withheld');
+    const chatLink = await owner.post('/v1/share-links', { kind: 'conversation', targetId: f.chatId });
+    assert.deepEqual([chatLink.status, chatLink.body.error], [409, 'share_never_send']);
+    assert.deepEqual(chatLink.body.details, { kind: 'conversation', reason: 'never_send_source', sourceId: f.chatId });
+    const storyLink = await owner.post('/v1/share-links', { kind: 'story', targetId: quoting });
+    assert.deepEqual([storyLink.status, storyLink.body.error], [409, 'share_never_send']);
+    assert.deepEqual(storyLink.body.details, { kind: 'story', reason: 'derived_record', recordId: quoting });
+
+    await allowAnswer(owner, f);
+    for (const l of [conversation, story]) await read(l.secret);
   });
 
   test('expiry, revocation and a deleted target take effect on the next request', async () => {

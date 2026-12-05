@@ -10,8 +10,10 @@ import {
   SourceFiling, SourceView, WITHHELD_HEADER,
 } from '@poii/contracts';
 import { and, eq, inArray } from 'drizzle-orm';
-import { auditEvent, sourceRevision } from '../src/db/schema/index.js';
+import { newId } from '../src/common/util.js';
+import { aiConsent, auditEvent, sourceRevision } from '../src/db/schema/index.js';
 import { DAY, fromNow, session, startApiWith, type Browserish } from './auth-helpers.js';
+import { answeredChat, withholdAnswer } from './chat-fixtures.js';
 import { createFreshDatabase, nonce, skipIntegration, span, type TestApi } from './helpers.js';
 
 describe('files and folders (integration, fresh database)', { skip: skipIntegration }, () => {
@@ -263,6 +265,48 @@ describe('files and folders (integration, fresh database)', { skip: skipIntegrat
     assert.deepEqual(titles((await browse(`view=decided_now&q=${tag}`)).view), [`New ${tag}`]);
     assert.deepEqual(titles((await browse(`view=replaced&q=${tag}`)).view), [`Old ${tag}`]);
     assert.deepEqual(titles((await browse(`view=waiting&q=${tag}`)).view), [`Wait ${tag}`]);
+  });
+
+  test('Ask POII chats: browsing in AI context leaves out one holding a withheld answer; a never-send project writes a chat\'s own flag', async () => {
+    // ADR-0020 §8: organising reads source.ai_allowed (a chat's kept flag), and every path that marks a chat never send to
+    // AI writes the person's own flag: so does a never-send project, for a chat already withheld too, ending its consents.
+    const p = await newProject(`Chats ${nonce()}`);
+    const plain = await answeredChat(owner, nonce());
+    const withheld = await answeredChat(owner, nonce());
+    await file({ sourceIds: [plain.chatId, withheld.chatId], projectId: p.id });
+    const aiIds = async () => (await browse(`projectId=${p.id}&scope=all`, { [AI_CONTEXT_HEADER]: '1' }));
+    assert.deepEqual((await aiIds()).view.items.map(i => i.source.id).sort(), [plain.chatId, withheld.chatId].sort());
+    await withholdAnswer(owner, withheld);
+    const ai = await aiIds();
+    assert.deepEqual(ai.view.items.map(i => i.source.id), [plain.chatId], 'left out in AI context');
+    assert.equal(ai.headers.get(WITHHELD_HEADER), '1', 'and counted');
+    assert.equal(titles((await browse(`projectId=${p.id}&scope=all`)).view).length, 2, 'people still see both');
+
+    const me = (await owner.get('/v1/me')).body as { actor: { id: string }; workspace: { id: string } };
+    const consent = (await api!.db.orm.insert(aiConsent).values({
+      id: newId(), workspaceId: me.workspace.id, grantedByActorId: me.actor.id, mode: 'once', subjectKind: 'chat', subjectId: plain.chatId,
+      provider: 'anthropic', tasks: [{ task: 'ask', tier: 'mid', model: 'test-model' }], priceVersion: '2026-12-03', expiresAt: new Date(Date.now() + 86_400_000),
+    }).returning({ id: aiConsent.id }))[0]!.id;
+
+    const marked = await owner.patch(`/v1/projects/${p.id}`, { neverSendDefault: true });
+    assert.equal(marked.status, 200, JSON.stringify(marked.body));
+    for (const f of [plain, withheld]) {
+      const chat = (await owner.get(`/v1/chats/${f.chatId}`)).body as { aiAllowed: boolean; aiAllowedRequested: boolean };
+      assert.deepEqual([chat.aiAllowedRequested, chat.aiAllowed], [false, false], 'the person\'s own flag is written');
+    }
+    const tightened = await api!.db.orm.select().from(auditEvent)
+      .where(and(eq(auditEvent.action, 'source.updated'), inArray(auditEvent.targetId, [plain.chatId, withheld.chatId])));
+    assert.equal(tightened.filter(e => (e.details as { cause?: string }).cause === 'project_never_send').length, 2, 'the withheld chat too');
+    const ended = (await api!.db.orm.select().from(aiConsent).where(eq(aiConsent.id, consent)))[0]!;
+    assert.equal(ended.endReason, 'never_send');
+    // Filed later: the same.
+    const late = await answeredChat(owner, nonce());
+    assert.deepEqual(await file({ sourceIds: [late.chatId], projectId: p.id }), { filed: 1, tightened: 1 });
+    assert.equal(((await owner.get(`/v1/chats/${late.chatId}`)).body as { aiAllowedRequested: boolean }).aiAllowedRequested, false);
+    const turn = await owner.post(`/v1/chats/${late.chatId}/turns`, { message: 'And next spring?' });
+    assert.equal(turn.status, 201, JSON.stringify(turn.body));
+    const preview = await owner.post(`/v1/chats/${late.chatId}/turns/2/preview`, {});
+    assert.deepEqual([preview.status, preview.body.error], [409, 'ai_not_allowed'], 'it sends nothing with AI');
   });
 
   test("a person's settings: the opening screen, kept per person", async () => {

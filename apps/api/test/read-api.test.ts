@@ -10,6 +10,7 @@ import {
 } from '@poii/contracts';
 import { sql } from 'drizzle-orm';
 import { DAY, fromNow, session, startApiWith, type Browserish } from './auth-helpers.js';
+import { answeredChat, recordQuotingChat, withholdAnswer } from './chat-fixtures.js';
 import { createFreshDatabase, nonce, skipIntegration, span, type TestApi } from './helpers.js';
 
 const AI = { [AI_CONTEXT_HEADER]: '1' };
@@ -287,6 +288,36 @@ describe('read-only API in AI context (integration)', { skip: skipIntegration },
     } finally {
       assert.equal((await owner.patch(`/v1/sources/${fx.allowedId}`, { aiAllowed: true })).status, 200);
     }
+  });
+
+  test('an Ask POII chat holding a withheld answer: left out of the sources, search and context packs in AI context (ADR-0020 §8)', async () => {
+    const f = await answeredChat(owner, nonce());
+    const quoting = await recordQuotingChat(owner, f, `Ferry question ${f.chatWord}`);
+    const hits = async () => ((await aiGet(`/v1/search?q=${f.chatWord}`)).body.hits as Array<{ id: string }>).map(h => h.id);
+    assert.ok((await hits()).includes(f.chatId), 'while it may go to AI, the chat is searched like any source');
+    const before = await owner.post('/v1/exports/context-pack', { destination: 'ai', recordIds: [quoting] });
+    assert.equal(before.status, 201, JSON.stringify(before.body));
+    assert.equal((await aiGet(`/v1/exports/${before.body.exportRunId}`)).status, 200);
+
+    await withholdAnswer(owner, f);
+    // Search, the sources list and the chat's own routes leave it out; the record quoting it is derived.
+    const found = await hits();
+    assert.ok(!found.includes(f.chatId) && !found.includes(quoting), JSON.stringify(found));
+    assert.ok(!((await aiGet('/v1/sources')).body as Array<{ id: string }>).some(s => s.id === f.chatId));
+    for (const path of [`/v1/sources/${f.chatId}`, `/v1/sources/${f.chatId}/records`, `/v1/chats/${f.chatId}`]) {
+      assert.deepEqual([(await aiGet(path)).status], [409], path);
+    }
+    assert.equal(WithheldRecord.parse((await aiGet(`/v1/records/${quoting}`)).body).contentWithheld, true, 'a record quoting it is withheld');
+    // A pack made before is no longer served; a new one leaves the chat and the record quoting it out.
+    const old = await aiGet(`/v1/exports/${before.body.exportRunId}`);
+    assert.deepEqual([old.status, old.body.details?.reason], [409, 'source_now_never_send']);
+    const built = await reader.post('/v1/exports/context-pack', { destination: 'ai', recordIds: [quoting] }, AI);
+    assert.equal(built.status, 201, JSON.stringify(built.body));
+    const pack = await aiGet(`/v1/exports/${built.body.exportRunId}`);
+    assert.equal(pack.status, 200, JSON.stringify(pack.body));
+    assert.equal(pack.body.manifest.recordCount, 0);
+    assert.ok(!pack.body.manifest.included.some((m: { sourceId: string }) => m.sourceId === f.chatId));
+    assert.ok(!JSON.stringify(pack.body).includes(f.chatWord), 'neither the chat\'s text nor the record quoting it');
   });
 
   test('no AI-context reply ever contained never-send content or the never-send source title', () => {
