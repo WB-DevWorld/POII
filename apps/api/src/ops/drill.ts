@@ -16,7 +16,15 @@
 //                                               API, restore it with the restore job, then check counts, spans, readiness.
 //                                               An encrypted file (ADR-0015 §8) is first decrypted in a stream with the
 //                                               private key given at that moment, from the file or standard input, into
-//                                               a temporary file that is removed afterwards; the key is never logged
+//                                               a temporary file that is removed afterwards; the key is never logged.
+//                                               <stateFile> `-`: a workspace the seed did not make (the drill at size);
+//                                               the fixture checks are skipped. Prints a `drill.step` line per step with
+//                                               its seconds. POII_DRILL_JOB_SECONDS: how long a job may take (default 900)
+//   compare <srcDbUrl> <dstDbUrl> <dstBaseUrl> <srcStorageDir> <dstStorageDir>
+//                                               the drill at size (backup-and-restore-drill.md §9): the restored install
+//                                               against the one backed up, row by row in digests (never-send flags,
+//                                               texts, storage keys), every original byte for byte, the derived search
+//                                               index rebuilt, never-send reads and searches through the API
 import { createHash } from 'node:crypto';
 import { createReadStream, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, open, rm } from 'node:fs/promises';
@@ -26,11 +34,13 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { createGunzip } from 'node:zlib';
+import { AI_CONTEXT_HEADER } from '@poii/contracts';
 import pg from 'pg';
 import { canonicalJson } from '../common/util.js';
 import { ageIdentityFile, newAgeKeyPair } from '../modules/backup/age-stage.js';
 import { decryptBackupFile, readIdentityFile, readIdentityStdin } from './age-files.js';
 import type { BackupPointer } from './backup-runner.js';
+import { ownCodeName } from './synthetic-text.js';
 
 const DRILL_DB = /^poii_drill_[a-z0-9_]{1,40}$/;
 const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
@@ -73,18 +83,18 @@ function same(actual: unknown, expected: unknown, what: string): void {
   if (a !== e) throw new Error(`Drill check failed: ${what}: expected ${e}, got ${a}`);
 }
 
-async function call<T = any>(base: string, method: string, path: string, body?: unknown): Promise<{ status: number; body: T }> {
+async function call<T = any>(base: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: T }> {
   const response = await fetch(`${base}${path}`, {
     method,
-    headers: { accept: 'application/json', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    headers: { accept: 'application/json', ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
   return { status: response.status, body: (text ? JSON.parse(text) : null) as T };
 }
 
-async function expect<T = any>(base: string, method: string, path: string, status: number, body?: unknown): Promise<T> {
-  const reply = await call<T>(base, method, path, body);
+async function expect<T = any>(base: string, method: string, path: string, status: number, body?: unknown, headers?: Record<string, string>): Promise<T> {
+  const reply = await call<T>(base, method, path, body, headers);
   if (reply.status !== status) throw new Error(`${method} ${path}: expected HTTP ${status}, got ${reply.status}: ${JSON.stringify(reply.body).slice(0, 500)}`);
   return reply.body;
 }
@@ -206,6 +216,19 @@ export async function checkBackupFile(path: string): Promise<CheckedFile> {
   return { byteLength: statSync(path).size, sha256: fileHash.digest('hex'), header, tables, originals, contentSha256, trailer };
 }
 
+/** Seconds since `since`, to one decimal, for the `drill.step` lines. */
+const seconds = (since: number) => Math.round((Date.now() - since) / 100) / 10;
+const stepLog = (step: string, since: number, extra: Record<string, unknown> = {}) =>
+  console.info(JSON.stringify({ event: 'drill.step', step, seconds: seconds(since), ...extra }));
+
+/** How long the drill waits for one job: POII_DRILL_JOB_SECONDS, default 900 (a restore at real size takes longer). */
+function jobSeconds(): number {
+  const raw = process.env.POII_DRILL_JOB_SECONDS;
+  const n = raw ? Number(raw) : 900;
+  if (!Number.isFinite(n) || n <= 0) throw new Error('POII_DRILL_JOB_SECONDS takes a number of seconds above 0');
+  return n;
+}
+
 /** Sends a file through POII's resumable upload API part by part and waits until it is whole; returns the upload id. */
 async function upload(base: string, path: string): Promise<string> {
   // Opened first, and measured through the same handle, so the size sent is the size of the file that is read.
@@ -226,19 +249,42 @@ async function upload(base: string, path: string): Promise<string> {
   } finally {
     await handle.close();
   }
+  const sent = Date.now();
   const completed = await expect(base, 'POST', `/v1/uploads/${made.id}/complete`, 202, {});
   const assembled = await waitForJob(base, completed.jobId);
   same(assembled.status, 'succeeded', 'upload assembled');
+  stepLog('upload assembled and checked', sent);
   return made.id as string;
 }
 
-/** Polls a job until it has finished (the drill's API runs the job runner itself). */
-async function waitForJob(base: string, id: string, seconds = 900): Promise<any> {
-  const deadline = Date.now() + seconds * 1000;
+/**
+ * Polls a job until it has finished (the drill's API runs the job runner itself). Each new kind of progress message
+ * (its words before any number) is printed as a `drill.job` line with the seconds since the poll began.
+ */
+async function waitForJob(base: string, id: string, limit = jobSeconds()): Promise<any> {
+  const started = Date.now();
+  const deadline = started + limit * 1000;
+  let phase = '';
+  let misses = 0;
   for (;;) {
-    const job = await expect(base, 'GET', `/v1/jobs/${id}`, 200);
+    // A restore at size runs for many minutes; one poll that fails on a busy machine does not end the drill.
+    let job: any;
+    try {
+      job = await expect(base, 'GET', `/v1/jobs/${id}`, 200);
+      misses = 0;
+    } catch (error) {
+      if (++misses > 5) throw error;
+      console.info(JSON.stringify({ event: 'drill.poll_retry', jobId: id, error: error instanceof Error ? error.message.slice(0, 200) : String(error) }));
+      await new Promise(r => setTimeout(r, 1000));
+      continue;
+    }
+    const now = String(job.progress?.message ?? '').replace(/\s*\d.*$/, '');
+    if (now && now !== phase) {
+      phase = now;
+      console.info(JSON.stringify({ event: 'drill.job', kind: job.kind, phase, seconds: seconds(started) }));
+    }
     if (['succeeded', 'failed', 'cancelled'].includes(job.status)) return job;
-    if (Date.now() > deadline) throw new Error(`Job ${id} did not finish within ${seconds}s (status ${job.status})`);
+    if (Date.now() > deadline) throw new Error(`Job ${id} did not finish within ${limit}s (status ${job.status})`);
     await new Promise(r => setTimeout(r, 250));
   }
 }
@@ -281,12 +327,15 @@ export async function plainFile(pointer: BackupPointer, stored: string, keys: Ke
 }
 
 async function verify(base: string, backupDir: string, stateFile: string, url: string, keys: KeySource = null): Promise<void> {
-  const state = JSON.parse(readFileSync(stateFile, 'utf8')) as DrillState;
+  // `-`: a workspace the seed did not make (the drill at size), so there are no fixture records to look for.
+  const state = stateFile === '-' ? null : JSON.parse(readFileSync(stateFile, 'utf8')) as DrillState;
   const pointer = JSON.parse(readFileSync(join(backupDir, 'latest.json'), 'utf8')) as BackupPointer;
   same([pointer.format, pointer.formatVersion], ['poii.backup-pointer', 2], 'pointer format');
   same([pointer.backupFormat, pointer.backupFormatVersion], ['poii.backup', 2], 'backup format named by the pointer');
-  same(pointer.workspaceId, state.workspaceId, 'backed-up workspace');
+  if (state) same(pointer.workspaceId, state.workspaceId, 'backed-up workspace');
+  const decrypting = Date.now();
   const plain = await plainFile(pointer, join(backupDir, pointer.objectKey), keys);
+  if (pointer.encryption) stepLog('decrypted and checked against the pointer', decrypting);
   try {
     await verifyPlain(base, plain.path, state, pointer, url);
   } finally {
@@ -294,7 +343,8 @@ async function verify(base: string, backupDir: string, stateFile: string, url: s
   }
 }
 
-async function verifyPlain(base: string, path: string, state: DrillState, pointer: BackupPointer, url: string): Promise<void> {
+async function verifyPlain(base: string, path: string, state: DrillState | null, pointer: BackupPointer, url: string): Promise<void> {
+  const checking = Date.now();
   const file = await checkBackupFile(path);
   if (!pointer.encryption) {
     same(file.byteLength, pointer.byteLength, 'file byte length');
@@ -304,11 +354,16 @@ async function verifyPlain(base: string, path: string, state: DrillState, pointe
   same(file.contentSha256, pointer.contentSha256, 'content SHA-256 (export_run.content_sha256)');
   same(file.tables, Object.fromEntries(Object.entries(pointer.tables).filter(([, n]) => n > 0)), 'rows per table against the pointer');
   same(file.originals, pointer.originals.count, 'originals against the pointer');
+  stepLog('file checked on its own', checking, { byteLength: file.byteLength, lines: file.trailer.lines, originals: file.originals });
 
+  const uploading = Date.now();
   const uploadId = await upload(base, path);
+  stepLog('uploaded', uploading);
+  const restoring = Date.now();
   const started = await expect(base, 'POST', '/v1/restore', 202, { uploadId });
   const job = await waitForJob(base, started.id);
   same(job.status, 'succeeded', `restore job (${JSON.stringify(job.error)})`);
+  stepLog('restore job finished', restoring);
   const restored = job.result;
   same(restored.workspaceId, pointer.workspaceId, 'restored workspace id');
   same(restored.formatVersion, 2, 'restored format');
@@ -343,7 +398,15 @@ async function verifyPlain(base: string, path: string, state: DrillState, pointe
     await db.end();
   }
   same(counted, pointer.counts, 'database row counts against the manifest');
+  if (state) await verifyFixtures(base, state);
 
+  const ready = await call(base, 'GET', '/health/ready');
+  same([ready.status, ready.body?.status], [200, 'ready'], '/health/ready on the restored install');
+  console.info(JSON.stringify({ event: 'drill.verified', objectKey: pointer.objectKey, byteLength: pointer.byteLength, counts: pointer.counts }));
+}
+
+/** The seeded decision history: the known record resolves to its exact span, keeps its approval and supersedes. */
+async function verifyFixtures(base: string, state: DrillState): Promise<void> {
   const record = await expect(base, 'GET', `/v1/records/${state.knownRecordId}`, 200);
   const evidence = record.evidence[0];
   check(evidence && evidence.available && evidence.sourceId === state.knownSourceId, 'known record cites its source');
@@ -356,10 +419,138 @@ async function verifyPlain(base: string, path: string, state: DrillState, pointe
   const current = await expect<Array<{ record: { id: string } }>>(base, 'GET', '/v1/decisions/current', 200);
   check(current.some(d => d.record.id === state.knownRecordId), 'known decision is current after restore');
   check(!current.some(d => d.record.id === state.supersededRecordId), 'superseded decision is not current after restore');
+}
 
-  const ready = await call(base, 'GET', '/health/ready');
-  same([ready.status, ready.body?.status], [200, 'ready'], '/health/ready on the restored install');
-  console.info(JSON.stringify({ event: 'drill.verified', objectKey: pointer.objectKey, byteLength: pointer.byteLength, counts: pointer.counts }));
+/**
+ * Digests of what a restore must reproduce, per table, computed by PostgreSQL in key order: how many rows, and a
+ * SHA-256 over the columns named (ids, never-send flags, text hashes, storage keys). Derived tables (passages,
+ * identifiers) are rebuilt by the restore job, so only their counts are compared.
+ */
+const DIGESTS: Record<string, { from: string; columns: string; order: string }> = {
+  source: { from: 'source', columns: "id::text || ':' || ai_allowed || ':' || title", order: 'id' },
+  'source never-send': { from: 'source WHERE NOT ai_allowed', columns: 'id::text', order: 'id' },
+  source_revision: { from: 'source_revision', columns: "id::text || ':' || content_sha256 || ':' || byte_length || ':' || coalesce(storage_key, '')", order: 'id' },
+  source_arrival: { from: 'source_arrival', columns: "id::text || ':' || ai_allowed_requested || ':' || content_sha256", order: 'id' },
+  record: { from: 'record', columns: "id::text || ':' || ai_allowed || ':' || review_state", order: 'id' },
+  'record never-send': { from: 'record WHERE NOT ai_allowed', columns: 'id::text', order: 'id' },
+  record_evidence: { from: 'record_evidence', columns: "id::text || ':' || revision_id || ':' || (locator ->> 'excerptSha256')", order: 'id' },
+  approval: { from: 'approval', columns: 'id::text', order: 'id' },
+  record_version: { from: 'record_version', columns: 'id::text', order: 'id' },
+  actor: { from: 'actor', columns: "id::text || ':' || kind", order: 'id' },
+  // The run's own workspace.backup event is written after its file; the restore adds workspace.restored.
+  audit_event: { from: "audit_event WHERE action NOT IN ('workspace.backup', 'workspace.restored')", columns: 'id::text', order: 'id' },
+  'source_passage (rebuilt)': { from: 'source_passage', columns: "''", order: '1' },
+  'source_identifier (rebuilt)': { from: 'source_identifier', columns: "''", order: '1' },
+};
+
+async function digests(url: string): Promise<Record<string, { rows: number; sha256: string }>> {
+  const db = new pg.Client({ connectionString: url });
+  await db.connect();
+  try {
+    const out: Record<string, { rows: number; sha256: string }> = {};
+    for (const [name, d] of Object.entries(DIGESTS)) {
+      const row = (await db.query<{ n: string; h: string | null }>(
+        `SELECT count(*) AS n, encode(sha256(convert_to(coalesce(string_agg(${d.columns}, ',' ORDER BY ${d.order}), ''), 'UTF8')), 'hex') AS h FROM ${d.from}`,
+      )).rows[0]!;
+      out[name] = { rows: Number(row.n), sha256: name.endsWith('(rebuilt)') ? '' : row.h ?? '' };
+    }
+    return out;
+  } finally {
+    await db.end();
+  }
+}
+
+/** SHA-256 of a stored object in a local storage folder; null when it is missing. */
+async function storedSha256(dir: string, key: string): Promise<string | null> {
+  const hash = createHash('sha256');
+  try {
+    for await (const chunk of createReadStream(join(dir, ...key.split('/')))) hash.update(chunk as Buffer);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+  return hash.digest('hex');
+}
+
+/**
+ * The drill at size: the restored install (dst) against the one it was backed up from (src). Every table in digests,
+ * every original byte for byte, then through the API: an allowed and a never-send source read plainly and in AI
+ * context, a record of the never-send source withheld in AI context, and searches for code names of the synthetic
+ * workspace (ops/synthetic-text.ts) with and without the AI-context header.
+ */
+async function compare(srcUrl: string, dstUrl: string, base: string, srcStorage: string, dstStorage: string): Promise<void> {
+  const started = Date.now();
+  const [a, b] = [await digests(srcUrl), await digests(dstUrl)];
+  same(b, a, 'the restored install against the backed-up one, per table');
+  console.info(JSON.stringify({ event: 'drill.compared', tables: Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v.rows])) }));
+  stepLog('tables compared', started);
+
+  const originalsStarted = Date.now();
+  const db = new pg.Client({ connectionString: dstUrl });
+  await db.connect();
+  try {
+    let originals = 0;
+    let bytes = 0;
+    for (let after = '00000000-0000-0000-0000-000000000000'; ;) {
+      const page = (await db.query<{ id: string; storage_key: string; byte_length: number }>(
+        'SELECT id, storage_key, byte_length FROM source_revision WHERE storage_key IS NOT NULL AND id > $1 ORDER BY id LIMIT 500', [after],
+      )).rows;
+      if (!page.length) break;
+      for (const r of page) {
+        const [from, to] = [await storedSha256(srcStorage, r.storage_key), await storedSha256(dstStorage, r.storage_key)];
+        check(from !== null && to === from, `original ${r.storage_key} restored byte for byte`);
+        originals++;
+        bytes += Number(r.byte_length);
+      }
+      after = page[page.length - 1]!.id;
+    }
+    stepLog('originals compared byte for byte', originalsStarted, { originals, bytes });
+
+    const apiStarted = Date.now();
+    const pick = async (allowed: boolean) => (await db.query<{ id: string; record_id: string | null }>(
+      `SELECT s.id, (SELECT r.id FROM record r JOIN record_evidence e ON e.record_id = r.id WHERE e.source_id = s.id ORDER BY r.id LIMIT 1) AS record_id
+       FROM source s WHERE s.ai_allowed = $1 ORDER BY s.id LIMIT 1`, [allowed],
+    )).rows[0];
+    const allowed = await pick(true);
+    const never = await pick(false);
+    check(allowed && never, 'the restored workspace has an allowed and a never-send source');
+    const ai = { [AI_CONTEXT_HEADER]: '1' };
+    for (const [s, aiAllowed] of [[allowed, true], [never, false]] as const) {
+      const plain = await expect(base, 'GET', `/v1/sources/${s.id}`, 200);
+      same(plain.aiAllowed, aiAllowed, `source ${s.id} keeps its never-send flag`);
+      const stored = (await db.query<{ content_sha256: string }>('SELECT content_sha256 FROM source_revision WHERE id = $1', [plain.currentRevision.id])).rows[0];
+      same(sha256(plain.currentRevision.contentText as string), stored?.content_sha256, `source ${s.id} reads back its current text`);
+      const inAi = await call(base, 'GET', `/v1/sources/${s.id}`, undefined, ai);
+      check(aiAllowed ? inAi.status === 200 : inAi.status >= 400, `source ${s.id} in AI context: HTTP ${inAi.status}`);
+    }
+    if (never.record_id) {
+      const withheld = await expect(base, 'GET', `/v1/records/${never.record_id}`, 200, undefined);
+      check(!withheld.contentWithheld, 'a never-send record reads in full without the AI-context header');
+      const inAi = await call(base, 'GET', `/v1/records/${never.record_id}`, undefined, ai);
+      same([inAi.status, inAi.body?.contentWithheld, inAi.body?.reason], [200, true, 'never_send_to_ai'], 'a record of a never-send source is withheld in AI context');
+    }
+    // Searches: each synthetic source has its own code name. Find a never-send one and an allowed one.
+    const found: Record<'allowed' | 'never', string | null> = { allowed: null, never: null };
+    let searches = 0;
+    for (let i = 0; i < 400 && !(found.allowed && found.never); i++) {
+      const q = ownCodeName(i);
+      const hits = (await expect(base, 'GET', `/v1/search?q=${encodeURIComponent(q)}`, 200)).hits as Array<{ type: string; id: string }>;
+      searches++;
+      const sources = hits.filter(h => h.type === 'source');
+      if (sources.length !== 1) continue;
+      const flag = (await db.query<{ ai_allowed: boolean }>('SELECT ai_allowed FROM source WHERE id = $1', [sources[0]!.id])).rows[0]!.ai_allowed;
+      const slot = flag ? 'allowed' : 'never';
+      if (found[slot]) continue;
+      found[slot] = q;
+      const inAi = (await expect(base, 'GET', `/v1/search?q=${encodeURIComponent(q)}`, 200, undefined, ai)).hits as Array<{ type: string; id: string }>;
+      check(flag ? inAi.some(h => h.id === sources[0]!.id) : !inAi.some(h => h.id === sources[0]!.id),
+        `search for ${q} in AI context ${flag ? 'finds' : 'leaves out'} its ${slot === 'never' ? 'never-send ' : ''}source`);
+    }
+    check(found.allowed && found.never, 'search finds an allowed and a never-send source by their code names');
+    stepLog('reads and searches through the API', apiStarted, { searches, codeNames: found });
+  } finally {
+    await db.end();
+  }
 }
 
 async function freePort(): Promise<number> {
@@ -412,6 +603,10 @@ async function run(args: string[]): Promise<void> {
       return;
     case 'verify':
       await verify(rest[0]!, rest[1]!, rest[2]!, rest[3]!, keySource(rest.slice(4)));
+      return;
+    case 'compare':
+      if (rest.length !== 5) throw new Error('compare takes <srcDbUrl> <dstDbUrl> <dstBaseUrl> <srcStorageDir> <dstStorageDir>');
+      await compare(rest[0]!, rest[1]!, rest[2]!, rest[3]!, rest[4]!);
       return;
     case 'test-keypair': {
       const { identity, recipient } = await newAgeKeyPair();
