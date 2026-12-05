@@ -91,6 +91,31 @@ function toToolResult(result: ApiResult, shape: 'object' | 'list' = 'object'): C
   return jsonResult(shape === 'list' ? { items: result.body, withheld: result.withheld ?? 0 } : result.body);
 }
 
+/**
+ * ADR-0015 §8, search at size: the sentence poii_search adds as `note` when the API looked only at the first
+ * `rankLimit` passages (or records) holding all the words of the query (`truncated: true`). The words of the web
+ * app's search page (searchCutSentence in apps/web/src/lib/format.ts). `found`: whether the answer has any hits. It
+ * names the limit only: nothing about how many were not looked at, and never-send material never counts towards it.
+ */
+export function searchCutNote(rankLimit: number, found: boolean): string {
+  const n = rankLimit.toLocaleString('en-US');
+  return found
+    ? `More than ${n} passages contain these words, so these are the best matches among the first ${n} found (mostly the earliest added); add another word to narrow the search.`
+    : `More than ${n} passages contain these words and none of the first ${n} found (mostly the earliest added) matches; add another word to narrow the search.`;
+}
+
+/**
+ * The answer of poii_search: the API's SearchResponse, and when it says `truncated: true`, a `note` (searchCutNote)
+ * placed before the hits, so that an agent reads that the list was cut, and how to narrow it, before the list.
+ */
+function searchAnswer(result: ApiResult): ApiResult {
+  if (!result.ok || !result.body || typeof result.body !== 'object') return result;
+  const { hits, ...rest } = result.body as { hits?: unknown; truncated?: unknown; rankLimit?: unknown };
+  if (rest.truncated !== true || typeof rest.rankLimit !== 'number') return result;
+  const note = searchCutNote(rest.rankLimit, Array.isArray(hits) && hits.length > 0);
+  return { ...result, body: { ...rest, note, hits } };
+}
+
 /** JSON with sorted object keys, so equal arguments hash equally. */
 function canonicalJson(value: unknown): string {
   const sort = (v: unknown): unknown => {
@@ -179,13 +204,16 @@ export function createPoiiServer(api: PoiiApi, options: PoiiServerOptions = {}):
   server.registerTool('poii_search', {
     title: 'Search',
     description: 'Full-text search over current source revisions and records (web-search syntax). Source hits carry the first matching span. '
-      + 'Never-send-to-AI material is not searched at all.',
+      + 'Never-send-to-AI material is not searched at all. '
+      + 'One search looks at no more than rankLimit passages holding all the words of the query, and as many records. When more hold them, '
+      + 'the answer says truncated: true and a note says so: the hits are the best matches among the first rankLimit found (mostly the earliest '
+      + 'added), not among all, so a relevant one may be missing. Then add another word to narrow the query rather than treating the list as complete.',
     inputSchema: {
       query: z.string().min(1).max(500).describe('Search text, e.g. "backup window" or "price -draft"'),
       limit: z.number().int().min(1).max(100).optional().describe('Maximum hits (default 20)'),
     },
     annotations: READ_ONLY,
-  }, async ({ query, limit }) => run('poii_search', () => get('/v1/search', { q: query, limit })));
+  }, async ({ query, limit }) => run('poii_search', async () => searchAnswer(await get('/v1/search', { q: query, limit }))));
 
   server.registerTool('poii_record', {
     title: 'Record',

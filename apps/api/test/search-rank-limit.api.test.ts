@@ -1,12 +1,26 @@
 // ADR-0015 §8, search at size: one search ranks at most POII_SEARCH_RANK_LIMIT matching passages, and separately as
 // many records; the answer says when the list was cut (`truncated`, `rankLimit`). Through the real HTTP API on a fresh,
 // migrated database, with the limit set to 5 so a handful of passages crosses it. Never-send material is left out
-// before the limit in AI context, so it is neither returned nor counted. Fictional texts only.
+// before the limit in AI context, so it is neither returned nor counted. The MCP tool poii_search says so too, with a
+// note to narrow the query, both as the connector answers it in-process and as the stdio server gets it over HTTP.
+// Fictional texts only.
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import { Client as McpClient } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { AI_CONTEXT_HEADER, SearchResponse, SourceView, WITHHELD_HEADER } from '@poii/contracts';
+import { createPoiiServer, searchCutNote, type ApiGet } from '@poii/mcp-tools';
+import { newId } from '../src/common/util.js';
+import type { RequestContext } from '../src/common/request-context.js';
 import { config, DEFAULT_SEARCH_RANK_LIMIT } from '../src/config.js';
+import { actor } from '../src/db/schema/index.js';
+import { connectorReads } from '../src/modules/connector/connector-reads.js';
+import { ExportsService } from '../src/modules/exports/exports.service.js';
+import { RecordsService } from '../src/modules/records/records.service.js';
+import { SearchService } from '../src/modules/search/search.service.js';
+import { SourcesService } from '../src/modules/sources/sources.service.js';
+import { ViewsService } from '../src/modules/views/views.service.js';
 import { client, createFreshDatabase, nonce, skipIntegration, startApi, type Client, type TestApi } from './helpers.js';
 
 const AI = { [AI_CONTEXT_HEADER]: '1' };
@@ -149,5 +163,113 @@ describe('search rank limit (integration, fresh database, limit 5)', { skip: ski
     const forAi = (await search('marrowlight', AI)).body;
     assert.equal(forAi.truncated, false);
     assert.deepEqual(forAi.hits.map(h => h.id).sort(), [...allowed].sort());
+  });
+  test('the MCP tool poii_search says when the list was cut and to narrow the query; never-send never makes it say so', async () => {
+    // The two ways the tool reaches the API: the connector answers it in-process for an assistant actor (as
+    // connector.controller.ts builds it; the OAuth flow is connector.api.test.ts's), and the stdio server calls
+    // GET /v1/search over HTTP with X-POII-AI-Context: 1 (apps/mcp/src/api.ts; the local owner here, no token).
+    const identity = await api!.ports.identity.resolve({ headers: {} });
+    const assistant = (await api!.db.orm.insert(actor).values({
+      id: newId(), workspaceId: identity.workspace.id, kind: 'ai_assistant', displayName: `Search cut assistant ${run}`, authority: null,
+      details: { via: 'connector', model: null, modelStatus: 'not_stated' },
+    }).returning())[0]!;
+    const ctx: RequestContext = {
+      actor: { ...assistant, connector: { scopes: ['read'] } }, workspace: identity.workspace, requestId: `search-cut-${run}`,
+    };
+    const app = api!.app;
+    const inProcess = connectorReads({
+      views: app.get(ViewsService), search: app.get(SearchService), records: app.get(RecordsService),
+      sources: app.get(SourcesService), exports: app.get(ExportsService),
+    }, ctx);
+    const overHttp: ApiGet = async (path, query = {}) => {
+      const url = new URL(`${api!.base}${path}`);
+      for (const [key, value] of Object.entries(query)) if (value !== undefined) url.searchParams.set(key, String(value));
+      const response = await fetch(url, { headers: { accept: 'application/json', [AI_CONTEXT_HEADER]: '1' } });
+      const body = await response.json();
+      return response.ok
+        ? { ok: true, status: response.status, body, withheld: null }
+        : { ok: false, status: response.status, error: body.error, message: body.message, requestId: body.requestId ?? null };
+    };
+    const noPost = async () => ({ ok: false as const, status: 404, error: 'not_found', message: 'Not offered here', requestId: null });
+    const tools: Array<{ way: string; mcp: McpClient; close: () => Promise<void> }> = [];
+    for (const [way, get] of [['connector', inProcess], ['stdio server over HTTP', overHttp]] as const) {
+      const server = createPoiiServer({ get, post: noPost });
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+      await server.connect(serverSide);
+      const mcp = new McpClient({ name: 'poii-search-cut-test', version: '0.0.0' });
+      await mcp.connect(clientSide);
+      tools.push({ way, mcp, close: async () => { await mcp.close(); await server.close(); } });
+    }
+    const call = async (mcp: McpClient, query: string) => {
+      const r = await mcp.callTool({ name: 'poii_search', arguments: { query, limit: 50 } }) as { isError?: boolean; content: Array<{ text: string }> };
+      assert.notEqual(r.isError, true, r.content[0]!.text.slice(0, 400));
+      return { text: r.content[0]!.text, json: JSON.parse(r.content[0]!.text) as Record<string, unknown> & { hits: Array<{ id: string }> } };
+    };
+
+    try {
+      // Stored in this order: four allowed passages, three never-send ones.
+      const { source: open } = await post('Wicklebarrow open', [
+        'The wicklebarrow gate opens at six.', 'A wicklebarrow lamp is lit.', 'Wicklebarrow keys hang by the door.', 'Wicklebarrow rota for May.',
+      ]);
+      const { source: never } = await post('Wicklebarrow private', [
+        'Private wicklebarrow payroll.', 'Private wicklebarrow lease terms.', 'Private wicklebarrow alarm notes.',
+      ], false);
+
+      for (const { way, mcp } of tools) {
+        const { tools: listed } = await mcp.listTools();
+        const description = listed.find(t => t.name === 'poii_search')!.description ?? '';
+        assert.match(description, /no more than rankLimit passages holding all the words/, way);
+        assert.match(description, /truncated: true and a note/, way);
+        assert.match(description, /add another word to narrow the query/, way);
+
+        // Seven passages hold the word, but in AI context the three never-send ones are left out before the limit:
+        // four remain, all looked at, so the tool does not say the list was cut, and says nothing of what was left out.
+        const four = await call(mcp, 'wicklebarrow');
+        assert.deepEqual(Object.keys(four.json), ['query', 'hits', 'truncated', 'rankLimit'], way);
+        assert.equal(four.json.truncated, false, way);
+        assert.deepEqual(four.json.hits.map(h => h.id), [open.id], way);
+        assert.ok(!four.text.includes(never.id) && !/private/i.test(four.text), `${way}: nothing never-send`);
+      }
+
+      // Two more allowed passages: six in AI context, more than five, so the answer is cut and the tool says so, with
+      // the note before the hits. Nothing else is added: no count of what was not looked at or left out.
+      const { source: later } = await post('Wicklebarrow later', ['Later wicklebarrow fennoweir trial.', 'Later wicklebarrow fennoweir results.']);
+      // Two passages hold both words of a phrase only in the last of six: none of the first five has it.
+      await post('Dunmarrow probe', [
+        'Dunmarrow lies past quenwick.', 'Quenwick sells to dunmarrow.', 'Dunmarrow, then quenwick.',
+        'From quenwick to dunmarrow.', 'Dunmarrow and the quenwick road.', 'The dunmarrow quenwick fair.',
+      ]);
+      for (const { way, mcp } of tools) {
+        const cut = await call(mcp, 'wicklebarrow');
+        assert.deepEqual(Object.keys(cut.json), ['query', 'truncated', 'rankLimit', 'note', 'hits'], way);
+        assert.equal(cut.json.truncated, true, way);
+        assert.equal(cut.json.rankLimit, LIMIT, way);
+        assert.equal(cut.json.note, searchCutNote(LIMIT, true), way);
+        assert.equal(
+          cut.json.note,
+          'More than 5 passages contain these words, so these are the best matches among the first 5 found (mostly the earliest added); add another word to narrow the search.',
+          way,
+        );
+        assert.deepEqual(cut.json.hits.map(h => h.id).sort(), [open.id, later.id].sort(), `${way}: the first five allowed passages`);
+        assert.ok(!cut.text.includes(never.id) && !/private/i.test(cut.text), `${way}: nothing never-send`);
+
+        // Narrower: two passages hold both words, nothing cut, no note.
+        const narrow = await call(mcp, 'wicklebarrow fennoweir');
+        assert.equal(narrow.json.truncated, false, way);
+        assert.equal(narrow.json.note, undefined, way);
+        assert.deepEqual(narrow.json.hits.map(h => h.id), [later.id], way);
+
+        // A phrase found only past the limit: no hits, and the note says none of the first five matches.
+        const none = await call(mcp, '"dunmarrow quenwick"');
+        assert.deepEqual([none.json.hits, none.json.truncated, none.json.note], [[], true, searchCutNote(LIMIT, false)], way);
+        assert.equal(
+          none.json.note,
+          'More than 5 passages contain these words and none of the first 5 found (mostly the earliest added) matches; add another word to narrow the search.',
+        );
+      }
+      assert.equal(searchCutNote(5_000, true).includes('More than 5,000 passages'), true, 'the limit is written as the search page writes it');
+    } finally {
+      for (const tool of tools) await tool.close();
+    }
   });
 });
