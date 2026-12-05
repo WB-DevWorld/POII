@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { FolderView } from '@poii/contracts';
 import {
   BROWSE_VIEWS, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, parsePlace, pathText, readingPlace, rowBadge,
-  whereFrom,
+  splitProjects, whereFrom,
 } from '../src/lib/files';
 import { noticeText } from '../src/lib/notices';
 import { explainCode } from '../src/lib/format';
@@ -77,6 +77,25 @@ test('the browse query follows the place', () => {
   assert.equal(browseQuery({ project: P, folder: A }), `/v1/browse?folderId=${A}&limit=50`);
   assert.equal(browseQuery({ view: 'decided_now', q: 'x', offset: 50 }), '/v1/browse?view=decided_now&q=x&offset=50&limit=50');
   assert.deepEqual(BROWSE_VIEWS, ['decided_now', 'waiting', 'replaced', 'never_sent', 'unfiled']);
+});
+
+test('projects in use go at the top and archived ones into their own group, each still in the order the API gave', () => {
+  const project = (id: string, name: string, archivedAt: string | null) => ({ id, name, archivedAt });
+  const all = [
+    project(A, 'Allotment', '2026-12-01T09:00:00.000Z'),
+    project(B, 'Beds', null),
+    project(C, 'Compost', '2026-11-03T09:00:00.000Z'),
+    project(P, 'Plans', null),
+  ];
+  const { inUse, archived } = splitProjects(all);
+  assert.deepEqual(inUse.map(p => p.name), ['Beds', 'Plans']);
+  assert.deepEqual(archived.map(p => p.name), ['Allotment', 'Compost']);
+  // Every project is in exactly one of the two: none is lost from the tree.
+  assert.equal(inUse.length + archived.length, all.length);
+  assert.deepEqual(splitProjects([]), { inUse: [], archived: [] });
+  // An archived project is browsed like any other: the same links, the same browse query.
+  assert.equal(filesHref({ project: A }), `/files?project=${A}`);
+  assert.equal(browseQuery({ project: A }), `/v1/browse?projectId=${A}&scope=top&limit=50`);
 });
 
 test('folders become a tree by name, with paths for choosing and the line from the top', () => {

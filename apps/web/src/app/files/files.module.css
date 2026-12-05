@@ -178,6 +178,38 @@
   color: var(--muted);
 }
 
+.node :global(.tag) {
+  flex: none;
+  margin-right: 0;
+}
+
+/* Archived projects: a fold at the end of the tree, closed until opened. The summary draws the shared fold arrow
+   (globals.css `summary.fold`) and is as tall as a tree row, so it is as easy to hit. */
+.archived {
+  margin: var(--space-3) 0 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+
+.archivedSummary {
+  display: flex;
+  align-items: center;
+  min-height: 2.5rem;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  font-weight: 600;
+  list-style: none;
+}
+
+.archivedSummary::-webkit-details-marker {
+  display: none;
+}
+
+.archivedSummary:hover {
+  background: var(--surface-2);
+}
+
 /* ----- tools: one disclosure per form ------------------------------------------------------------------ */
 .tools {
   display: flex;

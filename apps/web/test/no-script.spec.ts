@@ -84,6 +84,24 @@ test('without JavaScript, a source, its reading view and the records list show t
   await expect(page.getByRole('heading', { level: 1 })).toContainText(recordTitle);
 });
 
+test('without JavaScript, the "Archived projects" fold opens, and an archived project and its folder are browsed like any other', async ({ page }) => {
+  const seed = await screenSeed();
+  await page.goto('/files');
+  await expectWhole(page, 'Files and folders');
+  const fold = page.getByTestId('files-archived');
+  await expect(fold).not.toHaveAttribute('open');
+  await fold.locator('summary').click();
+  await expect(fold).toHaveAttribute('open', '');
+  await fold.locator(`a[data-testid="tree-project"][href="/files?project=${seed.archivedProjectId}"]`).click();
+  await expect(page).toHaveURL(new RegExp(`/files\\?project=${seed.archivedProjectId}$`));
+  await expectWhole(page, 'an archived project');
+  await expect(page.getByTestId('project-archived')).toHaveText('Archived');
+  await page.getByTestId('files-folder-row').filter({ hasText: 'Schedules' }).click();
+  await expectWhole(page, 'a folder of an archived project');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Schedules');
+  await expect(page.getByTestId('files-row').filter({ hasText: `Old van schedule ${seed.runId}` })).toBeVisible();
+});
+
 test('without JavaScript, every page arrives whole: its heading in the page, nothing left for a script to show', async ({ page }) => {
   const seed = await screenSeed();
   for (const screen of SCREEN_PAGES) {

@@ -77,7 +77,10 @@ describe('files and folders (integration, fresh database)', { skip: skipIntegrat
     const all = (await owner.get('/v1/projects?archived=true')).body as ProjectView[];
     assert.ok(all.some(x => x.id === p.id));
     // The name is free again once the project is archived.
-    await newProject(`Harbour ${tag}`);
+    const again = await newProject(`Harbour ${tag}`);
+    // archived=true lists the projects in use as well: Files and folders reads its whole tree from it.
+    const both = (await owner.get('/v1/projects?archived=true')).body as ProjectView[];
+    assert.deepEqual(both.filter(x => x.id === p.id || x.id === again.id).map(x => !!x.archivedAt).sort(), [false, true]);
   });
 
   test('folders nest; a folder cannot move into itself or one of its own folders, nor into another project', async () => {
