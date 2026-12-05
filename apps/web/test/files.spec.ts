@@ -213,6 +213,80 @@ test('saved views fill themselves from the records', async ({ page }) => {
   await expect(row(decidedId)).toHaveCount(0);
 });
 
+test('a source filed only in a project archived since is reached by browsing: Archived projects, the project, its folder', async ({ page }) => {
+  // Through the API, as the web app has no control to archive a project: a source filed only in a folder of a
+  // project, and that project archived afterwards. It is in no project in use and not under "Not in a folder yet".
+  const title = `Seed list ${runId}`;
+  const archivedName = `Allotment ${runId}`;
+  const api = await request.newContext({ baseURL: apiUrl });
+  let sourceId = '';
+  let archivedId = '';
+  try {
+    sourceId = (await post(api, '/v1/sources', { title, kind: 'paste', content: `${title}\n\nOwner: We sow the beans in April.\n` })).id;
+    archivedId = (await post(api, '/v1/projects', { name: archivedName })).id;
+    const folderId = (await post(api, '/v1/folders', { projectId: archivedId, name: 'Seeds' })).id;
+    await post(api, '/v1/filing', { sourceIds: [sourceId], folderId });
+    const archived = await api.patch(`/v1/projects/${archivedId}`, { data: { archived: true } });
+    expect(archived.ok(), `archiving: ${archived.status()} ${await archived.text()}`).toBeTruthy();
+  } finally {
+    await api.dispose();
+  }
+  const row = page.locator(`[data-testid="files-row"][data-source="${sourceId}"]`);
+  await openFiles(page, '/files?view=unfiled');
+  await expect(row).toHaveCount(0);
+
+  // Files and folders: the fold at the end of the tree holds the archived projects, closed until opened.
+  await openFiles(page);
+  const fold = page.getByTestId('files-tree').getByTestId('files-archived');
+  await expect(fold).not.toHaveAttribute('open');
+  const node = fold.getByTestId('tree-project').filter({ hasText: archivedName });
+  await expect(node).toBeHidden();
+  await fold.locator('summary').click();
+  await expect(fold).toHaveAttribute('open', '');
+  await expect(node).toBeVisible();
+  await expect(node).toContainText('Archived');
+  await node.click();
+  await expect(page).toHaveURL(new RegExp(`/files\\?project=${archivedId}$`));
+  await settle(page);
+
+  // The project, marked Archived and browsed as any project; nothing can be filed or changed in it.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(archivedName);
+  await expect(page.getByTestId('project-archived')).toHaveText('Archived');
+  await expect(page.getByTestId('archived-note')).toContainText('nothing new can be filed in it');
+  await expect(page.getByTestId('files-crumbs')).toHaveText('Files and folders › Archived projects');
+  await expect(page.getByTestId('files-archived')).toHaveAttribute('open', '');
+  await expect(page.getByTestId('files-archived').getByTestId('tree-project').filter({ hasText: archivedName })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByTestId('new-folder')).toHaveCount(0);
+  await page.getByTestId('files-folder-row').filter({ hasText: 'Seeds' }).click();
+  await settle(page);
+
+  // Its folder, and the source in it.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Seeds');
+  await expect(page.getByTestId('files-crumbs')).toHaveText(`Files and folders › Archived projects › ${archivedName}`);
+  for (const tool of ['new-folder', 'rename-folder', 'move-folder', 'remove-folder']) await expect(page.getByTestId(tool)).toHaveCount(0);
+  await expect(row).toBeVisible();
+
+  // Its details mark the project Archived, and do not offer it for filing.
+  await row.getByTestId('files-details-link').click();
+  await settle(page);
+  const details = page.getByTestId('files-details');
+  await expect(details.getByRole('heading', { level: 2 })).toHaveText(title);
+  const where = details.getByTestId('details-project').filter({ hasText: archivedName });
+  await expect(where.getByTestId('details-archived')).toHaveText('Archived');
+  await expect(where.getByTestId('details-path')).toHaveText(new RegExp(`^${archivedName} › Seeds`));
+  await expect(details.locator(`optgroup[label="${archivedName}"]`)).toHaveCount(0);
+
+  // It opens to read, and the reading view's crumbs lead back to the archived project.
+  await row.getByTestId('files-open').click();
+  await expect(page).toHaveURL(new RegExp(`/sources/${sourceId}/read$`));
+  await settle(page);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+  await page.getByTestId('reader-crumbs').getByRole('link', { name: archivedName }).click();
+  await expect(page).toHaveURL(new RegExp(`/files\\?project=${archivedId}$`));
+  await settle(page);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(archivedName);
+});
+
 test('phone: inside a project the crumbs and folder rows lead the way; chosen details open as a sheet', async ({ page }) => {
   const { waitingId, waitingTitle } = await seed();
   await page.setViewportSize({ width: 390, height: 844 });

@@ -29,6 +29,7 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | Project, folder | project, folder (`parentFolderId`) | A way to find sources in Files and folders. Projects sit at the top; folders nest inside a project. |
 | File it in, take out | filing (`POST /v1/filing`, `POST /v1/filing/remove`) | Put a source in a project or folder, or take it out. The source and its records never change. |
 | Home project | `isHome` | The one project a source mainly belongs to, among the projects it is filed in. |
+| Archived project, Archived projects | `archivedAt` (`PATCH /v1/projects/:id` with `archived`) | A project put away. It keeps its folders and what is filed in it, and stays to browse under "Archived projects" at the end of Files and folders; nothing new can be filed in it. |
 | Already in POII | recognition (`GET /v1/sources/:id/recognition`) | What POII already holds of a text: the same bytes, the same text, shared paragraphs and messages, or the same source by link, DOI, ISBN, or title and author. Recognition only links; it never merges, changes or deletes anything. |
 | Link between sources | link (`POST /v1/links`, `kind`) | How two sources relate: same as, replaces, supports, contradicts, mentions, comes from. A link never changes either source. |
 | Topic, tag, mention | label (`kind`) | A label on a source, a passage or a record. Topics form one shared tree with synonyms; tags are quick labels of your own; mentions name a person, app, technology, organisation, link or publication. |

@@ -7,8 +7,8 @@ import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry, type Problem } from '@/lib/api';
 import {
-  BROWSE_VIEWS, FILES_PAGE, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, parsePlace, pathText, rowBadge, whereFrom,
-  type FilesPlace, type FolderNode,
+  BROWSE_VIEWS, FILES_PAGE, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, parsePlace, pathText, rowBadge,
+  splitProjects, whereFrom, type FilesPlace, type FolderNode,
 } from '@/lib/files';
 import { formatDay } from '@/lib/format';
 import { browseViewTerms, codeTitle, labelOf, sourceKindTerms } from '@/lib/labels';
@@ -23,6 +23,10 @@ import s from './files.module.css';
 // folders, saved views), the items in the chosen place, and the details of one item: where it came from, where it
 // is filed and what is marked in it. A way to find things laid over the same sources, never a second place where
 // knowledge lives: filing, moving and taking out never change a source or its records.
+//
+// Archived projects stay to browse: they sit in a fold at the end of the tree, closed until opened (open while one
+// of them is in view), each marked Archived. Inside, browsing works as in any project; filing into one and changing
+// its folders are left out, and so is making it a source's home, because the API refuses to file into it.
 //
 // Everything is rendered on the server from the address (lib/files.ts), so it works without JavaScript. Device
 // classes (ADR-0015 §7), by window media queries in files.module.css: from 1280 px the three panes sit side by side;
@@ -50,6 +54,23 @@ function AtFields({ place }: { place: FilesPlace }) {
     <>
       {fields.map(([name, value]) => (value ? <input key={name} type="hidden" name={name} value={value} /> : null))}
     </>
+  );
+}
+
+/** One project in the tree; the one in view shows its folders under it. An archived one says so in words. */
+function ProjectNode({ project, open, here, tree, current }: {
+  project: ProjectView; open: boolean; here: boolean; tree: FolderNode[]; current: string | undefined;
+}) {
+  return (
+    <li>
+      <a className={s.node} href={filesHref({ project: project.id })} aria-current={here ? 'page' : undefined} data-testid="tree-project">
+        <span className={s.chev} aria-hidden="true">{open ? '▾' : '▸'}</span>
+        <span className={s.nodeName}>{project.name}</span>
+        {project.archivedAt ? <span className="tag warn">Archived</span> : null}
+        <span className={s.nodeCount}>{project.sourceCount}</span>
+      </a>
+      {open ? <Branch nodes={tree} project={project.id} current={current} /> : null}
+    </li>
   );
 }
 
@@ -91,20 +112,24 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
   const asked = parsePlace(sp);
 
   const [projectsResult, listResult, ...viewResults] = await Promise.all([
-    apiTry<ProjectView[]>('/v1/projects'),
+    // The archived projects too, for their fold at the end of the tree.
+    apiTry<ProjectView[]>('/v1/projects?archived=true'),
     apiTry<BrowseResponse>(browseQuery(asked)),
     ...BROWSE_VIEWS.map(view => apiTry<BrowseResponse>(`/v1/browse?view=${view}&limit=1`)),
   ]);
-  const projects = projectsResult.ok ? projectsResult.data : [];
-  const folderResults = await Promise.all(projects.map(p => apiTry<FolderView[]>(`/v1/projects/${p.id}/folders`)));
-  const foldersOf = new Map<string, FolderView[]>(projects.map((p, i) => {
+  const { inUse: projects, archived: archivedProjects } = splitProjects(projectsResult.ok ? projectsResult.data : []);
+  // The folders of every project in use (for the tree and for filing), and of an archived one only while it is in view.
+  const withFolders = [...projects, ...archivedProjects.filter(p => p.id === asked.project)];
+  const folderResults = await Promise.all(withFolders.map(p => apiTry<FolderView[]>(`/v1/projects/${p.id}/folders`)));
+  const foldersOf = new Map<string, FolderView[]>(withFolders.map((p, i) => {
     const r = folderResults[i];
     return [p.id, r?.ok ? r.data : []];
   }));
 
   // The place as it really is: a folder names its project, whatever the address said.
   const folder = asked.folder ? [...foldersOf.values()].flat().find(f => f.id === asked.folder) : undefined;
-  const project = projects.find(p => p.id === (folder?.projectId ?? asked.project));
+  const project = withFolders.find(p => p.id === (folder?.projectId ?? asked.project));
+  const archivedHere = !!project?.archivedAt;
   const place: FilesPlace = { ...asked, ...(folder ? { project: folder.projectId } : {}) };
   const atRoot = !place.project && !place.folder && !place.view;
   const projectFolders = project ? foldersOf.get(project.id) ?? [] : [];
@@ -145,6 +170,9 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
           ? 'Everything filed in this project, its folders included.'
           : 'Its folders, and what is filed in the project but in none of its folders.'
         : 'Everything in POII, newest first. Choose a project, a folder or a saved view to narrow it down.';
+  const archivedNote = project?.archivedAt
+    ? `${project.name} was archived on ${formatDay(project.archivedAt)}. What is filed in it stays here to browse; nothing new can be filed in it.`
+    : null;
   const shownFrom = (place.offset ?? 0) + 1;
   const shownTo = (place.offset ?? 0) + items.length;
   const listGone = !listResult.ok && listResult.problem.status === 404;
@@ -156,6 +184,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
           <nav aria-label="Where you are" className={s.crumbs} data-testid="files-crumbs">
             <a href="/files">Files and folders</a>
             {place.view ? <span> <span aria-hidden="true">›</span> Saved views</span> : null}
+            {archivedHere ? <span> <span aria-hidden="true">›</span> Archived projects</span> : null}
             {project && folder ? (
               <>
                 {' '}
@@ -172,9 +201,11 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
         )}
         <div className={s.titleRow}>
           <h1>{title}</h1>
+          {archivedHere && !folder ? <span className="tag warn" data-testid="project-archived">Archived</span> : null}
           {project?.neverSendDefault && !folder ? <span className="tag warn" data-testid="project-never-send">Never sent to AI</span> : null}
         </div>
         <p className={s.note}>{note}</p>
+        {archivedNote ? <p className={s.note} data-testid="archived-note">{archivedNote}</p> : null}
       </header>
       <PageNotice notice={sp.notice} />
 
@@ -184,27 +215,23 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
           {!projectsResult.ok ? <ProblemNotice problem={projectsResult.problem} title="The projects could not be loaded." /> : null}
           {projects.length ? (
             <ul className={s.branch}>
-              {projects.map(p => {
-                const open = p.id === project?.id;
-                return (
-                  <li key={p.id}>
-                    <a
-                      className={s.node}
-                      href={filesHref({ project: p.id })}
-                      aria-current={open && !folder && !place.view ? 'page' : undefined}
-                      data-testid="tree-project"
-                    >
-                      <span className={s.chev} aria-hidden="true">{open ? '▾' : '▸'}</span>
-                      <span className={s.nodeName}>{p.name}</span>
-                      <span className={s.nodeCount}>{p.sourceCount}</span>
-                    </a>
-                    {open ? <Branch nodes={tree} project={p.id} current={folder?.id} /> : null}
-                  </li>
-                );
-              })}
+              {projects.map(p => (
+                <ProjectNode
+                  key={p.id}
+                  project={p}
+                  open={p.id === project?.id}
+                  here={p.id === project?.id && !folder && !place.view}
+                  tree={tree}
+                  current={folder?.id}
+                />
+              ))}
             </ul>
           ) : projectsResult.ok ? (
-            <p className={s.hint}>No projects yet. A project holds folders; a source can be filed in several.</p>
+            <p className={s.hint}>
+              {archivedProjects.length
+                ? 'No projects in use. The archived ones are under “Archived projects”, at the end.'
+                : 'No projects yet. A project holds folders; a source can be filed in several.'}
+            </p>
           ) : null}
           {/* Closed until wanted, even with no project yet: open, it pushed the files themselves off a phone's first screen. */}
           <Tool label="New project" testId="new-project">
@@ -241,20 +268,43 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
             })}
           </ul>
           <p className={s.hint}>Saved views fill themselves from your records. A source can sit in more than one folder.</p>
+
+          {/* Last, and closed until opened (open while one of them is in view): a <details>, so it opens without JavaScript. */}
+          {archivedProjects.length ? (
+            <details className={s.archived} open={archivedHere} data-testid="files-archived">
+              <summary className={`fold ${s.archivedSummary}`}>Archived projects · {archivedProjects.length}</summary>
+              <ul className={s.branch}>
+                {archivedProjects.map(p => (
+                  <ProjectNode
+                    key={p.id}
+                    project={p}
+                    open={p.id === project?.id}
+                    here={p.id === project?.id && !folder && !place.view}
+                    tree={tree}
+                    current={folder?.id}
+                  />
+                ))}
+              </ul>
+              <p className={s.hint}>Put away, with what is filed in them. Browse them as any project; nothing new can be filed in them.</p>
+            </details>
+          ) : null}
         </nav>
 
         <section className={s.list} aria-label={`Items in ${title}`} data-testid="files-list">
-          {project ? (
+          {/* In an archived project only the way to browse it stays: no new folders, no renaming, moving or removing. */}
+          {project && !(archivedHere && folder) ? (
             <div className={s.tools}>
-              <Tool label="New folder" testId="new-folder">
-                <ActionForm action={createFolderAction} aria-label="New folder">
-                  <input type="hidden" name="projectId" value={project.id} />
-                  {folder ? <input type="hidden" name="parentFolderId" value={folder.id} /> : null}
-                  <label htmlFor="new-folder-name">Name of the new folder {folder ? `in ${folder.name}` : `in ${project.name}`}</label>
-                  <input id="new-folder-name" name="name" required maxLength={200} autoComplete="off" />
-                  <SubmitButton>Create folder</SubmitButton>
-                </ActionForm>
-              </Tool>
+              {archivedHere ? null : (
+                <Tool label="New folder" testId="new-folder">
+                  <ActionForm action={createFolderAction} aria-label="New folder">
+                    <input type="hidden" name="projectId" value={project.id} />
+                    {folder ? <input type="hidden" name="parentFolderId" value={folder.id} /> : null}
+                    <label htmlFor="new-folder-name">Name of the new folder {folder ? `in ${folder.name}` : `in ${project.name}`}</label>
+                    <input id="new-folder-name" name="name" required maxLength={200} autoComplete="off" />
+                    <SubmitButton>Create folder</SubmitButton>
+                  </ActionForm>
+                </Tool>
+              )}
               {folder ? (
                 <>
                   <Tool label="Rename" testId="rename-folder">
@@ -383,7 +433,9 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                   ? 'Nothing in this view yet.'
                   : atRoot
                     ? 'Nothing in POII yet. Bring in a conversation or document from Start.'
-                    : 'Nothing filed here yet. Choose a source anywhere, then use “File it in” in its details.'}
+                    : archivedHere
+                      ? 'Nothing is filed here.'
+                      : 'Nothing filed here yet. Choose a source anywhere, then use “File it in” in its details.'}
             </p>
           ) : null}
 
@@ -416,7 +468,13 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
             {chosenProblem ? (
               <ProblemNotice problem={chosenProblem} title="This item could not be loaded." />
             ) : chosen ? (
-              <Details item={chosen} place={place} projects={projects} foldersOf={foldersOf} />
+              <Details
+                item={chosen}
+                place={place}
+                projects={projects}
+                foldersOf={foldersOf}
+                archived={new Set(archivedProjects.map(p => p.id))}
+              />
             ) : null}
           </section>
         ) : null}
@@ -425,7 +483,10 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
   );
 }
 
-function Details({ item, place, projects, foldersOf }: { item: Item; place: FilesPlace; projects: ProjectView[]; foldersOf: Map<string, FolderView[]> }) {
+/** `projects`: those in use, to file in. `archived`: the ids of archived projects, marked so where it is filed. */
+function Details({ item, place, projects, foldersOf, archived }: {
+  item: Item; place: FilesPlace; projects: ProjectView[]; foldersOf: Map<string, FolderView[]>; archived: Set<string>;
+}) {
   const { source, filing } = item;
   const read = `/sources/${source.id}/read`;
   const filedIn = new Set(filing.projects.map(p => p.id));
@@ -465,6 +526,11 @@ function Details({ item, place, projects, foldersOf }: { item: Item; place: File
                     </span>
                   ) : null}
                   {p.filedByRule ? <span className="tag">By rule</span> : null}
+                  {archived.has(p.id) ? (
+                    <span className="tag warn" data-testid="details-archived">
+                      Archived
+                    </span>
+                  ) : null}
                 </div>
                 {folders.length ? (
                   <ul className={s.paths}>
@@ -482,7 +548,8 @@ function Details({ item, place, projects, foldersOf }: { item: Item; place: File
                   </ul>
                 ) : null}
                 <div className={s.placeActions}>
-                  {p.isHome ? null : (
+                  {/* Making a project the home files it there again, which the API refuses for an archived one. */}
+                  {p.isHome || archived.has(p.id) ? null : (
                     <ActionForm action={makeHomeAction} className={s.inlineForm} aria-label={`Make ${p.name} its home project`}>
                       <input type="hidden" name="sourceId" value={source.id} />
                       <input type="hidden" name="projectId" value={p.id} />

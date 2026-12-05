@@ -428,7 +428,7 @@ A way to find things, laid over the same sources. Projects sit at the top and fo
 
 | Method | Path | Body → response | Notes |
 | --- | --- | --- | --- |
-| GET | `/v1/projects?archived=` | → `ProjectView[]` | By name. Archived projects only with `archived=true`. `sourceCount` and `folderCount`. |
+| GET | `/v1/projects?archived=` | → `ProjectView[]` | By name. Projects in use only by default; `archived=true` lists the archived ones as well (Files and folders shows them in their own group). `sourceCount` and `folderCount`. |
 | POST | `/v1/projects` | `CreateProjectRequest` → `ProjectView` | 201. Names are unique, ignoring case, among projects that are not archived: `409 project_name_taken` with `details.projectId`. `externalRefs`: the export projects it stands for (`{ provider: 'chatgpt' \| 'claude', id }`). |
 | PATCH | `/v1/projects/:id` | `UpdateProjectRequest` → `ProjectView` | Rename, describe, archive (`archived`), or set `neverSendDefault`. Setting it to false loosens the project's never-send rule and needs `delete` (the owner); an approver may only make it stricter. Setting it to true tightens every source already filed (one `source.updated` audit each, `cause: project_never_send`). |
 | GET | `/v1/projects/:id/folders` | → `FolderView[]` | Every folder of the project, by name. The tree comes from `parentFolderId`. |

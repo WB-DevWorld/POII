@@ -100,6 +100,18 @@ export function browseQuery(place: FilesPlace, limit = FILES_PAGE): string {
   return `/v1/browse?${query.toString()}`;
 }
 
+// ----- the projects --------------------------------------------------------------------------------------
+
+/**
+ * The projects the tree lists, from `GET /v1/projects?archived=true`, which answers with the archived ones as well
+ * as those in use: those in use, at the top and for filing, and the archived ones, for the "Archived projects" group
+ * at the end. An archived project stays to browse, so a source filed only there is still reached by browsing
+ * (ADR-0015 §5). Both keep the API's order, by name.
+ */
+export function splitProjects<P extends { archivedAt: string | null }>(all: P[]): { inUse: P[]; archived: P[] } {
+  return { inUse: all.filter(p => !p.archivedAt), archived: all.filter(p => !!p.archivedAt) };
+}
+
 // ----- the folder tree ----------------------------------------------------------------------------------
 
 export type FolderNode = FolderView & { children: FolderNode[] };

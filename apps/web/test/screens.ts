@@ -43,6 +43,8 @@ export type ScreenSeed = {
    */
   longDecisionId: string;
   longDecisionEvidenceId: string;
+  /** An archived project with a folder and a source filed only there: Files and folders keeps it to browse. */
+  archivedProjectId: string;
 };
 
 /** `menu: false`: a page shown without the app's menu (sign-in), checked for that instead. */
@@ -55,6 +57,7 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Files and folders', path: '/files' },
   { name: 'A saved view', path: '/files?view=waiting' },
   { name: 'Details of an item', path: s => `/files?item=${s.sourceId}` },
+  { name: 'An archived project', path: s => `/files?project=${s.archivedProjectId}` },
   { name: 'Sources', path: '/sources' },
   { name: 'Add a source', path: '/sources/new' },
   { name: 'A source', path: s => `/sources/${s.sourceId}` },
@@ -286,11 +289,19 @@ async function makeSeed(): Promise<ScreenSeed> {
       kind: 'decision', title: `The depot opens at six (${runId})`, statedRole: 'owner', statementMode: 'quoted',
       evidence: [{ sourceId: long.id, startChar: longAt, endChar: longAt + longDecision.length }],
     });
+    // An archived project, with a folder and a source filed only there: Files and folders lists it in the "Archived
+    // projects" fold at the end of the tree (closed on the other pages, open on its own).
+    const oldSchedule = await post('/v1/sources', { title: `Old van schedule ${runId}`, kind: 'paste', content: 'Old van schedule\n\nThe vans left at seven.\n' });
+    const archivedProject = await post('/v1/projects', { name: `Old deliveries, before the new depot ${runId}` });
+    const archivedFolder = await post('/v1/folders', { projectId: archivedProject.id, name: 'Schedules' });
+    await post('/v1/filing', { sourceIds: [oldSchedule.id], folderId: archivedFolder.id });
+    const archiving = await api.patch(`/v1/projects/${archivedProject.id}`, { data: { archived: true } });
+    expect(archiving.ok(), `archiving a project: ${archiving.status()} ${await archiving.text()}`).toBeTruthy();
     return {
       runId, word, sourceId: source.id, sourceTitle, decisionId: decision.id, decisionEvidenceId: decision.evidence![0]!.id,
       candidateId: candidate.id, linkedSourceId: summary.id,
       labelId: topic.id, narrowerLabelId: narrower.id, ruleId: rule.rule.id, longSourceId: long.id,
-      longDecisionId: longRecord.id, longDecisionEvidenceId: longRecord.evidence![0]!.id,
+      longDecisionId: longRecord.id, longDecisionEvidenceId: longRecord.evidence![0]!.id, archivedProjectId: archivedProject.id,
     };
   } finally {
     await api.dispose();
