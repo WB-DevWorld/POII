@@ -33,7 +33,7 @@ It **refuses any database that already has a workspace**, so it cannot write int
 
 Most run at `limit=50`, as the web search page asks; one each at 20 (the MCP tool and the links panel) and 30 (find in the reading view), and three with the AI-context header (never-send left out). `GET /v1/search` takes no folder, label or kind filter, so none is measured.
 
-Every query runs once to warm up (not counted), then `--rounds` times (default 5) in a seeded order, one request at a time. A time runs from sending the request to having read the whole answer. The report gives p50, p95 and max over every counted request, per group, and the ten slowest queries with how many passages and sources they match; `--explain N` adds `EXPLAIN (ANALYZE, BUFFERS)` of the exact SQL the API runs for the N slowest (`sourceHitsQuery` and `recordHitsQuery` in `apps/api/src/modules/search/search.service.ts`). It exits 1 when an expectation of the query set fails (a code name not found, a no-match query finding something). The target is met when p95 ≤ 500 ms.
+Every query runs once to warm up (not counted), then `--rounds` times (default 5) in a seeded order, one request at a time. A time runs from sending the request to having read the whole answer. The report gives p50, p95 and max over every counted request, per group, and the ten slowest queries with how many passages and sources they match and whether the answer was cut (`truncated`, marked `(cut)`); `--explain N` adds `EXPLAIN (ANALYZE, BUFFERS)` of the exact SQL the API runs for the N slowest (`sourceHitsQuery` and `recordHitsQuery` in `apps/api/src/modules/search/search.service.ts`). It exits 1 when an expectation of the query set fails (a code name not found, a no-match query finding something). The target is met when p95 ≤ 500 ms. `--rank-limit N` runs the API with `POII_SEARCH_RANK_LIMIT=N` (the most passages holding the words, and separately records, one search looks at; default 5,000, see §5), to compare limits on the same workspace; the report's `context.searchRankLimit` says which limit was used.
 
 ## 2. Run it locally
 
@@ -97,6 +97,29 @@ All of it runs in the existing containers, in a database of its own (`poii_searc
 
 ## 4. Reading the result
 
-- Times grow with **how many passages a query matches**, not with how many it returns: every matching passage of a current revision is read and ranked before the best one per source is chosen. The report's `passages in sources` column shows it.
-- A miss on `common` queries alone with the others far below 500 ms means the search is fine for specific words and slow for very common ones. `docs/release-one-status.md` says what was found at full size and what would fix it.
-- `no-match` and `rare-name` times are the floor: an HTTP round trip and two index lookups.
+- Since the rank limit (§5), a broad query costs about as much as the limit, not as the number of its matches: one search reads at most `POII_SEARCH_RANK_LIMIT` passages holding its words. What is left grows slowly with the matches: the index lookup that lists them all (about 30 to 70 ms for 170,000 matches at full size). The report's `passages in sources` column shows how much each query matches, `(cut)` the queries that hit the limit.
+- Before the limit, times grew with how many passages a query matched: every matching passage was read and ranked. The figures of 2026-12-04 in `docs/release-one-status.md` show that.
+- `no-match` and `rare-name` times are the floor: an HTTP round trip and two index lookups. On a shared machine, compare them between runs before comparing anything else: a floor two or three times higher means the machine was busy, and that run says little.
+
+## 5. The rank limit
+
+`GET /v1/search` looks at no more than `POII_SEARCH_RANK_LIMIT` passages holding all the words of the query (default **5,000**), and separately no more than that many records (`apps/api/src/modules/search/search.service.ts`, `DEFAULT_SEARCH_RANK_LIMIT` in `apps/api/src/config.ts`). When more hold them, the answer says `truncated: true` and the search page says so in one sentence (`searchCutSentence` in `apps/web/src/lib/format.ts`). How it works:
+
+- **Which passages are kept.** The first ones in the order the GIN bitmap scan meets them, which is the order the table stores them: mostly the order they were added, oldest first (space freed by deletions can be reused). This order costs nothing: the scan stops as soon as it has the limit plus one. Any other order (newest first, best rank first) needs every match read first, which is the cost being avoided. Parallel plans are off for these queries (`SEARCH_PLANNER_SETTINGS`), so the same database gives the same answer. The planner cannot see the query's words (they come from a CTE), so it estimates about 0.5% of the passages and keeps the bitmap scan; it never switches to a sequential scan for a common word.
+- **Phrases.** The index keeps no word positions, so a phrase is checked against each passage that holds all its words. The limit counts those passages, not the phrase matches: `"version team"` matched 217 passages out of 33,937 holding both words, and reading all of them took 0.7 to 2 s. So a phrase can find nothing among the passages looked at while more hold its words; the answer then has no hits and still says `truncated: true`, and the search page says none of the first ones matches. A phrase inside a negation (`cost -"error message"`) is checked as it is.
+- **Never-send.** In AI context never-send sources and the records derived from them are left out before the limit, so they are neither returned nor counted, and never make `truncated` true.
+- **What is still read for each passage looked at.** Its search vector, from TOAST, to rank it (and to check a phrase). At `work_mem` 4 MB the bitmap of a common word is lossy, so about four more rows per kept passage are rechecked; that is in the figures below. A larger `work_mem` (32 MB) made the bitmap exact but did not make the search faster at 20,000: ranking reads the same vectors.
+
+Measured on 2026-12-05 at 2,000 sources and 1 GB (seed `poii`, 5 rounds, 205 timed requests each), on a shared development machine whose processor was 70 to 97% busy with other work. p95 over all requests, and the floor (`rare-name` p50) to compare runs:
+
+| Limit | p95 | p50 | Common words p50 / p95 | Phrases p50 / p95 | Queries cut (of 41) | Floor | Target |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| none (before) | 11.1 s | 593 ms | 7.8 s / 13.6 s | 734 ms / 2.0 s | 0 | 27 ms | missed |
+| 20,000 | 1.88 s | 465 ms | 1.10 s / 2.15 s | 546 ms / 1.49 s | 23 | 36 ms | missed |
+| 10,000 | 478 ms | 185 ms | 365 ms / 538 ms | 285 ms / 397 ms | 24 | 24 ms | met, narrowly |
+| **5,000** | 303 ms; 331 ms | 113 ms; 131 ms | 215 ms / 356 ms; 210 ms / 473 ms | 170 ms / 224 ms; 169 ms / 331 ms | 27 | 23 ms; 22 ms | met |
+| 2,000 | 319 ms | 92 ms | 159 ms / 425 ms | 117 ms / 215 ms | 29 | 25 ms | met |
+
+Below 5,000 the time hardly falls: the index lookup that lists every match and the HTTP round trip are left. A run at 2,000 with a floor of 69 ms (the processor at 97%) gave a p95 of 719 ms and is not in the table. At 200 sources and 100 MB the limit costs nothing: p95 389 ms before and 380 ms after, and in a second pair 605 ms and 255 ms; 12 of the 41 queries are cut there (a common word is in about 20,000 of 168,436 passages).
+
+The figures that count are staging's (§3: one processor and 1 GB of memory for the database, which then holds 4.8 GB on disk): not run yet.

@@ -19,6 +19,7 @@ import {
   midSentence,
   modelName,
   parseConflictLines,
+  searchCutSentence,
   sinceWords,
   sourceOrigin,
   weekdayDay,
@@ -225,6 +226,22 @@ test('small labels', () => {
   assert.equal(countLabel(200, 200), '200+');
   assert.match(explainCode('workspace_not_empty') ?? '', /empty workspace/);
   assert.equal(explainCode('something_else'), null);
+});
+
+test('the search page says when the list was cut, with the limit, and suggests more words', () => {
+  const sentence = searchCutSentence(5_000);
+  assert.equal(
+    sentence,
+    'More than 5,000 passages contain these words, so these are the best matches among the first 5,000 found (mostly the earliest added); add another word to narrow the search.',
+  );
+  assert.equal((sentence.match(/[.!?](\s|$)/g) ?? []).length, 1, 'one sentence');
+  assert.match(searchCutSentence(5), /More than 5 passages contain these words/);
+  const none = searchCutSentence(5_000, false);
+  assert.equal(
+    none,
+    'More than 5,000 passages contain these words and none of the first 5,000 found (mostly the earliest added) matches; add another word to narrow the search.',
+  );
+  assert.equal((none.match(/[.!?](\s|$)/g) ?? []).length, 1, 'one sentence');
 });
 
 test('upload helpers', () => {

@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import type { SearchResponse } from '@poii/contracts';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry, query } from '@/lib/api';
-import { headlineParts } from '@/lib/format';
+import { headlineParts, searchCutSentence } from '@/lib/format';
 import { recordKindTerms, reviewStateTerms } from '@/lib/labels';
 import { CodeTag } from '@/components/Badges';
 import { first, type SearchParams } from '@/lib/notices';
@@ -30,6 +30,8 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
   const q = (first(sp.q) ?? '').trim().slice(0, 500);
   const result = q ? await apiTry<SearchResponse>(`/v1/search${query({ q, limit: 50 })}`) : null;
   const hits = result?.ok ? result.data.hits : [];
+  // ADR-0015 §8 search at size: the API looked only at the first rankLimit passages holding the words.
+  const cutAt = result?.ok && result.data.truncated && result.data.rankLimit ? result.data.rankLimit : null;
   const sources = hits.filter(h => h.type === 'source');
   const records = hits.filter(h => h.type === 'record');
 
@@ -44,6 +46,11 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
       <p className="hint">Searches the latest revision of every source and every record, including records awaiting review. Deleted sources never appear.</p>
       {result && !result.ok ? <ProblemNotice problem={result.problem} title="Search failed." /> : null}
       {result?.ok && hits.length === 0 ? <p className="muted">Nothing found for “{q}”.</p> : null}
+      {cutAt ? (
+        <p className="notice" data-testid="search-truncated" data-code="truncated" title={`More passages hold these words than one search looks at (truncated: true, rankLimit: ${cutAt})`}>
+          {searchCutSentence(cutAt, hits.length > 0)}
+        </p>
+      ) : null}
       {sources.length ? (
         <>
           <h2>Sources ({sources.length})</h2>

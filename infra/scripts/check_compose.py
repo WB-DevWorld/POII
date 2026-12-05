@@ -150,6 +150,12 @@ def main(argv):
     check(str(services['api']['environment']['POII_AI_ENABLED']).lower() == 'false',
           'AI stays off until providers and caps are configured per environment')
 
+    # Search at size (ADR-0015 §8): the rank limit is the API's own setting, empty by default so the API keeps 5,000.
+    check(str(services['api']['environment'].get('POII_SEARCH_RANK_LIMIT', 'missing') or '') == '',
+          'api must receive POII_SEARCH_RANK_LIMIT, empty by default (the API keeps 5,000)')
+    for name in ('db', 'storage-init', 'migrate', 'web'):
+        check('POII_SEARCH_RANK_LIMIT' not in (services[name].get('environment') or {}), f'{name} must not receive POII_SEARCH_RANK_LIMIT')
+
     # Monitoring (ADR-0015 §8): GET /metrics stays off until an environment sets its token, and only the API holds it.
     check(str(services['api']['environment'].get('POII_METRICS_TOKEN') or '') == '',
           'POII_METRICS_TOKEN must have no default: GET /metrics stays off until an environment sets it')

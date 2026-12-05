@@ -53,11 +53,24 @@ export interface Settings {
   jobs: { pollMs: number };
   /** ADR-0017: resumable uploads. */
   uploads: { maxBytes: number; chunkSize: number; expireHours: number };
+  /**
+   * ADR-0015 §8, search at size: the most passages holding the words of a search (and, separately, records) that one
+   * search looks at and ranks (POII_SEARCH_RANK_LIMIT). When more hold them, the answer says `truncated: true`.
+   * docs/runbooks/search-speed.md.
+   */
+  search: { rankLimit: number };
 }
 
 /** ADR-0017 defaults. A part of 8 MiB stays far below Cloudflare's 100 MB request limit. */
 export const DEFAULT_UPLOAD_CHUNK_SIZE = 8 * 1024 * 1024;
 export const DEFAULT_UPLOAD_MAX_BYTES = 4 * 1024 * 1024 * 1024;
+
+/**
+ * ADR-0015 §8 target (search p95 ≤ 500 ms with 2,000 sources and 1 GB of text): measured in
+ * docs/release-one-status.md, row "Search". Ranking every match of a very common word took seconds there; 20,000
+ * still missed the target, 10,000 just met it and 5,000 met it with room on a development machine.
+ */
+export const DEFAULT_SEARCH_RANK_LIMIT = 5_000;
 
 /** ADR-0015 targets: alert at 75% disk. */
 export const DEFAULT_DISK_ALERT_PERCENT = 75;
@@ -90,6 +103,7 @@ export function config(env: NodeJS.ProcessEnv = process.env): Settings {
       chunkSize: numberEnv(env, 'POII_UPLOAD_CHUNK_BYTES', DEFAULT_UPLOAD_CHUNK_SIZE, 64 * 1024, 32 * 1024 * 1024),
       expireHours: numberEnv(env, 'POII_UPLOAD_EXPIRE_HOURS', 24, 1, 24 * 30),
     },
+    search: { rankLimit: numberEnv(env, 'POII_SEARCH_RANK_LIMIT', DEFAULT_SEARCH_RANK_LIMIT, 1, 10_000_000) },
     aiEnabled: aiEnabledSetting(env),
     webBaseUrl: webBaseUrlSetting(env), // ADR-0004, read in auth/settings.ts
     ai: aiConfig(env), // #13 AI
