@@ -192,6 +192,9 @@ describe('release-one acceptance: sharing (integration, local-signin, fresh data
       'POST /v1/links': 'propose', 'PATCH /v1/links/:id': 'confirm a suggestion', 'DELETE /v1/links/:id': 'confirm: takes a link away, never a source',
       'POST /v1/page-timing': 'their own browser\'s timing',
       'POST /v1/web-errors': 'their own web app\'s error counts: a side, a kind and a page template, nothing stored',
+      'POST /v1/chats/:id/turns/:n/proposals/:i': 'propose: a candidate from their own chat, waiting for review; never confirmed',
+      'POST /v1/suggestions/decide': 'confirm: decides organising suggestions, each on its own; never a source',
+      'PATCH /v1/suggestions/:id': 'confirm: decides one new label or filing',
       'POST /v1/chats': 'their own chat: the first message saved, nothing sent',
       'PATCH /v1/chats/:id': 'their own chat: its title, or the provider and tier it would use; nothing sent',
       'POST /v1/chats/:id/turns': 'their own chat: a message saved, nothing sent',
@@ -476,11 +479,10 @@ describe('release-one acceptance: the reading view, recognition, files and folde
     assert.deepEqual(every.filter(id => !reached.has(id)), [], 'no source is out of reach of browsing');
   });
 
-  // FAILS on bc023cc, kept as a todo so that it is not forgotten (docs/release-one-status.md). Files and folders lists
-  // only projects that are not archived (GET /v1/projects), and "Not in a folder yet" holds only sources in no project.
-  // A source filed only in a project that is then archived (PATCH /v1/projects/:id {archived: true}, open to the API
-  // and to propose tokens; the web app has no control for it) is in neither, so no browsing reaches it.
-  test('files and folders: every source can be reached by browsing, also one filed only in a project that was archived since', { todo: 'fails on bc023cc: a source filed only in an archived project is reached by no browsing' }, async () => {
+  // A source filed only in a project that is then archived (PATCH /v1/projects/:id {archived: true}, open to the API and
+  // to propose tokens) is in no listed project and not in "Not in a folder yet": Files and folders lists archived
+  // projects in a fold at the end (#247, the owner's fix 1), so browsing still reaches it.
+  test('files and folders: every source can be reached by browsing, also one filed only in a project that was archived since', async () => {
     const tag = nonce();
     const kept = await newSource(`Kept in an archived project ${tag}`, `Kept ${tag}\nStill here.\n`);
     const p = ProjectView.parse(await ok(c.post('/v1/projects', { name: `To archive ${tag}` })));
@@ -500,7 +502,7 @@ describe('release-one acceptance: the reading view, recognition, files and folde
     }
   }
 
-  /** The sources browsing reaches as Files and folders offers it: each project it lists, each of their folders, and the unfiled view. */
+  /** The sources browsing reaches as Files and folders offers it: each project it lists, archived ones included (their fold at the end), each of their folders, and the unfiled view. */
   async function reachableByBrowsing(): Promise<Set<string>> {
     const reached = new Set<string>();
     const browseAll = async (query: string) => {
@@ -511,7 +513,7 @@ describe('release-one acceptance: the reading view, recognition, files and folde
       }
     };
     await browseAll('view=unfiled');
-    for (const project of ProjectView.array().parse(await ok(c.get('/v1/projects')))) {
+    for (const project of ProjectView.array().parse(await ok(c.get('/v1/projects?archived=true')))) {
       await browseAll(`projectId=${project.id}`);
       for (const folder of FolderView.array().parse(await ok(c.get(`/v1/projects/${project.id}/folders`)))) await browseAll(`folderId=${folder.id}`);
     }
