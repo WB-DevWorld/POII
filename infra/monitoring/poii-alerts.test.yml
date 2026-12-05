@@ -1,4 +1,5 @@
-# Unit tests for poii-alerts.yml: each alert fires on the data it is meant for and stays quiet otherwise.
+# Unit tests for poii-alerts.yml: each alert fires on the data it is meant for and stays quiet otherwise. CI runs them
+# on every pull request.
 # Run (from this directory, with Docker):
 #   docker run --rm --entrypoint promtool -v "$PWD:/rules:ro" -w /rules prom/prometheus:v3.16.0 test rules poii-alerts.test.yml
 # promtool's clock starts at 0 (1970-01-01), so the timestamps below are small numbers.

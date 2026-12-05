@@ -1,8 +1,10 @@
 # Unit tests for poii-targets.yml: each figure comes out as the ADR-0015 target reads it, and the request kinds the
-# targets leave out (ai, import, monitoring) stay out. Run (from this directory, with Docker):
+# targets leave out (ai, import, monitoring) stay out; each alert fires on a missed target with enough traffic, and
+# stays quiet when the target is met or the traffic is too little. CI runs them on every pull request. Run (from this
+# directory, with Docker):
 #   docker run --rm --entrypoint promtool -v "$PWD:/rules:ro" -w /rules prom/prometheus:v3.16.0 test rules poii-targets.test.yml
-# 10 minutes of counters, one step a minute; every rule is a ratio or a percentile of rates, so the 7-day window
-# changes nothing.
+# Counters from 0, one step a minute; every figure is a ratio or a percentile of rates, or a count, so the 7-day window
+# changes nothing (promtool's clock starts at 0, and a counter that starts at 0 is not extrapolated).
 rule_files:
   - poii-targets.yml
 evaluation_interval: 1m
@@ -174,6 +176,301 @@ tests:
         exp_samples:
           - labels: 'poii:web_vitals_reports:increase_7d{environment="staging", outcome="recorded"}'
             value: 120
+      # The counts the alerts' minimums read, with the same kinds left out: 20 reads a minute (the 500 health checks
+      # are not), 20 writes (the 5 AI runs are not), 200 requests (the 100 failing health checks are not).
+      - expr: poii:api_reads:increase_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:api_reads:increase_7d{environment="staging"}'
+            value: 200
+      - expr: poii:api_writes:increase_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:api_writes:increase_7d{environment="staging"}'
+            value: 200
+      - expr: poii:api_requests:increase_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:api_requests:increase_7d{environment="staging"}'
+            value: 2000
+      - expr: poii:web_vitals_lcp_views:increase_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:web_vitals_lcp_views:increase_7d{environment="staging", device="phone"}'
+            value: 80
+          - labels: 'poii:web_vitals_lcp_views:increase_7d{environment="staging", device="desktop"}'
+            value: 100
+      - expr: poii:web_vitals_inp_views:increase_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:web_vitals_inp_views:increase_7d{environment="staging", device="phone"}'
+            value: 40
+      - expr: poii:web_vitals_cls_views:increase_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:web_vitals_cls_views:increase_7d{environment="staging", device="phone"}'
+            value: 40
+
+  # ----- Alerts on the targets -------------------------------------------------------------------------------------
+  # Two hours, one step a minute. Staging misses the API speed and error targets with enough traffic; production
+  # meets them. Staging's minimums are reached by 25 minutes, so at 60 minutes the alerts are still pending (for: 1h)
+  # and at 120 minutes they fire.
+  - interval: 1m
+    input_series:
+      # Staging reads, per minute: 20, 18 within 300 ms (90%).
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="GET", route="/v1/sources/:id", status_class="2xx", kind="standard", le="0.3"}'
+        values: '0+18x120'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="GET", route="/v1/sources/:id", status_class="2xx", kind="standard", le="+Inf"}'
+        values: '0+20x120'
+      - series: 'poii_http_request_duration_seconds_count{environment="staging", method="GET", route="/v1/sources/:id", status_class="2xx", kind="standard"}'
+        values: '0+20x120'
+      # Staging writes, per minute: 20, 17 within 800 ms (85%).
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="POST", route="/v1/sources", status_class="2xx", kind="standard", le="0.8"}'
+        values: '0+17x120'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="POST", route="/v1/sources", status_class="2xx", kind="standard", le="+Inf"}'
+        values: '0+20x120'
+      - series: 'poii_http_request_duration_seconds_count{environment="staging", method="POST", route="/v1/sources", status_class="2xx", kind="standard"}'
+        values: '0+20x120'
+      # Staging answers, per minute: 200, 2 of them server errors (1%).
+      - series: 'poii_http_requests_total{environment="staging", method="GET", route="/v1/sources/:id", status_class="2xx", kind="standard"}'
+        values: '0+198x120'
+      - series: 'poii_http_requests_total{environment="staging", method="GET", route="/v1/sources/:id", status_class="5xx", kind="standard"}'
+        values: '0+2x120'
+      # Production, per minute: 40 reads, 39 within 300 ms (97.5%); 20 writes, all within 800 ms; 500 answers, 1
+      # server error (0.2%).
+      - series: 'poii_http_request_duration_seconds_bucket{environment="production", method="GET", route="/v1/sources/:id", status_class="2xx", kind="standard", le="0.3"}'
+        values: '0+39x120'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="production", method="GET", route="/v1/sources/:id", status_class="2xx", kind="standard", le="+Inf"}'
+        values: '0+40x120'
+      - series: 'poii_http_request_duration_seconds_count{environment="production", method="GET", route="/v1/sources/:id", status_class="2xx", kind="standard"}'
+        values: '0+40x120'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="production", method="POST", route="/v1/sources", status_class="2xx", kind="standard", le="0.8"}'
+        values: '0+20x120'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="production", method="POST", route="/v1/sources", status_class="2xx", kind="standard", le="+Inf"}'
+        values: '0+20x120'
+      - series: 'poii_http_request_duration_seconds_count{environment="production", method="POST", route="/v1/sources", status_class="2xx", kind="standard"}'
+        values: '0+20x120'
+      - series: 'poii_http_requests_total{environment="production", method="GET", route="/v1/sources/:id", status_class="2xx", kind="standard"}'
+        values: '0+499x120'
+      - series: 'poii_http_requests_total{environment="production", method="GET", route="/v1/sources/:id", status_class="5xx", kind="standard"}'
+        values: '0+1x120'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: PoiiReadsSlowerThanTarget
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: PoiiErrorShareAboveTarget
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: PoiiReadsSlowerThanTarget
+        exp_alerts:
+          - exp_labels: { severity: warning, environment: staging }
+            exp_annotations:
+              summary: "POII staging: reads are slower than the target over 7 days"
+              description: "Over the last 7 days, 90% of reads answered within 300 ms; the target is at least 95% (p95 within 300 ms). AI runs, imports and monitoring are not counted. `poii:api_route_duration_seconds:p95_7d` names the slow routes."
+      - eval_time: 120m
+        alertname: PoiiWritesSlowerThanTarget
+        exp_alerts:
+          - exp_labels: { severity: warning, environment: staging }
+            exp_annotations:
+              summary: "POII staging: writes are slower than the target over 7 days"
+              description: "Over the last 7 days, 85% of writes answered within 800 ms; the target is at least 95% (p95 within 800 ms). AI runs, imports and monitoring are not counted. `poii:api_route_duration_seconds:p95_7d` names the slow routes."
+      - eval_time: 120m
+        alertname: PoiiErrorShareAboveTarget
+        exp_alerts:
+          - exp_labels: { severity: warning, environment: staging }
+            exp_annotations:
+              summary: "POII staging: server errors are above the target over 7 days"
+              description: "Over the last 7 days, 1% of the API's answers were server errors (5xx); the target is under 0.5%. Monitoring requests are not counted. The API's log has an `api.error` line for each, with its request id, and error tracking groups them by cause."
+
+  # Too little traffic: staging misses every API target by far, but over two hours has only 480 reads, 480 writes
+  # (under 500 each) and 4,800 answers (under 5,000). No alert; the figures themselves still show the miss.
+  - interval: 1m
+    input_series:
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="GET", route="/v1/sources/:id", status_class="2xx", kind="standard", le="0.3"}'
+        values: '0+2x120'
+      - series: 'poii_http_request_duration_seconds_count{environment="staging", method="GET", route="/v1/sources/:id", status_class="2xx", kind="standard"}'
+        values: '0+4x120'
+      - series: 'poii_http_request_duration_seconds_bucket{environment="staging", method="POST", route="/v1/sources", status_class="2xx", kind="standard", le="0.8"}'
+        values: '0+2x120'
+      - series: 'poii_http_request_duration_seconds_count{environment="staging", method="POST", route="/v1/sources", status_class="2xx", kind="standard"}'
+        values: '0+4x120'
+      - series: 'poii_http_requests_total{environment="staging", method="GET", route="/v1/sources/:id", status_class="2xx", kind="standard"}'
+        values: '0+36x120'
+      - series: 'poii_http_requests_total{environment="staging", method="GET", route="/v1/sources/:id", status_class="5xx", kind="standard"}'
+        values: '0+4x120'
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: PoiiReadsSlowerThanTarget
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: PoiiWritesSlowerThanTarget
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: PoiiErrorShareAboveTarget
+        exp_alerts: []
+    promql_expr_test:
+      - expr: poii:api_read_within_target:ratio_7d
+        eval_time: 120m
+        exp_samples:
+          - labels: 'poii:api_read_within_target:ratio_7d{environment="staging"}'
+            value: 0.5
+      - expr: poii:api_reads:increase_7d
+        eval_time: 120m
+        exp_samples:
+          - labels: 'poii:api_reads:increase_7d{environment="staging"}'
+            value: 480
+      - expr: poii:api_writes:increase_7d
+        eval_time: 120m
+        exp_samples:
+          - labels: 'poii:api_writes:increase_7d{environment="staging"}'
+            value: 480
+      # 10% less a rounding error (0.09999999999999998): compared within a billionth.
+      - expr: abs(poii:api_server_errors:ratio_7d - 0.1) < bool 1e-9
+        eval_time: 120m
+        exp_samples:
+          - labels: '{environment="staging"}'
+            value: 1
+      - expr: poii:api_requests:increase_7d
+        eval_time: 120m
+        exp_samples:
+          - labels: 'poii:api_requests:increase_7d{environment="staging"}'
+            value: 4800
+
+  # Pages, two hours, one step a minute, enough views on both device classes. Phones miss LCP (50%) and INP (60%) and
+  # meet CLS; desktops meet LCP and INP and miss CLS (50%). Each alert names its device class. Phones reach 100 LCPs
+  # by 17 minutes, so at 60 minutes the LCP alert is still pending.
+  - interval: 1m
+    input_series:
+      - series: 'poii_web_vitals_lcp_seconds_bucket{environment="staging", route="/sources/[id]/read", device="phone", le="2.5"}'
+        values: '0+3x120'
+      - series: 'poii_web_vitals_lcp_seconds_bucket{environment="staging", route="/sources/[id]/read", device="phone", le="+Inf"}'
+        values: '0+6x120'
+      - series: 'poii_web_vitals_lcp_seconds_count{environment="staging", route="/sources/[id]/read", device="phone"}'
+        values: '0+6x120'
+      - series: 'poii_web_vitals_lcp_seconds_bucket{environment="staging", route="/start", device="desktop", le="2.5"}'
+        values: '0+6x120'
+      - series: 'poii_web_vitals_lcp_seconds_bucket{environment="staging", route="/start", device="desktop", le="+Inf"}'
+        values: '0+6x120'
+      - series: 'poii_web_vitals_lcp_seconds_count{environment="staging", route="/start", device="desktop"}'
+        values: '0+6x120'
+      - series: 'poii_web_vitals_inp_seconds_bucket{environment="staging", route="/sources/[id]/read", device="phone", le="0.2"}'
+        values: '0+3x120'
+      - series: 'poii_web_vitals_inp_seconds_bucket{environment="staging", route="/sources/[id]/read", device="phone", le="+Inf"}'
+        values: '0+5x120'
+      - series: 'poii_web_vitals_inp_seconds_count{environment="staging", route="/sources/[id]/read", device="phone"}'
+        values: '0+5x120'
+      - series: 'poii_web_vitals_inp_seconds_bucket{environment="staging", route="/start", device="desktop", le="0.2"}'
+        values: '0+5x120'
+      - series: 'poii_web_vitals_inp_seconds_bucket{environment="staging", route="/start", device="desktop", le="+Inf"}'
+        values: '0+5x120'
+      - series: 'poii_web_vitals_inp_seconds_count{environment="staging", route="/start", device="desktop"}'
+        values: '0+5x120'
+      - series: 'poii_web_vitals_cls_bucket{environment="staging", route="/sources/[id]/read", device="phone", le="0.1"}'
+        values: '0+4x120'
+      - series: 'poii_web_vitals_cls_bucket{environment="staging", route="/sources/[id]/read", device="phone", le="+Inf"}'
+        values: '0+4x120'
+      - series: 'poii_web_vitals_cls_count{environment="staging", route="/sources/[id]/read", device="phone"}'
+        values: '0+4x120'
+      - series: 'poii_web_vitals_cls_bucket{environment="staging", route="/start", device="desktop", le="0.1"}'
+        values: '0+2x120'
+      - series: 'poii_web_vitals_cls_bucket{environment="staging", route="/start", device="desktop", le="+Inf"}'
+        values: '0+4x120'
+      - series: 'poii_web_vitals_cls_count{environment="staging", route="/start", device="desktop"}'
+        values: '0+4x120'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: PoiiPageLcpAboveTarget
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: PoiiPageLcpAboveTarget
+        exp_alerts:
+          - exp_labels: { severity: warning, environment: staging, device: phone }
+            exp_annotations:
+              summary: "POII staging: pages show their content slower than the target on a phone"
+              description: "Over the last 7 days, 50% of page views on a phone showed their main content (LCP) within 2.5 s; the target is at least 75% (p75 within 2.5 s). `poii:web_vitals_lcp_route_seconds:p75_7d` names the slow pages."
+      - eval_time: 120m
+        alertname: PoiiPageInpAboveTarget
+        exp_alerts:
+          - exp_labels: { severity: warning, environment: staging, device: phone }
+            exp_annotations:
+              summary: "POII staging: pages answer a tap or click slower than the target on a phone"
+              description: "Over the last 7 days, 60% of page views with a tap, click or key press on a phone showed the result of the slowest one (INP) within 200 ms; the target is at least 75% (p75 within 200 ms)."
+      - eval_time: 120m
+        alertname: PoiiPageClsAboveTarget
+        exp_alerts:
+          - exp_labels: { severity: warning, environment: staging, device: desktop }
+            exp_annotations:
+              summary: "POII staging: page layouts move more than the target on a desktop"
+              description: "Over the last 7 days, 50% of page views on a desktop kept their layout shift (CLS) at 0.1 or less; the target is at least 75% (p75 within 0.1)."
+
+  # Too few page views: every figure on both device classes misses its target, but over two hours each has 60 views
+  # (one every two minutes; the minimum is 100). No alert.
+  - interval: 2m
+    input_series:
+      - series: 'poii_web_vitals_lcp_seconds_bucket{environment="staging", route="/sources/[id]/read", device="phone", le="2.5"}'
+        values: '0+0x60'
+      - series: 'poii_web_vitals_lcp_seconds_count{environment="staging", route="/sources/[id]/read", device="phone"}'
+        values: '0+1x60'
+      - series: 'poii_web_vitals_lcp_seconds_bucket{environment="staging", route="/start", device="desktop", le="2.5"}'
+        values: '0+0x60'
+      - series: 'poii_web_vitals_lcp_seconds_count{environment="staging", route="/start", device="desktop"}'
+        values: '0+1x60'
+      - series: 'poii_web_vitals_inp_seconds_bucket{environment="staging", route="/sources/[id]/read", device="phone", le="0.2"}'
+        values: '0+0x60'
+      - series: 'poii_web_vitals_inp_seconds_count{environment="staging", route="/sources/[id]/read", device="phone"}'
+        values: '0+1x60'
+      - series: 'poii_web_vitals_inp_seconds_bucket{environment="staging", route="/start", device="desktop", le="0.2"}'
+        values: '0+0x60'
+      - series: 'poii_web_vitals_inp_seconds_count{environment="staging", route="/start", device="desktop"}'
+        values: '0+1x60'
+      - series: 'poii_web_vitals_cls_bucket{environment="staging", route="/sources/[id]/read", device="phone", le="0.1"}'
+        values: '0+0x60'
+      - series: 'poii_web_vitals_cls_count{environment="staging", route="/sources/[id]/read", device="phone"}'
+        values: '0+1x60'
+      - series: 'poii_web_vitals_cls_bucket{environment="staging", route="/start", device="desktop", le="0.1"}'
+        values: '0+0x60'
+      - series: 'poii_web_vitals_cls_count{environment="staging", route="/start", device="desktop"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: PoiiPageLcpAboveTarget
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: PoiiPageInpAboveTarget
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: PoiiPageClsAboveTarget
+        exp_alerts: []
+    promql_expr_test:
+      - expr: poii:web_vitals_lcp_within_target:ratio_7d
+        eval_time: 120m
+        exp_samples:
+          - labels: 'poii:web_vitals_lcp_within_target:ratio_7d{environment="staging", device="phone"}'
+            value: 0
+          - labels: 'poii:web_vitals_lcp_within_target:ratio_7d{environment="staging", device="desktop"}'
+            value: 0
+      - expr: poii:web_vitals_lcp_views:increase_7d
+        eval_time: 120m
+        exp_samples:
+          - labels: 'poii:web_vitals_lcp_views:increase_7d{environment="staging", device="phone"}'
+            value: 60
+          - labels: 'poii:web_vitals_lcp_views:increase_7d{environment="staging", device="desktop"}'
+            value: 60
+      - expr: poii:web_vitals_inp_views:increase_7d
+        eval_time: 120m
+        exp_samples:
+          - labels: 'poii:web_vitals_inp_views:increase_7d{environment="staging", device="phone"}'
+            value: 60
+          - labels: 'poii:web_vitals_inp_views:increase_7d{environment="staging", device="desktop"}'
+            value: 60
+      - expr: poii:web_vitals_cls_views:increase_7d
+        eval_time: 120m
+        exp_samples:
+          - labels: 'poii:web_vitals_cls_views:increase_7d{environment="staging", device="phone"}'
+            value: 60
+          - labels: 'poii:web_vitals_cls_views:increase_7d{environment="staging", device="desktop"}'
+            value: 60
 
   # ----- The web app's errors (the last block of poii-targets.yml) -----------------------------------------------------
   # Per minute in staging: 1000 signed-in page loads; the web server failed 2 page renders and 1 route handler; the
@@ -238,3 +535,45 @@ tests:
         exp_samples:
           - labels: 'poii:web_error_reports:increase_7d{environment="staging", side="browser", outcome="rate_limited"}'
             value: 10
+
+  # The web app's failed loads, two hours, one step a minute: staging has 100 signed-in page loads a minute and the web
+  # server fails one page render a minute (1%); production has 100 loads and no failure. Staging reaches 5,000 loads at
+  # 50 minutes, so at 60 minutes the alert is still pending and at 120 minutes it fires.
+  - interval: 1m
+    input_series:
+      - series: 'poii_http_requests_total{environment="staging", method="POST", route="/v1/me/visit", status_class="2xx", kind="standard"}'
+        values: '0+100x120'
+      - series: 'poii_web_server_errors_total{environment="staging", kind="page", route="/sources/[id]"}'
+        values: '0+1x120'
+      - series: 'poii_http_requests_total{environment="production", method="POST", route="/v1/me/visit", status_class="2xx", kind="standard"}'
+        values: '0+100x120'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: PoiiWebErrorShareAboveTarget
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: PoiiWebErrorShareAboveTarget
+        exp_alerts:
+          - exp_labels: { severity: warning, environment: staging }
+            exp_annotations:
+              summary: "POII staging: failed page loads are above the target over 7 days"
+              description: "Over the last 7 days, 1% of signed-in page loads failed (the web server failed them, or the browser showed the error page); the target is under 0.5%. `poii:web_server_errors:increase_7d` and `poii:web_browser_errors:increase_7d` name the pages."
+
+  # Too few page loads: staging fails 1 load in 10, but over two hours has only 1,200 loads (the minimum is 5,000). No
+  # alert; the figure itself still shows the miss.
+  - interval: 1m
+    input_series:
+      - series: 'poii_http_requests_total{environment="staging", method="POST", route="/v1/me/visit", status_class="2xx", kind="standard"}'
+        values: '0+10x120'
+      - series: 'poii_web_browser_errors_total{environment="staging", kind="page", route="/start"}'
+        values: '0+1x120'
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: PoiiWebErrorShareAboveTarget
+        exp_alerts: []
+    promql_expr_test:
+      - expr: abs(poii:web_errors:ratio_7d - 0.1) < bool 1e-9
+        eval_time: 120m
+        exp_samples:
+          - labels: '{environment="staging"}'
+            value: 1
