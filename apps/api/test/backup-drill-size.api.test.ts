@@ -97,6 +97,9 @@ describe('backup drill at size, tiny (synthetic workspace with originals, runner
       assert.ok(verified.stdout.includes(`"step":"${step}"`), `verify prints the step "${step}"`);
     }
     assert.match(verified.stdout, /"phase":"Indexing the restored texts for search"/);
+    // The longest part of a restore at size says how far it got, and ends with every text indexed.
+    const progress = (await api!.db.pool.query<{ progress: unknown }>("SELECT progress FROM job WHERE kind = 'backup.restore'")).rows[0]!.progress;
+    assert.deepEqual(progress, { done: filled.revisions, total: filled.revisions, message: `Indexed ${filled.revisions} texts for search` });
 
     const compared = await drill('compare', src!.url, dst!.url, api!.base, join(work, 'storage-src'), api!.storageDir);
     const tables = JSON.parse(compared.stdout.split('\n').find(l => l.includes('"drill.compared"'))!).tables as Record<string, number>;
