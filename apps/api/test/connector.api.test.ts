@@ -539,7 +539,9 @@ describe('connector, switched on (integration)', { skip: skipIntegration }, () =
   // Release-one acceptance (ADR-0015, "citations resolve"): what a record or a context pack cites, read through the
   // connector, opens again through the connector as the exact text with the same hash.
   test('citations resolve through the connector: every passage a record or a context pack cites opens as its exact text, with the same hash', async () => {
-    const client = await mcpClient((await connect()).access_token);
+    // A client of its own, so a connection and a rate-limit window of its own: the shared connection stays under RATE_LIMIT.
+    const registered = CreatedConnectorClientResponse.parse((await owner.post('/v1/connector/clients', { name: 'Citations check', redirectUris: [REDIRECT_URI] })).body);
+    const client = await mcpClient((await connect(registered.client.clientId)).access_token);
     try {
       type Cited = { sourceId: string | null; revisionId: string; startChar: number; endChar: number; excerptSha256: string; excerpt?: string | null };
       const opens = async (c: Cited) => {
