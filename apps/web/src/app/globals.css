@@ -6,7 +6,8 @@
 
    Device classes (ADR-0015 §7), as em media queries so they also follow a larger default font size:
    phone < 37.5em (600 px) · rail 37.5em–56.25em (600–899 px) · side menu 56.25em+ (900 px+, collapsible to the
-   rail) · 80em (1280 px) and 120em (1920 px) give the extra room to panes, never to wider text. */
+   rail) · 80em (1280 px) and 120em (1920 px) give the extra room to panes, never to wider text. Under 20em and 17em
+   (section 8) is a phone with the browser's text size raised. */
 
 /* ----- 1 tokens ------------------------------------------------------------------------------------ */
 :root {
@@ -172,7 +173,9 @@
 
 /* ----- 2 base ------------------------------------------------------------------------------------- */
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* A word longer than its line (a code, a file name, an id) breaks rather than running out of its box, at any text
+   size; words that fit are never broken. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overflow-wrap: break-word; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
 a { color: var(--accent); }
 img, svg, video { max-width: 100%; }
@@ -438,6 +441,10 @@ fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding:
 legend { font-weight: 600; padding: 0 0.35rem; }
 label.check { display: flex; gap: var(--space-2); align-items: baseline; font-weight: 400; margin: 0.4rem 0; }
 label.check input { width: auto; flex: none; }
+/* Words set apart in a check's label (a role's name in bold, a quoted passage in grey) flow with its other words, in
+   one block beside the box. As flex items of their own they stood in columns side by side, and with the browser's
+   text size raised the columns ran out of a phone's form (WCAG 1.4.4). */
+label.check > :is(strong, .muted) { display: contents; }
 .inline-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 0 var(--space-3); }
 .checks { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
 details > summary { cursor: pointer; margin: var(--space-2) 0; }
@@ -586,6 +593,23 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
   table:not(.table-wrap > table) { display: block; position: relative; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   th, td { min-width: 7rem; overflow-wrap: anywhere; }
   th:has(> input), td:has(> input[type="checkbox"]), th:has(> .visually-hidden) { min-width: 0; }
+}
+/* A phone with the browser's text size raised (WCAG 1.4.4): narrower than 20em, which at the usual 16 px is 320 px,
+   so only larger text gets here (a 390 px phone from 20 px text). Gutters and the padding of cards and fieldsets
+   keep to about a phone's usual pixels, and the room goes to the text. */
+@media (width < 20em) {
+  :root { --gutter: var(--space-2); }
+  .card { padding: var(--space-3); }
+  fieldset { padding-inline: var(--space-2); }
+}
+/* Narrower than 17em (a 390 px phone from 24 px text): the bottom bar's five ways in no longer fit in a row. The
+   menu then stands in the page under the header, in rows of three, which is also its place in the page's order.
+   Nothing fixed covers the text any more, and a sheet sits at the bottom of the window, with no bar under it. */
+@media (width < 17em) {
+  :root { --bar-height: 0rem; }
+  .app-shell { grid-template-rows: auto auto 1fr auto; grid-template-areas: "header" "nav" "main" "footer"; }
+  .app-nav { position: static; grid-area: nav; padding-bottom: 0; border-top: 0; border-bottom: 1px solid var(--line); }
+  .nav-primary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-bottom: var(--space-1); }
 }
 
 /* ----- 9 preferences ----------------------------------------------------------------------------------- */
