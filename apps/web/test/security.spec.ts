@@ -1,10 +1,15 @@
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
 import type { APIResponse, Page, Response } from '@playwright/test';
+import { STRICT_TRANSPORT_SECURITY } from '../src/lib/security-headers';
+import { gradeHeaders } from './header-grade';
 import { expect, test } from './security-guard';
 
 // Security headers and plain-text display of imported text (ADR-0015 §8), against the real built API and web app.
 // Every test here (and in the other specs) also fails on any Content-Security-Policy violation: see security-guard.ts.
 // The test server runs over http, so HSTS and upgrade-insecure-requests must be absent; test/security-headers.test.ts
-// covers the https case.
+// covers the https case, and the header grade at the end of this file reads it from a second server of the same build.
 const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const PAGES = [
   '/',
@@ -209,4 +214,99 @@ test('imported text is shown as plain text: markup, Markdown images and entities
   await expectNothingRan(page);
 
   expect(remote, 'requests to the host named inside the source').toEqual([]);
+});
+
+// The header grade (ADR-0015 Targets, Security: "security headers rated A"; the criteria are in header-grade.ts) of the
+// built app as staging runs it. A second `next start` of the same build, on a free port, next to the API of
+// playwright.config.ts, with an https WEB_BASE_URL: it then sends what staging sends, HSTS and upgrade-insecure-requests
+// included. It is read with the request API over plain HTTP, never with the browser, which would follow the upgrade.
+// Staging itself is graded by hand with a public scanner, if the owner wishes (docs/runbooks/security-checks.md).
+const STAGING_LIKE_BASE_URL = 'https://poii.example.test';
+const webDir = join(__dirname, '..');
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      server.close(() => (address && typeof address === 'object' ? resolve(address.port) : reject(new Error('no free port'))));
+    });
+  });
+}
+
+async function stopServer(child: ChildProcess) {
+  if (child.exitCode !== null || child.pid === undefined) return;
+  const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
+  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  else child.kill('SIGTERM');
+  const killer = setTimeout(() => child.kill('SIGKILL'), 10_000);
+  await exited;
+  clearTimeout(killer);
+}
+
+test.describe('header grade of the built app, served as on staging', () => {
+  let server: ChildProcess | undefined;
+  let base = '';
+
+  test.beforeAll(async ({}, testInfo) => {
+    testInfo.setTimeout(90_000);
+    const port = await freePort();
+    base = `http://127.0.0.1:${port}`;
+    let output = '';
+    server = spawn(process.execPath, [require.resolve('next/dist/bin/next'), 'start', '--hostname', '127.0.0.1', '--port', String(port)], {
+      cwd: webDir,
+      env: {
+        ...process.env,
+        PORT: String(port),
+        HOSTNAME: '127.0.0.1',
+        API_INTERNAL_URL: `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`,
+        WEB_BASE_URL: STAGING_LIKE_BASE_URL,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    for (const stream of [server.stdout, server.stderr]) stream?.on('data', chunk => (output = `${output}${String(chunk)}`.slice(-2000)));
+    try {
+      await expect.poll(() => fetch(`${base}/manifest.webmanifest`).then(r => r.status, () => 0), { timeout: 60_000 }).toBe(200);
+    } catch {
+      throw new Error(`the second web server did not come up. Last output: ${output.replace(/postgres(ql)?:\/\/\S+/g, 'postgres://***')}`);
+    }
+  });
+
+  test.afterAll(async () => {
+    if (server) await stopServer(server);
+  });
+
+  test('every page and route handler grades A+; static files lack only HSTS, which comes with the pages', async ({ request }) => {
+    test.setTimeout(120_000);
+    const graded: Array<[string, APIResponse]> = [];
+    for (const path of PAGES) graded.push([path, await request.get(`${base}${path}`, { maxRedirects: 0 })]);
+    graded.push(['export route handler', await request.get(`${base}/export/${crypto.randomUUID()}/markdown`, { maxRedirects: 0 })]);
+    for (const [what, response] of graded) {
+      expect(response.status(), what).toBeLessThan(500);
+      const headers = response.headers();
+      // Served as on staging: the https-only headers are there.
+      expect(headers['strict-transport-security'], what).toBe(STRICT_TRANSPORT_SECURITY);
+      expect(headers['content-security-policy'], what).toMatch(/; upgrade-insecure-requests$/);
+      expect(gradeHeaders(headers), what).toEqual({ grade: 'A+', missing: [], warnings: [] });
+    }
+
+    const home = await (await request.get(`${base}/`)).text();
+    const script = /<script\b[^>]*\bsrc="(\/_next\/static\/[^"]+\.js)"/.exec(home)?.[1];
+    expect(script, 'a script of the home page').toBeTruthy();
+    // Static files skip the proxy, which is what adds HSTS (it depends on WEB_BASE_URL at run time; next.config.ts is
+    // fixed at build time). A browser applies HSTS to the whole host once any response carried it, and every page
+    // does; a scanner grades a page. Everything else holds on them.
+    const staticGrade = { grade: 'B', missing: ['Strict-Transport-Security'], warnings: [] };
+    for (const path of [script!, '/icon.svg', '/manifest.webmanifest']) {
+      const response = await request.get(`${base}${path}`);
+      expect(response.ok(), path).toBeTruthy();
+      expect(gradeHeaders(response.headers()), path).toEqual(staticGrade);
+    }
+    // The service worker's policy governs its own fetches, so it is default-src 'self' (security-headers.ts), which
+    // does not switch plugins off. A script loads no plugin.
+    const worker = await request.get(`${base}/sw.js`);
+    expect(worker.ok()).toBeTruthy();
+    expect(gradeHeaders(worker.headers())).toEqual({ ...staticGrade, warnings: ["plugins are not switched off (object-src 'none')"] });
+  });
 });

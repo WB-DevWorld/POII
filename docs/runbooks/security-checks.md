@@ -1,0 +1,60 @@
+# Security checks: headers, images and dependencies
+
+What checks the security target of ADR-0015 ("security headers rated A; no high or critical known vulnerabilities in dependencies or images at release"), what the owner may do by hand, and what to do when a check fails. The verdict is kept in `docs/release-one-status.md` (Targets, Security).
+
+| Check | Where it runs | Fails on |
+| --- | --- | --- |
+| Header grade (`apps/web/test/header-grade.ts`) | `apps/web/test/security.spec.ts`, in CI's browser smoke: a second server of the built app with an https `WEB_BASE_URL`, as staging runs it | any page or route handler below A+ |
+| Image scan (`infra/scripts/image-vuln-scan.mjs`, Trivy pinned by version and digest) | `ci.yml` on the images it builds; `publish.yml` before it pushes | a HIGH or CRITICAL finding with a fixed version |
+| Dependency audit | `ci.yml`: `pnpm audit --prod --audit-level high`, then `pnpm audit --audit-level high` | a high or critical advisory in any dependency, development dependencies included |
+
+Agents never send POII's addresses to an outside scanning service. Section 1 is the owner's, by hand.
+
+## 1. Grade staging's headers with a public scanner (owner, optional)
+
+CI grades the built app, not staging. The proxy in front of staging (Dokploy's Traefik, later Cloudflare) could add, change or drop a header, which only a scan of staging itself shows.
+
+1. Open a public header scanner, for example securityheaders.com. Tick "Hide results" if it offers it, so the host is not listed publicly, and "Follow redirects".
+2. Enter the staging address: `https://<staging host>/`. Signed out it redirects to the sign-in page, which carries the same headers as every page.
+3. Expect **A or A+**, with these six present: Content-Security-Policy (a nonce and `'strict-dynamic'` for scripts, no `unsafe-inline`), Strict-Transport-Security (one year, `includeSubDomains`, no `preload`), X-Content-Type-Options, X-Frame-Options, Referrer-Policy (`strict-origin-when-cross-origin`) and Permissions-Policy.
+4. Anything lower: tell the agent the grade and the scanner's list of missing or flagged headers. Mozilla's HTTP Observatory scores more than headers (cookies, redirects, subresource integrity), so its grade can differ for reasons that are not headers.
+
+## 2. Before a release: read the image report (release checklist)
+
+The image scan fails only on findings that have a fixed version. A HIGH or CRITICAL finding without one is listed, not failed, and the target says none at release.
+
+1. Find the `Publish immutable images` run of the commit to be released (Actions; the release record under `infra/releases/` names the commit).
+2. Its summary has "Known vulnerabilities in the images": one row per image. **"No fixed version yet" must be 0 for both.** "Accepted" counts exceptions in force (section 4); each is listed below the table with its reason and expiry.
+3. The database grows every day. If the release goes out days after the publish run, ask the agent to scan the pair again by digest: `docker pull` each digest of the release record, then `node infra/scripts/image-vuln-scan.mjs <api digest> <web digest>`.
+4. A finding without a fixed version at release: wait for the fix, accept it with an exception (section 4), or release with the decision recorded in `CURRENT-WORK.md`. That decision is the owner's.
+
+## 3. When the image scan fails
+
+The log has one `FAIL` line per finding: severity, id, package, installed version, where it sits and the fixed version.
+
+- **A system package** (Alpine): move both Dockerfiles to a newer Node image, version and digest together (`docker buildx imagetools inspect public.ecr.aws/docker/library/node:<version>-alpine` prints the digest). Dependabot proposes new versions weekly.
+- **A Node package of the application** (under `/app`): raise it in the lockfile, `pnpm update -r <package>` (it also stays within the declared ranges), or a direct dependency in its `package.json`. The dependency audit usually fails on the same package.
+- **A Node package of the base image** (under `/usr/local`): the runtime images carry no npm, npx, corepack or Yarn, so this should not occur; if it does, find what put the package there.
+
+What the scan does not see: packages compiled into another package's files (Next.js bundles many in `next/dist/compiled`; Next's own version is what counts there), Node.js itself (the base image installs it from a release archive, not as a package; its version follows the base image), and anything no package database names.
+
+## 4. Accepting a finding
+
+Only when it cannot be fixed now. `infra/scripts/image-vuln-exceptions.json` is in a gated path, so every change waits for the owner's approval. Each entry:
+
+```json
+{ "id": "CVE-2026-00000", "package": "busybox", "reason": "No fixed version for Alpine 3.25 yet; the affected applet is never run in POII.", "expires": "2027-01-31" }
+```
+
+- `id`: a CVE or GHSA id. `package` is optional and narrows the entry to that package.
+- `reason`: why it is accepted and why it cannot be fixed now.
+- `expires`: at most 90 days ahead. The entry covers its finding through that day; afterwards the finding fails again and the log prints `EXPIRED` until the entry is removed. An entry that matches nothing any more prints `UNUSED`.
+
+A file that breaks these rules stops the scan, and `infra/scripts/image-vuln-scan.test.mjs` fails on it in CI.
+
+## 5. The dependency audit
+
+`verify` runs both audits and fails if either finds a high or critical advisory. Production dependencies ship in the images. Development dependencies (TypeScript, Next's build tools, Playwright, test tools) never ship, but they run in CI and in the image builds of `publish.yml`, whose output is pushed with the token that writes images; that is why they fail the build too (an owner choice; the alternative is to report them only).
+
+- Fix: `pnpm update -r <package>` when a fixed version is within the declared ranges (the lockfile changes only). Otherwise raise the dependency that brings it in, or add an override in `pnpm-workspace.yaml` with a comment naming the advisory and when to remove it, as for esbuild.
+- An advisory published today fails every run from today, pull requests that do not touch dependencies included. Fix it in a pull request of its own first, so the others can merge.

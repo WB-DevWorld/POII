@@ -1,4 +1,4 @@
-FROM public.ecr.aws/docker/library/node:24.22.3-alpine AS build
+FROM public.ecr.aws/docker/library/node:24.23.0-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS build
 WORKDIR /app
 ARG GIT_SHA=unknown
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -14,7 +14,11 @@ COPY packages/contracts packages/contracts
 COPY apps/web apps/web
 RUN pnpm --filter @poii/contracts build && pnpm --filter @poii/web build
 
-FROM public.ecr.aws/docker/library/node:24.22.3-alpine
+FROM public.ecr.aws/docker/library/node:24.23.0-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
+# The server runs `node` and nothing else, so the package managers the Node image ships stay in the build stage: npm,
+# npx, corepack and Yarn. npm's own bundled packages were where every known vulnerability among the Node packages of
+# this image sat (infra/scripts/image-vuln-scan.mjs, 2026-12-04).
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-v*
 ARG GIT_SHA=unknown
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
