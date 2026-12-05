@@ -14,12 +14,13 @@ import { PageNotice } from '@/components/PageNotice';
 import { ReaderKeys, ReaderKeysHint } from '@/components/ReaderKeys';
 import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/ReplaceChoice';
 import { ReviewBar } from '@/components/ReviewBar';
+import { SearchCutNotice } from '@/components/SearchCutNotice';
 import { SelectToMark } from '@/components/SelectToMark';
 import { LinksSummary } from '@/components/SourceLinks';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry, query as apiQuery } from '@/lib/api';
 import { browseQuery, filesHref, readingPlace, rowBadge } from '@/lib/files';
-import { actorName, formatDay, formatTime, latestPerRecord, midSentence } from '@/lib/format';
+import { actorName, formatDay, formatTime, latestPerRecord, midSentence, searchCutAt } from '@/lib/format';
 import { LABEL_LIMIT, choiceValue, excerpt, labelKindGroups, passageHref, plural, readerLabels, type ReaderPassage } from '@/lib/labelling';
 import {
   anchorResultTerms, assignmentMadeByTerms, browseViewTerms, changeKindTerms, codeTitle, labelKindTerms, labelOf, lifecycleStatusTerms, markStateTerms,
@@ -232,6 +233,9 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           kind: m.record.kind,
           reviewState: m.record.reviewState,
         }));
+  // ADR-0015 §8 search at size: the search behind "Find the record" looked only at the first rankLimit passages
+  // holding the words, as on the search page.
+  const findCutAt = found?.ok ? searchCutAt(found.data) : null;
   // Fields that bring an action taken here back to this place (lib/reading.ts readingReturn). Acting on a mark
   // keeps the filter in use; saving a new mark does not, so the new mark never opens quiet under another kind.
   const back = (mark?: string) => (
@@ -760,6 +764,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                 <button type="submit" className="secondary">Find</button>
               </form>
               {found && !found.ok ? <ProblemNotice problem={found.problem} title="The search did not work." /> : null}
+              {findCutAt ? <SearchCutNotice cutAt={findCutAt} found={citeChoices.length > 0} /> : null}
               {citeChoices.length ? (
                 <ActionForm action={addEvidenceAction} aria-label="Add the passage as evidence" testId="new-evidence-form">
                   <input type="hidden" name="sourceId" value={view.source.id} />
