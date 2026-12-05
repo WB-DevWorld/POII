@@ -89,8 +89,22 @@ export const sharingNav: NavItem = {
 };
 
 /**
+ * Assistants (ADR-0015 §13): registering the assistants that reach POII through the connector, and their connections.
+ * Only who may manage them (`manage_connectors`, the owner), which /v1/me offers only while the connector is on: while it
+ * is off the menu leaves the page out, and the page itself says the connector is off.
+ */
+export const connectorNav: NavItem = {
+  href: '/settings/connector',
+  label: 'Assistants',
+  short: 'Assistants',
+  icon: 'connector',
+  current: section('/settings/connector'),
+  needs: 'manage_connectors',
+};
+
+/**
  * Whether the menu offers `item` to someone allowed `allowed`. A role sees only pages it can use (ADR-0016 §4): a
- * viewer gets no Import, and only the owner gets Backup, Tokens, People and Shared links. When POII could not say what
+ * viewer gets no Import, and only the owner gets Backup, Tokens, People, Shared links and Assistants. When POII could not say what
  * the person may do (the API did not answer), `allowed` is empty and only the reading pages are offered: they fail
  * closed, as the API does.
  */

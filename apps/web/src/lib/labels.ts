@@ -29,6 +29,9 @@ import type {
   ChatItemLabel,
   ChatScopeKind,
   ChatTurnState,
+  ConnectorClientView,
+  ConnectorGrantState,
+  ConnectorScope,
   ConversationImportOutcome,
   ConversationImportState,
   ImportDecision,
@@ -577,6 +580,27 @@ export const aiCapScopeTerms: Vocabulary<AiCapScope> = {
   person: { label: 'Own daily limit', meaning: 'The daily limit for an AI provider that the owner set for one approver. The workspace’s limits apply too.' },
 };
 
+/** ADR-0015 §13: what a connected assistant may do through the connector (`scopes` of a connection). */
+export const connectorScopeTerms: Vocabulary<ConnectorScope> = {
+  read: { label: 'Read', meaning: 'Read the confirmed picture, search, records, quoted passages and context packs made for an AI. Material marked never send to AI stays withheld.' },
+  propose: {
+    label: 'Save and suggest',
+    meaning: 'Save text as a new source and suggest records that quote an exact passage. Its suggestions wait for review by a person; it can never confirm them.',
+  },
+};
+
+/** ADR-0015 §13: whether a connection still works (`state` of a connection). */
+export const connectorGrantStateTerms: Vocabulary<ConnectorGrantState> = {
+  active: { label: 'Connected', meaning: 'The assistant can use POII on behalf of the person who allowed it, until someone revokes it.' },
+  revoked: { label: 'Revoked', meaning: 'Someone revoked the connection or disabled the assistant; it stopped on its next request.' },
+};
+
+/** ADR-0015 §13: how an assistant came to be registered (`registeredBy` of a registered assistant). */
+export const connectorRegisteredByTerms: Vocabulary<ConnectorClientView['registeredBy']> = {
+  owner: { label: 'Registered here', meaning: 'The owner registered it in POII, on the Assistants page.' },
+  open_registration: { label: 'Registered itself', meaning: 'It registered itself while open registration was switched on (POII_CONNECTOR_OPEN_REGISTRATION).' },
+};
+
 /** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */
 export function labelOf(terms: Record<string, Term>, code: string | null | undefined): string {
   if (!code) return '';
@@ -648,4 +672,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Ask POII: no longer sent', field: 'leftOut', terms: chatLeftOutTerms },
   { heading: 'AI for approvers', field: 'state (AI allowance)', terms: aiAllowanceStateTerms },
   { heading: 'AI limits: whose', field: 'scope (cap_reached)', terms: aiCapScopeTerms },
+  { heading: 'Assistants: what they may do', field: 'scopes (connector)', terms: connectorScopeTerms },
+  { heading: 'Assistants: connections', field: 'state (connector connections)', terms: connectorGrantStateTerms },
+  { heading: 'Assistants: how they were registered', field: 'registeredBy (connector)', terms: connectorRegisteredByTerms },
 ];

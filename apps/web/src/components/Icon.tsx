@@ -121,6 +121,14 @@ const PATHS = {
       <path d="M16 14.6c2.3-.1 4 1.5 4.5 4.4" />
     </>
   ),
+  // A plug: an assistant connected to POII (Assistants, ADR-0015 §13).
+  connector: (
+    <>
+      <path d="M9 3.5v4M15 3.5v4" />
+      <path d="M6.5 7.5h11v3a5.5 5.5 0 0 1-11 0z" />
+      <path d="M12 16v4.5" />
+    </>
+  ),
   account: (
     <>
       <circle cx="12" cy="8.5" r="4" />

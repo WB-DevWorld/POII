@@ -3,10 +3,11 @@
 import { type RefObject, useEffect, useState } from 'react';
 
 /**
- * Copies a link made to be sent on (an invitation, a share link). Drawn only once scripts run: without them there is
- * nothing to copy with, and the read-only field beside it can be selected and copied by hand.
+ * Copies a link made to be sent on (an invitation, a share link), or a value shown once (an assistant's client ID and
+ * secret). Drawn only once scripts run: without them there is nothing to copy with, and the read-only field beside it
+ * can be selected and copied by hand. `label` names what it copies; "Copy the link" unless given.
  */
-export function CopyButton({ text, field, testId }: { text: string; field: RefObject<HTMLInputElement | null>; testId: string }) {
+export function CopyButton({ text, field, testId, label = 'Copy the link' }: { text: string; field: RefObject<HTMLInputElement | null>; testId: string; label?: string }) {
   const [ready, setReady] = useState(false);
   const [copied, setCopied] = useState(false);
   useEffect(() => setReady(true), []);
@@ -22,7 +23,7 @@ export function CopyButton({ text, field, testId }: { text: string; field: RefOb
   }
   return (
     <button type="button" className="secondary" onClick={copy} data-testid={testId}>
-      {copied ? 'Copied' : 'Copy the link'}
+      {copied ? 'Copied' : label}
     </button>
   );
 }
