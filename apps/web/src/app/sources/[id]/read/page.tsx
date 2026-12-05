@@ -562,7 +562,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         {canPropose ? (
           view.marks.length ? (
             <p className={s.tip}>
-              Select any words in the text to mark them as a decision, requirement, fact or open question, or to give them a label.
+              Select any words in the text to mark them as a decision, requirement, fact or open question, or to give them a label. With a
+              keyboard: Tab to the text, choose words with the arrow keys (Shift selects more), then Tab to the choices.
             </p>
           ) : (
             // Nothing is marked yet, and with AI off nothing suggests anything: say how, on every screen size (the
@@ -582,7 +583,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             <span className={s.aiFindHint}> Shows what would be sent and its cost first; what it finds waits for your review.</span>
           </p>
         ) : null}
-        <PageNotice notice={sp.notice} link={replaceHref} />
+        {/* After acting on a mark, its outcome shows in the mark's card, beside what to do next (below). */}
+        {selected ? null : <PageNotice notice={sp.notice} />}
         {view.revision.isCurrent ? null : (
           <p className="notice warn" role="status">
             You are reading version {view.revision.revisionNo}. <a href={base}>Read the newest version</a>
@@ -849,6 +851,9 @@ export default async function ReadPage({ params, searchParams }: { params: Param
 
           {selected ? (
             <section className={s.card} id="mark-card" data-testid="mark-card" aria-labelledby="mark-card-title">
+              {/* What was just done to this mark ("Saved for review…", "Confirmed…"). With JavaScript it takes focus
+                  (components/ArrivalFocus.tsx), so the next Tab reaches what can be done next, here in the card. */}
+              <PageNotice notice={sp.notice} link={replaceHref} />
               <p className={s.cardKind}>
                 <span className={s.pill} data-kind={selected.record.kind}>
                   <span aria-hidden="true">{shapeOf(selected.record.kind)}</span>{' '}

@@ -1,4 +1,5 @@
 import type { BrowserContext } from '@playwright/test';
+import { expectFocus, tabTo } from './focus';
 import { expect, test } from './security-guard';
 
 // Sign-in journey in a browser (ADR-0009), against the real built API and web app under local-signin, the
@@ -37,18 +38,28 @@ test('sign-in journey: redirect → wrong password → sign in → write → sig
     expect(redirect.headers()['cache-control']).toBe('private, no-store, max-age=0');
   });
 
-  await test.step('a wrong password shows the error and stays signed out', async () => {
-    await page.locator('#signin-login').fill(login);
-    await page.locator('#signin-password').fill(`not-the-password-${runId}`);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  // Both attempts by keyboard alone (ADR-0015 Targets: the whole journey works by keyboard alone; the rest of the
+  // journey is keyboard-journey.spec.ts): Tab to each field, type, Enter sends the form.
+  await test.step('a wrong password, typed and sent by keyboard, shows the error and stays signed out', async () => {
+    await tabTo(page, '#signin-login', { max: 10 });
+    await expectFocus(page, '#signin-login', 'Login');
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type(login);
+    await page.keyboard.press('Tab');
+    await expectFocus(page, '#signin-password', 'Password');
+    await page.keyboard.type(`not-the-password-${runId}`);
+    await page.keyboard.press('Enter');
     await expect(page.getByTestId('problem')).toContainText('Login or password is wrong.');
     await expect(page).toHaveURL(SIGNIN_WITH_NEXT);
     expect(await sessionCookie(context)).toBeNull();
+    // Focus stays in the password field, ready for another try.
+    await expectFocus(page, '#signin-password', 'Password, after the error');
   });
 
-  await test.step('the right password signs in and lands on the requested page', async () => {
-    await page.locator('#signin-password').fill(password);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await test.step('the right password, typed over the wrong one, signs in by keyboard and lands on the requested page', async () => {
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type(password);
+    await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/decisions$/);
     // The page itself, not only the address: the redirect must render the requested page, signed in.
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Current decisions');
@@ -73,8 +84,10 @@ test('sign-in journey: redirect → wrong password → sign in → write → sig
     await expect(page.getByTestId('sources-table').getByRole('link', { name: sourceTitle, exact: true })).toBeVisible();
   });
 
-  await test.step('sign-out returns to /signin and protected pages redirect again', async () => {
-    await page.getByTestId('sign-out').click();
+  await test.step('sign-out, by keyboard, returns to /signin and protected pages redirect again', async () => {
+    await tabTo(page, '[data-testid="sign-out"]');
+    await expectFocus(page, '[data-testid="sign-out"]', 'Sign out');
+    await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/signin\?signedOut=1$/);
     await expect(page.getByTestId('notice')).toHaveText('Signed out.');
     await expect(page.getByTestId('ai-pill')).toHaveCount(0);

@@ -227,8 +227,11 @@ test('phone: inside a project the crumbs and folder rows lead the way; chosen de
   const sheet = page.getByTestId('files-details');
   await expect(sheet).toBeVisible();
   await expect(sheet.getByRole('heading', { level: 2 })).toHaveText(waitingTitle);
+  // The sheet sits on the menu bar at the foot of the screen, never over it: the bar stays in sight (WCAG 2.4.11).
   const box = (await sheet.boundingBox())!;
-  expect(box.y + box.height).toBeCloseTo(844, 0);
+  const bar = (await page.getByTestId('primary-nav').boundingBox())!;
+  expect(bar.y + bar.height).toBeCloseTo(844, 0);
+  expect(Math.abs(box.y + box.height - bar.y)).toBeLessThanOrEqual(1.5);
   expect(await sheet.evaluate(el => getComputedStyle(el).position)).toBe('fixed');
   await sheet.getByTestId('details-close').click();
   await expect(page).not.toHaveURL(/item=/);

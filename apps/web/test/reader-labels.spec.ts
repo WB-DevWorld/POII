@@ -307,7 +307,8 @@ test.describe('below 1920 px', () => {
       await expect(page.getByTestId('reader-topics'), `${width} px`).toBeHidden();
       await expect(page.getByTestId('reader-place'), `${width} px`).toBeHidden();
     }
-    // A phone: the card is a bottom sheet (measured without its entry animation).
+    // A phone: the card is a bottom sheet, sitting on the menu bar so that bar stays in sight (WCAG 2.4.11; measured
+    // without its entry animation).
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${read}?select=${span(depot).param}&label=1#new-label`);
@@ -317,7 +318,9 @@ test.describe('below 1920 px', () => {
     const box = (await card.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390.5);
-    expect(box.y + box.height).toBeCloseTo(844, 0);
+    const bar = (await page.getByTestId('primary-nav').boundingBox())!;
+    expect(bar.y + bar.height).toBeCloseTo(844, 0);
+    expect(Math.abs(box.y + box.height - bar.y)).toBeLessThanOrEqual(1.5);
   });
 });
 

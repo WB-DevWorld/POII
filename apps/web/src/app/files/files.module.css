@@ -528,21 +528,30 @@ a.rowTitle {
     display: none;
   }
 
-  /* Details open only when chosen, as a bottom sheet over the page (the shell's sheet pattern). */
+  /* Details open only when chosen, as a bottom sheet over the page (the shell's sheet pattern). It sits on the menu
+     bar, not over it, so the bar's links stay in view when Tab reaches them (WCAG 2.4.11); its top stays at 40% of
+     the screen. The page gets room under it, so whatever Tab reaches behind the sheet can scroll clear of it. */
   .details:not([data-chosen]) {
     display: none;
   }
 
+  .files:has(.details[data-chosen]) {
+    padding-bottom: 60dvh;
+  }
+
+  :global(html):has(.details[data-chosen]) {
+    scroll-padding-bottom: calc(60dvh + var(--space-2));
+  }
+
   .details[data-chosen] {
     position: fixed;
-    inset: auto 0 0 0;
+    inset: auto 0 calc(var(--bar-height) + env(safe-area-inset-bottom)) 0;
     z-index: 20;
-    max-height: 60dvh;
+    max-height: calc(60dvh - var(--bar-height) - env(safe-area-inset-bottom));
     overflow-y: auto;
     overscroll-behavior: contain;
     margin: 0;
-    padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right)) calc(var(--space-5) + env(safe-area-inset-bottom))
-      max(var(--space-4), env(safe-area-inset-left));
+    padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right)) var(--space-5) max(var(--space-4), env(safe-area-inset-left));
     border-width: 1px 0 0;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     box-shadow: var(--shadow-sheet);
