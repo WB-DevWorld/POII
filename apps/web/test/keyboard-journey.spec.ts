@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expectFocus, tabTo } from './focus';
+import { screenSeed } from './screens';
 import { expect, test } from './security-guard';
 
 // The whole journey by keyboard alone (ADR-0015 Targets: "the whole journey works by keyboard alone"; ADR-0015 §3
@@ -288,5 +289,56 @@ for (const size of SIZES) {
       expect(quoted).toBe(passage);
       expect(sha(quoted), 'the excerpt hash in the pack matches the passage').toBe(evidence.excerptSha256);
     });
+  });
+}
+
+// WCAG 2.4.11 where the reading view's card for a mark is a side sheet: on a tablet, and on a phone turned sideways.
+// With a mark open, Tab from the top of the page to the card, then Shift+Tab back to the top: at every stop on the
+// way (the breadcrumb, "Details of this source", "Share by link", Search and the counts among them) focus shows a
+// ring and is not under the sheet. The sheet takes its own room beside the text instead of lying over the page.
+const SHEET_SIZES = [
+  { name: 'phone turned sideways', viewport: { width: 568, height: 320 } },
+  { name: 'tablet', viewport: { width: 768, height: 1024 } },
+];
+/** The links at the top of the reading view, and the menu's Search. */
+const header = (sourceId: string): Record<string, string> => ({
+  crumb: '[data-testid="reader-crumbs"] a',
+  details: `[data-testid="reader-origin"] a[href="/sources/${sourceId}"]`,
+  share: '[data-testid="share-item"]',
+  search: '[data-testid="header-search"], nav[aria-label="Primary"] a[href="/search"]',
+  counts: '[data-testid="reader-counts"] a',
+});
+
+for (const size of SHEET_SIZES) {
+  test(`with a mark open beside the text, nothing Tab reaches is under its sheet (${size.name})`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize(size.viewport);
+    const seed = await screenSeed();
+    await page.goto(`/sources/${seed.sourceId}/read?mark=${seed.decisionEvidenceId}`);
+    await expect(page.getByTestId('mark-card')).toBeVisible();
+    for (const back of [false, true]) {
+      const way = back ? 'Shift+Tab' : 'Tab';
+      const reached = new Set<string>();
+      for (let presses = 1; ; presses++) {
+        expect(presses, `${way} gets to the ${back ? 'top' : 'card'} within 150 presses`).toBeLessThanOrEqual(150);
+        await page.keyboard.press(way);
+        const at = await page.evaluate(
+          links => {
+            const el = document.activeElement;
+            if (!el || el === document.body) return null;
+            return { inCard: !!el.closest('#mark-card'), top: el.matches('.skip-link'), header: Object.keys(links).filter(k => el.matches(links[k]!)) };
+          },
+          header(seed.sourceId),
+        );
+        if (!at) continue;
+        // Going forward, the walk ends at the card; going back, from the card to the top of the page.
+        if (!back && at.inCard && reached.size) break;
+        if (at.inCard) continue;
+        at.header.forEach(k => reached.add(k));
+        await expectFocus(page, ':focus', `${way} with a mark open (${size.name}), stop ${presses}`);
+        if (back && at.top) break;
+      }
+      expect([...reached].sort(), `${way} passes every link in the header (${size.name})`).toEqual(Object.keys(header(seed.sourceId)).sort());
+    }
   });
 }
