@@ -62,6 +62,7 @@ test.describe('the layout check itself', () => {
       const shortened = { width: '60px', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' };
       add('div', main, shortened, 'Shortened probe whose words are nowhere else');
       add('div', main, shortened, 'Titled probe with its words in a title').title = 'Titled probe with its words in a title';
+      add('input', main, { width: '80px' }).placeholder = 'Placeholder probe, too long for its field';
       const valued = add('input', main, { width: '80px' });
       valued.name = 'Value probe';
       valued.value = 'A value longer than its field, which scrolls in it';
@@ -74,6 +75,7 @@ test.describe('the layout check itself', () => {
       'button "Under probe" and a "Over probe" overlap',
       'the words "Loose words" are drawn over button "Worded probe"',
       'div "Shortened probe whose words are nowhere else": its words are cut (an ellipsis, and the full words are nowhere else)',
+      'input "Placeholder probe, too long for its field": its placeholder is cut',
       'button "Bottom probe" stays under a bar fixed to the window',
     ]) {
       expect(faults.some(found => found.startsWith(fault)), `finds: ${fault}\nfound:\n${faults.join('\n')}`).toBe(true);

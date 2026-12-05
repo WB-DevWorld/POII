@@ -23,7 +23,8 @@ export function CreateTokenForm() {
       ) : null}
       <form action={action} aria-label="Create token" data-testid="token-form" aria-busy={pending}>
         <label htmlFor="token-name">Name</label>
-        <input id="token-name" name="name" required maxLength={100} placeholder="e.g. coding agent on my laptop" />
+        <input id="token-name" name="name" required maxLength={100} aria-describedby="token-name-hint" />
+        <p className="hint" id="token-name-hint">For example: coding agent on my laptop.</p>
         <fieldset>
           <legend>Allowed to</legend>
           <label className="check">
