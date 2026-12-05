@@ -1048,24 +1048,31 @@
   }
 }
 
+/* A tablet or a narrow window: a sheet at the right edge, and the rest of the window (header, page and footer) makes
+   room for it instead of going under it, so whatever Tab reaches outside the sheet stays in view (WCAG 2.4.11): the
+   breadcrumb, the counts, the links in the header and every mark in the text. The sheet takes at most 45% of the
+   width, so the text beside it keeps at least a phone's. */
 @media (min-width: 37.5em) and (max-width: 74.99rem) {
   .card {
     inset: 0 0 0 auto;
-    width: min(24rem, 90vw);
+    width: min(24rem, 45vw);
     max-height: none;
     border-radius: 0;
     border-width: 0 0 0 1px;
     padding: 1.25rem 1.375rem calc(1.25rem + env(safe-area-inset-bottom));
   }
+  :global(.app-shell):has(.rail .card) {
+    padding-right: min(24rem, 45vw);
+  }
 }
 
 /* A phone on its side (short and wide, under 600 px wide): a bottom sheet of 60% would leave only the header in view
-   and cover the page's title. There the open mark is a side sheet too, narrower, so the start of every line stays
-   in view. After the phone rule above, so it wins. */
+   and cover the page's title. There the open mark is a side sheet too, on half the width, and the rest of the window
+   makes room for it as on a tablet (WCAG 2.4.11). After the phone rule above, so it wins. */
 @media (max-width: 37.49em) and (max-height: 30em) and (orientation: landscape) {
   .card {
     inset: 0 0 calc(var(--bar-height) + env(safe-area-inset-bottom)) auto;
-    width: min(24rem, 62vw);
+    width: 50vw;
     max-height: none;
     border-radius: 0;
     border-width: 0 0 0 1px;
@@ -1073,6 +1080,9 @@
   }
   .reader:has(.rail .card) {
     padding-bottom: 0;
+  }
+  :global(.app-shell):has(.rail .card) {
+    padding-right: 50vw;
   }
   :global(html):has(.rail .card) {
     scroll-padding-bottom: calc(var(--bar-height) + env(safe-area-inset-bottom) + 0.5rem);
