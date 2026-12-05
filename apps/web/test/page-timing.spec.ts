@@ -44,14 +44,16 @@ async function copyReports(context: BrowserContext) {
 const reportsSent = (page: Page) => page.evaluate(key => JSON.parse(sessionStorage.getItem(key) ?? '[]') as string[], COPIES);
 
 /**
- * How many reports the API has recorded, from its GET /metrics with the per-run token playwright.config.ts sets. A
- * report counts only once the web app has checked it (JSON of one of POII's pages) and the API has taken it.
+ * How many reports reached the API, from its GET /metrics with the per-run token playwright.config.ts sets. A report
+ * counts only once the web app has checked it (JSON of one of POII's pages) and the API has taken it in: recorded, or
+ * refused by the per-person limit (`rate_limited`, more than 60 a minute). The whole browser suite runs as one person
+ * and, since every report now reaches the API, can pass that limit within a minute; the limit has its own API test.
  */
 async function recorded(): Promise<number> {
   const response = await metrics();
   expect(response.status, 'GET /metrics answers with the token playwright.config.ts sets').toBe(200);
   return (await response.text()).split('\n')
-    .filter(line => line.startsWith('poii_web_vitals_reports_total{') && line.includes('outcome="recorded"'))
+    .filter(line => line.startsWith('poii_web_vitals_reports_total{') && /outcome="(recorded|rate_limited)"/.test(line))
     .reduce((sum, line) => sum + Number(line.trim().split(/\s+/).pop()), 0);
 }
 
@@ -65,7 +67,7 @@ async function metrics(): Promise<Response> {
   }
 }
 
-/** Leaves the page with `leave` and waits until the API has recorded a report more than before. */
+/** Leaves the page with `leave` and waits until the API has taken in one report more than before. */
 async function leaveAndArrive(leave: () => Promise<unknown>, what: string) {
   const before = await recorded();
   await leave();
