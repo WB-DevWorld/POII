@@ -27,7 +27,7 @@ The ADR allows the proxy only when four things hold. POII's side of each:
    | Search | under 0.3 s | 15 s |
    | Upload parts (`PUT /api/uploads/…/parts/…`) | the transfer of one part | unchanged: up to 930 s to receive the part from a slow connection. This is bytes arriving, not a wait for an answer: the API answers as soon as the last byte is stored. |
    | Finishing an upload, restore, import batch, backup | jobs: they answer at once | unchanged |
-   | `POST /v1/backup` and the old JSON restore | about 4 s for 163 MB | unchanged; not reachable through the proxy (only `/health` of the API is routed) |
+   | `POST /v1/backup` and the old JSON restore | about 4 s for 163 MB | unchanged; not reachable through the proxy (of the API only `/health` is routed, and the connector's own paths when it is on) |
    | Every other call | 15 s | 15 s; the sign-in check before each page 5 s |
 
 2. **Uploads go in parts.** Files go up in parts of 8 MiB (ADR-0017), well under Cloudflare's 100 MB limit per request. `POII_UPLOAD_CHUNK_BYTES` changes the size (for example `16777216` for 16 MiB; at most 32 MiB). Whole-file forms (restore of an old backup, conversation import) are limited to 64 MB by the web app.
@@ -73,7 +73,7 @@ Not recommended: Cloudflare's 15-year Origin CA certificate. It never renews, so
 
    The storage file is separate from Dokploy's `acme.json`, so it only ever holds POII's certificates and can be removed to test renewal (step 6) without touching any other application. Update, then Settings → Web Server → Traefik → Reload.
    Check: Traefik's logs (Settings → Web Server → Traefik → Watch logs) show no error about `cloudflare-dns`. Other applications keep their certificates: they still name `letsencrypt`.
-4. **[Dokploy] Point POII's two staging domains at it.** Staging Compose service → Domains → edit `poii-staging.cetechbpa.com` path `/` and path `/health`: HTTPS on, Certificate Provider **Custom**, resolver name `cloudflare-dns`. Save both, then Deploy.
+4. **[Dokploy] Point POII's staging domains at it.** Staging Compose service → Domains → edit `poii-staging.cetechbpa.com` path `/` and path `/health`, and each of the connector's paths if its domains exist ([staging-deploy.md, "The connector"](staging-deploy.md#the-connector)): HTTPS on, Certificate Provider **Custom**, resolver name `cloudflare-dns`. Save each, then Deploy. A domain added later for this host gets the same.
    Check, from any computer:
 
    ```sh
@@ -178,7 +178,17 @@ The steps below are zone-level.
    Check: Traefik's logs show no error for `poii-origin-pull.yml` (Traefik reads the folder by itself; no reload needed). Nothing uses the option yet, so nothing changes.
 9. **[Cloudflare] Switch on authenticated origin pulls.** SSL/TLS → Origin Server → Authenticated Origin Pulls → On. Cloudflare now offers its certificate to every origin of the zone; an origin that does not ask for one never sees it.
    Check: every proxied application of the zone still loads.
-10. **[Dokploy] Find the names of POII's two HTTPS routers.** Dokploy names a router after the Compose service and the domain, ending in `-websecure`. To read them: the staging Compose service → Preview Compose (or the web and api containers' labels in Docker): the labels `traefik.http.routers.<name>.rule` with ``Host(`poii-staging.cetechbpa.com`)``, one on `web` and one (with `PathPrefix(`/health`)`) on `api`. Note both `<name>`s that end in `-websecure`. If a domain is ever deleted and added again, its router gets a new name and this step and step 15 must be repeated.
+10. **[Dokploy] Find the names of all of POII's HTTPS routers.** Every Dokploy domain is a Traefik router of its own. Dokploy names it `<app name>-<domain number>-websecure`: the Compose service's app name, then a number the domain gets when it is created. The staging host has one router on `web` (path `/`) and, on `api`, one for `/health` plus one for each connector path whose domain exists ([staging-deploy.md, "The connector"](staging-deploy.md#the-connector): up to seven more). Two ways to read them:
+    - Staging Compose service → Preview Compose. Under `web` and under `api`, every label `traefik.http.routers.<name>.rule` whose value starts with ``Host(`poii-staging.cetechbpa.com`)`` (on `api` it goes on with ``&& PathPrefix(`<path>`)``). Note each `<name>` that ends in `-websecure`, with its path. Preview Compose also shows domains added since the last Deploy.
+    - After a Deploy, in a terminal on the server, for the staging `api` container (its name starts with the app name and ends in `-api-1`; `docker ps --format '{{.Names}}'` lists them), then the same for the `web` container:
+
+      ```sh
+      docker inspect -f '{{range $k, $v := .Config.Labels}}{{println $k $v}}{{end}}' <api container> | grep 'websecure\.rule'
+      ```
+
+      One line per router: `traefik.http.routers.<name>.rule Host(…) && PathPrefix(…)`.
+
+    Count them: one on `web`, and on `api` as many as it has domains. If a domain is ever deleted and added again, its router gets a new name, and this step and step 15 must be repeated.
 
 ## Part C: switch on the proxy for staging
 
@@ -194,24 +204,34 @@ The steps below are zone-level.
     - Run Deploy staging (or wait for the next deploy): the smoke passes.
     - Sign in. Then compare addresses: open `https://poii-staging.cetechbpa.com/cdn-cgi/trace` and note the `ip=` line. In the staging database (`db` container terminal): `psql -U poii -d poii -c "select ip_address, created_at from auth_session order by created_at desc limit 1"`. The address is the same as `ip=`. If it is a Cloudflare address instead (for example one starting `162.158.` or `172.6`/`172.7`), step 13 is missing or the server's view of the client address goes through another proxy: switch back (below) and tell the agent.
     - A build file is cached: fetch the same `/_next/static/…/*.js` URL (from the page's source) twice with `curl -sI`; the second answer says `cf-cache-status: HIT`. A page never does: `/signin` says `DYNAMIC` or `BYPASS`.
-15. **[POII] Make the server refuse everyone but Cloudflare.** Staging Compose service → Environment, with the two router names from step 10:
+15. **[POII] Make the server refuse everyone but Cloudflare.** Staging Compose service → Environment, one line per router from step 10: the `web` router in `POII_TRAEFIK_WEB_LABEL`, and each `api` router in a slot of its own, `POII_TRAEFIK_API_LABEL`, then `POII_TRAEFIK_API_LABEL_2` up to `POII_TRAEFIK_API_LABEL_8`:
 
     ```
-    POII_TRAEFIK_WEB_LABEL=traefik.http.routers.<web websecure router>.tls.options=poii-origin-pull@file
-    POII_TRAEFIK_API_LABEL=traefik.http.routers.<api websecure router>.tls.options=poii-origin-pull@file
+    POII_TRAEFIK_WEB_LABEL=traefik.http.routers.<web router>.tls.options=poii-origin-pull@file
+    POII_TRAEFIK_API_LABEL=traefik.http.routers.<api router of /health>.tls.options=poii-origin-pull@file
+    POII_TRAEFIK_API_LABEL_2=traefik.http.routers.<api router of /v1/mcp>.tls.options=poii-origin-pull@file
     ```
 
-    Both, always: Traefik chooses TLS options per host name, and if two routers of the same host disagree it uses the default options for both (and logs an error). Deploy.
+    and so on, one more `POII_TRAEFIK_API_LABEL_<n>` per `api` router: two lines without the connector, up to nine with all of its domains. A slot left unset changes nothing; never put the same router in two slots. Deploy.
+
+    Every router of the host, always. Traefik chooses TLS options per host name, during the handshake, before it sees the path. If one router of the host names no option (or another one), Traefik drops the option for the whole host and uses its default options. Traefik 3.5 logs a warning ("Found different TLS options for routers on the same host"); Traefik 3.8, Dokploy's current default, marks those routers with an error in Traefik's dashboard instead. Nothing looks broken: the site still loads through Cloudflare, but the server accepts direct connections again. Only the check below shows it.
+
     Checks:
     - Through Cloudflare the site still loads and the smoke passes.
-    - Around Cloudflare, straight to the server, the connection is refused:
+    - Around Cloudflare, straight to the server, every path is refused, the connector's included. In a terminal on any computer (Git Bash on Windows):
 
       ```sh
-      curl -sI --resolve poii-staging.cetechbpa.com:443:<server IP> https://poii-staging.cetechbpa.com/signin
+      for path in /signin /health/live /v1/mcp /v1/auth/oauth2/authorize /v1/auth/oauth2/token /v1/auth/oauth2/revoke \
+          /v1/auth/oauth2/register /.well-known/oauth-protected-resource/v1/mcp /.well-known/oauth-authorization-server/v1/auth; do
+        printf '%-48s ' "$path"
+        curl -s -o /dev/null -w '%{http_code}\n' --resolve poii-staging.cetechbpa.com:443:<server IP> "https://poii-staging.cetechbpa.com$path"
+      done
       ```
 
-      fails with a TLS alert (certificate required), and so does `/health/live`. With the host name only in the `Host` header (`curl -skI https://<server IP>/signin -H 'Host: poii-staging.cetechbpa.com'`) Traefik answers `421 Misdirected Request` or `404`, never a POII page.
+      Every line ends in `000`: no answer at all, because the server refused the connection without Cloudflare's certificate. A number on any line (`200`, `302`, `401`, `404` …) means a router of the host lacks its label: compare step 10's list with the Environment, fix it, Deploy, and run the loop again. To see the refusal itself, `curl -sSI --resolve poii-staging.cetechbpa.com:443:<server IP> https://poii-staging.cetechbpa.com/signin` fails with a TLS alert (certificate required); a wrong `<server IP>` also gives `000` in the loop, but here it says it could not connect. With the host name only in the `Host` header (`curl -skI https://<server IP>/signin -H 'Host: poii-staging.cetechbpa.com'`) Traefik answers `421 Misdirected Request` or `404`, never a POII page.
     - Another application on the server still loads, directly and (if proxied) through Cloudflare.
+
+    Later changes to the host's domains: a domain added (for example the connector's, [staging-deploy.md, "The connector"](staging-deploy.md#the-connector) step 3) gets its label in a free slot in the same Deploy; a domain deleted has its slot cleared. Then run the loop again.
 16. **Renewal test with the proxy on:** step 6 again. Then the smoke once more.
 17. Leave staging like this for a few days, signed in and in use.
 18. **Optional: HTTP/3 to Cloudflare.** [Cloudflare] Network → HTTP/3 (with QUIC) → On. Browsers may then speak HTTP/3 to Cloudflare; Cloudflare still reaches the server over HTTP/2 or HTTP/1.1 on TCP, and Traefik's own HTTP/3 stays off (`traefik.yml`, [staging-deploy.md](staging-deploy.md) step 7). The smoke accepts this offer: it passes only when the answer carries `server: cloudflare`, a `cf-ray` header and `h3=":443"`.
@@ -219,14 +239,14 @@ The steps below are zone-level.
 
 ## Part D: production
 
-When production is active, repeat for `poii.cetechbpa.com` and the production Compose service: steps 4 (its two domains), 10, 11 (only if a Configuration Rule is used), 13, 14, 15 and the checks. Steps 1 to 3, 7 to 9 and 12 are per server or per zone and are already done.
+When production is active, repeat for `poii.cetechbpa.com` and the production Compose service: steps 4 (its domains), 10, 11 (only if a Configuration Rule is used), 13, 14, 15 (a label for every router of the production host) and the checks, with the production host in the `curl` loop. Steps 1 to 3, 7 to 9 and 12 are per server or per zone and are already done.
 
 ## Switching back
 
 In this order, so the site is never unreachable:
 
-1. **[POII]** Clear `POII_TRAEFIK_WEB_LABEL` and `POII_TRAEFIK_API_LABEL` (leave them empty), Deploy. The server accepts direct connections again.
-   Check: the `curl --resolve … <server IP>` command of step 15 answers again.
+1. **[POII]** Clear `POII_TRAEFIK_WEB_LABEL`, `POII_TRAEFIK_API_LABEL` and each of `POII_TRAEFIK_API_LABEL_2` to `POII_TRAEFIK_API_LABEL_8` that is set (leave them empty or remove them), Deploy. The server accepts direct connections again. Clearing only some of them has the same effect for the host (step 15 says why), but clear them all, so no label names a router that may later be deleted.
+   Check: the `curl` loop of step 15 prints an HTTP status on every line again.
 2. **[Cloudflare]** DNS → the record → **DNS only** (grey cloud). Within about 5 minutes browsers reach the server directly.
    Check: `curl -sI https://poii-staging.cetechbpa.com/signin` shows no `server: cloudflare`; the smoke passes.
 3. Nothing else is needed. `POII_CLIENT_IP_HEADER` may stay: without Cloudflare no request comes from a Cloudflare address, so the API uses the connecting address as before. The DNS certificate resolver keeps renewing with or without the proxy. Authenticated origin pulls in Cloudflare and the `poii-origin-pull.yml` file harm nothing while no router names them.
@@ -255,3 +275,6 @@ Behind the proxy, Cloudflare ends the HTTPS connection from the browser and open
 
 - Cloudflare: authenticated origin pulls, [set-up](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/set-up), [zone level](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/set-up/zone-level/), [per hostname](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/set-up/per-hostname/); IP ranges [ips-v4](https://www.cloudflare.com/ips-v4), [ips-v6](https://www.cloudflare.com/ips-v6).
 - Traefik: [TLS options](https://doc.traefik.io/traefik/master/reference/routing-configuration/http/tls/tls-options/) (client authentication, and `421 Misdirected Request` when the host name and the TLS name disagree). A 2026 advisory (CVE-2026-48491) reports that client-certificate options on wildcard host rules can be bypassed; POII's routers use exact host names, but keep Traefik up to date.
+- Traefik, one option per host (read on 2026-12-05): [Conflicting TLS options](https://doc.traefik.io/traefik/reference/routing-configuration/http/tls/tls-options/#conflicting-tls-options) (v3.8 documentation: options belong to the host names of a router's `Host` rule, not to the router; two different options for one host on one entry point fall back to the `default` options). In the source, a router without options counts as `default`: [v3.5 `manager.go`](https://github.com/traefik/traefik/blob/v3.5/pkg/server/router/tcp/manager.go) logs "Found different TLS options for routers on the same host", [v3.8 `manager.go`](https://github.com/traefik/traefik/blob/v3.8/pkg/server/router/tcp/manager.go) marks each such router with an error instead.
+- Dokploy, one router per domain (its source on the `canary` branch, read on 2026-12-05): [utils/docker/domain.ts](https://github.com/Dokploy/dokploy/blob/canary/packages/server/src/utils/docker/domain.ts) (`createDomainLabels` names each router `<appName>-<uniqueConfigKey>-<entrypoint>`, a `-web` one and, with HTTPS, a `-websecure` one per domain; `removeDomainLabels` removes only labels with its own prefixes, so POII's `${…}` labels stay), [db/schema/domain.ts](https://github.com/Dokploy/dokploy/blob/canary/packages/server/src/db/schema/domain.ts) (`uniqueConfigKey` is a number given when the domain is created), [setup/traefik-setup.ts](https://github.com/Dokploy/dokploy/blob/canary/packages/server/src/setup/traefik-setup.ts) (Traefik 3.8.0 by default; the installed one may differ), [docs: domains](https://docs.dokploy.com/docs/core/docker-compose/domains) (Preview Compose shows the labels Dokploy adds).
+- Compose: the [specification's schema](https://github.com/compose-spec/compose-spec/blob/main/schema/compose-spec.json) (`list_or_dict`, `uniqueItems`) allows no repeated entry in a list of labels, so each unset slot renders a different inert label.
