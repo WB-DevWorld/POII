@@ -2,7 +2,7 @@
 
 `poii-alerts.yml` holds the Prometheus alert rules for POII's own metrics (ADR-0015 §8, Monitoring). The monitoring server (Prometheus, Grafana and Alertmanager) and its configuration live in a separate private repository; it loads this file.
 
-`poii-targets.yml` holds the queries for ADR-0015's speed and error targets as recording rules (API reads p95 ≤ 300 ms and writes p95 ≤ 800 ms, 5xx under 0.5%, LCP, INP and CLS at p75 per device class), over 7 days. The monitoring server does not load it today; how to read them, in Grafana's Explore or as recorded series: [`docs/runbooks/monitoring.md`](../../docs/runbooks/monitoring.md) §5. How the metrics reach it, and the token they need: [`docs/runbooks/monitoring.md`](../../docs/runbooks/monitoring.md).
+`poii-targets.yml` holds the queries for ADR-0015's speed and error targets as recording rules (API reads p95 ≤ 300 ms and writes p95 ≤ 800 ms, 5xx under 0.5%, failed page loads under 0.5%, LCP, INP and CLS at p75 per device class), over 7 days. The monitoring server does not load it today; how to read them, in Grafana's Explore or as recorded series: [`docs/runbooks/monitoring.md`](../../docs/runbooks/monitoring.md) §5. How the metrics reach it, and the token they need: [`docs/runbooks/monitoring.md`](../../docs/runbooks/monitoring.md).
 
 ## What the rules expect
 
@@ -38,6 +38,9 @@ All labels come from a small fixed set. None carries a path, an id, a title, a q
 | `poii_http_server_errors_total` | counter of 5xx answers | `route` |
 | `poii_web_vitals_lcp_seconds`, `poii_web_vitals_inp_seconds`, `poii_web_vitals_cls` | histograms of page timing from signed-in people's browsers (`POST /v1/page-timing`): LCP buckets 0.5 s to 20 s, INP 25 ms to 2 s, CLS 0.01 to 1 (2.5 s, 200 ms and 0.1 are edges) | `route` (a page's route template such as `/sources/[id]/read`; past 100 distinct ones, `other`), `device` (`phone` under 600 px, `desktop`) |
 | `poii_web_vitals_reports_total` | counter of page timing reports | `outcome` (`recorded`, `rate_limited`) |
+| `poii_web_server_errors_total` | counter of the web app's own server errors for a signed-in person, sent by the web server (`POST /v1/web-errors`) | `kind` (`page` render, server `action`, `route` handler, `proxy`), `route` (a route template of the web app such as `/sources/[id]` or `/api/uploads/[id]`; `other` for one it does not list, and past 100 distinct ones) |
+| `poii_web_browser_errors_total` | counter of failures only a signed-in person's browser saw (`POST /v1/web-errors` through the web app) | `kind` (`error` uncaught, `rejection` unhandled, `page`: the error page for an error raised in the browser, `form`: the error page right after a form was sent), `route` (a page's route template, as above) |
+| `poii_web_error_reports_total` | counter of those error counts | `side` (`server`, `browser`), `outcome` (`recorded`, `rate_limited`) |
 | `poii_unhandled_errors_total` | counter of errors that the API's error handler turned into a 5xx answer | `code` (the API's error code, such as `internal`; anything unexpected is `other`) |
 | `poii_jobs` | gauge: jobs now queued, running or failed (ADR-0017) | `kind` (the kinds the code registers; anything else `other`), `status` |
 | `poii_job_oldest_queued_age_seconds` | gauge: how long the oldest queued job has been due (a job waiting out a retry back-off counts from when it is due again) | `kind` |

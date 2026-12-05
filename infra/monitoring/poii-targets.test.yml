@@ -174,3 +174,67 @@ tests:
         exp_samples:
           - labels: 'poii:web_vitals_reports:increase_7d{environment="staging", outcome="recorded"}'
             value: 120
+
+  # ----- The web app's errors (the last block of poii-targets.yml) -----------------------------------------------------
+  # Per minute in staging: 1000 signed-in page loads; the web server failed 2 page renders and 1 route handler; the
+  # browser showed the error page once after a form and once for an error of its own (5 in 1000: 0.5%), and saw 7
+  # uncaught errors and 3 unhandled rejections, which are not failed loads. Production has page loads and no error at
+  # all, and reads 0. Health checks and the API's own 5xx answers play no part.
+  - interval: 1m
+    input_series:
+      - series: 'poii_http_requests_total{environment="staging", method="POST", route="/v1/me/visit", status_class="2xx", kind="standard"}'
+        values: '0+1000x10'
+      - series: 'poii_http_requests_total{environment="staging", method="GET", route="/health/ready", status_class="2xx", kind="monitoring"}'
+        values: '0+500x10'
+      - series: 'poii_http_requests_total{environment="staging", method="GET", route="/v1/sources/:id", status_class="5xx", kind="standard"}'
+        values: '0+50x10'
+      - series: 'poii_web_server_errors_total{environment="staging", kind="page", route="/sources/[id]"}'
+        values: '0+2x10'
+      - series: 'poii_web_server_errors_total{environment="staging", kind="route", route="/api/uploads"}'
+        values: '0+1x10'
+      - series: 'poii_web_browser_errors_total{environment="staging", kind="form", route="/labels"}'
+        values: '0+1x10'
+      - series: 'poii_web_browser_errors_total{environment="staging", kind="page", route="/start"}'
+        values: '0+1x10'
+      - series: 'poii_web_browser_errors_total{environment="staging", kind="error", route="/start"}'
+        values: '0+7x10'
+      - series: 'poii_web_browser_errors_total{environment="staging", kind="rejection", route="/records"}'
+        values: '0+3x10'
+      - series: 'poii_web_error_reports_total{environment="staging", side="browser", outcome="rate_limited"}'
+        values: '0+1x10'
+      - series: 'poii_http_requests_total{environment="production", method="POST", route="/v1/me/visit", status_class="2xx", kind="standard"}'
+        values: '0+300x10'
+    promql_expr_test:
+      - expr: poii:web_errors:ratio_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:web_errors:ratio_7d{environment="staging"}'
+            value: 0.005
+          - labels: 'poii:web_errors:ratio_7d{environment="production"}'
+            value: 0
+      - expr: poii:web_page_loads:increase_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:web_page_loads:increase_7d{environment="staging"}'
+            value: 10000
+          - labels: 'poii:web_page_loads:increase_7d{environment="production"}'
+            value: 3000
+      - expr: poii:web_server_errors:increase_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:web_server_errors:increase_7d{environment="staging", kind="page", route="/sources/[id]"}'
+            value: 20
+          - labels: 'poii:web_server_errors:increase_7d{environment="staging", kind="route", route="/api/uploads"}'
+            value: 10
+      - expr: poii:web_browser_errors:increase_7d{kind=~"error|rejection"}
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:web_browser_errors:increase_7d{environment="staging", kind="error", route="/start"}'
+            value: 70
+          - labels: 'poii:web_browser_errors:increase_7d{environment="staging", kind="rejection", route="/records"}'
+            value: 30
+      - expr: poii:web_error_reports:increase_7d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'poii:web_error_reports:increase_7d{environment="staging", side="browser", outcome="rate_limited"}'
+            value: 10

@@ -255,11 +255,12 @@ describe('people and invitations under local-signin (integration)', { skip: skip
     }
     // Writes that are the viewer's own, not the workspace's: their display settings and "since your last visit".
     // Read-class POSTs: a context pack, the agent-instructions export and a conversation-import preview only read
-    // (docs/api.md, capability table). Page timing is the viewer's own browser reporting how fast pages were: it adds
-    // to counts on /metrics and changes nothing in the workspace (ADR-0015 Targets).
+    // (docs/api.md, capability table). Page timing is the viewer's own browser reporting how fast pages were, and error
+    // counts the web app reporting what failed for the viewer: both add to counts on /metrics and change nothing in the
+    // workspace (ADR-0015 Targets).
     const ownOrReadOnly = new Set([
       'PATCH /v1/me/settings', 'POST /v1/me/visit', 'POST /v1/exports/context-pack', 'POST /v1/exports/agent-instructions',
-      'POST /v1/imports/conversations/preview', 'POST /v1/page-timing',
+      'POST /v1/imports/conversations/preview', 'POST /v1/page-timing', 'POST /v1/web-errors',
     ]);
     const writes = declaredRoutes(api).filter(r => r.method !== 'GET' && !r.template.startsWith(PUBLIC_INVITATION_PREFIX));
     assert.ok(writes.length > 40, `found ${writes.length} write routes`);
@@ -271,6 +272,7 @@ describe('people and invitations under local-signin (integration)', { skip: skip
     }
     assert.deepEqual(wrong, [], 'every write endpoint refuses a viewer with 403');
     assert.equal((await viewer.post('/v1/page-timing', { route: '/start', device: 'phone', cls: 0 })).status, 204, 'a viewer reports page timing');
+    assert.equal((await viewer.post('/v1/web-errors', { side: 'browser', kind: 'error', route: '/start' })).status, 204, 'a viewer\'s browser counts an error');
     // A concrete one, with the code the web app shows.
     const confirm = await viewer.post(`/v1/records/${record.id}/confirm`, {});
     assert.deepEqual([confirm.status, confirm.body.error, confirm.body.details], [403, 'role_not_allowed', { role: 'viewer', capability: 'confirm' }]);

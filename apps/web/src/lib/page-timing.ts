@@ -237,17 +237,20 @@ export interface PageTimingCollector {
   stop(): void;
 }
 
-/** Sends a report without waiting for an answer, and never throws. */
-export function sendReport(host: TimingHost, report: PageTimingReport): void {
+/**
+ * Sends a report without waiting for an answer, and never throws. Also sends the error counts of
+ * lib/error-tracking-counts-browser.ts, to their own endpoint.
+ */
+export function sendReport(host: Pick<TimingHost, 'navigator' | 'fetch'>, report: object, endpoint: string = PAGE_TIMING_ENDPOINT): void {
   const body = JSON.stringify(report);
   if (body.length > MAX_REPORT_BYTES) return;
   try {
-    if (host.navigator.sendBeacon?.(PAGE_TIMING_ENDPOINT, new Blob([body], { type: 'application/json' }))) return;
+    if (host.navigator.sendBeacon?.(endpoint, new Blob([body], { type: 'application/json' }))) return;
   } catch {
     // Fall back to fetch.
   }
   try {
-    void host.fetch?.(PAGE_TIMING_ENDPOINT, {
+    void host.fetch?.(endpoint, {
       method: 'POST', body, keepalive: true, credentials: 'same-origin', cache: 'no-store', headers: { 'content-type': 'application/json' },
     }).catch(() => undefined);
   } catch {

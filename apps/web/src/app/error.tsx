@@ -2,10 +2,14 @@
 
 // Error boundary for every page under the root layout. The site header and footer stay; only the page body is
 // replaced. Without this file Next shows its built-in "This page couldn't load", which does not say why.
+import { useEffect } from 'react';
+import { errorPageShown } from '@/lib/error-page-signal';
 import { pageErrorText } from '@/lib/update-error';
 
 export default function PageError({ error }: { error: Error & { digest?: string } }) {
   const text = pageErrorText(error);
+  // The errors target (ADR-0015): counted in a signed-in person's browser when the server did not see it.
+  useEffect(() => errorPageShown(error), [error]);
   return (
     <section className="card" role="alert" data-testid="page-error">
       <h1>{text.title}</h1>

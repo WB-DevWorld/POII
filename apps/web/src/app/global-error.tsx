@@ -2,11 +2,15 @@
 
 // Last-resort boundary for an error in the root layout itself. It replaces the whole document, so it brings its
 // own html and body; the stylesheet keeps it looking like POII.
+import { useEffect } from 'react';
+import { errorPageShown } from '@/lib/error-page-signal';
 import { pageErrorText } from '@/lib/update-error';
 import './globals.css';
 
 export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
   const text = pageErrorText(error);
+  // The errors target (ADR-0015): counted in a signed-in person's browser when the server did not see it.
+  useEffect(() => errorPageShown(error), [error]);
   return (
     <html lang="en">
       <body>
