@@ -60,19 +60,15 @@ for (const size of SIZES) {
       await tabTo(page, '[data-testid="new-source-form"] button[type="submit"]', { max: 10 });
       await expectFocus(page, '[data-testid="new-source-form"] button[type="submit"]', 'Save source');
       await page.keyboard.press('Enter');
-      await page.waitForURL(new RegExp(`/sources/${ID}\\?notice=created$`));
+      // Saving opens the reading view (ADR-0015 §3, reading first), and puts focus on its notice; the next Tab goes on
+      // from there.
+      await page.waitForURL(new RegExp(`/sources/${ID}/read\\?notice=created-read$`));
       sourceId = new URL(page.url()).pathname.split('/')[2]!;
-      // The page that comes back puts focus on its notice; the next Tab goes on from there.
-      await expectFocus(page, '#page-notice[data-notice="created"]', 'the notice "Saved."');
+      await expectFocus(page, '#page-notice[data-notice="created-read"]', 'the notice "Saved. Select a passage to mark a decision."');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
     });
 
-    await test.step('Shift+Tab to "Read with marks", Enter opens the reading view; Tab reaches the text', async () => {
-      await tabTo(page, 'main a[data-testid="read-source"]', { back: true, max: 10 });
-      await expectFocus(page, 'main a[data-testid="read-source"]', 'Read with marks');
-      await page.keyboard.press('Enter');
-      await page.waitForURL(new RegExp(`/sources/${sourceId}/read$`));
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+    await test.step('in the reading view, Tab reaches the text', async () => {
       await tabTo(page, '#reading-text');
       await expectFocus(page, '#reading-text', 'the text');
       await expect(page.locator('#reading-text')).toHaveAttribute('aria-describedby', 'mark-by-keyboard');
@@ -144,15 +140,28 @@ for (const size of SIZES) {
       expect(recordId).toMatch(new RegExp(`^${ID}$`));
     });
 
-    await test.step('Tab to the note and "Confirm", Enter confirms it, still in the card', async () => {
+    await test.step('Tab past "Does it replace an earlier decision?" to the note and "Confirm", Enter confirms it, still in the card', async () => {
+      // The browser suite shares one database. When other decisions count as decided, the card first asks whether this
+      // one replaces one of them (components/ReplaceChoice.tsx), and the plain Confirm after it answers "it replaces
+      // nothing"; the notice then asks once more, with "Choose which" (confirmed-others).
+      const asked = (await page.getByTestId('mark-replace').count()) > 0;
       await page.keyboard.press('Tab');
+      if (asked) {
+        await expectFocus(
+          page,
+          '[data-testid="mark-replace"] :is(input[type="search"], input[type="radio"])',
+          'the first choice of "Does it replace an earlier decision?"',
+        );
+        await tabTo(page, '#mark-confirm-note', { max: 40 });
+      }
       await expectFocus(page, '#mark-confirm-note', 'the note');
       await page.keyboard.type('Checked by keyboard.');
       await page.keyboard.press('Tab');
       await expectFocus(page, '[data-testid="mark-confirm"] button[type="submit"]', 'Confirm');
       await page.keyboard.press('Enter');
-      await page.waitForURL(new RegExp(`/sources/${sourceId}/read\\?mark=${ID}&notice=confirmed#mark-${ID}$`));
-      await expectFocus(page, '[data-testid="mark-card"] #page-notice[data-notice="confirmed"]', 'the notice "Confirmed"');
+      const notice = asked ? 'confirmed-others' : 'confirmed';
+      await page.waitForURL(new RegExp(`/sources/${sourceId}/read\\?mark=${ID}&notice=${notice}#mark-${ID}$`));
+      await expectFocus(page, `[data-testid="mark-card"] #page-notice[data-notice="${notice}"]`, 'the notice "Confirmed"');
       await expect(page.getByTestId('mark-state')).toHaveAttribute('data-code', 'confirmed');
       await expect(page.getByTestId('mark-confirmed-by')).not.toHaveText('Not confirmed yet');
     });
