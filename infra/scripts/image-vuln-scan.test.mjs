@@ -177,6 +177,8 @@ describe('the decision on a report', () => {
     assert.match(text, /\| `poii-web:ci` \| alpine 3\.25\.0 \| 0 \(0 with a fix\) \| 1 \(0 with a fix\) \| 0 \| 0 \| 0 \| 0 \| 1 \| 0 \|/);
     assert.match(text, /poii-web:ci {2}UNFIXED {2}HIGH {5}CVE-2026-11/);
     assert.match(markdownSummary(null, [{ image: 'poii-api:ci', scan: clean }]), /No HIGH or CRITICAL finding in any image/);
+    // A backslash is escaped before a pipe, so `a\|b` stays in its cell.
+    assert.ok(markdownSummary(null, [{ image: 'a\\|b', scan: clean }]).includes('| `a\\\\\\|b` |'));
   });
 });
 

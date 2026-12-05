@@ -202,7 +202,8 @@ export function countsLine(image, scan) {
   return `image-vuln-scan ${image}${scan.os ? ` (${scan.os})` : ''}: ${all}; with a fixed version: ${fixable}`;
 }
 
-const cell = text => String(text).replace(/\|/g, '\\|').replace(/\s+/g, ' ');
+// Backslashes first, so a backslash in the input cannot cancel the escape of the pipe after it.
+const cell = text => String(text).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ');
 
 /** The run summary in Markdown. */
 export function markdownSummary(database, scans) {
