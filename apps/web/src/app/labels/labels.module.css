@@ -43,8 +43,10 @@
   max-width: 40rem;
 }
 
+/* Wide enough for its placeholder, "Filter by name or synonym", in any of the system fonts: on a 320 px phone the
+   button goes under the field instead of cutting the words (screens.spec.ts). */
 .filter input {
-  flex: 1 1 12rem;
+  flex: 1 1 15rem;
   width: auto;
   min-width: 0;
 }
