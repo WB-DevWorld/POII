@@ -15,7 +15,11 @@
 //   block; the checked citations and the proposals (drafts) with the turn. A failed call, a refusal or an answer that is
 //   not in the format leaves the turn `failed` with its code; "Send again" makes a new preview. A turn left `waiting` by a
 //   job that ended without saving (the API stopped, the person lost `ai_execute`) is marked failed by the chat's next write.
-// - An answer never confirms or creates a record: proposals stay with the turn until a person proposes one (step 6).
+// - An answer never confirms or creates a record: proposals stay with the turn until a person proposes one.
+//
+// Proposals (step 6, chat-proposals.ts): "Propose as candidate" saves an AI-drafted proposal as one candidate, stated by
+// the AI actor that answered and created by the person who pressed; proposing it again gives the same candidate. A
+// person's own proposal goes through POST /v1/records (`fromChatId`). Neither writes an approval.
 //
 // Never-send for chats (step 4, ai/disclosure-chat.ts): a new message that pastes never-send material is refused before
 // anything is saved; the person's own flag (`chat.ai_allowed_requested`) decides whether a chat may send with AI; every
@@ -29,11 +33,11 @@
 // - Each revision has one author: the person's message by the person; POII's answer by POII (the system actor).
 // - Only a person starts a chat or sends its turns, and only the person who started it (§1, §7): agent tokens and the
 //   connector send no turns.
-// - Nothing here creates, changes or confirms a record (§5, §13).
+// - Nothing here confirms a record (§5, §13); only "Propose as candidate" creates one, a candidate.
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type {
-  ChatCreatedResponse, ChatDetail, ChatDetailQuery, ChatTurnPreviewResponse, ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnView,
-  ChatUpdatedResponse, ChatView, CreateChatRequest, ListChatsQuery, SendChatTurnRequest, UpdateChatRequest,
+  ChatCreatedResponse, ChatDetail, ChatDetailQuery, ChatProposalSavedResponse, ChatTurnPreviewResponse, ChatTurnSavedResponse,
+  ChatTurnSentResponse, ChatTurnView, ChatUpdatedResponse, ChatView, CreateChatRequest, ListChatsQuery, SendChatTurnRequest, UpdateChatRequest,
 } from '@poii/contracts';
 import { CHAT_MAX_TURNS } from '@poii/contracts';
 import { and, asc, count, desc, eq, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
@@ -64,6 +68,7 @@ import { enqueueJob, JobFailed, JobRunner, type JobRun } from '../../jobs/job-ru
 import type { AiAskPreview, AiAskSent, AiExecutionPort, AiProviderName } from '../../ports/ai-execution.js';
 import { aiAssistantActor } from '../ai/ai.service.js';
 import { writePassages } from '../sources/passages.js';
+import { proposeDraft } from './chat-proposals.js';
 import {
   appendBlocks, CHAT_ORIGIN_FORMAT, CHAT_ORIGIN_FORMAT_VERSION, chatHeader, chatOriginKey, chatTitleFrom, normaliseMessage, POII_SPEAKER,
   unquote, type ChatBlock, type PlacedBlock,
@@ -329,6 +334,20 @@ export class ChatsService implements OnModuleInit {
       await tx.update(chatTurn).set({ state: 'waiting', failureCode: null, previewId, jobId: queued.id }).where(eq(chatTurn.id, turn.id));
       await tx.update(chat).set({ updatedAt: new Date() }).where(eq(chat.sourceId, id));
       return { reply: { chatId: id, turnNo, state: 'waiting' as const, jobId: queued.id }, status: 202 as const };
+    });
+  }
+
+  /**
+   * `POST /v1/chats/:id/turns/:n/proposals/:i` ("Propose as candidate", ADR-0020 §5): a person with `propose` saves the
+   * AI-drafted proposal as one candidate (201), or gets the candidate it already became (200). Not only the person who
+   * started the chat: everyone who reads a chat may propose from it. Sends nothing and confirms nothing; works with AI off.
+   */
+  async propose(ctx: RequestContext, id: string, turnNo: number, proposalNo: number): Promise<{ reply: ChatProposalSavedResponse; status: 200 | 201 }> {
+    this.requirePerson(ctx);
+    requireCapability(ctx.actor, 'propose');
+    return this.db.orm.transaction(async tx => {
+      const { reply, created } = await proposeDraft(tx, ctx, id, turnNo, proposalNo);
+      return { reply, status: created ? 201 as const : 200 as const };
     });
   }
 

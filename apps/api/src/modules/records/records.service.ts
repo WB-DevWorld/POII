@@ -19,6 +19,7 @@ import { actor, approval, record, recordEvidence, source, sourceRevision } from 
 import type { Exec, RecordRow } from '../../db/types.js';
 import { computeLocator } from '../../domain/locator.js';
 import { DEFAULT_TIMES, mergeTimes, type TimeConflictValue, type Times } from '../../domain/times.js';
+import { auditOwnChatProposal, ownChatProposal } from '../chats/chat-proposals.js';
 import { findSource } from '../sources/sources.repository.js';
 import {
   appendVersion, changeRecord, findRecord, loadDetail, recomputeRecordAiAllowed, toSummaries,
@@ -53,11 +54,14 @@ export class RecordsService {
    * A new candidate. `ai` (#18, X-POII-AI-Context; always for the connector, ADR-0015 §13): the caller is an AI, which
    * never sees never-send material, so evidence citing a never-send source is refused (409 ai_not_allowed), and so is a
    * competing time value naming one.
+   * `fromChatId` (ADR-0020 §5): a person's own proposal from an Ask POII chat, stated by that person (`owner` or
+   * `third_party`, `paraphrased`) and citing only what the chat opened (modules/chats/chat-proposals.ts). Never confirmed.
    */
   async create(ctx: RequestContext, input: CreateRecord, changeKind: 'create' | 'supersede' = 'create', ai = false): Promise<RecordDetail> {
     requireCapability(ctx.actor, 'propose');
     const id = await this.db.orm.transaction(async tx => {
-      const attribution = await this.resolveAttribution(tx, ctx, {
+      const fromChat = input.fromChatId ? await ownChatProposal(tx, ctx, input.fromChatId, input) : null;
+      const attribution = await this.resolveAttribution(tx, ctx, fromChat?.attribution ?? {
         statedByActorId: input.statedByActorId ?? null, statedRole: input.statedRole, statementMode: input.statementMode,
       }, true);
       const times = mergeTimes(DEFAULT_TIMES, input, true);
@@ -82,7 +86,9 @@ export class RecordsService {
       await appendVersion(tx, row, changeKind, ctx.actor.id, null);
       await audit(tx, ctx, changeKind === 'supersede' ? 'record.superseded' : 'record.created', 'record', recordId, {
         kind: input.kind, supersedesRecordId: input.supersedesRecordId ?? null, evidenceCount: evidence.length,
+        ...(input.fromChatId ? { fromChatId: input.fromChatId } : {}),
       });
+      if (fromChat) await auditOwnChatProposal(tx, ctx, input.fromChatId!, recordId, fromChat.places);
       return recordId;
     });
     return loadDetail(this.db.orm, ctx.workspace.id, id);
