@@ -695,7 +695,7 @@ function Details({ item, place, projects, foldersOf, archived, suggestions, name
 }
 
 /** The chosen source's waiting suggestions, filings first, then labels; each says who suggested it and why. */
-function Suggested({ source, place, suggestions, names, canConfirm }: Omit<DetailsProps, 'item' | 'projects' | 'foldersOf'> & { source: SourceView }) {
+function Suggested({ source, place, suggestions, names, canConfirm }: Omit<DetailsProps, 'item' | 'projects' | 'foldersOf' | 'archived'> & { source: SourceView }) {
   if (!suggestions) return null;
   if (!suggestions.ok) return <ProblemNotice problem={suggestions.problem} title="Its suggestions could not be loaded." />;
   const { items, total } = suggestions.data;
