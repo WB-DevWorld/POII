@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  aiAvailability, aiPageHref, approveAgainHref, explainAiCode, formatUsd, manualPathHref, NEVER_SEND_AFTER_APPROVAL, NEVER_SEND_RECORD, parsePreviewForm,
-  parseRunForm, refusalOf, requestNote, unavailableWords, wouldExceedCap,
+  aiAvailability, aiPageHref, approveAgainHref, explainAiCode, formatUsd, leftOutWords, manualPathHref, mayBeOnItsWay, NEVER_SEND_AFTER_APPROVAL,
+  NEVER_SEND_RECORD, nextPress, parsePreviewForm, parseRunForm, refusalOf, requestNote, REUSE_NO_ANSWER, reuseBody, reuseChoiceOf, reuseCostWords,
+  reuseOfferWords, runKeyOf, sentPreviewId, unavailableWords, wouldExceedCap,
 } from '../src/app/sources/[id]/ai/logic';
 
 const form = (entries: Record<string, string>) => {
@@ -123,7 +124,7 @@ test('ADR-0019 §8: never send to AI under an approval, for the source and for a
   assert.match(NEVER_SEND_AFTER_APPROVAL, /^This source was marked never send to AI after you approved\. Nothing was sent, and your approval for it has ended\./);
   assert.match(NEVER_SEND_RECORD, /^A record you included now quotes a source marked never send to AI\. Nothing was sent\./);
   assert.match(explainAiCode('preview_used', { consentMode: 'once' })!, /already on its way, so it was not sent a second time/);
-  assert.match(explainAiCode('preview_used')!, /already sent once/);
+  assert.match(explainAiCode('preview_used')!, /already used once: sent, or its stored answer used/);
   assert.match(explainAiCode('consent_needs_local_signin')!, /runs without sign-in/);
 });
 
@@ -144,11 +145,16 @@ test('a refusal\'s details are read field by field: only the known fields, each 
 test('the run form: the key of this drawing, the intent, and the approval it sends under', () => {
   const drawing = '6b0f9e64-1d6a-4b77-9a51-2f7c1b9d0c11';
   assert.deepEqual(parseRunForm(form({ intent: 'approve', sourceId: SOURCE, provider: 'anthropic', tier: 'mid', runKey: drawing, startChar: '', endChar: '' })), {
-    ok: true, form: { intent: 'approve', key: drawing, run: { sourceId: SOURCE, task: 'find_decisions', provider: 'anthropic', tier: 'mid' } },
+    ok: true, form: { intent: 'approve', key: drawing, reuse: 'default', run: { sourceId: SOURCE, task: 'find_decisions', provider: 'anthropic', tier: 'mid' } },
   });
   assert.deepEqual(parseRunForm(form({ intent: 'consent', sourceId: SOURCE, runKey: drawing, consentId: CONSENT, consentMode: 'standing', startChar: '0', endChar: '40' })), {
-    ok: true, form: { intent: 'consent', key: drawing, consentId: CONSENT, consentMode: 'standing', run: { sourceId: SOURCE, task: 'find_decisions', startChar: 0, endChar: 40 } },
+    ok: true, form: {
+      intent: 'consent', key: drawing, reuse: 'default', consentId: CONSENT, consentMode: 'standing', run: { sourceId: SOURCE, task: 'find_decisions', startChar: 0, endChar: 40 },
+    },
   });
+  // ADR-0018 §6: "Run again instead" sends `reuse: false`; the default leaves it out (a stored answer is used when held).
+  const runAgain = parseRunForm(form({ intent: 'consent', sourceId: SOURCE, runKey: drawing, consentId: CONSENT, consentMode: 'once', reuse: 'false' }));
+  assert.equal(runAgain.ok && runAgain.form.reuse, 'again');
   const bad: Array<Record<string, string>> = [
     { intent: 'approve', sourceId: SOURCE, runKey: 'short' },
     { intent: 'approve', sourceId: SOURCE, runKey: 'not a key; drop' },
@@ -194,4 +200,69 @@ test('ADR-0019 §6: why What was sent shows no text, in one sentence, and the on
   for (const reason of ['never_send', 'not_held', 'changed'] as const) assert.doesNotMatch(unavailableWords({ unavailableReason: reason, sentAt }), /_/);
   assert.equal(requestNote(8000), 'The request also carried the fixed answer format, the model name and the limit on the answer’s length (8,000 tokens), and no other text.');
   assert.doesNotMatch(requestNote(null), /tokens/);
+});
+
+// ADR-0018 §6, reused results: the stored answer offered, used or gone, and what a press asks of it.
+const OFFER = {
+  madeAt: '2026-12-03T10:15:00.000Z', provider: 'anthropic' as const, model: 'claude-mock-mid', costThenUsd: 0.004213, costBasis: 'reported' as const,
+};
+
+test('ADR-0018 §6: a stored answer offered in plain words, with the day it was made and what it cost then; using it costs nothing', () => {
+  assert.equal(reuseOfferWords(OFFER), 'Already done on 3 Dec 2026 with Anthropic claude-mock-mid. It cost $0.0042 then; using it again costs nothing.');
+  // No usage reported when it was made: the most it could cost was counted.
+  assert.match(reuseOfferWords({ ...OFFER, costBasis: 'estimate', provider: 'openai' }), /with OpenAI claude-mock-mid\. It cost at most \$0\.0042 then;/);
+  assert.equal(reuseCostWords(OFFER), 'Nothing sent, nothing spent. Used the answer from 3 Dec 2026.');
+  assert.doesNotMatch(reuseCostWords(OFFER), /could not be read/);
+});
+
+test('ADR-0015 §6: rejected suggestions left out of a stored answer, counted in words; none says nothing', () => {
+  assert.equal(leftOutWords(0), null);
+  assert.equal(leftOutWords(1), '1 suggestion rejected before was left out.');
+  assert.equal(leftOutWords(3), '3 suggestions rejected before were left out.');
+});
+
+test('reuse_unavailable: the stored answer is gone, nothing was sent, and Run again asks the provider at the usual price', () => {
+  const words = explainAiCode('reuse_unavailable')!;
+  assert.match(words, /no longer held/);
+  assert.match(words, /nothing was sent/);
+  assert.match(words, /Run again asks the provider for a new answer, at the usual price\./);
+  assert.doesNotMatch(words, /reuse_|_unavailable/);
+  assert.match(REUSE_NO_ANSWER, /Nothing was sent to the provider\./);
+});
+
+test('the pressed button says what to do with a stored answer: Use it (true), Run again (false), or the default', () => {
+  assert.equal(reuseChoiceOf(form({ reuse: 'true' })), 'use');
+  assert.equal(reuseChoiceOf(form({ reuse: 'false' })), 'again');
+  assert.equal(reuseChoiceOf(form({})), 'default');
+  assert.equal(reuseChoiceOf(form({ reuse: 'yes please' })), 'default');
+  // The body always sets reuse: execute's default sends (false), run's default uses a stored answer when held (true).
+  for (const byDefault of [false, true]) {
+    assert.deepEqual(reuseBody('use', byDefault), { reuse: true });
+    assert.deepEqual(reuseBody('again', byDefault), { reuse: false });
+    assert.deepEqual(reuseBody('default', byDefault), { reuse: byDefault });
+  }
+});
+
+test('one key per drawing of the form: the same key and choice after no answer, a new key and every choice after a refusal', () => {
+  const drawing = '0b8c4c1e-7d55-4e86-a1f4-3c9e8f1b2a77';
+  assert.equal(runKeyOf(form({ runKey: drawing })), drawing);
+  assert.equal(runKeyOf(form({ runKey: 'short' })), undefined);
+  assert.equal(runKeyOf(form({ runKey: 'not a key; drop' })), undefined);
+  assert.equal(runKeyOf(form({})), undefined);
+  let made = 0;
+  const fresh = () => `fresh-${++made}-0000`;
+  for (const problem of [{ code: 'api_timeout' }, { code: 'api_unreachable' }, { code: 'unknown_error' }, { code: 'internal', status: 502 }]) {
+    assert.equal(mayBeOnItsWay(problem), true, problem.code);
+    assert.deepEqual(nextPress(problem, drawing, 'use', fresh), { retryId: drawing, repeat: 'use' }, problem.code);
+  }
+  for (const problem of [{ code: 'reuse_unavailable', status: 409 }, { code: 'cap_reached', status: 409 }, { code: 'preview_used', status: 409 }]) {
+    assert.equal(mayBeOnItsWay(problem), false, problem.code);
+    assert.deepEqual(nextPress(problem, drawing, 'use', fresh), { retryId: `fresh-${made}-0000` }, problem.code);
+  }
+  assert.equal(made, 3);
+});
+
+test('What was sent for a reply: its own preview, or for a stored answer the preview that made it', () => {
+  assert.equal(sentPreviewId({ previewId: 'p-now', reuse: null }), 'p-now');
+  assert.equal(sentPreviewId({ previewId: 'p-now', reuse: { madeWithPreviewId: 'p-then' } }), 'p-then');
 });

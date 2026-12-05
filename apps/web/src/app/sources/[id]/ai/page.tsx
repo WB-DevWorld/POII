@@ -11,6 +11,10 @@
 // shows only while one covers the request. Every reply shows the candidates, the cost with the approval's part and
 // what was sent (AiResult). An approval is to send and to spend, never a record's approval: every draft waits for a
 // person to confirm it.
+//
+// ADR-0018 §6: a preview for exactly the request of a stored answer says when it was made and what it cost then, with
+// "Use it" (nothing sent, nothing spent) and "Run again" (AiSendForm); under an approval the form says a stored answer
+// is used when POII holds one, with "Run again instead" (AiRunForm).
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import {
@@ -134,6 +138,10 @@ export default async function AiPage({ params, searchParams }: { params: Params;
   const shownTier = preview?.ok ? preview.data.tier : taskTier;
   const maySpend = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);
   const usable = (tier: string) => !status.ok || providers.some(p => p.tiers.some(t => t.tier === tier && t.available));
+  // The preview this page shows, and whether it was used: after a press without JavaScript the page is drawn again with
+  // the preview used, and the send form is still drawn in its place so the press's reply shows (AiSendForm).
+  const shown = preview?.ok && preview.data.sourceId === source.id ? preview.data : null;
+  const usedProblem = preview && !preview.ok && preview.problem.code === 'preview_used' ? preview.problem : null;
   const shownStart = preview?.ok ? String(preview.data.startChar) : startParam ?? '';
   const shownEnd = preview?.ok ? String(preview.data.endChar) : endParam ?? '';
   const textLength = source.currentRevision.contentText.length;
@@ -288,7 +296,7 @@ export default async function AiPage({ params, searchParams }: { params: Params;
         <SubmitButton>Prepare preview</SubmitButton>
       </ActionForm>
 
-      {preview && !preview.ok ? (
+      {preview && !preview.ok && !usedProblem ? (
         <>
           <ProblemNotice problem={preview.problem} title="That preview cannot be shown." />
           {explainAiCode(preview.problem.code) ? <p className="hint">{explainAiCode(preview.problem.code)}</p> : null}
@@ -301,81 +309,21 @@ export default async function AiPage({ params, searchParams }: { params: Params;
         </p>
       ) : null}
 
-      {preview?.ok && preview.data.sourceId === source.id ? (
-        <section data-testid="ai-preview">
-          <h2>2. Exactly the text that will be sent</h2>
-          <p className="hint">
-            The request carries this text plus a fixed output schema, the model name and the output-token limit, and no other text.
-          </p>
-          <dl className="meta">
-            <div>
-              <dt>Task</dt>
-              <dd data-code={preview.data.task} title={codeTitle(aiTaskTerms, preview.data.task)}>
-                {labelOf(aiTaskTerms, preview.data.task)}
-              </dd>
-            </div>
-            <div>
-              <dt>Provider and model</dt>
-              <dd data-testid="ai-preview-model" data-tier={preview.data.tier}>
-                {PROVIDER_LABEL[preview.data.provider] ?? preview.data.provider} ·{' '}
-                <span data-code={preview.data.tier} title={codeTitle(aiTierTerms, preview.data.tier)}>{tierLabel(preview.data.tier)}</span> ·{' '}
-                <span className="mono">{preview.data.model}</span>
-                {preview.data.tier !== preview.data.defaultTier ? (
-                  <span className="hint"> (chosen; the usual is {tierLabel(preview.data.defaultTier)})</span>
-                ) : null}
-              </dd>
-            </div>
-            <div>
-              <dt>Part of the source</dt>
-              <dd>
-                characters {preview.data.startChar}–{preview.data.endChar}
-              </dd>
-            </div>
-            <div>
-              <dt>Estimated cost (upper bound)</dt>
-              <dd data-testid="ai-estimate">
-                {formatUsd(preview.data.estimatedCostUsd)} · about {preview.data.inputTokensEstimate} input tokens, at most{' '}
-                {preview.data.maxOutputTokens} output tokens · {pricesAsOf(preview.data.priceVersion)}
-              </dd>
-            </div>
-            {comparedWords(preview.data.estimatedCostUsd, preview.data.comparedToDefault) ? (
-              <div>
-                <dt>Against the usual model</dt>
-                <dd data-testid="ai-compared">{comparedWords(preview.data.estimatedCostUsd, preview.data.comparedToDefault)}</dd>
-              </div>
-            ) : null}
-            <div>
-              <dt>Left today</dt>
-              <dd data-testid="ai-remaining-daily">
-                {formatUsd(preview.data.remainingDailyCapUsd)} of {formatUsd(preview.data.dailyCapUsd)}
-              </dd>
-            </div>
-            <div>
-              <dt>Left this month</dt>
-              <dd data-testid="ai-remaining">
-                {formatUsd(preview.data.remainingCapUsd)} of {formatUsd(preview.data.monthlyCapUsd)}
-              </dd>
-            </div>
-            <div>
-              <dt>Preview expires</dt>
-              <dd>{formatTime(preview.data.expiresAt)}</dd>
-            </div>
-          </dl>
-          <p className="hint mono break">
-            {preview.data.promptText.length} characters · sha256 {preview.data.promptSha256}
-          </p>
-          {/* Its own scroll box: focusable and named, so the keyboard can scroll it too. */}
-          <pre className="source" data-testid="ai-prompt" role="region" aria-label="The text that will be sent" tabIndex={0}>
-            {preview.data.promptText}
-          </pre>
+      {shown || usedProblem ? (
+        <section data-testid="ai-preview" data-used={usedProblem ? 'true' : undefined}>
+          {shown ? <PreviewDetails preview={shown} /> : null}
           <AiSendForm
-            previewId={preview.data.previewId}
+            previewId={shown?.previewId ?? previewId ?? ''}
             sourceId={source.id}
-            providerLabel={PROVIDER_LABEL[preview.data.provider] ?? preview.data.provider}
-            startChar={preview.data.startChar}
-            endChar={preview.data.endChar}
-            blockedBy={capWarning(preview.data)}
+            runId={crypto.randomUUID()}
+            providerLabel={shown ? PROVIDER_LABEL[shown.provider] ?? shown.provider : ''}
+            startChar={shown?.startChar}
+            endChar={shown?.endChar}
+            blockedBy={shown ? capWarning(shown) : null}
             resetsAt={usage.ok ? { daily: usage.data.dayResetsAt, monthly: usage.data.monthResetsAt } : null}
+            reuse={shown?.reuse ?? null}
+            estimate={shown ? formatUsd(shown.estimatedCostUsd) : null}
+            used={usedProblem}
           />
         </section>
       ) : null}
@@ -409,6 +357,83 @@ export default async function AiPage({ params, searchParams }: { params: Params;
         <a href={aiPageHref(source.id)}>Start over</a>.
       </p>
     </section>
+  );
+}
+
+/**
+ * Step 2 of "Ask every time": exactly the text that would be sent, with the task, the provider and model, the part of
+ * the source, the estimate against the usual model and what is left today and this month. A fragment, so the send form
+ * after it keeps its place whether or not the preview can still be shown.
+ */
+function PreviewDetails({ preview }: { preview: AiPreviewResponse }) {
+  return (
+    <>
+      <h2>2. Exactly the text that will be sent</h2>
+      <p className="hint">
+        The request carries this text plus a fixed output schema, the model name and the output-token limit, and no other text.
+      </p>
+      <dl className="meta">
+        <div>
+          <dt>Task</dt>
+          <dd data-code={preview.task} title={codeTitle(aiTaskTerms, preview.task)}>
+            {labelOf(aiTaskTerms, preview.task)}
+          </dd>
+        </div>
+        <div>
+          <dt>Provider and model</dt>
+          <dd data-testid="ai-preview-model" data-tier={preview.tier}>
+            {PROVIDER_LABEL[preview.provider] ?? preview.provider} ·{' '}
+            <span data-code={preview.tier} title={codeTitle(aiTierTerms, preview.tier)}>{tierLabel(preview.tier)}</span> ·{' '}
+            <span className="mono">{preview.model}</span>
+            {preview.tier !== preview.defaultTier ? (
+              <span className="hint"> (chosen; the usual is {tierLabel(preview.defaultTier)})</span>
+            ) : null}
+          </dd>
+        </div>
+        <div>
+          <dt>Part of the source</dt>
+          <dd>
+            characters {preview.startChar}–{preview.endChar}
+          </dd>
+        </div>
+        <div>
+          <dt>Estimated cost (upper bound)</dt>
+          <dd data-testid="ai-estimate">
+            {formatUsd(preview.estimatedCostUsd)} · about {preview.inputTokensEstimate} input tokens, at most{' '}
+            {preview.maxOutputTokens} output tokens · {pricesAsOf(preview.priceVersion)}
+          </dd>
+        </div>
+        {comparedWords(preview.estimatedCostUsd, preview.comparedToDefault) ? (
+          <div>
+            <dt>Against the usual model</dt>
+            <dd data-testid="ai-compared">{comparedWords(preview.estimatedCostUsd, preview.comparedToDefault)}</dd>
+          </div>
+        ) : null}
+        <div>
+          <dt>Left today</dt>
+          <dd data-testid="ai-remaining-daily">
+            {formatUsd(preview.remainingDailyCapUsd)} of {formatUsd(preview.dailyCapUsd)}
+          </dd>
+        </div>
+        <div>
+          <dt>Left this month</dt>
+          <dd data-testid="ai-remaining">
+            {formatUsd(preview.remainingCapUsd)} of {formatUsd(preview.monthlyCapUsd)}
+          </dd>
+        </div>
+        <div>
+          <dt>Preview expires</dt>
+          <dd>{formatTime(preview.expiresAt)}</dd>
+        </div>
+      </dl>
+      <p className="hint mono break">
+        {preview.promptText.length} characters · sha256 {preview.promptSha256}
+      </p>
+      {/* Its own scroll box: focusable and named, so the keyboard can scroll it too. */}
+      <pre className="source" data-testid="ai-prompt" role="region" aria-label="The text that will be sent" tabIndex={0}>
+        {preview.promptText}
+      </pre>
+    </>
   );
 }
 
@@ -498,12 +523,12 @@ function ConsentModeSection(props: {
 }) {
   const { source, status, consent } = props;
   // A new key for every drawing of the form: one press sends once (ADR-0019 §5).
-  const runKey = crypto.randomUUID();
+  const runId = crypto.randomUUID();
   const providers = status ? status.providers.filter(p => p.configured) : [];
   const span = { start: numberOrUndefined(props.startChar), end: numberOrUndefined(props.endChar) };
   const common = {
     sourceId: source.id,
-    runKey,
+    runId,
     startChar: props.startChar,
     endChar: props.endChar,
     textLength: source.currentRevision.contentText.length,

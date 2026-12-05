@@ -502,6 +502,23 @@ export const aiCostBasisTerms: Vocabulary<AiReplyCost['basis']> = {
   not_billed: { label: 'Not billed', meaning: 'The provider refused the request before working on it, so nothing is counted.' },
 };
 
+/**
+ * ADR-0018 §6, reused results: the two choices when POII already holds an answer for exactly the same text, model and
+ * instructions (`reuse` in `POST /v1/ai/execute` and `POST /v1/ai/run`; a boolean, so not a contract enum). The stored
+ * answer's cost then uses `aiCostBasisTerms` (`costBasis`).
+ */
+export const aiReuseChoiceTerms: Record<'true' | 'false', Term> = {
+  true: {
+    label: 'Use it',
+    meaning: 'Use the answer POII already holds for exactly this text, model and instructions: nothing is sent and nothing is spent. ' +
+      'Its drafts are made again, awaiting review, and suggestions rejected before are left out.',
+  },
+  false: {
+    label: 'Run again',
+    meaning: 'Ask the provider again, at the usual price, although POII holds an answer for exactly this request. A complete answer replaces the stored one.',
+  },
+};
+
 /** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */
 export function labelOf(terms: Record<string, Term>, code: string | null | undefined): string {
   if (!code) return '';
@@ -565,4 +582,5 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'AI approvals: approve again to keep using', field: 'needsRenewal', terms: aiConsentRenewalTerms },
   { heading: 'AI answers', field: 'outcome (AI)', terms: aiOutcomeTerms },
   { heading: 'AI costs: how they were found', field: 'basis (AI cost)', terms: aiCostBasisTerms },
+  { heading: 'AI: an answer POII already holds', field: 'reuse (AI)', terms: aiReuseChoiceTerms },
 ];
