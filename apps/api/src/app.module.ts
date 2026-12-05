@@ -98,6 +98,8 @@ import { ShareLinksService } from './modules/sharing/share-links.service.js';
 // ADR-0015 §13 connector: only while POII_CONNECTOR_ENABLED=true; otherwise none of its routes exists (404).
 import { ConnectorController, ConnectorMcpController, ConnectorWellKnownController } from './modules/connector/connector.controller.js';
 import { ConnectorService } from './modules/connector/connector.service.js';
+import { ChatsController } from './modules/chats/chats.controller.js'; // ADR-0020 Ask POII
+import { ChatsService } from './modules/chats/chats.service.js';
 
 export { DB, SETTINGS };
 
@@ -141,6 +143,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       WebErrorsController, // ADR-0015 Targets: the web app's own errors and its browsers', into /metrics only
       PeopleController, InvitationsController, // ADR-0016 slice 1
       ShareLinksController, SharedController, // ADR-0016 slice 2
+      ChatsController, // ADR-0020 Ask POII
       ...(connector ? [ConnectorController, ConnectorMcpController, ConnectorWellKnownController] : []), // ADR-0015 §13
     ],
     providers: [
@@ -171,6 +174,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       PeopleService, // ADR-0016 slice 1
       AiAllowanceService, // ADR-0022 the approver's own AI allowance
       ShareLinksService, // ADR-0016 slice 2
+      ChatsService, // ADR-0020 Ask POII
       ...(connector ? [ConnectorService] : []), // ADR-0015 §13
       // ADR-0015 §8 error tracking: off (sends nothing) while POII_ERROR_TRACKING_DSN is unset.
       { provide: ErrorReporter, useFactory: (s: Settings) => new ErrorReporter(s.errorTracking, s.version), inject: [SETTINGS] },
