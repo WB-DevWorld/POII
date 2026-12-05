@@ -188,6 +188,7 @@ describe('release-one acceptance: sharing (integration, local-signin, fresh data
       'POST /v1/assignments': 'propose', 'PATCH /v1/assignments/:id': 'confirm a suggestion', 'DELETE /v1/assignments/:id': 'confirm: takes a label off',
       'POST /v1/links': 'propose', 'PATCH /v1/links/:id': 'confirm a suggestion', 'DELETE /v1/links/:id': 'confirm: takes a link away, never a source',
       'POST /v1/page-timing': 'their own browser\'s timing',
+      'POST /v1/web-errors': 'their own web app\'s error counts: a side, a kind and a page template, nothing stored',
       'POST /v1/connector/authorization': 'anyone signed in may deny; allowing is refused (connector.api.test.ts)',
     };
     const refusedTemplates = new Set(refused.map(([method, template]) => `${method} ${template}`));
