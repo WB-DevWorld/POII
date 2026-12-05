@@ -86,8 +86,9 @@ export function ImportConversations() {
         <label htmlFor="import-file">Export file (conversations.json)</label>
         <input id="import-file" type="file" accept=".json,application/json" onChange={onFile} disabled={pending} data-testid="import-file" />
         <p className="hint">
-          Unzip the export from ChatGPT or Claude.ai and choose its <span className="mono">conversations.json</span> (up to 50 MB). The file is
-          only listed until you import; nothing is stored before that.
+          Unzip the export from ChatGPT or Claude.ai and choose its <span className="mono">conversations.json</span>, or one of the{' '}
+          <span className="mono">conversations-000.json</span>, <span className="mono">conversations-001.json</span> … files a newer
+          ChatGPT export splits it into (up to 50 MB). The file is only listed until you import; nothing is stored before that.
         </p>
       </div>
 

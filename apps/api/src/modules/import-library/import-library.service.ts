@@ -1,7 +1,8 @@
 // ADR-0015 §4, the import library. A batch reads completed uploads (ADR-0017) in a background job: a ChatGPT or
-// Claude export (a ZIP with conversations.json, or conversations.json itself) becomes one item per conversation,
-// read one at a time from the file and kept byte for byte; Markdown and text files become document items; anything
-// else is listed as not read. Nothing is imported until someone marks items "bring in" and starts the import job,
+// Claude export (a ZIP with conversations.json, or with the conversations-000.json, conversations-001.json … a
+// current ChatGPT export splits it into; or one such file itself) becomes one item per conversation, read one at a
+// time from the file and kept byte for byte; Markdown and text files become document items; anything else is
+// listed as not read. Nothing is imported until someone marks items "bring in" and starts the import job,
 // which uses the same importer as before (#20), so re-importing an unchanged conversation changes nothing.
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
@@ -38,7 +39,7 @@ import { RulesService } from '../labels/rules.service.js';
 import { OrganiseService } from '../organise/organise.service.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { originalKey } from '../uploads/uploads.service.js';
-import { displayName, openZip } from './zip.js';
+import { displayName, isConversationsEntry, openZip } from './zip.js';
 
 export const READ_BATCH = 'import.read';
 export const IMPORT_ITEMS = 'import.items';
@@ -302,7 +303,9 @@ export class ImportLibraryService implements OnModuleInit {
           const name = entry.fileName;
           if (name.endsWith('/')) continue;
           const base = name.split('/').pop()!.toLowerCase();
-          if (base === 'conversations.json') {
+          if (isConversationsEntry(name)) {
+            // conversations.json, or each numbered part of a split ChatGPT export in archive order: all feed one list,
+            // and a conversation already listed from an earlier file is a repeat, as across uploads.
             await this.readConversationsJson(run, state, await zip.open(entry), name);
           } else if (base === 'projects.json' && entry.uncompressedSize <= 64 * 1024 * 1024) {
             this.readProjects(state, await this.collect(await zip.open(entry), 64 * 1024 * 1024));

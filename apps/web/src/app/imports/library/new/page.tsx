@@ -14,9 +14,10 @@ export default function NewBatchPage() {
       <h1>Bring in an export or files</h1>
       <div className={s.lede}>
         <p>
-          Choose a ChatGPT or Claude data export (the ZIP file as you downloaded it, or its <code>conversations.json</code>), or
-          Markdown and text files. Large files are fine: they go up in parts, and if the connection drops, choose the same file again
-          and it continues where it stopped.
+          Choose a ChatGPT or Claude data export (the ZIP file as you downloaded it, or its <code>conversations.json</code>; a newer
+          ChatGPT export splits that into <code>conversations-000.json</code>, <code>conversations-001.json</code> and so on, which
+          you can choose together), or Markdown and text files. Large files are fine: they go up in parts, and if the connection
+          drops, choose the same file again and it continues where it stopped.
         </p>
         <p>
           Every file is kept exactly as it arrived. POII then lists every conversation and document so you can read them; nothing is

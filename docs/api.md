@@ -264,7 +264,7 @@ Known limits: an `Idempotency-Key` replay of `POST /v1/exports/context-pack` is 
 <!-- #20 conversation import -->
 ## Conversation import (M3, #20)
 
-Selected conversations from the official ChatGPT and Claude.ai data exports become sources. Details, formats and limits: [conversation-import.md](conversation-import.md). The export's `conversations.json` travels as parsed JSON in `file`; the request is bounded by the API's JSON body limit (100 MB; the web page caps the file at 50 MB). There is no multipart variant. Nothing in this section creates records or approvals.
+Selected conversations from the official ChatGPT and Claude.ai data exports become sources. Details, formats and limits: [conversation-import.md](conversation-import.md). The export's `conversations.json` (or one of the `conversations-000.json`, `conversations-001.json` … files a current ChatGPT export splits it into) travels as parsed JSON in `file`; the request is bounded by the API's JSON body limit (100 MB; the web page caps the file at 50 MB). There is no multipart variant. Nothing in this section creates records or approvals.
 
 | Method | Path | Body → Response | Notes |
 | --- | --- | --- | --- |
@@ -357,7 +357,7 @@ A link is `/s/<secret>` on the web app (`poii_shr_` and 32 random bytes, base64u
 
 ## Import library (ADR-0015 §4)
 
-A batch reads completed uploads (above) in a background job: a ChatGPT or Claude export (a ZIP with `conversations.json`, or `conversations.json` itself) becomes one item per conversation, read one at a time and kept byte for byte; Markdown and text files become document items; everything else is listed under "not read" in plain groups. Nothing is imported until items are marked "bring in" and the import job runs, through the same importer as `POST /v1/imports/conversations`, so re-importing an unchanged conversation changes nothing. Batches and items are a staging area, never part of a backup; what they import becomes ordinary sources. People see their own batches; a person with authority sees all. Capability `propose`.
+A batch reads completed uploads (above) in a background job: a ChatGPT or Claude export (a ZIP with `conversations.json`, or with the `conversations-000.json`, `conversations-001.json` … files a current ChatGPT export splits it into; or one such file itself) becomes one item per conversation, read one at a time and kept byte for byte; the split files of one ZIP make one list, in archive order, and a conversation already listed from an earlier file is noted as a repeat, not listed twice; Markdown and text files become document items; everything else is listed under "not read" in plain groups. Nothing is imported until items are marked "bring in" and the import job runs, through the same importer as `POST /v1/imports/conversations`, so re-importing an unchanged conversation changes nothing. Batches and items are a staging area, never part of a backup; what they import becomes ordinary sources. People see their own batches; a person with authority sees all. Capability `propose`.
 
 | Method | Path | Body → response | Notes |
 | --- | --- | --- | --- |

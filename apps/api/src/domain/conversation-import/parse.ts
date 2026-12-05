@@ -16,7 +16,7 @@ function issuesOf(error: z.ZodError): Array<{ path: string; message: string }> {
  */
 export function parseConversationExport(file: unknown): ParsedExport {
   if (!Array.isArray(file)) {
-    throw new ExportShapeError('Expected the conversations.json of a ChatGPT or Claude.ai export: a JSON array of conversations');
+    throw new ExportShapeError('Expected the conversations.json (or one conversations-000.json, conversations-001.json … file) of a ChatGPT or Claude.ai export: a JSON array of conversations');
   }
   if (file.length === 0) throw new ExportShapeError('The file contains no conversations');
   const first: unknown = file[0];

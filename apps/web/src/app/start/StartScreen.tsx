@@ -99,7 +99,8 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
           <h2 id="way-bring">Bring in a conversation or document</h2>
           <p className={s.hint}>
             Paste a chat, or upload a text or Markdown file. &ldquo;Open an export&rdquo; takes the data export from ChatGPT or Claude: the
-            ZIP file, or the conversations.json inside it. The original is kept exactly as it was.
+            ZIP file, or the conversations.json inside it (a newer ChatGPT export splits that into conversations-000.json,
+            conversations-001.json and so on). The original is kept exactly as it was.
           </p>
           <ul className={s.links}>
             <li>

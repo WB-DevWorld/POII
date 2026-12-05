@@ -60,5 +60,13 @@ export function openZip(path: string): Promise<ZipReader> {
   });
 }
 
+/**
+ * An archive entry that holds conversations, in any folder, whatever its case: `conversations.json`, or one of the
+ * numbered files a current ChatGPT export splits its conversations into (`conversations-000.json`,
+ * `conversations-001.json` …). Each is the same JSON array; together they are one list. Nothing else is read as
+ * conversations (`conversations-abc.json` and `my-conversations-000.json` are not).
+ */
+export const isConversationsEntry = (name: string) => /^conversations(?:-\d+)?\.json$/i.test(name.split('/').pop()!);
+
 /** A file name from an archive, safe to show: no control characters, at most 300 characters. */
 export const displayName = (name: string) => name.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 300);

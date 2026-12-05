@@ -8,7 +8,7 @@ export const MAX_SELECTED = 50;
 
 /** A readable reason the file cannot be used, or null. */
 export function checkExportFile(file: { name: string; size: number } | null | undefined): string | null {
-  if (!file) return 'Choose the conversations.json file from your ChatGPT or Claude.ai export.';
+  if (!file) return 'Choose the conversations.json file (or one conversations-000.json, conversations-001.json … file) from your ChatGPT or Claude.ai export.';
   if (file.size === 0) return 'The file is empty.';
   if (file.size > MAX_EXPORT_FILE_BYTES) {
     return `The file is ${(file.size / 1024 / 1024).toFixed(1)} MB; the limit is ${MAX_EXPORT_FILE_BYTES / 1024 / 1024} MB.`;
@@ -21,7 +21,7 @@ export function parseExportText(text: string): { ok: true; data: unknown } | { o
   try {
     return { ok: true, data: JSON.parse(text) as unknown };
   } catch {
-    return { ok: false, message: 'The file is not valid JSON. Choose conversations.json from inside the export archive.' };
+    return { ok: false, message: 'The file is not valid JSON. Choose conversations.json (or one conversations-000.json, conversations-001.json … file) from inside the export archive.' };
   }
 }
 
@@ -40,7 +40,7 @@ export function notAnExport(name: string): NotAnExport | null {
 }
 
 export const NOT_AN_EXPORT_TEXT: Record<NotAnExport, string> = {
-  zip: 'This is a ZIP file: the whole export. Bring it in through the import library, which reads every conversation in it, or unzip it and choose conversations.json here.',
+  zip: 'This is a ZIP file: the whole export. Bring it in through the import library, which reads every conversation in it, or unzip it and choose conversations.json (or one conversations-000.json, conversations-001.json … file at a time) here.',
   other:
     'This is not a ChatGPT or Claude export, so this page cannot take it. A chat you copied, notes, or a text, Markdown or JSON document come in through "Add a source", by pasting or uploading.',
 };

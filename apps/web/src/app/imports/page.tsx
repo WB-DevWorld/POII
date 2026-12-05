@@ -17,7 +17,9 @@ export default function ImportsPage() {
       {/* Which files this page takes, before any is chosen, and where another kind goes (first-use findings, ADR-0015 step 9). */}
       <p data-testid="imports-takes">
         <strong>Which files:</strong> the data export from ChatGPT or Claude, that is the ZIP file they send you, or the{' '}
-        <span className="mono">conversations.json</span> inside it. A chat you copied, notes, or a text or Markdown file come in
+        <span className="mono">conversations.json</span> inside it. A newer ChatGPT export splits that into{' '}
+        <span className="mono">conversations-000.json</span>, <span className="mono">conversations-001.json</span> and so on; choose
+        them one at a time here. A chat you copied, notes, or a text or Markdown file come in
         through <a href="/sources/new">Bring in a conversation or document</a>, by pasting or uploading.
       </p>
       <div className="card" data-testid="library-entry">

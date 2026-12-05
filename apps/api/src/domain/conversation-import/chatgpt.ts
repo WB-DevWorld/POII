@@ -1,4 +1,5 @@
-// #20 conversation import: the official ChatGPT data export (`conversations.json`). Pure.
+// #20 conversation import: the official ChatGPT data export (`conversations.json`, which a current export splits into
+// `conversations-000.json`, `conversations-001.json` …, each the same array). Pure.
 // Shape as observed in 2026 exports: an array of conversations, each with a `mapping` tree of nodes
 // ({ id, message, parent, children }) and `current_node`, the leaf of the branch the app shows.
 import { z } from 'zod';
