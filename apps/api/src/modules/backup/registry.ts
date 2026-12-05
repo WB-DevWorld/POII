@@ -6,8 +6,8 @@
 import { eq, getTableColumns, inArray, sql, type SQL } from 'drizzle-orm';
 import { getTableConfig, type PgColumn, type PgTable } from 'drizzle-orm/pg-core';
 import {
-  actor, aiUsage, approval, auditEvent, exportRun, folder, folderSource, label, labelAssignment, organiseRule, personSetting, project, record,
-  recordEvidence, recordVersion, source, sourceArrival, sourceLink, sourceProject, sourceRevision, sourceTombstone,
+  actor, aiUsage, approval, auditEvent, exportRun, folder, folderSource, label, labelAssignment, organisePassageDone, organiseRule, organiseSuggestion,
+  personSetting, project, record, recordEvidence, recordVersion, source, sourceArrival, sourceLink, sourceProject, sourceRevision, sourceTombstone,
 } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
 
@@ -123,6 +123,18 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   // Typed links between sources (ADR-0015 §6, recognition level 7). Passages and identifiers are derived and stay out
   // (NOT_BACKED_UP); the restore job rebuilds them (backfillPassages).
   { name: 'source_link', table: sourceLink, label: 'links between sources', scope: ofWorkspace(sourceLink.workspaceId), v1Key: null, hasWorkspaceId: true },
+  // AI organising suggestions (ADR-0021 §11, migration 0020; default, owner to confirm): new labels and filings waiting
+  // or decided, and which passage texts were organised, so that rejections and coverage survive a restore. A
+  // suggestion points at the label and assignment confirming it made, so it comes after labels and assignments. Their
+  // preview and reused-result ids lead nowhere after a restore (neither is backed up); provider, model and dates stay.
+  {
+    name: 'organise_suggestion', table: organiseSuggestion, label: 'organising suggestions', scope: ofWorkspace(organiseSuggestion.workspaceId),
+    v1Key: null, hasWorkspaceId: true,
+  },
+  {
+    name: 'organise_passage_done', table: organisePassageDone, label: 'passages already organised', scope: ofWorkspace(organisePassageDone.workspaceId),
+    v1Key: null, hasWorkspaceId: true, keyColumns: ['sourceId', 'passageSha256'],
+  },
 ];
 
 /** The bulk of a revision row: its text. */

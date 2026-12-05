@@ -311,6 +311,7 @@ export * from './library.js'; // ADR-0015 §4 import library
 export * from './organise.js'; // ADR-0015 §5 files and folders
 export * from './labels.js'; // ADR-0015 §6 labels, assignments
 export * from './recognition.js'; // ADR-0015 §6 recognition levels 5 and 7
+export * from './suggestions.js'; // ADR-0021 AI organising suggestions
 
 // #14 auth and tokens
 export * from './identity.js';

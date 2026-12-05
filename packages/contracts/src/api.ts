@@ -2139,6 +2139,121 @@ export type RuleRunResponse = z.infer<typeof RuleRunResponse>;
 export const RuleUndoResponse = z.object({ rule: RuleView, removed: z.object({ projects: z.number().int(), folders: z.number().int(), labels: z.number().int() }) });
 export type RuleUndoResponse = z.infer<typeof RuleUndoResponse>;
 
+// ----- organising suggestions (ADR-0021 §6, §7, §11) ------------------------------------------------
+// AI suggests labels for a source or one of its passages, new tags and mentions, and filings of a source in a project
+// or folder; an owner token suggests labels too. Nothing is applied until a person with authority (`confirm`) accepts
+// it, one by one or up to SUGGESTIONS_MAX_DECISIONS at a time. A decided suggestion stays, and the same suggestion (the
+// same source, or the same passage text in it, and the same label by id, or by kind and name before it exists) never
+// comes back. Who suggested it (`madeByActorId`), who asked for it (`requestedByActorId`) and who decided it
+// (`decidedByActorId`) are three facts, kept apart.
+
+/** `label`: an existing label (an assignment); `new_label`: a tag or mention not created yet; `filing`: a project or folder. */
+export const SuggestionKind = z.enum(['label', 'new_label', 'filing']);
+export type SuggestionKind = z.infer<typeof SuggestionKind>;
+/** ADR-0021 §6: why an item of an AI answer was not stored; a reply counts them per reason (`dropped`). */
+export const SuggestionDropReason = z.enum([
+  'unknown_ref', 'bad_new_label', 'not_allowed_here', 'quote_not_found', 'already_there', 'rejected_before', 'duplicate', 'over_limit',
+]);
+export type SuggestionDropReason = z.infer<typeof SuggestionDropReason>;
+/** ADR-0021 §7: the most decisions one `POST /v1/suggestions/decide` takes. */
+export const SUGGESTIONS_MAX_DECISIONS = 200;
+/** ADR-0021 §4 and §6: the most suggestions kept from one AI answer; the rest are dropped (`over_limit`). */
+export const SUGGESTIONS_MAX_PER_ANSWER = 100;
+/** ADR-0021 §6: the longest name of a new label an AI suggests, on one line. */
+export const SUGGESTION_NEW_LABEL_MAX_CHARS = 80;
+
+/**
+ * `GET /v1/suggestions` (one per suggestion) and the reply of `PATCH /v1/suggestions/:id`. Decide a `label` with
+ * `{ kind: 'assignment', id }` and the others with `{ kind: 'suggestion', id }`.
+ */
+export const SuggestionView = z.object({
+  kind: SuggestionKind,
+  /** The assignment's id (`label`) or the suggestion's (`new_label`, `filing`). */
+  id: Id,
+  state: AssignmentState,
+  /** `record` only for a label an owner token suggested on a record; AI suggests nothing on records in release one. */
+  target: z.enum(['source', 'passage', 'record']),
+  /** The subject source; null for a record. */
+  source: z.object({ id: Id, title: z.string() }).nullable(),
+  recordId: Id.nullable(),
+  /** A passage: its revision and exact [startChar, endChar), and the normalised hash of its text when AI suggested it. */
+  revisionId: Id.nullable(),
+  startChar: z.number().int().nullable(),
+  endChar: z.number().int().nullable(),
+  passageSha256: z.string().nullable(),
+  /** `label`; for a confirmed `new_label`, the label confirming created or found (null once that label is deleted). */
+  label: z.object({ id: Id, kind: LabelKind, name: z.string() }).nullable(),
+  /** `new_label`: the label confirming creates, unless one of that kind and name exists by then. */
+  newLabel: z.object({ kind: z.enum(['tag', 'mention']), name: z.string(), mentionType: MentionType.nullable() }).nullable(),
+  /**
+   * `filing`: the project, or the folder and its project; `path` is the project's name then each folder's ("Project",
+   * "Folder", "Subfolder"). `neverSend`: the project is never send to AI, so filing there marks the source so too.
+   */
+  filing: z.object({ projectId: Id, folderId: Id.nullable(), path: z.array(z.string()), neverSend: z.boolean() }).nullable(),
+  /** `ai` for every `new_label` and `filing`; `ai` or `agent` (an owner token) for a `label`. */
+  madeBy: AssignmentMadeBy,
+  /** Who suggested it: the AI assistant actor of the provider and model, or the token. */
+  madeByActorId: Id,
+  /** The person who asked AI for it; null for a token's suggestion. */
+  requestedByActorId: Id.nullable(),
+  /** AI only: the provider and model that answered, the preview of the request, and the reused result it came from. */
+  ai: z.object({ provider: AiProvider, model: z.string(), previewId: Id.nullable(), resultId: Id.nullable() }).nullable(),
+  /** The AI's own estimate, from 0 to 1. */
+  confidence: z.number().min(0).max(1).nullable(),
+  /** AI only: why, as a span of an immutable revision of the source and its text (null when the text cannot be read). */
+  evidence: z.object({ revisionId: Id, startChar: z.number().int(), endChar: z.number().int(), quote: z.string().nullable() }).nullable(),
+  /** A confirmed `new_label`: the assignment confirming made (null once it is deleted). */
+  resultAssignmentId: Id.nullable(),
+  createdAt: IsoTime,
+  decidedAt: IsoTime.nullable(),
+  decidedByActorId: Id.nullable(),
+});
+export type SuggestionView = z.infer<typeof SuggestionView>;
+/**
+ * `folderId` and `projectId`: suggestions on the sources filed there, and filings into it. `labelId`: that label's
+ * suggestions (`label`), and new labels whose confirming led to it. `state` defaults to `suggested` (waiting).
+ */
+export const ListSuggestionsQuery = z.object({
+  sourceId: Id.optional(),
+  folderId: Id.optional(),
+  projectId: Id.optional(),
+  labelId: Id.optional(),
+  kind: SuggestionKind.optional(),
+  state: AssignmentState.default('suggested'),
+  limit: z.coerce.number().int().min(1).max(500).default(200),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+});
+/** Newest first; `total` counts every suggestion the filters match, without the ones left out in AI context. */
+export const SuggestionsResponse = z.object({ items: z.array(SuggestionView), total: z.number().int().nonnegative() });
+export type SuggestionsResponse = z.infer<typeof SuggestionsResponse>;
+export const DecideSuggestionRequest = z.object({ state: z.enum(['confirmed', 'rejected']) });
+export const SuggestionDecision = z.object({ kind: z.enum(['assignment', 'suggestion']), id: Id, state: z.enum(['confirmed', 'rejected']) });
+export type SuggestionDecision = z.infer<typeof SuggestionDecision>;
+export const DecideSuggestionsRequest = z.object({ decisions: z.array(SuggestionDecision).min(1).max(SUGGESTIONS_MAX_DECISIONS) });
+/** `unchanged`: it was already in that state; `not_possible`: see `reason`. */
+export const SuggestionDecisionOutcome = z.enum(['confirmed', 'rejected', 'unchanged', 'not_possible']);
+export type SuggestionDecisionOutcome = z.infer<typeof SuggestionDecisionOutcome>;
+/**
+ * Why a decision was no longer possible: it is gone (its source or folder was deleted, or the id is unknown), its label
+ * or project was archived, or a new label or filing was already decided the other way (those are decided once).
+ */
+export const SuggestionNotPossibleReason = z.enum(['not_found', 'label_archived', 'project_archived', 'suggestion_decided']);
+export type SuggestionNotPossibleReason = z.infer<typeof SuggestionNotPossibleReason>;
+export const SuggestionDecisionResult = z.object({
+  kind: z.enum(['assignment', 'suggestion']),
+  id: Id,
+  outcome: SuggestionDecisionOutcome,
+  reason: SuggestionNotPossibleReason.nullable(),
+  /** The suggestion after the decision; null when it is gone. */
+  suggestion: SuggestionView.nullable(),
+  /** A filing in a never-send project: the sources it marked never send to AI (0 or 1). */
+  tightened: z.number().int().nonnegative(),
+});
+export type SuggestionDecisionResult = z.infer<typeof SuggestionDecisionResult>;
+/** One result per decision, in the order asked, each decided on its own. */
+export const DecideSuggestionsResponse = z.object({ results: z.array(SuggestionDecisionResult) });
+export type DecideSuggestionsResponse = z.infer<typeof DecideSuggestionsResponse>;
+
 // ----- typed links between sources (ADR-0015 §6, recognition level 7) ----------------------------
 // A person with authority links (confirmed); an owner token or recognition suggests. Only a person with authority
 // confirms or rejects; a rejected suggestion does not come back. Links never merge, change or delete a source.
