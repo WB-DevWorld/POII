@@ -45,6 +45,16 @@ jobs:
             git /repo --config /repo/.gitleaks.toml --redact --no-banner --exit-code 1
       - name: Check for forbidden private material and environment files
         run: bash infra/scripts/forbidden-material.sh
+      # The Prometheus rules in infra/monitoring (alerts, target figures and their alerts): syntax, then their unit tests,
+      # with promtool from the Prometheus image the monitoring server runs (infra/monitoring/README.md).
+      - name: Monitoring rules (promtool check and test)
+        run: |
+          promtool() {
+            docker run --rm --entrypoint promtool -v "$PWD/infra/monitoring:/rules:ro" -w /rules \
+              prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06 "$@"
+          }
+          promtool check rules poii-alerts.yml poii-targets.yml
+          promtool test rules poii-alerts.test.yml poii-targets.test.yml
       - uses: actions/setup-node@v7
         with:
           node-version: '24.19.0'

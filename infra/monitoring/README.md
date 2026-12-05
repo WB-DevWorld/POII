@@ -2,7 +2,7 @@
 
 `poii-alerts.yml` holds the Prometheus alert rules for POII's own metrics (ADR-0015 §8, Monitoring). The monitoring server (Prometheus, Grafana and Alertmanager) and its configuration live in a separate private repository; it loads this file.
 
-`poii-targets.yml` holds the queries for ADR-0015's speed and error targets as recording rules (API reads p95 ≤ 300 ms and writes p95 ≤ 800 ms, 5xx under 0.5%, failed page loads under 0.5%, LCP, INP and CLS at p75 per device class), over 7 days. The monitoring server does not load it today; how to read them, in Grafana's Explore or as recorded series: [`docs/runbooks/monitoring.md`](../../docs/runbooks/monitoring.md) §5. How the metrics reach it, and the token they need: [`docs/runbooks/monitoring.md`](../../docs/runbooks/monitoring.md).
+`poii-targets.yml` holds the queries for ADR-0015's speed and error targets as recording rules (API reads p95 ≤ 300 ms and writes p95 ≤ 800 ms, 5xx under 0.5%, failed page loads under 0.5%, LCP, INP and CLS at p75 per device class), over 7 days, and seven warning alerts for when one of those 7-day figures misses its target (below). The monitoring server does not load it today, so neither the figures nor those alerts exist there yet; how to read them, in Grafana's Explore or as recorded series: [`docs/runbooks/monitoring.md`](../../docs/runbooks/monitoring.md) §5; what the alerts mean and the owner's step to load the file: §6. How the metrics reach it, and the token they need: [`docs/runbooks/monitoring.md`](../../docs/runbooks/monitoring.md).
 
 ## What the rules expect
 
@@ -26,6 +26,22 @@
 | `PoiiMetricsPartUnreadable` | POII could not read one part of its figures (jobs, backups, disk, AI) more than twice in 15 minutes, so the alerts built on it may stay silent | warning |
 
 Memory, CPU and PostgreSQL alerts for the server itself, and certificate expiry, belong to the monitoring repository (node and PostgreSQL exporters, the uptime service); they are not POII's own metrics.
+
+### Alerts on the targets (`poii-targets.yml`)
+
+Each reads the recorded 7-day figure of its target, needs a minimum of traffic so that a miss rests on at least 25 requests or page views on the wrong side of the target, and must hold for 1 hour. All are warnings: a ticket, not a page. They exist on the monitoring server only once it loads `poii-targets.yml` ([`docs/runbooks/monitoring.md`](../../docs/runbooks/monitoring.md) §6).
+
+| Alert | Fires when, over the last 7 days | Minimum traffic | Labels |
+| --- | --- | --- | --- |
+| `PoiiReadsSlowerThanTarget` | under 95% of reads answered within 300 ms (`poii:api_read_within_target:ratio_7d < 0.95`) | 500 reads (`poii:api_reads:increase_7d`) | `environment` |
+| `PoiiWritesSlowerThanTarget` | under 95% of writes answered within 800 ms (`poii:api_write_within_target:ratio_7d < 0.95`) | 500 writes (`poii:api_writes:increase_7d`) | `environment` |
+| `PoiiErrorShareAboveTarget` | 0.5% or more of the answers were 5xx (`poii:api_server_errors:ratio_7d >= 0.005`) | 5,000 requests (`poii:api_requests:increase_7d`) | `environment` |
+| `PoiiPageLcpAboveTarget` | under 75% of page views showed their main content within 2.5 s (`poii:web_vitals_lcp_within_target:ratio_7d < 0.75`) | 100 views with an LCP (`poii:web_vitals_lcp_views:increase_7d`) | `environment`, `device` |
+| `PoiiPageInpAboveTarget` | under 75% of page views with an interaction answered within 200 ms (`poii:web_vitals_inp_within_target:ratio_7d < 0.75`) | 100 views with an INP (`poii:web_vitals_inp_views:increase_7d`) | `environment`, `device` |
+| `PoiiPageClsAboveTarget` | under 75% of page views kept their layout shift at 0.1 or less (`poii:web_vitals_cls_within_target:ratio_7d < 0.75`) | 100 views with a CLS (`poii:web_vitals_cls_views:increase_7d`) | `environment`, `device` |
+| `PoiiWebErrorShareAboveTarget` | 0.5% or more of signed-in page loads failed (`poii:web_errors:ratio_7d >= 0.005`) | 5,000 page loads (`poii:web_page_loads:increase_7d`) | `environment` |
+
+The API figures leave out `ai`, `import` and `monitoring` requests, the error share `monitoring` only, as their recording rules in `poii-targets.yml` say.
 
 ## Metrics
 
@@ -62,7 +78,7 @@ Times are Unix timestamps rather than ages, so they stay right however long a sc
 
 ## Checking the rules
 
-Both commands run Prometheus's own tool from its image (no install), from this directory:
+CI runs all four on every pull request (the `verify` job's step "Monitoring rules (promtool check and test)", with the same image pinned by digest). By hand, each command runs Prometheus's own tool from its image (no install), from this directory:
 
 ```sh
 docker run --rm --entrypoint promtool -v "$PWD:/rules:ro" -w /rules prom/prometheus:v3.16.0 check rules poii-alerts.yml
@@ -71,4 +87,4 @@ docker run --rm --entrypoint promtool -v "$PWD:/rules:ro" -w /rules prom/prometh
 docker run --rm --entrypoint promtool -v "$PWD:/rules:ro" -w /rules prom/prometheus:v3.16.0 test rules poii-targets.test.yml
 ```
 
-`poii-alerts.test.yml` feeds each alert the data it is meant for and checks that it fires, with its exact wording, and that it stays quiet otherwise. `poii-targets.test.yml` feeds the target queries made-up traffic and checks each figure, including that AI, import and monitoring requests stay out of the API figures. In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front so the container paths are not rewritten.
+`poii-alerts.test.yml` feeds each alert the data it is meant for and checks that it fires, with its exact wording, and that it stays quiet otherwise. `poii-targets.test.yml` feeds the target queries made-up traffic and checks each figure, including that AI, import and monitoring requests stay out of the API figures, and checks each target alert three ways: it fires on a miss with enough traffic (and not before its hour), stays quiet when the target is met, and stays quiet on a miss with too little traffic. In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front so the container paths are not rewritten.

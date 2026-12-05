@@ -1,9 +1,13 @@
-# The ADR-0015 speed and error targets as Prometheus recording rules, over the last 7 days, per environment.
-# How to read them: docs/runbooks/monitoring.md, "Reading the speed and error targets".
+# The ADR-0015 speed and error targets as Prometheus recording rules, over the last 7 days, per environment, and
+# warning alerts for when a 7-day figure misses its target.
+# How to read them: docs/runbooks/monitoring.md, "Reading the speed and error targets"; the alerts: "Alerts on the
+# targets" there.
 #
-# The monitoring server does not load this file today (it loads poii-alerts.yml). Its repository can add it to get
-# the figures as named series for a dashboard; until then, paste an `expr` into Grafana's Explore against the
-# Prometheus data source. Each `expr` stands alone: none uses another rule's result.
+# The monitoring server does not load this file today (it loads poii-alerts.yml), so neither the figures nor the
+# alerts below exist there until its repository loads this file too (the owner's step, in the runbook). Until then,
+# paste a recording rule's `expr` into Grafana's Explore against the Prometheus data source. Each recording rule's
+# `expr` stands alone: none uses another rule's result. The alerts at the end read the recorded figures, in the same
+# group so they see this round's values, and so an alert and the figure read in Explore always agree.
 #
 # Two kinds of figure per target:
 # - `..._within_target:ratio_7d`: the share of requests (or page views) at or under the target. The targets are
@@ -14,7 +18,8 @@
 # excluded"; monitoring is no person's request). Whole-file transfers (`transfer`) count, as the ADR names no
 # exception for them; use kind="standard" instead of kind=~"standard|transfer" to leave them out too.
 #
-# Checked with `promtool check rules` and `promtool test rules` (poii-targets.test.yml), as poii-alerts.yml is.
+# Checked with `promtool check rules` and `promtool test rules` (poii-targets.test.yml), as poii-alerts.yml is, in CI
+# on every pull request.
 groups:
   - name: poii-targets
     interval: 5m
@@ -38,12 +43,23 @@ groups:
       - record: poii:api_route_duration_seconds:p95_7d
         expr: |
           histogram_quantile(0.95, sum by (environment, method, route, kind, le) (rate(poii_http_request_duration_seconds_bucket[7d])))
+      # How many reads and writes the figures rest on (the alerts below need a minimum).
+      - record: poii:api_reads:increase_7d
+        expr: |
+          sum by (environment) (increase(poii_http_request_duration_seconds_count{method=~"GET|HEAD", kind=~"standard|transfer"}[7d]))
+      - record: poii:api_writes:increase_7d
+        expr: |
+          sum by (environment) (increase(poii_http_request_duration_seconds_count{method=~"POST|PUT|PATCH|DELETE", kind=~"standard|transfer"}[7d]))
 
       # ----- Errors: under 0.5% of requests fail on POII's side (5xx) ---------------------------------------------
       - record: poii:api_server_errors:ratio_7d
         expr: |
           sum by (environment) (rate(poii_http_requests_total{status_class="5xx", kind!="monitoring"}[7d]))
             / sum by (environment) (rate(poii_http_requests_total{kind!="monitoring"}[7d]))
+      # How many requests that share rests on.
+      - record: poii:api_requests:increase_7d
+        expr: |
+          sum by (environment) (increase(poii_http_requests_total{kind!="monitoring"}[7d]))
 
       # ----- Page speed: LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1 at p75, phones and desktops separately --------------
       - record: poii:web_vitals_lcp_within_target:ratio_7d
@@ -76,6 +92,100 @@ groups:
       - record: poii:web_vitals_reports:increase_7d
         expr: |
           sum by (environment, outcome) (increase(poii_web_vitals_reports_total[7d]))
+      # The same per figure and device class: not every view has an LCP, an INP or a CLS (the runbook says when).
+      - record: poii:web_vitals_lcp_views:increase_7d
+        expr: |
+          sum by (environment, device) (increase(poii_web_vitals_lcp_seconds_count[7d]))
+      - record: poii:web_vitals_inp_views:increase_7d
+        expr: |
+          sum by (environment, device) (increase(poii_web_vitals_inp_seconds_count[7d]))
+      - record: poii:web_vitals_cls_views:increase_7d
+        expr: |
+          sum by (environment, device) (increase(poii_web_vitals_cls_count[7d]))
+
+      # ----- Alerts: a 7-day figure misses its target ---------------------------------------------------------------
+      # Warnings, not pages: a 7-day figure moves slowly, and a miss is a ticket for the next working day. Each needs a
+      # minimum of traffic so that a miss rests on at least 25 requests or page views on the wrong side of the target
+      # (500 at p95, 100 at p75, 5,000 at 0.5%); a quiet staging server stays silent, and its figures can still be
+      # read in Explore. `for: 1h` (12 rounds of this group) lets a figure that only touches its target pass, for
+      # instance while the minimum is first reached. The value of each alert is the figure itself.
+      - alert: PoiiReadsSlowerThanTarget
+        expr: |
+          poii:api_read_within_target:ratio_7d < 0.95
+          and on (environment) poii:api_reads:increase_7d >= 500
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "POII {{ $labels.environment }}: reads are slower than the target over 7 days"
+          description: >-
+            Over the last 7 days, {{ $value | humanizePercentage }} of reads answered within 300 ms; the target is at
+            least 95% (p95 within 300 ms). AI runs, imports and monitoring are not counted.
+            `poii:api_route_duration_seconds:p95_7d` names the slow routes.
+      - alert: PoiiWritesSlowerThanTarget
+        expr: |
+          poii:api_write_within_target:ratio_7d < 0.95
+          and on (environment) poii:api_writes:increase_7d >= 500
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "POII {{ $labels.environment }}: writes are slower than the target over 7 days"
+          description: >-
+            Over the last 7 days, {{ $value | humanizePercentage }} of writes answered within 800 ms; the target is at
+            least 95% (p95 within 800 ms). AI runs, imports and monitoring are not counted.
+            `poii:api_route_duration_seconds:p95_7d` names the slow routes.
+      - alert: PoiiErrorShareAboveTarget
+        expr: |
+          poii:api_server_errors:ratio_7d >= 0.005
+          and on (environment) poii:api_requests:increase_7d >= 5000
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "POII {{ $labels.environment }}: server errors are above the target over 7 days"
+          description: >-
+            Over the last 7 days, {{ $value | humanizePercentage }} of the API's answers were server errors (5xx); the
+            target is under 0.5%. Monitoring requests are not counted. The API's log has an `api.error` line for each,
+            with its request id, and error tracking groups them by cause.
+      - alert: PoiiPageLcpAboveTarget
+        expr: |
+          poii:web_vitals_lcp_within_target:ratio_7d < 0.75
+          and on (environment, device) poii:web_vitals_lcp_views:increase_7d >= 100
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "POII {{ $labels.environment }}: pages show their content slower than the target on a {{ $labels.device }}"
+          description: >-
+            Over the last 7 days, {{ $value | humanizePercentage }} of page views on a {{ $labels.device }} showed their
+            main content (LCP) within 2.5 s; the target is at least 75% (p75 within 2.5 s).
+            `poii:web_vitals_lcp_route_seconds:p75_7d` names the slow pages.
+      - alert: PoiiPageInpAboveTarget
+        expr: |
+          poii:web_vitals_inp_within_target:ratio_7d < 0.75
+          and on (environment, device) poii:web_vitals_inp_views:increase_7d >= 100
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "POII {{ $labels.environment }}: pages answer a tap or click slower than the target on a {{ $labels.device }}"
+          description: >-
+            Over the last 7 days, {{ $value | humanizePercentage }} of page views with a tap, click or key press on a
+            {{ $labels.device }} showed the result of the slowest one (INP) within 200 ms; the target is at least 75%
+            (p75 within 200 ms).
+      - alert: PoiiPageClsAboveTarget
+        expr: |
+          poii:web_vitals_cls_within_target:ratio_7d < 0.75
+          and on (environment, device) poii:web_vitals_cls_views:increase_7d >= 100
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "POII {{ $labels.environment }}: page layouts move more than the target on a {{ $labels.device }}"
+          description: >-
+            Over the last 7 days, {{ $value | humanizePercentage }} of page views on a {{ $labels.device }} kept their
+            layout shift (CLS) at 0.1 or less; the target is at least 75% (p75 within 0.1).
 
   # ===== The web app's errors (the errors target for pages and web requests; keep this block last) ==================
   # Counted by the web app itself (apps/web/src/lib/error-tracking-counts*.ts, POST /v1/web-errors on the API), for a
@@ -116,3 +226,19 @@ groups:
       - record: poii:web_error_reports:increase_7d
         expr: |
           sum by (environment, side, outcome) (increase(poii_web_error_reports_total[7d]))
+
+      # ----- Alert: failed page loads and web requests above the target (as the alerts of the group above) ---------
+      # A miss rests on at least 25 failed loads: 0.5% of 5,000 page loads.
+      - alert: PoiiWebErrorShareAboveTarget
+        expr: |
+          poii:web_errors:ratio_7d >= 0.005
+          and on (environment) poii:web_page_loads:increase_7d >= 5000
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "POII {{ $labels.environment }}: failed page loads are above the target over 7 days"
+          description: >-
+            Over the last 7 days, {{ $value | humanizePercentage }} of signed-in page loads failed (the web server failed
+            them, or the browser showed the error page); the target is under 0.5%. `poii:web_server_errors:increase_7d`
+            and `poii:web_browser_errors:increase_7d` name the pages.
