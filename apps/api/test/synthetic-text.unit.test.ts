@@ -102,7 +102,8 @@ describe('search speed', () => {
   });
 
   test('options are checked', () => {
-    assert.deepEqual(fillOptionsFrom(['--sources', '20', '--mb', '1']), { sources: 20, mb: 1, seed: 'poii', workers: 3 });
+    assert.deepEqual(fillOptionsFrom(['--sources', '20', '--mb', '1']), { sources: 20, mb: 1, seed: 'poii', workers: 3, originals: false });
+    assert.equal(fillOptionsFrom(['--originals', '--sources', '20']).originals, true);
     assert.throws(() => fillOptionsFrom(['--size', '1']), /Unknown option --size/);
     assert.throws(() => fillOptionsFrom(['--seed', 'a b']), /--seed/);
     assert.deepEqual(speedOptionsFrom([]), { port: 4979, rounds: 5, explain: 3, out: null });
