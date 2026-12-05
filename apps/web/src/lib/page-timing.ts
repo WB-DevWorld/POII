@@ -12,9 +12,11 @@
 // /metrics and keeps nothing else.
 //
 // One report per page view. A view starts when a page loads (or is restored from the back/forward cache, or the
-// address changes inside the app) and is reported when the person follows a link or sends a form that loads another
-// page, or else the first time the page is hidden, left, or replaced by the next view; what happens after it was
-// reported is not measured. The figures follow Web Vitals:
+// address changes inside the app) and is reported the first time the page is hidden, left (a link, a form, the back
+// button, closing the tab) or replaced by the next view; what happens after it was reported is not measured. A report
+// sent as the page unloads arrives because the service worker sends /api/* to the network without waking up
+// (public/sw.js: static routing, which Chromium has; elsewhere its fetch handler leaves it alone, which is not
+// measured). The figures follow Web Vitals:
 // - LCP: the largest image or text block's render time, for a page that was loaded in full and in view, final at the
 //   first key press or click. Not for a view that started inside the app (no new paint of the whole page).
 // - CLS: the largest burst of unexpected layout shifts (shifts less than 1 s apart, at most 5 s long); shifts right
@@ -203,49 +205,13 @@ export function reportOf(view: ViewTiming): PageTimingReport | null {
   return report.lcpMs === undefined && report.inpMs === undefined && report.cls === undefined ? null : report;
 }
 
-type LinkLike = { href: string; target?: string; hasAttribute?(name: string): boolean };
-type FormLike = { target?: string; method?: string };
-type DepartureEvent = {
-  defaultPrevented?: boolean; button?: number; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; altKey?: boolean;
-  target?: unknown;
-};
-const inThisTab = (target: string | undefined) => !target || target === '_self';
-
-/**
- * Whether this click loads another document in this tab: a plain click (or Enter) on a link that nothing else took,
- * to a web address that is not only a jump within this page. The page is still whole at that moment, so the report
- * goes out reliably; once it unloads, a report can be lost (in Chromium, under POII's service worker, the browser
- * tests lost most of them). The click that leaves is not in INP: its next paint is the next page's.
- */
-export function leavesByLink(event: DepartureEvent, here: string): boolean {
-  if (event.defaultPrevented || (event.button ?? 0) !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return false;
-  const link = (event.target as { closest?: (selector: string) => LinkLike | null } | null)?.closest?.('a[href]') ?? null;
-  if (!link || !inThisTab(link.target) || link.hasAttribute?.('download')) return false;
-  let to: URL;
-  let from: URL;
-  try {
-    to = new URL(link.href);
-    from = new URL(here);
-  } catch {
-    return false;
-  }
-  if (to.protocol !== 'http:' && to.protocol !== 'https:') return false;
-  return !(to.hash && to.origin === from.origin && to.pathname === from.pathname && to.search === from.search);
-}
-
-/** Whether this form submission loads another document in this tab (one the page's script did not take over). */
-export function leavesByForm(event: DepartureEvent): boolean {
-  if (event.defaultPrevented) return false;
-  const form = event.target as FormLike | null;
-  return !!form && inThisTab(form.target) && form.method !== 'dialog';
-}
-
 type Listener = (event: Event) => void;
 type Target = {
   addEventListener(type: string, listener: Listener, options?: boolean | AddEventListenerOptions): void;
   removeEventListener(type: string, listener: Listener, options?: boolean | EventListenerOptions): void;
 };
-type Observer = { observe(options: Record<string, unknown>): void; disconnect(): void };
+/** `takeRecords` hands over at once what the browser has measured but not yet passed to the callback. */
+type Observer = { observe(options: Record<string, unknown>): void; disconnect(): void; takeRecords?(): ReadonlyArray<unknown> };
 type TimedEntry = { entryType: string; startTime: number; duration: number; value?: number; hadRecentInput?: boolean; interactionId?: number };
 
 /** The parts of `window` the collector uses, so tests can hand it a fake one. */
@@ -312,6 +278,7 @@ export function startPageTiming(host: TimingHost, send: (report: PageTimingRepor
 
   const finish = (current: View) => {
     if (current.sent) return;
+    takeWaiting();
     current.sent = true;
     current.lcpFinal = true;
     const report = reportOf({
@@ -364,6 +331,18 @@ export function startPageTiming(host: TimingHost, send: (report: PageTimingRepor
   watch('event', { durationThreshold: 40 });
   watch('first-input');
 
+  /** What the browser measured but has not handed over yet, such as the click that leaves the page: taken when the view
+   * is reported, as Web Vitals does, so it counts. */
+  function takeWaiting() {
+    for (const observer of observers) {
+      try {
+        for (const entry of observer.takeRecords?.() ?? []) onEntry(entry as TimedEntry);
+      } catch {
+        // Reported without them.
+      }
+    }
+  }
+
   const listeners: Array<[Target, string, Listener, AddEventListenerOptions]> = [];
   const on = (target: Target, type: string, listener: Listener, options: AddEventListenerOptions = { capture: true }) => {
     target.addEventListener(type, listener, options);
@@ -382,10 +361,6 @@ export function startPageTiming(host: TimingHost, send: (report: PageTimingRepor
     }
   });
   on(host, 'pagehide', () => finish(view));
-  // Leaving by a link or a form: reported at once (leavesByLink says why). After the page's own handlers, so a click
-  // or submission the page takes over is not taken for leaving.
-  on(host, 'click', event => { if (leavesByLink(event, host.location.href)) finish(view); }, { capture: false });
-  on(host, 'submit', event => { if (leavesByForm(event)) finish(view); }, { capture: false });
   on(host, 'pageshow', event => {
     if ((event as PageTransitionEvent).persisted) view = newView(host.location.pathname, false);
   });
