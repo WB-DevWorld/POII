@@ -46,6 +46,8 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | Invitation | invitation (`POST /v1/people/invitations`) | A one-time link the owner gives someone to join with a role. Valid for 7 days, used once, can be withdrawn. |
 | Remove (a person) | `DELETE /v1/people/:actorId`, `removedAt` | Ends a person's access at once: their sessions end and their next request is refused. What they did stays, with their name. |
 | AI allowance | `aiAllowance`, `PUT` and `DELETE /v1/people/:actorId/ai-allowance` | The owner lets one approver use AI, with the password entered again: a daily limit per provider of their own (the workspace’s limits apply too, and the first reached stops), and Most capable only if allowed. Off unless the owner turns it on; taking it away stops their next AI call. |
+| Assistant (on the Assistants page) | connector client (`POST /v1/connector/clients`), client ID | An assistant such as claude.ai or ChatGPT that the owner registered, so it can reach POII through the connector as a remote MCP server once a person allows it. Its client ID goes into the assistant's connector settings. Disabling it revokes every connection it has. |
+| Connection | connector grant (`connector_grant`, `DELETE /v1/connector/grants/:id`) | One person allowed one assistant. Its calls are recorded as "‹name›, through the connector". Revoking it stops it on its next request; connecting again makes a new connection. |
 
 ## Codes and their labels
 
@@ -655,3 +657,30 @@ API field: `scope` (`details` of `409 cap_reached`; ADR-0022)
 | --- | --- | --- |
 | Workspace limit | `workspace` | The daily or monthly limit for an AI provider that applies to everyone in the workspace. |
 | Own daily limit | `person` | The daily limit for an AI provider that the owner set for one approver. The workspace’s limits apply too. |
+
+### Assistants: what they may do
+
+API field: `scopes` (`GET /v1/connector/grants`; ADR-0015 §13). Shown on Assistants (`/settings/connector`); the consent page says the same in longer words.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Read | `read` | Read the confirmed picture, search, records, quoted passages and context packs made for an AI. Material marked never send to AI stays withheld. |
+| Save and suggest | `propose` | Save text as a new source and suggest records that quote an exact passage. Its suggestions wait for review by a person; it can never confirm them. |
+
+### Assistants: connections
+
+API field: `state` (`GET /v1/connector/grants`; ADR-0015 §13)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Connected | `active` | The assistant can use POII on behalf of the person who allowed it, until someone revokes it. |
+| Revoked | `revoked` | Someone revoked the connection or disabled the assistant; it stopped on its next request. |
+
+### Assistants: how they were registered
+
+API field: `registeredBy` (`GET /v1/connector/clients`; ADR-0015 §13)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Registered here | `owner` | The owner registered it in POII, on the Assistants page. |
+| Registered itself | `open_registration` | It registered itself while open registration was switched on (POII_CONNECTOR_OPEN_REGISTRATION). |

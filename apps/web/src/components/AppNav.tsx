@@ -9,10 +9,15 @@
 import type { Capability } from '@poii/contracts';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
-import { accountNav, MENU_COLLAPSED, MENU_COOKIE, MENU_EXPANDED, moreNav, offered, peopleNav, primaryNav, sharingNav, showsMenu, type NavItem } from '@/lib/navigation';
+import {
+  accountNav, connectorNav, MENU_COLLAPSED, MENU_COOKIE, MENU_EXPANDED, moreNav, offered, peopleNav, primaryNav, sharingNav, showsMenu, type NavItem,
+} from '@/lib/navigation';
 import { Icon } from './Icon';
 
 const YEAR_SECONDS = 365 * 24 * 60 * 60;
+const NAV_TEST_IDS = new Map<NavItem, string>([
+  [accountNav, 'nav-account'], [peopleNav, 'nav-people'], [sharingNav, 'nav-sharing'], [connectorNav, 'nav-connector'],
+]);
 
 function NavLink({ item, current, testId }: { item: NavItem; current: boolean; testId?: string }) {
   return (
@@ -41,7 +46,7 @@ export function AppNav({
   const [collapsed, setCollapsed] = useState(initiallyCollapsed);
   const isCurrent = (item: NavItem) => item.current(pathname, new URLSearchParams(search.toString()));
   const primary = primaryNav.filter(item => offered(item, allowed));
-  const more = [...moreNav, peopleNav, sharingNav].filter(item => offered(item, allowed)).concat(signedIn ? [accountNav] : []);
+  const more = [...moreNav, peopleNav, sharingNav, connectorNav].filter(item => offered(item, allowed)).concat(signedIn ? [accountNav] : []);
   const currentInMore = more.some(isCurrent);
 
   function toggle() {
@@ -86,7 +91,7 @@ export function AppNav({
             <ul className="nav-list nav-secondary" aria-labelledby="nav-more-title">
               {more.map(item => (
                 <li key={item.href}>
-                  <NavLink item={item} current={isCurrent(item)} testId={item === accountNav ? 'nav-account' : item === peopleNav ? 'nav-people' : item === sharingNav ? 'nav-sharing' : undefined} />
+                  <NavLink item={item} current={isCurrent(item)} testId={NAV_TEST_IDS.get(item)} />
                 </li>
               ))}
               {signOut ? <li>{signOut}</li> : null}

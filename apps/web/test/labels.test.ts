@@ -31,6 +31,9 @@ import {
   chatScopeTerms,
   chatTurnStateTerms,
   codeTitle,
+  connectorGrantStateTerms,
+  connectorRegisteredByTerms,
+  connectorScopeTerms,
   evidenceRoleTerms,
   glossary,
   identifierKindTerms,
@@ -180,6 +183,15 @@ const sourceKinds = (() => {
   return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1] ?? '');
 })();
 
+// The connector (ADR-0015 §13): zod enums in api.ts, and the inline `registeredBy` enum of ConnectorClientView.
+const connectorScopes = enumCodes('ConnectorScope');
+const connectorGrantStates = enumCodes('ConnectorGrantState');
+const connectorRegisteredBy = (() => {
+  const match = /registeredBy: z\.enum\(\[([^\]]*)\]\)/.exec(objectBody('ConnectorClientView'));
+  assert.ok(match?.[1], 'ConnectorClientView.registeredBy not found in api.ts');
+  return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1] ?? '');
+})();
+
 // ADR-0014: every contract code has exactly one label, and no two codes of a field share a label.
 const pairs: [readonly string[], Record<string, Term>, string][] = [
   [recordKinds, recordKindTerms, 'kind'],
@@ -229,6 +241,9 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [chatItemLabels, chatItemLabelTerms, 'chat item label'],
   [aiAllowanceStates, aiAllowanceStateTerms, 'AI allowance state'],
   [aiCapScopes, aiCapScopeTerms, 'AI cap scope'],
+  [connectorScopes, connectorScopeTerms, 'connector scope'],
+  [connectorGrantStates, connectorGrantStateTerms, 'connector connection state'],
+  [connectorRegisteredBy, connectorRegisteredByTerms, 'connector registeredBy'],
 ];
 
 test('the contract readers find the label, assignment, rule and AI codes', () => {
@@ -251,6 +266,9 @@ test('the contract readers find the label, assignment, rule and AI codes', () =>
   assert.deepEqual(aiAllowanceStates, ['on', 'off']);
   assert.deepEqual(aiCapScopes, ['workspace', 'person']);
   assert.deepEqual(aiReuseCostBases, ['reported', 'estimate']);
+  assert.deepEqual(connectorScopes, ['read', 'propose']);
+  assert.deepEqual(connectorGrantStates, ['active', 'revoked']);
+  assert.deepEqual(connectorRegisteredBy, ['owner', 'open_registration']);
 });
 
 test('ADR-0018 §6: a stored answer’s cost then has the words of a reply’s cost basis; Use it and Run again are its two choices', () => {

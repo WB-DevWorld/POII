@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { accountNav, moreNav, offered, openingRedirect, peopleNav, primaryNav, sharingNav, showsMenu } from '../src/lib/navigation';
+import { accountNav, connectorNav, moreNav, offered, openingRedirect, peopleNav, primaryNav, sharingNav, showsMenu } from '../src/lib/navigation';
 
 // The design tokens in globals.css (ADR-0015 §7, WCAG 2.2 AA): every text colour reaches 4.5:1 on the surfaces it
 // is used on, every line that carries meaning (record kinds and states, form-control borders, the focus ring)
@@ -106,7 +106,7 @@ test('every box a table scrolls in is positioned, so a hidden column label canno
 });
 
 test('navigation: one label and one short word per item, the current page found from path and query', () => {
-  const items = [...primaryNav, ...moreNav, peopleNav, sharingNav, accountNav];
+  const items = [...primaryNav, ...moreNav, peopleNav, sharingNav, connectorNav, accountNav];
   assert.equal(new Set(items.map(i => i.href)).size, items.length, 'no address listed twice');
   assert.equal(new Set(items.map(i => i.label)).size, items.length, 'no label used twice');
   for (const item of items) {
@@ -128,6 +128,7 @@ test('navigation: one label and one short word per item, the current page found 
   assert.deepEqual(current('/account'), ['Account']);
   assert.deepEqual(current('/settings/people'), ['People']);
   assert.deepEqual(current('/settings/ai'), ['AI spending']);
+  assert.deepEqual(current('/settings/connector'), ['Assistants']);
   assert.deepEqual(current('/sharing'), ['Shared links']);
   assert.deepEqual(current('/sharing/0b7a6c1e-2f3d-4a5b-8c9d-0e1f2a3b4c5d'), ['Shared links']);
   assert.deepEqual(current('/picture'), ['The current picture']);
@@ -159,7 +160,7 @@ test('the sign-in and invitation pages show no menu; every other page does', () 
 });
 
 test('each role is offered only the pages it can use: a viewer reads, an approver also imports, the owner has the rest', () => {
-  const items = [...primaryNav, ...moreNav, peopleNav, sharingNav];
+  const items = [...primaryNav, ...moreNav, peopleNav, sharingNav, connectorNav];
   const menu = (allowed: Parameters<typeof offered>[1]) => items.filter(i => offered(i, allowed)).map(i => i.label);
   const reading = ['Start', 'Files and folders', 'Waiting for review', 'The current picture', 'Search', 'Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Export', 'Glossary'];
   // The capabilities of each role, as apps/api/src/authorization/authorization.ts gives them.
@@ -168,7 +169,9 @@ test('each role is offered only the pages it can use: a viewer reads, an approve
   // ADR-0022: an approver the owner allows AI also finds AI spending, with their own daily limits.
   assert.deepEqual(menu(['read', 'propose', 'confirm', 'ai_execute']), [...reading.slice(0, 10), 'Import', 'Export', 'AI spending', 'Glossary']);
   const owner = menu(['read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps']);
-  assert.deepEqual(owner, items.map(i => i.label));
+  // ADR-0015 §13: Assistants only while the connector is on, when /v1/me also offers the owner manage_connectors.
+  assert.deepEqual(owner, items.filter(i => i !== connectorNav).map(i => i.label));
+  assert.deepEqual(menu(['read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors']), items.map(i => i.label));
   // Not known (the API did not answer): only the reading pages, as the API fails closed.
   assert.deepEqual(menu([]), reading);
 });

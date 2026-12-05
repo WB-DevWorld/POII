@@ -100,6 +100,9 @@ export const SCREEN_PAGES: ScreenPage[] = [
   // pages; ai-consent.spec.ts opens both with content, with AI on through the mocked provider.
   { name: 'An AI approval', path: `/settings/ai/approvals/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
   { name: 'What was sent to AI', path: s => `/sources/${s.sourceId}/ai/sent/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
+  // ADR-0015 §13: the assistants that use the connector. Under local-owner (as here) the connector is off, so this is the
+  // page that says so; connector-settings.signin.spec.ts checks it with the connector on, its lists filled, at sizes too.
+  { name: 'Assistants', path: '/settings/connector' },
   { name: 'Sign in', path: '/signin', menu: false },
   // What the service worker shows when POII cannot be reached (ADR-0015 §10): kept on the device, so no menu.
   { name: 'The offline page', path: '/offline', menu: false },
