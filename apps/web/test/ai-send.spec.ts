@@ -38,18 +38,28 @@ async function providerCalls(request: APIRequestContext): Promise<number> {
 }
 
 /**
- * axe needs JavaScript in the page it checks. Without JavaScript it checks the page as drawn (its HTML, with the
- * scripts left out, as a browser without JavaScript shows it) in a page of the same address and width that can run it.
+ * axe needs JavaScript in the page it checks. Without JavaScript it checks the page as drawn (its HTML as a browser
+ * without JavaScript shows it, what is in <noscript> included) in a page of the same address and width that can run
+ * axe. None of the page's own scripts runs there: the copy is served with a policy that allows no script at all
+ * (script-src 'none'), so nothing has to be cut out of the HTML; axe itself is put in by the test, which no page policy
+ * stops.
  */
 async function expectNoSeriousAxeFindingsAsDrawn(browser: Browser, page: Page, javaScriptEnabled: boolean, what: string) {
   if (javaScriptEnabled) return expectNoSeriousAxeFindings(page, what);
-  const drawn = (await page.content()).replace(/<script\b[\s\S]*?<\/script>/gi, '').replace(/<\/?noscript>/gi, '');
+  const drawn = (await page.content()).replace(/<\/?noscript>/gi, '');
   const context = await browser.newContext({ viewport: page.viewportSize() ?? { width: 360, height: 740 } });
   try {
     const copy = await context.newPage();
     const url = page.url();
-    await copy.route(address => address.href === url, route => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: drawn }));
+    await copy.route(address => address.href === url, route =>
+      route.fulfill({
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "script-src 'none'" },
+        body: drawn,
+      }),
+    );
     await copy.goto(url);
+    expect(await copy.evaluate(() => '__next_f' in window), 'none of the page\'s own scripts ran in the copy').toBe(false);
     await expectNoSeriousAxeFindings(copy, `${what} (as drawn without JavaScript)`);
   } finally {
     await context.close();
