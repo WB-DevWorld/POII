@@ -161,12 +161,16 @@
   margin: 0;
 }
 
+/* Every line of a row wraps a long unbroken run (a path, markup typed into a title) instead of pushing the page
+   sideways, as the titles and notes do: "What changed" puts a record's title in a line of its own, and with wider
+   letter spacing such a title once made a phone's page scroll sideways (WCAG 1.4.10, 1.4.12). */
 .items li {
   display: flex;
   flex-direction: column;
   gap: 0.1rem;
   padding: 0.5rem 0;
   border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
 }
 
 .waiting .items li {
