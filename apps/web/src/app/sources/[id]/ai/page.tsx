@@ -139,7 +139,8 @@ export default async function AiPage({ params, searchParams }: { params: Params;
   const maySpend = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);
   const usable = (tier: string) => !status.ok || providers.some(p => p.tiers.some(t => t.tier === tier && t.available));
   // The preview this page shows, and whether it was used: after a press without JavaScript the page is drawn again with
-  // the preview used, and the send form is still drawn in its place so the press's reply shows (AiSendForm).
+  // the preview used, and the send form is still drawn in its place so the press's reply shows (AiSendForm). The part
+  // of the source and the provider then come from the address, which names them with the preview (previewAiAction).
   const shown = preview?.ok && preview.data.sourceId === source.id ? preview.data : null;
   const usedProblem = preview && !preview.ok && preview.problem.code === 'preview_used' ? preview.problem : null;
   const shownStart = preview?.ok ? String(preview.data.startChar) : startParam ?? '';
@@ -169,9 +170,10 @@ export default async function AiPage({ params, searchParams }: { params: Params;
     <section>
       {header}
 
-      <h2>Spending limits (today and {usage.ok ? usage.data.month : 'this month'}, UTC)</h2>
+      <h2 id="ai-usage-heading">Spending limits (today and {usage.ok ? usage.data.month : 'this month'}, UTC)</h2>
       {usage.ok ? (
-        <div className="table-wrap">
+        // Its own scroll box on a phone, with no button in it: focusable, so the keyboard can scroll it too.
+        <div className="table-wrap" role="region" aria-labelledby="ai-usage-heading" tabIndex={0}>
           <table data-testid="ai-usage">
             <thead>
               <tr>
@@ -316,9 +318,9 @@ export default async function AiPage({ params, searchParams }: { params: Params;
             previewId={shown?.previewId ?? previewId ?? ''}
             sourceId={source.id}
             runId={crypto.randomUUID()}
-            providerLabel={shown ? PROVIDER_LABEL[shown.provider] ?? shown.provider : ''}
-            startChar={shown?.startChar}
-            endChar={shown?.endChar}
+            providerLabel={shown ? PROVIDER_LABEL[shown.provider] ?? shown.provider : providerNamed(first(sp.provider))}
+            startChar={span.start}
+            endChar={span.end}
             blockedBy={shown ? capWarning(shown) : null}
             resetsAt={usage.ok ? { daily: usage.data.dayResetsAt, monthly: usage.data.monthResetsAt } : null}
             reuse={shown?.reuse ?? null}
@@ -439,6 +441,11 @@ function PreviewDetails({ preview }: { preview: AiPreviewResponse }) {
 
 function numberOrUndefined(value: string | undefined): number | undefined {
   return value !== undefined && /^\d+$/.test(value) ? Number(value) : undefined;
+}
+
+/** The name of a provider the address names (previewAiAction puts it there), or '' for anything else. */
+function providerNamed(value: string | undefined): string {
+  return value !== undefined && Object.hasOwn(PROVIDER_LABEL, value) ? PROVIDER_LABEL[value]! : '';
 }
 
 type Status = AiStatusResponse;

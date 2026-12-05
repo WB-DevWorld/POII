@@ -54,7 +54,11 @@ export type AiSendState =
     }
   | null;
 
-/** Creates a preview (nothing is sent) and shows it. */
+/**
+ * Creates a preview (nothing is sent) and shows it. Its address names the part of the source and the provider too: a
+ * sent preview can no longer be read, and without JavaScript the page is drawn again from this address after Send, so
+ * the positions, the part-of-source links and the provider's name stay as they are with JavaScript.
+ */
 export async function previewAiAction(_state: ActionState, fd: FormData): Promise<ActionState> {
   const parsed = parsePreviewForm(fd);
   if (!parsed.ok) return { ok: false, problem: { code: 'invalid_input', message: parsed.message } };
@@ -64,7 +68,9 @@ export async function previewAiAction(_state: ActionState, fd: FormData): Promis
   } catch (error) {
     return { ok: false, problem: toProblem(error) };
   }
-  redirect(aiPageHref(parsed.body.sourceId, { preview: preview.previewId }));
+  redirect(aiPageHref(parsed.body.sourceId, {
+    preview: preview.previewId, provider: preview.provider, start: preview.startChar, end: preview.endChar,
+  }));
 }
 
 /** ADR-0019 §6: what was sent with a reply, rebuilt by the API and shown only when its sha256 matches. */

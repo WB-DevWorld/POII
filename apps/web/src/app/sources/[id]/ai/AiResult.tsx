@@ -26,15 +26,18 @@ type Props = {
   endChar?: number;
   /** Under an approval, after a stored answer was used: the form to ask the provider instead ("Run again instead"). */
   runAgain?: ReactNode;
+  /** "Ask every time": the page still shows the preview above the reply (not when drawn again without JavaScript). */
+  textAbove?: boolean;
 };
 
-export function AiResult({ result, sent, sourceId, startChar, endChar, runAgain }: Props) {
+export function AiResult({ result, sent, sourceId, startChar, endChar, runAgain, textAbove = false }: Props) {
   const reuse = result.reuse;
   // A reused answer was made by an earlier request, possibly for another source with exactly the same text: its page.
   const sentSource = sent.ok && sent.view.sourceId ? sent.view.sourceId : sourceId;
   const sentHref = `/sources/${encodeURIComponent(sentSource)}/ai/sent/${encodeURIComponent(sentPreviewId(result))}`;
-  // "Ask every time" showed the text before it went: it is the same text, so it stays folded here.
-  const showText = result.consentMode !== 'every_request';
+  // "Ask every time" showed the text before it went: while that preview is still above, it is the same text, so it stays
+  // folded here. Drawn again without JavaScript the preview is gone (it was used), so the text shows here in full.
+  const showText = result.consentMode !== 'every_request' || !textAbove;
   const span = startChar !== undefined && endChar !== undefined ? { start: startChar, end: endChar } : {};
   const leftOut = reuse ? leftOutWords(reuse.leftOutRejected) : null;
   return (
