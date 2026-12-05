@@ -73,6 +73,19 @@ describe('synthetic workspace and search speed, tiny', { skip: skipIntegration }
     assert.equal(explained.length, 1);
     assert.match(explained[0]!.plans!.sources, /Execution Time/);
     assert.ok(report.overall.p95 > 0 && Number.isFinite(report.overall.max));
+    assert.equal(report.context.searchRankLimit, 5_000);
+    assert.ok(report.queries.every(q => !q.truncated), 'nothing is cut at 20 sources with the default limit');
+  });
+
+  test('a speed run with a low rank limit: common words are cut, a code name of one source is not', async () => {
+    const report = await measureSearchSpeed(database.url, { port: 0, rounds: 1, explain: 1, rankLimit: 20 });
+    assert.deepEqual(report.failures, [], 'every expectation of the query set still holds');
+    assert.equal(report.context.searchRankLimit, 20);
+    for (const q of report.queries.filter(q => q.group === 'common')) {
+      assert.ok(q.truncated && (q.matchingPassages ?? 0) > 20, `${q.q}: ${q.matchingPassages} passages, cut`);
+    }
+    for (const q of report.queries.filter(q => q.group === 'rare-name')) assert.equal(q.truncated, false, q.q);
+    assert.match(report.queries.find(q => q.plans)!.plans!.sources, /Limit/);
   });
 
   test('a speed run refuses a database without a complete synthetic workspace', async () => {

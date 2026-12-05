@@ -2,7 +2,7 @@
 // searches through the real HTTP API against a synthetic workspace (ops/synthetic-workspace.ts). Never runs in CI at
 // size; docs/runbooks/search-speed.md.
 //
-//   DATABASE_URL=… pnpm --filter @poii/api search:speed [--port 4979] [--rounds 5] [--explain 3] [--out report.json]
+//   DATABASE_URL=… pnpm --filter @poii/api search:speed [--port 4979] [--rounds 5] [--explain 3] [--rank-limit N] [--out report.json]
 //   node dist/ops/search-speed.js … (in the API image)
 //
 // It starts its own API in this process (local-owner identity, AI off, no background jobs) on 127.0.0.1:<port>
@@ -10,7 +10,8 @@
 // workspace. Every query runs once to warm up (not counted), then `rounds` times in a seeded order, one at a time;
 // each time is from sending GET /v1/search to having read the whole answer. Reports p50, p95 and max over every
 // counted request, per group, and the slowest queries; with --explain N, EXPLAIN (ANALYZE, BUFFERS) of the exact SQL
-// of the N slowest (search.service.ts exports it). Never prints the database address.
+// of the N slowest (search.service.ts exports it). --rank-limit sets the API's POII_SEARCH_RANK_LIMIT for the run (default:
+// the API's own default), to compare limits. Never prints the database address.
 import 'reflect-metadata';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, platform, tmpdir, totalmem } from 'node:os';
@@ -22,7 +23,7 @@ import { sql } from 'drizzle-orm';
 import { configureHttpApp, createApp } from '../app.module.js';
 import { config } from '../config.js';
 import { createDb, type Db } from '../db/client.js';
-import { recordHitsQuery, sourceHitsQuery } from '../modules/search/search.service.js';
+import { recordHitsQuery, SEARCH_PLANNER_SETTINGS, sourceHitsQuery } from '../modules/search/search.service.js';
 import {
   CODE_IDENTIFIERS, COMMON_WORDS, ownCodeName, PHRASES, seededRng, sharedCodeName, sharedCodeNameCount, TOPICS, type Rng,
 } from './synthetic-text.js';
@@ -116,6 +117,8 @@ export interface QueryResult extends SpeedQuery {
   timing: Distribution;
   sourceHits: number;
   recordHits: number;
+  /** The answer said the list was cut: more passages or records matched than the rank limit. */
+  truncated: boolean;
   /** Passages and sources (current revisions or not) whose tsvector matches, counted once after timing. */
   matchingPassages: number | null;
   matchingSources: number | null;
@@ -126,7 +129,7 @@ export interface SpeedReport {
   target: { p95Ms: number; met: boolean };
   overall: Distribution;
   groups: Record<string, Distribution>;
-  slowest: Array<Pick<QueryResult, 'name' | 'q' | 'limit' | 'ai' | 'timing' | 'matchingPassages' | 'matchingSources'>>;
+  slowest: Array<Pick<QueryResult, 'name' | 'q' | 'limit' | 'ai' | 'timing' | 'matchingPassages' | 'matchingSources' | 'truncated'>>;
   queries: QueryResult[];
   workspace: { seed: string; sources: number; requestedMb: number; revisions: number; passages: number; records: number; currentTextBytes: number; databaseBytes: number };
   context: Record<string, string | number>;
@@ -141,6 +144,8 @@ export interface SpeedOptions {
   rounds: number;
   /** EXPLAIN (ANALYZE, BUFFERS) the N slowest queries. */
   explain: number;
+  /** The API's POII_SEARCH_RANK_LIMIT for this run; undefined: its default. */
+  rankLimit?: number;
   log?: (line: string) => void;
 }
 
@@ -150,9 +155,10 @@ async function scalar(db: Db, text: string): Promise<string> {
 }
 
 export async function measureSearchSpeed(databaseUrl: string, options: SpeedOptions): Promise<SpeedReport> {
-  const { port, rounds, explain, log = () => undefined } = options;
+  const { port, rounds, explain, rankLimit, log = () => undefined } = options;
   if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error('--port takes a port number');
   if (!Number.isInteger(rounds) || rounds < 1 || rounds > 100) throw new Error('--rounds takes a whole number from 1 to 100');
+  if (rankLimit !== undefined && (!Number.isInteger(rankLimit) || rankLimit < 1)) throw new Error('--rank-limit takes a whole number of at least 1');
   const db = createDb(databaseUrl, 2);
   const storageDir = mkdtempSync(join(tmpdir(), 'poii-search-speed-'));
   let close = async () => undefined as void;
@@ -164,6 +170,7 @@ export async function measureSearchSpeed(databaseUrl: string, options: SpeedOpti
     // Only these settings: the local-owner identity, AI off, nothing sent anywhere, whatever this process's environment holds.
     const settings = config({
       DATABASE_URL: databaseUrl, GIT_SHA: 'search-speed', PORT: String(port), POII_STORAGE_LOCAL_DIR: storageDir, WEB_BASE_URL: 'http://localhost:3000',
+      ...(rankLimit === undefined ? {} : { POII_SEARCH_RANK_LIMIT: String(rankLimit) }),
     });
     const { module, ports, shutdown } = createApp(settings);
     const app = await NestFactory.create(module, { logger: false, bodyParser: false });
@@ -206,7 +213,8 @@ export async function measureSearchSpeed(databaseUrl: string, options: SpeedOpti
       if (query.expect === 'some' && !sourceHits) failures.push(`${query.name} (${query.q}): expected a source, found none`);
       if (query.expect === 'none' && (sourceHits || recordHits)) failures.push(`${query.name} (${query.q}): expected nothing, found ${sourceHits + recordHits}`);
       results.set(query.name, {
-        ...query, times: [], timing: distribution([]), sourceHits, recordHits, matchingPassages: null, matchingSources: null,
+        ...query, times: [], timing: distribution([]), sourceHits, recordHits, truncated: body?.truncated === true,
+        matchingPassages: null, matchingSources: null,
       });
     }
     for (let round = 0; round < rounds; round++) {
@@ -231,11 +239,15 @@ export async function measureSearchSpeed(databaseUrl: string, options: SpeedOpti
     if (explain > 0) {
       const ws = await scalar(db, 'SELECT id FROM workspace ORDER BY created_at, id LIMIT 1');
       for (const result of slowest.slice(0, explain)) {
-        const plan = async (query: ReturnType<typeof sourceHitsQuery>) =>
-          (await db.orm.execute<{ 'QUERY PLAN': string }>(sql`EXPLAIN (ANALYZE, BUFFERS) ${query}`)).rows.map(r => r['QUERY PLAN']).join('\n');
+        // In a transaction with the planner settings the API uses for these queries.
+        const plan = (query: ReturnType<typeof sourceHitsQuery>) => db.orm.transaction(async tx => {
+          for (const setting of SEARCH_PLANNER_SETTINGS) await tx.execute(setting);
+          return (await tx.execute<{ 'QUERY PLAN': string }>(sql`EXPLAIN (ANALYZE, BUFFERS) ${query}`)).rows.map(r => r['QUERY PLAN']).join('\n');
+        });
+        const rankLimitUsed = settings.search.rankLimit;
         result.plans = {
-          sources: await plan(sourceHitsQuery(ws, result.q, result.limit, result.ai)),
-          records: await plan(recordHitsQuery(ws, result.q, result.limit, result.ai)),
+          sources: await plan(sourceHitsQuery(ws, result.q, result.limit, result.ai, rankLimitUsed)),
+          records: await plan(recordHitsQuery(ws, result.q, result.limit, result.ai, rankLimitUsed)),
         };
       }
     }
@@ -250,6 +262,7 @@ export async function measureSearchSpeed(databaseUrl: string, options: SpeedOpti
       groups: Object.fromEntries(Object.entries(groups).map(([group, times]) => [group, distribution(times)])),
       slowest: slowest.slice(0, 10).map(r => ({
         name: r.name, q: r.q, limit: r.limit, ai: r.ai, timing: r.timing, matchingPassages: r.matchingPassages, matchingSources: r.matchingSources,
+        truncated: r.truncated,
       })),
       queries: all,
       workspace: {
@@ -260,6 +273,7 @@ export async function measureSearchSpeed(databaseUrl: string, options: SpeedOpti
         databaseBytes: Number(await scalar(db, 'SELECT pg_database_size(current_database())')),
       },
       context: {
+        searchRankLimit: settings.search.rankLimit,
         postgres: await scalar(db, 'SHOW server_version'),
         sharedBuffers: await scalar(db, 'SHOW shared_buffers'),
         workMem: await scalar(db, 'SHOW work_mem'),
@@ -296,7 +310,8 @@ export function formatReport(report: SpeedReport): string {
     'By group:',
     ...Object.entries(report.groups).map(([group, d]) => `  ${group.padEnd(14)} ${ms(d)}`),
     'Slowest (by median):',
-    ...report.slowest.map(s => `  ${s.name.padEnd(16)} p50 ${s.timing.p50} ms, max ${s.timing.max} ms, ${s.matchingPassages} passages in ${s.matchingSources} sources: q=${JSON.stringify(s.q)} limit=${s.limit}${s.ai ? ' ai' : ''}`),
+    ...report.slowest.map(s => `  ${s.name.padEnd(16)} p50 ${s.timing.p50} ms, max ${s.timing.max} ms, ${s.matchingPassages} passages in ${s.matchingSources} sources`
+      + `${s.truncated ? ' (cut)' : ''}: q=${JSON.stringify(s.q)} limit=${s.limit}${s.ai ? ' ai' : ''}`),
     ...(report.failures.length ? ['Failures:', ...report.failures.map(f => `  ${f}`)] : []),
   ];
   return lines.join('\n');
@@ -311,9 +326,13 @@ export function speedOptionsFrom(args: string[]): Omit<SpeedOptions, 'log'> & { 
     return v;
   };
   for (const arg of args) {
-    if (arg.startsWith('--') && !['--port', '--rounds', '--explain', '--out'].includes(arg)) throw new Error(`Unknown option ${arg}`);
+    if (arg.startsWith('--') && !['--port', '--rounds', '--explain', '--rank-limit', '--out'].includes(arg)) throw new Error(`Unknown option ${arg}`);
   }
-  return { port: Number(value('--port', '4979')), rounds: Number(value('--rounds', '5')), explain: Number(value('--explain', '3')), out: value('--out', '') || null };
+  const rankLimit = value('--rank-limit', '');
+  return {
+    port: Number(value('--port', '4979')), rounds: Number(value('--rounds', '5')), explain: Number(value('--explain', '3')),
+    ...(rankLimit ? { rankLimit: Number(rankLimit) } : {}), out: value('--out', '') || null,
+  };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

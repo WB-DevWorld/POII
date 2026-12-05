@@ -551,10 +551,26 @@ export const SearchHit = z.object({
    * Null for records. Absent from APIs older than passage search.
    */
   passage: SearchPassage.nullable().optional(),
-  /** For sources: how many passages of the current revision match the query. Null for records. */
+  /**
+   * For sources: how many passages of the current revision match the query; when the answer is `truncated`, how many
+   * of the passages looked at. Null for records.
+   */
   matchingPassages: z.number().int().nonnegative().nullable().optional(),
 });
-export const SearchResponse = z.object({ query: z.string(), hits: z.array(SearchHit) });
+export const SearchResponse = z.object({
+  query: z.string(),
+  hits: z.array(SearchHit),
+  /**
+   * ADR-0015 §8, search at size: true when more passages (or more records) hold all the words of the query than one
+   * search looks at. The hits are then the best matches among the first `rankLimit` of them in the order they are
+   * stored (mostly the order they were added), not among all. For a phrase, the passages holding its words count, side
+   * by side or not, so a phrase can find nothing among them while this is true. More words narrow the search. In AI
+   * context never-send material is left out before the limit, so it never makes this true. Absent from older APIs.
+   */
+  truncated: z.boolean().optional(),
+  /** The most passages, and separately records, one search looks at (`POII_SEARCH_RANK_LIMIT`). Absent from older APIs. */
+  rankLimit: z.number().int().positive().optional(),
+});
 export type SearchResponse = z.infer<typeof SearchResponse>;
 
 // ----- exports --------------------------------------------------------------------------------
