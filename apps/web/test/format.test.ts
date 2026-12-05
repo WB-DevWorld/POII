@@ -19,6 +19,7 @@ import {
   midSentence,
   modelName,
   parseConflictLines,
+  searchCutAt,
   searchCutSentence,
   sinceWords,
   sourceOrigin,
@@ -242,6 +243,17 @@ test('the search page says when the list was cut, with the limit, and suggests m
     'More than 5,000 passages contain these words and none of the first 5,000 found (mostly the earliest added) matches; add another word to narrow the search.',
   );
   assert.equal((none.match(/[.!?](\s|$)/g) ?? []).length, 1, 'one sentence');
+});
+
+test('every list built from a search shows the sentence only when the answer says it was cut', () => {
+  assert.equal(searchCutAt({ truncated: true, rankLimit: 5_000 }), 5_000);
+  assert.equal(searchCutAt({ truncated: true, rankLimit: 3 }), 3);
+  assert.equal(searchCutAt({ truncated: false, rankLimit: 5_000 }), null, 'not cut');
+  assert.equal(searchCutAt({}), null, 'an API older than the rank limit');
+  assert.equal(searchCutAt({ truncated: true }), null, 'no limit to name');
+  assert.equal(searchCutAt({ truncated: true, rankLimit: 0 }), null);
+  assert.equal(searchCutAt(null), null);
+  assert.equal(searchCutAt(undefined), null);
 });
 
 test('upload helpers', () => {

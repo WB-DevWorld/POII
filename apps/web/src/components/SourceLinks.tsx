@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { LinkView, MeResponse, RecognitionView, SearchResponse, SourceDetail, SourceView } from '@poii/contracts';
 import { addLinkAction, decideLinkAction, removeLinkAction } from '@/app/sources/[id]/link-actions';
 import { apiTry, query, type Problem } from '@/lib/api';
-import { formatDay, headlineParts } from '@/lib/format';
+import { formatDay, headlineParts, searchCutAt } from '@/lib/format';
 import { codeTitle, labelOf, linkKindTerms, linkMadeByTerms } from '@/lib/labels';
 import {
   basisReason, linkChoices, linkedNotice, linkIdParam, linkSentence, linksSummary, readLink, shareShort, sourceLinksHref,
@@ -11,6 +11,7 @@ import {
 import { first } from '@/lib/notices';
 import { ActionForm, SubmitButton } from './ActionForm';
 import { ProblemNotice } from './ProblemNotice';
+import { SearchCutNotice } from './SearchCutNotice';
 import s from './SourceLinks.module.css';
 
 // Typed links between sources (ADR-0015 §6, recognition level 7) on a source's page: its links both ways, each read
@@ -32,9 +33,10 @@ const placeOf = (sp: Params): LinksPlace => ({ revision: linkIdParam(sp.revision
 
 /**
  * Sources to link with: titles holding every word (among the 200 newest sources), then sources whose text matches
- * (`/v1/search`, which reads passages, not titles). A failure of one still shows the other.
+ * (`/v1/search`, which reads passages, not titles). A failure of one still shows the other. `cutAt`: the search
+ * looked only at the first rankLimit passages holding the words (ADR-0015 §8 search at size), else null.
  */
-async function findSources(q: string): Promise<{ list: Candidate[]; problem: Problem | null }> {
+async function findSources(q: string): Promise<{ list: Candidate[]; problem: Problem | null; cutAt: number | null }> {
   const [byTitle, byText] = await Promise.all([
     apiTry<SourceView[]>('/v1/sources?archived=all&limit=200'),
     apiTry<SearchResponse>(`/v1/search${query({ q, limit: 20 })}`),
@@ -51,7 +53,7 @@ async function findSources(q: string): Promise<{ list: Candidate[]; problem: Pro
     }
   }
   const problem = !byTitle.ok && !byText.ok ? byText.problem : null;
-  return { list: list.slice(0, CHOICES), problem };
+  return { list: list.slice(0, CHOICES), problem, cutAt: byText.ok ? searchCutAt(byText.data) : null };
 }
 
 function Headline({ text }: { text: string }) {
@@ -277,6 +279,7 @@ export async function SourceLinks({ sourceId, searchParams }: { sourceId: string
                 </div>
               </form>
               {found?.problem ? <ProblemNotice problem={found.problem} title="Sources could not be searched." /> : null}
+              {found?.cutAt ? <SearchCutNotice cutAt={found.cutAt} found={found.list.length > 0} /> : null}
               {found && !found.problem && found.list.length === 0 ? (
                 <p className="muted" data-testid="link-no-candidates">
                   No source matches “{q}”. Try other words from its title or its text.

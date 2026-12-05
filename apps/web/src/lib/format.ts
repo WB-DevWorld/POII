@@ -280,15 +280,25 @@ export function headlineParts(headline: string): HeadlinePart[] {
 }
 
 /**
- * The search page's one sentence when the API looked only at the first `rankLimit` passages holding the words
- * (`truncated: true`, ADR-0015 §8 search at size): what the list is, and how to get a better one. `found`: whether
- * the list has any hits; a phrase can match none of the passages looked at while more passages hold its words.
+ * The one sentence every list built from a search shows when the API looked only at the first `rankLimit` passages
+ * holding the words (`truncated: true`, ADR-0015 §8 search at size): the search page, the reading view's "Find the
+ * record" and "Add a link" on a source (components/SearchCutNotice.tsx). What the list is, and how to get a better
+ * one. `found`: whether the list shows anything; a phrase can match none of the passages looked at while more passages
+ * hold its words.
  */
 export function searchCutSentence(rankLimit: number, found = true): string {
   const n = rankLimit.toLocaleString('en-US');
   return found
     ? `More than ${n} passages contain these words, so these are the best matches among the first ${n} found (mostly the earliest added); add another word to narrow the search.`
     : `More than ${n} passages contain these words and none of the first ${n} found (mostly the earliest added) matches; add another word to narrow the search.`;
+}
+
+/**
+ * Where a search answer was cut: its `rankLimit` when it says `truncated: true`, else null (not cut, or an API older
+ * than the rank limit). The answer carries nothing else about what was not looked at.
+ */
+export function searchCutAt(answer: { truncated?: boolean; rankLimit?: number } | null | undefined): number | null {
+  return answer?.truncated === true && typeof answer.rankLimit === 'number' && answer.rankLimit > 0 ? answer.rankLimit : null;
 }
 
 /** Count label that is honest about a capped list. */
