@@ -151,13 +151,18 @@ test('the reading view: actions in place keep history', async ({ page, request }
 
   // Confirm the third as replacing the earlier decision.
   await page.goto(`/sources/${source.id}/read?mark=${later.evidence[0]!.id}`);
-  await page.getByTestId('mark-replace').getByText('Confirm as replacing an earlier decision').click();
-  await page.getByLabel('Find the earlier decision').fill(`Tuesdays (${runId})`);
-  await page.getByRole('button', { name: 'Find' }).click();
+  // The question is in sight before the plain Confirm, not in a fold. The shared test database holds many decisions in
+  // force; with more than a few, the list is narrowed by words.
+  const choice = page.getByTestId('mark-replace');
+  const find = choice.getByRole('searchbox', { name: 'Find the earlier decision' });
+  if (await find.count()) {
+    await find.fill(`Tuesdays (${runId})`);
+    await choice.getByRole('button', { name: 'Find' }).click();
+  }
   const form = page.getByTestId('mark-replace-form');
-  await form.getByRole('radio', { name: `Deploys on Tuesdays (${runId})` }).check();
-  await form.getByLabel('Why it replaces it').fill('The team moved deploys.');
-  await form.getByRole('button', { name: 'Confirm and replace' }).click();
+  await form.getByRole('radio', { name: new RegExp(`^Deploys on Tuesdays \\(${runId}\\)`) }).check();
+  await form.getByLabel('Why it replaces it (optional)').fill('The team moved deploys.');
+  await form.getByRole('button', { name: 'Confirm, and it replaces an earlier decision' }).click();
   await expect(page).toHaveURL(/notice=confirmed-replacing/);
 
   // Each action is a new step in the record's history; the steps before it stay as they were.
