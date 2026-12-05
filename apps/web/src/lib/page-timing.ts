@@ -83,6 +83,7 @@ export const PAGE_ROUTES = [
   '/sources/[id]/read',
   '/sources/new',
   '/start',
+  '/suggestions',
   '/tokens',
 ] as const;
 export type PageRoute = (typeof PAGE_ROUTES)[number];

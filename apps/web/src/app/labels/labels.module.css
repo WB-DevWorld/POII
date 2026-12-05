@@ -90,6 +90,17 @@
   font-size: var(--text-lg);
 }
 
+/* New labels suggested by AI (ADR-0021 §10): above the lists, dashed like every suggestion (components/Suggestions). */
+.newLabels {
+  margin-bottom: var(--space-4);
+  border-style: dashed;
+  border-color: var(--state-suggested-line);
+}
+
+.newLabels .hint {
+  margin-bottom: var(--space-3);
+}
+
 .groupTitle {
   margin: var(--space-3) 0 var(--space-1);
   font-size: var(--text-xs);

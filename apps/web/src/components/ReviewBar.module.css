@@ -29,3 +29,37 @@
   display: inline-flex;
   align-items: center;
 }
+
+/* The conversation's organising suggestions (ADR-0021 §10): a disclosure across the whole bar, dashed like every
+   suggestion, its summary a 44 px target. */
+.suggested {
+  flex: 1 1 100%;
+  min-width: 0;
+  border: 1px dashed var(--state-suggested-line);
+  border-radius: var(--radius);
+  padding: 0 0.75rem;
+}
+
+.suggested > summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  cursor: pointer;
+  color: var(--state-suggested-fg);
+  font-weight: 600;
+}
+
+.suggested[open] {
+  padding-bottom: 0.75rem;
+}
+
+.more {
+  margin: 0.5rem 0 0;
+}
+
+.more a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 600;
+}

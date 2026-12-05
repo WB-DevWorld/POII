@@ -37,8 +37,7 @@
 }
 
 .chips,
-.passages,
-.suggestions {
+.passages {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -84,12 +83,6 @@
   font-size: var(--text-sm);
 }
 
-.where {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-}
-
 .takeOff {
   margin: 0;
 }
@@ -115,25 +108,9 @@
   overflow-wrap: anywhere;
 }
 
-.suggestion {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-2) 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.suggestion:last-child {
-  border-bottom: 0;
-}
-
-.decide {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: 0;
+/* The suggestions waiting (components/Suggestions.tsx draws them); the reading view links here. */
+.suggested {
+  scroll-margin-top: var(--space-4);
 }
 
 .add {
@@ -159,7 +136,6 @@
 }
 
 /* A refusal shown inside a row of buttons takes the whole width above them. */
-.decide > :global(.notice),
 .takeOff > :global(.notice),
 .addRow > :global(.notice) {
   flex-basis: 100%;
