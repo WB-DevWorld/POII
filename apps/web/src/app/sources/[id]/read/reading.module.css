@@ -1067,12 +1067,15 @@
 }
 
 /* A phone on its side (short and wide, under 600 px wide): a bottom sheet of 60% would leave only the header in view
-   and cover the page's title. There the open mark is a side sheet too, on half the width, and the rest of the window
-   makes room for it as on a tablet (WCAG 2.4.11). After the phone rule above, so it wins. */
+   and cover the page's title. There the open mark is a side sheet too, on 45% of the width as on a tablet, and the
+   rest of the window makes room for it (WCAG 2.4.11). The column beside it is narrow, and only about 200 px tall
+   between the header and the menu bar, so the reading view's header drops its frame there: the breadcrumb and the
+   title get the column's whole width, wrap onto fewer lines, and the title stays above the menu bar. After the phone
+   rule above, so it wins. */
 @media (max-width: 37.49em) and (max-height: 30em) and (orientation: landscape) {
   .card {
     inset: 0 0 calc(var(--bar-height) + env(safe-area-inset-bottom)) auto;
-    width: 50vw;
+    width: 45vw;
     max-height: none;
     border-radius: 0;
     border-width: 0 0 0 1px;
@@ -1081,8 +1084,14 @@
   .reader:has(.rail .card) {
     padding-bottom: 0;
   }
+  .reader:has(.rail .card) .head {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
   :global(.app-shell):has(.rail .card) {
-    padding-right: 50vw;
+    padding-right: 45vw;
   }
   :global(html):has(.rail .card) {
     scroll-padding-bottom: calc(var(--bar-height) + env(safe-area-inset-bottom) + 0.5rem);
