@@ -67,7 +67,7 @@ test('sign-in journey: redirect → wrong password → sign in → write → sig
     await page.locator('#src-title').fill(sourceTitle);
     await page.locator('#src-content').fill(`Sign-in journey ${runId}.\nDecision: sign-in is covered by a browser test.\n`);
     await page.getByRole('button', { name: 'Save source', exact: true }).click();
-    await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\?notice=created/);
+    await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\/read\?notice=created-read/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(sourceTitle);
     await page.goto('/sources');
     await expect(page.getByTestId('sources-table').getByRole('link', { name: sourceTitle, exact: true })).toBeVisible();

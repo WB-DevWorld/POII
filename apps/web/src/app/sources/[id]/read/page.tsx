@@ -12,6 +12,7 @@ import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { CodeTag } from '@/components/Badges';
 import { PageNotice } from '@/components/PageNotice';
 import { ReaderKeys, ReaderKeysHint } from '@/components/ReaderKeys';
+import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/ReplaceChoice';
 import { ReviewBar } from '@/components/ReviewBar';
 import { SelectToMark } from '@/components/SelectToMark';
 import { LinksSummary } from '@/components/SourceLinks';
@@ -29,10 +30,11 @@ import { first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived, sourceNotKept } from '@/lib/offline-store';
+import { replaceChoices, replacedBy } from '@/lib/replacing';
 import { sharingHref } from '@/lib/share-links';
 import {
   MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, outlineOf, pageOf, pageParam, piecesOf,
-  primaryMark, readingPages, type MarkFilter, type PagePart, type Run,
+  primaryMark, readingPages, type MarkFilter, type MarkState, type PagePart, type Run,
 } from '@/lib/reading';
 import s from './reading.module.css';
 
@@ -54,6 +56,10 @@ import s from './reading.module.css';
 // to an existing record" (sketch 3). A document with headings lists its parts ("In this document"), and from 1920 px a
 // fourth column shows the current picture (sketch 11). The keys J and K, [ and ], Escape and ? follow links the page
 // already shows (components/ReaderKeys.tsx).
+//
+// From the first-use test (ADR-0015 step 9): a source with no marks yet says how to mark a decision and folds nothing
+// away; a decision awaiting review asks "Does it replace an earlier decision?" before the plain Confirm whenever
+// others count as decided (components/ReplaceChoice.tsx); and a decision an approval named as replaced reads Replaced.
 
 /** How many neighbours the folder pane lists before it links to the folder itself. */
 const NEARBY = 30;
@@ -165,7 +171,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const [detail, me, current, filing, assignments, labelChoices, found, questions, changes, person] = await Promise.all([
     selected ? apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(selected.recordId)}`) : null,
     apiTry<MeResponse>('/v1/me'),
-    // For the current-picture pane (sketch 11), and for "Confirm as replacing an earlier decision".
+    // For the current-picture pane (sketch 11), for "Does it replace an earlier decision?", and for what was replaced.
     apiTry<CurrentDecision[]>('/v1/decisions/current'),
     apiTry<SourceFiling>(`/v1/sources/${encodeURIComponent(view.source.id)}/filing`),
     apiTry<AssignmentView[]>(`/v1/assignments${apiQuery({ sourceId: view.source.id, limit: 500 })}`),
@@ -175,7 +181,16 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     apiTry<ChangeView[]>(`/v1/changes${apiQuery({ since: weekAgo, limit: 30 })}`),
     offlinePerson(),
   ]);
-  const decisions = selected && first(sp.replace) !== undefined ? current : null;
+  // The decisions in force: what a decision awaiting review can replace, and what the approvals of those in force
+  // named as replaced (lib/replacing.ts).
+  const currentList = current.ok ? current.data : [];
+  const currentById = new Map(currentList.map(d => [d.record.id, d]));
+  const replacedNow = replacedBy(currentList);
+  /** A mark's state: as its record says, and Replaced too for a confirmed decision that an approval replaced. */
+  const stateOf = (m: Pick<ReadingMark, 'recordId' | 'record'>): MarkState => {
+    const state = markStateOf(m.record);
+    return state === 'confirmed' && replacedNow.has(m.recordId) ? 'replaced' : state;
+  };
   // The current picture, beside the marks from 1920 px (sketch 11): what is decided now, what is still open, and what
   // changed this week, a few of each, leading to the whole picture. None of it is needed to read.
   const picture = {
@@ -269,11 +284,14 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const showPlace = !!place && !!nearby?.ok && nearby.data.items.length > 0;
 
   // Folding (conversations only): a message is folded when nothing in it is marked and it does not hold the open
-  // mark or the passage being marked, so whatever the address points at is always in view.
+  // mark or the passage being marked, so whatever the address points at is always in view. A source with no mark at
+  // all folds nothing: the folds are there to bring the marks together, and with none they hid the whole text from
+  // someone reading it for the first time (first-use findings, ADR-0015 step 9).
   const held = [selected && ([selected.startChar, selected.endChar] as const), newSpan && ([newSpan.start, newSpan.end] as const)].filter(
     (h): h is readonly [number, number] => !!h,
   );
   const foldable = (b: ReadingBlock) =>
+    view.marks.length > 0 &&
     view.layout.kind === 'conversation' &&
     b.type === 'message' &&
     !blockHasMark(b, view.marks) &&
@@ -304,7 +322,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     return piecesOf(range, view.marks).flatMap(piece => {
       const primary = primaryMark(piece.marks, byId);
       if (!primary) return styledText(piece.start, piece.end);
-      const state = markStateOf(primary.record);
+      const state = stateOf(primary);
       const kind = primary.record.kind;
       // Every mark gets its label on the first piece where it is seen, overlapping marks included.
       const starting = piece.marks.filter(m => !started.has(m)).map(m => byId.get(m)!).filter(Boolean);
@@ -326,7 +344,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           {...(dimmed ? { 'data-dimmed': 'true' } : {})}
         >
           {starting.map(m => {
-            const mState = markStateOf(m.record);
+            const mState = stateOf(m);
             return (
               <a
                 key={m.evidenceId}
@@ -436,6 +454,27 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const alsoHere = selected
     ? view.marks.filter(m => m !== selected && m.startChar < selected.endChar && m.endChar > selected.startChar)
     : [];
+  // "Does it replace an earlier decision?" (components/ReplaceChoice.tsx), for a decision that names none while others
+  // are in force: asked before the plain Confirm while it awaits review; once it is confirmed on its own, the notice
+  // "Choose which" leads back here (`?replace=`), where choosing confirms it again as replacing the earlier one.
+  const selectedCurrent = selected ? currentById.get(selected.recordId) : undefined;
+  const namesNone = !!selected && selected.record.kind === 'decision' && !selected.record.supersedesRecordId;
+  const offer = selected && namesNone ? replaceChoices(currentList, selected.recordId, replaceQuery) : null;
+  const askReplace = !!offer && offer.total > 0 && selected?.record.reviewState === 'candidate' && canConfirm;
+  const askEarlier =
+    !!offer && offer.total > 0 && first(sp.replace) !== undefined && !!selectedCurrent && !selectedCurrent.replaced.length &&
+    !selectedCurrent.approval.antecedentRecordId && canPropose && canConfirm;
+  const replaceHref = selected && namesNone ? `${href({ mark: selected.evidenceId }).split('#')[0]}&replace=#replace-earlier` : null;
+  const replaceFind = {
+    action: base,
+    query: replaceQuery,
+    hidden: {
+      ...(view.revision.isCurrent ? {} : { revision: view.revision.id }),
+      ...(reviewBatch ? { review: reviewBatch } : {}),
+      ...(show ? { show } : {}),
+      ...(selected ? { mark: selected.evidenceId } : {}),
+    },
+  };
 
   return (
     <div className={s.reader} data-testid="reader">
@@ -521,9 +560,17 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           </p>
         ) : null}
         {canPropose ? (
-          <p className={s.tip}>
-            Select any words in the text to mark them as a decision, requirement, fact or open question, or to give them a label.
-          </p>
+          view.marks.length ? (
+            <p className={s.tip}>
+              Select any words in the text to mark them as a decision, requirement, fact or open question, or to give them a label.
+            </p>
+          ) : (
+            // Nothing is marked yet, and with AI off nothing suggests anything: say how, on every screen size (the
+            // box "How marking works" sits beside the text only on wide screens). It goes once something is marked.
+            <p className={s.markHint} data-testid="mark-hint">
+              To mark a decision, select its words and choose <strong>Decision</strong>.
+            </p>
+          )
         ) : null}
         {canPropose && me.ok && me.data.aiEnabled && view.source.aiAllowed ? (
           // The sketch's dashed "Find decisions with AI": dashed like every AI suggestion, since all it can make is
@@ -535,7 +582,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             <span className={s.aiFindHint}> Shows what would be sent and its cost first; what it finds waits for your review.</span>
           </p>
         ) : null}
-        <PageNotice notice={sp.notice} />
+        <PageNotice notice={sp.notice} link={replaceHref} />
         {view.revision.isCurrent ? null : (
           <p className="notice warn" role="status">
             You are reading version {view.revision.revisionNo}. <a href={base}>Read the newest version</a>
@@ -811,12 +858,12 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                 </span>{' '}
                 <span
                   className={s.pill}
-                  data-state={markStateOf(selected.record)}
-                  data-code={markStateOf(selected.record)}
-                  title={codeTitle(markStateTerms, markStateOf(selected.record))}
+                  data-state={stateOf(selected)}
+                  data-code={stateOf(selected)}
+                  title={codeTitle(markStateTerms, stateOf(selected))}
                   data-testid="mark-state"
                 >
-                  {labelOf(markStateTerms, markStateOf(selected.record))}
+                  {labelOf(markStateTerms, stateOf(selected))}
                 </span>
               </p>
               <h2 id="mark-card-title" className={s.cardTitle}>{selected.record.title}</h2>
@@ -850,6 +897,14 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                       <a href={`/records/${detail.data.supersedes.id}`}>{detail.data.supersedes.title}</a>
                     </dd>
                   </>
+                ) : selectedCurrent?.replaced.length ? (
+                  // Confirmed as replacing an earlier decision: its approval names it.
+                  <>
+                    <dt>Replaces</dt>
+                    <dd data-testid="mark-replaces">
+                      <a href={`/records/${selectedCurrent.replaced[0]!.id}`}>{selectedCurrent.replaced[0]!.title}</a>
+                    </dd>
+                  </>
                 ) : null}
                 {detail?.ok && detail.data.supersededBy.length ? (
                   <>
@@ -864,6 +919,14 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                       </a>
                     </dd>
                   </>
+                ) : replacedNow.has(selected.recordId) ? (
+                  // Replaced by a decision whose approval names this one: the record itself has no successor.
+                  <>
+                    <dt>Current decision on this</dt>
+                    <dd data-testid="mark-current">
+                      <a href={`/records/${replacedNow.get(selected.recordId)!.record.id}`}>{replacedNow.get(selected.recordId)!.record.title}</a>
+                    </dd>
+                  </>
                 ) : selected.record.supersededByReviewState === 'candidate' ? (
                   <>
                     <dt>Replacement</dt>
@@ -873,62 +936,26 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               </dl>
               {selected.record.reviewState === 'candidate' && canConfirm ? (
                 <div className={s.actions} data-testid="mark-actions">
+                  {askReplace && offer ? (
+                    <ReplaceChoice
+                      recordId={selected.recordId}
+                      choices={offer.shown}
+                      total={offer.total}
+                      find={replaceFind}
+                      back={back(selected.evidenceId)}
+                      draft={markDraft('record-replace', selected.recordId)}
+                      id="mark-replace"
+                      testId="mark-replace"
+                    />
+                  ) : null}
                   <DraftForm action={confirmRecordAction} aria-label="Confirm this record" testId="mark-confirm" draft={markDraft('record-confirm', selected.recordId)}>
+                    {askReplace ? <PlainConfirmLead /> : null}
                     <input type="hidden" name="recordId" value={selected.recordId} />
                     {back(selected.evidenceId)}
                     <label htmlFor="mark-confirm-note">Note (optional)</label>
                     <input id="mark-confirm-note" name="note" maxLength={2000} />
                     <SubmitButton>Confirm</SubmitButton>
                   </DraftForm>
-                  {selected.record.kind === 'decision' ? (
-                    <details className={s.more} open={first(sp.replace) !== undefined} data-testid="mark-replace">
-                      <summary className="fold">Confirm as replacing an earlier decision</summary>
-                      <form method="get" action={base} className={s.find}>
-                        {view.revision.isCurrent ? null : <input type="hidden" name="revision" value={view.revision.id} />}
-                        <input type="hidden" name="mark" value={selected.evidenceId} />
-                        <label htmlFor="mark-replace-q">Find the earlier decision</label>
-                        <input id="mark-replace-q" name="replace" defaultValue={replaceQuery} maxLength={200} placeholder="Words from its title" />
-                        <button type="submit" className="secondary">Find</button>
-                      </form>
-                      {decisions ? (
-                        decisions.ok ? (
-                          (() => {
-                            const words = replaceQuery.toLowerCase().split(/\s+/).filter(Boolean);
-                            const found = decisions.data
-                              .filter(d => d.record.id !== selected.recordId)
-                              .filter(d => words.every(w => d.record.title.toLowerCase().includes(w)))
-                              .slice(0, 20);
-                            return found.length ? (
-                              <DraftForm
-                                action={confirmRecordAction}
-                                aria-label="Confirm, replacing an earlier decision"
-                                testId="mark-replace-form"
-                                draft={markDraft('record-replace', selected.recordId)}
-                              >
-                                <input type="hidden" name="recordId" value={selected.recordId} />
-                                {back(selected.evidenceId)}
-                                <fieldset>
-                                  <legend>It replaces</legend>
-                                  {found.map(d => (
-                                    <label key={d.record.id} className={s.choice}>
-                                      <input type="radio" name="antecedentRecordId" value={d.record.id} required /> {d.record.title}
-                                    </label>
-                                  ))}
-                                </fieldset>
-                                <label htmlFor="mark-replace-note">Why it replaces it</label>
-                                <input id="mark-replace-note" name="note" required maxLength={2000} />
-                                <SubmitButton>Confirm and replace</SubmitButton>
-                              </DraftForm>
-                            ) : (
-                              <p className="hint">No current decision matches. Try other words, or leave the field empty to list them all.</p>
-                            );
-                          })()
-                        ) : (
-                          <ProblemNotice problem={decisions.problem} title="The current decisions could not be loaded." />
-                        )
-                      ) : null}
-                    </details>
-                  ) : null}
                   <details className={s.more}>
                     <summary className="fold">Reject</summary>
                     <DraftForm action={rejectRecordAction} aria-label="Reject this record" testId="mark-reject" draft={markDraft('record-reject', selected.recordId)}>
@@ -941,6 +968,17 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                     <p className="hint">It is kept for history with your reason, and cannot be confirmed afterwards.</p>
                   </details>
                 </div>
+              ) : null}
+              {askEarlier && offer ? (
+                <ReplaceEarlier
+                  recordId={selected.recordId}
+                  choices={offer.shown}
+                  total={offer.total}
+                  find={replaceFind}
+                  back={back(selected.evidenceId)}
+                  id="mark-earlier"
+                  testId="mark-earlier"
+                />
               ) : null}
               {selected.record.reviewState !== 'rejected' && canPropose ? (
                 <ActionForm action={setStatusAction} aria-label="Change the stage" className={s.stage} testId="mark-stage">
@@ -963,7 +1001,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                   ) : null}
                 </ActionForm>
               ) : null}
-              {selected.record.reviewState === 'confirmed' && markStateOf(selected.record) !== 'replaced' ? (
+              {selected.record.reviewState === 'confirmed' && stateOf(selected) !== 'replaced' ? (
                 <p className={s.cardLinks}>
                   <a href={`/records/${selected.recordId}/supersede`}>Write a replacement</a>
                   <span className={s.cardHint}> A confirmed record is never changed; a replacement keeps its history.</span>
@@ -1011,7 +1049,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             {listedHere.length ? (
               <ol className={s.markList} data-testid="mark-list" data-show={show ?? 'all'}>
                 {listedHere.map(m => {
-                  const state = markStateOf(m.record);
+                  const state = stateOf(m);
                   return (
                     <li key={m.evidenceId} className={s[`kind_${m.record.kind}`]}>
                       <a href={href({ mark: m.evidenceId })} aria-current={m === selected ? 'true' : undefined}>

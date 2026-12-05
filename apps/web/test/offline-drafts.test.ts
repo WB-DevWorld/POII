@@ -86,6 +86,8 @@ test('a form with drafts is used only on the pages chosen, never on sign-in, acc
     'app/sources/[id]/read/page.tsx',
     'app/sources/new/page.tsx',
     'components/CandidateForm.tsx',
+    // "Does it replace an earlier decision?" (first-use findings): the reading view's and the record page's own forms.
+    'components/ReplaceChoice.tsx',
   ]);
   for (const path of files(app)) {
     const rel = relative(app, path).split(sep).join('/');

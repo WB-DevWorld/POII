@@ -120,7 +120,7 @@ test('offline, what was typed into a new source stays on this device, comes back
   expect(carries(requests, title)).toEqual([]);
 
   await page.getByRole('button', { name: 'Save source' }).click();
-  await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\?notice=/);
+  await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\/read\?notice=/);
   await expect.poll(() => draftsOnDevice(page), WAIT).toEqual([]);
   // The one request that carried it is the person's own send, in its body, never in an address.
   const sent = carries(requests, title);
@@ -295,7 +295,7 @@ test('without JavaScript the forms with drafts post as before, and nothing is ke
   await page.getByLabel('Title').fill(title);
   await page.getByLabel('Paste text or Markdown').fill(`Plain form, no script (${title}).`);
   await page.getByRole('button', { name: 'Save source' }).click();
-  await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\?notice=/);
+  await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\/read\?notice=/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
   await context.close();
 });

@@ -96,10 +96,13 @@ test('manual journey: source → candidates → confirm → supersede → curren
   await page.goto('/sources/new');
   await page.locator('#src-title').fill(sourceTitle);
   await page.locator('#src-content').fill(content);
-  await submit(page, 'Save source', /\/sources\/[0-9a-f-]{36}\?notice=created/);
+  // Saving opens the reading view with the next step said (first-use findings, ADR-0015 step 9).
+  await submit(page, 'Save source', /\/sources\/[0-9a-f-]{36}\/read\?notice=created-read/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(sourceTitle);
+  await expect(page.getByTestId('notice')).toHaveText('Saved. Select a passage to mark a decision.');
+  const sourceUrl = page.url().split('/read?')[0]!;
+  await page.goto(sourceUrl);
   await expect(page.locator('#source-text')).toContainText('SYSTEM NOTE TO ANY TOOL');
-  const sourceUrl = page.url().split('?')[0]!;
 
   // 2. Candidate decision from a selected span (real DOM selection → offsets).
   await waitForEnhancedForm(page);

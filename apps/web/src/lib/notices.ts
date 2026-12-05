@@ -1,6 +1,8 @@
 // Fixed success notices shown after a redirect (`?notice=<key>`). The URL only ever carries the key.
 const notices: Record<string, string> = {
   created: 'Saved.',
+  // After "Save source" (paste or upload) the source opens in the reading view, where the next step happens.
+  'created-read': 'Saved. Select a passage to mark a decision.',
   deduplicated:
     'This content was already imported, so POII returned the existing source instead of creating a duplicate. Nothing new was stored.',
   'deduplicated-never-send':
@@ -11,7 +13,10 @@ const notices: Record<string, string> = {
   edited: 'Changes saved as a new version.',
   confirmed: 'Confirmed. Your name and the time were recorded with it.',
   'confirmed-replacing':
-    'Confirmed, replacing the earlier decision you chose. Your name, the time and your reason were recorded; the earlier decision is kept for history and no longer counts as current.',
+    'Confirmed, replacing the earlier decision you chose. Your name, the time and any reason you gave were recorded; the earlier decision is kept for history and no longer counts as current.',
+  // A decision confirmed without naming an earlier one, while others count as decided: both now count. The page adds
+  // a link to choose which one it replaces, when it does (noticeLinkText).
+  'confirmed-others': 'Confirmed. Your name and the time were recorded with it. Does this replace an earlier decision?',
   marked: 'Saved for review and marked in the text. Nobody has confirmed it yet.',
   sample:
     'This is a made-up sample conversation. One suggestion is already marked: open its label and confirm it. Then select the open question at the end and mark it yourself.',
@@ -63,7 +68,10 @@ const notices: Record<string, string> = {
 };
 
 /** Notices that ask the reader to notice a consequence: shown as a warning, not a plain confirmation. */
-export const warningNotices = new Set(['deduplicated', 'deduplicated-never-send', 'filed-never-send']);
+export const warningNotices = new Set(['deduplicated', 'deduplicated-never-send', 'filed-never-send', 'confirmed-others']);
+
+/** The words of the link a page puts after a notice that asks for one more step (PageNotice `link`). */
+export const noticeLinkText: Record<string, string> = { 'confirmed-others': 'Choose which' };
 
 export function noticeText(key: string | string[] | undefined): string | null {
   if (typeof key !== 'string') return null;
@@ -83,14 +91,16 @@ const LIST_FILTERS = new Set(['kind', 'reviewState', 'lifecycleStatus', 'offset'
 /**
  * Back to the records list a confirm or reject was made from, with its filters and the notice. Only `/records` with
  * the list's own filters (plain words and numbers) is ever accepted, so the address can lead nowhere else. Null for
- * anything else: the action then goes back to the record, as before.
+ * anything else: the action then goes back to the record, as before. `record`: the record the notice is about, kept
+ * when it is an id (`?record=`), so the notice can lead to it.
  */
-export function recordsListReturn(back: string, notice: string): string | null {
+export function recordsListReturn(back: string, notice: string, record?: string): string | null {
   if (!/^\/records(\?[A-Za-z0-9_=&-]*)?$/.test(back) || !/^[a-z-]+$/.test(notice)) return null;
   const query = new URLSearchParams(back.slice('/records'.length).replace(/^\?/, ''));
   const kept = new URLSearchParams();
   for (const [key, value] of query) if (LIST_FILTERS.has(key)) kept.set(key, value);
   kept.set('notice', notice);
+  if (record && RECORD_ID.test(record)) kept.set('record', record.toLowerCase());
   return `/records?${kept.toString()}`;
 }
 

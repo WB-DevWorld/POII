@@ -97,7 +97,10 @@ export async function StartScreen({ searchParams }: { searchParams: SearchParams
         <section className={s.way} aria-labelledby="way-bring" data-testid="start-bring">
           <span className={s.icon}><Icon name="import" /></span>
           <h2 id="way-bring">Bring in a conversation or document</h2>
-          <p className={s.hint}>Paste a chat, upload a file, or open your ChatGPT or Claude export. The original is kept exactly as it was.</p>
+          <p className={s.hint}>
+            Paste a chat, or upload a text or Markdown file. &ldquo;Open an export&rdquo; takes the data export from ChatGPT or Claude: the
+            ZIP file, or the conversations.json inside it. The original is kept exactly as it was.
+          </p>
           <ul className={s.links}>
             <li>
               <a className="button" href="/sources/new#src-content">Paste a chat</a>

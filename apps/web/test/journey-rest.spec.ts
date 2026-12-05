@@ -108,9 +108,12 @@ async function addSource(page: Page, title: string, content: string): Promise<st
   await page.goto('/sources/new');
   await page.locator('#src-title').fill(title);
   await page.locator('#src-content').fill(content);
-  await submit(page, 'Save source', new RegExp(`/sources/${ID}\\?notice=created`));
+  // Saving opens the reading view (first-use findings, ADR-0015 step 9); this journey goes on from the source page.
+  await submit(page, 'Save source', new RegExp(`/sources/${ID}/read\\?notice=created-read`));
+  const id = idFrom(page, 'sources');
+  await page.goto(`/sources/${id}`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
-  return idFrom(page, 'sources');
+  return id;
 }
 
 type Candidate = {

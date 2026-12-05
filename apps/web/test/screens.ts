@@ -36,6 +36,12 @@ export type ScreenSeed = {
   ruleId: string;
   /** A conversation long enough to page by size: its second message runs over pages, its one mark is on the last. */
   longSourceId: string;
+  /**
+   * That mark: a decision awaiting review while the decision above counts, so its card and its record page ask "Does it
+   * replace an earlier decision?" before the plain Confirm (first-use findings, ADR-0015 step 9).
+   */
+  longDecisionId: string;
+  longDecisionEvidenceId: string;
 };
 
 /** `menu: false`: a page shown without the app's menu (sign-in), checked for that instead. */
@@ -60,11 +66,13 @@ export const SCREEN_PAGES: ScreenPage[] = [
   // that it never covers the page's title (on a 568×320 phone it once did, as a bottom sheet).
   { name: 'Reading a source, a mark open', path: s => `/sources/${s.sourceId}/read?mark=${s.decisionEvidenceId}` },
   { name: 'Reading a long source, a page in the middle', path: s => `/sources/${s.longSourceId}/read?page=2` },
+  { name: 'Reading a source, a decision awaiting review open', path: s => `/sources/${s.longSourceId}/read?mark=${s.longDecisionEvidenceId}` },
   { name: 'Draft records with AI', path: s => `/sources/${s.sourceId}/ai` },
   { name: 'Waiting for review', path: '/records?reviewState=candidate' },
   { name: 'All records', path: '/records' },
   { name: 'A confirmed record', path: s => `/records/${s.decisionId}` },
   { name: 'A record awaiting review', path: s => `/records/${s.candidateId}` },
+  { name: 'A decision awaiting review', path: s => `/records/${s.longDecisionId}` },
   { name: 'Replace a record', path: s => `/records/${s.decisionId}/supersede` },
   { name: 'Current decisions', path: '/decisions' },
   { name: 'The current picture', path: '/picture' },
@@ -270,7 +278,7 @@ async function makeSeed(): Promise<ScreenSeed> {
     ].join('\n');
     const long = await post('/v1/sources', { title: `Depot rota, a long conversation ${runId}`, kind: 'paste', content: longContent });
     const longAt = longContent.indexOf(longDecision);
-    await post('/v1/records', {
+    const longRecord = await post('/v1/records', {
       kind: 'decision', title: `The depot opens at six (${runId})`, statedRole: 'owner', statementMode: 'quoted',
       evidence: [{ sourceId: long.id, startChar: longAt, endChar: longAt + longDecision.length }],
     });
@@ -278,6 +286,7 @@ async function makeSeed(): Promise<ScreenSeed> {
       runId, word, sourceId: source.id, sourceTitle, decisionId: decision.id, decisionEvidenceId: decision.evidence![0]!.id,
       candidateId: candidate.id, linkedSourceId: summary.id,
       labelId: topic.id, narrowerLabelId: narrower.id, ruleId: rule.rule.id, longSourceId: long.id,
+      longDecisionId: longRecord.id, longDecisionEvidenceId: longRecord.evidence![0]!.id,
     };
   } finally {
     await api.dispose();

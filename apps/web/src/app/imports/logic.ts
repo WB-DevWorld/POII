@@ -25,6 +25,26 @@ export function parseExportText(text: string): { ok: true; data: unknown } | { o
   }
 }
 
+/**
+ * A file this page cannot take, said plainly instead of as a parse error (first-use findings, ADR-0015 step 9): a ZIP
+ * is the whole export, which the import library opens; anything else that is not JSON, or JSON that is not a ChatGPT
+ * or Claude export (the API's `unsupported_export`), is a document or a copied chat, which "Add a source" takes.
+ * Null: try it as an export.
+ */
+export type NotAnExport = 'zip' | 'other';
+
+export function notAnExport(name: string): NotAnExport | null {
+  const lower = name.toLowerCase();
+  if (lower.endsWith('.zip')) return 'zip';
+  return lower.endsWith('.json') ? null : 'other';
+}
+
+export const NOT_AN_EXPORT_TEXT: Record<NotAnExport, string> = {
+  zip: 'This is a ZIP file: the whole export. Bring it in through the import library, which reads every conversation in it, or unzip it and choose conversations.json here.',
+  other:
+    'This is not a ChatGPT or Claude export, so this page cannot take it. A chat you copied, notes, or a text, Markdown or JSON document come in through "Add a source", by pasting or uploading.',
+};
+
 /** Only conversations that an import would act on can be chosen; a deleted one stays deleted. */
 export const isSelectable = (conversation: Pick<ConversationSummary, 'importState'>): boolean => conversation.importState !== 'deleted';
 

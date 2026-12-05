@@ -169,15 +169,23 @@ test('replacing an earlier decision from the reading view: find it, pick it, say
   const later = await record(request, source.id, content, 'From now on deploys happen on Thursdays.', 'decision');
 
   await page.goto(`/sources/${source.id}/read?mark=${later.evidence[0].id}`);
-  await page.getByTestId('mark-replace').getByText('Confirm as replacing an earlier decision').click();
-  await page.getByLabel('Find the earlier decision').fill(`Tuesdays (${runId})`);
-  await page.getByRole('button', { name: 'Find' }).click();
+  // The question is in sight before the plain Confirm, not in a fold (first-use findings, ADR-0015 step 9).
+  const choice = page.getByTestId('mark-replace');
+  await expect(choice.getByRole('heading', { name: 'Does it replace an earlier decision?' })).toBeVisible();
+  // The shared test database holds many decisions in force; with more than a few, the list is narrowed by words.
+  // The search form is named like its field, so ask for the field by its role.
+  const find = choice.getByRole('searchbox', { name: 'Find the earlier decision' });
+  if (await find.count()) {
+    await find.fill(`Tuesdays (${runId})`);
+    await choice.getByRole('button', { name: 'Find' }).click();
+  }
   const form = page.getByTestId('mark-replace-form');
-  await form.getByRole('radio', { name: `Deploys happen on Tuesdays. (${runId})` }).check();
-  await form.getByLabel('Why it replaces it').fill('The team moved deploys.');
-  await form.getByRole('button', { name: 'Confirm and replace' }).click();
+  await form.getByRole('radio', { name: new RegExp(`^Deploys happen on Tuesdays\\. \\(${runId}\\)`) }).check();
+  await form.getByLabel('Why it replaces it (optional)').fill('The team moved deploys.');
+  await form.getByRole('button', { name: 'Confirm, and it replaces an earlier decision' }).click();
   await expect(page).toHaveURL(/notice=confirmed-replacing/);
   await expect(page.getByTestId('mark-card').getByTestId('mark-state')).toHaveText('Confirmed');
+  await expect(page.getByTestId('mark-card').getByTestId('mark-replaces')).toHaveText(`Deploys happen on Tuesdays. (${runId})`);
 
   const current = await (await request.get(`${api}/v1/decisions/current`)).json();
   const ids = current.map((d: { record: { id: string } }) => d.record.id);

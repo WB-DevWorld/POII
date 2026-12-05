@@ -9,7 +9,7 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry, query } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { labelOf, lifecycleStatusTerms, recordKindTerms, reviewStateTerms } from '@/lib/labels';
-import { first, type SearchParams } from '@/lib/notices';
+import { addToParam as recordIdParam, first, type SearchParams } from '@/lib/notices';
 import s from './records.module.css';
 
 // Records, and with `?reviewState=candidate` the list of what waits for review (the menu's "Waiting for review").
@@ -59,7 +59,8 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
           rests on. The words used are explained in the <a href="/glossary">glossary</a>.
         </p>
       )}
-      <PageNotice notice={sp.notice} />
+      {/* After a plain Confirm while other decisions count (`record=`, lib/notices.ts recordsListReturn): "Choose which". */}
+      <PageNotice notice={sp.notice} link={recordIdParam(sp.record) ? `/records/${recordIdParam(sp.record)}?replace=#replace-earlier` : null} />
       <form method="get" className="filters" aria-label="Filter records">
         <div>
           <label htmlFor="f-kind">Kind of record</label>

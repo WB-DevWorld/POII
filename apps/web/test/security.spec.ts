@@ -166,8 +166,12 @@ test('imported text is shown as plain text: markup, Markdown images and entities
   await page.goto('/sources/new');
   await page.locator('#src-title').fill(title);
   await page.locator('#src-content').fill(content);
-  await submit(page, 'Save source', /\/sources\/[0-9a-f-]{36}\?notice=created/);
-  const sourceUrl = page.url().split('?')[0]!;
+  // Saving opens the reading view (first-use findings, ADR-0015 step 9); the source page is one step back.
+  await submit(page, 'Save source', /\/sources\/[0-9a-f-]{36}\/read\?notice=created-read/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+  await expectNothingRan(page);
+  const sourceUrl = page.url().split('/read?')[0]!;
+  await page.goto(sourceUrl);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
   const text = page.locator('#source-text');
   for (const line of [SCRIPT, IMG, MARKDOWN_IMG, ENTITIES]) await expect(text).toContainText(line);
