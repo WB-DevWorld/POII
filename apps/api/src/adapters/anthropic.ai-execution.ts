@@ -9,12 +9,17 @@
 // their sum. Each part is settled at its own price (pricing.ts).
 //
 // Deliberately not used: server-side refusal fallbacks (they would send the previewed text to a model other
-// than the one previewed, at that model's price) and prompt caching: a one-shot request carries no `cache_control`,
-// so Anthropic writes nothing to its cache (ADR-0018 §5; chats are step 7).
+// than the one previewed, at that model's price) and prompt caching for one-shot requests: they carry no
+// `cache_control`, so Anthropic writes nothing to its cache (ADR-0018 §5).
+// ADR-0020 §6, `answer` (Ask POII): `system`, then `messages` in order, the answer's JSON schema through the same
+// `output_config`, and with `cache: true` one top-level `cache_control` (automatic caching, 5-minute lifetime): the
+// cache covers the request up to its last message, so the next turn of the chat reads what this one wrote.
 // This client is constructed only after disclosure has passed, and it is the only code that sends text.
 import { z } from 'zod';
 import { CANDIDATES_JSON_SCHEMA, parseCandidatesText } from '../ai/candidates.js';
-import type { AiProviderClient, FetchLike, ProviderCallResult, ReportedUsage } from '../ports/ai-execution.js';
+import type {
+  AiChatRequest, AiProviderClient, FetchLike, ProviderAnswerResult, ProviderCallResult, ReportedUsage,
+} from '../ports/ai-execution.js';
 
 export const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
 export const ANTHROPIC_VERSION = '2023-06-01';
@@ -58,7 +63,25 @@ export class AnthropicAiExecution implements AiProviderClient {
     };
   }
 
-  async extract(promptText: string, options: { maxOutputTokens: number; timeoutMs: number }): Promise<ProviderCallResult> {
+  /**
+   * ADR-0020 §6: the exact JSON body of a chat turn. Exposed so tests can prove the system part and the messages equal the
+   * preview, and that a cached request carries exactly one top-level `cache_control` and no other.
+   */
+  answerBody(request: AiChatRequest, maxOutputTokens: number, schema: object, cache: boolean): Record<string, unknown> {
+    return {
+      model: this.options.model,
+      max_tokens: maxOutputTokens,
+      system: request.system,
+      messages: request.messages.map(m => ({ role: m.role, content: m.text })),
+      output_config: { format: { type: 'json_schema', schema } },
+      ...(cache ? { cache_control: { type: 'ephemeral' } } : {}),
+    };
+  }
+
+  /** Posts one body; the provider's message and HTTP status, or a failure that says why there is none. */
+  private async post(body: Record<string, unknown>, timeoutMs: number, nothing: string): Promise<
+    { failure: Failure } | { message: z.infer<typeof MessageResponse>; status: number }
+  > {
     let response: Response;
     try {
       response = await this.options.fetch(this.options.url ?? ANTHROPIC_MESSAGES_URL, {
@@ -68,12 +91,12 @@ export class AnthropicAiExecution implements AiProviderClient {
           'x-api-key': this.options.apiKey,
           'anthropic-version': ANTHROPIC_VERSION,
         },
-        body: JSON.stringify(this.requestBody(promptText, options.maxOutputTokens)),
-        signal: AbortSignal.timeout(options.timeoutMs),
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
       const reason = error instanceof Error && error.name === 'TimeoutError' ? 'timed out' : 'could not be reached';
-      return failure('network_error', `Anthropic ${reason}; it is unknown whether the request was processed.`, null, false);
+      return { failure: failure('network_error', `Anthropic ${reason}; it is unknown whether the request was processed.`, null, false) };
     }
     const raw = await response.text().catch(() => '');
     let json: unknown = null;
@@ -88,17 +111,23 @@ export class AnthropicAiExecution implements AiProviderClient {
       // A non-2xx answer carrying the provider's error envelope (4xx, 5xx, 529 overloaded) means the request was
       // rejected without a billed generation: the reservation is released. Without an envelope (a proxy page,
       // say) it is unknown whether the provider processed it, so the reservation stays counted.
-      return failure('provider_error', `Anthropic answered ${response.status} (${detail}).`, response.status, err.success);
+      return { failure: failure('provider_error', `Anthropic answered ${response.status} (${detail}).`, response.status, err.success) };
     }
     const parsed = MessageResponse.safeParse(json);
     if (!parsed.success) {
-      return failure('malformed', 'Anthropic returned a response that is not a Messages API message; no candidates were created.', response.status, false);
+      return { failure: failure('malformed', `Anthropic returned a response that is not a Messages API message; ${nothing}.`, response.status, false) };
     }
-    const message = parsed.data;
+    return { message: parsed.data, status: response.status };
+  }
+
+  async extract(promptText: string, options: { maxOutputTokens: number; timeoutMs: number }): Promise<ProviderCallResult> {
+    const sent = await this.post(this.requestBody(promptText, options.maxOutputTokens), options.timeoutMs, 'no candidates were created');
+    if ('failure' in sent) return { ...sent.failure, candidates: [] };
+    const { message, status } = sent;
     const usage = message.usage ? anthropicUsage(message.usage) : null;
     const text = message.content.filter(block => block.type === 'text').map(block => block.text ?? '').join('');
     if (message.stop_reason === 'refusal') {
-      return { outcome: 'refused', candidates: [], errors: ['Anthropic declined the request; no candidates were created.'], usage, httpStatus: response.status, notBilled: false, stoppedEarly: false };
+      return { outcome: 'refused', candidates: [], errors: ['Anthropic declined the request; no candidates were created.'], usage, httpStatus: status, notBilled: false, stoppedEarly: false };
     }
     const result = parseCandidatesText(text);
     if (message.stop_reason === 'max_tokens') {
@@ -106,7 +135,7 @@ export class AnthropicAiExecution implements AiProviderClient {
         outcome: result.malformed ? 'truncated' : 'ok',
         candidates: result.candidates,
         errors: ['Anthropic stopped at the output limit; the answer may be incomplete.', ...result.errors],
-        usage, httpStatus: response.status, notBilled: false, stoppedEarly: true,
+        usage, httpStatus: status, notBilled: false, stoppedEarly: true,
       };
     }
     return {
@@ -115,7 +144,32 @@ export class AnthropicAiExecution implements AiProviderClient {
       errors: result.errors,
       // ADR-0018 §6: only an answer that ended on its own is complete (end_turn, or a stop sequence); any other stop
       // reason, or none, is never stored for reuse.
-      usage, httpStatus: response.status, notBilled: false,
+      usage, httpStatus: status, notBilled: false,
+      stoppedEarly: message.stop_reason !== 'end_turn' && message.stop_reason !== 'stop_sequence',
+    };
+  }
+
+  /** ADR-0020 §6: one chat turn. The text is returned as the model wrote it; the caller parses and checks it. Never throws. */
+  async answer(
+    request: AiChatRequest, options: { maxOutputTokens: number; timeoutMs: number; schema: object; cache: boolean },
+  ): Promise<ProviderAnswerResult> {
+    const body = this.answerBody(request, options.maxOutputTokens, options.schema, options.cache);
+    const sent = await this.post(body, options.timeoutMs, 'nothing was answered');
+    if ('failure' in sent) return { ...sent.failure, text: null };
+    const { message, status } = sent;
+    const usage = message.usage ? anthropicUsage(message.usage) : null;
+    const text = message.content.filter(block => block.type === 'text').map(block => block.text ?? '').join('');
+    if (message.stop_reason === 'refusal') {
+      return { outcome: 'refused', text: null, errors: ['Anthropic declined the request; nothing was answered.'], usage, httpStatus: status, notBilled: false, stoppedEarly: false };
+    }
+    if (message.stop_reason === 'max_tokens') {
+      return {
+        outcome: 'truncated', text, errors: ['Anthropic stopped at the output limit; the answer may be incomplete.'],
+        usage, httpStatus: status, notBilled: false, stoppedEarly: true,
+      };
+    }
+    return {
+      outcome: 'ok', text, errors: [], usage, httpStatus: status, notBilled: false,
       stoppedEarly: message.stop_reason !== 'end_turn' && message.stop_reason !== 'stop_sequence',
     };
   }
@@ -133,6 +187,9 @@ export function anthropicUsage(usage: {
   return { inputTokens: usage.input_tokens + cacheWriteTokens + cacheReadTokens, outputTokens: usage.output_tokens, cacheReadTokens, cacheWriteTokens };
 }
 
-function failure(outcome: ProviderCallResult['outcome'], message: string, httpStatus: number | null, notBilled: boolean): ProviderCallResult {
-  return { outcome, candidates: [], errors: [message], usage: null, httpStatus, notBilled, stoppedEarly: false };
+/** A call that produced no answer: the parts both results share. */
+type Failure = Omit<ProviderCallResult, 'candidates'>;
+
+function failure(outcome: ProviderCallResult['outcome'], message: string, httpStatus: number | null, notBilled: boolean): Failure {
+  return { outcome, errors: [message], usage: null, httpStatus, notBilled, stoppedEarly: false };
 }

@@ -33,6 +33,11 @@ export interface AiSettings {
   maxInputChars: number;
   maxOutputTokens: number;
   timeoutMs: number;
+  /**
+   * ADR-0020 §6: how long an Ask POII turn waits for the provider (a person waits on the page). Finding decisions keeps
+   * `timeoutMs`. Default 120 seconds (default, owner to confirm).
+   */
+  askTimeoutMs: number;
 }
 
 /** ADR-0018 §2: each provider's model per tier unless a setting names another (default, owner to confirm). */
@@ -98,6 +103,7 @@ export function aiConfig(env: NodeJS.ProcessEnv = process.env): AiSettings {
     maxInputChars: numberEnv(env, 'POII_AI_MAX_INPUT_CHARS', 100_000, 100, 2_000_000),
     maxOutputTokens: numberEnv(env, 'POII_AI_MAX_OUTPUT_TOKENS', 8_000, 256, 128_000),
     timeoutMs: numberEnv(env, 'POII_AI_TIMEOUT_MS', 600_000, 1_000, 900_000),
+    askTimeoutMs: numberEnv(env, 'POII_AI_ASK_TIMEOUT_MS', 120_000, 1_000, 900_000),
   };
 }
 // end #13 AI ------------------------------------------------------------------------------------------

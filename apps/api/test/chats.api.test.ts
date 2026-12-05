@@ -10,7 +10,7 @@
 //   revision shows on the newest, only the newest revision keeps passages (also after a restore's backfill), and
 //   deleting it removes its turns.
 // And step 2's leftovers: source_is_chat, chats out of the duplicate check, and a chat only through a source of kind chat.
-// Nothing here calls a provider: AI is off, and a turn sent with AI answers 503 ai_disabled until step 5.
+// Nothing here calls a provider: AI is off, so a turn sent with AI answers 503 ai_disabled (the answer path: chats-answer.api.test.ts).
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -440,7 +440,7 @@ describe('Ask POII chats without AI (integration, fresh database)', { skip: skip
     fx.chatLong = long.chatId;
   });
 
-  test('with AI: the preview and sending under a preview or a consent wait for the answer path (503 ai_disabled)', async () => {
+  test('with AI off: the preview and sending under a preview or a consent answer 503 ai_disabled', async () => {
     const created = await start('Send me with AI?');
     for (const reply of [
       await call('post', `/v1/chats/${created.chatId}/turns/1/preview`, {}),

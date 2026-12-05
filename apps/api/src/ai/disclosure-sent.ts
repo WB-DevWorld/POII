@@ -9,13 +9,20 @@
 // never send to AI), `not_held` (the preview, the source, a record or a record's version is gone; previews go with their
 // source and are never in a backup) or `changed` (the rebuilt text does not match). It never reads the request-text log,
 // so it works the same whether the owner turned that on or not. Capability `read`; it answers with AI off.
+//
+// ADR-0020 §3 and §8, an Ask POII turn (task `ask`): the whole request, the system part and every message, history
+// included, rebuilt from the chat's revisions, the material rows and the preview's `history_from` and `left_out`
+// (ask-request.ts rebuildAsk, which runs disclosure on everything it holds: the chat's own flag, every item, every
+// earlier answer and every message). A withheld answer in its history, or anything else it holds that is never send to AI
+// now, gives `never_send`: nothing of it is shown. `promptText` is null for a chat; `system` and `messages` carry it.
 import type { AiSentUnavailableReason, AiSentView } from '@poii/contracts';
 import { and, desc, eq, inArray, lte } from 'drizzle-orm';
 import { AppError, notFound } from '../common/errors.js';
 import { iso, sha256Hex } from '../common/util.js';
 import { aiPreview, aiUsage, recordVersion } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
-import type { CandidateKind } from '../ports/ai-execution.js';
+import type { AiChatRequest, CandidateKind } from '../ports/ai-execution.js';
+import { askRequestSha256, AskRebuildError, rebuildAsk } from './ask-request.js';
 import { usageCost } from './caps.js';
 import { discloseForAi, neverSendRecordIds, type DisclosedMaterial } from './disclosure.js';
 import { microToUsd } from './pricing.js';
@@ -94,6 +101,21 @@ async function rebuild(exec: Exec, workspaceId: string, preview: PreviewRow | un
   return { promptText, material };
 }
 
+/** ADR-0020 §3: a chat turn's whole request as it was sent, or the reason it cannot be shown. */
+async function rebuildChat(exec: Exec, workspaceId: string, preview: PreviewRow | undefined, ledgerSha256: string): Promise<AiChatRequest> {
+  if (!preview) throw new Unavailable('not_held');
+  let request: AiChatRequest;
+  try {
+    request = (await rebuildAsk(exec, workspaceId, preview)).request;
+  } catch (error) {
+    if (error instanceof AskRebuildError) throw new Unavailable(error.reason);
+    throw error;
+  }
+  const sha = askRequestSha256(request);
+  if (sha !== preview.promptSha256 || sha !== ledgerSha256) throw new Unavailable('changed');
+  return request;
+}
+
 /**
  * `GET /v1/ai/sent/:previewId`: what was sent with this preview, for the request's workspace. 404 when nothing was sent
  * with it (no ledger row): an unused preview has its own endpoint, `GET /v1/ai/previews/:id`.
@@ -106,15 +128,27 @@ export async function sentView(exec: Exec, workspaceId: string, previewId: strin
   const preview = (await exec.select().from(aiPreview)
     .where(and(eq(aiPreview.id, previewId), eq(aiPreview.workspaceId, workspaceId))))[0];
 
+  const isChat = (usage.task ?? preview?.task) === 'ask';
   let shown: Awaited<ReturnType<typeof rebuild>> | null = null;
+  let chatRequest: AiChatRequest | null = null;
   let unavailableReason: AiSentUnavailableReason | null = null;
   try {
-    shown = await rebuild(exec, workspaceId, preview, usage.promptSha256);
+    if (isChat) chatRequest = await rebuildChat(exec, workspaceId, preview, usage.promptSha256);
+    else shown = await rebuild(exec, workspaceId, preview, usage.promptSha256);
   } catch (error) {
     if (!(error instanceof Unavailable)) throw error;
     unavailableReason = error.reason;
   }
   const cost = usageCost(usage);
+  // A chat's material: the chat (its source) and the person's message (its revision and span); the items are its
+  // `chat_material` rows (the turn's view lists them).
+  const chatPart = isChat
+    ? {
+      system: chatRequest?.system ?? null, messages: chatRequest?.messages ?? null,
+      sourceId: chatRequest && preview ? preview.sourceId : null, revisionId: chatRequest && preview ? preview.revisionId : null,
+      startChar: chatRequest && preview ? preview.startChar : null, endChar: chatRequest && preview ? preview.endChar : null,
+    }
+    : null;
   return {
     previewId,
     sentAt: iso(usage.createdAt),
@@ -136,6 +170,7 @@ export async function sentView(exec: Exec, workspaceId: string, previewId: strin
     startChar: shown ? shown.material.startChar : null,
     endChar: shown ? shown.material.endChar : null,
     recordIds: shown ? shown.material.recordIds : [],
+    ...chatPart,
     instructionsVersion: preview ? preview.instructionsVersion ?? LEGACY_INSTRUCTIONS_VERSION : null,
     maxOutputTokens: preview?.maxOutputTokens ?? null,
   };

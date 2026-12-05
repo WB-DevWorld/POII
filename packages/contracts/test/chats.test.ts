@@ -49,7 +49,7 @@ test('a turn is sent under one of a preview, a consent, or without AI', () => {
   assert.equal(SendChatTurnRequest.safeParse({}).success, false);
 });
 
-test('the task `ask` exists, but span previews and consent grants cannot name it before Ask POII handles it', () => {
+test('the task `ask` exists, but span previews and a consent for a source cannot name it (a chat is sent only through Ask POII)', () => {
   assert.deepEqual(AiTask.options, ['find_decisions', 'ask']);
   assert.deepEqual(AiSpanTask.options, ['find_decisions']);
   const preview = { sourceId: id, startChar: 0, endChar: 5 };
@@ -58,4 +58,15 @@ test('the task `ask` exists, but span previews and consent grants cannot name it
   const grant = { mode: 'once', subject: { kind: 'source', id }, provider: 'anthropic' };
   assert.equal(AiConsentGrantRequest.safeParse({ ...grant, tasks: [{ task: 'find_decisions', tier: 'small' }] }).success, true);
   assert.equal(AiConsentGrantRequest.safeParse({ ...grant, tasks: [{ task: 'ask', tier: 'small' }] }).success, false);
+});
+
+test('ADR-0020 §7: a once consent may name one chat, with the task ask only; a standing one may name ask beside other tasks', () => {
+  const chatGrant = { mode: 'once', subject: { kind: 'chat', id }, provider: 'anthropic' };
+  assert.equal(AiConsentGrantRequest.safeParse({ ...chatGrant, tasks: [{ task: 'ask', tier: 'mid' }] }).success, true);
+  assert.equal(AiConsentGrantRequest.safeParse({ ...chatGrant, tasks: [{ task: 'find_decisions', tier: 'mid' }] }).success, false);
+  assert.equal(AiConsentGrantRequest.safeParse({ ...chatGrant, tasks: [{ task: 'ask', tier: 'mid' }, { task: 'find_decisions', tier: 'mid' }] }).success, false);
+  assert.equal(AiConsentGrantRequest.safeParse({ ...chatGrant, subject: { kind: 'chat' }, tasks: [{ task: 'ask', tier: 'mid' }] }).success, false);
+  assert.equal(AiConsentGrantRequest.safeParse({ ...chatGrant, mode: 'standing', currentPassword: 'test-only', tasks: [{ task: 'ask', tier: 'mid' }] }).success, false);
+  const standing = { mode: 'standing', subject: { kind: 'workspace' }, provider: 'openai', currentPassword: 'test-only' };
+  assert.equal(AiConsentGrantRequest.safeParse({ ...standing, tasks: [{ task: 'ask', tier: 'mid' }, { task: 'find_decisions', tier: 'mid' }] }).success, true);
 });

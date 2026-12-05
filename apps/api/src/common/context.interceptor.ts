@@ -19,6 +19,7 @@ const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
  * an invitation or a share link, whose response holds the link's secret (ADR-0016). Changing an AI cap carries the
  * password in its body, and the stored request hash would be a hash of it (ADR-0015 §11); setting a cap is idempotent.
  * Giving an AI consent is never stored either: a standing one carries the password the same way (ADR-0019 §9).
+ * The preview of an Ask POII turn carries the whole request, history and items included (ADR-0020 §10): never stored.
  */
 const NOT_IDEMPOTENT_BY_KEY = new Set([
   '/v1/restore', '/v1/backup', '/v1/ai/preview', '/v1/tokens', '/v1/people/invitations', '/v1/share-links', '/v1/ai/caps', '/v1/ai/consents',
@@ -27,6 +28,8 @@ const NOT_IDEMPOTENT_BY_KEY = new Set([
 ]);
 /** ADR-0022: turning an approver's AI allowance on carries the owner's password, so it is never stored either. */
 const AI_ALLOWANCE_ROUTE = /^\/v1\/people\/[^/]+\/ai-allowance$/;
+/** Routes with an id in their path whose reply must never be stored for replay (see NOT_IDEMPOTENT_BY_KEY). */
+const NOT_IDEMPOTENT_PATTERNS = [/^\/v1\/chats\/[^/]+\/turns\/[^/]+\/preview$/];
 /** /v1/auth/* is Better Auth's own handler (local-signin), mounted before Nest; nothing there is resolved per request. */
 const AUTH_PREFIX = '/v1/auth/';
 /**
@@ -87,7 +90,7 @@ export class ContextInterceptor implements NestInterceptor {
     const method = req.method.toUpperCase();
     const key = headerValue(req, 'idempotency-key');
     if (key === undefined || !MUTATING.has(method) || NOT_IDEMPOTENT_BY_KEY.has(route) || route.startsWith('/v1/tokens/')
-      || AI_ALLOWANCE_ROUTE.test(route)) return next.handle();
+      || AI_ALLOWANCE_ROUTE.test(route) || NOT_IDEMPOTENT_PATTERNS.some(p => p.test(route))) return next.handle();
     if (!key || key.length > 200) throw badRequest('invalid_idempotency_key', 'Idempotency-Key must be 1 to 200 characters');
 
     const workspaceId = resolved.workspace.id;

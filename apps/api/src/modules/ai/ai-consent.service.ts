@@ -22,6 +22,7 @@ import {
   consentState, consentTasks, consentTotalsOf, needsRenewal, perRequestMaxMicro, type ConsentRow, type ConsentTask,
 } from '../../ai/consent.js';
 import { aiNotAllowed } from '../../ai/disclosure.js';
+import { ASK_MAY_WRITE_CACHE } from '../../ai/execution.js';
 import { ONE_SHOT_WRITES_CACHE } from '../../ai/factory.js';
 import { microToUsd, PRICE_VERSION, priceOf, usdToMicro } from '../../ai/pricing.js';
 import { can, requireCapability } from '../../authorization/authorization.js';
@@ -32,7 +33,7 @@ import { AI_EXECUTION_PORT, DB, SETTINGS } from '../../common/tokens.js';
 import { iso, newId } from '../../common/util.js';
 import type { Settings } from '../../config.js';
 import type { Db } from '../../db/client.js';
-import { actor, aiConsent, aiPreview, aiUsage, source } from '../../db/schema/index.js';
+import { actor, aiConsent, aiPreview, aiUsage, chat, source } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
 import type { AiExecutionPort, AiProviderName, AiTier } from '../../ports/ai-execution.js';
 import { AiCapsService } from './ai-caps.service.js';
@@ -138,14 +139,17 @@ export class AiConsentService {
     const ceilingMicro = ceilingUsd === null ? null : usdToMicro(ceilingUsd);
     const expiresAt = this.expiry(mode, input.expiresAt, now);
     const subjectKind = input.subject.kind;
-    const subjectId = input.subject.kind === 'source' ? input.subject.id : null;
-    if (subjectId) await this.allowedSource(this.db.orm, ctx, subjectId, false);
+    const subjectId = input.subject.kind === 'workspace' ? null : input.subject.id;
+    const checkSubject = (exec: Exec, lock: boolean) => (input.subject.kind === 'chat'
+      ? this.allowedChat(exec, ctx, input.subject.id, lock)
+      : subjectId ? this.allowedSource(exec, ctx, subjectId, lock) : Promise.resolve());
+    await checkSubject(this.db.orm, false);
 
     const id = newId();
     const row = await this.db.orm.transaction(async tx => {
       await lockProvider(tx, provider);
       // Read again with a share lock: a change to never send to AI waits for this grant, then ends it (sources.service.ts).
-      if (subjectId) await this.allowedSource(tx, ctx, subjectId, true);
+      await checkSubject(tx, true);
       const open = await tx.select().from(aiConsent).where(and(
         eq(aiConsent.workspaceId, ctx.workspace.id), eq(aiConsent.grantedByActorId, ctx.actor.id), eq(aiConsent.provider, provider),
         eq(aiConsent.subjectKind, subjectKind), subjectId ? eq(aiConsent.subjectId, subjectId) : isNull(aiConsent.subjectId),
@@ -227,6 +231,24 @@ export class AiConsentService {
     }
   }
 
+  /**
+   * ADR-0020 §7: the chat a `once` consent names: one of the caller's own chats (404 for any other id, 403 chat_not_yours
+   * for another person's), whose own flag allows AI (409 ai_not_allowed otherwise; a withheld answer alone does not stop
+   * a chat, §8). Read with a share lock in the grant's transaction: marking the chat never send to AI locks its chat row
+   * and ends its consents (sources.service.ts), so it waits for this grant and then ends it.
+   */
+  private async allowedChat(exec: Exec, ctx: RequestContext, chatId: string, lock: boolean): Promise<void> {
+    const query = exec.select({ createdBy: chat.createdByActorId, aiAllowedRequested: chat.aiAllowedRequested }).from(chat)
+      .innerJoin(source, and(eq(source.id, chat.sourceId), eq(source.kind, 'chat'), eq(source.workspaceId, chat.workspaceId)))
+      .where(and(eq(chat.sourceId, chatId), eq(chat.workspaceId, ctx.workspace.id)));
+    const row = (await (lock ? query.for('share', { of: chat }) : query))[0];
+    if (!row) throw notFound('Chat');
+    if (row.createdBy !== ctx.actor.id) throw new AppError(403, 'chat_not_yours', 'Only the person who started this chat sends its turns, and approves them');
+    if (!row.aiAllowedRequested) {
+      throw aiNotAllowed('This chat is marked never send to AI; no approval can cover it', { sourceId: chatId, chat: 'never_send' });
+    }
+  }
+
   /** Each task at its tier, with the tier's model now; the tier must be usable (configured, priced, not retired). */
   private scopeTasks(provider: AiProviderName, wanted: GrantInput['tasks'], now: Date): ConsentTask[] {
     const status = this.ai.status().providers.find(p => p.provider === provider);
@@ -266,7 +288,8 @@ export class AiConsentService {
     const totals = await consentTotalsOf(exec, rows.map(r => r.id));
     const names = new Map((await exec.select({ id: actor.id, name: actor.displayName }).from(actor)
       .where(inArray(actor.id, [...new Set(rows.map(r => r.grantedByActorId))]))).map(a => [a.id, a.name]));
-    const sourceIds = [...new Set(rows.filter(r => r.subjectKind === 'source' && r.subjectId).map(r => r.subjectId!))];
+    // A chat's title is its source's (ADR-0020 §1): the same lookup serves both subjects.
+    const sourceIds = [...new Set(rows.filter(r => (r.subjectKind === 'source' || r.subjectKind === 'chat') && r.subjectId).map(r => r.subjectId!))];
     const titles = new Map(sourceIds.length
       ? (await exec.select({ id: source.id, title: source.title }).from(source)
         .where(and(inArray(source.id, sourceIds), eq(source.workspaceId, rows[0]!.workspaceId)))).map(s => [s.id, s.title])
@@ -278,7 +301,8 @@ export class AiConsentService {
       const models = this.settings.ai[provider].models as Record<AiTier, string>;
       const maxima = consentTasks(row).map(task => {
         const price = priceOf(provider, task.model, now);
-        return price ? perRequestMaxMicro(price, this.settings.ai, ONE_SHOT_WRITES_CACHE[provider]) : null;
+        // ADR-0020 §7: an Ask POII request may write to the provider's cache, so it is priced at the write price.
+        return price ? perRequestMaxMicro(price, this.settings.ai, task.task === 'ask' ? ASK_MAY_WRITE_CACHE : ONE_SHOT_WRITES_CACHE[provider]) : null;
       });
       const priced = maxima.filter((m): m is number => m !== null);
       return {

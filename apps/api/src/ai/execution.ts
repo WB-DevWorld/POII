@@ -12,6 +12,15 @@
 //            (409 consent_out_of_scope) → the preview stored with the consent → the execute path: disclosure again, the
 //            rebuilt prompt proven by its sha256, then under the provider's lock the consent read again, the caps and the
 //            ceiling (after the caps), then the send. The reply names the consent and what is left of it.
+//   Ask POII (ADR-0020 §6, §7): previewAsk builds one chat turn's request (ask-request.ts: the person's flag, the
+//            message check, retrieval in AI context, the history with what is never send to AI now left out, the trim),
+//            then, under a consent, the scope with the chat as its subject; the preview stores the request's hash, never
+//            its text, with the turn, the first turn sent and what was left out, and one `chat_material` row per new
+//            item. sendAsk is the job's part: the preview checks, the request rebuilt from what is stored (disclosure
+//            again on everything it holds, history included) and proven by its hash, then under the provider's lock the
+//            consent again, the claim, the caps and the ceiling (the whole request at the cache-write price plus the whole
+//            output limit), then one `answer` call with caching on and POII_AI_ASK_TIMEOUT_MS, and the settlement. The
+//            answer goes back unchecked: the chat checks every citation before anything of it is saved.
 // Provider clients are created only inside execute, after disclosure and the cap have passed.
 // ADR-0018 §6, reused results (result-cache.ts): after disclosure (and, under a consent, the scope) a preview looks up the
 //            stored result for exactly the same text, model, output limit and instructions in the workspace and names it
@@ -21,21 +30,24 @@
 //            against the current text, and a suggestion the same model made before that a person rejected is left out.
 //            A complete answer from the provider (`ok`, not stopped early) is stored in the settle transaction, replacing
 //            the entry for its key ("Run again"); nothing else is ever stored.
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { AppError, conflict, notFound } from '../common/errors.js';
 import { audit } from '../common/audit.js';
 import type { RequestContext } from '../common/request-context.js';
 import { newId, sha256Hex } from '../common/util.js';
 import type { Settings } from '../config.js';
 import type { Db } from '../db/client.js';
-import { aiPreview, aiResult } from '../db/schema/index.js';
+import { aiPreview, aiResult, chat, chatMaterial, chatTurn, source } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
 import type {
-  AiConsentModeName, AiDefaultTierEstimate, AiExecution, AiExecutionPort, AiPreview, AiPreviewRequest, AiProviderClient, AiProviderName,
-  AiProviderStatus, AiReplyCost, AiRunRequest, AiStatusInfo, AiTask, AiTier, AiUsageInfo, ProviderCallResult,
+  AiAskPreview, AiAskRequest, AiAskSent, AiConsentModeName, AiDefaultTierEstimate, AiExecution, AiExecutionPort, AiPreview, AiPreviewRequest,
+  AiProviderClient, AiProviderName, AiProviderStatus, AiReplyCost, AiRunRequest, AiStatusInfo, AiSubject, AiTask, AiTier, AiUsageInfo,
+  ProviderAnswerResult, ProviderCallResult,
 } from '../ports/ai-execution.js';
 import { aiTasks, TASK_DEFAULT_TIER } from '../ports/ai-execution.js';
 import { sendAllowance } from './allowance.js';
+import { ASK_ANSWER_JSON_SCHEMA } from './ask-answer.js';
+import { askRequestSha256, AskRebuildError, prepareAsk, rebuildAsk, requestChars, requestText, type PreparedAsk } from './ask-request.js';
 import { anchorCandidates } from './candidates.js';
 import {
   capsInForce, currentMonth, dayTotals, dayWindow, ledgerUsage, lockProvider, monthResetsAt, monthTotals, reserve, settle, subjectTotals,
@@ -74,6 +86,12 @@ export interface ProviderRegistration {
 export type ProviderRegistrations = Map<AiProviderName, Map<AiTier, ProviderRegistration>>;
 
 const TIER_WORDS: Record<AiTier, string> = { small: 'small (Quick)', mid: 'mid (Standard)', top: 'top (Most capable)' };
+
+/**
+ * ADR-0018 §5 and ADR-0020 §7: an Ask POII request may write to the provider's cache, so its reservation prices the whole
+ * request at the cache-write price (plus the whole output limit), and its estimate assumes no cache read.
+ */
+export const ASK_MAY_WRITE_CACHE = true;
 
 /** The consent codes a run can be refused with; each refusal is audited as `ai.run_refused` (ADR-0019 §4). */
 const CONSENT_CODES = new Set(['consent_required', 'consent_out_of_scope']);
@@ -149,11 +167,11 @@ export class GatedAiExecution implements AiExecutionPort {
    * the call is paid and settled by then, and its candidates must still be stored.
    */
   private async replyCost(
-    ctx: RequestContext, provider: AiProviderName, sourceId: string, callMicro: number, basis: AiReplyCost['basis'],
+    ctx: RequestContext, provider: AiProviderName, subject: AiSubject, callMicro: number, basis: AiReplyCost['basis'],
     priceVersion: string, cacheReadTokens: number | null, consent: ConsentReservation | null,
   ): Promise<AiReplyCost | null> {
     try {
-      const total = await subjectTotals(this.db.orm, ctx.workspace.id, { kind: 'source', id: sourceId });
+      const total = await subjectTotals(this.db.orm, ctx.workspace.id, subject);
       const left = await this.remaining(ctx, provider);
       // ADR-0019 §7: under a consent, what it has spent so far and what is left of its ceiling.
       const consentPart = consent ? consentCost(consent.ceilingMicro, await consentTotals(this.db.orm, consent.id)) : null;
@@ -162,7 +180,7 @@ export class GatedAiExecution implements AiExecutionPort {
         basis,
         priceVersion,
         cacheReadTokens,
-        total: { kind: 'source', id: sourceId, totalUsd: microToUsd(total.totalMicro), estimatedUsd: microToUsd(total.estimatedMicro), calls: total.calls },
+        total: { ...subject, totalUsd: microToUsd(total.totalMicro), estimatedUsd: microToUsd(total.estimatedMicro), calls: total.calls },
         daily: left.daily,
         monthly: left.monthly,
         consent: consentPart,
@@ -357,20 +375,9 @@ export class GatedAiExecution implements AiExecutionPort {
     const preview = (await this.db.orm.select().from(aiPreview)
       .where(and(eq(aiPreview.id, previewId), eq(aiPreview.workspaceId, ctx.workspace.id))))[0];
     if (!preview) throw notFound('Preview');
-    if (preview.executedAt) throw conflict('preview_used', 'This preview was already executed; create a new preview');
-    if (preview.expiresAt.getTime() <= this.now().getTime()) throw conflict('preview_expired', 'This preview has expired; create a new preview');
-    const provider = preview.provider as AiProviderName;
-    const tier = preview.tier as AiTier | null;
-    const reg = tier ? this.tierOf(provider, tier) : undefined;
-    if (!reg || reg.model !== preview.model) {
-      throw conflict('preview_stale', 'The provider, tier or model configuration changed since the preview; create a new preview');
-    }
-    // ADR-0018 §4: a preview priced with another price table is refused, as a changed model is.
-    if (preview.priceVersion !== PRICE_VERSION) {
-      throw conflict('preview_stale',
-        `The AI prices changed since the preview (it was priced as of ${preview.priceVersion ?? 'an earlier price table'}, the prices are now as of ${PRICE_VERSION}); create a new preview`,
-        { priceVersion: preview.priceVersion, currentPriceVersion: PRICE_VERSION });
-    }
+    // ADR-0020 §6: a turn of an Ask POII chat is sent from its chat, by a job, never as a span.
+    if (preview.task === 'ask') throw new AppError(409, 'source_is_chat', 'This preview is a turn of an Ask POII chat; it is sent from its chat');
+    const { provider, reg } = this.usablePreview(preview);
     let material: DisclosedMaterial;
     try {
       material = await discloseForAi(this.db.orm, {
@@ -392,6 +399,28 @@ export class GatedAiExecution implements AiExecutionPort {
       throw conflict('preview_stale', 'The previewed material changed since the preview (a context record was edited); create a new preview');
     }
     return { preview, provider, reg, task: (preview.task ?? 'find_decisions') as AiTask, material, promptText };
+  }
+
+  /**
+   * A stored preview that can still be sent: unused, unexpired, and made with the provider configuration in force (the
+   * same tier, model and price table).
+   */
+  private usablePreview(preview: PreviewRow): { provider: AiProviderName; reg: ProviderRegistration } {
+    if (preview.executedAt) throw conflict('preview_used', 'This preview was already executed; create a new preview');
+    if (preview.expiresAt.getTime() <= this.now().getTime()) throw conflict('preview_expired', 'This preview has expired; create a new preview');
+    const provider = preview.provider as AiProviderName;
+    const tier = preview.tier as AiTier | null;
+    const reg = tier ? this.tierOf(provider, tier) : undefined;
+    if (!reg || reg.model !== preview.model) {
+      throw conflict('preview_stale', 'The provider, tier or model configuration changed since the preview; create a new preview');
+    }
+    // ADR-0018 §4: a preview priced with another price table is refused, as a changed model is.
+    if (preview.priceVersion !== PRICE_VERSION) {
+      throw conflict('preview_stale',
+        `The AI prices changed since the preview (it was priced as of ${preview.priceVersion ?? 'an earlier price table'}, the prices are now as of ${PRICE_VERSION}); create a new preview`,
+        { priceVersion: preview.priceVersion, currentPriceVersion: PRICE_VERSION });
+    }
+    return { provider, reg };
   }
 
   /** The stored preview again, with its exact text rebuilt and verified. Sends nothing. */
@@ -540,7 +569,7 @@ export class GatedAiExecution implements AiExecutionPort {
         costUsd: microToUsd(actualMicro), usageReported: result.usage !== null, storedResultId,
       });
     });
-    const cost = await this.replyCost(ctx, provider, preview.sourceId, actualMicro,
+    const cost = await this.replyCost(ctx, provider, { kind: 'source', id: preview.sourceId }, actualMicro,
       result.usage ? 'reported' : result.notBilled ? 'not_billed' : 'estimate', PRICE_VERSION, tokens.cacheReadTokens, consent);
     return {
       previewId, provider, model: reg.model, task, tier: reg.tier, sourceId: preview.sourceId, revisionId: preview.revisionId,
@@ -621,6 +650,249 @@ export class GatedAiExecution implements AiExecutionPort {
       cost: null,
       reuse: { ...used.offer, leftOutRejected: used.leftOutRejected },
       storedResultId: used.offer.resultId,
+    };
+  }
+
+  // ----- Ask POII (ADR-0020 §6, §7) ------------------------------------------------------------------------------
+
+  /** The chat, read only through its source of kind `chat` in this workspace (chat-views.ts chatWithSource). */
+  private async askChat(ctx: RequestContext, chatId: string) {
+    const row = (await this.db.orm.select({ chat, origin: source.origin }).from(chat)
+      .innerJoin(source, and(eq(source.id, chat.sourceId), eq(source.kind, 'chat'), eq(source.workspaceId, chat.workspaceId)))
+      .where(and(eq(chat.sourceId, chatId), eq(chat.workspaceId, ctx.workspace.id))))[0];
+    if (!row) throw notFound('Chat');
+    return row;
+  }
+
+  /**
+   * ADR-0020 §6 and §7 with ADR-0019 §5 steps 1 to 4: the consent in force (when one is named), then the request with
+   * disclosure of everything it holds (ask-request.ts prepareAsk: the person's flag, the message check, retrieval in AI
+   * context, the history less what is never send to AI now, the trim), then the scope with the chat as its subject, then
+   * the stored preview: the hash of the whole request (never its text), the turn, the first turn sent, what was left out,
+   * one `chat_material` row per new item, and the turn's counts. The provider and tier are the chat's. Sends nothing.
+   */
+  async previewAsk(ctx: RequestContext, request: AiAskRequest): Promise<AiAskPreview> {
+    const now = this.now();
+    let consent: ConsentRow | null = null;
+    if (request.consentId) {
+      try {
+        consent = await consentInForce(this.db.orm, ctx, request.consentId, now);
+      } catch (error) {
+        await this.auditRunRefused(this.db.orm, ctx, request.chatId, error, { task: 'ask', turnNo: request.turnNo });
+        throw error;
+      }
+    }
+    const consentMode: AiConsentModeName = consent ? (consent.mode as ConsentMode) : 'every_request';
+    const consentFields = { consentId: consent?.id ?? null, consentMode };
+    const { chat: chatRow, origin } = await this.askChat(ctx, request.chatId);
+    const turn = (await this.db.orm.select().from(chatTurn)
+      .where(and(eq(chatTurn.chatId, chatRow.sourceId), eq(chatTurn.turnNo, request.turnNo))))[0];
+    if (!turn) throw notFound('Turn');
+    let prepared: PreparedAsk;
+    try {
+      // Disclosure first: nothing else happens for a chat, a message or an item that is never send to AI.
+      prepared = await prepareAsk(this.db.orm, {
+        workspaceId: ctx.workspace.id, chat: chatRow, chatOrigin: origin ?? {}, turn, maxInputChars: this.settings.ai.maxInputChars,
+      });
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'ai_not_allowed') {
+        await audit(this.db.orm, ctx, 'ai.preview_refused', 'source', chatRow.sourceId, {
+          reason: 'ai_not_allowed', task: 'ask', turnNo: turn.turnNo, ...(error.details as Record<string, unknown>),
+          ...(consent ? consentFields : {}),
+        });
+      }
+      throw error;
+    }
+    const task = 'ask' as const;
+    const defaultTier = TASK_DEFAULT_TIER[task];
+    const tier = (chatRow.tier as AiTier | null) ?? defaultTier;
+    const provider = (chatRow.provider as AiProviderName | null) ?? (consent?.provider as AiProviderName | undefined) ?? undefined;
+    if (consent) {
+      // ADR-0019 §5 step 3 and ADR-0020 §7: the scope, all but the ceiling, with the chat as the subject.
+      const scopeProvider = provider ?? (consent.provider as AiProviderName);
+      try {
+        await checkScope(this.db.orm, consent, {
+          provider: scopeProvider, task, tier, model: this.settings.ai[scopeProvider].models[tier], sourceId: chatRow.sourceId,
+          recordIds: prepared.sentItems.flatMap(i => (i.record ? [i.record.recordId] : [])),
+          chat: {
+            scopeKind: chatRow.scopeKind as 'workspace' | 'source', scopeSourceId: chatRow.scopeSourceId,
+            passageSourceIds: prepared.sentItems.flatMap(i => (i.passage ? [i.passage.sourceId] : [])),
+          },
+        });
+      } catch (error) {
+        await this.auditRunRefused(this.db.orm, ctx, chatRow.sourceId, error, { task, turnNo: turn.turnNo, consentMode });
+        throw error;
+      }
+    }
+    const reg = this.registration(provider, tier);
+    const instructionsVersion = prepared.instructionsVersion;
+    const promptSha256 = askRequestSha256(prepared.request);
+    const promptChars = requestChars(prepared.request);
+    const inputTokensEstimate = estimateInputTokens(requestText(prepared.request));
+    const maxOutputTokens = this.settings.ai.maxOutputTokens;
+    const estimateMicro = reservationMicroUsd(reg.price, inputTokensEstimate, maxOutputTokens, ASK_MAY_WRITE_CACHE);
+    const previewId = newId();
+    const expiresAt = new Date(now.getTime() + this.settings.ai.previewTtlSeconds * 1000);
+    const itemKeys = prepared.newItems.map(n => n.key);
+    await this.db.orm.transaction(async tx => {
+      await tx.insert(aiPreview).values({
+        id: previewId, workspaceId: ctx.workspace.id, createdByActorId: ctx.actor.id, provider: reg.provider, model: reg.model,
+        // The chat is the source; its revision and span are the person's message (ADR-0020 §10).
+        sourceId: chatRow.sourceId, revisionId: turn.messageRevisionId, startChar: turn.messageStartChar, endChar: turn.messageEndChar,
+        recordIds: [], promptSha256, promptChars, inputTokensEstimate, maxOutputTokens, estimatedCostMicroUsd: estimateMicro, expiresAt,
+        priceVersion: PRICE_VERSION, task, tier: reg.tier, ...consentFields, instructionsVersion,
+        chatTurnId: turn.id, historyFrom: prepared.historyFrom, leftOut: prepared.leftOut,
+      });
+      if (prepared.newItems.length) {
+        await tx.insert(chatMaterial).values(prepared.newItems.map(n => ({
+          id: newId(), chatTurnId: turn.id, previewId, itemKey: n.key, itemKind: n.found.kind, label: n.found.label,
+          ...(n.found.kind === 'record'
+            ? { recordId: n.found.recordId, recordVersionNo: n.found.versionNo }
+            : { sourceId: n.found.sourceId, revisionId: n.found.revisionId, startChar: n.found.startChar, endChar: n.found.endChar }),
+          textSha256: n.textSha256,
+        })));
+      }
+      // What retrieval found and the request sends, per label, and the never-send matches left out (a count): the turn
+      // shows the counts of its newest preview, which is the only one it can send.
+      await tx.update(chatTurn).set({
+        foundConfirmed: prepared.found.confirmed, foundReplaced: prepared.found.replaced, foundCandidate: prepared.found.candidate,
+        foundSource: prepared.found.source, sentConfirmed: prepared.sent.confirmed, sentReplaced: prepared.sent.replaced,
+        sentCandidate: prepared.sent.candidate, sentSource: prepared.sent.source, neverSendLeftOut: prepared.neverSendLeftOut,
+        searchWords: prepared.words,
+      }).where(and(eq(chatTurn.id, turn.id), inArray(chatTurn.state, ['unsent', 'failed'])));
+      await audit(tx, ctx, 'ai.previewed', 'source', chatRow.sourceId, {
+        previewId, provider: reg.provider, model: reg.model, task, tier: reg.tier, priceVersion: PRICE_VERSION, chatTurnId: turn.id,
+        turnNo: turn.turnNo, revisionId: turn.messageRevisionId, historyFrom: prepared.historyFrom, leftOut: prepared.leftOut, itemKeys,
+        promptSha256, promptChars, inputTokensEstimate, maxOutputTokens, estimatedCostUsd: microToUsd(estimateMicro),
+        ...consentFields, instructionsVersion,
+        // Only ever AI-allowed material reaches this point; text is logged only when the owner opted in.
+        ...(this.settings.ai.logRequestText ? { system: prepared.request.system, messages: prepared.request.messages } : {}),
+      });
+    });
+    const cap = await this.remaining(ctx, reg.provider);
+    return {
+      previewId, chatId: chatRow.sourceId, turnNo: turn.turnNo, provider: reg.provider, model: reg.model, task, tier: reg.tier, defaultTier,
+      priceVersion: PRICE_VERSION, consentMode, consentId: consent?.id ?? null, request: prepared.request, promptSha256, promptChars,
+      historyFrom: prepared.historyFrom, leftOut: prepared.leftOut,
+      items: prepared.newItems.map(n => ({
+        key: n.key, kind: n.found.kind, label: n.found.label,
+        recordId: n.found.kind === 'record' ? n.found.recordId : null, recordVersionNo: n.found.kind === 'record' ? n.found.versionNo : null,
+        sourceId: n.found.kind === 'passage' ? n.found.sourceId : null, revisionId: n.found.kind === 'passage' ? n.found.revisionId : null,
+        startChar: n.found.kind === 'passage' ? n.found.startChar : null, endChar: n.found.kind === 'passage' ? n.found.endChar : null,
+      })),
+      hasHistory: prepared.hasHistory, inputTokensEstimate, maxOutputTokens, estimatedCostUsd: microToUsd(estimateMicro),
+      remainingCapUsd: cap.monthly.remainingUsd, monthlyCapUsd: cap.monthly.capUsd, dailyCapUsd: cap.daily.capUsd,
+      remainingDailyCapUsd: cap.daily.remainingUsd, expiresAt,
+    };
+  }
+
+  /**
+   * ADR-0020 §6, the job's part (ADR-0019 §5 steps 5 and 6). The preview checks (the caller's, unused, unexpired, the same
+   * tier, model and price table); the request rebuilt from what is stored, with disclosure again on everything it holds
+   * (409 ai_not_allowed, audited `ai.execute_refused`, nothing sent), and proven by its hash (409 preview_stale); then,
+   * under the provider's lock, the consent read again, the preview claimed (409 preview_used: never sent twice), the caps
+   * and the ceiling; then one `answer` call with caching on and POII_AI_ASK_TIMEOUT_MS; then the settlement and the cost
+   * with the chat's running total. Not reused (ADR-0020 §4): every turn is a new call. The answer goes back unchecked.
+   */
+  async sendAsk(ctx: RequestContext, previewId: string): Promise<AiAskSent> {
+    const preview = (await this.db.orm.select().from(aiPreview)
+      .where(and(eq(aiPreview.id, previewId), eq(aiPreview.workspaceId, ctx.workspace.id))))[0];
+    // Only the person who made it sends a chat's preview; another's id reveals nothing.
+    if (!preview || preview.createdByActorId !== ctx.actor.id) throw notFound('Preview');
+    if (preview.task !== 'ask' || !preview.chatTurnId) throw conflict('preview_stale', 'This preview is not a turn of an Ask POII chat');
+    const { provider, reg } = this.usablePreview(preview);
+    const task = 'ask' as const;
+    const consentMode = preview.consentMode as AiConsentModeName;
+    const consentFields = { consentId: preview.consentId, consentMode };
+    let rebuilt: Awaited<ReturnType<typeof rebuildAsk>>;
+    try {
+      rebuilt = await rebuildAsk(this.db.orm, ctx.workspace.id, preview);
+    } catch (error) {
+      if (!(error instanceof AskRebuildError)) throw error;
+      if (error.reason === 'never_send') {
+        // ADR-0020 §8: something the request holds became never send to AI between the preview and the job.
+        await audit(this.db.orm, ctx, 'ai.execute_refused', 'source', preview.sourceId, {
+          previewId, reason: 'ai_not_allowed', task, chatTurnId: preview.chatTurnId, ...(preview.consentId ? consentFields : {}),
+        });
+        throw aiNotAllowed(`${error.message}; nothing was sent`, { previewId });
+      }
+      throw conflict('preview_stale', `The request can no longer be rebuilt as previewed (${error.message}); create a new preview`, { previewId });
+    }
+    if (askRequestSha256(rebuilt.request) !== preview.promptSha256) {
+      throw conflict('preview_stale', 'The request changed since the preview; create a new preview', { previewId });
+    }
+
+    const usageId = newId();
+    const now = this.now();
+    const month = currentMonth(now);
+    let consent: ConsentReservation | null = null;
+    await this.db.orm.transaction(async tx => {
+      await lockProvider(tx, provider);
+      // ADR-0019 §4: read again under the provider's lock, which a withdrawal takes too.
+      if (preview.consentId) {
+        const row = await consentInForce(tx, ctx, preview.consentId, now);
+        consent = { id: row.id, mode: row.mode as ConsentMode, ceilingMicro: row.ceilingMicroUsd };
+      }
+      // Never twice: the claim comes before the call, and a second job for the same preview stops here.
+      const claimed = await tx.update(aiPreview).set({ executedAt: now })
+        .where(and(eq(aiPreview.id, previewId), isNull(aiPreview.executedAt))).returning({ id: aiPreview.id });
+      if (!claimed.length) throw conflict('preview_used', 'This preview was already sent; nothing was sent twice');
+      const caps = (await capsInForce(tx, this.settings, ctx.workspace.id))[provider];
+      await reserve(tx, {
+        id: usageId, workspaceId: ctx.workspace.id, actorId: ctx.actor.id, provider, model: reg.model, now, previewId,
+        promptSha256: preview.promptSha256, estimateMicro: preview.estimatedCostMicroUsd, caps, priceVersion: PRICE_VERSION, task, tier: reg.tier,
+        consent,
+      });
+    }, { isolationLevel: 'read committed' }).catch(async error => {
+      if (error instanceof AppError && error.code === 'cap_reached') {
+        await audit(this.db.orm, ctx, 'ai.cap_reached', 'source', preview.sourceId, {
+          previewId, provider, month, task, ...(preview.consentId ? consentFields : {}), ...(error.details as Record<string, unknown>),
+        });
+      }
+      await this.auditRunRefused(this.db.orm, ctx, preview.sourceId, error, { previewId, task, consentMode });
+      throw error;
+    });
+
+    let result: ProviderAnswerResult;
+    try {
+      result = await reg.create().answer(rebuilt.request, {
+        maxOutputTokens: preview.maxOutputTokens, timeoutMs: this.settings.ai.askTimeoutMs, schema: ASK_ANSWER_JSON_SCHEMA, cache: ASK_MAY_WRITE_CACHE,
+      });
+    } catch {
+      result = {
+        outcome: 'network_error', text: null, errors: ['The provider call failed unexpectedly; nothing was answered.'], usage: null, httpStatus: null,
+        notBilled: false, stoppedEarly: false,
+      };
+    }
+    const split = result.usage ? splitUsage(result.usage) : null;
+    const actualMicro = result.usage
+      ? settleMicroUsd(reg.price, result.usage)
+      : result.notBilled ? 0 : preview.estimatedCostMicroUsd;
+    const tokens = {
+      inputTokens: result.usage?.inputTokens ?? null,
+      outputTokens: result.usage?.outputTokens ?? null,
+      cacheReadTokens: split?.cacheReadTokens ?? null,
+      cacheWriteTokens: split?.cacheWriteTokens ?? null,
+    };
+    await this.db.orm.transaction(async tx => {
+      await settle(tx, usageId, { actualMicro, ...tokens, outcome: result.outcome });
+      await audit(tx, ctx, 'ai.executed', 'source', preview.sourceId, {
+        previewId, ...consentFields, provider, model: reg.model, task, tier: reg.tier, priceVersion: PRICE_VERSION,
+        chatTurnId: preview.chatTurnId, turnNo: rebuilt.turn.turnNo, revisionId: preview.revisionId, promptSha256: preview.promptSha256,
+        outcome: result.outcome, httpStatus: result.httpStatus, stoppedEarly: result.stoppedEarly, errors: result.errors, ...tokens,
+        cacheWritesReported: result.usage ? result.usage.cacheWriteTokens !== null : null,
+        costUsd: microToUsd(actualMicro), usageReported: result.usage !== null,
+      });
+    });
+    const cost = await this.replyCost(ctx, provider, { kind: 'chat', id: preview.sourceId }, actualMicro,
+      result.usage ? 'reported' : result.notBilled ? 'not_billed' : 'estimate', PRICE_VERSION, tokens.cacheReadTokens, consent);
+    return {
+      previewId, chatId: preview.sourceId, turnNo: rebuilt.turn.turnNo, provider, model: reg.model, tier: reg.tier, ...consentFields,
+      promptSha256: preview.promptSha256, outcome: result.outcome, answerText: result.text, errors: result.errors, items: rebuilt.sentItems,
+      usage: {
+        ...tokens, reservedUsd: microToUsd(preview.estimatedCostMicroUsd), costUsd: microToUsd(actualMicro), reconciled: result.usage !== null,
+      },
+      cost,
     };
   }
 }

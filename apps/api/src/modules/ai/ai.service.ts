@@ -201,19 +201,26 @@ export class AiService {
     return { records: await toSummaries(this.db.orm, rows), errors: [] };
   }
 
-  /** The ai_assistant actor for this provider and model, created on first use. Never holds authority. */
   private async assistantActor(tx: Exec, ctx: RequestContext, provider: AiProviderName, model: string): Promise<ActorRow> {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.ai.actor:${ctx.workspace.id}`}))`);
-    const existing = (await tx.select().from(actor).where(and(
-      eq(actor.workspaceId, ctx.workspace.id), eq(actor.kind, 'ai_assistant'),
-      sql`${actor.details}->>'aiProvider' = ${provider}`, sql`${actor.details}->>'aiModel' = ${model}`,
-    )).orderBy(actor.createdAt).limit(1))[0];
-    if (existing) return existing;
-    const created = (await tx.insert(actor).values({
-      id: newId(), workspaceId: ctx.workspace.id, kind: 'ai_assistant', displayName: `${PROVIDER_LABEL[provider]} ${model}`, authority: null,
-      details: { aiProvider: provider, aiModel: model, createdBy: 'ai-execution' },
-    }).returning())[0]!;
-    await audit(tx, ctx, 'actor.created', 'actor', created.id, { kind: 'ai_assistant', aiProvider: provider, aiModel: model });
-    return created;
+    return aiAssistantActor(tx, ctx, provider, model);
   }
+}
+
+/**
+ * The ai_assistant actor for this provider and model, created on first use. Never holds authority. It states the
+ * candidates of finding decisions and writes the answers of Ask POII (ADR-0020 §1).
+ */
+export async function aiAssistantActor(tx: Exec, ctx: RequestContext, provider: AiProviderName, model: string): Promise<ActorRow> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.ai.actor:${ctx.workspace.id}`}))`);
+  const existing = (await tx.select().from(actor).where(and(
+    eq(actor.workspaceId, ctx.workspace.id), eq(actor.kind, 'ai_assistant'),
+    sql`${actor.details}->>'aiProvider' = ${provider}`, sql`${actor.details}->>'aiModel' = ${model}`,
+  )).orderBy(actor.createdAt).limit(1))[0];
+  if (existing) return existing;
+  const created = (await tx.insert(actor).values({
+    id: newId(), workspaceId: ctx.workspace.id, kind: 'ai_assistant', displayName: `${PROVIDER_LABEL[provider]} ${model}`, authority: null,
+    details: { aiProvider: provider, aiModel: model, createdBy: 'ai-execution' },
+  }).returning())[0]!;
+  await audit(tx, ctx, 'actor.created', 'actor', created.id, { kind: 'ai_assistant', aiProvider: provider, aiModel: model });
+  return created;
 }

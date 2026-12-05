@@ -166,6 +166,17 @@ function joinSegments(text: string, offset: number, parts: Array<{ from: number;
  * passage's stored normalised hash (taken over what a reader sees, domain/passages.ts) tells which reading is right.
  */
 export function passageReaderText(content: string, startChar: number, storedNormalisedSha256: string): { text: string; segments: Segment[] } {
+  const { plain, quoted } = passageReadings(content, startChar);
+  if (quoted.text !== plain.text && normalisedSha256(quoted.text) === storedNormalisedSha256) return quoted;
+  return plain;
+}
+
+/**
+ * Both readings of a passage's text: as stored (`plain`), and without the importer's quote markers on every line but its
+ * first (`quoted`). ADR-0020 step 5 rebuilds a passage item sent with AI from its revision with these, and keeps the one
+ * whose text hashes as sent.
+ */
+export function passageReadings(content: string, startChar: number): { plain: { text: string; segments: Segment[] }; quoted: { text: string; segments: Segment[] } } {
   const lines = linesWithOffsets(content);
   const plain = joinSegments(content, startChar, lines.map(l => ({ from: l.start, length: l.text.length })));
   const quoted = joinSegments(content, startChar, lines.map((l, i) => {
@@ -173,8 +184,7 @@ export function passageReaderText(content: string, startChar: number, storedNorm
     if (i > 0 && l.text === '>') return { from: l.start + 1, length: 0 };
     return { from: l.start, length: l.text.length };
   }));
-  if (quoted.text !== plain.text && normalisedSha256(quoted.text) === storedNormalisedSha256) return quoted;
-  return plain;
+  return { plain, quoted };
 }
 
 /**
@@ -232,6 +242,8 @@ const SOURCE_KIND_WORDS: Record<FoundPassage['sourceKind'], string> = { paste: '
 
 export const labelWords = (label: ItemLabel) => LABEL_WORDS[label];
 export const recordKindWords = (kind: FoundRecord['recordKind']) => KIND_WORDS[kind];
+export const statedRoleWords = (role: FoundRecord['statedRole']) => ROLE_WORDS[role];
+export const sourceKindWords = (kind: FoundPassage['sourceKind']) => SOURCE_KIND_WORDS[kind];
 
 /**
  * ADR-0020 §2, what a record carries: its label, kind, title, body (cut at 1,000 characters), the stated role and the

@@ -142,7 +142,8 @@ export interface SubjectTotals {
 /**
  * Every AI call made for a subject in a workspace, across providers, days and months. A source's calls are the ledger
  * rows of the previews that worked on it (`ai_usage.preview_id` is the preview's id; `ai_preview.source_id` its
- * source). Previews go with their source, so a deleted source has no total; the ledger rows stay for the caps.
+ * source). Previews go with their source, so a deleted source has no total; the ledger rows stay for the caps. A chat's
+ * calls are those of its turns' previews (task `ask`, `source_id` the chat's id).
  */
 /**
  * One ledger row's cost as a reply shows it (ADR-0015 §11): settled with reported usage (`reported`), rejected by the
@@ -165,7 +166,11 @@ export async function subjectTotals(exec: Exec, workspaceId: string, subject: Ai
     calls: sql<string>`count(*)`,
   }).from(aiUsage)
     .innerJoin(aiPreview, eq(aiPreview.id, aiUsage.previewId))
-    .where(and(eq(aiUsage.workspaceId, workspaceId), eq(aiPreview.workspaceId, workspaceId), eq(aiPreview.sourceId, subject.id))))[0];
+    .where(and(
+      eq(aiUsage.workspaceId, workspaceId), eq(aiPreview.workspaceId, workspaceId), eq(aiPreview.sourceId, subject.id),
+      // ADR-0020 §7: a chat's running total is every `ask` call of its turns (a chat's id is its source's id).
+      subject.kind === 'chat' ? eq(aiPreview.task, 'ask') : undefined,
+    )))[0];
   const settled = Number(row?.settled ?? 0);
   const reserved = Number(row?.reserved ?? 0);
   return { totalMicro: settled + reserved, estimatedMicro: reserved + Number(row?.unreported ?? 0), calls: Number(row?.calls ?? 0) };
