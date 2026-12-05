@@ -4,7 +4,7 @@ The owner can import **selected** conversations (never a bulk import of all past
 
 ## Supported export formats
 
-Both exports are ZIP archives containing a `conversations.json`. The owner unzips the archive and chooses that file. Shapes are those observed in 2026 exports; unknown extra fields are ignored, but the fields below must be present with these types or the whole file is refused (`400 unsupported_export`, with up to ten `{ path, message }` issues and never any message text).
+Both exports are ZIP archives containing a `conversations.json`. A current ChatGPT export splits it into `conversations-000.json`, `conversations-001.json` and so on, each the same JSON array holding part of the conversations. The owner unzips the archive and chooses that file, or one of the split files at a time. (The import library, `/imports/library`, takes the whole ZIP and reads every one of them.) Shapes are those observed in 2026 exports; unknown extra fields are ignored, but the fields below must be present with these types or the whole file is refused (`400 unsupported_export`, with up to ten `{ path, message }` issues and never any message text).
 
 **ChatGPT** (`importedFrom: chatgpt-export`): a JSON array of conversations `{ title, create_time, update_time, mapping, current_node, conversation_id | id }`. `mapping` is a tree of nodes `{ id, message | null, parent, children[] }`; a message has `author.role` (`user`, `assistant`, `system`, `tool`), `create_time` (epoch seconds, may be null), `content.content_type` and `content.parts[]` (or `content.text`), `recipient`, `metadata.is_visually_hidden_from_conversation`.
 
@@ -60,7 +60,7 @@ Every line of message text is quoted with `>`, so a message can never produce a 
 ## Limits
 
 - At most 50 conversations per import request (`CONVERSATION_IMPORT_MAX_SELECTED`); the web page has no "select all".
-- The file travels as parsed JSON inside the request body, bounded by the API's JSON body limit (100 MB). The web page refuses files over 50 MB (its server actions accept 64 MB). Larger exports: import from a trimmed copy of `conversations.json`. The file is not streamed; preview and import each parse it whole.
+- The file travels as parsed JSON inside the request body, bounded by the API's JSON body limit (100 MB). The web page refuses files over 50 MB (its server actions accept 64 MB). Larger exports: choose one split file at a time, import from a trimmed copy of `conversations.json`, or use the import library, which reads the whole ZIP one conversation at a time. The file is not streamed; preview and import each parse it whole.
 - Rendered content per conversation is bounded by the source content limit (20 MB).
 
 ## Fixtures

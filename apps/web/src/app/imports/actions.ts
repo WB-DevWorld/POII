@@ -14,7 +14,7 @@ const invalid = (message: string) => ({ ok: false as const, problem: { code: 'in
 
 async function readExport(fd: FormData): Promise<{ ok: true; data: unknown; fileName: string } | { ok: false; message: string }> {
   const file = fd.get('file');
-  if (!(file instanceof File)) return { ok: false, message: 'Choose the conversations.json file from your export.' };
+  if (!(file instanceof File)) return { ok: false, message: 'Choose the conversations.json file (or one conversations-000.json, conversations-001.json … file) from your export.' };
   const problem = checkExportFile(file);
   if (problem) return { ok: false, message: problem };
   const parsed = parseExportText(await file.text());
