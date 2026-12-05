@@ -4,13 +4,13 @@
 // asked, whose capability is checked again when the job runs: a backup needs `confirm`, a restore `delete`.
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { JobView } from '@poii/contracts';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { requireCapability } from '../../authorization/authorization.js';
 import { AppError, conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
 import { DB, STORAGE_PORT } from '../../common/tokens.js';
 import type { Db } from '../../db/client.js';
-import { job, upload } from '../../db/schema/index.js';
+import { job, sourceRevision, upload } from '../../db/schema/index.js';
 import { enqueueJob, JobCancelled, JobFailed, JobRunner, type JobRun } from '../../jobs/job-runner.js';
 import type { StoragePort } from '../../ports/storage.js';
 import { toJobView } from '../jobs/jobs.service.js';
@@ -108,10 +108,25 @@ export class BackupJobs implements OnModuleInit {
     // ADR-0015 §8: passages, normalised hashes and identifiers are not in a backup. They are rebuilt here, after the
     // restore has committed, one revision at a time, so the restored workspace is searchable and recognisable when the
     // job ends. Should this stop early, the indexer at the next start finishes it.
+    // At 1 GB of text this is the longest part of a restore (docs/runbooks/backup-and-restore-drill.md §9: about 26
+    // minutes on a development machine), so it says how many texts are done after every batch.
     if (!result.alreadyRestored) {
-      await run.progress(0, 1, 'Indexing the restored texts for search');
-      const indexed = await backfillPassages(this.db.orm, { shouldStop: () => false });
-      await run.progress(1, 1, `Indexed ${indexed.revisions} texts for search`);
+      const message = 'Indexing the restored texts for search';
+      const waiting = Number((await this.db.orm.select({ n: count() }).from(sourceRevision).where(isNull(sourceRevision.normalisedSha256)))[0]?.n ?? 0);
+      const total = Math.max(waiting, 1);
+      await run.progress(0, total, message);
+      // Reported in order, and all of it before the last word, which must not be overwritten by an earlier one.
+      let reported = Promise.resolve();
+      const indexed = await backfillPassages(this.db.orm, {
+        shouldStop: () => false,
+        log: event => {
+          if (event.event !== 'passages.backfill.progress') return;
+          const done = Math.min(Number(event.revisions), total);
+          reported = reported.then(() => run.progress(done, total, message)).catch(() => undefined);
+        },
+      });
+      await reported;
+      await run.progress(total, total, `Indexed ${indexed.revisions} texts for search`);
     }
     const { ownerActorId: _owner, ...view } = result;
     return view;
