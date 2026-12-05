@@ -16,7 +16,10 @@ import { RecordsService } from './records.service.js';
 export class RecordsController {
   constructor(@Inject(RecordsService) private readonly records: RecordsService) {}
 
-  /** In AI context (#18) evidence may not cite a never-send source: 409 ai_not_allowed (ADR-0015 §13, as the connector). */
+  /**
+   * In AI context (#18) evidence may not cite a never-send source, nor a competing time value name one: 409
+   * ai_not_allowed (ADR-0015 §13, as the connector).
+   */
   @Post()
   create(@Ctx() ctx: RequestContext, @Body() body: unknown, @Headers(AI_CONTEXT_HEADER) aiContext?: string): Promise<RecordDetail> {
     requireCapability(ctx.actor, 'propose');
@@ -35,10 +38,13 @@ export class RecordsController {
     return this.records.get(ctx, parseId(id), aiContextRequested(aiContext));
   }
 
+  /** In AI context a competing time value may not name a never-send source: 409 ai_not_allowed, as for evidence. */
   @Patch(':id')
-  update(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<RecordDetail> {
+  update(
+    @Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown, @Headers(AI_CONTEXT_HEADER) aiContext?: string,
+  ): Promise<RecordDetail> {
     requireCapability(ctx.actor, 'propose');
-    return this.records.update(ctx, parseId(id), parse(UpdateRecordRequest, body));
+    return this.records.update(ctx, parseId(id), parse(UpdateRecordRequest, body), aiContextRequested(aiContext));
   }
 
   @Post(':id/evidence')
