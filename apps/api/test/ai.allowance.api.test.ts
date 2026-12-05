@@ -4,10 +4,12 @@
 // top tier only when allowed; never a standing approval; taking it away stops the next request (also one already on its
 // way, before its cost is reserved) while a call already reserved finishes and is counted, and the approver still
 // withdraws their own approvals; viewers and tokens never get it; setting it needs the owner and the password; audit.
+// Organising (ADR-0021, task `organise`) is sent under the same allowance and stopped the same way.
 // MOCKED: every provider response is a hand-written file from test/recorded/, replayed by a stub fetch injected into the
 // provider clients; no live provider is ever called and the keys are fake. Everything else is real: HTTP, NestJS,
-// Better Auth's password check, Drizzle, PostgreSQL, the caps, the ledger and the audit log. One moment inside one
-// request (between storing a run's preview and reserving its cost) is reached with a trigger on this test's database.
+// Better Auth's password check, Drizzle, PostgreSQL, the caps, the ledger and the audit log. Two moments inside one
+// request (between storing a run's preview and reserving its cost, and between claiming an organising preview and
+// reserving its cost) are reached with a trigger on this test's database.
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -375,6 +377,65 @@ describe('the approver\'s own AI allowance under local-signin (integration, MOCK
     const kept = AiConsentView.parse((await grantOnce(approver.browser, src.id)).body);
     await allow(approver.id, { anthropic: 0.75, openai: 1 });
     assert.equal(AiConsentsResponse.parse((await approver.browser.get('/v1/ai/consents')).body).consents.find(c => c.id === kept.id)!.state, 'in_force');
+  });
+
+  test('ADR-0021 organising is sent under the same allowance: refused without it, sent within it, stopped when it is taken away, also on its way', async () => {
+    const approver = await join('approver');
+    const src = await source('organise');
+    // MOCKED: the recorded Anthropic answer with its text replaced by an organising answer that suggests nothing.
+    const ok = recorded('anthropic.messages.ok.json');
+    const body = structuredClone(ok.body) as { content: Array<{ type: string; text?: string }> };
+    body.content = body.content.map(part => (part.type === 'text' ? { ...part, text: JSON.stringify({ suggestions: [] }) } : part));
+    const organising: Recorded = { ...ok, _mocked: `${ok._mocked} Text replaced by an organising answer in the test.`, body };
+    const before = provider.state.answer;
+    provider.state.answer = () => organising;
+    const n = calls.length;
+    try {
+      // Without the allowance the approver previews organising (to propose), but sending it is refused.
+      const first = await preview(approver.browser, { task: 'organise', sourceId: src.id });
+      assert.ok(first.organise, 'an organising preview');
+      refused(await approver.browser.post('/v1/ai/execute', { previewId: first.previewId }), 403, 'role_not_allowed', 'ai_execute');
+      assert.equal(calls.length, n, 'nothing was sent');
+
+      // With it, the same preview is sent, reserved and settled in the approver's own ledger; suggestions only, no records.
+      await allow(approver.id);
+      const sent = await executed(approver.browser, first.previewId);
+      assert.ok(sent.organise, 'an organising reply');
+      assert.deepEqual(sent.records, []);
+      assert.ok(sent.storedResultId, 'the complete answer was kept for reuse');
+      assert.equal(calls.length, n + 1);
+      assert.deepEqual((await sql('SELECT state, actor_id, task FROM ai_usage WHERE preview_id = $1', [first.previewId])).rows,
+        [{ state: 'settled', actor_id: approver.id, task: 'organise' }]);
+      assert.equal((await mine(approver.browser))!.providers.find(p => p.provider === 'anthropic')!.calls, 1, 'their own figures count it');
+
+      // Taken away while a request is on its way, after the request's own start: the allowance is read again under the
+      // provider's lock, in the transaction that would reserve the cost (reached with a trigger on the preview's claim).
+      // Refused, nothing reserved or sent, and the preview is left unused.
+      const pending = await preview(approver.browser, { task: 'organise', sourceId: src.id, scope: 'all' });
+      assert.equal(pending.reuse?.resultId, sent.storedResultId, 'the stored answer is offered for the same text');
+      await sql(`CREATE OR REPLACE FUNCTION poii_test_organise_allowance_trigger() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        UPDATE member_ai_allowance SET allowed = false WHERE actor_id = '${approver.id}'; RETURN NEW; END $$`);
+      await sql(`CREATE TRIGGER poii_test_organise_allowance_trigger AFTER UPDATE ON ai_preview FOR EACH ROW
+        WHEN (NEW.id = '${pending.previewId}' AND NEW.executed_at IS NOT NULL) EXECUTE FUNCTION poii_test_organise_allowance_trigger()`);
+      try {
+        refused(await approver.browser.post('/v1/ai/execute', { previewId: pending.previewId }), 403, 'role_not_allowed', 'ai_execute');
+      } finally {
+        await sql('DROP TRIGGER IF EXISTS poii_test_organise_allowance_trigger ON ai_preview');
+      }
+      assert.equal(calls.length, n + 1, 'nothing more was sent');
+      assert.equal(Number((await sql('SELECT count(*) FROM ai_usage WHERE preview_id = $1', [pending.previewId])).rows[0].count), 0, 'nothing reserved');
+      assert.equal((await sql('SELECT executed_at FROM ai_preview WHERE id = $1', [pending.previewId])).rows[0].executed_at, null);
+
+      // Taken away by the owner: the next organising request is refused, sent or answered from the stored result.
+      assert.equal((await removeAllowance(approver.id)).status, 204);
+      refused(await approver.browser.post('/v1/ai/execute', { previewId: pending.previewId }), 403, 'role_not_allowed', 'ai_execute');
+      refused(await approver.browser.post('/v1/ai/execute', { previewId: pending.previewId, reuse: true }), 403, 'role_not_allowed', 'ai_execute');
+      assert.equal(calls.length, n + 1, 'nothing more was sent');
+      assert.equal((await auditOf('ai.result_reused', src.id)).length, 0, 'no stored result was used');
+      assert.equal(Number((await sql('SELECT count(*) FROM ai_usage WHERE actor_id = $1', [approver.id])).rows[0].count), 1);
+    } finally {
+      provider.state.answer = before;
+    }
   });
 
   test('§10.6 viewers, the owner and tokens never get it; only an active approver can be allowed AI', async () => {
