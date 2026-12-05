@@ -323,8 +323,9 @@ export async function measureBigImport(databaseUrl: string, options: BigImportOp
     // ----- read --------------------------------------------------------------------------------------------------
     const batch = await timed('read', async () => {
       const started = ImportBatchView.parse((await call<unknown>('POST', '/v1/import-batches', { uploadIds: [uploaded.id] })).body);
+      let said = '';
       const job = await waitForJob(started.readJobId!, async j => {
-        if (j.progress.message) log(`read: ${j.progress.message}`);
+        if (j.progress.message && j.progress.message !== said) log(`read: ${(said = j.progress.message)}`);
       });
       noteJob(job);
       return ImportBatchView.parse((await call<unknown>('GET', `/v1/import-batches/${started.id}`)).body);
