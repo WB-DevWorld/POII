@@ -83,7 +83,7 @@ services:
       # Local sign-in (ADR-0009): the owner's sign-in user is created at API start while none exists; remove the
       # bootstrap password from the environment after the first sign-in. The API sits behind the web container only,
       # so the browser address comes from X-Forwarded-For (trust proxy on). Better Auth's own base URL is the API's
-      # internal origin unless set otherwise.
+      # internal origin unless set otherwise (the connector, below, needs the public one).
       POII_OWNER_BOOTSTRAP_PASSWORD: ${POII_OWNER_BOOTSTRAP_PASSWORD:-}
       POII_OWNER_LOGIN: ${POII_OWNER_LOGIN:-owner}
       POII_API_BASE_URL: ${POII_API_BASE_URL:-http://poii-api-internal:3001}
@@ -91,6 +91,16 @@ services:
       # Behind Cloudflare's proxy only (docs/runbooks/cloudflare.md): cf-connecting-ip takes the browser's address from
       # that header for requests whose peer is a Cloudflare address. Empty, the default, while the hosts are DNS only.
       POII_CLIENT_IP_HEADER: ${POII_CLIENT_IP_HEADER:-}
+      # ADR-0015 §13 connector, the MCP endpoint and its OAuth authorisation server (docs/api.md, "Connector"). Off
+      # unless an environment sets POII_CONNECTOR_ENABLED=true; then the API also needs POII_IDENTITY_ADAPTER=local-signin
+      # and POII_API_BASE_URL set to the public https origin its paths are routed on, or it refuses to start. Those paths
+      # are Dokploy domains on api, added by the owner (docs/runbooks/staging-deploy.md, "The connector"). An empty number
+      # keeps the API's default (15 minutes, 30 days, 60 requests per minute).
+      POII_CONNECTOR_ENABLED: ${POII_CONNECTOR_ENABLED:-false}
+      POII_CONNECTOR_OPEN_REGISTRATION: ${POII_CONNECTOR_OPEN_REGISTRATION:-false}
+      POII_CONNECTOR_ACCESS_TOKEN_MINUTES: ${POII_CONNECTOR_ACCESS_TOKEN_MINUTES:-}
+      POII_CONNECTOR_REFRESH_TOKEN_DAYS: ${POII_CONNECTOR_REFRESH_TOKEN_DAYS:-}
+      POII_CONNECTOR_RATE_LIMIT_PER_MINUTE: ${POII_CONNECTOR_RATE_LIMIT_PER_MINUTE:-}
       POII_STORAGE_ADAPTER: ${POII_STORAGE_ADAPTER:-local}
       POII_STORAGE_LOCAL_DIR: /data/storage
       # Upload part size in bytes; empty keeps the API's 8 MiB. Behind Cloudflare at most 100 MB per request.

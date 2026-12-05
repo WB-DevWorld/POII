@@ -71,6 +71,7 @@ These extend [owner setup §5](owner-setup.md#5-dokploy-on-the-existing-hetzner-
    - `<staging host>`, path `/`, service `web`, container port `3000`, HTTPS (Let's Encrypt).
    - `<staging host>`, path `/health`, service `api`, container port `3001`, HTTPS, **Strip Path: disabled** (the API expects the `/health` prefix). Dokploy turns this into the Traefik rule ``Host(`<staging host>`) && PathPrefix(`/health`)``, which outranks the plain host rule because Traefik prefers longer rules. Only the API's `/health/live` and `/health/ready` become reachable from outside; the rest of the API stays internal. The web app has no `/health` route, so nothing is shadowed.
    - Alternative, not recommended: a separate API hostname with path `/`. It would publish the whole API, which today has no authentication of its own. If chosen anyway, set the staging variable `STAGING_API_BASE_URL` to that origin.
+   - Only once the connector is switched on: its paths, the same way as `/health` ([The connector](#the-connector)).
 4. **API key** (profile → API/CLI). Generate it as a Dokploy member that can only see the POII project and may read and update the Compose service and create deployments. Which permissions Dokploy actually checks, and whose rights a key carries, are listed with their sources and confidence under [Dokploy API used](#dokploy-api-used); confirm them when the key is created. If the member permissions cannot be narrowed that far on this installation, say so before using an admin key.
 5. **GHCR pull credentials** as in owner setup §5.4.
 6. **The compose id**: open the staging Compose service in the Dokploy panel; the id is the last segment of the page URL (or `composeId` in `GET /api/project.all`).
@@ -121,6 +122,45 @@ What `compose.dokploy.yaml` runs in each environment (ADR-0015 §8, Security). `
 - **On:** Dokploy adds a network named after the Compose service to every service, `db` and `migrate` included, and connects Traefik to it. The database would then share a network with Traefik that is not internal.
 
 So the setting stays off, and the services find each other only through aliases that exist on the internal `backend` network alone: `poii-db-internal` (in both `DATABASE_URL`s) and `poii-api-internal` (`API_INTERNAL_URL`, and the default `POII_API_BASE_URL`). Nothing POII looks up depends on `dokploy-network`. Checked locally on 2026-11-30 with a decoy container answering to `api` and `db` on a network joined the way Dokploy joins `dokploy-network`: with the previous file the API resolved `db` to the decoy only and `web` reached the decoy for `api` in 4 of 6 requests; with this file every lookup and request reached POII's own containers. One thing remains: Compose still registers `web` and `api` under those plain names on `dokploy-network`, so another app on the server that looks up `api` or `web` can reach POII's containers. POII no longer depends on those names; the fix for such an app is on its side (unique names, or Isolated Deployment for that app). To check on the server: `docker exec <web container> node -e "require('dns').promises.lookup('poii-api-internal',{all:true}).then(a=>console.log(a))"` prints exactly one address, the `api` container's on the backend network.
+
+## The connector
+
+The connector lets claude.ai or ChatGPT reach POII as a remote MCP server after a person allows it (ADR-0015 §13; what it does and every path: [`docs/api.md`, "Connector"](../api.md#connector-adr-0015-13)). It is **off** until the owner switches it on. `compose.dokploy.yaml` passes its settings to `api` alone, off and with registration closed by default (`check_compose.py` fails the build otherwise); the public routes are Dokploy domains, as for `/health`. Switching it on needs no new image and no PR. Staging must already run local sign-in (`POII_IDENTITY_ADAPTER=local-signin`).
+
+1. **[Dokploy] Environment** of the Compose service. Add both in the same save, then Deploy:
+
+   ```
+   POII_CONNECTOR_ENABLED=true
+   POII_API_BASE_URL=https://<staging host>
+   ```
+
+   `POII_API_BASE_URL` is the same origin as `WEB_BASE_URL`: https, no path, no trailing slash. With the connector on, the API refuses to start under local-owner or without an https `POII_API_BASE_URL`, and staging then stays down until it is fixed. Optional, each empty or unset keeps the API's default: `POII_CONNECTOR_ACCESS_TOKEN_MINUTES` (15), `POII_CONNECTOR_REFRESH_TOKEN_DAYS` (30), `POII_CONNECTOR_RATE_LIMIT_PER_MINUTE` (60). `POII_CONNECTOR_OPEN_REGISTRATION` stays `false` unless the owner decides otherwise (step 4).
+2. **[Dokploy] Domains**, one per path. Each: host `<staging host>`, service `api`, container port `3001`, HTTPS, **Strip Path: disabled**, exactly like the `/health` domain. Dokploy turns each into ``Host(`<staging host>`) && PathPrefix(`<path>`)``, which outranks the web app's `/`; the web app has no route under any of them.
+
+   | Path | Who calls it |
+   |---|---|
+   | `/v1/mcp` | the assistant's server: the MCP endpoint |
+   | `/v1/auth/oauth2/authorize` | the person's browser: starts sign-in and consent, then goes on to the web app's `/connector/authorize` |
+   | `/v1/auth/oauth2/token` | the assistant's server: exchanges the code, refreshes |
+   | `/v1/auth/oauth2/revoke` | the assistant's server: revokes a token |
+   | `/.well-known/oauth-protected-resource` | discovery; covers `…/oauth-protected-resource/v1/mcp` too |
+   | `/.well-known/oauth-authorization-server` | discovery; covers `…/oauth-authorization-server/v1/auth` |
+   | `/v1/auth/oauth2/register` | only while `POII_CONNECTOR_OPEN_REGISTRATION=true` |
+
+   Do not route `/v1/auth` or `/v1` as a whole: sign-in, sessions and the rest of the API stay reachable only through the web app. `/v1/connector/…` stays internal too; the web app's consent page calls it. A domain added while the connector is off answers the API's `404`, which is harmless.
+3. **Check**, from any computer, with no sign-in:
+
+   ```
+   curl -s https://<staging host>/.well-known/oauth-protected-resource/v1/mcp
+   curl -s https://<staging host>/.well-known/oauth-authorization-server/v1/auth
+   curl -si -X POST https://<staging host>/v1/mcp
+   ```
+
+   The first answers JSON with `"resource":"https://<staging host>/v1/mcp"` and `"authorization_servers":["https://<staging host>/v1/auth"]`. The second names `"issuer":"https://<staging host>/v1/auth"` and authorize, token and revocation endpoints on the same host. The third answers `401` with the header `www-authenticate: Bearer resource_metadata="https://<staging host>/.well-known/oauth-protected-resource/v1/mcp", scope="read propose"`. A redirect to `/signin` or an HTML page means that path still reaches the web app (its domain is missing or mistyped); a JSON `404` with `"error":"not_found"` means the API answered but the connector is off.
+4. **Registering an assistant.** No screen registers a client yet, and `POST /v1/connector/clients` stays internal (it needs a signed-in person's session). Until a screen exists, the owner chooses between opening registration for the first connection (`POII_CONNECTOR_OPEN_REGISTRATION=true` and the `register` domain, then back to `false`; a client already registered keeps working; anyone can register a client while it is open, but only a person holding `manage_connectors` can allow one; POII's tests cover only that it is closed by default, not a real assistant registering itself) and calling that endpoint from inside the server. The callback URL each assistant uses: `docs/api.md`, "Exposing it".
+5. **Switching it off:** `POII_CONNECTOR_ENABLED=false` (or remove it), Deploy. Every connector path then answers `404`, so every connection stops at once; connections and registered clients stay in the database for the next switch-on. `POII_API_BASE_URL` can be removed again (back to the internal default); the domains can stay.
+
+**Behind Cloudflare later** ([cloudflare.md](cloudflare.md)): every Dokploy domain is a Traefik router of its own, and Traefik applies TLS options per host only when all routers of the host agree. Authenticated origin pulls (that runbook's step 15) attach the option through one label per service, which reaches one `api` router, so with these domains in place the option would be dropped for the whole host. `compose.dokploy.yaml` needs a label per `api` router first (a gated change). The proxy must also not cache these paths, nor block Anthropic's or OpenAI's servers on them, discovery included.
 
 ## After a successful deploy
 

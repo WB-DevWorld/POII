@@ -155,6 +155,34 @@ describe('check_compose.py', { skip }, () => {
     fails(/migrate must not receive POII_METRICS_TOKEN/, c => { c.services.migrate.environment.POII_METRICS_TOKEN = 'x'; });
   });
 
+  test('the connector reaches the API only, and is off with registration closed by default', () => {
+    const api = rendered.services.api.environment;
+    assert.equal(api.POII_CONNECTOR_ENABLED, 'false');
+    assert.equal(api.POII_CONNECTOR_OPEN_REGISTRATION, 'false');
+    // Empty numbers keep the API's own defaults (apps/api/src/auth/settings.ts reads an empty value as unset).
+    for (const key of ['POII_CONNECTOR_ACCESS_TOKEN_MINUTES', 'POII_CONNECTOR_REFRESH_TOKEN_DAYS', 'POII_CONNECTOR_RATE_LIMIT_PER_MINUTE']) {
+      assert.equal(api[key], '', key);
+    }
+    const on = render({
+      POII_CONNECTOR_ENABLED: 'true',
+      POII_API_BASE_URL: 'https://poii.example.test',
+      POII_CONNECTOR_ACCESS_TOKEN_MINUTES: '10',
+      POII_CONNECTOR_RATE_LIMIT_PER_MINUTE: '30',
+    }).services;
+    assert.equal(on.api.environment.POII_CONNECTOR_ENABLED, 'true');
+    assert.equal(on.api.environment.POII_API_BASE_URL, 'https://poii.example.test');
+    assert.equal(on.api.environment.POII_CONNECTOR_ACCESS_TOKEN_MINUTES, '10');
+    assert.equal(on.api.environment.POII_CONNECTOR_RATE_LIMIT_PER_MINUTE, '30');
+    for (const name of ['db', 'storage-init', 'migrate', 'web']) {
+      assert.ok(!JSON.stringify(on[name]).includes('POII_CONNECTOR_'), `${name} receives nothing of it`);
+    }
+    fails(/POII_CONNECTOR_ENABLED must default to false/, c => { c.services.api.environment.POII_CONNECTOR_ENABLED = 'true'; });
+    fails(/POII_CONNECTOR_OPEN_REGISTRATION must default to false/, c => { c.services.api.environment.POII_CONNECTOR_OPEN_REGISTRATION = 'true'; });
+    fails(/api must receive POII_CONNECTOR_ENABLED/, c => { delete c.services.api.environment.POII_CONNECTOR_ENABLED; });
+    fails(/web must not receive POII_CONNECTOR_ENABLED/, c => { c.services.web.environment.POII_CONNECTOR_ENABLED = 'false'; });
+    fails(/migrate must not receive POII_CONNECTOR_RATE_LIMIT_PER_MINUTE/, c => { c.services.migrate.environment.POII_CONNECTOR_RATE_LIMIT_PER_MINUTE = '60'; });
+  });
+
   test('error tracking reaches the API and the web app only, and has no default', () => {
     const dsn = 'https://publickey@errors.example.com/1';
     for (const name of ['api', 'web']) {
