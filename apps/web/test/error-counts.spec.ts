@@ -39,6 +39,11 @@ async function countingContext(context: BrowserContext) {
     };
   }, ENDPOINT);
 }
+/**
+ * Puts the canary where a script of the page can read it (`window.__canary`), so the scripts the tests add to the page
+ * are fixed text: no value is ever written into code.
+ */
+const holdCanary = (page: Page) => page.evaluate(canary => { (window as unknown as { __canary: string }).__canary = canary; }, CANARY);
 const countsSent = (page: Page) => page.evaluate(() => (window as unknown as { __counts: string[] }).__counts);
 
 /** The API's figures, read as the monitoring agent reads them. */
@@ -69,8 +74,9 @@ test('an error and a rejection thrown in a signed-in person\'s page are sent onc
   const answers: Array<Promise<number | undefined>> = [];
   page.on('request', request => { if (isCount(request)) answers.push(request.response().then(r => r?.status())); });
   // Real errors from a script of the page's own origin, with the canary and the page's title in their message.
-  await page.addScriptTag({ content: `for (let i = 0; i < 3; i++) setTimeout(() => { throw new Error(${JSON.stringify(CANARY)} + document.title); });` });
-  await page.addScriptTag({ content: `Promise.reject(new Error(${JSON.stringify(CANARY)} + location.href));` });
+  await holdCanary(page);
+  await page.addScriptTag({ content: 'for (let i = 0; i < 3; i++) setTimeout(() => { throw new Error(window.__canary + document.title); });' });
+  await page.addScriptTag({ content: 'Promise.reject(new Error(window.__canary + location.href));' });
   await expect.poll(() => countsSent(page)).toHaveLength(2);
   await page.waitForTimeout(500);
   const bodies = await countsSent(page);
@@ -145,7 +151,8 @@ test('nothing is sent from a page without the menu', async ({ browser, baseURL }
   page.on('request', request => { if (isCount(request)) requests.push(request.url()); });
   await page.goto('/offline');
   await page.waitForLoadState('networkidle');
-  await page.addScriptTag({ content: `setTimeout(() => { throw new Error(${JSON.stringify(CANARY)}); }); Promise.reject(new Error('x'));` });
+  await holdCanary(page);
+  await page.addScriptTag({ content: "setTimeout(() => { throw new Error(window.__canary); }); Promise.reject(new Error('x'));" });
   await page.waitForTimeout(1000);
   expect(await countsSent(page)).toEqual([]);
   expect(requests).toEqual([]);
