@@ -1,9 +1,10 @@
 // WCAG 2.2 AA checks that axe cannot decide (docs/accessibility-audit.md lists every criterion and how it is checked).
-// Each one measures the page in the browser in a single page.evaluate, so it can run on every page of SCREEN_PAGES at
-// every size of SCREEN_SIZES without loading the pages again: screens.spec.ts calls focusFaults and targetFaults after
-// its layout check, and wcag22.spec.ts calls the rest. They return what they found, as lines a person can read; the
-// specs assert that the lists are empty.
-import type { Page } from '@playwright/test';
+// Each one measures the page in the browser, without loading it again, so it can run on every page of SCREEN_PAGES at
+// every size of SCREEN_SIZES: screens.spec.ts calls focusFaults and targetFaults after its layout check,
+// text-size.spec.ts calls them again with the browser's text size doubled (setTextSize, textSizeFaults), and
+// wcag22.spec.ts calls the rest. They return what they found, as lines a person can read; the specs assert that the
+// lists are empty.
+import type { CDPSession, Page } from '@playwright/test';
 
 /** What can take focus or a pointer: the same list for focus (2.4.7, 2.4.11) and for target size (2.5.8). */
 const CONTROLS =
@@ -165,48 +166,129 @@ export async function targetFaults(page: Page): Promise<{ faults: string[]; targ
 }
 
 /**
+ * Text a box cuts, measured in the page and kept there under `key` (in a map of elements, so a later measurement
+ * of the same page can be compared with it; see newlyCutInBrowser). "Cut": an element that hides what overflows it
+ * (overflow hidden or clip, ellipsis included) and holds more than it shows. With `spill`, also text that runs out
+ * of a box that lets it (overflow visible) and so over whatever is beside or below it. Text that is hidden on
+ * purpose (not drawn, or a box of a pixel) is left out. `slack`: how much may overflow, in em of the element's own
+ * text, before it counts (at least a pixel): a line's letters reach a little past a tight line height, more so as
+ * the text grows, and that is not a cut. Shared by spacingFaults (1.4.12) and textSizeFaults (1.4.4).
+ */
+function cutInBrowser({ key, spill, slack }: { key: string; spill: boolean; slack: number }) {
+  const hidden = (v: string) => v === 'hidden' || v === 'clip';
+  const describe = (el: Element) =>
+    `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}.${String((el as HTMLElement).className).split(' ')[0]?.slice(0, 30) ?? ''} "${(el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40)}"`;
+  const found = new Map<Element, string>();
+  for (const el of Array.from(document.querySelectorAll('body *'))) {
+    const style = getComputedStyle(el);
+    const x = hidden(style.overflowX);
+    const y = hidden(style.overflowY);
+    // Spilling: a box that shows what overflows it. A scroll box holds its overflow, and an inline box has no size.
+    const open = spill && style.overflowX === 'visible' && style.overflowY === 'visible' && !style.display.startsWith('inline') && style.display !== 'contents';
+    if (!x && !y && !open) continue;
+    if (!(el.textContent ?? '').trim()) continue;
+    if (!el.checkVisibility({ visibilityProperty: true })) continue;
+    const box = el.getBoundingClientRect();
+    if (box.width < 2 || box.height < 2) continue; // visually hidden on purpose
+    const allowed = Math.max(1, slack * parseFloat(style.fontSize));
+    const wide = (x || open) && el.scrollWidth > el.clientWidth + allowed;
+    const tall = (y || open) && el.scrollHeight > el.clientHeight + allowed;
+    if (!wide && !tall) continue;
+    const how = [wide ? `${el.scrollWidth - el.clientWidth} px ${open ? 'run out at the side' : 'cut sideways'}` : '', tall ? `${el.scrollHeight - el.clientHeight} px ${open ? 'run out below' : 'cut below'}` : '']
+      .filter(Boolean)
+      .join(', ');
+    found.set(el, `${describe(el)}: ${how}`);
+  }
+  const store = window as unknown as { poiiCut?: Map<string, Map<Element, string>> };
+  (store.poiiCut ??= new Map()).set(key, found);
+}
+
+/** What was cut (or spilled) in the measurement `now` and not in `before`, of the same page, as lines to read. */
+function newlyCutInBrowser([now, before]: [string, string]): string[] {
+  const store = (window as unknown as { poiiCut?: Map<string, Map<Element, string>> }).poiiCut;
+  const earlier = store?.get(before) ?? new Map<Element, string>();
+  return [...(store?.get(now) ?? new Map<Element, string>())].filter(([el]) => !earlier.has(el)).map(([, line]) => line);
+}
+
+/** Lets the page lay itself out again after a change of style or setting: two frames. */
+const twoFrames = (page: Page) => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
+/**
  * 1.4.12 text spacing: with the spacing the criterion names (line height 1.5, paragraphs 2 em apart, letters 0.12 em,
- * words 0.16 em) put on every element, no text is cut that was not cut before, and the page does not scroll sideways.
- * "Cut": an element that hides what overflows it (overflow hidden or clip, ellipsis included) and now holds more
- * than it shows. Applied through the style sheet API (the Content-Security-Policy allows it, a <style> element it
+ * words 0.16 em) put on every element, no text is cut that was not cut before (cutInBrowser), and the page does not
+ * scroll sideways. Applied through the style sheet API (the Content-Security-Policy allows it, a <style> element it
  * would not), and taken off afterwards.
  */
 export async function spacingFaults(page: Page): Promise<{ faults: string[] }> {
-  return page.evaluate(async () => {
-    const hidden = (v: string) => v === 'hidden' || v === 'clip';
-    const describe = (el: Element) =>
-      `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}.${String((el as HTMLElement).className).split(' ')[0]?.slice(0, 30) ?? ''} "${(el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40)}"`;
-    const cut = () => {
-      const found = new Map<Element, string>();
-      for (const el of Array.from(document.querySelectorAll('body *'))) {
-        const style = getComputedStyle(el);
-        const x = hidden(style.overflowX);
-        const y = hidden(style.overflowY);
-        if (!x && !y) continue;
-        if (!(el.textContent ?? '').trim()) continue;
-        if (!el.checkVisibility({ visibilityProperty: true })) continue;
-        const box = el.getBoundingClientRect();
-        if (box.width < 2 || box.height < 2) continue; // visually hidden on purpose
-        const wide = x && el.scrollWidth > el.clientWidth + 1;
-        const tall = y && el.scrollHeight > el.clientHeight + 1;
-        if (wide || tall) found.set(el, `${wide ? `${el.scrollWidth - el.clientWidth} px cut sideways` : ''}${wide && tall ? ', ' : ''}${tall ? `${el.scrollHeight - el.clientHeight} px cut below` : ''}`);
-      }
-      return found;
-    };
-    const before = cut();
+  await page.evaluate(cutInBrowser, { key: 'spacing-before', spill: false, slack: 0 });
+  await page.evaluate(() => {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(
       '* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; } p { margin-bottom: 2em !important; }',
     );
+    (window as unknown as { poiiSpacing?: CSSStyleSheet }).poiiSpacing = sheet;
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const faults: string[] = [];
-    for (const [el, how] of cut()) if (!before.has(el)) faults.push(`${describe(el)}: ${how}`);
-    const width = Math.min(window.innerWidth, document.documentElement.clientWidth);
-    if (document.documentElement.scrollWidth > width + 1) faults.push(`the page scrolls sideways (${document.documentElement.scrollWidth} px in ${width} px)`);
-    document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== sheet);
-    return { faults };
   });
+  await twoFrames(page);
+  await page.evaluate(cutInBrowser, { key: 'spacing-after', spill: false, slack: 0 });
+  const faults = await page.evaluate(newlyCutInBrowser, ['spacing-after', 'spacing-before'] as [string, string]);
+  const sideways = await page.evaluate(() => {
+    const width = Math.min(window.innerWidth, document.documentElement.clientWidth);
+    const scrolls = document.documentElement.scrollWidth > width + 1 ? `the page scrolls sideways (${document.documentElement.scrollWidth} px in ${width} px)` : null;
+    const sheet = (window as unknown as { poiiSpacing?: CSSStyleSheet }).poiiSpacing;
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== sheet);
+    return scrolls;
+  });
+  return { faults: sideways ? [...faults, sideways] : faults };
+}
+
+/**
+ * 1.4.4 resize text: sets the browser's own default text size, the setting a person changes in Chrome under
+ * Appearance, "Font size" or "Customize fonts" (Firefox has it under Fonts, "Size"), through the DevTools protocol's
+ * Page.setFontSizes. That is the faithful way, not a style that sets the root's font-size: the setting changes the
+ * browser's initial font size, so it also changes what an em means in a media query (POII's device classes are em
+ * media queries), and a page that loads with the setting on lays itself out for it, as it does for a person. A
+ * style on the root doubles rem only, and would test a layout no browser shows (a 1280 px window keeping its side
+ * menu with doubled text). The fixed-width size follows, as Chrome keeps it (13 px to 16 px by default). Applies to
+ * the pages this page opens next, and at once to the page shown.
+ */
+const fontSessions = new WeakMap<Page, CDPSession>();
+export async function setTextSize(page: Page, px: number) {
+  let cdp = fontSessions.get(page);
+  if (!cdp) fontSessions.set(page, (cdp = await page.context().newCDPSession(page)));
+  await cdp.send('Page.setFontSizes', { fontSizes: { standard: px, fixed: Math.round((px * 13) / 16) } });
+  await twoFrames(page);
+}
+
+/** The text size the page is laid out with: the root's font size, and what 1 em is in a media query, in px. */
+export async function textSize(page: Page): Promise<{ root: number; media: number }> {
+  return page.evaluate(() => {
+    // The widest min-width that still matches, once in px and once in em: their ratio is the em of a media query.
+    const widest = (unit: string) => {
+      let low = 0;
+      let high = 100_000;
+      for (let i = 0; i < 50; i++) {
+        const mid = (low + high) / 2;
+        if (matchMedia(`(min-width: ${mid}${unit})`).matches) low = mid;
+        else high = mid;
+      }
+      return low;
+    };
+    return { root: parseFloat(getComputedStyle(document.documentElement).fontSize), media: Math.round((widest('px') / widest('em')) * 100) / 100 };
+  });
+}
+
+/**
+ * 1.4.4 resize text, on a page opened with the text size doubled (setTextSize): text that is cut, or that runs out
+ * of its box over what is next to it, at the doubled size and not at the person's usual size (cutInBrowser), the
+ * same page set back to `usual` and measured again. Leaves the page at the usual size: set the doubled size again
+ * before opening the next page.
+ */
+export async function textSizeFaults(page: Page, usual: number): Promise<{ faults: string[] }> {
+  await page.evaluate(cutInBrowser, { key: 'text-large', spill: true, slack: 0.25 });
+  await setTextSize(page, usual);
+  await page.evaluate(cutInBrowser, { key: 'text-usual', spill: true, slack: 0.25 });
+  return { faults: await page.evaluate(newlyCutInBrowser, ['text-large', 'text-usual'] as [string, string]) };
 }
 
 /**
