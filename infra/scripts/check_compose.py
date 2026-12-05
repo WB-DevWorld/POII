@@ -17,6 +17,14 @@ ALIASES = {'db': 'poii-db-internal', 'api': 'poii-api-internal'}
 DB_IMAGE = re.compile(r'^public\.ecr\.aws/docker/library/postgres:17(\.\d+)?(-[a-z]+)?@sha256:[0-9a-f]{64}$')
 STORAGE = '/data/storage'
 ORIGIN_PULL_LABEL = re.compile(r'^traefik\.http\.routers\.[A-Za-z0-9_-]+\.tls\.options$')
+# The inert label of each origin-pull slot left unset (docs/runbooks/cloudflare.md, step 15): web has one HTTPS router;
+# api has /health and up to seven connector paths (docs/runbooks/staging-deploy.md, "The connector"), so eight slots,
+# each with a different inert label.
+API_ORIGIN_PULL_SLOTS = 8
+INERT_LABELS = {
+    'web': {'poii.origin-pull'},
+    'api': {'poii.origin-pull'} | {f'poii.origin-pull.api-{slot}' for slot in range(2, API_ORIGIN_PULL_SLOTS + 1)},
+}
 APP_UID = '1000'
 ERROR_TRACKING_KEYS = ('POII_ERROR_TRACKING_DSN', 'POII_ERROR_TRACKING_ENVIRONMENT')
 # ADR-0015 §13 connector: the settings the API reads (apps/api/src/auth/settings.ts), each passed to the API alone.
@@ -173,13 +181,13 @@ def main(argv):
         for key in (services[name].get('environment') or {}):
             check(not str(key).startswith('POII_CONNECTOR_'), f'{name} must not receive {key}')
 
-    # Cloudflare proxy (docs/runbooks/cloudflare.md): the client-address header is off by default, and the only label
-    # in source Compose is the one per routed service that attaches the origin-pull TLS option, inert by default.
+    # Cloudflare proxy (docs/runbooks/cloudflare.md): the client-address header is off by default, and the only labels
+    # in source Compose are the slots that attach the origin-pull TLS option, one router each, inert by default.
     check(str(services['api']['environment'].get('POII_CLIENT_IP_HEADER', '')) == '',
           'POII_CLIENT_IP_HEADER stays empty by default (set it per environment once the host is behind Cloudflare)')
     for name, service in services.items():
         for key, value in (service.get('labels') or {}).items():
-            inert = key == 'poii.origin-pull' and value == 'off'
+            inert = key in INERT_LABELS.get(name, ()) and value == 'off'
             origin_pull = bool(ORIGIN_PULL_LABEL.match(key)) and value == 'poii-origin-pull@file'
             check(name in ('api', 'web') and (inert or origin_pull),
                   f'{name} has an unexpected label {key}; only the origin-pull TLS option label belongs in source Compose')

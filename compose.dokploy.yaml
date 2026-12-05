@@ -136,10 +136,20 @@ services:
       POII_BACKUP_S3_TIMEOUT_MS: ${POII_BACKUP_S3_TIMEOUT_MS:-}
     volumes: [poii_storage:/data/storage]
     expose: ["3001"]
-    # Authenticated origin pulls (docs/runbooks/cloudflare.md): one Traefik label naming this service's HTTPS router,
-    # traefik.http.routers.<router>.tls.options=poii-origin-pull@file. The default is an inert label.
+    # Authenticated origin pulls (docs/runbooks/cloudflare.md, step 15): one Traefik label per HTTPS router of this
+    # service, traefik.http.routers.<router>.tls.options=poii-origin-pull@file. Each Dokploy domain on api is a router
+    # of its own: /health, and up to seven connector paths (docs/runbooks/staging-deploy.md, "The connector"). Traefik
+    # keeps the option for a host only when every router of that host names it, hence eight slots. An unset slot is an
+    # inert label, a different one per slot: the Compose specification allows no repeated entry in a list of labels.
     labels:
       - "${POII_TRAEFIK_API_LABEL:-poii.origin-pull=off}"
+      - "${POII_TRAEFIK_API_LABEL_2:-poii.origin-pull.api-2=off}"
+      - "${POII_TRAEFIK_API_LABEL_3:-poii.origin-pull.api-3=off}"
+      - "${POII_TRAEFIK_API_LABEL_4:-poii.origin-pull.api-4=off}"
+      - "${POII_TRAEFIK_API_LABEL_5:-poii.origin-pull.api-5=off}"
+      - "${POII_TRAEFIK_API_LABEL_6:-poii.origin-pull.api-6=off}"
+      - "${POII_TRAEFIK_API_LABEL_7:-poii.origin-pull.api-7=off}"
+      - "${POII_TRAEFIK_API_LABEL_8:-poii.origin-pull.api-8=off}"
     networks:
       backend:
         aliases: [poii-api-internal]
@@ -163,7 +173,8 @@ services:
       POII_ERROR_TRACKING_ENVIRONMENT: ${POII_ERROR_TRACKING_ENVIRONMENT:-}
     expose: ["3000"]
     networks: [backend]
-    # As for api: the same TLS option on both routers of the host, or Traefik uses neither (docs/runbooks/cloudflare.md).
+    # As for api: the same TLS option on every router of the host, or Traefik uses none (docs/runbooks/cloudflare.md).
+    # web has one domain, so one slot.
     labels:
       - "${POII_TRAEFIK_WEB_LABEL:-poii.origin-pull=off}"
     # Above the suggested 512 MB: restore and conversation import hold an uploaded file of up to 64 MB as text, parsed

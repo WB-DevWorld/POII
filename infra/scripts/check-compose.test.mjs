@@ -22,6 +22,10 @@ const CI_ENV = {
   POII_SESSION_SECRET: 'ci-only-placeholder',
 };
 
+// The origin-pull label slots of api (docs/runbooks/cloudflare.md, step 15) and the inert label each renders when unset.
+const API_SLOTS = ['POII_TRAEFIK_API_LABEL', ...[2, 3, 4, 5, 6, 7, 8].map(slot => `POII_TRAEFIK_API_LABEL_${slot}`)];
+const INERT_API_LABELS = Object.fromEntries(API_SLOTS.map((_, i) => [i === 0 ? 'poii.origin-pull' : `poii.origin-pull.api-${i + 1}`, 'off']));
+
 const python = ['python3', 'python'].find(cmd => spawnSync(cmd, ['--version'], { encoding: 'utf8' }).status === 0);
 const compose = spawnSync('docker', ['compose', 'version'], { encoding: 'utf8' }).status === 0;
 const skip = !python ? 'Python 3 is not installed' : !compose ? 'docker compose is not available' : false;
@@ -47,18 +51,24 @@ describe('check_compose.py', { skip }, () => {
   after(() => rmSync(dir, { recursive: true, force: true }));
 
   let counter = 0;
-  /** Runs the check on a copy of the rendered config changed by `mutate`; extra arguments are Dockerfile paths. */
-  function run(mutate = () => {}, ...dockerfiles) {
-    const config = structuredClone(rendered);
-    mutate(config);
+  /** Runs the check on a rendered config as it is; extra arguments are Dockerfile paths. */
+  function runOn(config, ...dockerfiles) {
     const file = join(dir, `config-${counter++}.json`);
     writeFileSync(file, JSON.stringify(config));
     return spawnSync(python, [SCRIPT, file, ...dockerfiles], { encoding: 'utf8' });
   }
-  function fails(pattern, mutate, ...dockerfiles) {
-    const result = run(mutate, ...dockerfiles);
+  /** Runs the check on a copy of the rendered config changed by `mutate`; extra arguments are Dockerfile paths. */
+  function run(mutate = () => {}, ...dockerfiles) {
+    const config = structuredClone(rendered);
+    mutate(config);
+    return runOn(config, ...dockerfiles);
+  }
+  function failed(result, pattern) {
     assert.equal(result.status, 1, `expected a failure, got: ${result.stdout}${result.stderr}`);
     assert.match(result.stderr, pattern);
+  }
+  function fails(pattern, mutate, ...dockerfiles) {
+    failed(run(mutate, ...dockerfiles), pattern);
   }
 
   test('the real compose.dokploy.yaml passes', () => {
@@ -124,7 +134,8 @@ describe('check_compose.py', { skip }, () => {
   test('Cloudflare proxy settings: off by default, set per environment, and only the origin-pull label is allowed', () => {
     assert.equal(rendered.services.api.environment.POII_CLIENT_IP_HEADER, '');
     assert.equal(rendered.services.api.environment.POII_UPLOAD_CHUNK_BYTES, '');
-    for (const name of ['api', 'web']) assert.deepEqual(rendered.services[name].labels, { 'poii.origin-pull': 'off' }, name);
+    assert.deepEqual(rendered.services.web.labels, { 'poii.origin-pull': 'off' });
+    assert.deepEqual(rendered.services.api.labels, INERT_API_LABELS);
     const router = 'traefik.http.routers.poii-staging-a1b2c3-1-websecure.tls.options';
     const behind = render({
       POII_CLIENT_IP_HEADER: 'cf-connecting-ip',
@@ -139,6 +150,33 @@ describe('check_compose.py', { skip }, () => {
     fails(/web has an unexpected label traefik\.http\.routers\.x\.middlewares/, c => { c.services.web.labels = { 'traefik.http.routers.x.middlewares': 'y' }; });
     fails(/api has an unexpected label/, c => { c.services.api.labels = { [router]: 'default' }; });
     fails(/db has an unexpected label/, c => { c.services.db.labels = { 'poii.origin-pull': 'off' }; });
+  });
+
+  test('every api router can carry the origin-pull option: eight slots, each inert by default, each only that label', () => {
+    // One label per Dokploy domain on api: /health and up to seven connector paths, each a router of its own (Dokploy
+    // names it <app>-<domain key>-websecure). The routers of one host must all name the option, or Traefik uses none.
+    const label = slot => `traefik.http.routers.poii-staging-a1b2c3-${slot + 10}-websecure.tls.options`;
+    const filled = render(Object.fromEntries(API_SLOTS.map((variable, i) => [variable, `${label(i + 1)}=poii-origin-pull@file`])));
+    assert.deepEqual(filled.services.api.labels, Object.fromEntries(API_SLOTS.map((_, i) => [label(i + 1), 'poii-origin-pull@file'])));
+    const all = runOn(filled);
+    assert.equal(all.status, 0, all.stderr);
+    // Slots left unset stay inert next to the ones in use (the connector's register domain is optional).
+    const some = render({ POII_TRAEFIK_API_LABEL: `${label(1)}=poii-origin-pull@file`, POII_TRAEFIK_API_LABEL_4: `${label(4)}=poii-origin-pull@file` });
+    const expected = { ...INERT_API_LABELS, [label(1)]: 'poii-origin-pull@file', [label(4)]: 'poii-origin-pull@file' };
+    delete expected['poii.origin-pull'];
+    delete expected['poii.origin-pull.api-4'];
+    assert.deepEqual(some.services.api.labels, expected);
+    assert.equal(runOn(some).status, 0);
+    // Any other label in any slot fails, as does the option under another name or an inert label switched on.
+    failed(runOn(render({ POII_TRAEFIK_API_LABEL_5: 'traefik.http.routers.x.middlewares=y' })),
+      /api has an unexpected label traefik\.http\.routers\.x\.middlewares/);
+    failed(runOn(render({ POII_TRAEFIK_API_LABEL_8: `${label(8)}=default` })),
+      /api has an unexpected label traefik\.http\.routers\.poii-staging-a1b2c3-18-websecure\.tls\.options/);
+    failed(runOn(render({ POII_TRAEFIK_API_LABEL_3: 'traefik.enable=false' })), /api has an unexpected label traefik\.enable/);
+    fails(/api has an unexpected label poii\.origin-pull\.api-2/, c => { c.services.api.labels['poii.origin-pull.api-2'] = 'on'; });
+    fails(/api has an unexpected label poii\.origin-pull\.api-9/, c => { c.services.api.labels['poii.origin-pull.api-9'] = 'off'; });
+    // The extra slots are api's: web has one router, and its only inert label is the plain one.
+    fails(/web has an unexpected label poii\.origin-pull\.api-2/, c => { c.services.web.labels = { 'poii.origin-pull.api-2': 'off' }; });
   });
 
   test('the existing invariants still hold', () => {
