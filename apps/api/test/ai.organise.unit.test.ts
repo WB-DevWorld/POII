@@ -148,6 +148,36 @@ test('the checks map references to ids and drop what this request did not send o
   assert.deepEqual(many.dropped, { over_limit: 3 });
 });
 
+test('a new name with a control character is bad_new_label; U+0000 anywhere in an answer is read as empty', () => {
+  const request = {
+    labels: [{ id: 'tag-1', kind: 'tag' as const }], projects: [], folders: [],
+    passages: [{ id: 'passage-1', ordinal: 1, startChar: 0, endChar: 40, normalisedSha256: 'a' }],
+  };
+  const names = ['Nul\u0000name', 'Bell\u0007name', 'Tab\tinside', 'Unit\u001fsep', 'Del\u007fname', 'Escape\u001b[31m'];
+  const checked = checkOrganiseAnswer([
+    ...names.map(newName => item({ newKind: 'tag', newName })),
+    item({ newKind: 'mention', newName: 'Bad\u0001mention', mentionType: 'technology', on: 'passage' }),
+    item({ newKind: 'tag', newName: ' Fine name ' }),
+  ], request);
+  assert.deepEqual(checked.dropped, { bad_new_label: names.length + 1 });
+  assert.deepEqual(checked.items.map(i => i.what), [{ kind: 'new_label', labelKind: 'tag', name: 'Fine name', mentionType: null }]);
+
+  // As the model wrote it (JSON escapes): a string holding U+0000 reads as "", so nothing kept or stored holds one.
+  const parsed = parseOrganiseText(JSON.stringify({ suggestions: [
+    { ref: '', newKind: 'tag', newName: 'Nul\u0000name', mentionType: '', on: 'source', passage: 'P1', quote: 'billing queue', confidence: 0.5 },
+    { ref: 'L1', newKind: '', newName: '', mentionType: '', on: 'source', passage: 'P1', quote: 'billing\u0000queue', confidence: 0.5 },
+    { ref: 'L1\u0000', newKind: '', newName: '', mentionType: '', on: 'source\u0000', passage: 'P1', quote: 'billing queue', confidence: 0.5 },
+  ] }));
+  assert.equal(parsed.malformed, false);
+  assert.deepEqual(parsed.errors, []);
+  assert.deepEqual(parsed.suggestions, [item({ newKind: 'tag', newName: '' }), item({ ref: 'L1', quote: '' }), item({ ref: '', on: '' })]);
+  assert.ok(!JSON.stringify(parsed).includes('\\u0000'));
+  const fromParsed = checkOrganiseAnswer(parsed.suggestions, request);
+  assert.deepEqual(fromParsed.dropped, { bad_new_label: 2 }, 'an empty new name; neither a reference nor a new label');
+  assert.equal(fromParsed.items.length, 1, 'an empty quote is left to the labels module (quote_not_found)');
+  assert.equal(fromParsed.items[0]!.quote, '');
+});
+
 test('both provider clients send organising its own schema, and read its answer as suggestions', async () => {
   const anthropic = stubFetch();
   const a = new AnthropicAiExecution({ apiKey: FAKE_KEY, model: 'claude-haiku-5-5', fetch: anthropic.fetch });

@@ -23,7 +23,7 @@ import { readingLayout } from '../domain/reading-layout.js';
 import type {
   AiAnswerFormat, OrganiseAnswer, OrganiseItem, OrganiseNameCounts, OrganisePreviewInfo, OrganiseScope, ParsedAnswer, RawOrganiseSuggestion,
 } from '../ports/ai-execution.js';
-import { stripFence } from './candidates.js';
+import { hasControlChar, hasNul, stripFence } from './candidates.js';
 import { withheldNames, type WithheldNames } from './disclosure.js';
 import { buildOrganisePrompt, MARKER_CHARS, ORGANISE_INSTRUCTIONS_VERSION, organisePassageLine, type OrganisePromptInput } from './prompt.js';
 
@@ -72,14 +72,15 @@ export const ORGANISE_JSON_SCHEMA = {
 const PARSE_MAX_ITEMS = 1000;
 
 /**
- * Each item read leniently: a field of the wrong type becomes "" (or 0), so the checks, not the parser, say why an item
- * is not stored. Only an item that is not an object at all is dropped here, with an error.
+ * Each item read leniently: a field of the wrong type becomes "" (or 0), and so does a string holding U+0000, which
+ * PostgreSQL can hold nowhere (not even in the answer kept for reuse); the checks, not the parser, say why an item is not
+ * stored. Only an item that is not an object at all is dropped here, with an error.
  */
 const RawItem = z.object({
   ref: z.unknown(), newKind: z.unknown(), newName: z.unknown(), mentionType: z.unknown(), on: z.unknown(), passage: z.unknown(),
   quote: z.unknown(), confidence: z.unknown(),
 }).partial();
-const str = (value: unknown): string => (typeof value === 'string' ? value : '');
+const str = (value: unknown): string => (typeof value === 'string' && !hasNul(value) ? value : '');
 
 /** Parses the model's text answer. Never throws. */
 export function parseOrganiseText(text: string | null | undefined): ParsedAnswer {
@@ -556,7 +557,8 @@ const LINE_BREAK = /[\r\n\p{Zl}\p{Zp}]/u;
 
 /**
  * ADR-0021 §6, the checks that need the request: at most SUGGESTIONS_MAX_PER_ANSWER items (`over_limit`); a reference
- * this request sent (`unknown_ref`), or else a new tag or mention, never a topic, named on one line (`bad_new_label`);
+ * this request sent (`unknown_ref`), or else a new tag or mention, never a topic, named on one line without a control
+ * character (`bad_new_label`);
  * projects and folders, and mentions, only where they belong, and a passage this request held (`not_allowed_here`).
  * What is left is mapped to ids; the labels module checks the quote against the stored text, what is already there or
  * was rejected, and duplicates, and stores the rest as `suggested`.
@@ -597,7 +599,7 @@ export function checkOrganiseAnswer(
       const name = s.newName.trim();
       const kind = s.newKind.trim();
       if ((kind !== 'tag' && kind !== 'mention') || !name || name.length > SUGGESTION_NEW_LABEL_MAX_CHARS || LINE_BREAK.test(name)
-        || (kind === 'mention' && !MENTION_TYPES.includes(s.mentionType))) {
+        || hasControlChar(name) || (kind === 'mention' && !MENTION_TYPES.includes(s.mentionType))) {
         drop('bad_new_label');
         return;
       }

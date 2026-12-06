@@ -8,6 +8,23 @@ export const MAX_CANDIDATES = 50;
 const MAX_TITLE = 500;
 const MAX_BODY = 20_000;
 
+/** C0 control characters (U+0000 to U+001F) and DEL (U+007F). */
+const CONTROL_CHAR = /[\u0000-\u001f\u007f]/;
+/** The same without tab, line feed and carriage return, which a text of several lines holds. */
+const CONTROL_CHAR_IN_LINES = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+
+/**
+ * Whether a string a model wrote holds a control character, so that it is never stored: PostgreSQL refuses U+0000 in
+ * text and in jsonb (storing would fail after the call was paid), and none of the others belongs in a name, a title or
+ * a body. With `lines`, tab, line feed and carriage return are allowed (a body); without, none is (a name, a title).
+ */
+export function hasControlChar(value: string, lines = false): boolean {
+  return (lines ? CONTROL_CHAR_IN_LINES : CONTROL_CHAR).test(value);
+}
+
+/** Whether a string a model wrote holds U+0000, which PostgreSQL can hold nowhere, not even in the answer kept for reuse. */
+export const hasNul = (value: string): boolean => value.includes('\u0000');
+
 /** JSON schema sent to both providers (structured outputs). Only features both providers' strict modes accept. */
 export const CANDIDATES_JSON_SCHEMA = {
   type: 'object',
@@ -33,11 +50,14 @@ export const CANDIDATES_JSON_SCHEMA = {
   additionalProperties: false,
 };
 
+/** A candidate with U+0000 in a string is dropped as it is read, so the answer kept for reuse can always be stored. */
+const NoNul = z.string().refine(value => !hasNul(value), 'holds U+0000');
+
 const RawCandidateSchema = z.object({
   kind: z.enum(candidateKinds),
-  title: z.string(),
-  body: z.string(),
-  quote: z.string(),
+  title: NoNul,
+  body: NoNul,
+  quote: NoNul,
   startChar: z.number().int(),
   endChar: z.number().int(),
 });
@@ -99,7 +119,8 @@ export function stripFence(text: string): string {
 /**
  * Verifies each candidate's span against the document that was sent and converts it to source offsets.
  * The quote is the ground truth: when the offsets do not hold the quote, the occurrence nearest to the
- * claimed offset is used; when the quote does not occur at all, the candidate is dropped.
+ * claimed offset is used; when the quote does not occur at all, the candidate is dropped. So is one whose title (after
+ * its white space is made single spaces) or body (tab and line breaks allowed) holds a control character.
  */
 export function anchorCandidates(
   documentText: string,
@@ -116,6 +137,12 @@ export function anchorCandidates(
       errors.push(`${label} was dropped: it has no title.`);
       return;
     }
+    const body = c.body.trim().slice(0, MAX_BODY);
+    const controlIn = hasControlChar(title) ? 'title' : hasControlChar(body, true) ? 'body' : null;
+    if (controlIn) {
+      errors.push(`${label} was dropped: its ${controlIn} holds a control character.`);
+      return;
+    }
     const span = locate(documentText, c);
     if (!span) {
       errors.push(`${label} was dropped: its quote does not occur in the sent text.`);
@@ -127,7 +154,7 @@ export function anchorCandidates(
     out.push({
       kind: c.kind,
       title,
-      body: c.body.trim().slice(0, MAX_BODY),
+      body,
       startChar: documentStartInSource + span.start,
       endChar: documentStartInSource + span.end,
     });

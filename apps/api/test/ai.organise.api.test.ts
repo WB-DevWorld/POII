@@ -554,4 +554,36 @@ describe('ADR-0021 the organising request (integration, MOCKED provider response
     const label = (await sql('SELECT made_by, state, requested_by_actor_id, ai_preview_id FROM label_assignment WHERE source_id = $1', [ev.id])).rows[0];
     assert.deepEqual(label, { made_by: 'ai', state: 'suggested', requested_by_actor_id: ownerId, ai_preview_id: pv.previewId });
   });
+
+  // ----- control characters in an answer ----------------------------------------------------------------------------
+
+  test('a new name with a control character, or U+0000 anywhere, is dropped: the rest is stored, its passages covered, the answer kept for reuse', async () => {
+    const src = await paste(`Control notes ${run}`, ['The billing queue moved to the new region.', 'Redis stays the queue store.']);
+    const pv = await preview({ sourceId: src.id });
+    const p = passageRef(pv.promptText, 'billing queue');
+    // Before this check, U+0000 in a new name made execute fail with 500 after the call was paid, and nothing was kept.
+    const asked: Asked[] = [
+      { newKind: 'tag', newName: `Nul\u0000tag ${run}`, passage: p, quote: 'billing queue' },
+      { newKind: 'tag', newName: `Bell\u0007tag ${run}`, passage: p, quote: 'billing queue' },
+      { newKind: 'mention', newName: `Escape\u001b mention ${run}`, mentionType: 'technology', on: 'passage', passage: p, quote: 'billing queue' },
+      { newKind: 'tag', newName: `Quoted ${run}`, passage: p, quote: 'billing\u0000queue' },
+      { newKind: 'tag', newName: `Regions ${run}`, passage: p, quote: 'new region' },
+    ];
+    const reply = await execute(pv.previewId, answer(asked));
+    assert.equal(reply.outcome, 'ok');
+    assert.deepEqual(reply.organise.dropped, { bad_new_label: 3, quote_not_found: 1 });
+    assert.equal(reply.organise.suggestions.length, 1);
+    assert.equal(reply.organise.covered, 3, 'a complete answer covers its passages');
+    assert.ok(reply.storedResultId, 'and is kept for reuse');
+    const names = (await sql('SELECT label_name FROM organise_suggestion WHERE source_id = $1', [src.id])).rows.map(r => r.label_name);
+    assert.deepEqual(names, [`Regions ${run}`]);
+
+    // Asked again: the kept answer is used, with no provider call, and checked again.
+    const calls = stub.calls.length;
+    const again = await preview({ sourceId: src.id, scope: 'all' });
+    assert.equal(again.reuse?.resultId, reply.storedResultId);
+    const reused = await execute(again.previewId, undefined, true);
+    assert.equal(stub.calls.length, calls, 'no provider call');
+    assert.deepEqual(reused.organise.dropped, { bad_new_label: 3, quote_not_found: 1, already_there: 1 });
+  });
 });
