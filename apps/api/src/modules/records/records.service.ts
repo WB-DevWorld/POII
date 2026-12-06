@@ -1,11 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
-  ConfirmRecordRequest, CreateRecordRequest, EvidenceInput, ListRecordsQuery, RecordDetail, RecordSummary, RejectRecordRequest,
-  SetStatusRequest, StatedRole, StatementMode, SupersedeRecordRequest, UpdateRecordRequest,
+  ConfirmRecordRequest, CountRecordsQuery, CreateRecordRequest, EvidenceInput, ListRecordsQuery, RecordCountResponse, RecordDetail,
+  RecordListItem, RejectRecordRequest, SetStatusRequest, StatedRole, StatementMode, SupersedeRecordRequest, UpdateRecordRequest,
 } from '@poii/contracts';
 import type { WithheldRecord } from '@poii/contracts';
 import { assertSourceReadableByAi, neverSendRecordIds, recordsForAi, withheldRecord } from '../../ai/disclosure.js';
-import { and, asc, desc, eq, inArray, ne, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, ne, or, type SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import { audit } from '../../common/audit.js';
 import { AppError, badRequest, conflict, notFound } from '../../common/errors.js';
@@ -21,6 +21,7 @@ import { computeLocator } from '../../domain/locator.js';
 import { DEFAULT_TIMES, mergeTimes, type TimeConflictValue, type Times } from '../../domain/times.js';
 import { auditOwnChatProposal, ownChatProposal } from '../chats/chat-proposals.js';
 import { findSource } from '../sources/sources.repository.js';
+import { countsNow, withCurrentFacts } from '../views/views.service.js';
 import {
   appendVersion, changeRecord, findRecord, loadDetail, recomputeRecordAiAllowed, toSummaries,
 } from './records.repository.js';
@@ -33,6 +34,7 @@ type Reject = z.output<typeof RejectRecordRequest>;
 type SetStatus = z.output<typeof SetStatusRequest>;
 type Supersede = z.output<typeof SupersedeRecordRequest>;
 type ListRecords = z.output<typeof ListRecordsQuery>;
+type RecordFilters = z.output<typeof CountRecordsQuery>;
 
 const timesOf = (row: RecordRow): Times => ({
   effectiveAt: row.effectiveAt,
@@ -187,25 +189,60 @@ export class RecordsService {
     };
   }
 
-  /** `ai` (#18, X-POII-AI-Context): records derived from never-send sources show their title and ids only. */
-  async list(ctx: RequestContext, query: ListRecords, ai = false): Promise<Array<RecordSummary | WithheldRecord>> {
-    requireCapability(ctx.actor, 'read');
+  /**
+   * The records of this workspace that match the list's filters, as one condition; null when nothing can match (the
+   * source named by `sourceId` is quoted by no record). The list and its count share it, so they never disagree.
+   */
+  private async matching(ctx: RequestContext, query: RecordFilters): Promise<SQL | null> {
     let idFilter;
     if (query.sourceId) {
       const ids = (await this.db.orm.selectDistinct({ id: recordEvidence.recordId }).from(recordEvidence)
         .where(or(eq(recordEvidence.sourceId, query.sourceId), eq(recordEvidence.originalSourceId, query.sourceId)))).map(r => r.id);
-      if (!ids.length) return [];
+      if (!ids.length) return null;
       idFilter = inArray(record.id, ids);
     }
-    const rows = await this.db.orm.select().from(record).where(and(
+    return and(
       eq(record.workspaceId, ctx.workspace.id),
       query.kind ? eq(record.kind, query.kind) : undefined,
       query.reviewState ? eq(record.reviewState, query.reviewState) : undefined,
       query.lifecycleStatus ? eq(record.lifecycleStatus, query.lifecycleStatus) : undefined,
       idFilter,
-    )).orderBy(desc(record.recordedAt), desc(record.id)).limit(query.limit).offset(query.offset);
+      ...(query.current === 'true' ? countsNow() : []),
+    )!;
+  }
+
+  /**
+   * `ai` (#18, X-POII-AI-Context): records derived from never-send sources show their title and ids only.
+   * `current=true` (ADR-0023 §5, "Decided now"): only records that count now, exactly those of
+   * `GET /v1/decisions/current` when `kind` is `decision`, each with what that view says about it (`current`).
+   */
+  async list(ctx: RequestContext, query: ListRecords, ai = false): Promise<Array<RecordListItem | WithheldRecord>> {
+    requireCapability(ctx.actor, 'read');
+    const where = await this.matching(ctx, query);
+    if (!where) return [];
+    const rows = await this.db.orm.select().from(record).where(where)
+      .orderBy(desc(record.recordedAt), desc(record.id)).limit(query.limit).offset(query.offset);
     const summaries = await toSummaries(this.db.orm, rows);
-    return ai ? recordsForAi(this.db.orm, summaries) : summaries;
+    // In AI context the never-send ones are cut down to title and ids first, so nothing is worked out for them.
+    const shown = ai ? await recordsForAi(this.db.orm, summaries) : summaries;
+    if (query.current !== 'true') return shown;
+    const open = shown.filter((r): r is RecordListItem => !('contentWithheld' in r));
+    const openIds = new Set(open.map(r => r.id));
+    const withFacts = new Map((await withCurrentFacts(this.db.orm, ctx.workspace.id, rows.filter(r => openIds.has(r.id)), open)).map(r => [r.id, r]));
+    return shown.map(r => withFacts.get(r.id) ?? r);
+  }
+
+  /**
+   * How many records match the list's filters: exact, one count over the same condition as the list, whatever the
+   * number (the list itself gives at most 200 a page). For the menu's "Waiting for review" on every page
+   * (`reviewState=candidate`). The same in AI context: the list shows a never-send record in place, so it counts.
+   */
+  async count(ctx: RequestContext, query: RecordFilters): Promise<RecordCountResponse> {
+    requireCapability(ctx.actor, 'read');
+    const where = await this.matching(ctx, query);
+    if (!where) return { total: 0 };
+    const row = (await this.db.orm.select({ n: count() }).from(record).where(where))[0];
+    return { total: Number(row?.n ?? 0) };
   }
 
   /**
