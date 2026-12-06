@@ -140,7 +140,7 @@ export class AiService {
   /** The reply of execute and run: the candidates stored, the cost, the consent used and how to see what was sent. */
   private async reply(ctx: RequestContext, result: AiExecution): Promise<AiExecuteResponse> {
     const { records, errors, organise } = result.task === 'organise'
-      ? await this.storeSuggestions(ctx, result)
+      ? await this.storeOrganise(ctx, result)
       : { ...(await this.createCandidates(ctx, result)), organise: null };
     return {
       previewId: result.previewId,
@@ -168,9 +168,10 @@ export class AiService {
   /**
    * ADR-0021 §6, §3: an organising answer, stored as suggestions of the AI actor in one transaction with its coverage.
    * Nothing is confirmed and nothing else changes. The source is read under a share lock, so a change to never-send
-   * either came first (and a reused result is not applied) or waits until this is stored.
+   * either came first (and a reused result is not applied) or waits until this is stored. Organising runs store their
+   * answers here too (organise-run.service.ts).
    */
-  private async storeSuggestions(
+  async storeOrganise(
     ctx: RequestContext, result: AiExecution,
   ): Promise<{ records: RecordSummary[]; errors: string[]; organise: z.infer<typeof AiOrganiseReply> | null }> {
     const answer = result.organise;

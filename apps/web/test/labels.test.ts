@@ -46,6 +46,8 @@ import {
   linkMadeByTerms,
   mentionTypeTerms,
   openingScreenTerms,
+  organiseRunOutcomeTerms,
+  organiseRunStopTerms,
   recordKindTerms,
   reviewStateTerms,
   shareKindTerms,
@@ -191,6 +193,9 @@ const connectorRegisteredBy = (() => {
   assert.ok(match?.[1], 'ConnectorClientView.registeredBy not found in api.ts');
   return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1] ?? '');
 })();
+// Organising runs (ADR-0021 §9): each source's outcome and why a run ended.
+const organiseRunOutcomes = enumCodes('OrganiseRunSourceOutcome');
+const organiseRunStops = enumCodes('OrganiseRunStop');
 
 // ADR-0014: every contract code has exactly one label, and no two codes of a field share a label.
 const pairs: [readonly string[], Record<string, Term>, string][] = [
@@ -244,6 +249,8 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [connectorScopes, connectorScopeTerms, 'connector scope'],
   [connectorGrantStates, connectorGrantStateTerms, 'connector connection state'],
   [connectorRegisteredBy, connectorRegisteredByTerms, 'connector registeredBy'],
+  [organiseRunOutcomes, organiseRunOutcomeTerms, 'organising run outcome'],
+  [organiseRunStops, organiseRunStopTerms, 'organising run stop'],
 ];
 
 test('the contract readers find the label, assignment, rule and AI codes', () => {
@@ -254,9 +261,9 @@ test('the contract readers find the label, assignment, rule and AI codes', () =>
   assert.deepEqual(aiTiers, ['small', 'mid', 'top']);
   assert.deepEqual(aiTasks, ['find_decisions', 'ask', 'organise']);
   assert.deepEqual(aiConsentModes, ['every_request', 'once', 'standing']);
-  assert.deepEqual(aiConsentSubjects, ['source', 'chat', 'workspace']);
+  assert.deepEqual(aiConsentSubjects, ['source', 'chat', 'workspace', 'run']);
   assert.deepEqual(aiConsentStates, ['in_force', 'expired', 'ended']);
-  assert.deepEqual(aiConsentEndReasons, ['withdrawn', 'replaced', 'never_send', 'subject_deleted']);
+  assert.deepEqual(aiConsentEndReasons, ['withdrawn', 'replaced', 'never_send', 'subject_deleted', 'run_finished']);
   assert.deepEqual(aiSentUnavailableReasons, ['never_send', 'not_held', 'changed']);
   assert.deepEqual(aiConsentRequiredReasons, ['unknown', 'ended', 'expired']);
   assert.deepEqual(aiConsentScopeReasons, ['task', 'provider', 'tier', 'model', 'price_version', 'subject', 'ceiling']);
@@ -269,6 +276,8 @@ test('the contract readers find the label, assignment, rule and AI codes', () =>
   assert.deepEqual(connectorScopes, ['read', 'propose']);
   assert.deepEqual(connectorGrantStates, ['active', 'revoked']);
   assert.deepEqual(connectorRegisteredBy, ['owner', 'open_registration']);
+  assert.deepEqual(organiseRunOutcomes, ['sent', 'reused', 'nothing_new', 'never_send', 'failed', 'not_sent']);
+  assert.deepEqual(organiseRunStops, ['finished', 'cap_reached', 'ceiling', 'withdrawn', 'expired', 'out_of_credit', 'cancelled', 'out_of_scope', 'unavailable']);
 });
 
 test('ADR-0018 §6: a stored answer’s cost then has the words of a reply’s cost basis; Use it and Run again are its two choices', () => {

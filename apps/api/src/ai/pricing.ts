@@ -199,5 +199,15 @@ export const usdToMicro = (usd: number): number => Math.round(usd * 1_000_000);
  * reported usage.
  */
 export function estimateInputTokens(promptText: string): number {
-  return Math.ceil(Buffer.byteLength(promptText, 'utf8') / 2) + 400;
+  return estimateInputTokensOfBytes(Buffer.byteLength(promptText, 'utf8'));
+}
+
+/** estimateInputTokens for a text of this many UTF-8 bytes (ADR-0021: a run sizes its requests without building each text). */
+export function estimateInputTokensOfBytes(bytes: number): number {
+  return Math.ceil(bytes / 2) + 400;
+}
+
+/** The most UTF-8 bytes a text can have for its estimate to stay at or under `tokens` (a part under a long-prompt threshold). */
+export function maxBytesUnder(tokens: number): number {
+  return 2 * (tokens - 400);
 }

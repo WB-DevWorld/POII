@@ -13,16 +13,19 @@
 //   5. checkCeiling: inside the reservation, after the caps (caps.ts reserve): what the consent has spent and reserved
 //      (its ledger rows) plus this request's upper estimate. A ceiling never lets AI past a cap.
 // It also ends a source's consents when the source becomes never-send or is deleted (sources.service.ts), and computes
-// `perRequestMaxUsd`, the most one request can cost at a model within POII's limits, through pricing.ts.
+// `perRequestMaxUsd`, the most one request of a task can cost at a model within POII's limits, through pricing.ts.
+// ADR-0021 §8: a `run` consent (an organising run's own approval, mode `once`, its subject the run's job) covers only the
+// requests that job makes, for the sources on the list the job was given when it was approved.
 import type { AiConsentCost, AiConsentEndReason, AiConsentRenewal, AiConsentRequiredReason, AiConsentScopeReason, AiConsentState } from '@poii/contracts';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { audit } from '../common/audit.js';
 import { AppError } from '../common/errors.js';
 import type { RequestContext } from '../common/request-context.js';
-import { aiConsent, aiUsage, recordEvidence, workspaceMember, type AiConsentRow } from '../db/schema/index.js';
+import { aiConsent, aiUsage, job, recordEvidence, workspaceMember, type AiConsentRow } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
 import type { AiProviderName, AiTask, AiTier } from '../ports/ai-execution.js';
 import { MAX_CONTEXT_RECORDS } from './disclosure.js';
+import { organiseMaxInputTokensEstimate } from './organise.js';
 import { estimateInputTokens, microToUsd, PRICE_VERSION, reservationMicroUsd, type ModelPrice } from './pricing.js';
 import { buildPrompt, CONTEXT_BODY_CHARS, INSTRUCTIONS_VERSION } from './prompt.js';
 
@@ -113,13 +116,22 @@ export interface ScopeRequest {
    * records it sends). Absent for every other task.
    */
   chat?: { scopeKind: 'workspace' | 'source'; scopeSourceId: string | null; passageSourceIds: string[] };
+  /** ADR-0021 §9: the organising run's job making this request, when a run makes it. */
+  runJobId?: string | null;
+}
+
+/** ADR-0021 §9: the sources on an organising run's list, fixed when the run started (its job's payload). */
+export async function runSourceIds(exec: Exec, workspaceId: string, jobId: string): Promise<string[]> {
+  const row = (await exec.select({ payload: job.payload }).from(job).where(and(eq(job.id, jobId), eq(job.workspaceId, workspaceId))))[0];
+  const ids = (row?.payload as { sourceIds?: unknown } | undefined)?.sourceIds;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
 }
 
 /**
  * ADR-0019 §5 step 3: everything but the ceiling, in the order of §2's table: the task, the provider, the tier (the top
  * tier only when named), the tier's model, the price version, and the subject (for a source: that source, and context
- * records that quote it). A task added to POII later is never covered by a consent given before it existed, because a
- * consent names its tasks.
+ * records that quote it; for a run: a request its own job makes, for a source on its list). A task added to POII later
+ * is never covered by a consent given before it existed, because a consent names its tasks.
  */
 export async function checkScope(exec: Exec, consent: ConsentRow, request: ScopeRequest): Promise<void> {
   const tasks = consentTasks(consent);
@@ -141,6 +153,15 @@ export async function checkScope(exec: Exec, consent: ConsentRow, request: Scope
   if (request.chat) return checkChatSubject(exec, consent, request, request.chat);
   if (consent.subjectKind === 'workspace') return;
   const subject = { kind: consent.subjectKind, id: consent.subjectId };
+  if (consent.subjectKind === 'run') {
+    // ADR-0021 §8: only the requests the run's own job makes, for sources on its list; no context records.
+    const onList = request.runJobId === consent.subjectId
+      && (await runSourceIds(exec, consent.workspaceId, consent.subjectId!)).includes(request.sourceId);
+    if (!onList || request.recordIds.length) {
+      throw consentOutOfScope('subject', id, { subject, sourceId: request.sourceId, ...(request.recordIds.length ? { recordIds: request.recordIds } : {}) });
+    }
+    return;
+  }
   if (consent.subjectKind !== 'source' || request.sourceId !== consent.subjectId) {
     throw consentOutOfScope('subject', id, { subject, sourceId: request.sourceId });
   }
@@ -283,14 +304,18 @@ export function maxInputTokensEstimate(maxInputChars: number, version: number = 
 }
 
 /**
- * ADR-0019 §5, `perRequestMaxUsd`: the most one request can cost at this model within POII's limits on input and output,
- * in micro-USD: the largest upper estimate it can reserve (pricing.ts reservationMicroUsd at the largest input estimate
- * and the whole output limit, at the long-prompt rates where they apply).
+ * ADR-0019 §5, `perRequestMaxUsd`: the most one request of a task can cost at this model within POII's limits on input
+ * and output, in micro-USD: the largest upper estimate it can reserve (pricing.ts reservationMicroUsd at the largest
+ * input estimate and the whole output limit, at the long-prompt rates where they apply). ADR-0021: an organising request
+ * holds a vocabulary as well as its passages, and its parts stay under the model's long-prompt threshold.
  */
 export function perRequestMaxMicro(
-  price: ModelPrice, limits: { maxInputChars: number; maxOutputTokens: number }, mayWriteCache: boolean,
+  price: ModelPrice, limits: { maxInputChars: number; maxOutputTokens: number }, mayWriteCache: boolean, task: AiTask = 'find_decisions',
 ): number {
-  return reservationMicroUsd(price, maxInputTokensEstimate(limits.maxInputChars), limits.maxOutputTokens, mayWriteCache);
+  const tokens = task === 'organise'
+    ? organiseMaxInputTokensEstimate(limits.maxInputChars, price.longContext?.overInputTokens ?? null)
+    : maxInputTokensEstimate(limits.maxInputChars);
+  return reservationMicroUsd(price, tokens, limits.maxOutputTokens, mayWriteCache);
 }
 
 // ----- POII ends a source's consents -------------------------------------------------------------------------------------

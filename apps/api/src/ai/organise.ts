@@ -12,7 +12,7 @@
 //     against the stored text and stores what is left as `suggested` rows (SuggestionsService.storeIn).
 // Output is data: no field of an answer changes a state, an authority, a consent, a cap or never-send.
 import { MentionType, SUGGESTION_NEW_LABEL_MAX_CHARS, SUGGESTIONS_MAX_PER_ANSWER } from '@poii/contracts';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { badRequest, conflict } from '../common/errors.js';
 import {
@@ -25,6 +25,7 @@ import type {
 } from '../ports/ai-execution.js';
 import { hasControlChar, hasNul, stripFence } from './candidates.js';
 import { withheldNames, type WithheldNames } from './disclosure.js';
+import { estimateInputTokens, estimateInputTokensOfBytes, maxBytesUnder } from './pricing.js';
 import { buildOrganisePrompt, MARKER_CHARS, ORGANISE_INSTRUCTIONS_VERSION, organisePassageLine, type OrganisePromptInput } from './prompt.js';
 
 /** ADR-0021 §4 (default, owner to confirm): the most labels, and projects and folders together, one request names. */
@@ -281,7 +282,20 @@ async function assemble(
     passages.push({ id: row.id, ordinal: row.ordinal, startChar: row.startChar, endChar: row.endChar, normalisedSha256: row.normalisedSha256 });
     blocks.push({ ref: `P${row.ordinal}`, header: header(row), text: revision.text.slice(row.startChar, row.endChar) });
   }
+  const vocabulary = await vocabularyLines(exec, workspaceId, input);
+  return {
+    prompt: { vocabulary: vocabulary.lines, already: vocabulary.already, source: { kind: src.kind, title: src.title }, passages: blocks },
+    passages, labels: vocabulary.labels, projects: [...input.projects], folders: [...input.folders],
+  };
+}
 
+/**
+ * The vocabulary's lines as they read now (`L…`, `J…`, `F…`, in the order the task input names them), the references of
+ * what is already on the source, and each label's kind. Throws OrganiseUnavailable when a name it names is gone.
+ */
+async function vocabularyLines(
+  exec: Exec, workspaceId: string, input: Pick<OrganiseTaskInput, 'labels' | 'projects' | 'folders' | 'already'>,
+): Promise<{ lines: string[]; already: string[]; labels: OrganiseRebuilt['labels'] }> {
   const labelRows = input.labels.length
     ? await exec.select().from(label).where(and(eq(label.workspaceId, workspaceId), inArray(label.id, input.labels)))
     : [];
@@ -321,10 +335,7 @@ async function assemble(
     ...input.already.projects.map(refOf(input.projects, 'J')),
     ...input.already.folders.map(refOf(input.folders, 'F')),
   ];
-  return {
-    prompt: { vocabulary, already, source: { kind: src.kind, title: src.title }, passages: blocks },
-    passages, labels, projects: [...input.projects], folders: [...input.folders],
-  };
+  return { lines: vocabulary, already, labels };
 }
 
 // ----- planning a request --------------------------------------------------------------------------------------------------
@@ -431,12 +442,84 @@ export interface OrganisePlanRequest {
   longPromptTokens: number | null;
   /** pricing.ts estimateInputTokens. */
   estimateTokens: (text: string) => number;
+  /**
+   * ADR-0021 §9: coverage as it was at this moment (a run's start), instead of now. A run's own answers then never move
+   * its parts, so part N stays part N for the whole run, and so does the preview id derived from it.
+   */
+  coveredBefore?: Date | null;
 }
 
 export interface OrganisePlan {
   revisionId: string;
   taskInput: OrganiseTaskInput;
   rebuilt: OrganiseRebuilt;
+}
+
+type PassageRow = typeof sourcePassage.$inferSelect;
+
+/** One passage as part of a request: its exact length in UTF-16 code units and in UTF-8 bytes. */
+interface PassageBlock {
+  row: PassageRow;
+  chars: number;
+  bytes: number;
+}
+
+/**
+ * ADR-0021 §3: the source's current revision, its passages, how many an earlier request covered (by normalised text;
+ * only coverage recorded before `coveredBefore`, when given), and those a request under `scope` would send. Null when the
+ * source has no revision.
+ */
+async function passagesToSend(exec: Exec, sourceId: string, scope: OrganiseScope, coveredBefore: Date | null) {
+  const revision = (await exec.select({ id: sourceRevision.id, text: sourceRevision.contentText, indexed: sourceRevision.normalisedSha256 })
+    .from(sourceRevision).where(eq(sourceRevision.sourceId, sourceId)).orderBy(sourceRevision.revisionNo)).at(-1);
+  if (!revision) return null;
+  const rows = await exec.select().from(sourcePassage).where(eq(sourcePassage.revisionId, revision.id)).orderBy(sourcePassage.ordinal);
+  const hashes = [...new Set(rows.map(r => r.normalisedSha256))];
+  const done = hashes.length
+    ? new Set((await exec.select({ hash: organisePassageDone.passageSha256 }).from(organisePassageDone).where(and(
+      eq(organisePassageDone.sourceId, sourceId), inArray(organisePassageDone.passageSha256, hashes),
+      coveredBefore ? lt(organisePassageDone.doneAt, coveredBefore) : undefined,
+    ))).map(r => r.hash))
+    : new Set<string>();
+  const covered = rows.filter(r => done.has(r.normalisedSha256)).length;
+  const wanted = scope === 'all' ? rows : rows.filter(r => !done.has(r.normalisedSha256));
+  return { revision, rows, covered, wanted, notIndexed: !revision.indexed && !rows.length };
+}
+
+/**
+ * ADR-0021 §4: the passages cut into parts at passage boundaries, so that a part's passages stay within maxInputChars
+ * and its input estimate within the model's long-prompt threshold. `fixedBytes` is the text without passages; a part's
+ * text is exactly that plus its blocks (prompt.ts joins lines, and every marker has the same length). A passage that
+ * alone exceeds either limit is never cut: it is left out (`tooLong`).
+ */
+function cutParts(
+  wanted: PassageRow[], revisionText: string, header: (p: { kind: string; startChar: number }) => string, fixedBytes: number,
+  maxInputChars: number, longPromptTokens: number | null,
+): { sendable: number; tooLong: number; parts: PassageBlock[][] } {
+  const maxBytes = longPromptTokens === null ? Number.POSITIVE_INFINITY : maxBytesUnder(longPromptTokens);
+  const placeholder = 'M'.repeat(MARKER_CHARS);
+  const blocks: PassageBlock[] = wanted.map(r => {
+    const block = `\n${organisePassageLine(placeholder, `P${r.ordinal}`, header(r))}\n${revisionText.slice(r.startChar, r.endChar)}`;
+    return { row: r, chars: block.length, bytes: Buffer.byteLength(block, 'utf8') };
+  });
+  const sendable = blocks.filter(b => b.chars <= maxInputChars && fixedBytes + b.bytes <= maxBytes);
+  const parts: PassageBlock[][] = [];
+  let current: PassageBlock[] = [];
+  let chars = 0;
+  let bytes = fixedBytes;
+  for (const b of sendable) {
+    if (current.length && (chars + b.chars > maxInputChars || bytes + b.bytes > maxBytes)) {
+      parts.push(current);
+      current = [];
+      chars = 0;
+      bytes = fixedBytes;
+    }
+    current.push(b);
+    chars += b.chars;
+    bytes += b.bytes;
+  }
+  if (current.length) parts.push(current);
+  return { sendable: sendable.length, tooLong: blocks.length - sendable.length, parts };
 }
 
 /**
@@ -449,63 +532,30 @@ export interface OrganisePlan {
  */
 export async function planOrganise(exec: Exec, request: OrganisePlanRequest): Promise<OrganisePlan> {
   const { workspaceId, source: src } = request;
-  const revision = (await exec.select({ id: sourceRevision.id, text: sourceRevision.contentText, indexed: sourceRevision.normalisedSha256 })
-    .from(sourceRevision).where(eq(sourceRevision.sourceId, src.id)).orderBy(sourceRevision.revisionNo)).at(-1);
-  if (!revision) throw conflict('nothing_new', 'This source has no text to organise', { sourceId: src.id, passages: 0 });
-  const rows = await exec.select().from(sourcePassage).where(eq(sourcePassage.revisionId, revision.id)).orderBy(sourcePassage.ordinal);
-  if (!revision.indexed && !rows.length) {
+  const found = await passagesToSend(exec, src.id, request.scope, request.coveredBefore ?? null);
+  if (!found) throw conflict('nothing_new', 'This source has no text to organise', { sourceId: src.id, passages: 0 });
+  const { revision, rows, covered, wanted } = found;
+  if (found.notIndexed) {
     throw conflict('nothing_new', 'This source’s passages are not indexed yet; try again in a minute', { sourceId: src.id, passages: 0, notIndexed: true });
   }
-  const hashes = [...new Set(rows.map(r => r.normalisedSha256))];
-  const done = hashes.length
-    ? new Set((await exec.select({ hash: organisePassageDone.passageSha256 }).from(organisePassageDone)
-      .where(and(eq(organisePassageDone.sourceId, src.id), inArray(organisePassageDone.passageSha256, hashes)))).map(r => r.hash))
-    : new Set<string>();
-  const covered = rows.filter(r => done.has(r.normalisedSha256)).length;
-  const wanted = request.scope === 'all' ? rows : rows.filter(r => !done.has(r.normalisedSha256));
 
   const withheld = await withheldNames(exec, workspaceId);
   const vocabulary = await chooseVocabulary(exec, workspaceId, withheld);
   const already = await alreadyOn(exec, src.id, vocabulary);
 
-  // The text without passages, and each passage's block: a part's size is exactly their sum (prompt.ts joins lines, and
-  // every marker has the same length).
+  // The text without passages, and each passage's block: a part's size is exactly their sum.
   const names = { labels: vocabulary.labels, projects: vocabulary.projects, folders: vocabulary.folders, already };
   const fixed = buildOrganisePrompt((await assemble(exec, workspaceId, src, revision, { ...names, passages: [] })).prompt);
-  const fixedBytes = Buffer.byteLength(fixed, 'utf8');
-  const maxBytes = request.longPromptTokens === null ? Number.POSITIVE_INFINITY : 2 * (request.longPromptTokens - 400);
   const header = passageHeaders(revision.text, (src.origin ?? {}) as Record<string, unknown>);
-  const placeholder = 'M'.repeat(MARKER_CHARS);
-  const blocks = wanted.map(r => {
-    const block = `\n${organisePassageLine(placeholder, `P${r.ordinal}`, header(r))}\n${revision.text.slice(r.startChar, r.endChar)}`;
-    return { row: r, chars: block.length, bytes: Buffer.byteLength(block, 'utf8') };
-  });
-  const fits = (b: { chars: number; bytes: number }) => b.chars <= request.maxInputChars && fixedBytes + b.bytes <= maxBytes;
-  const sendable = blocks.filter(fits);
-  const tooLong = blocks.length - sendable.length;
-  if (!sendable.length) {
+  const cut = cutParts(wanted, revision.text, header, Buffer.byteLength(fixed, 'utf8'), request.maxInputChars, request.longPromptTokens);
+  const { parts, tooLong } = cut;
+  if (!parts.length) {
     throw conflict('nothing_new', request.scope === 'all'
       ? 'This source has no passage that can be sent'
       : 'Every passage of this source was organised before; nothing new to send (ask for everything again with scope "all")', {
       sourceId: src.id, passages: rows.length, covered, tooLong,
     });
   }
-  const parts: Array<typeof sendable> = [];
-  let current: typeof sendable = [];
-  let chars = 0;
-  let bytes = fixedBytes;
-  for (const b of sendable) {
-    if (current.length && (chars + b.chars > request.maxInputChars || bytes + b.bytes > maxBytes)) {
-      parts.push(current);
-      current = [];
-      chars = 0;
-      bytes = fixedBytes;
-    }
-    current.push(b);
-    chars += b.chars;
-    bytes += b.bytes;
-  }
-  parts.push(current);
   if (request.part > parts.length) {
     throw badRequest('invalid_part', `This request has ${parts.length} part${parts.length === 1 ? '' : 's'}; part ${request.part} does not exist`, {
       parts: parts.length,
@@ -520,7 +570,7 @@ export async function planOrganise(exec: Exec, request: OrganisePlanRequest): Pr
     parts: parts.length,
     passages: chosen.map(b => ({ ordinal: b.row.ordinal, start: b.row.startChar, end: b.row.endChar })),
     counts: {
-      passages: { total: rows.length, covered, tooLong, toSend: sendable.length },
+      passages: { total: rows.length, covered, tooLong, toSend: cut.sendable },
       vocabulary: {
         sent: { labels: vocabulary.labels.length, projects: vocabulary.projects.length, folders: vocabulary.folders.length },
         leftOut: vocabulary.leftOut,
@@ -534,6 +584,83 @@ export async function planOrganise(exec: Exec, request: OrganisePlanRequest): Pr
     throw conflict('nothing_new', 'This part would pass the model’s long-prompt threshold; nothing was prepared', { sourceId: src.id });
   }
   return { revisionId: revision.id, taskInput, rebuilt };
+}
+
+// ----- the size of a run ---------------------------------------------------------------------------------------------------
+
+/** ADR-0021 §9: what one source of a run would send, planned now. */
+export interface OrganiseSourceSize {
+  sourceId: string;
+  /** Each part's input estimate (estimateInputTokens of its exact text), in order; empty when nothing would be sent. */
+  partTokens: number[];
+  /** The current revision is not indexed yet: its parts are not known until it is. */
+  notIndexed: boolean;
+}
+
+/**
+ * ADR-0021 §8, §9: the requests a run over these sources would make now, each with its input estimate, planned exactly as
+ * planOrganise plans each part (the same vocabulary, the same cut), so that the run's upper estimate is the sum of the
+ * reservations its requests would make. The vocabulary is chosen once; sources are read one at a time.
+ */
+export async function organiseSizes(exec: Exec, request: {
+  workspaceId: string; sources: SourceRow[]; scope: OrganiseScope; maxInputChars: number; longPromptTokens: number | null;
+}): Promise<OrganiseSourceSize[]> {
+  const { workspaceId } = request;
+  const vocabulary = await chooseVocabulary(exec, workspaceId, await withheldNames(exec, workspaceId));
+  const names = { labels: vocabulary.labels, projects: vocabulary.projects, folders: vocabulary.folders };
+  const { lines } = await vocabularyLines(exec, workspaceId, { ...names, already: { labels: [], projects: [], folders: [] } });
+  const out: OrganiseSourceSize[] = [];
+  for (const src of request.sources) {
+    const found = await passagesToSend(exec, src.id, request.scope, null);
+    if (!found || found.notIndexed) {
+      out.push({ sourceId: src.id, partTokens: [], notIndexed: !!found?.notIndexed });
+      continue;
+    }
+    const already = await alreadyOn(exec, src.id, vocabulary);
+    const refs = [
+      ...already.labels.map(id => `L${names.labels.indexOf(id) + 1}`),
+      ...already.projects.map(id => `J${names.projects.indexOf(id) + 1}`),
+      ...already.folders.map(id => `F${names.folders.indexOf(id) + 1}`),
+    ];
+    const fixed = buildOrganisePrompt({ vocabulary: lines, already: refs, source: { kind: src.kind, title: src.title }, passages: [] });
+    const fixedBytes = Buffer.byteLength(fixed, 'utf8');
+    const header = passageHeaders(found.revision.text, (src.origin ?? {}) as Record<string, unknown>);
+    const { parts } = cutParts(found.wanted, found.revision.text, header, fixedBytes, request.maxInputChars, request.longPromptTokens);
+    out.push({
+      sourceId: src.id, notIndexed: false,
+      partTokens: parts.map(part => estimateInputTokensOfBytes(fixedBytes + part.reduce((n, b) => n + b.bytes, 0))),
+    });
+  }
+  return out;
+}
+
+/** A UTF-16 code unit that takes three UTF-8 bytes: the most any code unit takes, so the largest estimate. */
+const WIDEST = '\u4e00';
+/** Room for a title of 500 characters, each escaped as `\uXXXX` in the request (six bytes). */
+const WIDEST_TITLE_CHARS = 1000;
+const widestOrganise = new Map<string, number>();
+
+/**
+ * ADR-0019 §5 for organising (`perRequestMaxUsd`): the largest input estimate one organising request can have within
+ * POII's limits. Passages of POII_AI_MAX_INPUT_CHARS code units, a vocabulary of VOCABULARY_MAX_CHARS, every name of the
+ * vocabulary already on the source and the longest title, all of the widest characters; and never above the model's
+ * long-prompt threshold, under which every part is cut (planOrganise).
+ */
+export function organiseMaxInputTokensEstimate(maxInputChars: number, longPromptTokens: number | null, version: number = ORGANISE_INSTRUCTIONS_VERSION): number {
+  const key = `${version}:${maxInputChars}`;
+  let widest = widestOrganise.get(key);
+  if (widest === undefined) {
+    const already = [
+      ...Array.from({ length: VOCABULARY_MAX_LABELS }, (_, i) => `L${i + 1}`),
+      ...Array.from({ length: VOCABULARY_MAX_PLACES }, (_, i) => `F${i + 1}`),
+    ];
+    widest = estimateInputTokens(buildOrganisePrompt({
+      vocabulary: [WIDEST.repeat(VOCABULARY_MAX_CHARS)], already, source: { kind: 'upload', title: WIDEST.repeat(WIDEST_TITLE_CHARS) },
+      passages: [{ ref: 'P0', header: 'message', text: WIDEST.repeat(maxInputChars) }],
+    }, version));
+    widestOrganise.set(key, widest);
+  }
+  return longPromptTokens === null ? widest : Math.min(widest, longPromptTokens);
 }
 
 /** ADR-0021 §4: what is already on the source and in the vocabulary: labels confirmed on it, and where it is filed. */

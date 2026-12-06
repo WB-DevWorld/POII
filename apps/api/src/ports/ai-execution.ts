@@ -71,6 +71,26 @@ export interface AiRunRequest extends AiPreviewRequest {
 }
 
 /**
+ * ADR-0021 §9: one request of an organising run (the `ai.organise_run` job), sent under the run's consent: the run's own
+ * approval, a `once` approval of its one source, or a standing approval. Never through `POST /v1/ai/run`.
+ */
+export interface OrganiseRunPartRequest {
+  sourceId: string;
+  provider: AiProviderName;
+  tier: AiTier;
+  scope: OrganiseScope;
+  /** 1-based, as the run planned it: coverage is read as it was when the run started (`coveredBefore`). */
+  part: number;
+  consentId: string;
+  /** The run's job: a run approval covers only the requests its own job makes, for sources on its list. */
+  jobId: string;
+  /** Derived from the job, the source and the part, so a job taken over after a crash never sends a part twice. */
+  previewId: string;
+  /** When the run started: coverage recorded later (by the run itself) does not move its parts. */
+  coveredBefore: Date;
+}
+
+/**
  * ADR-0018 §6: a stored result for exactly the same text, model and instructions in this workspace. Using it sends
  * nothing and spends nothing; its candidates are anchored again against the current text.
  */
@@ -315,6 +335,8 @@ export interface AiTierStatus {
    * upper estimate it can reserve). Null when the model has no price.
    */
   perRequestMaxUsd: number | null;
+  /** The same for each task at this model (ADR-0021: organising's requests are sized differently); null without a price. */
+  perRequestMaxUsdByTask: Record<AiTask, number | null>;
 }
 
 export interface AiProviderStatus {
@@ -394,6 +416,12 @@ export interface AiExecutionPort {
    * (derived from the Idempotency-Key, so a retry can never send twice); a new id when omitted.
    */
   run(ctx: RequestContext, request: AiRunRequest, options?: { previewId?: string }): Promise<AiExecution>;
+  /**
+   * ADR-0021 §9: one part of one source of an organising run, preview and send in one step under the run's consent, in
+   * the order of `run` (the consent, disclosure, the scope with the run's job, the preview with the derived id, then the
+   * execute path, which prefers a stored result). `POST /v1/ai/run` still refuses organising.
+   */
+  runOrganise(ctx: RequestContext, request: OrganiseRunPartRequest): Promise<AiExecution>;
   /**
    * ADR-0020 §3, §6 and §7: the request of one Ask POII turn, built and stored as a preview (ADR-0019 §5 steps 1 to 4:
    * under the caller's consent when one is named, then disclosure of everything the request holds, its history included,

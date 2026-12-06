@@ -50,6 +50,8 @@ import type {
   MemberRole,
   MentionType,
   OpeningScreen,
+  OrganiseRunSourceOutcome,
+  OrganiseRunStop,
   RecordKind,
   ReviewState,
   RuleAction,
@@ -427,9 +429,10 @@ export const aiConsentModeTerms: Vocabulary<AiConsentMode> = {
 
 /** ADR-0019 §2: what an AI approval covers (`subject.kind`). */
 export const aiConsentSubjectTerms: Vocabulary<AiConsentSubjectKind> = {
-  source: { label: 'This source', meaning: 'The approval covers finding decisions in one source, with context records that quote it.' },
+  source: { label: 'This source', meaning: 'The approval covers the tasks it names in one source: finding decisions, with context records that quote it, or organising it.' },
   chat: { label: 'This chat', meaning: 'The approval covers one Ask POII chat (not built yet).' },
   workspace: { label: 'Whole workspace', meaning: 'A standing approval covers every source in the workspace. Material marked never send to AI is never sent, whatever an approval says.' },
+  run: { label: 'This run', meaning: 'The approval covers one organising run: the requests of that run only, for the sources on its list, fixed when it was approved. It ends when the run finishes or is cancelled.' },
 };
 
 /** ADR-0019 §9: whether an AI approval is in force (`state`). */
@@ -445,6 +448,7 @@ export const aiConsentEndReasonTerms: Vocabulary<AiConsentEndReason> = {
   replaced: { label: 'Replaced', meaning: 'A new approval for the same provider and subject took its place.' },
   never_send: { label: 'Ended: never send to AI', meaning: 'Its source was marked never send to AI. Allowing the source again does not bring the approval back.' },
   subject_deleted: { label: 'Ended: deleted', meaning: 'Its source was deleted. The approval stays as history.' },
+  run_finished: { label: 'Ended: run finished', meaning: 'Its organising run finished, or stopped. A new run asks again.' },
 };
 
 /** ADR-0019 §6: why "What was sent" shows no text (`unavailableReason`). */
@@ -602,6 +606,29 @@ export const connectorRegisteredByTerms: Vocabulary<ConnectorClientView['registe
   open_registration: { label: 'Registered itself', meaning: 'It registered itself while open registration was switched on (POII_CONNECTOR_OPEN_REGISTRATION).' },
 };
 
+/** ADR-0021 §9: what became of each source of an organising run (`sources[].outcome` in the job's result). */
+export const organiseRunOutcomeTerms: Vocabulary<OrganiseRunSourceOutcome> = {
+  sent: { label: 'Organised', meaning: 'POII sent its new passages and stored what the AI suggested. Every suggestion waits for a person to confirm it.' },
+  reused: { label: 'Used an earlier answer', meaning: 'An earlier answer for exactly the same text was used. Nothing was sent and nothing was spent.' },
+  nothing_new: { label: 'Nothing new', meaning: 'Every passage of the source was organised before, so nothing was sent.' },
+  never_send: { label: 'Skipped: never send to AI', meaning: 'The source was marked never send to AI after the run started, so it was skipped and nothing of it was sent.' },
+  failed: { label: 'Not organised', meaning: 'The provider answered with an error, or its answer could not be read whole, or the source could not be read. Nothing was stored from that request, and its passages stay new.' },
+  not_sent: { label: 'Not reached', meaning: 'The run has not reached this source yet, or it stopped first. Nothing of it was sent.' },
+};
+
+/** ADR-0021 §9: why an organising run ended (`stop` in the job's result). */
+export const organiseRunStopTerms: Vocabulary<OrganiseRunStop> = {
+  finished: { label: 'Finished', meaning: 'The run went through its whole list.' },
+  cap_reached: { label: 'Stopped: limit reached', meaning: 'The daily or monthly AI spending limit was reached. Sources not reached were not sent.' },
+  ceiling: { label: 'Stopped: approval limit reached', meaning: 'The run reached the spending limit of its approval. Sources not reached were not sent.' },
+  withdrawn: { label: 'Stopped: approval withdrawn', meaning: 'The approval the run used was withdrawn or replaced. Nothing more was sent.' },
+  expired: { label: 'Stopped: approval expired', meaning: 'The approval the run used reached its end. Nothing more was sent.' },
+  out_of_credit: { label: 'Stopped: no credit left', meaning: 'The provider account has no credit left. Nothing more was sent.' },
+  cancelled: { label: 'Cancelled', meaning: 'A person cancelled the run. Its approval ended with it, and nothing more was sent.' },
+  out_of_scope: { label: 'Stopped: approval does not cover it', meaning: 'The approval no longer covers the run, for example because the model or the prices changed. Approve again to go on.' },
+  unavailable: { label: 'Stopped: AI not available', meaning: 'AI, the provider or the tier could no longer be used, or the person who started the run may no longer use AI. Nothing more was sent.' },
+};
+
 /** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */
 export function labelOf(terms: Record<string, Term>, code: string | null | undefined): string {
   if (!code) return '';
@@ -676,4 +703,6 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Assistants: what they may do', field: 'scopes (connector)', terms: connectorScopeTerms },
   { heading: 'Assistants: connections', field: 'state (connector connections)', terms: connectorGrantStateTerms },
   { heading: 'Assistants: how they were registered', field: 'registeredBy (connector)', terms: connectorRegisteredByTerms },
+  { heading: 'Organising runs: each source', field: 'sources[].outcome (organising run)', terms: organiseRunOutcomeTerms },
+  { heading: 'Organising runs: why they ended', field: 'stop (organising run)', terms: organiseRunStopTerms },
 ];
