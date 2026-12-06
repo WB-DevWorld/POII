@@ -41,7 +41,8 @@
   min-width: 0;
   padding: var(--space-3) var(--space-4) var(--space-4);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
   scroll-margin-top: var(--space-4);
 }
@@ -107,7 +108,7 @@
   min-width: var(--target);
   min-height: var(--control-height);
   padding: 0 var(--space-2);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
 }
 
 .confirm {
@@ -148,7 +149,8 @@
   margin-top: var(--space-6);
   padding: var(--space-3) var(--space-4) var(--space-4);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
 }
 
@@ -192,7 +194,7 @@
 }
 
 .typed summary {
-  min-height: 2.75rem;
+  min-height: var(--target);
   display: flex;
   align-items: center;
   cursor: pointer;

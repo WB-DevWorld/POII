@@ -78,7 +78,8 @@
   margin-top: var(--space-4);
   padding: var(--space-3) var(--space-4) var(--space-4);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
 }
 
@@ -169,6 +170,26 @@
   min-width: 0;
 }
 
+/* A 44 px target around a name, a title, a quoted passage or a crumb (ADR-0023 §3): the words look the same, the
+   area a finger can hit is taller. */
+.name,
+.targetTitle,
+.quote,
+.crumbs a {
+  position: relative;
+}
+
+.name::after,
+.targetTitle::after,
+.quote::after,
+.crumbs a::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  height: var(--target);
+  transform: translateY(-50%);
+}
+
 .name {
   display: inline-flex;
   align-items: center;
@@ -194,7 +215,7 @@
   min-width: var(--target);
   min-height: var(--control-height);
   padding: 0 var(--space-2);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
 }
 
 .change[aria-current='true'] {
@@ -219,9 +240,9 @@
   gap: var(--space-2);
   min-height: var(--control-height);
   margin: 0;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--fg);
   font-weight: 600;
@@ -273,7 +294,8 @@
   margin: var(--space-4) 0;
   padding: var(--space-4);
   border: 1px solid var(--accent);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
   scroll-margin-top: var(--space-4);
 }
@@ -447,7 +469,6 @@
   display: inline-block;
   min-height: 1.75rem;
   padding: var(--space-1) 0;
-  font-family: var(--font-serif);
   overflow-wrap: anywhere;
 }
 

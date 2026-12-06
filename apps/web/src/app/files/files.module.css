@@ -21,9 +21,20 @@
   overflow-wrap: anywhere;
 }
 
+/* A 44 px target around each crumb (ADR-0023 §3): the words look the same, the area a finger can hit is taller. */
 .crumbs a {
+  position: relative;
   display: inline-block;
   padding-block: 0.125rem;
+}
+
+.crumbs a::after,
+a.rowTitle::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  height: var(--target);
+  transform: translateY(-50%);
 }
 
 .titleRow {
@@ -67,7 +78,8 @@
   min-width: 0;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
 .tree {
@@ -141,7 +153,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 2.5rem;
+  min-height: var(--target);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius);
   color: var(--fg);
@@ -199,7 +211,7 @@
 .archivedSummary {
   display: flex;
   align-items: center;
-  min-height: 2.5rem;
+  min-height: var(--target);
   margin: 0;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius);
@@ -243,9 +255,9 @@
   gap: var(--space-2);
   min-height: var(--control-height);
   margin: 0;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--fg);
   font-weight: 600;
@@ -377,6 +389,7 @@
 }
 
 a.rowTitle {
+  position: relative;
   color: var(--accent);
 }
 
@@ -433,15 +446,15 @@ a.rowTitle {
   max-width: 100%;
   padding: 0.1rem 0.65rem;
   border-radius: var(--radius-pill);
-  background: var(--surface-2);
-  color: var(--fg-2);
+  background: var(--tag-source-bg);
+  color: var(--tag-source-fg);
   font-size: var(--text-sm);
   font-weight: 600;
 }
 
 .badge[data-tone='waiting'] {
-  background: var(--state-suggested-bg);
-  color: var(--state-suggested-fg);
+  background: var(--tag-waiting-bg);
+  color: var(--tag-waiting-fg);
 }
 
 .badge[data-tone='none'] {
@@ -458,7 +471,7 @@ a.rowTitle {
   min-width: var(--target);
   min-height: var(--target);
   padding: 0 var(--space-2);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
 }
 
 .detailsLink[aria-current='true'] {
@@ -573,7 +586,7 @@ a.rowTitle {
 }
 
 .inlineForm button {
-  min-height: 2rem;
+  min-height: var(--target);
 }
 
 .marked {
@@ -603,12 +616,6 @@ a.rowTitle {
 
 .details .hint {
   margin: var(--space-3) 0 0;
-}
-
-@media (pointer: coarse) {
-  .inlineForm button {
-    min-height: var(--target);
-  }
 }
 
 /* ----- phone ------------------------------------------------------------------------------------------- */
@@ -643,7 +650,7 @@ a.rowTitle {
     margin: 0;
     padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right)) var(--space-5) max(var(--space-4), env(safe-area-inset-left));
     border-width: 1px 0 0;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
     box-shadow: var(--shadow-sheet);
   }
 
@@ -665,8 +672,8 @@ a.rowTitle {
     min-width: var(--target);
     min-height: var(--target);
     margin: 0 0 var(--space-1) var(--space-2);
-    padding: 0 var(--space-2);
-    border-radius: var(--radius);
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-pill);
     background: var(--surface-2);
     color: var(--fg);
     font-weight: 600;
