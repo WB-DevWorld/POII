@@ -610,8 +610,9 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
   .pairs { grid-template-columns: minmax(0, 1fr); }
   .pairs dd { margin-bottom: 0.4rem; }
 }
-/* Narrower than 17em (a 390 px phone from 24 px text): the bottom bar's five ways in no longer fit in a row. The
-   menu then stands in the page under the header, in rows of three, which is also its place in the page's order.
+/* Narrower than 17em (a 390 px phone from 24 px text): the bottom bar's five ways in and More (six items) no longer
+   fit in a row. The menu then stands in the page under the header, in two rows of three, which is also its place in
+   the page's order.
    Nothing fixed covers the text any more, and a sheet sits at the bottom of the window, with no bar under it. */
 @media (width < 17em) {
   :root { --bar-height: 0rem; }
