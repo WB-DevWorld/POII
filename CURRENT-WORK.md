@@ -2,6 +2,38 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## The New look is release one: ADR-0023, the baseline and the order of the build (owner decisions of 2026-12-06) — 2026-12-06 UTC
+
+Step 0 of ADR-0023 §10. Docs only: `docs/adr/0023-new-look-is-release-one.md` (new), `BUILD-BASELINE.md` and this entry. Gated by label: AI spend, export format and the data model, all on paper; the ADR and the baseline are also code-owner paths. No code was changed and no test was run to write it; nothing of the New look is built yet.
+
+**What the owner decided on 2026-12-06** (recorded privately; applied by ADR-0023):
+
+- The New look is release one. Release one is not accepted on the old look. The 13 sketches of 2026-11-30 still say what each screen does; the prototype wins on look and layout.
+- Phones get a drawer menu with the message box docked at the bottom, tablets an icon rail, desktops a side menu. This replaces "phones get a bottom bar" (ADR-0015 §7). The menu button shows how many items wait for review.
+- Ask POII has two modes: "From my records" (built, ADR-0020) and "Work with a model" (new; amends ADR-0020 §2; designed in its own ADR before anything is built).
+- Each imported conversation's raw export is kept byte for byte as an original of its source, with every branch, in object storage, and is carried in backups.
+- Release one covers memory, context and decisions together. POII describes itself as: "POII keeps what you said, what you decided and where it came from, so you and any AI you use can pick up where you stopped."
+- Screens stop reading like a registry (ADR-0023 §6).
+
+**What was checked to write it** (read only, against `main` `a5fc2c8`):
+
+- The prototype's tokens, type sizes, card and message-box values were compared with the decided values: all colour tokens and state-tag pairs match. Contrast was computed for every pair in both themes: no text pair is under 5.3:1. Chart gold on a light surface (2.64:1) and the prototype's dimmed "Not now" card are under a threshold and are fixed in the build (ADR-0023 §3).
+- Eleven points where the prototype or today's app and the decisions differ are listed in the ADR under "Open points for the owner", each with the default that is built unless the owner says otherwise.
+- A first inventory of the ten folding pages, function by function (ADR-0023 §5): the functions that have no place yet in the decided screens are named there. The largest are the source details page, where every evidence link lands today, and the per-source "find decisions" page.
+- The web app has 43 pages (`find apps/web -name page.tsx`); ten fold, thirty-three keep their job.
+- The browser tests and budgets: 53 browser test files, no stored screenshot images (the size checks are rules at 15 sizes on 54 pages); the heaviest page has 18.4 KB of the 170 KB JavaScript budget free (151.6 KB recorded 2026-12-03); no Lighthouse figure is kept in the repository.
+- `docs/backup-format.md`: the import staging area (`upload`, `import_batch`, `import_item`) is left out of backups today, so a restored workspace does not hold the export a conversation was made from. That is what the raw-export decision changes.
+
+**Not done, not run:**
+
+- No font was added and no page was measured: the cost of the three font families against the page budgets is measured in step 1 and reported to the owner.
+- No fold is built. Each fold's PR lists every function of the old page and where it goes; a function that would be lost is put to the owner first (ADR-0023 §5).
+- The design ADRs for the second Ask POII mode and for files that are not text are not written yet.
+
+**Next:** step 1, the look only (tokens, fonts, dark theme, shared parts; no route or menu change), in small PRs. Restyling under a gated path is a gated PR.
+
+**Owner approval:** pending. This PR needs the phrase in chat and the approving review on GitHub.
+
 ## Steps 6 to 9 of ADR-0015: reused answers, the approver's allowance, Ask POII, organising, and the release-one measurements: #199 to #256 — 2026-12-04 to 2026-12-06 UTC
 
 This entry covers #199 to #256. It follows the entry for #195 to #198 below. The facts come from GitHub (PR bodies, reviews, merge commits, labels); no code was run to write this entry. Every number of tests below is the PR's own report. Every AI test in these PRs mocks the provider: none reports a real AI call, and none touches production.
