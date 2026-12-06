@@ -242,7 +242,7 @@ describe('backup runner, retention and /health/version (integration, fresh datab
   test('a local target round-trips bytes and streams, and lists only plain backup files', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'poii-ops-target-'));
     try {
-      const target = new LocalDirTarget(join(dir, 'nested', 'new'));
+      const target: BackupTarget = new LocalDirTarget(join(dir, 'nested', 'new'));
       assert.deepEqual(await target.list(), [], 'a missing directory lists empty');
       await target.put('a.json', Buffer.from('x'), 'application/json');
       assert.equal(Buffer.from((await target.get('a.json'))!).toString(), 'x');

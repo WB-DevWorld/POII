@@ -37,7 +37,8 @@ function unclassified(tables: TableShape[]): string[] {
     .sort();
 }
 
-const schemaTables = Object.values(schema).filter((value): value is PgTable => is(value, PgTable)).map(shape);
+// The schema module also exports enums and relations: read every export as unknown and keep the tables.
+const schemaTables = Object.values<unknown>(schema).filter((value): value is PgTable => is(value, PgTable)).map(shape);
 
 describe('backup registry (unit: the Drizzle schema)', () => {
   test('every table with a workspace id, or pointing at a backed-up table, is backed up or deliberately left out', () => {

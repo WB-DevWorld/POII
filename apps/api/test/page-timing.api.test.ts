@@ -5,14 +5,14 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
-import { CreatedTokenResponse, PAGE_ROUTE_TEMPLATE, PageTimingReport } from '@poii/contracts';
+import { CreatedTokenResponse, PAGE_ROUTE_TEMPLATE, PageTimingReport, type ApiError } from '@poii/contracts';
 import { config, type Settings } from '../src/config.js';
 import type { Db } from '../src/db/client.js';
 import type { JobRunner } from '../src/jobs/job-runner.js';
 import { ApiMetrics, MAX_PAGE_ROUTES, routeKind } from '../src/metrics/metrics.js';
 import { MinuteLimiter, PAGE_TIMING_PER_MINUTE } from '../src/metrics/page-timing.controller.js';
 import { startSigninApi } from './auth-helpers.js';
-import { client, createFreshDatabase, skipIntegration, startApi, type Client, type TestApi } from './helpers.js';
+import { client, createFreshDatabase, skipIntegration, startApi, type Client, type Reply, type TestApi } from './helpers.js';
 
 const TOKEN = `metrics-${randomUUID()}-${randomUUID()}`;
 const BASE_ENV = { DATABASE_URL: 'postgres://x', GIT_SHA: 'abc' };
@@ -216,7 +216,7 @@ describe('POST /v1/page-timing', { skip: skipIntegration }, () => {
 
   // Last: it uses up this person's allowance for the current minute.
   test(`more than ${PAGE_TIMING_PER_MINUTE} reports a minute from one person get 429 rate_limited`, async () => {
-    let limited: Awaited<ReturnType<Client['post']>> | undefined;
+    let limited: Reply<ApiError> | undefined;
     // 130 reports: however a minute boundary splits them, one minute holds more than 60.
     for (let i = 0; i < 130 && !limited; i++) {
       const reply = await c.post('/v1/page-timing', { route: '/start', device: 'desktop', cls: 0 });

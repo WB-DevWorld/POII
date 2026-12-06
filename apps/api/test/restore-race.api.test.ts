@@ -59,7 +59,7 @@ const statuses = (replies: Record<string, Reply>) => Object.fromEntries(Object.e
 describe('requests under way while a restore commits (integration, fresh databases)', { skip: skipIntegration }, () => {
   const dbs: Array<{ drop: () => Promise<void> }> = [];
   const apis: TestApi[] = [];
-  let file: Buffer;
+  let file: Buffer<ArrayBuffer>;
   let v1: Record<string, unknown>;
   let workspaceId: string;
   let ownerId: string;

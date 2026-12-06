@@ -37,6 +37,19 @@ const BULL = 'Decision: Lanternfish uses BullMQ on the existing Redis for releas
 const TASK_MID = [{ task: 'find_decisions', tier: 'mid' }];
 const usd = (n: number) => Math.round(n * 1_000_000);
 
+/** The audit details this file reads back (audit_event.details). Each action writes only some of them. */
+interface AuditDetails {
+  reason?: string;
+  code?: string;
+  endedBy?: string;
+  consentId?: string;
+  consentMode?: string;
+  mode?: string;
+  provider?: string;
+  subject?: { kind: string; id: string | null };
+  tasks?: Array<{ task: string; tier: string }>;
+}
+
 interface Call { url: string; body: any }
 /** The single user message of a MOCKED provider request (Anthropic `messages`, OpenAI `input`). */
 const promptOf = (call: Call): string => call.body.messages?.[0]?.content ?? call.body.input;
@@ -162,7 +175,7 @@ describe('AI consent modes under local-signin (integration, MOCKED provider resp
     return AiSentView.parse(r.body);
   };
   const auditOf = async (action: string) => (await sql('SELECT details, target_id FROM audit_event WHERE action = $1 ORDER BY at, id', [action])).rows
-    .map(r => ({ ...(r.details as Record<string, any>), targetId: r.target_id as string | null }));
+    .map(r => ({ ...(r.details as AuditDetails), targetId: r.target_id as string | null }));
   const refusedWith = (r: { status: number; body: any }, error: string, reason?: string) => {
     assert.equal(r.status, error === 'forbidden' || error === 'role_not_allowed' || error === 'authority_required' ? 403 : 409, JSON.stringify(r.body));
     assert.equal(r.body.error, error, JSON.stringify(r.body));
@@ -706,7 +719,7 @@ describe('AI consent modes under local-signin (integration, MOCKED provider resp
     assert.equal(Number(inForce), 1);
     // The audit keeps the whole scope and never a password.
     const granted = (await auditOf('ai.consent_granted')).find(e => e.targetId === standing.id)!;
-    assert.deepEqual([granted.mode, granted.provider, granted.subject, granted.tasks.length], ['standing', 'anthropic', { kind: 'workspace', id: null }, 1]);
+    assert.deepEqual([granted.mode, granted.provider, granted.subject, granted.tasks!.length], ['standing', 'anthropic', { kind: 'workspace', id: null }, 1]);
   });
 
   test('§10.6 a wrong password is refused and audited without it; attempts are counted together with the caps page (429)', async () => {

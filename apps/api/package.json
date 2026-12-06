@@ -9,7 +9,7 @@
     "start": "node dist/main.js",
     "migrate": "tsx src/migrate.ts",
     "migrate:generate": "drizzle-kit generate",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "lint": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
     "backup:run": "tsx src/backup-cli.ts",

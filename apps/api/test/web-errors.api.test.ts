@@ -5,13 +5,13 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
-import { CreatedTokenResponse, WEB_ROUTE_TEMPLATE, WebErrorReport } from '@poii/contracts';
+import { CreatedTokenResponse, WEB_ROUTE_TEMPLATE, WebErrorReport, type ApiError } from '@poii/contracts';
 import { config, type Settings } from '../src/config.js';
 import type { Db } from '../src/db/client.js';
 import type { JobRunner } from '../src/jobs/job-runner.js';
 import { ApiMetrics, MAX_PAGE_ROUTES, routeKind } from '../src/metrics/metrics.js';
 import { WEB_ERRORS_PER_MINUTE } from '../src/metrics/web-errors.controller.js';
-import { client, createFreshDatabase, skipIntegration, startApi, type Client, type TestApi } from './helpers.js';
+import { client, createFreshDatabase, skipIntegration, startApi, type Client, type Reply, type TestApi } from './helpers.js';
 
 const TOKEN = `metrics-${randomUUID()}-${randomUUID()}`;
 const BASE_ENV = { DATABASE_URL: 'postgres://x', GIT_SHA: 'abc' };
@@ -198,7 +198,7 @@ describe('POST /v1/web-errors', { skip: skipIntegration }, () => {
 
   // Last: it uses up this person's allowance for the current minute.
   test(`more than ${WEB_ERRORS_PER_MINUTE} counts a minute from one person get 429 rate_limited, counted by side`, async () => {
-    let limited: Awaited<ReturnType<Client['post']>> | undefined;
+    let limited: Reply<ApiError> | undefined;
     // 130 counts: however a minute boundary splits them, one minute holds more than 60.
     for (let i = 0; i < 130 && !limited; i++) {
       const reply = await c.post('/v1/web-errors', { side: 'server', kind: 'route', route: '/api/jobs/[id]' });

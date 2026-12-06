@@ -35,7 +35,7 @@ describe('import library (integration, fresh database)', { skip: skipIntegration
     await db?.drop();
   });
 
-  async function uploadFile(fileName: string, bytes: Buffer): Promise<string> {
+  async function uploadFile(fileName: string, bytes: Buffer<ArrayBuffer>): Promise<string> {
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const made = UploadView.parse((await c.post('/v1/uploads', { fileName, byteLength: bytes.length, sha256 })).body);
     for (let i = 0; i < made.chunkCount; i++) {
@@ -63,7 +63,7 @@ describe('import library (integration, fresh database)', { skip: skipIntegration
   const items = async (batchId: string, query = '') => ImportItemList.parse((await c.get(`/v1/import-batches/${batchId}/items${query}`)).body);
 
   /** A ChatGPT export as it ships: conversations.json (deflated) beside files POII does not read. */
-  function chatgptZip(): Buffer {
+  function chatgptZip(): Buffer<ArrayBuffer> {
     const conversations = JSON.parse(readFileSync(join(exportsDir, 'chatgpt-conversations.json'), 'utf8')) as Array<Record<string, unknown>>;
     conversations[0]!.gizmo_id = 'g-p-0123456789abcdef'; // the first one sits in a ChatGPT project
     const text = `[${conversations.map(cv => JSON.stringify(cv)).join(',')}, {"title": "broken", "mapping": 3}]`;
@@ -208,7 +208,7 @@ describe('import library (integration, fresh database)', { skip: skipIntegration
 
   test('export projects become POII projects when accepted; their items are filed there by rule, now and later', async () => {
     const conversations = (JSON.parse(readFileSync(join(exportsDir, 'claude-conversations.json'), 'utf8')) as Array<Record<string, unknown>>)
-      .map(cv => ({ ...cv, uuid: `${String(cv.uuid)}-projects` }));
+      .map((cv): Record<string, unknown> => ({ ...cv, uuid: `${String(cv.uuid)}-projects` }));
     assert.equal(conversations.length, 2);
     conversations[0]!.project_uuid = 'proj-2222';
     conversations[1]!.project_uuid = 'proj-3333';

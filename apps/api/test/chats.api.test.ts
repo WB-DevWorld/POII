@@ -37,7 +37,11 @@ describe('Ask POII chats without AI (integration, fresh database)', { skip: skip
   let owner: string;
   /** Every reply body of a chat route, for the never-send leak check at the end. */
   const replies: string[] = [];
-  const fx = {} as Record<string, string> & { s1Text: string };
+  /** The fixture's ids and texts, each set before it is read (most in before(), the later chats in their tests). */
+  const fx = {} as Record<
+    's1' | 's1Rev' | 's1Text' | 's2' | 's2Rev' | 's3' | 'r0' | 'r1' | 'r2' | 'r3' | 'r4' | 'r5' | 'chatA' | 'chatLong' | 'chatZ',
+    string
+  >;
 
   async function call<T = any>(method: 'get' | 'post' | 'patch', path: string, body?: unknown, headers?: Record<string, string>) {
     const reply = method === 'get' ? await c.get<T>(path, headers) : method === 'post' ? await c.post<T>(path, body, headers) : await c.patch<T>(path, body, headers);
