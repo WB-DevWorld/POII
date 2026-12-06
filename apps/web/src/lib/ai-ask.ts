@@ -8,6 +8,7 @@
 // here confirms or approves a record. An "approval" is ADR-0019's: to send and to spend, never a record's approval.
 import type {
   AiConsentView, AiProvider, AiTier, AiUsageResponse, ChatCitationView, ChatItemLabel, ChatScopeKind, ChatTurnCounts, ChatTurnItemView, ChatTurnView,
+  ReadingBlock,
 } from '@poii/contracts';
 import { expiresAtFor, expiryChoices, parseCeiling, type ExpiryHours } from './ai-consent';
 import { AI_TIERS, leftOf, providerLabel } from './ai-spending';
@@ -306,6 +307,24 @@ export function turnParam(value: string | undefined): number | null {
 }
 
 // ----- what a turn shows -----------------------------------------------------------------------------------------------
+
+/**
+ * Where the chat's text after a turn's question ends, so the marks listed under its answer are its own: where the next
+ * question starts. That is the next turn's message when the page shows it. When it does not ("Earlier questions" ends a
+ * page before it), it is the next `user` block of the chat's reading layout: only questions are written as `user`
+ * blocks, POII's answers and notes as `assistant` ones. With neither, the chat's newest turn runs to the end of the
+ * text; for any other turn the end is not known, and null lists none of the marks rather than another turn's.
+ */
+export function answerEnd(
+  turn: { turnNo: number; message: Pick<ChatTurnView['message'], 'endChar'> },
+  next: { message: Pick<ChatTurnView['message'], 'startChar'> } | undefined,
+  chat: { turnCount: number; blocks: readonly ReadingBlock[]; textLength: number },
+): number | null {
+  if (next) return next.message.startChar;
+  const question = chat.blocks.find(b => b.type === 'message' && b.role === 'user' && b.start >= turn.message.endChar);
+  if (question) return question.start;
+  return turn.turnNo >= chat.turnCount ? chat.textLength : null;
+}
 
 /** ADR-0020 §9: "Answer from Anthropic claude-sonnet-5-5"; POII's own answers ("Find without AI", "Nothing covers this") are POII's. */
 export function answerHeading(answer: Pick<NonNullable<ChatTurnView['answer']>, 'provider' | 'model'> | null): string {

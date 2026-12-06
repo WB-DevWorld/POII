@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AiConsentView, ChatTurnView } from '@poii/contracts';
 import {
-  announcement, answerHeading, approvalBody, ASK_MESSAGE_MAX, askHref, chatHref, chatReadingHref, consentsForChat, coveringConsent, failureWords,
+  announcement, answerEnd, answerHeading, approvalBody, ASK_MESSAGE_MAX, askHref, chatHref, chatReadingHref, consentsForChat, coveringConsent, failureWords,
   formKeyOf, howChoice, howChoices, labelCountWords, leftWords, lookedLines, modelValue, notFromConfirmed, parseMessage, parseModel, parseStartForm,
   pinnedOf, placeHref, placeName, previewHref, removedWords, replacedConsent, sentHref, startingHow, turnAnchor, turnParam, type HowContext,
 } from '../src/lib/ai-ask';
@@ -269,4 +269,27 @@ test('what is left with one provider today and this month', () => {
   assert.equal(leftWords(usage, 'anthropic'), 'Anthropic: $1.98 of $2.00 today, $19.50 of $20.00 this month');
   assert.equal(leftWords(usage, 'openai'), null);
   assert.equal(leftWords(null, 'anthropic'), null);
+});
+
+test('a turn’s answer ends where the next question starts, on the page or, on an earlier page, in the chat’s layout', () => {
+  // A chat's text: the header, then question 1 (user), its answer (assistant) and POII's note (assistant), question 2.
+  const block = (role: 'user' | 'assistant', start: number, end: number) =>
+    ({ type: 'message' as const, index: 0, role, speaker: role === 'user' ? 'Person' : 'POII', at: null, start, end, ranges: [[start + 40, end] as [number, number]] });
+  const blocks = [
+    { type: 'heading' as const, level: 1, start: 0, end: 20, ranges: [[2, 20] as [number, number]] },
+    { type: 'note' as const, start: 22, end: 80, ranges: [[22, 80] as [number, number]] },
+    block('user', 82, 160), block('assistant', 162, 300), block('assistant', 302, 400), block('user', 402, 480), block('assistant', 482, 600),
+  ];
+  const chat = { turnCount: 2, blocks, textLength: 601 };
+  const one = { turnNo: 1, message: { startChar: 122, endChar: 160 } };
+  const two = { turnNo: 2, message: { startChar: 442, endChar: 480 } };
+  assert.equal(answerEnd(one, two, chat), 442, 'the next turn on the page');
+  assert.equal(answerEnd(one, undefined, chat), 402, 'not on this page: the next question in the layout, past both answer blocks');
+  assert.equal(answerEnd(two, undefined, chat), 601, 'the newest turn runs to the end of the text');
+  // An earlier page whose next question the layout does not hold (an older text, or none): no end, so no marks.
+  assert.equal(answerEnd(one, undefined, { ...chat, blocks: blocks.slice(0, 4) }), null);
+  assert.equal(answerEnd(one, undefined, { ...chat, blocks: [] }), null);
+  // The newest turn of the chat ends at a question the layout already holds (asked meanwhile), else at the text's end.
+  assert.equal(answerEnd({ ...one, turnNo: 2 }, undefined, chat), 402);
+  assert.equal(answerEnd(two, undefined, { ...chat, blocks: [] }), 601);
 });

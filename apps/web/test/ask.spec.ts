@@ -475,3 +475,55 @@ test('a withheld answer: marking the source never send to AI withholds the answe
   await expect(page.getByTestId('ask-request-message')).toHaveCount(0);
   await expectNoSeriousAxeFindings(page, 'What was sent for a withheld answer');
 });
+
+test('Earlier questions: the last turn of an earlier page lists only its own answer’s marks, never a later turn’s', async ({ page, browser, request }) => {
+  // Eleven turns answered without AI (nothing is sent, nothing is spent): the newest page holds turns 2 to 11, the
+  // earlier page turn 1 alone, whose next question is not on that page.
+  const ask = (n: number) => `Question ${n} of a long chat: when does the weekly delivery leave the depot?`;
+  const chat = (await call(request, 'POST', '/v1/chats', { message: ask(1), scope: { kind: 'source', sourceId } })).chatId as string;
+  await call(request, 'POST', `/v1/chats/${chat}/turns/1/send`, { withoutAi: true });
+  for (let n = 2; n <= 11; n++) {
+    await call(request, 'POST', `/v1/chats/${chat}/turns`, { message: ask(n) });
+    await call(request, 'POST', `/v1/chats/${chat}/turns/${n}/send`, { withoutAi: true });
+  }
+
+  // A mark on the answers of turns 1, 2 and 11: the first line of POII's answer after each question.
+  const reading = await call(request, 'GET', `/v1/sources/${chat}/reading`);
+  const detail = await call(request, 'GET', `/v1/chats/${chat}?limit=50`);
+  type Block = { type: string; role?: string; start: number; ranges: Array<[number, number]> };
+  type Turn = { turnNo: number; message: { endChar: number } };
+  const turnOf = (n: number) => (detail.turns as Turn[]).find(t => t.turnNo === n)!;
+  const answerLine = (n: number) => {
+    const answer = (reading.layout.blocks as Block[]).find(b => b.type === 'message' && b.role === 'assistant' && b.start >= turnOf(n).message.endChar)!;
+    const [startChar, endChar] = answer.ranges.find(([a, b]) => b > a)!;
+    return { sourceId: chat, startChar, endChar };
+  };
+  const title = (n: number) => `On the answer to question ${n} (${runId})`;
+  for (const n of [1, 2, 11]) {
+    await call(request, 'POST', '/v1/records', { kind: 'fact', title: title(n), statementMode: 'quoted', statedRole: 'unknown', evidence: [answerLine(n)] });
+  }
+
+  const listed = (p: Page, n: number) => p.locator(`#turn-${n}`).getByTestId('ask-answer-mark');
+  await page.goto(web(`/ask/${chat}`));
+  await expect(page.getByTestId('ask-turn')).toHaveCount(10);
+  await expect(listed(page, 2)).toHaveCount(1);
+  await expect(listed(page, 2)).toContainText(title(2));
+  await expect(listed(page, 11)).toHaveCount(1);
+  await expect(listed(page, 11)).toContainText(title(11));
+
+  await page.getByTestId('ask-earlier').click();
+  await expect(page).toHaveURL(new RegExp(`/ask/${chat}[?]before=2$`));
+  await expect(page.getByTestId('ask-turn')).toHaveCount(1);
+  await expect(listed(page, 1), 'its own mark only, not those of turns 2 and 11').toHaveCount(1);
+  await expect(listed(page, 1)).toContainText(title(1));
+
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  try {
+    const plain = await context.newPage();
+    await plain.goto(web(`/ask/${chat}?before=2`));
+    await expect(listed(plain, 1)).toHaveCount(1);
+    await expect(listed(plain, 1)).toContainText(title(1));
+  } finally {
+    await context.close();
+  }
+});

@@ -22,8 +22,8 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { DraftForm } from '@/app/offline/DraftForm';
 import { withdrawConsentAction } from '@/app/settings/ai/actions';
 import {
-  announcement, ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, chatHref, chatReadingHref, consentsForChat, coveringConsent, failureWords, howChoices, isId,
-  leftWords, modelValue, replacedConsent, startingHow, turnParam, type HowContext,
+  announcement, answerEnd, ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, chatHref, chatReadingHref, consentsForChat, coveringConsent, failureWords, howChoices,
+  isId, leftWords, modelValue, replacedConsent, startingHow, turnParam, type HowContext,
 } from '@/lib/ai-ask';
 import { consentModelsWords, consentTimeWords, consentUseWords, expiryChoices } from '@/lib/ai-consent';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
@@ -161,9 +161,13 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       labelSuffix: ', open in the reading view',
     }).renderRange
     : null;
-  const textLength = view?.revision.contentText.length ?? 0;
-  const answerMarks = (turn: ChatTurnView, next: ChatTurnView | undefined) =>
-    (view?.marks ?? []).filter(m => m.startChar >= turn.message.endChar && m.startChar < (next ? next.message.startChar : textLength));
+  // The marks on the text after a question, up to the next question (lib/ai-ask.ts answerEnd): on an earlier page, the
+  // next question is not on the page, and the chat's layout says where it starts.
+  const answerMarks = (turn: ChatTurnView, next: ChatTurnView | undefined) => {
+    if (!view) return [];
+    const end = answerEnd(turn, next, { turnCount: chat.turnCount, blocks: view.layout.blocks, textLength: view.revision.contentText.length });
+    return end === null ? [] : view.marks.filter(m => m.startChar >= turn.message.endChar && m.startChar < end);
+  };
 
   // "This did not help" (ADR-0020 §4): under the newest answer from a provider, while a more capable model is set up.
   const topReady = !!offered?.tiers.find(t => t.tier === 'top')?.available;
