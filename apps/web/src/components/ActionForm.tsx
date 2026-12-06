@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, startTransition, useActionState, useContext, useEffect, useState, type FormEvent, type ReactNode, type Ref } from 'react';
+import { createContext, startTransition, useActionState, useContext, useEffect, useId, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import { useFormStatus } from 'react-dom';
 import type { ActionState } from '@/lib/action-state';
 import { ProblemNotice } from './ProblemNotice';
@@ -56,6 +56,15 @@ export function ActionForm({ action, children, className, testId, formRef, watch
     );
   }, [action, watch]);
   const [state, formAction, pending] = useActionState(watched ?? action, null);
+  // A problem takes focus when focus was lost (WCAG 2.4.3 and 3.3.1): the button that sent the form was disabled while
+  // it worked, so focus fell to the page. Then the notice is read out and the next Tab goes into the form.
+  const problemId = useId();
+  useEffect(() => {
+    if (!state || state.ok) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement) return;
+    document.getElementById(problemId)?.focus();
+  }, [state, problemId]);
   // With JavaScript, submit through a transition so React does not reset the fields when the action
   // returns an error. Without JavaScript the native form posts to the same server action.
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -70,7 +79,7 @@ export function ActionForm({ action, children, className, testId, formRef, watch
   };
   return (
     <form ref={formRef} action={formAction} onSubmit={onSubmit} className={className} aria-label={rest['aria-label']} data-testid={testId} aria-busy={pending}>
-      {state && !state.ok ? <ProblemNotice problem={state.problem} /> : null}
+      {state && !state.ok ? <ProblemNotice problem={state.problem} id={problemId} focusable /> : null}
       {state?.ok && state.message ? (
         <p className="notice ok" role="status" data-testid="action-message">
           {state.message}

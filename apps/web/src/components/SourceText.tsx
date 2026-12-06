@@ -9,7 +9,8 @@ export function SourceText({ content, revisionId, highlight }: { content: string
   const lines = renderLines(content, highlight);
   let markedFirst = false;
   return (
-    <pre className="source" id="source-text" data-revision={revisionId} data-length={content.length} aria-label="Original source text">
+    // A named region: a <pre> has no role that may carry a name, so without one the name would not be read out.
+    <pre className="source" id="source-text" role="region" data-revision={revisionId} data-length={content.length} aria-label="Original source text">
       {lines.map(line => (
         <span className="line" key={line.lineNo} data-line={line.lineNo} data-s={line.start} data-e={line.end}>
           {line.segments.map(segment => {

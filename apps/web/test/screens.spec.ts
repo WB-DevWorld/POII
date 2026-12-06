@@ -1,25 +1,31 @@
 import { expect, test } from './security-guard';
 import { expectSoundLayout, layoutFaults, openScreen, pathOf, saveScreenshot, SCREEN_PAGES, SCREEN_SIZES, screenSeed, sizeOptions } from './screens';
+import { focusFaults, targetFaults } from './wcag';
 
 // Screen sizes (ADR-0015 §7, Targets table): every page at 320, 390, 768, 1024, 1440 and 2560 px wide, in portrait
 // and landscape, and at 200% zoom: no sideways scroll, the navigation and the main heading visible without
 // clipping or overlap, navigation controls of at least 44 px, and no control or heading anywhere on the page cut or
 // overlapping (measureInBrowser in screens.ts). Assertions only, no pixel baselines (see screens.ts).
+// And on every page at every size, WCAG 2.2 beyond axe (wcag.ts): every control Tab reaches shows a ring and is not
+// hidden behind a sheet or a bar when focused (2.4.7, 2.4.11), and every control is a big enough target (2.5.8).
 for (const size of SCREEN_SIZES) {
   test.describe(size.name, () => {
     test.use(sizeOptions(size));
 
     test(`every page lays out at ${size.name}`, async ({ page }, testInfo) => {
-      test.setTimeout(240_000);
+      test.setTimeout(420_000);
       const seed = await screenSeed();
       const shortened: string[] = [];
       let took = 0;
       for (const screen of SCREEN_PAGES) {
+        const what = `${screen.name} at ${size.name}`;
         await openScreen(page, pathOf(screen, seed), screen.name);
-        const found = await expectSoundLayout(page, `${screen.name} at ${size.name}`, { menu: screen.menu !== false });
+        const found = await expectSoundLayout(page, what, { menu: screen.menu !== false });
         shortened.push(...found.truncated.map(line => `${screen.name}: ${line}`));
         took += found.took;
         await saveScreenshot(page, `${size.name} ${screen.name}`);
+        expect.soft((await focusFaults(page)).faults, `${what}: focus shown and not hidden (2.4.7, 2.4.11)`).toEqual([]);
+        expect.soft((await targetFaults(page)).faults, `${what}: target size (2.5.8)`).toEqual([]);
       }
       // For a person to read: what is shortened on purpose (and where its full words are), and the measuring time.
       testInfo.annotations.push({ type: `measured ${SCREEN_PAGES.length} pages in the browser`, description: `${Math.round(took)} ms` });
