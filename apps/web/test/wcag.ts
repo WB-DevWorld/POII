@@ -26,8 +26,7 @@ export async function focusFaults(page: Page): Promise<{ faults: string[]; contr
     const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
     const rgba = (color: string) => {
       canvas.clearRect(0, 0, 1, 1);
-      canvas.fillStyle = '#000';
-      canvas.fillStyle = color;
+      canvas.fillStyle = CSS.supports('color', color) ? color : '#000';
       canvas.fillRect(0, 0, 1, 1);
       const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data;
       return { r: r!, g: g!, b: b!, a: a! / 255 };
@@ -381,8 +380,7 @@ export async function nameAndFieldFaults(page: Page): Promise<{ faults: string[]
     const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
     const rgba = (color: string) => {
       canvas.clearRect(0, 0, 1, 1);
-      canvas.fillStyle = '#000';
-      canvas.fillStyle = color;
+      canvas.fillStyle = CSS.supports('color', color) ? color : '#000';
       canvas.fillRect(0, 0, 1, 1);
       const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data;
       return { r: r!, g: g!, b: b!, a: a! / 255 };
