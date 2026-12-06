@@ -31,14 +31,14 @@ const REVISION = `Harbour notes\n\n${SENTENCE}\n\n${NOTE}\n`;
 const AT = REVISION.indexOf(SENTENCE);
 
 /** A passage as a request sends it: one segment, the reader text equal to the revision's. */
-function passageItem(key: string, start: number, end: number): AiAskSentItem {
-  const reader = REVISION.slice(start, end);
+function passageItem(key: string, start: number, end: number, revision = REVISION): AiAskSentItem {
+  const reader = revision.slice(start, end);
   const { text, readerStart } = passageRequestText('paste', reader);
   return {
     key, kind: 'passage', label: 'source', text, record: null,
     passage: {
       sourceId: SOURCE_ID, revisionId: REVISION_ID, startChar: start, endChar: end, readerStart,
-      segments: [{ at: 0, from: start, length: reader.length }], revisionText: REVISION,
+      segments: [{ at: 0, from: start, length: reader.length }], revisionText: revision,
     },
   };
 }
@@ -187,6 +187,53 @@ test('the citation check: only items sent, quotes that occur in them, places map
   assert.equal(partly.coverage, 'partly');
   assert.equal(checkAnswer({ coverage: 'answered', statements: [{ text: 'Weekdays.', citations: [{ item: 'M2', quote: 'weekdays' }] }], proposals: [] }, [recordItem]).coverage, 'not_covered',
     'an item not in the list given (left out of the request) cannot be cited');
+});
+
+test('control characters: U+0000 in any string is not in the format; another one removes a statement or a proposal, never a quote of the text sent', () => {
+  // Before this check, U+0000 in a statement's text or a proposal's title or body reached the write, which PostgreSQL
+  // refuses, so the paid answer was lost.
+  const parsed = parseAskAnswer(JSON.stringify({
+    coverage: 'answered',
+    statements: [
+      { text: 'Nul\u0000 in the text.', citations: [{ item: 'M2', quote: SENTENCE }] },
+      { text: 'Nul in a citation.', citations: [{ item: 'M2\u0000', quote: SENTENCE }, { item: 'M2', quote: `${SENTENCE}\u0000` }, { item: 'M2', quote: SENTENCE }] },
+    ],
+    proposals: ['title', 'body', 'item', 'quote'].map(field => ({
+      kind: 'fact', title: 'Ferry', body: '', item: 'M2', quote: SENTENCE, [field]: `Nul\u0000 in the ${field}`,
+    })),
+  })).answer!;
+  assert.deepEqual(parsed.statements, [null, { text: 'Nul in a citation.', citations: [null, null, { item: 'M2', quote: SENTENCE }] }]);
+  assert.deepEqual(parsed.proposals, [null, null, null, null]);
+
+  const bell = 'The bell\u0007 rings at noon.';
+  const bellRevision = `Bell notes\n\n${bell}\n`;
+  const bellPassage = passageItem('M4', bellRevision.indexOf(bell), bellRevision.indexOf(bell) + bell.length, bellRevision);
+  const cite = [{ item: 'M2', quote: SENTENCE }];
+  const proposal = { kind: 'decision' as const, title: 'Ferry\tat\n07:15', body: 'Weekdays.\r\n\tOnly.', item: 'M2', quote: SENTENCE };
+  const checked = checkAnswer({
+    coverage: 'answered',
+    statements: [
+      { text: 'The ferry\tleaves\nat 07:15.', citations: cite },
+      { text: 'Bell\u0007 in the text.', citations: cite },
+      { text: 'Escape \u001b[31m in the text.', citations: cite },
+      { text: 'Delete\u007f in the text.', citations: cite },
+      { text: 'A quote holds what was sent.', citations: [{ item: 'M4', quote: 'bell\u0007 rings' }] },
+    ],
+    proposals: [
+      proposal,
+      { ...proposal, title: 'Bell\u0007 title' },
+      { ...proposal, body: 'Escape \u001b[31m' },
+      { ...proposal, body: 'Vertical\u000btab' },
+      { ...proposal, item: 'M4', quote: 'bell\u0007 rings' },
+    ],
+  }, [recordItem, passage, bellPassage]);
+  assert.deepEqual(checked.statements.map(s => s.text), ['The ferry leaves at 07:15.', 'A quote holds what was sent.'], 'white space on one line; a quote is the text sent');
+  assert.deepEqual([checked.statementsRemoved, checked.citationsRemoved, checked.coverage], [3, 0, 'partly']);
+  assert.deepEqual(checked.proposals.map(p => [p.title, p.body, p.itemKey]), [
+    ['Ferry at 07:15', 'Weekdays.\r\n\tOnly.', 'M2'],
+    ['Ferry at 07:15', 'Weekdays.\r\n\tOnly.', 'M4'],
+  ], 'tab and line breaks are kept in a body');
+  assert.equal(checked.proposalsDropped, 3);
 });
 
 test('the answer block: each kept statement on its own line with its keys, read back exactly', () => {
