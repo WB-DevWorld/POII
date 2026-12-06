@@ -2872,11 +2872,13 @@ export type ChatItemKind = z.infer<typeof ChatItemKind>;
  * nothing until it is unarchived), `chat_turn_answered` (an answered turn is not sent again; ask again in a new message)
  * and `chat_turn_not_latest` (only the newest turn is sent, so an answer always follows its own question in the chat's
  * text). Step 6: `chat_proposal_evidence` (`POST /v1/records` with `fromChatId`: a person's own proposal from a chat cites
- * only a passage that a checked citation of the chat opened, or the person's own message in it).
+ * only a passage that a checked citation of the chat opened, or the person's own message in it). `send_in_progress`:
+ * `POST /v1/chats/:id/turns/:n/send` with an `Idempotency-Key` whose first request is still on its way after a short
+ * wait; nothing was done for this one, and the same key answers the first one's reply once it is there.
  */
 export const ChatErrorCode = z.enum([
   'source_is_chat', 'chat_turn_in_flight', 'chat_turn_limit', 'chat_scope_gone', 'chat_not_yours',
-  'chat_archived', 'chat_turn_answered', 'chat_turn_not_latest', 'chat_proposal_evidence',
+  'chat_archived', 'chat_turn_answered', 'chat_turn_not_latest', 'chat_proposal_evidence', 'send_in_progress',
 ]);
 export type ChatErrorCode = z.infer<typeof ChatErrorCode>;
 
