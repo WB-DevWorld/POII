@@ -60,6 +60,10 @@ Staging's database runs with 1 CPU and 1 GB of memory (`POII_DB_CPUS`, `POII_DB_
 
 All of it runs in the existing containers, in a database of its own (`poii_search_speed`) next to staging's `poii` database, which it never touches. `<api container>` and `<db container>` are the staging containers whose names end in `-api-1` and `-db-1` (`docker ps`).
 
+Before you start: work as root on the server (`sudo -i` first; `sudo docker run … <( … )` fails, because sudo closes the extra file the password comes through), and inside `tmux`, so a dropped SSH connection does not end a long step. **Pick the staging pair, not production's**: both have names ending in `-api-1`. `for c in $(docker ps --format '{{.Names}}' | grep -E -- '-api-1$'); do echo "$c $(docker exec "$c" printenv WEB_BASE_URL)"; done` shows each with its address; then `API=<the name whose address is staging's>` (typed without the `< >`) and `DB=${API%-api-1}-db-1`, so the two belong together. A new terminal forgets these names: set them again there.
+
+**Hold merges until step 5 is done.** Every merge to `main` deploys to staging by itself, and a deploy recreates the API container: that ends a fill or a measurement running in it and deletes `/tmp/synthetic.log`. Ask the agent that merges to hold.
+
 1. **Check the disk.** `docker exec <db container> df -h /var/lib/postgresql/data`. The full size needs about 5 GB, and the disk alert fires at 75% (`docs/runbooks/uptime-and-disk-alert.md`). Production shares the server: if 5 GB would cross 75%, use `--sources 2000 --mb 500` and say so with the figures, or stop.
 2. **Make the database and migrate it** with the API image's own migrations:
 
@@ -68,29 +72,29 @@ All of it runs in the existing containers, in a database of its own (`poii_searc
    docker exec -e DATABASE_URL=postgres://poii@poii-db-internal:5432/poii_search_speed <api container> node dist/migrate.js
    ```
 
-   The API container already holds the database password (`PGPASSWORD`); the address above carries none. Never type the password into a command.
+   The API container already holds the database password (`PGPASSWORD`); the address above carries none. Never type the password into a command. If `CREATE DATABASE` says `already exists`, an earlier run was not cleaned up: do step 5, then this step again.
 3. **Fill it**, in the background inside the API container, with two writers (the database has one CPU):
 
    ```bash
    docker exec -d -e DATABASE_URL=postgres://poii@poii-db-internal:5432/poii_search_speed <api container> \
      sh -c 'node dist/ops/synthetic-workspace.js --sources 2000 --mb 1000 --seed poii --workers 2 > /tmp/synthetic.log 2>&1'
-   docker exec <api container> tail -f /tmp/synthetic.log     # Ctrl-C stops watching, not the fill
+   docker exec -it <api container> tail -f /tmp/synthetic.log     # Ctrl-C stops watching, not the fill
    ```
 
-   It prints a line every 5% and `synthetic.fill.finished` at the end. Staging stays up meanwhile, slower.
+   It prints a line every 5% and `synthetic.fill.finished` at the end. Staging stays up meanwhile, slower. Keep the `-it`: without it, Ctrl-C leaves `tail -f` running inside the live API container. If the log ends in `synthetic.fill.error`, or in a `Node.js v24…` line, instead of `synthetic.fill.finished`, the fill failed: do step 5.
 4. **Measure**, on a port inside the container only:
 
    ```bash
-   docker exec -e DATABASE_URL=postgres://poii@poii-db-internal:5432/poii_search_speed <api container> \
+   docker exec -it -e DATABASE_URL=postgres://poii@poii-db-internal:5432/poii_search_speed <api container> \
      node dist/ops/search-speed.js --port 4979 --rounds 5 --explain 3 --out /tmp/search-speed.json
    ```
 
-   It prints the summary and the plans; `/tmp/search-speed.json` has every time (`docker cp` it out if wanted). Run it at a quiet time: staging's own traffic shares the database's one CPU.
+   Keep the `-it`: without it, Ctrl-C leaves the measurement running inside the API container. It prints about 35 lines of summary and then the plans, about 370 lines in all; copy everything from `Workspace:` to the end. The figure that counts is the `Overall:` line (p95 over all requests, and whether the target is MET); the floor is the `rare-name` line under "By group". The `Context:` line describes the server, not the container's limits. `/tmp/search-speed.json` has every time (`docker cp` it out if wanted). Run it at a quiet time: staging's own traffic shares the database's one CPU.
 5. **Drop the database and the files**, always, also after a failure:
 
    ```bash
    docker exec <db container> psql -U poii -d poii -c 'DROP DATABASE IF EXISTS poii_search_speed WITH (FORCE)'
-   docker exec <api container> rm -f /tmp/synthetic.log /tmp/search-speed.json
+   docker exec <api container> sh -c 'rm -rf /tmp/synthetic.log /tmp/search-speed.json /tmp/poii-search-speed-*'
    ```
 
 6. **Record** the figures, the date, the image's commit and "staging, 1 CPU and 1 GB for the database" in the Search row of `docs/release-one-status.md`.
