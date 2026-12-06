@@ -83,7 +83,7 @@ describe('the words a failed job keeps (integration, fresh database)', { skip: s
     for (const line of warned) assertClean('a log line', line, marker);
   };
 
-  async function uploadFile(fileName: string, bytes: Buffer): Promise<UploadView> {
+  async function uploadFile(fileName: string, bytes: Buffer<ArrayBuffer>): Promise<UploadView> {
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const made = UploadView.parse((await c.post('/v1/uploads', { fileName, byteLength: bytes.length, sha256 })).body);
     for (let i = 0; i < made.chunkCount; i++) {
