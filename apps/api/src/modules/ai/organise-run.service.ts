@@ -20,7 +20,7 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import {
   AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, ORGANISE_RUN_JOB_KIND, ORGANISE_RUN_MAX_LISTED, ORGANISE_RUN_MAX_SOURCES,
-  type OrganiseRunFrom, type OrganiseRunRequest, type OrganiseRunRequestResult, type OrganiseRunResult, type OrganiseRunSource,
+  OrganiseRunRequest, type OrganiseRunFrom, type OrganiseRunRequestResult, type OrganiseRunResult, type OrganiseRunSource,
   type OrganiseRunSourceOutcome, type OrganiseRunStarted, type OrganiseRunStop,
 } from '@poii/contracts';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -37,7 +37,7 @@ import { audit } from '../../common/audit.js';
 import { AppError, badRequest, conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
 import { AI_EXECUTION_PORT, DB, SETTINGS } from '../../common/tokens.js';
-import { iso, newId } from '../../common/util.js';
+import { iso, newId, parse } from '../../common/util.js';
 import type { Settings } from '../../config.js';
 import type { Db } from '../../db/client.js';
 import { aiConsent, aiUsage, folder, importBatch, importItem, job, project, source } from '../../db/schema/index.js';
@@ -45,7 +45,7 @@ import type { Exec } from '../../db/types.js';
 import { JobCancelled, JobRunner, type JobRun } from '../../jobs/job-runner.js';
 import { aiProviderNames, aiTiers, TASK_DEFAULT_TIER, type AiExecution, type AiExecutionPort, type AiProviderName, type AiTier } from '../../ports/ai-execution.js';
 import { OrganiseService } from '../organise/organise.service.js';
-import { AiService, requireAiExecute } from './ai.service.js';
+import { AiService, requireAiExecute, requireTopTier } from './ai.service.js';
 
 type StartInput = z.output<typeof OrganiseRunRequest>;
 
@@ -144,15 +144,23 @@ export class OrganiseRunService implements OnModuleInit {
 
   // ----- starting a run -----------------------------------------------------------------------------------------------------
 
-  /** `POST /v1/ai/organise/runs`. Every refusal is audited (`ai.organise_run_refused`), as every run is. */
-  async start(ctx: RequestContext, input: StartInput, idempotencyKey: string | undefined): Promise<OrganiseRunStarted> {
+  /**
+   * `POST /v1/ai/organise/runs`. Every refusal is audited (`ai.organise_run_refused`), as every run is. Only a person with
+   * `ai_execute` starts a run: the owner, or an approver while the owner's AI allowance is on (ADR-0022); a token, a
+   * viewer, an approver without the allowance and an assistant never. That is checked before the body is read, so they
+   * are refused (403) whatever they send.
+   */
+  async start(ctx: RequestContext, body: unknown, idempotencyKey: string | undefined): Promise<OrganiseRunStarted> {
+    let input: StartInput | null = null;
     try {
+      requireAiExecute(ctx.actor);
+      input = parse(OrganiseRunRequest, body);
       return await this.startRun(ctx, input, idempotencyKey);
     } catch (error) {
       if (error instanceof AppError) {
         const details = error.details && typeof error.details === 'object' ? error.details as Record<string, unknown> : {};
         await audit(this.db.orm, ctx, 'ai.organise_run_refused', 'job', null, {
-          code: error.code, status: error.status, ...details, ...(input.consentId ? { consentId: input.consentId } : {}),
+          code: error.code, status: error.status, ...details, ...(input?.consentId ? { consentId: input.consentId } : {}),
         });
       }
       throw error;
@@ -160,8 +168,6 @@ export class OrganiseRunService implements OnModuleInit {
   }
 
   private async startRun(ctx: RequestContext, input: StartInput, idempotencyKey: string | undefined): Promise<OrganiseRunStarted> {
-    // Only a person with `ai_execute` starts a run (the owner today); a token, a viewer, an approver and an assistant never.
-    requireAiExecute(ctx.actor);
     if (!this.ai.enabled) throw aiDisabled();
     if (!idempotencyKey) {
       throw badRequest('invalid_idempotency_key', 'Starting an organising run needs an Idempotency-Key (1 to 200 characters), so that a retry never starts a second run');
@@ -180,6 +186,8 @@ export class OrganiseRunService implements OnModuleInit {
     const provider = input.provider ?? (consent?.provider as AiProviderName | undefined) ?? this.ai.status().defaultProvider;
     if (!provider) throw conflict('provider_unavailable', 'No AI provider is configured', { configured: [] });
     const tier: AiTier = input.tier ?? TASK_DEFAULT_TIER.organise;
+    // ADR-0018 §3, ADR-0022 §4: the top tier only for a person allowed to choose it, as for a consent naming it.
+    if (tier === 'top') requireTopTier(ctx.actor);
     const { model, price } = this.usableTier(provider, tier, now);
 
     // The list, fixed now: never-send sources left out and listed; under `new`, those with nothing new left out.
@@ -586,6 +594,9 @@ export class OrganiseRunService implements OnModuleInit {
   /** What a refusal of one request means for the run: stop it, end this source, or a part claimed before. */
   private async verdict(run: JobRun, error: AppError, sourceId: string): Promise<Verdict> {
     const details = (error.details && typeof error.details === 'object' ? error.details : {}) as Record<string, unknown>;
+    // ADR-0022 §6: the person's AI allowance (or its top tier) was taken away, or they were removed: every request after
+    // it would be refused the same way, so the run stops, as on a withdrawal; nothing more is sent.
+    if (error.status === 403) return { kind: 'stop', stop: 'unavailable', details: { code: error.code, capability: details.capability ?? null } };
     switch (error.code) {
       case 'preview_used':
         return { kind: 'claimed' };
@@ -598,7 +609,11 @@ export class OrganiseRunService implements OnModuleInit {
         return src && !src.aiAllowed ? { kind: 'source', outcome: 'never_send' } : { kind: 'source', reason: error.code };
       }
       case 'cap_reached':
-        return { kind: 'stop', stop: 'cap_reached', details: { period: details.period, provider: details.provider, resetsAt: details.resetsAt } };
+        // ADR-0022: `scope` says whose cap it was (the workspace's, or the person's own daily cap).
+        return {
+          kind: 'stop', stop: 'cap_reached',
+          details: { period: details.period, provider: details.provider, resetsAt: details.resetsAt, scope: details.scope ?? 'workspace' },
+        };
       case 'consent_out_of_scope':
         return details.reason === 'ceiling'
           ? { kind: 'stop', stop: 'ceiling', details: { ceilingUsd: details.ceilingUsd, spentUsd: details.spentUsd, remainingUsd: details.remainingUsd } }
