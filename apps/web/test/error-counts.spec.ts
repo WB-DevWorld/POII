@@ -46,10 +46,15 @@ async function countingContext(context: BrowserContext) {
 const holdCanary = (page: Page) => page.evaluate(canary => { (window as unknown as { __canary: string }).__canary = canary; }, CANARY);
 const countsSent = (page: Page) => page.evaluate(() => (window as unknown as { __counts: string[] }).__counts);
 
-/** The API's figures, read as the monitoring agent reads them. */
-async function scrape(page: Page): Promise<string> {
-  const answer = await page.request.get(`${API}/metrics`, { headers: { authorization: `Bearer ${process.env.POII_METRICS_TOKEN ?? ''}` } });
-  expect(answer.status(), 'the API runs with metrics on (playwright.config.ts)').toBe(200);
+/**
+ * The API's figures, read as the monitoring agent reads them. With Node's fetch, as page-timing.spec.ts does: a call
+ * of a Playwright context (page.request) is in the trace with its headers, the metrics token included.
+ */
+async function scrape(): Promise<string> {
+  const headers = { authorization: `Bearer ${process.env.POII_METRICS_TOKEN ?? ''}` };
+  const answer = await fetch(`${API}/metrics`, { headers })
+    .catch(() => fetch(`${API}/metrics`, { headers })); // A keep-alive connection the API had just closed: once more.
+  expect(answer.status, 'the API runs with metrics on (playwright.config.ts)').toBe(200);
   return answer.text();
 }
 const sample = (text: string, series: string) => {
@@ -66,7 +71,7 @@ test('an error and a rejection thrown in a signed-in person\'s page are sent onc
   await countingContext(context);
   const page = await context.newPage();
   const series = 'poii_web_browser_errors_total{kind="error",route="/sources/[id]/read"}';
-  const before = sample(await scrape(page), series);
+  const before = sample(await scrape(), series);
 
   await page.goto(`/sources/${seed.sourceId}/read?q=${encodeURIComponent(CANARY)}`);
   await page.waitForLoadState('networkidle');
@@ -87,7 +92,7 @@ test('an error and a rejection thrown in a signed-in person\'s page are sent onc
   for (const body of bodies) expectNothingPrivate(body, 'a count', [seed.sourceId, seed.sourceTitle, seed.word]);
   expect(await Promise.all(answers), 'the web app and the API took them').toEqual([204, 204]);
 
-  const text = await scrape(page);
+  const text = await scrape();
   expect(sample(text, series)).toBe(before + 1);
   expect(sample(text, 'poii_web_browser_errors_total{kind="rejection",route="/sources/[id]/read"}')).toBeGreaterThanOrEqual(1);
   expectNothingPrivate(text, '/metrics', [seed.sourceId, seed.sourceTitle, seed.word]);
@@ -98,7 +103,7 @@ test('the error page after a form sent to a newer release (its action is gone) i
   const context = await browser.newContext({ baseURL });
   await countingContext(context);
   const page = await context.newPage();
-  const before = sample(await scrape(page), 'poii_web_browser_errors_total{kind="form",route="/labels"}');
+  const before = sample(await scrape(), 'poii_web_browser_errors_total{kind="form",route="/labels"}');
   await page.goto('/labels');
   await page.waitForLoadState('networkidle');
   // Answered as a newer build answers an action id it does not know (update-and-phone.spec.ts): nothing ran on the
@@ -121,24 +126,24 @@ test('the error page after a form sent to a newer release (its action is gone) i
   const [body] = await countsSent(page);
   expect(JSON.parse(body!)).toEqual({ kind: 'form', route: '/labels' });
   expectNothingPrivate(body!, 'a count');
-  await expect.poll(async () => sample(await scrape(page), 'poii_web_browser_errors_total{kind="form",route="/labels"}')).toBe(before + 1);
+  await expect.poll(async () => sample(await scrape(), 'poii_web_browser_errors_total{kind="form",route="/labels"}')).toBe(before + 1);
   await context.close();
 });
 
 test('a server error of the web app is counted by the web server, as a template and a kind, nothing of the request', async ({ page, request }) => {
   const seed = await screenSeed();
   const series = 'poii_web_server_errors_total{kind="page",route="/sources/[id]"}';
-  const before = sample(await scrape(page), series);
+  const before = sample(await scrape(), series);
   // A navigation request inside the app (RSC) whose router state cannot be read: Next fails it on the server with a
   // 500 and hands the error to onRequestError, as for any page that throws while it renders.
   const failed = await request.get(`/sources/${seed.sourceId}?q=${encodeURIComponent(CANARY)}`, {
     headers: { rsc: '1', 'next-router-state-tree': CANARY, 'user-agent': `Mozilla/5.0 ${CANARY}` },
   });
   expect(failed.status()).toBe(500);
-  await expect.poll(async () => sample(await scrape(page), series), { timeout: 10_000 }).toBe(before + 1);
+  await expect.poll(async () => sample(await scrape(), series), { timeout: 10_000 }).toBe(before + 1);
   // Next logs this error twice (the page's handler and the server's own log), but hands it to onRequestError once.
   await page.waitForTimeout(1500);
-  const text = await scrape(page);
+  const text = await scrape();
   expect(sample(text, series), 'counted once').toBe(before + 1);
   expectNothingPrivate(text, '/metrics', [seed.sourceId, seed.sourceTitle]);
 });
