@@ -626,7 +626,7 @@ export const organiseRunStopTerms: Vocabulary<OrganiseRunStop> = {
   out_of_credit: { label: 'Stopped: no credit left', meaning: 'The provider account has no credit left. Nothing more was sent.' },
   cancelled: { label: 'Cancelled', meaning: 'A person cancelled the run. Its approval ended with it, and nothing more was sent.' },
   out_of_scope: { label: 'Stopped: approval does not cover it', meaning: 'The approval no longer covers the run, for example because the model or the prices changed. Approve again to go on.' },
-  unavailable: { label: 'Stopped: AI not available', meaning: 'AI, the provider or the tier could no longer be used. Nothing more was sent.' },
+  unavailable: { label: 'Stopped: AI not available', meaning: 'AI, the provider or the tier could no longer be used, or the person who started the run may no longer use AI. Nothing more was sent.' },
 };
 
 /** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */

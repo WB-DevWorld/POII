@@ -3,7 +3,7 @@
 // ADR-0019, listing and withdrawing consents and "what was sent", and since ADR-0022 the caller's own AI allowance.
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Req, Res } from '@nestjs/common';
 import {
-  AiCapChangeRequest, AiConsentGrantRequest, AiExecuteRequest, AiPreviewRequest, AiRunRequest, OrganiseRunRequest, type AiCapsResponse,
+  AiCapChangeRequest, AiConsentGrantRequest, AiExecuteRequest, AiPreviewRequest, AiRunRequest, type AiCapsResponse,
   type AiConsentDetail, type AiConsentsResponse, type AiConsentView, type AiExecuteResponse, type AiPreviewResponse, type AiSentView,
   type AiStatusResponse, type AiUsageResponse, type MyAiAllowanceResponse, type OrganiseRunStarted,
 } from '@poii/contracts';
@@ -111,12 +111,12 @@ export class AiController {
   /**
    * ADR-0021 §9: 202, starts an organising run (`ai.organise_run`) over a list fixed now, with an Idempotency-Key; its
    * progress and each source's outcome are read from `GET /v1/jobs/:id`, and `POST /v1/jobs/:id/cancel` stops it. The
-   * capability (`ai_execute`) is checked by the service, so that every refusal is audited as the run's.
+   * capability (`ai_execute`, then the body) is checked by the service, so that every refusal is audited as the run's.
    */
   @Post('organise/runs')
   @HttpCode(202)
   startOrganiseRun(@Ctx() ctx: RequestContext, @Body() body: unknown, @Req() req: PoiiRequest): Promise<OrganiseRunStarted> {
-    return this.runs.start(ctx, parse(OrganiseRunRequest, body), headerValue(req, 'idempotency-key'));
+    return this.runs.start(ctx, body, headerValue(req, 'idempotency-key'));
   }
 
   /** ADR-0019 §6: what was sent with this preview, rebuilt and shown only when its sha256 matches. Answers with AI off. */

@@ -716,4 +716,4 @@ API field: `stop` (the `result` of an `ai.organise_run` job, `GET /v1/jobs/:id`;
 | Stopped: no credit left | `out_of_credit` | The provider account has no credit left. Nothing more was sent. |
 | Cancelled | `cancelled` | A person cancelled the run. Its approval ended with it, and nothing more was sent. |
 | Stopped: approval does not cover it | `out_of_scope` | The approval no longer covers the run, for example because the model or the prices changed. Approve again to go on. |
-| Stopped: AI not available | `unavailable` | AI, the provider or the tier could no longer be used. Nothing more was sent. |
+| Stopped: AI not available | `unavailable` | AI, the provider or the tier could no longer be used, or the person who started the run may no longer use AI. Nothing more was sent. |

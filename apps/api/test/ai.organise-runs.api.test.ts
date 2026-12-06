@@ -1,7 +1,8 @@
 // ADR-0021 slice 4, organising runs (`POST /v1/ai/organise/runs`, the `ai.organise_run` job), through the real HTTP API on
 // a fresh, migrated database under local-signin: ADR-0021 §12 test 4 (caps, the ceiling, a withdrawal and a cancel stop a
-// run) and test 9 (who may), the run's own approval, never-send since the start, the derived preview ids after a takeover,
-// and that a run never confirms anything.
+// run) and test 9 (who may; ADR-0022: an approver with the owner's AI allowance may, and taking it away stops a run), the
+// run's own approval, never-send since the start, the derived preview ids after a takeover, and that a run never confirms
+// anything.
 // MOCKED: every provider response is test/recorded/anthropic.messages.ok.json with its text replaced by an organising
 // answer built here from the passages of the request (and, for the ceiling, its usage raised), served by a stub fetch
 // injected into the provider clients; no live provider is called and the keys are fake. Everything else is real: HTTP,
@@ -20,7 +21,7 @@ import { createAiExecution } from '../src/ai/factory.js';
 import { JobRunner } from '../src/jobs/job-runner.js';
 import type { FetchLike } from '../src/ports/ai-execution.js';
 import { recorded, startSigninAiApi } from './ai.helpers.js';
-import { DAY, fromNow, session, type Browserish } from './auth-helpers.js';
+import { DAY, fromNow, OWNER_PASSWORD, session, type Browserish } from './auth-helpers.js';
 import { createFreshDatabase, nonce, skipIntegration, type TestApi } from './helpers.js';
 
 /** The phrase each organised source holds; the mock answers with a new tag quoting it. */
@@ -423,5 +424,38 @@ describe('ADR-0021 organising runs (integration, MOCKED provider responses)', { 
     for (const action of ['ai.organise_run_started', 'ai.organise_run_finished', 'suggestion.confirmed', 'suggestion.rejected']) {
       assert.ok(audited.includes(action), `${action} is in the audit log (${audited.join(', ')})`);
     }
+  });
+
+  test('9. ADR-0022: an approver with the AI allowance starts a run (the top tier only when allowed); taking the allowance away stops it', async () => {
+    const list = [await paste('allow-1'), await paste('allow-2'), await paste('allow-3')];
+    const approver = await join('approver');
+    const approverId = MeResponse.parse((await approver.get('/v1/me')).body).actor.id;
+    // Without the allowance: 403 whatever the body says, before it is read.
+    const refused = await start({}, randomUUID(), approver);
+    assert.deepEqual([refused.status, refused.body.error], [403, 'role_not_allowed'], JSON.stringify(refused.body));
+    const allowed = await owner.call('PUT', `/v1/people/${approverId}/ai-allowance`, {
+      dailyCapUsd: { anthropic: 5, openai: 5 }, topTierAllowed: false, currentPassword: OWNER_PASSWORD,
+    });
+    assert.equal(allowed.status, 200, JSON.stringify(allowed.body));
+    // With it, but not the top tier: a run at `top` is refused as a consent naming it is.
+    const top = await start({ sources: [list[0]!.id], tier: 'top' }, randomUUID(), approver);
+    assert.deepEqual([top.status, top.body.error, top.body.details?.capability], [403, 'role_not_allowed', 'ai_top_tier'], JSON.stringify(top.body));
+    const r = await start({ sources: list.map(x => x.id) }, randomUUID(), approver);
+    assert.equal(r.status, 202, JSON.stringify(r.body));
+    const s = OrganiseRunStarted.parse(r.body);
+    assert.equal(s.runApproval, true);
+    const callsBefore = bodies.length;
+    await withHook(async n => {
+      if (n === callsBefore + 1) assert.equal((await owner.del(`/v1/people/${approverId}/ai-allowance`)).status, 204);
+    }, drain);
+    const job = await jobOf(s.jobId);
+    assert.equal(job.status, 'succeeded', JSON.stringify(job.error));
+    const result = OrganiseRunResult.parse(job.result);
+    // The request on its way when the allowance was taken away finishes and is counted; the next is refused and the run stops.
+    assert.deepEqual([result.stop, ...outcomes(result)], ['unavailable', 'sent', 'not_sent', 'not_sent']);
+    assert.deepEqual([result.stopDetails?.code, result.stopDetails?.capability], ['role_not_allowed', 'ai_execute']);
+    assert.equal(bodies.length, callsBefore + 1);
+    assert.equal(await reservedRows(), 0);
+    assert.equal((await consentOf(s.consentId)).endReason, 'run_finished');
   });
 });
