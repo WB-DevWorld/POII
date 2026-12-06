@@ -31,13 +31,43 @@ export function formatLabel(backup: Pick<BackupView, 'formatVersion'>): string {
   return backup.formatVersion >= 2 ? 'current format (.ndjson.gz)' : 'older format (.json)';
 }
 
-/** The message a finished restore shows: the workspace and every count, as the API reported them. */
-export function restoreMessage(result: { workspaceId: string; restored: Record<string, number>; alreadyRestored?: boolean }): string {
-  const parts = Object.entries(result.restored).map(([key, n]) => `${n} ${key}`);
-  const head = result.alreadyRestored
-    ? `This backup was already restored into workspace ${result.workspaceId}; nothing changed`
-    : `Restore finished into workspace ${result.workspaceId}`;
+/** The words for what a restore brought back, by the API's key (`RestoreResponse.restored`): one, many. */
+const RESTORED_WORDS: Record<string, [one: string, many: string]> = {
+  sources: ['source', 'sources'],
+  revisions: ['source version', 'source versions'],
+  records: ['record', 'records'],
+  approvals: ['confirmation', 'confirmations'],
+  evidence: ['quoted passage', 'quoted passages'],
+  versions: ['record version', 'record versions'],
+  actors: ['person or program', 'people and programs'],
+  tombstones: ['note of a deletion', 'notes of deletions'],
+  auditEvents: ['log entry', 'log entries'],
+  sourceArrivals: ['arrival', 'arrivals'],
+};
+
+type Restored = { workspaceId: string; restored: Record<string, number>; alreadyRestored?: boolean; formatVersion?: number; backupSha256?: string };
+
+/**
+ * The message a finished restore shows: what was brought back, in plain words. The workspace's id and the API's own
+ * names for the counts are not in it; `restoreTechnical` gives them for "Technical details". A count the table above
+ * does not know is shown under the API's name, so nothing is hidden.
+ */
+export function restoreMessage(result: Restored): string {
+  const parts = Object.entries(result.restored).map(([name, n]) => {
+    const words = RESTORED_WORDS[name];
+    return words ? plural(n, words[0], words[1]) : `${n} ${name}`;
+  });
+  const head = result.alreadyRestored ? 'This backup was already restored into this workspace; nothing changed' : 'Restore finished into this workspace';
   return `${head}: ${parts.join(', ')}.`;
+}
+
+/** What "Technical details" lists for a finished restore: the workspace id, the backup's hash and every count under the API's name. */
+export function restoreTechnical(result: Restored): [name: string, value: string][] {
+  const rows: [string, string][] = [['Workspace id', result.workspaceId]];
+  if (result.formatVersion !== undefined) rows.push(['Format version', String(result.formatVersion)]);
+  if (result.backupSha256) rows.push(['SHA-256 of the backup', result.backupSha256]);
+  rows.push(['Rows restored', Object.entries(result.restored).map(([name, n]) => `${name}: ${n}`).join(', ')]);
+  return rows;
 }
 
 /** An encrypted backup from the scheduled runner (`….ndjson.gz.age`): it has to be decrypted before it is restored. */
