@@ -149,4 +149,34 @@ test.describe('the reading view\'s single keys', () => {
     await page.keyboard.press('Escape');
     await expect(list).toBeHidden();
   });
+
+  test('2.1.4: with the site\'s data blocked, the switch still turns the single keys off, until the page is left', async ({ page }) => {
+    // As a browser that blocks this site's data answers: reading localStorage at all throws.
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        get() { throw new DOMException('Access is denied for this document.', 'SecurityError'); },
+      });
+    });
+    const seed = await screenSeed();
+    const hint = page.getByTestId('reader-keys-hint');
+    await page.goto(`/sources/${seed.sourceId}/read`);
+    await expect(hint).toBeVisible();
+    expect(await page.evaluate(() => { try { return typeof window.localStorage; } catch { return 'blocked'; } })).toBe('blocked');
+    const toggle = page.getByTestId('reader-keys-toggle');
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    await expect(hint).toContainText('are off');
+    await expect(toggle).toHaveText('Turn them on');
+    await page.keyboard.press('j');
+    await page.keyboard.press('?');
+    await expect(page.getByTestId('reader-keys')).not.toBeVisible();
+    expect(new URL(page.url()).searchParams.get('mark'), 'J does nothing while the keys are off').toBeNull();
+    // And on again: J opens the first mark.
+    await expect(toggle, 'the switch keeps focus').toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(toggle).toHaveText('Turn the single keys off');
+    await page.keyboard.press('j');
+    await expect(page, 'J opens the first mark').toHaveURL(/[?&]mark=/);
+  });
 });

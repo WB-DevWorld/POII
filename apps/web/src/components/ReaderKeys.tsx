@@ -11,7 +11,8 @@ import styles from './ReaderKeys.module.css';
 //
 // The single keys (J, K, [, ] and ?) can be turned off (WCAG 2.1.4, character key shortcuts): someone who talks to the
 // computer, or types with one finger, can set one off by accident. The switch is in the list of keys and beside the
-// hint, kept in this browser (localStorage); Escape and the arrow keys in the text are not single characters and stay.
+// hint, kept in this browser (localStorage, or until the page is left when the browser keeps no site data); Escape and
+// the arrow keys in the text are not single characters and stay.
 
 export type ReaderKeyLinks = {
   /** J: the next mark, or the first one when none is open. */
@@ -28,8 +29,14 @@ export type ReaderKeyLinks = {
 
 const KEYS_SETTING = 'poii-reader-keys';
 const changed = new Set<() => void>();
+/**
+ * The switch's setting when storage refused it (site data blocked, some private windows), held here so the switch
+ * still works: it lasts until the page is left. Undefined while storage keeps the setting.
+ */
+let heldHere: boolean | undefined;
 
 function singleKeysOn(): boolean {
+  if (heldHere !== undefined) return heldHere;
   try {
     return window.localStorage.getItem(KEYS_SETTING) !== 'off';
   } catch {
@@ -41,8 +48,9 @@ function setSingleKeys(on: boolean) {
   try {
     if (on) window.localStorage.removeItem(KEYS_SETTING);
     else window.localStorage.setItem(KEYS_SETTING, 'off');
+    heldHere = undefined;
   } catch {
-    // Storage refused (a private window): the switch lasts until the page is left.
+    heldHere = on;
   }
   for (const listener of changed) listener();
 }
