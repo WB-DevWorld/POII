@@ -21,20 +21,21 @@
 }
 
 .summary strong {
-  font-size: 1.25rem;
+  font-size: var(--text-xl);
 }
 
 .panel {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   padding: 1rem 1.25rem;
   margin: 1rem 0;
 }
 
 .panel h2 {
   margin-top: 0;
-  font-size: 1.125rem;
+  font-size: var(--text-lg);
 }
 
 .filters {
@@ -47,13 +48,13 @@
 .filters label {
   display: grid;
   gap: 0.25rem;
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
 .filters input,
 .filters select,
 .filters button {
-  min-height: 2.75rem;
+  min-height: var(--target);
   width: 100%;
 }
 
@@ -66,7 +67,7 @@
 }
 
 .bulk button {
-  min-height: 2.75rem;
+  min-height: var(--target);
 }
 
 .items {
@@ -83,7 +84,8 @@
   gap: 0.25rem 0.75rem;
   padding: 0.75rem;
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
 }
 
@@ -96,21 +98,21 @@
 .itemTitle {
   font-weight: 600;
   overflow-wrap: anywhere;
-  min-height: 2.75rem;
+  min-height: var(--target);
   display: inline-flex;
   align-items: center;
 }
 
 .meta {
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
 .preview {
   grid-column: 2;
   color: var(--fg);
-  font-size: 0.9375rem;
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
   margin: 0;
 }
@@ -130,7 +132,7 @@
 }
 
 .pager a {
-  min-height: 2.75rem;
+  min-height: var(--target);
   display: inline-flex;
   align-items: center;
 }
@@ -143,7 +145,7 @@
 }
 
 .decide button {
-  min-height: 2.75rem;
+  min-height: var(--target);
 }
 
 .batches {
@@ -157,13 +159,25 @@
 .batch {
   padding: 1rem;
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
 }
 
+/* A 44 px target around the batch's name (ADR-0023 §3): the words look the same, the area a finger can hit is
+   taller. */
 .batch a {
+  position: relative;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+.batch a::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  height: var(--target);
+  transform: translateY(-50%);
 }
 
 .notRead {
@@ -180,7 +194,7 @@
 }
 
 .nav a {
-  min-height: 2.75rem;
+  min-height: var(--target);
   display: inline-flex;
   align-items: center;
 }
@@ -214,5 +228,5 @@
 
 .into select {
   max-width: 100%;
-  min-height: 2.75rem;
+  min-height: var(--target);
 }
