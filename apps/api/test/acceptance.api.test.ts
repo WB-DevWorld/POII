@@ -536,7 +536,7 @@ describe('release-one acceptance: an export larger than today\'s limits (integra
   let api: TestApi | undefined;
   let c: Client;
   let runner: JobRunner;
-  let bytes: Buffer;
+  let bytes: Buffer<ArrayBuffer>;
   let upload: UploadView;
   let batch: ImportBatchView;
   const markerOf = (n: number, i: number) => `Conversation ${n}, message ${i + 1} (acceptance export).`;
@@ -568,7 +568,7 @@ describe('release-one acceptance: an export larger than today\'s limits (integra
     for (let i = 0; i < upload.chunkCount; i++) {
       const part = bytes.subarray(i * upload.chunkSize, (i + 1) * upload.chunkSize);
       assert.ok(part.length < requestLimit);
-      const r = await fetch(`${api.base}/v1/uploads/${upload.id}/parts/${i}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: part });
+      const r: Response = await fetch(`${api.base}/v1/uploads/${upload.id}/parts/${i}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: part });
       assert.equal(r.status, 200, await r.text());
     }
     assert.equal((await c.post(`/v1/uploads/${upload.id}/complete`, {})).status, 202);
