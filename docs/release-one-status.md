@@ -93,7 +93,7 @@ States:
 
 | Item | What it unblocks | Where the steps are |
 | --- | --- | --- |
-| API credit on the OpenAI account | The first real OpenAI call and the last "Waiting for staging" row of `docs/compatibility-matrix.md` (#13, #22) | `docs/runbooks/owner-setup.md` |
+| The first real OpenAI call, made by the owner in the staging web app. The API credit and the key are on staging since 2026-11-27 (the owner's report) | The last "Waiting for staging" row of `docs/compatibility-matrix.md` (#13, #22) | `docs/runbooks/owner-setup.md` §4 |
 | A backup target (bucket and credentials in Dokploy) | The first scheduled backup on staging and the restore drill there (#16), both required before production activation | `docs/runbooks/backup-and-restore-drill.md` |
 | Production setup and the first activation | A Dokploy production service, the `production` GitHub environment, secrets in both production environments, then the phrase, a dry run and the switch | `docs/runbooks/production-deploy.md` |
 | What deletion leaves behind | A context pack exported before a deletion is still served with the deleted excerpts; stored replies for the `Idempotency-Key` header keep deleted text with no expiry; the deleted title stays in the manifests of earlier packs. Purge, expire or keep? | #83 |
