@@ -415,6 +415,7 @@ export const aiTierTerms: Vocabulary<AiTier> = {
 export const aiTaskTerms: Vocabulary<AiTask> = {
   find_decisions: { label: 'Finding decisions', meaning: 'Drafts candidate facts, requirements, decisions and questions from a part of one source.' },
   ask: { label: 'Ask POII', meaning: 'Answers a question from confirmed records first, citing each statement. It never confirms anything.' },
+  organise: { label: 'Organising', meaning: 'Suggests projects, folders, topics, tags and mentions for the new passages of one source. It only suggests; a person confirms or rejects each one.' },
 };
 
 /** ADR-0019 §1: how POII asks before it sends (`consentMode`). An approval is to send and to spend, never to confirm a record. */

@@ -16,9 +16,9 @@
 // cache covers the request up to its last message, so the next turn of the chat reads what this one wrote.
 // This client is constructed only after disclosure has passed, and it is the only code that sends text.
 import { z } from 'zod';
-import { CANDIDATES_JSON_SCHEMA, parseCandidatesText } from '../ai/candidates.js';
+import { CANDIDATES_FORMAT } from '../ai/candidates.js';
 import type {
-  AiChatRequest, AiProviderClient, FetchLike, ProviderAnswerResult, ProviderCallResult, ReportedUsage,
+  AiAnswerFormat, AiChatRequest, AiProviderClient, FetchLike, ProviderAnswerResult, ProviderCallResult, ReportedUsage,
 } from '../ports/ai-execution.js';
 
 export const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
@@ -53,13 +53,16 @@ export class AnthropicAiExecution implements AiProviderClient {
     return this.options.model;
   }
 
-  /** The exact JSON body sent. Exposed so tests can prove the user message equals the preview. */
-  requestBody(promptText: string, maxOutputTokens: number): Record<string, unknown> {
+  /**
+   * The exact JSON body sent. Exposed so tests can prove the user message equals the preview. The answer's schema is the
+   * task's (ADR-0021 §11): finding decisions' candidates unless another format is given.
+   */
+  requestBody(promptText: string, maxOutputTokens: number, format: AiAnswerFormat = CANDIDATES_FORMAT): Record<string, unknown> {
     return {
       model: this.options.model,
       max_tokens: maxOutputTokens,
       messages: [{ role: 'user', content: promptText }],
-      output_config: { format: { type: 'json_schema', schema: CANDIDATES_JSON_SCHEMA } },
+      output_config: { format: { type: 'json_schema', schema: format.schema } },
     };
   }
 
@@ -120,8 +123,9 @@ export class AnthropicAiExecution implements AiProviderClient {
     return { message: parsed.data, status: response.status };
   }
 
-  async extract(promptText: string, options: { maxOutputTokens: number; timeoutMs: number }): Promise<ProviderCallResult> {
-    const sent = await this.post(this.requestBody(promptText, options.maxOutputTokens), options.timeoutMs, 'no candidates were created');
+  async extract(promptText: string, options: { maxOutputTokens: number; timeoutMs: number; format?: AiAnswerFormat }): Promise<ProviderCallResult> {
+    const format = options.format ?? CANDIDATES_FORMAT;
+    const sent = await this.post(this.requestBody(promptText, options.maxOutputTokens, format), options.timeoutMs, 'no candidates were created');
     if ('failure' in sent) return { ...sent.failure, candidates: [] };
     const { message, status } = sent;
     const usage = message.usage ? anthropicUsage(message.usage) : null;
@@ -129,11 +133,12 @@ export class AnthropicAiExecution implements AiProviderClient {
     if (message.stop_reason === 'refusal') {
       return { outcome: 'refused', candidates: [], errors: ['Anthropic declined the request; no candidates were created.'], usage, httpStatus: status, notBilled: false, stoppedEarly: false };
     }
-    const result = parseCandidatesText(text);
+    const result = format.parse(text);
     if (message.stop_reason === 'max_tokens') {
       return {
         outcome: result.malformed ? 'truncated' : 'ok',
         candidates: result.candidates,
+        suggestions: result.suggestions,
         errors: ['Anthropic stopped at the output limit; the answer may be incomplete.', ...result.errors],
         usage, httpStatus: status, notBilled: false, stoppedEarly: true,
       };
@@ -141,6 +146,7 @@ export class AnthropicAiExecution implements AiProviderClient {
     return {
       outcome: result.malformed ? 'malformed' : 'ok',
       candidates: result.candidates,
+      suggestions: result.suggestions,
       errors: result.errors,
       // ADR-0018 §6: only an answer that ended on its own is complete (end_turn, or a stop sequence); any other stop
       // reason, or none, is never stored for reuse.

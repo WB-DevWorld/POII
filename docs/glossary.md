@@ -473,6 +473,7 @@ API field: `task` (`POST /v1/ai/preview`)
 | --- | --- | --- |
 | Finding decisions | `find_decisions` | Drafts candidate facts, requirements, decisions and questions from a part of one source. |
 | Ask POII | `ask` | Answers a question from confirmed records first, citing each statement. It never confirms anything. |
+| Organising | `organise` | Suggests projects, folders, topics, tags and mentions for the new passages of one source. It only suggests; a person confirms or rejects each one. |
 
 ### AI: how POII asks
 
