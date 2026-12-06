@@ -1,7 +1,7 @@
 'use client';
 
 // The one navigation for every device class (ADR-0015 §7). The markup is the same everywhere; globals.css lays it out:
-// - phone (under 600 px): a bottom bar with four ways in and "More", which opens a bottom sheet;
+// - phone (under 600 px): a bottom bar with five ways in and "More", which opens a bottom sheet;
 // - 600 to 899 px: an icon rail, "More" opens a side sheet next to it;
 // - 900 px and wider: a side menu with every item listed, which the person may collapse to the rail.
 // "More" is a native popover: it opens and closes without script, closes on Escape or a tap outside, and the
