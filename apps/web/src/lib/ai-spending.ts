@@ -125,7 +125,7 @@ export function replyCostLines(
   return [
     { id: 'call', label: 'This reply', value: `${formatUsd(cost.callUsd)}, ${costBasisWords(cost.basis, name, counted, cost.priceVersion)}` },
     ...(cost.consent ? [{ id: 'consent' as const, label: 'Under your approval', value: consentSpendWords(cost.consent) }] : []),
-    { id: 'total', label: cost.total.kind === 'source' ? 'AI on this source so far' : 'So far', value: totalWords(cost.total) },
+    { id: 'total', label: cost.total.kind === 'source' ? 'AI on this source so far' : 'This chat so far', value: totalWords(cost.total) },
     { id: 'day', label: `Left today with ${name}`, value: `${leftOf(cost.daily.remainingUsd, cost.daily.capUsd)}; starts again ${formatTime(cost.daily.resetsAt)}` },
     { id: 'month', label: `Left this month with ${name}`, value: `${leftOf(cost.monthly.remainingUsd, cost.monthly.capUsd)}; starts again ${formatTime(cost.monthly.resetsAt)}` },
   ];

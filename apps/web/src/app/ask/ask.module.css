@@ -1,0 +1,319 @@
+/* ADR-0020 §9: Ask POII, /ask and the chat. One column on every screen, the message box in the page's flow (never
+   fixed to the bottom of a phone's screen), every control at least 44 px high. Labels, coverage and states are words,
+   with a shape or a line where colour helps; never colour alone. No class name here holds the word for a door opener:
+   the image scan reads the built CSS. */
+
+.page {
+  max-width: 48rem;
+}
+
+/* The question box: a sans-serif box people write in, not the code font of a source's text. */
+.messageField {
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  min-height: 7rem;
+  resize: vertical;
+}
+
+.box {
+  margin: var(--space-4) 0;
+}
+
+.box > h2 {
+  margin-top: 0;
+}
+
+.pinned {
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--line-strong);
+  background: var(--surface-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* "How POII answers", the mode line: one radio button per way, each with its meaning under it. */
+.how {
+  margin: var(--space-3) 0 0;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  margin: 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.choice input {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  margin: 0;
+}
+
+.how .meaning {
+  margin: 0 0 var(--space-2) calc(1.25rem + var(--space-2));
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* The approval's scope, its limit and its end: shown while "Ask once" is chosen, and always without :has(). */
+.approval {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+}
+
+.approval > p:first-child {
+  margin-top: 0;
+  font-weight: 600;
+}
+
+.how:has(input[value="approve"]:not(:checked)) .approval {
+  display: none;
+}
+
+/* The provider and model: hidden while "Find without AI" is chosen, which sends nothing. */
+.how:has(input[value="without_ai"]:checked) .model {
+  display: none;
+}
+
+.send {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-3);
+}
+
+/* The person's chats, newest first. */
+.chats {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-2) 0;
+}
+
+.chats > li {
+  border-bottom: 1px solid var(--line);
+}
+
+.chatLink {
+  display: block;
+  min-height: 2.75rem;
+  padding: var(--space-2) 0;
+  text-decoration: none;
+  color: var(--fg);
+}
+
+.chatTitle {
+  display: block;
+  font-weight: 600;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.chatLink:hover .chatTitle {
+  text-decoration: underline;
+}
+
+.chatMeta {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* The chat: one turn after another, each a section with its question and its answer. */
+.facts {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  margin: var(--space-1) 0 var(--space-3);
+}
+
+.turns {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.turn {
+  margin: var(--space-4) 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  scroll-margin-top: var(--space-4);
+}
+
+.turn h2 {
+  margin: 0 0 var(--space-1);
+  font-size: 1.05rem;
+}
+
+.turn h3 {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: 1rem;
+}
+
+.turnNo {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.question {
+  font-family: var(--font-serif);
+  line-height: var(--leading-reading);
+}
+
+.answer {
+  margin-top: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+
+.coverage {
+  margin: 0 0 var(--space-2);
+  font-weight: 600;
+}
+
+.statements {
+  margin: var(--space-2) 0;
+  padding-left: 1.5rem;
+}
+
+.statements > li {
+  margin: 0 0 var(--space-3);
+}
+
+.statementText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A label of what a statement or a citation rests on: a word in a pill, with a shape for the strongest. */
+.label {
+  display: inline-block;
+  margin-right: var(--space-1);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  max-width: 100%;
+}
+
+.label[data-code="confirmed"] {
+  border-color: var(--ok);
+  border-width: 2px;
+}
+
+.label[data-code="source"],
+.label[data-code="candidate"] {
+  border-style: dashed;
+}
+
+.label[data-code="replaced"] {
+  text-decoration: line-through;
+}
+
+.citations {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+}
+
+.citations > li {
+  margin: var(--space-1) 0;
+}
+
+.citations a {
+  display: inline-block;
+  min-height: 1.5rem;
+}
+
+.citations details > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin: 0;
+}
+
+.quote {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border-left: 3px solid var(--line-strong);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-serif);
+}
+
+.more > summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin: 0;
+  font-weight: 600;
+}
+
+.more {
+  border-top: 1px solid var(--line);
+}
+
+.lines {
+  margin: 0 0 var(--space-2);
+  padding-left: 1.25rem;
+}
+
+.proposals {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-2) 0;
+}
+
+.proposal {
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+}
+
+.proposal p {
+  margin: var(--space-1) 0;
+}
+
+.proposalBody {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: var(--space-2) 0 0;
+}
+
+.actions form {
+  margin: 0;
+}
+
+/* The request as it is or was sent: the system part and each message, each its own scroll box. */
+.request {
+  margin: var(--space-3) 0;
+}
+
+.request h3 {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: 1rem;
+}
+
+@media (forced-colors: active) {
+  .label[data-code="confirmed"] {
+    outline: 2px solid CanvasText;
+  }
+}

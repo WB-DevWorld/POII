@@ -5,9 +5,8 @@ import { openingScreenTerms } from '@/lib/labels';
 import { ActionForm, SubmitButton } from './ActionForm';
 import { ProblemNotice } from './ProblemNotice';
 
-// The opening screen (ADR-0015 §1 and §5): which screen "/" shows this person. Start or Files and folders; Ask POII
-// is shown, switched off, with the reason, until it is built (ADR-0015 §2, step 7). Whatever is chosen, Start stays
-// in the menu (lib/navigation.ts).
+// The opening screen (ADR-0015 §1 and §5): which screen "/" shows this person. Start, Files and folders, or Ask POII
+// (ADR-0020 §9). Whatever is chosen, Start stays in the menu (lib/navigation.ts).
 export function OpeningScreenForm({ settings }: { settings: Result<PersonSettings> }) {
   if (!settings.ok) {
     return (
@@ -33,13 +32,9 @@ export function OpeningScreenForm({ settings }: { settings: Result<PersonSetting
             {openingScreenTerms.files.label}: projects, folders and saved views
           </label>
           <label className="check">
-            <input type="radio" name="openingScreen" value="ask" disabled aria-describedby="opening-ask-why" data-code="ask" />{' '}
-            {openingScreenTerms.ask.label}
+            <input type="radio" name="openingScreen" value="ask" defaultChecked={current === 'ask'} data-code="ask" />{' '}
+            {openingScreenTerms.ask.label}: ask a question, answered from what you decided
           </label>
-          <p className="hint" id="opening-ask-why">
-            Ask POII, the chat, is not built yet, so it cannot be chosen.
-            {current === 'ask' ? ' Until it is, POII opens on Start.' : ''}
-          </p>
         </fieldset>
         <div className="row actions">
           <SubmitButton>Save</SubmitButton>

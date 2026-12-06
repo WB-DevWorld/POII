@@ -320,12 +320,11 @@ test('phone: inside a project the crumbs and folder rows lead the way; chosen de
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Beds');
 });
 
-test('the opening screen: Files and folders opens POII, Start stays in the menu, and Start can be chosen again', async ({ page }) => {
+test('the opening screen: Files and folders or Ask POII opens POII, Start stays in the menu, and Start can be chosen again', async ({ page }) => {
   await openFiles(page, '/account');
   const card = page.getByTestId('opening-screen');
   await expect(card.getByRole('radio', { name: /^Start/ })).toBeChecked();
-  await expect(card.getByRole('radio', { name: 'Ask POII' })).toBeDisabled();
-  await expect(card).toContainText('Ask POII, the chat, is not built yet');
+  await expect(card.getByRole('radio', { name: /^Ask POII/ })).toBeEnabled();
 
   await card.getByRole('radio', { name: /^Files and folders/ }).check();
   await card.getByRole('button', { name: 'Save' }).click();
@@ -349,6 +348,16 @@ test('the opening screen: Files and folders opens POII, Start stays in the menu,
   await expect(nav.getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('link', { name: 'POII' }).first().click();
   await expect(page).toHaveURL(/\/files$/);
+
+  // Ask POII (ADR-0020 §9): "/" opens /ask.
+  await openFiles(page, '/account');
+  await page.getByTestId('opening-screen').getByRole('radio', { name: /^Ask POII/ }).check();
+  await page.getByTestId('opening-screen').getByRole('button', { name: 'Save' }).click();
+  await expect(page).toHaveURL(/notice=opening-ask$/);
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/ask$/);
+  await settle(page);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ask POII');
 
   // Back to Start.
   await openFiles(page, '/account');

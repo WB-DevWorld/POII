@@ -262,8 +262,14 @@ h3 { font-size: 1.05rem; line-height: var(--leading-tight); margin: 0 0 var(--sp
 }
 .nav-list { list-style: none; margin: 0; padding: 0; }
 .nav-primary { display: flex; min-height: var(--bar-height); padding: var(--space-1) var(--space-1) 0; }
-.nav-primary > li { flex: 1 1 0; min-width: 0; display: flex; }
+/* The bar's items share its width by what each holds: the room left over is shared out evenly, so the items stand
+   almost evenly, and a longer short word ("Waiting", "Picture", bold when it is the page shown) keeps the room it
+   needs, also with WCAG 1.4.12's text spacing, where equal sixths cut it. min-width: 0 keeps the bar inside the
+   window at the narrowest, where a word ends in an ellipsis and its full words stay the link's name. The items have
+   no padding at the sides: icon and word are centred in the item's share, so that padding only took room from the word. */
+.nav-primary > li { flex: 1 1 auto; min-width: 0; display: flex; }
 .nav-primary > .nav-not-phone { display: none; }
+.nav-primary .nav-item { padding-inline: 0; }
 .nav-item {
   position: relative;
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem;

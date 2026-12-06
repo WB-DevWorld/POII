@@ -333,7 +333,7 @@ API field: `openingScreen` (`GET /v1/me/settings`)
 | --- | --- | --- |
 | Start | `start` | Opens on Start: bring something in, continue reading, see what is decided. |
 | Files and folders | `files` | Opens on Files and folders: projects, folders and saved views. |
-| Ask POII | `ask` | Opens on Ask POII, the chat. Not built yet; until it is, POII opens on Start. |
+| Ask POII | `ask` | Opens on Ask POII: ask a question, answered from confirmed records first. |
 
 ### Links between sources
 
@@ -492,7 +492,7 @@ API field: `subject.kind` (`GET /v1/ai/consents`, `POST /v1/ai/consents`; ADR-00
 | Shown as | Code | Meaning |
 | --- | --- | --- |
 | This source | `source` | The approval covers finding decisions in one source, with context records that quote it. |
-| This chat | `chat` | The approval covers one Ask POII chat (not built yet). |
+| This chat | `chat` | The approval covers one Ask POII chat: each question of it, within its limit and until it ends. |
 | Whole workspace | `workspace` | A standing approval covers every source in the workspace. Material marked never send to AI is never sent, whatever an approval says. |
 
 ### AI approvals: in force or not

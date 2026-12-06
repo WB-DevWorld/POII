@@ -1,0 +1,602 @@
+// ADR-0020 §9, the Ask POII screens: pure helpers for /ask, the chat page, a turn's preview and what was sent
+// (unit-tested in test/ai-ask.test.ts). Which ways of answering a person may choose and which one a form starts with,
+// the approval that covers a chat, reading the forms, the addresses of the pages, and the plain words for a turn: where
+// POII looked, why there is no answer, what a citation names. Only types come from @poii/contracts, so the client
+// component that uses it never loads the contracts' schemas; the limits are handed in by the pages and actions.
+//
+// An answer is shown, never recorded as a record; a proposal becomes a candidate only when a person presses; nothing
+// here confirms or approves a record. An "approval" is ADR-0019's: to send and to spend, never a record's approval.
+import type {
+  AiConsentView, AiProvider, AiTier, AiUsageResponse, ChatCitationView, ChatItemLabel, ChatScopeKind, ChatTurnCounts, ChatTurnItemView, ChatTurnView,
+  ReadingBlock,
+} from '@poii/contracts';
+import { expiresAtFor, expiryChoices, parseCeiling, type ExpiryHours } from './ai-consent';
+import { AI_TIERS, leftOf, providerLabel, tierLabel } from './ai-spending';
+import { passageHref } from './labelling';
+
+/** ADR-0020 §1 (default, owner to confirm): the longest message. The contract's CHAT_MESSAGE_MAX_CHARS, repeated here so the client field needs no schema. */
+export const ASK_MESSAGE_MAX = 4000;
+/** ADR-0020 §2: the longest passage "Ask about this passage" pins (CHAT_PINNED_MAX_CHARS). */
+export const ASK_PINNED_MAX = 4000;
+/** ADR-0020 §6: how long a form post waits for the answer before the page shows "Waiting for the answer". */
+export const ASK_WAIT_MS = 20_000;
+/** How often the form post looks at the turn while it waits. */
+export const ASK_POLL_MS = 500;
+/** ADR-0020 §7: the task's own tier, which a chat started without AI gets the first time it is sent with AI. */
+export const ASK_DEFAULT_TIER: AiTier = 'mid';
+/** How many turns a chat page shows: the API's own page (`GET /v1/chats/:id?limit=`), newest first. */
+export const CHAT_PAGE_TURNS = 10;
+
+/**
+ * How POII answers the next question (ADR-0019 §1 for a chat, ADR-0020 §7):
+ * - `consent`: under an approval in force that covers the chat (Ask once for this chat, or a standing approval naming Ask POII);
+ * - `approve`: approve once for this chat now, then send under it;
+ * - `every_request`: the turn's preview first, showing exactly what would be sent; nothing goes until Send;
+ * - `without_ai`: POII answers with what it finds, labelled, at no cost ("Find without AI").
+ */
+export type AskHow = 'consent' | 'approve' | 'every_request' | 'without_ai';
+export const ASK_HOWS: readonly AskHow[] = ['consent', 'approve', 'every_request', 'without_ai'];
+
+export type HowChoice = { how: AskHow; label: string; meaning: string };
+
+/** What decides the choices: whether AI is on, whether this person may spend on it and approve, and the chat's own state. */
+export type HowContext = {
+  /** AI is on in this POII (`MeResponse.aiEnabled`). */
+  aiOn: boolean;
+  /** The person holds `ai_execute`. */
+  mayUseAi: boolean;
+  /** The person may give an approval to ask once (`AiConsentsResponse.canGrant`). */
+  canGrant: boolean;
+  /** The chat may send to AI: the person's own never-send flag allows it and its one source still exists. */
+  chatMaySendAi: boolean;
+  /** The approval in force that covers the chat's provider and model, if any. */
+  consent: Pick<AiConsentView, 'id' | 'mode'> | null;
+  /** A new chat (/ask): ADR-0020 §7, "a new chat starts here" in Ask once. */
+  starting: boolean;
+};
+
+/** The ways a person may choose, in the order the form lists them. Find without AI is always one of them. */
+export function howChoices(c: HowContext): AskHow[] {
+  const ai = c.aiOn && c.mayUseAi && c.chatMaySendAi;
+  const out: AskHow[] = [];
+  if (ai && c.consent) out.push('consent');
+  if (ai && c.canGrant) out.push('approve');
+  if (ai) out.push('every_request');
+  out.push('without_ai');
+  return out;
+}
+
+/**
+ * The way a form starts with: an approval in force first; a new chat starts in Ask once (ADR-0020 §7); a chat whose
+ * approval has ended asks every time (ADR-0019 §1); without AI, Find without AI. `asked` (a choice the person made,
+ * kept in the address) wins when it is offered.
+ */
+export function startingHow(c: HowContext, asked?: string): AskHow {
+  const choices = howChoices(c);
+  if (asked && (choices as string[]).includes(asked)) return asked as AskHow;
+  if (choices.includes('consent')) return 'consent';
+  if (c.starting && choices.includes('approve')) return 'approve';
+  if (choices.includes('every_request')) return 'every_request';
+  return 'without_ai';
+}
+
+/** The words of each way, for the radio buttons of the mode line. */
+export function howChoice(how: AskHow, consentMode?: 'once' | 'standing'): HowChoice {
+  switch (how) {
+    case 'consent':
+      return consentMode === 'standing'
+        ? { how, label: 'Under your standing approval', meaning: 'POII sends without asking again, within your standing approval. Each answer shows what was sent and its cost.' }
+        : { how, label: 'Under your approval for this chat', meaning: 'POII sends without asking again until the approval ends. Each answer shows what was sent and its cost.' };
+    case 'approve':
+      return {
+        how,
+        label: 'Ask once: approve for this chat',
+        meaning: 'You approve once for this chat, within the limit below. POII then sends each question without asking again until the approval ends.',
+      };
+    case 'every_request':
+      return { how, label: 'Ask every time', meaning: 'POII shows exactly what it would send, and its cost, and sends nothing until you press Send.' };
+    case 'without_ai':
+      return { how, label: 'Find without AI', meaning: 'POII lists what it finds, labelled, at no cost. Nothing is sent to an AI provider.' };
+  }
+}
+
+/**
+ * ADR-0019 §2 and ADR-0020 §7: the approvals `actorId` gave that are in force and may cover `chatId`: Ask once for this
+ * chat, and standing approvals for the whole workspace that name Ask POII. Another person's approval never covers
+ * anyone else's request.
+ */
+export function consentsForChat(consents: readonly AiConsentView[], actorId: string, chatId: string): AiConsentView[] {
+  return consents.filter(c =>
+    c.state === 'in_force' && c.grantedByActorId === actorId && c.tasks.some(t => t.task === 'ask')
+    && ((c.mode === 'once' && c.subject.kind === 'chat' && c.subject.id === chatId) || (c.mode === 'standing' && c.subject.kind === 'workspace')));
+}
+
+/** Whether an approval covers Ask POII at this provider and model: its provider, the task at that tier, and not waiting to be renewed. */
+export function consentCovers(c: Pick<AiConsentView, 'provider' | 'tasks' | 'needsRenewal'>, provider: string | null, tier: AiTier | null): boolean {
+  return !!provider && !!tier && c.provider === provider && c.tasks.some(t => t.task === 'ask' && t.tier === tier) && !c.needsRenewal;
+}
+
+/** The approval that covers sending the chat at its provider and model: the chat's own first, then a standing one. */
+export function coveringConsent(consents: readonly AiConsentView[], provider: string | null, tier: AiTier | null): AiConsentView | null {
+  const covers = (c: AiConsentView) => consentCovers(c, provider, tier);
+  return consents.find(c => c.mode === 'once' && covers(c)) ?? consents.find(c => c.mode === 'standing' && covers(c)) ?? null;
+}
+
+/**
+ * /ask: whether the approval a new chat's form names (`consentId`) is one of `actorId`'s standing approvals in force that
+ * covers the provider and model the form sends with. The model can change in the form without JavaScript, so the
+ * action asks this before it makes the chat: a send it would refuse never leaves an empty chat behind.
+ */
+export function coversNewChat(
+  consents: readonly AiConsentView[], actorId: string, consentId: string, provider: string | null, tier: AiTier | null,
+): boolean {
+  return consentsForChat(consents, actorId, '').some(c => c.id === consentId && c.mode === 'standing' && consentCovers(c, provider, tier));
+}
+
+/** "Anthropic · Standard, Most capable": what an approval covers for Ask POII, for the words beside it. */
+export function consentModelWords(c: Pick<AiConsentView, 'provider' | 'tasks'>): string {
+  const tiers = AI_TIERS.filter(t => c.tasks.some(x => x.task === 'ask' && x.tier === t));
+  return `${providerLabel(c.provider)} · ${tiers.map(tierLabel).join(', ')}`;
+}
+
+/**
+ * ADR-0018 §3, ADR-0022: the most capable model (`top`) only for someone whose allowance includes it (`ai_top_tier`:
+ * the owner, or an approver the owner allowed it). `allowed` is `MeResponse.allowed`.
+ */
+export function mayChooseTier(allowed: readonly string[] | undefined, tier: AiTier): boolean {
+  return tier !== 'top' || (allowed ?? []).includes('ai_top_tier');
+}
+
+export type ModelChoice = { value: string; label: string; disabled: boolean };
+
+/**
+ * /ask's provider and model select: every tier of every configured provider, the usual one for Ask POII said so; a tier
+ * not set up, or the most capable one for someone not allowed it, is listed but cannot be chosen.
+ */
+export function modelChoices(
+  providers: ReadonlyArray<{ provider: AiProvider; tiers: ReadonlyArray<{ tier: AiTier; model: string | null; available: boolean }> }>,
+  askTier: AiTier,
+  allowed: readonly string[] | undefined,
+): ModelChoice[] {
+  return providers.flatMap(p =>
+    AI_TIERS.map(tier => {
+      const t = p.tiers.find(x => x.tier === tier);
+      const usual = tier === askTier ? ' (the usual for Ask POII)' : '';
+      const allowedHere = mayChooseTier(allowed, tier);
+      const note = !t?.available ? ' (not set up)' : allowedHere ? '' : ' (not in your AI allowance)';
+      return {
+        value: modelValue(p.provider, tier),
+        label: `${providerLabel(p.provider)} · ${tierLabel(tier)} · ${t?.model ?? 'not set up'}${usual}${note}`,
+        disabled: !t?.available || !allowedHere,
+      };
+    }));
+}
+
+/** The chat's own approval to ask once that no longer covers its model (after "This did not help"): approving again replaces it. */
+export function replacedConsent(consents: readonly AiConsentView[], chatId: string, provider: string | null): AiConsentView | null {
+  return consents.find(c => c.mode === 'once' && c.subject.kind === 'chat' && c.subject.id === chatId && c.provider === provider) ?? null;
+}
+
+/** What is left with one provider: "Anthropic: $1.98 of $2.00 today, $19.50 of $20.00 this month". */
+export function leftWords(usage: Pick<AiUsageResponse, 'providers'> | null, provider: string | null): string | null {
+  const used = provider ? usage?.providers.find(u => u.provider === provider) : undefined;
+  return used ? `${providerLabel(used.provider)}: ${leftOf(used.daily.remainingUsd, used.daily.capUsd)} today, ${leftOf(used.remainingUsd, used.capUsd)} this month` : null;
+}
+
+/** What is left with each of these providers, one after another: /ask's select may choose any of them. */
+export function leftWordsAll(usage: Pick<AiUsageResponse, 'providers'> | null, providers: readonly string[]): string | null {
+  const lines = providers.map(p => leftWords(usage, p)).filter((line): line is string => !!line);
+  return lines.length ? lines.join('; ') : null;
+}
+
+// ----- the forms -------------------------------------------------------------------------------------------------------
+
+const field = (fd: FormData, name: string): string => {
+  const value = fd.get(name);
+  return typeof value === 'string' ? value : '';
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isId = (value: string | undefined | null): value is string => typeof value === 'string' && UUID.test(value);
+const isProvider = (value: string): value is AiProvider => value === 'anthropic' || value === 'openai';
+const isTier = (value: string): value is AiTier => (AI_TIERS as string[]).includes(value);
+
+/**
+ * A message as the API takes it: line ends as one `\n` (a form post sends `\r\n`, and a browser counts a line break as
+ * one character), 1 to 4,000 characters, not only white space.
+ */
+export function parseMessage(fd: FormData): { ok: true; message: string } | { ok: false; message: string } {
+  const message = field(fd, 'message').replace(/\r\n?/g, '\n');
+  if (!message.trim()) return { ok: false, message: 'Write your question first.' };
+  if (message.length > ASK_MESSAGE_MAX) {
+    return { ok: false, message: `A question is at most ${ASK_MESSAGE_MAX.toLocaleString('en-US')} characters; this one has ${message.length.toLocaleString('en-US')}.` };
+  }
+  return { ok: true, message };
+}
+
+/** The Idempotency-Key of one drawing of a form: a retry of the same press never saves or sends twice. */
+export function formKeyOf(fd: FormData): string | null {
+  const key = field(fd, 'formKey');
+  return /^[A-Za-z0-9-]{8,100}$/.test(key) ? key : null;
+}
+
+export type ApprovalBody = {
+  mode: 'once';
+  subject: { kind: 'chat'; id: string };
+  provider: AiProvider;
+  tasks: Array<{ task: 'ask'; tier: AiTier }>;
+  ceilingUsd: number | null;
+  expiresAt?: string;
+  replacesConsentId?: string;
+};
+
+/**
+ * ADR-0020 §7: the approval to ask once for one chat: its provider, Ask POII at the chat's model (and the models an
+ * approval it replaces named, `keep`), its own spending limit (USD 1.00 unless changed) and its end (24 hours unless
+ * changed). The form's `ceiling` and `expiry`; `replaces` the chat's earlier approval.
+ */
+export function approvalBody(
+  fd: FormData, chatId: string, provider: AiProvider, tier: AiTier, limits: { expiryHours: ExpiryHours; maxCeilingUsd: number }, now: Date,
+): { ok: true; body: ApprovalBody } | { ok: false; message: string } {
+  const tiers = new Set<AiTier>([tier]);
+  for (const t of field(fd, 'keep').split(',').map(x => x.trim()).filter(Boolean)) if (isTier(t)) tiers.add(t);
+  const ceiling = parseCeiling(field(fd, 'ceiling'), limits.maxCeilingUsd);
+  if (!ceiling.ok) return ceiling;
+  const hours = Number(field(fd, 'expiry') || limits.expiryHours.once.default);
+  if (!expiryChoices('once', limits.expiryHours).some(c => c.hours === hours)) return { ok: false, message: 'Choose when the approval ends.' };
+  const body: ApprovalBody = {
+    mode: 'once',
+    subject: { kind: 'chat', id: chatId },
+    provider,
+    tasks: AI_TIERS.filter(t => tiers.has(t)).map(t => ({ task: 'ask', tier: t })),
+    ceilingUsd: ceiling.ceilingUsd,
+  };
+  const expiresAt = expiresAtFor('once', hours, limits.expiryHours, now);
+  if (expiresAt) body.expiresAt = expiresAt;
+  const replaces = field(fd, 'replaces');
+  if (isId(replaces)) body.replacesConsentId = replaces;
+  return { ok: true, body };
+}
+
+export type PinnedPassage = { sourceId: string; revisionId: string; startChar: number; endChar: number };
+
+export type StartForm = {
+  message: string;
+  how: AskHow;
+  scope: { kind: 'workspace' } | { kind: 'source'; sourceId: string };
+  pinned?: PinnedPassage;
+  /** The provider and model the person chose (`model`, "anthropic:mid"), sent when the chat answers with AI. */
+  provider?: AiProvider;
+  tier?: AiTier;
+  consentId?: string;
+};
+
+/** The way the form says, if it is one of ASK_HOWS. */
+export function howOf(fd: FormData): AskHow | null {
+  const how = field(fd, 'how');
+  return (ASK_HOWS as readonly string[]).includes(how) ? (how as AskHow) : null;
+}
+
+/** One choice of the provider and model select: "anthropic:mid". */
+export const modelValue = (provider: AiProvider, tier: AiTier): string => `${provider}:${tier}`;
+
+/** The provider and model a `model` value names, or null. */
+export function parseModel(value: string): { provider: AiProvider; tier: AiTier } | null {
+  const [provider = '', tier = '', ...rest] = value.split(':');
+  return !rest.length && isProvider(provider) && isTier(tier) ? { provider, tier } : null;
+}
+
+/** Reads the /ask form: the question, the way POII answers, the scope, the pinned passage, the provider and model. */
+export function parseStartForm(fd: FormData): { ok: true; form: StartForm } | { ok: false; message: string } {
+  const message = parseMessage(fd);
+  if (!message.ok) return message;
+  const how = howOf(fd);
+  if (!how) return { ok: false, message: 'Choose how POII answers.' };
+  const scopeSource = field(fd, 'scopeSourceId');
+  const form: StartForm = { message: message.message, how, scope: isId(scopeSource) ? { kind: 'source', sourceId: scopeSource } : { kind: 'workspace' } };
+  const pinned = pinnedOf(field(fd, 'pinnedSourceId'), field(fd, 'pinnedRevisionId'), field(fd, 'pinned'));
+  if (pinned) {
+    if (form.scope.kind !== 'source' || form.scope.sourceId !== pinned.sourceId) return { ok: false, message: 'Reload the page and try again.' };
+    form.pinned = pinned;
+  }
+  if (how !== 'without_ai') {
+    const chosen = field(fd, 'model');
+    if (chosen) {
+      const model = parseModel(chosen);
+      if (!model) return { ok: false, message: 'Choose the provider and model again.' };
+      form.provider = model.provider;
+      form.tier = model.tier;
+    } else if (how === 'approve') {
+      return { ok: false, message: 'Choose the provider and model to approve.' };
+    }
+  }
+  if (how === 'consent') {
+    const consentId = field(fd, 'consentId');
+    if (!isId(consentId)) return { ok: false, message: 'The approval is missing. Reload the page.' };
+    form.consentId = consentId;
+  }
+  return { ok: true, form };
+}
+
+/** `?select=<start>-<end>` of one revision: the passage "Ask about this passage" pins, or null. */
+export function pinnedOf(sourceId: string | undefined, revisionId: string | undefined, select: string | undefined): PinnedPassage | null {
+  if (!isId(sourceId) || !isId(revisionId)) return null;
+  const m = /^(\d{1,9})-(\d{1,9})$/.exec(select ?? '');
+  if (!m) return null;
+  const startChar = Number(m[1]);
+  const endChar = Number(m[2]);
+  return endChar > startChar && endChar - startChar <= ASK_PINNED_MAX ? { sourceId, revisionId, startChar, endChar } : null;
+}
+
+// ----- addresses -------------------------------------------------------------------------------------------------------
+
+const withQuery = (path: string, params: Record<string, string | number | undefined>, hash?: string): string => {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== '') query.set(key, String(value));
+  const text = query.toString();
+  return `${path}${text ? `?${text}` : ''}${hash ? `#${hash}` : ''}`;
+};
+
+/** /ask, with a scope of one source, a pinned passage (`select` of `revision`), a way of answering, or all chats. */
+export const askHref = (params: { source?: string; revision?: string; select?: string; how?: AskHow; all?: boolean } = {}): string =>
+  withQuery('/ask', { source: params.source, revision: params.revision, select: params.select, how: params.how, all: params.all ? '1' : undefined });
+
+/** The anchor of a turn: after a send the chat page opens there (ADR-0020 §9). */
+export const turnAnchor = (turnNo: number): string => `turn-${turnNo}`;
+
+/**
+ * The `before` of the chat page that shows turn `turnNo` of a chat with `turnCount` turns, as "Earlier questions" pages
+ * them (CHAT_PAGE_TURNS a page, the newest first: the newest page, then `before` its lowest turn, and so on); undefined
+ * for the newest page.
+ */
+export function turnPageBefore(turnNo: number, turnCount: number): number | undefined {
+  const page = Math.floor((turnCount - turnNo) / CHAT_PAGE_TURNS);
+  return page > 0 ? turnCount + 1 - page * CHAT_PAGE_TURNS : undefined;
+}
+
+/** `before` as a form or the address gives it: 2 to 51 (`ChatDetailQuery`), else undefined. */
+export function beforeParam(value: string | undefined): number | undefined {
+  if (!value || !/^\d{1,2}$/.test(value)) return undefined;
+  const n = Number(value);
+  return n >= 2 && n <= 51 ? n : undefined;
+}
+
+/** A chat page: earlier turns (`before`), a question to ask again (`again`), a fixed notice or a failure code, and an anchor. */
+export function chatHref(
+  chatId: string,
+  params: { before?: number; again?: number; notice?: string; failed?: string; how?: AskHow } = {},
+  anchor?: string,
+): string {
+  const notice = params.notice && /^[a-z-]{1,40}$/.test(params.notice) ? params.notice : undefined;
+  const failed = params.failed && /^[a-z_]{1,40}$/.test(params.failed) ? params.failed : undefined;
+  return withQuery(`/ask/${encodeURIComponent(chatId)}`, { before: params.before, again: params.again, how: params.how, notice, failed }, anchor);
+}
+
+export const previewHref = (chatId: string, turnNo: number): string => `/ask/${encodeURIComponent(chatId)}/turns/${turnNo}/preview`;
+export const sentHref = (chatId: string, turnNo: number): string => `/ask/${encodeURIComponent(chatId)}/turns/${turnNo}/sent`;
+/** The chat in the reading view, where it is marked and confirmed like any source. */
+export const chatReadingHref = (chatId: string, evidenceId?: string): string =>
+  evidenceId ? `/sources/${encodeURIComponent(chatId)}/read?mark=${encodeURIComponent(evidenceId)}#mark-${encodeURIComponent(evidenceId)}` : `/sources/${encodeURIComponent(chatId)}/read`;
+
+/** A turn number from the address: 1 to 50. */
+export function turnParam(value: string | undefined): number | null {
+  if (!value || !/^\d{1,2}$/.test(value)) return null;
+  const n = Number(value);
+  return n >= 1 && n <= 50 ? n : null;
+}
+
+// ----- what a turn shows -----------------------------------------------------------------------------------------------
+
+/**
+ * Where the chat's text after a turn's question ends, so the marks listed under its answer are its own: where the next
+ * question starts. That is the next turn's message when the page shows it. When it does not ("Earlier questions" ends a
+ * page before it), it is the next `user` block of the chat's reading layout: only questions are written as `user`
+ * blocks, POII's answers and notes as `assistant` ones. With neither, the chat's newest turn runs to the end of the
+ * text; for any other turn the end is not known, and null lists none of the marks rather than another turn's.
+ */
+export function answerEnd(
+  turn: { turnNo: number; message: Pick<ChatTurnView['message'], 'endChar'> },
+  next: { message: Pick<ChatTurnView['message'], 'startChar'> } | undefined,
+  chat: { turnCount: number; blocks: readonly ReadingBlock[]; textLength: number },
+): number | null {
+  if (next) return next.message.startChar;
+  const question = chat.blocks.find(b => b.type === 'message' && b.role === 'user' && b.start >= turn.message.endChar);
+  if (question) return question.start;
+  return turn.turnNo >= chat.turnCount ? chat.textLength : null;
+}
+
+/** ADR-0020 §9: "Answer from Anthropic claude-sonnet-5-5"; POII's own answers ("Find without AI", "Nothing covers this") are POII's. */
+export function answerHeading(answer: Pick<NonNullable<ChatTurnView['answer']>, 'provider' | 'model'> | null): string {
+  if (answer?.provider && answer.model) return `Answer from ${providerLabel(answer.provider)} ${answer.model}`;
+  return 'Answer from POII';
+}
+
+/** What a citation or an item opens: a passage at the revision used, selected; a record at its own page. Null once gone. */
+export function placeHref(p: Pick<ChatCitationView, 'recordId' | 'sourceId' | 'revisionId' | 'startChar' | 'endChar' | 'available'>): string | null {
+  if (!p.available) return null;
+  if (p.recordId) return `/records/${encodeURIComponent(p.recordId)}`;
+  if (p.sourceId && p.revisionId && p.startChar !== null && p.endChar !== null) return passageHref(p.sourceId, p.revisionId, p.startChar, p.endChar);
+  return null;
+}
+
+/** ADR-0020 §9: a citation names the source and revision ("Meeting notes, revision 2"), or the record and the version cited. */
+export function placeName(p: Pick<ChatCitationView, 'recordId' | 'recordVersionNo' | 'revisionNo' | 'title' | 'available'>): string {
+  if (!p.available || !p.title) return 'No longer available';
+  if (p.recordId) return p.recordVersionNo ? `${p.title}, version ${p.recordVersionNo}` : p.title;
+  return p.revisionNo ? `${p.title}, revision ${p.revisionNo}` : p.title;
+}
+
+/** An item's name, as a citation's. */
+export const itemName = (item: ChatTurnItemView): string => placeName(item);
+export const itemHref = (item: ChatTurnItemView): string | null => placeHref(item);
+
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** "2 confirmed records, 1 awaiting review and 3 passages", the counts per label (none: "nothing"). */
+export function labelCountWords(counts: ChatTurnCounts['found']): string {
+  const parts = [
+    counts.confirmed ? plural(counts.confirmed, 'confirmed record', 'confirmed records') : '',
+    counts.replaced ? plural(counts.replaced, 'replaced record', 'replaced records') : '',
+    counts.candidate ? plural(counts.candidate, 'record awaiting review', 'records awaiting review') : '',
+    counts.source ? plural(counts.source, 'passage of a source', 'passages of sources') : '',
+  ].filter(Boolean);
+  if (!parts.length) return 'nothing';
+  return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+/**
+ * ADR-0020 §4, "Where POII looked", written from the turn's own counts, never from a model: the scope, the person's
+ * words it searched for, what it found and what it sent, and how many matches it left out because they are marked
+ * never send to AI (a count, never a title).
+ */
+export function lookedLines(turn: Pick<ChatTurnView, 'counts' | 'searchWords' | 'state'>, scope: ChatScopeKind): string[] {
+  const where = scope === 'source' ? 'the one source this chat is about and the records that quote it' : 'the whole workspace';
+  const lines = [
+    turn.searchWords.length
+      ? `POII searched ${where} for your words: ${turn.searchWords.join(', ')}.`
+      : `POII searched ${where}, but your question has no words to search for.`,
+    `It found ${labelCountWords(turn.counts.found)}.`,
+  ];
+  if (turn.state === 'answered') lines.push(`It sent ${labelCountWords(turn.counts.sent)} with your question.`);
+  if (turn.counts.neverSendLeftOut) {
+    lines.push(`${plural(turn.counts.neverSendLeftOut, 'match was', 'matches were')} left out because ${turn.counts.neverSendLeftOut === 1 ? 'it is' : 'they are'} marked never send to AI.`);
+  }
+  return lines;
+}
+
+/** What the citation check removed, in one sentence; null when nothing was removed. */
+export function removedWords(counts: Pick<ChatTurnCounts, 'statementsRemoved' | 'citationsRemoved'>): string | null {
+  if (!counts.statementsRemoved && !counts.citationsRemoved) return null;
+  const parts = [
+    counts.citationsRemoved ? plural(counts.citationsRemoved, 'citation', 'citations') : '',
+    counts.statementsRemoved ? plural(counts.statementsRemoved, 'statement', 'statements') : '',
+  ].filter(Boolean);
+  return `POII removed ${parts.join(' and ')} it could not check against what was sent: it never shows a statement it cannot point to.`;
+}
+
+/** ADR-0020 §4: an answer with no checked citation to a confirmed record starts with "Not from confirmed records". */
+export function notFromConfirmed(statements: ReadonlyArray<{ citations: ReadonlyArray<{ label: ChatItemLabel }> }>): boolean {
+  return statements.length > 0 && !statements.some(st => st.citations.some(c => c.label === 'confirmed'));
+}
+
+/**
+ * Whether a send was refused before anything went (`Nothing was sent.`), or POII cannot tell (the API did not answer in
+ * time, or this form was already used): the opening words of the failure banner, so they never contradict what follows.
+ */
+export function failureOpening(code: string | null): string {
+  return code === 'api_timeout' || code === 'api_unreachable' || code === 'idempotency_mismatch' ? 'It is not known whether it was sent.' : 'Nothing was sent.';
+}
+
+/**
+ * Why a turn has no answer, by its failure code, in plain words. Nothing was sent twice; "Send again" makes a new
+ * preview. `topTierMissing`: the person may use AI, but their allowance leaves out the most capable model this chat uses
+ * (ADR-0022), which the API refuses with the same `role_not_allowed` as no AI at all.
+ */
+export function failureWords(code: string | null, context: { topTierMissing?: boolean } = {}): string {
+  switch (code) {
+    case 'ai_not_allowed':
+      return 'Something this question would send is now marked never send to AI, so nothing was sent.';
+    case 'cap_reached':
+      return 'The daily or monthly AI spending limit is reached, or this question would go over it, so nothing was sent. Find without AI still answers.';
+    case 'consent_required':
+      return 'No approval of yours covers this chat any more, so nothing was sent. Approve again, or ask every time.';
+    case 'consent_out_of_scope':
+      return 'Your approval does not cover this question (another model, provider or material), so nothing was sent. Approve again, or ask every time.';
+    case 'preview_stale':
+    case 'preview_expired':
+    case 'preview_used':
+      return 'The preview no longer matched what would be sent, so nothing was sent. Send again to see a new one.';
+    case 'refused':
+      return 'The AI provider refused to answer. No answer was saved.';
+    case 'truncated':
+      return 'The answer stopped at the length limit, so POII did not use it. No answer was saved.';
+    case 'malformed':
+      return 'The answer was not in the format POII asks for, so POII did not use it. No answer was saved.';
+    case 'out_of_credit':
+      return 'The AI provider has no credit left. Nothing was charged. Find without AI still answers.';
+    case 'provider_error':
+    case 'network_error':
+      return 'The AI provider could not be reached or answered with an error. No answer was saved.';
+    case 'ai_disabled':
+      return 'AI is off on this POII, so nothing was sent. Find without AI still answers.';
+    case 'chat_turn_in_flight':
+      return 'POII is still waiting for the answer to the question before; ask again when it is here.';
+    case 'chat_archived':
+      return 'This chat is archived, so it sends nothing. Unarchive it on its details page to ask again.';
+    case 'chat_scope_gone':
+      return 'The one source this chat is about was deleted, so the chat can no longer send. It stays readable.';
+    case 'interrupted':
+      return 'The question was on its way when POII stopped, so it is not known whether the provider answered. No answer was saved.';
+    case 'provider_unavailable':
+      return 'That AI provider is not set up on this POII, so nothing was approved and nothing was sent.';
+    case 'tier_unavailable':
+      return 'That model is not set up for this provider on this POII, so nothing was approved or sent, and no other model was used.';
+    case 'authority_required':
+    case 'role_not_allowed':
+    case 'forbidden':
+      return context.topTierMissing
+        ? 'Your AI allowance does not include the most capable model this chat uses, so nothing was approved or sent. Find without AI still answers; to ask with AI, start a new chat with another model.'
+        : 'Only someone who may spend on AI approves or sends with AI, so nothing was sent. Find without AI still answers.';
+    case 'validation_failed':
+    case 'invalid_expiry':
+      return 'The approval was not given: check its spending limit and its end. Nothing was sent.';
+    case 'conflict':
+      return 'The approval this was to replace is no longer yours to replace, so nothing was approved or sent. Reload the page and try again.';
+    case 'chat_not_yours':
+      return 'Only the person who started this chat sends its questions.';
+    case 'chat_turn_answered':
+      return 'That question already has its answer. Ask again in a new message.';
+    case 'chat_turn_not_latest':
+      return 'Only the newest question of a chat is sent. Ask again in a new message.';
+    case 'chat_turn_limit':
+      return 'This chat holds the most questions a chat can. Continue in a new chat.';
+    case 'api_timeout':
+    case 'api_unreachable':
+      return 'POII did not answer in time. Your question is saved; reload the page to see whether it was sent.';
+    case 'idempotency_mismatch':
+      return 'This form was already used to send this question another way. Reload the page to see what was sent.';
+    default:
+      return code ? `There is no answer (code: ${code}).` : 'There is no answer.';
+  }
+}
+
+/**
+ * ADR-0020 §4, "This did not help": offered under the newest answer from a provider, while the chat is not on the most
+ * capable model yet and that model is set up, to the person who may send with AI and whose allowance includes the most
+ * capable model (`ai_top_tier`, ADR-0022): without it every later send would be refused, and nothing switches back.
+ */
+export function offersTopModel(c: {
+  ai: boolean; mayTop: boolean; newest: boolean; answeredByProvider: boolean; chatTier: AiTier | null; topReady: boolean; aiAllowedRequested: boolean;
+  archived: boolean;
+}): boolean {
+  return c.ai && c.mayTop && c.newest && c.answeredByProvider && c.chatTier !== 'top' && c.topReady && c.aiAllowedRequested && !c.archived;
+}
+
+/**
+ * A retry of a form that sends a turn (a second press, or a resend after a network error): whether the turn was sent
+ * since the form was drawn. Then the retry only opens the turn: approving again would replace the approval the first
+ * send is going under. `drawnJobId` is the turn's job when the form was drawn (none for a question the form saves).
+ */
+export function sentSinceDrawn(turn: Pick<ChatTurnView, 'state' | 'jobId'>, drawnJobId: string | null): boolean {
+  if (turn.state === 'waiting' || turn.state === 'answered' || turn.state === 'answered_without_ai') return true;
+  return turn.state === 'failed' && (turn.jobId ?? null) !== (drawnJobId || null);
+}
+
+/**
+ * ADR-0020 §9: what the polite live region says about the newest turn, so a new answer is announced when the page
+ * shows it in place (with JavaScript, after the job ends). Empty while it waits: the job watcher speaks then.
+ */
+export function announcement(turn: Pick<ChatTurnView, 'turnNo' | 'state' | 'answer'> | undefined): string {
+  if (!turn) return '';
+  switch (turn.state) {
+    case 'answered':
+    case 'answered_without_ai': {
+      const n = turn.answer?.statements.length ?? 0;
+      return `The answer to question ${turn.turnNo} is here${n ? `, with ${plural(n, 'statement', 'statements')}` : ''}.`;
+    }
+    case 'failed':
+      return `There is no answer to question ${turn.turnNo}.`;
+    default:
+      return '';
+  }
+}

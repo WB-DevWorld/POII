@@ -26,8 +26,8 @@ const section = (href: string) => (pathname: string) => pathname === href || pat
 const waiting = (pathname: string, search: URLSearchParams) => pathname === '/records' && search.get('reviewState') === 'candidate';
 
 /**
- * The ways in, always in view: Read (Start), Browse (Files and folders), what waits, the picture and Search (Ask POII
- * joins here when it exists). Start leads to /start, never to /: "/" is the person's own opening screen, which may be
+ * The ways in, always in view: Read (Start), Browse (Files and folders), what waits, the picture, Ask POII (ADR-0020 §9,
+ * also in the phone's bottom bar; default, owner to confirm) and Search. Start leads to /start, never to /: "/" is the person's own opening screen, which may be
  * Files and folders (app/page.tsx), and Start must stay one step away whatever that setting is. The brand mark in the
  * header leads to "/", the opening screen. Sources, the plain list of everything, moved under More when Files and
  * folders arrived, as the sketches draw it: browsing them is now Files and folders.
@@ -38,6 +38,8 @@ export const primaryNav: NavItem[] = [
   { href: '/records?reviewState=candidate', label: 'Waiting for review', short: 'Waiting', icon: 'review', current: waiting },
   // What is decided now, what is open, what waits and what changed (ADR-0015 §3); the page lands with the Start screen.
   { href: '/picture', label: 'The current picture', short: 'Picture', icon: 'picture', current: section('/picture') },
+  // Ask POII (ADR-0020 §9): asking needs `propose`; asking with AI also `ai_execute`, which the page itself decides.
+  { href: '/ask', label: 'Ask POII', short: 'Ask', icon: 'chat', current: section('/ask'), needs: 'propose' },
   { href: '/search', label: 'Search', short: 'Search', icon: 'search', current: section('/search'), inPhoneHeader: true },
 ];
 
@@ -132,11 +134,11 @@ export function showsMenu(pathname: string): boolean {
 }
 
 /**
- * Where "/" leads for a person's opening screen (ADR-0015 §5): Files and folders is a redirect; Start is shown in
- * place; Ask POII is not built yet, so it opens on Start; anything unknown opens on Start too.
+ * Where "/" leads for a person's opening screen (ADR-0015 §5): Files and folders and Ask POII (ADR-0020 §9) are
+ * redirects; Start is shown in place; anything unknown opens on Start too.
  */
 export function openingRedirect(openingScreen: string | undefined): string | null {
-  return openingScreen === 'files' ? '/files' : null;
+  return openingScreen === 'files' ? '/files' : openingScreen === 'ask' ? '/ask' : null;
 }
 
 /** The cookie that remembers a collapsed side menu. It holds a layout choice only, nothing about the person. */
