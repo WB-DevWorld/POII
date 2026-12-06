@@ -44,9 +44,9 @@ test('2.5.2: nothing acts on the press of a pointer; only on its release (a clic
 
 test('1.4.13: no script shows content on hover or focus', () => {
   // Hover in style sheets is checked in the browser (wcag22.spec.ts). The fields that select their own value on focus
-  // (a new link or token, to copy) show nothing new.
+  // (a new link, token or assistant's id and secret, to copy) show nothing new.
   assert.deepEqual(where(/onMouseEnter|onMouseOver|onPointerEnter|onPointerOver|['"](mouseenter|mouseover|pointerenter|pointerover|focusin)['"]/), []);
-  assert.deepEqual(where(/onFocus=/), ['app/settings/people/InviteForm.tsx', 'app/sharing/ShareForm.tsx', 'app/tokens/CreateTokenForm.tsx']);
+  assert.deepEqual(where(/onFocus=/), ['app/settings/connector/RegisterForm.tsx', 'app/settings/people/InviteForm.tsx', 'app/sharing/ShareForm.tsx', 'app/tokens/CreateTokenForm.tsx']);
   for (const file of where(/onFocus=/)) {
     assert.match(sources.find(s => s.file === file)!.text, /onFocus=\{e => e\.currentTarget\.select\(\)\}/, `${file}: on focus, only select the value`);
   }
