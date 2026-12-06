@@ -4,8 +4,6 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
-import { RequestMethod } from '@nestjs/common';
-import { ModulesContainer } from '@nestjs/core';
 import {
   AcceptInvitationResponse, CreatedInvitationResponse, InvitationCheck, MeResponse, PeopleResponse, RecordDetail,
 } from '@poii/contracts';
@@ -17,40 +15,12 @@ import {
   actor, approval, auditEvent, authSession, authUser, idempotencyKey, invitation, workspaceMember,
 } from '../src/db/schema/index.js';
 import { DAY, fromNow, session, startApiWith, startSigninApi, type Browserish } from './auth-helpers.js';
+import { declaredRoutes } from './declared-routes.js';
 import { createFreshDatabase, skipIntegration, span, type TestApi } from './helpers.js';
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const MEMBER_PASSWORD = 'a long member password';
 const secretOf = (path: string) => path.slice('/invitations/'.length);
-
-/** Every route a controller declares, as [METHOD, path] with each :param filled with a fresh id. */
-function declaredRoutes(api: TestApi): Array<{ method: string; template: string; path: string }> {
-  const out: Array<{ method: string; template: string; path: string }> = [];
-  const names: Record<number, string> = {
-    [RequestMethod.GET]: 'GET', [RequestMethod.POST]: 'POST', [RequestMethod.PUT]: 'PUT', [RequestMethod.DELETE]: 'DELETE', [RequestMethod.PATCH]: 'PATCH',
-  };
-  for (const mod of api.app.get(ModulesContainer).values()) {
-    for (const wrapper of mod.controllers.values()) {
-      const type = wrapper.metatype as (new (...args: never[]) => unknown) | null;
-      if (!type) continue;
-      const bases = [Reflect.getMetadata('path', type)].flat() as string[];
-      for (const name of Object.getOwnPropertyNames(type.prototype)) {
-        const fn = (type.prototype as Record<string, unknown>)[name];
-        if (typeof fn !== 'function' || name === 'constructor') continue;
-        const paths = Reflect.getMetadata('path', fn) as string | string[] | undefined;
-        const method = Reflect.getMetadata('method', fn) as number | undefined;
-        if (paths === undefined || method === undefined || !names[method]) continue;
-        for (const base of bases) {
-          for (const p of [paths].flat()) {
-            const template = `/${[base, p].map(s => s.replace(/^\/+|\/+$/g, '')).filter(Boolean).join('/')}`;
-            out.push({ method: names[method]!, template, path: template.replace(/:[A-Za-z]+/g, () => newId()) });
-          }
-        }
-      }
-    }
-  }
-  return out;
-}
 
 describe('people and invitations under local-signin (integration)', { skip: skipIntegration }, () => {
   let database: Awaited<ReturnType<typeof createFreshDatabase>>;
