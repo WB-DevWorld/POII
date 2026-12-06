@@ -54,19 +54,34 @@ Each person needs a workspace that shows only the Start screen's empty state: no
 
 **Do not use staging for this.** Staging is one workspace, and the owner treats its data as real. There is no way to make a second, empty workspace on it. A conversation and decisions entered there stay in "The current picture" and in the history of the real workspace. Deleting a source does not delete the records that quoted it (the source page says they keep their history). The only way back is a restore from a backup (`runbooks/rollback-and-restore.md` §2), which needs the owner's go-ahead and stops the real site. So this kit uses a **separate, throwaway install**.
 
-**A local install with its own empty database** is the safest way. It is the same idea the browser tests use (`apps/web/test/clean-install.ts`: an empty, migrated database with its own API and web server and its own storage folder). In short, for each participant:
+**A local install with its own empty database** is the safest way. It is the same idea the browser tests use (`apps/web/test/clean-install.ts`: an empty, migrated database with its own API and web server and its own storage folder). Do all of it in the folder of the normal local install, in Git Bash on Windows (the commands are written for it, as in the README).
 
-1. Start PostgreSQL as the README says (`docker compose up -d postgres`).
-2. Create an empty database next to the normal one, for example `poii_firstuse`, and a new empty storage folder.
-3. Run the migrations against that database (`pnpm --filter @poii/api migrate`, with `DATABASE_URL` pointing at it).
-4. Start the API and the web app against it, as the README describes for `pnpm dev`, with `POII_STORAGE_LOCAL_DIR` pointing at the new storage folder.
-5. Open the web address in the browser. You should see **Start** with "What to do first" and no sources. The local install signs the person in as the single owner (README: "the default local identity adapter signs you in as the single owner"), so they can confirm decisions, which tasks 3 and 4 need. No password is handed out.
+Once per version of POII:
 
-Between participants, delete the database and the storage folder (section 8) and make a new pair. Do not reuse a workspace.
+- If POII has never run on this computer, first do the README's `pnpm install --frozen-lockfile`.
+- Build it: `pnpm build` (about 4 minutes). The test uses the built version, not `pnpm dev`. `pnpm dev` prepares each screen the first time it is opened (7 to 34 seconds per screen in the dry run), and it shows a round "N" button in a corner of every screen, over the marking bar.
+- Make a settings file for the test: copy `.env.example` to `.env.firstuse` (git leaves it out, like `.env`) and change four lines in it:
+  - `DATABASE_URL`: end it in `/poii_firstuse` instead of `/poii` (and use the password from `.env`, if it was changed there);
+  - `POII_STORAGE_LOCAL_DIR`: the full path of a storage folder outside the repository, for example `C:/poii-firstuse-storage` (a short path would be read from inside `apps/api`);
+  - `API_INTERNAL_URL=http://localhost:3101` and `WEB_BASE_URL=http://localhost:3100`.
 
-Check before each session: Start shows "What to do first" with the button "Try a sample conversation"; there is no "Continue reading" card; "Files and folders" shows no projects.
+  Leave the rest as in `.env.example`: `POII_IDENTITY_ADAPTER=local-owner` (no sign-in) and `POII_AI_ENABLED=false`. Do not use a developer's `.env` that turns on sign-in or AI: Start would ask for a password, or AI would be on, and the tasks expect neither. Ports 3100 and 3101 keep the test apart from the normal install, which uses 3000 and 3001; any two free ports will do.
 
-The owner can hand steps 1 to 4 to the builder agent. They are written here from the repository's own scripts and have not been run as one sequence for this kit.
+For each participant:
+
+1. Start PostgreSQL as the README says (`docker compose up -d postgres`). Run it, and every `docker compose` command on this page, in the folder of the normal install. From another copy of the repository, Docker tries to start a second PostgreSQL on the same port and stops with "port is already allocated", and `docker compose exec` answers `service "postgres" is not running`.
+2. Create an empty database next to the normal one: `docker compose exec postgres psql -U poii -d postgres -c "CREATE DATABASE poii_firstuse"`. The storage folder must not exist yet, or be empty; POII makes it when it stores the first file.
+3. Run the migrations against that database: `set -a; . ./.env.firstuse; set +a; pnpm --filter @poii/api migrate`. Nothing reads `.env.firstuse` by itself: `set -a; . ./.env.firstuse; set +a` loads it into the terminal.
+4. Start the API and the web app against it, each in its own terminal, from the repository folder:
+   - API: `set -a; . ./.env.firstuse; set +a; PORT=3101 pnpm --filter @poii/api start`. It is ready when it prints `"event":"api.started"`.
+   - Web app: `set -a; . ./.env.firstuse; set +a; PORT=3100 pnpm --filter @poii/web start`. It warns that `next start` does not work with `output: standalone`; the browser tests start it the same way, and it works.
+5. Open http://localhost:3100 in the browser. You should see **Start** with "What to do first" and no sources. The local install signs the person in as the single owner (README: "the default local identity adapter signs you in as the single owner"), so they can confirm decisions, which tasks 3 and 4 need. No password is handed out.
+
+Between participants, delete the database and the storage folder (section 8) and make a new pair: steps 1 to 5 again. The build and `.env.firstuse` stay. Do not reuse a workspace.
+
+Check before each session: Start shows "What to do first" with the button "Try a sample conversation"; there is no "Continue reading" card; "Files and folders" shows no projects (with the optional preparation below, only "Garden club" and its empty folder "Plant sale").
+
+The owner can hand this setup to the builder agent. It was run as one sequence, twice with the reset of section 8 in between, on 2026-12-06 on Windows with Node and Docker.
 
 ### Phones
 
@@ -91,7 +106,7 @@ A fresh workspace has no projects or folders, so browsing in task 2 would show o
 1. In **Files and folders**, create a project "Garden club" and inside it a folder "Plant sale".
 2. In **Rules**, add a rule: when the title contains the word "plant", file it in that folder.
 
-Once brought in as `Plant sale chat.md`, the conversation is then filed there by itself. The task passes by any route inside Files and folders; the record sheet notes which. The kit's author has not tried this rule; if it does not file the conversation, skip it and use the flat list.
+Once brought in as `Plant sale chat.md`, the conversation is then filed there by itself. The task passes by any route inside Files and folders; the record sheet notes which. The rule was tried on 2026-12-06: it filed the uploaded conversation in "Garden club › Plant sale" as it was saved.
 
 ### Other setup
 
@@ -143,7 +158,7 @@ If they ask how to do something: "What would you try if I weren't here?" Write i
 
 **Read:** "Please bring the conversation called Plant sale chat into POII."
 
-**What they should find.** Start is titled "Start" on a computer and "Where would you like to start?" on a phone. It has three cards: "Bring in a conversation or document", "What to do first" (while the workspace is empty; afterwards "Continue reading") and "What's decided now". Under "Bring in a conversation or document" are three buttons: **Paste a chat**, **Upload a file** and **Open an export**. The line under the buttons reads "Paste a chat, or upload a text or Markdown file. “Open an export” takes the data export from ChatGPT or Claude: the ZIP file, or the conversations.json inside it." "Upload a file" and "Paste a chat" both lead to the form "Add a source" (the field "…or upload a file"; the text box "Paste text or Markdown"). **Save source** saves it.
+**What they should find.** Start is titled "Start" on a computer and "Where would you like to start?" on a phone. It has three cards: "Bring in a conversation or document", "What to do first" (while the workspace is empty; afterwards "Continue reading") and "What's decided now". Under "Bring in a conversation or document" are three buttons: **Paste a chat**, **Upload a file** and **Open an export**. The line above the buttons reads "Paste a chat, or upload a text or Markdown file. “Open an export” takes the data export from ChatGPT or Claude: the ZIP file, or the conversations.json inside it (a newer ChatGPT export splits that into conversations-000.json, conversations-001.json and so on). The original is kept exactly as it was." "Upload a file" and "Paste a chat" both lead to the form "Add a source" (the field "…or upload a file"; the text box "Paste text or Markdown"). **Save source** saves it.
 
 **Success on screen.** The conversation opens to be read: the reading view, headed "Plant sale chat.md", with the notice "Saved. Select a passage to mark a decision." While nothing is marked, every message is shown, and a line above the text says "To mark a decision, select its words and choose Decision." The conversation also shows under "Continue reading" on Start and in "Sources" (under More).
 
@@ -245,7 +260,7 @@ Fill in one [record sheet](first-use-test/record-sheet.md) per participant. For 
 - **The moment they got stuck:** which screen, and what they were reaching for.
 - **Their words:** what they said, as close as you can get, with no name in it.
 
-Tick the "checks" list on the sheet as well; it is built from the places where a step can go another way. Also write down: where they look first on Start (the three cards, the menu, or the sample button); whether they read the lines under the buttons; whether a word means nothing to them (for example "Never sent to AI", "Saved views", "Open question"); whether they ask "Did it save?"; and, on a phone, whether the phone's own copy menu covers POII's bar at the bottom, and whether an open mark card hides the tab bar from them.
+Tick the "checks" list on the sheet as well; it is built from the places where a step can go another way. Also write down: where they look first on Start (the three cards, the menu, or the sample button); whether they read the lines above the buttons; whether a word means nothing to them (for example "Never sent to AI", "Saved views", "Open question"); whether they ask "Did it save?"; and, on a phone, whether the phone's own copy menu covers POII's bar at the bottom, and whether an open mark card hides the tab bar from them.
 
 ## 6. Privacy and consent
 
@@ -284,8 +299,8 @@ The owner decides whether a finding means a change in the product, a change in w
 
 After each session, and again when the last session is over:
 
-1. Stop the web app and the API of the throwaway install.
-2. Drop its database. For the local install: `docker compose exec postgres psql -U poii -d postgres -c "DROP DATABASE IF EXISTS poii_firstuse WITH (FORCE)"`, using the name you created in section 3. Delete the storage folder you gave it (`POII_STORAGE_LOCAL_DIR` of that install). Never drop the normal `poii` database, and never run any of this against staging.
+1. Stop the web app and the API of the throwaway install (Ctrl+C in each of their two terminals). http://localhost:3100 should then no longer open.
+2. Drop its database. For the local install, in the folder of the normal install (section 3, step 1): `docker compose exec postgres psql -U poii -d postgres -c "DROP DATABASE IF EXISTS poii_firstuse WITH (FORCE)"`, using the name you created in section 3. Delete the storage folder you gave it (`POII_STORAGE_LOCAL_DIR` in `.env.firstuse`). Never drop the normal `poii` database, and never run any of this against staging.
 3. Delete the copy of `Plant sale chat.md` from the test device (also from Downloads and the trash), and clear the browser's history and cookies for the test address.
 4. Delete any backup made on the Backup page for the test: a backup is the whole workspace, readable.
 5. Delete any recordings once the findings are written. Keep paper sheets only until the totals are entered, then shred them, or move them to the owner's private notes. Never here.
