@@ -4,8 +4,10 @@
 // Exactly what it captures, what it never captures, the opt-in file, the settings.json snippet and how to
 // remove it are documented in docs/claude-code-hook.md. In short:
 //   - It does nothing unless the project directory has `.poii/capture.json` with `"enabled": true`, the hook
-//     event is listed in its `events`, and POII_API_URL and POII_TOKEN are set (environment, or the file's
-//     `envFile`).
+//     event is listed in its `events`, and POII_API_URL and POII_TOKEN are set as a pair in one place: both in
+//     the environment, or (when neither is there) both in the file's `envFile`. The two are never mixed. An
+//     `envFile` that git tracks is never read, and one inside the project is read only while git confirms it is
+//     untracked, so a cloned repository cannot choose where captures go or with which token.
 //   - When enabled it reads the session transcript (JSONL) and keeps only the user's own typed prompts and the
 //     assistant's final answer to each of them. Tool calls, tool output, file contents, thinking, attachments,
 //     system and subagent messages are dropped. Every line that looks like a key, token, password or private
@@ -22,8 +24,9 @@
 // Usage (from .claude/settings.json, see docs/claude-code-hook.md):
 //   node /path/to/poii/scripts/poii-hook.mjs
 
-import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { closeSync, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const HOOK_VERSION = 1;
@@ -34,6 +37,7 @@ export const SUPPORTED_EVENTS = ['Stop', 'SessionEnd'];
 export const CAPTURE_KINDS = ['prompts', 'answers'];
 const MAX_TRANSCRIPT_BYTES = 100 * 1024 * 1024;
 const MAX_CONTENT_CHARS = 5_000_000;
+const GIT_TIMEOUT_MS = 5_000;
 
 // ----- logging ----------------------------------------------------------------------------------------
 
@@ -265,6 +269,76 @@ export function readEnvFile(file) {
   return out;
 }
 
+// Environment variables that would point git at another repository or index, or change how it reads a path.
+const GIT_REDIRECTING_VARIABLES = new Set([
+  'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_NAMESPACE', 'GIT_PREFIX', 'GIT_GLOB_PATHSPECS', 'GIT_NOGLOB_PATHSPECS', 'GIT_ICASE_PATHSPECS', 'GIT_LITERAL_PATHSPECS',
+]);
+
+/** The real path: symlinks and junctions followed, `..` resolved, and on Windows and macOS the case as on disk. */
+function realPath(path) {
+  try { return realpathSync.native(path); } catch (error) {
+    if (error && error.code === 'ENOENT') throw error;
+    return realpathSync(path); // some virtual drives refuse the native call
+  }
+}
+
+/**
+ * Asks git whether `file` (a real path) is tracked by the repository that holds it. git runs without a shell,
+ * from the file's own directory, with the path taken literally and case-insensitively (on a case-insensitive
+ * disk another spelling is the same file) and fsmonitor off (a repository's config cannot make the check run a
+ * program). Returns `{ state: 'tracked' | 'untracked' }`, or `{ state: 'unknown', reason }` when git cannot say.
+ */
+export function gitTracking(file, { timeoutMs = GIT_TIMEOUT_MS } = {}) {
+  if (!(timeoutMs > 0)) return { state: 'unknown', reason: 'no time left to ask git' };
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !GIT_REDIRECTING_VARIABLES.has(k.toUpperCase())));
+  const result = spawnSync('git', [
+    '-c', 'core.fsmonitor=false', '-C', dirname(file), 'ls-files', '--error-unmatch', '--', `:(literal,icase)${basename(file)}`,
+  ], { env, timeout: timeoutMs, windowsHide: true, stdio: 'ignore' });
+  if (result.error) {
+    const reason = { ENOENT: 'git was not found', ETIMEDOUT: 'git timed out' }[result.error.code] ?? 'git could not be run';
+    return { state: 'unknown', reason };
+  }
+  if (result.status === 0) return { state: 'tracked' };
+  if (result.status === 1) return { state: 'untracked' };
+  return { state: 'unknown', reason: 'not in a git work tree, or git failed' };
+}
+
+/**
+ * Decides whether the `envFile` may be read, judging it by where it really points (`..` resolved, symlinks
+ * followed on both the file and the project directory, so neither can move it across the line):
+ *   - a file git tracks is never read: a repository chose its contents;
+ *   - a file inside the project directory is read only while git positively reports it untracked (not a git
+ *     work tree, git missing or failing: refused);
+ *   - a file outside the project directory that git does not report tracked is read.
+ * Returns `{ ok: true, file }` (the real path to read) or `{ ok: false, outcome, message }`.
+ */
+export function checkEnvFile(envFile, projectDir, { timeoutMs = GIT_TIMEOUT_MS } = {}) {
+  let file;
+  try { file = realPath(envFile); } catch {
+    return { ok: false, outcome: 'no-credentials', message: 'the "envFile" named in .poii/capture.json cannot be read; nothing captured' };
+  }
+  let inside = true; // a project directory that cannot be resolved counts as containing the file
+  try {
+    const rel = relative(realPath(resolve(projectDir)), file);
+    inside = !(rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel));
+  } catch { /* keep inside = true */ }
+  const git = gitTracking(file, { timeoutMs });
+  if (git.state === 'tracked') {
+    return {
+      ok: false, outcome: 'untrusted-env-file',
+      message: 'the "envFile" named in .poii/capture.json is committed to a git repository; keep it untracked (for example list it in .git/info/exclude), or put POII_API_URL and POII_TOKEN in the environment; nothing captured',
+    };
+  }
+  if (inside && git.state !== 'untracked') {
+    return {
+      ok: false, outcome: 'untrusted-env-file',
+      message: `the "envFile" named in .poii/capture.json is inside the project and git could not confirm it is untracked (${git.reason}); put POII_API_URL and POII_TOKEN in the environment, or in an env file outside the project named by an absolute path; nothing captured`,
+    };
+  }
+  return { ok: true, file };
+}
+
 /** The API base URL, refusing plain http to anything but this machine (the token would travel in clear). */
 export function apiBase(raw) {
   const url = new URL(raw);
@@ -354,14 +428,26 @@ export async function run({ env = process.env, stdinText, now = () => new Date()
     return 'event-not-enabled';
   }
 
-  let settings = { POII_API_URL: env.POII_API_URL, POII_TOKEN: env.POII_TOKEN };
-  if ((!settings.POII_API_URL || !settings.POII_TOKEN) && config.envFile) {
-    try {
-      const fromFile = readEnvFile(config.envFile);
-      settings = { POII_API_URL: settings.POII_API_URL || fromFile.POII_API_URL, POII_TOKEN: settings.POII_TOKEN || fromFile.POII_TOKEN };
-    } catch { log('the "envFile" named in .poii/capture.json cannot be read; nothing captured'); return 'no-credentials'; }
+  // The address and the token come as a pair from one place, never mixed: otherwise a project file could
+  // supply the address for a token from the user's environment.
+  let settings;
+  if (env.POII_API_URL && env.POII_TOKEN) {
+    settings = { POII_API_URL: env.POII_API_URL, POII_TOKEN: env.POII_TOKEN };
+  } else if (env.POII_API_URL || env.POII_TOKEN) {
+    log('only one of POII_API_URL and POII_TOKEN is in the environment: set both POII_API_URL and POII_TOKEN in the environment, or neither; nothing captured');
+    return 'no-credentials';
+  } else if (config.envFile) {
+    const verdict = checkEnvFile(config.envFile, projectDir, { timeoutMs: Math.min(GIT_TIMEOUT_MS, deadline - Date.now()) });
+    if (!verdict.ok) { log(verdict.message); return verdict.outcome; }
+    try { settings = readEnvFile(verdict.file); } catch { log('the "envFile" named in .poii/capture.json cannot be read; nothing captured'); return 'no-credentials'; }
+    if (!settings.POII_API_URL || !settings.POII_TOKEN) {
+      log('the "envFile" named in .poii/capture.json must set both POII_API_URL and POII_TOKEN; nothing captured');
+      return 'no-credentials';
+    }
+  } else {
+    log('POII_API_URL or POII_TOKEN is not set; nothing captured');
+    return 'no-credentials';
   }
-  if (!settings.POII_API_URL || !settings.POII_TOKEN) { log('POII_API_URL or POII_TOKEN is not set; nothing captured'); return 'no-credentials'; }
   if (!/^poii_[A-Za-z0-9_-]+$/.test(settings.POII_TOKEN)) { log('POII_TOKEN is not a POII owner token; nothing captured'); return 'no-credentials'; }
   let base;
   try { base = apiBase(settings.POII_API_URL); } catch (error) { log(`${error.message}; nothing captured`); return 'bad-url'; }

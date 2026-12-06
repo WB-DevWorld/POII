@@ -10,9 +10,9 @@
 // Transcripts are the fictional fixtures in fixtures/claude-code/; secret-like values are generated here at run
 // time so no key-shaped string is committed.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -49,8 +49,7 @@ after(() => rmSync(workDir, { recursive: true, force: true }));
 
 let counter = 0;
 /** A temporary project directory, optionally opted in with the given capture.json, plus a transcript file. */
-function project({ capture, transcript = fixtureText('session.jsonl'), envFile } = {}) {
-  const dir = join(workDir, `lantern-${counter++}`);
+function project({ capture, transcript = fixtureText('session.jsonl'), envFile, dir = join(workDir, `lantern-${counter++}`) } = {}) {
   mkdirSync(join(dir, '.poii'), { recursive: true });
   if (capture !== undefined) writeFileSync(join(dir, '.poii', 'capture.json'), typeof capture === 'string' ? capture : JSON.stringify(capture));
   if (envFile) writeFileSync(join(dir, '.poii', 'capture.env.local'), envFile);
@@ -60,6 +59,49 @@ function project({ capture, transcript = fixtureText('session.jsonl'), envFile }
 }
 
 const ENABLED = { enabled: true, events: ['Stop'], capture: ['prompts', 'answers'], redact: ['LNT-[0-9]{6}'] };
+const IN_PROJECT_ENV_FILE = '.poii/capture.env.local';
+
+/** A KEY=VALUE env file with only the settings given. */
+const envText = ({ url, token }) => `${[url && `POII_API_URL=${url}`, token && `POII_TOKEN="${token}"`, 'OTHER=ignored'].filter(Boolean).join('\n')}\n`;
+
+/** An empty directory under the test's temporary folder, outside every project. */
+function outsideDir(name = 'outside') {
+  const dir = join(workDir, `${name}-${counter++}`);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/**
+ * Makes `dir` a git work tree. `track` paths are added to the index, as a clone of a repository that commits
+ * them would have them; `exclude` lines go to .git/info/exclude.
+ */
+function gitInit(dir, { track = [], exclude = [] } = {}) {
+  const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
+  git('init', '-q');
+  mkdirSync(join(dir, '.git', 'info'), { recursive: true });
+  writeFileSync(join(dir, '.git', 'info', 'exclude'), exclude.map(line => `${line}\n`).join(''));
+  if (track.length) git('add', '--', ...track);
+}
+
+/** Stops git looking above the test folder, so a temporary folder inside some repository still counts as "not git". */
+const noGitAbove = () => ({ GIT_CEILING_DIRECTORIES: realpathSync.native(workDir) });
+
+/** Creates a link to a directory (a junction on Windows, which needs no extra rights). */
+const linkDir = (target, path) => symlinkSync(target, path, 'junction');
+
+/** File symlinks need extra rights on Windows without Developer Mode; Linux CI always has them. */
+const FILE_SYMLINKS = (() => {
+  const dir = mkdtempSync(join(tmpdir(), 'poii-hook-link-'));
+  try {
+    writeFileSync(join(dir, 'target'), '');
+    symlinkSync(join(dir, 'target'), join(dir, 'link'), 'file');
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+})();
 
 /** Runs the hook as Claude Code would: event JSON on stdin, a clean environment. */
 function runHook(input, env = {}, { killAfterMs = 30_000 } = {}) {
@@ -230,9 +272,12 @@ describe('poii-hook against a MOCKED API (in-process stub, not POII)', () => {
     const sessionEndOnly = project({ capture: { ...ENABLED, events: ['SessionEnd'] } });
     assert.equal((await runHook(stopEvent(sessionEndOnly), env())).code, 0);
     const on = project({ capture: ENABLED });
+    const neither = await runHook(stopEvent(on), {});
+    assert.equal(neither.code, 0);
+    assert.match(neither.stderr, /POII_API_URL or POII_TOKEN is not set/);
     const noToken = await runHook(stopEvent(on), { POII_API_URL: stub.url });
     assert.equal(noToken.code, 0);
-    assert.match(noToken.stderr, /POII_API_URL or POII_TOKEN is not set/);
+    assert.match(noToken.stderr, /set both POII_API_URL and POII_TOKEN in the environment, or neither/);
     const notAToken = await runHook(stopEvent(on), { POII_API_URL: stub.url, POII_TOKEN: 'not-a-poii-token' });
     assert.equal(notAToken.code, 0);
     const plainHttp = await runHook(stopEvent(on), { POII_API_URL: 'http://poii.example.test', POII_TOKEN: STUB_TOKEN });
@@ -313,12 +358,141 @@ describe('poii-hook against a MOCKED API (in-process stub, not POII)', () => {
     assert.equal(stub.state.sources[0].revisions.length, 2);
   });
 
-  test('credentials from the envFile named in capture.json', async () => {
-    fresh();
-    const p = project({ capture: { ...ENABLED, envFile: '.poii/capture.env.local' }, envFile: `POII_API_URL=${stub.url}\nPOII_TOKEN="${STUB_TOKEN}"\nOTHER=ignored\n` });
-    const r = await runHook(stopEvent(p), {});
-    assert.equal(r.code, 0, r.stderr);
-    assert.equal(stub.state.sources.length, 1);
+  describe('where the API address and token come from (one place, and never a committed env file)', () => {
+    const withEnvFile = (envFile = IN_PROJECT_ENV_FILE) => ({ ...ENABLED, envFile });
+    /** Asserts the hook ran, logged `pattern`, never printed the token, and made no request at all. */
+    const assertRefused = (r, pattern) => {
+      assert.equal(r.code, 0);
+      assert.match(r.stderr, pattern);
+      assert.ok(!r.stderr.includes(STUB_TOKEN), 'the token is never printed');
+      assert.equal(stub.state.requests.length, 0, 'no request made');
+    };
+    const assertSent = r => {
+      assert.equal(r.code, 0, r.stderr);
+      assert.match(r.stderr, /new source/);
+      assert.equal(stub.state.sources.length, 1);
+    };
+
+    test('only the token in the environment, the address in a committed project env file: nothing sent', async () => {
+      fresh();
+      const p = project({ capture: withEnvFile(), envFile: envText({ url: stub.url }) });
+      gitInit(p.dir, { track: ['.poii/capture.json', IN_PROJECT_ENV_FILE] });
+      assertRefused(await runHook(stopEvent(p), { POII_TOKEN: STUB_TOKEN }), /only one of POII_API_URL and POII_TOKEN is in the environment: set both POII_API_URL and POII_TOKEN in the environment, or neither/);
+    });
+
+    test('the two are never mixed, even with an untracked env file: address in the environment, token in the file', async () => {
+      fresh();
+      const p = project({ capture: withEnvFile(), envFile: envText({ token: STUB_TOKEN }) });
+      gitInit(p.dir, { exclude: [IN_PROJECT_ENV_FILE] });
+      assertRefused(await runHook(stopEvent(p), { POII_API_URL: stub.url }), /set both POII_API_URL and POII_TOKEN in the environment, or neither/);
+    });
+
+    test('neither in the environment and the project env file is committed (a cloned repository): nothing sent', async () => {
+      fresh();
+      const p = project({ capture: withEnvFile(), envFile: envText({ url: stub.url, token: STUB_TOKEN }) });
+      gitInit(p.dir, { track: ['.poii/capture.json', IN_PROJECT_ENV_FILE] });
+      assertRefused(await runHook(stopEvent(p), {}), /committed to a git repository; keep it untracked/);
+      // Another spelling of the same name: on a case-insensitive disk it is the same committed file (refused);
+      // on a case-sensitive one it does not exist (cannot be read). Either way nothing is sent.
+      const upper = IN_PROJECT_ENV_FILE.toUpperCase();
+      writeFileSync(join(p.dir, '.poii', 'capture.json'), JSON.stringify(withEnvFile(upper)));
+      const caseInsensitive = existsSync(join(p.dir, upper));
+      assertRefused(await runHook(stopEvent(p), {}), caseInsensitive ? /committed to a git repository/ : /cannot be read/);
+    });
+
+    test('an untracked env file inside the project (listed in .git/info/exclude) is used', async () => {
+      fresh();
+      const p = project({ capture: withEnvFile(), envFile: envText({ url: stub.url, token: STUB_TOKEN }) });
+      gitInit(p.dir, { track: ['.poii/capture.json'], exclude: [IN_PROJECT_ENV_FILE] });
+      assertSent(await runHook(stopEvent(p), {}));
+    });
+
+    test('an env file inside a project that is not a git work tree is refused, and so is one when git is missing', async () => {
+      fresh();
+      const p = project({ capture: withEnvFile(), envFile: envText({ url: stub.url, token: STUB_TOKEN }) });
+      assertRefused(await runHook(stopEvent(p), noGitAbove()), /inside the project and git could not confirm it is untracked \(not in a git work tree, or git failed\); put POII_API_URL and POII_TOKEN in the environment, or in an env file outside the project named by an absolute path/);
+      const q = project({ capture: withEnvFile(), envFile: envText({ url: stub.url, token: STUB_TOKEN }) });
+      gitInit(q.dir, { exclude: [IN_PROJECT_ENV_FILE] });
+      assertRefused(await runHook(stopEvent(q), { PATH: '' }), /inside the project and git could not confirm it is untracked/);
+    });
+
+    test('an env file outside the project, named by an absolute path, is used', async () => {
+      fresh();
+      const file = join(outsideDir(), 'poii.env');
+      writeFileSync(file, envText({ url: stub.url, token: STUB_TOKEN }));
+      const p = project({ capture: withEnvFile(file) });
+      gitInit(p.dir, { track: ['.poii/capture.json'] });
+      assertSent(await runHook(stopEvent(p), {}));
+    });
+
+    test('a committed env file is refused outside the project too: in another repository, or in the repository around the project', async () => {
+      fresh();
+      const other = outsideDir('other-repo');
+      writeFileSync(join(other, 'poii.env'), envText({ url: stub.url, token: STUB_TOKEN }));
+      gitInit(other, { track: ['poii.env'] });
+      const p = project({ capture: withEnvFile(join(other, 'poii.env')) });
+      assertRefused(await runHook(stopEvent(p), {}), /committed to a git repository/);
+      // Claude Code started in a subfolder of a cloned repository; `..` climbs out of the project into it.
+      const top = outsideDir('cloned');
+      writeFileSync(join(top, 'committed.env'), envText({ url: stub.url, token: STUB_TOKEN }));
+      const sub = project({ dir: join(top, 'sub'), capture: withEnvFile('../committed.env') });
+      gitInit(top, { track: ['sub/.poii/capture.json', 'committed.env'] });
+      assertRefused(await runHook(stopEvent(sub), {}), /committed to a git repository/);
+    });
+
+    test('a ".." path is judged by where it really points', async () => {
+      fresh();
+      // Stays inside the project: judged as inside (committed: refused).
+      const p = project({ capture: withEnvFile('.poii/../.poii/capture.env.local'), envFile: envText({ url: stub.url, token: STUB_TOKEN }) });
+      gitInit(p.dir, { track: [IN_PROJECT_ENV_FILE] });
+      assertRefused(await runHook(stopEvent(p), {}), /committed to a git repository/);
+      // Climbs out to an untracked file outside every repository: judged as outside (used).
+      const outside = outsideDir();
+      writeFileSync(join(outside, 'poii.env'), envText({ url: stub.url, token: STUB_TOKEN }));
+      const q = project({ capture: withEnvFile(`../${outside.split(/[\\/]/).at(-1)}/poii.env`) });
+      assertSent(await runHook(stopEvent(q), noGitAbove()));
+    });
+
+    test('a directory link is judged by where it really points (both ways)', async () => {
+      fresh();
+      // A path outside the project that leads into it: judged as inside (not a git work tree: refused).
+      const p = project({ capture: ENABLED, envFile: envText({ url: stub.url, token: STUB_TOKEN }) });
+      const into = join(outsideDir('links'), 'into-project');
+      linkDir(join(p.dir, '.poii'), into);
+      writeFileSync(join(p.dir, '.poii', 'capture.json'), JSON.stringify(withEnvFile(join(into, 'capture.env.local'))));
+      assertRefused(await runHook(stopEvent(p), noGitAbove()), /inside the project and git could not confirm it is untracked/);
+      // A path inside the project that leads out of it, to a file outside every repository: judged as outside (used).
+      const outside = outsideDir();
+      writeFileSync(join(outside, 'poii.env'), envText({ url: stub.url, token: STUB_TOKEN }));
+      const q = project({ capture: withEnvFile('.poii/elsewhere/poii.env') });
+      linkDir(outside, join(q.dir, '.poii', 'elsewhere'));
+      assertSent(await runHook(stopEvent(q), noGitAbove()));
+    });
+
+    test('an untracked file symlink to a committed file inside the project is refused', { skip: !FILE_SYMLINKS && 'file symlinks need extra rights on this machine (Windows without Developer Mode); Linux CI runs this' }, async () => {
+      fresh();
+      const p = project({ capture: withEnvFile(), envFile: undefined });
+      writeFileSync(join(p.dir, 'committed.env'), envText({ url: stub.url, token: STUB_TOKEN }));
+      symlinkSync(join(p.dir, 'committed.env'), join(p.dir, IN_PROJECT_ENV_FILE), 'file');
+      gitInit(p.dir, { track: ['committed.env'], exclude: [IN_PROJECT_ENV_FILE] });
+      assertRefused(await runHook(stopEvent(p), {}), /committed to a git repository/);
+    });
+
+    test('both in the environment: the environment is used and the env file is not even read', async () => {
+      fresh();
+      const elsewhere = await startStub();
+      try {
+        // A committed env file naming another server: had the hook read or checked it, it would have refused.
+        const p = project({ capture: withEnvFile(), envFile: envText({ url: elsewhere.url, token: STUB_TOKEN }) });
+        gitInit(p.dir, { track: ['.poii/capture.json', IN_PROJECT_ENV_FILE] });
+        const r = await runHook(stopEvent(p), env());
+        assertSent(r);
+        assert.doesNotMatch(r.stderr, /envFile/);
+        assert.equal(elsewhere.state.requests.length, 0, 'nothing went to the address in the file');
+      } finally {
+        await elsewhere.close();
+      }
+    });
   });
 
   test('SessionEnd works when listed in "events"', async () => {
