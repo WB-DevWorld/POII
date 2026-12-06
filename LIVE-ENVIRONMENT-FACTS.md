@@ -2,6 +2,33 @@
 
 Observed deployments only, by digest, with the time of observation. CI success is recorded in `CURRENT-WORK.md`, not here. Nothing in this file is a secret: hostnames, addresses, digests, run ids, models, list prices and caps only. Keys, tokens, Dokploy ids and backup credentials never belong here.
 
+## 2026-12-06
+
+### What staging serves
+
+- `https://poii-staging.cetechbpa.com` has served source `0e8c3db93b73cacba5c924e1ed9c1c840c61d217` (#251) since 2026-12-06 12:52 UTC. It was deployed by [run 47651638694](https://github.com/WB-DevWorld/POII/actions/runs/47651638694), started by publish run 47651352599. The manifest is `infra/releases/staging-20261206T125236Z-0e8c3db93b73.json`.
+- `/health/version` reports:
+  - migrations `0022_approver_ai` applied and latest;
+  - `node` `v24.23.0` (it was `v24.22.3` on 2026-12-02);
+  - `backup` `null`: no scheduled backup has run on staging.
+
+  Observed at 12:54 UTC.
+- `/health/disk` answers 200 `{"status":"ok"}` (12:19 and 12:54 UTC).
+- The sign-in page sends `Cache-Control: private, no-store, max-age=0` and no `Alt-Svc` header (curl, 12:20 and 12:54 UTC). It also sends `Content-Security-Policy` with a per-request nonce, `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin`.
+- Earlier the same day:
+  - at 12:19 UTC `/health/version` reported `600d314` (#239), deployed at 11:55 UTC by run 47646322372, with the same migrations, `node` and `backup`;
+  - `98a043d` (#240) at 12:22 UTC (run 47648833945, publish run 47648515537).
+- Not observed: the monitoring server, and anything behind sign-in.
+
+### Release manifests recorded
+
+- The 49 successful staging deploys after `136edc8`, from 2026-12-04 12:18 UTC (run 47332833004, `bc023cc`) to 2026-12-06 12:52 UTC (run 47651638694, `0e8c3db`), are recorded, copied unchanged from each run's manifest artifact `poii-staging-manifest-<sha>-1`. `infra/releases/` now holds a manifest for every successful staging deploy through `staging-20261206T125236Z-0e8c3db93b73.json`. Each `observedReadyVersion` equals its `sourceSha`.
+- In the same period four `Deploy staging` runs were skipped, and none failed or was cancelled: 47328852460 (`bc023cc`), 47344072503 (`4d046fd`), 47371236891 (`67ec6ae`) and 47455666959 (`416fa83`). The publish run that started each was itself skipped, and nothing was deployed by them. `bc023cc` and `67ec6ae` were deployed by a later run.
+- Run 47359373969, started for `3cd4b93`, deployed `7bd0ec0` (#203), the commit of an earlier push; the manifest names the commit that was deployed. Run 47366305337 deployed `3cd4b93` (#205) at 15:35 UTC.
+- Four runs were started by `workflow_dispatch` from `github-actions[bot]`, each after a publish run started the same way: 47414085656 (`e4dedc7`), 47450007403 (`fbabf25`), 47461762867 (`e1f11e4`) and 47508815545 (`f7110b0`). Each deployed the head of `main` at the time it was started.
+- Four main commits were never deployed on their own; staging got them with a later deploy: `4d046fd` (#202), `10ddc04` (#220), `416fa83` (#208) and `07d34f4` (#230).
+- **The `previous` field.** The first six of these manifests (to 2026-12-04 15:35 UTC) name `staging-20261202T200721Z-6bcb6959865f.json`; the other 43 name `staging-20261204T113100Z-136edc8f0d2d.json`. The workflow takes the newest manifest recorded in the repository at deploy time, and #201, which recorded `136edc8`, merged at 15:35 UTC. The files are kept as the workflow wrote them. For a one-step rollback, use the manifest just before by time.
+
 ## 2026-12-02
 
 ### What staging serves
