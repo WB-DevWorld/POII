@@ -14,6 +14,7 @@
 // ADR-0020 §6, `answer` (Ask POII): `system`, then `messages` in order, the answer's JSON schema through the same
 // `output_config`, and with `cache: true` one top-level `cache_control` (automatic caching, 5-minute lifetime): the
 // cache covers the request up to its last message, so the next turn of the chat reads what this one wrote.
+// The same `output_config` carries `effort: "medium"` (ANTHROPIC_ASK_EFFORT). `extract` sends no effort.
 // This client is constructed only after disclosure has passed, and it is the only code that sends text.
 import { z } from 'zod';
 import { CANDIDATES_FORMAT } from '../ai/candidates.js';
@@ -40,6 +41,18 @@ const ErrorResponse = z.object({ error: z.object({ type: z.string().optional(), 
 
 /** ADR-0018 §5: a one-shot request carries no `cache_control`, so it never writes to Anthropic's prompt cache. */
 export const ANTHROPIC_ONE_SHOT_WRITES_CACHE = false;
+
+/**
+ * ADR-0020 §6 (2026-12-06): the effort of every Ask POII turn, in `output_config.effort`. On the current Claude models
+ * thinking cannot be turned off, and its tokens count inside `max_tokens` with the answer's. Claude Sonnet 5.5 (the mid
+ * tier) defaults to `high`, so its thinking could use up the output limit (8,000 by default): the turn is then
+ * `truncated`, nothing is saved, and the call is still paid for. Anthropic's effort guide suggests `medium` or `low` to
+ * start with for chat on Sonnet 5.5. `medium` is already the default of Claude Opus 5.5 and Claude Haiku 5.5 (the top
+ * and small tiers), so for them nothing changes. The value is the same on every turn: a different top-level effort
+ * between requests can invalidate the chat's cached beginning. Read on 2026-12-06:
+ * https://platform.claude.com/docs/en/build-with-claude/effort.
+ */
+export const ANTHROPIC_ASK_EFFORT = 'medium';
 
 
 export class AnthropicAiExecution implements AiProviderClient {
@@ -76,7 +89,7 @@ export class AnthropicAiExecution implements AiProviderClient {
       max_tokens: maxOutputTokens,
       system: request.system,
       messages: request.messages.map(m => ({ role: m.role, content: m.text })),
-      output_config: { format: { type: 'json_schema', schema } },
+      output_config: { format: { type: 'json_schema', schema }, effort: ANTHROPIC_ASK_EFFORT },
       ...(cache ? { cache_control: { type: 'ephemeral' } } : {}),
     };
   }
