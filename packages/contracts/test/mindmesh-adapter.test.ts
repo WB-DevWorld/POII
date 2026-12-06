@@ -79,7 +79,7 @@ test('the example execution is consistent: hash, sizes, route, spans and cost', 
     assert.deepEqual(r.route, quote.route);
     assert.equal(r.sentPromptSha256, execReq.promptSha256);
     for (const c of r.candidates) assert.equal(documentText.slice(c.startChar, c.endChar), c.quote);
-    const expected = r.billed && r.usage ? micro(quote.pricing, r.usage.inputTokens, r.usage.outputTokens) / 1e6 : 0;
+    const expected: number = r.billed && r.usage ? micro(quote.pricing, r.usage.inputTokens, r.usage.outputTokens) / 1e6 : 0;
     assert.equal(r.costUsd, expected);
   }
   assert.ok(responses.some(r => r.outcome === 'ok' && r.candidates.length > 0));
