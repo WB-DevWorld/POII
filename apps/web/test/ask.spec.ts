@@ -89,18 +89,26 @@ async function expectTouchTargets(page: Page, what: string) {
 
 /**
  * axe on a page as a browser without JavaScript shows it. axe is a script, so it cannot run in that browser: the page's
- * HTML as it arrived there goes into a page of a browser that may run axe's script, with the page's own scripts left
- * out and what <noscript> holds shown, as a browser without JavaScript shows it. Its styles come from the web app.
+ * HTML as it arrived there, what <noscript> holds shown, goes into a page of the same address and width that can run
+ * axe. None of the page's own scripts runs there: the copy is served with a policy that allows no script at all
+ * (script-src 'none'), so nothing has to be cut out of the HTML; axe itself is put in by the test, which no page policy
+ * stops. Its styles come from the web app.
  */
 async function expectNoSeriousAxeFindingsWithoutScript(page: Page, browser: Browser, what: string) {
-  const html = (await page.content()).replace(/<script\b[\s\S]*?<\/script>/gi, '').replace(/<\/?noscript\b[^>]*>/gi, '');
+  const drawn = (await page.content()).replace(/<\/?noscript>/gi, '');
   const url = page.url().replace(/#.*$/, '');
   const context = await browser.newContext({ viewport: page.viewportSize()!, hasTouch: true });
   try {
     const copy = await context.newPage();
-    await copy.route(u => u.href === url, route => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html }));
+    await copy.route(address => address.href === url, route =>
+      route.fulfill({
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "script-src 'none'" },
+        body: drawn,
+      }),
+    );
     await copy.goto(url);
-    await expect(copy.locator('script:not([src*="axe"])')).toHaveCount(0);
+    expect(await copy.evaluate(() => '__next_f' in window), "none of the page's own scripts ran in the copy").toBe(false);
     await expectNoSeriousAxeFindings(copy, `${what}, as without JavaScript`);
   } finally {
     await context.close();
