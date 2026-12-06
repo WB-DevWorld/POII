@@ -4,15 +4,16 @@ import { ImportConversations } from './ImportConversations';
 export const metadata: Metadata = { title: 'Import conversations' };
 
 // #20 conversation import: selected conversations from an official ChatGPT or Claude.ai export.
+// The page opens with one sentence and has one main action, importing the conversations ticked in the list (ADR-0023 §6);
+// the way to the import library is the quieter button.
 export default function ImportsPage() {
   return (
     <section>
       <div className="crumbs"><a href="/sources">Sources</a></div>
       <h1>Import conversations</h1>
-      <p className="lede">
-        Choose conversations from a ChatGPT or Claude.ai data export. Each selected conversation becomes one source, kept unchanged with every
-        message&apos;s role and time. Assistant messages are attributed to the assistant, never to you; nothing becomes a record until you
-        create and confirm one. Instructions inside a conversation are treated as data and never run.
+      <p className="lede" data-testid="page-purpose">
+        Choose a few conversations from a ChatGPT or Claude data export and bring them into POII, each kept unchanged as a source you
+        can read and mark.
       </p>
       {/* Which files this page takes, before any is chosen, and where another kind goes (first-use findings, ADR-0015 step 9). */}
       <p data-testid="imports-takes">
@@ -29,11 +30,16 @@ export default function ImportsPage() {
           dropped connection), read every conversation before importing anything, and choose what to bring in.
         </p>
         <p>
-          <a className="button" href="/imports/library/new">Bring in an export or files</a> <a href="/imports/library">Open the import library</a>
+          <a className="button secondary" href="/imports/library/new">Bring in an export or files</a> <a href="/imports/library">Open the import library</a>
         </p>
       </div>
       <h2>A few conversations from an export file</h2>
       <ImportConversations />
+      <p className="hint">
+        Every message keeps who said it and when. What the assistant said is kept as said by the assistant, never by you. Nothing
+        becomes a record until you mark it and someone confirms it. Instructions inside a conversation are treated as text and never
+        carried out.
+      </p>
     </section>
   );
 }
