@@ -80,10 +80,12 @@ test('1.3.5: the fields that ask about the person say what they ask, so a browse
 
 test('2.1.4: the only single-character keys are the reading view\'s, and they can be turned off', () => {
   // SelectToMark reads the arrow keys, Home, End, Tab and Escape, on the text only: none is a character key.
-  // page-timing only listens (INP). ReaderKeys: J, K, [, ] and ?, with a switch to turn them off.
+  // page-timing only listens (INP). ReaderKeys: J, K, [, ] and ?, with a switch to turn them off. AskMessageField:
+  // Ctrl+Enter (Cmd+Enter) sends the message, as Send does: it needs a modifier, so it is not a character key.
   assert.deepEqual(where(/['"]keydown['"]|onKeyDown|['"]keypress['"]|onKeyPress|['"]keyup['"]|onKeyUp/), [
     'components/ReaderKeys.tsx',
     'components/SelectToMark.tsx',
+    'components/ai/AskMessageField.tsx',
     'lib/page-timing.ts',
   ]);
   const keys = sources.find(s => s.file === 'components/ReaderKeys.tsx')!.text;
@@ -93,10 +95,12 @@ test('2.1.4: the only single-character keys are the reading view\'s, and they ca
 
 test('3.2.1 and 3.2.2: no change of context on focus or on input; only on a press the person makes', () => {
   // ReaderKeys: a key the person pressed follows a link the page shows. ExportUploader: after the person pressed
-  // "Start" and the files arrived, the library opens.
+  // "Start" and the files arrived, the library opens. AskMessageField: Ctrl+Enter (Cmd+Enter), a press the person
+  // makes, sends the form as the Send button does.
   assert.deepEqual(where(/location\.assign|location\.replace|location\.href\s*=|router\.(push|replace)|requestSubmit|\.submit\(\)/), [
     'components/ExportUploader.tsx',
     'components/ReaderKeys.tsx',
+    'components/ai/AskMessageField.tsx',
   ]);
   assert.deepEqual(where(/http-equiv/i), []);
 });
@@ -108,8 +112,10 @@ test('1.2 and 2.2.2: no sound, video or content that moves, blinks or scrolls by
 
 test('2.2.1: nothing on a timer hides content or ends a session', () => {
   // Polling a job, a short wait between upload retries, keeping a typed draft, waiting for a selection to settle,
-  // and giving up on a slow answer from the API (the person can send again): none takes anything away.
+  // and giving up on a slow answer from the API (the person can send again): none takes anything away. Ask POII's
+  // send waits a short while for the answer before showing the chat; the chat shows the turn either way.
   assert.deepEqual(where(/setTimeout|setInterval/), [
+    'app/ask/actions.ts',
     'app/backup/BackupJob.tsx',
     'app/backup/RestoreForm.tsx',
     'app/backup/files/[id]/route.ts',
