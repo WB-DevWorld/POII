@@ -44,12 +44,17 @@ jobs:
             const { owner, repo } = context.repo;
             const pr = context.payload.pull_request;
             const number = pr.number;
+            // The labels and the draft state are read from the PR as it is now, never from the event's payload. A re-run
+            // (below: a passing run re-runs the failed classify runs on the same head) replays its first payload, which
+            // may predate the risk:gated label. On 2026-12-06 such a re-run of #279's "opened" run, started a moment
+            // before the label was added, classed it routine and turned auto-merge on as the owner approved it.
+            const { data: current } = await github.rest.pulls.get({ owner, repo, pull_number: number });
             const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: number, per_page: 100 });
             // GitHub lists at most 3000 files of a PR. A file it did not list cannot be classed, so a PR whose listing is
-            // shorter than its `changed_files` is gated. A review event's payload lacks the count; then it is asked for.
+            // shorter than its `changed_files` is gated. A review event's payload lacks the count; then the PR's own is used.
             // A count that still cannot be read is treated the same way: unclassified counts as gated.
             let changedFiles = pr.changed_files;
-            if (!Number.isInteger(changedFiles)) changedFiles = (await github.rest.pulls.get({ owner, repo, pull_number: number })).data.changed_files;
+            if (!Number.isInteger(changedFiles)) changedFiles = current.changed_files;
             const unlisted = !Number.isInteger(changedFiles) || files.length < changedFiles;
             // The three functions below are the same code as .github/release-policy/{check-coverage,owner-approval}.mjs;
             // the tests there assert it. They are inlined because the base branch may not have the module yet.
@@ -117,7 +122,7 @@ jobs:
                 }
               }
             }
-            const labels = pr.labels.map(label => label.name);
+            const labels = current.labels.map(label => label.name);
             const raisedByLabel = labels.includes('risk:gated');
             const gated = gatedClasses.size > 0 || raisedByLabel || unlisted;
             const risk = gated ? 'gated' : 'routine';
@@ -198,10 +203,13 @@ jobs:
             }
             await core.summary.addRaw(summary).write();
             core.setOutput('risk', risk);
+            // Auto-merge is turned on only for a routine PR that is not a draft now, and only by a run on the PR's
+            // current head: a run for an older head (a re-run, or one overtaken by a push) never turns it on.
+            core.setOutput('automerge', String(risk === 'routine' && current.draft === false && current.head.sha === pr.head.sha));
       - name: Enable auto-merge for routine PRs
         if: >-
           steps.classify.outputs.risk == 'routine' &&
-          github.event.pull_request.draft == false &&
+          steps.classify.outputs.automerge == 'true' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
           github.actor != 'dependabot[bot]'
         env:

@@ -46,7 +46,7 @@ const classifyRun = (id, event, conclusion, extra = {}) => ({ id, path: '.github
  * the payload's count of changed files (a review payload has none); `countOnGet` is what pulls.get answers
  * (default: as many as are listed).
  */
-async function classify({ event = 'pull_request_review', runId = 1, files = GATED_FILES, labels = ['risk:gated'], reviews = APPROVED, checks = [], runs = [], refuse, listFails, changedFiles, countOnGet = files.length } = {}) {
+async function classify({ event = 'pull_request_review', runId = 1, files = GATED_FILES, labels = ['risk:gated'], labelsNow = labels, draftNow = false, headNow = HEAD, reviews = APPROVED, checks = [], runs = [], refuse, listFails, changedFiles, countOnGet = files.length } = {}) {
   const calls = { reruns: [], lookups: 0, labelsAdded: [], gets: 0 };
   const byId = new Map(runs.map(r => [r.id, r]));
   const httpError = status => Object.assign(new Error(`HTTP ${status}`), { status });
@@ -57,7 +57,7 @@ async function classify({ event = 'pull_request_review', runId = 1, files = GATE
       get: async params => {
         calls.gets += 1;
         assert.equal(params.pull_number, 156);
-        return { data: { number: 156, changed_files: countOnGet } };
+        return { data: { number: 156, changed_files: countOnGet, labels: labelsNow.map(name => ({ name })), draft: draftNow, head: { sha: headNow } } };
       },
     },
     issues: {
@@ -107,7 +107,7 @@ async function classify({ event = 'pull_request_review', runId = 1, files = GATE
     return { readFileSync: (path, encoding) => readFileSync(join(repoRoot, path), encoding) };
   };
   await script(github, context, core, requireShim);
-  return { ...calls, failed: core.failed, risk: core.outputs.risk, summary: core.text };
+  return { ...calls, failed: core.failed, risk: core.outputs.risk, automerge: core.outputs.automerge, summary: core.text };
 }
 
 describe('risk-classify.yml classify script (GitHub MOCKED)', () => {
@@ -267,7 +267,7 @@ describe('risk-classify.yml: a PR whose changed files GitHub did not all list is
 
   test('a pull_request payload that counts more files than GitHub listed is gated, and the summary says why', async () => {
     const result = await classify({ event: 'pull_request', files: routineFiles(3000), changedFiles: 3001, labels: [], reviews: [] });
-    assert.equal(result.gets, 0, 'the payload carries the count');
+    assert.equal(result.gets, 1, 'the payload carries the count; the PR is read once, for its labels and draft state');
     assert.equal(result.risk, 'gated');
     assert.deepEqual(result.labelsAdded, ['risk:gated']);
     assert.match(result.failed, /Gated PR without the required approval/);
@@ -304,5 +304,37 @@ describe('risk-classify.yml: a PR whose changed files GitHub did not all list is
       assert.doesNotMatch(result.summary, /GitHub listed/);
       assert.match(result.summary, /No gated path touched/);
     }
+  });
+});
+
+// 2026-12-06, #279: the PR was opened, then raised to gated by a label a moment later. When the owner approved it,
+// the review's run re-ran the first "opened" run, and a re-run replays its first payload, which had no label yet. It
+// classed the PR routine, labelled it so and turned auto-merge on, and GitHub merged it outside the merge chain.
+describe('risk-classify.yml: labels and the draft state are read from the PR as it is now (GitHub MOCKED)', () => {
+  test('#279: a re-run whose payload predates the risk:gated label still classes the PR gated, and never turns auto-merge on', async () => {
+    const result = await classify({ event: 'pull_request', files: ROUTINE_FILES, labels: [], labelsNow: ['risk:gated'] });
+    assert.equal(result.risk, 'gated');
+    assert.equal(result.automerge, 'false');
+    assert.deepEqual(result.labelsAdded, []);
+    assert.match(result.summary, /raised to gated by label/);
+    assert.equal(result.failed, null, 'approved on this head');
+  });
+
+  test('a routine PR that is not a draft, classed on its current head, turns auto-merge on', async () => {
+    const result = await classify({ event: 'pull_request', files: ROUTINE_FILES, labels: [], reviews: [] });
+    assert.equal(result.risk, 'routine');
+    assert.equal(result.automerge, 'true');
+  });
+
+  test('a routine PR that is a draft now does not, whatever the payload said', async () => {
+    const result = await classify({ event: 'pull_request', files: ROUTINE_FILES, labels: [], reviews: [], draftNow: true });
+    assert.equal(result.risk, 'routine');
+    assert.equal(result.automerge, 'false');
+  });
+
+  test('a run for an older head (a re-run, or one overtaken by a push) does not', async () => {
+    const result = await classify({ event: 'pull_request', files: ROUTINE_FILES, labels: [], reviews: [], headNow: OLDER });
+    assert.equal(result.risk, 'routine');
+    assert.equal(result.automerge, 'false');
   });
 });
