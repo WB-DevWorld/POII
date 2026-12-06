@@ -24,7 +24,7 @@ import {
   chatCoverageTerms, chatItemLabelTerms, chatLeftOutTerms, chatTurnStateTerms, codeTitle, labelOf, markStateTerms, recordKindTerms, shapeOf,
 } from '@/lib/labels';
 import { passageHref } from '@/lib/labelling';
-import { markStateOf } from '@/lib/reading';
+import type { MarkState } from '@/lib/reading';
 import { didNotHelpAction, proposeAction } from '../actions';
 import s from '../ask.module.css';
 
@@ -36,6 +36,8 @@ type Props = {
   question: ReactNode | null;
   /** The marks on the answer's text, listed with "Open in the reading view". */
   answerMarks: ReadingMark[];
+  /** A mark's state, as the question's marks show it: Replaced too for a confirmed decision an approval replaced. */
+  stateOf: (mark: ReadingMark) => MarkState;
   leftOut: ChatLeftOut | undefined;
   mine: boolean;
   canPropose: boolean;
@@ -74,7 +76,7 @@ function leftOutWords(left: ChatLeftOut): string {
 }
 
 export function ChatTurn({
-  chatId, scope, turn, question, answerMarks, leftOut, mine, canPropose, offerTop, chatProvider, topTierMissing, before, sendForm,
+  chatId, scope, turn, question, answerMarks, stateOf, leftOut, mine, canPropose, offerTop, chatProvider, topTierMissing, before, sendForm,
 }: Props) {
   const n = turn.turnNo;
   const answer = turn.answer;
@@ -235,7 +237,7 @@ export function ChatTurn({
               <h4>Marked in this answer</h4>
               <ul className={s.citations}>
                 {answerMarks.map(m => {
-                  const state = markStateOf(m.record);
+                  const state = stateOf(m);
                   return (
                     <li key={m.evidenceId} data-testid="ask-answer-mark">
                       <span className={s.label} data-code={state}>

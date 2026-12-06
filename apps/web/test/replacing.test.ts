@@ -2,7 +2,7 @@
 // step 9): which decisions are offered, and what the decisions in force replaced. Pure; nothing mocked.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { REPLACE_FOUND, REPLACE_SHOWN, replaceChoices, replacedBy } from '../src/lib/replacing';
+import { REPLACE_FOUND, REPLACE_SHOWN, mayBeReplaced, replaceChoices, replacedBy, replacedStateOf } from '../src/lib/replacing';
 
 const decided = (id: string, title: string, replaced: string[] = [], named: string | null = null) => ({
   record: { id, title },
@@ -43,4 +43,36 @@ test('what was replaced is found through the chains and through the approvals', 
   assert.equal(map.has('c'), false);
   assert.equal(map.has('d'), false);
   assert.equal(replacedBy([decided('s', 'Self', [], 's')]).has('s'), false);
+});
+
+type Kind = 'decision' | 'fact';
+const mark = (recordId: string, kind: Kind, reviewState: 'candidate' | 'confirmed' | 'rejected', supersededByReviewState: 'candidate' | 'confirmed' | null = null) =>
+  ({ recordId, record: { kind, reviewState, supersededByReviewState } });
+
+test('a confirmed decision an approval replaced reads Replaced; every other mark as its record says', () => {
+  // "c" was confirmed as replacing "b" (named in its approval only): the record "b" itself still says confirmed.
+  const stateOf = replacedStateOf(replacedBy([decided('c', 'Plant sale on Sunday 15 June', ['a'], 'b')]));
+  assert.equal(stateOf(mark('b', 'decision', 'confirmed')), 'replaced', 'named in the approval only');
+  assert.equal(stateOf(mark('a', 'decision', 'confirmed')), 'replaced', 'in the chain');
+  assert.equal(stateOf(mark('c', 'decision', 'confirmed')), 'confirmed', 'the decision in force');
+  assert.equal(stateOf(mark('x', 'decision', 'confirmed', 'confirmed')), 'replaced', 'replaced by a confirmed successor, as its record says');
+  assert.equal(stateOf(mark('x', 'decision', 'confirmed', 'candidate')), 'confirmed', 'a successor awaiting review replaces nothing');
+  assert.equal(stateOf(mark('b', 'decision', 'candidate')), 'candidate', 'only a confirmed record reads Replaced');
+  assert.equal(stateOf(mark('b', 'decision', 'rejected')), 'rejected');
+});
+
+test('without the decisions in force (not asked for, or not read), every mark reads as its record says', () => {
+  const stateOf = replacedStateOf(new Map());
+  assert.equal(stateOf(mark('b', 'decision', 'confirmed')), 'confirmed');
+  assert.equal(stateOf(mark('a', 'decision', 'confirmed', 'confirmed')), 'replaced');
+  assert.equal(stateOf(mark('f', 'fact', 'candidate')), 'candidate');
+});
+
+test('the decisions in force are needed only for a decision its record says is confirmed', () => {
+  assert.equal(mayBeReplaced(mark('d', 'decision', 'confirmed')), true);
+  assert.equal(mayBeReplaced(mark('d', 'decision', 'confirmed', 'candidate')), true, 'a successor awaiting review replaces nothing');
+  assert.equal(mayBeReplaced(mark('d', 'decision', 'confirmed', 'confirmed')), false, 'its record already says Replaced');
+  assert.equal(mayBeReplaced(mark('d', 'decision', 'candidate')), false);
+  assert.equal(mayBeReplaced(mark('d', 'decision', 'rejected')), false);
+  assert.equal(mayBeReplaced(mark('f', 'fact', 'confirmed')), false, 'only decisions are in force');
 });

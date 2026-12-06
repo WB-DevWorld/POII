@@ -6,12 +6,14 @@
 //
 // A server page; its only scripts are the job watcher while an answer is on its way, draft saving and Ctrl+Enter.
 // Without JavaScript every action is a form post and a full page load, and "Check again" reloads while it waits.
-// Nothing here confirms or approves a record: marks are confirmed in the reading view, which every mark leads to.
+// Nothing here confirms or approves a record: marks are confirmed in the reading view, which every mark leads to. A mark
+// shows its state as the reading view does: a confirmed decision that an approval has since replaced reads Replaced.
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import {
   AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_MAX_TURNS, type AiConsentsResponse, type AiConsentView,
-  type AiStatusResponse, type AiUsageResponse, type ChatDetail, type ChatTurnView, type MeResponse, type ReadingView, type SourceView,
+  type AiStatusResponse, type AiUsageResponse, type ChatDetail, type ChatTurnView, type CurrentDecision, type MeResponse, type ReadingMark,
+  type ReadingView, type SourceView,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskHowFields, type ApprovalFacts } from '@/components/ai/AskHowFields';
@@ -33,6 +35,7 @@ import { markdownSpans } from '@/lib/markdown';
 import { first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
+import { mayBeReplaced, replacedBy, replacedStateOf } from '@/lib/replacing';
 import { sendMessageAction, sendTurnAction } from '../actions';
 import s from '../ask.module.css';
 import { ChatTurn } from './ChatTurn';
@@ -96,15 +99,35 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const aiOn = me.ok && me.data.aiEnabled;
   const ai = mine && aiOn && mayUseAi;
   const scopeSourceId = chat.scope.kind === 'source' ? chat.scope.sourceId : null;
-  const [status, consents, usage, scopeSource] = await Promise.all([
+
+  // The turns of this page, oldest first; the newest of the chat decides what the page offers.
+  const turns = [...chat.turns].reverse();
+  // The chat's text as the reading view lays it out, with its marks: those on a question are drawn in it, those on the
+  // text after it, up to the next question (lib/ai-ask.ts answerEnd), are listed under its answer. On an earlier page
+  // the next question is not on the page, and the chat's layout says where it starts.
+  const view = reading.ok ? reading.data : null;
+  const onQuestion = (m: ReadingMark, turn: ChatTurnView) => m.startChar < turn.message.endChar && m.endChar > turn.message.startChar;
+  const answerMarks = (turn: ChatTurnView, next: ChatTurnView | undefined) => {
+    if (!view) return [];
+    const end = answerEnd(turn, next, { turnCount: chat.turnCount, blocks: view.layout.blocks, textLength: view.revision.contentText.length });
+    return end === null ? [] : view.marks.filter(m => m.startChar >= turn.message.endChar && m.startChar < end);
+  };
+  // Whether an approval replaced a confirmed decision is known from the decisions in force (lib/replacing.ts), as in
+  // the reading view: asked for only when this page shows a confirmed decision, with the page's other reads.
+  const asksReplaced = turns.some((turn, i) =>
+    (view?.marks ?? []).some(m => mayBeReplaced(m) && onQuestion(m, turn)) || answerMarks(turn, turns[i + 1]).some(mayBeReplaced));
+
+  const [status, consents, usage, scopeSource, current] = await Promise.all([
     ai ? apiTry<AiStatusResponse>('/v1/ai/status') : null,
     ai ? apiTry<AiConsentsResponse>('/v1/ai/consents') : null,
     ai ? apiTry<AiUsageResponse>('/v1/ai/usage') : null,
     scopeSourceId ? apiTry<SourceView>(`/v1/sources/${encodeURIComponent(scopeSourceId)}`) : null,
+    asksReplaced ? apiTry<CurrentDecision[]>('/v1/decisions/current') : null,
   ]);
+  // A mark's state: as its record says, and Replaced too for a confirmed decision an approval replaced. When the
+  // decisions in force could not be read, as its record says; the marks are shown all the same.
+  const stateOf = replacedStateOf(current?.ok ? replacedBy(current.data) : new Map<string, never>());
 
-  // The turns of this page, oldest first; the newest of the chat decides what the page offers.
-  const turns = [...chat.turns].reverse();
   const newest = before ? undefined : turns[turns.length - 1];
   const scopeGone = chat.scope.kind === 'source' && !chat.scope.sourceId;
   const waiting = turns.some(t => t.state === 'waiting');
@@ -154,24 +177,17 @@ export default async function ChatPage({ params, searchParams }: { params: Param
     <AskHowFields idPrefix={prefix} choices={choices} checked={checked} consent={covering} models={null} approval={approval} />
   );
 
-  // The chat's text as the reading view lays it out, with its marks; the question of each turn is drawn from it.
-  const view = reading.ok ? reading.data : null;
+  // The question of each turn is drawn from the chat's text, with its marks.
   const renderer = view
     ? markedText({
       text: view.revision.contentText,
       md: markdownSpans(view.revision.contentText),
       marks: view.marks,
       markHref: m => chatReadingHref(chat.id, m.evidenceId),
+      stateOf,
       labelSuffix: ', open in the reading view',
     }).renderRange
     : null;
-  // The marks on the text after a question, up to the next question (lib/ai-ask.ts answerEnd): on an earlier page, the
-  // next question is not on the page, and the chat's layout says where it starts.
-  const answerMarks = (turn: ChatTurnView, next: ChatTurnView | undefined) => {
-    if (!view) return [];
-    const end = answerEnd(turn, next, { turnCount: chat.turnCount, blocks: view.layout.blocks, textLength: view.revision.contentText.length });
-    return end === null ? [] : view.marks.filter(m => m.startChar >= turn.message.endChar && m.startChar < end);
-  };
 
   // "This did not help" (ADR-0020 §4): under the newest answer from a provider, while a more capable model is set up.
   const topReady = !!offered?.tiers.find(t => t.tier === 'top')?.available;
@@ -275,6 +291,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
             turn={turn}
             question={questionOf(turn, view, renderer)}
             answerMarks={answerMarks(turn, turns[i + 1])}
+            stateOf={stateOf}
             leftOut={chat.leftOut.find(l => l.turnNo === turn.turnNo)}
             mine={mine}
             canPropose={canPropose}
