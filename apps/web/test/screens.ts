@@ -10,6 +10,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { request, type Page, type TestInfo } from '@playwright/test';
 import { expect } from './security-guard';
+import { untracedAgent } from './untraced-agent';
 
 const apiUrl = `http://127.0.0.1:${Number(process.env.SMOKE_API_PORT ?? 3001)}`;
 
@@ -193,7 +194,10 @@ async function makeSeed(): Promise<ScreenSeed> {
   try {
     const post = async (path: string, data: unknown) => {
       const response = await api.post(path, { data });
-      expect(response.ok(), `${path}: ${response.status()} ${await response.text()}`).toBeTruthy();
+      // The message is a step title in the report even when the call succeeds, so a token's reply (its secret) is never
+      // quoted. Tokens are made with untracedAgent instead, outside the trace too.
+      const reply = path.startsWith('/v1/tokens') ? '(a token’s reply is not quoted)' : await response.text();
+      expect(response.ok(), `${path}: ${response.status()} ${reply}`).toBeTruthy();
       return (await response.json()) as { id: string; evidence?: Array<{ id: string }> };
     };
     const sourceTitle = `Delivery planning ${runId}`;
@@ -264,8 +268,12 @@ async function makeSeed(): Promise<ScreenSeed> {
     expect(ruleResponse.ok(), `/v1/rules: ${ruleResponse.status()} ${await ruleResponse.text()}`).toBeTruthy();
     const rule = (await ruleResponse.json()) as { rule: { id: string } };
     // A token, so the Tokens page shows its table (with a hidden "Actions" column label) at every width: without
-    // one, a phone page widened by that label went unseen (staging, 1 Dec 2026). Its secret is never read.
-    await post('/v1/tokens', { name: `Screen check ${runId}`, scopes: ['read'], expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+    // one, a phone page widened by that label went unseen (staging, 1 Dec 2026). Made outside the trace and the report
+    // (untraced-agent.ts), and its secret is never used.
+    const agent = await untracedAgent(apiUrl, {
+      name: `Screen check ${runId}`, scopes: ['read'], expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+    });
+    await agent.dispose();
     // A conversation long enough to page (lib/reading.ts readingPages): its second message runs over several pages, so
     // page 2 is the middle of a message ("Continued…", "Continues…"), and its one mark is on the last page, so the
     // list of marks leads there.
