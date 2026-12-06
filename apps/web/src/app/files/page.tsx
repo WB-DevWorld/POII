@@ -6,6 +6,7 @@ import { Icon } from '@/components/Icon';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { SuggestionList } from '@/components/Suggestions';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { apiTry, type Problem, type Result } from '@/lib/api';
 import {
   BROWSE_VIEWS, FILES_PAGE, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, openHref, parsePlace, pathText, rowBadge,
@@ -30,6 +31,10 @@ import s from './files.module.css';
 // of them is in view), each marked Archived. Inside, browsing works as in any project; filing into one and changing
 // its folders are left out, and so is making it a source's home, because the API refuses to file into it.
 //
+// Not a registry (ADR-0023 §6): the page opens with one sentence saying what this place holds, and has one main action,
+// bringing something in. A row leads with the title, then its project and the date; how it came in is a plain-word
+// tag. The details open with the title too, and keep the ids and hashes under "Technical details".
+//
 // Everything is rendered on the server from the address (lib/files.ts), so it works without JavaScript. Device
 // classes (ADR-0015 §7), by window media queries in files.module.css: from 1280 px the three panes sit side by side;
 // from 900 px the tree sits beside the list with the details under it; under 900 px they stack. On a phone the
@@ -49,6 +54,8 @@ export const metadata: Metadata = { title: 'Files and folders' };
 type Item = { source: SourceView; filing: SourceFiling };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** The first sentence of a glossary meaning: the page opens with one sentence (ADR-0023 §6); the glossary has the rest. */
+const firstSentence = (text: string) => (text.includes('. ') ? text.slice(0, text.indexOf('. ') + 1) : text);
 
 /** The waiting suggestions read at once to count them for the sources listed; past it, each source is asked alone. */
 const COUNTED = 500;
@@ -209,15 +216,17 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
   const hereWaiting = where && hereResult.ok ? hereResult.data.total : 0;
 
   const title = folder?.name ?? project?.name ?? (place.view ? labelOf(browseViewTerms, place.view) : 'Files and folders');
+  // One sentence saying what this place holds. (That a saved view fills itself, and that a source can sit in several
+  // folders, is said once, under the saved views in the tree.)
   const note = place.view
-    ? `${browseViewTerms[place.view].meaning} A saved view fills itself from your records; nothing is moved or copied.`
+    ? firstSentence(browseViewTerms[place.view].meaning)
     : folder
-      ? 'What is filed directly in this folder. A source can sit in more than one folder.'
+      ? 'The conversations and documents filed directly in this folder.'
       : project
         ? place.scope === 'all'
           ? 'Everything filed in this project, its folders included.'
-          : 'Its folders, and what is filed in the project but in none of its folders.'
-        : 'Everything in POII, newest first. Choose a project, a folder or a saved view to narrow it down.';
+          : 'The folders of this project, and what is filed in it but in none of its folders.'
+        : 'Every conversation and document POII keeps for you, newest first, with the projects and folders you file them in.';
   const archivedNote = project?.archivedAt
     ? `${project.name} was archived on ${formatDay(project.archivedAt)}. What is filed in it stays here to browse; nothing new can be filed in it.`
     : null;
@@ -255,7 +264,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
             <a className={`button ${s.addSource}`} href="/sources/new" data-testid="add-source">Add a source</a>
           )}
         </div>
-        <p className={s.note}>{note}</p>
+        <p className={s.note} data-testid="page-purpose">{note}</p>
         {project && !folder && !place.view && !picking ? (
           <p className={s.note}>
             <a href={`/projects/${project.id}`} data-testid="files-project-page">The project page</a>: where {project.name} stands, its chats, files and
@@ -476,10 +485,12 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                     </li>
                   ))
                 : null}
-              {items.map(({ source }) => {
+              {items.map(({ source, filing }) => {
                 const selected = chosen?.source.id === source.id;
                 const badge = rowBadge(source);
                 const suggested = waiting.get(source.id) ?? 0;
+                // After the title: the project it mainly belongs to (its home, else the first it is filed in), then the date.
+                const home = filing.projects.find(p => p.isHome) ?? filing.projects[0];
                 return (
                   <li key={source.id} className={s.row} data-selected={selected ? '' : undefined} data-testid="files-row" data-source={source.id}>
                     <span className={s.rowIcon}>
@@ -490,14 +501,13 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                         {source.title}
                       </a>
                       <span className={s.rowMeta}>
-                        <span data-code={source.kind}>{labelOf(sourceKindTerms, source.kind)}</span> · {formatDay(source.createdAt)}
-                        {source.aiAllowed ? '' : ' · Never sent to AI'}
-                        {source.archivedAt ? (
-                          <>
-                            {' · '}
-                            <span className="tag warn" data-testid="files-row-archived">Archived</span>
-                          </>
-                        ) : null}
+                        {home ? `${home.name} · ` : ''}
+                        {formatDay(source.createdAt)}{' '}
+                        <span className="tag" data-code={source.kind} title={codeTitle(sourceKindTerms, source.kind)} data-testid="files-kind">
+                          {labelOf(sourceKindTerms, source.kind)}
+                        </span>
+                        {source.aiAllowed ? null : <span className="tag warn">Never sent to AI</span>}
+                        {source.archivedAt ? <span className="tag warn" data-testid="files-row-archived">Archived</span> : null}
                       </span>
                       {suggested ? (
                         <a
@@ -525,18 +535,29 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
               })}
             </ul>
           ) : listResult.ok ? (
+            // An empty place says what to do first, with the way to do it (ADR-0023 §6).
             <p className={s.empty} data-testid="files-empty">
-              {place.q
-                ? 'Nothing here has that in its title.'
-                : place.archived === 'archived'
-                  ? 'Nothing archived here.'
-                : place.view
-                  ? 'Nothing in this view yet.'
-                  : atRoot
-                    ? 'Nothing in POII yet. Bring in a conversation or document from Start.'
-                    : archivedHere
-                      ? 'Nothing is filed here.'
-                      : 'Nothing filed here yet. Choose a source anywhere, then use “File it in” in its details.'}
+              {place.q ? (
+                <>
+                  Nothing here has “{place.q}” in its title. Try fewer words, or <a href={filesHref({ ...place, q: undefined, item: undefined, offset: undefined })}>show everything here</a>.
+                </>
+              ) : place.archived === 'archived' ? (
+                'Nothing archived here.'
+              ) : place.view ? (
+                <>
+                  Nothing in this view yet. It fills itself from what you mark and confirm: open something in{' '}
+                  <a href="/files">Files and folders</a> to read it and mark what matters.
+                </>
+              ) : atRoot ? (
+                'Nothing in POII yet. Bring in a conversation or document from Start.'
+              ) : archivedHere ? (
+                'Nothing is filed here, and nothing new can be filed in an archived project.'
+              ) : (
+                <>
+                  Nothing filed here yet. Choose a conversation or document in <a href="/files">Files and folders</a>, then use “File it
+                  in” in its details.
+                </>
+              )}
             </p>
           ) : null}
 
@@ -606,12 +627,15 @@ function Details({ item, place, projects, foldersOf, archived, suggestions, name
   const filedIn = new Set(filing.projects.map(p => p.id));
   return (
     <>
-      <p className={s.kind} data-code={source.kind}>
-        {labelOf(sourceKindTerms, source.kind)}
-      </p>
+      {/* The title first; how it came in is a plain-word tag after it (ADR-0023 §6). */}
       <h2 id="details-title" className={s.detailsTitle}>
         {source.title}
       </h2>
+      <p className={s.kind}>
+        <span className="tag" data-code={source.kind} title={codeTitle(sourceKindTerms, source.kind)} data-testid="details-kind">
+          {labelOf(sourceKindTerms, source.kind)}
+        </span>
+      </p>
       <dl className={s.facts}>
         <dt>From</dt>
         <dd data-testid="details-from">{whereFrom(source)}</dd>
@@ -697,7 +721,8 @@ function Details({ item, place, projects, foldersOf, archived, suggestions, name
       </p>
 
       <div className={s.open}>
-        <a className="button" href={read} data-testid="details-open">
+        {/* The quieter button: the page's one main action is in its header, and the title in the list opens it too. */}
+        <a className="button secondary" href={read} data-testid="details-open">
           Open to read
         </a>
         <a className="button secondary" href={`/sources/${source.id}`}>
@@ -737,6 +762,17 @@ function Details({ item, place, projects, foldersOf, archived, suggestions, name
         <p className={s.hint}>To file it, make a project first.</p>
       )}
       <p className={s.hint}>Filing, moving or taking out never changes the source or anything decided from it.</p>
+      <TechnicalDetails
+        testId="details-technical"
+        rows={[
+          ['Source id', source.id],
+          ['Kind', source.kind],
+          ['Media type', source.mediaType],
+          ['Origin key', source.originKey],
+          ['Current revision', `${source.currentRevision.id} (number ${source.currentRevision.revisionNo} of ${source.revisionCount})`],
+          ['Content SHA-256', source.currentRevision.contentSha256],
+        ]}
+      />
     </>
   );
 }
