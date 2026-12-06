@@ -8,7 +8,7 @@ export interface ZipEntry {
   deflate?: boolean;
 }
 
-export function makeZip(entries: ZipEntry[]): Buffer {
+export function makeZip(entries: ZipEntry[]): Buffer<ArrayBuffer> {
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
   let offset = 0;

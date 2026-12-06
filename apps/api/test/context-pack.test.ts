@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ContextPackManifest, type EvidenceView, type RecordSummary } from '@poii/contracts';
-import { buildContextPack, type ContextPackInput, type PackRecordInput } from '../src/domain/context-pack.js';
+import { buildContextPack, type ContextPackInput, type PackRecord, type PackRecordInput } from '../src/domain/context-pack.js';
 
 const id = (n: number) => `01900000-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const HASH = 'a'.repeat(64);
@@ -111,7 +111,8 @@ test('context pack: a waiting replacement is called pending, only a confirmed on
   }));
   assert.match(pending.markdown, /- Replacement pending \(candidate, not confirmed; this record still counts\): `01900000-0000-7000-8000-000000000021`/);
   assert.ok(!pending.markdown.includes('- Superseded by:'), 'a candidate successor never reads as superseded');
-  assert.equal(pending.json.records[0]!.supersededByReviewState, 'candidate');
+  // The JSON form carries the same records (json is typed Record<string, unknown>).
+  assert.equal((pending.json.records as PackRecord[])[0]!.supersededByReviewState, 'candidate');
   const replaced = buildContextPack(input('person', {
     records: [rec(20, true, ev, { supersededByRecordId: id(21), supersededByReviewState: 'confirmed' })],
   }));

@@ -29,7 +29,7 @@ describe('poii.backup v2: backup and restore as jobs (integration, fresh databas
   let c1: Client;
   let workspaceId: string;
   let backupId: string;
-  let file: Buffer;
+  let file: Buffer<ArrayBuffer>;
   const records: Record<string, string> = {};
 
   async function install(): Promise<{ api: TestApi; c: Client }> {
@@ -380,7 +380,7 @@ describe('poii.backup v2: backup and restore as jobs (integration, fresh databas
     const partLine = rows.findIndex(l => l.startsWith('{"o":'));
     const editedPart = JSON.parse(rows[partLine]!);
     editedPart.b = Buffer.from(`${Buffer.from(editedPart.b, 'base64').toString('utf8')}x`).toString('base64');
-    const cases: Array<{ name: string; bytes: Buffer; code: string }> = [
+    const cases: Array<{ name: string; bytes: Buffer<ArrayBuffer>; code: string }> = [
       { name: 'compressed file cut in half', bytes: file.subarray(0, Math.floor(file.byteLength / 2)), code: 'truncated' },
       { name: 'lines cut before the trailer', bytes: gzipSync(`${rows.slice(0, trailerAt).join('\n')}\n`), code: 'truncated' },
       { name: 'a title edited', bytes: gzipSync(`${rows.map((l, i) => (i === titleLine ? l.replace('BullMQ', 'Kafka') : l)).join('\n')}\n`), code: 'hash_mismatch' },

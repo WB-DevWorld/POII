@@ -27,6 +27,20 @@ import { createFreshDatabase, nonce, skipIntegration, type TestApi } from './hel
 const BULL = 'Decision: Lanternfish uses BullMQ on the existing Redis for release one.';
 const usd = (n: number) => Math.round(n * 1_000_000);
 
+/** The audit details this file reads back (audit_event.details). Each action writes only some of them. */
+interface AuditDetails {
+  previewId?: string;
+  scope?: string;
+  cause?: string;
+  reason?: string;
+  allowed?: boolean;
+  topTierAllowed?: boolean;
+  dailyCapUsd?: Record<string, number>;
+  consentsEnded?: number;
+  /** member.ai_allowance_set and member.ai_allowance_removed: the allowance before the change. */
+  previous?: { allowed: boolean; dailyCapUsd: Record<string, number> };
+}
+
 /** The MOCKED provider: records each request and answers with a recorded file; `hold` keeps a call on its way. */
 function mockProvider() {
   const calls: { url: string }[] = [];
@@ -136,7 +150,7 @@ describe('the approver\'s own AI allowance under local-signin (integration, MOCK
   const auditOf = async (action: string, targetId?: string) => (await sql(
     `SELECT details, target_id, actor_id FROM audit_event WHERE action = $1 ${targetId ? 'AND target_id = $2' : ''} ORDER BY at, id`,
     targetId ? [action, targetId] : [action],
-  )).rows.map(r => ({ ...(r.details as Record<string, any>), targetId: r.target_id as string | null, actorId: r.actor_id as string | null }));
+  )).rows.map(r => ({ ...(r.details as AuditDetails), targetId: r.target_id as string | null, actorId: r.actor_id as string | null }));
 
   test('§10.1 without the allowance an approver may preview, but execute, run and an approval are refused; nothing is sent', async () => {
     const approver = await join('approver');
@@ -429,7 +443,7 @@ describe('the approver\'s own AI allowance under local-signin (integration, MOCK
     const view = await allow(approver.id, { anthropic: 100, openai: 0 }, true);
     assert.deepEqual(view.providers.map(p => p.dailyCapUsd), [100, 0]);
     const set = (await auditOf('member.ai_allowance_set', approver.id)).at(-1)!;
-    assert.deepEqual([set.allowed, set.topTierAllowed, set.dailyCapUsd, set.previous.allowed, set.consentsEnded, set.actorId], [
+    assert.deepEqual([set.allowed, set.topTierAllowed, set.dailyCapUsd, set.previous!.allowed, set.consentsEnded, set.actorId], [
       true, true, { anthropic: 100, openai: 0 }, false, 0, ownerId,
     ]);
     // Zero stops their AI with that provider at once.
@@ -443,7 +457,7 @@ describe('the approver\'s own AI allowance under local-signin (integration, MOCK
 
     assert.equal((await removeAllowance(approver.id)).status, 204);
     const removedAudit = (await auditOf('member.ai_allowance_removed', approver.id)).at(-1)!;
-    assert.deepEqual([removedAudit.previous.allowed, removedAudit.previous.dailyCapUsd, removedAudit.actorId], [true, { anthropic: 100, openai: 0 }, ownerId]);
+    assert.deepEqual([removedAudit.previous!.allowed, removedAudit.previous!.dailyCapUsd, removedAudit.actorId], [true, { anthropic: 100, openai: 0 }, ownerId]);
     // The limits are kept for the next time.
     const off = (await mine(approver.browser))!;
     assert.deepEqual([off.state, off.providers.map(p => p.dailyCapUsd)], ['off', [100, 0]]);

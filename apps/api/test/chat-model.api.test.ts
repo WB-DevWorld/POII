@@ -51,8 +51,12 @@ describe('Ask POII data model: chats, turns, material, citations and proposals (
   let owner: string;
   let assistant: string;
   let system: string;
-  /** The ids of the fixture. */
-  const ids: Record<string, string> = {};
+  /** The ids of the fixture, each set in before(). */
+  const ids = {} as Record<
+    'material' | 'materialRevision' | 'decision' | 'candidate' | 'chatA' | 'chatB' | 'rev1' | 'rev2' | 'rev3' | 'revB1' | 'revB2'
+    | 'turn1' | 'turn2' | 'turnB1' | 'preview1' | 'usage1',
+    string
+  >;
   const nonce = newId();
 
   async function install(): Promise<{ api: TestApi; c: Client }> {

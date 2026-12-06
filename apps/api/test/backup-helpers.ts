@@ -13,8 +13,11 @@ import type { Client, TestApi } from './helpers.js';
 
 export const sha256 = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 
-/** Sends bytes (or a file on disk, read part by part) through /v1/uploads and waits until the API has it whole. */
-export async function uploadFile(api: TestApi, c: Client, file: Uint8Array | string, fileName = 'backup.ndjson.gz'): Promise<UploadView> {
+/**
+ * Sends bytes (or a file on disk, read part by part) through /v1/uploads and waits until the API has it whole. The bytes
+ * are backed by an ArrayBuffer (not a SharedArrayBuffer), as a fetch body must be.
+ */
+export async function uploadFile(api: TestApi, c: Client, file: Uint8Array<ArrayBuffer> | string, fileName = 'backup.ndjson.gz'): Promise<UploadView> {
   const byteLength = typeof file === 'string' ? statSync(file).size : file.byteLength;
   const made = await c.post('/v1/uploads', { fileName, mediaType: 'application/gzip', byteLength });
   assert.equal(made.status, 201, JSON.stringify(made.body));
@@ -36,7 +39,7 @@ export async function uploadFile(api: TestApi, c: Client, file: Uint8Array | str
   return complete;
 }
 
-async function readRange(path: string, start: number, end: number): Promise<Buffer> {
+async function readRange(path: string, start: number, end: number): Promise<Buffer<ArrayBuffer>> {
   const pieces: Buffer[] = [];
   for await (const piece of createReadStream(path, { start, end: end - 1 })) pieces.push(piece as Buffer);
   return Buffer.concat(pieces);
@@ -59,7 +62,7 @@ export async function makeBackup(api: TestApi, c: Client): Promise<{ job: JobVie
   return { job, backupId: String(job.result?.backupId) };
 }
 
-export async function download(api: TestApi, backupId: string): Promise<{ bytes: Buffer; response: Response }> {
+export async function download(api: TestApi, backupId: string): Promise<{ bytes: Buffer<ArrayBuffer>; response: Response }> {
   const response = await fetch(`${api.base}/v1/backups/${backupId}/download`);
   assert.equal(response.status, 200, response.status === 200 ? '' : await response.clone().text());
   return { bytes: Buffer.from(await response.arrayBuffer()), response };

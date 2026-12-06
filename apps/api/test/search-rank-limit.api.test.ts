@@ -146,9 +146,9 @@ describe('search rank limit (integration, fresh database, limit 5)', { skip: ski
       assert.equal(r.status, 201, JSON.stringify(r.body).slice(0, 400));
       return r.body.id as string;
     };
-    const allowed = [];
+    const allowed: string[] = [];
     for (let n = 1; n <= 3; n++) allowed.push(await cite(open.id, openText, 'vents open at noon', n));
-    const derived = [];
+    const derived: string[] = [];
     for (let n = 4; n <= 6; n++) derived.push(await cite(closed.id, closedText, 'alarm code changes', n));
 
     // Six records match: five are ranked, the answer says the list was cut. No passage contains the word.

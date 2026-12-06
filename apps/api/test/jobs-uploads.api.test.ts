@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { JobView, UploadView } from '@poii/contracts';
 import { eq, sql } from 'drizzle-orm';
+import type { RequestContext } from '../src/common/request-context.js';
 import { newId } from '../src/common/util.js';
 import { actor, job } from '../src/db/schema/index.js';
 import { backoffSeconds, enqueueJob, JobCancelled, JobFailed, JobRunner } from '../src/jobs/job-runner.js';
@@ -37,13 +38,17 @@ describe('jobs and resumable uploads (integration, fresh database)', { skip: ski
     await db?.drop();
   });
 
-  async function putPart(uploadId: string, index: number, bytes: Uint8Array) {
+  async function putPart(uploadId: string, index: number, bytes: Uint8Array<ArrayBuffer>) {
     const r = await fetch(`${api!.base}/v1/uploads/${uploadId}/parts/${index}`, {
       method: 'PUT', headers: { 'content-type': 'application/octet-stream', accept: 'application/json' }, body: bytes,
     });
     return { status: r.status, body: await r.json() };
   }
-  async function send(file: Uint8Array, options: { sha256?: string; order?: number[] } = {}) {
+  /** The local owner as a request context, for calling the job functions and JobsService directly. */
+  async function ownerContext(): Promise<RequestContext> {
+    return { ...(await api!.ports.identity.resolve({ headers: {} })), requestId: 'jobs-uploads-test' };
+  }
+  async function send(file: Uint8Array<ArrayBuffer>, options: { sha256?: string; order?: number[] } = {}) {
     const made = await c.post('/v1/uploads', { fileName: 'export.zip', mediaType: 'application/zip', byteLength: file.byteLength, ...(options.sha256 ? { sha256: options.sha256 } : {}) });
     assert.equal(made.status, 201, JSON.stringify(made.body));
     const upload = UploadView.parse(made.body);
@@ -130,7 +135,7 @@ describe('jobs and resumable uploads (integration, fresh database)', { skip: ski
 
   test('a job that fails is retried after a backoff; one that keeps failing stops after its attempts', async () => {
     assert.deepEqual([1, 2, 3, 10].map(backoffSeconds), [5, 10, 20, 600]);
-    const identity = await api!.ports.identity.resolve({ headers: {} });
+    const identity = await ownerContext();
     let calls = 0;
     runner.register('test.flaky', 'read', async () => {
       calls++;
@@ -172,7 +177,7 @@ describe('jobs and resumable uploads (integration, fresh database)', { skip: ski
   });
 
   test('a queued job is cancelled at once; a running one stops at its next step', async () => {
-    const identity = await api!.ports.identity.resolve({ headers: {} });
+    const identity = await ownerContext();
     let steps = 0;
     runner.register('test.steps', 'read', async run => {
       for (let i = 0; i < 5; i++) {
@@ -198,7 +203,7 @@ describe('jobs and resumable uploads (integration, fresh database)', { skip: ski
   });
 
   test('a job whose runner went away is taken over once its lease lapses; two runners never run one job at once', async () => {
-    const identity = await api!.ports.identity.resolve({ headers: {} });
+    const identity = await ownerContext();
     let runs = 0;
     runner.register('test.once', 'read', async () => {
       runs++;
@@ -225,7 +230,7 @@ describe('jobs and resumable uploads (integration, fresh database)', { skip: ski
   });
 
   test('a job runs as the actor who asked: a revoked token stops its jobs, and people see only their own jobs', async () => {
-    const identity = await api!.ports.identity.resolve({ headers: {} });
+    const identity = await ownerContext();
     const token = (await api!.db.orm.insert(actor).values({
       id: newId(), workspaceId: identity.workspace.id, kind: 'agent_token', displayName: 'Job test token', authority: null, details: { scopes: ['read', 'propose'] },
     }).returning())[0]!;
