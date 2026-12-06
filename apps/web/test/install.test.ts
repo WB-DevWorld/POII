@@ -83,6 +83,24 @@ test('the manifest names the app, where it opens, its language and its colours',
   assert.ok(typeof manifest.description === 'string' && manifest.description.length > 20 && manifest.description.length <= 160);
 });
 
+// ADR-0023 §9: POII describes itself in one sentence, and none of memory, context and decisions ranks above the others.
+const DESCRIPTION = 'POII keeps what you said, what you decided and where it came from, so you and any AI you use can pick up where you stopped.';
+
+test('the manifest, the page metadata and the README describe POII in the decided sentence, and the old one is gone', () => {
+  assert.equal(manifest.description, DESCRIPTION, 'the manifest: what an install screen shows');
+  const layout = readFileSync(join(webDir, 'src', 'app', 'layout.tsx'), 'utf8');
+  const described = /export const metadata: Metadata = \{[^]*?\n  description: '([^']*)',/.exec(layout);
+  assert.equal(described?.[1], DESCRIPTION, 'layout.tsx: the description every page carries');
+  const readme = readFileSync(join(webDir, '..', '..', 'README.md'), 'utf8');
+  const paragraphs = readme.split(/\n\s*\n/).map(p => p.trim());
+  assert.equal(paragraphs[0], '# POII');
+  assert.equal(paragraphs[1], DESCRIPTION, 'README.md: its first paragraph, before the technical definition');
+  assert.match(paragraphs[2] ?? '', /^Personal\/Organizational Intelligence Infrastructure:/, 'README.md: the technical definition stays, after it');
+  for (const [name, text] of [['manifest', JSON.stringify(manifest)], ['layout.tsx', layout], ['README.md', readme]] as const) {
+    assert.ok(!text.includes('Keep what was decided, who decided it'), `${name}: the earlier description is gone`);
+  }
+});
+
 test('every icon exists and is the size it declares; there are 192 and 512 icons, a maskable one and the SVG', () => {
   assert.ok(manifest.icons.length > 0);
   for (const icon of manifest.icons) {

@@ -20,7 +20,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: { default: 'POII', template: '%s · POII' },
-  description: 'Keep what was decided, who decided it and where it was said, quoted from your own conversations and documents.',
+  description: 'POII keeps what you said, what you decided and where it came from, so you and any AI you use can pick up where you stopped.',
   manifest: '/manifest.webmanifest',
   applicationName: 'POII',
   // The installable app (ADR-0015 §10). scripts/make-icons.ts renders the PNG icons from icon.svg. Files under
