@@ -147,7 +147,8 @@ describe('jobs and resumable uploads (integration, fresh database)', { skip: ski
     let row = (await api!.db.orm.select().from(job).where(eq(job.id, queued.id)))[0]!;
     assert.equal(row.status, 'queued');
     assert.equal(row.attempts, 1);
-    assert.deepEqual(row.error, { code: 'job_error', message: 'network hiccup' });
+    // An unexpected error is kept by its class only, never its message (jobs-error-text.api.test.ts).
+    assert.deepEqual(row.error, { code: 'job_error', message: 'An unexpected error stopped this work (Error).' });
     assert.ok(row.runAfter.getTime() > Date.now(), 'waits before the next attempt');
     await api!.db.orm.update(job).set({ runAfter: sql`now()` }).where(eq(job.id, queued.id));
     await runner.drain();
