@@ -19,7 +19,7 @@ export const job = pgTable('job', {
   /** `{ done, total, message }`, updated while it runs. */
   progress: jsonb('progress').$type<Record<string, unknown>>().notNull().default({}),
   result: jsonb('result').$type<Record<string, unknown>>(),
-  /** `{ code, message }` of the last failure; kept when a retry later succeeds. */
+  /** `{ code, message }` of the last failure, shown while a retry waits or runs and when the job fails; cleared (null) once it succeeds or is cancelled. */
   error: jsonb('error').$type<Record<string, unknown>>(),
   attempts: integer('attempts').notNull().default(0),
   maxAttempts: integer('max_attempts').notNull().default(3),
