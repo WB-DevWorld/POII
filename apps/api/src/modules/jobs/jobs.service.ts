@@ -90,14 +90,17 @@ export class JobsService {
     return rows.map(toJobView);
   }
 
-  /** A queued job is cancelled at once; a running one is asked to stop and stops between steps. */
+  /**
+   * A queued job is cancelled at once; a running one is asked to stop and stops between steps. A cancelled job carries no
+   * `error`: a queued job waiting for its retry still holds the failure of its last attempt, which is not why it stopped.
+   */
   async cancel(ctx: RequestContext, id: string): Promise<JobView> {
     requireCapability(ctx.actor, 'propose');
     return this.db.orm.transaction(async tx => {
       const row = (await tx.select().from(job).where(and(eq(job.id, id), eq(job.workspaceId, ctx.workspace.id), this.visible(ctx))).for('update'))[0];
       if (!row) throw notFound('Job');
       if (row.status === 'queued') {
-        const after = (await tx.update(job).set({ status: 'cancelled', cancelRequested: true, finishedAt: new Date(), updatedAt: new Date() })
+        const after = (await tx.update(job).set({ status: 'cancelled', cancelRequested: true, error: null, finishedAt: new Date(), updatedAt: new Date() })
           .where(eq(job.id, id)).returning())[0]!;
         await audit(tx, ctx, 'job.cancelled', 'job', id, { kind: row.kind });
         return toJobView(after);
