@@ -386,7 +386,10 @@ export class OrganiseService {
 
   // ----- browsing and saved views -------------------------------------------------------------------
 
-  /** Sources of a folder, a project or a saved view, newest first. `ai` (#18): never-send sources are left out. */
+  /**
+   * Sources of a folder, a project or a saved view, newest first. `ai` (#18): never-send sources are left out.
+   * `archived` narrows any of them to sources in use or to archived ones; each item's `source.archivedAt` says which.
+   */
   async browse(ctx: RequestContext, query: z.output<typeof BrowseQuery>, ai = false): Promise<BrowseResponse & { withheld: number }> {
     requireCapability(ctx.actor, 'read');
     const conditions: Array<SQL | undefined> = [eq(source.workspaceId, ctx.workspace.id)];
@@ -422,6 +425,10 @@ export class OrganiseService {
         WHERE label_id = ${query.labelId} AND state = 'confirmed' AND source_id IS NOT NULL AND workspace_id = ${ctx.workspace.id})`);
     }
     if (query.q) conditions.push(ilike(source.title, `%${query.q.replace(/[\\%_]/g, c => `\\${c}`)}%`));
+    // ADR-0023 §5: Active, Archived or All. Left out is All, as before the filter existed. Part of `base`, so the
+    // page, `total` and the AI context's withheld count all follow it.
+    if (query.archived === 'active') conditions.push(isNull(source.archivedAt));
+    else if (query.archived === 'archived') conditions.push(isNotNull(source.archivedAt));
     const base = and(...conditions);
     const where = ai ? and(base, eq(source.aiAllowed, true)) : base;
     const [rows, total, withheld] = await Promise.all([
