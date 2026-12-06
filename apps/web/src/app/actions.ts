@@ -67,8 +67,10 @@ function int(fd: FormData, name: string, label: string): number {
  */
 async function readUpload(fd: FormData, name: string): Promise<{ content: string; fileName: string; mediaType: string } | null> {
   const file = fd.get(name);
-  // No file chosen: the browser sends the field as an empty file without a name.
-  if (!file || typeof file === 'string' || (file.size === 0 && !file.name)) return null;
+  if (!file || typeof file === 'string') return null;
+  // No file chosen: the browser sends the field as an empty file without a name. Sent by script, such a part reaches
+  // the action with the word "undefined" as its name (the form reader gives a part without a file name none at all).
+  if (file.size === 0 && (!file.name || file.name === 'undefined')) return null;
   const reading = readTextUpload(new Uint8Array(await file.arrayBuffer()));
   if (!reading.ok) throw new InputProblem(uploadRefusal(file.name, reading), uploadRefusalCode(reading));
   return { content: reading.text, fileName: file.name, mediaType: guessMediaType(file.name, file.type) };
