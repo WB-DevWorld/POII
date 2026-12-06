@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import { Fragment } from 'react';
 import {
   recordKinds, type ActorView, type AssignmentView, type BrowseResponse, type ChangeView, type CurrentDecision, type LabelView, type MeResponse,
-  type ReadingBlock, type ReadingMark, type ReadingView, type RecordDetail, type RecordSummary, type SearchResponse, type SourceFiling,
-  type SuggestionsResponse,
+  type ReadingBlock, type ReadingMark, type ReadingView, type RecordDetail, type RecordSummary, type SearchResponse, type SourceDetail,
+  type SourceFiling, type SuggestionsResponse,
 } from '@poii/contracts';
 import { addEvidenceAction, confirmRecordAction, markPassageAction, rejectRecordAction, setStatusAction } from '@/app/actions';
 import { DraftForm } from '@/app/offline/DraftForm';
@@ -12,6 +12,7 @@ import { labelPassageAction } from '@/app/labels/actions';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { CodeTag } from '@/components/Badges';
 import { PageNotice } from '@/components/PageNotice';
+import { ReaderDetails } from '@/components/ReaderDetails';
 import { ReaderKeys, ReaderKeysHint } from '@/components/ReaderKeys';
 import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/ReplaceChoice';
 import { ReviewBar } from '@/components/ReviewBar';
@@ -36,12 +37,16 @@ import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived, sourceNotKept } from '@/lib/offline-store';
 import { replaceChoices, replacedBy, replacedStateOf } from '@/lib/replacing';
+import { detailsParam, versionRows, type VersionRow } from '@/lib/reader-details';
+import { passageExact, passageNotes, passageRequest, passageWhere, placePassage } from '@/lib/reader-passage';
 import { sharingHref } from '@/lib/share-links';
 import { SOURCE_SUGGESTIONS, actorNames, suggestionsApiPath } from '@/lib/suggestions';
 import {
   MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, outlineOf, pageOf, pageParam, readingPages,
   type MarkFilter, type PagePart, type Run,
 } from '@/lib/reading';
+import d from '@/components/ReaderDetails.module.css';
+import p from '@/components/ReaderPassage.module.css';
 import s from './reading.module.css';
 
 // The reading view (ADR-0015 §3): a source read as a conversation or an article, with every record that quotes
@@ -70,6 +75,11 @@ import s from './reading.module.css';
 // Organising suggestions (ADR-0021 §10), dashed and said in words: from 1920 px the topic pane lists the first few
 // with Confirm and Reject; narrower, the header leads to them on the source's page. In the import review queue they
 // sit in the review bar, with "Confirm all N for this conversation" beside "Done with this one".
+//
+// Groundwork for the one Reader (ADR-0023 §5), while the details page stays as it is: `?start=<a>&end=<b>` opens the
+// Reader at a passage given by characters of the raw text, as every evidence link gives it to the details page today
+// (lib/reader-passage.ts): the page it starts on, the passage drawn with the marker, `#span` to scroll to. And
+// `?details=1` opens a read-only "Details" panel in the rail (components/ReaderDetails.tsx).
 
 /** How many neighbours the folder pane lists before it links to the folder itself. */
 const NEARBY = 30;
@@ -166,6 +176,11 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const citing = !!newSpan && !labelling && first(sp.cite) === '1';
   const findQuery = citing ? (first(sp.find) ?? '').trim().slice(0, 200) : '';
   const selected = !newSpan && markId ? byId.get(markId) : undefined;
+  // `?start=&end=`: a passage a link points to. A picked passage or an open mark comes first: they are what the
+  // person is doing now, and their links leave the passage behind.
+  const asked = !newSpan && !selected ? passageRequest(first(sp.start), first(sp.end), text.length) : ({ asked: false } as const);
+  /** `?details=1`: the read-only "Details" panel is open. */
+  const detailsOpen = detailsParam(first(sp.details));
   const replaceQuery = selected ? (first(sp.replace) ?? '').trim().slice(0, 200) : '';
   const blocks = view.layout.blocks;
   // Markdown, styled but kept exactly as written (lib/markdown.ts).
@@ -173,14 +188,21 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   // Pages by size (lib/reading.ts readingPages): a mark or a picked passage opens the page it starts on.
   const pageList = readingPages(blocks, text, view.marks, md);
   const pages = pageList.length;
+  // The passage opens the page it starts on; `?page=` only moves along a passage that runs over several pages.
+  const placed =
+    asked.asked && asked.span
+      ? placePassage(blocks, text, pageList, asked.span, first(sp.page) === undefined ? undefined : pageParam(first(sp.page), pages))
+      : null;
   const page = selected
     ? pageOf(pageList, selected.startChar)
     : newSpan
       ? pageOf(pageList, newSpan.start)
-      : pageParam(first(sp.page), pages);
+      : placed
+        ? placed.page
+        : pageParam(first(sp.page), pages);
   const shown = pageList[page - 1]!.parts;
   const weekAgo = new Date(Date.now() - WEEK).toISOString();
-  const [detail, me, current, filing, assignments, labelChoices, found, questions, changes, person, organising] = await Promise.all([
+  const [detail, me, current, filing, assignments, labelChoices, found, questions, changes, person, organising, sourceDetail] = await Promise.all([
     selected ? apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(selected.recordId)}`) : null,
     apiTry<MeResponse>('/v1/me'),
     // For the current-picture pane (sketch 11), for "Does it replace an earlier decision?", and for what was replaced.
@@ -193,6 +215,9 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     apiTry<ChangeView[]>(`/v1/changes${apiQuery({ since: weekAgo, limit: 30 })}`),
     offlinePerson(),
     apiTry<SuggestionsResponse>(suggestionsApiPath({ source: view.source.id, limit: SOURCE_SUGGESTIONS })),
+    // Only for the open "Details" panel, and only for a source with more than one version: the list of versions is
+    // nowhere else. It comes with the newest version's text, so it is not asked for on every reading.
+    detailsOpen && view.source.revisionCount > 1 ? apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(view.source.id)}`) : null,
   ]);
   // The decisions in force: what a decision awaiting review can replace, and what the approvals of those in force
   // named as replaced (lib/replacing.ts).
@@ -312,9 +337,12 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   // mark or the passage being marked, so whatever the address points at is always in view. A source with no mark at
   // all folds nothing: the folds are there to bring the marks together, and with none they hid the whole text from
   // someone reading it for the first time (first-use findings, ADR-0015 step 9).
-  const held = [selected && ([selected.startChar, selected.endChar] as const), newSpan && ([newSpan.start, newSpan.end] as const)].filter(
-    (h): h is readonly [number, number] => !!h,
-  );
+  const held = [
+    selected && ([selected.startChar, selected.endChar] as const),
+    newSpan && ([newSpan.start, newSpan.end] as const),
+    // The passage a link points to, or the nearest text when none of it is shown as text.
+    placed && (placed.near ? placed.anchor !== null && ([placed.anchor, placed.anchor + 1] as const) : ([placed.span.start, placed.span.end] as const)),
+  ].filter((h): h is readonly [number, number] => !!h);
   const foldable = (b: ReadingBlock) =>
     view.marks.length > 0 &&
     view.layout.kind === 'conversation' &&
@@ -326,7 +354,52 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   // each mark's state as this page reads it: Replaced too for a confirmed decision an approval replaced.
   const { renderLines } = markedText({
     text, md, marks: view.marks, kept, stateOf, selectedId: selected?.evidenceId, markHref: m => href({ mark: m.evidenceId }),
+    passage: placed ? { start: placed.span.start, end: placed.span.end, near: placed.near ? placed.anchor : null } : undefined,
   });
+
+  // The passage, for the notice in the header: its words as shown on this page, and what could not be shown exactly.
+  const passageCut = asked.asked && !!asked.span && asked.cut;
+  const passageQuote = placed ? titleFrom(placed.here.map(piece => text.slice(piece.start, piece.end)).join(' ')) : '';
+  const passageSaid = placed ? passageNotes(placed, passageCut) : [];
+  /** The Reader at the same passage, on the page holding its part before or after this one. */
+  const passageAt = (toPage: number) => {
+    const query = new URLSearchParams();
+    if (!view.revision.isCurrent) query.set('revision', view.revision.id);
+    if (reviewBatch) query.set('review', reviewBatch);
+    if (show) query.set('show', show);
+    if (placed) {
+      query.set('start', String(placed.span.start));
+      query.set('end', String(placed.span.end));
+    }
+    if (toPage > 1) query.set('page', String(toPage));
+    return `${base}?${query.toString()}#span`;
+  };
+  /** This view as it is (the open mark or the passage, the page, the filter), with the "Details" panel open or closed. */
+  const withDetails = (open: boolean) => {
+    const query = new URLSearchParams();
+    if (!view.revision.isCurrent) query.set('revision', view.revision.id);
+    if (reviewBatch) query.set('review', reviewBatch);
+    if (show) query.set('show', show);
+    if (selected) query.set('mark', selected.evidenceId);
+    if (placed) {
+      query.set('start', String(placed.span.start));
+      query.set('end', String(placed.span.end));
+    }
+    if (page > 1) query.set('page', String(page));
+    if (open) query.set('details', '1');
+    const qs = query.toString();
+    return `${base}${qs ? `?${qs}` : ''}${open ? '#reader-details' : ''}`;
+  };
+  // The versions the panel lists: all of them when there are several (asked for above), else the one there is.
+  const versions: VersionRow[] | null = !detailsOpen
+    ? null
+    : sourceDetail
+      ? sourceDetail.ok
+        ? versionRows(sourceDetail.data.revisions, sourceDetail.data.currentRevision.id, view.revision.id)
+        : null
+      : versionRows([view.source.currentRevision], view.source.currentRevision.id, view.revision.id);
+  /** The Reader at a version, the panel still open: the newest one needs no `revision`. */
+  const versionHref = (v: VersionRow) => `${base}?${v.newest ? '' : `revision=${encodeURIComponent(v.id)}&`}details=1`;
 
   /** A block, or the part of one longer than a page that this page shows (lib/reading.ts readingPages). */
   function renderBlock({ at, block, continued, continues }: PagePart) {
@@ -569,6 +642,65 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             You are reading version {view.revision.revisionNo}. <a href={base}>Read the newest version</a>
           </p>
         )}
+        {asked.asked && placed ? (
+          // The passage a link points to (`?start=&end=`): what is highlighted, where, and, when it cannot be shown
+          // exactly as the link names it, why, in plain words. The links work without JavaScript.
+          <div
+            className={`notice${passageExact(placed, passageCut) ? '' : ' warn'} ${p.notice}`}
+            role="status"
+            data-testid="passage-notice"
+            data-exact={passageExact(placed, passageCut) ? 'true' : 'false'}
+          >
+            {placed.near ? (
+              <strong>The passage this link points to cannot be highlighted.</strong>
+            ) : (
+              <>
+                <strong>The passage this link points to is highlighted{passageWhere(placed) ? ` ${passageWhere(placed)}` : ''}:</strong>{' '}
+                <span className={p.words} data-testid="passage-words">“{passageQuote}”</span>
+              </>
+            )}
+            {passageSaid.map(note => (
+              <p key={note} data-testid="passage-note">{note}</p>
+            ))}
+            {placed.earlierPage ? (
+              <p data-testid="passage-note">
+                The passage began on the page before this one. <a href={passageAt(placed.earlierPage)}>Go to the part before</a>
+              </p>
+            ) : null}
+            {placed.laterPage ? (
+              <p data-testid="passage-note">
+                The passage goes on on the next page. <a href={passageAt(placed.laterPage)} data-testid="passage-rest">Go on to the rest of it</a>
+              </p>
+            ) : null}
+            <p className={p.links}>
+              {placed.anchor !== null ? (
+                <a href="#span" data-testid="passage-jump">{placed.near ? 'Jump to the nearest place' : 'Jump to the passage'}</a>
+              ) : null}
+              <a href={href({ page })} data-testid="passage-clear">Read without the highlight</a>
+            </p>
+          </div>
+        ) : asked.asked ? (
+          <div className={`notice warn ${p.notice}`} role="status" data-testid="passage-notice" data-exact="false">
+            <strong>The passage this link points to is not in this version.</strong> It may come from another version of this source.
+            {view.source.revisionCount > 1 ? (
+              <p className={p.links}>
+                <a href={withDetails(true)}>See the versions of this source</a>
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        <p className={d.toPanel}>
+          {detailsOpen ? (
+            <a className={d.open} href="#reader-details" data-testid="reader-details-open">
+              Go to the details <span aria-hidden="true">↓</span>
+            </a>
+          ) : (
+            // A link, so the panel opens without JavaScript; the anchor leads to it where it sits after the text.
+            <a className={d.open} href={withDetails(true)} data-testid="reader-details-open">
+              Show details
+            </a>
+          )}
+        </p>
       </header>
 
       <div className={s.layout}>
@@ -688,6 +820,15 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         </article>
 
         <aside className={s.rail} aria-label="Marked passages">
+          {detailsOpen ? (
+            <ReaderDetails
+              view={view}
+              versions={versions}
+              versionsProblem={sourceDetail && !sourceDetail.ok ? sourceDetail.problem : undefined}
+              versionHref={versionHref}
+              closeHref={withDetails(false)}
+            />
+          ) : null}
           {newSpan && labelling ? (
             <section className={s.card} id="new-label" data-testid="new-label" aria-labelledby="new-label-title">
               <h2 id="new-label-title" className={s.cardTitle}>Label this passage</h2>
