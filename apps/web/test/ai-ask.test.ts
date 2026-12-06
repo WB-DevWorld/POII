@@ -306,8 +306,14 @@ test('a paid failure never says nothing was spent: after the call the words say 
 test('the failure banner opens with what is known: nothing was sent, or POII cannot tell', () => {
   assert.equal(failureOpening('consent_out_of_scope'), 'Nothing was sent.');
   assert.equal(failureOpening('role_not_allowed'), 'Nothing was sent.');
-  for (const code of ['api_timeout', 'api_unreachable', 'idempotency_mismatch']) assert.equal(failureOpening(code), 'It is not known whether it was sent.', code);
+  for (const code of ['api_timeout', 'api_unreachable', 'idempotency_mismatch', 'send_in_progress']) {
+    assert.equal(failureOpening(code), 'It is not known whether it was sent.', code);
+  }
   assert.match(failureWords('idempotency_mismatch'), /already used/);
+  // 409 send_in_progress: a second press while the first is still on its way did nothing itself (API: the Idempotency-Key
+  // is claimed first); the words say so, never "There is no answer (code: …)".
+  assert.match(failureWords('send_in_progress'), /first press is still on its way, so this one did nothing/);
+  assert.doesNotMatch(failureWords('send_in_progress'), /code:/);
 });
 
 test('the most capable model: chosen only with ai_top_tier, and the refusal says which allowance is missing', () => {
