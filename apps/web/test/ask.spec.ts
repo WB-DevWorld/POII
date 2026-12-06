@@ -315,6 +315,10 @@ test('Find without AI, and Nothing covers this, with and without AI', async ({ p
     await expect(turn.getByTestId('ask-not-covered')).toBeVisible();
     await expect(turn.getByTestId('ask-statement')).toHaveCount(0);
     await expect(turn.getByTestId('ask-sent-link')).toBeVisible();
+    // POII saved the reply as its own, but the provider was called: the cost shows (ADR-0019 §6-7, ADR-0020 §7).
+    await turn.getByTestId('ask-cost').locator('summary').click();
+    await expect(turn.getByTestId('ask-cost-call')).toContainText('$');
+    await expect(turn.getByTestId('ask-cost-day')).toContainText('Anthropic');
   });
 });
 
@@ -479,9 +483,16 @@ test('a withheld answer: marking the source never send to AI withholds the answe
 test('Earlier questions: the last turn of an earlier page lists only its own answer’s marks, never a later turn’s', async ({ page, browser, request }) => {
   // Eleven turns answered without AI (nothing is sent, nothing is spent): the newest page holds turns 2 to 11, the
   // earlier page turn 1 alone, whose next question is not on that page.
+  // Turn 1 is answered with AI (the mocked provider) under an approval for this chat, so it has a proposal and a request.
   const ask = (n: number) => `Question ${n} of a long chat: when does the weekly delivery leave the depot?`;
-  const chat = (await call(request, 'POST', '/v1/chats', { message: ask(1), scope: { kind: 'source', sourceId } })).chatId as string;
-  await call(request, 'POST', `/v1/chats/${chat}/turns/1/send`, { withoutAi: true });
+  const chat = (await call(request, 'POST', '/v1/chats', {
+    message: ask(1), scope: { kind: 'source', sourceId }, provider: 'anthropic', tier: 'mid',
+  })).chatId as string;
+  const approval = await call(request, 'POST', '/v1/ai/consents', {
+    mode: 'once', subject: { kind: 'chat', id: chat }, provider: 'anthropic', tasks: [{ task: 'ask', tier: 'mid' }], ceilingUsd: 1,
+  });
+  await call(request, 'POST', `/v1/chats/${chat}/turns/1/send`, { consentId: approval.id });
+  await expect.poll(async () => (await call(request, 'GET', `/v1/chats/${chat}/turns/1`)).state, { timeout: 30_000 }).toBe('answered');
   for (let n = 2; n <= 11; n++) {
     await call(request, 'POST', `/v1/chats/${chat}/turns`, { message: ask(n) });
     await call(request, 'POST', `/v1/chats/${chat}/turns/${n}/send`, { withoutAi: true });
@@ -526,4 +537,63 @@ test('Earlier questions: the last turn of an earlier page lists only its own ans
   } finally {
     await context.close();
   }
+
+  // Proposing on the earlier page comes back to it, and so does "Back to the chat" from What was sent and the preview.
+  const proposal = page.locator('#turn-1').getByTestId('ask-proposal').first();
+  await proposal.getByRole('button', { name: 'Propose as candidate', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/ask/${chat}[?]before=2&notice=ask-proposed#proposal-1-[0-9]$`));
+  await expect(page.locator('#turn-1').getByTestId('ask-proposed').first()).toBeVisible();
+  await page.locator('#turn-1').getByTestId('ask-sent-link').click();
+  await expect(page.getByRole('link', { name: 'Back to the chat' })).toHaveAttribute('href', `/ask/${chat}?before=2#turn-1`);
+  await page.goto(web(`/ask/${chat}/turns/11/sent`));
+  await expect(page.getByRole('link', { name: 'Back to the chat' })).toHaveAttribute('href', `/ask/${chat}#turn-11`);
+});
+
+test('a call that gave no usable answer still shows its cost and What was sent, and never says nothing was spent', async ({ page }) => {
+  // The mocked provider answers "broken format" with text that is not the answer format: the call is made and counted,
+  // and the API fails the turn as malformed.
+  await page.goto(web(`/ask?source=${sourceId}`));
+  const start = page.getByTestId('ask-start-form');
+  await write(start, 'Please answer in a broken format: when does the weekly delivery leave the depot?', 'approve');
+  await send(start);
+  await chatOpened(page, 1);
+  const turn = page.locator('#turn-1');
+  await expect(turn).toHaveAttribute('data-state', 'failed');
+  const failed = turn.getByTestId('ask-turn-failed');
+  await expect(failed).toHaveAttribute('data-code', 'malformed');
+  await expect(failed).toContainText('its cost is below');
+  await expect(failed).not.toContainText('Nothing was saved');
+  await expect(turn.getByTestId('ask-answer')).toHaveCount(0);
+  await turn.getByTestId('ask-cost').locator('summary').click();
+  await expect(turn.getByTestId('ask-cost-call')).toContainText('$');
+  await expect(turn.getByTestId('ask-cost-total')).toContainText('$');
+  await expectNoSeriousAxeFindings(page, 'a failed turn with its cost');
+  await turn.getByTestId('ask-sent-link').click();
+  await expect(page.getByTestId('ask-request-message').last()).toContainText('broken format');
+});
+
+test('/ask refuses an approval that does not cover the send before any chat is made', async ({ page, request }) => {
+  // The only approval at hand is the one to ask once in the first chat: it never starts another chat. Posted as if the
+  // form had offered it (the select can change the model without JavaScript; a form can be old), the action refuses it
+  // in the form, and no chat is left behind.
+  const consents = (await call(request, 'GET', '/v1/ai/consents')).consents as Array<{ id: string; state: string; subject: { kind: string; id: string | null } }>;
+  const once = consents.find(c => c.state === 'in_force' && c.subject.kind === 'chat' && c.subject.id === chatId)!;
+  expect(once, 'the first chat still has its approval to ask once').toBeTruthy();
+  const chatsBefore = (await call(request, 'GET', '/v1/chats?mine=1&limit=50')).length as number;
+
+  await page.goto(web(`/ask?source=${sourceId}`));
+  const start = page.getByTestId('ask-start-form');
+  await expect(start.locator('[data-testid="ask-how-choice"][data-how="consent"]'), 'no standing approval, so none is offered').toHaveCount(0);
+  await write(start, QUESTION);
+  await start.evaluate((form, consentId) => {
+    const how = document.createElement('input');
+    Object.assign(how, { type: 'radio', name: 'how', value: 'consent', checked: true });
+    const named = document.createElement('input');
+    Object.assign(named, { type: 'hidden', name: 'consentId', value: consentId });
+    form.append(how, named);
+  }, once.id);
+  await send(start);
+  await expect(start.getByTestId('problem')).toContainText('Your standing approval does not cover the provider and model chosen');
+  await expect(page).toHaveURL(/\/ask[?]source=/);
+  expect((await call(request, 'GET', '/v1/chats?mine=1&limit=50')).length, 'no chat was made').toBe(chatsBefore);
 });

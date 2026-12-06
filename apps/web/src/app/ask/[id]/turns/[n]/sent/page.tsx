@@ -7,7 +7,7 @@ import type { AiSentView, ChatDetail, ChatTurnView } from '@poii/contracts';
 import { AskRequest } from '@/components/ai/AskRequest';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { requestNote, unavailableWords } from '@/app/sources/[id]/ai/logic';
-import { chatHref, isId, turnAnchor, turnParam } from '@/lib/ai-ask';
+import { chatHref, isId, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
 import { formatTime } from '@/lib/format';
@@ -26,7 +26,8 @@ export default async function TurnSentPage({ params }: { params: Params }) {
     valid ? apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ limit: 1 })}`) : null,
     valid ? apiTry<ChatTurnView>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}`) : null,
   ]);
-  const back = valid ? chatHref(id, {}, turnAnchor(turnNo)) : '/ask';
+  // Back to the page that shows this turn: an earlier one keeps its `before` ("Earlier questions").
+  const back = valid ? chatHref(id, { before: chat?.ok ? turnPageBefore(turnNo, chat.data.turnCount) : undefined }, turnAnchor(turnNo)) : '/ask';
   const crumbs = (
     <p className="crumbs">
       <a href="/ask">Ask POII</a> / {chat?.ok ? <a href={back}>{chat.data.title}</a> : <span>A chat</span>}

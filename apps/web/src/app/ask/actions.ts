@@ -6,20 +6,23 @@
 // A question is saved first; from then on every action ends with a redirect to the chat, so a full page load shows what
 // happened (without JavaScript too). A send waits up to 20 seconds for the answer, then the page shows "Waiting for the
 // answer" with the job watcher. A refusal after the question is saved goes into the address as its code, never as text.
-// Each drawing of a form carries its own key (`formKey`): pressing twice saves and sends once.
+// Each drawing of a form carries its own key (`formKey`): pressing twice saves and sends once. Under "Ask once" a second
+// press after the first one sent only opens the turn, so it never gives a second approval that would replace the one
+// the first send is going under; a send under a new approval has a key of its own.
 //
 // Nothing here confirms or approves a record: an answer is shown, never recorded as a record, and a proposal becomes a
 // candidate only when a person presses "Propose as candidate". An "approval" is ADR-0019's, to send and to spend.
 import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
 import {
-  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type AiConsentView, type AiProvider, type AiTier, type ChatCreatedResponse,
-  type ChatProposalSavedResponse, type ChatTurnSavedResponse, type ChatTurnSentResponse, type ChatTurnView, type ChatUpdatedResponse,
+  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type AiConsentsResponse, type AiConsentView, type AiProvider, type AiTier,
+  type ChatCreatedResponse, type ChatProposalSavedResponse, type ChatTurnSavedResponse, type ChatTurnSentResponse, type ChatTurnView,
+  type ChatUpdatedResponse, type MeResponse,
 } from '@poii/contracts';
 import type { ActionState } from '@/lib/action-state';
 import {
-  approvalBody, ASK_POLL_MS, ASK_WAIT_MS, chatHref, formKeyOf, howOf, isId, parseMessage, parseModel, parseStartForm, previewHref, turnAnchor,
-  turnParam, type ApprovalBody,
+  approvalBody, ASK_POLL_MS, ASK_WAIT_MS, beforeParam, chatHref, coversNewChat, formKeyOf, howOf, isId, mayChooseTier, parseMessage, parseModel,
+  parseStartForm, previewHref, sentSinceDrawn, turnAnchor, turnParam, type ApprovalBody,
 } from '@/lib/ai-ask';
 import { apiJson, toProblem } from '@/lib/api';
 
@@ -102,13 +105,50 @@ async function answerTurn(
       if (!model) return chatHref(chatId, { failed: 'consent_required' }, turnAnchor(turnNo));
       const body = approvalBody(fd, chatId, model.provider, model.tier, LIMITS, new Date());
       if (!body.ok) return chatHref(chatId, { failed: 'validation_failed' }, turnAnchor(turnNo));
+      // A retry of this form after its first press sent the turn: only open it. Approving again would replace the
+      // approval that send is going under, and the job, which reads it again, would be refused.
+      try {
+        const turn = await apiJson<ChatTurnView>(`${chatPath(chatId)}/turns/${turnNo}`);
+        if (sentSinceDrawn(turn, field(fd, 'drawnJob'))) return chatHref(chatId, {}, turnAnchor(turnNo));
+      } catch (error) {
+        return chatHref(chatId, { failed: toProblem(error).code }, turnAnchor(turnNo));
+      }
       const given = await approve(body.body);
       if (!given.ok) return chatHref(chatId, { failed: given.code }, turnAnchor(turnNo));
-      return sendAndWait(chatId, turnNo, { consentId: given.consent.id }, key);
+      // The send's key names the approval: a retry that approved again never reuses a key with another body.
+      return sendAndWait(chatId, turnNo, { consentId: given.consent.id }, `${key}-${given.consent.id}`);
     }
     default:
       return previewHref(chatId, turnNo);
   }
+}
+
+/**
+ * What the API would refuse after the chat exists, asked before: the most capable model for someone whose allowance
+ * leaves it out (ADR-0022), and a standing approval that does not cover the provider and model the form sends with (the
+ * select can change without JavaScript). Null when neither applies; a refusal in words otherwise.
+ */
+async function refusedBeforeStart(form: { how: string; provider?: AiProvider; tier?: AiTier; consentId?: string }): Promise<ActionState | null> {
+  if (form.how === 'without_ai') return null;
+  if (form.how === 'consent' && (!form.provider || !form.tier)) return invalid('Choose the provider and model again.');
+  if (form.how !== 'consent' && form.tier !== 'top') return null;
+  let me: MeResponse;
+  let consents: AiConsentsResponse | null;
+  try {
+    [me, consents] = await Promise.all([
+      apiJson<MeResponse>('/v1/me'),
+      form.how === 'consent' ? apiJson<AiConsentsResponse>('/v1/ai/consents') : Promise.resolve(null),
+    ]);
+  } catch (error) {
+    return { ok: false, problem: toProblem(error) };
+  }
+  if (form.tier && !mayChooseTier(me.allowed, form.tier)) {
+    return invalid('Your AI allowance does not include the most capable model. Choose another model, or Find without AI.');
+  }
+  if (consents && !coversNewChat(consents.consents, me.actor.id, form.consentId ?? '', form.provider ?? null, form.tier ?? null)) {
+    return invalid('Your standing approval does not cover the provider and model chosen, or it waits to be renewed. Choose the model it covers, Ask once, or Ask every time.');
+  }
+  return null;
 }
 
 /**
@@ -123,6 +163,8 @@ export async function startChatAction(_state: ActionState, fd: FormData): Promis
     const check = approvalBody(fd, NO_CHAT, form.provider!, form.tier!, LIMITS, new Date());
     if (!check.ok) return invalid(check.message);
   }
+  const refused = await refusedBeforeStart(form);
+  if (refused) return refused;
   const key = formKeyOf(fd) ?? crypto.randomUUID();
   const withAi = form.how !== 'without_ai' && form.provider && form.tier;
   let created: ChatCreatedResponse;
@@ -201,7 +243,8 @@ export async function proposeAction(_state: ActionState, fd: FormData): Promise<
   } catch (error) {
     return { ok: false, problem: toProblem(error) };
   }
-  goTo(chatHref(chatId, { notice: 'ask-proposed' }, `proposal-${turnNo}-${proposalNo}`));
+  // Back to the page the proposal is on: an earlier page keeps its `before`.
+  goTo(chatHref(chatId, { before: beforeParam(field(fd, 'before')), notice: 'ask-proposed' }, `proposal-${turnNo}-${proposalNo}`));
 }
 
 /**
@@ -213,6 +256,10 @@ export async function didNotHelpAction(_state: ActionState, fd: FormData): Promi
   const turnNo = turnParam(field(fd, 'turnNo'));
   if (!isId(chatId) || !turnNo) return invalid('Reload the page and try again.');
   try {
+    // ADR-0022: the API would move the chat, then refuse every send at the most capable model to someone whose
+    // allowance leaves it out, and nothing moves it back.
+    const me = await apiJson<MeResponse>('/v1/me');
+    if (!mayChooseTier(me.allowed, 'top')) return invalid('Your AI allowance does not include the most capable model, so the chat stays on its model.');
     await apiJson<ChatUpdatedResponse>(chatPath(chatId), { method: 'PATCH', body: { tier: 'top' } });
   } catch (error) {
     return { ok: false, problem: toProblem(error) };

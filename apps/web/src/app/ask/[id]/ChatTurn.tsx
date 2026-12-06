@@ -6,6 +6,10 @@
 //
 // Nothing here confirms or approves: an answer is shown, never recorded as a record; a proposal becomes a candidate only
 // when a person presses; a mark is confirmed in the reading view, never here.
+//
+// ADR-0019 §6-7 and ADR-0020 §7: every call to a provider shows its cost and "What was sent", also when POII saved the
+// reply as its own (the model said nothing covers it, or the check removed every statement) and when the turn failed
+// after the call (truncated, malformed, refused, interrupted).
 import type { ReactNode } from 'react';
 import type { ChatLeftOut, ChatScopeKind, ChatStatementView, ChatTurnView, ReadingMark } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
@@ -37,6 +41,12 @@ type Props = {
   canPropose: boolean;
   /** "This did not help" is offered under this answer. */
   offerTop: boolean;
+  /** The chat's provider: the cost of a reply POII saved as its own, or of a call with no answer, is told with it. */
+  chatProvider: string | null;
+  /** The person may use AI, but not the most capable model this chat uses (lib/ai-ask.ts failureWords). */
+  topTierMissing: boolean;
+  /** The `before` of the page this turn is on, kept by "Propose as candidate". */
+  before: number | null;
   /** The form that sends this question (not sent yet, or no answer), from the page. */
   sendForm: ReactNode | null;
 };
@@ -63,7 +73,9 @@ function leftOutWords(left: ChatLeftOut): string {
   return parts.join(', ');
 }
 
-export function ChatTurn({ chatId, scope, turn, question, answerMarks, leftOut, mine, canPropose, offerTop, sendForm }: Props) {
+export function ChatTurn({
+  chatId, scope, turn, question, answerMarks, leftOut, mine, canPropose, offerTop, chatProvider, topTierMissing, before, sendForm,
+}: Props) {
   const n = turn.turnNo;
   const answer = turn.answer;
   const statements = answer?.statements ?? [];
@@ -71,8 +83,36 @@ export function ChatTurn({ chatId, scope, turn, question, answerMarks, leftOut, 
   const removed = removedWords(turn.counts);
   const withoutAi = turn.state === 'answered_without_ai';
   const notCovered = !!answer && (answer.coverage === 'not_covered' || (!statements.length && !withoutAi) || (withoutAi && !turn.items.length));
-  const cost = turn.cost && answer?.provider ? replyCostLines(turn.cost, answer.provider) : null;
-  const sent = turn.previewId && (turn.cost || answer?.provider);
+  // A call was made: its cost, told with the provider that answered, or the chat's when POII saved the reply or none
+  // came. Not while the turn waits: the call may not have been made yet.
+  const settled = turn.state !== 'waiting';
+  const costProvider = answer?.provider ?? chatProvider;
+  const cost = settled && turn.cost ? replyCostLines(turn.cost, costProvider ?? 'the AI provider') : null;
+  const sent = settled && !!turn.previewId;
+  const costAndSent = (
+    <>
+      {cost ? (
+        <details className={s.more} data-testid="ask-cost">
+          <summary>Cost</summary>
+          <dl className="meta">
+            {cost.map(line => (
+              <div key={line.id} data-testid={`ask-cost-${line.id}`}>
+                <dt>{line.label}</dt>
+                <dd>{line.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      ) : null}
+      {sent ? (
+        <p>
+          <a href={sentHref(chatId, n)} data-testid="ask-sent-link">What was sent</a>
+        </p>
+      ) : withoutAi && !cost ? (
+        <p className="hint">Nothing was sent to an AI provider for this answer, and it cost nothing.</p>
+      ) : null}
+    </>
+  );
 
   return (
     <li className={s.turn} id={turnAnchor(n)} data-testid="ask-turn" data-turn={n} data-state={turn.state}>
@@ -107,9 +147,11 @@ export function ChatTurn({ chatId, scope, turn, question, answerMarks, leftOut, 
 
       {turn.state === 'failed' ? (
         <p className="notice warn" data-testid="ask-turn-failed" data-code={turn.failureCode ?? undefined}>
-          <strong>No answer.</strong> {failureWords(turn.failureCode)}
+          <strong>No answer.</strong> {failureWords(turn.failureCode, { topTierMissing })}
+          {cost ? ' The call to the AI provider was made, and it is counted: its cost is below.' : ''}
         </p>
       ) : null}
+      {!answer ? costAndSent : null}
       {sendForm}
 
       {answer ? (
@@ -228,26 +270,7 @@ export function ChatTurn({ chatId, scope, turn, question, answerMarks, leftOut, 
               ) : null}
             </details>
           ) : null}
-          {cost ? (
-            <details className={s.more} data-testid="ask-cost">
-              <summary>Cost</summary>
-              <dl className="meta">
-                {cost.map(line => (
-                  <div key={line.id} data-testid={`ask-cost-${line.id}`}>
-                    <dt>{line.label}</dt>
-                    <dd>{line.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </details>
-          ) : null}
-          {sent ? (
-            <p>
-              <a href={sentHref(chatId, n)} data-testid="ask-sent-link">What was sent</a>
-            </p>
-          ) : withoutAi ? (
-            <p className="hint">Nothing was sent to an AI provider for this answer, and it cost nothing.</p>
-          ) : null}
+          {costAndSent}
 
           {turn.proposals.length ? (
             <div data-testid="ask-proposals">
@@ -277,6 +300,7 @@ export function ChatTurn({ chatId, scope, turn, question, answerMarks, leftOut, 
                         <input type="hidden" name="chatId" value={chatId} />
                         <input type="hidden" name="turnNo" value={n} />
                         <input type="hidden" name="proposalNo" value={p.proposalNo} />
+                        {before ? <input type="hidden" name="before" value={before} /> : null}
                         <SubmitButton className="secondary">Propose as candidate</SubmitButton>
                       </ActionForm>
                     ) : !turn.answerAiAllowed ? (

@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AiConsentView, ChatTurnView } from '@poii/contracts';
 import {
-  announcement, answerEnd, answerHeading, approvalBody, ASK_MESSAGE_MAX, askHref, chatHref, chatReadingHref, consentsForChat, coveringConsent, failureWords,
+  announcement, answerEnd, answerHeading, approvalBody, ASK_MESSAGE_MAX, askHref, beforeParam, chatHref, chatReadingHref, consentCovers, consentModelWords,
+  consentsForChat, coveringConsent, coversNewChat, failureOpening, failureWords, leftWordsAll, mayChooseTier, modelChoices, offersTopModel, sentSinceDrawn,
+  turnPageBefore,
   formKeyOf, howChoice, howChoices, labelCountWords, leftWords, lookedLines, modelValue, notFromConfirmed, parseMessage, parseModel, parseStartForm,
   pinnedOf, placeHref, placeName, previewHref, removedWords, replacedConsent, sentHref, startingHow, turnAnchor, turnParam, type HowContext,
 } from '../src/lib/ai-ask';
@@ -249,8 +251,8 @@ test('why there is no answer, in plain words; an unknown code is shown, never hi
   assert.match(failureWords('cap_reached'), /spending limit/);
   assert.match(failureWords('ai_not_allowed'), /never send to AI/);
   assert.match(failureWords('preview_stale'), /Send again/);
-  assert.equal(failureWords('something_new'), 'There is no answer (code: something_new). Nothing was saved.');
-  assert.equal(failureWords(null), 'There is no answer. Nothing was saved.');
+  assert.equal(failureWords('something_new'), 'There is no answer (code: something_new).');
+  assert.equal(failureWords(null), 'There is no answer.');
 });
 
 test('the live region announces a new answer, or that there is none; nothing while it waits', () => {
@@ -292,4 +294,118 @@ test('a turn’s answer ends where the next question starts, on the page or, on 
   // The newest turn of the chat ends at a question the layout already holds (asked meanwhile), else at the text's end.
   assert.equal(answerEnd({ ...one, turnNo: 2 }, undefined, chat), 402);
   assert.equal(answerEnd(two, undefined, { ...chat, blocks: [] }), 601);
+});
+
+test('a paid failure never says nothing was spent: after the call the words say no answer was saved, not that nothing was', () => {
+  for (const code of ['refused', 'truncated', 'malformed', 'provider_error', 'network_error', 'interrupted', 'something_new']) {
+    assert.doesNotMatch(failureWords(code), /Nothing was saved/, code);
+  }
+  assert.match(failureWords('malformed'), /No answer was saved\./);
+});
+
+test('the failure banner opens with what is known: nothing was sent, or POII cannot tell', () => {
+  assert.equal(failureOpening('consent_out_of_scope'), 'Nothing was sent.');
+  assert.equal(failureOpening('role_not_allowed'), 'Nothing was sent.');
+  for (const code of ['api_timeout', 'api_unreachable', 'idempotency_mismatch']) assert.equal(failureOpening(code), 'It is not known whether it was sent.', code);
+  assert.match(failureWords('idempotency_mismatch'), /already used/);
+});
+
+test('the most capable model: chosen only with ai_top_tier, and the refusal says which allowance is missing', () => {
+  assert.equal(mayChooseTier(['ai_execute'], 'top'), false);
+  assert.equal(mayChooseTier(['ai_execute', 'ai_top_tier'], 'top'), true);
+  assert.equal(mayChooseTier(undefined, 'top'), false);
+  assert.equal(mayChooseTier(['ai_execute'], 'mid'), true);
+  assert.match(failureWords('role_not_allowed', { topTierMissing: true }), /does not include the most capable model/);
+  assert.doesNotMatch(failureWords('role_not_allowed', { topTierMissing: true }), /Only someone who may spend/);
+  assert.match(failureWords('role_not_allowed'), /Only someone who may spend on AI/);
+
+  const providers = [{
+    provider: 'anthropic' as const,
+    tiers: [
+      { tier: 'small' as const, model: 'claude-haiku', available: true },
+      { tier: 'mid' as const, model: 'claude-sonnet', available: true },
+      { tier: 'top' as const, model: 'claude-opus', available: true },
+    ],
+  }];
+  const without = modelChoices(providers, 'mid', ['ai_execute']);
+  assert.deepEqual(without.map(o => [o.value, o.disabled]), [['anthropic:small', false], ['anthropic:mid', false], ['anthropic:top', true]]);
+  assert.match(without[2]!.label, /not in your AI allowance/);
+  assert.match(without[1]!.label, /the usual for Ask POII/);
+  assert.equal(modelChoices(providers, 'mid', ['ai_execute', 'ai_top_tier'])[2]!.disabled, false);
+  const notSetUp = modelChoices([{ provider: 'openai' as const, tiers: [{ tier: 'mid' as const, model: null, available: false }] }], 'mid', ['ai_top_tier']);
+  assert.equal(notSetUp[1]!.disabled, true);
+  assert.match(notSetUp[1]!.label, /not set up/);
+});
+
+test('"This did not help" is offered only to someone whose allowance includes the most capable model', () => {
+  const base = { ai: true, mayTop: true, newest: true, answeredByProvider: true, chatTier: 'mid' as const, topReady: true, aiAllowedRequested: true, archived: false };
+  assert.equal(offersTopModel(base), true);
+  assert.equal(offersTopModel({ ...base, mayTop: false }), false, 'without ai_top_tier the chat would be stuck on a model it may not send to');
+  assert.equal(offersTopModel({ ...base, chatTier: 'top' }), false);
+  assert.equal(offersTopModel({ ...base, newest: false }), false);
+  assert.equal(offersTopModel({ ...base, answeredByProvider: false }), false);
+  assert.equal(offersTopModel({ ...base, topReady: false }), false);
+  assert.equal(offersTopModel({ ...base, archived: true }), false);
+});
+
+test('a standing approval starts a new chat only when it covers the provider and model the form sends with', () => {
+  const standing = consent({ id: '01900000-0000-7000-8000-0000000000f2', mode: 'standing', subject: { kind: 'workspace', id: null, title: null } as AiConsentView['subject'] });
+  const openai = consent({ id: '01900000-0000-7000-8000-0000000000f3', mode: 'standing', provider: 'openai', subject: standing.subject });
+  const renew = consent({ id: '01900000-0000-7000-8000-0000000000f4', mode: 'standing', subject: standing.subject, needsRenewal: 'price_changed' as AiConsentView['needsRenewal'] });
+  const once = consent({});
+  // The page's default (coveringConsent over the standing ones): only one that covers the selected model.
+  assert.equal(coveringConsent(consentsForChat([openai, standing], ME, ''), 'anthropic', 'mid')?.id, standing.id, 'not the first one: the one that covers it');
+  assert.equal(coveringConsent(consentsForChat([openai], ME, ''), 'anthropic', 'mid'), null, 'another provider');
+  assert.equal(coveringConsent(consentsForChat([renew], ME, ''), 'anthropic', 'mid'), null, 'waiting to be renewed');
+  assert.equal(coveringConsent(consentsForChat([standing], ME, ''), 'anthropic', 'top'), null, 'another model');
+  assert.equal(consentCovers(standing, 'anthropic', 'mid'), true);
+  assert.equal(consentCovers(standing, null, 'mid'), false);
+  // The action's check before it makes the chat.
+  assert.equal(coversNewChat([standing], ME, standing.id, 'anthropic', 'mid'), true);
+  assert.equal(coversNewChat([standing], ME, standing.id, 'anthropic', 'small'), false, 'the select changed the model without JavaScript');
+  assert.equal(coversNewChat([renew], ME, renew.id, 'anthropic', 'mid'), false);
+  assert.equal(coversNewChat([openai], ME, openai.id, 'anthropic', 'mid'), false);
+  assert.equal(coversNewChat([once], ME, once.id, 'anthropic', 'mid'), false, 'an approval for one chat never starts another');
+  assert.equal(coversNewChat([standing], SOMEONE, standing.id, 'anthropic', 'mid'), false, 'only the person who gave it');
+  assert.equal(coversNewChat([standing], ME, '01900000-0000-7000-8000-0000000000ff', 'anthropic', 'mid'), false);
+  assert.equal(consentModelWords(consent({ tasks: [{ task: 'ask', tier: 'top', model: 'x' }, { task: 'ask', tier: 'mid', model: 'y' }] as AiConsentView['tasks'] })),
+    'Anthropic · Standard, Most capable');
+});
+
+test('what is left is shown for every provider /ask may choose', () => {
+  const usage = {
+    providers: [
+      { provider: 'anthropic', remainingUsd: 19.5, capUsd: 20, daily: { remainingUsd: 1.98, capUsd: 2 } },
+      { provider: 'openai', remainingUsd: 9, capUsd: 10, daily: { remainingUsd: 1, capUsd: 1 } },
+    ],
+  } as unknown as Parameters<typeof leftWordsAll>[0];
+  assert.equal(leftWordsAll(usage, ['anthropic', 'openai']), 'Anthropic: $1.98 of $2.00 today, $19.50 of $20.00 this month; OpenAI: $1.00 of $1.00 today, $9.00 of $10.00 this month');
+  assert.equal(leftWordsAll(usage, ['openai']), 'OpenAI: $1.00 of $1.00 today, $9.00 of $10.00 this month');
+  assert.equal(leftWordsAll(null, ['anthropic']), null);
+});
+
+test('back to the chat, and after proposing, on the page that shows the turn', () => {
+  // 25 turns: the newest page holds 16 to 25, then 6 to 15 (before=16), then 1 to 5 (before=6).
+  assert.equal(turnPageBefore(25, 25), undefined);
+  assert.equal(turnPageBefore(16, 25), undefined);
+  assert.equal(turnPageBefore(15, 25), 16);
+  assert.equal(turnPageBefore(6, 25), 16);
+  assert.equal(turnPageBefore(5, 25), 6);
+  assert.equal(turnPageBefore(1, 25), 6);
+  assert.equal(turnPageBefore(1, 11), 2);
+  assert.equal(turnPageBefore(2, 11), undefined);
+  assert.equal(turnPageBefore(3, 3), undefined);
+  assert.equal(beforeParam('2'), 2);
+  assert.equal(beforeParam('51'), 51);
+  for (const bad of ['1', '52', 'x', '', undefined, '2.5']) assert.equal(beforeParam(bad), undefined, String(bad));
+  assert.equal(chatHref(CHAT, { before: 6, notice: 'ask-proposed' }, 'proposal-1-1'), `/ask/${CHAT}?before=6&notice=ask-proposed#proposal-1-1`);
+});
+
+test('a second press of an Ask once form after the first one sent only opens the turn', () => {
+  const job = '01900000-0000-7000-8000-0000000000a9';
+  assert.equal(sentSinceDrawn({ state: 'unsent', jobId: null }, ''), false, 'not sent yet: approve and send');
+  for (const state of ['waiting', 'answered', 'answered_without_ai'] as const) assert.equal(sentSinceDrawn({ state, jobId: job }, ''), true, state);
+  assert.equal(sentSinceDrawn({ state: 'failed', jobId: job }, ''), true, 'the first press sent it, and it failed');
+  assert.equal(sentSinceDrawn({ state: 'failed', jobId: job }, job), false, 'the failure the form was drawn under: Send again');
+  assert.equal(sentSinceDrawn({ state: 'failed', jobId: null }, ''), false);
 });

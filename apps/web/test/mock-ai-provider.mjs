@@ -7,7 +7,8 @@
 // its offsets, and a usage that grows with the length of what was sent. An Ask POII request (ADR-0020 §6: a system part
 // and messages) gets an answer in the Ask POII format: one statement for each item of the newest message, citing a
 // "Decision:" sentence of it or its first line, and one proposal for each passage with a "Decision:" sentence; a
-// question that says "nothing covers" gets `not_covered` and no statement. A request whose key is not the test key is
+// question that says "nothing covers" gets `not_covered` and no statement, and one that says "broken format" gets text
+// that is not the answer format, which the API counts and then fails as `malformed`. A request whose key is not the test key is
 // refused by throwing, which the adapter records as no answer: a real key never gets a real call through this file.
 const PROVIDER_HOSTS = ['https://api.anthropic.com/', 'https://api.openai.com/'];
 export const TEST_AI_KEY = 'test-not-a-real-key';
@@ -56,6 +57,7 @@ function askAnswerOf(message) {
   const heading = 'Message:\n';
   const words = message.slice(message.lastIndexOf(heading) + heading.length);
   if (/nothing covers/i.test(words)) return { coverage: 'not_covered', statements: [], proposals: [] };
+  if (/broken format/i.test(words)) return null;
   const statements = [];
   const proposals = [];
   for (const item of itemsOf(message)) {
@@ -75,7 +77,8 @@ function askAnswerOf(message) {
 }
 
 function answer(provider, model, prompt, ask) {
-  const text = JSON.stringify(ask ? askAnswerOf(prompt) : { candidates: candidatesOf(documentOf(prompt)) });
+  const asked = ask ? askAnswerOf(prompt) : null;
+  const text = ask && !asked ? 'This is not in the answer format.' : JSON.stringify(ask ? asked : { candidates: candidatesOf(documentOf(prompt)) });
   const inputTokens = Math.max(1, Math.ceil(prompt.length / 4));
   const outputTokens = Math.max(1, Math.ceil(text.length / 4));
   const body = provider === 'anthropic'

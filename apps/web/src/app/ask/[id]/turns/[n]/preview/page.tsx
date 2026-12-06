@@ -9,7 +9,7 @@ import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskRequest } from '@/components/ai/AskRequest';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { explainAiCode } from '@/app/sources/[id]/ai/logic';
-import { chatHref, isId, labelCountWords, turnAnchor, turnParam } from '@/lib/ai-ask';
+import { chatHref, isId, labelCountWords, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
 import { capWarning, formatUsd, pricesAsOf, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
 import { formatTime } from '@/lib/format';
@@ -29,7 +29,8 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
     valid ? apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ limit: 1 })}`) : null,
     apiTry<MeResponse>('/v1/me'),
   ]);
-  const back = valid ? chatHref(id, {}, turnAnchor(turnNo)) : '/ask';
+  // Back to the page that shows this turn: an earlier one keeps its `before` ("Earlier questions").
+  const back = valid ? chatHref(id, { before: chat?.ok ? turnPageBefore(turnNo, chat.data.turnCount) : undefined }, turnAnchor(turnNo)) : '/ask';
   const crumbs = (
     <p className="crumbs">
       <a href="/ask">Ask POII</a> / {chat?.ok ? <a href={back}>{chat.data.title}</a> : <span>A chat</span>}

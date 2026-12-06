@@ -11,7 +11,7 @@ import type {
   ReadingBlock,
 } from '@poii/contracts';
 import { expiresAtFor, expiryChoices, parseCeiling, type ExpiryHours } from './ai-consent';
-import { AI_TIERS, leftOf, providerLabel } from './ai-spending';
+import { AI_TIERS, leftOf, providerLabel, tierLabel } from './ai-spending';
 import { passageHref } from './labelling';
 
 /** ADR-0020 §1 (default, owner to confirm): the longest message. The contract's CHAT_MESSAGE_MAX_CHARS, repeated here so the client field needs no schema. */
@@ -24,6 +24,8 @@ export const ASK_WAIT_MS = 20_000;
 export const ASK_POLL_MS = 500;
 /** ADR-0020 §7: the task's own tier, which a chat started without AI gets the first time it is sent with AI. */
 export const ASK_DEFAULT_TIER: AiTier = 'mid';
+/** How many turns a chat page shows: the API's own page (`GET /v1/chats/:id?limit=`), newest first. */
+export const CHAT_PAGE_TURNS = 10;
 
 /**
  * How POII answers the next question (ADR-0019 §1 for a chat, ADR-0020 §7):
@@ -109,11 +111,65 @@ export function consentsForChat(consents: readonly AiConsentView[], actorId: str
     && ((c.mode === 'once' && c.subject.kind === 'chat' && c.subject.id === chatId) || (c.mode === 'standing' && c.subject.kind === 'workspace')));
 }
 
+/** Whether an approval covers Ask POII at this provider and model: its provider, the task at that tier, and not waiting to be renewed. */
+export function consentCovers(c: Pick<AiConsentView, 'provider' | 'tasks' | 'needsRenewal'>, provider: string | null, tier: AiTier | null): boolean {
+  return !!provider && !!tier && c.provider === provider && c.tasks.some(t => t.task === 'ask' && t.tier === tier) && !c.needsRenewal;
+}
+
 /** The approval that covers sending the chat at its provider and model: the chat's own first, then a standing one. */
 export function coveringConsent(consents: readonly AiConsentView[], provider: string | null, tier: AiTier | null): AiConsentView | null {
-  if (!provider || !tier) return null;
-  const covers = (c: AiConsentView) => c.provider === provider && c.tasks.some(t => t.task === 'ask' && t.tier === tier) && !c.needsRenewal;
+  const covers = (c: AiConsentView) => consentCovers(c, provider, tier);
   return consents.find(c => c.mode === 'once' && covers(c)) ?? consents.find(c => c.mode === 'standing' && covers(c)) ?? null;
+}
+
+/**
+ * /ask: whether the approval a new chat's form names (`consentId`) is one of `actorId`'s standing approvals in force that
+ * covers the provider and model the form sends with. The model can change in the form without JavaScript, so the
+ * action asks this before it makes the chat: a send it would refuse never leaves an empty chat behind.
+ */
+export function coversNewChat(
+  consents: readonly AiConsentView[], actorId: string, consentId: string, provider: string | null, tier: AiTier | null,
+): boolean {
+  return consentsForChat(consents, actorId, '').some(c => c.id === consentId && c.mode === 'standing' && consentCovers(c, provider, tier));
+}
+
+/** "Anthropic · Standard, Most capable": what an approval covers for Ask POII, for the words beside it. */
+export function consentModelWords(c: Pick<AiConsentView, 'provider' | 'tasks'>): string {
+  const tiers = AI_TIERS.filter(t => c.tasks.some(x => x.task === 'ask' && x.tier === t));
+  return `${providerLabel(c.provider)} · ${tiers.map(tierLabel).join(', ')}`;
+}
+
+/**
+ * ADR-0018 §3, ADR-0022: the most capable model (`top`) only for someone whose allowance includes it (`ai_top_tier`:
+ * the owner, or an approver the owner allowed it). `allowed` is `MeResponse.allowed`.
+ */
+export function mayChooseTier(allowed: readonly string[] | undefined, tier: AiTier): boolean {
+  return tier !== 'top' || (allowed ?? []).includes('ai_top_tier');
+}
+
+export type ModelChoice = { value: string; label: string; disabled: boolean };
+
+/**
+ * /ask's provider and model select: every tier of every configured provider, the usual one for Ask POII said so; a tier
+ * not set up, or the most capable one for someone not allowed it, is listed but cannot be chosen.
+ */
+export function modelChoices(
+  providers: ReadonlyArray<{ provider: AiProvider; tiers: ReadonlyArray<{ tier: AiTier; model: string | null; available: boolean }> }>,
+  askTier: AiTier,
+  allowed: readonly string[] | undefined,
+): ModelChoice[] {
+  return providers.flatMap(p =>
+    AI_TIERS.map(tier => {
+      const t = p.tiers.find(x => x.tier === tier);
+      const usual = tier === askTier ? ' (the usual for Ask POII)' : '';
+      const allowedHere = mayChooseTier(allowed, tier);
+      const note = !t?.available ? ' (not set up)' : allowedHere ? '' : ' (not in your AI allowance)';
+      return {
+        value: modelValue(p.provider, tier),
+        label: `${providerLabel(p.provider)} · ${tierLabel(tier)} · ${t?.model ?? 'not set up'}${usual}${note}`,
+        disabled: !t?.available || !allowedHere,
+      };
+    }));
 }
 
 /** The chat's own approval to ask once that no longer covers its model (after "This did not help"): approving again replaces it. */
@@ -125,6 +181,12 @@ export function replacedConsent(consents: readonly AiConsentView[], chatId: stri
 export function leftWords(usage: Pick<AiUsageResponse, 'providers'> | null, provider: string | null): string | null {
   const used = provider ? usage?.providers.find(u => u.provider === provider) : undefined;
   return used ? `${providerLabel(used.provider)}: ${leftOf(used.daily.remainingUsd, used.daily.capUsd)} today, ${leftOf(used.remainingUsd, used.capUsd)} this month` : null;
+}
+
+/** What is left with each of these providers, one after another: /ask's select may choose any of them. */
+export function leftWordsAll(usage: Pick<AiUsageResponse, 'providers'> | null, providers: readonly string[]): string | null {
+  const lines = providers.map(p => leftWords(usage, p)).filter((line): line is string => !!line);
+  return lines.length ? lines.join('; ') : null;
 }
 
 // ----- the forms -------------------------------------------------------------------------------------------------------
@@ -282,6 +344,23 @@ export const askHref = (params: { source?: string; revision?: string; select?: s
 /** The anchor of a turn: after a send the chat page opens there (ADR-0020 §9). */
 export const turnAnchor = (turnNo: number): string => `turn-${turnNo}`;
 
+/**
+ * The `before` of the chat page that shows turn `turnNo` of a chat with `turnCount` turns, as "Earlier questions" pages
+ * them (CHAT_PAGE_TURNS a page, the newest first: the newest page, then `before` its lowest turn, and so on); undefined
+ * for the newest page.
+ */
+export function turnPageBefore(turnNo: number, turnCount: number): number | undefined {
+  const page = Math.floor((turnCount - turnNo) / CHAT_PAGE_TURNS);
+  return page > 0 ? turnCount + 1 - page * CHAT_PAGE_TURNS : undefined;
+}
+
+/** `before` as a form or the address gives it: 2 to 51 (`ChatDetailQuery`), else undefined. */
+export function beforeParam(value: string | undefined): number | undefined {
+  if (!value || !/^\d{1,2}$/.test(value)) return undefined;
+  const n = Number(value);
+  return n >= 2 && n <= 51 ? n : undefined;
+}
+
 /** A chat page: earlier turns (`before`), a question to ask again (`again`), a fixed notice or a failure code, and an anchor. */
 export function chatHref(
   chatId: string,
@@ -400,8 +479,20 @@ export function notFromConfirmed(statements: ReadonlyArray<{ citations: Readonly
   return statements.length > 0 && !statements.some(st => st.citations.some(c => c.label === 'confirmed'));
 }
 
-/** Why a turn has no answer, by its failure code, in plain words. Nothing was sent twice; "Send again" makes a new preview. */
-export function failureWords(code: string | null): string {
+/**
+ * Whether a send was refused before anything went (`Nothing was sent.`), or POII cannot tell (the API did not answer in
+ * time, or this form was already used): the opening words of the failure banner, so they never contradict what follows.
+ */
+export function failureOpening(code: string | null): string {
+  return code === 'api_timeout' || code === 'api_unreachable' || code === 'idempotency_mismatch' ? 'It is not known whether it was sent.' : 'Nothing was sent.';
+}
+
+/**
+ * Why a turn has no answer, by its failure code, in plain words. Nothing was sent twice; "Send again" makes a new
+ * preview. `topTierMissing`: the person may use AI, but their allowance leaves out the most capable model this chat uses
+ * (ADR-0022), which the API refuses with the same `role_not_allowed` as no AI at all.
+ */
+export function failureWords(code: string | null, context: { topTierMissing?: boolean } = {}): string {
   switch (code) {
     case 'ai_not_allowed':
       return 'Something this question would send is now marked never send to AI, so nothing was sent.';
@@ -416,16 +507,16 @@ export function failureWords(code: string | null): string {
     case 'preview_used':
       return 'The preview no longer matched what would be sent, so nothing was sent. Send again to see a new one.';
     case 'refused':
-      return 'The AI provider refused to answer. Nothing was saved.';
+      return 'The AI provider refused to answer. No answer was saved.';
     case 'truncated':
-      return 'The answer stopped at the length limit, so POII did not use it. Nothing was saved.';
+      return 'The answer stopped at the length limit, so POII did not use it. No answer was saved.';
     case 'malformed':
-      return 'The answer was not in the format POII asks for, so POII did not use it. Nothing was saved.';
+      return 'The answer was not in the format POII asks for, so POII did not use it. No answer was saved.';
     case 'out_of_credit':
       return 'The AI provider has no credit left. Nothing was charged. Find without AI still answers.';
     case 'provider_error':
     case 'network_error':
-      return 'The AI provider could not be reached or answered with an error. Nothing was saved.';
+      return 'The AI provider could not be reached or answered with an error. No answer was saved.';
     case 'ai_disabled':
       return 'AI is off on this POII, so nothing was sent. Find without AI still answers.';
     case 'chat_turn_in_flight':
@@ -435,7 +526,7 @@ export function failureWords(code: string | null): string {
     case 'chat_scope_gone':
       return 'The one source this chat is about was deleted, so the chat can no longer send. It stays readable.';
     case 'interrupted':
-      return 'The question was on its way when POII stopped, so it is not known whether the provider answered. Nothing was saved.';
+      return 'The question was on its way when POII stopped, so it is not known whether the provider answered. No answer was saved.';
     case 'provider_unavailable':
       return 'That AI provider is not set up on this POII, so nothing was approved and nothing was sent.';
     case 'tier_unavailable':
@@ -443,7 +534,9 @@ export function failureWords(code: string | null): string {
     case 'authority_required':
     case 'role_not_allowed':
     case 'forbidden':
-      return 'Only someone who may spend on AI approves or sends with AI, so nothing was sent. Find without AI still answers.';
+      return context.topTierMissing
+        ? 'Your AI allowance does not include the most capable model this chat uses, so nothing was approved or sent. Find without AI still answers; to ask with AI, start a new chat with another model.'
+        : 'Only someone who may spend on AI approves or sends with AI, so nothing was sent. Find without AI still answers.';
     case 'validation_failed':
     case 'invalid_expiry':
       return 'The approval was not given: check its spending limit and its end. Nothing was sent.';
@@ -460,9 +553,33 @@ export function failureWords(code: string | null): string {
     case 'api_timeout':
     case 'api_unreachable':
       return 'POII did not answer in time. Your question is saved; reload the page to see whether it was sent.';
+    case 'idempotency_mismatch':
+      return 'This form was already used to send this question another way. Reload the page to see what was sent.';
     default:
-      return code ? `There is no answer (code: ${code}). Nothing was saved.` : 'There is no answer. Nothing was saved.';
+      return code ? `There is no answer (code: ${code}).` : 'There is no answer.';
   }
+}
+
+/**
+ * ADR-0020 §4, "This did not help": offered under the newest answer from a provider, while the chat is not on the most
+ * capable model yet and that model is set up, to the person who may send with AI and whose allowance includes the most
+ * capable model (`ai_top_tier`, ADR-0022): without it every later send would be refused, and nothing switches back.
+ */
+export function offersTopModel(c: {
+  ai: boolean; mayTop: boolean; newest: boolean; answeredByProvider: boolean; chatTier: AiTier | null; topReady: boolean; aiAllowedRequested: boolean;
+  archived: boolean;
+}): boolean {
+  return c.ai && c.mayTop && c.newest && c.answeredByProvider && c.chatTier !== 'top' && c.topReady && c.aiAllowedRequested && !c.archived;
+}
+
+/**
+ * A retry of a form that sends a turn (a second press, or a resend after a network error): whether the turn was sent
+ * since the form was drawn. Then the retry only opens the turn: approving again would replace the approval the first
+ * send is going under. `drawnJobId` is the turn's job when the form was drawn (none for a question the form saves).
+ */
+export function sentSinceDrawn(turn: Pick<ChatTurnView, 'state' | 'jobId'>, drawnJobId: string | null): boolean {
+  if (turn.state === 'waiting' || turn.state === 'answered' || turn.state === 'answered_without_ai') return true;
+  return turn.state === 'failed' && (turn.jobId ?? null) !== (drawnJobId || null);
 }
 
 /**

@@ -11,16 +11,17 @@ import {
   type AiUsageResponse, type ChatView, type MeResponse, type SourceDetail, type SourceSpanView,
 } from '@poii/contracts';
 import { SubmitButton } from '@/components/ActionForm';
-import { AskHowFields, type ModelOption } from '@/components/ai/AskHowFields';
+import { AskHowFields } from '@/components/ai/AskHowFields';
 import { AskMessageField } from '@/components/ai/AskMessageField';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { DraftForm } from '@/app/offline/DraftForm';
 import {
-  ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, askHref, chatHref, consentsForChat, howChoices, leftWords, modelValue, pinnedOf, startingHow,
+  ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, askHref, chatHref, consentModelWords, consentsForChat, coveringConsent, howChoices, leftWordsAll, modelChoices,
+  modelValue, parseModel, pinnedOf, startingHow,
 } from '@/lib/ai-ask';
 import { expiryChoices } from '@/lib/ai-consent';
-import { AI_TIERS, formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
+import { formatUsd } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
 import { filesHref } from '@/lib/files';
 import { formatDay } from '@/lib/format';
@@ -66,25 +67,22 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
   const pinned = scoped && pinnedParam && span?.ok ? { ...pinnedParam, text: span.data.text, revisionNo: span.data.revisionNo } : null;
 
   // The provider and model of the new chat: the settings' provider at Ask POII's own tier unless the person picks another.
+  // The most capable model only for someone whose allowance includes it (ADR-0022).
   const providers = status?.ok ? status.data.providers.filter(p => p.configured) : [];
   const askTier = (status?.ok ? status.data.tasks.find(t => t.task === 'ask')?.tier : undefined) ?? ASK_DEFAULT_TIER;
-  const options: ModelOption[] = providers.flatMap(p =>
-    AI_TIERS.map(tier => {
-      const t = p.tiers.find(x => x.tier === tier);
-      const usual = tier === askTier ? ' (the usual for Ask POII)' : '';
-      return {
-        value: modelValue(p.provider, tier),
-        label: `${providerLabel(p.provider)} · ${tierLabel(tier)} · ${t?.model ?? 'not set up'}${usual}${t?.available ? '' : ' (not set up)'}`,
-        disabled: !t?.available,
-      };
-    }));
+  const options = modelChoices(providers, askTier, me.ok ? me.data.allowed : undefined);
   const defaultProvider = status?.ok ? status.data.defaultProvider ?? providers[0]?.provider ?? null : null;
   const selected = options.find(o => !o.disabled && o.value === (defaultProvider ? modelValue(defaultProvider, askTier) : ''))?.value
     ?? options.find(o => !o.disabled)?.value ?? '';
+  const selectedModel = parseModel(selected);
 
-  // ADR-0019 §2: a standing approval covers a new chat when it names Ask POII; an approval to ask once covers one chat.
+  // ADR-0019 §2: a standing approval covers a new chat when it names Ask POII at the provider and model the form starts
+  // with and waits for no renewal (as on a chat page); an approval to ask once covers one chat. Another model chosen in
+  // the form is checked again before the chat is made (actions.ts).
   const actorId = me.ok ? me.data.actor.id : '';
-  const standing = consents?.ok ? consentsForChat(consents.data.consents, actorId, '').find(c => c.mode === 'standing') ?? null : null;
+  const standing = consents?.ok
+    ? coveringConsent(consentsForChat(consents.data.consents, actorId, ''), selectedModel?.provider ?? null, selectedModel?.tier ?? null)
+    : null;
   const context = {
     aiOn: aiOn && options.some(o => !o.disabled),
     mayUseAi,
@@ -162,13 +160,14 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
               choices={choices}
               checked={checked}
               consent={standing}
+              consentCovers={standing ? consentModelWords(standing) : null}
               models={choices.some(how => how !== 'without_ai') && options.length ? { options, selected } : null}
               approval={{
                 chat: 'The chat this question starts',
                 material,
                 model: null,
                 perRequestMax: null,
-                left: leftWords(usage?.ok ? usage.data : null, defaultProvider),
+                left: leftWordsAll(usage?.ok ? usage.data : null, providers.map(p => p.provider)),
                 ceilingDefault: (AI_CONSENT_DEFAULT_CEILING_USD.once ?? 1).toFixed(2),
                 maxCeiling: formatUsd(AI_CONSENT_MAX_CEILING_USD),
                 expiry: expiryChoices('once', AI_CONSENT_EXPIRY_HOURS),

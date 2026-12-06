@@ -22,8 +22,8 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { DraftForm } from '@/app/offline/DraftForm';
 import { withdrawConsentAction } from '@/app/settings/ai/actions';
 import {
-  announcement, answerEnd, ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, chatHref, chatReadingHref, consentsForChat, coveringConsent, failureWords, howChoices,
-  isId, leftWords, modelValue, replacedConsent, startingHow, turnParam, type HowContext,
+  announcement, answerEnd, ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, CHAT_PAGE_TURNS, chatHref, chatReadingHref, consentsForChat, coveringConsent, failureOpening,
+  failureWords, howChoices, isId, leftWords, mayChooseTier, modelValue, offersTopModel, replacedConsent, startingHow, turnParam, type HowContext,
 } from '@/lib/ai-ask';
 import { consentModelsWords, consentTimeWords, consentUseWords, expiryChoices } from '@/lib/ai-consent';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
@@ -67,7 +67,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
     );
   }
   const [detail, reading, me, person] = await Promise.all([
-    apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ before: before ?? undefined, limit: 10 })}`),
+    apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ before: before ?? undefined, limit: CHAT_PAGE_TURNS })}`),
     apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(id)}/reading`),
     apiTry<MeResponse>('/v1/me'),
     offlinePerson(),
@@ -114,6 +114,10 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const askTier = (status?.ok ? status.data.tasks.find(t => t.task === 'ask')?.tier : undefined) ?? ASK_DEFAULT_TIER;
   const provider = chat.provider ?? (status?.ok ? status.data.defaultProvider : null);
   const tier = chat.tier ?? askTier;
+  // ADR-0022: the most capable model only for someone whose allowance includes it; the API refuses the rest with the
+  // same code as no AI at all, so the words say which it is.
+  const mayTop = me.ok && mayChooseTier(me.data.allowed, 'top');
+  const topTierMissing = mayUseAi && !mayChooseTier(me.ok ? me.data.allowed : undefined, tier);
   const offered = status?.ok && provider ? status.data.providers.find(p => p.provider === provider) : undefined;
   const modelInfo = offered?.tiers.find(t => t.tier === tier);
   const mineConsents = consents?.ok ? consentsForChat(consents.data.consents, actorId, chat.id) : [];
@@ -171,8 +175,10 @@ export default async function ChatPage({ params, searchParams }: { params: Param
 
   // "This did not help" (ADR-0020 §4): under the newest answer from a provider, while a more capable model is set up.
   const topReady = !!offered?.tiers.find(t => t.tier === 'top')?.available;
-  const offerTop = (turn: ChatTurnView) =>
-    ai && turn === newest && !!turn.answer?.provider && chat.tier !== 'top' && topReady && chat.aiAllowedRequested && !chat.archivedAt;
+  const offerTop = (turn: ChatTurnView) => offersTopModel({
+    ai, mayTop, newest: turn === newest, answeredByProvider: !!turn.answer?.provider, chatTier: chat.tier, topReady,
+    aiAllowedRequested: chat.aiAllowedRequested, archived: !!chat.archivedAt,
+  });
 
   // The question "This did not help" puts back in the box.
   const againNo = turnParam(first(sp.again));
@@ -192,6 +198,8 @@ export default async function ChatPage({ params, searchParams }: { params: Param
         <input type="hidden" name="formKey" value={crypto.randomUUID()} />
         <input type="hidden" name="chatId" value={chat.id} />
         <input type="hidden" name="turnNo" value={turn.turnNo} />
+        {/* The turn's job as drawn: a second press after it was sent only opens it (lib/ai-ask.ts sentSinceDrawn). */}
+        <input type="hidden" name="drawnJob" value={turn.jobId ?? ''} />
         {modelField}
         {howFields(`turn-${turn.turnNo}`)}
         <div className={s.send}>
@@ -229,7 +237,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       ) : null}
       {failed && /^[a-z_]{1,40}$/.test(failed) ? (
         <div className="notice danger" role="alert" data-testid="ask-failed" data-code={failed}>
-          <strong>Nothing was sent.</strong> {failureWords(failed)}
+          <strong>{failureOpening(failed)}</strong> {failureWords(failed, { topTierMissing })}
           <div className="hint mono">{failed}</div>
         </div>
       ) : null}
@@ -271,6 +279,9 @@ export default async function ChatPage({ params, searchParams }: { params: Param
             mine={mine}
             canPropose={canPropose}
             offerTop={offerTop(turn)}
+            chatProvider={chat.provider}
+            topTierMissing={topTierMissing}
+            before={before}
             sendForm={sendForm(turn)}
           />
         ))}

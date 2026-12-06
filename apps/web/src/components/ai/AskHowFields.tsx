@@ -35,12 +35,14 @@ type Props = {
   checked: AskHow;
   /** The approval in force that covers the chat (`consent`). */
   consent: { id: string; mode: 'once' | 'standing' } | null;
+  /** On /ask, where the select may choose another model: what that approval covers, in words ("Anthropic · Standard"). */
+  consentCovers?: string | null;
   /** The provider and model select of a new chat; null on a chat page, where they are the chat's. */
   models: { options: ModelOption[]; selected: string } | null;
   approval: ApprovalFacts | null;
 };
 
-export function AskHowFields({ idPrefix, choices, checked, consent, models, approval }: Props) {
+export function AskHowFields({ idPrefix, choices, checked, consent, consentCovers, models, approval }: Props) {
   const id = (name: string) => `${idPrefix}-${name}`;
   return (
     <fieldset className={s.how} data-testid="ask-how" data-checked={checked}>
@@ -64,6 +66,7 @@ export function AskHowFields({ idPrefix, choices, checked, consent, models, appr
             </label>
             <p className={s.meaning} id={id(`how-${how}-meaning`)}>
               {words.meaning}
+              {how === 'consent' && consentCovers ? ` It covers ${consentCovers}; another provider or model needs another way.` : ''}
             </p>
           </div>
         );
