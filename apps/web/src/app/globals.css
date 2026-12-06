@@ -443,8 +443,11 @@ label.check { display: flex; gap: var(--space-2); align-items: baseline; font-we
 label.check input { width: auto; flex: none; }
 /* Words set apart in a check's label (a role's name in bold, a quoted passage in grey) flow with its other words, in
    one block beside the box. As flex items of their own they stood in columns side by side, and with the browser's
-   text size raised the columns ran out of a phone's form (WCAG 1.4.4). */
+   text size raised the columns ran out of a phone's form (WCAG 1.4.4). That block may also break inside a word longer
+   than its line (a source's title with a run's id, "Replace a record" at 32 px on a phone): as a flex item it is
+   otherwise never narrower than its longest word, and that word ran out of the form. */
 label.check > :is(strong, .muted) { display: contents; }
+label.check { overflow-wrap: anywhere; }
 .inline-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 0 var(--space-3); }
 .checks { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
 details > summary { cursor: pointer; margin: var(--space-2) 0; }
@@ -595,12 +598,17 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
   th:has(> input), td:has(> input[type="checkbox"]), th:has(> .visually-hidden) { min-width: 0; }
 }
 /* A phone with the browser's text size raised (WCAG 1.4.4): narrower than 20em, which at the usual 16 px is 320 px,
-   so only larger text gets here (a 390 px phone from 20 px text). Gutters and the padding of cards and fieldsets
-   keep to about a phone's usual pixels, and the room goes to the text. */
+   so only larger text gets here (a 390 px phone from 20 px text). Gutters and the padding of cards, fieldsets and
+   fields keep to about a phone's usual pixels, and the room goes to the text: a field's placeholder fits it. Pairs of
+   a term and its words (the glossary) stack, as they do in a narrow card: side by side, the terms took the row and
+   left their words a letter's width. */
 @media (width < 20em) {
   :root { --gutter: var(--space-2); }
   .card { padding: var(--space-3); }
   fieldset { padding-inline: var(--space-2); }
+  input, textarea, select { padding-inline: var(--space-1); }
+  .pairs { grid-template-columns: minmax(0, 1fr); }
+  .pairs dd { margin-bottom: 0.4rem; }
 }
 /* Narrower than 17em (a 390 px phone from 24 px text): the bottom bar's five ways in no longer fit in a row. The
    menu then stands in the page under the header, in rows of three, which is also its place in the page's order.
