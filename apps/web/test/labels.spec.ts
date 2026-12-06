@@ -233,7 +233,7 @@ test('an agent’s suggestions: one confirmed and one rejected on the source pag
     await page.goto(`/sources/${source.id}#labels`);
     const panel = page.getByTestId('source-labels');
     await expect(panel.getByTestId('label-suggestion')).toHaveCount(2);
-    await expect(panel.getByTestId('label-suggestion').first()).toContainText('By an agent');
+    await expect(panel.getByTestId('label-suggestion').first()).toContainText('Suggested by an agent');
     await panel.getByTestId('label-suggestion').filter({ hasText: `invoices-${runId}` }).getByRole('button', { name: 'Confirm' }).click();
     await expect(page).toHaveURL(/notice=suggestion-confirmed#labels$/);
     await expect(panel.getByTestId('labels-on-source').getByRole('link', { name: `invoices-${runId}`, exact: true })).toBeVisible();

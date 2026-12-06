@@ -38,7 +38,8 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | Merge | `POST /v1/labels/:id/merge` | One label goes into another of the same kind. Everything labelled with it moves over, and its name becomes a synonym. |
 | Make it a topic | promote (`kind: "topic"`) | A tag becomes a topic in the shared tree. |
 | Download topics (SKOS) | `GET /v1/labels/topics.ttl` | The topic tree as a SKOS file (Turtle), for other tools that read thesauri. |
-| Suggestion | assignment with `state: "suggested"` | A label an agent suggested. Only a person with authority confirms or rejects it; a rejected suggestion does not come back. |
+| Suggestion | assignment with `state: "suggested"`; `organise_suggestion` (`GET /v1/suggestions`) | A label, a new label or a filing that an agent or an AI suggested, dashed on screen. Only a person with authority confirms or rejects it; a rejected suggestion does not come back. |
+| All suggestions | `GET /v1/suggestions`, `POST /v1/suggestions/decide` | Every suggestion waiting for a decision, at `/suggestions`, to confirm or reject one by one or several at once. |
 | Rule | organise rule | When a source matches (its export project, words in its title, how it came in), file it in a project or folder and add a label. It applies at once and then to every new source. |
 | By rule | `madeBy: "rule"`, `filedByRule` | What a rule did. Undoing the rule takes out exactly that, and nothing a person did. |
 | Owner | role `owner` (`workspace_member`) | The one person who runs the workspace. Can do everything, including inviting and removing people. Never invited, never removed. |
@@ -410,7 +411,7 @@ API field: `state` (`GET /v1/assignments`)
 
 | Shown as | Code | Meaning |
 | --- | --- | --- |
-| Suggested | `suggested` | An agent suggested this label here. It waits until a person with authority confirms or rejects it. |
+| Suggested | `suggested` | An agent or an AI suggested this label here. It waits until a person with authority confirms or rejects it. |
 | Confirmed | `confirmed` | The label is on it: a person with authority put it there or confirmed it, or one of your rules did. |
 | Rejected | `rejected` | A person with authority rejected this suggestion. It is kept, so the same suggestion does not come back. |
 
@@ -423,7 +424,7 @@ API field: `madeBy` (`GET /v1/assignments`)
 | By a person | `person` | A person with authority put the label there. |
 | By an agent | `agent` | An agent with an owner token suggested it. An agent only suggests. |
 | By rule | `rule` | One of your rules put it there. Undoing the rule takes it out again. |
-| By AI | `ai` | An AI suggested it. Not used yet. |
+| By AI | `ai` | An AI suggested it when a person asked it to organise a source. It waits for a person with authority to confirm or reject it. |
 
 ### What a label is on
 
@@ -434,6 +435,16 @@ API field: `target` (`GET /v1/assignments`)
 | On a source | `source` | The label is on a whole source. |
 | On a passage | `passage` | The label is on an exact passage of one version of a source. |
 | On a record | `record` | The label is on a record. |
+
+### Kinds of suggestion
+
+API field: `kind` (`GET /v1/suggestions`; ADR-0021). Nothing is created, labelled or filed until a person with authority confirms it.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Label | `label` | A topic, tag or mention that exists, suggested for a source or one of its passages. |
+| New label | `new_label` | A tag or mention that does not exist yet. Confirming it creates it and puts it on. |
+| Filing | `filing` | A project or folder to file the source in. Confirming it files the source there, as filing by hand does. |
 
 ### Rules: when
 
@@ -685,3 +696,18 @@ API field: `registeredBy` (`GET /v1/connector/clients`; ADR-0015 §13)
 | --- | --- | --- |
 | Registered here | `owner` | The owner registered it in POII, on the Assistants page. |
 | Registered itself | `open_registration` | It registered itself while open registration was switched on (POII_CONNECTOR_OPEN_REGISTRATION). |
+
+### AI organising: why a suggestion was left out
+
+API field: `dropped` (the reply of an organising request; ADR-0021 §6). Nothing of an item left out was stored.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Not in the list sent | `unknown_ref` | It named a label, project or folder that was not in the list POII sent, or no longer exists. |
+| Not a usable new label | `bad_new_label` | A new label must be a tag or a mention (with what it names), named on one line in at most 80 characters. |
+| Not allowed there | `not_allowed_here` | A project or folder is for a whole source, never a passage, and the passage must be one of this source’s. |
+| Quote not found | `quote_not_found` | The words it quoted as its reason are not in the passage it named. |
+| Already there | `already_there` | The same label or place is already on it, or already waits there. |
+| Rejected before | `rejected_before` | A person rejected the same suggestion there before, so it does not come back. |
+| Duplicate | `duplicate` | The answer suggested the same thing twice; the one with the higher estimate was kept. |
+| Over the limit | `over_limit` | One answer keeps at most 100 suggestions; the rest were left out. |

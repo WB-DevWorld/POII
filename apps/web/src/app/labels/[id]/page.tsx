@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
-import type { AssignmentView, BrowseResponse, LabelView, MeResponse, RecordDetail, RevisionView, SourceDetail } from '@poii/contracts';
+import type {
+  ActorView, AssignmentView, BrowseResponse, LabelView, MeResponse, RecordDetail, RevisionView, SourceDetail, SuggestionsResponse,
+} from '@poii/contracts';
 import { CodeTag, KindBadge, ReviewBadge } from '@/components/Badges';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { SuggestionActions } from '@/components/SourceLabels';
+import { SuggestionList } from '@/components/Suggestions';
 import { apiTry, query, type Problem, type Result } from '@/lib/api';
 import { idOrUndefined } from '@/lib/files';
 import { formatDay } from '@/lib/format';
@@ -12,11 +14,13 @@ import {
   assignmentMadeByTerms, assignmentStateTerms, codeTitle, labelKindTerms, labelOf, mentionTypeTerms, sourceKindTerms,
 } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
+import { SOURCE_SUGGESTIONS, actorNames, suggestionsApiPath, suggestionsHref } from '@/lib/suggestions';
 import s from '../labels.module.css';
 
 // One label (ADR-0015 §6): what it is and where it sits, what it is on (sources, passages as a short excerpt that
 // opens the reading view at the passage, records), the suggestions waiting for a decision, and the sources that carry
-// it. A merged label says where it went. Rendered on the server; works without JavaScript.
+// it. A merged label says where it went. Rendered on the server; works without JavaScript. The suggestions are an AI's
+// and an agent's (ADR-0021 §10), dashed, each with Confirm and Reject, and with two or more, ticked ones or all shown.
 
 export const metadata: Metadata = { title: 'Label' };
 
@@ -55,11 +59,13 @@ export default async function LabelPage({ params, searchParams }: { params: Para
   if (label.mergedIntoLabelId) return <MergedLabel label={label} notice={sp.notice} />;
 
   const offset = Math.max(0, Math.floor(Number(first(sp.offset)) || 0));
-  const [allResult, meResult, assignmentsResult, browseResult] = await Promise.all([
+  const [allResult, meResult, assignmentsResult, browseResult, suggestionsResult, actorsResult] = await Promise.all([
     apiTry<LabelView[]>(`/v1/labels${query({ kind: 'topic', limit: LABEL_LIMIT, archived: 'true' })}`),
     apiTry<MeResponse>('/v1/me'),
     apiTry<AssignmentView[]>(`/v1/assignments${query({ labelId: label.id, limit: 500 })}`),
     apiTry<BrowseResponse>(`/v1/browse${query({ labelId: label.id, limit: SOURCES_PAGE, offset: offset || undefined })}`),
+    apiTry<SuggestionsResponse>(suggestionsApiPath({ label: label.id, kind: 'label', limit: SOURCE_SUGGESTIONS })),
+    apiTry<ActorView[]>('/v1/actors'),
   ]);
   const topics = allResult.ok ? allResult.data : [];
   const canConfirm = meResult.ok ? meResult.data.capabilities.canConfirm : true;
@@ -88,7 +94,10 @@ export default async function LabelPage({ params, searchParams }: { params: Para
   for (const r of recordResults) if (r.ok) records.set(r.data.id, r.data);
 
   const confirmed = byTarget(assignments.filter(a => a.state === 'confirmed'));
-  const waiting = assignments.filter(a => a.state === 'suggested');
+  const suggestions = suggestionsResult.ok ? suggestionsResult.data : null;
+  const waiting = suggestions?.items ?? [];
+  const names = actorNames(actorsResult.ok ? actorsResult.data : []);
+  const recordTitles = new Map([...records.values()].map(r => [r.id, r.title]));
   const rejected = assignments.filter(a => a.state === 'rejected');
   const line = label.kind === 'topic' ? broaderLine(topics, label.id) : [];
   const narrower = label.kind === 'topic' ? topics.filter(t => t.parentLabelId === label.id && !t.archivedAt) : [];
@@ -233,27 +242,40 @@ export default async function LabelPage({ params, searchParams }: { params: Para
 
       <section className={s.panel} aria-labelledby="waiting-title" id="waiting" data-testid="label-waiting">
         <h2 id="waiting-title" className={s.panelTitle}>
-          Suggestions waiting · {waiting.length}
+          Suggestions waiting · {suggestions?.total ?? 0}
         </h2>
+        {!suggestionsResult.ok ? <ProblemNotice problem={suggestionsResult.problem} title="The suggestions could not be loaded." /> : null}
         {waiting.length ? (
           <>
-            {!canConfirm ? <p className={s.hint}>Only a person with authority confirms or rejects a suggestion.</p> : null}
-            <ul className={s.onList}>
-              {waiting.map(a => (
-                <li key={a.id} className={s.onItem} data-testid="suggestion">
-                  <Target a={a} />
-                  <span className="row tags">
-                    <CodeTag terms={assignmentMadeByTerms} code={a.madeBy} tone="warn" />
-                    <span className={s.meta}>{formatDay(a.createdAt)}</span>
-                  </span>
-                  {canConfirm ? <SuggestionActions assignment={a} back={back} what={label.name} /> : null}
-                </li>
-              ))}
-            </ul>
+            <p className={s.hint}>
+              {canConfirm
+                ? 'Suggested by AI or by an agent. Nothing counts until you confirm it; a rejected suggestion does not come back.'
+                : 'Only a person with authority confirms or rejects a suggestion.'}
+            </p>
+            {suggestions && suggestions.total > waiting.length ? (
+              <p className={s.hint}>
+                The newest {waiting.length} of {suggestions.total} are shown here.{' '}
+                <a href={suggestionsHref({ label: label.id })}>All suggestions of this label</a>
+              </p>
+            ) : null}
+            <SuggestionList
+              groups={[{ key: 'waiting', items: waiting }]}
+              names={names}
+              canConfirm={canConfirm}
+              back={back}
+              hash="waiting"
+              label={`Suggestions of ${label.name}`}
+              recordTitles={recordTitles}
+              select
+              allWords={n => ({ confirm: `Confirm all ${n} shown`, reject: `Reject all ${n} shown` })}
+            />
           </>
-        ) : (
-          <p className={s.empty}>Nothing waits. An agent with a token suggests labels; a person with authority confirms or rejects them.</p>
-        )}
+        ) : suggestionsResult.ok ? (
+          <p className={s.empty}>
+            Nothing waits. An AI, when a person asks it to organise a source, and an agent with a token suggest labels; a person with authority
+            confirms or rejects them.
+          </p>
+        ) : null}
       </section>
 
       <section className={s.panel} aria-labelledby="on-title" data-testid="label-on">

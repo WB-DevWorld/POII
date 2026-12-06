@@ -135,6 +135,36 @@
   font-size: var(--text-sm);
 }
 
+/* "3 suggestions for labels and folders waiting" (ADR-0021 §10): dashed in the colours of a suggestion, leading to
+   them on the source's page. From 1920 px the topic pane lists them, so this is not shown. */
+.suggestedLink {
+  margin: 0.75rem 0 0;
+}
+
+.suggestedLink a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.9rem;
+  border: 1px dashed var(--state-suggested-line);
+  border-radius: var(--radius);
+  background: var(--state-suggested-bg);
+  color: var(--state-suggested-fg);
+  font-weight: 600;
+  font-size: var(--text-sm);
+}
+
+@media (min-width: 120em) {
+  .suggestedLink {
+    display: none;
+  }
+}
+
+/* The suggestions in the topic pane, under the labels (components/Suggestions, compact). */
+.topicSuggested {
+  margin-top: 0.75rem;
+}
+
 /* The way to the list of marks when it comes after the text (under 1200 px). */
 .toList {
   margin: 0.5rem 0 0;

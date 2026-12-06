@@ -59,6 +59,17 @@ const notices: Record<string, string> = {
   'label-removed': 'Label taken off. The source itself did not change.',
   'suggestion-confirmed': 'Confirmed. The label is on it now.',
   'suggestion-rejected': 'Rejected. The same suggestion will not come back.',
+  // Organising suggestions (ADR-0021 §7): who suggested each one stays recorded, apart from who decided it.
+  'suggestion-label-created': 'Confirmed. The new label was created and is on it now. The AI that suggested it stays recorded, apart from you.',
+  'suggestion-filed': 'Filed, as suggested. The source itself did not change.',
+  'suggestion-filed-never-send':
+    'Filed, as suggested. That project never sends its sources to AI, so this source is now never sent to AI, and neither is anything that quotes it. The stricter choice always wins.',
+  'suggestions-confirmed': 'Confirmed: the labels are on, the new labels created and the sources filed. Who suggested each one stays recorded, apart from you.',
+  'suggestions-rejected': 'Rejected. The same suggestions will not come back.',
+  'suggestions-partly':
+    'Some could not be decided: a label or project was archived since, a new label or filing was decided already, or its source is gone. The rest were decided as you asked. What still waits is listed.',
+  'suggestions-never-send':
+    'Decided. A filing put a source in a project that never sends its sources to AI, so that source is now never sent to AI, and neither is anything that quotes it. The stricter choice always wins.',
   'rule-created': 'Rule created and applied to every source it matches. What it did is marked “by rule”, and it now applies to every new source.',
   'rule-run': 'Applied again to every source it matches. What it did before stays.',
   'rule-on': 'Rule turned on. It applies to every new source from now on.',
@@ -68,7 +79,10 @@ const notices: Record<string, string> = {
 };
 
 /** Notices that ask the reader to notice a consequence: shown as a warning, not a plain confirmation. */
-export const warningNotices = new Set(['deduplicated', 'deduplicated-never-send', 'filed-never-send', 'confirmed-others']);
+export const warningNotices = new Set([
+  'deduplicated', 'deduplicated-never-send', 'filed-never-send', 'confirmed-others',
+  'suggestion-filed-never-send', 'suggestions-partly', 'suggestions-never-send',
+]);
 
 /** The words of the link a page puts after a notice that asks for one more step (PageNotice `link`). */
 export const noticeLinkText: Record<string, string> = { 'confirmed-others': 'Choose which' };

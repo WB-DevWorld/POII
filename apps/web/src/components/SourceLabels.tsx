@@ -1,11 +1,14 @@
-import type { AssignmentView, LabelView, MeResponse, SourceDetail } from '@poii/contracts';
-import { addSourceLabelAction, decideAssignmentAction, removeAssignmentAction } from '@/app/labels/actions';
+import type { ActorView, AssignmentView, LabelView, MeResponse, SourceDetail, SourceFiling, SuggestionsResponse } from '@poii/contracts';
+import { addSourceLabelAction, removeAssignmentAction } from '@/app/labels/actions';
 import { apiTry, query } from '@/lib/api';
+import { filesHref, pathText } from '@/lib/files';
 import { LABEL_LIMIT, choiceValue, excerpt, passageHref } from '@/lib/labelling';
 import { assignmentMadeByTerms, codeTitle, labelKindTerms, labelOf } from '@/lib/labels';
+import { SOURCE_SUGGESTIONS, actorNames, suggestionsApiPath, suggestionsHref } from '@/lib/suggestions';
 import { ActionForm, SubmitButton } from './ActionForm';
 import { CodeTag } from './Badges';
 import { ProblemNotice } from './ProblemNotice';
+import { SuggestionList, type SuggestionGroup } from './Suggestions';
 import s from './SourceLabels.module.css';
 
 // The labels panel on a source's page (ADR-0015 §6): the topics, tags and mentions on this source and on its
@@ -13,22 +16,10 @@ import s from './SourceLabels.module.css';
 // (by name or synonym) or make a new tag in place. A person with authority takes a label off and confirms or rejects
 // a suggestion. A server component: it fetches its own data, and every control is a form, so it works without
 // JavaScript. A label never changes the source.
-
-/** Confirm or reject one suggestion. Only a person with authority decides; the page shows this only to them. */
-export function SuggestionActions({ assignment, back, what }: { assignment: AssignmentView; back: string; what: string }) {
-  return (
-    <ActionForm action={decideAssignmentAction} className={s.decide} aria-label={`Decide on the suggestion ${what}`} testId="decide-suggestion">
-      <input type="hidden" name="assignmentId" value={assignment.id} />
-      <input type="hidden" name="back" value={back} />
-      <SubmitButton className="secondary" name="state" value="confirmed">
-        Confirm
-      </SubmitButton>
-      <SubmitButton className="secondary" name="state" value="rejected">
-        Reject
-      </SubmitButton>
-    </ActionForm>
-  );
-}
+//
+// The suggestions (ADR-0021 §10) are an AI's and an agent's together: labels, new tags and mentions, and places to
+// file the source, which sit under "Where it is filed" beside where it is filed now. Each is dashed and said in words,
+// with Confirm and Reject; with two or more, "Confirm all N" and "Reject all N" decide every one shown.
 
 function TakeOff({ assignment, back }: { assignment: AssignmentView; back: string }) {
   return (
@@ -60,11 +51,40 @@ function Chip({ assignment, back, canConfirm }: { assignment: AssignmentView; ba
   );
 }
 
-export async function SourceLabels({ source }: { source: SourceDetail }) {
-  const [assignmentsResult, labelsResult, meResult] = await Promise.all([
+/** Where the source is filed now, in a line, above the places suggested for it. */
+function FiledNow({ filing }: { filing: SourceFiling | null }) {
+  if (!filing) return null;
+  const places = [
+    ...filing.projects.filter(p => !filing.folders.some(f => f.projectId === p.id)).map(p => ({ key: p.id, text: p.name, href: filesHref({ project: p.id }) })),
+    ...filing.folders.map(f => ({ key: f.id, text: pathText(f.path), href: filesHref({ project: f.projectId, folder: f.id }) })),
+  ];
+  return (
+    <p className={s.hint} data-testid="filed-now">
+      {places.length ? (
+        <>
+          Filed now in{' '}
+          {places.map((p, i) => (
+            <span key={p.key}>
+              {i ? ', ' : ''}
+              <a href={p.href}>{p.text}</a>
+            </span>
+          ))}
+          .
+        </>
+      ) : (
+        'Not in a folder yet.'
+      )}
+    </p>
+  );
+}
+
+export async function SourceLabels({ source, actors }: { source: SourceDetail; actors?: ActorView[] }) {
+  const [assignmentsResult, labelsResult, meResult, suggestionsResult, actorsResult] = await Promise.all([
     apiTry<AssignmentView[]>(`/v1/assignments${query({ sourceId: source.id, limit: 500 })}`),
     apiTry<LabelView[]>(`/v1/labels${query({ limit: LABEL_LIMIT })}`),
     apiTry<MeResponse>('/v1/me'),
+    apiTry<SuggestionsResponse>(suggestionsApiPath({ source: source.id, limit: SOURCE_SUGGESTIONS })),
+    actors ? null : apiTry<ActorView[]>('/v1/actors'),
   ]);
   const assignments = assignmentsResult.ok ? assignmentsResult.data : [];
   const labels = labelsResult.ok ? labelsResult.data : [];
@@ -73,8 +93,19 @@ export async function SourceLabels({ source }: { source: SourceDetail }) {
 
   const onSource = assignments.filter(a => a.target === 'source' && a.state === 'confirmed');
   const onPassages = assignments.filter(a => a.target === 'passage' && a.state === 'confirmed');
-  const waiting = assignments.filter(a => a.state === 'suggested');
   const rejected = assignments.filter(a => a.state === 'rejected');
+  const suggestions = suggestionsResult.ok ? suggestionsResult.data : null;
+  const waiting = suggestions?.items ?? [];
+  const labelSuggestions = waiting.filter(v => v.kind !== 'filing');
+  const filingSuggestions = waiting.filter(v => v.kind === 'filing');
+  const filing = filingSuggestions.length ? await apiTry<SourceFiling>(`/v1/sources/${encodeURIComponent(source.id)}/filing`) : null;
+  const names = actorNames(actors ?? (actorsResult?.ok ? actorsResult.data : []));
+  const groups: SuggestionGroup[] = [
+    { key: 'labels', heading: filingSuggestions.length && labelSuggestions.length ? 'Labels' : undefined, items: labelSuggestions },
+    ...(filingSuggestions.length
+      ? [{ key: 'filing', heading: 'Where it is filed', before: <FiledNow filing={filing?.ok ? filing.data : null} />, items: filingSuggestions }]
+      : []),
+  ];
 
   // The passages, each once, in the order they appear (the current version first).
   const passages = new Map<string, AssignmentView[]>();
@@ -87,7 +118,6 @@ export async function SourceLabels({ source }: { source: SourceDetail }) {
     a.revisionId === source.currentRevision.id && a.startChar !== null && a.endChar !== null
       ? `“${excerpt(source.currentRevision.contentText, a.startChar, a.endChar)}”`
       : `A passage in version ${versionOf(a.revisionId) ?? '?'}`;
-  const where = (a: AssignmentView) => (a.target === 'passage' ? `on the passage ${passageText(a)}` : a.target === 'record' ? 'on a record' : 'on this source');
 
   return (
     <section id="labels" className={s.panel} aria-labelledby="source-labels-title" data-testid="source-labels">
@@ -133,28 +163,33 @@ export async function SourceLabels({ source }: { source: SourceDetail }) {
         </>
       ) : null}
 
-      {waiting.length ? (
-        <>
-          <h3 className={s.subTitle}>Suggested · {waiting.length}</h3>
-          {!canConfirm ? <p className={s.hint}>Only a person with authority confirms or rejects a suggestion.</p> : null}
-          <ul className={s.suggestions} data-testid="label-suggestions">
-            {waiting.map(a => (
-              <li key={a.id} className={s.suggestion} data-testid="label-suggestion" data-label={a.label.id}>
-                <span className={s.chipText}>
-                  <a className={s.chipName} href={`/labels/${a.label.id}`}>
-                    {a.label.name}
-                  </a>
-                  <span className={s.chipKind} data-code={a.label.kind}>
-                    {labelOf(labelKindTerms, a.label.kind)}
-                  </span>
-                  <CodeTag terms={assignmentMadeByTerms} code={a.madeBy} tone="warn" />
-                  <span className={s.where}>{where(a)}</span>
-                </span>
-                {canConfirm ? <SuggestionActions assignment={a} back={back} what={a.label.name} /> : null}
-              </li>
-            ))}
-          </ul>
-        </>
+      {!suggestionsResult.ok ? <ProblemNotice problem={suggestionsResult.problem} title="The suggestions for this source could not be loaded." /> : null}
+      {suggestions && suggestions.total ? (
+        <div id="suggested" className={s.suggested} data-testid="source-suggestions">
+          <h3 className={s.subTitle}>Suggested · {suggestions.total}</h3>
+          <p className={s.hint}>
+            {canConfirm
+              ? 'Suggested by AI or by an agent. Nothing counts until you confirm it; a rejected suggestion does not come back.'
+              : 'Suggested by AI or by an agent. Only a person with authority confirms or rejects a suggestion.'}
+          </p>
+          {suggestions.total > waiting.length ? (
+            <p className={s.hint}>
+              The newest {waiting.length} of {suggestions.total} are shown here.{' '}
+              <a href={suggestionsHref({ source: source.id })}>All suggestions for this source</a>
+            </p>
+          ) : null}
+          <SuggestionList
+            groups={groups}
+            names={names}
+            canConfirm={canConfirm}
+            back={back}
+            hash="labels"
+            label="Suggestions for this source"
+            source={{ id: source.id, revisionId: source.currentRevision.id, text: source.currentRevision.contentText }}
+            testId="label-suggestions"
+            itemTestId="label-suggestion"
+          />
+        </div>
       ) : null}
 
       {rejected.length ? (

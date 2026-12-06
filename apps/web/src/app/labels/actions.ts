@@ -261,24 +261,6 @@ export async function labelPassageAction(_state: ActionState, fd: FormData): Pro
   goTo(back);
 }
 
-/** Confirms or rejects a suggestion. Only a person with authority decides; the API refuses anyone else. */
-export async function decideAssignmentAction(_state: ActionState, fd: FormData): Promise<ActionState> {
-  let back: string;
-  let state: 'confirmed' | 'rejected';
-  try {
-    const assignmentId = id(fd, 'assignmentId', 'suggestion');
-    const decision = text(fd, 'state');
-    if (decision !== 'confirmed' && decision !== 'rejected') throw new InputProblem('Choose Confirm or Reject.');
-    state = decision;
-    back = returnPath(text(fd, 'back')) ?? '/labels';
-    await apiJson<AssignmentView>(`/v1/assignments/${assignmentId}`, { method: 'PATCH', body: { state } });
-  } catch (error) {
-    return failure(error);
-  }
-  const hash = back.startsWith('/sources/') ? 'labels' : 'waiting';
-  goTo(`${back}?notice=${state === 'confirmed' ? 'suggestion-confirmed' : 'suggestion-rejected'}#${hash}`);
-}
-
 /** Takes a label off a source, a passage or a record. A rejection taken away lets the label be suggested again. */
 export async function removeAssignmentAction(_state: ActionState, fd: FormData): Promise<ActionState> {
   let back: string;
