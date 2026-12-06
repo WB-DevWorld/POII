@@ -597,3 +597,77 @@ test('/ask refuses an approval that does not cover the send before any chat is m
   await expect(page).toHaveURL(/\/ask[?]source=/);
   expect((await call(request, 'GET', '/v1/chats?mine=1&limit=50')).length, 'no chat was made').toBe(chatsBefore);
 });
+
+test('a decision an approval replaced reads Replaced in the chat, as in the reading view, with and without JavaScript', async ({ page, browser, request }) => {
+  // Two decisions marked in the chat itself: the earlier on question 1 and on the start of its answer, the later on
+  // question 2. The later is confirmed as replacing the earlier: the approval names it, so the earlier record itself
+  // still says confirmed, and only the decisions in force say it was replaced.
+  const reading = await call(request, 'GET', `/v1/sources/${chatId}/reading`);
+  const detail = await call(request, 'GET', `/v1/chats/${chatId}?limit=10`);
+  type Turn = { turnNo: number; message: { startChar: number; endChar: number } };
+  const turnOf = (n: number) => (detail.turns as Turn[]).find(t => t.turnNo === n)!;
+  const [one, two] = [turnOf(1), turnOf(2)];
+  const answer = (reading.layout.blocks as Array<{ type: string; start: number; ranges: Array<[number, number]> }>)
+    .find(b => b.type === 'message' && b.start >= one.message.endChar)!;
+  const [answerStart, answerEnd] = answer.ranges[0]!;
+  expect(answerStart, 'the answer to question 1 comes before question 2').toBeLessThan(two.message.startChar);
+  const decision = async (title: string, evidence: Array<{ startChar: number; endChar: number }>) =>
+    (await call(request, 'POST', '/v1/records', {
+      kind: 'decision', title, lifecycleStatus: 'decided', statedRole: 'owner', statementMode: 'quoted',
+      evidence: evidence.map(span => ({ sourceId: chatId, ...span })),
+    })).id as string;
+  const earlierTitle = `Deliveries leave on Tuesdays (${runId})`;
+  const laterTitle = `Deliveries leave on Thursdays (${runId})`;
+  const earlier = await decision(earlierTitle, [
+    { startChar: one.message.startChar, endChar: one.message.endChar },
+    { startChar: answerStart, endChar: answerEnd },
+  ]);
+  const later = await decision(laterTitle, [{ startChar: two.message.startChar, endChar: two.message.endChar }]);
+  await call(request, 'POST', `/v1/records/${earlier}/confirm`, {});
+
+  const turn1 = page.locator('#turn-1');
+  const questionTag = (title: string, state: string) =>
+    page.getByTestId('ask-question').getByRole('link', { name: `Decision, ${state}: ${title}, open in the reading view` });
+  const answerMark = turn1.getByTestId('ask-answer-mark').filter({ hasText: earlierTitle });
+
+  await test.step('confirmed, it reads Confirmed on its question and under the answer', async () => {
+    await page.goto(web(`/ask/${chatId}`));
+    await expect(questionTag(earlierTitle, 'confirmed')).toBeVisible();
+    await expect(answerMark.locator('[data-code]')).toHaveAttribute('data-code', 'confirmed');
+  });
+
+  await call(request, 'POST', `/v1/records/${later}/confirm`, { antecedentRecordId: earlier, note: 'The depot changed its days.' });
+  const record = await call(request, 'GET', `/v1/records/${earlier}`);
+  expect(record.reviewState, 'the earlier record itself still says confirmed').toBe('confirmed');
+  expect(record.supersededByReviewState ?? null, 'it names no successor: the approval of the later one names it').toBeNull();
+
+  await test.step('replaced by the approval, it reads Replaced there; the decision in force reads Confirmed', async () => {
+    await page.goto(web(`/ask/${chatId}`));
+    await expect(questionTag(earlierTitle, 'replaced')).toBeVisible();
+    await expect(questionTag(earlierTitle, 'replaced')).toHaveAttribute('data-state', 'replaced');
+    await expect(turn1.locator(`mark[data-evidence]:has([aria-label^="Decision, replaced: ${earlierTitle}"])`)).toHaveAttribute('data-state', 'replaced');
+    await expect(answerMark.locator('[data-code]')).toHaveAttribute('data-code', 'replaced');
+    await expect(answerMark).toContainText('Decision, replaced');
+    await expect(questionTag(laterTitle, 'confirmed')).toBeVisible();
+    await expectNoSeriousAxeFindings(page, 'a chat with a replaced decision');
+  });
+
+  await test.step('the reading view the mark leads to says the same', async () => {
+    await questionTag(earlierTitle, 'replaced').click();
+    await expect(page).toHaveURL(new RegExp(`/sources/${chatId}/read[?]mark=`));
+    await expect(page.getByTestId('mark-card').getByTestId('mark-state')).toHaveAttribute('data-code', 'replaced');
+    await expect(page.getByRole('link', { name: `Decision, replaced: ${earlierTitle}` })).toHaveCount(2);
+  });
+
+  await test.step('without JavaScript, the same', async () => {
+    const context = await phone(browser, false);
+    try {
+      const plain = await context.newPage();
+      await plain.goto(web(`/ask/${chatId}`));
+      await expect(plain.getByTestId('ask-question').getByRole('link', { name: `Decision, replaced: ${earlierTitle}, open in the reading view` })).toBeVisible();
+      await expect(plain.locator('#turn-1').getByTestId('ask-answer-mark').filter({ hasText: earlierTitle })).toContainText('Decision, replaced');
+    } finally {
+      await context.close();
+    }
+  });
+});
