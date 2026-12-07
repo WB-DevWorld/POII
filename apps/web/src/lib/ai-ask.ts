@@ -481,10 +481,12 @@ export function notFromConfirmed(statements: ReadonlyArray<{ citations: Readonly
 
 /**
  * Whether a send was refused before anything went (`Nothing was sent.`), or POII cannot tell (the API did not answer in
- * time, or this form was already used): the opening words of the failure banner, so they never contradict what follows.
+ * time, this form was already used, or a first press of it is still on its way): the opening words of the failure banner,
+ * so they never contradict what follows.
  */
 export function failureOpening(code: string | null): string {
-  return code === 'api_timeout' || code === 'api_unreachable' || code === 'idempotency_mismatch' ? 'It is not known whether it was sent.' : 'Nothing was sent.';
+  return code === 'api_timeout' || code === 'api_unreachable' || code === 'idempotency_mismatch' || code === 'send_in_progress'
+    ? 'It is not known whether it was sent.' : 'Nothing was sent.';
 }
 
 /**
@@ -555,6 +557,8 @@ export function failureWords(code: string | null, context: { topTierMissing?: bo
       return 'POII did not answer in time. Your question is saved; reload the page to see whether it was sent.';
     case 'idempotency_mismatch':
       return 'This form was already used to send this question another way. Reload the page to see what was sent.';
+    case 'send_in_progress':
+      return 'Your first press is still on its way, so this one did nothing. Reload the page in a moment to see whether it was sent.';
     default:
       return code ? `There is no answer (code: ${code}).` : 'There is no answer.';
   }
