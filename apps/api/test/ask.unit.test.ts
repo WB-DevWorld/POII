@@ -5,7 +5,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AnthropicAiExecution } from '../src/adapters/anthropic.ai-execution.js';
+import { ANTHROPIC_ASK_EFFORT, AnthropicAiExecution } from '../src/adapters/anthropic.ai-execution.js';
 import { OffAiExecution } from '../src/adapters/off.ai-execution.js';
 import { OPENAI_NO_PROMPT_CACHE, OpenAiAiExecution } from '../src/adapters/openai.ai-execution.js';
 import {
@@ -311,13 +311,18 @@ function openaiReply(status: string, content: unknown[] = [{ type: 'output_text'
   };
 }
 
-test('Anthropic answer: the system part, every message in order, the answer schema, and exactly one top-level cache_control', async () => {
+test('Anthropic answer: the system part, every message in order, the answer schema at medium effort, and exactly one top-level cache_control', async () => {
   const stub = stubFetch();
   const client = new AnthropicAiExecution({ apiKey: FAKE_KEY, model: 'claude-test', fetch: stub.fetch });
   const body = client.answerBody(request, 1000, ASK_ANSWER_JSON_SCHEMA, true);
   assert.equal(body.system, request.system);
   assert.deepEqual(body.messages, asContent);
-  assert.deepEqual(body.output_config, { format: { type: 'json_schema', schema: ASK_ANSWER_JSON_SCHEMA } });
+  // Thinking shares max_tokens with the answer and cannot be turned off; Sonnet 5.5 would default to `high` (ADR-0020 §6).
+  assert.equal(ANTHROPIC_ASK_EFFORT, 'medium');
+  assert.deepEqual(body.output_config, { format: { type: 'json_schema', schema: ASK_ANSWER_JSON_SCHEMA }, effort: 'medium' });
+  assert.equal(body.thinking, undefined, 'no thinking setting: the effort is the only control');
+  assert.deepEqual(client.answerBody(request, 1000, ASK_ANSWER_JSON_SCHEMA, false).output_config, body.output_config, 'the same effort on every turn');
+  assert.equal((client.requestBody('a span', 1000) as { output_config: Record<string, unknown> }).output_config.effort, undefined, 'extract sends no effort');
   assert.deepEqual(body.cache_control, { type: 'ephemeral' });
   assert.equal(JSON.stringify(body).split('cache_control').length - 1, 1, 'one cache_control, at the top level only');
   assert.ok(!JSON.stringify(client.answerBody(request, 1000, ASK_ANSWER_JSON_SCHEMA, false)).includes('cache_control'));
@@ -348,12 +353,13 @@ test('Anthropic answer: the system part, every message in order, the answer sche
   assert.equal(stub.pending(), 0);
 });
 
-test('OpenAI answer: instructions, the messages as input, never stored, a strict schema, and no opt-out of caching', async () => {
+test('OpenAI answer: the system part as the first, developer message of input, then the messages, never stored, a strict schema, and no opt-out of caching', async () => {
   const stub = stubFetch();
   const client = new OpenAiAiExecution({ apiKey: FAKE_KEY, model: 'gpt-test', fetch: stub.fetch });
   const body = client.answerBody(request, 1000, ASK_ANSWER_JSON_SCHEMA, true);
-  assert.equal(body.instructions, request.system);
-  assert.deepEqual(body.input, asContent);
+  // Not the top-level `instructions`: from GPT-6.2 on, OpenAI puts those after the input, never cached (ADR-0020 §6).
+  assert.equal(body.instructions, undefined);
+  assert.deepEqual(body.input, [{ role: 'developer', content: request.system }, ...asContent]);
   assert.equal(body.store, false);
   assert.equal(body.max_output_tokens, 1000);
   assert.deepEqual(body.text, { format: { type: 'json_schema', name: 'poii_answer', schema: ASK_ANSWER_JSON_SCHEMA, strict: true } });

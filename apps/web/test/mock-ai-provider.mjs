@@ -103,8 +103,9 @@ globalThis.fetch = async function mockedProviderFetch(input, init) {
   if (key !== TEST_AI_KEY) throw new Error('mock-ai-provider: only the test key is answered; nothing was sent');
   const provider = url.startsWith('https://api.anthropic.com/') ? 'anthropic' : 'openai';
   const body = JSON.parse(String(init?.body ?? '{}'));
-  // Ask POII sends a system part (Anthropic `system`, OpenAI `instructions`) and the chat's messages; the newest is last.
-  const ask = provider === 'anthropic' ? typeof body.system === 'string' : typeof body.instructions === 'string';
+  // Ask POII sends a system part (Anthropic `system`; OpenAI a first `developer` message in `input`) and the chat's
+  // messages; the newest is last. Finding decisions and organising send OpenAI one string as `input`.
+  const ask = provider === 'anthropic' ? typeof body.system === 'string' : Array.isArray(body.input) && body.input[0]?.role === 'developer';
   const messages = provider === 'anthropic' ? body.messages ?? [] : Array.isArray(body.input) ? body.input : [];
   const prompt = ask
     ? String(messages[messages.length - 1]?.content ?? '')

@@ -143,6 +143,6 @@ Nothing is built by this ADR. Later changes, by file:
 - `apps/api/src/modules/sources/sources.service.ts` and `recomputeRecordAiAllowed` in `apps/api/src/modules/records/records.repository.ts`: delete stored results on deletion and on never-send (step 7, gated: information policy).
 - `packages/contracts/src/api.ts` and `docs/api.md` (gated contract): `AiPreviewRequest` gains the task and an optional tier; the status lists models and prices per tier with their date; the cost on every reply shows cache reads; the preview shows a reusable result.
 - `apps/web`: the tier labels, the model choice in previews and chats, "prices as of".
-- `docs/compatibility-matrix.md`: a row for each model only after its first real run. Sonnet 5.5, Haiku 5.5, GPT-6.2 Sol, GPT-6.2 Astra and GPT-6 Luna have none yet; the first run of the mid tier should check that answers fit in 8,000 output tokens at the model's default effort.
+- `docs/compatibility-matrix.md`: a row for each model only after its first real run. Sonnet 5.5, Haiku 5.5, GPT-6.2 Sol, GPT-6.2 Astra and GPT-6 Luna have none yet; the first run of the mid tier should check that answers fit in 8,000 output tokens at the model's default effort. For an Ask POII turn on Anthropic, that is the `medium` effort it sends since 2026-12-06 (ADR-0020 §6).
 - `apps/api/src/ai/caps.ts` keeps its rules; it settles whatever `pricing.ts` computes.
 - This PR's files sit in routine paths (`docs/**`), so the PR is labelled `risk:gated` by hand.
