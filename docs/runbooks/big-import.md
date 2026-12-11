@@ -48,6 +48,8 @@ Staging's API runs in a container limited to 1 GiB of memory and 1 CPU, and its 
 
 The measurement runs in a **separate, short-lived container** from the same API image, with the API container's own limits (`--memory 1g --cpus 1`), on staging's private network, against a database of its own (`poii_big_import`) next to staging's `poii` database, which it never touches. It is never run inside the live API container: both processes would share that container's 1 GiB, and the measured one could push the live API out of memory. `<api container>` and `<db container>` are the staging containers whose names end in `-api-1` and `-db-1` (`docker ps`).
 
+Before you start: work as root on the server (`sudo -i` first; `sudo docker run … <( … )` fails, because sudo closes the extra file the password comes through), and inside `tmux`, so a dropped SSH connection does not end a long step. **Pick the staging pair, not production's**: both have names ending in `-api-1`. `for c in $(docker ps --format '{{.Names}}' | grep -E -- '-api-1$'); do echo "$c $(docker exec "$c" printenv WEB_BASE_URL)"; done` shows each with its address; then `API=<the name whose address is staging's>` (typed without the `< >`) and `DB=${API%-api-1}-db-1`, so the two belong together. A new terminal forgets these names: set them again there.
+
 1. **Check the disk.** `docker exec <db container> df -h /var/lib/postgresql/data`. The disk alert fires at 75% (`docs/runbooks/uptime-and-disk-alert.md`); production shares the server. If the run would cross 75%, use `--conversations 500 --mb 150` and say so with the figures, or stop.
 2. **Find the image and the network** of the running API:
 
@@ -63,14 +65,18 @@ The measurement runs in a **separate, short-lived container** from the same API 
    docker exec -e DATABASE_URL=postgres://poii@poii-db-internal:5432/poii_big_import <api container> node dist/migrate.js
    ```
 
+   If `CREATE DATABASE` says `already exists`, an earlier run was not cleaned up: do step 5, then this step again.
+
 4. **Measure** in the separate container. The password is handed over from the API container without being printed or typed (`--env-file` reads the one line; bash is needed for `<( … )`):
 
    ```bash
-   docker run --rm --name poii-big-import --memory 1g --cpus 1 --network <backend network> \
+   docker run --rm --init --name poii-big-import --memory 1g --cpus 1 --network <backend network> \
      --env-file <(docker exec <api container> printenv | grep '^PGPASSWORD=') \
      -e DATABASE_URL=postgres://poii@poii-db-internal:5432/poii_big_import \
-     <api image> node dist/ops/big-import.js --conversations 500 --mb 300 --seed poii --port 4984 --resume --out /tmp/big-import.json
+     <api image> node dist/ops/big-import.js --conversations 500 --mb 300 --seed poii --port 4984 --resume 2>&1 | tee ~/big-import-report.txt
    ```
+
+   `--init` lets Ctrl-C stop it within seconds; without it the run ignores Ctrl-C and goes on to the end (to stop it then, `docker stop poii-big-import` from a second terminal). Either way, do step 5 afterwards. `tee` keeps a copy of what it prints in `~/big-import-report.txt` on the server. The verdict is the last line, `Target: …`; peak RSS is on the `Memory:` line. The `Context:` line shows the server's CPUs and memory, not the container's limits; its `heapLimitMb` (about 590 under 1 GiB) is what shows the limit took effect.
 
    It prints a line per stage and the report. The archive, the API's storage folder and the report live inside that container and go with it (`--rm`); add `-v /tmp:/out` and `--out /out/big-import.json` to keep the report. The measuring process shares the container's 1 GiB with the API it measures (it holds one 8 MiB part at a time), so the limit is a little stricter than the live API's. Run it at a quiet time: staging's own traffic shares the database's one CPU.
 5. **Drop the database**, always, also after a failure:
