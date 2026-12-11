@@ -10,6 +10,15 @@
   background: var(--surface);
 }
 
+/* A phone with the browser's text size raised (under 20em, globals.css section 8; WCAG 1.4.4): inside a card, the
+   box's sides keep to about a phone's usual pixels and the room goes to the text, so the search field's placeholder
+   ("Part of its title") fits. */
+@media (width < 20em) {
+  .replace {
+    padding-inline: 0.5rem;
+  }
+}
+
 .title {
   margin: 0;
   font-size: var(--text-md);

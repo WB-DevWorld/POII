@@ -147,7 +147,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
         <label htmlFor="labels-q" className="visually-hidden">
           Filter by name or synonym
         </label>
-        <input id="labels-q" type="search" name="q" defaultValue={place.q ?? ''} placeholder="Filter by name or synonym" maxLength={200} />
+        <input id="labels-q" type="search" name="q" defaultValue={place.q ?? ''} placeholder="Name or synonym" maxLength={200} />
         <button type="submit" className="secondary">
           Filter
         </button>

@@ -152,6 +152,15 @@
   background: var(--surface);
 }
 
+/* A phone with the browser's text size raised (under 20em, globals.css section 8; WCAG 1.4.4): the form's sides keep
+   to about a phone's usual pixels, as a card's do, and the room goes to the fields, so the name's placeholder
+   ("Invoices to Bills") fits. */
+@media (width < 20em) {
+  .create {
+    padding-inline: var(--space-3);
+  }
+}
+
 .createTitle {
   margin: 0 0 var(--space-2);
 }

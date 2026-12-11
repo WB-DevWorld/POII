@@ -12,6 +12,15 @@
   scroll-margin-top: var(--space-4);
 }
 
+/* A phone with the browser's text size raised (under 20em, globals.css section 8; WCAG 1.4.4): the panel's sides keep
+   to about a phone's usual pixels, as a card's do, and the room goes to the text. Its field's placeholder is short
+   ("A label's name"; the panel's first line names topics, tags and mentions) so that it fits there too. */
+@media (width < 20em) {
+  .panel {
+    padding-inline: var(--space-3);
+  }
+}
+
 .title {
   margin: 0 0 var(--space-1);
 }
