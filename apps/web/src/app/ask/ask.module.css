@@ -77,7 +77,7 @@
   display: none;
 }
 
-/* The provider and model: hidden while "Find without AI" is chosen, which sends nothing. */
+/* The provider and model: hidden while "Find only, no AI" is chosen, which sends nothing. */
 .how:has(input[value="without_ai"]:checked) .model {
   display: none;
 }

@@ -70,7 +70,7 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
         <ProblemNotice problem={preview.problem} title="POII cannot prepare this question for sending. Nothing was sent." />
         {explanation ? <p className="hint">{explanation}</p> : null}
         <p>
-          <a href={back}>Back to the chat</a>, where Find without AI still answers.
+          <a href={back}>Back to the chat</a>, where “Find only, no AI” still answers.
         </p>
       </section>
     );
@@ -153,7 +153,7 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
 
       {blocked ? (
         <p className="notice danger" role="alert" data-testid="ask-preview-blocked">
-          This would go over the {blocked} spending limit, so it cannot be sent.{resets ? ` The limit starts again ${formatTime(resets)}.` : ''} Find without AI
+          This would go over the {blocked} spending limit, so it cannot be sent.{resets ? ` The limit starts again ${formatTime(resets)}.` : ''} “Find only, no AI”
           still answers.
         </p>
       ) : null}
@@ -173,7 +173,7 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
           <input type="hidden" name="chatId" value={id} />
           <input type="hidden" name="turnNo" value={p.turnNo} />
           <input type="hidden" name="how" value="without_ai" />
-          <SubmitButton className="secondary">Find without AI instead</SubmitButton>
+          <SubmitButton className="secondary">Find only, no AI</SubmitButton>
         </ActionForm>
         <a href={back}>Back to the chat</a>
       </div>

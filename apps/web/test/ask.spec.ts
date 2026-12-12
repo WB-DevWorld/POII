@@ -153,10 +153,10 @@ test('Ask once from /ask: Ctrl+Enter sends, the chat opens at the answer with la
     await expect(start.getByTestId('ask-approval-material')).toContainText(sourceTitle);
     await expect(start.getByTestId('ask-model')).toHaveValue(/^anthropic:/);
     await expect(start.getByTestId('ask-message-field')).toHaveAttribute('maxlength', '4000');
-    // "Ask every time" hides the approval; "Find without AI" hides the model too. Back to Ask once.
+    // "Ask every time" hides the approval; "Find only, no AI" hides the model too. Back to Ask once.
     await start.getByRole('radio', { name: 'Ask every time' }).check();
     await expect(start.getByTestId('ask-approval')).toBeHidden();
-    await start.getByRole('radio', { name: 'Find without AI' }).check();
+    await start.getByRole('radio', { name: 'Find only, no AI' }).check();
     await expect(start.getByTestId('ask-model')).toBeHidden();
     await start.getByRole('radio', { name: 'Ask once: approve for this chat' }).check();
     await expect(start.getByTestId('ask-approval')).toBeVisible();
@@ -283,8 +283,8 @@ test('This did not help: the chat moves to the most capable model, asks for appr
   await expectNoSeriousAxeFindings(page, 'Ask again');
 });
 
-test('Find without AI, and Nothing covers this, with and without AI', async ({ page }) => {
-  await test.step('Find without AI: POII lists what it finds, labelled; nothing was sent', async () => {
+test('Find only, no AI, and Nothing covers this, with and without AI', async ({ page }) => {
+  await test.step('Find only, no AI: POII lists what it finds, labelled; nothing was sent', async () => {
     await page.goto(web(`/ask?source=${sourceId}`));
     const start = page.getByTestId('ask-start-form');
     await write(start, QUESTION, 'without_ai');
@@ -309,7 +309,7 @@ test('Find without AI, and Nothing covers this, with and without AI', async ({ p
     const turn = page.locator('#turn-2');
     await expect(turn.getByTestId('ask-coverage')).toHaveAttribute('data-code', 'not_covered');
     await expect(turn.getByTestId('ask-not-covered')).toBeVisible();
-    await expectNoSeriousAxeFindings(page, 'Find without AI and Nothing covers this');
+    await expectNoSeriousAxeFindings(page, 'Find only, no AI and Nothing covers this');
   });
 
   await test.step('with AI: the provider says nothing covers the question', async () => {
@@ -514,7 +514,7 @@ test('ADR-0023 §11: the chat, each evidence view, and a question’s Check befo
   }
 });
 
-test('without JavaScript on a 360 px phone: ask once, the answer, What was sent, Propose as candidate, Ask every time, Find without AI', async ({ browser, request }) => {
+test('without JavaScript on a 360 px phone: ask once, the answer, What was sent, Propose as candidate, Ask every time, Find only, no AI', async ({ browser, request }) => {
   const title = `Ask no script ${runId}`;
   const id = await newSource(request, title);
   const context = await phone(browser, false);

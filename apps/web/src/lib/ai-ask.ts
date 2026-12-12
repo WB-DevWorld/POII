@@ -32,7 +32,7 @@ export const CHAT_PAGE_TURNS = 10;
  * - `consent`: under an approval in force that covers the chat (Ask once for this chat, or a standing approval naming Ask POII);
  * - `approve`: approve once for this chat now, then send under it;
  * - `every_request`: the turn's preview first, showing exactly what would be sent; nothing goes until Send;
- * - `without_ai`: POII answers with what it finds, labelled, at no cost ("Find without AI").
+ * - `without_ai`: POII answers with what it finds, labelled, at no cost ("Find only, no AI").
  */
 export type AskHow = 'consent' | 'approve' | 'every_request' | 'without_ai';
 export const ASK_HOWS: readonly AskHow[] = ['consent', 'approve', 'every_request', 'without_ai'];
@@ -55,7 +55,7 @@ export type HowContext = {
   starting: boolean;
 };
 
-/** The ways a person may choose, in the order the form lists them. Find without AI is always one of them. */
+/** The ways a person may choose, in the order the form lists them. “Find only, no AI” is always one of them. */
 export function howChoices(c: HowContext): AskHow[] {
   const ai = c.aiOn && c.mayUseAi && c.chatMaySendAi;
   const out: AskHow[] = [];
@@ -68,7 +68,7 @@ export function howChoices(c: HowContext): AskHow[] {
 
 /**
  * The way a form starts with: an approval in force first; a new chat starts in Ask once (ADR-0020 §7); a chat whose
- * approval has ended asks every time (ADR-0019 §1); without AI, Find without AI. `asked` (a choice the person made,
+ * approval has ended asks every time (ADR-0019 §1); without AI, “Find only, no AI”. `asked` (a choice the person made,
  * kept in the address) wins when it is offered.
  */
 export function startingHow(c: HowContext, asked?: string): AskHow {
@@ -96,7 +96,7 @@ export function howChoice(how: AskHow, consentMode?: 'once' | 'standing'): HowCh
     case 'every_request':
       return { how, label: 'Ask every time', meaning: 'POII shows exactly what it would send, and its cost, and sends nothing until you press Send.' };
     case 'without_ai':
-      return { how, label: 'Find without AI', meaning: 'POII lists what it finds, labelled, at no cost. Nothing is sent to an AI provider.' };
+      return { how, label: 'Find only, no AI', meaning: 'POII lists what it finds, labelled, at no cost. Nothing is sent to an AI provider.' };
   }
 }
 
@@ -434,7 +434,7 @@ export function answerEnd(
   return turn.turnNo >= chat.turnCount ? chat.textLength : null;
 }
 
-/** ADR-0020 §9: "Answer from Anthropic claude-sonnet-5-5"; POII's own answers ("Find without AI", "Nothing covers this") are POII's. */
+/** ADR-0020 §9: "Answer from Anthropic claude-sonnet-5-5"; POII's own answers ("Find only, no AI", "Nothing covers this") are POII's. */
 export function answerHeading(answer: Pick<NonNullable<ChatTurnView['answer']>, 'provider' | 'model'> | null): string {
   if (answer?.provider && answer.model) return `Answer from ${providerLabel(answer.provider)} ${answer.model}`;
   return 'Answer from POII';
@@ -528,7 +528,7 @@ export function failureWords(code: string | null, context: { topTierMissing?: bo
     case 'ai_not_allowed':
       return 'Something this question would send is now marked never send to AI, so nothing was sent.';
     case 'cap_reached':
-      return 'The daily or monthly AI spending limit is reached, or this question would go over it, so nothing was sent. Find without AI still answers.';
+      return 'The daily or monthly AI spending limit is reached, or this question would go over it, so nothing was sent. “Find only, no AI” still answers.';
     case 'consent_required':
       return 'No approval of yours covers this chat any more, so nothing was sent. Approve again, or ask every time.';
     case 'consent_out_of_scope':
@@ -544,12 +544,12 @@ export function failureWords(code: string | null, context: { topTierMissing?: bo
     case 'malformed':
       return 'The answer was not in the format POII asks for, so POII did not use it. No answer was saved.';
     case 'out_of_credit':
-      return 'The AI provider has no credit left. Nothing was charged. Find without AI still answers.';
+      return 'The AI provider has no credit left. Nothing was charged. “Find only, no AI” still answers.';
     case 'provider_error':
     case 'network_error':
       return 'The AI provider could not be reached or answered with an error. No answer was saved.';
     case 'ai_disabled':
-      return 'AI is off on this POII, so nothing was sent. Find without AI still answers.';
+      return 'AI is off on this POII, so nothing was sent. “Find only, no AI” still answers.';
     case 'chat_turn_in_flight':
       return 'POII is still waiting for the answer to the question before; ask again when it is here.';
     case 'chat_archived':
@@ -566,8 +566,8 @@ export function failureWords(code: string | null, context: { topTierMissing?: bo
     case 'role_not_allowed':
     case 'forbidden':
       return context.topTierMissing
-        ? 'Your AI allowance does not include the most capable model this chat uses, so nothing was approved or sent. Find without AI still answers; to ask with AI, start a new chat with another model.'
-        : 'Only someone who may spend on AI approves or sends with AI, so nothing was sent. Find without AI still answers.';
+        ? 'Your AI allowance does not include the most capable model this chat uses, so nothing was approved or sent. “Find only, no AI” still answers; to ask with AI, start a new chat with another model.'
+        : 'Only someone who may spend on AI approves or sends with AI, so nothing was sent. “Find only, no AI” still answers.';
     case 'validation_failed':
     case 'invalid_expiry':
       return 'The approval was not given: check its spending limit and its end. Nothing was sent.';
