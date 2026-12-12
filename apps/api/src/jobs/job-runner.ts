@@ -196,7 +196,8 @@ export class JobRunner implements OnModuleDestroy {
         },
         cancelled: () => this.cancelRequested(row.id),
       });
-      await this.finish(row.id, { status: 'succeeded', result });
+      // An earlier attempt's failure (kept while the job waited for its retry) no longer describes it.
+      await this.finish(row.id, { status: 'succeeded', result, error: null });
       console.info(JSON.stringify({ event: 'job.succeeded', jobId: row.id, kind: row.kind, attempts: row.attempts }));
     } catch (error) {
       await this.fail(row, error);
@@ -233,7 +234,8 @@ export class JobRunner implements OnModuleDestroy {
 
   private async fail(row: JobRow, error: unknown): Promise<void> {
     if (error instanceof JobCancelled) {
-      await this.finish(row.id, { status: 'cancelled' });
+      // Stopped because someone asked, not because of an earlier attempt's failure: that failure is not shown with it.
+      await this.finish(row.id, { status: 'cancelled', error: null });
       console.info(JSON.stringify({ event: 'job.cancelled', jobId: row.id, kind: row.kind }));
       return;
     }

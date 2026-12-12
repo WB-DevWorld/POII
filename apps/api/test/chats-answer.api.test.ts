@@ -23,7 +23,7 @@ import { GatedAiExecution } from '../src/ai/execution.js';
 import { buildRegistrations, providerStatuses } from '../src/ai/factory.js';
 import { askSystem } from '../src/ai/prompt.js';
 import { newId } from '../src/common/util.js';
-import { aiCap, aiPreview, aiUsage, approval, auditEvent, chatCitation, chatProposal, chatTurn, record } from '../src/db/schema/index.js';
+import { aiCap, aiPreview, aiUsage, approval, auditEvent, chatCitation, chatProposal, chatTurn, job, record } from '../src/db/schema/index.js';
 import { JobRunner } from '../src/jobs/job-runner.js';
 import { CHECKED_BY_POII, NOTHING_COVERS_THIS } from '../src/modules/chats/poii-answer.js';
 import { FAKE_KEY, startAiApi, stubFetch, type Recorded } from './ai.helpers.js';
@@ -258,6 +258,51 @@ describe('Ask POII, the answer path (integration, MOCKED provider responses)', {
     assert.ok(two.cost!.consent, 'the cost has the consent\'s part');
     const twoUsage = (await usageOf(two.previewId!))[0]!;
     assert.equal(twoUsage.consentId, granted.body.id);
+  });
+
+  test('a control character in an answer removes that statement or proposal; the rest is saved, never lost to a failed write', async () => {
+    const chatId = await start(`Is the ${word} ferry at 07:15 every day?`);
+    const p = await preview(chatId, 1);
+    const key = passageKey(p, fx.s1, '07:15');
+    assert.ok(key, JSON.stringify(p.items));
+    const cite = [{ item: key, quote: sentence }];
+    const ok = { kind: 'decision', title: `${word} ferry at 07:15`, body: 'Weekdays only.\n\tNot on holidays.', item: key, quote: sentence };
+    // Before this check, U+0000 in a statement's text or a proposal's title or body made the job fail on the write after
+    // the call was paid (PostgreSQL refuses U+0000), and the turn was left with no answer.
+    stub.enqueue(anthropicAnswer({
+      coverage: 'answered',
+      statements: [
+        { text: sentence, citations: cite },
+        { text: 'Nul\u0000 in the text.', citations: cite },
+        { text: 'Nul in the quote.', citations: [{ item: key, quote: `${sentence}\u0000` }] },
+        { text: 'Nul in the key.', citations: [{ item: `${key}\u0000`, quote: sentence }] },
+        { text: 'Bell\u0007 in the text.', citations: cite },
+        { text: 'Escape \u001b[31m in the text.', citations: cite },
+      ],
+      proposals: [
+        ok,
+        { ...ok, title: 'Nul\u0000 title' },
+        { ...ok, body: 'Nul\u0000 body' },
+        { ...ok, quote: `${sentence}\u0000` },
+        { ...ok, title: 'Bell\u0007 title' },
+      ],
+    }));
+    await send(chatId, 1, { previewId: p.previewId });
+    await drain();
+    const usage = await usageOf(p.previewId);
+    assert.deepEqual(usage.map(u => u.outcome), ['ok'], 'the call was made and paid for');
+
+    const turn = await turnOf(chatId, 1);
+    const jobRow = (await api.db.orm.select().from(job).where(eq(job.id, turn.jobId!)))[0]!;
+    assert.deepEqual([turn.state, turn.failureCode, jobRow.status], ['answered', null, 'succeeded'], JSON.stringify(jobRow.error));
+    assert.deepEqual(turn.answer!.statements.map(s => s.text), [sentence]);
+    assert.equal(turn.answer!.coverage, 'partly');
+    assert.deepEqual([turn.counts.statementsKept, turn.counts.statementsRemoved, turn.counts.citationsKept, turn.counts.citationsRemoved], [1, 5, 1, 2]);
+    assert.deepEqual(turn.proposals.map(pr => [pr.title, pr.body]), [[ok.title, ok.body]], 'tab and line breaks are kept in a body');
+    const answered = await auditsOf('chat.turn_answered', chatId);
+    assert.deepEqual(answered.map(a => [a.details.statementsRemoved, a.details.proposalsDropped]), [[5, 4]]);
+    const text = (await c.get(`/v1/sources/${chatId}`)).body.currentRevision.contentText as string;
+    assert.ok(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text), 'no control character reaches the chat\'s text');
   });
 
   test('nothing found and nothing earlier: POII answers by itself when the turn is sent, with no call and no cost', async () => {

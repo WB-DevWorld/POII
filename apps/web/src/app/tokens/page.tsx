@@ -42,7 +42,7 @@ export default async function TokensPage() {
               </thead>
               <tbody>
                 {tokens.data.map(token => (
-                  <tr key={token.id} data-token-id={token.id}>
+                  <tr key={token.id}>
                     <td>
                       {token.name}
                       <div className="hint mono">{token.secretPrefix}…</div>
