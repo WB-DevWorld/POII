@@ -6,6 +6,7 @@
 // whenever the page is drawn, and emptied after every answer.
 import type { AiCapPeriod } from '@poii/contracts';
 import { startTransition, useActionState, useEffect, useRef, type FormEvent } from 'react';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
 import type { ActionState } from '@/lib/action-state';
 import { boundsWords, PROVIDER_LABEL } from '@/lib/ai-spending';
 import { changeCapAction } from './actions';
@@ -28,10 +29,8 @@ export function CapChangeForm({ maxCapUsd }: { maxCapUsd: Record<AiCapPeriod, nu
       {state && !state.ok ? (
         <div className="notice danger break" role="alert" data-testid="problem" data-code={state.problem.code}>
           <strong>The limit was not changed.</strong> {state.problem.message}
-          <div className="hint">
-            <span className="mono">{state.problem.code}</span>
-            {state.problem.requestId ? <> · request {state.problem.requestId}</> : null}
-          </div>
+          {/* The stable code and the request stay reachable for support and agents, out of the plain words (ADR-0014 §3). */}
+          <TechnicalDetails testId="problem-details" rows={[['Code', state.problem.code], ['Request', state.problem.requestId]]} />
         </div>
       ) : null}
       {state?.ok && state.message ? (
