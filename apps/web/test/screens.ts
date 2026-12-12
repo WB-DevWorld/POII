@@ -75,6 +75,13 @@ export const SCREEN_PAGES: ScreenPage[] = [
   // A mark's card open: a bottom sheet on a phone, a side sheet on a tablet or a phone on its side. The checks see
   // that it never covers the page's title (on a 568×320 phone it once did, as a bottom sheet).
   { name: 'Reading a source, a mark open', path: s => `/sources/${s.sourceId}/read?mark=${s.decisionEvidenceId}` },
+  // ADR-0023 §5, groundwork for the one Reader: opened at a passage given by characters (as every evidence link gives
+  // it to the details page today), and with its read-only details panel open. Without the `#span` and
+  // `#reader-details` a link carries, so the page is measured from its top like every other; reader-passage.spec.ts
+  // and reader-details.spec.ts follow the anchors.
+  { name: 'Reading a source at a passage', path: s => `/sources/${s.sourceId}/read?start=${s.decisionSelect.split('-')[0]}&end=${s.decisionSelect.split('-')[1]}` },
+  { name: 'Reading a source, the details panel open', path: s => `/sources/${s.sourceId}/read?details=1` },
+  { name: 'Reading a long source at a passage on a later page', path: s => `/sources/${s.longSourceId}/read?start=30000&end=30200` },
   { name: 'Reading a long source, a page in the middle', path: s => `/sources/${s.longSourceId}/read?page=2` },
   { name: 'Reading a source, a decision awaiting review open', path: s => `/sources/${s.longSourceId}/read?mark=${s.longDecisionEvidenceId}` },
   { name: 'Draft records with AI', path: s => `/sources/${s.sourceId}/ai` },
