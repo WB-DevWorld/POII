@@ -95,6 +95,9 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Current decisions', path: '/decisions' },
   { name: 'The current picture', path: '/picture' },
   { name: 'Search', path: s => `/search?q=${s.word}` },
+  // The search page before a search, and after one that finds nothing: each says what to do next (ADR-0023 §6).
+  { name: 'Search, nothing typed', path: '/search' },
+  { name: 'Search, nothing found', path: s => `/search?q=nothingholds${s.runId}` },
   { name: 'Import', path: '/imports' },
   { name: 'Import library', path: '/imports/library' },
   { name: 'Bring in an export or files', path: '/imports/library/new' },
