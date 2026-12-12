@@ -161,12 +161,16 @@
   margin: 0;
 }
 
+/* Every line of a row wraps a long unbroken run (a path, markup typed into a title) instead of pushing the page
+   sideways, as the titles and notes do: "What changed" puts a record's title in a line of its own, and with wider
+   letter spacing such a title once made a phone's page scroll sideways (WCAG 1.4.10, 1.4.12). */
 .items li {
   display: flex;
   flex-direction: column;
   gap: 0.1rem;
   padding: 0.5rem 0;
   border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
 }
 
 .waiting .items li {
@@ -174,7 +178,8 @@
 }
 
 /* A decision: its title, its stage and the day it was confirmed on one line; the details under it. On a phone
-   the stage and the day move under the title. */
+   the stage and the day move under the title, side by side while they fit, the day under the stage when they do not
+   (with the browser's text size raised, WCAG 1.4.4). */
 .decisionHead {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
@@ -194,10 +199,11 @@
 
 @media (max-width: 37.49em) {
   .decisionHead {
-    grid-template-columns: auto minmax(0, 1fr);
+    display: flex;
+    flex-wrap: wrap;
   }
   .decisionHead .title {
-    grid-column: 1 / -1;
+    flex-basis: 100%;
   }
 }
 
@@ -254,8 +260,10 @@
   margin: 0;
 }
 
+/* Never wider than the form: a date field's own width grows with the text, past a phone's at a large text size. */
 .since input {
   min-height: 2.75rem;
   width: auto;
+  max-width: 100%;
   flex: 1 1 9rem;
 }

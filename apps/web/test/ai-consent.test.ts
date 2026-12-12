@@ -216,7 +216,8 @@ test('a withdrawal returns only to AI spending, one approval, or a source\'s AI 
   assert.equal(withdrawReturnPath('/settings/ai'), '/settings/ai');
   assert.equal(withdrawReturnPath(`/settings/ai/approvals/${id}`), `/settings/ai/approvals/${id}`);
   assert.equal(withdrawReturnPath(`/sources/${SOURCE}/ai`), `/sources/${SOURCE}/ai`);
-  for (const bad of ['', 'https://example.test/', '//example.test', '/signin', `/sources/${SOURCE}/ai?x=1`, '/settings/ai/../tokens']) {
+  assert.equal(withdrawReturnPath(`/ask/${SOURCE}`), `/ask/${SOURCE}`);
+  for (const bad of ['', 'https://example.test/', '//example.test', '/signin', `/sources/${SOURCE}/ai?x=1`, '/settings/ai/../tokens', '/ask', `/ask/${SOURCE}/x`, `/ask/${SOURCE}?x=1`]) {
     assert.equal(withdrawReturnPath(bad), '/settings/ai', bad);
   }
 });

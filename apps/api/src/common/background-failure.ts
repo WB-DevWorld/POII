@@ -21,6 +21,15 @@ export function failureFacts(error: unknown): { error: string; code?: string } {
   return { error: exceptionType(error) };
 }
 
+/**
+ * What a stored row or an API answer may say about an unexpected failure (a job's error, an upload's, an import's): a
+ * fixed sentence with failureFacts, the error's class and code. Never its message, for the same reason.
+ */
+export function unexpectedFailure(error: unknown): string {
+  const facts = failureFacts(error);
+  return `An unexpected error stopped this work (${facts.error}${facts.code ? `, code ${facts.code}` : ''}).`;
+}
+
 export interface BackgroundFailure {
   /** The log event, fixed text from the code (`job.runner.tick_failed` …). */
   event: string;

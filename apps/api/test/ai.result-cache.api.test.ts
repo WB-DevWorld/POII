@@ -276,6 +276,36 @@ describe('ADR-0018 §6 reused results (integration, MOCKED provider responses)',
     assert.ok(stored.candidates.every((k: Record<string, unknown>) => typeof k.quote === 'string'));
   });
 
+  test('a candidate with a control character is dropped, the others are made, and the answer is still kept for reuse', async () => {
+    const src = await paste(`Reuse control ${run}`, fixture('decision-chain', `${run}-control`));
+    const ok = { kind: 'decision', title: `Uses BullMQ ${run}`, body: 'First line.\n\tSecond line.', quote: BULL, ...span(src.content, BULL) };
+    // Before this check, U+0000 in a title made execute fail with 500 after the call was paid, and nothing was kept.
+    const { ex, resultId } = await made({ sourceId: src.id }, answerWith([
+      ok,
+      { ...ok, title: 'Nul\u0000title' },
+      { ...ok, title: 'Nul body', body: 'a\u0000b' },
+      { ...ok, title: 'Nul quote', quote: `${BULL}\u0000` },
+      { ...ok, title: 'Bell\u0007title' },
+      { ...ok, title: 'Escape body', body: 'red \u001b[31m' },
+    ]));
+    assert.equal(ex.outcome, 'ok');
+    assert.deepEqual(ex.records.map(r => r.title), [`Uses BullMQ ${run}`]);
+    assert.equal(ex.errors.filter(e => e.endsWith('holds U+0000.')).length, 3, JSON.stringify(ex.errors));
+    assert.equal(ex.errors.filter(e => e.endsWith('holds a control character.')).length, 2, JSON.stringify(ex.errors));
+    assert.equal((await sql('SELECT body FROM record WHERE id = $1', [ex.records[0]!.id])).rows[0].body, 'First line.\n\tSecond line.');
+    const stored = (await sql('SELECT result FROM ai_result WHERE id = $1', [resultId])).rows[0].result;
+    assert.equal(stored.candidates.length, 3, 'kept as read: the candidates holding U+0000 were dropped when the answer was read');
+
+    // Asked again: the kept answer is used, with no provider call, and checked again.
+    const again = await preview({ sourceId: src.id });
+    assert.equal(again.reuse?.resultId, resultId);
+    const calls = stub.calls.length;
+    const reused = await execute({ previewId: again.previewId, reuse: true });
+    assert.equal(stub.calls.length, calls, 'no provider call');
+    assert.deepEqual(reused.records.map(r => r.title), [`Uses BullMQ ${run}`]);
+    assert.equal(reused.errors.filter(e => e.endsWith('holds a control character.')).length, 2, JSON.stringify(reused.errors));
+  });
+
   test('a hit works under a consent (run): used by default, and `reuse: false` runs again', async () => {
     const src = await paste(`Reuse consent ${run}`, fixture('decision-chain', `${run}-consent`));
     const granted = await c.post('/v1/ai/consents', {

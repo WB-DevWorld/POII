@@ -84,7 +84,7 @@ describe('AI models per task (integration, MOCKED provider responses)', { skip: 
   test('status: the price version, each task\'s tier, and every provider\'s tiers with their models and prices', async () => {
     const s = AiStatusResponse.parse((await c.get('/v1/ai/status')).body);
     assert.equal(s.priceVersion, PRICE_VERSION);
-    assert.deepEqual(s.tasks, [{ task: 'find_decisions', tier: 'mid' }, { task: 'ask', tier: 'mid' }]);
+    assert.deepEqual(s.tasks, [{ task: 'find_decisions', tier: 'mid' }, { task: 'ask', tier: 'mid' }, { task: 'organise', tier: 'small' }]);
     const anthropic = s.providers.find(p => p.provider === 'anthropic')!;
     assert.equal(anthropic.model, 'claude-sonnet-5-5', 'finding decisions moves to the mid tier');
     assert.deepEqual(anthropic.pricing, { inputUsdPerMTok: 2, outputUsdPerMTok: 10 });

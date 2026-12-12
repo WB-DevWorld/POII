@@ -96,8 +96,9 @@ export default async function SupersedePage({ params }: { params: Params }) {
                 <input id="sup-end" name="endChar" inputMode="numeric" pattern="[0-9]*" />
               </div>
               <div>
-                <label htmlFor="sup-role">Kind of evidence</label>
-                <select id="sup-role" name="evidenceRole" defaultValue="primary">
+                {/* Not "sup-role": RecordFields below uses that id for the stated role (WCAG 4.1.2, one id each). */}
+                <label htmlFor="sup-evidence-role">Kind of evidence</label>
+                <select id="sup-evidence-role" name="evidenceRole" defaultValue="primary">
                   <option value="primary">Main evidence</option>
                   <option value="supporting">Supporting</option>
                 </select>

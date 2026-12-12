@@ -11,10 +11,14 @@
 //   show it labelled "No checked source"). Each kept statement carries the strongest label of its checked citations.
 // - A proposal is kept only when it cites a passage item with a checked quote; it is a draft until a person proposes it
 //   (step 6), and nothing here creates or confirms a record.
+// - Control characters (as for finding decisions, candidates.ts): a statement, citation or proposal holding U+0000 in any
+//   of its strings is not in the format (PostgreSQL can store it nowhere, so saving would fail after the call was paid);
+//   a statement whose text (on one line) or a proposal whose title (on one line) or body (tab and line breaks allowed)
+//   holds another control character is removed too. A quote is checked against the text sent, so only U+0000 matters there.
 import { z } from 'zod';
 import { sha256Hex } from '../common/util.js';
 import { candidateKinds, type AiAskItemLabel, type AiAskSentItem, type CandidateKind } from '../ports/ai-execution.js';
-import { stripFence } from './candidates.js';
+import { hasControlChar, hasNul, stripFence } from './candidates.js';
 
 export const MAX_STATEMENTS = 20;
 export const MAX_CITATIONS = 5;
@@ -78,14 +82,17 @@ export interface AskAnswer {
   proposals: Array<{ kind: CandidateKind; title: string; body: string; item: string; quote: string } | null>;
 }
 
-const Citation = z.object({ item: z.string(), quote: z.string() });
-const Statement = z.object({ text: z.string(), citations: z.array(z.unknown()) });
-const Proposal = z.object({ kind: z.enum(candidateKinds), title: z.string(), body: z.string(), item: z.string(), quote: z.string() });
+/** A string holding U+0000 does not fit the format: what holds it is read as null, so it is removed and counted. */
+const NoNul = z.string().refine(value => !hasNul(value), 'holds U+0000');
+const Citation = z.object({ item: NoNul, quote: NoNul });
+const Statement = z.object({ text: NoNul, citations: z.array(z.unknown()) });
+const Proposal = z.object({ kind: z.enum(candidateKinds), title: NoNul, body: NoNul, item: NoNul, quote: NoNul });
 const Top = z.object({ coverage: z.enum(coverages), statements: z.array(z.unknown()), proposals: z.array(z.unknown()).optional() });
 
 /**
  * The model's answer text, parsed. Null with a reason when it is not an answer at all (no text, not JSON, no coverage or
- * statements); a statement, citation or proposal that does not fit the format is kept as null and counted later.
+ * statements); a statement, citation or proposal that does not fit the format (U+0000 in one of its strings included) is
+ * kept as null and counted later.
  */
 export function parseAskAnswer(text: string | null | undefined): { answer: AskAnswer | null; error: string | null } {
   if (typeof text !== 'string' || !text.trim()) return { answer: null, error: 'The provider returned no text answer.' };
@@ -233,7 +240,7 @@ export function checkAnswer(answer: AskAnswer, items: AiAskSentItem[]): CheckedA
         });
       }
       const text = oneLine(raw.text);
-      if (!citations.length || !text) {
+      if (!citations.length || !text || hasControlChar(text)) {
         statementsRemoved++;
         continue;
       }
@@ -247,12 +254,13 @@ export function checkAnswer(answer: AskAnswer, items: AiAskSentItem[]): CheckedA
     // A proposal cites a passage item only (ADR-0020 §5): one that cites a record, or whose quote fails, is dropped.
     const place = raw && item?.passage ? placeQuote(item, raw.quote) : null;
     const title = raw ? oneLine(raw.title).slice(0, MAX_PROPOSAL_TITLE).trim() : '';
-    if (!raw || !item || !place || !title) {
+    const body = raw ? raw.body.slice(0, MAX_PROPOSAL_BODY) : '';
+    if (!raw || !item || !place || !title || hasControlChar(title) || hasControlChar(body, true)) {
       proposalsDropped++;
       continue;
     }
     proposals.push({
-      proposalNo: proposals.length + 1, kind: raw.kind, title, body: raw.body.slice(0, MAX_PROPOSAL_BODY), itemKey: item.key,
+      proposalNo: proposals.length + 1, kind: raw.kind, title, body, itemKey: item.key,
       sourceId: place.sourceId!, revisionId: place.revisionId!, startChar: place.startChar!, endChar: place.endChar!,
     });
   }

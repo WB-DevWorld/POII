@@ -43,8 +43,10 @@
   max-width: 40rem;
 }
 
-/* Wide enough for its placeholder, "Filter by name or synonym", in any of the system fonts: on a 320 px phone the
-   button goes under the field instead of cutting the words (screens.spec.ts). */
+/* Wide enough for its placeholder, "Name or synonym" (its label, read by assistive tech, is "Filter by name or
+   synonym"), in any of the system fonts: on a 320 px phone the button goes under the field instead of cutting the
+   words (screens.spec.ts). The placeholder is that short so it also fits a phone with the browser's text size
+   doubled (text-size.spec.ts, WCAG 1.4.4), where the field has the page's whole width. */
 .filter input {
   flex: 1 1 15rem;
   width: auto;
@@ -164,8 +166,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Never wider than its row: what a label is on ("on 2 things · 1 suggested") wraps inside the row when it does not fit
+   on one line (with the browser's text size raised on a phone, WCAG 1.4.4) instead of widening the page. */
 .count {
   flex: none;
+  max-width: 100%;
   color: var(--muted);
   font-size: var(--text-sm);
 }

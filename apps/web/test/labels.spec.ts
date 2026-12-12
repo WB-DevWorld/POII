@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { request, type APIRequestContext, type Page } from '@playwright/test';
 import { expect, test } from './security-guard';
+import { untracedAgent, type ApiCaller } from './untraced-agent';
 
 // Topics, tags and mentions (ADR-0015 §6), against the real built API and web app: a topic tree made on /labels, a
 // filter that finds a synonym, a tag made a topic and moved, a merge that says what moves first, refusals in plain
@@ -15,7 +16,7 @@ async function owner(): Promise<APIRequestContext> {
   return request.newContext({ baseURL: apiUrl });
 }
 
-async function post<T = { id: string }>(api: APIRequestContext, path: string, data: unknown): Promise<T> {
+async function post<T = { id: string }>(api: ApiCaller, path: string, data: unknown): Promise<T> {
   const response = await api.post(path, { data });
   expect(response.ok(), `${path}: ${response.status()} ${await response.text()}`).toBeTruthy();
   return (await response.json()) as T;
@@ -215,10 +216,10 @@ test('an agent’s suggestions: one confirmed and one rejected on the source pag
   const invoices = await post<Label>(api, '/v1/labels', { kind: 'tag', name: `invoices-${runId}` });
   const draft = await post<Label>(api, '/v1/labels', { kind: 'tag', name: `draft-${runId}` });
   const expiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
-  const { secret } = await post<{ secret: string }>(api, '/v1/tokens', { name: `labels agent ${runId}`, scopes: ['read', 'propose'], expiresAt });
   await api.dispose();
 
-  const agent = await request.newContext({ baseURL: apiUrl, extraHTTPHeaders: { authorization: `Bearer ${secret}` } });
+  // The token stays out of the trace and the report (untraced-agent.ts).
+  const agent = await untracedAgent(apiUrl, { name: `labels agent ${runId}`, scopes: ['read', 'propose'], expiresAt });
   try {
     for (const labelId of [invoices.id, draft.id]) {
       const made = await post<{ state: string; madeBy: string }>(agent, '/v1/assignments', { labelId, target: { sourceId: source.id } });

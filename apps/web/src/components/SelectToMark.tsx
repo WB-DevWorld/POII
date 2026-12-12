@@ -10,7 +10,8 @@ import styles from './SelectToMark.module.css';
 // [start, end) offsets; labels and line breaks in between are skipped. The bar sits at the bottom of the screen,
 // away from the phone's own selection menu. Choosing a kind opens the form to save the suggestion; "Label" opens the
 // form to put a topic, tag or mention on the passage (ADR-0015 §6). Both are plain links to `?select=`, which the
-// page renders on the server, so the forms themselves work without JavaScript.
+// page renders on the server, so the forms themselves work without JavaScript. "Ask about this passage" (ADR-0020 §9,
+// when the page offers it) opens /ask with the passage pinned, as a plain link too.
 //
 // By keyboard alone (ADR-0015 Targets): browsers select text only with a mouse or a finger, unless caret browsing is
 // switched on, so the text takes focus (Tab) and the arrow keys choose words in it. Left and Right move to the
@@ -135,7 +136,15 @@ function reveal(word: Word) {
   if (r.top < h * 0.15 || r.bottom > h * 0.55) window.scrollBy(0, r.top - h * 0.35);
 }
 
-export function SelectToMark({ containerId, base, kinds }: { containerId: string; base: string; kinds: Array<{ code: string; label: string }> }) {
+type Props = {
+  containerId: string;
+  base: string;
+  kinds: Array<{ code: string; label: string }>;
+  /** Ask POII with the passage pinned: /ask with the source and revision, and the longest passage it takes. */
+  ask?: { href: string; max: number };
+};
+
+export function SelectToMark({ containerId, base, kinds, ask }: Props) {
   const [span, setSpan] = useState<Span | null>(null);
   const [ready, setReady] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
@@ -287,6 +296,11 @@ export function SelectToMark({ containerId, base, kinds }: { containerId: string
             <a className={styles.cite} href={`${select}&cite=1#new-evidence`} data-action="cite">
               Add as evidence to an existing record…
             </a>
+            {ask && span.end - span.start <= ask.max ? (
+              <a className={styles.cite} href={`${ask.href}${ask.href.includes('?') ? '&' : '?'}select=${span.start}-${span.end}`} data-action="ask">
+                Ask about this passage
+              </a>
+            ) : null}
           </>
         )}
       </div>

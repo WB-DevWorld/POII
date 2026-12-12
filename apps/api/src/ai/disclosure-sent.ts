@@ -15,6 +15,10 @@
 // (ask-request.ts rebuildAsk, which runs disclosure on everything it holds: the chat's own flag, every item, every
 // earlier answer and every message). A withheld answer in its history, or anything else it holds that is never send to AI
 // now, gives `never_send`: nothing of it is shown. `promptText` is null for a chat; `system` and `messages` carry it.
+//
+// ADR-0021, organising: the same view, rebuilt from the preview's `task_input` (organise.ts): disclosure first (the
+// source, and every name the request holds, withheld names included: `never_send`), then the passages from the
+// immutable revision and the names as they are now. A name renamed since reads `changed`; one gone reads `not_held`.
 import type { AiSentUnavailableReason, AiSentView } from '@poii/contracts';
 import { and, desc, eq, inArray, lte } from 'drizzle-orm';
 import { AppError, notFound } from '../common/errors.js';
@@ -24,9 +28,10 @@ import type { Exec } from '../db/types.js';
 import type { AiChatRequest, CandidateKind } from '../ports/ai-execution.js';
 import { askRequestSha256, AskRebuildError, rebuildAsk } from './ask-request.js';
 import { usageCost } from './caps.js';
-import { discloseForAi, neverSendRecordIds, type DisclosedMaterial } from './disclosure.js';
+import { assertOrganiseAllowed, discloseForAi, neverSendRecordIds, type DisclosedMaterial } from './disclosure.js';
+import { organiseTaskInput, OrganiseUnavailable, rebuildOrganise } from './organise.js';
 import { microToUsd } from './pricing.js';
-import { buildPrompt, knownInstructionsVersion, type ContextRecord } from './prompt.js';
+import { buildPrompt, knownInstructionsVersion, knownOrganiseVersion, type ContextRecord } from './prompt.js';
 
 type PreviewRow = typeof aiPreview.$inferSelect;
 
@@ -88,9 +93,42 @@ async function recordsAsSent(exec: Exec, preview: PreviewRow): Promise<ContextRe
   });
 }
 
+/** What the view shows of the request besides its text: its span and the context records. */
+interface Shown {
+  promptText: string;
+  material: Pick<DisclosedMaterial, 'revisionId' | 'startChar' | 'endChar' | 'recordIds'> & { source: { id: string } };
+}
+
+/** An organising request, rebuilt (ADR-0021): never-send first, then the text from `task_input`. */
+async function rebuildOrganising(exec: Exec, workspaceId: string, preview: PreviewRow, ledgerSha256: string): Promise<Shown> {
+  const input = organiseTaskInput(preview.taskInput);
+  try {
+    await assertOrganiseAllowed(exec, workspaceId, preview.sourceId, input ?? undefined);
+  } catch (error) {
+    if (!(error instanceof AppError)) throw error;
+    throw new Unavailable(error.code === 'ai_not_allowed' ? 'never_send' : 'not_held');
+  }
+  const version = preview.instructionsVersion ?? LEGACY_INSTRUCTIONS_VERSION;
+  if (!input || !knownOrganiseVersion(version)) throw new Unavailable('changed');
+  let promptText: string;
+  try {
+    promptText = (await rebuildOrganise(exec, workspaceId, preview.sourceId, preview.revisionId, input, version)).promptText;
+  } catch (error) {
+    if (!(error instanceof OrganiseUnavailable)) throw error;
+    throw new Unavailable(error.reason);
+  }
+  const sha = sha256Hex(promptText);
+  if (sha !== preview.promptSha256 || sha !== ledgerSha256) throw new Unavailable('changed');
+  return {
+    promptText,
+    material: { source: { id: preview.sourceId }, revisionId: preview.revisionId, startChar: preview.startChar, endChar: preview.endChar, recordIds: [] },
+  };
+}
+
 /** The exact text that was sent, or the reason it cannot be shown. */
-async function rebuild(exec: Exec, workspaceId: string, preview: PreviewRow | undefined, ledgerSha256: string) {
+async function rebuild(exec: Exec, workspaceId: string, preview: PreviewRow | undefined, ledgerSha256: string): Promise<Shown> {
   if (!preview) throw new Unavailable('not_held');
+  if (preview.task === 'organise') return rebuildOrganising(exec, workspaceId, preview, ledgerSha256);
   const material = await disclose(exec, workspaceId, preview);
   const records = await recordsAsSent(exec, preview);
   const version = preview.instructionsVersion ?? LEGACY_INSTRUCTIONS_VERSION;
@@ -129,7 +167,7 @@ export async function sentView(exec: Exec, workspaceId: string, previewId: strin
     .where(and(eq(aiPreview.id, previewId), eq(aiPreview.workspaceId, workspaceId))))[0];
 
   const isChat = (usage.task ?? preview?.task) === 'ask';
-  let shown: Awaited<ReturnType<typeof rebuild>> | null = null;
+  let shown: Shown | null = null;
   let chatRequest: AiChatRequest | null = null;
   let unavailableReason: AiSentUnavailableReason | null = null;
   try {

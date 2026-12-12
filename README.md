@@ -16,9 +16,12 @@ Requirements: Node 24 LTS, pnpm 11, Docker.
 pnpm install --frozen-lockfile
 docker compose up -d postgres
 cp .env.example .env
+set -a; . ./.env; set +a
 pnpm --filter @poii/api migrate
 pnpm dev
 ```
+
+Nothing reads `.env` by itself: `set -a; . ./.env; set +a` loads it into the terminal (bash, or Git Bash on Windows). Run that line again in every new terminal before `migrate`, `dev` or `start`; without it the API stops with `Missing DATABASE_URL`.
 
 The web app is on http://localhost:3000 and the API on http://localhost:3001. The default local identity adapter signs you in as the single owner; AI is off until providers are configured.
 

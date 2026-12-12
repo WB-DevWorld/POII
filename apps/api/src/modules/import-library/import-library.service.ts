@@ -32,7 +32,7 @@ import type { ParsedConversation } from '../../domain/conversation-import/types.
 import { isDocumentName, readConversation, summariseConversation, unreadKind } from '../../domain/export-library.js';
 import { jsonArrayElements, NotAJsonArray } from '../../domain/json-array-stream.js';
 import { readingLayout } from '../../domain/reading-layout.js';
-import { enqueueJob, JobCancelled, JobFailed, JobRunner, type JobRun } from '../../jobs/job-runner.js';
+import { enqueueJob, JobCancelled, JobFailed, jobFailure, JobRunner, type JobRun } from '../../jobs/job-runner.js';
 import type { StoragePort } from '../../ports/storage.js';
 import { ImportsService } from '../imports/imports.service.js';
 import { RulesService } from '../labels/rules.service.js';
@@ -232,7 +232,8 @@ export class ImportLibraryService implements OnModuleInit {
       return { batchId: batch.id, conversations: state.conversations, documents: state.documents, unreadable: state.unreadable };
     } catch (error) {
       if (error instanceof JobCancelled || error instanceof JobFailed || run.job.attempts >= run.job.maxAttempts) {
-        const message = error instanceof JobCancelled ? 'Reading was cancelled' : error instanceof Error ? error.message : String(error);
+        // An unexpected error by its class and code only: its message can hold a query with a title or a preview.
+        const message = error instanceof JobCancelled ? 'Reading was cancelled' : jobFailure(error).message;
         await this.db.orm.update(importBatch).set({ status: 'failed', error: message, updatedAt: new Date() }).where(eq(importBatch.id, batch.id));
       }
       throw error;
@@ -587,7 +588,9 @@ export class ImportLibraryService implements OnModuleInit {
           if (outcome.outcome === 'unchanged' || outcome.outcome === 'duplicate_content') tally.unchanged++;
         } catch (error) {
           if (error instanceof JobCancelled) throw error;
-          const message = error instanceof Error ? error.message : String(error);
+          // A refusal keeps its wording; an unexpected error says its class and code only: a failed source insert's
+          // message holds the query with the item's whole text as a parameter.
+          const message = jobFailure(error).message;
           await this.db.orm.update(importItem).set({ importStatus: 'failed', importError: message.slice(0, 2000) }).where(eq(importItem.id, item.id));
           tally.failed++;
         }
@@ -607,7 +610,7 @@ export class ImportLibraryService implements OnModuleInit {
 
   private async importOne(run: JobRun, item: ItemRow, aiAllowed: boolean): Promise<{ sourceId: string | null; outcome: string }> {
     const bytes = await this.storage.get(item.storageKey);
-    if (!bytes) throw new Error('The stored item is missing');
+    if (!bytes) throw new JobFailed('item_missing', 'The stored item is missing');
     const raw = Buffer.from(bytes).toString('utf8');
     if (item.kind === 'document') {
       const { view, created } = await this.sources.create(run.ctx, {
@@ -617,7 +620,7 @@ export class ImportLibraryService implements OnModuleInit {
       return { sourceId: view.id, outcome: created ? 'created' : 'duplicate_content' };
     }
     const read = readConversation(JSON.parse(raw), item.position);
-    if (!read.ok) throw new Error(read.reason);
+    if (!read.ok) throw new JobFailed('not_a_conversation', read.reason);
     const [result] = await this.imports.importParsed(run.ctx, read.provider, [read.parsed], {
       aiAllowed, ...(item.fileName ? { fileName: item.fileName } : {}),
     });

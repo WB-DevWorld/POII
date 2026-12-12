@@ -4,7 +4,11 @@
 //
 // It answers like the provider would (Messages API for Anthropic, Responses API for OpenAI, as the API's adapters read
 // them): one "decision" candidate for each sentence of the sent document that starts with "Decision:", quoting it with
-// its offsets, and a usage that grows with the length of what was sent. A request whose key is not the test key is
+// its offsets, and a usage that grows with the length of what was sent. An Ask POII request (ADR-0020 §6: a system part
+// and messages) gets an answer in the Ask POII format: one statement for each item of the newest message, citing a
+// "Decision:" sentence of it or its first line, and one proposal for each passage with a "Decision:" sentence; a
+// question that says "nothing covers" gets `not_covered` and no statement, and one that says "broken format" gets text
+// that is not the answer format, which the API counts and then fails as `malformed`. A request whose key is not the test key is
 // refused by throwing, which the adapter records as no answer: a real key never gets a real call through this file.
 const PROVIDER_HOSTS = ['https://api.anthropic.com/', 'https://api.openai.com/'];
 export const TEST_AI_KEY = 'test-not-a-real-key';
@@ -39,8 +43,42 @@ function candidatesOf(document) {
   return out;
 }
 
-function answer(provider, model, prompt) {
-  const text = JSON.stringify({ candidates: candidatesOf(documentOf(prompt)) });
+/** The items of an Ask POII message, between POII's item markers (apps/api/src/modules/chats/retrieval.ts wrapItem). */
+function itemsOf(message) {
+  const out = [];
+  for (const match of message.matchAll(/<<<POII-ITEM (\S+) ([0-9a-f]{16})>>>\n([\s\S]*?)\n<<<END POII-ITEM \1 \2>>>/g)) {
+    out.push({ key: match[1], text: match[3] });
+  }
+  return out;
+}
+
+/** An Ask POII answer (apps/api/src/ai/ask-answer.ts ASK_ANSWER_JSON_SCHEMA) for the newest message of a chat request. */
+function askAnswerOf(message) {
+  const heading = 'Message:\n';
+  const words = message.slice(message.lastIndexOf(heading) + heading.length);
+  if (/nothing covers/i.test(words)) return { coverage: 'not_covered', statements: [], proposals: [] };
+  if (/broken format/i.test(words)) return null;
+  const statements = [];
+  const proposals = [];
+  for (const item of itemsOf(message)) {
+    const decision = /Decision:[^.\n]*\.?/.exec(item.text);
+    // A record's title line ("Title: ...") holds its title; a passage's first line of text after its head.
+    const title = /^Title: (.+)$/m.exec(item.text);
+    const body = item.text.split('\n\n').slice(1).join('\n\n').split('\n').find(line => line.trim());
+    const quote = decision?.[0] ?? title?.[1] ?? body?.trim().slice(0, 80) ?? '';
+    if (!quote) continue;
+    statements.push({ text: `POII found this in ${item.key}: ${quote}`, citations: [{ item: item.key, quote }] });
+    if (decision && item.text.startsWith('Passage.')) {
+      const name = decision[0].replace(/^Decision:\s*/, '').replace(/\.$/, '').slice(0, 120);
+      proposals.push({ kind: 'decision', title: name, body: '', item: item.key, quote: decision[0] });
+    }
+  }
+  return { coverage: statements.length ? 'answered' : 'not_covered', statements: statements.slice(0, 20), proposals: proposals.slice(0, 5) };
+}
+
+function answer(provider, model, prompt, ask) {
+  const asked = ask ? askAnswerOf(prompt) : null;
+  const text = ask && !asked ? 'This is not in the answer format.' : JSON.stringify(ask ? asked : { candidates: candidatesOf(documentOf(prompt)) });
   const inputTokens = Math.max(1, Math.ceil(prompt.length / 4));
   const outputTokens = Math.max(1, Math.ceil(text.length / 4));
   const body = provider === 'anthropic'
@@ -65,6 +103,11 @@ globalThis.fetch = async function mockedProviderFetch(input, init) {
   if (key !== TEST_AI_KEY) throw new Error('mock-ai-provider: only the test key is answered; nothing was sent');
   const provider = url.startsWith('https://api.anthropic.com/') ? 'anthropic' : 'openai';
   const body = JSON.parse(String(init?.body ?? '{}'));
-  const prompt = provider === 'anthropic' ? String(body.messages?.[0]?.content ?? '') : String(body.input ?? '');
-  return answer(provider, String(body.model ?? ''), prompt);
+  // Ask POII sends a system part (Anthropic `system`, OpenAI `instructions`) and the chat's messages; the newest is last.
+  const ask = provider === 'anthropic' ? typeof body.system === 'string' : typeof body.instructions === 'string';
+  const messages = provider === 'anthropic' ? body.messages ?? [] : Array.isArray(body.input) ? body.input : [];
+  const prompt = ask
+    ? String(messages[messages.length - 1]?.content ?? '')
+    : provider === 'anthropic' ? String(body.messages?.[0]?.content ?? '') : String(body.input ?? '');
+  return answer(provider, String(body.model ?? ''), prompt, ask);
 };

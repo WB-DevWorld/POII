@@ -1,25 +1,31 @@
 import { expect, test } from './security-guard';
 import { expectSoundLayout, layoutFaults, openScreen, pathOf, saveScreenshot, SCREEN_PAGES, SCREEN_SIZES, screenSeed, sizeOptions } from './screens';
+import { focusFaults, targetFaults } from './wcag';
 
 // Screen sizes (ADR-0015 §7, Targets table): every page at 320, 390, 768, 1024, 1440 and 2560 px wide, in portrait
 // and landscape, and at 200% zoom: no sideways scroll, the navigation and the main heading visible without
 // clipping or overlap, navigation controls of at least 44 px, and no control or heading anywhere on the page cut or
 // overlapping (measureInBrowser in screens.ts). Assertions only, no pixel baselines (see screens.ts).
+// And on every page at every size, WCAG 2.2 beyond axe (wcag.ts): every control Tab reaches shows a ring and is not
+// hidden behind a sheet or a bar when focused (2.4.7, 2.4.11), and every control is a big enough target (2.5.8).
 for (const size of SCREEN_SIZES) {
   test.describe(size.name, () => {
     test.use(sizeOptions(size));
 
     test(`every page lays out at ${size.name}`, async ({ page }, testInfo) => {
-      test.setTimeout(240_000);
+      test.setTimeout(420_000);
       const seed = await screenSeed();
       const shortened: string[] = [];
       let took = 0;
       for (const screen of SCREEN_PAGES) {
+        const what = `${screen.name} at ${size.name}`;
         await openScreen(page, pathOf(screen, seed), screen.name);
-        const found = await expectSoundLayout(page, `${screen.name} at ${size.name}`, { menu: screen.menu !== false });
+        const found = await expectSoundLayout(page, what, { menu: screen.menu !== false });
         shortened.push(...found.truncated.map(line => `${screen.name}: ${line}`));
         took += found.took;
         await saveScreenshot(page, `${size.name} ${screen.name}`);
+        expect.soft((await focusFaults(page)).faults, `${what}: focus shown and not hidden (2.4.7, 2.4.11)`).toEqual([]);
+        expect.soft((await targetFaults(page)).faults, `${what}: target size (2.5.8)`).toEqual([]);
       }
       // For a person to read: what is shortened on purpose (and where its full words are), and the measuring time.
       testInfo.annotations.push({ type: `measured ${SCREEN_PAGES.length} pages in the browser`, description: `${Math.round(took)} ms` });
@@ -86,17 +92,18 @@ test.describe('the layout check itself', () => {
 });
 
 test.describe('the navigation per device class', () => {
-  test('phone: a bottom bar with four ways in and More; More opens a sheet with the rest', async ({ page }) => {
+  test('phone: a bottom bar with five ways in and More; More opens a sheet with the rest', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/');
     const nav = page.getByRole('navigation', { name: 'Primary' });
     const bar = await nav.boundingBox();
     expect(bar!.y + bar!.height).toBeCloseTo(844, 0);
-    await expect(nav.locator('.nav-primary .nav-short:visible')).toHaveText(['Start', 'Files', 'Waiting', 'Picture', 'More']);
+    await expect(nav.locator('.nav-primary .nav-short:visible')).toHaveText(['Start', 'Files', 'Waiting', 'Picture', 'Ask', 'More']);
     // Each item is named in full for screen readers, whatever short word shows under its icon.
     await expect(nav.getByRole('link', { name: 'Waiting for review' })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'The current picture' })).toHaveAttribute('href', '/picture');
     await expect(nav.getByRole('link', { name: 'Files and folders' })).toHaveAttribute('href', '/files');
+    await expect(nav.getByRole('link', { name: 'Ask POII' })).toHaveAttribute('href', '/ask');
     await expect(page.getByTestId('header-search')).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Glossary' })).toBeHidden();
 
@@ -194,7 +201,7 @@ test.describe('the navigation per device class', () => {
     const nav = page.getByRole('navigation', { name: 'Primary' });
     await expect(nav.getByRole('link', { name: 'Waiting for review' })).toHaveAttribute('aria-current', 'page');
     await expect(nav.getByRole('link', { name: 'All records' })).not.toHaveAttribute('aria-current', 'page');
-    for (const name of ['Start', 'Files and folders', 'Sources', 'The current picture', 'Search', 'Current decisions', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'Glossary']) {
+    for (const name of ['Start', 'Files and folders', 'Sources', 'The current picture', 'Ask POII', 'Search', 'Current decisions', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'Glossary']) {
       await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
     }
     await page.goto('/records');

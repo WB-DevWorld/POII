@@ -2,6 +2,244 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## Production launch on the New look: the owner's decisions of 2026-12-11, and the record of #279 to #285 — 2026-12-12 UTC
+
+Docs only: this entry. Nothing was run to write it; the facts come from GitHub (merge commits, PR state) and from the staging host's `/health/version`.
+
+**What the owner decided on 2026-12-11** (recorded privately; applied from here on):
+
+- About 15:20 UTC: POII in production as fast as possible, at `https://poii.cetechbpa.com` on the shared server beside staging. Production safety before speed.
+- 16:02 UTC, in the owner's words: "the launch should use the new look.. not the old one.. and every completed POII features".
+  - The first build production ever runs is the New look, ADR-0023 steps 1 to 6, not today's look.
+  - Every completed feature is merged and switched on at launch: what is on `main`, and what still waits in a PR (#286, #287, #278, #270, #271, #272, #282, the Dependabot updates, and #254 once "Confirm all N" is decided).
+  - So there is no freeze on `main`.
+- It follows: production readiness (a backup on staging, the restore drill, the production service saved in Dokploy, the GitHub environments, a green dry run) is finished first, without switching production on. Launch day is the day the New look is on staging, green, and the owner says go. ADR-0023 puts steps 1 to 6 at about two weeks of agent work; the target is the week of 2026-12-21, not a promise.
+- Still open, built as the default unless the owner says otherwise: AI in production (on, at staging's caps), when staging moves to the second server, agent SSH (the release policy is kept), the connector in production (on only if it passes on staging), "Confirm all N" (#254), ADR-0023's open points 1, 2, 9 and 10, and production earlier for the owner only (no).
+
+**Correction to the entry below.** It says "Owner approval: pending" for #279. #279 (`977005c`) was merged by GitHub's automatic merging at 2026-12-06 19:06:48 UTC, seconds after the owner's approving review on GitHub, because a re-run of its first `classify` run predated its `risk:gated` label. The owner's phrase was typed in chat about two minutes later. #281 (`4008a0f`) closed that gap: `classify` now reads a PR's labels and draft state as they are when it runs.
+
+**Merged since the entry below** (each gated one after the owner's phrase in chat and approving review on GitHub, which stay on each PR):
+
+- Gated: #281 `4008a0f`, #273 `c26b2bb`, #274 `484173f`, #275 `d90d913`, #276 `e7399e5`, #277 `64c2a12`, #280 `54d587c`, #283 `d540d2a` (ADR-0025, files that are not text, design only), #284 `9d31d47`, #285 `e586ee3` (ADR-0024, Ask POII's second mode, design only).
+- Routine: #265 `dba0c2f`, #266 `673a5d3`.
+- Staging served `673a5d3`, migrations `0022_approver_ai`, on 2026-12-12; `backup` is `null` there: no backup has run on staging yet.
+
+**The owner's answer of 2026-12-12:** ADR-0023's open points 1, 2, 9 and 10 keep their defaults ("keep the defaults"): the five menu labels change as the ADR says (1); menu items with no place sit under the person (2); Home greets by first name (9); phone below 700 px, tablet 700 to 1099 px, desktop from 1100 px (10).
+
+**Server check (step A1 of the launch), 2026-12-12 17:00 UTC.** The owner ran the read-only check on both servers; nothing was changed on either. The agent read the output.
+
+- Shared server (staging today, production planned): 4 CPUs, 15 GiB memory, **8.1 GiB available**, no swap, 36 GB disk free (51 % used). The memory limits set on containers add up to 2.94 GiB (POII staging 2.75 GiB, POII's monitoring agent 0.19 GiB); the other stacks on it (two ERPNext/Frappe stacks, Chatwoot, Nextcloud, a tool-tracking app, Dokploy) run without memory limits. Production's default limits add about 3 GiB, which leaves about 5 GiB: above the 4 GiB rule, so staging stays on this server until after launch. Isolation check: staging's web container resolves `poii-api-internal` to exactly one address, staging's own API on its `backend` network. Traefik has no HTTP/3 entry. Staging's database is 20 MB.
+- Second server: 4 CPUs, 15 GiB, 9.6 GiB available, no swap, **18 GB disk free (76 % used)**. Dokploy v0.31.1 is installed. No container routes `poiistaging.cetechbpa.com` yet. **Traefik there still has an `http3` entry**: it must be removed (as on the shared server on 2026-11-25) before POII runs there.
+- Watch: neither server has swap, and the stacks without limits can take memory from POII's limited containers; the alerts on memory and CPU (#261) cover the shared server.
+
+**Not done:** nothing of the New look beyond ADR-0023 is merged. No merge happened between 2026-12-07 10:53 and this entry.
+
+**Next:** the open PRs one at a time, each followed to staging; ADR-0023 step 1 (the look only) in small PRs; production readiness in parallel.
+
+## The New look is release one: ADR-0023, the baseline and the order of the build (owner decisions of 2026-12-06) — 2026-12-06 UTC
+
+Step 0 of ADR-0023 §10. Docs only: `docs/adr/0023-new-look-is-release-one.md` (new), `BUILD-BASELINE.md` and this entry. Gated by label: AI spend, export format and the data model, all on paper; the ADR and the baseline are also code-owner paths. No code was changed and no test was run to write it; nothing of the New look is built yet.
+
+**What the owner decided on 2026-12-06** (recorded privately; applied by ADR-0023):
+
+- The New look is release one. Release one is not accepted on the old look. The 13 sketches of 2026-11-30 still say what each screen does; the prototype wins on look and layout.
+- Phones get a drawer menu with the message box docked at the bottom, tablets an icon rail, desktops a side menu. This replaces "phones get a bottom bar" (ADR-0015 §7). The menu button shows how many items wait for review.
+- Ask POII has two modes: "From my records" (built, ADR-0020) and "Work with a model" (new; amends ADR-0020 §2; designed in its own ADR before anything is built).
+- Each imported conversation's raw export is kept byte for byte as an original of its source, with every branch, in object storage, and is carried in backups.
+- Release one covers memory, context and decisions together. POII describes itself as: "POII keeps what you said, what you decided and where it came from, so you and any AI you use can pick up where you stopped."
+- Screens stop reading like a registry (ADR-0023 §6).
+
+**What was checked to write it** (read only, against `main` `a5fc2c8`):
+
+- The prototype's tokens, type sizes, card and message-box values were compared with the decided values: all colour tokens and state-tag pairs match. Contrast was computed for every pair in both themes: no text pair is under 5.3:1. Chart gold on a light surface (2.64:1) and the prototype's dimmed "Not now" card are under a threshold and are fixed in the build (ADR-0023 §3).
+- Eleven points where the prototype or today's app and the decisions differ are listed in the ADR under "Open points for the owner", each with the default that is built unless the owner says otherwise.
+- A first inventory of the ten folding pages, function by function (ADR-0023 §5): the functions that have no place yet in the decided screens are named there. The largest are the source details page, where every evidence link lands today, and the per-source "find decisions" page.
+- The web app has 43 pages (`find apps/web -name page.tsx`); ten fold, thirty-three keep their job.
+- The browser tests and budgets: 53 browser test files, no stored screenshot images (the size checks are rules at 15 sizes on 54 pages); the heaviest page has 18.4 KB of the 170 KB JavaScript budget free (151.6 KB recorded 2026-12-03); no Lighthouse figure is kept in the repository.
+- `docs/backup-format.md`: the import staging area (`upload`, `import_batch`, `import_item`) is left out of backups today, so a restored workspace does not hold the export a conversation was made from. That is what the raw-export decision changes.
+
+**Not done, not run:**
+
+- No font was added and no page was measured: the cost of the three font families against the page budgets is measured in step 1 and reported to the owner.
+- No fold is built. Each fold's PR lists every function of the old page and where it goes; a function that would be lost is put to the owner first (ADR-0023 §5).
+- The design ADRs for the second Ask POII mode and for files that are not text are not written yet.
+
+**Next:** step 1, the look only (tokens, fonts, dark theme, shared parts; no route or menu change), in small PRs. Restyling under a gated path is a gated PR.
+
+**Owner approval:** pending. This PR needs the phrase in chat and the approving review on GitHub.
+
+## Steps 6 to 9 of ADR-0015: reused answers, the approver's allowance, Ask POII, organising, and the release-one measurements: #199 to #256 — 2026-12-04 to 2026-12-06 UTC
+
+This entry covers #199 to #256. It follows the entry for #195 to #198 below. The facts come from GitHub (PR bodies, reviews, merge commits, labels); no code was run to write this entry. Every number of tests below is the PR's own report. Every AI test in these PRs mocks the provider: none reports a real AI call, and none touches production.
+
+Skipped numbers: #211 and #212 are Dependabot PRs closed without merging. #211 (Node 24.23.0 for the web image) was closed as superseded by #227; Dependabot closed #212 (jose 6.2.19) itself, and #233 carries that bump. #241, #243, #253 and #254 were open when this was written. Every other number from #199 to #256 is a merged pull request; none is an issue.
+
+### Gated
+
+Each was merged after the owner's approval. The time in brackets is the owner's approving review on GitHub, UTC. None was merged by the owner.
+
+Reused answers, consent screens and the approver's allowance (ADR-0018 §6, ADR-0019, ADR-0022):
+
+- [#199](https://github.com/WB-DevWorld/POII/pull/199) `2e06f21`, merged 12-04 12:54 (approval 12:16). AI spend.
+  - The screens for ADR-0019: "How POII asks" on finding decisions (Ask every time, Ask once, Standing approval), "Your AI approvals" on AI spending with Withdraw and a page per approval, and "What was sent" for every reply. Every new page works without JavaScript and at 360 px.
+  - Run: provider mocked; the first browser run with AI on. `ai-consent.spec.ts` 6/6, sign-in specs 4/4, full browser suite 258 passed and 1 skipped, web unit 307/307.
+- [#202](https://github.com/WB-DevWorld/POII/pull/202) `4d046fd`, merged 12-04 13:15 (approval 12:18). AI spend, data model (migration 0019), information policy.
+  - The API can reuse a stored answer to exactly the same request: nothing sent, nothing spent, and the drafts are still candidates. Only complete answers are kept, for 90 days and never in backups; marking a source never-send deletes them.
+  - Run: provider mocked. Full API suite 483/483, web unit 289/289.
+  - **Follow-up named:** the screens (#210).
+- [#207](https://github.com/WB-DevWorld/POII/pull/207) `d79b915`, merged 12-04 14:02 (approval 13:50). AI spend, one line.
+  - Main was red after #202: the consent test's second run got a reused answer. #199 and #202 had each passed but were not run together. Find decisions under an approval sends again, as before #202, until the reuse screens land.
+  - Run: `ai-consent.spec.ts` 6/6. The sign-in journey failed 2 of 4 locally under load; the rerun is in a PR comment.
+- [#210](https://github.com/WB-DevWorld/POII/pull/210) `81ed3ba`, merged 12-05 11:24 (approval 12-04 15:45). AI spend.
+  - "Already done on {day}… using it again costs nothing", with "Use it" and "Run again". A reused reply says "Nothing sent, nothing spent" and how many rejected suggestions were left out. It replaces #207's line.
+  - Run: provider mocked. `ai-reuse.spec.ts` 6/6, `ai-consent.spec.ts` 6/6, web unit 314/314. The full browser suite did not complete locally; CI ran it.
+- [#234](https://github.com/WB-DevWorld/POII/pull/234) `1c7fe79`, merged 12-05 12:07 (approval 11:36). AI spend.
+  - Without JavaScript, the reply after Send shows what was sent in full and keeps the part of the source. The limits table can be scrolled by keyboard on a phone (an axe finding at 360 px).
+  - Run: provider mocked. `ai-send.spec.ts` 2/2, `ai-reuse.spec.ts` 6/6, `ai.test.ts` 17/17.
+- [#216](https://github.com/WB-DevWorld/POII/pull/216) `1fc0f5a`, merged 12-05 12:31 (approval 12-04 15:33). Docs only, gated by label: identity, data model, AI spend.
+  - ADR-0022: the owner can give an approver an AI allowance of their own, off by default, with a daily cap per provider and the top tier only when allowed. The workspace caps still apply.
+- [#217](https://github.com/WB-DevWorld/POII/pull/217) `4c88b6c`, merged 12-05 16:05 (approval 15:55). Identity, data model (migration 0022), AI spend.
+  - ADR-0022 built: an "AI allowance…" fold on People (the owner's password to turn it on, none to take it away), "Your AI allowance" on AI spending, and an "Own daily limit" refusal. Taking it away stops the next request, a reused answer included.
+  - Run: each API file alone (`ai.allowance.api` 10/10 and ten more), browser 4/4 with sign-in and 12/12 without, web unit 314/314. After the migration was renumbered, the database tests were left to CI.
+
+Ask POII (ADR-0020):
+
+- [#203](https://github.com/WB-DevWorld/POII/pull/203) `7bd0ec0`, merged 12-04 14:40 (approval 12:19). Docs only, gated by label: AI spend, information policy, export format.
+  - ADR-0020: a chat is a source. POII searches confirmed records first, then sends to the AI, and every citation must match what was sent. Proposals become candidates only when a person clicks. A chat holding a withheld answer counts as never-send everywhere else. Eight build steps.
+- [#204](https://github.com/WB-DevWorld/POII/pull/204) `67ec6ae`, merged 12-04 15:58 (approval 12:27). Release policy, identity. Step 1.
+  - `sensitive-areas.json` v10: Ask POII's paths are AI spend before any code lands there. The metrics secret and the web address are read in the gated `auth/settings.ts`, and the guard test is gated itself.
+  - Run: policy tests 23/23. API tests 176/177; the one timeout under load passed alone.
+  - **Follow-ups named:** the classifier's rename gap (#206); ADR-0020 still said v9 (#219).
+- [#214](https://github.com/WB-DevWorld/POII/pull/214) `8f29773`, merged 12-05 15:17 (approval 15:03). Data model (migration 0021), AI spend. Step 2.
+  - Tables for chats, turns, material, citations and proposals. Material and citations hold places and hashes, never text. All five go in v2 backups with no format bump. No routes yet.
+  - Run: `chat-model.api` 5/5. Full API suite 482/488 under load; the 6 passed when rerun alone. Re-chained after #213, which needed a new approval.
+- [#242](https://github.com/WB-DevWorld/POII/pull/242) `61671f1`, merged 12-05 16:26 (approval 15:55). Information policy, data model. Step 3.
+  - A person can start a chat, write, and press "Find without AI": POII answers with what it found, or says nothing covers the question. No provider is called, and never-send material is never found.
+  - Run: `chats.unit` 10/10, `chats.api` 17/17, each file on a fresh database.
+- [#244](https://github.com/WB-DevWorld/POII/pull/244) `8981652`, merged 12-05 16:49 (approval 16:37). Information policy, AI spend, data model. Step 4.
+  - An answer is withheld when anything in its request becomes never-send. A message that pastes a never-send paragraph is refused before it is saved. A chat holding a withheld answer is left out of share links, the connector, search, packs, organising and offline copies.
+  - Run: `chats-never-send.api` 9/9, `disclosure-chat.unit` 5/5, share links 18/18, connector 21/21.
+- [#246](https://github.com/WB-DevWorld/POII/pull/246) `1a2ff09`, merged 12-05 20:55 (approval 20:32). AI spend, information policy, identity, data model. Step 5.
+  - The answer path in the API: preview, send under an approval, never-send checked again in the job, and citations checked against what was sent. A statement left with no checked citation is removed. Each reply shows its cost and the chat's total.
+  - Run: providers mocked; no real provider call. 14 test files, each on a fresh database, all passing (`chats-answer.api` 4/4, `ask.unit` 11/11 among them).
+  - **Follow-up named:** before the first real call, check that both providers accept the answer format and report cache use as expected.
+- [#255](https://github.com/WB-DevWorld/POII/pull/255) `96b4ea0`, merged 12-05 22:25 (approval 21:04). AI spend, data model. Step 6.
+  - "Propose as candidate" from a chat's answer, and a person's own proposal citing a checked passage or their own message. Nothing is confirmed, and pressing twice gives one candidate.
+  - Run: no provider called. `chats-proposals.api` 4/4 twice, and ten more AI and chat test files pass.
+  - **Follow-up named:** the screens, step 7 (#257, open).
+
+Organising suggestions (ADR-0021):
+
+- [#200](https://github.com/WB-DevWorld/POII/pull/200) `a5eb75d`, merged 12-04 12:38 (approval 11:49). Docs only, gated by label: AI spend, information policy.
+  - ADR-0021: AI may suggest projects, folders, tags, topics and mentions, shown dashed and in words; only a person accepts them. A send starts only when a person asks, and only new passages go. About USD 0.18 per 100 conversations at the small tier.
+  - **Follow-ups named:** whether AI clients should stop seeing never-send label names (the owner's information-policy choice); approvers starting runs waits for ADR-0022.
+- [#213](https://github.com/WB-DevWorld/POII/pull/213) `64d984e`, merged 12-05 14:56 (approval 12-04 15:32). Data model (migration 0020), AI spend. Slice 1.
+  - Schema and contract only: an AI suggestion's provenance on `label_assignment`, and two new tables carried in v2 backups. Nothing writes them yet.
+  - Run: 7/7 and 62/62 on the suites it touches. The full API suite did not complete locally; CI ran it.
+
+Release policy, records and recovery:
+
+- [#201](https://github.com/WB-DevWorld/POII/pull/201) `28cda35`, merged 12-04 15:35 (approval 12:17). Release policy.
+  - The 32 staging release manifests from e54970e to 136edc8, copied unchanged from the deploy runs. Each parses with the 7 known fields and pins its images by digest.
+- [#206](https://github.com/WB-DevWorld/POII/pull/206) `ce374fb`, merged 12-05 00:05 (approval 12-04 13:30). Release policy.
+  - The classifier counts a renamed or copied file by both its paths, so a gated file cannot be moved to a routine path unnoticed. A PR that GitHub lists only in part (over 3,000 files) is gated.
+  - Run: policy tests 33/33; with the old workflow the new tests fail.
+- [#218](https://github.com/WB-DevWorld/POII/pull/218) `a52c7bd`, merged 12-05 13:12 (approval 12-04 17:58). Identity.
+  - Right after a restore, the person who ran it could be refused as "not a member", or get a 404 for the restore job (seen once in main CI). The request is now resolved again, and the job moves with the restore in one transaction.
+  - Run: `restore-race.api` fails on main and passes with the fix; `backup-v2.api` 5/5; the restore drill passed in 26 s.
+- [#220](https://github.com/WB-DevWorld/POII/pull/220) `10ddc04`, merged 12-04 17:58 (approval 17:58). Routine by path (`apps/api/Dockerfile`), gated by label.
+  - The API image holds only the API's production dependencies: 905 MB down to 346 MB. Migrations, health, backups, ops scripts and sign-in were checked on the new image.
+- [#221](https://github.com/WB-DevWorld/POII/pull/221) `d933784`, merged 12-05 13:35 (approval 12-04 22:50). Routine by path, gated by label as information policy.
+  - A competing time value must name a source of the workspace (`400 time_conflict_source_unknown`); in AI context a never-send source is refused. Existing records keep working.
+  - Run: `time-conflict-source.api` 6/6; 4 of them fail without the fix.
+  - **Follow-up named:** the web has no message of its own for the new code.
+
+Release-one targets and measurements (ADR-0015 §8 and Targets, step 9):
+
+- [#208](https://github.com/WB-DevWorld/POII/pull/208) `416fa83`, merged 12-05 00:22 (approval 12-04 14:36). Information policy (`sw.js`, 3 lines).
+  - Page timing: the service worker leaves `/api/*` to the network, so the report sent as a page is left arrives. Measured at the API in Chrome: 10 of 10 in every case, against 0 to 6 of 10 before.
+  - Run: `page-timing.spec.ts` 42/42 over 7 rounds, web unit 307/307. Only Chrome was measured.
+  - **Follow-up named:** the API exited on one database timeout in the job runner (#239).
+- [#209](https://github.com/WB-DevWorld/POII/pull/209) `1234452`, merged 12-05 11:02 (approval 09:08). Release workflows (`ci.yml`).
+  - Page speed, the lab half: Lighthouse on a mid-range phone over slow 4G for six pages, with budgets LCP 2.5 s, CLS 0.1 and TBT 200 ms. Report-only until 2026-12-18. Lighthouse sits in `tools/lighthouse`, outside every image.
+  - Run: a local run proved the setup; its TBT figures, over budget on a loaded machine, are not taken as results. Web unit 299/299.
+  - **Follow-ups named:** the API image carried web and test packages (#220); a CLS of 0.037 from the offline mark.
+- [#215](https://github.com/WB-DevWorld/POII/pull/215) `f1e3f45`, merged 12-05 10:43 (approval 09:08). Routine by path, gated by label.
+  - The four first-use findings: "Does it replace an earlier decision?" in sight when marking; Save source opens the reading view; plain words on which export file to choose; a hint before the first mark. "Choose which", after a plain Confirm, makes one extra record.
+  - Run: `first-use-fixes.spec.ts` 8/8, `first-use.spec.ts` 2/2, web unit 296/296. The full browser suite did not complete locally.
+  - **Follow-up named:** the owner may prefer a small gated API call to the extra record.
+- [#222](https://github.com/WB-DevWorld/POII/pull/222) `b883555`, merged 12-05 14:17 (approval 12:33). Release workflows (one CI step).
+  - Six warning alerts when a 7-day figure misses its target (reads, writes, error share, LCP, INP, CLS), and the `promtool` rule tests in CI.
+  - Run: promtool check and test SUCCESS; deliberate mistakes make the tests fail.
+  - **Follow-up named:** the alerts fire only once the owner loads `poii-targets.yml` on the monitoring server.
+- [#227](https://github.com/WB-DevWorld/POII/pull/227) `a156827`, merged 12-05 10:21 (approval 09:07). Release workflows.
+  - Images are scanned for known vulnerabilities before publish; a fixable HIGH or CRITICAL finding stops the push. Development dependencies are audited too. Node 24.23.0 pinned by digest and npm removed at run time: 0 findings, down from 32 HIGH. CI requires a header grade of A+ on every page.
+  - Run: `image-vuln-scan.test.mjs` 16/16, header tests 21/21, `security.spec.ts` 3/3. Neither workflow had run on GitHub when the PR was written.
+- [#228](https://github.com/WB-DevWorld/POII/pull/228) `4498b8c`, merged 12-05 11:45 (approval 11:36). Information policy, data model.
+  - The web app's own errors and the browser's are counted, by route template and kind only, with a 7-day share to read against 0.5%. No message, address or text is sent.
+  - Run: API 40/40, web unit 35/35 and 5/5, `error-counts.spec.ts` 5/5 twice. Nobody has read the share yet.
+- [#231](https://github.com/WB-DevWorld/POII/pull/231) `36b12fb`, merged 12-05 13:58 (approval 09:22). Identity, by path only.
+  - WCAG 4.1.2: the shared pack's Markdown is a named region, so screen readers read its name. One attribute; no test draws that page.
+- [#248](https://github.com/WB-DevWorld/POII/pull/248) `6485603`, merged 12-05 21:16 (approval 20:32). Identity, by path (Tokens).
+  - The screen-size check also requires an empty field's placeholder to fit. The Tokens page's example name becomes a hint.
+  - Run: `screens.spec.ts` 22/22.
+- [#250](https://github.com/WB-DevWorld/POII/pull/250) `2c28b83`, merged 12-05 21:37 (approval 20:31). Data model (contract), deploy configuration.
+  - The owner chose to cap ranking. One search ranks at most 5,000 passages and 5,000 records, and `/search` says when the list was cut. The PR built 5,000 rather than about 20,000, because 20,000 still missed the target. `POII_SEARCH_RANK_LIMIT` changes it.
+  - Run: at 2,000 sources and 1 GB, p95 went from 11.1 s to 331 ms (target 500 ms) on a development machine. Staging is not measured. API 29/29, web unit 24/24.
+  - **Follow-up named:** the other places that show search results (#256).
+- [#256](https://github.com/WB-DevWorld/POII/pull/256) `5090511`, merged 12-05 22:48 (approval 21:41). Identity, by path (MCP tools).
+  - The reading view's find, Add a link and the MCP search tool say when the list was cut, in the same words. Never-send material never counts towards the limit.
+  - Run: `search-rank-limit.api` 5/5, connector 20/20, MCP 15/15, `format.test.ts` 20/20.
+
+Connector and Cloudflare on staging (ADR-0015 §13, step 8):
+
+- [#236](https://github.com/WB-DevWorld/POII/pull/236) `d16d9ae`, merged 12-05 14:37 (approval 14:08). Release workflows (Compose file, infra scripts).
+  - Compose passes the connector's settings to the API, off by default, and the staging runbook gains the owner's checklist to expose it. Nothing changes until the owner switches it on.
+  - Run: `check-compose.test.mjs` 13/13. Nothing run against staging.
+  - **Follow-ups named:** a page to register an assistant (#252); an origin-pull label on every API router (#245).
+- [#245](https://github.com/WB-DevWorld/POII/pull/245) `8936e03`, merged 12-05 17:10 (approval 16:38). Deploy configuration, security.
+  - Eight label slots on the API service, so every API router of the host keeps Cloudflare's authenticated origin pulls once the connector's paths are routed. Inert until the owner sets them; the runbooks say how.
+  - Run: `check-compose.test.mjs` 14/14. Nothing run against staging, Traefik or Cloudflare.
+- [#252](https://github.com/WB-DevWorld/POII/pull/252) `2728e30`, merged 12-05 22:03 (approval 20:45). Identity, release workflows (one CI line).
+  - An Assistants page for the owner: register an assistant, see its client ID (and a secret, if chosen) once, disable it, or revoke a connection. With the connector off, the page says so.
+  - Run: web unit 366/366; the local-owner browser suite 293 passed and 1 skipped; the sign-in suite 6 passed and 1 skipped, with the connector on and off. No real assistant.
+
+### Routine
+
+Merged by auto-merge, or by the agent as the bot, after CI passed. #205 and #219 also carry the owner's approving review.
+
+Measurements, acceptance and the first-use kit:
+
+- [#224](https://github.com/WB-DevWorld/POII/pull/224) `97a8840`, 12-05 15:40: the whole journey by keyboard alone, on a desktop and a phone. Marking now works by keyboard, focus moves to what an action produced, and phone sheets sit on the menu bar. `keyboard-journey.spec.ts` 2/2. **Follow-up named:** a side sheet covers header links at 568×320 and 768×1024 (#243, open).
+- [#225](https://github.com/WB-DevWorld/POII/pull/225) `c4c223c`, 12-05 17:33: every control and heading is checked for clipping and overlap at all 15 screen sizes; two placeholders cut at 320 px are fixed. `screens.spec.ts` 22/22. **Follow-up named:** the placeholder rule (#248).
+- [#226](https://github.com/WB-DevWorld/POII/pull/226) `a44e805`, 12-05 19:46: a synthetic workspace and search speed. p95 424 ms at 200 sources (met) and 14.8 s at 2,000 sources and 1 GB (missed), on a development machine. **Follow-ups named:** the rank limit (#250); a staging run waits for the owner.
+- [#249](https://github.com/WB-DevWorld/POII/pull/249) `83ddb82`, 12-06 10:40: a 300 MB synthetic chat export imported in 7 min 34 s with a peak of 566 MB (target 1 GB), and again after the API was killed mid-import. Development machine only; the Big import row stays Partly.
+- [#251](https://github.com/WB-DevWorld/POII/pull/251) `0e8c3db`, 12-06 12:24: the backup and restore drill at 2,000 sources and 1 GB. Backup 3.2 min, restore about 44 min (target 2 h), then compared table by table and byte for byte. Not on staging; the Backups row stays Partly.
+- [#238](https://github.com/WB-DevWorld/POII/pull/238) `97adb6b`, 12-06 11:07: the first-use test kit: a script, a fictional sample conversation and a record sheet, matching #215's screens. Nobody has run it with people yet.
+- [#240](https://github.com/WB-DevWorld/POII/pull/240) `98a043d`, 12-06 11:56: release-one acceptance, claim by claim, with the evidence in `docs/release-one-status.md`. `acceptance.api.test.ts` 10/10, `acceptance.spec.ts` 2/2. A new write route fails the test until it is placed.
+
+Organising suggestions (ADR-0021):
+
+- [#237](https://github.com/WB-DevWorld/POII/pull/237) `a7b41d3`, 12-05 20:32: slice 2, without AI. Suggestions can be listed, confirmed and rejected one by one or up to 200 at once, and a rejected one never comes back. 17/17 before a rebase; 9/12 after it under load (socket resets). CI ran the full suite.
+
+Fixes:
+
+- [#205](https://github.com/WB-DevWorld/POII/pull/205) `3cd4b93`, 12-04 14:45: `PoiiSlowResponses` leaves out AI, imports and transfers by `kind`, so `/v1/ai/run` no longer counts as slow. promtool tests SUCCESS.
+- [#219](https://github.com/WB-DevWorld/POII/pull/219) `e4dedc7`, 12-04 18:10: ADR-0020 names `sensitive-areas.json` v10, as #204 built it.
+- [#223](https://github.com/WB-DevWorld/POII/pull/223) `fbabf25`, 12-04 23:31: cross-spawn 7.1.1 (GHSA-w3gc-668g-rf8f, high), lockfile only. The production audit passes again.
+- [#229](https://github.com/WB-DevWorld/POII/pull/229) `e1f11e4`, 12-05 01:09, and [#232](https://github.com/WB-DevWorld/POII/pull/232) `f7110b0`, 12-05 10:04: page-timing tests accept a report the per-person limit refused (429). Main's CI was red after #208. Tests only.
+- [#230](https://github.com/WB-DevWorld/POII/pull/230) `07d34f4`, 12-05 08:58: the ledger entries for #164 to #198.
+- [#233](https://github.com/WB-DevWorld/POII/pull/233) `257a36d`, 12-05 20:08: Dependabot: `jose` 6.2.19 and `@playwright/test` 1.65.2.
+- [#235](https://github.com/WB-DevWorld/POII/pull/235) `02ddcee`, 12-05 12:51: a current ChatGPT export, split into `conversations-000.json`, `conversations-001.json` and so on, is read whole; before, it listed no conversations. Import tests 38/38.
+- [#239](https://github.com/WB-DevWorld/POII/pull/239) `600d314`, 12-06 11:34: a database timeout in the job runner is logged by class and code, reported and retried, instead of stopping the API. `jobs-db-failure.api` 6/6; full API suite 480 passed and 13 cancelled under load. **Follow-ups named:** the same for two other loops (gated); a failed job still stores the query's message (#260, open).
+- [#247](https://github.com/WB-DevWorld/POII/pull/247) `5bed516`, 12-05 23:08: Files and folders lists archived projects in a closed fold at the end, so a source filed only in one is reached by browsing. The owner chose this fix. Whole browser suite 293 passed and 1 skipped.
+
+Open when this was written:
+
+- PRs: #241 (the labels tests' owner token kept out of traces and reports), #243 (WCAG 2.2 AA beyond axe), gated #253 (organising slice 3: the organising request), #254 (organising suggestions on screen), gated #257 (Ask POII step 7: the screens), #258 and #259 (tests type-checked), #260 (a failed job keeps only its error's class and code), #261 (release-one status: the outside check, memory and CPU alerts) and #262 (a CodeQL fix to how passage locators count lines).
+- The owner's side: loading `poii-targets.yml` on the monitoring server; staging runs of search speed, the big import and the backup drill; the first-use test with people; switching the connector on and routing it; and turning Lighthouse into a gate after 2026-12-18.
+- Staging release manifests after 136edc8 are not yet recorded.
+
 ## Step 6 consent modes and two release-policy fixes — 2026-12-04 UTC
 
 This entry covers #195 to #198. It follows the entry for #171 to #194 below. Nothing here switches AI on, makes a real AI call, or touches production. The facts come from GitHub (PRs, reviews, merge commits); no code was run to write this entry.

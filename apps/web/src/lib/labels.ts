@@ -297,7 +297,7 @@ export const browseViewTerms: Vocabulary<BrowseView> = {
 export const openingScreenTerms: Vocabulary<OpeningScreen> = {
   start: { label: 'Start', meaning: 'Opens on Start: bring something in, continue reading, see what is decided.' },
   files: { label: 'Files and folders', meaning: 'Opens on Files and folders: projects, folders and saved views.' },
-  ask: { label: 'Ask POII', meaning: 'Opens on Ask POII, the chat. Not built yet; until it is, POII opens on Start.' },
+  ask: { label: 'Ask POII', meaning: 'Opens on Ask POII: ask a question, answered from confirmed records first.' },
 };
 
 /**
@@ -415,6 +415,7 @@ export const aiTierTerms: Vocabulary<AiTier> = {
 export const aiTaskTerms: Vocabulary<AiTask> = {
   find_decisions: { label: 'Finding decisions', meaning: 'Drafts candidate facts, requirements, decisions and questions from a part of one source.' },
   ask: { label: 'Ask POII', meaning: 'Answers a question from confirmed records first, citing each statement. It never confirms anything.' },
+  organise: { label: 'Organising', meaning: 'Suggests projects, folders, topics, tags and mentions for the new passages of one source. It only suggests; a person confirms or rejects each one.' },
 };
 
 /** ADR-0019 §1: how POII asks before it sends (`consentMode`). An approval is to send and to spend, never to confirm a record. */
@@ -427,7 +428,7 @@ export const aiConsentModeTerms: Vocabulary<AiConsentMode> = {
 /** ADR-0019 §2: what an AI approval covers (`subject.kind`). */
 export const aiConsentSubjectTerms: Vocabulary<AiConsentSubjectKind> = {
   source: { label: 'This source', meaning: 'The approval covers finding decisions in one source, with context records that quote it.' },
-  chat: { label: 'This chat', meaning: 'The approval covers one Ask POII chat (not built yet).' },
+  chat: { label: 'This chat', meaning: 'The approval covers one Ask POII chat: each question of it, within its limit and until it ends.' },
   workspace: { label: 'Whole workspace', meaning: 'A standing approval covers every source in the workspace. Material marked never send to AI is never sent, whatever an approval says.' },
 };
 

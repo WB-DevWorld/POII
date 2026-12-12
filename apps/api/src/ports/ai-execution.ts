@@ -25,15 +25,19 @@ export type AiTier = (typeof aiTiers)[number];
 
 /**
  * The AI tasks built so far. `find_decisions`: candidate records in a span of one source (ADR-0007). `ask`: one turn of an
- * Ask POII chat (ADR-0020), previewed and sent through the chat (`previewAsk`, `sendAsk`), never as a span.
+ * Ask POII chat (ADR-0020), previewed and sent through the chat (`previewAsk`, `sendAsk`), never as a span. `organise`
+ * (ADR-0021): suggestions of labels, projects and folders for the passages of one source, sent only when a person asks.
  */
-export const aiTasks = ['find_decisions', 'ask'] as const;
+export const aiTasks = ['find_decisions', 'ask', 'organise'] as const;
 export type AiTask = (typeof aiTasks)[number];
-/** The tasks a span preview and a run may name: every task but `ask` (ADR-0020 §6). */
+/** The tasks a preview (a span, or one source's passages for `organise`) and a run may name: every task but `ask` (ADR-0020 §6). */
 export type AiSpanTask = Exclude<AiTask, 'ask'>;
 
 /** ADR-0018 §1: the tier each task uses unless a person chooses another (default, owner to confirm). */
-export const TASK_DEFAULT_TIER: Readonly<Record<AiTask, AiTier>> = { find_decisions: 'mid', ask: 'mid' };
+export const TASK_DEFAULT_TIER: Readonly<Record<AiTask, AiTier>> = { find_decisions: 'mid', ask: 'mid', organise: 'small' };
+
+/** ADR-0021 §3: `new`, only passages no earlier organising request of the source covered; `all`, every passage again. */
+export type OrganiseScope = 'new' | 'all';
 
 /** What the caller asks to preview: one source span, optionally with existing records as context. */
 export interface AiPreviewRequest {
@@ -47,10 +51,13 @@ export interface AiPreviewRequest {
   recordIds?: string[];
   /** Defaults to POII_AI_PROVIDER_DEFAULT, then the first configured provider. */
   provider?: AiProviderName;
-  /** ADR-0018: the task of a span (today only `find_decisions`, the default) and, when a person chooses one, the tier. */
+  /** ADR-0018: the task (`find_decisions`, the default, for a span; `organise` for one source's passages) and, when a person chooses one, the tier. */
   task?: AiSpanTask;
   /** Defaults to the task's tier (TASK_DEFAULT_TIER). Never changed by POII: an unavailable tier is refused. */
   tier?: AiTier;
+  /** `organise` only (ADR-0021 §3, §4): which passages (default `new`) and which part of several (from 1, the default). */
+  scope?: OrganiseScope;
+  part?: number;
 }
 
 /** ADR-0019 §5: a preview request sent under the caller's own consent, in one request (`POST /v1/ai/run`). */
@@ -136,6 +143,55 @@ export interface AiPreview {
   expiresAt: Date;
   /** ADR-0018 §6: the stored result for exactly this text, model and instructions, when there is one. */
   reuse: AiReuseOffer | null;
+  /** ADR-0021: an `organise` preview's part, passages and vocabulary; null for other tasks. */
+  organise: OrganisePreviewInfo | null;
+}
+
+/** ADR-0021: how many labels, projects and folders. */
+export interface OrganiseNameCounts {
+  labels: number;
+  projects: number;
+  folders: number;
+}
+
+/** ADR-0021 §3 to §5: what one `organise` request holds, as counts (the contract's `AiOrganisePreview`). */
+export interface OrganisePreviewInfo {
+  scope: OrganiseScope;
+  part: number;
+  parts: number;
+  passages: { total: number; covered: number; tooLong: number; toSend: number; inThisPart: number };
+  vocabulary: { sent: OrganiseNameCounts; leftOut: OrganiseNameCounts; withheld: OrganiseNameCounts };
+}
+
+/**
+ * One item of an organising answer, its references mapped to ids and checked against the request (ADR-0021 §6). The
+ * labels module's SuggestionsService checks the rest against the stored text and stores it as a `suggested` row.
+ */
+export interface OrganiseItem {
+  what:
+    | { kind: 'label'; labelId: string }
+    | { kind: 'new_label'; labelKind: string; name: string; mentionType: string | null }
+    | { kind: 'filing'; projectId: string }
+    | { kind: 'filing'; folderId: string };
+  on: 'source' | 'passage';
+  /** The evidence passage: a `source_passage` id of the request's revision. */
+  passageId: string;
+  quote: string;
+  confidence: number;
+}
+
+/** ADR-0021: an `organise` answer, checked against its request. Output is data: nothing in it changes a state. */
+export interface OrganiseAnswer {
+  scope: OrganiseScope;
+  part: number;
+  parts: number;
+  items: OrganiseItem[];
+  /** Items dropped by the request's own checks, per reason (`unknown_ref`, `bad_new_label`, `not_allowed_here`, `over_limit`). */
+  dropped: Record<string, number>;
+  /** The normalised hash of every passage the request held, each once: covered when `complete`. */
+  passageHashes: string[];
+  /** ADR-0021 §3: a complete answer (`ok`, not stopped early) or a reused result; only then are its passages covered. */
+  complete: boolean;
 }
 
 /** One candidate the model proposed, located in the source revision (offsets already verified against the text). */
@@ -231,6 +287,8 @@ export interface AiExecution {
   reuse: AiReuseUsed | null;
   /** ADR-0018 §6: the stored result this reply's answer was kept as (complete answers only), or null. */
   storedResultId: string | null;
+  /** ADR-0021: an `organise` answer (its `candidates` are empty); null for other tasks. */
+  organise: OrganiseAnswer | null;
 }
 
 /** USD per million tokens (pricing.ts), with the long-prompt rates where the model has them. */
@@ -500,9 +558,45 @@ export interface ReportedUsage {
   cacheWriteTokens: number | null;
 }
 
+/**
+ * ADR-0021 §4: one organising suggestion as a provider returned it, every field present ("" where it does not apply):
+ * a vocabulary reference (`L…`, `J…`, `F…`) or a new tag or mention, whether it is for the whole source or the passage,
+ * the evidence passage (`P<ordinal>`), the quote copied from it and the model's own confidence.
+ */
+export interface RawOrganiseSuggestion {
+  ref: string;
+  newKind: string;
+  newName: string;
+  mentionType: string;
+  on: string;
+  passage: string;
+  quote: string;
+  confidence: number;
+}
+
+/**
+ * The answer format a request asks for (ADR-0021 §11: the provider clients take the task's schema): the JSON schema sent
+ * for structured output, its name, and the parser of the model's text answer, which never throws.
+ */
+export interface AiAnswerFormat {
+  /** OpenAI's `text.format.name`. */
+  name: string;
+  schema: Record<string, unknown>;
+  parse(text: string | null | undefined): ParsedAnswer;
+}
+
+export interface ParsedAnswer {
+  candidates: RawCandidate[];
+  suggestions: RawOrganiseSuggestion[];
+  errors: string[];
+  malformed: boolean;
+}
+
 export interface ProviderCallResult {
   outcome: AiOutcome;
   candidates: RawCandidate[];
+  /** ADR-0021: the suggestions of an organising answer; absent or empty for finding decisions. */
+  suggestions?: RawOrganiseSuggestion[];
   errors: string[];
   /** Usage as the provider reported it; null when the provider reported none. */
   usage: ReportedUsage | null;
@@ -534,8 +628,11 @@ export interface ProviderAnswerResult {
 export interface AiProviderClient {
   readonly provider: AiProviderName;
   readonly model: string;
-  /** Sends `promptText` as the only user message and parses the structured candidates. Never throws. */
-  extract(promptText: string, options: { maxOutputTokens: number; timeoutMs: number }): Promise<ProviderCallResult>;
+  /**
+   * Sends `promptText` as the only user message and parses the structured answer in `format` (the candidates of finding
+   * decisions when left out). Never throws.
+   */
+  extract(promptText: string, options: { maxOutputTokens: number; timeoutMs: number; format?: AiAnswerFormat }): Promise<ProviderCallResult>;
   /**
    * ADR-0020 §6: sends a multi-turn request (the system part, then the messages, in order) with a JSON schema for the
    * answer; with `cache`, the provider may cache the request's beginning (ADR-0018 §5). No streaming. Never throws.
