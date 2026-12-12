@@ -344,7 +344,8 @@ export const browseViewTerms: Vocabulary<BrowseView> = {
 
 /** Where POII opens for a person (`PersonSettings.openingScreen`, ADR-0015 §1 and §5). */
 export const openingScreenTerms: Vocabulary<OpeningScreen> = {
-  start: { label: 'Start', meaning: 'Opens on Start: bring something in, continue reading, see what is decided.' },
+  // The code stays `start` (codes are never renamed for wording, ADR-0014 §1); Home replaced Start (ADR-0023 §4).
+  start: { label: 'Home', meaning: 'Opens on Home: ask, bring something in, carry on where you stopped, see what changed.' },
   files: { label: 'Files and folders', meaning: 'Opens on Files and folders: projects, folders and saved views.' },
   ask: { label: 'Ask POII', meaning: 'Opens on Ask POII: ask a question, answered from confirmed records first.' },
 };

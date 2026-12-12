@@ -374,7 +374,7 @@ API field: `openingScreen` (`GET /v1/me/settings`)
 
 | Shown as | Code | Meaning |
 | --- | --- | --- |
-| Start | `start` | Opens on Start: bring something in, continue reading, see what is decided. |
+| Home | `start` | Opens on Home: ask, bring something in, carry on where you stopped, see what changed. |
 | Files and folders | `files` | Opens on Files and folders: projects, folders and saved views. |
 | Ask POII | `ask` | Opens on Ask POII: ask a question, answered from confirmed records first. |
 

@@ -549,7 +549,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                   <a href="/files">Files and folders</a> to read it and mark what matters.
                 </>
               ) : atRoot ? (
-                'Nothing in POII yet. Bring in a conversation or document from Start.'
+                'Nothing in POII yet. Bring in a conversation or document from Home.'
               ) : archivedHere ? (
                 'Nothing is filed here, and nothing new can be filed in an archived project.'
               ) : (

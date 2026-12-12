@@ -161,12 +161,12 @@ export async function unfileSourceAction(_state: ActionState, fd: FormData): Pro
 
 // ----- the opening screen ----------------------------------------------------------------------------------
 
-/** Where POII opens for this person: Start, Files and folders, or Ask POII (ADR-0020 §9). */
+/** Where POII opens for this person: Home (code `start`), Files and folders, or Ask POII (ADR-0020 §9). */
 export async function saveOpeningScreenAction(_state: ActionState, fd: FormData): Promise<ActionState> {
   let saved: PersonSettings;
   try {
     const choice = text(fd, 'openingScreen');
-    if (choice !== 'start' && choice !== 'files' && choice !== 'ask') throw new InputProblem('Choose Start, Files and folders or Ask POII.');
+    if (choice !== 'start' && choice !== 'files' && choice !== 'ask') throw new InputProblem('Choose Home, Files and folders or Ask POII.');
     saved = await apiJson<PersonSettings>('/v1/me/settings', { method: 'PATCH', body: { openingScreen: choice } });
   } catch (error) {
     return failure(error);
