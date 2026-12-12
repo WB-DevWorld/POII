@@ -15,7 +15,7 @@ import { connectAccessLobbyAction, disconnectAccessLobbyAction, signOutAllAppsAc
 export const metadata: Metadata = { title: 'Account' };
 export const dynamic = 'force-dynamic';
 
-const when = (iso: string | null) => (iso ? new Date(iso).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '—');
+const when = (iso: string | null, none = '—') => (iso ? new Date(iso).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : none);
 
 const DONE: Record<string, string> = {
   connected: 'AccessLobby is connected. You can now also sign in with AccessLobby.',
@@ -40,14 +40,31 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
       {code && !done ? (
         <div className="notice danger" role="alert" data-testid="accesslobby-problem" data-code={code}>
           <strong>That did not work.</strong> {accessLobbyMessage(code) ?? 'Try again.'}
-          <div className="hint mono">{code}</div>
+          {/* ADR-0023 §6: the code stays reachable for support and agents, closed until opened. */}
+          <details data-testid="problem-details">
+            <summary className="fold">Technical details</summary>
+            <dl className="pairs mono">
+              <dt>Code</dt>
+              <dd>{code}</dd>
+            </dl>
+          </details>
         </div>
       ) : null}
+      <p className="lede" data-testid="page-purpose">How you sign in to POII and sign out of it, and which screen it opens with.</p>
       {!signedIn ? (
-        <p className="lede">This install signs everyone in as the owner automatically (identity setting <span className="mono">local-owner</span>), so there is no sign-in to manage here.</p>
+        <>
+          <p data-testid="account-no-signin">This install signs everyone in as the owner automatically, so there is no sign-in to manage here.</p>
+          <details data-testid="technical-details">
+            <summary className="fold">Technical details</summary>
+            <dl className="pairs mono">
+              <dt>identity setting</dt>
+              <dd>local-owner</dd>
+            </dl>
+          </details>
+        </>
       ) : (
         <>
-          <p className="lede">
+          <p>
             You signed in {status?.sessionVia === 'accesslobby' ? 'with AccessLobby' : 'with your POII password'}. Your password always works,
             whether or not AccessLobby is connected.
           </p>
@@ -57,9 +74,16 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
               {status.link ? (
                 <>
                   <p>
-                    Connected to AccessLobby person <span className="mono">{status.link.personId}</span> since {when(status.link.linkedAt)};
-                    last AccessLobby sign-in {when(status.link.lastSignInAt)}.
+                    Connected to your AccessLobby account since {when(status.link.linkedAt)}; last AccessLobby sign-in{' '}
+                    {when(status.link.lastSignInAt, 'not yet')}.
                   </p>
+                  <details data-testid="technical-details">
+                    <summary className="fold">Technical details</summary>
+                    <dl className="pairs mono">
+                      <dt>AccessLobby person</dt>
+                      <dd>{status.link.personId}</dd>
+                    </dl>
+                  </details>
                   <ActionForm action={disconnectAccessLobbyAction} className="stack" aria-label="Disconnect AccessLobby" testId="accesslobby-disconnect">
                     <label htmlFor="disconnect-password">Your POII password</label>
                     <input id="disconnect-password" name="password" type="password" autoComplete="current-password" required maxLength={128} />
