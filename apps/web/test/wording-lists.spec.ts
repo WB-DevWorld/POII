@@ -23,9 +23,9 @@ const CODE_FIRST = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-|[0-9a-f]{16,}|[a-z]+(?:_[a-z0-9
 type Lead = { text: string; inTag: boolean };
 
 /**
- * What a row leads with: its first text a person sees, in reading order. Text kept for screen readers only, and text
- * inside a closed disclosure, is not what the row leads with. Says, too, whether that text sits in a tag or carries a
- * code.
+ * What a row leads with: the first text a person sees, in reading order, with the rest of the text beside it in the
+ * same element ("Backup made" and its date are one line). Text kept for screen readers only, and text inside a closed
+ * disclosure, is not what the row leads with. Says, too, whether that text sits in a tag or carries a code.
  */
 async function leadOf(row: Locator): Promise<Lead> {
   return row.evaluate(element => {
@@ -37,7 +37,13 @@ async function leadOf(row: Locator): Promise<Lead> {
       if (parent.closest('.visually-hidden, svg, script, style')) continue;
       const closed = parent.closest('details:not([open])');
       if (closed && !parent.closest('summary')) continue;
-      return { text, inTag: parent.closest('.tag, [data-code]') !== null };
+      const line = Array.from(parent.childNodes)
+        .filter(child => child.nodeType === Node.TEXT_NODE)
+        .map(child => child.textContent ?? '')
+        .join('')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return { text: line || text, inTag: parent.closest('.tag, [data-code]') !== null };
     }
     return { text: '', inTag: false };
   });

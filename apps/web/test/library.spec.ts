@@ -42,7 +42,7 @@ test('an export is uploaded, read, chosen item by item, imported as never-send a
 
   // Reading happens in the background; the page shows itself again when it is done.
   await expect(page.getByTestId('batch-summary')).toContainText('2 conversations', { timeout: 60_000 });
-  await expect(page.getByTestId('batch-summary')).toContainText(/\b1 document\b/);
+  await expect(page.getByTestId('batch-summary')).toContainText(/(^|\D)1 document(?!s)/); // one document, said in the singular
   await page.getByTestId('not-read').locator('summary').click();
   await expect(page.getByTestId('not-read')).toContainText("the export's own web page (chat.html)");
   const batchUrl = page.url();
