@@ -376,9 +376,12 @@ test('the reading view: the topic pane lists them from 1920 px, the header leads
   const batchId = randomUUID();
   await withDb(async db => {
     const me = (await db.query<{ workspace_id: string; created_by_actor_id: string }>('SELECT workspace_id, created_by_actor_id FROM source WHERE id = $1', [d.sourceId])).rows[0]!;
+    // One upload, as every batch the API makes has (`uploadIds` takes 1 to 100): the import library lists a batch by
+    // its files' names, and a batch with none would be a link without a name there.
+    const uploads = [{ uploadId: randomUUID(), fileName: 'organise-suggestions-test.json', sha256: '0'.repeat(64), byteLength: 10 }];
     await db.query(
-      `INSERT INTO import_batch (id, workspace_id, created_by_actor_id, uploads, status) VALUES ($1, $2, $3, '[]'::jsonb, 'ready')`,
-      [batchId, me.workspace_id, me.created_by_actor_id],
+      `INSERT INTO import_batch (id, workspace_id, created_by_actor_id, uploads, status) VALUES ($1, $2, $3, $4::jsonb, 'ready')`,
+      [batchId, me.workspace_id, me.created_by_actor_id, JSON.stringify(uploads)],
     );
     await db.query(
       `INSERT INTO import_item (id, batch_id, workspace_id, position, kind, title, char_length, preview, storage_key, existing_state, decision,
