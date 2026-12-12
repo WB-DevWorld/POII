@@ -80,7 +80,7 @@ function NotAllowed() {
 }
 
 const ABOUT = (
-  <p className="lede">
+  <p className="lede" data-testid="page-purpose">
     A shared link lets someone read one item without an account: a conversation with its confirmed marks, the story of a
     record, the current picture, or a context pack. It works until it expires or you turn it off, and it never lets anyone
     change anything. It leaves out what is never sent outside POII unless you choose otherwise.
@@ -178,7 +178,7 @@ export default async function SharingPage({ searchParams }: { searchParams: Sear
         ) : mine.length ? (
           <LinkTable links={mine} labelledBy="links-item" item={false} />
         ) : (
-          <p className="hint">None yet.</p>
+          <p className="hint">{item.ok && !item.data.refusal ? 'None yet. Make the first one above.' : 'None yet.'}</p>
         )}
       </div>
       {target.kind === 'picture' ? <p className="hint">The picture is worked out each time the link is opened, so it always shows what is decided then.</p> : null}
