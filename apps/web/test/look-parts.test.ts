@@ -102,6 +102,13 @@ test('parts: tags are on the tag pairs, and a state is never shown by dimming', 
   assert.doesNotMatch(sharedSections().replace(/::placeholder \{[^}]*\}/, ''), /opacity\s*:/, 'nothing in the shared parts is dimmed with opacity');
 });
 
+test('colours: the shared parts take every colour from a token, and hold no rule for a colour scheme or a theme', () => {
+  const shared = sharedSections();
+  // Light, dark and a chosen theme are decided in section 1 alone, by the tokens.
+  assert.doesNotMatch(shared, /prefers-color-scheme|data-theme|light-dark\(|color-scheme/);
+  assert.doesNotMatch(shared, /#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(|\boklch\(/i, 'no colour is written out in the shared parts');
+});
+
 test('icons: a 1.6 px stroke, set once in the stylesheet and the same in the Icon component', () => {
   assert.match(css, /--icon-stroke: 1\.6;/);
   assert.match(rule('.icon'), /width/, 'the icon has its size rule');
