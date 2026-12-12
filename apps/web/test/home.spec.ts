@@ -261,6 +261,10 @@ test.describe('on a computer', () => {
     await expect(changed.getByTestId('home-since-count')).toHaveText(/^\d+\+? records? changed, \d+\+? sources? (was|were) brought in and \d decisions? (is|are) worth a check\.$/);
     await expect(changed.getByTestId('replaced-by').filter({ hasText: replacing.record.title })).toBeVisible();
     await expect(changed.getByTestId('start-brought-in')).toBeVisible();
+    // A record made since the last visit that still waits: what happened to it, and that it awaits review, as tags.
+    const waits = changed.getByTestId('home-row').filter({ hasText: `Hold the plant sale in May ${runId}` });
+    await expect(waits.locator('[data-code="create"]')).toHaveText('Created');
+    await expect(waits.locator('[data-code="candidate"]')).toHaveText('Awaiting review');
     await expect(changed.getByTestId('start-check').first()).toBeVisible();
     // The origin is no longer in front of the title: it is a tag after it.
     const row = page.getByTestId('start-continue').getByRole('link', { name: /Plant sale plan/ });

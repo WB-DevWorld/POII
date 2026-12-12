@@ -296,7 +296,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
                 <p className={s.hint} data-testid="home-since-count">{sinceCount}</p>
                 <ul className={s.rows}>
                   {changed.map((c, i) => (
-                    <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} replacement={replacementIn(c, currentById)} />
+                    <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} replacement={replacementIn(c, currentById)} project={currentById.get(c.record.id)?.filedIn?.[0]?.projectName ?? null} />
                   ))}
                   {broughtIn ? (
                     <li data-testid="start-brought-in" className={s.plainRow}>
@@ -351,7 +351,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
               <>
                 <ul className={s.rows}>
                   {changed.map((c, i) => (
-                    <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} replacement={replacementIn(c, currentById)} />
+                    <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} replacement={replacementIn(c, currentById)} project={currentById.get(c.record.id)?.filedIn?.[0]?.projectName ?? null} />
                   ))}
                 </ul>
                 <a className={s.more} href="/picture">All changes this week</a>
@@ -429,22 +429,29 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
 }
 
 /**
- * One change in "Since your last visit": the record first (or the sentence "“X” was replaced by “Y”"), then who and
- * when, then what kind of change it was, as a tag.
+ * One change in "Since your last visit": the record first (or the sentence "“X” was replaced by “Y”"), then its project
+ * where POII knows it (only a current decision carries one), who and when, then what kind of change it was as a tag,
+ * and "Awaiting review" while the record still waits.
  */
-function ChangeRow({ change: c, replacement }: { change: ChangeView; replacement: Replacement | null }) {
+function ChangeRow({ change: c, replacement, project }: { change: ChangeView; replacement: Replacement | null; project: string | null }) {
   return (
     <li className={s.plainRow} data-testid="home-row">
       <span className={s.rowTitle}>
         {replacement ? <ReplacedBy replacement={replacement} /> : <a href={`/records/${c.record.id}`}>{c.record.title}</a>}
       </span>
       <span className={s.rowMeta}>
+        {project ? `${project} · ` : ''}
         {actorName(c.changedByDisplayName)} · {formatDay(c.changedAt)}
       </span>
       <span className={s.tags}>
         <span className={`${s.tag} ${c.changeKind === 'confirm' ? s.tagConfirmed : c.changeKind === 'supersede' ? s.tagOpen : s.tagSource}`} data-code={c.changeKind} title={codeTitle(changeKindTerms, c.changeKind)}>
           {labelOf(changeKindTerms, c.changeKind)}
         </span>
+        {c.record.reviewState === 'candidate' ? (
+          <span className={`${s.tag} ${s.tagWaiting}`} data-code="candidate" title={codeTitle(reviewStateTerms, 'candidate')}>
+            {labelOf(reviewStateTerms, 'candidate')}
+          </span>
+        ) : null}
       </span>
     </li>
   );
