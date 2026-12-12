@@ -11,8 +11,25 @@ const runId = Date.now().toString(36);
 
 async function post(request: APIRequestContext, path: string, body: unknown, status = 201) {
   const r = await request.post(`${api}${path}`, { data: body });
-  expect(r.status(), `${path}: ${await r.text()}`).toBe(status);
+  // The message is a step title in the report even when the call succeeds, so a share link's reply (its secret, in
+  // `path`) is never quoted. Links are made with linkByApi instead, outside the trace too.
+  const reply = path.startsWith('/v1/share-links') ? '(a share link’s reply is not quoted)' : await r.text();
+  expect(r.status(), `${path}: ${reply}`).toBe(status);
   return r.json();
+}
+
+/**
+ * A share link made through the API, as the owner (local-owner needs no credential). With Node's fetch, as
+ * untraced-agent.ts makes tokens: a call of the `request` fixture is in the trace with its reply, and the reply carries
+ * the link's secret. Only the link's view (no secret) is returned, and only a refusal's body is quoted.
+ */
+async function linkByApi(body: { kind: string; targetId: string }): Promise<{ id: string }> {
+  const r = await fetch(`${api}/v1/share-links`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const text = await r.text();
+  expect(r.status, r.ok ? '/v1/share-links: made' : `/v1/share-links: ${text}`).toBe(201);
+  return (JSON.parse(text) as { link: { id: string } }).link;
 }
 
 /** A source, and a record quoting `needle` in it; confirmed unless `confirm` is false. */
@@ -190,11 +207,11 @@ test('a conversation, the current picture and a context pack, shared by link', a
   await expect(open.locator('a[data-code="picture"][href="/picture"]').first()).toHaveText('The current picture, every project');
 
   // A record deleted after it was shared: its link is named by its kind only, said to be gone, and offers no new link.
-  const doomed = await post(request, '/v1/share-links', { kind: 'story', targetId: later.recordId });
+  const doomed = await linkByApi({ kind: 'story', targetId: later.recordId });
   const removed = await request.delete(`${api}/v1/records/${later.recordId}`);
   expect(removed.status(), await removed.text()).toBe(204);
   await page.goto('/sharing');
-  const goneRow = open.locator(`[data-share-link-id="${doomed.link.id}"]`);
+  const goneRow = open.locator(`[data-share-link-id="${doomed.id}"]`);
   await expect(goneRow.getByTestId('share-link-name')).toHaveText('A record');
   await expect(goneRow.getByTestId('share-link-gone')).toHaveText('no longer in POII');
   await expect(goneRow.locator('a[data-code]')).toHaveCount(0);
