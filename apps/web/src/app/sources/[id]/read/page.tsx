@@ -33,11 +33,11 @@ import { first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived, sourceNotKept } from '@/lib/offline-store';
-import { replaceChoices, replacedBy } from '@/lib/replacing';
+import { replaceChoices, replacedBy, replacedStateOf } from '@/lib/replacing';
 import { sharingHref } from '@/lib/share-links';
 import {
   MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, outlineOf, pageOf, pageParam, readingPages,
-  type MarkFilter, type MarkState, type PagePart, type Run,
+  type MarkFilter, type PagePart, type Run,
 } from '@/lib/reading';
 import s from './reading.module.css';
 
@@ -190,10 +190,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const currentById = new Map(currentList.map(d => [d.record.id, d]));
   const replacedNow = replacedBy(currentList);
   /** A mark's state: as its record says, and Replaced too for a confirmed decision that an approval replaced. */
-  const stateOf = (m: Pick<ReadingMark, 'recordId' | 'record'>): MarkState => {
-    const state = markStateOf(m.record);
-    return state === 'confirmed' && replacedNow.has(m.recordId) ? 'replaced' : state;
-  };
+  const stateOf = replacedStateOf(replacedNow);
   // The current picture, beside the marks from 1920 px (sketch 11): what is decided now, what is still open, and what
   // changed this week, a few of each, leading to the whole picture. None of it is needed to read.
   const picture = {

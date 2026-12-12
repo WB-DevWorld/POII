@@ -33,6 +33,6 @@ The export library (ADR-0015 §4), backups at any size, AI calls and the context
 
 ## Consequences
 
-- One more thing to watch: a job stuck `queued` means the runner is not running; the API logs `job.succeeded`, `job.retry`, `job.failed` and `job.cancelled`.
+- One more thing to watch: a job stuck `queued` means the runner is not running; the API logs `job.succeeded`, `job.retry`, `job.failed` and `job.cancelled`, and, while the database cannot be reached, `job.runner.tick_failed`, `job.lease.renew_failed` and `job.lease.release_failed` (the runner keeps polling and tries again on the next tick).
 - Completed originals under `originals/` that no import or restore uses stay on disk until a later cleanup job removes them.
 - Redis or BullMQ remain possible if PostgreSQL ever stops being enough; nothing outside `apps/api/src/jobs/` knows how jobs are stored.

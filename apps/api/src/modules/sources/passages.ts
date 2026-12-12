@@ -4,6 +4,7 @@
 // A revision is "indexed" when its normalised_sha256 is set: the hash is written in the same transaction as the
 // passages, both when a revision is created (SourcesService.create and addRevision) and by the backfill.
 import { and, asc, eq, gt, isNull } from 'drizzle-orm';
+import { failureFacts } from '../../common/background-failure.js';
 import { chunk, newId } from '../../common/util.js';
 import { source, sourceIdentifier, sourcePassage, sourceRevision } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
@@ -128,7 +129,8 @@ export async function backfillPassages(exec: Exec, options: BackfillOptions = {}
         result.passages += passages;
       } catch (error) {
         result.failed++;
-        log({ event: 'passages.backfill.revision_failed', revisionId: id, error: error instanceof Error ? error.message : String(error) });
+        // Never the message: a failed insert's message quotes its parameters, the passage text among them.
+        log({ event: 'passages.backfill.revision_failed', revisionId: id, ...failureFacts(error) });
       }
     }
     log({ event: 'passages.backfill.progress', ...result });

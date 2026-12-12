@@ -175,7 +175,7 @@ export async function SourceLabels({ source }: { source: SourceDetail }) {
             autoComplete="off"
             required
             aria-describedby="add-label-hint"
-            placeholder="A topic, tag or mention"
+            placeholder="A label's name"
           />
           <SubmitButton name="mode" value="existing">
             Add label
