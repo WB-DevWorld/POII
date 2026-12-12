@@ -11,6 +11,8 @@ The owner runs this pass, or asks someone who uses a screen reader every day to 
 
 Where it matters, the steps below say both.
 
+**When to run it for the verdict: on the New look.** ADR-0023 (2026-12-06) makes a new look part of release one, and release one is not accepted on today's look. It brings one menu (a drawer on phones, an icon rail on tablets, a side menu on desktops), Home in place of Start, one Reader, "Search or jump to" in place of the Search page, and new wording on every list. The steps below are written for today's look, so much of what you would hear changes, most of all in Step 1 (the menu), Step 2 (Start), Step 9 (Search), Step 13 (where Start is chosen) and Step 16 (the phone's bottom bar and More sheet). The builder rewrites those steps and their expected words after step 6 of ADR-0023 §10 (the wording) is on staging; the pass that gives the verdict is run then. Until then, a short run of Step 1 and Step 4 is still worth doing to learn the screen reader's keys and the record sheet, but what it finds about the menu, Start and Search is not counted.
+
 ## 1. What the automated checks cover, and what this pass adds
 
 | Check | File | What it proves |
