@@ -335,6 +335,16 @@ API field: `openingScreen` (`GET /v1/me/settings`)
 | Files and folders | `files` | Opens on Files and folders: projects, folders and saved views. |
 | Ask POII | `ask` | Opens on Ask POII: ask a question, answered from confirmed records first. |
 
+### Theme
+
+Not an API field: the choice is kept on the device, in the `poii_theme` cookie, and belongs to no account. The switch is at the foot of the menu.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Device | `device` | Light or dark, as this phone or computer is set. |
+| Light | `light` | Light colours, however the device is set. |
+| Dark | `dark` | Dark colours, however the device is set. |
+
 ### Links between sources
 
 API field: `kind` (`LinkView`, `POST /v1/links`)
