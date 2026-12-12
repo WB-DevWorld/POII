@@ -19,9 +19,9 @@
 // A response that does not say what it wrote is settled as if everything not read had been written (pricing.ts).
 // This client is constructed only after disclosure has passed, and it is the only code that sends text.
 import { z } from 'zod';
-import { CANDIDATES_JSON_SCHEMA, parseCandidatesText } from '../ai/candidates.js';
+import { CANDIDATES_FORMAT } from '../ai/candidates.js';
 import type {
-  AiChatRequest, AiProviderClient, FetchLike, ProviderAnswerResult, ProviderCallResult, ReportedUsage,
+  AiAnswerFormat, AiChatRequest, AiProviderClient, FetchLike, ProviderAnswerResult, ProviderCallResult, ReportedUsage,
 } from '../ports/ai-execution.js';
 
 export const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses';
@@ -76,15 +76,18 @@ export class OpenAiAiExecution implements AiProviderClient {
     return this.options.model;
   }
 
-  /** The exact JSON body sent. Exposed so tests can prove the input equals the preview. */
-  requestBody(promptText: string, maxOutputTokens: number): Record<string, unknown> {
+  /**
+   * The exact JSON body sent. Exposed so tests can prove the input equals the preview. The answer's schema is the task's
+   * (ADR-0021 §11): finding decisions' candidates (`poii_candidates`) unless another format is given.
+   */
+  requestBody(promptText: string, maxOutputTokens: number, format: AiAnswerFormat = CANDIDATES_FORMAT): Record<string, unknown> {
     return {
       model: this.options.model,
       input: promptText,
       max_output_tokens: maxOutputTokens,
       store: false,
       prompt_cache_options: OPENAI_NO_PROMPT_CACHE,
-      text: { format: { type: 'json_schema', name: 'poii_candidates', schema: CANDIDATES_JSON_SCHEMA, strict: true } },
+      text: { format: { type: 'json_schema', name: format.name, schema: format.schema, strict: true } },
     };
   }
 
@@ -159,8 +162,9 @@ export class OpenAiAiExecution implements AiProviderClient {
     return { body: parsed.data, status: response.status };
   }
 
-  async extract(promptText: string, options: { maxOutputTokens: number; timeoutMs: number }): Promise<ProviderCallResult> {
-    const sent = await this.post(this.requestBody(promptText, options.maxOutputTokens), options.timeoutMs, 'no candidates were created');
+  async extract(promptText: string, options: { maxOutputTokens: number; timeoutMs: number; format?: AiAnswerFormat }): Promise<ProviderCallResult> {
+    const format = options.format ?? CANDIDATES_FORMAT;
+    const sent = await this.post(this.requestBody(promptText, options.maxOutputTokens, format), options.timeoutMs, 'no candidates were created');
     if ('failure' in sent) return { ...sent.failure, candidates: [] };
     const { body, status } = sent;
     const usage = body.usage ? openaiUsage(body.usage) : null;
@@ -172,19 +176,20 @@ export class OpenAiAiExecution implements AiProviderClient {
       return { outcome: 'provider_error', candidates: [], errors: [`OpenAI reported a failed response (${(body.error?.message ?? 'no detail').slice(0, 300)}).`], usage, httpStatus: status, notBilled: false, stoppedEarly: false };
     }
     const text = parts.filter(part => part.type === 'output_text').map(part => part.text ?? '').join('');
-    const result = parseCandidatesText(text);
+    const result = format.parse(text);
     if (body.status === 'incomplete') {
       return {
         outcome: result.malformed ? 'truncated' : 'ok',
         candidates: result.candidates,
+        suggestions: result.suggestions,
         errors: [`OpenAI stopped early (${body.incomplete_details?.reason ?? 'incomplete'}); the answer may be incomplete.`, ...result.errors],
         usage, httpStatus: status, notBilled: false, stoppedEarly: true,
       };
     }
     // ADR-0018 §6: only a `completed` response is a complete answer; any other status, or none, is never stored for reuse.
     return {
-      outcome: result.malformed ? 'malformed' : 'ok', candidates: result.candidates, errors: result.errors, usage, httpStatus: status,
-      notBilled: false, stoppedEarly: body.status !== 'completed',
+      outcome: result.malformed ? 'malformed' : 'ok', candidates: result.candidates, suggestions: result.suggestions, errors: result.errors, usage,
+      httpStatus: status, notBilled: false, stoppedEarly: body.status !== 'completed',
     };
   }
 

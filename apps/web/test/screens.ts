@@ -46,6 +46,11 @@ export type ScreenSeed = {
   longDecisionEvidenceId: string;
   /** An archived project with a folder and a source filed only there: Files and folders keeps it to browse. */
   archivedProjectId: string;
+  /** The source's revision and the decision's passage in it ("start-end"), for "Ask about this passage". */
+  revisionId: string;
+  decisionSelect: string;
+  /** An Ask POII chat about the source (ADR-0020 §9), its first question answered without AI. */
+  chatId: string;
 };
 
 /** `menu: false`: a page shown without the app's menu (sign-in), checked for that instead. */
@@ -73,6 +78,14 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Reading a long source, a page in the middle', path: s => `/sources/${s.longSourceId}/read?page=2` },
   { name: 'Reading a source, a decision awaiting review open', path: s => `/sources/${s.longSourceId}/read?mark=${s.longDecisionEvidenceId}` },
   { name: 'Draft records with AI', path: s => `/sources/${s.sourceId}/ai` },
+  // Ask POII (ADR-0020 §9). With AI off (as here) the preview says why nothing can be sent, and nothing was sent for the
+  // chat's question; ask.spec.ts opens them with answers, with AI on through the mocked provider.
+  { name: 'Ask POII', path: '/ask' },
+  { name: 'Ask POII about a passage of a source', path: s => `/ask?source=${s.sourceId}&revision=${s.revisionId}&select=${s.decisionSelect}` },
+  { name: 'Ask POII, every chat', path: '/ask?all=1' },
+  { name: 'An Ask POII chat', path: s => `/ask/${s.chatId}` },
+  { name: 'A chat question, before sending', path: s => `/ask/${s.chatId}/turns/1/preview` },
+  { name: 'A chat question, what was sent', path: s => `/ask/${s.chatId}/turns/1/sent` },
   { name: 'Waiting for review', path: '/records?reviewState=candidate' },
   { name: 'All records', path: '/records' },
   { name: 'A confirmed record', path: s => `/records/${s.decisionId}` },
@@ -305,11 +318,18 @@ async function makeSeed(): Promise<ScreenSeed> {
     await post('/v1/filing', { sourceIds: [oldSchedule.id], folderId: archivedFolder.id });
     const archiving = await api.patch(`/v1/projects/${archivedProject.id}`, { data: { archived: true } });
     expect(archiving.ok(), `archiving a project: ${archiving.status()} ${await archiving.text()}`).toBeTruthy();
+    // Ask POII (ADR-0020 §9): a chat about the source, its question answered without AI (POII lists what it found).
+    const chatResponse = await api.post('/v1/chats', { data: { message: 'When is the weekly delivery?', scope: { kind: 'source', sourceId: source.id } } });
+    expect(chatResponse.ok(), `/v1/chats: ${chatResponse.status()} ${await chatResponse.text()}`).toBeTruthy();
+    const { chatId } = (await chatResponse.json()) as { chatId: string };
+    const answered = await api.post(`/v1/chats/${chatId}/turns/1/send`, { data: { withoutAi: true } });
+    expect(answered.ok(), `send without AI: ${answered.status()} ${await answered.text()}`).toBeTruthy();
     return {
       runId, word, sourceId: source.id, sourceTitle, decisionId: decision.id, decisionEvidenceId: decision.evidence![0]!.id,
       candidateId: candidate.id, linkedSourceId: summary.id,
       labelId: topic.id, narrowerLabelId: narrower.id, ruleId: rule.rule.id, longSourceId: long.id,
       longDecisionId: longRecord.id, longDecisionEvidenceId: longRecord.evidence![0]!.id, archivedProjectId: archivedProject.id,
+      revisionId: currentRevision.id, decisionSelect: `${passage.startChar}-${passage.endChar}`, chatId,
     };
   } finally {
     await api.dispose();

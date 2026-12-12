@@ -29,6 +29,11 @@ export const DRAFT_FORMS = {
   'source-revision': ['content', 'note'],
   /** Add a source (sources/new): its title and text. */
   'source-new': ['title', 'content'],
+  /**
+   * Ask POII (ADR-0020 §9): the question, on /ask (about the whole workspace, or one source) and in a chat's message box.
+   * Kept on the device and restored, never sent by itself; nothing is kept for a chat or a source never sent to AI.
+   */
+  'ask-message': ['message'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type DraftFormName = keyof typeof DRAFT_FORMS;

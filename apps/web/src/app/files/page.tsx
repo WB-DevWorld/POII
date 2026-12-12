@@ -400,7 +400,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                 return (
                   <li key={source.id} className={s.row} data-selected={selected ? '' : undefined} data-testid="files-row" data-source={source.id}>
                     <span className={s.rowIcon}>
-                      <Icon name={source.kind === 'import' ? 'chat' : 'document'} />
+                      <Icon name={source.kind === 'import' || source.kind === 'chat' ? 'chat' : 'document'} />
                     </span>
                     <span className={s.rowText}>
                       <a className={s.rowTitle} href={`/sources/${source.id}/read`} data-testid="files-open">

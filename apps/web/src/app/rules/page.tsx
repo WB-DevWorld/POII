@@ -103,7 +103,7 @@ export default async function RulesPage({ searchParams }: { searchParams: Search
           {!labelsResult.ok ? <ProblemNotice problem={labelsResult.problem} title="The labels could not be loaded." /> : null}
           <ActionForm action={createRuleAction} aria-label="New rule" className={s.form}>
             <label htmlFor="rule-name">Name</label>
-            <input id="rule-name" name="name" required maxLength={200} autoComplete="off" placeholder="Invoices go to Bills" />
+            <input id="rule-name" name="name" required maxLength={200} autoComplete="off" placeholder="Invoices to Bills" />
 
             <fieldset className={s.fieldset}>
               <legend>When a source matches (every part you fill in must hold)</legend>

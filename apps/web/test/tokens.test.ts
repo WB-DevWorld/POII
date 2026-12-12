@@ -136,8 +136,11 @@ test('navigation: one label and one short word per item, the current page found 
   assert.deepEqual(current('/labels'), ['Topics and tags']);
   assert.deepEqual(current('/labels/abc'), ['Topics and tags']);
   assert.deepEqual(current('/rules'), ['Rules']);
+  assert.deepEqual(current('/ask'), ['Ask POII']);
+  assert.deepEqual(current('/ask/0b7a6c1e-2f3d-4a5b-8c9d-0e1f2a3b4c5d'), ['Ask POII']);
   assert.deepEqual(current('/signin'), []);
-  assert.ok(primaryNav.length <= 5, 'at most five ways in');
+  // Five ways in on a phone's bottom bar, with More (Search sits in the phone's top bar): ADR-0020 §9 adds Ask POII.
+  assert.ok(primaryNav.filter(i => !i.inPhoneHeader).length <= 5, 'at most five ways in on the bottom bar');
 });
 
 test('Start stays one step away whatever the opening screen: the menu leads to /start, never to "/"', () => {
@@ -146,8 +149,8 @@ test('Start stays one step away whatever the opening screen: the menu leads to /
   assert.ok(primaryNav.some(i => i.href === '/files' && i.short === 'Files'), 'Files and folders is a way in');
   assert.equal(openingRedirect('files'), '/files');
   assert.equal(openingRedirect('start'), null);
-  // Ask POII is not built yet: it opens on Start, as does anything unknown or a setting that could not be read.
-  assert.equal(openingRedirect('ask'), null);
+  // Ask POII (ADR-0020 §9) opens /ask; anything unknown or a setting that could not be read opens on Start.
+  assert.equal(openingRedirect('ask'), '/ask');
   assert.equal(openingRedirect('somewhere'), null);
   assert.equal(openingRedirect(undefined), null);
 });
@@ -163,11 +166,11 @@ test('each role is offered only the pages it can use: a viewer reads, an approve
   const items = [...primaryNav, ...moreNav, peopleNav, sharingNav, connectorNav];
   const menu = (allowed: Parameters<typeof offered>[1]) => items.filter(i => offered(i, allowed)).map(i => i.label);
   const reading = ['Start', 'Files and folders', 'Waiting for review', 'The current picture', 'Search', 'Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Export', 'Glossary'];
-  // The capabilities of each role, as apps/api/src/authorization/authorization.ts gives them.
+  // The capabilities of each role, as apps/api/src/authorization/authorization.ts gives them. Ask POII needs `propose`.
   assert.deepEqual(menu(['read']), reading);
-  assert.deepEqual(menu(['read', 'propose', 'confirm']), [...reading.slice(0, 10), 'Import', 'Export', 'Glossary']);
+  assert.deepEqual(menu(['read', 'propose', 'confirm']), [...reading.slice(0, 4), 'Ask POII', ...reading.slice(4, 10), 'Import', 'Export', 'Glossary']);
   // ADR-0022: an approver the owner allows AI also finds AI spending, with their own daily limits.
-  assert.deepEqual(menu(['read', 'propose', 'confirm', 'ai_execute']), [...reading.slice(0, 10), 'Import', 'Export', 'AI spending', 'Glossary']);
+  assert.deepEqual(menu(['read', 'propose', 'confirm', 'ai_execute']), [...reading.slice(0, 4), 'Ask POII', ...reading.slice(4, 10), 'Import', 'Export', 'AI spending', 'Glossary']);
   const owner = menu(['read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps']);
   // ADR-0015 §13: Assistants only while the connector is on, when /v1/me also offers the owner manage_connectors.
   assert.deepEqual(owner, items.filter(i => i !== connectorNav).map(i => i.label));

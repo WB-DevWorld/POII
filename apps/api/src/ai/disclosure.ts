@@ -4,9 +4,9 @@
 // every caller, whatever the UI offers. Runs again at execute time, so a source marked never-send after
 // its preview is never sent.
 import { AI_CONTEXT_HEADER, WITHHELD_REASON, type RecordSummary, type WithheldRecord } from '@poii/contracts';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { AppError, badRequest, notFound } from '../common/errors.js';
-import { record, recordEvidence, source, sourceRevision } from '../db/schema/index.js';
+import { folder, label, record, recordEvidence, source, sourceRevision } from '../db/schema/index.js';
 import type { Exec, SourceRow } from '../db/types.js';
 import type { ContextRecord } from './prompt.js';
 
@@ -114,6 +114,104 @@ export async function discloseForAi(exec: Exec, input: DisclosureRequest, maxInp
     records,
   };
 }
+
+// ADR-0021 §5: the names of labels, projects and folders ---------------------------------------------------------
+// A name is material of what it is attached to (information policy, default, owner to confirm): it can repeat what a
+// never-send source says. "The strictest never-send setting wins", so an organising request never carries:
+//   - a label with any assignment, in any state, on a never-send source (or a passage of one), or on a record that may
+//     not go to AI (its stored flag, or, independently, a live cited source that is never-send), nor a topic below
+//     one, because a topic is sent with its broader topics' names;
+//   - a project marked never-send (`never_send_default`), or with a never-send source filed in it or in any folder of it;
+//   - a folder with a never-send source in it or in a folder below it, nor any folder whose path (its project and every
+//     folder above it) holds a withheld name.
+// Checked at both steps of every organising request and again before "What was sent" shows one.
+
+/** Label, project and folder ids whose names are never sent to a provider in this workspace now. */
+export interface WithheldNames {
+  labels: Set<string>;
+  projects: Set<string>;
+  folders: Set<string>;
+}
+
+export async function withheldNames(exec: Exec, workspaceId: string): Promise<WithheldNames> {
+  const labelRows = await exec.execute<{ label_id: string }>(sql`SELECT DISTINCT la.label_id FROM label_assignment la
+    WHERE la.workspace_id = ${workspaceId} AND (
+      EXISTS (SELECT 1 FROM source s WHERE s.id = la.source_id AND NOT s.ai_allowed)
+      OR EXISTS (SELECT 1 FROM record r WHERE r.id = la.record_id AND NOT r.ai_allowed)
+      OR EXISTS (SELECT 1 FROM record_evidence re JOIN source s ON s.id = re.source_id WHERE re.record_id = la.record_id AND NOT s.ai_allowed))`);
+  const labels = new Set(labelRows.rows.map(r => r.label_id));
+  // A topic is sent with its broader topics' names: below a withheld topic, every topic is withheld too.
+  const topics = await exec.select({ id: label.id, parentLabelId: label.parentLabelId }).from(label)
+    .where(and(eq(label.workspaceId, workspaceId), eq(label.kind, 'topic')));
+  const parentOf = new Map(topics.map(t => [t.id, t.parentLabelId]));
+  for (const t of topics) {
+    for (let at = t.parentLabelId, steps = 0; at && steps < 1000; at = parentOf.get(at) ?? null, steps++) {
+      if (labels.has(at)) {
+        labels.add(t.id);
+        break;
+      }
+    }
+  }
+
+  const projectRows = await exec.execute<{ id: string }>(sql`SELECT p.id FROM project p WHERE p.workspace_id = ${workspaceId} AND (
+    p.never_send_default
+    OR EXISTS (SELECT 1 FROM source_project sp JOIN source s ON s.id = sp.source_id WHERE sp.project_id = p.id AND NOT s.ai_allowed)
+    OR EXISTS (SELECT 1 FROM folder_source fs JOIN folder f ON f.id = fs.folder_id JOIN source s ON s.id = fs.source_id
+      WHERE f.project_id = p.id AND NOT s.ai_allowed))`);
+  const projects = new Set(projectRows.rows.map(r => r.id));
+
+  const folders = await exec.select({ id: folder.id, projectId: folder.projectId, parentFolderId: folder.parentFolderId }).from(folder)
+    .where(eq(folder.workspaceId, workspaceId));
+  const direct = await exec.execute<{ folder_id: string }>(sql`SELECT DISTINCT fs.folder_id FROM folder_source fs JOIN source s ON s.id = fs.source_id
+    WHERE fs.workspace_id = ${workspaceId} AND NOT s.ai_allowed`);
+  const folderParent = new Map(folders.map(f => [f.id, f.parentFolderId]));
+  const holding = new Set<string>();
+  // A never-send source in a folder withholds that folder and every folder above it.
+  for (const { folder_id: id } of direct.rows) {
+    for (let at: string | null = id, steps = 0; at && steps < 1000; at = folderParent.get(at) ?? null, steps++) holding.add(at);
+  }
+  const withheldFolders = new Set<string>();
+  for (const f of folders) {
+    // Sent only when its project and every folder on its path may be sent.
+    let withheld = projects.has(f.projectId);
+    for (let at: string | null = f.id, steps = 0; !withheld && at && steps < 1000; at = folderParent.get(at) ?? null, steps++) {
+      if (holding.has(at)) withheld = true;
+    }
+    if (withheld) withheldFolders.add(f.id);
+  }
+  return { labels, projects, folders: withheldFolders };
+}
+
+/** How many of these ids are withheld now (ADR-0021 §5): checked at both steps of an organising request. */
+export function countWithheld(withheld: WithheldNames, ids: { labels: string[]; projects: string[]; folders: string[] }): number {
+  return ids.labels.filter(id => withheld.labels.has(id)).length + ids.projects.filter(id => withheld.projects.has(id)).length
+    + ids.folders.filter(id => withheld.folders.has(id)).length;
+}
+
+/**
+ * ADR-0021 §5, at both steps of an organising request: the source may go to AI, and no name the request holds is
+ * withheld now. 409 ai_not_allowed otherwise, before anything is built or sent.
+ */
+export async function assertOrganiseAllowed(
+  exec: Exec, workspaceId: string, sourceId: string, names?: { labels: string[]; projects: string[]; folders: string[] },
+): Promise<SourceRow> {
+  const src = (await exec.select().from(source).where(and(eq(source.id, sourceId), eq(source.workspaceId, workspaceId))))[0];
+  if (!src) throw notFound('Source');
+  if (!src.aiAllowed) {
+    throw aiNotAllowed('This source is marked never send to AI; nothing from it is ever sent to a provider', { sourceId: src.id });
+  }
+  if (names) {
+    const withheld = countWithheld(await withheldNames(exec, workspaceId), names);
+    if (withheld) {
+      throw aiNotAllowed('A label, project or folder name in this request is now attached to material that is never sent to AI; create a new preview, which leaves it out', {
+        sourceId: src.id, withheldNames: withheld,
+      });
+    }
+  }
+  return src;
+}
+
+// end ADR-0021 §5 --------------------------------------------------------------------------------------------------
 
 // #18 read-only API and MCP ----------------------------------------------------------------------------
 // The same rule on the read endpoints, for a caller that is itself an AI (`X-POII-AI-Context: 1`, which the

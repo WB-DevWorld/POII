@@ -82,6 +82,34 @@ test('candidates: offsets are verified against the sent text; quotes win; unknow
   assert.equal(result.errors.length, 2);
 });
 
+test('candidates: a control character in a title or body drops the candidate; U+0000 anywhere drops it as it is read', () => {
+  const start = fixtureText.indexOf(BULL);
+  const ok = { kind: 'decision', title: 'BullMQ', body: 'b', quote: BULL, startChar: start, endChar: start + BULL.length };
+  // As the model wrote it (JSON escapes). U+0000 cannot be stored anywhere, not even in the answer kept for reuse.
+  const parsed = parseCandidatesText(JSON.stringify({ candidates: [
+    ok, { ...ok, title: 'Nul\u0000title' }, { ...ok, body: 'nul\u0000body' }, { ...ok, quote: `${BULL}\u0000` },
+  ] }));
+  assert.equal(parsed.malformed, false);
+  assert.deepEqual(parsed.candidates, [ok]);
+  assert.deepEqual(parsed.errors.map(e => /^Candidate (\d) was dropped: (\w+): holds U\+0000\.$/.exec(e)?.slice(1).join(' ')), ['2 title', '3 body', '4 quote']);
+  assert.ok(!JSON.stringify(parsed).includes('\\u0000'));
+
+  const anchored = anchorCandidates(fixtureText, 0, [
+    { ...ok, kind: 'decision', title: ' Two\n\tlines\r\n ', body: ' First line.\r\n\tSecond line. ' },
+    { ...ok, kind: 'fact', title: 'Bell\u0007title', body: '' },
+    { ...ok, kind: 'fact', title: 'Del\u007ftitle', body: '' },
+    { ...ok, kind: 'fact', title: 'Escape in body', body: 'red \u001b[31m' },
+    { ...ok, kind: 'fact', title: 'Form feed in body', body: 'a\u000cb' },
+  ]);
+  assert.deepEqual(anchored.candidates.map(k => [k.title, k.body]), [['Two lines', 'First line.\r\n\tSecond line.']], 'white space in a title becomes spaces; a body keeps its lines');
+  assert.deepEqual(anchored.errors, [
+    'Candidate 2 was dropped: its title holds a control character.',
+    'Candidate 3 was dropped: its title holds a control character.',
+    'Candidate 4 was dropped: its body holds a control character.',
+    'Candidate 5 was dropped: its body holds a control character.',
+  ]);
+});
+
 test('pricing: micro-USD from tokens, long-context tier, every default model priced', () => {
   const opus = priceOf('anthropic', 'claude-opus-5-5')!;
   assert.equal(costMicroUsd(opus, 1834, 412), 1834 * 4 + 412 * 20);
@@ -233,7 +261,7 @@ test('adapter selection: off unless enabled AND a key is set AND some tier\'s mo
   const status = on.status();
   assert.equal(status.defaultProvider, 'openai');
   assert.equal(status.priceVersion, PRICE_VERSION);
-  assert.deepEqual(status.tasks, [{ task: 'find_decisions', tier: 'mid' }, { task: 'ask', tier: 'mid' }]);
+  assert.deepEqual(status.tasks, [{ task: 'find_decisions', tier: 'mid' }, { task: 'ask', tier: 'mid' }, { task: 'organise', tier: 'small' }]);
   assert.deepEqual(status.providers.map(p => [p.provider, p.configured]), [['anthropic', false], ['openai', true]]);
   assert.match(status.providers[0]!.reason!, /ANTHROPIC_API_KEY/);
   assert.deepEqual(status.providers[1]!.tiers.map(t => [t.tier, t.model, t.available, t.pricing?.inputUsdPerMTok, t.pricing?.cacheWriteUsdPerMTok]), [
@@ -277,7 +305,7 @@ test('ai_execute: the owner role may send, an approver only with the owner’s a
 test('the top tier needs ai_top_tier (ADR-0018 §3, ADR-0022 §4): the owner, or an approver allowed it; the other tiers stay open to a preview', async () => {
   const previewed: unknown[] = [];
   const port = { preview: async (_ctx: unknown, request: unknown) => { previewed.push(request); return { expiresAt: new Date(0) }; } } as unknown as AiExecutionPort;
-  const service = new AiService(noDb, aiConfig({}) as never, port);
+  const service = new AiService(noDb, aiConfig({}) as never, port, {} as never);
   const as = (actor: Record<string, unknown>) => ({ actor: { revokedAt: null, authority: null, ...actor }, workspace: { id: 'w' } }) as unknown as RequestContext;
   const token = as({ kind: 'agent_token', details: { scopes: ['read', 'propose'] } });
   const approver = as({ kind: 'person', authority: 'delegated', role: 'approver' });

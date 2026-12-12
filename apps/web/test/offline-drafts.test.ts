@@ -51,11 +51,11 @@ test('the database is named so that every sign-out clears it, and the sign-in pa
 
 test('the forms kept: free text only, never a credential, a link or a hidden value', () => {
   assert.deepEqual(Object.keys(DRAFT_FORMS).sort(), [
-    'record-confirm', 'record-edit', 'record-reject', 'record-replace', 'record-stage', 'record-supersede', 'source-mark', 'source-new', 'source-record',
+    'ask-message', 'record-confirm', 'record-edit', 'record-reject', 'record-replace', 'record-stage', 'record-supersede', 'source-mark', 'source-new', 'source-record',
     'source-revision',
   ]);
   const fields = new Set(Object.values(DRAFT_FORMS).flat());
-  assert.deepEqual([...fields].sort(), ['body', 'content', 'note', 'reason', 'title']);
+  assert.deepEqual([...fields].sort(), ['body', 'content', 'message', 'note', 'reason', 'title']);
   for (const name of fields) assert.doesNotMatch(name, /pass|token|secret|key|url|mail|code|login/i);
 });
 
@@ -80,11 +80,15 @@ test('a form with drafts is used only on the pages chosen, never on sign-in, acc
     .map(path => relative(src, path).split(sep).join('/'))
     .sort();
   assert.deepEqual(using, [
+    // Ask POII (ADR-0020 §9): the question on /ask and Start, and a chat's message box.
+    'app/ask/[id]/page.tsx',
+    'app/ask/page.tsx',
     'app/records/[id]/page.tsx',
     'app/records/[id]/supersede/page.tsx',
     'app/sources/[id]/page.tsx',
     'app/sources/[id]/read/page.tsx',
     'app/sources/new/page.tsx',
+    'app/start/StartScreen.tsx',
     'components/CandidateForm.tsx',
     // "Does it replace an earlier decision?" (first-use findings): the reading view's and the record page's own forms.
     'components/ReplaceChoice.tsx',

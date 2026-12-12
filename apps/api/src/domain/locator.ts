@@ -7,12 +7,21 @@ export const MAX_EXCERPT_CHARS = 4000;
 /** Shown in place of an excerpt once the source was deleted. The excerpt hash stays for verification. */
 export const DELETED_EXCERPT = '[unavailable: source deleted]';
 
+/**
+ * Newlines ('\n') at positions before `end`. Counts by jumping from one newline to the next (indexOf), so the loop runs
+ * once per newline, never once per character of a value a person sent; a value that is not a string has none. indexOf
+ * only returns positions inside the text, so an `end` past the text's length counts every newline.
+ */
+function newlinesBefore(text: string, end: number): number {
+  if (typeof text !== 'string') return 0;
+  let n = 0;
+  for (let at = text.indexOf('\n'); at !== -1 && at < end; at = text.indexOf('\n', at + 1)) n++;
+  return n;
+}
+
 /** 1-based line number of the character at `offset`. */
 export function lineAt(text: string, offset: number): number {
-  let line = 1;
-  const end = Math.min(offset, text.length);
-  for (let i = 0; i < end; i++) if (text.charCodeAt(i) === 10) line++;
-  return line;
+  return 1 + newlinesBefore(text, offset);
 }
 
 /** Builds the locator for [startChar, endChar) in a revision's text. Throws 400 invalid_span. */
@@ -38,9 +47,7 @@ export function computeLocator(text: string, revisionId: string, startChar: numb
 }
 
 function countNewlines(text: string): number {
-  let n = 0;
-  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) n++;
-  return n;
+  return newlinesBefore(text, Infinity);
 }
 
 export interface ReanchorOutcome {

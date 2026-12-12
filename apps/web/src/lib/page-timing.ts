@@ -49,6 +49,10 @@ export const MAX_REPORTS_PER_DOCUMENT = 50;
 export const PAGE_ROUTES = [
   '/',
   '/account',
+  '/ask',
+  '/ask/[id]',
+  '/ask/[id]/turns/[n]/preview',
+  '/ask/[id]/turns/[n]/sent',
   '/backup',
   '/connector/authorize',
   '/decisions',

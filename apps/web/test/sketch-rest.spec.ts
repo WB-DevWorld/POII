@@ -79,7 +79,9 @@ test('Start: paste and upload as two ways in, where each source came from, and t
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Where would you like to start?');
   await expect(page.getByTestId('start-greeting')).toBeHidden();
   const ask = await page.getByTestId('start-ask').boundingBox();
-  const lede = await page.locator('main p').filter({ hasText: 'What you decided' }).boundingBox();
+  // The lede by its first words: Ask POII's hint ("Ask about what you decided…") holds them too, and `hasText` with a
+  // string ignores case.
+  const lede = await page.locator('main p').filter({ hasText: /^What you decided/ }).boundingBox();
   expect(ask!.y).toBeLessThan(lede!.y);
 });
 
