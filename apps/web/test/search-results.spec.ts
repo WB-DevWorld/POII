@@ -66,7 +66,7 @@ test.beforeAll(async () => {
       statedRole: 'third_party', statementMode: 'quoted', evidence: quote('Every firing is written in the book.'),
     });
     const rejectedTitle = `The kiln is fired every day (${word})`;
-    const rejected = await post('/v1/records', { kind: 'fact', title: rejectedTitle, statedRole: 'assistant', statementMode: 'paraphrased', evidence: quote('Noted.') });
+    const rejected = await post('/v1/records', { kind: 'fact', title: rejectedTitle, statedRole: 'third_party', statementMode: 'paraphrased', evidence: quote('Noted.') });
     await post(`/v1/records/${rejected.id}/reject`, { reason: 'Not what was said.' });
 
     const neverSendTitle = `Glaze recipe, kept private ${runId}`;
@@ -298,7 +298,11 @@ test.describe('without JavaScript', () => {
 
     await read.click();
     await page.waitForURL(url => url.pathname === `/sources/${seed.mainId}/read` && url.searchParams.get('mark') === seed.decisionEvidenceId);
-    await expect(page.locator(`#mark-${seed.decisionEvidenceId}`)).toContainText('We fire the kiln on Fridays');
+    // The reading view arrives at the mark of this record: the address ends at it, and the words quoted are on the page.
+    const mark = page.locator(`#mark-${seed.decisionEvidenceId}`);
+    await expect(mark).toBeVisible();
+    await expect(mark).toHaveAttribute('data-evidence', seed.decisionEvidenceId);
+    await expect(page.locator('main')).toContainText(QUOTED);
   });
 
   test('the page says what was searched and what was left out, and each part of that is true of this search', async ({ page }) => {

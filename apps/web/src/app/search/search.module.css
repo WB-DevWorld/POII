@@ -5,18 +5,22 @@
   max-width: 68rem;
 }
 
-/* The field and its button: one row at every width; the field takes the room, the button keeps its word whole. */
+/* The field and its button: one row where the field has room for its hint in full, the button under the field where
+   it has not (a narrow phone). The field takes the spare room of a row; the button keeps its word whole and fills a
+   row of its own. */
 .page .form {
+  flex-wrap: wrap;
   max-width: 44rem;
   margin-bottom: 0;
 }
 
-.page .form button {
-  flex: none;
+.page .form input {
+  flex: 999 1 15rem;
   min-height: var(--target);
 }
 
-.page .form input {
+.page .form button {
+  flex: 1 0 auto;
   min-height: var(--target);
 }
 
@@ -222,7 +226,13 @@
   font-weight: 400;
 }
 
-.pairs dd {
+/* What was sent and the limits: on a phone each value sits under its name, so a long name never widens the page. */
+.technical .pairs {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.technical .pairs dd {
+  margin-bottom: 0.4rem;
   overflow-wrap: anywhere;
 }
 
@@ -257,6 +267,14 @@
 
   .scope {
     padding: var(--space-4) var(--space-5);
+  }
+
+  .technical .pairs {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+
+  .technical .pairs dd {
+    margin-bottom: 0;
   }
 }
 
