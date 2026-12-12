@@ -24,6 +24,14 @@ Docs only: this entry. Nothing was run to write it; the facts come from GitHub (
 - Routine: #265 `dba0c2f`, #266 `673a5d3`.
 - Staging served `673a5d3`, migrations `0022_approver_ai`, on 2026-12-12; `backup` is `null` there: no backup has run on staging yet.
 
+**The owner's answer of 2026-12-12:** ADR-0023's open points 1, 2, 9 and 10 keep their defaults ("keep the defaults"): the five menu labels change as the ADR says (1); menu items with no place sit under the person (2); Home greets by first name (9); phone below 700 px, tablet 700 to 1099 px, desktop from 1100 px (10).
+
+**Server check (step A1 of the launch), 2026-12-12 17:00 UTC.** The owner ran the read-only check on both servers; nothing was changed on either. The agent read the output.
+
+- Shared server (staging today, production planned): 4 CPUs, 15 GiB memory, **8.1 GiB available**, no swap, 36 GB disk free (51 % used). The memory limits set on containers add up to 2.94 GiB (POII staging 2.75 GiB, POII's monitoring agent 0.19 GiB); the other stacks on it (two ERPNext/Frappe stacks, Chatwoot, Nextcloud, a tool-tracking app, Dokploy) run without memory limits. Production's default limits add about 3 GiB, which leaves about 5 GiB: above the 4 GiB rule, so staging stays on this server until after launch. Isolation check: staging's web container resolves `poii-api-internal` to exactly one address, staging's own API on its `backend` network. Traefik has no HTTP/3 entry. Staging's database is 20 MB.
+- Second server: 4 CPUs, 15 GiB, 9.6 GiB available, no swap, **18 GB disk free (76 % used)**. Dokploy v0.31.1 is installed. No container routes `poiistaging.cetechbpa.com` yet. **Traefik there still has an `http3` entry**: it must be removed (as on the shared server on 2026-11-25) before POII runs there.
+- Watch: neither server has swap, and the stacks without limits can take memory from POII's limited containers; the alerts on memory and CPU (#261) cover the shared server.
+
 **Not done:** nothing of the New look beyond ADR-0023 is merged. No merge happened between 2026-12-07 10:53 and this entry.
 
 **Next:** the open PRs one at a time, each followed to staging; ADR-0023 step 1 (the look only) in small PRs; production readiness in parallel.
