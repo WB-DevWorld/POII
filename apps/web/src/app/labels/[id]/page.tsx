@@ -2,9 +2,10 @@ import type { Metadata } from 'next';
 import type {
   ActorView, AssignmentView, BrowseResponse, LabelView, MeResponse, RecordDetail, RevisionView, SourceDetail, SuggestionsResponse,
 } from '@poii/contracts';
-import { CodeTag, KindBadge, ReviewBadge } from '@/components/Badges';
+import { CodeTag } from '@/components/Badges';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { RecordRow } from '@/components/RecordRow';
 import { SuggestionList } from '@/components/Suggestions';
 import { apiTry, query, type Problem, type Result } from '@/lib/api';
 import { idOrUndefined } from '@/lib/files';
@@ -14,6 +15,7 @@ import {
   assignmentMadeByTerms, assignmentStateTerms, codeTitle, labelKindTerms, labelOf, mentionTypeTerms, sourceKindTerms,
 } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
+import { rowQuote } from '@/lib/rows';
 import { SOURCE_SUGGESTIONS, actorNames, suggestionsApiPath, suggestionsHref } from '@/lib/suggestions';
 import s from '../labels.module.css';
 
@@ -21,6 +23,10 @@ import s from '../labels.module.css';
 // opens the reading view at the passage, records), the suggestions waiting for a decision, and the sources that carry
 // it. A merged label says where it went. Rendered on the server; works without JavaScript. The suggestions are an AI's
 // and an agent's (ADR-0021 §10), dashed, each with Confirm and Reject, and with two or more, ticked ones or all shown.
+//
+// By the rules of ADR-0023 §6: every row leads with words (a source's title, a passage's own words, a record's sentence
+// with the quote it came from, components/RecordRow.tsx); what kind of thing it is and who put the label on come after,
+// as tags; no version number in a row. One sentence says what the page is for, and "Change this label" is its action.
 
 export const metadata: Metadata = { title: 'Label' };
 
@@ -49,7 +55,7 @@ export default async function LabelPage({ params, searchParams }: { params: Para
             There is no such label. It may have been removed.
           </p>
         ) : result && !result.ok ? (
-          <ProblemNotice problem={result.problem} title="The label could not be loaded." />
+          <ProblemNotice problem={result.problem} title="The label could not be shown." />
         ) : null}
       </section>
     );
@@ -107,17 +113,20 @@ export default async function LabelPage({ params, searchParams }: { params: Para
   const Target = ({ a }: { a: AssignmentView }) => {
     if (a.target === 'record' && a.recordId) {
       const record = records.get(a.recordId);
+      // The record's sentence, the quote it came from and the way back to where it was said; its kind and state after.
+      if (record) {
+        return (
+          <div className={s.target}>
+            <RecordRow as="div" record={record} quote={rowQuote(record.evidence)} tags={['kind', 'review']} testId="on-record" />
+          </div>
+        );
+      }
+      // Past the number of records this page looks up: the link still leads to it.
       return (
         <span className={s.target}>
           <a href={`/records/${a.recordId}`} className={s.targetTitle}>
-            {record?.title ?? 'A record'}
+            A record
           </a>
-          {record ? (
-            <span className="row tags">
-              <KindBadge kind={record.kind} />
-              <ReviewBadge state={record.reviewState} />
-            </span>
-          ) : null}
         </span>
       );
     }
@@ -131,7 +140,6 @@ export default async function LabelPage({ params, searchParams }: { params: Para
           </a>
           <span className={s.meta}>
             In <a href={`/sources/${a.sourceId}`}>{title}</a>
-            {revision ? `, version ${revision.revisionNo}` : ''}
           </span>
         </span>
       );
@@ -181,6 +189,9 @@ export default async function LabelPage({ params, searchParams }: { params: Para
         <CodeTag terms={labelKindTerms} code={label.kind} testId="label-kind" />
         {label.mentionType ? <CodeTag terms={mentionTypeTerms} code={label.mentionType} /> : null}
         {label.archivedAt ? <span className="tag warn">Archived {formatDay(label.archivedAt)}</span> : null}
+      </p>
+      <p className={s.lede} data-testid="page-purpose">
+        Everything “{label.name}” is on (sources, passages and records) and the suggestions that wait for a decision.
       </p>
       <PageNotice notice={sp.notice} />
       {label.archivedAt ? (
@@ -234,11 +245,11 @@ export default async function LabelPage({ params, searchParams }: { params: Para
         </dd>
       </dl>
       <p className={s.headActions}>
-        <a className="button secondary" href={labelsHref({ change: label.id }, undefined, 'change')} data-testid="label-change-link">
+        <a className="button" href={labelsHref({ change: label.id }, undefined, 'change')} data-testid="label-change-link">
           Change this label
         </a>
       </p>
-      {!assignmentsResult.ok ? <ProblemNotice problem={assignmentsResult.problem} title="What it is on could not be loaded." /> : null}
+      {!assignmentsResult.ok ? <ProblemNotice problem={assignmentsResult.problem} title="What it is on could not be shown." /> : null}
 
       <section className={s.panel} aria-labelledby="waiting-title" id="waiting" data-testid="label-waiting">
         <h2 id="waiting-title" className={s.panelTitle}>
@@ -283,11 +294,19 @@ export default async function LabelPage({ params, searchParams }: { params: Para
           What it is on
         </h2>
         <h3 className={s.groupTitle}>Sources · {confirmed.sources.length}</h3>
-        <OnList items={confirmed.sources} testId="on-sources" empty="No source carries it as a whole." />
+        <OnList items={confirmed.sources} testId="on-sources" empty="No source carries it as a whole. To put it on one, open the source and use “Add a label”." />
         <h3 className={s.groupTitle}>Passages · {confirmed.passages.length}</h3>
-        <OnList items={confirmed.passages} testId="on-passages" empty="It is on no passage." />
+        <OnList
+          items={confirmed.passages}
+          testId="on-passages"
+          empty="It is on no passage. To put it on one, select the passage while reading a source and choose to label it."
+        />
         <h3 className={s.groupTitle}>Records · {confirmed.records.length}</h3>
-        <OnList items={confirmed.records} testId="on-records" empty="It is on no record." />
+        <OnList
+          items={confirmed.records}
+          testId="on-records"
+          empty="It is on no record. An agent with a token can suggest it for a record; the suggestion then waits above for a decision."
+        />
         {rejected.length ? (
           <details className={s.rejected} data-testid="label-rejected">
             <summary className="fold">Rejected here · {rejected.length}</summary>
@@ -319,7 +338,7 @@ function SourcesCarrying({ label, browse, problem, offset }: { label: LabelView;
         Sources that carry it · {browse?.total ?? 0}
       </h2>
       <p className={s.hint}>On the source itself or on one of its passages, confirmed.</p>
-      {problem ? <ProblemNotice problem={problem} title="The sources could not be loaded." /> : null}
+      {problem ? <ProblemNotice problem={problem} title="The sources could not be shown." /> : null}
       {items.length ? (
         <ul className={s.onList}>
           {items.map(({ source }) => (
@@ -339,7 +358,7 @@ function SourcesCarrying({ label, browse, problem, offset }: { label: LabelView;
           ))}
         </ul>
       ) : browse ? (
-        <p className={s.empty}>No source carries it yet.</p>
+        <p className={s.empty}>No source carries it yet. Open a source and use “Add a label” to put it on.</p>
       ) : null}
       {browse && browse.total > items.length ? (
         <nav className={s.pager} aria-label="Pages of sources">
@@ -391,7 +410,7 @@ async function MergedLabel({ label, notice }: { label: LabelView; notice: string
           </p>
         ) : null}
       </div>
-      {problem ? <ProblemNotice problem={problem} title="The label it went into could not be loaded." /> : null}
+      {problem ? <ProblemNotice problem={problem} title="The label it went into could not be shown." /> : null}
     </section>
   );
 }

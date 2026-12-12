@@ -284,12 +284,12 @@ test('intent and observed: lifecycle status set on the record page shows on the 
 
   // Current decisions: the design is decided and was never observed; the observed fact is not a decision.
   await page.goto('/decisions');
-  const decision = page.getByTestId('decision').filter({ has: page.locator(`h2 a[href="/records/${intentId}"]`) });
+  const decision = page.getByTestId('decision').filter({ has: page.locator(`[data-testid="record-row-title"][href="/records/${intentId}"]`) });
   await expect(decision).toHaveCount(1);
   await expect(statusTag(decision)).toHaveAttribute('data-code', 'decided');
   await expect(decision.getByTestId('staleness')).toHaveAttribute('data-code', 'unknown');
   await expect(decision).toContainText('never recorded as seen in practice');
-  await expect(page.locator(`[data-testid="decision"] h2 a[href="/records/${observedId}"]`)).toHaveCount(0);
+  await expect(page.locator(`[data-testid="decision"] [data-testid="record-row-title"][href="/records/${observedId}"]`)).toHaveCount(0);
 });
 
 // ----- price-conflict -----------------------------------------------------------------------------
@@ -359,11 +359,11 @@ test('price conflict: both prices stay visible with their sources, and which one
 
   // Current decisions: the approved price, who approved it, and its evidence in the memo. The prices are facts.
   await page.goto('/decisions');
-  const decision = page.getByTestId('decision').filter({ has: page.locator(`h2 a[href="/records/${decisionId}"]`) });
+  const decision = page.getByTestId('decision').filter({ has: page.locator(`[data-testid="record-row-title"][href="/records/${decisionId}"]`) });
   await expect(decision).toHaveCount(1);
   await expect(decision).toContainText(/Confirmed by .+ \(\s*owner authority\)/);
   await expect(decision).toContainText('Replaced no earlier record.');
-  for (const id of [emailId, catalogueId]) await expect(page.locator(`[data-testid="decision"] h2 a[href="/records/${id}"]`)).toHaveCount(0);
+  for (const id of [emailId, catalogueId]) await expect(page.locator(`[data-testid="decision"] [data-testid="record-row-title"][href="/records/${id}"]`)).toHaveCount(0);
   await decision.getByRole('link', { name: /Main evidence/ }).click();
   await page.waitForURL(new RegExp(`/sources/${sourceId}\\?.*start=\\d+&end=\\d+`));
   await expect(page.locator('mark#span')).toHaveText(PRICE_MEMO);
@@ -889,7 +889,7 @@ test('restore into a clean install reproduces the source, the record, its approv
   await expect(page.locator('#source-text')).toContainText(`Journey run ${runId} (restore).`);
   // The derived views work on the restored data: current decisions and search.
   await page.goto(`${clean}/decisions`);
-  await expect(page.locator(`[data-testid="decision"] h2 a[href="/records/${seed.recordId}"]`)).toHaveText(seed.recordTitle);
+  await expect(page.locator(`[data-testid="decision"] [data-testid="record-row-title"][href="/records/${seed.recordId}"]`)).toHaveText(seed.recordTitle);
   await page.goto(`${clean}/search?q=gateway`);
   await expect(page.getByTestId('source-hit').filter({ hasText: seed.sourceTitle })).toHaveCount(1);
 

@@ -7,9 +7,11 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordFields } from '@/components/RecordFields';
 import { apiTry } from '@/lib/api';
 import { conflictSourceList, lineRange } from '@/lib/format';
+import { codeTitle, evidenceRoleTerms, labelOf } from '@/lib/labels';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived } from '@/lib/offline-store';
+import { shortQuote } from '@/lib/rows';
 
 export const metadata: Metadata = { title: 'Replace a record' };
 
@@ -27,7 +29,10 @@ export default async function SupersedePage({ params }: { params: Params }) {
     return (
       <section>
         <h1>Replace a record</h1>
-        <ProblemNotice problem={result.problem} title="The record could not be loaded." />
+        <ProblemNotice problem={result.problem} title="The record to replace could not be shown." />
+        <p>
+          <a href="/records">Back to records</a>
+        </p>
       </section>
     );
   }
@@ -44,10 +49,9 @@ export default async function SupersedePage({ params }: { params: Params }) {
         <a href={`/records/${record.id}`}>Back to the record</a>
       </p>
       <h1>Replace: {record.title}</h1>
-      <p className="lede">
-        This saves a new record, <strong>awaiting review</strong>, linked to the old one. The old record stays current and
-        unchanged until someone with authority confirms the new one. Then the old record stops being current, and the
-        confirmation records which record it replaced. Nothing is deleted.
+      <p className="lede" data-testid="page-purpose">
+        Write the record that should replace this one: it is saved <strong>awaiting review</strong>, and the old record stays current
+        until someone with authority confirms the new one.
       </p>
       {/* Typed drafts (ADR-0015 §10): the title and text stay on the device until they can be sent. */}
       <DraftForm
@@ -69,8 +73,16 @@ export default async function SupersedePage({ params }: { params: Params }) {
                 defaultChecked
                 value={[e.sourceId, e.revisionId ?? e.locator.revisionId, e.locator.startChar, e.locator.endChar, e.role].join('|')}
               />{' '}
-              {e.sourceTitle ?? 'Source'} ({lineRange(e.locator.startLine, e.locator.endLine)}, {e.role === 'primary' ? 'main evidence' : 'supporting'}):{' '}
-              <span className="muted">{e.locator.excerpt.length > 160 ? `${e.locator.excerpt.slice(0, 159)}…` : e.locator.excerpt}</span>
+              {/* The words first, then where they are from; what kind of evidence it is comes last, with its code. */}
+              <span>
+                “{shortQuote(e.locator.excerpt, 160)}”{' '}
+                <span className="muted">
+                  In {e.sourceTitle ?? 'a source'}, {lineRange(e.locator.startLine, e.locator.endLine)} ·{' '}
+                  <span data-code={e.role} title={codeTitle(evidenceRoleTerms, e.role)}>
+                    {labelOf(evidenceRoleTerms, e.role)}
+                  </span>
+                </span>
+              </span>
             </label>
           ))}
           <details>
@@ -107,6 +119,10 @@ export default async function SupersedePage({ params }: { params: Params }) {
           </details>
         </fieldset>
         <RecordFields idPrefix="sup" actors={actors.ok ? actors.data : []} defaults={{ ...record, timeConflicts: record.timeConflicts }} conflictSources={timeSources} />
+        <p className="hint">
+          Once the replacement is confirmed, the old record stops being current and the confirmation records which record it replaced.
+          Nothing is deleted.
+        </p>
         <div className="row actions">
           <SubmitButton>Save the replacement for review</SubmitButton>
           <a className="button secondary" href={`/records/${record.id}`}>Cancel</a>
