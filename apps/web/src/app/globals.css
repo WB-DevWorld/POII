@@ -144,8 +144,18 @@
   line-height: var(--leading);
 }
 
+/* The theme (ADR-0023 §3). The person chooses Device, Light or Dark (components/ThemeSwitch.tsx). The choice is a
+   cookie that the server reads (app/layout.tsx), so <html> arrives with data-theme="light" or "dark", or without
+   the attribute for Device: nothing flashes, and it works without JavaScript.
+   - no data-theme: the device decides, through the media query below;
+   - data-theme="dark": the dark values, on any device;
+   - data-theme="light": the light values of :root above, also on a dark device (the media query leaves it out).
+   The dark values are written twice, because a media query and an attribute cannot share one rule. Change both
+   copies together: test/tokens.test.ts fails when they differ in any value. */
+:root[data-theme="light"] { color-scheme: light; }
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #0e1513;
     --menu: #0a100e;
     --surface: #161f1c;
@@ -214,6 +224,78 @@
     --state-rejected-bg: #3e1b18;
     --state-rejected-line: #e8695c;
   }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0e1513;
+  --menu: #0a100e;
+  --surface: #161f1c;
+  --surface-2: #1e2925;
+  --fg: #e9eeea;
+  --fg-2: #c5cec9;
+  --muted: #9eaba5;
+  --line: #27332f;
+  --line-soft: #1f2a26;
+  --line-strong: #6f7d77;
+  --line-no: #7b8983;
+  --accent: #8ed4b6;
+  --accent-contrast: #082019;
+  --accent-bg: #18362d;
+  --action: #8ed4b6;
+  --on-action: #082019;
+  --focus: #8ed4b6;
+  --brand: #8ed4b6;
+  --on-brand: #082019;
+  --warn: #f3bc7c;
+  --warn-bg: #3a2a12;
+  --ok: #8bdba8;
+  --ok-bg: #132e21;
+  --danger: #ffa196;
+  --danger-bg: #3e1b18;
+  --on-danger: #131518;
+  --mark: #57460f;
+  --on-mark: #fff1c2;
+  --chart-gold: #ddae4a;
+  --scrim: rgb(0 0 0 / 0.5);
+  --shadow-sheet: 0 -6px 24px rgb(0 0 0 / 0.5);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-box: 0 1px 0 rgb(0 0 0 / 0.2), 0 2px 6px rgb(0 0 0 / 0.25), 0 24px 48px -24px rgb(0 0 0 / 0.6);
+
+  --tag-open-fg: #a9c1ff;
+  --tag-open-bg: #1a2644;
+  --tag-waiting-fg: #f3bc7c;
+  --tag-waiting-bg: #3a2a12;
+  --tag-confirmed-fg: #8bdba8;
+  --tag-confirmed-bg: #132e21;
+  --tag-source-fg: #c3ccc7;
+  --tag-source-bg: #232e2a;
+
+  --kind-decision-fg: #a9c1ff;
+  --kind-decision-bg: #1a2644;
+  --kind-decision-line: #6f97f7;
+  --kind-requirement-fg: #c9b0ff;
+  --kind-requirement-bg: #2b2147;
+  --kind-requirement-line: #a684f2;
+  --kind-fact-fg: #74d8c3;
+  --kind-fact-bg: #12332d;
+  --kind-fact-line: #3db59b;
+  --kind-question-fg: #f5a3d3;
+  --kind-question-bg: #3b1b32;
+  --kind-question-line: #de72b5;
+  --state-suggested-fg: #f3bc7c;
+  --state-suggested-bg: #3a2a12;
+  --state-suggested-line: #d9933d;
+  --state-confirmed-fg: #8bdba8;
+  --state-confirmed-bg: #132e21;
+  --state-confirmed-line: #4cb672;
+  --state-replaced-fg: #a9c1ff;
+  --state-replaced-bg: #1a2644;
+  --state-replaced-line: #6f97f7;
+  --state-rejected-fg: #ffa196;
+  --state-rejected-bg: #3e1b18;
+  --state-rejected-line: #e8695c;
 }
 
 /* ----- 2 base ------------------------------------------------------------------------------------- */
