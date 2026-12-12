@@ -2,7 +2,7 @@
 
 How the monitoring agent on the app server reads POII's metrics, and what has to be set for it. ADR-0015 §8 ("Monitoring, self-hosted and lightweight"). The owner chose a separate monitoring server running Prometheus, Grafana and Alertmanager; its stack and the agent's configuration live in a separate private repository. This runbook covers only POII's side.
 
-**Status: set up for staging on 2026-12-02.** Staging has `POII_METRICS_TOKEN`, and the agent scrapes it through its staging relay (`CURRENT-WORK.md`, 2026-12-02). Production does not exist yet; set it up the same way when it does.
+**Status: set up for staging on 2026-12-02.** Staging has `POII_METRICS_TOKEN`, and the agent scrapes it through its staging relay (`CURRENT-WORK.md`, 2026-12-02). **Production is prepared, not scraped.** The alert and target rules already cover it (they group by `environment`); its token goes into its Dokploy environment before its first start, and its scrape is added on launch day, after the first deploy, in the order of §7. Until then the monitoring server has no production series, so nothing about production can alert.
 
 ## What POII offers
 
@@ -43,7 +43,26 @@ The agent scrapes **`http://poii-api-internal:3001/metrics`**. `poii-api-interna
   ```
 
 - **Do not use the plain name `api`.** Because `api` serves `/health` through a Dokploy domain, Dokploy also joins it to the shared `dokploy-network`, where the name `api` can belong to other applications, including the other POII environment. That shared network is also why the route needs a token at all.
-- **Two environments on one server.** Staging and production each have a `backend` network with the same alias `poii-api-internal`. An agent joined to both cannot tell them apart by that name. Run one scrape per environment from an agent joined to that environment's network only, or ask for an environment-specific alias (a change to `compose.dokploy.yaml`, which is gated).
+- **Two environments on one server.** Staging and production each have a `backend` network with the same alias `poii-api-internal`. An agent joined to both cannot tell them apart by that name. Run one scrape per environment from an agent joined to that environment's network only, or ask for an environment-specific alias (a change to `compose.dokploy.yaml`, which is gated). The monitoring repository does the first: one relay per POII environment, each joined to that environment's network only (`CURRENT-WORK.md`, 2026-12-02).
+- **Production's scrape.** Each environment has its own token, and an agent's `authorization` belongs to a scrape config, so production needs a second scrape config. Prometheus refuses two scrape configs with the same `job_name`, so the second one gets its own name and sets `job` back to `poii-api`, which the alert rules expect:
+
+  ```yaml
+    - job_name: poii-api-production     # its own name; the relabel below makes its series job="poii-api"
+      scrape_interval: 30s
+      metrics_path: /metrics
+      authorization:
+        type: Bearer
+        credentials_file: /run/secrets/poii-metrics-token-production   # production's POII_METRICS_TOKEN only
+      static_configs:
+        - targets: ["<the production relay, as the monitoring repository names it>"]
+          labels:
+            environment: production   # exactly this word: the alerts name it in their summary
+      relabel_configs:
+        - target_label: job
+          replacement: poii-api
+  ```
+
+  If the relay itself adds the token, the production target can instead sit in the staging scrape config as a second `static_configs` entry with `environment: production`, and no relabel is needed. Checked on 2026-12-12 with Prometheus v3.16.0, the image CI uses: `promtool check config` accepts both scrape configs side by side, and a throwaway Prometheus running them reported `up{job="poii-api", environment="production"}` for the second one. Its value was `0` there, because the relay did not exist: that is exactly what would raise `PoiiApiDown` for production if this scrape were added before launch (§7).
 
 ## 3. Nothing here opens a port
 
@@ -58,8 +77,8 @@ These print status codes or metric lines only, never the token.
 
 - **The route is on and guarded** (from the web container, which has no token):
   `docker exec <web container> node -e "fetch('http://poii-api-internal:3001/metrics').then(r=>console.log(r.status))"` prints `401` once the token is set, `404` before.
-- **Not public**: `curl -s -o /dev/null -w '%{http_code}\n' https://<staging host>/metrics` answers from the web app (a redirect to `/signin` or a 404), never with metrics.
-- **The agent reads it**: on the monitoring server, `up{job="poii-api"}` is `1` for the environment, and `poii_build_info` shows the commit staging serves.
+- **Not public**: `curl -s -o /dev/null -w '%{http_code}\n' https://<host of the environment>/metrics` answers from the web app (a redirect to `/signin` or a 404), never with metrics. The hosts: `https://poii-staging.cetechbpa.com` and, once it runs, `https://poii.cetechbpa.com`.
+- **The agent reads it**: on the monitoring server, `up{job="poii-api", environment="<env>"}` is `1`, and `poii_build_info{environment="<env>"}` shows the commit that environment serves (its `/health/ready`).
 
 ## 5. Reading the speed and error targets
 
@@ -125,6 +144,34 @@ The monitoring server loads `poii-alerts.yml` only, so today neither the figures
 5. **Cost:** every 5 minutes the group reads 7 days of samples. `prometheus_rule_group_last_duration_seconds` for each group (its `rule_group` label ends in `;poii-targets` or `;poii-targets-web-errors`) says how long a round takes; if it comes near 5 minutes, raise the group's `interval` in POII's file through a pull request, never in the copy.
 
 Copy it again whenever POII's `poii-targets.yml` changes, as for `poii-alerts.yml`. CI checks and tests both files on every pull request (`.github/workflows/ci.yml`, step "Monitoring rules (promtool check and test)"), so a copy taken from `main` has passed them.
+
+## 7. Production on launch day
+
+Production is monitored exactly as staging is: the same rules, grouped by `environment`, read `environment="production"` as soon as its series arrive (`poii-alerts.test.yml` checks that `PoiiApiDown` names production alone when only production is down). No rule names staging. What production lacks before launch is its scrape and its uptime monitors, and those are added on launch day, in this order.
+
+### Why on launch day, and not earlier with a silence
+
+Before launch the monitoring server has no production series at all, so no POII alert can fire for production, and `PoiiMetricsMissing` keeps reading staging (both checked in `poii-alerts.test.yml`). Nothing has to be muted, so nothing has to be remembered to unmute. The other ways were weighed and not chosen:
+
+- **A silence in Alertmanager** expires on its own date, which may come before launch (then it pages) or after (then it hides a real production outage).
+- **An inhibit rule, or a `paused` label on the target that the rules skip**, lives in the monitoring repository, outside this one's tests, and keeps hiding production alerts after launch until someone removes it. A forgotten mute fails silently; a forgotten scrape shows up as an open step in the launch checklist ([production-deploy.md](production-deploy.md#first-activation), step 8) and in §4's check.
+- **Scraping early cannot work anyway.** The relay must join production's `backend` network, which Docker creates only when Dokploy first starts the production service; and an API without `POII_METRICS_TOKEN` answers 404, so `up` is 0 and `PoiiApiDown` fires (as on staging until its token was set on 2026-12-02).
+
+### The steps
+
+1. **Before the first start** (Dokploy, [production-deploy.md](production-deploy.md#in-dokploy) step 2): add production's own `POII_METRICS_TOKEN`, made as in §1, never the staging one. The API then serves `/metrics` from its first start, and the token is ready for the agent.
+2. **After the first deploy is green** ([production-deploy.md](production-deploy.md#first-activation) step 6) **and the production backup schedule has run once** ([backup-and-restore-drill.md](backup-and-restore-drill.md) §4, "Run now", `backup.lastStatus` `succeeded` in `https://poii.cetechbpa.com/health/version`). Without that run `PoiiBackupMissing` (critical) fires about 5 minutes after the first scrape, because a database that never had a backup counts as missing one.
+3. **In the monitoring repository**: start the production relay, joined to production's `backend` network only; give the agent production's token through that repository's own secret handling; add the production scrape (§2, "Production's scrape"); redeploy the agent. Anything else that repository does for staging by name (the blackbox prober, dashboards, Alertmanager routes or receivers), add for production the same way there; this repository cannot see those.
+4. **Check** as in §4 with `<env>` = `production`: `up` is `1`; `poii_build_info` shows the commit `https://poii.cetechbpa.com/health/ready` reports; Prometheus's alert page shows no POII alert for `production`; `/metrics` on the production host answers from the web app, never with metrics.
+5. **Uptime monitors** for the production host: [uptime-and-disk-alert.md](uptime-and-disk-alert.md#production-on-launch-day).
+6. **Record** what was observed (time, `up`, the commit in `poii_build_info`, the monitors created) in `LIVE-ENVIRONMENT-FACTS.md`.
+
+### What to expect once production is scraped
+
+- **`PoiiDiskFilling`** fires for staging and production together: both store their originals on the server's one disk. One cause, two alerts.
+- **The target alerts** (§6) stay quiet for a new production until it has had their minimum traffic in 7 days: a few days at least for the API, longer for the page figures.
+- **`PoiiMetricsMissing`** still fires only when nothing at all arrives. If only the production relay stops, `PoiiApiDown` fires for production (`up` is 0), as for staging today.
+- **Where alerts go** is the monitoring repository's Alertmanager. Today staging's critical alerts go where every alert goes. Once production runs, the owner may want staging's to stop paging and only production's to page (a route on `environment`); that is a choice for that repository, not made here.
 
 ## Memory
 
