@@ -211,7 +211,7 @@ test('nothing typed about never-send material is kept: a never-send source, and 
 });
 
 test("drafts are one person's: another person's go before anything is shown", async ({ page }) => {
-  await page.goto('/start');
+  await page.goto('/home');
   // A draft kept on this device for someone else (another person key), in the store's own format.
   await page.evaluate(
     ({ name, store }) =>
@@ -265,7 +265,7 @@ test("a draft goes when its item is deleted: at once when deleted here, and when
   const elsewhere = await sourceWithDecision(request, `Drafts deleted elsewhere ${Date.now()}`, 'We drop the second region.');
   await keepNote(elsewhere.recordId);
   expect((await request.delete(`${api}/v1/records/${elsewhere.recordId}`)).ok()).toBe(true);
-  await page.goto('/start');
+  await page.goto('/home');
   await expect.poll(() => draftsOnDevice(page), WAIT).toEqual([]);
 });
 

@@ -71,7 +71,7 @@ test('AI allowance: the owner allows an approver AI with the password, with and 
     await other.locator('#join-password').fill(approver.password);
     await other.locator('#join-again').fill(approver.password);
     await other.getByRole('button', { name: 'Join POII', exact: true }).click();
-    await expect(other).toHaveURL(/\/start\?notice=joined$/);
+    await expect(other).toHaveURL(/\/home\?notice=joined$/);
     await expect(other.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'AI spending', exact: true })).toHaveCount(0);
     await context.storageState({ path: test.info().outputPath('approver.json') });
     await context.close();
@@ -139,7 +139,7 @@ test('AI allowance: the owner allows an approver AI with the password, with and 
     const context = await browser.newContext({ storageState: test.info().outputPath('approver.json') });
     const other = await context.newPage();
     await other.setViewportSize({ width: 1440, height: 900 });
-    await other.goto(new URL('/start', page.url()).href);
+    await other.goto(new URL('/home', page.url()).href);
     await other.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'AI spending', exact: true }).click();
     await expect(other).toHaveURL(/\/settings\/ai$/);
     const mine = other.getByTestId('my-ai-allowance');

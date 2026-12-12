@@ -61,8 +61,8 @@ test('on a phone the panel follows the story', async ({ page, request }) => {
   expect(sideBox!.y).toBeGreaterThan(storyBox!.y + storyBox!.height - 1);
 });
 
-test('Start greets by the time of day, and leaves out the default name "Owner"', async ({ page }) => {
-  await page.goto('/start');
+test('Home greets by the time of day, and leaves out the default name "Owner"', async ({ page }) => {
+  await page.goto('/home');
   await expect(page.getByTestId('start-greeting')).toHaveText(/^Good (morning|afternoon|evening)\.$/);
 });
 

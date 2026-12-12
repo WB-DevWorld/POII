@@ -8,7 +8,7 @@ import { expect, test } from './security-guard';
 
 test('Assistants with the connector off: not in the menu, and the page says the connector is off, with and without JavaScript', async ({ page, browser }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/start');
+  await page.goto('/home');
   const nav = page.getByRole('navigation', { name: 'Primary' });
   await expect(nav.getByTestId('nav-people')).toBeAttached();
   await expect(nav.getByTestId('nav-connector')).toHaveCount(0);

@@ -125,8 +125,8 @@ test('leaving a page sends one report: its route template, the device class and 
 test('a phone-sized page reports device phone', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
-  const raw = await visitAndLeave(page, '/start');
-  expect(JSON.parse(raw)).toMatchObject({ route: '/start', device: 'phone' });
+  const raw = await visitAndLeave(page, '/home');
+  expect(JSON.parse(raw)).toMatchObject({ route: '/home', device: 'phone' });
   await context.close();
 });
 
@@ -186,7 +186,7 @@ test('nothing is sent from a page without the menu, nor from any page without Ja
   const noScript = await context.newPage();
   const sent: string[] = [];
   noScript.on('request', request => { if (isReport(request)) sent.push(request.url()); });
-  await noScript.goto('/start');
+  await noScript.goto('/home');
   await noScript.goto('/records');
   await noScript.goto('/glossary');
   expect(sent).toEqual([]);

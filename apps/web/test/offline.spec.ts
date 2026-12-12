@@ -113,8 +113,8 @@ test('the offline page names no one: no menu, no AI status, not the owner; share
   expect(html.includes(owner), "the owner's display name is not in the offline page").toBe(false);
   for (const marker of PERSONAL_MARKERS) expect(html.includes(marker), `${marker} is not in the offline page`).toBe(false);
   // The same markers are in an ordinary page, so the check above would catch them.
-  const start = await (await request.get('/start')).text();
-  for (const marker of ['primary-nav', 'manage_tokens', 'ai-pill']) expect(start.includes(marker), `${marker} is in /start`).toBe(true);
+  const home = await (await request.get('/home')).text();
+  for (const marker of ['primary-nav', 'manage_tokens', 'ai-pill']) expect(home.includes(marker), `${marker} is in /home`).toBe(true);
 
   await page.goto('/offline');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(OFFLINE_HEADING);
@@ -130,7 +130,7 @@ test('the worker registers; offline, every page shows the stored offline page, s
   const problems: string[] = [];
   page.on('pageerror', error => problems.push(error.message));
 
-  await page.goto('/start');
+  await page.goto('/home');
   const worker = await controlled(page);
   expect(new URL(worker.script).pathname).toBe('/sw.js');
   expect(worker.scope).toBe(new URL('/', baseURL).href);
@@ -215,7 +215,7 @@ test('share links are never stored: online and offline, nothing under /s/ or /sh
   // names no link: the page answers whatever it answers for an unknown link, which is all this test needs.
   const secret = `poii_shr_${'Q'.repeat(43)}`;
   const paths = [`/s/${secret}`, `/s/${secret}?view=1`, '/sharing'];
-  await page.goto('/start');
+  await page.goto('/home');
   await controlled(page);
 
   for (const path of paths) {
@@ -267,7 +267,7 @@ test('a source and a record read online open offline from the device: script-fre
   const seed = await screenSeed();
   const problems: string[] = [];
   page.on('pageerror', error => problems.push(error.message));
-  await page.goto('/start');
+  await page.goto('/home');
   await controlled(page);
 
   await readAndKeep(page, `/sources/${seed.sourceId}/read`);
@@ -362,7 +362,7 @@ test('never-send material is never kept: its pages say so, offline it is not the
     expect(html.includes(word), `${path}: nothing of the item`).toBe(false);
   }
 
-  await page.goto('/start');
+  await page.goto('/home');
   await controlled(page);
   await page.goto(`/sources/${secret.sourceId}/read`);
   await expect(page.getByTestId('offline-mark')).toHaveAttribute('data-state', 'never-send');
@@ -389,7 +389,7 @@ test('never-send material is never kept: its pages say so, offline it is not the
   // Turned never-send elsewhere (here: through the API): its copy goes when POII next loads, and no new one is made.
   const patched = await request.patch(`${api}/v1/sources/${later.sourceId}`, { data: { aiAllowed: false } });
   expect(patched.ok()).toBe(true);
-  await page.goto('/start');
+  await page.goto('/home');
   await expect.poll(() => readingPaths(page), KEEPING).not.toContain(`/offline/source/${later.sourceId}`);
   expect(await readingPaths(page)).toContain(`/offline/source/${seed.sourceId}`);
 
@@ -410,7 +410,7 @@ test('after signing out nothing stays on the device: no copy, no reading store, 
   // and its action is the real one: it drops the cookie and ends on /signin?signedOut=1, as a sign-out under
   // local-signin does (signin.spec.ts).
   await context.addCookies([{ name: 'poii_session', value: 'offline-spec', url: baseURL! }]);
-  await page.goto('/start');
+  await page.goto('/home');
   await controlled(page);
   await readAndKeep(page, `/sources/${seed.sourceId}/read`);
   await readAndKeep(page, `/records/${seed.decisionId}`);
@@ -464,7 +464,7 @@ test('the sign-in page after a sign-out tells the browser to clear what POII sto
     { path: '/signin?signedOut=1', site: 'cross-site', clears: false },
     { path: '/signin?signedOut=1', site: 'none', clears: false },
     { path: '/signin', site: 'same-origin', clears: false },
-    { path: '/start?signedOut=1', site: 'same-origin', clears: false },
+    { path: '/home?signedOut=1', site: 'same-origin', clears: false },
   ];
   for (const { path, site, clears } of cases) {
     const response = await request.get(path, { headers: { 'sec-fetch-site': site }, maxRedirects: 0 });
@@ -478,7 +478,7 @@ test('a deleted item leaves the device: at once when deleted here, and when POII
   const word = `deletecheck${Date.now().toString(36)}`;
   const here = await sourceWithDecision(request, `Deleted here ${word}`, `This source is deleted on this device (${word}).`);
   const elsewhere = await sourceWithDecision(request, `Deleted elsewhere ${word}`, `This source is deleted on another device (${word}).`);
-  await page.goto('/start');
+  await page.goto('/home');
   await controlled(page);
   for (const id of [here.sourceId, elsewhere.sourceId]) await readAndKeep(page, `/sources/${id}/read`);
   await page.goto('/offline');
@@ -495,7 +495,7 @@ test('a deleted item leaves the device: at once when deleted here, and when POII
   // Deleted elsewhere (another device; here through the API): gone once POII loads on this device again.
   const deleted = await request.delete(`${api}/v1/sources/${elsewhere.sourceId}`, { data: {} });
   expect(deleted.ok()).toBe(true);
-  await page.goto('/start');
+  await page.goto('/home');
   await expect.poll(() => readingPaths(page), KEEPING).not.toContain(`/offline/source/${elsewhere.sourceId}`);
 
   await page.goto('/offline');
@@ -505,7 +505,7 @@ test('a deleted item leaves the device: at once when deleted here, and when POII
 
 test('the check answers only for the person signed in, and is never stored', async ({ page, request }) => {
   const seed = await screenSeed();
-  await page.goto('/start');
+  await page.goto('/home');
   await controlled(page);
   await readAndKeep(page, `/sources/${seed.sourceId}/read`);
   // The store's state names whose copies it holds (a hash of the workspace and the person: lib/offline-person.ts).
@@ -539,16 +539,16 @@ test('the check answers only for the person signed in, and is never stored', asy
 
 test('someone else signed in on this device: the worker drops what the last person kept', async ({ page }) => {
   const seed = await screenSeed();
-  await page.goto('/start');
+  await page.goto('/home');
   await controlled(page);
   await readAndKeep(page, `/sources/${seed.sourceId}/read`);
   // What every page tells the worker (lib/service-worker.ts pageMessage), with another person's key.
-  await page.evaluate(() => navigator.serviceWorker.controller!.postMessage({ type: 'poii-page', person: 'c'.repeat(32), path: '/start', check: false }));
+  await page.evaluate(() => navigator.serviceWorker.controller!.postMessage({ type: 'poii-page', person: 'c'.repeat(32), path: '/home', check: false }));
   await expect.poll(() => readingPaths(page), KEEPING).toEqual([]);
 });
 
 test('offline, a page says so and sends no form: changes need a connection', async ({ page, context }) => {
-  await page.goto('/start');
+  await page.goto('/home');
   await controlled(page);
   await page.goto('/sources/new');
   await expect(page.getByTestId('offline-banner')).toHaveCount(0);

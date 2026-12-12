@@ -75,8 +75,8 @@ function recordIdFrom(page: Page): string {
 
 test('home page renders and reports a ready API', async ({ page }) => {
   await page.goto('/');
-  // ADR-0015 §3: the home page is Start, with three ways in.
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Start');
+  // ADR-0023 §4: POII opens on Home, with the ways to bring something in.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
   await expect(page.getByTestId('start-bring')).toBeVisible();
   await expect(page.getByTestId('api-status')).toContainText('ready');
   await expect(page.getByTestId('ai-pill')).toHaveText('AI off');

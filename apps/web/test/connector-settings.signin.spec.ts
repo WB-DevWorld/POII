@@ -117,7 +117,7 @@ async function viewer(page: Page, browser: Browser): Promise<Page> {
   await p.locator('#join-again').fill(secret);
   lastSignInAt = Date.now();
   await p.getByRole('button', { name: 'Join POII', exact: true }).click();
-  await expect(p).toHaveURL(/\/start\?notice=joined$/);
+  await expect(p).toHaveURL(/\/home\?notice=joined$/);
   await p.setViewportSize({ width: 1440, height: 900 });
   return p;
 }

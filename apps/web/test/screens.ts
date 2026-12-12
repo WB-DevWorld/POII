@@ -63,8 +63,8 @@ export type ScreenPage = { name: string; path: string | ((seed: ScreenSeed) => s
 
 /** Every page the suite can reach. Add a page in one line: `{ name, path }`, the path a string or built from the seed. */
 export const SCREEN_PAGES: ScreenPage[] = [
-  { name: 'Start', path: '/' },
-  { name: 'Start from the menu', path: '/start' },
+  { name: 'Home', path: '/' },
+  { name: 'Home from the menu', path: '/home' },
   { name: 'Files and folders', path: '/files' },
   { name: 'A saved view', path: '/files?view=waiting' },
   { name: 'Details of an item', path: s => `/files?item=${s.sourceId}` },
