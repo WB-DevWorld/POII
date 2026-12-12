@@ -315,7 +315,11 @@ export const ENCRYPTED_BACKUP_HELP =
   + 'computer first, with the private key you keep offline (for example: age -d -i your-key.txt -o backup.ndjson.gz the-file.age), '
   + 'then choose the decrypted .ndjson.gz file here.';
 
-/** Plain-words explanation for API error codes the UI meets; falls back to the API's own message. */
+/**
+ * Plain words for the API error codes the UI meets: what went wrong and what to do next (ADR-0014 §3, ADR-0023 §6).
+ * Null for a code with no words of its own: the API's message is shown then, with the next step for its kind of
+ * failure (`problemWords`). The code itself is never replaced: it stays in `data-code` and under "Technical details".
+ */
 export function explainCode(code: string): string | null {
   switch (code) {
     case 'workspace_not_empty':
@@ -323,14 +327,14 @@ export function explainCode(code: string): string | null {
     case 'confirmed_record_immutable':
       return 'A confirmed record keeps its wording and who said it. To change those, replace it with a new version; its stage and times can still change.';
     case 'authority_required':
-      return 'Only a person with authority to confirm can do this. Nothing was changed.';
+      return 'Only a person with authority to confirm can do this: ask one of them, or the workspace owner. Nothing was changed.';
     case 'idempotency_mismatch':
       return 'This request was already sent with different content, so nothing was changed. Reload the page and try again.';
     case 'validation_failed':
-      return 'Some values need fixing before this can be saved:';
+      return 'Some values need fixing before this can be saved. Nothing was saved. Correct these and try again:';
     case 'invalid_backup':
     case 'not_a_backup':
-      return 'That file is not a POII backup this version can restore. Nothing was changed.';
+      return 'That file is not a POII backup this version can restore. Nothing was changed. Choose a backup file that POII made (.ndjson.gz, or an older .json backup).';
     case 'encrypted':
       return ENCRYPTED_BACKUP_HELP;
     case 'truncated':
@@ -349,16 +353,16 @@ export function explainCode(code: string): string | null {
     case 'upload_not_complete':
       return 'The backup file has not fully arrived yet. Send it again.';
     case 'attribution_mismatch':
-      return 'The role does not fit the person chosen under "Who said it". The role Owner is only for the workspace owner, the role AI assistant only for an AI assistant, and an AI assistant can only speak as AI assistant.';
+      return 'The role does not fit the person chosen under "Who said it". The role Owner is only for the workspace owner, the role AI assistant only for an AI assistant, and an AI assistant can only speak as AI assistant. Choose a role that fits, or another person, and save again.';
     case 'record_has_confirmed_successor':
-      return 'A confirmed record replaced this one, so it cannot be deleted: the history must stay intact. Nothing was changed.';
+      return 'A confirmed record replaced this one, so it cannot be deleted: the history must stay intact. Nothing was changed. Nothing more is needed: it no longer counts as current.';
     case 'last_evidence':
-      return 'A record must keep at least one quoted passage, so this one cannot be removed.';
+      return 'A record must keep at least one quoted passage, so this one cannot be removed. Nothing was changed. To swap it, add the other passage first, then remove this one.';
     case 'cannot_supersede_rejected':
     case 'record_rejected':
-      return 'This record was rejected, so it cannot be confirmed or replaced.';
+      return 'This record was rejected, so it cannot be confirmed or replaced. Nothing was changed. If it should count after all, save it again as a new record from its source.';
     case 'already_confirmed':
-      return 'This record is already confirmed.';
+      return 'This record is already confirmed, so there is nothing more to confirm. Reload the page to see it as it is now.';
     case 'folder_cycle':
       return 'A folder cannot go inside itself or inside one of its own folders. Choose a folder outside it, or the top of the project. Nothing was changed.';
     case 'folder_other_project':
@@ -366,7 +370,7 @@ export function explainCode(code: string): string | null {
     case 'project_name_taken':
       return 'A project with that name already exists. Choose another name, or use the project that is there. Nothing was changed.';
     case 'project_archived':
-      return 'This project is archived, so nothing can be filed in it. Nothing was changed.';
+      return 'This project is archived, so nothing can be filed in it. Choose a project that is in use. Nothing was changed.';
     case 'suggestion_rejected':
       return 'This was rejected before, so it is not suggested again. A person with authority can still add it. Nothing was changed.';
     case 'suggestion_decided':
@@ -385,18 +389,106 @@ export function explainCode(code: string): string | null {
     case 'label_kind_mismatch':
       return 'Only labels of the same kind merge: a tag into a tag, a topic into a topic. To merge a tag into a topic, make the tag a topic first. Nothing was changed.';
     case 'label_not_promotable':
-      return 'Only a tag can become a topic. Nothing was changed.';
+      return 'Only a tag can become a topic. Nothing was changed. A topic is already one; a mention stays a mention.';
     case 'label_merge_self':
-      return 'A label cannot merge into itself. Nothing was changed.';
+      return 'A label cannot merge into itself. Nothing was changed. Choose another label to merge it into.';
     case 'parent_not_topic':
-      return 'Only a topic sits under a broader topic, and the broader one must be a topic too. Nothing was changed.';
+      return 'Only a topic sits under a broader topic, and the broader one must be a topic too. Nothing was changed. Choose a topic to put it under.';
     case 'passage_out_of_range':
-      return 'That passage is not in this version of the source. Nothing was changed.';
+      return 'That passage is not in this version of the source. Nothing was changed. Open the source again and select the passage in the version shown.';
+    case 'role_not_allowed':
+      return 'Your role in this workspace does not allow this. Nothing was changed. The workspace owner can do it, or can change your role.';
+    case 'owner_required':
+      return 'Only the workspace owner can do this. Nothing was changed. Ask the owner to do it.';
+    case 'internal':
+      return `POII failed while doing this; it is not something you entered. ${SAVED_WORK_UNCHANGED} ${TRY_AGAIN_OR_REPORT}`;
     case 'api_unreachable':
-      return 'The POII API is not reachable right now. Nothing was changed.';
+      return `The POII API is not reachable right now. Nothing was changed. ${TRY_AGAIN_OR_REPORT}`;
     case 'api_timeout':
       return 'The POII API did not answer in time. If you were making a change, check whether it was saved before you try again.';
     default:
       return null;
   }
+}
+
+// ----- a problem in plain words (ADR-0014 §3) -------------------------------------------------------
+
+const SAVED_WORK_UNCHANGED = 'What you had saved before was not changed.';
+const TRY_AGAIN_OR_REPORT = 'Wait a moment and try again; if it keeps happening, report it with the technical details below.';
+
+/**
+ * The three kinds of failure a message tells apart (ADR-0014 §3): something is missing or wrong in what was entered or
+ * asked for (`input`), the person is not allowed to do it (`not_allowed`), or POII or a service it uses failed
+ * (`failed`).
+ */
+export type ProblemKind = 'input' | 'not_allowed' | 'failed';
+
+/** What `problemKind` and `problemWords` read of a problem (lib/api.ts `Problem`). */
+export type ProblemLike = { code: string; message: string; status?: number; issues?: readonly string[] };
+
+/** Failures of POII or a service that carry no 5xx status: the web app's own codes, and the API's own timeout. */
+const FAILED_CODES: ReadonlySet<string> = new Set(['api_unreachable', 'api_timeout', 'unknown_error', 'internal', 'upload_failed', 'accesslobby_unavailable']);
+/** Refusals that say the person's role or authority does not reach, whatever status they came with. */
+const ROLE_CODES: ReadonlySet<string> = new Set(['authority_required', 'role_not_allowed', 'owner_required', 'forbidden']);
+
+/** Which of the three kinds of failure a problem is, from its code and the status the API answered with. */
+export function problemKind(problem: Pick<ProblemLike, 'code' | 'status'>): ProblemKind {
+  const status = problem.status ?? 0;
+  if (FAILED_CODES.has(problem.code) || status >= 500 || /^http_5\d\d$/.test(problem.code)) return 'failed';
+  if (ROLE_CODES.has(problem.code) || status === 401 || status === 403) return 'not_allowed';
+  return 'input';
+}
+
+/** The opening words of a problem when the page gives none of its own, by kind. */
+export function problemTitle(problem: Pick<ProblemLike, 'code' | 'status'>): string {
+  switch (problemKind(problem)) {
+    case 'failed':
+      return problem.code === 'api_timeout' ? 'POII did not answer in time.' : 'POII could not do this.';
+    case 'not_allowed':
+      return 'You are not allowed to do this.';
+    default:
+      return 'That did not work.';
+  }
+}
+
+/**
+ * What to do next about a problem `explainCode` has no words for, by its kind: after a failure of POII, that saved
+ * work was not changed; after a refusal, who can do it when the code says so; after a mistake, how to put it right.
+ * Says only what is known to be true of every problem of that kind.
+ */
+function nextStep(problem: Pick<ProblemLike, 'code' | 'status'>): string {
+  switch (problemKind(problem)) {
+    case 'failed':
+      return `This is a fault in POII or a service it uses, not in what you entered. ${SAVED_WORK_UNCHANGED} ${TRY_AGAIN_OR_REPORT}`;
+    case 'not_allowed':
+      return ROLE_CODES.has(problem.code)
+        ? 'Nothing was changed. The workspace owner can do this, or can change what you are allowed to do.'
+        : 'Nothing was changed.';
+    default:
+      if (problem.status === 404 || problem.code === 'not_found') {
+        return 'It may have been deleted, or the address may be wrong. Go back and open it from its list.';
+      }
+      if (problem.status === 409) return 'Something else changed first. Reload the page to see how things stand now, then try again.';
+      if (problem.status === 429 || problem.code === 'rate_limited' || problem.code === 'too_many_attempts') {
+        return 'That was too many tries in a short time. Wait a minute, then try again.';
+      }
+      return 'Correct this and try again.';
+  }
+}
+
+export type ProblemWords = {
+  kind: ProblemKind;
+  /** What went wrong: the plain words for the code, or else the API's own message. */
+  what: string;
+  /** What to do next, when `what` does not already say it; null otherwise. */
+  next: string | null;
+  /** True when plain words stand in for the API's message, which then belongs under "Technical details". */
+  explained: boolean;
+};
+
+/** A problem as a person reads it: what went wrong and what to do next. The code and the request stay for support. */
+export function problemWords(problem: ProblemLike): ProblemWords {
+  // "Some values need fixing" introduces the list of them; without a list, the message itself says what to fix.
+  const plain = problem.code === 'validation_failed' && !problem.issues?.length ? null : explainCode(problem.code);
+  return { kind: problemKind(problem), what: plain ?? problem.message, next: plain ? null : nextStep(problem), explained: plain !== null };
 }
