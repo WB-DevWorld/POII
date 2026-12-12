@@ -57,7 +57,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
       </p>
       <form method="get" action="/search" role="search" className={`search-form ${s.form}`} aria-label="Search sources and records">
         <label htmlFor="q" className="visually-hidden">Search</label>
-        <input id="q" name="q" type="search" defaultValue={q} placeholder='Words, "a phrase", or -exclude' maxLength={QUERY_MAX} aria-describedby="q-help" />
+        <input id="q" name="q" type="search" defaultValue={q} placeholder='Words or "a phrase"' maxLength={QUERY_MAX} aria-describedby="q-help" />
         <button type="submit" data-testid="main-action">Search</button>
       </form>
       <p className={`hint ${s.help}`} id="q-help">

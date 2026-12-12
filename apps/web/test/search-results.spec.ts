@@ -127,7 +127,11 @@ test.describe('without JavaScript', () => {
     const field = form.getByRole('searchbox', { name: 'Search' });
     await expect(field).toHaveAttribute('name', 'q');
     await expect(field).toHaveAttribute('maxlength', '500');
-    await expect(field).toHaveAttribute('placeholder', 'Words, "a phrase", or -exclude');
+    // The hint in the field is short enough to fit a phone with the text size doubled; the line under the field
+    // says the rest (a phrase in quotation marks, a minus sign to leave something out).
+    await expect(field).toHaveAttribute('placeholder', 'Words or "a phrase"');
+    await expect(field).toHaveAttribute('aria-describedby', 'q-help');
+    await expect(page.locator('#q-help')).toContainText('a minus sign before a word');
     await page.locator('#q').fill(word);
     await form.getByRole('button', { name: 'Search' }).click();
     await page.waitForURL(url => url.pathname === '/search' && url.searchParams.get('q') === word);
