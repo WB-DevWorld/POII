@@ -7,16 +7,24 @@
   max-width: 48rem;
 }
 
-/* The question box: a sans-serif box people write in, not the code font of a source's text. */
+/* The question box: a sans-serif box people write in, not the code font of a source's text. What is typed is
+   as large as an answer (16.5 px), which also keeps a phone from zooming in on the field. */
 .messageField {
   font-family: var(--font-sans);
-  font-size: 1rem;
+  font-size: var(--text-answer);
+  line-height: var(--leading-answer);
   min-height: 7rem;
   resize: vertical;
 }
 
 .box {
   margin: var(--space-4) 0;
+}
+
+/* The message box (ADR-0023 §3): a 26 px radius and the deeper shadow, where the box is drawn as a card. */
+.box:global(.card) {
+  border-radius: var(--radius-box);
+  box-shadow: var(--shadow-box);
 }
 
 .box > h2 {
@@ -41,7 +49,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 2.75rem;
+  min-height: var(--target);
   margin: 0;
   font-weight: 600;
   cursor: pointer;
@@ -103,7 +111,7 @@
 
 .chatLink {
   display: block;
-  min-height: 2.75rem;
+  min-height: var(--target);
   padding: var(--space-2) 0;
   text-decoration: none;
   color: var(--fg);
@@ -143,19 +151,20 @@
   margin: var(--space-4) 0;
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
   scroll-margin-top: var(--space-4);
 }
 
 .turn h2 {
   margin: 0 0 var(--space-1);
-  font-size: 1.05rem;
+  font-size: var(--text-lg);
 }
 
 .turn h3 {
   margin: var(--space-3) 0 var(--space-1);
-  font-size: 1rem;
+  font-size: var(--text-md);
 }
 
 .turnNo {
@@ -163,9 +172,11 @@
   font-weight: 400;
 }
 
-.question {
-  font-family: var(--font-serif);
-  line-height: var(--leading-reading);
+/* A question and the statements of an answer: sans, 16.5 px, 1.65 (ADR-0023 §3). */
+.question,
+.statements .statementText {
+  font-size: var(--text-answer);
+  line-height: var(--leading-answer);
 }
 
 .answer {
@@ -230,15 +241,25 @@
   margin: var(--space-1) 0;
 }
 
+/* A citation: small in its line, with a 44 px target around it (ADR-0023 §3). */
 .citations a {
+  position: relative;
   display: inline-block;
   min-height: 1.5rem;
+}
+
+.citations a::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  height: var(--target);
+  transform: translateY(-50%);
 }
 
 .citations details > summary {
   display: inline-flex;
   align-items: center;
-  min-height: 2.75rem;
+  min-height: var(--target);
   margin: 0;
 }
 
@@ -248,13 +269,12 @@
   border-left: 3px solid var(--line-strong);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-family: var(--font-serif);
 }
 
 .more > summary {
   display: flex;
   align-items: center;
-  min-height: 2.75rem;
+  min-height: var(--target);
   margin: 0;
   font-weight: 600;
 }
@@ -309,7 +329,7 @@
 
 .request h3 {
   margin: var(--space-3) 0 var(--space-1);
-  font-size: 1rem;
+  font-size: var(--text-md);
 }
 
 @media (forced-colors: active) {
