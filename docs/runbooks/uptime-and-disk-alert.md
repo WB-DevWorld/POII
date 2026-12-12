@@ -2,7 +2,7 @@
 
 One free outside service checks POII every minute and emails the owner when POII stops answering or when its disk is filling up. ADR-0015 §8 ("Monitoring": one external uptime service that calls only `/health`) and its targets (alert within 2 minutes; alert at 75% disk).
 
-**Status: set up for staging by the owner (reported 2026-12-05, `docs/release-one-status.md`); production on launch day ([below](#production-on-launch-day)).** The monitors and their history live in the uptime service, not in this repository. Only the owner can create or change them, because the alerts go to the owner's email.
+**Status: set up for staging by the owner (reported 2026-12-05, `docs/release-one-status.md`); production monitors created paused, resumed on launch day ([below](#production-created-paused-resumed-on-launch-day)).** The monitors and their history live in the uptime service, not in this repository. Only the owner can create or change them, because the alerts go to the owner's email.
 
 ## What the service will call
 
@@ -53,15 +53,25 @@ Free plans as read on 2026-11-30:
 6. **Test that an alert reaches you** (changes nothing on the server). Edit `POII staging disk` and change its URL to `https://<staging host>/health/disk-test` (an address that does not exist, so it answers `404`). Within about 2 minutes an email should say the monitor is down. Change the URL back to `https://<staging host>/health/disk`; a second email should say it is up again. If no email arrives within 5 minutes, check the spam folder and the contact list's confirmation.
 7. Tell the agent the date the two monitors were created and whether the test email arrived, so it can be recorded in `LIVE-ENVIRONMENT-FACTS.md`. Monitor settings live only in HetrixTools; nothing is stored in this repository.
 
-## Production, on launch day
+## Production: created paused, resumed on launch day
 
-Production's host is `https://poii.cetechbpa.com` ([production-deploy.md](production-deploy.md)). Until the first production deploy it serves nothing: a 404 with the server's untrusted default certificate (`LIVE-ENVIRONMENT-FACTS.md`). A monitor created before then would email at once and keep emailing, so create the two production monitors on launch day, after the first deploy is green ([production-deploy.md, First activation](production-deploy.md#first-activation) step 6; step 8 lists this one). Do not create them earlier and pause them: a paused monitor stays silent until someone remembers to resume it, and nothing in this repository can see that it is paused.
+Production's host is `https://poii.cetechbpa.com` ([production-deploy.md](production-deploy.md)). Until the first production deploy it serves nothing: a 404 with the server's untrusted default certificate (`LIVE-ENVIRONMENT-FACTS.md`). An active monitor would email at once and keep emailing, so the two production monitors are created now **paused**, and resumed on launch day.
 
-1. In a browser, `https://poii.cetechbpa.com/health/ready` shows `ready` and `https://poii.cetechbpa.com/health/disk` shows `ok`. If not, production is not ready to be watched yet; tell the agent.
-2. Step 3 above again, with Name `POII production ready` and URL `https://poii.cetechbpa.com/health/ready`; everything else the same (keyword `ready`, `200` only, 1 minute, 4 locations, the same contact list).
-3. Step 4 above again, with Name `POII production disk` and URL `https://poii.cetechbpa.com/health/disk` (keyword `ok`, `200` only).
-4. Step 5 above: after about 3 minutes both are green. The alert test (step 6) does not need repeating: the contact list is the one staging's test proved. Doing it once on `POII production disk` is harmless if you want to see it.
-5. Tell the agent the time the two monitors were created, for `LIVE-ENVIRONMENT-FACTS.md`.
+**Resuming them is a step on the launch checklist** ([production-deploy.md, First activation](production-deploy.md#first-activation) step 8, right after the first deploy is green in step 6), because a paused monitor stays silent until someone resumes it, and nothing in this repository can see that it is paused. A production outage after launch would then go unreported by the outside check.
+
+### Before launch: create them paused
+
+1. Step 3 above again, with Name `POII production ready` and URL `https://poii.cetechbpa.com/health/ready`; everything else the same (keyword `ready`, `200` only, 1 minute, 4 locations, the same contact list).
+2. Step 4 above again, with Name `POII production disk` and URL `https://poii.cetechbpa.com/health/disk` (keyword `ok`, `200` only).
+3. Pause both right away, before their first check can email. If an email about either arrives before launch, the monitor is not paused: pause it.
+4. Tell the agent the date they were created and that both are paused, for `LIVE-ENVIRONMENT-FACTS.md`.
+
+### On launch day: resume them
+
+1. After the first production deploy is green, in a browser `https://poii.cetechbpa.com/health/ready` shows `ready` and `https://poii.cetechbpa.com/health/disk` shows `ok`. If not, production is not ready to be watched yet: leave the monitors paused and tell the agent.
+2. Resume `POII production ready` and `POII production disk`.
+3. Step 5 above: after about 3 minutes both are green. The alert test (step 6) does not need repeating: the contact list is the one staging's test proved. Doing it once on `POII production disk` is harmless if you want to see it.
+4. Tell the agent the time they were resumed, for `LIVE-ENVIRONMENT-FACTS.md`.
 
 That makes four monitors of the free plan's 15. Staging's and production's disk monitors read the same disk (both environments run on one server), so when it fills, both email. Keep both: staging may move or be removed one day, and production's must stay.
 

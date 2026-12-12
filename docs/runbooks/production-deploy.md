@@ -115,7 +115,10 @@ The first production activation is a gated class of its own (release policy). In
 5. **The owner sets** `POII_PRODUCTION_ENABLED=true`.
 6. **First deploy.** Run the workflow again without `dry_run` (or wait for the next green staging deploy). It is gated: the owner approves it in `production-gated`. Expect the Dokploy deployment `done`, the SHA on `https://poii.cetechbpa.com/health/ready`, all smoke checks passed, and a manifest with `previous: null` and `promotionClass: gated`.
 7. Sign in on production once and remove `POII_OWNER_BOOTSTRAP_PASSWORD` from the production environment afterwards (ADR-0009).
-8. **Monitoring**, in the order of [monitoring.md §7](monitoring.md#7-production-on-launch-day): run the production backup schedule once ("Run now") so that `PoiiBackupMissing` does not fire on the first scrape; then the monitoring repository adds the production relay and scrape; then the owner adds the two production uptime monitors ([uptime-and-disk-alert.md](uptime-and-disk-alert.md#production-on-launch-day)). Not before step 6: until production answers, each of them would alert.
+8. **Monitoring**, in the order of [monitoring.md §7](monitoring.md#7-production-on-launch-day):
+   1. **Resume the two paused production uptime monitors** (`POII production ready`, `POII production disk`; [uptime-and-disk-alert.md](uptime-and-disk-alert.md#on-launch-day-resume-them)), right after step 6 is green. They were created paused before launch so that they would not email while production served nothing; a paused monitor stays silent until someone resumes it, which is why this step is on the checklist.
+   2. Run the production backup schedule once ("Run now"), so that `PoiiBackupMissing` does not fire on the first scrape.
+   3. The monitoring repository adds the production relay and scrape. Not before step 6: until production answers, `PoiiApiDown` would fire.
 9. Record it (next section).
 
 The `production` environment's own secrets are first used by the first routine promotion. If one is wrong, that run fails in the configuration check or while reading Dokploy, before anything is changed.
