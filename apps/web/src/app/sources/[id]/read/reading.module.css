@@ -22,6 +22,15 @@
   overflow-wrap: anywhere;
 }
 
+/* A phone with the browser's text size raised (under 20em, globals.css section 8; WCAG 1.4.4): the header's frame
+   keeps to about a phone's usual pixels and the room goes to the text, so a count's pill ("Requirements · 1") fits
+   its row instead of running out of the header. */
+@media (width < 20em) {
+  .head {
+    padding-inline: 0.5rem;
+  }
+}
+
 .crumbs,
 .meta {
   color: var(--muted);
@@ -610,9 +619,12 @@
   outline-offset: 2px;
 }
 
-/* The label on a mark: a pill with the kind's shape, word and colour, and the state in words. It opens the card. */
+/* The label on a mark: a pill with the kind's shape, word and colour, and the state in words. It opens the card. On
+   one line while it fits the text's width; longer than that (with the browser's text size raised), it wraps inside
+   its pill instead of running out of the text (WCAG 1.4.4). */
 .tag {
   display: inline-block;
+  max-width: 100%;
   margin-right: 0.35em;
   padding: 0 0.55em;
   border: 1px solid var(--edge, var(--accent));
@@ -625,7 +637,7 @@
   line-height: 1.6;
   text-decoration: none;
   vertical-align: 0.1em;
-  white-space: nowrap;
+  white-space: normal;
   text-indent: 0;
 }
 
@@ -652,6 +664,7 @@
 
 .pager {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 1rem;
   margin-top: 2rem;
