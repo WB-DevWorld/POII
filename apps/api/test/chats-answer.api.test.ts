@@ -185,6 +185,7 @@ describe('Ask POII, the answer path (integration, MOCKED provider responses)', {
     assert.equal(askRequestSha256({ system: body.system, messages: body.messages.map((m: { role: 'user' | 'assistant'; content: string }) => ({ role: m.role, text: m.content })) }), p.promptSha256);
     assert.deepEqual(body.cache_control, { type: 'ephemeral' });
     assert.deepEqual(body.output_config.format.schema, ASK_ANSWER_JSON_SCHEMA);
+    assert.equal(body.output_config.effort, 'medium', 'thinking shares the output limit with the answer (ADR-0020 §6)');
     const usage = await usageOf(p.previewId);
     assert.deepEqual(usage.map(u => [u.promptSha256, u.task, u.outcome]), [[p.promptSha256, 'ask', 'ok']]);
 
@@ -380,8 +381,8 @@ describe('Ask POII, the answer path (integration, MOCKED provider responses)', {
     await drain();
     assert.equal(stub.calls.length, before + 1);
     const body = stub.calls.at(-1)!.body;
-    assert.equal(body.instructions, q.system);
-    assert.deepEqual(body.input, q.messages.map(m => ({ role: m.role, content: m.text })));
+    assert.equal(body.instructions, undefined, 'the system part is the first input message, which OpenAI can cache');
+    assert.deepEqual(body.input, [{ role: 'developer', content: q.system }, ...q.messages.map(m => ({ role: m.role, content: m.text }))]);
     assert.deepEqual([body.store, body.prompt_cache_options, body.text.format.strict], [false, undefined, true]);
     const turn = await turnOf(chatId, 1);
     assert.deepEqual([turn.state, turn.failureCode, turn.answer], ['failed', 'malformed', null]);
