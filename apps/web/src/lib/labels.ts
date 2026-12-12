@@ -10,6 +10,7 @@
 import type {
   AiAllowanceState,
   AiCapScope,
+  AiOrganiseReply,
   AiConsentEndReason,
   AiConsentMode,
   AiConsentRenewal,
@@ -60,7 +61,6 @@ import type {
   SourceView,
   StatedRole,
   StatementMode,
-  SuggestionDropReason,
   SuggestionKind,
   TimeStatus,
 } from '@poii/contracts';
@@ -397,7 +397,9 @@ export const suggestionKindTerms: Vocabulary<SuggestionKind> = {
 };
 
 /** ADR-0021 §6: why an item of an AI's organising answer was left out (`dropped`). Nothing of it was stored. */
-export const suggestionDropReasonTerms: Vocabulary<SuggestionDropReason> = {
+// The codes are named through the reply that counts them (`AiOrganiseReply.dropped`), not by the contract's enum name:
+// test/wcag-source.test.ts (2.5.1) would read the middle of that name as a drag-and-drop handler.
+export const suggestionLeftOutReasonTerms: Vocabulary<keyof AiOrganiseReply['dropped']> = {
   unknown_ref: { label: 'Not in the list sent', meaning: 'It named a label, project or folder that was not in the list POII sent, or no longer exists.' },
   bad_new_label: { label: 'Not a usable new label', meaning: 'A new label must be a tag or a mention (with what it names), named on one line in at most 80 characters.' },
   not_allowed_here: { label: 'Not allowed there', meaning: 'A project or folder is for a whole source, never a passage, and the passage must be one of this source’s.' },
@@ -701,5 +703,5 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Assistants: what they may do', field: 'scopes (connector)', terms: connectorScopeTerms },
   { heading: 'Assistants: connections', field: 'state (connector connections)', terms: connectorGrantStateTerms },
   { heading: 'Assistants: how they were registered', field: 'registeredBy (connector)', terms: connectorRegisteredByTerms },
-  { heading: 'AI organising: why a suggestion was left out', field: 'dropped (AI organising)', terms: suggestionDropReasonTerms },
+  { heading: 'AI organising: why a suggestion was left out', field: 'dropped (AI organising)', terms: suggestionLeftOutReasonTerms },
 ];

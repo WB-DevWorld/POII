@@ -56,7 +56,7 @@ import {
   ruleConditionTerms,
   statedRoleTerms,
   statementModeTerms,
-  suggestionDropReasonTerms,
+  suggestionLeftOutReasonTerms,
   suggestionKindTerms,
   timeStatusTerms,
   type Term,
@@ -250,7 +250,7 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [connectorGrantStates, connectorGrantStateTerms, 'connector connection state'],
   [connectorRegisteredBy, connectorRegisteredByTerms, 'connector registeredBy'],
   [suggestionKinds, suggestionKindTerms, 'suggestion kind'],
-  [suggestionDropReasons, suggestionDropReasonTerms, 'suggestion drop reason'],
+  [suggestionDropReasons, suggestionLeftOutReasonTerms, 'suggestion drop reason'],
 ];
 
 test('the contract readers find the label, assignment, rule and AI codes', () => {
