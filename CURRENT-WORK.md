@@ -2,6 +2,32 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## Production launch on the New look: the owner's decisions of 2026-12-11, and the record of #279 to #285 — 2026-12-12 UTC
+
+Docs only: this entry. Nothing was run to write it; the facts come from GitHub (merge commits, PR state) and from the staging host's `/health/version`.
+
+**What the owner decided on 2026-12-11** (recorded privately; applied from here on):
+
+- About 15:20 UTC: POII in production as fast as possible, at `https://poii.cetechbpa.com` on the shared server beside staging. Production safety before speed.
+- 16:02 UTC, in the owner's words: "the launch should use the new look.. not the old one.. and every completed POII features".
+  - The first build production ever runs is the New look, ADR-0023 steps 1 to 6, not today's look.
+  - Every completed feature is merged and switched on at launch: what is on `main`, and what still waits in a PR (#286, #287, #278, #270, #271, #272, #282, the Dependabot updates, and #254 once "Confirm all N" is decided).
+  - So there is no freeze on `main`.
+- It follows: production readiness (a backup on staging, the restore drill, the production service saved in Dokploy, the GitHub environments, a green dry run) is finished first, without switching production on. Launch day is the day the New look is on staging, green, and the owner says go. ADR-0023 puts steps 1 to 6 at about two weeks of agent work; the target is the week of 2026-12-21, not a promise.
+- Still open, built as the default unless the owner says otherwise: AI in production (on, at staging's caps), when staging moves to the second server, agent SSH (the release policy is kept), the connector in production (on only if it passes on staging), "Confirm all N" (#254), ADR-0023's open points 1, 2, 9 and 10, and production earlier for the owner only (no).
+
+**Correction to the entry below.** It says "Owner approval: pending" for #279. #279 (`977005c`) was merged by GitHub's automatic merging at 2026-12-06 19:06:48 UTC, seconds after the owner's approving review on GitHub, because a re-run of its first `classify` run predated its `risk:gated` label. The owner's phrase was typed in chat about two minutes later. #281 (`4008a0f`) closed that gap: `classify` now reads a PR's labels and draft state as they are when it runs.
+
+**Merged since the entry below** (each gated one after the owner's phrase in chat and approving review on GitHub, which stay on each PR):
+
+- Gated: #281 `4008a0f`, #273 `c26b2bb`, #274 `484173f`, #275 `d90d913`, #276 `e7399e5`, #277 `64c2a12`, #280 `54d587c`, #283 `d540d2a` (ADR-0025, files that are not text, design only), #284 `9d31d47`, #285 `e586ee3` (ADR-0024, Ask POII's second mode, design only).
+- Routine: #265 `dba0c2f`, #266 `673a5d3`.
+- Staging served `673a5d3`, migrations `0022_approver_ai`, on 2026-12-12; `backup` is `null` there: no backup has run on staging yet.
+
+**Not done:** nothing of the New look beyond ADR-0023 is merged. No merge happened between 2026-12-07 10:53 and this entry.
+
+**Next:** the open PRs one at a time, each followed to staging; ADR-0023 step 1 (the look only) in small PRs; production readiness in parallel.
+
 ## The New look is release one: ADR-0023, the baseline and the order of the build (owner decisions of 2026-12-06) — 2026-12-06 UTC
 
 Step 0 of ADR-0023 §10. Docs only: `docs/adr/0023-new-look-is-release-one.md` (new), `BUILD-BASELINE.md` and this entry. Gated by label: AI spend, export format and the data model, all on paper; the ADR and the baseline are also code-owner paths. No code was changed and no test was run to write it; nothing of the New look is built yet.
