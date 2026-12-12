@@ -30,7 +30,7 @@ function FindEarlier({ find, total, id }: { find: Find; total: number; id: strin
         <input key={name} type="hidden" name={name} value={value} />
       ))}
       <label htmlFor={`${id}-q`}>Find the earlier decision</label>
-      <input id={`${id}-q`} name="replace" type="search" defaultValue={find.query} maxLength={200} placeholder="Words from its title" />
+      <input id={`${id}-q`} name="replace" type="search" defaultValue={find.query} maxLength={200} placeholder="Part of its title" />
       <button type="submit" className="secondary">Find</button>
     </form>
   );
