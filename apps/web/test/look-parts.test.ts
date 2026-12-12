@@ -49,6 +49,8 @@ test('type: the page title is 42, 56 and 68 px with line height 1 and weight 400
   assert.doesNotMatch(title, /font-family/, 'headings take their family where the fonts are declared');
   assert.match(plain, /@media \(width >= [\d.]+em\) \{\s*body h1 \{ font-size: var\(--text-title-tablet\); \}\s*h2 \{ font-size: var\(--text-2xl\); \}\s*\}/, 'tablet: 56 px, and 28 px headings');
   assert.match(plain, /@media \(width >= [\d.]+em\) \{\s*body h1 \{ font-size: var\(--text-title\); \}\s*\}/, 'desktop: 68 px');
+  // A small window (a small phone, a phone on its side, 200% text size): the title is the size of a section heading.
+  assert.match(plain, /@media \(width < 22\.5em\), \(height < 25em\) \{\s*body h1 \{ font-size: var\(--text-2xl\); \}\s*\}/);
   assert.match(rule('h2'), /font-size\s*:\s*var\(--text-xl\).*font-weight\s*:\s*400/s, 'a section heading on a phone: 24 px, weight 400');
   for (const [name, rem] of [['--text-title-phone', 2.625], ['--text-title-tablet', 3.5], ['--text-title', 4.25], ['--text-xl', 1.5], ['--text-2xl', 1.75]] as const) {
     assert.match(css, new RegExp(`${name}: ${rem}rem;`), `${name} is ${rem * 16} px`);
