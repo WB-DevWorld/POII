@@ -76,10 +76,10 @@ test('Home: paste, upload and an export as the ways in, where each source came f
   await expect(page.getByTestId('start-ask')).toBeHidden();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
 
-  // On a phone the title asks where to start instead, with no greeting; there is still exactly one main heading.
+  // On a phone the title asks where to start instead; there is still exactly one main heading. No greeting on either.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Where would you like to start?');
-  await expect(page.getByTestId('start-greeting')).toBeHidden();
+  await expect(page.getByTestId('start-greeting')).toHaveCount(0);
   const ask = await page.getByTestId('start-ask').boundingBox();
   // The line that says what POII is for comes right under the title.
   const lede = await page.getByTestId('home-purpose').boundingBox();

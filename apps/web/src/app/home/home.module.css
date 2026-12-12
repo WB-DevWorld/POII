@@ -10,31 +10,14 @@
   max-width: var(--page-max);
 }
 
-/* "Good afternoon.": one line under the title, so the page does not move when the browser sets it.
-   A name too long for the line ends in an ellipsis, so the line is cut sideways only: cut on every side, the letters
-   stood 2 px taller than the line at the New look's heading size with the browser's text size doubled, and lost the
-   foot of a "g" (text-size.spec.ts). A browser that does not know "clip" keeps the line cut on every side. */
-.greeting {
-  margin: -0.25rem 0 0.25rem;
-  font-size: var(--text-xl);
-  font-weight: 600;
-  line-height: var(--leading-tight);
-  color: var(--fg-2);
-  white-space: nowrap;
-  overflow: hidden;
-  overflow: clip visible;
-  text-overflow: ellipsis;
-}
-
-/* On a phone the title asks "Where would you like to start?" instead, with no greeting under it. display: none
-   keeps the other title from being drawn or read out. */
+/* On a phone the title asks "Where would you like to start?" instead. display: none keeps the other title from being
+   drawn or read out. */
 .titlePhone {
   display: none;
 }
 
 @media (max-width: 37.49em) {
-  .titleWide,
-  .greeting {
+  .titleWide {
     display: none;
   }
   .titlePhone {

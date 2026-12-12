@@ -8,14 +8,12 @@ import { DraftForm } from '@/app/offline/DraftForm';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskHowFields } from '@/components/ai/AskHowFields';
 import { AskMessageField } from '@/components/ai/AskMessageField';
-import { Greeting } from '@/components/Greeting';
 import { Icon } from '@/components/Icon';
 import { PageNotice } from '@/components/PageNotice';
 import { ReplacedBy } from '@/components/ReplacedBy';
 import { ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, howChoice, modelChoices, modelValue, type AskHow } from '@/lib/ai-ask';
 import { apiTry } from '@/lib/api';
 import { actorName, countLabel, formatDay, latestPerRecord, sinceWords, sourceOrigin } from '@/lib/format';
-import { greetingName } from '@/lib/greeting';
 import { HOME_DESCRIPTION, LOOK_IN_ALL, lookInFiles, sinceCountWords, stoppedRows, UNFILED_WORDS, waitingTag } from '@/lib/home';
 import { changeKindTerms, codeTitle, labelOf, reviewStateTerms } from '@/lib/labels';
 import { type SearchParams } from '@/lib/notices';
@@ -26,7 +24,8 @@ import { recordVisit } from '@/lib/visit';
 import { HomeDock } from './HomeDock';
 import s from './home.module.css';
 
-// Home (ADR-0023 §4), which replaces Start (ADR-0015 §3). In this order: one sentence saying what POII is for (§9);
+// Home (ADR-0023 §4), which replaces Start (ADR-0015 §3). In this order: one sentence saying what POII is for (§9),
+// which leads the page: Home greets no one by name (ADR-0023, open point 9: a greeting by name is the owner's call);
 // the message box, with "Look in" and how POII answers, for people who may ask; bringing something in, and what waits
 // for review; "Where you stopped"; "Since your last visit"; what is decided now. Everything Start did is here
 // (ADR-0023 §5, "no fold loses a function"): the PR that made this page lists each function and where it went.
@@ -127,7 +126,6 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
       <h1 className={s.titlePhone} data-testid="start-ask">
         Where would you like to start?
       </h1>
-      <Greeting name={me.ok ? greetingName(me.data.actor.displayName) : null} className={s.greeting} />
       <PageNotice notice={sp.notice} />
       <p className={s.lede} data-testid="home-purpose">{HOME_DESCRIPTION}</p>
 
