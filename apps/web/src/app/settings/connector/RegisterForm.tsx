@@ -64,7 +64,7 @@ export function RegisterForm({ enabledIds }: { enabledIds: string[] | null }) {
               </p>
             </>
           ) : (
-            <p className="hint">The client ID is not a secret, and it stays listed below. This assistant has no secret to keep: it proves itself another way (PKCE).</p>
+            <p className="hint">The client ID is not a secret, and it stays listed below, under the assistant’s “Technical details”. This assistant has no secret to keep: it proves itself another way (PKCE).</p>
           )}
           <p className="hint">
             Next, in the assistant: add a custom connector with the connector address above, and enter the client ID

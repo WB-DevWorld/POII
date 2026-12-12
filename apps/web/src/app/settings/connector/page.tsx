@@ -64,15 +64,15 @@ export default async function AssistantsPage() {
   return (
     <section>
       <h1>Assistants</h1>
-      <p className="hint">Placeholder page: its design is still to come.</p>
-      <p className="lede">
+      <p className="lede" data-testid="page-purpose">
         An assistant such as claude.ai or ChatGPT can read POII and suggest records through the connector, once you register it
         here and allow it. It never confirms, rejects or deletes anything: its suggestions wait for review like any other.
       </p>
+      <p className="hint">Placeholder page: its design is still to come.</p>
       <div className="card" data-testid="connector-steps">
         <h2>How an assistant connects</h2>
         <ol className="compact">
-          <li>Register it below with the callback URL it uses. You get its client ID.</li>
+          <li>Register it below with the callback URL it uses. You get its client ID; later it is under the assistant’s “Technical details”.</li>
           <li>
             In the assistant, add a custom connector with the connector address{' '}
             <span className="mono break" data-testid="connector-address">{connectorAddress}</span> and the client ID.
@@ -96,7 +96,7 @@ export default async function AssistantsPage() {
           <div className="table-wrap" role="region" aria-labelledby="connector-clients-title" tabIndex={0}>
             <table data-testid="connector-client-list">
               <thead>
-                <tr><th>Name</th><th>Client ID</th><th>Callback URLs</th><th>Registered</th><th><span className="visually-hidden">Actions</span></th></tr>
+                <tr><th>Name</th><th>Callback URLs</th><th>Registered</th><th><span className="visually-hidden">Actions</span></th></tr>
               </thead>
               <tbody>
                 {orderClients(clients.data).map(client => {
@@ -111,8 +111,17 @@ export default async function AssistantsPage() {
                             <span className="tag danger" data-code="disabled">Disabled</span>
                           </div>
                         ) : null}
+                        {/* ADR-0023 §6: the client ID and the code, closed until opened. The ID is not a secret. */}
+                        <details data-testid="technical-fold">
+                          <summary className="fold">Technical details</summary>
+                          <dl className="pairs mono">
+                            <dt>Client ID</dt>
+                            <dd>{client.clientId}</dd>
+                            <dt>registeredBy</dt>
+                            <dd>{client.registeredBy}</dd>
+                          </dl>
+                        </details>
                       </td>
-                      <td className="mono">{client.clientId}</td>
                       <td>
                         {client.redirectUris.map(uri => (
                           <div key={uri} className="mono">{uri}</div>
