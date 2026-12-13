@@ -202,7 +202,7 @@ test('Ask once from /ask: Ctrl+Enter sends, the chat opens at the answer with la
     // "How POII answers" is folded under one line that says what is chosen, here the approval (ADR-0023 §2).
     const fold = page.getByTestId('ask-how-fold');
     await expect(fold).not.toHaveAttribute('open', /.*/);
-    await expect(fold.locator('summary')).toHaveText('How POII answers: Under your approval for this chat');
+    await expect(fold.locator('summary')).toHaveText(/^How POII answers\s*: Under your approval for this chat$/, { useInnerText: true });
     await expectNoSeriousAxeFindings(page, 'an answered chat');
   });
 
@@ -431,12 +431,16 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
     await expect(panel.locator('[data-testid="ask-where-item"][data-code="confirmed"]')).not.toHaveCount(0);
   });
 
-  await test.step('Marks: what is marked in the chat, here nothing yet, with the way to the reading view', async () => {
+  await test.step('Marks: every mark of the chat, here the proposed candidate, each opening in the reading view', async () => {
     await panel.locator('[data-testid="ask-evidence-view"][data-view="marks"]').click();
     await expect(page).toHaveURL(new RegExp(`evidence=marks&turn=1#ask-evidence$`));
-    await expect(panel.locator('[data-testid="ask-evidence-view"][data-view="marks"]')).toHaveAttribute('aria-current', 'page');
-    await expect(panel.locator('[data-testid="ask-evidence-view"][data-view="marks"]')).toHaveText('Marks (0)');
-    await expect(panel.getByTestId('ask-marks-none').getByRole('link', { name: 'reading view' })).toHaveAttribute('href', `/sources/${chatId}/read`);
+    const tab = panel.locator('[data-testid="ask-evidence-view"][data-view="marks"]');
+    await expect(tab).toHaveAttribute('aria-current', 'page');
+    const count = Number((await tab.textContent())!.match(/^Marks \((\d+)\)$/)![1]);
+    await expect(panel.getByTestId('ask-marks-item')).toHaveCount(count);
+    const proposed = panel.getByTestId('ask-marks-item').filter({ hasText: PROPOSAL_TITLE }).first();
+    await expect(proposed).toContainText(/awaiting review/i);
+    await expect(proposed.getByRole('link', { name: 'Open in the reading view' })).toHaveAttribute('href', new RegExp(`^/sources/${chatId}/read\\?mark=`));
   });
 
   await test.step('What was sent for question 1: the request as its own page shows it, and the way there', async () => {
@@ -654,6 +658,11 @@ test('Earlier questions: the last turn of an earlier page lists only its own ans
     await call(request, 'POST', `/v1/chats/${chat}/turns/${n}/send`, { withoutAi: true });
   }
 
+  // Nothing is marked yet: the evidence panel's Marks says so and leads to the reading view (ADR-0023 §4).
+  await page.goto(web(`/ask/${chat}?evidence=marks#ask-evidence`));
+  await expect(page.getByTestId('ask-evidence').locator('[data-testid="ask-evidence-view"][data-view="marks"]')).toHaveText('Marks (0)');
+  await expect(page.getByTestId('ask-marks-none').getByRole('link', { name: 'reading view' })).toHaveAttribute('href', `/sources/${chat}/read`);
+
   // A mark on the answers of turns 1, 2 and 11: the first line of POII's answer after each question.
   const reading = await call(request, 'GET', `/v1/sources/${chat}/reading`);
   const detail = await call(request, 'GET', `/v1/chats/${chat}?limit=50`);
@@ -683,6 +692,10 @@ test('Earlier questions: the last turn of an earlier page lists only its own ans
   await expect(page.getByTestId('ask-turn')).toHaveCount(1);
   await expect(listed(page, 1), 'its own mark only, not those of turns 2 and 11').toHaveCount(1);
   await expect(listed(page, 1)).toContainText(title(1));
+  // The evidence panel stays on the earlier page: its links keep `before`; its Marks are the chat's, all three.
+  const views = page.getByTestId('ask-evidence').getByTestId('ask-evidence-view');
+  await expect(views.and(page.locator('[data-view="marks"]'))).toHaveAttribute('href', `/ask/${chat}?before=2&evidence=marks&turn=1#ask-evidence`);
+  await expect(views.and(page.locator('[data-view="marks"]'))).toHaveText('Marks (3)');
 
   const context = await browser.newContext({ javaScriptEnabled: false });
   try {
