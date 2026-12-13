@@ -25,7 +25,7 @@ import { AppError } from '../common/errors.js';
 import type { Settings } from '../config.js';
 import { aiCap, aiPreview, aiUsage } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
-import type { AiProviderName, AiSubject, AiTask, AiTier, AiUsageInfo, AiUsagePeriod, AiUsageRow } from '../ports/ai-execution.js';
+import type { AiLedgerTask, AiProviderName, AiSubject, AiTier, AiUsageInfo, AiUsagePeriod, AiUsageRow } from '../ports/ai-execution.js';
 import { aiProviderNames } from '../ports/ai-execution.js';
 import { sendAllowance } from './allowance.js';
 import { checkCeiling, type ConsentReservation } from './consent.js';
@@ -168,8 +168,9 @@ export async function subjectTotals(exec: Exec, workspaceId: string, subject: Ai
     .innerJoin(aiPreview, eq(aiPreview.id, aiUsage.previewId))
     .where(and(
       eq(aiUsage.workspaceId, workspaceId), eq(aiPreview.workspaceId, workspaceId), eq(aiPreview.sourceId, subject.id),
-      // ADR-0020 §7: a chat's running total is every `ask` call of its turns (a chat's id is its source's id).
-      subject.kind === 'chat' ? eq(aiPreview.task, 'ask') : undefined,
+      // ADR-0020 §7: a chat's running total is every `ask` call of its turns (a chat's id is its source's id); ADR-0024 §4:
+      // every turn of `work` too (one ledger row per turn, settled at the sum of its rounds).
+      subject.kind === 'chat' ? inArray(aiPreview.task, ['ask', 'work']) : undefined,
     )))[0];
   const settled = Number(row?.settled ?? 0);
   const reserved = Number(row?.reserved ?? 0);
@@ -243,7 +244,7 @@ export interface Reservation {
   caps: ProviderCaps;
   /** ADR-0018: the price table the estimate used, the task and the tier. */
   priceVersion: string;
-  task: AiTask;
+  task: AiLedgerTask;
   tier: AiTier;
   /** ADR-0019: the consent the call is sent under (its ceiling is checked after the caps); null in `every_request`. */
   consent: ConsentReservation | null;

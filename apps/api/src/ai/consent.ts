@@ -21,21 +21,28 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { audit } from '../common/audit.js';
 import { AppError } from '../common/errors.js';
 import type { RequestContext } from '../common/request-context.js';
-import { aiConsent, aiUsage, job, recordEvidence, workspaceMember, type AiConsentRow } from '../db/schema/index.js';
+import { aiConsent, aiUsage, folder, job, recordEvidence, workspaceMember, type AiConsentRow } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
-import type { AiProviderName, AiTask, AiTier } from '../ports/ai-execution.js';
+import { scopeWidened } from '../modules/chats/chat-work.js';
+import type { AiLedgerTask, AiProviderName, AiTier } from '../ports/ai-execution.js';
 import { MAX_CONTEXT_RECORDS } from './disclosure.js';
 import { organiseMaxInputTokensEstimate } from './organise.js';
 import { estimateInputTokens, microToUsd, PRICE_VERSION, reservationMicroUsd, type ModelPrice } from './pricing.js';
 import { buildPrompt, CONTEXT_BODY_CHARS, INSTRUCTIONS_VERSION } from './prompt.js';
+import { scopeVersion } from './work-reads.js';
 
 export type ConsentRow = AiConsentRow;
 export type ConsentMode = 'once' | 'standing';
 /** One task a consent covers, at one tier, with that tier's model when it was given. */
 export interface ConsentTask {
-  task: AiTask;
+  task: AiLedgerTask;
   tier: AiTier;
   model: string;
+  /**
+   * ADR-0024 §3, task `work` under a `once` consent on a chat: the chat's turn limit when it was given. A turn whose
+   * limit is higher is outside it (`scope`). Absent for every other task.
+   */
+  turnLimitMicroUsd?: number;
 }
 
 export const consentTasks = (row: Pick<ConsentRow, 'tasks'>): ConsentTask[] => row.tasks as ConsentTask[];
@@ -107,7 +114,7 @@ export async function consentInForce(exec: Exec, ctx: RequestContext, consentId:
 /** What a request asks for, as the scope check sees it. `model` is the tier's model in the settings now. */
 export interface ScopeRequest {
   provider: AiProviderName;
-  task: AiTask;
+  task: AiLedgerTask;
   tier: AiTier;
   model: string;
   /** The source the request works on; for an Ask POII turn, the chat (its id is its source's). */
@@ -118,6 +125,11 @@ export interface ScopeRequest {
    * records it sends). Absent for every other task.
    */
   chat?: { scopeKind: 'workspace' | 'source'; scopeSourceId: string | null; passageSourceIds: string[] };
+  /**
+   * ADR-0024 §3, a turn of "Work with a model": the chat's scope version the turn reads within and the chat's turn limit.
+   * The subject is the chat; what each read may reach is checked per read (work-reads.ts), not here.
+   */
+  work?: { scopeVersionNo: number; scopeSha256: string; turnLimitMicroUsd: number };
   /** ADR-0021 §9: the organising run's job making this request, when a run makes it. */
   runJobId?: string | null;
 }
@@ -152,6 +164,7 @@ export async function checkScope(exec: Exec, consent: ConsentRow, request: Scope
   if (consent.priceVersion !== PRICE_VERSION) {
     throw consentOutOfScope('price_version', id, { priceVersion: consent.priceVersion, currentPriceVersion: PRICE_VERSION });
   }
+  if (request.work) return checkWorkSubject(exec, consent, request, request.work, named);
   if (request.chat) return checkChatSubject(exec, consent, request, request.chat);
   if (consent.subjectKind === 'workspace') return;
   const subject = { kind: consent.subjectKind, id: consent.subjectId };
@@ -199,6 +212,47 @@ async function checkChatSubject(exec: Exec, consent: ConsentRow, request: ScopeR
     .where(and(inArray(recordEvidence.recordId, recordIds), eq(recordEvidence.sourceId, scopeSourceId)))).map(r => r.id));
   const outside = recordIds.filter(r => !quoting.has(r));
   if (outside.length) throw consentOutOfScope('subject', id, { subject, recordIds: outside });
+}
+
+/**
+ * ADR-0024 §3, the subject check for a turn of "Work with a model". A `standing` consent covers it when it names the task
+ * `work` (checked before): the scope is the chat's own, chosen in "Look in". A `once` consent covers only the chat it
+ * names, and only while the chat may read no more than when it was given and the turn limit is not higher: the scope
+ * version it names must still be the one it hashed (`scope` otherwise), and a newer version that widens it in any way
+ * (chat-work.ts scopeWidened: a file, folder or chat added, `named` to `folder`, `none` to `named`) is `scope`; a narrower
+ * one is not. A turn limit above the one it was given with is `scope` too.
+ */
+async function checkWorkSubject(
+  exec: Exec, consent: ConsentRow, request: ScopeRequest, work: NonNullable<ScopeRequest['work']>, named: ConsentTask,
+): Promise<void> {
+  if (consent.subjectKind === 'workspace') return;
+  const id = consent.id;
+  const subject = { kind: consent.subjectKind, id: consent.subjectId };
+  if (consent.subjectKind !== 'chat' || request.sourceId !== consent.subjectId) {
+    throw consentOutOfScope('subject', id, { subject, chatId: request.sourceId });
+  }
+  if (consent.scopeVersionNo === null || consent.scopeSha256 === null) {
+    throw consentOutOfScope('scope', id, { subject, scopeVersionNo: work.scopeVersionNo, consentScopeVersionNo: null });
+  }
+  if (named.turnLimitMicroUsd === undefined || work.turnLimitMicroUsd > named.turnLimitMicroUsd) {
+    throw consentOutOfScope('scope', id, {
+      subject, turnLimitRaised: true, turnLimitUsd: microToUsd(work.turnLimitMicroUsd),
+      consentTurnLimitUsd: named.turnLimitMicroUsd === undefined ? null : microToUsd(named.turnLimitMicroUsd),
+    });
+  }
+  if (consent.scopeVersionNo === work.scopeVersionNo && consent.scopeSha256 === work.scopeSha256) return;
+  const before = await scopeVersion(exec, request.sourceId, consent.scopeVersionNo);
+  const after = await scopeVersion(exec, request.sourceId, work.scopeVersionNo);
+  if (!before || before.scopeSha256 !== consent.scopeSha256 || !after) {
+    throw consentOutOfScope('scope', id, { subject, scopeVersionNo: work.scopeVersionNo, consentScopeVersionNo: consent.scopeVersionNo });
+  }
+  let projectOfFolder: string | null = null;
+  if (after.scope.files.kind === 'folder') {
+    projectOfFolder = (await exec.select({ projectId: folder.projectId }).from(folder).where(eq(folder.id, after.scope.files.folderId)))[0]?.projectId ?? null;
+  }
+  if (scopeWidened(before.scope, after.scope, projectOfFolder)) {
+    throw consentOutOfScope('scope', id, { subject, widened: true, scopeVersionNo: work.scopeVersionNo, consentScopeVersionNo: consent.scopeVersionNo });
+  }
 }
 
 // ----- the ceiling ------------------------------------------------------------------------------------------------------
