@@ -1,0 +1,311 @@
+// ADR-0025 §8: the API side of reading one file nobody can vouch for. It starts one short-lived child process for the
+// file, gives it the bytes, watches it and kills it, reads its answer within limits and checks it before anything is
+// stored. Reading is a job (ADR-0017), never part of a request; the job runner runs one job at a time, so one child at
+// a time.
+//
+// The child starts:
+// - with an empty environment (no database address, no keys, no settings);
+// - under Node's permission model: it may read its own code (this directory, or another a test names) and the packages
+//   its extractor names, and nothing else; it may write nothing and start no process, worker or native add-on. It reads
+//   the file from its standard input, so it needs no access to storage at all;
+// - with code generation from strings switched off and a heap limit (`heapMb`);
+// - on Linux, under a kernel limit on the private memory it may commit (`dataMb`, RLIMIT_DATA, set by /bin/sh before it
+//   becomes Node), so that one large allocation fails inside the child instead of filling the container;
+// - at the lowest CPU priority, and, on Linux, first in line for the kernel's out-of-memory killer (oom_score_adj 1000,
+//   which a process may always raise for its own user's processes).
+// While it runs, the API looks at its resident memory every `watchMs` (Linux, /proc) and kills it past `rssMb`, and
+// kills it at `timeMs`. Its output is cut off past `maxMapBytes` of header or three bytes per allowed character of text.
+// Its answer is checked (answer.ts). Then the child is gone: this returns only after it has exited.
+//
+// What comes back is always a state for the file, never an error's text: a passed limit makes it `too_large` or
+// `stopped`, a crash `stopped`, a malformed answer `damaged`. Only POII's own failure (the child cannot start, its
+// extractor does not load) throws FileReadingUnavailable, which a job may retry.
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { setPriority } from 'node:os';
+import { dirname, join } from 'node:path';
+import { Readable, Writable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { AnswerReader, BadAnswer } from './answer.js';
+import { EXIT_OWN_FAILURE, type ChildArguments } from './child-host.js';
+import { notRead, tooLarge, type Extraction, type ExtractorInfo } from './extractor.js';
+import { extractLimits, type ReadingLimits } from './limits.js';
+
+const MB = 1024 * 1024;
+
+/** Why the API stopped the child, or how it ended without an answer. Codes only; for logs and tests. */
+export type ChildFailure = 'input_limit' | 'time_limit' | 'memory_limit' | 'output_limit' | 'crashed' | 'bad_answer';
+
+export interface ChildStats {
+  /** The child's process id, gone by the time this is returned. */
+  pid: number | null;
+  elapsedMs: number;
+  /** The highest resident memory the watcher saw, in bytes; null where it cannot look (not Linux). */
+  peakRssBytes: number | null;
+  exitCode: number | null;
+  signal: string | null;
+  /** True when the watcher could read the child's resident memory. */
+  memoryWatched: boolean;
+  /** True when the kernel limit on the child's private memory was set. */
+  dataLimited: boolean;
+  /** True when the child runs at the lowest CPU priority. */
+  lowPriority: boolean;
+  /** True when the child is first in line for the out-of-memory killer. */
+  oomFirst: boolean;
+}
+
+export interface ChildReading {
+  extractor: ExtractorInfo;
+  extraction: Extraction;
+  /** Null when the child answered and its answer passed every check. */
+  failure: ChildFailure | null;
+  /** With `bad_answer`: the check that refused it (answer.ts codes). */
+  answerProblem: string | null;
+  /** Null when no child was started (the file was too large to give it). */
+  stats: ChildStats | null;
+}
+
+/** POII could not read the file for a reason of its own; the file is not at fault and a retry may work. */
+export class FileReadingUnavailable extends Error {
+  readonly code = 'file_reading_unavailable';
+
+  constructor(detail: string) {
+    super(`The reading child could not do its work (${detail})`);
+    this.name = 'FileReadingUnavailable';
+  }
+}
+
+/** The program a child runs: its entry, and the directories it may read. Tests name their own. */
+export interface ChildProgram {
+  entry: URL;
+  readable: URL[];
+}
+
+export interface ReadInChildOptions {
+  /** The registered extractor to run (registry.ts); the child is given its name. */
+  extractor: ExtractorInfo;
+  /** The original's bytes, whole or as they are read from storage. */
+  input: Uint8Array | AsyncIterable<Uint8Array>;
+  /** The original's size as recorded. A larger file is too large before any child starts. */
+  inputBytes: number;
+  limits: ReadingLimits;
+  /** Aborting kills the child; the promise then rejects with the signal's reason. */
+  signal?: AbortSignal;
+  /** Tests only: another program than this directory's child-main. */
+  program?: ChildProgram;
+}
+
+/** True when this module runs from its TypeScript source (development, tests) rather than from dist/. */
+const FROM_SOURCE = import.meta.url.endsWith('.ts');
+const HERE = new URL('./', import.meta.url);
+/** The directory of the child's own code: any program a test names must let its child read it. */
+export const CHILD_CODE_DIR: URL = HERE;
+const SOURCE_HOOKS = new URL('./source-hooks.mjs', import.meta.url);
+
+/** Where a package lives, its links resolved, looked for as Node looks for it from `fromDir`. */
+function packageDir(name: string, fromDir: string): string | null {
+  for (let dir = fromDir; ; dir = dirname(dir)) {
+    const candidate = join(dir, 'node_modules', ...name.split('/'));
+    if (existsSync(join(candidate, 'package.json'))) return realpathSync(candidate);
+    if (dirname(dir) === dir) return null;
+  }
+}
+
+/** The directories of the named packages and of every package they depend on, their links resolved. */
+export function packageDirs(names: readonly string[], fromDir = fileURLToPath(HERE)): string[] {
+  const found = new Set<string>();
+  const visit = (name: string, from: string) => {
+    const dir = packageDir(name, from);
+    if (!dir || found.has(dir)) return;
+    found.add(dir);
+    const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { dependencies?: Record<string, string> };
+    for (const dependency of Object.keys(manifest.dependencies ?? {})) visit(dependency, dir);
+  };
+  for (const name of names) visit(name, fromDir);
+  return [...found].sort();
+}
+
+/** The program for a registered extractor: this directory's child entry, and the packages the extractor names. */
+export function defaultProgram(extractor: ExtractorInfo): ChildProgram {
+  return {
+    entry: new URL(FROM_SOURCE ? './child-main.ts' : './child-main.js', import.meta.url),
+    readable: [HERE, ...packageDirs(Object.keys(extractor.libraries)).map(dir => pathToFileURL(`${dir}/`))],
+  };
+}
+
+/** Resident memory of a process in bytes, from /proc (Linux); null where it cannot be read. */
+function residentBytes(pid: number): number | null {
+  try {
+    const match = /^VmRSS:\s+(\d+)\s+kB$/m.exec(readFileSync(`/proc/${pid}/status`, 'utf8'));
+    return match ? Number(match[1]) * 1024 : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What a failure means for the file (ADR-0025 §1). */
+function failedExtraction(failure: ChildFailure, limits: ReadingLimits, passed: 'maxMapBytes' | 'maxTextChars' | null, inputBytes: number): Extraction {
+  switch (failure) {
+    case 'input_limit':
+      return tooLarge({ name: 'maxInputBytes', allowed: limits.maxInputBytes, found: inputBytes });
+    case 'output_limit':
+      return passed === 'maxMapBytes'
+        ? tooLarge({ name: 'maxMapBytes', allowed: limits.maxMapBytes, found: null })
+        : tooLarge({ name: 'maxTextChars', allowed: limits.maxTextChars, found: null });
+    case 'bad_answer':
+      return notRead('damaged');
+    default:
+      return notRead('stopped');
+  }
+}
+
+/** Reads one file in a child process. See the top of this file. */
+export async function readInChild(options: ReadInChildOptions): Promise<ChildReading> {
+  const { extractor, limits, signal } = options;
+  const info: ExtractorInfo = { name: extractor.name, version: extractor.version, libraries: { ...extractor.libraries } };
+  signal?.throwIfAborted();
+  if (options.inputBytes > limits.maxInputBytes) {
+    return { extractor: info, extraction: failedExtraction('input_limit', limits, null, options.inputBytes), failure: 'input_limit', answerProblem: null, stats: null };
+  }
+
+  const program = options.program ?? defaultProgram(info);
+  const childArguments: ChildArguments = { ...extractLimits(limits), maxInputBytes: limits.maxInputBytes };
+  const fromSource = program.entry.pathname.endsWith('.ts');
+  const readable = [...program.readable, ...(fromSource ? [SOURCE_HOOKS] : [])];
+  const nodeArguments = [
+    '--permission',
+    ...readable.map(url => `--allow-fs-read=${fileURLToPath(url)}`),
+    '--disallow-code-generation-from-strings',
+    `--max-old-space-size=${limits.heapMb}`,
+    ...(fromSource ? ['--import', SOURCE_HOOKS.href] : []),
+    fileURLToPath(program.entry),
+    info.name,
+    JSON.stringify(childArguments),
+  ];
+  const dataLimited = process.platform === 'linux' && existsSync('/bin/sh');
+  const child = dataLimited
+    ? spawn('/bin/sh', ['-c', `ulimit -d "$1" || exit ${EXIT_OWN_FAILURE}; shift; exec "$@"`, 'poii-read', String(limits.dataMb * 1024), process.execPath, ...nodeArguments], {
+      env: {}, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true,
+    })
+    : spawn(process.execPath, nodeArguments, { env: {}, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+
+  const started = performance.now();
+  let failure: ChildFailure | null = null;
+  let answerProblem: string | null = null;
+  let spawnError: Error | null = null;
+  let peakRssBytes: number | null = null;
+  let memoryWatched = false;
+  let lowPriority = false;
+  let oomFirst = false;
+  const reader = new AnswerReader({ maxMapBytes: limits.maxMapBytes, maxTextChars: limits.maxTextChars });
+
+  const stop = (why: ChildFailure) => {
+    if (failure === null) failure = why;
+    child.kill('SIGKILL');
+  };
+
+  const closed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(resolve => {
+    child.once('close', (code, exitSignal) => resolve({ code, signal: exitSignal }));
+    // A child that never started has nothing to close.
+    child.once('error', error => {
+      spawnError = error;
+      if (child.pid === undefined) resolve({ code: null, signal: null });
+    });
+  });
+
+  const pid = child.pid;
+  let timer: NodeJS.Timeout | undefined;
+  let watcher: NodeJS.Timeout | undefined;
+  const onAbort = () => child.kill('SIGKILL');
+  if (pid !== undefined) {
+    try {
+      setPriority(pid, 19);
+      lowPriority = true;
+    } catch {
+      lowPriority = false;
+    }
+    if (process.platform === 'linux') {
+      try {
+        writeFileSync(`/proc/${pid}/oom_score_adj`, '1000');
+        oomFirst = readFileSync(`/proc/${pid}/oom_score_adj`, 'utf8').trim() === '1000';
+      } catch {
+        oomFirst = false;
+      }
+      const watch = () => {
+        const rss = residentBytes(pid);
+        if (rss === null) return;
+        memoryWatched = true;
+        peakRssBytes = Math.max(peakRssBytes ?? 0, rss);
+        if (rss > limits.rssMb * MB) stop('memory_limit');
+      };
+      watch();
+      watcher = setInterval(watch, limits.watchMs);
+    }
+    timer = setTimeout(() => stop('time_limit'), limits.timeMs);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  }
+  child.once('exit', () => {
+    clearTimeout(timer);
+    clearInterval(watcher);
+  });
+
+  child.stdout.on('data', (chunk: Buffer) => {
+    if (failure !== null) return;
+    try {
+      if (reader.push(chunk) === 'over') stop('output_limit');
+    } catch (error) {
+      answerProblem = error instanceof BadAnswer ? error.code : 'unreadable';
+      stop('bad_answer');
+    }
+  });
+
+  // The bytes go in as fast as the child reads them; past the limit the child is stopped. A child that ends before
+  // reading them all is not an error here: how it ended says what happened.
+  child.stdin.on('error', () => undefined);
+  const source = options.input instanceof Uint8Array ? [options.input] : options.input;
+  let sent = 0;
+  const counted = async function* () {
+    for await (const chunk of source) {
+      sent += chunk.length;
+      if (sent > limits.maxInputBytes) {
+        stop('input_limit');
+        return;
+      }
+      yield chunk;
+    }
+  };
+  const feeding = pid === undefined ? Promise.resolve() : pipeline(Readable.from(counted()), child.stdin as Writable).catch(() => undefined);
+
+  const ended = await closed;
+  await feeding;
+  clearTimeout(timer);
+  clearInterval(watcher);
+  signal?.removeEventListener('abort', onAbort);
+  if (signal?.aborted) throw signal.reason;
+  if (spawnError !== null || pid === undefined) throw new FileReadingUnavailable('spawn_failed');
+  if (failure === null && ended.code === EXIT_OWN_FAILURE) throw new FileReadingUnavailable('child_own_failure');
+
+  if (failure === null && (ended.code !== 0 || ended.signal !== null)) failure = 'crashed';
+  let extraction: Extraction | null = null;
+  if (failure === null) {
+    try {
+      extraction = reader.finish();
+    } catch (error) {
+      answerProblem = error instanceof BadAnswer ? error.code : 'unreadable';
+      failure = 'bad_answer';
+    }
+  }
+  const stats: ChildStats = {
+    pid: pid ?? null,
+    elapsedMs: Math.round(performance.now() - started), peakRssBytes, exitCode: ended.code, signal: ended.signal, memoryWatched,
+    dataLimited, lowPriority, oomFirst,
+  };
+  return {
+    extractor: info,
+    extraction: extraction ?? failedExtraction(failure!, limits, reader.passed, Math.max(sent, options.inputBytes)),
+    failure,
+    answerProblem,
+    stats,
+  };
+}
