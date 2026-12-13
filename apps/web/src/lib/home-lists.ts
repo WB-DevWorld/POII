@@ -1,27 +1,38 @@
-// Home's two lists (ADR-0023 §4, §9 item 2): "Where you stopped", and the exports "Since your last visit" names. Built
-// only from what POII already keeps, per person where POII keeps it per person:
-// - the person's own Ask POII chats (`GET /v1/chats?mine=1`, table `chat`), by when each was last used;
-// - the exports the person is going through (`GET /v1/import-batches`, tables `import_batch` and `import_item`: the
-//   person's own, or every one for someone who oversees the work), with how far each has come;
-// - what the person brought in (`GET /v1/browse`, table `source`, `created_by_actor_id`), with what waits in it.
-// POII keeps no note of what a person opened or read, or how far: what they only read cannot be listed (see the PR).
+// Home's two lists (ADR-0023 §4, §9 item 2): "Where you stopped", and the exports "Since your last visit" names.
+// "Where you stopped" is the person's own, newest first, from:
+// - what they opened last (`GET /v1/me/recent`): sources, records and chats, each leading back where they were;
+// - their Ask POII chats, by when each was last used (`GET /v1/chats?mine=1&order=last_used`, `lastUsedAt`);
+// - the records they worked on (`GET /v1/changes?mine=1`), each with where it is filed (`filedIn`);
+// - the exports they are going through (`GET /v1/import-batches`), at the step where they stopped, dated by when an
+//   item of each was last chosen (`lastDecidedAt`), or by when it was opened while none is.
+// One item shows once, at its newest moment. What POII knows of an item from the other lists Home reads (where it is
+// filed, how a source came in, a record's kind) is said with it.
 // Pure helpers, unit-tested in test/home-lists.test.ts. Only types come from @poii/contracts; the page hands in what it read.
-import type { BrowseResponse, ChatView, ImportBatchView, SourceFiling } from '@poii/contracts';
+import type {
+  BrowseResponse, ChangeView, ChatView, CurrentDecision, ImportBatchView, RecentItem, RecordPlace, RecordSummary, SourceFiling, SourceView,
+} from '@poii/contracts';
 import { readingPlace } from './files';
-import { stoppedRows } from './home';
-import { codeTitle, importBatchStatusTerms, importDecisionTerms, importItemStatusTerms, labelOf, sourceKindTerms } from './labels';
+import { latestPerRecord, sourceOrigin } from './format';
+import {
+  changeKindTerms, codeTitle, importBatchStatusTerms, importDecisionTerms, importItemStatusTerms, labelOf, openedKindTerms, recordKindTerms,
+  reviewStateTerms, sourceKindTerms,
+} from './labels';
+import { recentHref } from './recent';
 
 type BrowseItem = BrowseResponse['items'][number];
 
-/** How a row's tag is drawn: where it came from, something that waits, or something under way. */
-export type StopTone = 'source' | 'waiting' | 'open';
+/** How a row's tag is drawn: what it is, something that waits, under way, confirmed, or never sent to AI. */
+export type StopTone = 'source' | 'waiting' | 'open' | 'confirmed' | 'never';
+/** A kind or a state as a plain word, with its code in `data-code` and the tooltip. */
+export type StopTag = { label: string; code: string; title: string | undefined; tone: StopTone };
 
 /** One row of "Where you stopped": the words first, then where it is filed (or how far it has come) and when, then tags. */
 export type StopRow = {
-  kind: 'chat' | 'export' | 'file';
+  kind: 'file' | 'record' | 'chat' | 'export';
   id: string;
+  /** Where the person was: a source at its mark, passage or page; a record; a chat; an export at its step. */
   href: string;
-  /** The chat's title (its first question), the export's file names, or the file's title. */
+  /** The source's title (without the app it came from), the record, the chat's first question, the export's files. */
   title: string;
   /**
    * "Project › Folder" where it is filed; null when it is filed nowhere; undefined when POII did not say (then nothing
@@ -30,18 +41,29 @@ export type StopRow = {
   place: string | null | undefined;
   /** An export only: how far it has come, in words ("12 of 40 still to choose"). */
   progress: string | null;
-  /** The moment the row is ordered by: when a chat was last used, an export opened, a file brought in. */
+  /** The moment the row is ordered by: when it was opened, a chat last used, a record or an export last worked on. */
   at: string;
-  atWords: 'last used' | 'opened' | 'brought in';
-  /** What it is or where it stands, as a plain word, with the code in `data-code` and the tooltip. */
-  tag: { label: string; code: string; title: string | undefined; tone: StopTone };
-  /** Records quoting it that wait for review (a file, or a chat POII found in the same list). */
+  atWords: 'opened' | 'last used' | 'worked on';
+  /** What it is, or what the person did last (a record's change, an export's step). */
+  tag: StopTag;
+  /** States said after it: awaiting review, archived, never sent to AI. */
+  also: StopTag[];
+  /** Records quoting it that wait for review (a source or a chat POII found in the files it read). */
   waiting: number;
 };
 
 /** How many rows "Where you stopped" shows, and at most how many of each kind, so one kind never crowds out the rest. */
 export const STOP_ROWS = 6;
-export const STOP_CAPS = { chat: 3, export: 2, file: 3 } as const;
+export const STOP_CAPS = { file: 3, record: 2, chat: 3, export: 2 } as const;
+
+const ARCHIVED: StopTag = { label: 'Archived', code: 'archived', title: 'Archived: kept, and out of the lists in use', tone: 'waiting' };
+const NEVER_SENT: StopTag = { label: 'Never sent to AI', code: 'never_send_to_ai', title: 'Never sent to any AI provider (aiAllowed: false)', tone: 'never' };
+
+function tagOf(terms: Parameters<typeof labelOf>[0], code: string, tone: StopTone): StopTag {
+  return { label: labelOf(terms, code), code, title: codeTitle(terms, code), tone };
+}
+
+const newestFirst = (a: { at: string }, b: { at: string }) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0);
 
 /** "Project › Folder › Subfolder", the project alone, or null when filed nowhere. */
 export function placeWords(filing: SourceFiling): string | null {
@@ -50,29 +72,114 @@ export function placeWords(filing: SourceFiling): string | null {
   return place.folder ? place.folder.path.filter(Boolean).join(' › ') || place.project.name : place.project.name;
 }
 
-/** What POII said about a source in the list it read: where it is filed, and how many wait in it. */
-export type Known = { place: string | null; waiting: number };
-export function knownFrom(items: readonly BrowseItem[]): Map<string, Known> {
-  return new Map(items.map(({ source, filing }) => [source.id, { place: placeWords(filing), waiting: source.candidateCount }]));
+/** Where a record is filed, in the same words (its first place: home projects first); undefined when POII did not say. */
+export function recordPlaceWords(places: readonly RecordPlace[] | undefined): string | null | undefined {
+  if (!places) return undefined;
+  const [first] = places;
+  if (!first) return null;
+  return first.folderPath ? `${first.projectName} › ${first.folderPath}` : first.projectName;
 }
 
-/** The person's chats that hold a question, last used first; archived ones are left out. */
-export function chatStops(chats: readonly ChatView[], known: ReadonlyMap<string, Known>): StopRow[] {
-  return chats
-    .filter(c => !c.archivedAt && c.turnCount > 0)
-    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
-    .map(c => ({
-      kind: 'chat',
-      id: c.id,
-      href: `/ask/${encodeURIComponent(c.id)}`,
-      title: c.title,
-      place: known.get(c.id)?.place,
-      progress: null,
-      at: c.updatedAt,
-      atWords: 'last used',
-      tag: { label: labelOf(sourceKindTerms, 'chat'), code: 'chat', title: codeTitle(sourceKindTerms, 'chat'), tone: 'source' },
-      waiting: known.get(c.id)?.waiting ?? 0,
-    }));
+/** What POII said about a source in a list Home read: its title without its app, how it came in, where it is filed, what waits. */
+export type KnownSource = { title: string; origin: { label: string; code: SourceView['kind'] }; place: string | null; waiting: number };
+export function knownFrom(items: readonly BrowseItem[]): Map<string, KnownSource> {
+  return new Map(items.map(({ source, filing }) => {
+    const origin = sourceOrigin(source, labelOf(sourceKindTerms, source.kind));
+    return [source.id, { title: origin.title, origin: { label: origin.label, code: source.kind }, place: placeWords(filing), waiting: source.candidateCount }];
+  }));
+}
+
+/** What POII said about a record in a list Home read: its kind, whether it waits for review, where it is filed. */
+export type KnownRecord = { kind: RecordSummary['kind']; reviewState: RecordSummary['reviewState']; place: string | null | undefined };
+export function knownRecords(lists: {
+  work?: readonly ChangeView[]; decided?: readonly CurrentDecision[]; waiting?: readonly RecordSummary[];
+}): Map<string, KnownRecord> {
+  const known = new Map<string, KnownRecord>();
+  const add = (r: RecordSummary, place: string | null | undefined) => {
+    const had = known.get(r.id);
+    known.set(r.id, { kind: r.kind, reviewState: r.reviewState, place: had?.place !== undefined ? had.place : place });
+  };
+  for (const c of lists.work ?? []) add(c.record, recordPlaceWords(c.filedIn));
+  for (const d of lists.decided ?? []) add(d.record, recordPlaceWords(d.filedIn));
+  for (const r of lists.waiting ?? []) add(r, undefined);
+  return known;
+}
+
+/** Awaiting review, archived, never sent to AI: what is said after an item's kind. */
+function statesOf(item: { reviewState?: RecordSummary['reviewState']; archivedAt?: string | null; aiAllowed?: boolean }): StopTag[] {
+  return [
+    ...(item.reviewState === 'candidate' ? [tagOf(reviewStateTerms, 'candidate', 'waiting')] : []),
+    ...(item.archivedAt ? [ARCHIVED] : []),
+    ...(item.aiAllowed === false ? [NEVER_SENT] : []),
+  ];
+}
+
+/**
+ * What the person opened last, newest first as `GET /v1/me/recent` lists it: a source in the Reader where they were,
+ * a record, a chat. Its title as it is now, and what the other lists say of it: how a source came in (so an imported
+ * title is said without its app in front) and where it is filed; a record's kind and where it is filed.
+ */
+export function openedStops(items: readonly RecentItem[], known: { sources: ReadonlyMap<string, KnownSource>; records: ReadonlyMap<string, KnownRecord> }): StopRow[] {
+  return items.map((item): StopRow => {
+    const at = { id: item.id, href: recentHref(item), progress: null, at: item.openedAt, atWords: 'opened' as const };
+    if (item.kind === 'record') {
+      const record = known.records.get(item.id);
+      return {
+        ...at, kind: 'record', title: item.title, place: record?.place, waiting: 0,
+        tag: record ? tagOf(recordKindTerms, record.kind, 'source') : tagOf(openedKindTerms, 'record', 'source'),
+        also: statesOf({ reviewState: record?.reviewState, aiAllowed: item.aiAllowed }),
+      };
+    }
+    const source = known.sources.get(item.id);
+    const chat = item.kind === 'chat' || source?.origin.code === 'chat';
+    const tag: StopTag = source
+      ? { label: source.origin.label, code: source.origin.code, title: codeTitle(sourceKindTerms, source.origin.code), tone: 'source' }
+      : chat ? tagOf(sourceKindTerms, 'chat', 'source') : tagOf(openedKindTerms, 'source', 'source');
+    return {
+      ...at, kind: chat ? 'chat' : 'file', title: source?.title ?? item.title, place: source?.place, waiting: source?.waiting ?? 0, tag,
+      also: statesOf(item),
+    };
+  });
+}
+
+/**
+ * The person's chats that hold a question, last used first as the API orders them (`order=last_used`): when one of
+ * its questions was last asked or answered, not when it was renamed. A chat the API did not date that way is left out.
+ */
+export function chatStops(chats: readonly ChatView[], known: ReadonlyMap<string, KnownSource>): StopRow[] {
+  return chats.flatMap((c): StopRow[] => (c.archivedAt || c.turnCount === 0 || !c.lastUsedAt ? [] : [{
+    kind: 'chat',
+    id: c.id,
+    href: `/ask/${encodeURIComponent(c.id)}`,
+    title: c.title,
+    place: known.get(c.id)?.place,
+    progress: null,
+    at: c.lastUsedAt,
+    atWords: 'last used',
+    tag: tagOf(sourceKindTerms, 'chat', 'source'),
+    also: statesOf({ aiAllowed: c.aiAllowed }),
+    waiting: known.get(c.id)?.waiting ?? 0,
+  }]));
+}
+
+/**
+ * The records the person worked on, newest first, once each at their latest change (`GET /v1/changes?mine=1` lists
+ * newest first): what they did as the tag, where the record is filed (`filedIn`), and whether it still waits.
+ */
+export function recordStops(work: readonly ChangeView[]): StopRow[] {
+  return latestPerRecord(work).map(c => ({
+    kind: 'record',
+    id: c.record.id,
+    href: `/records/${encodeURIComponent(c.record.id)}`,
+    title: c.record.title,
+    place: recordPlaceWords(c.filedIn),
+    progress: null,
+    at: c.changedAt,
+    atWords: 'worked on',
+    tag: tagOf(changeKindTerms, c.changeKind, c.changeKind === 'confirm' ? 'confirmed' : c.changeKind === 'supersede' ? 'open' : 'source'),
+    also: statesOf({ reviewState: c.record.reviewState, aiAllowed: c.record.aiAllowed }),
+    waiting: 0,
+  }));
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -112,51 +219,49 @@ export function exportStep(batch: ImportBatchView): Pick<StopRow, 'href' | 'prog
   return null;
 }
 
-function tagOf(terms: Parameters<typeof labelOf>[0], code: string, tone: StopTone): StopRow['tag'] {
-  return { label: labelOf(terms, code), code, title: codeTitle(terms, code), tone };
-}
-
-/** The exports the person is going through, newest first, each at the step where they stopped. */
+/**
+ * The exports the person is going through, each at the step where they stopped, newest first: by when an item of it
+ * was last chosen ("worked on", `lastDecidedAt`), or by when it was opened while nothing in it is chosen.
+ */
 export function exportStops(batches: readonly ImportBatchView[]): StopRow[] {
-  return [...batches]
-    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
-    .flatMap(batch => {
+  return batches
+    .flatMap((batch): StopRow[] => {
       const step = exportStep(batch);
-      return step
-        ? [{ kind: 'export' as const, id: batch.id, title: exportTitle(batch), place: undefined, at: batch.createdAt, atWords: 'opened' as const, waiting: 0, ...step }]
-        : [];
-    });
+      if (!step) return [];
+      const worked = batch.lastDecidedAt ?? null;
+      return [{
+        kind: 'export', id: batch.id, title: exportTitle(batch), place: undefined, at: worked ?? batch.createdAt, atWords: worked ? 'worked on' : 'opened',
+        also: [], waiting: 0, ...step,
+      }];
+    })
+    .sort(newestFirst);
 }
 
 /**
- * What the person brought in themselves (not a chat, not archived), newest first as the API lists them: Home's own
- * rows for a file (`stoppedRows`), kept to the person.
+ * The rows of "Where you stopped". One item once, at its newest moment (on a tie, the first given: what was opened,
+ * then a chat, a record, an export), with the place another row knew when the newest did not say. Then at most
+ * STOP_CAPS of each kind, and the newest STOP_ROWS of them all.
  */
-export function fileStops(items: readonly BrowseItem[], actorId: string): StopRow[] {
-  const mine = items.filter(({ source }) => source.kind !== 'chat' && source.createdByActorId === actorId);
-  return stoppedRows(mine, mine.length).map(row => ({
-    kind: 'file',
-    id: row.id,
-    href: row.href,
-    title: row.title,
-    place: row.place,
-    progress: null,
-    at: row.at,
-    atWords: 'brought in',
-    tag: { label: row.origin.label, code: row.origin.code, title: codeTitle(sourceKindTerms, row.origin.code), tone: 'source' },
-    waiting: row.waiting,
-  }));
-}
-
-/** The rows of "Where you stopped": at most STOP_CAPS of each kind, then the newest STOP_ROWS of them all. */
-export function whereYouStopped(parts: { chats: readonly StopRow[]; exports: readonly StopRow[]; files: readonly StopRow[] }, limit = STOP_ROWS): StopRow[] {
-  return [...parts.chats.slice(0, STOP_CAPS.chat), ...parts.exports.slice(0, STOP_CAPS.export), ...parts.files.slice(0, STOP_CAPS.file)]
-    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
-    .slice(0, limit);
+export function whereYouStopped(
+  parts: { opened: readonly StopRow[]; chats: readonly StopRow[]; records: readonly StopRow[]; exports: readonly StopRow[] },
+  limit = STOP_ROWS,
+): StopRow[] {
+  const byId = new Map<string, StopRow>();
+  for (const row of [...parts.opened, ...parts.chats, ...parts.records, ...parts.exports]) {
+    const had = byId.get(row.id);
+    if (!had) {
+      byId.set(row.id, row);
+      continue;
+    }
+    const [newer, older] = row.at > had.at ? [row, had] : [had, row];
+    byId.set(row.id, newer.place === undefined && older.place !== undefined ? { ...newer, place: older.place } : newer);
+  }
+  const shown = { file: 0, record: 0, chat: 0, export: 0 };
+  return [...byId.values()].sort(newestFirst).filter(row => shown[row.kind]++ < STOP_CAPS[row.kind]).slice(0, limit);
 }
 
 /** One export "Since your last visit" names: read and ready to go through, or that could not be read. */
-export type ExportNews = { id: string; href: string; title: string; words: string; at: string; atWords: 'read' | 'opened'; tag: StopRow['tag'] };
+export type ExportNews = { id: string; href: string; title: string; words: string; at: string; atWords: 'read' | 'opened'; tag: StopTag };
 
 /**
  * Exports read since a moment (ready to go through), and those started since then that could not be read; newest
@@ -184,7 +289,7 @@ export function exportsSince(batches: readonly ImportBatchView[], since: string)
       }
       return [];
     })
-    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+    .sort(newestFirst);
 }
 
 /**

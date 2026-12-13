@@ -1,9 +1,8 @@
 // Home (ADR-0023 §4): pure helpers for the page that replaces Start, unit-tested in test/home.test.ts. Only types come
 // from @poii/contracts. Nothing here asks the API: the page hands in what it read.
-import type { BrowseResponse, SourceView } from '@poii/contracts';
-import { readingPlace } from './files';
+import type { BrowseResponse } from '@poii/contracts';
 import { countLabel, sourceOrigin } from './format';
-import { browseViewTerms, labelOf, sourceKindTerms } from './labels';
+import { browseViewTerms } from './labels';
 
 /** ADR-0023 §9: how POII describes itself. Home's purpose line says exactly this. */
 export const HOME_DESCRIPTION =
@@ -26,48 +25,6 @@ export function foldedHref(path: string, query: Record<string, string | string[]
 }
 
 type BrowseItem = BrowseResponse['items'][number];
-
-/** One row of "Where you stopped": the title first, then where it is filed and when it came in, then tags (ADR-0023 §6). */
-export type StoppedRow = {
-  id: string;
-  /** A file opens in the reading view; an Ask POII chat opens as the chat, where the next question is asked. */
-  href: string;
-  title: string;
-  /** The project it is filed in ("Project › Folder" when it is in a folder), or null: filed nowhere yet. */
-  place: string | null;
-  /** When it was brought in, or when the chat was started: the only time POII holds for it. */
-  at: string;
-  atWords: 'brought in' | 'started';
-  /** Where it came from, in a word or two ("ChatGPT", "Slack", "Pasted"), with the code of how it came in. */
-  origin: { label: string; code: SourceView['kind'] };
-  /** Records quoting it that wait for review. */
-  waiting: number;
-};
-
-/**
- * The rows of "Where you stopped", newest first as the API lists them, without archived items. Built only from what
- * `/v1/browse` returns: POII keeps no record of what a person last opened or how far they read (see the PR text).
- */
-export function stoppedRows(items: readonly BrowseItem[], limit: number): StoppedRow[] {
-  return items
-    .filter(({ source }) => !source.archivedAt)
-    .slice(0, limit)
-    .map(({ source, filing }) => {
-      const origin = sourceOrigin(source, labelOf(sourceKindTerms, source.kind));
-      const place = readingPlace(filing);
-      const chat = source.kind === 'chat';
-      return {
-        id: source.id,
-        href: chat ? `/ask/${encodeURIComponent(source.id)}` : `/sources/${encodeURIComponent(source.id)}/read`,
-        title: origin.title,
-        place: place ? (place.folder ? place.folder.path.filter(Boolean).join(' › ') || place.project.name : place.project.name) : null,
-        at: source.createdAt,
-        atWords: chat ? 'started' : 'brought in',
-        origin: { label: origin.label, code: source.kind },
-        waiting: source.candidateCount,
-      };
-    });
-}
 
 /** The words for an item filed nowhere: the saved view's own label ("Not in a folder yet"), one label per code. */
 export const UNFILED_WORDS = browseViewTerms.unfiled.label;

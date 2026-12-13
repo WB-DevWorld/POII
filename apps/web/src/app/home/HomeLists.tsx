@@ -1,51 +1,63 @@
-import type { BrowseResponse, ChatView, ImportBatchView, SourceFiling } from '@poii/contracts';
+import type { BrowseResponse, ChangeView, ChatView, CurrentDecision, ImportBatchView, RecentResponse, RecordSummary, SourceFiling } from '@poii/contracts';
 import { apiTry, type Result } from '@/lib/api';
 import { Icon, type IconName } from '@/components/Icon';
 import { shortWhen } from '@/lib/format';
 import { UNFILED_WORDS, waitingTag } from '@/lib/home';
 import {
-  chatStops, exportStops, fileStops, knownFrom, placeWords, whereYouStopped, type ExportNews, type StopRow, type StopTone,
+  chatStops, exportStops, knownFrom, knownRecords, openedStops, placeWords, recordStops, whereYouStopped, type ExportNews, type StopRow,
+  type StopTag, type StopTone,
 } from '@/lib/home-lists';
 import s from './home.module.css';
 
-// Home's two lists (ADR-0023 §4, §9 item 2), from what POII already keeps (lib/home-lists): "Where you stopped" here,
-// and the rows "Since your last visit" adds for exports. Server parts: plain links, no script. Every row leads with its
-// words, then where it is filed (or how far it has come) and when, then its kind or state as a plain-word tag with the
-// code in `data-code` (ADR-0023 §6, ADR-0014 §1). No row shows an id.
+// Home's two lists (ADR-0023 §4, §9 item 2; lib/home-lists): "Where you stopped" here, and the rows "Since your last
+// visit" adds for exports. Server parts: plain links, no script. Every row leads with its words, then where it is
+// filed (or how far it has come) and when, then its kind or state as a plain-word tag with the code in `data-code`
+// (ADR-0023 §6, ADR-0014 §1). No row shows an id.
 
-const TONE: Record<StopTone, string | undefined> = { source: s.tagSource, waiting: s.tagWaiting, open: s.tagOpen };
+const TONE: Record<StopTone, string | undefined> = {
+  source: s.tagSource, waiting: s.tagWaiting, open: s.tagOpen, confirmed: s.tagConfirmed, never: s.tagNever,
+};
 /** The picture on a card's tile, by what the row is: drawn only, never read out (the words say it). */
-const TILE: Record<StopRow['kind'], IconName> = { chat: 'chat', export: 'import', file: 'document' };
+const TILE: Record<StopRow['kind'], IconName> = { chat: 'chat', export: 'import', file: 'document', record: 'records' };
 
-/** "Your chats and what you brought in could not be loaded." */
+/** "What you opened and your chats could not be loaded." */
 function notLoaded(parts: string[]): string {
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]!;
   return `${list.charAt(0).toUpperCase()}${list.slice(1)} could not be loaded.`;
 }
 
 /**
- * "Where you stopped": the person's own chats by when each was last used, the exports they are going through at the
- * step where they stopped, and what they brought in, newest first. What a person only read is not kept by POII, so it
- * cannot be listed; the list says so.
+ * "Where you stopped": what the person opened last, where they were; their chats by when each was last used; the
+ * records they worked on; the exports they are going through, at the step where they stopped. Newest first, one item
+ * once. Where an item is filed comes from the lists the page read, else is asked for a source or a chat; for a record
+ * POII did not place, nothing is claimed.
  */
-export async function StoppedList({ actorId, items, browseOk, chats, batches, canPropose }: {
-  /** The person's actor id, or null when POII could not say who is asking. */
-  actorId: string | null;
+export async function StoppedList({ items, opened, chats, batches, work, decided, waiting, canPropose }: {
+  /** The newest files, as Files and folders lists them: how each came in, where it is filed, what waits in it. */
   items: BrowseResponse['items'];
-  browseOk: boolean;
+  /** What the person opened last (GET /v1/me/recent). */
+  opened: Result<RecentResponse>;
+  /** The person's own chats, last used first. */
   chats: Result<ChatView[]>;
   /** Null for someone who may not bring anything in (the import library is not theirs to read). */
   batches: Result<ImportBatchView[]> | null;
+  /** The person's own changes to records (GET /v1/changes?mine=1); null for someone who may not propose. */
+  work: Result<ChangeView[]> | null;
+  /** The current decisions and the records waiting for review, as the page read them: a record's kind and place. */
+  decided: CurrentDecision[] | null;
+  waiting: RecordSummary[] | null;
   canPropose: boolean;
 }) {
-  const known = knownFrom(items);
+  const sources = knownFrom(items);
+  const records = knownRecords({ work: work?.ok ? work.data : [], decided: decided ?? [], waiting: waiting ?? [] });
   let rows = whereYouStopped({
-    chats: chats.ok ? chatStops(chats.data, known) : [],
+    opened: opened.ok ? openedStops(opened.data.items, { sources, records }) : [],
+    chats: chats.ok ? chatStops(chats.data, sources) : [],
+    records: work?.ok ? recordStops(work.data) : [],
     exports: batches?.ok ? exportStops(batches.data) : [],
-    files: actorId ? fileStops(items, actorId) : [],
   });
-  // A chat older than the items read for the page: ask where it is filed, so its row never claims "filed nowhere".
-  const unknown = rows.filter(r => r.kind === 'chat' && r.place === undefined);
+  // A file or a chat older than the items read for the page: ask where it is filed, so its row never claims "filed nowhere".
+  const unknown = rows.filter(r => (r.kind === 'file' || r.kind === 'chat') && r.place === undefined);
   if (unknown.length) {
     const filings = await Promise.all(unknown.map(r => apiTry<SourceFiling>(`/v1/sources/${encodeURIComponent(r.id)}/filing`)));
     const found = new Map(unknown.map((r, i) => [r.id, filings[i]!]));
@@ -55,9 +67,10 @@ export async function StoppedList({ actorId, items, browseOk, chats, batches, ca
     });
   }
   const failed = [
+    opened.ok ? '' : 'what you opened',
     chats.ok ? '' : 'your chats',
+    work && !work.ok ? 'the records you worked on' : '',
     batches && !batches.ok ? 'your exports' : '',
-    browseOk && actorId ? '' : 'what you brought in',
   ].filter(Boolean);
 
   return (
@@ -66,7 +79,9 @@ export async function StoppedList({ actorId, items, browseOk, chats, batches, ca
       {rows.length ? (
         <>
           <p className={s.hint} data-testid="home-stopped-covers">
-            Your latest chats, the exports you are going through and what you brought in, newest first. What you only read is not noted.
+            {canPropose
+              ? 'What you opened last, your latest chats, the records you worked on and the exports you are going through, newest first.'
+              : 'What you opened last, newest first.'}
           </p>
           <ul className={s.stops}>
             {rows.map(row => (
@@ -76,11 +91,12 @@ export async function StoppedList({ actorId, items, browseOk, chats, batches, ca
         </>
       ) : failed.length ? null : canPropose ? (
         <p className={s.hint} data-testid="home-stopped-empty">
-          Nothing to carry on yet. Ask POII a question, or bring in a conversation or document, and you will find it here next time.
+          Nothing to carry on yet. Open a file or a record, ask POII a question, or bring in a conversation or document, and you will find it here
+          next time.
         </p>
       ) : (
         <p className={s.hint} data-testid="home-stopped-empty">
-          Nothing to carry on yet: this lists your own chats and what you bring in. Everything in POII can be read in{' '}
+          Nothing to carry on yet: this lists what you open. Everything in POII can be read in{' '}
           <a href="/files">All files and folders</a>.
         </p>
       )}
@@ -92,13 +108,21 @@ export async function StoppedList({ actorId, items, browseOk, chats, batches, ca
   );
 }
 
+function Tag({ tag, testId }: { tag: StopTag; testId: string }) {
+  return (
+    <span className={`${s.tag} ${TONE[tag.tone] ?? ''}`} data-code={tag.code} title={tag.title} data-testid={testId}>
+      {tag.label}
+    </span>
+  );
+}
+
 /**
  * One card of "Where you stopped" (the prototype's `.card.stop`): its words first, then where it is and when, then its
  * tags at the foot. The tile with a picture of what it is sits beside the words and is drawn only (aria-hidden), so
  * the card still leads with its words when it is read out (ADR-0023 §6).
  */
 function StopItem({ row }: { row: StopRow }) {
-  // Where it is filed, or how far an export has come; for a chat POII could not place, nothing is claimed.
+  // Where it is filed, or how far an export has come; for an item POII could not place, nothing is claimed.
   const where = row.progress ?? (row.place === null ? <span data-code="unfiled">{UNFILED_WORDS}</span> : row.place);
   return (
     <li data-testid="home-row" data-kind={row.kind}>
@@ -109,14 +133,10 @@ function StopItem({ row }: { row: StopRow }) {
           {row.atWords} {shortWhen(row.at)}
         </span>
         <span className={s.tags}>
-          <span
-            className={`${s.tag} ${TONE[row.tag.tone] ?? ''}`}
-            data-code={row.tag.code}
-            title={row.tag.title}
-            data-testid={row.kind === 'export' ? 'home-row-state' : 'home-row-origin'}
-          >
-            {row.tag.label}
-          </span>
+          <Tag tag={row.tag} testId={row.kind === 'export' || row.kind === 'record' ? 'home-row-state' : 'home-row-origin'} />
+          {row.also.map(tag => (
+            <Tag key={tag.code} tag={tag} testId="home-row-also" />
+          ))}
           {row.waiting ? (
             <span className={`${s.tag} ${s.tagWaiting}`} data-code="candidate" data-testid="home-row-waiting">{waitingTag(row.waiting)}</span>
           ) : null}

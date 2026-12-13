@@ -363,6 +363,12 @@
   background: var(--tag-open-bg);
 }
 
+/* Never sent to AI, as the rest of the app says it (the danger tag of components/Badges). */
+.tagNever {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
 .more {
   display: inline-flex;
   align-items: center;
