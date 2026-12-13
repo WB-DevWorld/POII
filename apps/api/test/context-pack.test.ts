@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { ContextPackManifest, type EvidenceView, type RecordSummary } from '@poii/contracts';
 import { buildContextPack, type ContextPackInput, type PackRecord, type PackRecordInput } from '../src/domain/context-pack.js';
@@ -117,4 +118,16 @@ test('context pack: a waiting replacement is called pending, only a confirmed on
     records: [rec(20, true, ev, { supersededByRecordId: id(21), supersededByReviewState: 'confirmed' })],
   }));
   assert.match(replaced.markdown, /- Superseded by: `01900000-0000-7000-8000-000000000021`/);
+});
+
+test('ADR-0025 §9: a pack of text sources is byte for byte what it was before places existed', () => {
+  // Taken on the base of the change that added `place`: Markdown and JSON, for a person, for an AI, and without excerpts.
+  const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+  const packs = { person: buildContextPack(input('person')), ai: buildContextPack(input('ai')), bare: buildContextPack(input('person', { includeExcerpts: false })) };
+  const digests = Object.fromEntries(Object.entries(packs).map(([name, pack]) => [name, [sha(pack.markdown), sha(JSON.stringify(pack.json))]]));
+  assert.deepEqual(digests, {
+    person: ['b38e7fdb9d9156957df500099aa1868bb9f83bac7273f5a7c341ce2c061708ec', '65bdede4e582409217ed1ddf908533ba4b9b2a6db2cc6b6ec3d431f14a2f20b7'],
+    ai: ['a74e024fbca65be1a00c54b1bc6fdf0032781eca41c86f9cdfd9bd2689b01886', '4ed2d3c29e7228a21f4159d9cc3bcd740c1371915f3ee65dee21b6310f4decc8'],
+    bare: ['769e47016393258c7e29b9d79f85ad7fbde588e479e3f848bc9ea85115fe98e3', '6048f0b13e9ea16bfb75d8943ba62b3192bcbfff513a43dca8024d8d5c3da590'],
+  });
 });
