@@ -2,15 +2,15 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { importBatchStatusTerms, importDecisionTerms, sourceKindTerms } from '../src/lib/labels';
+import { changeKindTerms, importBatchStatusTerms, importDecisionTerms, reviewStateTerms, sourceKindTerms } from '../src/lib/labels';
 import { expectNoSeriousAxeFindings, expectSoundLayout } from './screens';
 import { expect, test } from './security-guard';
 
-// Home's two lists (ADR-0023 §4, §9 item 2) against the real built API and web app (local-owner, AI off), from what
-// POII already keeps:
-// - "Where you stopped": the person's own chats by when each was last used, the export they are going through at the
-//   step where they stopped, and what they brought in; newest first, the words leading (§6), each a plain link that
-//   works without JavaScript;
+// Home's two lists (ADR-0023 §4, §9 item 2) against the real built API and web app (local-owner, AI off):
+// - "Where you stopped": what the person opened last, where they were (GET /v1/me/recent); their own chats by when
+//   each was last used (order=last_used); the records they worked on (GET /v1/changes?mine=1); the export they are
+//   going through at the step where they stopped, dated by when they last chose in it (lastDecidedAt); newest first,
+//   the words leading (§6), each a plain link that works without JavaScript;
 // - "Since your last visit": an export read since then, counted and listed;
 // - both lists in the light and the dark theme, on a computer and on a phone, with axe and the layout rules.
 // The order of Home and the rows of files: home.spec.ts. The first visit and an empty workspace: start-picture.spec.ts.
@@ -26,12 +26,24 @@ async function call(request: APIRequestContext, method: 'GET' | 'POST' | 'PUT', 
   return r.json();
 }
 
-/** A pasted source, brought in by the person (local-owner: every call is the owner's). */
-async function source(request: APIRequestContext, title: string): Promise<{ id: string; title: string }> {
+const PASSAGE = 'we keep the shop open late on Fridays';
+
+/** A pasted source, brought in by the person (local-owner: every call is the owner's), with one passage to point at. */
+async function source(request: APIRequestContext, title: string): Promise<{ id: string; title: string; start: number; end: number }> {
   made += 1;
   const full = `${title} ${runId}-${made}`;
-  const created = await call(request, 'POST', '/v1/sources', { title: full, kind: 'paste', content: `Notes\n\n${full}: we keep the shop open late on Fridays.` });
-  return { id: created.id as string, title: full };
+  const content = `Notes\n\n${full}: ${PASSAGE}.`;
+  const created = await call(request, 'POST', '/v1/sources', { title: full, kind: 'paste', content });
+  const start = content.indexOf(PASSAGE);
+  return { id: created.id as string, title: full, start, end: start + PASSAGE.length };
+}
+
+/** A record the person marks in a source, left awaiting review: a change of their own. */
+async function record(request: APIRequestContext, from: { id: string; start: number; end: number }, title: string): Promise<{ id: string; title: string }> {
+  const created = await call(request, 'POST', '/v1/records', {
+    kind: 'decision', title, statementMode: 'quoted', statedRole: 'owner', evidence: [{ sourceId: from.id, startChar: from.start, endChar: from.end }],
+  });
+  return { id: created.id as string, title };
 }
 
 /** An Ask POII chat started by the person, with its first question saved (nothing is sent: AI is off). */
@@ -89,69 +101,97 @@ async function checkBothThemes(page: Page, where: string) {
 test.describe('where you stopped', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  test('your chat, the export you are going through and what you brought in, newest first, the words leading', async ({ page, request }) => {
+  test('what you opened, your chat, the record you worked on and the export you are going through, newest first, the words leading', async ({ page, request }) => {
     test.setTimeout(120_000);
     const file = await source(request, 'Opening hours');
+    const decision = await record(request, file, `Open late on Fridays (${runId})`);
     const question = `When do we close on Fridays (${runId})?`;
     const chatId = await chat(request, question);
     const exportName = `home-${runId}.json`;
     const batch = await exportBatch(request, exportName);
+    // One item of the export chosen: the export was last worked on now.
+    const { items } = await call(request, 'GET', `/v1/import-batches/${batch.id}/items`) as { items: Array<{ id: string }> };
+    await call(request, 'POST', `/v1/import-batches/${batch.id}/decisions`, { decision: 'skip', itemIds: [items[0]!.id] });
+    // Last of all, the file is opened in the Reader at a passage.
+    await page.goto(`/sources/${file.id}/read?select=${file.start}-${file.end}`);
     await page.goto('/home');
 
     const stopped = page.getByTestId('start-continue');
     await expect(stopped.getByRole('heading', { level: 2 })).toHaveText('Where you stopped');
-    // The list says what it covers, and what it cannot: POII notes no reading.
+    // The list says what it covers.
     await expect(stopped.getByTestId('home-stopped-covers')).toHaveText(
-      'Your latest chats, the exports you are going through and what you brought in, newest first. What you only read is not noted.',
+      'What you opened last, your latest chats, the records you worked on and the exports you are going through, newest first.',
     );
 
-    // The export, opened last: its files, then how far it has come and when it was opened, then where it stands.
+    // The file, opened last: its title, then where it is filed and when it was opened, then how it came in. It leads
+    // back to the passage where the person was.
+    const fileRow = stopped.getByRole('link', { name: new RegExp(escapeRegExp(file.title)) });
+    await expect(fileRow).toHaveAttribute('href', `/sources/${file.id}/read?start=${file.start}&end=${file.end}#span`);
+    await expect(fileRow.locator('> span').first()).toHaveText(file.title);
+    await expect(fileRow.getByTestId('start-row-meta')).toHaveText(new RegExp(`^Not in a folder yet · opened ${DAY_WORDS}$`));
+    await expect(fileRow.getByTestId('home-row-origin')).toHaveText(sourceKindTerms.paste.label);
+    await expect(fileRow.getByTestId('home-row-waiting')).toHaveText('1 awaiting review');
+
+    // The export, last worked on: its files, then how far it has come and when an item was last chosen, then where it stands.
     const exportRow = stopped.getByRole('link', { name: new RegExp(escapeRegExp(exportName)) });
     await expect(exportRow).toHaveAttribute('href', `/imports/library/${batch.id}?decision=undecided`);
     await expect(exportRow.locator('> span').first()).toHaveText(exportName);
-    await expect(exportRow.getByTestId('start-row-meta')).toHaveText(new RegExp(`^2 of 2 still to choose · opened ${DAY_WORDS}$`));
+    await expect(exportRow.getByTestId('start-row-meta')).toHaveText(new RegExp(`^1 of 2 still to choose · worked on ${DAY_WORDS}$`));
     await expect(exportRow.getByTestId('home-row-state')).toHaveText(importDecisionTerms.undecided.label);
     await expect(exportRow.getByTestId('home-row-state')).toHaveAttribute('data-code', 'undecided');
 
     // The chat: its question leads, then where it is filed and when it was last used, then what it is.
-    const chatRow = stopped.getByRole('link', { name: new RegExp(`When do we close on Fridays \\(${runId}\\)`) });
+    const chatRow = stopped.getByRole('link', { name: new RegExp(escapeRegExp(question)) });
     await expect(chatRow).toHaveAttribute('href', `/ask/${chatId}`);
     await expect(chatRow.locator('> span').first()).toHaveText(question);
     await expect(chatRow.getByTestId('start-row-meta')).toHaveText(new RegExp(`^Not in a folder yet · last used ${DAY_WORDS}$`));
     await expect(chatRow.getByTestId('home-row-origin')).toHaveText(sourceKindTerms.chat.label);
     await expect(chatRow.getByTestId('home-row-origin')).toHaveAttribute('data-code', 'chat');
 
-    // What the person brought in, as Home draws a file.
-    const fileRow = stopped.getByRole('link', { name: new RegExp(file.title) });
-    await expect(fileRow).toHaveAttribute('href', `/sources/${file.id}/read`);
-    await expect(fileRow.getByTestId('start-row-meta')).toHaveText(new RegExp(`^Not in a folder yet · brought in ${DAY_WORDS}$`));
+    // The record the person marked: its words, then where it is filed and when, then what they did and that it waits.
+    const recordRow = stopped.getByRole('link', { name: new RegExp(escapeRegExp(decision.title)) });
+    await expect(recordRow).toHaveAttribute('href', `/records/${decision.id}`);
+    await expect(recordRow.locator('> span').first()).toHaveText(decision.title);
+    await expect(recordRow.getByTestId('start-row-meta')).toHaveText(new RegExp(`^Not in a folder yet · worked on ${DAY_WORDS}$`));
+    await expect(recordRow.getByTestId('home-row-state')).toHaveText(changeKindTerms.create!.label);
+    await expect(recordRow.getByTestId('home-row-state')).toHaveAttribute('data-code', 'create');
+    await expect(recordRow.getByTestId('home-row-also')).toHaveText(reviewStateTerms.candidate.label);
 
-    // Newest first: the export, then the chat, then the file, ahead of anything older; each row's kind is known.
+    // Newest first: the file, the export, the chat, the record, ahead of anything older; each row's kind is known.
     const rows = stopped.getByTestId('home-row');
-    await expect(rows.nth(0)).toHaveAttribute('data-kind', 'export');
-    await expect(rows.nth(0)).toContainText(exportName);
-    await expect(rows.nth(1)).toHaveAttribute('data-kind', 'chat');
-    await expect(rows.nth(1)).toContainText(question);
-    await expect(rows.nth(2)).toHaveAttribute('data-kind', 'file');
-    await expect(rows.nth(2)).toContainText(file.title);
+    for (const [n, kind, words] of [[0, 'file', file.title], [1, 'export', exportName], [2, 'chat', question], [3, 'record', decision.title]] as const) {
+      await expect(rows.nth(n)).toHaveAttribute('data-kind', kind);
+      await expect(rows.nth(n)).toContainText(words);
+    }
     expect(await rows.count()).toBeLessThanOrEqual(6);
     // No row shows an id, and every link is at least 44 px tall.
     for (const text of await rows.allInnerTexts()) expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     for (const box of await stopped.locator('ul a').evaluateAll(els => els.map(el => el.getBoundingClientRect().height))) expect(box).toBeGreaterThanOrEqual(44);
+
+    // Opened again, the record comes first, as opened, with its kind and that it waits.
+    await page.goto(`/records/${decision.id}`);
+    await page.goto('/home');
+    const opened = page.getByTestId('start-continue').getByTestId('home-row').first();
+    await expect(opened).toHaveAttribute('data-kind', 'record');
+    await expect(opened.getByTestId('start-row-meta')).toHaveText(new RegExp(`^Not in a folder yet · opened ${DAY_WORDS}$`));
+    await expect(opened.getByTestId('home-row-state')).toHaveAttribute('data-code', 'decision');
+    await expect(page.getByTestId('start-continue').getByRole('link', { name: new RegExp(escapeRegExp(decision.title)) })).toHaveCount(1);
 
     await checkBothThemes(page, 'on a computer');
 
     // The export's row leads to the items still to choose, where the person stopped.
     await page.getByTestId('start-continue').getByRole('link', { name: new RegExp(escapeRegExp(exportName)) }).click();
     await expect(page).toHaveURL(new RegExp(`/imports/library/${batch.id}\\?decision=undecided$`));
-    await expect(page.getByTestId('item')).toHaveCount(2);
-    for (const decision of await page.getByTestId('item').evaluateAll(els => els.map(el => el.getAttribute('data-decision')))) expect(decision).toBe('undecided');
+    await expect(page.getByTestId('item')).toHaveCount(1);
+    for (const choice of await page.getByTestId('item').evaluateAll(els => els.map(el => el.getAttribute('data-decision')))) expect(choice).toBe('undecided');
   });
 
   test('on a phone, in both themes, and without JavaScript: plain links that lead where you stopped', async ({ browser, request, baseURL }) => {
     const file = await source(request, 'Delivery rota');
     const question = `Who drives the van on Mondays (${runId})?`;
     const chatId = await chat(request, question);
+    // The file is where the person stopped once they have opened it.
+    await call(request, 'POST', '/v1/me/visit', { opened: { kind: 'source', id: file.id } });
 
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, baseURL });
     try {

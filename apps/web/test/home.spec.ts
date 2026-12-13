@@ -147,6 +147,8 @@ test.describe('on a computer', () => {
     const hidden = await source(request, 'Salaries', { aiAllowed: false });
     const file = await source(request, 'Standup notes', { origin: { platform: 'Slack' } });
     await candidate(request, file, 'Move the standup to ten');
+    // Opened, so it is where the person stopped (GET /v1/me/recent).
+    await page.goto(`/sources/${file.id}/read`);
     await page.goto('/home');
 
     // What POII is for is the page's one large title (owner decision 21); the window's title stays "Home".
@@ -219,14 +221,14 @@ test.describe('on a computer', () => {
     await expect(waiting).toContainText(/\d+\+? suggestions? (is|are) waiting for your review\./);
     await expect(waiting.getByRole('link', { name: 'Start reviewing' })).toHaveAttribute('href', '/records?reviewState=candidate');
 
-    // "Where you stopped": each row a card, the title first, then where and when, then how many wait; the tile with
-    // the picture of its kind is drawn, not read out.
+    // "Where you stopped": each row a card, the title first, then where and when it was opened, then how many wait; the
+    // tile with the picture of its kind is drawn, not read out.
     const stopped = page.getByTestId('start-continue');
     await expect(stopped.getByRole('heading', { level: 2 })).toHaveText('Where you stopped');
     const row = stopped.getByRole('link', { name: new RegExp(file.title) });
     await expect(row).toHaveAttribute('href', `/sources/${file.id}/read`);
     await expect(row.locator('> span').first()).toHaveText(file.title);
-    await expect(row.getByTestId('start-row-meta')).toHaveText(/^Not in a folder yet · brought in today \d\d:\d\d UTC$/);
+    await expect(row.getByTestId('start-row-meta')).toHaveText(/^Not in a folder yet · opened today \d\d:\d\d UTC$/);
     await expect(row.getByTestId('home-row-origin')).toHaveText('Slack');
     await expect(row.getByTestId('home-row-waiting')).toHaveText('1 awaiting review');
     await expect(row.getByTestId('home-row-waiting')).toHaveAttribute('data-code', 'candidate');
@@ -270,6 +272,7 @@ test.describe('on a computer', () => {
     await decision(request, 'Review gated changes by hand');
     const file = await source(request, 'ChatGPT · Plant sale plan', { origin: { provider: 'chatgpt' } });
     await candidate(request, file, 'Hold the plant sale in May');
+    await page.goto(`/sources/${file.id}/read`); // opened, so it is where the person stopped
     await endVisitAgo(2 * 60 * 60 * 1000);
     await page.goto('/home');
 
