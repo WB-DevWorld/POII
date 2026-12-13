@@ -17,6 +17,8 @@ import { recordVisit } from '@/lib/visit';
 import { OfflineFrame } from './offline/OfflineFrame';
 import { ServiceWorkerRegistration } from './offline/ServiceWorkerRegistration';
 import './globals.css';
+// POII's own font files, for every page (fonts.ts says what is preloaded and why). Imported for what it builds.
+import './fonts';
 
 export const metadata: Metadata = {
   title: { default: 'POII', template: '%s · POII' },
