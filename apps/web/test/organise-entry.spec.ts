@@ -18,7 +18,8 @@ import { expect, test } from './security-guard';
 // folder with the folders inside it, a project and "Not in a folder yet", and an import batch's page for what it
 // brought in, N said. Nothing is sent until a person approves on the organising page. Then: "Ask once" for this source
 // (an approval naming organising that later runs use until it ends, and Withdraw), and "Approve again with organising
-// added" for an approval that does not name it. The organising page itself: organise-page.spec.ts.
+// added" for an approval that does not name it, and "Check before it is sent" keeping organising when it replaces an
+// approval of the source. The organising page itself: organise-page.spec.ts.
 //
 // The tests run in order on the one install.
 test.describe.configure({ mode: 'serial' });
@@ -340,6 +341,26 @@ test('an approval that does not name organising: the page offers to approve agai
     await expect(line).toHaveAttribute('data-consent', added.id);
     expect(list.find(c => c.id === old.id)).toMatchObject({ state: 'ended', endReason: 'replaced' });
   });
+});
+
+test('Check before it is sent: approving this source for finding decisions keeps what its approval names for organising', async ({ page, request }) => {
+  const sourceId = await newSource(request, 'Organise kept', ['Sigma']);
+  const old: Consent = await post(request, '/v1/ai/consents', {
+    mode: 'once', subject: { kind: 'source', id: sourceId }, provider: 'anthropic', tasks: [{ task: 'organise', tier: 'small' }], ceilingUsd: 1,
+  });
+  await page.goto(web(`/ai/check/${sourceId}?mode=once`));
+  await expect(page.getByTestId('ai-approve-keeps-other')).toContainText('Organising');
+  const form = page.getByTestId('ai-run-form');
+  await expect(form).toHaveAttribute('data-intent', 'approve');
+  await form.getByRole('button', { name: 'Approve and find decisions', exact: true }).click();
+  await expect(page.getByTestId('ai-result')).toBeVisible({ timeout: 30_000 });
+  const list = await consents(request);
+  const added = list.find(c => c.replacesConsentId === old.id)!;
+  expect(added, 'the new approval replaces the one that named organising').toBeTruthy();
+  const named = added.tasks.map(t => `${t.task}:${t.tier}`);
+  expect(named).toContain('organise:small');
+  expect(named.some(t => t.startsWith('find_decisions:'))).toBe(true);
+  expect(list.find(c => c.id === old.id)).toMatchObject({ state: 'ended', endReason: 'replaced' });
 });
 
 /** A context without JavaScript, at a phone's width, against the clean install. */
