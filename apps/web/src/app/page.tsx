@@ -4,20 +4,20 @@ import type { PersonSettings } from '@poii/contracts';
 import { apiTry } from '@/lib/api';
 import { openingRedirect } from '@/lib/navigation';
 import { type SearchParams } from '@/lib/notices';
-import { StartScreen } from './start/StartScreen';
+import { HomeScreen } from './home/HomeScreen';
 
-// The opening screen (ADR-0015 §1 and §5): where "/" leads is each person's own setting, chosen on the Account page.
-// Start (the default) is shown here directly; Files and folders is a redirect to /files, and Ask POII to /ask
-// (ADR-0020 §9). When the setting cannot be read, POII opens on Start: never a dead end.
-// Start itself always stays at /start, which is where the menu's "Start" leads.
+// The opening screen (ADR-0015 §1 and §5, ADR-0023 §4): where "/" leads is each person's own setting, chosen on the
+// Account page. Home (the default, code `start`) is shown here directly; Files and folders is a redirect to /files, and
+// Ask POII to /ask (ADR-0020 §9). When the setting cannot be read, POII opens on Home: never a dead end.
+// Home itself always stays at /home, which is where the menu's "Home" leads.
 
-// Shown here, Start is titled as at /start (WCAG 2.4.2), not with the bare name of the app. In full: the layout's
+// Shown here, Home is titled as at /home (WCAG 2.4.2), not with the bare name of the app. In full: the layout's
 // '%s · POII' applies to the pages below it, not to this one, which sits beside it.
-export const metadata: Metadata = { title: { absolute: 'Start · POII' } };
+export const metadata: Metadata = { title: { absolute: 'Home · POII' } };
 
 export default async function OpeningPage({ searchParams }: { searchParams: SearchParams }) {
   const settings = await apiTry<PersonSettings>('/v1/me/settings');
   const target = openingRedirect(settings.ok ? settings.data.openingScreen : undefined);
   if (target) redirect(target);
-  return <StartScreen searchParams={searchParams} />;
+  return <HomeScreen searchParams={searchParams} />;
 }
