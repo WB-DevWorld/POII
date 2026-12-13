@@ -157,7 +157,7 @@ export const sourceRevision = pgTable('source_revision', {
   textMadeWith: jsonb('text_made_with').$type<Record<string, string>>(),
   /**
    * ADR-0025 §1 and §8: what the file holds that POII did not read or open, as a count per code (packages/contracts
-   * `fileLeftOutKinds`: pictures, charts, embedded files, macros, headers and footers, tracked deletions, form fields),
+   * `fileLeftOutKinds`: pictures, charts, embedded files, macros, headers and footers, tracked deletions, form fields, content linked from outside the file),
    * so the Reader can say so. Null on a file that holds none of them.
    */
   readLeftOut: jsonb('read_left_out').$type<Record<string, number>>(),

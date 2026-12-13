@@ -50,7 +50,7 @@ export const filePartKinds = ['page', 'sheet', 'slide', 'notes', 'heading'] as c
 /** A page, sheet or slide that was read, or one that held no text (a picture of a page, a blank page). */
 export const filePartStates = ['read', 'no_text'] as const;
 /** What a file holds that POII did not read or open, so the file can say so (ADR-0025 §1 and §8). */
-export const fileLeftOutKinds = ['pictures', 'charts', 'embedded_files', 'macros', 'headers_footers', 'tracked_deletions', 'form_fields'] as const;
+export const fileLeftOutKinds = ['pictures', 'charts', 'embedded_files', 'macros', 'headers_footers', 'tracked_deletions', 'form_fields', 'linked_content'] as const;
 /** How a passage of a file is addressed (`Place.kind`). */
 export const placeKinds = ['page', 'sheet', 'slide', 'paragraph'] as const;
 
