@@ -2,8 +2,8 @@
 // Request and response shapes are zod schemas so the API validates input and the web app types output.
 import { z } from 'zod';
 import {
-  ActorKind, AnchorResult, Authority, EvidenceRole, FileLeftOutKind, FilePartKind, FilePartState, FileReadReason, FileReadState, LifecycleStatus,
-  Locator, RecordKind, ReviewState, StatedRole, StatementMode, TimeStatus,
+  ActorKind, AnchorResult, Authority, EvidenceRole, FileLeftOutKind, FilePartKind, FilePartState, FileReadReason, FileReadState,
+  LifecycleStatus, Locator, Place, RecordKind, ReviewState, StatedRole, StatementMode, TimeStatus,
 } from './vocabulary.js';
 
 export const Id = z.uuid();
@@ -840,6 +840,12 @@ export const SearchPassage = z.object({
   endChar: z.number().int().nonnegative(),
   /** 1-based line of startChar. */
   startLine: z.number().int().positive(),
+  /**
+   * ADR-0025 §3 and §9: in a file that is not text (a PDF, an office file), the page, sheet and cells, slide (or its
+   * notes) or paragraph the passage lies in, worked out from the revision's map as a locator's `place` is. Absent for
+   * a text source, so its hits are unchanged.
+   */
+  place: Place.optional(),
 });
 export type SearchPassage = z.infer<typeof SearchPassage>;
 
@@ -853,7 +859,11 @@ export const SearchHit = z.object({
    * For sources: the first word of the query inside the best-matching passage (offsets into the whole revision text),
    * so the UI can open the original there. Null when that word is not found literally (the match was a stem).
    */
-  span: z.object({ revisionId: Id, startChar: z.number().int(), endChar: z.number().int(), startLine: z.number().int() }).nullable(),
+  span: z.object({
+    revisionId: Id, startChar: z.number().int(), endChar: z.number().int(), startLine: z.number().int(),
+    /** ADR-0025 §3: in a file that is not text, the place of the word (a sheet's single cell, say); absent for a text source. */
+    place: Place.optional(),
+  }).nullable(),
   reviewState: ReviewState.nullable(),
   kind: z.string().nullable(),
   /**
@@ -1922,6 +1932,11 @@ export const SourceSpanView = z.object({
   text: z.string(),
   /** sha256 of `text`; equals a locator's excerptSha256 for the same span. */
   textSha256: z.string(),
+  /**
+   * ADR-0025 §3: in a file that is not text, the page, sheet and cells, slide (or its notes) or paragraph of the span,
+   * as a locator of the same span would name it. Absent for a text source.
+   */
+  place: Place.optional(),
 });
 export type SourceSpanView = z.infer<typeof SourceSpanView>;
 // end #18 read-only API and MCP ------------------------------------------------------------------------
