@@ -165,4 +165,4 @@ Every request carries the remaining time budget (`POII_HOOK_TIMEOUT_MS`, default
 
 `infra/scripts/poii-hook.test.mjs` runs in CI's release-policy step and with `pnpm policy:check`. It uses fictional transcripts from `fixtures/claude-code/`; secret-like values are generated at run time.
 - **Mocked suite:** the API is a **MOCKED** in-process stub. The env file cases build temporary git repositories, so they need `git`. The file-symlink case is skipped where file symlinks need extra rights (Windows without Developer Mode); Linux CI runs it.
-- **Real-API suite:** runs against a real API when `POII_HOOK_TEST_API_URL` points at one with the `local-owner` adapter. The test mints its own `propose` token.
+- **Real-API suite:** runs against a real API when `POII_HOOK_TEST_API_URL` points at one with the `local-owner` adapter. The test mints its own `propose` token. CI runs it in every run of its `verify` job, in its own step, "Claude Code hook against the built API", against the API image the job has just built, started on a fresh database; the step fails if the suite runs no test.
