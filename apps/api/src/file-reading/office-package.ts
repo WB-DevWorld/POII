@@ -15,17 +15,9 @@
 import type { Readable } from 'node:stream';
 import yauzl from 'yauzl';
 import type { ExtractLimits, Part } from './extractor.js';
+import type { OfficeKind } from './office-info.js';
 import { damaged, passed, Unreadable } from './unreadable.js';
 import { attr, DEFAULT_MAX_XML_DEPTH, is, NS, XmlStream, type XmlVisitor } from './xml-stream.js';
-
-export type OfficeKind = 'docx' | 'xlsx' | 'pptx';
-
-/** The three OOXML media types (ADR-0025 §2): a macro, template or show twin is recorded as its plain kind. */
-export const OFFICE_MEDIA_TYPES: Readonly<Record<OfficeKind, string>> = Object.freeze({
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-});
 
 /** The content type of the main part decides the kind (ECMA-376 Part 1 §11-13; [MS-OFFMACRO2] for the macro twins). */
 const MAIN_PART_TYPES: Readonly<Record<string, { kind: OfficeKind; macros: boolean }>> = Object.freeze({

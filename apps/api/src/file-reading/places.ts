@@ -6,7 +6,7 @@
 // breaks and tabs, which the extractors write between parts, blocks, rows and cells, and spaces) is not part of its
 // place. The rules are those of apps/api/src/domain/place.ts on the place branch, which this may give way to.
 import type { Part } from './extractor.js';
-import { OFFICE_MEDIA_TYPES } from './office-package.js';
+import { OFFICE_MEDIA_TYPES } from './office-info.js';
 
 export type Place =
   | { kind: 'page'; from: number; to: number }

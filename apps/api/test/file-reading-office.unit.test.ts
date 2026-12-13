@@ -10,8 +10,11 @@ import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { Extractor } from '../src/file-reading/extractor.js';
+import { DEFAULT_READING_LIMITS, readingLimitsFromEnv } from '../src/file-reading/limits.js';
 import { docxExtractor, extractOffice, pptxExtractor } from '../src/file-reading/office.js';
-import { OFFICE_MEDIA_TYPES, relsPartOf, resolveTarget } from '../src/file-reading/office-package.js';
+import { DOCX_EXTRACTOR, OFFICE_MEDIA_TYPES, PPTX_EXTRACTOR } from '../src/file-reading/office-info.js';
+import { EXTRACTORS as REGISTERED, sameExtractor } from '../src/file-reading/registry.js';
+import { relsPartOf, resolveTarget } from '../src/file-reading/office-package.js';
 import { INVALID_SPAN, placeOf } from '../src/file-reading/places.js';
 import { assertWellFormed, canonicalMap, LIMITS, limits } from './office-checks.js';
 import {
@@ -397,7 +400,37 @@ test('the extractors import nothing that could reach the network, run a program 
     }
     assert.ok(!/\bimport\(|\brequire\(/.test(source), `${file} loads nothing at run time`);
   }
-  for (const file of ['docx.ts', 'pptx.ts', 'office-package.ts', 'xml-stream.ts', 'text-layer.ts', 'extractor.ts']) assert.ok(files.has(file), file);
+  for (const file of ['docx.ts', 'pptx.ts', 'office-info.ts', 'office-package.ts', 'xml-stream.ts', 'text-layer.ts', 'extractor.ts']) assert.ok(files.has(file), file);
+});
+
+// --- Registered for the reading child (ADR-0025 §5, §8) ------------------------------------------------------
+
+test('the registry: Word and PowerPoint by name, each loading the extractor that says the same name, version and libraries', async () => {
+  for (const [info, extractor] of [[DOCX_EXTRACTOR, docxExtractor], [PPTX_EXTRACTOR, pptxExtractor]] as const) {
+    const entry = REGISTERED[info.name];
+    assert.ok(entry, `${info.name} is registered`);
+    assert.deepEqual([entry.name, entry.version, entry.libraries, entry.mediaTypes], [info.name, info.version, info.libraries, info.mediaTypes]);
+    const loaded = await entry.load();
+    assert.equal(loaded, extractor, `${info.name} loads its own extractor`);
+    assert.ok(sameExtractor(entry, loaded), `${info.name}: the child would run it`);
+    assert.deepEqual(loaded.mediaTypes, entry.mediaTypes);
+  }
+  assert.deepEqual(REGISTERED[DOCX_EXTRACTOR.name]!.mediaTypes, [OFFICE_MEDIA_TYPES.docx]);
+  assert.deepEqual(REGISTERED[PPTX_EXTRACTOR.name]!.mediaTypes, [OFFICE_MEDIA_TYPES.pptx]);
+  // The API knows an extractor from office-info.ts without loading it: that file imports nothing.
+  const info = readFileSync(fileURLToPath(new URL('../src/file-reading/office-info.ts', import.meta.url)), 'utf8');
+  assert.ok(!/^\s*(?:import|export)\s[^;]*?\sfrom\s/m.test(info) && !/\bimport\(|\brequire\(/.test(info), 'office-info.ts imports nothing');
+});
+
+test('an office file is read under the limits ADR-0025 §8 gives its kind, and the child takes in a file of that size', () => {
+  const MB = 1024 * 1024;
+  const { maxOfficeBytes, maxOfficeEntries, maxOfficePartBytes, maxOfficeUnpackedBytes, maxSlides, maxTextChars } = DEFAULT_READING_LIMITS;
+  assert.deepEqual(
+    { maxOfficeBytes, maxOfficeEntries, maxOfficePartBytes, maxOfficeUnpackedBytes, maxSlides, maxTextChars },
+    { maxOfficeBytes: 25 * MB, maxOfficeEntries: 10_000, maxOfficePartBytes: 64 * MB, maxOfficeUnpackedBytes: 200 * MB, maxSlides: 2_000, maxTextChars: 20_000_000 },
+  );
+  assert.deepEqual(LIMITS, { ...LIMITS, maxOfficeBytes, maxOfficeEntries, maxOfficePartBytes, maxOfficeUnpackedBytes, maxSlides, maxTextChars });
+  assert.ok(readingLimitsFromEnv({}).maxInputBytes >= maxOfficeBytes, 'an office file at its own limit reaches the extractor, which names that limit');
 });
 
 // --- Same bytes, same extractor, same text (§5, §12 test 5) -------------------------------------------------

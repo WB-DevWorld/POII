@@ -7,6 +7,8 @@
 // type), never by its name (ADR-0025 §1): handed another kind of office file, it answers `not_read`/`damaged` ("not the
 // kind of file its name says"). `extractOffice` reads whichever kind the content says, for callers that have not
 // told the kinds apart (the import library, ADR-0025 PR 9).
+//
+// Their names, versions and libraries are in office-info.ts, which registry.ts reads without loading this file.
 import {
   LEFT_OUT_KINDS,
   MAX_PART_NAME,
@@ -20,9 +22,10 @@ import {
   type LeftOutKind,
   type Stated,
 } from './extractor.js';
-import { DOCX_EXTRACTOR, readDocx } from './docx.js';
-import { NO_COUNTS, OFFICE_MEDIA_TYPES, OfficePackage, type OfficeCounts, type OfficeKind, type OfficeRead } from './office-package.js';
-import { PPTX_EXTRACTOR, readPptx } from './pptx.js';
+import { readDocx } from './docx.js';
+import { DOCX_EXTRACTOR, OFFICE_MEDIA_TYPES, PPTX_EXTRACTOR, type OfficeKind } from './office-info.js';
+import { NO_COUNTS, OfficePackage, type OfficeCounts, type OfficeRead } from './office-package.js';
+import { readPptx } from './pptx.js';
 import { cleanText, shortName } from './text-layer.js';
 import { damaged, Unreadable } from './unreadable.js';
 import { is } from './xml-stream.js';
@@ -33,13 +36,11 @@ const READERS: Readonly<Partial<Record<OfficeKind, Reader>>> = Object.freeze({ d
 
 export const docxExtractor: Extractor = Object.freeze({
   ...DOCX_EXTRACTOR,
-  mediaTypes: Object.freeze([OFFICE_MEDIA_TYPES.docx]),
   extract: (bytes: Uint8Array, limits: ExtractLimits) => run(bytes, limits, 'docx'),
 });
 
 export const pptxExtractor: Extractor = Object.freeze({
   ...PPTX_EXTRACTOR,
-  mediaTypes: Object.freeze([OFFICE_MEDIA_TYPES.pptx]),
   extract: (bytes: Uint8Array, limits: ExtractLimits) => run(bytes, limits, 'pptx'),
 });
 

@@ -1,5 +1,5 @@
 // ADR-0025 PR 6: the PowerPoint extractor (.pptx, .pptm, shows and templates). Bytes in; text layer, map and state
-// out.
+// out. Its name, version and libraries are PPTX_EXTRACTOR in office-info.ts.
 //
 // The rules of version 1 (part of the version: changing any of them changes the text or the map, ADR-0025 §5):
 // - Slides in the presentation's order (its slide list), each a `slide` part numbered 1, 2, 3 … in that order; a
@@ -15,18 +15,11 @@
 // - Not read: pictures, charts, SmartArt (its words live outside the slide), embedded files, slide layouts and
 //   masters (their placeholder prompts are not the presentation's text), comments, and the second copy of a shape
 //   kept for older readers (mc:Fallback).
-import type { ExtractorInfo, Part } from './extractor.js';
+import type { Part } from './extractor.js';
 import type { OfficePackage, OfficeRead } from './office-package.js';
 import { cleanText, oneLine, TextLayer, withoutBlankLines } from './text-layer.js';
 import { damaged, passed } from './unreadable.js';
 import { attr, is, NS } from './xml-stream.js';
-
-export const PPTX_EXTRACTOR: Readonly<ExtractorInfo> = Object.freeze({
-  name: 'poii.pptx-text',
-  version: 1,
-  libraries: Object.freeze({ sax: '1.6.1', yauzl: '3.4.0' }),
-});
-
 
 const A = NS.drawing;
 const P = NS.slide;

@@ -1,4 +1,5 @@
-// ADR-0025 PR 6: the Word extractor (.docx, .docm, and the templates). Bytes in; text layer, map and state out.
+// ADR-0025 PR 6: the Word extractor (.docx, .docm, and the templates). Bytes in; text layer, map and state out. Its
+// name, version and libraries are DOCX_EXTRACTOR in office-info.ts.
 //
 // The rules of version 1 (part of the version: changing any of them changes the text or the map, ADR-0025 §5):
 // - The body comes first, then the footnotes, the endnotes and the comments, in that order.
@@ -19,18 +20,11 @@
 // - Not read, and counted: tracked deletions, form fields. Not read: headers and footers, pictures, charts,
 //   embedded files, field codes, phonetic guides, the second copy of a text box that Word keeps for older readers
 //   (mc:Fallback), and anything a revision mark records as it was before a change.
-import type { ExtractorInfo, Part } from './extractor.js';
+import type { Part } from './extractor.js';
 import type { OfficeCounts, OfficePackage, OfficeRead } from './office-package.js';
 import { cleanText, oneLine, shortName, TextLayer, withoutBlankLines } from './text-layer.js';
 import { damaged } from './unreadable.js';
 import { attr, is, NS } from './xml-stream.js';
-
-export const DOCX_EXTRACTOR: Readonly<ExtractorInfo> = Object.freeze({
-  name: 'poii.docx-text',
-  version: 1,
-  libraries: Object.freeze({ sax: '1.6.1', yauzl: '3.4.0' }),
-});
-
 
 const W = NS.word;
 
