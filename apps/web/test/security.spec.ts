@@ -16,7 +16,9 @@ const PAGES = [
   '/sources',
   '/sources/new',
   '/records',
+  // An old link since ADR-0023 §5: the grade below reads its redirect itself; the page it leads to comes next.
   '/decisions',
+  '/records?kind=decision&current=true',
   '/search?q=decision',
   '/export',
   '/export/agent-instructions',

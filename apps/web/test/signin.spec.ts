@@ -60,9 +60,10 @@ test('sign-in journey: redirect → wrong password → sign in → write → sig
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type(password);
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/decisions$/);
+    // The requested address, which since ADR-0023 §5 leads on to Records, "Decided now" (decided-now.spec.ts).
+    await expect(page).toHaveURL(/\/records\?kind=decision&current=true$/);
     // The page itself, not only the address: the redirect must render the requested page, signed in.
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Current decisions');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Decided now');
     await expect(page.getByTestId('sign-out')).toBeVisible();
     // The header comes back with the menu: the sign-in page showed only the POII mark.
     await expect(page.getByTestId('ai-pill')).toBeVisible();

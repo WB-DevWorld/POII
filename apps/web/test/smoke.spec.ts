@@ -170,13 +170,16 @@ test('manual journey: source → candidates → confirm → supersede → curren
   await expect(oldRow().locator('.tag[data-code="replacement_pending"]')).toHaveCount(0);
   await page.goto(`/records/${newId}`);
 
-  // 5. Current decisions: the new one is current, the old one only appears as replaced.
+  // 5. Decided now, the current decisions (a filter of Records, ADR-0023 §5; the old /decisions leads there): the new
+  // one is current, the old one only appears as replaced.
   await page.goto('/decisions');
-  await expect(page.locator(`[data-testid="decision"] h2 a[href="/records/${newId}"]`)).toHaveCount(1);
-  await expect(page.locator(`[data-testid="decision"] h2 a[href="/records/${oldId}"]`)).toHaveCount(0);
-  await expect(page.locator('[data-testid="decision"] h2 a').filter({ hasText: oldTitle })).toHaveCount(0);
-  const current = page.locator('[data-testid="decision"]').filter({ has: page.locator(`h2 a[href="/records/${newId}"]`) });
-  await expect(current).toContainText(oldTitle);
+  await expect(page).toHaveURL(/\/records\?kind=decision&current=true$/);
+  const decided = page.getByTestId('records-list');
+  await expect(decided.locator(`li[data-record-id="${newId}"]`)).toHaveCount(1);
+  await expect(decided.locator(`li[data-record-id="${oldId}"]`)).toHaveCount(0);
+  await expect(decided.locator('li[data-record-id] > a:first-child').filter({ hasText: oldTitle })).toHaveCount(0);
+  const current = decided.locator(`li[data-record-id="${newId}"]`);
+  await expect(current.getByTestId('current-replaced')).toContainText(oldTitle);
 
   // 6. Search, then open the original at the span.
   await page.goto('/search');

@@ -101,6 +101,9 @@ function idFrom(page: Page, kind: 'records' | 'sources'): string {
 /** The lifecycle status tag of a record page, or of one row in a list. */
 const statusTag = (scope: Page | Locator) => scope.getByTestId('lifecycle-status');
 
+/** The current decisions: Records, "Decided now", decisions only (ADR-0023 §5; the old /decisions leads there). */
+const DECIDED_NOW = '/records?kind=decision&current=true';
+
 /** The list row (records list, or "records citing this source") that links to the record. */
 const rowFor = (list: Locator, recordId: string) => list.locator('li').filter({ has: list.page().locator(`a[href="/records/${recordId}"]`) });
 
@@ -282,14 +285,16 @@ test('intent and observed: lifecycle status set on the record page shows on the 
   await expect(rowFor(citing, observedId).locator('.tag.kind')).toHaveAttribute('data-code', 'fact');
   await expect(statusTag(rowFor(citing, observedId))).toHaveAttribute('data-code', 'observed');
 
-  // Current decisions: the design is decided and was never observed; the observed fact is not a decision.
-  await page.goto('/decisions');
-  const decision = page.getByTestId('decision').filter({ has: page.locator(`h2 a[href="/records/${intentId}"]`) });
+  // Decided now, the current decisions (a filter of Records since ADR-0023 §5): the design is decided and was never
+  // observed; the observed fact is not a decision.
+  await page.goto(DECIDED_NOW);
+  const decided = page.getByTestId('records-list');
+  const decision = decided.locator(`li[data-record-id="${intentId}"]`);
   await expect(decision).toHaveCount(1);
   await expect(statusTag(decision)).toHaveAttribute('data-code', 'decided');
   await expect(decision.getByTestId('staleness')).toHaveAttribute('data-code', 'unknown');
   await expect(decision).toContainText('never recorded as seen in practice');
-  await expect(page.locator(`[data-testid="decision"] h2 a[href="/records/${observedId}"]`)).toHaveCount(0);
+  await expect(decided.locator(`li[data-record-id="${observedId}"]`)).toHaveCount(0);
 });
 
 // ----- price-conflict -----------------------------------------------------------------------------
@@ -357,13 +362,15 @@ test('price conflict: both prices stay visible with their sources, and which one
   await expect(rowFor(list, catalogueId).getByTestId('review-state')).toHaveAttribute('data-code', 'candidate');
   await expect(rowFor(list, decisionId)).toHaveCount(0);
 
-  // Current decisions: the approved price, who approved it, and its evidence in the memo. The prices are facts.
-  await page.goto('/decisions');
-  const decision = page.getByTestId('decision').filter({ has: page.locator(`h2 a[href="/records/${decisionId}"]`) });
+  // Decided now, the current decisions: the approved price, who approved it, and its evidence in the memo. The prices
+  // are facts.
+  await page.goto(DECIDED_NOW);
+  const decided = page.getByTestId('records-list');
+  const decision = decided.locator(`li[data-record-id="${decisionId}"]`);
   await expect(decision).toHaveCount(1);
   await expect(decision).toContainText(/Confirmed by .+ \(\s*owner authority\)/);
   await expect(decision).toContainText('Replaced no earlier record.');
-  for (const id of [emailId, catalogueId]) await expect(page.locator(`[data-testid="decision"] h2 a[href="/records/${id}"]`)).toHaveCount(0);
+  for (const id of [emailId, catalogueId]) await expect(decided.locator(`li[data-record-id="${id}"]`)).toHaveCount(0);
   await decision.getByRole('link', { name: /Main evidence/ }).click();
   await page.waitForURL(new RegExp(`/sources/${sourceId}\\?.*start=\\d+&end=\\d+`));
   await expect(page.locator('mark#span')).toHaveText(PRICE_MEMO);
@@ -875,9 +882,9 @@ test('restore into a clean install reproduces the source, the record, its approv
   await expect(page.locator('mark#span')).toHaveText(LIMIT_DESIGN);
   await expect(page.locator('#source-text')).toHaveAttribute('data-length', String(seed.content.length));
   await expect(page.locator('#source-text')).toContainText(`Journey run ${runId} (restore).`);
-  // The derived views work on the restored data: current decisions and search.
-  await page.goto(`${clean}/decisions`);
-  await expect(page.locator(`[data-testid="decision"] h2 a[href="/records/${seed.recordId}"]`)).toHaveText(seed.recordTitle);
+  // The derived views work on the restored data: what is decided now and search.
+  await page.goto(`${clean}${DECIDED_NOW}`);
+  await expect(page.getByTestId('records-list').locator(`li[data-record-id="${seed.recordId}"] a[href="/records/${seed.recordId}"]`).first()).toHaveText(seed.recordTitle);
   await page.goto(`${clean}/search?q=gateway`);
   await expect(page.getByTestId('source-hit').filter({ hasText: seed.sourceTitle })).toHaveCount(1);
 

@@ -142,9 +142,10 @@ test.describe('the navigation per device class', () => {
 
   test('900–1279 px: a side menu that collapses to the rail and stays collapsed on the next page', async ({ page, context }) => {
     await page.setViewportSize({ width: 1024, height: 768 });
-    await page.goto('/decisions');
+    // A page of the lower part of the menu (/decisions was one until it folded into Records, ADR-0023 §5).
+    await page.goto('/labels');
     const nav = page.getByRole('navigation', { name: 'Primary' });
-    await expect(nav.getByRole('link', { name: 'Current decisions' })).toHaveAttribute('aria-current', 'page');
+    await expect(nav.getByRole('link', { name: 'Topics and tags' })).toHaveAttribute('aria-current', 'page');
     await expect(nav.getByRole('link', { name: 'Glossary' })).toBeVisible();
     await expect(page.getByTestId('nav-more')).toBeHidden();
     const wide = (await nav.boundingBox())!.width;

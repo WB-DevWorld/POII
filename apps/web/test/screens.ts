@@ -92,7 +92,8 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'A record awaiting review', path: s => `/records/${s.candidateId}` },
   { name: 'A decision awaiting review', path: s => `/records/${s.longDecisionId}` },
   { name: 'Replace a record', path: s => `/records/${s.decisionId}/supersede` },
-  { name: 'Current decisions', path: '/decisions' },
+  // The current decisions, a filter of Records since ADR-0023 §5 (/decisions leads here; decided-now.spec.ts).
+  { name: 'Decided now', path: '/records?kind=decision&current=true' },
   { name: 'The current picture', path: '/picture' },
   { name: 'Search', path: s => `/search?q=${s.word}` },
   { name: 'Import', path: '/imports' },
