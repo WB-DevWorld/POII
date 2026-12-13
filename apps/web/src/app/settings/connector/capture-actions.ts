@@ -9,7 +9,7 @@
 // this once by CaptureConnectForm, and nowhere else: it is never logged, stored, put into a URL or a redirect, or put
 // back into a form. Nothing here is sent with an Idempotency-Key, so the API never keeps a reply to replay. The page is
 // a POST answer when the form is sent without JavaScript, and the service worker leaves every request but a GET alone
-// (public/sw.js), so the answer is kept nowhere on the device either. test/capture-settings.signin.spec.ts checks it.
+// (public/sw.js), so the answer is kept nowhere on the device either. test/saving-chats.signin.spec.ts checks it.
 import { revalidatePath } from 'next/cache';
 import type { CaptureChatView, CaptureConnectionView, CreatedCaptureConnectionResponse } from '@poii/contracts';
 import type { ActionState } from '@/lib/action-state';
