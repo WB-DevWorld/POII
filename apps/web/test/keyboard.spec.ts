@@ -122,8 +122,19 @@ for (const size of SIZES) {
 
     // 3. Tab to this run's source in the list and open it for reading; from there, on to its details page. The
     // folder tree has a stop for every project in the database, and other specs leave theirs behind, so the limit
-    // is one pass through the page's own stops, not a fixed number that a busier database outgrows.
-    await tabTo(page, `main a[href="/sources/${seed.sourceId}/read"]`, (await tabStops(page)) + 5);
+    // is one pass through the page's own stops, not a fixed number that a busier database outgrows. The list shows
+    // the newest FILES_PAGE (50) first, and the seed is made once per worker, by the first spec that asks for it, so
+    // the specs before this one can push its source onto a later page. Then Tab reaches the list's "Next" and Enter
+    // turns the page, as a person would, until the source is on the page.
+    const sourceInList = `main a[href="/sources/${seed.sourceId}/read"]`;
+    while ((await page.locator(sourceInList).count()) === 0) {
+      await tabTo(page, 'main nav[aria-label="Pages of this list"] a', (await tabStops(page)) + 5, 'Next');
+      await expectVisibleFocus(page, 'the next page of the list');
+      const next = await page.evaluate(() => document.activeElement?.getAttribute('href'));
+      await page.keyboard.press('Enter');
+      await page.waitForURL(url => `${url.pathname}${url.search}` === next);
+    }
+    await tabTo(page, sourceInList, (await tabStops(page)) + 5);
     await expectVisibleFocus(page, 'the source in the list');
     await page.keyboard.press('Enter');
     await arrived(page, new RegExp(`/sources/${seed.sourceId}/read$`));
