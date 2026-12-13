@@ -711,7 +711,10 @@ export async function buildWorkRequest(exec: Exec, input: {
   const changedNow = (from: number) => {
     const kept = nowOf.filter(n => n.earlier.turn.turnNo >= from);
     return kept.some(n => leftOutBy.has(n.earlier.turn.turnNo) || n.earlier.provider !== input.provider || n.earlier.model !== input.model
-      || (n.earlier.turn.state === 'stopped' && n.earlier.turn.turnNo > (plainBefore ?? 0)));
+      || (n.earlier.turn.state === 'stopped' && n.earlier.turn.turnNo > (plainBefore ?? 0))
+      // A turn sent under other definitions or instructions (ADR-0024 §15 PR 5 brought version 2): a provider checks the
+      // reasoning items it returned against what came before them, so that history goes plain.
+      || (n.earlier.input !== null && (n.earlier.input.toolsVersion !== input.toolsVersion || n.earlier.input.instructionsVersion !== input.instructionsVersion)));
   };
   const plainAll = turn.turnNo > 1 ? turn.turnNo - 1 : null;
   let from = floor;
