@@ -11,6 +11,7 @@ import { formatDay, formatTime } from '@/lib/format';
 import { codeTitle, connectorGrantStateTerms, connectorRegisteredByTerms, connectorScopeTerms, labelOf } from '@/lib/labels';
 import { linkOrigin } from '@/lib/link-origin';
 import { disableClientAction, revokeConnectionAction } from './actions';
+import { CaptureSection } from './CaptureSection';
 import { RegisterForm } from './RegisterForm';
 
 // Assistants: the connector's clients and connections (ADR-0015 §13), laid out as the New look's connections drawing
@@ -55,6 +56,7 @@ export default async function AssistantsPage() {
             <dd>{RUNBOOK}, “The connector”</dd>
           </dl>
         </details>
+        <CaptureSection connector={null} />
       </section>
     );
   }
@@ -227,6 +229,8 @@ export default async function AssistantsPage() {
           </ul>
         )}
       </div>
+
+      <CaptureSection connector={{ grants: grants.ok ? grants.data : null }} />
     </section>
   );
 }
