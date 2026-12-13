@@ -46,6 +46,7 @@ import {
   linkMadeByTerms,
   mentionTypeTerms,
   openingScreenTerms,
+  recordCurrentTerms,
   recordKindTerms,
   reviewStateTerms,
   shareKindTerms,
@@ -197,6 +198,13 @@ const connectorRegisteredBy = (() => {
   return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1] ?? '');
 })();
 
+// ADR-0023 §5, "Decided now" as a filter of Records: `current` is an inline enum of the records list's filters.
+const recordCurrents = (() => {
+  const match = /const RecordFilters = \{[^}]*?current: z\.enum\(\[([^\]]*)\]\)/.exec(api);
+  assert.ok(match?.[1], 'RecordFilters.current not found in api.ts');
+  return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1] ?? '');
+})();
+
 // ADR-0014: every contract code has exactly one label, and no two codes of a field share a label.
 const pairs: [readonly string[], Record<string, Term>, string][] = [
   [recordKinds, recordKindTerms, 'kind'],
@@ -209,6 +217,7 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [authorities, authorityTerms, 'authority'],
   [evidenceRoles, evidenceRoleTerms, 'evidenceRole'],
   [anchorResults, anchorResultTerms, 'anchorResult'],
+  [recordCurrents, recordCurrentTerms, 'current (records list)'],
   [browseViews, browseViewTerms, 'view'],
   [openingScreens, openingScreenTerms, 'openingScreen'],
   [linkKinds, linkKindTerms, 'link kind'],
@@ -280,6 +289,14 @@ test('the contract readers find the label, assignment, rule and AI codes', () =>
   assert.deepEqual(suggestionDropReasons, [
     'unknown_ref', 'bad_new_label', 'not_allowed_here', 'quote_not_found', 'already_there', 'rejected_before', 'duplicate', 'over_limit',
   ]);
+});
+
+test('ADR-0023 §5: "Decided now" is the filter of Records and the saved view of Files alike, and says what it leaves out', () => {
+  assert.equal(labelOf(recordCurrentTerms, 'true'), 'Decided now');
+  assert.equal(labelOf(recordCurrentTerms, 'true'), labelOf(browseViewTerms, 'decided_now'), 'one name for what counts now, in Records and in Files');
+  assert.match(recordCurrentTerms.true.meaning, /confirmed/);
+  assert.match(recordCurrentTerms.true.meaning, /no confirmed record has replaced/);
+  assert.match(codeTitle(recordCurrentTerms, 'true') ?? '', /\(code: true\)$/);
 });
 
 test('ADR-0018 §6: a stored answer’s cost then has the words of a reply’s cost basis; Use it and Run again are its two choices', () => {

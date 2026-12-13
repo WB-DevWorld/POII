@@ -152,6 +152,15 @@ API field: `changeKind`
 | Stage changed | `status` | Its stage or observed time changed. |
 | Evidence changed | `evidence` | A quoted passage was added or removed. |
 
+### Records: decided now
+
+API field: `current` (`GET /v1/records?current=true` and `GET /v1/records/count`; ADR-0023 §5). A filter of the records list. With the kind "Decision" it lists exactly what `GET /v1/decisions/current` gives, in the same order; the old Current decisions page (`/decisions`) leads there, keeping the rest of its address.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Decided now | `true` | Only what counts now: records a person with authority confirmed and that no confirmed record has replaced. With the kind “Decision”, the current decisions. |
+| Any record | `false` | No such filter: what counts now is listed with what was replaced since, what awaits review and what was rejected. |
+
 ### Current decisions: last seen
 
 API field: `staleness.label`

@@ -222,6 +222,22 @@ export const knownByStateTerms: Vocabulary<KnownByState> = {
   not_included: { label: 'Not included', meaning: 'It does not hold this record: it was not chosen, or this kind of record never goes in.' },
 };
 
+/**
+ * ADR-0023 §5, "Decided now" as a filter of Records: `current` of `GET /v1/records` and `GET /v1/records/count`, whose
+ * two values are its codes (a string enum of the contract, not a vocabulary type). The old Current decisions page
+ * (`/decisions`) leads to Records with this filter and the kind Decision.
+ */
+export const recordCurrentTerms: Record<'true' | 'false', Term> = {
+  true: {
+    label: 'Decided now',
+    meaning: 'Only what counts now: records a person with authority confirmed and that no confirmed record has replaced. With the kind “Decision”, the current decisions.',
+  },
+  false: {
+    label: 'Any record',
+    meaning: 'No such filter: what counts now is listed with what was replaced since, what awaits review and what was rejected.',
+  },
+};
+
 /** Staleness of a current decision (`/v1/decisions/current`). */
 export const stalenessTerms: Record<'observed' | 'stale' | 'unknown', Term> = {
   observed: { label: 'Recently seen', meaning: 'Someone saw it in practice recently.' },
@@ -665,6 +681,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Evidence', field: 'evidence role', terms: evidenceRoleTerms },
   { heading: 'Quoted passage after a source changes', field: 'anchorResult', terms: anchorResultTerms },
   { heading: 'History', field: 'changeKind', terms: changeKindTerms },
+  { heading: 'Records: decided now', field: 'current (records list)', terms: recordCurrentTerms },
   { heading: 'Current decisions: last seen', field: 'staleness.label', terms: stalenessTerms },
   { heading: 'Do your AI tools know?', field: 'state (known by)', terms: knownByStateTerms },
   { heading: 'Marks in the reading view', field: 'review state, or replaced', terms: markStateTerms },

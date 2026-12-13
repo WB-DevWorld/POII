@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import type { MeResponse, RecordSummary } from '@poii/contracts';
+import type { MeResponse, RecordListItem } from '@poii/contracts';
 import { lifecycleStatuses, recordKinds, reviewStates } from '@poii/contracts';
 import { confirmRecordAction, rejectRecordAction } from '@/app/actions';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
@@ -7,14 +7,18 @@ import { AiBadge, Attribution, KindBadge, ReviewBadge, StatusBadge } from '@/com
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry, query } from '@/lib/api';
+import { CURRENT } from '@/lib/decided-now';
 import { formatTime } from '@/lib/format';
-import { labelOf, lifecycleStatusTerms, recordKindTerms, reviewStateTerms } from '@/lib/labels';
+import { codeTitle, labelOf, lifecycleStatusTerms, recordCurrentTerms, recordKindPlurals, recordKindTerms, reviewStateTerms } from '@/lib/labels';
 import { addToParam as recordIdParam, first, type SearchParams } from '@/lib/notices';
+import { CurrentFacts } from './CurrentFacts';
 import s from './records.module.css';
 
 // Records, and with `?reviewState=candidate` the list of what waits for review (the menu's "Waiting for review").
 // Whoever may confirm can confirm or reject a suggestion right in the list, and lands back on it; replacing an
-// earlier decision, editing and evidence stay on the record's own page.
+// earlier decision, editing and evidence stay on the record's own page. With `?current=true`, "Decided now" (ADR-0023
+// §5): only what counts now, each row with who confirmed it, what it replaced, its passage and whether it was seen in
+// practice lately (CurrentFacts); with `kind=decision` too, the old Current decisions page, where /decisions leads.
 
 const PAGE = 50;
 
@@ -24,7 +28,8 @@ function pick<T extends string>(value: string | undefined, allowed: readonly T[]
 
 export async function generateMetadata({ searchParams }: { searchParams: SearchParams }): Promise<Metadata> {
   const sp = await searchParams;
-  return { title: first(sp.reviewState) === 'candidate' ? 'Waiting for review' : 'Records' };
+  const title = first(sp.current) === CURRENT ? labelOf(recordCurrentTerms, CURRENT) : first(sp.reviewState) === 'candidate' ? 'Waiting for review' : 'Records';
+  return { title };
 }
 
 export default async function RecordsPage({ searchParams }: { searchParams: SearchParams }) {
@@ -32,25 +37,34 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
   const kind = pick(first(sp.kind), recordKinds);
   const reviewState = pick(first(sp.reviewState), reviewStates);
   const lifecycleStatus = pick(first(sp.lifecycleStatus), lifecycleStatuses);
+  const current = first(sp.current) === CURRENT ? CURRENT : undefined;
   const offset = Math.max(0, Number(first(sp.offset) ?? 0) || 0);
-  const filters = { kind, reviewState, lifecycleStatus };
+  const filters = { kind, reviewState, lifecycleStatus, current };
   const [result, me] = await Promise.all([
-    apiTry<RecordSummary[]>(`/v1/records${query({ ...filters, limit: PAGE, offset })}`),
+    apiTry<RecordListItem[]>(`/v1/records${query({ ...filters, limit: PAGE, offset })}`),
     apiTry<MeResponse>('/v1/me'),
   ]);
   const canConfirm = me.ok && me.data.capabilities.canConfirm;
-  const waitingList = reviewState === 'candidate';
+  // "Decided now" names the list whatever else is chosen: with "Awaiting review" as well, it is rightly empty.
+  const decidedNow = Boolean(current);
+  const waitingList = reviewState === 'candidate' && !decidedNow;
   // Where a confirm or reject made here comes back to: this list, with its filters (app/actions.ts).
   const here = `/records${query({ ...filters, offset: offset || undefined })}`;
 
   return (
     <section>
-      <h1>{waitingList ? 'Waiting for review' : 'Records'}</h1>
+      <h1>{decidedNow ? labelOf(recordCurrentTerms, CURRENT) : waitingList ? 'Waiting for review' : 'Records'}</h1>
       {waitingList ? (
         <p className="lede">
           Suggestions nobody has confirmed or rejected yet, newest first. Confirm what was really decided or said; reject
           the rest with a reason. Either way the record is kept with its history. To replace an earlier decision, open the
           record.
+        </p>
+      ) : decidedNow ? (
+        <p className="lede">
+          What counts now: every record a person with authority confirmed that no confirmed record has replaced, newest
+          first. POII works this list out fresh on every visit from the confirmations and replacements; nothing here is
+          edited by hand. Records awaiting review are not listed.
         </p>
       ) : (
         <p className="lede">
@@ -89,15 +103,30 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
             ))}
           </select>
         </div>
+        <div className={s.current}>
+          <label htmlFor="f-current" data-code={CURRENT} title={codeTitle(recordCurrentTerms, CURRENT)}>
+            <input id="f-current" type="checkbox" name="current" value={CURRENT} defaultChecked={Boolean(current)} />
+            {labelOf(recordCurrentTerms, CURRENT)}
+          </label>
+        </div>
         <div className="filter-actions">
           <button type="submit" className="secondary">Apply</button>
           <a href="/records">Clear</a>
         </div>
       </form>
       {!result.ok ? (
-        <ProblemNotice problem={result.problem} title="Records could not be loaded." />
+        <ProblemNotice problem={result.problem} title={decidedNow ? 'What is decided now could not be loaded.' : 'Records could not be loaded.'} />
       ) : result.data.length === 0 ? (
-        <p className="muted">{waitingList ? 'Nothing waits for review.' : 'No records match.'}</p>
+        decidedNow && !lifecycleStatus && !reviewState && !offset ? (
+          // As the old Current decisions page said it, for any kind: what to do first.
+          <p className="muted" data-testid="decided-now-empty">
+            {kind ? `No confirmed ${recordKindPlurals[kind].toLowerCase()} yet.` : 'Nothing is confirmed yet.'} Confirm{' '}
+            {kind ? 'one' : 'a record'} that is{' '}
+            <a href="/records?reviewState=candidate">awaiting review</a> to see it here.
+          </p>
+        ) : (
+          <p className="muted">{waitingList ? 'Nothing waits for review.' : 'No records match.'}</p>
+        )
       ) : (
         <ul className="record-list" data-testid="records-list">
           {result.data.map(r => (
@@ -116,6 +145,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
                 <Attribution by={r.statedByDisplayName} role={r.statedRole} mode={r.statementMode} />
                 <span className="hint">saved {formatTime(r.recordedAt)} · version {r.versionNo}</span>
               </div>
+              {r.current ? <CurrentFacts facts={r.current} /> : null}
               {r.reviewState === 'candidate' && canConfirm ? (
                 <div className={s.review} data-testid="row-review">
                   <ActionForm action={confirmRecordAction} aria-label={`Confirm: ${r.title}`} className={s.confirm} testId="row-confirm">
