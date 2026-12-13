@@ -2,9 +2,9 @@
 // the page, the server actions and the unit tests all use the same ones.
 //
 // The page keeps its whole state in the address: `?project=`, `?folder=`, `?view=`, `?item=` (the item whose details
-// show), `?q=`, `?scope=` and `?offset=`. Only ids and known codes are ever read from it, so a link built here can
-// only lead back to /files.
-import type { BrowseView, FolderView, SourceFiling, SourceView } from '@poii/contracts';
+// show), `?q=`, `?scope=`, `?offset=`, `?archived=` (archived sources apart) and `?addTo=` (choosing a source for a
+// record). Only ids and known codes are ever read from it, so a link built here can only lead back to /files.
+import type { BrowseArchived, BrowseView, FolderView, SourceFiling, SourceView } from '@poii/contracts';
 import { browseViewTerms } from './labels';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -25,7 +25,19 @@ export type FilesPlace = {
   /** With a project: `all` shows everything in it, folders included; the default shows what is in none of its folders. */
   scope?: 'all';
   offset?: number;
+  /**
+   * Archived sources apart (ADR-0023 §5, what the flat list `/sources` did): left out, the list shows sources in use
+   * only, as the flat list did by default; `archived` shows the archived ones only; `all` shows both.
+   */
+  archived?: Exclude<BrowseArchived, 'active'>;
+  /** A record's id: the list was opened from that record to choose the source of one more passage (`/sources?addTo=` before). */
+  addTo?: string;
 };
+
+/** What a link to another place keeps from this one: the choice of archived sources and the record a source is chosen for. */
+export function keptAcross(place: FilesPlace): Pick<FilesPlace, 'archived' | 'addTo'> {
+  return { ...(place.archived ? { archived: place.archived } : {}), ...(place.addTo ? { addTo: place.addTo } : {}) };
+}
 
 type Raw = Record<string, string | string[] | undefined> | FormData;
 
@@ -65,6 +77,10 @@ export function parsePlace(raw: Raw, prefix = ''): FilesPlace {
   if (item) place.item = item;
   if (q) place.q = q;
   if (Number.isInteger(offset) && offset > 0) place.offset = offset;
+  const archived = one(raw, `${prefix}archived`);
+  if (archived === 'archived' || archived === 'all') place.archived = archived;
+  const addTo = idOrUndefined(one(raw, `${prefix}addTo`));
+  if (addTo) place.addTo = addTo;
   return place;
 }
 
@@ -78,14 +94,19 @@ export function filesHref(place: FilesPlace, notice?: string): string {
     if (place.scope === 'all' && place.project && !place.folder) query.set('scope', 'all');
   }
   if (place.q) query.set('q', place.q);
+  if (place.archived) query.set('archived', place.archived);
   if (place.offset) query.set('offset', String(place.offset));
   if (place.item) query.set('item', place.item);
+  if (place.addTo) query.set('addTo', place.addTo);
   if (notice && /^[a-z-]+$/.test(notice)) query.set('notice', notice);
   const text = query.toString();
   return `/files${text ? `?${text}` : ''}`;
 }
 
-/** The browse API's query for a place (GET /v1/browse). */
+/**
+ * The browse API's query for a place (GET /v1/browse). The API shows archived sources and those in use alike when
+ * `archived` is left out, so the default of this page (sources in use only) is always asked for by name.
+ */
 export function browseQuery(place: FilesPlace, limit = FILES_PAGE): string {
   const query = new URLSearchParams();
   if (place.view) query.set('view', place.view);
@@ -95,9 +116,31 @@ export function browseQuery(place: FilesPlace, limit = FILES_PAGE): string {
     query.set('scope', place.scope === 'all' ? 'all' : 'top');
   }
   if (place.q) query.set('q', place.q);
+  query.set('archived', place.archived ?? 'active');
   if (place.offset) query.set('offset', String(place.offset));
   query.set('limit', String(limit));
   return `/v1/browse?${query.toString()}`;
+}
+
+/**
+ * Where an old address of the flat list of sources leads now (ADR-0023 §5: `/sources` folded into Files and
+ * folders): /files with the same query, every value of every name in the order it came, but `archived` in the words
+ * of /files: `true` is `archived`, `all` stays `all`, and `false` (the flat list's default, sources in use) is the
+ * default of /files too, so it is left out. `offset` keeps its page: both lists show 50 a page, newest first. The part
+ * after `#` never reaches the server; the browser carries it over to the new address itself.
+ */
+export function sourcesListHref(query: Record<string, string | string[] | undefined>): string {
+  const kept = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) {
+    for (const one of Array.isArray(value) ? value : [value]) {
+      if (typeof one !== 'string') continue;
+      if (name !== 'archived') kept.append(name, one);
+      else if (one === 'true') kept.append(name, 'archived');
+      else if (one !== 'false') kept.append(name, one);
+    }
+  }
+  const text = kept.toString();
+  return text ? `/files?${text}` : '/files';
 }
 
 // ----- the projects --------------------------------------------------------------------------------------

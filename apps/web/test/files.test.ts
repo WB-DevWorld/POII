@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FolderView } from '@poii/contracts';
 import {
-  BROWSE_VIEWS, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, parsePlace, pathText, readingPlace, rowBadge,
-  splitProjects, whereFrom,
+  BROWSE_VIEWS, browseQuery, filesHref, folderChoices, folderLine, folderTree, keptAcross, markedText, parsePlace, pathText, readingPlace,
+  rowBadge, sourcesListHref, splitProjects, whereFrom,
 } from '../src/lib/files';
 import { noticeText } from '../src/lib/notices';
 import { explainCode } from '../src/lib/format';
@@ -71,11 +71,16 @@ test('links back to a place stay on /files and carry a notice key only', () => {
 });
 
 test('the browse query follows the place', () => {
-  assert.equal(browseQuery({}), '/v1/browse?limit=50');
-  assert.equal(browseQuery({ project: P }), `/v1/browse?projectId=${P}&scope=top&limit=50`);
-  assert.equal(browseQuery({ project: P, scope: 'all' }), `/v1/browse?projectId=${P}&scope=all&limit=50`);
-  assert.equal(browseQuery({ project: P, folder: A }), `/v1/browse?folderId=${A}&limit=50`);
-  assert.equal(browseQuery({ view: 'decided_now', q: 'x', offset: 50 }), '/v1/browse?view=decided_now&q=x&offset=50&limit=50');
+  // Sources in use are the page's default, asked for by name: the API's own default is both (ADR-0023 §5).
+  assert.equal(browseQuery({}), '/v1/browse?archived=active&limit=50');
+  assert.equal(browseQuery({ project: P }), `/v1/browse?projectId=${P}&scope=top&archived=active&limit=50`);
+  assert.equal(browseQuery({ project: P, scope: 'all' }), `/v1/browse?projectId=${P}&scope=all&archived=active&limit=50`);
+  assert.equal(browseQuery({ project: P, folder: A }), `/v1/browse?folderId=${A}&archived=active&limit=50`);
+  assert.equal(browseQuery({ view: 'decided_now', q: 'x', offset: 50 }), '/v1/browse?view=decided_now&q=x&archived=active&offset=50&limit=50');
+  assert.equal(browseQuery({ archived: 'archived' }), '/v1/browse?archived=archived&limit=50');
+  assert.equal(browseQuery({ view: 'waiting', archived: 'all' }, 1), '/v1/browse?view=waiting&archived=all&limit=1');
+  // Choosing a source for a record changes nothing in what is listed.
+  assert.equal(browseQuery({ project: P, addTo: S }), browseQuery({ project: P }));
   assert.deepEqual(BROWSE_VIEWS, ['decided_now', 'waiting', 'replaced', 'never_sent', 'unfiled']);
 });
 
@@ -95,7 +100,7 @@ test('projects in use go at the top and archived ones into their own group, each
   assert.deepEqual(splitProjects([]), { inUse: [], archived: [] });
   // An archived project is browsed like any other: the same links, the same browse query.
   assert.equal(filesHref({ project: A }), `/files?project=${A}`);
-  assert.equal(browseQuery({ project: A }), `/v1/browse?projectId=${A}&scope=top&limit=50`);
+  assert.equal(browseQuery({ project: A }), `/v1/browse?projectId=${A}&scope=top&archived=active&limit=50`);
 });
 
 test('folders become a tree by name, with paths for choosing and the line from the top', () => {
@@ -138,4 +143,52 @@ test('every refusal of the folders API is explained in plain words', () => {
     assert.match(text, /Nothing was changed\.$/, `${code} says nothing changed`);
     assert.doesNotMatch(text, /_/, `${code}: no code in the words`);
   }
+});
+
+// ----- the flat list of sources, folded into Files and folders (ADR-0023 §5) -----------------------------------------
+
+test('archived sources apart and the record a source is chosen for come from the address as known codes and ids only', () => {
+  assert.deepEqual(parsePlace({ archived: 'archived' }), { archived: 'archived' });
+  assert.deepEqual(parsePlace({ archived: 'all', addTo: S.toUpperCase() }), { archived: 'all', addTo: S });
+  // Sources in use are the default and need no word in the address; anything else is dropped.
+  assert.deepEqual(parsePlace({ archived: 'active' }), {});
+  assert.deepEqual(parsePlace({ archived: 'true', addTo: 'javascript:alert(1)' }), {});
+  // From a form, under a prefix: a filing comes back to the same choice.
+  const fd = new FormData();
+  fd.set('at.archived', 'all');
+  fd.set('at.addTo', S);
+  fd.set('archived', 'archived');
+  assert.deepEqual(parsePlace(fd, 'at.'), { archived: 'all', addTo: S });
+});
+
+test('links within /files keep Archived or All sources and the record a source is chosen for', () => {
+  assert.equal(filesHref({ archived: 'archived' }), '/files?archived=archived');
+  assert.equal(
+    filesHref({ project: P, q: 'plans', archived: 'all', offset: 50, item: A, addTo: S }, 'filed'),
+    `/files?project=${P}&q=plans&archived=all&offset=50&item=${A}&addTo=${S}&notice=filed`,
+  );
+  assert.deepEqual(keptAcross({ project: P, folder: A, q: 'x', offset: 50, item: B, archived: 'all', addTo: S }), { archived: 'all', addTo: S });
+  assert.deepEqual(keptAcross({ project: P }), {});
+  // With nothing chosen, a link to another place is exactly what it was before the fold.
+  assert.equal(filesHref({ ...keptAcross({ q: 'x' }), project: P }), `/files?project=${P}`);
+  assert.equal(filesHref({ ...keptAcross({ archived: 'archived', addTo: S }), view: 'waiting' }), `/files?view=waiting&archived=archived&addTo=${S}`);
+});
+
+test("an old address of the flat list leads to /files with its query, archived in the words of /files", () => {
+  assert.equal(sourcesListHref({}), '/files');
+  // The flat list's Show: Active (false, its default and the default of /files), Archived (true), All.
+  assert.equal(sourcesListHref({ archived: 'false' }), '/files');
+  assert.equal(sourcesListHref({ archived: 'true' }), '/files?archived=archived');
+  assert.equal(sourcesListHref({ archived: 'all' }), '/files?archived=all');
+  // Its pages, its picking mode and the notice after a deletion, in the order they came.
+  assert.equal(sourcesListHref({ archived: 'true', offset: '50', addTo: S }), `/files?archived=archived&offset=50&addTo=${S}`);
+  assert.equal(sourcesListHref({ addTo: S }), `/files?addTo=${S}`);
+  assert.equal(sourcesListHref({ notice: 'deleted' }), '/files?notice=deleted');
+  // Every value of every name is kept; what /files does not know it ignores, as the flat list did.
+  assert.equal(sourcesListHref({ x: ['1', '2'], archived: ['true', 'all'] }), '/files?x=1&x=2&archived=archived&archived=all');
+  assert.equal(sourcesListHref({ q: 'a b&c' }), '/files?q=a+b%26c');
+  // The new address reads back as the same choice.
+  assert.deepEqual(parsePlace(Object.fromEntries(new URL(sourcesListHref({ archived: 'true', addTo: S, offset: '50' }), 'http://poii.test').searchParams)), {
+    archived: 'archived', addTo: S, offset: 50,
+  });
 });
