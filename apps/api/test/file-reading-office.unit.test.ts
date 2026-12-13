@@ -376,9 +376,8 @@ test('macros, a remote template, a linked picture and an embedded workbook: read
   assert.equal(result.state, 'read');
   assert.equal(result.text, 'Planting rota for the season.');
   assert.equal(result.mediaType, OFFICE_MEDIA_TYPES.docx, 'a .docm is recorded as its plain twin');
-  // The remote template and the linked picture are counted inside (never fetched), but the interface has no kind for
-  // them yet.
-  assert.deepEqual(result.leftOut, { embedded_files: 1, macros: 1 });
+  // The remote template and the linked picture are counted (never fetched): the file says it links two things.
+  assert.deepEqual(result.leftOut, { embedded_files: 1, macros: 1, linked_content: 2 });
   assert.equal(fetches.mock.callCount(), 0);
   assert.equal(connects.mock.callCount(), 0);
   assert.equal(lookups.mock.callCount(), 0);

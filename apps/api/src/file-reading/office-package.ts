@@ -61,7 +61,7 @@ export interface OfficeCounts {
   pictures: number;
   /** Charts and diagrams (SmartArt), whose words live outside the page, slide or sheet. */
   charts: number;
-  /** Targets outside the file that are not plain links: linked pictures, remote templates, linked files. */
+  /** Targets outside the file that are not plain links: linked pictures, remote templates, linked files (`linked_content`). */
   linkedContent: number;
   headersFooters: number;
   trackedDeletions: number;

@@ -79,9 +79,10 @@ async function run(bytes: Uint8Array, limits: ExtractLimits, expected: OfficeKin
 }
 
 /**
- * Where each kind of the interface's `leftOut` comes from. Counted but not in it, for want of a kind (said in the PR):
- * targets outside the file (linked pictures, remote templates, linked files; never fetched) and unread comments on
- * slides and sheets. Diagrams (SmartArt) count as charts: their words, too, live outside the page.
+ * Where each kind of the interface's `leftOut` comes from. Targets outside the file that are not plain links (a
+ * linked picture, a remote template, a linked file; never fetched, ADR-0025 §8) are `linked_content` (§12 test 11).
+ * Counted but not in it, for want of a kind (said in the PR): unread comments on slides and sheets. Diagrams
+ * (SmartArt) count as charts: their words, too, live outside the page.
  */
 const LEFT_OUT_FROM: Readonly<Record<LeftOutKind, keyof OfficeCounts>> = Object.freeze({
   pictures: 'pictures',
@@ -91,6 +92,7 @@ const LEFT_OUT_FROM: Readonly<Record<LeftOutKind, keyof OfficeCounts>> = Object.
   headers_footers: 'headersFooters',
   tracked_deletions: 'trackedDeletions',
   form_fields: 'formFields',
+  linked_content: 'linkedContent',
 });
 
 /** The interface's `leftOut`, in its own order of kinds: each kind the file holds, with its count. */
