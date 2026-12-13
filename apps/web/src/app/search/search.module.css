@@ -1,0 +1,295 @@
+/* The search results page (ADR-0023 §4 to §6). Phone first: one column, the field, the results, then what the search
+   covers, so the first result is on the first screen. From 43.75em (700 px) a row gets more room; from 68.75em
+   (1100 px) what the search covers sits beside the results. Lines of text stay near 70 characters at every width. */
+.page {
+  max-width: 68rem;
+}
+
+/* The field and its button: one row where the field has room for its hint in full, the button under the field where
+   it has not (a narrow phone). The field takes the spare room of a row; the button keeps its word whole and fills a
+   row of its own. */
+.page .form {
+  flex-wrap: wrap;
+  max-width: 44rem;
+  margin-bottom: 0;
+}
+
+.page .form input {
+  flex: 999 1 15rem;
+  min-height: var(--target);
+}
+
+.page .form button {
+  flex: 1 0 auto;
+  min-height: var(--target);
+}
+
+.help {
+  max-width: 44rem;
+  margin: var(--space-1) 0 0;
+}
+
+.next {
+  max-width: var(--measure);
+  margin: 0 0 var(--space-4);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+/* What the search covers: a quiet box, said in three short lines. */
+.scope {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: var(--text-sm);
+}
+
+.scope p {
+  max-width: var(--measure);
+  margin: 0;
+}
+
+.scope p + p {
+  margin-top: var(--space-2);
+}
+
+.results {
+  min-width: 0;
+}
+
+.total {
+  margin: 0 0 var(--space-2);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Nothing typed yet, or nothing found: what to do next. */
+.empty {
+  max-width: 44rem;
+}
+
+.empty h2 {
+  margin: 0 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.empty p {
+  margin: 0 0 var(--space-2);
+}
+
+.empty p:last-child {
+  margin-bottom: 0;
+}
+
+.empty a {
+  display: inline-block;
+  padding: 0.5rem 0;
+}
+
+.group {
+  margin-top: var(--space-5);
+}
+
+.group:first-child {
+  margin-top: 0;
+}
+
+.group h2 {
+  margin: 0 0 var(--space-1);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* One result. Every line wraps a long unbroken run (a path, markup typed into a title) instead of pushing the page
+   sideways. */
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+  max-width: 44rem;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.row:first-child {
+  border-top: 0;
+}
+
+/* The words the search found. Bold and underlined, so they never stand out by colour alone; the yellow marker stays
+   for the words a record quotes. */
+.row mark {
+  background: none;
+  color: inherit;
+  font-weight: 700;
+  text-decoration-line: underline;
+  text-decoration-thickness: 0.14em;
+  text-underline-offset: 0.18em;
+}
+
+/* A passage leads with what was said, in the reading face and at full contrast. */
+.row .said {
+  margin: 0;
+  color: var(--fg);
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  line-height: var(--leading-reading);
+}
+
+/* A record leads with its sentence: the largest thing in the row, and a comfortable target. */
+.title {
+  align-self: flex-start;
+  display: inline-block;
+  padding: 0.5625rem 0;
+  font-weight: 600;
+  font-size: var(--text-lg);
+}
+
+/* Where else in the record the words were found. */
+.row .found {
+  margin: 0 0 var(--space-1);
+  color: var(--fg-2);
+  font-size: var(--text-sm);
+}
+
+.quoted {
+  max-width: var(--measure);
+}
+
+/* The quote, edged and tinted in the record's kind colour (data-kind on the box, globals.css section 6). */
+.quote {
+  margin: 0;
+  padding: var(--space-2) 0.875rem;
+  border-left: 3px solid var(--kind-line, var(--accent));
+  background: var(--kind-bg, var(--bg));
+  color: var(--fg);
+  font-family: var(--font-serif);
+  line-height: var(--leading-reading);
+}
+
+/* The source a passage is in: the way to it, on a line of its own so a long title wraps inside the link. */
+.source {
+  margin: 0;
+}
+
+.source a {
+  display: inline-block;
+  padding: 0.625rem 0;
+}
+
+.from,
+.where {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* Links inside a line of small text: a 44 px target around the words. */
+.from a,
+.where a {
+  display: inline-block;
+  padding: 0.75rem 0;
+}
+
+.tags {
+  margin: 0;
+}
+
+.tags:empty {
+  display: none;
+}
+
+/* "Technical details": small, quiet, closed until opened. */
+.technical {
+  margin-top: var(--space-5);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.technical > .fold {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  margin: 0;
+  font-weight: 400;
+}
+
+/* What was sent and the limits: on a phone each value sits under its name, so a long name never widens the page. */
+.technical .pairs {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.technical .pairs dd {
+  margin-bottom: 0.4rem;
+  overflow-wrap: anywhere;
+}
+
+/* The table of ids: each id on one line, the table as wide as it needs, scrolling sideways inside its own box. */
+.tableWrap table {
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+}
+
+.tableWrap :is(th, td) {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.tableWrap td:first-child {
+  min-width: 12rem;
+  max-width: 20rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Tablet (700 px and wider): more air around a row. */
+@media (width >= 43.75em) {
+  .layout {
+    gap: var(--space-5);
+  }
+
+  .row {
+    padding: var(--space-4) 0;
+  }
+
+  .scope {
+    padding: var(--space-4) var(--space-5);
+  }
+
+  .technical .pairs {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+
+  .technical .pairs dd {
+    margin-bottom: 0;
+  }
+}
+
+/* Desktop (1100 px and wider): what the search covers sits beside the results, which keep their own reading width. */
+@media (width >= 68.75em) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(14rem, 18rem);
+    align-items: start;
+    gap: var(--space-6);
+  }
+}
+
+@media (forced-colors: active) {
+  .row mark {
+    background: none;
+    color: inherit;
+  }
+}
