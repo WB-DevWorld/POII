@@ -2,11 +2,11 @@
 
 One free outside service checks POII every minute and emails the owner when POII stops answering or when its disk is filling up. ADR-0015 §8 ("Monitoring": one external uptime service that calls only `/health`) and its targets (alert within 2 minutes; alert at 75% disk).
 
-**Status: written, not set up.** No monitor exists yet. Only the owner can create the account, because the alerts go to the owner's email.
+**Status: set up for staging by the owner (reported 2026-12-05, `docs/release-one-status.md`); production monitors created paused, resumed on launch day ([below](#production-created-paused-resumed-on-launch-day)).** The monitors and their history live in the uptime service, not in this repository. Only the owner can create or change them, because the alerts go to the owner's email.
 
 ## What the service will call
 
-Both addresses are on the staging web host. Dokploy sends every path that starts with `/health` to the API (`staging-deploy.md`, Domains); nothing else of the API is public.
+Both addresses are on each environment's web host: `https://poii-staging.cetechbpa.com` for staging and, from launch day, `https://poii.cetechbpa.com` for production. Dokploy sends every path that starts with `/health` to the API (`staging-deploy.md`, Domains; `production-deploy.md`, In Dokploy step 5); nothing else of the API is public.
 
 | Address | Healthy answer | What a failure means |
 | --- | --- | --- |
@@ -53,11 +53,31 @@ Free plans as read on 2026-11-30:
 6. **Test that an alert reaches you** (changes nothing on the server). Edit `POII staging disk` and change its URL to `https://<staging host>/health/disk-test` (an address that does not exist, so it answers `404`). Within about 2 minutes an email should say the monitor is down. Change the URL back to `https://<staging host>/health/disk`; a second email should say it is up again. If no email arrives within 5 minutes, check the spam folder and the contact list's confirmation.
 7. Tell the agent the date the two monitors were created and whether the test email arrived, so it can be recorded in `LIVE-ENVIRONMENT-FACTS.md`. Monitor settings live only in HetrixTools; nothing is stored in this repository.
 
-When production exists, repeat steps 3 and 4 with the production host (`POII production ready`, `POII production disk`); the free plan has room for 15 monitors.
+## Production: created paused, resumed on launch day
+
+Production's host is `https://poii.cetechbpa.com` ([production-deploy.md](production-deploy.md)). Until the first production deploy it serves nothing: a 404 with the server's untrusted default certificate (`LIVE-ENVIRONMENT-FACTS.md`). An active monitor would email at once and keep emailing, so the two production monitors are created now **paused**, and resumed on launch day.
+
+**Resuming them is a step on the launch checklist** ([production-deploy.md, First activation](production-deploy.md#first-activation) step 8, right after the first deploy is green in step 6), because a paused monitor stays silent until someone resumes it, and nothing in this repository can see that it is paused. A production outage after launch would then go unreported by the outside check.
+
+### Before launch: create them paused
+
+1. Step 3 above again, with Name `POII production ready` and URL `https://poii.cetechbpa.com/health/ready`; everything else the same (keyword `ready`, `200` only, 1 minute, 4 locations, the same contact list).
+2. Step 4 above again, with Name `POII production disk` and URL `https://poii.cetechbpa.com/health/disk` (keyword `ok`, `200` only).
+3. Pause both right away, before their first check can email. If an email about either arrives before launch, the monitor is not paused: pause it.
+4. Tell the agent the date they were created and that both are paused, for `LIVE-ENVIRONMENT-FACTS.md`.
+
+### On launch day: resume them
+
+1. After the first production deploy is green, in a browser `https://poii.cetechbpa.com/health/ready` shows `ready` and `https://poii.cetechbpa.com/health/disk` shows `ok`. If not, production is not ready to be watched yet: leave the monitors paused and tell the agent.
+2. Resume `POII production ready` and `POII production disk`.
+3. Step 5 above: after about 3 minutes both are green. The alert test (step 6) does not need repeating: the contact list is the one staging's test proved. Doing it once on `POII production disk` is harmless if you want to see it.
+4. Tell the agent the time they were resumed, for `LIVE-ENVIRONMENT-FACTS.md`.
+
+That makes four monitors of the free plan's 15. Staging's and production's disk monitors read the same disk (both environments run on one server), so when it fills, both email. Keep both: staging may move or be removed one day, and production's must stay.
 
 ## When an alert email arrives
 
-- **`ready` is down.** Open the site in a browser. If it does not load, or shows an error, tell the agent; the steps are in `staging-deploy.md` ("When it fails") and, for going back to the previous version, `rollback-and-restore.md` §1. A deploy in progress can make it fail for a minute or two and recover by itself: an "up" email follows.
+- **`ready` is down.** Open the site in a browser. If it does not load, or shows an error, tell the agent; the steps are in `staging-deploy.md` ("When it fails") for staging and `production-deploy.md` ("When it fails") for production, and, for going back to the previous version, `rollback-and-restore.md` §1. A deploy in progress can make it fail for a minute or two and recover by itself: an "up" email follows.
 - **`disk` is down.** The disk is at least 75% full (or POII cannot read it). Nothing is lost yet, and POII keeps working until the disk is actually full. Tell the agent within a day. The exact numbers are in the API's log: in Dokploy, the POII Compose service → **Logs** → `api`, search for `health.disk_low` (it shows how full the disk is and how many bytes are left) or `health.disk_unreadable`. Common causes on a shared server are old Docker images and build cache; do not delete Docker volumes, which hold POII's database and originals.
 - **The monitor shows a certificate warning.** The HTTPS certificate is close to expiry or invalid; tell the agent.
 
