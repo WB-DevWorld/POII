@@ -12,11 +12,15 @@ import { createHash } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import {
   AgentInstructionsResponse, AiExecuteResponse, AiPreviewResponse, ChatCreatedResponse, ChatProposalSavedResponse, ChatTurnPreviewResponse,
-  ChatTurnView, CreatedShareLinkResponse, RecordDetail, SharedItem,
+  ChatTurnView, CreatedShareLinkResponse, Locator, RecordDetail, SharedItem,
 } from '@poii/contracts';
 import { createAiExecution } from '../src/ai/factory.js';
+import { newId, sha256Hex } from '../src/common/util.js';
+import { source, sourceRevision, sourceRevisionPart } from '../src/db/schema/index.js';
 import { bodyOf } from '../src/domain/agent-instructions-export.js';
+import { countLines } from '../src/domain/text.js';
 import { JobRunner } from '../src/jobs/job-runner.js';
+import { writePassages } from '../src/modules/sources/passages.js';
 import { startAiApi, stubFetch, type Recorded } from './ai.helpers.js';
 import { client, createFreshDatabase, skipIntegration, span, type Client, type TestApi } from './helpers.js';
 
@@ -172,6 +176,183 @@ describe('places, cited: a text source answers byte for byte as before (integrat
     const { run, agents } = await agentInstructions(api, c);
     assert.deepEqual(run.included.map(r => r.recordId), [recordId]);
     assert.equal(digest(bodyOf(agents)!), SNAPSHOT_AGENTS_BODY);
+  });
+});
+
+describe('places, cited: a citation of a file names its place (integration, MOCKED provider responses)', { skip: skipIntegration }, () => {
+  let database: Awaited<ReturnType<typeof createFreshDatabase>>;
+  let api: TestApi;
+  let c: Client;
+  const stub = stubFetch();
+  let workspaceId: string;
+  let ownerId: string;
+  const files = {} as Record<'pdf' | 'workbook' | 'sealed', { sourceId: string; revisionId: string; text: string }>;
+
+  /**
+   * A source holding one file revision and its map, written as the bring-in job writes them (ADR-0025 PR 4), with its
+   * passages cut as for any revision, as files-place.api.test.ts writes them. The bytes are invented and never read:
+   * only the text layer and the map are.
+   */
+  async function file(input: {
+    title: string; mediaType: string; text: string; madeBy: string; aiAllowed?: boolean; parts: Array<Partial<typeof sourceRevisionPart.$inferInsert>>;
+  }) {
+    const sourceId = newId();
+    const revisionId = newId();
+    const bytes = Buffer.from(`invented ${input.mediaType} ${newId()}`);
+    const sha256 = sha256Hex(bytes);
+    const key = `sources/${sourceId}/originals/${sha256}`;
+    await api.ports.storage.put(key, bytes);
+    await api.db.orm.transaction(async tx => {
+      await tx.insert(source).values({
+        id: sourceId, workspaceId, title: input.title, kind: 'upload', mediaType: input.mediaType, aiAllowed: input.aiAllowed ?? true, createdByActorId: ownerId,
+      });
+      await tx.insert(sourceRevision).values({
+        id: revisionId, sourceId, revisionNo: 1, contentText: input.text, contentSha256: sha256Hex(input.text),
+        byteLength: Buffer.byteLength(input.text), lineCount: countLines(input.text), storageKey: key, createdByActorId: ownerId,
+        originalSha256: sha256, originalByteLength: bytes.byteLength, originalMediaType: input.mediaType, originalFrom: { uploadSha256: sha256 },
+        textMadeBy: input.madeBy, textMadeByVersion: 1, textMadeWith: { 'invented-lib': '1.0.0' }, readState: 'read', originalFileName: input.title,
+      });
+      for (const [ordinal, part] of input.parts.entries()) {
+        await tx.insert(sourceRevisionPart).values({
+          id: newId(), workspaceId, revisionId, ordinal, kind: 'page', number: ordinal + 1, startChar: 0, endChar: 0, state: 'no_text',
+          createdByActorId: ownerId, ...part,
+        });
+      }
+      await writePassages(tx, { id: revisionId, sourceId, workspaceId, contentText: input.text, origin: {}, title: input.title, createdByActorId: ownerId });
+    });
+    return { sourceId, revisionId, text: input.text };
+  }
+
+  /** A confirmed decision quoting `needle` in `f`, made by the owner (its place worked out by POST /v1/records). */
+  async function decision(f: { sourceId: string; text: string }, title: string, needle: string) {
+    const r = await c.post('/v1/records', {
+      kind: 'decision', title, statementMode: 'quoted', statedRole: 'owner', evidence: [{ sourceId: f.sourceId, ...span(f.text, needle), role: 'primary' }],
+    });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal((await c.post(`/v1/records/${r.body.id}/confirm`, {})).status, 200);
+    return r.body.id as string;
+  }
+
+  const one = 'Page one: the invented harbour budget is 4.5 million.';
+  const three = 'Page three: the invented quillon order is signed.';
+  const prices = 'Item\tPrice\nCrane\t4.5\nSprocket\t0.2';
+  const old = 'Crane\t5.0';
+  const SEALED_SHEET = 'Zqsealedsheet';
+  const sealedCells = 'Gantry\t9.9';
+  const PAGE_3 = { kind: 'page', from: 3, to: 3 } as const;
+
+  before(async () => {
+    database = await createFreshDatabase();
+    api = await startAiApi(database.url, (settings, db) => createAiExecution(settings, db, stub.fetch), { POII_AI_PROVIDER_DEFAULT: 'anthropic' });
+    c = client(api.base);
+    const me = (await c.get('/v1/me')).body;
+    workspaceId = me.workspace.id;
+    ownerId = me.actor.id;
+    files.pdf = await file({
+      title: 'Harbour report', mediaType: 'application/pdf', text: `${one}\n\n${three}`, madeBy: 'poii.pdf-text',
+      parts: [
+        { startChar: 0, endChar: one.length, state: 'read' },
+        { startChar: one.length, endChar: one.length },
+        { startChar: one.length + 2, endChar: one.length + 2 + three.length, state: 'read' },
+      ],
+    });
+    files.workbook = await file({
+      title: 'Prices', mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', text: `${prices}\n\n${old}`, madeBy: 'poii.xlsx-text',
+      parts: [
+        { kind: 'sheet', number: 1, name: 'Prices', startChar: 0, endChar: prices.length, state: 'read', lineRuns: [[1, 2, 3]] },
+        { kind: 'sheet', number: 2, name: 'Old prices', startChar: prices.length + 2, endChar: prices.length + 2 + old.length, state: 'read', lineRuns: [[4, 1, 1]] },
+      ],
+    });
+    files.sealed = await file({
+      title: 'Sealed prices', mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', text: sealedCells, madeBy: 'poii.xlsx-text',
+      aiAllowed: false,
+      parts: [{ kind: 'sheet', number: 1, name: SEALED_SHEET, startChar: 0, endChar: sealedCells.length, state: 'read', lineRuns: [[7, 4, 1]] }],
+    });
+  });
+
+  after(async () => {
+    await api?.close();
+    await database?.drop();
+  });
+
+  test('a candidate an AI drafts citing a PDF passage names its page; one from one sheet into another is dropped', async () => {
+    const pdf = files.pdf;
+    const found = await findDecisions(c, stub, pdf.sourceId, candidatesAnswer([
+      { kind: 'fact', title: 'The quillon order is signed', quote: three, ...span(pdf.text, three) },
+    ]));
+    assert.equal(found.records.length, 1, JSON.stringify(found));
+    const detail = RecordDetail.parse((await c.get(`/v1/records/${found.records[0]!.id}`)).body);
+    assert.deepEqual([detail.reviewState, detail.statementMode], ['candidate', 'ai_extracted']);
+    assert.deepEqual(Locator.parse(detail.evidence[0]!.locator).place, PAGE_3, 'worked out from the map');
+
+    const w = files.workbook;
+    const inside = 'Sprocket\t0.2';
+    const across = `${inside}\n\n${old}`;
+    const both = await findDecisions(c, stub, w.sourceId, candidatesAnswer([
+      { kind: 'fact', title: 'A sprocket costs 0.2', quote: inside, ...span(w.text, inside) },
+      { kind: 'fact', title: 'Across two sheets', quote: across, ...span(w.text, across) },
+    ]));
+    assert.deepEqual(both.records.map(r => r.title), ['A sprocket costs 0.2'], JSON.stringify(both));
+    assert.ok(both.errors.some(e => e.includes('from one sheet into another')), JSON.stringify(both.errors));
+    const cells = RecordDetail.parse((await c.get(`/v1/records/${both.records[0]!.id}`)).body);
+    assert.deepEqual(cells.evidence[0]!.locator.place, { kind: 'sheet', sheet: 'Prices', range: 'B3:C3' });
+  });
+
+  test('a candidate a person proposes from an Ask POII answer names the page of the passage it quotes', async () => {
+    const pdf = files.pdf;
+    const id = await askAndPropose(api, c, stub, 'Is the quillon order signed?', pdf.sourceId, pdf.text, 'the invented quillon order is signed');
+    const detail = RecordDetail.parse((await c.get(`/v1/records/${id}`)).body);
+    assert.equal(detail.statementMode, 'ai_extracted');
+    const [cited, answer] = detail.evidence;
+    assert.deepEqual([cited!.sourceId, cited!.role, cited!.locator.place], [pdf.sourceId, 'primary', PAGE_3]);
+    assert.equal(answer!.role, 'supporting');
+    assert.equal('place' in answer!.locator, false, 'the chat is text: its answer names no place');
+  });
+
+  test('a share link names the page of a PDF citation; a never-send file’s place only when the link includes never-send material', async () => {
+    const pdf = files.pdf;
+    const id = await decision(pdf, 'The quillon order is signed', 'the invented quillon order is signed');
+    const story = await guestRead(api.base, await share(c, { kind: 'story', targetId: id }));
+    assert.equal(story.kind, 'story');
+    if (story.kind !== 'story') return;
+    assert.deepEqual(story.evidence.map(e => e.place), [PAGE_3]);
+
+    const conversation = await guestRead(api.base, await share(c, { kind: 'conversation', targetId: pdf.sourceId }));
+    assert.equal(conversation.kind, 'conversation');
+    if (conversation.kind !== 'conversation') return;
+    assert.deepEqual(conversation.marks.map(m => m.record.title), ['The quillon order is signed'], 'confirmed records only');
+    assert.deepEqual(conversation.marks[0]!.spans.map(s => s.place), [PAGE_3]);
+
+    const sealed = await decision(files.sealed, 'The gantry price is sealed', sealedCells);
+    const refused = await c.post('/v1/share-links', { kind: 'story', targetId: sealed });
+    assert.deepEqual([refused.status, refused.body.error], [409, 'share_never_send']);
+    const picture = await guestRead(api.base, await share(c, { kind: 'picture' }));
+    assert.equal(picture.kind, 'picture');
+    if (picture.kind !== 'picture') return;
+    assert.equal(picture.withheld, 1);
+    assert.deepEqual(picture.decisions.map(d => [d.record.title, d.primaryEvidence?.place]), [['The quillon order is signed', PAGE_3]]);
+    assert.ok(!JSON.stringify(picture).includes(SEALED_SHEET), 'nothing of the never-send file');
+    const chosen = await guestRead(api.base, await share(c, { kind: 'picture', includeNeverSend: true }));
+    assert.equal(chosen.kind, 'picture');
+    if (chosen.kind !== 'picture') return;
+    assert.equal(chosen.withheld, 0);
+    assert.deepEqual(
+      chosen.decisions.map(d => [d.record.title, d.primaryEvidence?.place]).sort(),
+      [['The gantry price is sealed', { kind: 'sheet', sheet: SEALED_SHEET, range: 'D7:E7' }], ['The quillon order is signed', PAGE_3]],
+      'the owner chose to include never-send material',
+    );
+  });
+
+  test('the agent-instructions export names the place of a file’s citation, and nothing of a never-send file', async () => {
+    const { run, agents } = await agentInstructions(api, c);
+    const quillon = run.included.find(r => r.title === 'The quillon order is signed');
+    assert.ok(quillon, JSON.stringify(run.included));
+    assert.deepEqual(run.withheld.map(r => r.title), ['The gantry price is sealed']);
+    const citation = agents.split('\n').find(l => l.startsWith(`Citation: record \`${quillon.recordId}\``));
+    assert.ok(citation, agents);
+    assert.match(citation, /· chars \d+–\d+ \(lines 3–3\) · page 3 · excerpt sha256 `[0-9a-f]{64}` · anchor exact ·/);
+    assert.ok(agents.includes('\n- A citation of a file that is not text (a PDF, an office file) also names its place after its lines:'), 'how to read it');
+    assert.ok(!agents.includes(SEALED_SHEET) && !agents.includes(sealedCells), 'nothing of the never-send file');
   });
 });
 
