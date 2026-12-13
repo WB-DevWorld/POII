@@ -31,6 +31,11 @@ test('every page links the manifest, the icons and the Apple touch icon, and eac
   await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'light dark');
   await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', /viewport-fit=cover/);
 
+  // ADR-0023 §9: the page and the manifest describe POII in the decided sentence (install.test.ts checks the files).
+  const description = 'POII keeps what you said, what you decided and where it came from, so you and any AI you use can pick up where you stopped.';
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', description);
+  expect(((await (await request.get('/manifest.webmanifest')).json()) as { description: string }).description).toBe(description);
+
   // The request context carries no cookie: these load without a session (the proxy's matcher leaves them out).
   const response = await request.get('/manifest.webmanifest', { maxRedirects: 0 });
   expect(response.status()).toBe(200);

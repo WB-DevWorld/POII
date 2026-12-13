@@ -1,4 +1,4 @@
-/* The Backup page: progress of a backup or restore, and the list of backups. */
+/* The Backup page: progress of a backup or restore. The list of backups uses components/PlainRows.module.css. */
 .progress {
   margin: 0.75rem 0;
 }
@@ -12,30 +12,7 @@
   height: 0.9rem;
 }
 
-/* A phone keeps the page itself from scrolling sideways; the table scrolls inside its own box. Positioned, so the
-   visually hidden words of each download link (absolutely positioned) stay inside that box instead of widening the
-   page. */
-.tableWrap {
-  position: relative;
-  max-width: 100%;
-  overflow-x: auto;
-}
-
-.list {
-  width: 100%;
-}
-
-/* A 44 px target whose word sits on the same line as the other cells' text (cells align to the top), rather
-   than centred lower down in a 44 px line. */
-.list td a {
-  display: inline-flex;
-  align-items: flex-start;
-  min-height: 44px;
-}
-
-/* Download and remove, side by side when there is room, one under the other on a phone. */
-.rowActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 1rem;
+/* The message of a finished restore, above its "Technical details". */
+.restored {
+  margin: 0;
 }

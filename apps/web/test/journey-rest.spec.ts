@@ -632,9 +632,9 @@ async function downloadBackup(page: Page, testInfo: TestInfo, base = ''): Promis
   await expect(job).toHaveAttribute('data-status', 'succeeded', { timeout: 60_000 });
   await expect(job).toContainText('The backup is ready');
   const backupId = await job.getAttribute('data-backup-id');
-  const row = page.locator(`[data-testid="backup-list"] tr[data-backup-id="${backupId}"]`);
+  const row = page.locator(`[data-testid="backup-list"] [data-testid="backup-row"][data-backup-id="${backupId}"]`);
   await expect(row).toBeVisible();
-  await expect(page.locator('[data-testid="backup-list"] tbody tr').first()).toHaveAttribute('data-backup-id', backupId!);
+  await expect(page.locator('[data-testid="backup-list"] [data-testid="backup-row"]').first()).toHaveAttribute('data-backup-id', backupId!);
   await expect(row).toContainText('current format (.ndjson.gz)');
   const [download] = await Promise.all([page.waitForEvent('download'), row.getByTestId('download-backup').click()]);
   expect(download.suggestedFilename()).toMatch(/^poii-backup-[0-9a-f-]{36}-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.ndjson\.gz$/);
@@ -853,16 +853,26 @@ test('restore into a clean install reproduces the source, the record, its approv
   await expect(page.getByText('This record does not exist or was deleted.')).toBeVisible();
 
   // Restore through the Backup page: the file is sent in parts, then restored in the background while the page shows
-  // how far it got; the result names the workspace and counts what the file holds.
+  // how far it got; the result counts what the file holds in plain words, and keeps the workspace's id and the API's
+  // own names for the counts under "Technical details" (ADR-0023 §6), out of the message.
   await page.goto(`${clean}/backup`);
   await expect(page.getByTestId('no-backups')).toBeVisible();
   const restoreForm = await restore(page, path);
   const message = restoreForm.getByTestId('action-message');
-  await expect(message).toContainText(`Restore finished into workspace ${doc.workspace.id}`, { timeout: 60_000 });
+  await expect(message).toContainText('Restore finished into this workspace:', { timeout: 60_000 });
   await expect(restoreForm.getByTestId('problem')).toHaveCount(0);
-  for (const [key, rows] of [['sources', doc.sources], ['revisions', doc.revisions], ['records', doc.records], ['approvals', doc.approvals], ['versions', doc.versions]] as const) {
-    await expect(message).toContainText(new RegExp(`\\b${rows.length} ${key}\\b`));
+  const said = message.locator('p').first();
+  const technical = message.getByTestId('restore-technical');
+  for (const [key, one, many, rows] of [
+    ['sources', 'source', 'sources', doc.sources], ['revisions', 'source version', 'source versions', doc.revisions], ['records', 'record', 'records', doc.records],
+    ['approvals', 'confirmation', 'confirmations', doc.approvals], ['versions', 'record version', 'record versions', doc.versions],
+  ] as const) {
+    await expect(said).toContainText(new RegExp(`[:,] ${rows.length} ${rows.length === 1 ? one : many}[,.]`));
+    await expect(technical).toContainText(new RegExp(`\\b${key}: ${rows.length}\\b`));
   }
+  await expect(said).not.toContainText(doc.workspace.id);
+  await expect(technical).not.toHaveAttribute('open');
+  await expect(technical).toContainText(doc.workspace.id);
 
   // The record is the same record: identical page, with its approval and every version's snapshot.
   expect(await recordPageFacts(page, `${clean}/records/${seed.recordId}`)).toEqual(before);
@@ -886,8 +896,10 @@ test('restore into a clean install reproduces the source, the record, its approv
   // Restoring the same backup again changes nothing.
   await page.goto(`${clean}/backup`);
   await restore(page, path);
-  await expect(message).toContainText(`This backup was already restored into workspace ${doc.workspace.id}; nothing changed`, { timeout: 60_000 });
-  for (const key of ['sources', 'revisions', 'records', 'approvals', 'versions']) await expect(message).toContainText(new RegExp(`\\b0 ${key}\\b`));
+  await expect(message).toContainText('This backup was already restored into this workspace; nothing changed:', { timeout: 60_000 });
+  for (const many of ['sources', 'source versions', 'records', 'confirmations', 'record versions']) await expect(said).toContainText(new RegExp(`[:,] 0 ${many}[,.]`));
+  for (const key of ['sources', 'revisions', 'records', 'approvals', 'versions']) await expect(technical).toContainText(new RegExp(`\\b${key}: 0\\b`));
+  await expect(technical).toContainText(doc.workspace.id);
   expect(await recordPageFacts(page, `${clean}/records/${seed.recordId}`)).toEqual(before);
 
   // The restored install keeps working: its owner can change the record, and its own backup has the record too.

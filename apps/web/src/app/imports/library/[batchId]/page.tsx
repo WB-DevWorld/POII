@@ -3,9 +3,13 @@ import type { ImportBatchView, ImportItemList, JobView, ProjectView } from '@poi
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { JobWatcher } from '@/components/JobWatcher';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { apiTry } from '@/lib/api';
-import { formatTime } from '@/lib/format';
-import { codeTitle, importDecisionTerms, importItemStatusTerms, importOutcomeTerms, importStateTerms, labelOf } from '@/lib/labels';
+import { formatBytes } from '@/lib/backup';
+import { formatDay, formatTime } from '@/lib/format';
+import {
+  codeTitle, importBatchStatusTerms, importDecisionTerms, importItemKindTerms, importItemStatusTerms, importOutcomeTerms, importStateTerms, labelOf,
+} from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { filesHref } from '@/lib/files';
 import { acceptProjectsAction, decideAction, importAction } from '../actions';
@@ -21,13 +25,20 @@ type Params = Promise<{ batchId: string }>;
 
 const PROVIDER: Record<string, string> = { chatgpt: 'ChatGPT', claude: 'Claude' };
 
-const day = (iso: string | null) => (iso ? iso.slice(0, 10) : 'date unknown');
+const day = (iso: string | null) => (iso ? formatDay(iso) : 'date not known');
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const chars = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} M characters` : n >= 1000 ? `${Math.round(n / 1000)} k characters` : `${n} characters`);
 
 export default async function BatchPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const { batchId } = await params;
   const sp = await searchParams;
-  if (!ID.test(batchId)) return <p className="notice warn">This batch does not exist.</p>;
+  if (!ID.test(batchId)) {
+    return (
+      <p className="notice warn">
+        This upload is not in the import library. <a href="/imports/library">Back to the import library</a>
+      </p>
+    );
+  }
   const filter = Object.fromEntries(FILTERS.map(k => [k, (first(sp[k]) ?? '').trim()]).filter(([, v]) => v)) as Record<string, string>;
   const offset = Math.max(0, Number.parseInt(first(sp.offset) ?? '0', 10) || 0);
   const query = new URLSearchParams({ ...filter, offset: String(offset), limit: String(PAGE) });
@@ -41,7 +52,7 @@ export default async function BatchPage({ params, searchParams }: { params: Para
     return (
       <section className={s.library}>
         <h1>Import library</h1>
-        <ProblemNotice problem={batch.problem} title="This batch could not be loaded." />
+        <ProblemNotice problem={batch.problem} title="This upload could not be loaded." />
         <p>
           <a href="/imports/library">Back to the import library</a>
         </p>
@@ -60,7 +71,19 @@ export default async function BatchPage({ params, searchParams }: { params: Para
     return `${here}${qs ? `?${qs}` : ''}`;
   };
   const backHere = link({ offset: offset || undefined });
-  const projectName = (id: string | null) => (id ? b.projects.find(p => p.id === id)?.name ?? id : null);
+  // An export project without a name is told apart by its place among the unnamed ones, never by its id (ADR-0023 §6);
+  // the id is under "Technical details".
+  const unnamed = b.projects.filter(p => !p.name);
+  const nameOf = (p: (typeof b.projects)[number]) =>
+    p.name ?? `Unnamed ${PROVIDER[p.provider] ?? p.provider} project${unnamed.length > 1 ? ` ${unnamed.indexOf(p) + 1}` : ''}`;
+  const projectName = (id: string | null) => {
+    if (!id) return null;
+    const project = b.projects.find(p => p.id === id);
+    return project ? nameOf(project) : 'a project of the export';
+  };
+  const filtered = Object.keys(filter).length > 0;
+  // One main action (ADR-0023 §6), the next step: importing what is marked "Bring in", or else marking the ticked items.
+  const canImport = b.progress.bringIn > 0;
 
   return (
     <section className={s.library} data-testid="batch">
@@ -68,7 +91,16 @@ export default async function BatchPage({ params, searchParams }: { params: Para
         <a href="/imports">Import</a> <span aria-hidden="true">›</span> <a href="/imports/library">Import library</a>
       </p>
       <h1>{b.uploads.map(u => u.fileName).join(', ')}</h1>
-      <p className={s.meta}>Brought in {formatTime(b.createdAt)}</p>
+      <p className={s.lede} data-testid="page-purpose">
+        Everything POII found in this upload, for you to read and choose what to bring in; nothing becomes part of POII until you
+        import it.
+      </p>
+      <p className={s.meta}>
+        Brought in {formatTime(b.createdAt)}{' '}
+        <span className={`tag ${b.status === 'failed' ? 'danger' : b.status === 'ready' ? 'ok' : ''}`.trim()} data-code={b.status} title={codeTitle(importBatchStatusTerms, b.status)}>
+          {labelOf(importBatchStatusTerms, b.status)}
+        </span>
+      </p>
 
       {b.status === 'reading' && b.readJobId ? (
         <div className={s.panel}>
@@ -76,10 +108,15 @@ export default async function BatchPage({ params, searchParams }: { params: Para
           <p className="hint">Nothing is imported while it is read. You can leave this page; reading goes on.</p>
         </div>
       ) : null}
-      {b.status === 'failed' ? <p className="notice danger" role="status">This batch could not be read: {b.error}</p> : null}
+      {b.status === 'failed' ? (
+        <p className="notice danger" role="status" data-testid="batch-failed">
+          POII could not read this upload{b.error ? `: ${b.error}` : '.'} Nothing was imported, and the file is kept as it arrived. Check
+          that it is a ChatGPT or Claude export, or Markdown and text files, then <a href="/imports/library/new">bring it in again</a>.
+        </p>
+      ) : null}
 
       {first(sp.changed) ? <p className="notice ok" role="status">Marked {first(sp.changed)} {first(sp.changed) === '1' ? 'item' : 'items'}.</p> : null}
-      {first(sp.reviewed) === 'all' ? <p className="notice ok" role="status">You reviewed every imported item of this batch.</p> : null}
+      {first(sp.reviewed) === 'all' ? <p className="notice ok" role="status">You reviewed every imported item of this upload.</p> : null}
       {first(sp.accepted) ? (
         <p className="notice ok" role="status" data-testid="projects-accepted">
           {first(sp.accepted) === '1' ? 'The export project is' : `${first(sp.accepted)} export projects are`} now in Files and folders
@@ -95,7 +132,11 @@ export default async function BatchPage({ params, searchParams }: { params: Para
             {Number(importJob.data.result?.failed ?? 0) ? `. ${String(importJob.data.result?.failed)} could not be imported; see below` : ''}.
           </p>
         ) : importJob.data.status === 'failed' || importJob.data.status === 'cancelled' ? (
-          <p className="notice danger" role="status">The import stopped: {importJob.data.error?.message ?? importJob.data.status}</p>
+          <p className="notice danger" role="status" data-testid="import-stopped" data-code={importJob.data.status}>
+            The import {importJob.data.status === 'cancelled' ? 'was stopped' : 'stopped before it finished'}
+            {importJob.data.error?.message ? `: ${importJob.data.error.message}` : '.'} What it had imported stays imported. Press
+            “Import the chosen items” to go on with the rest.
+          </p>
         ) : (
           <div className={s.panel}>
             <JobWatcher jobId={importJob.data.id} label="Importing" checkHref={backHere} />
@@ -107,10 +148,10 @@ export default async function BatchPage({ params, searchParams }: { params: Para
         <>
           <div className={s.summary} data-testid="batch-summary">
             <span>
-              <strong>{b.counts.conversations}</strong> conversations
+              <strong>{b.counts.conversations}</strong> {b.counts.conversations === 1 ? 'conversation' : 'conversations'}
             </span>
             <span>
-              <strong>{b.counts.documents}</strong> documents
+              <strong>{b.counts.documents}</strong> {b.counts.documents === 1 ? 'document' : 'documents'}
             </span>
             <span>
               Decided <strong>{b.progress.total - b.progress.undecided}</strong> of {b.progress.total}
@@ -135,7 +176,7 @@ export default async function BatchPage({ params, searchParams }: { params: Para
                     {n.examples.length ? <span className={s.meta}> (for example {n.examples.join(', ')})</span> : null}
                   </li>
                 ))}
-                {b.counts.unreadable ? <li>{b.counts.unreadable} conversations that could not be read</li> : null}
+                {b.counts.unreadable ? <li>{plural(b.counts.unreadable, 'conversation', 'conversations')} that could not be read</li> : null}
               </ul>
               {b.problems.length ? (
                 <ul className={s.notRead}>
@@ -191,7 +232,7 @@ export default async function BatchPage({ params, searchParams }: { params: Para
                     <li key={`${p.provider}:${p.id}`} data-testid="export-project" data-export-project={p.id}>
                       {p.poiiProject ? (
                         <p>
-                          <strong>{p.name ?? `${PROVIDER[p.provider] ?? p.provider} project ${p.id}`}</strong>
+                          <strong>{nameOf(p)}</strong>
                           <span className={s.meta}>
                             {' '}
                             · {PROVIDER[p.provider] ?? p.provider} · {p.itemCount} {p.itemCount === 1 ? 'item' : 'items'}
@@ -203,7 +244,7 @@ export default async function BatchPage({ params, searchParams }: { params: Para
                         <>
                           <label>
                             <input type="checkbox" name="accept" value={p.id} />{' '}
-                            <strong>{p.name ?? `${PROVIDER[p.provider] ?? p.provider} project ${p.id}`}</strong>
+                            <strong>{nameOf(p)}</strong>
                             <span className={s.meta}>
                               {' '}
                               · {PROVIDER[p.provider] ?? p.provider} · {p.itemCount} {p.itemCount === 1 ? 'item' : 'items'}
@@ -225,7 +266,7 @@ export default async function BatchPage({ params, searchParams }: { params: Para
                     </li>
                   ))}
                 </ul>
-                {waiting.length ? <SubmitButton>Bring the ticked projects into Files and folders</SubmitButton> : null}
+                {waiting.length ? <SubmitButton className="secondary">Bring the ticked projects into Files and folders</SubmitButton> : null}
               </ActionForm>
             </div>
           ) : null}
@@ -242,7 +283,7 @@ export default async function BatchPage({ params, searchParams }: { params: Para
                 <option value="none">Not in a project</option>
                 {b.projects.map(p => (
                   <option key={p.id} value={p.id}>
-                    {p.name ?? p.id} ({p.itemCount})
+                    {nameOf(p)} ({p.itemCount})
                   </option>
                 ))}
               </select>
@@ -291,13 +332,28 @@ export default async function BatchPage({ params, searchParams }: { params: Para
               {Object.entries(filter).map(([k, v]) => (
                 <input key={k} type="hidden" name={`f_${k}`} value={v} />
               ))}
-              <p className={s.meta} data-testid="item-count">
-                {list.data.total} {list.data.total === 1 ? 'item matches' : 'items match'}
-                {list.data.total > PAGE ? ` · showing ${offset + 1} to ${Math.min(offset + PAGE, list.data.total)}` : ''}
-              </p>
+              {list.data.total === 0 ? (
+                <p className={s.meta} data-testid="item-count">
+                  {filtered ? (
+                    <>
+                      Nothing in this upload matches these filters. <a href={here}>Show every item</a>
+                    </>
+                  ) : (
+                    <>
+                      POII found no conversation or document to read in this upload. “What was not read” above says what it held;{' '}
+                      <a href="/imports/library/new">bring in another export or files</a>.
+                    </>
+                  )}
+                </p>
+              ) : (
+                <p className={s.meta} data-testid="item-count">
+                  {filtered ? `${list.data.total} ${list.data.total === 1 ? 'item matches' : 'items match'}` : plural(list.data.total, 'item', 'items')}
+                  {list.data.total > PAGE ? ` · showing ${offset + 1} to ${Math.min(offset + PAGE, list.data.total)}` : ''}
+                </p>
+              )}
               <div className={s.bulk}>
                 <span>Ticked items:</span>
-                <SubmitButton name="do" value="selected:bring_in">Bring in</SubmitButton>
+                <SubmitButton className={canImport ? 'secondary' : undefined} name="do" value="selected:bring_in">Bring in</SubmitButton>
                 <SubmitButton className="secondary" name="do" value="selected:skip">Skip</SubmitButton>
                 <SubmitButton className="secondary" name="do" value="selected:later">Later</SubmitButton>
               </div>
@@ -313,14 +369,20 @@ export default async function BatchPage({ params, searchParams }: { params: Para
                     <input type="checkbox" name="itemId" value={item.id} aria-label={`Tick ${item.title}`} />
                     <div>
                       <a className={s.itemTitle} href={`${here}/items/${item.id}`}>{item.title}</a>
+                      {/* After the title: the project and the date, then its size. What it is, is a tag (ADR-0023 §6). */}
                       <p className={s.meta}>
-                        {item.kind === 'conversation' ? `${day(item.createdAt)} · ${item.messageCount} messages` : `Document · ${item.fileName}`} ·{' '}
-                        {chars(item.charLength)}
-                        {item.projectId ? ` · project ${projectName(item.projectId)}` : ''}
+                        {item.projectId ? `${projectName(item.projectId)} · ` : ''}
+                        {item.kind === 'conversation'
+                          ? `${day(item.createdAt)} · ${plural(item.messageCount ?? 0, 'message', 'messages')}`
+                          : item.fileName ?? 'A file without a name'}{' '}
+                        · {chars(item.charLength)}
                       </p>
                     </div>
                     {item.preview ? <p className={s.preview}>{item.preview}</p> : null}
                     <p className={s.tags}>
+                      <span className="tag" data-code={item.kind} title={codeTitle(importItemKindTerms, item.kind)} data-testid="item-kind">
+                        {labelOf(importItemKindTerms, item.kind)}
+                      </span>
                       <span className="tag" data-code={item.existingState} title={codeTitle(importStateTerms, item.existingState)}>
                         {labelOf(importStateTerms, item.existingState)}
                       </span>
@@ -351,6 +413,24 @@ export default async function BatchPage({ params, searchParams }: { params: Para
           ) : null}
         </>
       ) : null}
+      <TechnicalDetails
+        testId="batch-technical"
+        rows={[
+          ['Import batch id', b.id],
+          ['Status', b.status],
+          ...b.uploads.map((u, i): [string, string] => [
+            `File ${i + 1}`,
+            `${u.fileName} · ${formatBytes(u.byteLength)} · SHA-256 ${u.sha256} · upload ${u.uploadId}`,
+          ]),
+          ...b.projects.map((p, i): [string, string] => [`Export project ${i + 1}`, `${nameOf(p)} · ${p.provider} · ${p.id}`]),
+          ...(list.ok
+            ? list.data.items.map((item, i): [string, string] => [
+                `Item ${offset + i + 1}`,
+                [item.title, `id ${item.id}`, item.originKey ? `origin ${item.originKey}` : '', item.sourceId ? `source ${item.sourceId}` : ''].filter(Boolean).join(' · '),
+              ])
+            : []),
+        ]}
+      />
     </section>
   );
 }
