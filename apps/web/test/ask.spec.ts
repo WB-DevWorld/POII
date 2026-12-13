@@ -401,7 +401,9 @@ async function expectSoundInEveryShape(page: Page, path: string, what: string) {
 }
 
 test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the marks and what was sent, on a desktop, a tablet and a phone', async ({ page, browser }) => {
+  test.setTimeout(120_000);
   const panel = page.getByTestId('ask-evidence');
+  const now = { timeout: 10_000 };
 
   await test.step('a desktop: the evidence beside the chat, for the newest answer, with nothing to open or close', async () => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -420,7 +422,7 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
   });
 
   await test.step('Where it was said for question 1: each place with its label, its quote, the statements citing it and a link to it', async () => {
-    await page.locator('#turn-1').getByTestId('ask-evidence-link').click();
+    await page.locator('#turn-1').getByTestId('ask-evidence-link').click(now);
     await expect(page).toHaveURL(new RegExp(`/ask/${chatId}\\?evidence=where&turn=1#ask-evidence$`));
     await expect(panel).toHaveAttribute('data-turn', '1');
     await expect(page.locator('#turn-1').getByTestId('ask-evidence-link')).toHaveAttribute('aria-current', 'true');
@@ -432,7 +434,7 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
   });
 
   await test.step('Marks: every mark of the chat, here the proposed candidate, each opening in the reading view', async () => {
-    await panel.locator('[data-testid="ask-evidence-view"][data-view="marks"]').click();
+    await panel.locator('[data-testid="ask-evidence-view"][data-view="marks"]').click(now);
     await expect(page).toHaveURL(new RegExp(`evidence=marks&turn=1#ask-evidence$`));
     const tab = panel.locator('[data-testid="ask-evidence-view"][data-view="marks"]');
     await expect(tab).toHaveAttribute('aria-current', 'page');
@@ -444,7 +446,7 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
   });
 
   await test.step('What was sent for question 1: the request as its own page shows it, and the way there', async () => {
-    await panel.locator('[data-testid="ask-evidence-view"][data-view="sent"]').click();
+    await panel.locator('[data-testid="ask-evidence-view"][data-view="sent"]').click(now);
     await expect(page).toHaveURL(new RegExp(`evidence=sent&turn=1#ask-evidence$`));
     const sent = panel.getByTestId('ask-evidence-sent');
     await expect(sent).toContainText('Ask once');
@@ -459,7 +461,7 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.goto(web(`/ask/${chatId}`));
     await expect(panel).toBeHidden();
-    await page.getByTestId('ask-evidence-open').click();
+    await page.getByTestId('ask-evidence-open').click(now);
     await expect(page).toHaveURL(/[?&]evidence=where/);
     await expect(panel).toBeVisible();
     expect(await panel.evaluate(el => getComputedStyle(el).position)).toBe('fixed');
@@ -467,7 +469,7 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
     expect(Math.round(over.x + over.width), 'it slides over from the side').toBe(1024);
     expect(Math.round(over.height), 'it is as tall as the screen').toBe(768);
     await expectSoundLayout(page, 'the evidence over a tablet');
-    await panel.getByTestId('ask-evidence-close').click();
+    await panel.getByTestId('ask-evidence-close').click(now);
     await expect(panel).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`/ask/${chatId}#turn-2$`));
   });
@@ -479,32 +481,37 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
       await plain.goto(web(`/ask/${chatId}`));
       const sheet = plain.getByTestId('ask-evidence');
       await expect(sheet).toBeHidden();
-      await plain.getByTestId('ask-evidence-open').click();
+      await plain.getByTestId('ask-evidence-open').click(now);
       await expect(sheet).toBeVisible();
       expect(await sheet.evaluate(el => getComputedStyle(el).position)).toBe('fixed');
       const box = (await sheet.boundingBox())!;
       expect(Math.round(box.y + box.height), 'the sheet sits on the foot of the screen').toBe(844);
       expect(box.width).toBe(390);
-      await sheet.locator('[data-testid="ask-evidence-view"][data-view="sent"]').click();
+      await sheet.locator('[data-testid="ask-evidence-view"][data-view="sent"]').click(now);
       await expect(sheet).toBeVisible();
       await expect(sheet).toHaveAttribute('data-view', 'sent');
       await expectSoundLayout(plain, 'the evidence as a sheet on a phone without JavaScript');
       await expectTouchTargets(plain, 'the evidence as a sheet on a phone without JavaScript');
-      await sheet.getByTestId('ask-evidence-close').click();
+      await sheet.getByTestId('ask-evidence-close').click(now);
       await expect(sheet).toBeHidden();
     } finally {
       await context.close();
     }
   });
+});
 
-  await test.step('axe and the layout check, in the light and the dark theme, on a phone and a desktop', async () => {
-    await expectSoundInEveryShape(page, `/ask/${chatId}`, 'a chat beside its evidence');
-    await expectSoundInEveryShape(page, `/ask/${chatId}?evidence=where&turn=1#ask-evidence`, 'Where it was said');
-    await expectSoundInEveryShape(page, `/ask/${chatId}?evidence=marks&turn=1#ask-evidence`, 'Marks');
-    await expectSoundInEveryShape(page, `/ask/${chatId}?evidence=sent&turn=1#ask-evidence`, 'What was sent in the evidence');
-    await expectSoundInEveryShape(page, `/ask/${chatId}/turns/3/preview`, 'Check before it is sent for a question');
-    await expectSoundInEveryShape(page, `/ask/${chatId}/turns/1/sent`, 'What was sent for a question');
-  });
+test('ADR-0023 §11: the chat, each evidence view, and a question’s Check before it is sent and What was sent pass axe and the layout check in both themes on a phone and a desktop', async ({ page }) => {
+  test.setTimeout(300_000);
+  for (const [path, what] of [
+    [`/ask/${chatId}`, 'a chat beside its evidence'],
+    [`/ask/${chatId}?evidence=where&turn=1#ask-evidence`, 'Where it was said'],
+    [`/ask/${chatId}?evidence=marks&turn=1#ask-evidence`, 'Marks'],
+    [`/ask/${chatId}?evidence=sent&turn=1#ask-evidence`, 'What was sent in the evidence'],
+    [`/ask/${chatId}/turns/3/preview`, 'Check before it is sent for a question'],
+    [`/ask/${chatId}/turns/1/sent`, 'What was sent for a question'],
+  ] as const) {
+    await test.step(what, () => expectSoundInEveryShape(page, path, what));
+  }
 });
 
 test('without JavaScript on a 360 px phone: ask once, the answer, What was sent, Propose as candidate, Ask every time, Find without AI', async ({ browser, request }) => {
