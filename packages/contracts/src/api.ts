@@ -1235,8 +1235,12 @@ export const AI_CONSENT_DEFAULT_CEILING_USD: Readonly<Record<'once' | 'standing'
 /** ADR-0019 §9: the largest ceiling, in USD, as for a monthly cap; the smallest is one cent. */
 export const AI_CONSENT_MAX_CEILING_USD = 1000;
 
-/** One task a consent covers, at one tier, with the model that tier had when it was given. */
-export const AiConsentTask = z.object({ task: AiTask, tier: AiTier, model: z.string() });
+/**
+ * One task a consent covers, at one tier, with the model that tier had when it was given. ADR-0024 §3: a `once` consent
+ * for a chat that works with a model (task `work`) also names the chat's turn limit when it was given (`turnLimitUsd`);
+ * a turn with a higher limit is outside it (`consent_out_of_scope`, `scope`).
+ */
+export const AiConsentTask = z.object({ task: AiTask, tier: AiTier, model: z.string(), turnLimitUsd: z.number().positive().optional() });
 export type AiConsentTask = z.infer<typeof AiConsentTask>;
 
 /**
@@ -1309,18 +1313,20 @@ export const AiConsentDetail = AiConsentView.extend({ uses: z.array(AiConsentUse
 export type AiConsentDetail = z.infer<typeof AiConsentDetail>;
 
 /**
- * The tasks a consent may name now. `work` (ADR-0024 §3) is left out until its consents are built (ADR-0024 §15 PR 4):
- * a consent for it names the chat's scope version, which no grant can name yet.
+ * The tasks a consent may name. ADR-0024 §3: `work` names a chat that works with a model (a `once` consent then names
+ * the chat's newest scope version and its turn limit, which the server fills in) or, in a `standing` one, every such chat.
  */
-export const AiConsentGrantTask = AiTask.exclude(['work']);
+export const AiConsentGrantTask = AiTask;
 export type AiConsentGrantTask = z.infer<typeof AiConsentGrantTask>;
 
 /**
  * `POST /v1/ai/consents` (`ai_execute`; `standing` also `manage_caps` and `currentPassword`). `once` names one source or
- * one of the caller's Ask POII chats (ADR-0020 §7), `standing` the workspace. A chat's consent names the task `ask` only,
- * a source's never names it. Each task once per tier; the server fills in each tier's model and the price version. A
- * missing `ceilingUsd` gets the mode's default (USD 1.00 for `once`, none for `standing`); `null` asks for none. A missing
- * `expiresAt` gets the mode's default. `currentPassword` is checked and never stored, logged or audited.
+ * one of the caller's Ask POII chats (ADR-0020 §7), `standing` the workspace. A chat's consent names the task of its mode
+ * (`ask` for "From my records", `work` for "Work with a model", ADR-0024 §3; `400 not_for_task` otherwise); a source's
+ * names neither. Each task once per tier; the server fills in each tier's model and the price version, and for `work`
+ * the chat's scope version and turn limit. A missing `ceilingUsd` gets the mode's default (USD 1.00 for `once`, USD 2.00
+ * for `once` on a chat that works with a model, CHAT_WORK_CONSENT_CEILING_USD; none for `standing`); `null` asks for
+ * none. A missing `expiresAt` gets the mode's default. `currentPassword` is checked and never stored, logged or audited.
  */
 export const AiConsentGrantRequest = z.object({
   mode: z.enum(['once', 'standing']),
@@ -1344,12 +1350,12 @@ export const AiConsentGrantRequest = z.object({
     const key = `${t.task}:${t.tier}`;
     if (seen.has(key)) ctx.addIssue({ code: 'custom', path: ['tasks', index], message: `${t.task} at ${t.tier} is named twice` });
     seen.add(key);
-    // ADR-0020 §7: a chat is sent only with the task `ask`; a source's span is never sent with it.
-    if (value.subject.kind === 'chat' && t.task !== 'ask') {
-      ctx.addIssue({ code: 'custom', path: ['tasks', index, 'task'], message: 'An approval for a chat names the task ask only' });
+    // ADR-0020 §7 and ADR-0024 §3: a chat is sent only with the task `ask` or `work`; a source's span with neither.
+    if (value.subject.kind === 'chat' && t.task !== 'ask' && t.task !== 'work') {
+      ctx.addIssue({ code: 'custom', path: ['tasks', index, 'task'], message: 'An approval for a chat names the task ask or work only' });
     }
-    if (value.subject.kind === 'source' && t.task === 'ask') {
-      ctx.addIssue({ code: 'custom', path: ['tasks', index, 'task'], message: 'An approval for a source cannot name the task ask; approve the chat instead' });
+    if (value.subject.kind === 'source' && (t.task === 'ask' || t.task === 'work')) {
+      ctx.addIssue({ code: 'custom', path: ['tasks', index, 'task'], message: `An approval for a source cannot name the task ${t.task}; approve the chat instead` });
     }
   }
   if (value.mode === 'standing' && !value.currentPassword) {
@@ -2959,10 +2965,11 @@ const PriceVersion = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 // The second mode of a chat: the model asks POII to read, inside the scope the person allowed, and every read is listed.
 // Its codes, limits and the requests that set a chat's scope, its own instructions and its attachments (ADR-0024 §15
 // PRs 1 and 2, with the mode, scope and turn limit of `POST /v1/chats`). The turn's rounds and reads, the statements'
-// basis and "What was sent" for this mode come with the PRs that build them (PRs 4 to 6), and so do
-// `GET /v1/chats/:id/turns/:n/reads` and `POST /v1/chats/:id/turns/:n/rounds/:r`. Until PR 4, a chat of this mode is
-// answered only without AI ("Find only, no AI"): its preview and a send with AI are `400 not_for_task` (`details.task`
-// `work`).
+// basis and "What was sent" for this mode come with the PRs that build them (PRs 5 and 6), and so do
+// `GET /v1/chats/:id/turns/:n/reads` and `POST /v1/chats/:id/turns/:n/rounds/:r`. From PR 4 a turn of this mode is sent
+// with AI: its preview is ChatWorkPreviewResponse, and its job runs the rounds (ADR-0024 §2, §4): the turn ends
+// `answered`, `stopped` at a limit (ChatTurnStopCode), `to_check` under "Ask every time" (the person's choice comes with
+// PR 6), or `failed`.
 
 /** ADR-0024 §3 (default, owner to confirm): the most files a `named` scope names, attachments not counted. */
 export const CHAT_SCOPE_MAX_FILES = 20;
@@ -3298,6 +3305,83 @@ export const ChatTurnPreviewResponse = z.object({
   expiresAt: IsoTime,
 });
 export type ChatTurnPreviewResponse = z.infer<typeof ChatTurnPreviewResponse>;
+
+/** ADR-0024 §4: the limits a turn of "Work with a model" runs under (settings; defaults, owner to confirm). */
+export const ChatWorkLimits = z.object({
+  maxRounds: z.number().int().positive(),
+  maxRequests: z.number().int().positive(),
+  maxReadChars: z.number().int().positive(),
+  maxInputChars: z.number().int().positive(),
+  maxOutputTokens: z.number().int().positive(),
+});
+export type ChatWorkLimits = z.infer<typeof ChatWorkLimits>;
+
+/**
+ * One message of a work request as the person sees it before it is sent (ADR-0024 §3, §11): the person's side and the
+ * model's earlier answers as text; an earlier round's reply only by its hash and the number of its items (the model's
+ * reasoning is never shown, §11); the results of an earlier round's reads as text.
+ */
+export const ChatWorkMessage = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('user'), text: z.string() }),
+  z.object({ kind: z.literal('assistant'), text: z.string() }),
+  z.object({ kind: z.literal('reply'), replySha256: z.string(), itemCount: z.number().int().nonnegative() }),
+  z.object({ kind: z.literal('results'), results: z.array(z.object({ callId: z.string(), text: z.string() })), note: z.string().nullable() }),
+]);
+export type ChatWorkMessage = z.infer<typeof ChatWorkMessage>;
+
+/** ADR-0024 §6: an attachment of the message as the first request sends it: whole, in part (which characters), or not. */
+export const ChatWorkAttachmentView = z.object({
+  readKey: z.string().nullable(),
+  fileKey: z.string().nullable(),
+  sourceId: Id,
+  outcome: ChatReadOutcome,
+  reason: ChatReadRefusal.nullable(),
+  startChar: z.number().int().nonnegative().nullable(),
+  endChar: z.number().int().positive().nullable(),
+  totalChars: z.number().int().nonnegative().nullable(),
+});
+export type ChatWorkAttachmentView = z.infer<typeof ChatWorkAttachmentView>;
+
+/**
+ * `POST /v1/chats/:id/turns/:n/preview` for a chat that works with a model (ADR-0024 §3, "Check before it is sent"): the
+ * exact first request (the read requests' definitions, the instructions, every message), the first round's estimate, the
+ * turn limit reserved whole when it is sent, and the limits. `historyPlainTo` is the last earlier turn it sends in the
+ * plain form (null: every earlier turn as sent). What later rounds read is listed as it happens.
+ */
+export const ChatWorkPreviewResponse = z.object({
+  previewId: Id,
+  chatId: Id,
+  turnNo: TurnNo,
+  provider: AiProvider,
+  model: z.string(),
+  task: z.literal('work'),
+  tier: AiTier,
+  defaultTier: AiTier,
+  priceVersion: PriceVersion,
+  tools: z.array(z.object({ name: z.string(), description: z.string(), parameters: z.record(z.string(), z.unknown()) })),
+  instructions: z.string(),
+  messages: z.array(ChatWorkMessage).min(1),
+  promptSha256: z.string(),
+  envelopeSha256: z.string(),
+  promptChars: z.number().int().nonnegative(),
+  historyFrom: TurnNo,
+  historyPlainTo: TurnNo.nullable(),
+  leftOut: z.array(ChatLeftOut),
+  attachments: z.array(ChatWorkAttachmentView),
+  inputTokensEstimate: z.number().int().nonnegative(),
+  maxOutputTokens: z.number().int().positive(),
+  /** The first round's upper estimate (ADR-0018 §4, §5). */
+  estimatedCostUsd: z.number().nonnegative(),
+  /** The most the whole turn may cost; reserved whole when it is sent (ADR-0024 §4). */
+  turnLimitUsd: z.number().positive(),
+  limits: ChatWorkLimits,
+  remainingCapUsd: z.number().nonnegative(),
+  monthlyCapUsd: z.number().nonnegative(),
+  dailyCapUsd: z.number().nonnegative(),
+  remainingDailyCapUsd: z.number().nonnegative(),
+  expiresAt: IsoTime,
+});
+export type ChatWorkPreviewResponse = z.infer<typeof ChatWorkPreviewResponse>;
 
 /** A checked citation: the place it resolved to, with the title and the quote while they are held. */
 export const ChatCitationView = z.object({
