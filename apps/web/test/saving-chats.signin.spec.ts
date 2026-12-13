@@ -141,7 +141,7 @@ function plainGet(url: string): Promise<{ status: number; location: string | und
 }
 
 /** Registers an assistant on the page and connects it through the real authorisation endpoint and the consent page. */
-async function registerAndConnect(page: Page, name: string): Promise<string> {
+async function registerAndConnect(page: Page, name: string): Promise<void> {
   const form = page.getByTestId('register-form');
   await form.getByLabel('Name').fill(name);
   await form.getByLabel('Callback URL').fill(LOOPBACK_CALLBACK);
@@ -161,7 +161,6 @@ async function registerAndConnect(page: Page, name: string): Promise<string> {
   await page.goto(`${consent.pathname}${consent.search}`);
   await page.getByTestId('connector-decision').getByRole('button', { name: 'Allow', exact: true }).click();
   await page.waitForURL(url => url.pathname === '/callback' && url.searchParams.has('code'));
-  return `${name}, through the connector`;
 }
 
 // -------------------------------------------------------------------------------------------------------------------
@@ -386,7 +385,9 @@ test('saving chats: connect Claude Code → the token shown once → its chats �
     }
     const active = page.getByTestId('connector-connection-list').locator('tr[data-state="active"]');
     if ((await active.count()) === 0) await expect(page.getByTestId('capture-no-grant-claude')).toContainText('No connection can be allowed to save yet.');
-    const assistant = await registerAndConnect(page, `Saving assistant ${runId}`);
+    // Its connection is listed under the assistant's name, so the name alone finds it everywhere on the page.
+    const assistant = `Saving assistant ${runId}`;
+    await registerAndConnect(page, assistant);
     await page.goto('/settings/connector');
     const allow = page.getByTestId('capture-allow-claude');
     const option = await allow.locator('option', { hasText: assistant }).getAttribute('value');
