@@ -76,6 +76,7 @@ test('the text: within its limit, no NUL, no lone surrogate; and nothing the int
   refused({ ...read('a', []), leftOut: { macros: 0 } }, 'left_out');
   refused({ ...read('a', []), leftOut: { macros: 1.5 } }, 'left_out');
   refused({ ...read('a', []), leftOut: { viruses: 1 } }, 'left_out');
+  checkExtraction({ ...read('a', []), leftOut: { linked_content: 2, macros: 1 } }, LIMITS);
   refused({ ...read('a', []), leftOut: [] }, 'left_out');
 });
 

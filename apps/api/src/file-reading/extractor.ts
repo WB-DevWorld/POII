@@ -84,9 +84,15 @@ export interface Part {
 
 /**
  * ADR-0025 §1 and §8: what a file holds that POII did not read or open, so the file can say so ("This file holds
- * macros. POII never runs them."; "3 embedded files, not opened"). The codes are packages/contracts `fileLeftOutKinds`.
+ * macros. POII never runs them."; "3 embedded files, not opened"). The codes are packages/contracts `fileLeftOutKinds`,
+ * and one more that the contract does not have yet: `linked_content`, content the file names from outside itself and
+ * would fetch to show (a remote template, a linked picture, data linked from another workbook), which §8 says is never
+ * fetched and §12 test 11 says the file must report. The contract must gain the same code before an extractor's
+ * answer with it is stored (ADR-0025 §11 PR 4).
  */
-export const LEFT_OUT_KINDS = ['pictures', 'charts', 'embedded_files', 'macros', 'headers_footers', 'tracked_deletions', 'form_fields'] as const;
+export const LEFT_OUT_KINDS = [
+  'pictures', 'charts', 'embedded_files', 'macros', 'headers_footers', 'tracked_deletions', 'form_fields', 'linked_content',
+] as const;
 export type LeftOutKind = (typeof LEFT_OUT_KINDS)[number];
 
 /** How many of each kind the file holds; a kind it holds none of is left out. */
