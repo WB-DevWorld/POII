@@ -113,6 +113,7 @@ test('without JavaScript: a PDF is brought in, read page by page, a passage on a
     await expect(page.getByTestId('file-state-tag')).toHaveAttribute('data-code', 'read_in_part');
     await expect(state.getByTestId('file-state-sentence')).toHaveText([
       'Pages 3 and 7 hold no text (they may be pictures or blank). POII kept them but did not read them. Nothing on those pages can be found by search or quoted.',
+      'The rest is the text POII read from the file, page by page. The layout, pictures and formatting are in the original.',
     ]);
     await expect(state.getByTestId('file-download')).toHaveText(/^Download the original \(PDF, [\d.]+ KB\)$/);
 

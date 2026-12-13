@@ -51,6 +51,8 @@ test('ADR-0025 §1: what the Reader says of each state, in the words of the tabl
     inPart[0],
     'Pages 3 and 7 to 9 hold no text (they may be pictures or blank). POII kept them but did not read them. Nothing on those pages can be found by search or quoted.',
   );
+  assert.equal(inPart[1], 'The rest is the text POII read from the file, page by page. The layout, pictures and formatting are in the original.');
+  assert.equal(inPart.length, 2);
   const one = fileStateSentences({ state: 'read_in_part', reason: null, ...none }, pdf(['One', null]).parts);
   assert.equal(one[0], 'Page 2 holds no text (it may be a picture or blank). POII kept it but did not read it. Nothing on that page can be found by search or quoted.');
   assert.deepEqual(fileStateSentences({ state: 'not_read', reason: 'no_text', ...none }, []), [
