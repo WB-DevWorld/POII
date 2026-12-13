@@ -129,6 +129,7 @@ const ALL_SCREEN_PAGES: ScreenPage[] = [
   // ADR-0021 §10: with AI off (as here) the page says so; organise-page.spec.ts opens every state with AI on (mocked).
   { name: 'Organising with AI', path: s => `/ai/organise?source=${s.sourceId}` },
   { name: 'An organising run', path: s => `/ai/organise?source=${s.sourceId}&run=${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
+  { name: 'Organising a list with AI', path: '/ai/organise?from=view:unfiled' },
   { name: 'Waiting for review', path: '/records?reviewState=candidate' },
   { name: 'All records', path: '/records' },
   { name: 'A confirmed record', path: s => `/records/${s.decisionId}` },

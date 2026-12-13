@@ -1,0 +1,49 @@
+/* "Suggest labels and folders" (ADR-0021 §10): a dashed button, as AI suggestions are dashed everywhere, like the
+   reading view's "Find decisions with AI". A 44 px target; its words wrap on a narrow screen rather than widen it. */
+
+.organise {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  min-width: 0;
+  margin: 0.75rem 0 0;
+}
+
+/* Its own line across a wrapping row of buttons (the review bar), with the row's own spacing. */
+.across {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.organise a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target, 2.75rem);
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.4rem 0.9rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--fg);
+  font-weight: 600;
+  font-size: var(--text-sm);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.organise a:hover {
+  background: var(--surface-2);
+}
+
+.hint {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+@media (forced-colors: active) {
+  .organise a {
+    border-color: LinkText;
+  }
+}

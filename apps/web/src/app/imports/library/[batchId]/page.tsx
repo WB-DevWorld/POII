@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ImportBatchView, ImportItemList, JobView, ProjectView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { JobWatcher } from '@/components/JobWatcher';
+import { OrganiseLink } from '@/components/OrganiseLink';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { apiTry } from '@/lib/api';
@@ -12,6 +13,7 @@ import {
 } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { filesHref } from '@/lib/files';
+import { currentMe } from '@/lib/me';
 import { acceptProjectsAction, decideAction, importAction } from '../actions';
 import s from '../library.module.css';
 import { uploadSummary } from '../naming';
@@ -64,6 +66,10 @@ export default async function BatchPage({ params, searchParams }: { params: Para
   }
   const b = batch.data;
   const name = await nameOfUpload(b);
+  // ADR-0021 §2, §10: one run for everything this batch brought in, offered to someone who may spend on AI while AI is
+  // on. A link to the organising page: nothing is sent until a person approves the run there.
+  const me = await currentMe();
+  const canRun = !!me?.aiEnabled && (me.allowed?.includes('ai_execute') ?? false);
   const here = `/imports/library/${b.id}`;
   // Projects to offer as a destination, only when an export project waits to be accepted.
   const waiting = b.projects.filter(p => !p.poiiProject);
@@ -207,6 +213,11 @@ export default async function BatchPage({ params, searchParams }: { params: Para
                     {b.progress.reviewed ? 'Continue reviewing' : 'Start reviewing'} ({b.progress.reviewed} of {b.progress.imported} reviewed)
                   </a>
                 </p>
+              ) : null}
+              {b.progress.imported > 0 && canRun ? (
+                <OrganiseLink to={{ from: { kind: 'import_batch', id: b.id } }} testId="batch-organise">
+                  {`Suggest labels and folders for the ${b.progress.imported === 1 ? '1 source' : `${b.progress.imported} sources`} brought in`}
+                </OrganiseLink>
               ) : null}
             </div>
           ) : null}
