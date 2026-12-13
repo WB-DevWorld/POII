@@ -211,13 +211,14 @@ test('a refused grant in plain words: the password, the wait, sign-in, the end, 
   assert.equal(grantProblem(p('wrong_password'), 'standing', null, MAX_CEILING).requestId, 'r1');
 });
 
-test('a withdrawal returns only to AI spending, one approval, or a source\'s AI page', () => {
+test('a withdrawal returns only to AI spending, one approval, a source\'s "Check before it is sent", or a chat', () => {
   const id = '01900000-0000-7000-8000-0000000000c1';
   assert.equal(withdrawReturnPath('/settings/ai'), '/settings/ai');
   assert.equal(withdrawReturnPath(`/settings/ai/approvals/${id}`), `/settings/ai/approvals/${id}`);
+  assert.equal(withdrawReturnPath(`/ai/check/${SOURCE}`), `/ai/check/${SOURCE}`);
   assert.equal(withdrawReturnPath(`/sources/${SOURCE}/ai`), `/sources/${SOURCE}/ai`);
   assert.equal(withdrawReturnPath(`/ask/${SOURCE}`), `/ask/${SOURCE}`);
-  for (const bad of ['', 'https://example.test/', '//example.test', '/signin', `/sources/${SOURCE}/ai?x=1`, '/settings/ai/../tokens', '/ask', `/ask/${SOURCE}/x`, `/ask/${SOURCE}?x=1`]) {
+  for (const bad of ['', 'https://example.test/', '//example.test', '/signin', `/sources/${SOURCE}/ai?x=1`, `/ai/check/${SOURCE}?x=1`, `/ai/check/${SOURCE}/x`, '/ai/check', '/settings/ai/../tokens', '/ask', `/ask/${SOURCE}/x`, `/ask/${SOURCE}?x=1`]) {
     assert.equal(withdrawReturnPath(bad), '/settings/ai', bad);
   }
 });

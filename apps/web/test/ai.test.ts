@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  aiAvailability, aiPageHref, approveAgainHref, explainAiCode, formatUsd, leftOutWords, manualPathHref, mayBeOnItsWay, NEVER_SEND_AFTER_APPROVAL,
+  aiAvailability, aiPageHref, aiSentHref, approveAgainHref, explainAiCode, foldedHref, formatUsd, leftOutWords, manualPathHref, mayBeOnItsWay, NEVER_SEND_AFTER_APPROVAL,
   NEVER_SEND_RECORD, nextPress, parsePreviewForm, parseRunForm, refusalOf, requestNote, REUSE_NO_ANSWER, reuseBody, reuseChoiceOf, reuseCostWords,
   reuseOfferWords, runKeyOf, sentPreviewId, unavailableWords, wouldExceedCap,
 } from '../src/app/ai/logic';
@@ -66,8 +66,9 @@ test('AI error codes have plain explanations; links keep the span', () => {
   assert.match(explainAiCode('cap_reached')!, /by hand/);
   assert.match(explainAiCode('tier_unavailable')!, /no other model was used/, 'ADR-0018 §3: never a silent fallback');
   assert.match(explainAiCode('preview_stale')!, /price table/);
-  assert.equal(aiPageHref('abc', { preview: 'p1', start: undefined }), '/sources/abc/ai?preview=p1');
-  assert.equal(aiPageHref('abc'), '/sources/abc/ai');
+  assert.equal(aiPageHref('abc', { preview: 'p1', start: undefined }), '/ai/check/abc?preview=p1');
+  assert.equal(aiPageHref('abc'), '/ai/check/abc');
+  assert.equal(aiSentHref('p1'), '/ai/sent/p1');
   assert.equal(manualPathHref('abc', 3, 9), '/sources/abc?start=3&end=9#span');
   assert.equal(manualPathHref('abc'), '/sources/abc');
 });
@@ -189,7 +190,7 @@ test('ADR-0019 §2: approve again with the scope filled in, changed only where n
   assert.equal(again('consent_required', { reason: 'ended', endReason: 'subject_deleted' }), null);
   assert.equal(again('ai_not_allowed', { sourceId: SOURCE }), null);
   assert.equal(again('cap_reached', null), null);
-  assert.equal(approveAgainHref(SOURCE, 'consent_required', null, {}, 1000), `/sources/${SOURCE}/ai?mode=once#ask-once`);
+  assert.equal(approveAgainHref(SOURCE, 'consent_required', null, {}, 1000), `/ai/check/${SOURCE}?mode=once#ask-once`);
 });
 
 test('ADR-0019 §6: why What was sent shows no text, in one sentence, and the only other parts of the request', () => {
@@ -265,4 +266,11 @@ test('one key per drawing of the form: the same key and choice after no answer, 
 test('What was sent for a reply: its own preview, or for a stored answer the preview that made it', () => {
   assert.equal(sentPreviewId({ previewId: 'p-now', reuse: null }), 'p-now');
   assert.equal(sentPreviewId({ previewId: 'p-now', reuse: { madeWithPreviewId: 'p-then' } }), 'p-then');
+});
+
+test('ADR-0023 §5: an old address folds into its new one with its whole query, every value in the order it came', () => {
+  assert.equal(foldedHref('/ai/check/abc', {}), '/ai/check/abc');
+  assert.equal(foldedHref('/ai/check/abc', { mode: 'once', start: '3', end: '9', provider: undefined }), '/ai/check/abc?mode=once&start=3&end=9');
+  assert.equal(foldedHref('/ai/sent/p1', { a: ['1', '2'], b: '' }), '/ai/sent/p1?a=1&a=2&b=');
+  assert.equal(foldedHref('/ai/check/abc', { ceiling: '1.50', replaces: 'x y' }), '/ai/check/abc?ceiling=1.50&replaces=x+y');
 });
