@@ -107,6 +107,11 @@ import { ShareLinksService } from './modules/sharing/share-links.service.js';
 // ADR-0015 §13 connector: only while POII_CONNECTOR_ENABLED=true; otherwise none of its routes exists (404).
 import { ConnectorController, ConnectorMcpController, ConnectorWellKnownController } from './modules/connector/connector.controller.js';
 import { ConnectorService } from './modules/connector/connector.service.js';
+// ADR-0026 saving chats from connected tools: only while POII_CAPTURE_ENABLED=true; otherwise none of its routes exists (404).
+import { CAPTURE_MESSAGES_PATH, captureBodyLimit } from './modules/connector/capture-body.js';
+import { CaptureController } from './modules/connector/capture.controller.js';
+import { CaptureService } from './modules/connector/capture.service.js';
+import { CaptureSettler } from './modules/connector/capture-settler.js';
 import { ChatsController } from './modules/chats/chats.controller.js'; // ADR-0020 Ask POII
 import { ChatsService } from './modules/chats/chats.service.js';
 
@@ -133,6 +138,7 @@ export function createPorts(settings: Settings, db: Db): Ports {
 
 export function createApp(settings: Settings, db: Db = createDb(settings.databaseUrl), ports: Ports = createPorts(settings, db)) {
   const connector = settings.connector !== null; // ADR-0015 §13
+  const capture = settings.capture !== null; // ADR-0026
   @Module({
     controllers: [
       HealthController, IdentityController, SourcesController, RecordsController, ViewsController, QuestionsController, ChangesController, SearchController,
@@ -157,6 +163,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ShareLinksController, SharedController, // ADR-0016 slice 2
       ChatsController, // ADR-0020 Ask POII
       ...(connector ? [ConnectorController, ConnectorMcpController, ConnectorWellKnownController] : []), // ADR-0015 §13
+      ...(capture ? [CaptureController] : []), // ADR-0026
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -193,6 +200,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ShareLinksService, // ADR-0016 slice 2
       ChatsService, // ADR-0020 Ask POII
       ...(connector ? [ConnectorService] : []), // ADR-0015 §13
+      ...(capture ? [CaptureService, CaptureSettler] : []), // ADR-0026
       // ADR-0015 §8 error tracking: off (sends nothing) while POII_ERROR_TRACKING_DSN is unset.
       { provide: ErrorReporter, useFactory: (s: Settings) => new ErrorReporter(s.errorTracking, s.version), inject: [SETTINGS] },
     ],
@@ -218,6 +226,8 @@ export function configureHttpApp(app: INestApplication, ports: Ports): void {
   // #14 auth and tokens
   const signin = signInAdapter(ports);
   if (signin) http.use(AUTH_BASE_PATH, ...signin.httpHandlers());
+  // ADR-0026 §9: the capture route reads at most 2 MB, refused before parsing (413 capture_request_too_large).
+  http.use(CAPTURE_MESSAGES_PATH, captureBodyLimit());
   http.useBodyParser('json', { limit: JSON_BODY_LIMIT });
   // ADR-0017: upload parts arrive as raw bytes (at most POII_UPLOAD_CHUNK_BYTES, 32 MiB at the very most).
   http.useBodyParser('raw', { type: 'application/octet-stream', limit: UPLOAD_PART_BODY_LIMIT });
