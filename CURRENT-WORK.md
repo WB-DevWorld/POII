@@ -2,6 +2,17 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## AccessLobby session receipts and the entry check: ADR-0012 Amendment 1, items 1, 2 and 7 — 2026-12-13 UTC
+
+Gated (identity, sessions, schema and migrations; `test/settings-gated.test.ts` gains the new key). Built on the ADR branch of #298. MOCKED AccessLobby only: no AccessLobby client exists for POII, and nothing ran against the real issuer.
+
+- **Sign-in** asks `GET /v1/me` for a peer-session receipt (`x-accesslobby-session-receipt: 1`) and refuses a missing or malformed one (`400 ACCESSLOBBY_SETUP`); requires the same non-empty `sid` in both tokens; and requires `GET /v1/application-entry` to admit the person (`403 NO_ACCESS`) at sign-in and at Connect, before anything is created or linked.
+- **Receipts** are sealed (AES-256-GCM, new `POII_ACCESSLOBBY_ENCRYPTION_KEY`, bound to the session id and column) in `accesslobby_session` with the access token; migration `0023_accesslobby_receipts` adds nullable columns only. The Better Auth session never outlives the receipt or a 30-day deadline.
+- **Each request** of an AccessLobby session (`BetterAuthIdentity.resolve`, new `accesslobby-oidc.auth-sessions.ts`): a due check calls `POST /v1/peer-sessions/status` (3 s, 4 KiB, one at a time per session by a conditional-update claim). `active: false` ends that session only. Outage: reads within `offlineGraceSeconds` of the last good check, then 503 `accesslobby_unavailable`; every write rechecks and gets no grace. Password sessions are untouched. Sessions recorded before 0023 end at their next request.
+- **Not yet:** renewal (item 3, so an AccessLobby session lasts about as long as one access token), verified email, fresh Connect, `/v1/session/end`, refusal pages and the "Unlink" wording (items 4 to 6).
+- **Run locally** (Node 22.23.5, PostgreSQL 17 in Docker; CI uses Node 24): `pnpm -r typecheck` passed; `node --test test/auth.accesslobby.test.ts test/auth.accesslobby-receipts.test.ts`: 32/32, the receipts file 3 times in a row; identity-related files (auth*, settings-gated, tokens, people, migrations): 103/103; the whole API suite: 709 tests, 686 pass, 1 fail and 22 cancelled, all in files that read the shared test database unmigrated (they pass, 98/98, once it is migrated as CI does) and in `error-tracking.test.ts`, whose 4 cancelled tests are cancelled the same way on `main` `1e07a02` here. `check-coverage.mjs`: every sensitive file gated. Web tests and Playwright were not run (no web change).
+- **Owner approval:** awaiting `POII GATED APPROVED: PR #N`.
+
 ## AccessLobby sign-in to the December contract: ADR-0012 Amendment 1 — 2026-12-13 UTC
 
 Docs only: `docs/adr/0012-accesslobby-oidc-adapter.md` gains Amendment 1, and this entry. Nothing was run.
