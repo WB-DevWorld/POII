@@ -134,7 +134,7 @@ export function passageRequestText(sourceKind: FoundPassage['sourceKind'], reade
 }
 
 /** What a material row names, with the sha256 of its text as sent. */
-type MaterialRef = Pick<ChatMaterialRow, 'id' | 'itemKey' | 'itemKind' | 'label' | 'recordId' | 'recordVersionNo' | 'sourceId' | 'revisionId'
+export type MaterialRef = Pick<ChatMaterialRow, 'id' | 'itemKey' | 'itemKind' | 'label' | 'recordId' | 'recordVersionNo' | 'sourceId' | 'revisionId'
   | 'startChar' | 'endChar' | 'textSha256'>;
 
 /**
@@ -220,7 +220,7 @@ function passageFromRevision(
 }
 
 /** The text a new item is sent with, and the material row that names it (before its key is known). */
-function newItemRef(item: FoundItem): MaterialRef {
+export function newItemRef(item: FoundItem): MaterialRef {
   const text = item.kind === 'record'
     ? recordRequestText({
       label: item.label, kind: item.recordKind, title: item.title, body: item.body, statedRole: item.statedRole, recordedAt: item.recordedAt,

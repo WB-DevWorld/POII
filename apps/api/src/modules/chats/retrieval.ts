@@ -89,6 +89,11 @@ export interface Retrieval {
 }
 
 export type RetrievalScope = { kind: 'workspace' } | { kind: 'source'; sourceId: string };
+/**
+ * ADR-0024 §2, `poii_search` in a chat of "Work with a model": the chat's own scope, as a test on a source id column
+ * (work-reads.ts): passages of a source in it, and records that quote one. Never used by the first mode.
+ */
+export type WorkRetrievalScope = { kind: 'sources'; member: (sourceIdColumn: SQL) => SQL };
 
 // ----- the words ------------------------------------------------------------------------------------
 
@@ -323,14 +328,17 @@ const recordMayGoToAi = (alias: string) => sql.raw(`(${alias}.ai_allowed AND NOT
   WHERE ev.record_id = ${alias}.id AND evs.ai_allowed = false))`);
 
 /** ADR-0020 §2: what one turn finds, in AI context, within the chat's scope. Reads only. */
-export async function retrieve(exec: Exec, input: { workspaceId: string; words: string[]; scope: RetrievalScope }): Promise<Retrieval> {
+export async function retrieve(exec: Exec, input: { workspaceId: string; words: string[]; scope: RetrievalScope | WorkRetrievalScope }): Promise<Retrieval> {
   const { workspaceId: ws, words, scope } = input;
   if (!words.length) return { words, items: [], found: zeroCounts(), neverSendLeftOut: 0 };
   const query = wordsQuery(words);
   const recordScope = scope.kind === 'source'
     ? sql`AND EXISTS (SELECT 1 FROM record_evidence se WHERE se.record_id = r.id AND se.source_id = ${scope.sourceId})`
-    : sql``;
-  const passageScope = scope.kind === 'source' ? sql`AND p.source_id = ${scope.sourceId}` : sql``;
+    : scope.kind === 'sources'
+      ? sql`AND EXISTS (SELECT 1 FROM record_evidence se WHERE se.record_id = r.id AND ${scope.member(sql`se.source_id`)})`
+      : sql``;
+  const passageScope = scope.kind === 'source' ? sql`AND p.source_id = ${scope.sourceId}`
+    : scope.kind === 'sources' ? sql`AND ${scope.member(sql`p.source_id`)}` : sql``;
 
   const records = await exec.execute<RecordRowOut>(sql`
     WITH q AS (SELECT (${query}) AS query),
