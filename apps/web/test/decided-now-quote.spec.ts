@@ -1,0 +1,33 @@
+import { expect, test } from './security-guard';
+
+// ADR-0023 §6 on Records filtered to "Decided now": a record is shown with the quote it came from. Each row quotes the
+// words its decision rests on, short, beside the link that opens that passage in the source.
+
+const api = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
+const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+test('a decided-now row quotes the passage it rests on, and its link opens that passage in the source', async ({ page, request }) => {
+  const passage = `We keep one region for now and look again in June (${runId}).`;
+  const content = `# Hosting call\n\nOwner: ${passage}\nOwner: Backups stay in the same region.\n`;
+  const made = await request.post(`${api}/v1/sources`, { data: { title: `Hosting call ${runId}`, kind: 'paste', content } });
+  expect(made.ok()).toBe(true);
+  const source = (await made.json()) as { id: string };
+  const startChar = content.indexOf(passage);
+  const created = await request.post(`${api}/v1/records`, {
+    data: {
+      kind: 'decision', title: `One region for now (${runId})`, statementMode: 'quoted', statedRole: 'owner',
+      evidence: [{ sourceId: source.id, startChar, endChar: startChar + passage.length }],
+    },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const record = (await created.json()) as { id: string };
+  expect((await request.post(`${api}/v1/records/${record.id}/confirm`, { data: {} })).ok()).toBe(true);
+
+  await page.goto('/records?kind=decision&current=true');
+  const row = page.locator(`[data-testid="decision"][data-record-id="${record.id}"]`);
+  const evidence = row.getByTestId('current-evidence');
+  await expect(evidence.getByTestId('current-quote')).toHaveText(passage);
+  await evidence.getByRole('link', { name: /^Main evidence: / }).click();
+  await page.waitForURL(new RegExp(`/sources/${source.id}\\?.*start=${startChar}&end=${startChar + passage.length}`));
+  await expect(page.locator('mark#span')).toHaveText(passage);
+});
