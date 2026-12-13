@@ -3,6 +3,11 @@
 // extractor's name, as run-child passes it) says how it misbehaves.
 const how = process.argv[2];
 const out = process.stdout;
+// child-host.ts's READY: the API sends the file only after it (written here, as this child cannot read src/).
+const READY = 'poii-reading-child ready\n';
+if (how === 'raw.dies-before-ready') process.exit(1);
+if (how === 'raw.own-failure') process.exit(78);
+out.write(how === 'raw.not-ready' ? 'hello from a child that is not well\n' : READY);
 const answer = (head: Record<string, unknown>, text: string) => {
   out.write(`${JSON.stringify(head)}\n`);
   out.write(text, () => process.exit(0));
@@ -37,9 +42,6 @@ switch (how) {
     break;
   case 'raw.wrong-hash':
     answer({ ...valid, state: 'read', reason: null, textLength: 3, textBytes: 3, parts: [] }, 'abc');
-    break;
-  case 'raw.own-failure':
-    process.exit(78);
     break;
   case 'raw.exit-1':
     process.exit(1);

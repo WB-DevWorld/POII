@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { AnswerReader, BadAnswer, checkExtraction, encodeAnswer, textSha256 } from '../src/file-reading/answer.js';
 import { NOTHING_STATED, notRead, storableText, tooLarge, type Extraction, type Part } from '../src/file-reading/extractor.js';
 import { REFUSED_MODULES } from '../src/file-reading/harden.js';
-import { DEFAULT_READING_LIMITS, READING_LIMIT_SETTINGS, extractLimits, readingLimitsFromEnv } from '../src/file-reading/limits.js';
+import { DEFAULT_READING_LIMITS, NODE_RESERVED_MB, READING_LIMIT_SETTINGS, extractLimits, readingLimitsFromEnv } from '../src/file-reading/limits.js';
 import { EXTRACTORS, sameExtractor } from '../src/file-reading/registry.js';
 import { packageDirs } from '../src/file-reading/run-child.js';
 
@@ -178,12 +178,14 @@ test('the limits: the ADR\'s defaults, each a setting, refused when not a whole 
   assert.equal(defaults.rssMb, 384);
   assert.equal(defaults.maxTextChars, 20_000_000);
   const lowered = readingLimitsFromEnv({ POII_FILE_READ_RSS_MB: '200', POII_FILE_READ_MAX_PDF_BYTES: '1000' });
-  assert.equal(lowered.dataMb, 328, 'the kernel limit follows the resident limit');
+  assert.equal(defaults.dataMb, 1_024, 'what Node reserves at start, and the resident limit');
+  assert.equal(lowered.dataMb, 200 + NODE_RESERVED_MB, 'the kernel limit follows the resident limit');
   assert.equal(lowered.maxInputBytes, 25 * 1024 * 1024, 'the larger of the two kinds');
   assert.throws(() => readingLimitsFromEnv({ POII_FILE_READ_HEAP_MB: '8' }), /POII_FILE_READ_HEAP_MB/);
   assert.throws(() => readingLimitsFromEnv({ POII_FILE_READ_TIME_MS: '1.5e3' }), /POII_FILE_READ_TIME_MS/);
   assert.throws(() => readingLimitsFromEnv({ POII_FILE_READ_MAX_ROWS: 'lots' }), /POII_FILE_READ_MAX_ROWS/);
-  assert.throws(() => readingLimitsFromEnv({ POII_FILE_READ_RSS_MB: '300', POII_FILE_READ_DATA_MB: '200' }), /POII_FILE_READ_DATA_MB/);
+  assert.throws(() => readingLimitsFromEnv({ POII_FILE_READ_DATA_MB: '512' }), /POII_FILE_READ_DATA_MB/, 'Node could not start under it');
+  assert.throws(() => readingLimitsFromEnv({ POII_FILE_READ_RSS_MB: '1000', POII_FILE_READ_DATA_MB: '700' }), /POII_FILE_READ_DATA_MB/);
   assert.ok(Object.values(READING_LIMIT_SETTINGS).every(name => name.startsWith('POII_FILE_READ_')));
   assert.deepEqual(Object.keys(extractLimits(defaults)).sort(), [
     'maxCells', 'maxOfficeBytes', 'maxOfficeEntries', 'maxOfficePartBytes', 'maxOfficeUnpackedBytes', 'maxPdfBytes', 'maxPdfPages', 'maxRows',

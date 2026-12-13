@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_READING_LIMITS, type ReadingLimits } from '../src/file-reading/limits.js';
+import { DEFAULT_READING_LIMITS, NODE_RESERVED_MB, type ReadingLimits } from '../src/file-reading/limits.js';
 import { CHILD_CODE_DIR, FileReadingUnavailable, readInChild, type ChildProgram, type ChildReading } from '../src/file-reading/run-child.js';
 
 const PORT = 7100;
@@ -28,7 +28,7 @@ const LIMITS: ReadingLimits = {
   timeMs: 8_000,
   heapMb: 32,
   rssMb: 160,
-  dataMb: 256,
+  dataMb: 160 + NODE_RESERVED_MB,
   watchMs: 20,
 };
 
@@ -182,6 +182,7 @@ test('memory filled outside the heap is killed by the watcher past its resident 
 
 test('one allocation of a gigabyte fails inside the child, under the kernel limit (Linux)', { skip: !LINUX && 'RLIMIT_DATA is Linux' }, async () => {
   const reading = await read('test.one-allocation', '1024');
+  assert.equal(reading.failure, null, 'the allocation failed with a RangeError the child turned into its answer');
   assert.deepEqual([reading.extraction.state, reading.extraction.reason], ['not_read', 'stopped']);
   assert.ok((reading.stats!.peakRssBytes ?? 0) < LIMITS.dataMb * MB, String(reading.stats!.peakRssBytes));
   assert.ok(gone(reading.stats?.pid));
@@ -229,9 +230,20 @@ test('the API holds whatever a child writes: endless output, a huge text, more t
 test('a child that crashes is the file\'s failure; one that cannot do its own work is POII\'s', async () => {
   const crashed = await read('raw.exit-1', '', {}, RAW);
   assert.deepEqual([crashed.failure, crashed.extraction.reason], ['crashed', 'stopped']);
-  await assert.rejects(read('raw.own-failure', '', {}, RAW), FileReadingUnavailable);
-  await assert.rejects(read('test.wrong-version', ''), FileReadingUnavailable, 'a module that says another version never runs');
-  await assert.rejects(read('test.no-such-extractor', ''), FileReadingUnavailable);
+  const unavailable = (detail: string) => (error: unknown) => error instanceof FileReadingUnavailable && error.detail === detail;
+  await assert.rejects(read('raw.own-failure', '', {}, RAW), unavailable('child_own_failure'));
+  await assert.rejects(read('test.wrong-version', ''), unavailable('child_own_failure'), 'a module that says another version never runs');
+  await assert.rejects(read('test.no-such-extractor', ''), unavailable('child_own_failure'));
+  // Before it is ready the child has not seen the file: however it ends, the failure is POII's.
+  await assert.rejects(read('raw.dies-before-ready', '', {}, RAW), unavailable('child_start_failed'));
+  await assert.rejects(read('raw.not-ready', '', {}, RAW), unavailable('child_start_failed'));
+});
+
+test('a child that cannot start under its kernel limit is POII\'s failure, never the file\'s (Linux)', { skip: !LINUX && 'RLIMIT_DATA is Linux' }, async () => {
+  await assert.rejects(
+    read('test.echo', 'words', { dataMb: 256 }),
+    (error: unknown) => error instanceof FileReadingUnavailable && error.detail === 'child_start_failed',
+  );
 });
 
 test('a child that answers but does not end is killed at the time limit, and its answer is not taken', async () => {

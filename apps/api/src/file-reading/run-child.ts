@@ -15,11 +15,13 @@
 //   which a process may always raise for its own user's processes).
 // While it runs, the API looks at its resident memory every `watchMs` (Linux, /proc) and kills it past `rssMb`, and
 // kills it at `timeMs`. Its output is cut off past `maxMapBytes` of header or three bytes per allowed character of text.
-// Its answer is checked (answer.ts). Then the child is gone: this returns only after it has exited.
+// The file's bytes go to the child only once it has said it is ready (child-host.ts, READY): locked down, its
+// extractor loaded. Its answer is checked (answer.ts). Then the child is gone: this returns only after it has exited.
 //
 // What comes back is always a state for the file, never an error's text: a passed limit makes it `too_large` or
-// `stopped`, a crash `stopped`, a malformed answer `damaged`. Only POII's own failure (the child cannot start, its
-// extractor does not load) throws FileReadingUnavailable, which a job may retry.
+// `stopped`, a crash `stopped`, a malformed answer `damaged`. Only POII's own failure throws FileReadingUnavailable,
+// which a job may retry: the child could not be started, or it ended before it was ready (its extractor did not load,
+// or Node could not start under its limits), so it never saw the file.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { setPriority } from 'node:os';
@@ -28,11 +30,12 @@ import { Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { AnswerReader, BadAnswer } from './answer.js';
-import { EXIT_OWN_FAILURE, type ChildArguments } from './child-host.js';
+import { EXIT_OWN_FAILURE, READY, type ChildArguments } from './child-host.js';
 import { notRead, tooLarge, type Extraction, type ExtractorInfo } from './extractor.js';
 import { extractLimits, type ReadingLimits } from './limits.js';
 
 const MB = 1024 * 1024;
+const READY_BYTES = Buffer.from(READY, 'utf8');
 
 /** Why the API stopped the child, or how it ended without an answer. Codes only; for logs and tests. */
 export type ChildFailure = 'input_limit' | 'time_limit' | 'memory_limit' | 'output_limit' | 'crashed' | 'bad_answer';
@@ -70,9 +73,13 @@ export interface ChildReading {
 export class FileReadingUnavailable extends Error {
   readonly code = 'file_reading_unavailable';
 
+  /** spawn_failed, child_own_failure (the child's own exit code) or child_start_failed (any other end before READY). */
+  readonly detail: string;
+
   constructor(detail: string) {
     super(`The reading child could not do its work (${detail})`);
     this.name = 'FileReadingUnavailable';
+    this.detail = detail;
   }
 }
 
@@ -257,8 +264,27 @@ export async function readInChild(options: ReadInChildOptions): Promise<ChildRea
     clearInterval(watcher);
   });
 
-  child.stdout.on('data', (chunk: Buffer) => {
-    if (failure !== null) return;
+  // Until the child has said READY, nothing of the file is sent and anything else it writes means it is not well.
+  let ready = false;
+  let notReady = false;
+  let greeting = Buffer.alloc(0);
+  child.stdout.on('data', (data: Buffer) => {
+    if (failure !== null || notReady) return;
+    let chunk = data;
+    if (!ready) {
+      const wanted = READY_BYTES.length - greeting.length;
+      greeting = Buffer.concat([greeting, chunk.subarray(0, wanted)]);
+      chunk = chunk.subarray(wanted);
+      if (!READY_BYTES.subarray(0, greeting.length).equals(greeting)) {
+        notReady = true;
+        child.kill('SIGKILL');
+        return;
+      }
+      if (greeting.length < READY_BYTES.length) return;
+      ready = true;
+      feed();
+      if (chunk.length === 0) return;
+    }
     try {
       if (reader.push(chunk) === 'over') stop('output_limit');
     } catch (error) {
@@ -282,7 +308,10 @@ export async function readInChild(options: ReadInChildOptions): Promise<ChildRea
       yield chunk;
     }
   };
-  const feeding = pid === undefined ? Promise.resolve() : pipeline(Readable.from(counted()), child.stdin as Writable).catch(() => undefined);
+  let feeding: Promise<void> = Promise.resolve();
+  const feed = () => {
+    feeding = pipeline(Readable.from(counted()), child.stdin as Writable).catch(() => undefined);
+  };
 
   const ended = await closed;
   await feeding;
@@ -291,7 +320,7 @@ export async function readInChild(options: ReadInChildOptions): Promise<ChildRea
   signal?.removeEventListener('abort', onAbort);
   if (signal?.aborted) throw signal.reason;
   if (spawnError !== null || pid === undefined) throw new FileReadingUnavailable('spawn_failed');
-  if (failure === null && ended.code === EXIT_OWN_FAILURE) throw new FileReadingUnavailable('child_own_failure');
+  if (!ready) throw new FileReadingUnavailable(failure === null && ended.code === EXIT_OWN_FAILURE ? 'child_own_failure' : 'child_start_failed');
 
   if (failure === null && (ended.code !== 0 || ended.signal !== null)) failure = 'crashed';
   let extraction: Extraction | null = null;

@@ -3,20 +3,25 @@
 // 1. it locks itself down (harden.ts) and keeps standard output for its answer alone (anything else that writes there,
 //    the console included, writes nowhere);
 // 2. it loads the one extractor it was asked for, and checks that the module is the version its registry entry names;
-// 3. it reads the file's bytes, at most `maxInputBytes`;
-// 4. it runs the extractor; a RangeError (out of memory, too deep) makes the file `not_read`/`stopped`, any other error
+// 3. it says it is ready (READY, its first output); only then does the API send the file;
+// 4. it reads the file's bytes, at most `maxInputBytes`;
+// 5. it runs the extractor; a RangeError (out of memory, too deep) makes the file `not_read`/`stopped`, any other error
 //    `not_read`/`damaged`, and no error's message leaves the child (it may quote the file);
-// 5. it checks the answer (answer.ts): a text over its limit becomes `too_large`, any other fault `damaged`;
-// 6. it writes the answer and exits with 0.
+// 6. it checks the answer (answer.ts): a text over its limit becomes `too_large`, any other fault `damaged`;
+// 7. it writes the answer and exits with 0.
 // It exits with EXIT_OWN_FAILURE when it cannot do its own work (no such extractor, a module that does not load or
-// says another version, arguments it cannot read) before it has seen a byte of the file: that is POII's failure, not
-// the file's. Any other way of ending (a crash, a kill, an exit with no answer) is the file's, and the API says so.
+// says another version, arguments it cannot read). That, or any other end before READY (Node could not start under its
+// limits, say), is POII's failure, not the file's: the child has not seen a byte of it. Any way of ending after READY
+// without an answer (a crash, a kill, an exit) is the file's, and the API says so.
 import { BadAnswer, checkExtraction, encodeAnswer } from './answer.js';
 import { notRead, tooLarge, type Extraction, type ExtractLimits } from './extractor.js';
 import { harden } from './harden.js';
 import { sameExtractor, type Registry } from './registry.js';
 
 export const EXIT_OWN_FAILURE = 78;
+
+/** The child's first output, once it is locked down and its extractor is loaded, before it reads the file. */
+export const READY = 'poii-reading-child ready\n';
 
 /** What the child is told on its command line, after the extractor's name. */
 export interface ChildArguments extends ExtractLimits {
@@ -79,6 +84,7 @@ export async function runChild(registry: Registry, argv: readonly string[] = pro
     ownFailure();
   }
   if (!sameExtractor(entry, extractor)) ownFailure();
+  write(READY);
 
   const bytes = await readInput(process.stdin, limits.maxInputBytes);
   const { maxInputBytes, ...extractLimits } = limits;
