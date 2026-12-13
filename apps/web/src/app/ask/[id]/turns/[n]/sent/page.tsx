@@ -2,6 +2,9 @@
 // instructions and every message, history included) and gives it only when its sha256 matches what was sent and
 // nothing in it is never send to AI now, all or nothing; otherwise the page says why and shows only what the ledger
 // keeps. A withheld answer in its history is never shown here. Capability `read`; it answers with AI off too.
+//
+// ADR-0023 §5: "What was sent" for a question of a chat, drawn as the one for any request is (app/ai/sent): the request,
+// then its text, each a card. The chat's evidence panel shows the same under "What was sent".
 import type { Metadata } from 'next';
 import type { AiSentView, ChatDetail, ChatTurnView } from '@poii/contracts';
 import { AskRequest } from '@/components/ai/AskRequest';
@@ -12,9 +15,9 @@ import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { aiConsentModeTerms, aiCostBasisTerms, aiOutcomeTerms, aiSentUnavailableTerms, aiTaskTerms, aiTierTerms, codeTitle, labelOf } from '@/lib/labels';
-import s from '../../../../ask.module.css';
+import c from '@/app/ai/ai.module.css';
 
-export const metadata: Metadata = { title: 'What was sent to AI' };
+export const metadata: Metadata = { title: 'What was sent' };
 
 type Params = Promise<{ id: string; n: string }>;
 
@@ -38,9 +41,9 @@ export default async function TurnSentPage({ params }: { params: Params }) {
 
   if (!sent?.ok) {
     return (
-      <section className={s.page} data-testid="ask-sent-page">
+      <section className={c.check} data-testid="ask-sent-page">
         {crumbs}
-        <h1>What was sent to AI</h1>
+        <h1>What was sent</h1>
         {turn && !turn.ok ? (
           <ProblemNotice problem={turn.problem} title="The question could not be loaded." />
         ) : sent && !sent.ok && sent.problem.status !== 404 ? (
@@ -61,9 +64,9 @@ export default async function TurnSentPage({ params }: { params: Params }) {
   // A request belongs to one chat: under another chat's address it is not shown, so a link never misleads.
   if (view.sourceId && view.sourceId !== id) {
     return (
-      <section className={s.page} data-testid="ask-sent-page">
+      <section className={c.check} data-testid="ask-sent-page">
         {crumbs}
-        <h1>What was sent to AI</h1>
+        <h1>What was sent</h1>
         <p className="notice danger" role="alert" data-testid="ask-sent-mismatch">
           This request belongs to another chat or source, so it is not shown here.
         </p>
@@ -72,13 +75,15 @@ export default async function TurnSentPage({ params }: { params: Params }) {
   }
 
   return (
-    <section className={s.page} data-testid="ask-sent-page">
+    <section className={c.check} data-testid="ask-sent-page">
       {crumbs}
-      <h1>What was sent to AI</h1>
+      <h1>What was sent</h1>
       <p className="lede">
         Exactly what one question of this chat sent to an AI provider, history included, rebuilt from what POII keeps and shown only when it
         matches what was sent, byte for byte. Material marked never send to AI, and answers withheld because of it, are never shown here.
       </p>
+      <section className={`card ${c.part}`} aria-labelledby="ask-sent-request-heading">
+      <h2 id="ask-sent-request-heading">The request</h2>
       <dl className="meta" data-testid="ask-sent-facts">
         <div>
           <dt>When</dt>
@@ -129,8 +134,10 @@ export default async function TurnSentPage({ params }: { params: Params }) {
           </div>
         ) : null}
       </dl>
+      </section>
 
-      <h2>The request</h2>
+      <section className={`card ${c.part}`} aria-labelledby="ask-sent-text-heading">
+      <h2 id="ask-sent-text-heading">The whole request</h2>
       {view.system && view.messages ? (
         <>
           <p className="hint mono break" data-testid="ask-sent-proof">
@@ -146,6 +153,7 @@ export default async function TurnSentPage({ params }: { params: Params }) {
           <div className="hint mono break">sha256 {view.promptSha256}</div>
         </div>
       )}
+      </section>
       <p className="hint">
         <a href={back}>Back to the chat</a> · <a href="/settings/ai#approvals">Your AI approvals</a>
       </p>

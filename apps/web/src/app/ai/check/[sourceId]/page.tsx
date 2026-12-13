@@ -1,3 +1,8 @@
+// "Check before it is sent" for finding decisions in one file (ADR-0023 §5: the fold of `/sources/[id]/ai`, which now
+// leads here with its query). It starts from the Reader ("Find decisions in this file"). In the New look (ADR-0023 §3):
+// the choice of how POII asks first, then what will be sent, then what is left today and this month with the models and
+// their prices folded, each a card. One column on every device; Send stays in the page's flow, under what it sends.
+//
 // #13 AI: per-action preview page (BUILD-BASELINE §4.2). Shows exactly the text that would be sent, the
 // provider, the model, the estimated cost and what is left of the daily and the monthly limit (ADR-0015 §11).
 // Nothing is sent until "Send"; the reply then shows its cost (AiSendForm). ADR-0018: the task's own tier of model is
@@ -39,13 +44,17 @@ import { AiRunForm, type TierChoice } from '../../AiRunForm';
 import { AiSendForm } from '../../AiSendForm';
 import { aiAvailability, aiPageHref, capWarning, explainAiCode, formatUsd, manualPathHref, PAGE_TASK } from '../../logic';
 
-export const metadata: Metadata = { title: 'Draft records with AI' };
+export const metadata: Metadata = { title: 'Check before it is sent' };
 
 type Params = Promise<{ sourceId: string }>;
 
+/** The name of this page, and of the action that leads to it from the Reader. */
+const TITLE = 'Check before it is sent';
+const ACTION = 'Find decisions in this file';
+
 const PROVIDER_LABEL: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI' };
 
-export default async function AiPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
+export default async function CheckPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const { sourceId: id } = await params;
   const sp = await searchParams;
   const [detail, me] = await Promise.all([
@@ -56,8 +65,8 @@ export default async function AiPage({ params, searchParams }: { params: Params;
 
   if (!detail.ok) {
     return (
-      <section>
-        <h1>Draft records with AI</h1>
+      <section className={styles.check}>
+        <h1>{TITLE}</h1>
         <ProblemNotice problem={detail.problem} title="The source could not be loaded." />
         <p>
           <a href="/sources">Back to sources</a>
@@ -74,26 +83,24 @@ export default async function AiPage({ params, searchParams }: { params: Params;
   const header = (
     <>
       <p className="crumbs">
-        <a href="/sources">Sources</a> / <a href={back}>{source.title}</a>
+        <a href="/sources">Sources</a> / <a href={back}>{source.title}</a> / <span>{ACTION}</span>
       </p>
-      <h1>Draft records with AI</h1>
+      <h1>{TITLE}</h1>
       <p className="lede">
-        An AI reads the text you choose and drafts records from it. Every draft is saved awaiting review, marked &ldquo;Drafted by
-        AI&rdquo;, and counts only once a person confirms it. You see what may be sent, and what it may cost, before anything is
-        sent, and every reply shows exactly what was sent.
+        An AI reads the part of this file you choose and drafts facts, requirements, decisions and questions from it. With
+        &ldquo;Ask every time&rdquo; nothing leaves POII until you press Send; with an approval, POII sends within the scope you
+        approved. You see what may be sent, and what it may cost, before anything is sent, and every reply shows exactly what was sent.
       </p>
-      <p className="lede">
-        An AI provider proposes candidate facts, requirements, decisions and questions from this source. With &ldquo;Ask every
-        time&rdquo; nothing is sent until you press Send; with an approval, POII sends within the scope you approved. A request
-        carries only the text of the part you chose plus a fixed output schema, the model name and a token limit. Everything the
-        provider returns stays a candidate until a person confirms it.
+      <p className="hint">
+        A request carries only the text of the part you chose plus a fixed output schema, the model name and a token limit. Every
+        draft is saved awaiting review, marked &ldquo;Drafted by AI&rdquo;, and counts only once a person confirms it.
       </p>
     </>
   );
 
   if (availability === 'never_send') {
     return (
-      <section>
+      <section className={styles.check}>
         {header}
         <div className="notice warn" role="status" data-testid="ai-unavailable" data-reason="never_send">
           <strong>AI is unavailable for this source.</strong> It is marked <em>Never send to AI</em>, so nothing from it, and no record
@@ -111,7 +118,7 @@ export default async function AiPage({ params, searchParams }: { params: Params;
 
   if (availability === 'off') {
     return (
-      <section>
+      <section className={styles.check}>
         {header}
         <div className="notice" role="status" data-testid="ai-unavailable" data-reason="off">
           <strong>AI is off on this POII instance.</strong> Adding records by hand works without it. To switch it on, the person
@@ -168,58 +175,10 @@ export default async function AiPage({ params, searchParams }: { params: Params;
   ];
 
   return (
-    <section>
+    <section className={styles.check} data-testid="ai-check-page">
       {header}
 
-      <h2 id="ai-usage-heading">Spending limits (today and {usage.ok ? usage.data.month : 'this month'}, UTC)</h2>
-      {usage.ok ? (
-        // Its own scroll box on a phone, with no button in it: focusable, so the keyboard can scroll it too.
-        <div className="table-wrap" role="region" aria-labelledby="ai-usage-heading" tabIndex={0}>
-          <table data-testid="ai-usage">
-            <thead>
-              <tr>
-                <th>Provider</th>
-                <th>Left today</th>
-                <th>Left this month</th>
-                <th>Spent this month</th>
-              </tr>
-            </thead>
-            <tbody>
-              {usage.data.providers.map(u => {
-                const p = status.ok ? status.data.providers.find(s => s.provider === u.provider) : undefined;
-                return (
-                  <tr key={u.provider} data-provider={u.provider}>
-                    <td>{PROVIDER_LABEL[u.provider] ?? u.provider}{p && !p.configured ? <span className="hint"> (not configured)</span> : null}</td>
-                    <td data-period="daily">
-                      {formatUsd(u.daily.remainingUsd)} of {formatUsd(u.daily.capUsd)}
-                    </td>
-                    <td data-period="monthly">
-                      {formatUsd(u.remainingUsd)} of {formatUsd(u.capUsd)}
-                    </td>
-                    <td>{formatUsd(u.spentUsd)}{u.reservedUsd > 0 ? <span className="hint"> and {formatUsd(u.reservedUsd)} in progress</span> : null}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <ProblemNotice problem={usage.problem} title="Usage could not be loaded." />
-      )}
-      <p className="hint">
-        Today starts again at {usage.ok ? formatTime(usage.data.dayResetsAt) : 'midnight UTC'}. <a href="/settings/ai">AI spending</a> shows every limit and what was spent.
-      </p>
-
-      {status.ok ? (
-        <>
-          <h2 id="ai-models-heading">Models and prices</h2>
-          <AiModelsTable status={status.data} providers={providers} id="ai-models-heading" />
-        </>
-      ) : (
-        <ProblemNotice problem={status.problem} title="The models and their prices could not be loaded." />
-      )}
-
-      <section aria-labelledby="ai-ask-heading" data-testid="ai-ask" data-mode={mode}>
+      <section className={`card ${styles.part}`} aria-labelledby="ai-ask-heading" data-testid="ai-ask" data-mode={mode}>
         <h2 id="ai-ask-heading">How POII asks</h2>
         <ul className={styles.modes}>
           {modes.map(m => (
@@ -257,8 +216,9 @@ export default async function AiPage({ params, searchParams }: { params: Params;
 
       {mode === 'every_request' ? (
         <>
-      <h2>1. Choose what to send</h2>
-      <ActionForm action={previewAiAction} aria-label="Prepare AI preview" className="card stack">
+      <section className={`card ${styles.part}`} aria-labelledby="ai-choose-heading">
+      <h2 id="ai-choose-heading">1. Choose what to send</h2>
+      <ActionForm action={previewAiAction} aria-label="Prepare AI preview" className="stack">
         <input type="hidden" name="sourceId" value={source.id} />
         <label htmlFor="ai-provider">AI provider</label>
         <select id="ai-provider" name="provider" defaultValue={preview?.ok ? preview.data.provider : status.ok ? status.data.defaultProvider ?? '' : ''}>
@@ -279,8 +239,8 @@ export default async function AiPage({ params, searchParams }: { params: Params;
           ))}
         </select>
         <p className="hint">
-          The table above names each provider&apos;s model for each choice and its price. Most capable costs more; the preview
-          shows how much more before anything is sent.
+          &ldquo;Models and prices&rdquo;, under What is left, names each provider&apos;s model for each choice and its price. Most
+          capable costs more; the preview shows how much more before anything is sent.
         </p>
         <div className="inline-fields">
           <div>
@@ -298,6 +258,7 @@ export default async function AiPage({ params, searchParams }: { params: Params;
         </p>
         <SubmitButton>Prepare preview</SubmitButton>
       </ActionForm>
+      </section>
 
       {preview && !preview.ok && !usedProblem ? (
         <>
@@ -313,7 +274,7 @@ export default async function AiPage({ params, searchParams }: { params: Params;
       ) : null}
 
       {shown || usedProblem ? (
-        <section data-testid="ai-preview" data-used={usedProblem ? 'true' : undefined}>
+        <section className={`card ${styles.part} ${styles.sending}`} aria-label="What will be sent" data-testid="ai-preview" data-used={usedProblem ? 'true' : undefined}>
           {shown ? <PreviewDetails preview={shown} /> : null}
           <AiSendForm
             previewId={shown?.previewId ?? previewId ?? ''}
@@ -354,6 +315,57 @@ export default async function AiPage({ params, searchParams }: { params: Params;
           endChar={shownEnd}
         />
       )}
+
+      <section className={`card ${styles.part}`} aria-labelledby="ai-usage-heading" data-testid="ai-left">
+      <h2 id="ai-usage-heading">What is left (today and {usage.ok ? usage.data.month : 'this month'}, UTC)</h2>
+      {usage.ok ? (
+        // Its own scroll box on a phone, with no button in it: focusable, so the keyboard can scroll it too.
+        <div className="table-wrap" role="region" aria-labelledby="ai-usage-heading" tabIndex={0}>
+          <table data-testid="ai-usage">
+            <thead>
+              <tr>
+                <th>Provider</th>
+                <th>Left today</th>
+                <th>Left this month</th>
+                <th>Spent this month</th>
+              </tr>
+            </thead>
+            <tbody>
+              {usage.data.providers.map(u => {
+                const p = status.ok ? status.data.providers.find(s => s.provider === u.provider) : undefined;
+                return (
+                  <tr key={u.provider} data-provider={u.provider}>
+                    <td>{PROVIDER_LABEL[u.provider] ?? u.provider}{p && !p.configured ? <span className="hint"> (not configured)</span> : null}</td>
+                    <td data-period="daily">
+                      {formatUsd(u.daily.remainingUsd)} of {formatUsd(u.daily.capUsd)}
+                    </td>
+                    <td data-period="monthly">
+                      {formatUsd(u.remainingUsd)} of {formatUsd(u.capUsd)}
+                    </td>
+                    <td>{formatUsd(u.spentUsd)}{u.reservedUsd > 0 ? <span className="hint"> and {formatUsd(u.reservedUsd)} in progress</span> : null}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <ProblemNotice problem={usage.problem} title="Usage could not be loaded." />
+      )}
+      <p className="hint">
+        Today starts again at {usage.ok ? formatTime(usage.data.dayResetsAt) : 'midnight UTC'}. <a href="/settings/ai">AI spending</a> shows every limit and what was spent.
+      </p>
+
+      {/* Folded: AI spending shows the same table. Open, it names each provider's model for each choice and its price. */}
+      {status.ok ? (
+        <details className={styles.fold} data-testid="ai-models-fold">
+          <summary id="ai-models-heading">Models and prices</summary>
+          <AiModelsTable status={status.data} providers={providers} id="ai-models-heading" />
+        </details>
+      ) : (
+        <ProblemNotice problem={status.problem} title="The models and their prices could not be loaded." />
+      )}
+      </section>
 
       <p className="hint">
         Prefer to do it yourself? <a href={manualPathHref(source.id, numberOrUndefined(shownStart), numberOrUndefined(shownEnd))}>Add records by hand</a>.{' '}
@@ -707,7 +719,7 @@ function ConsentModeSection(props: {
   }
 
   return (
-    <section data-testid="ai-consent-mode" data-mode={props.mode}>
+    <section className={`card ${styles.part} ${styles.sending}`} aria-label={consent ? 'Your approval' : 'What you approve'} data-testid="ai-consent-mode" data-mode={props.mode}>
       {head}
       {consent || form ? <h2>{consent ? 'Find decisions' : '2. Find decisions'}</h2> : null}
       {form}
