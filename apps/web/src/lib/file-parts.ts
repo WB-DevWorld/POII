@@ -611,7 +611,7 @@ type BroughtIn = {
   deduplicated: boolean;
   neverSendTightened: boolean;
   reading: { state: string; reason: string | null } | null;
-  nameDisagrees?: boolean;
+  nameDisagrees: boolean;
 };
 
 /**

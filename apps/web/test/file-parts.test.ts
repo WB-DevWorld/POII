@@ -221,7 +221,7 @@ test('a Word file is read by paragraphs, its headings shown as headings at their
 });
 
 test('after a file is brought in, the Reader opens with the notice that fits', () => {
-  const base = { outcome: 'created', deduplicated: false, neverSendTightened: false, reading: { state: 'read', reason: null } };
+  const base = { outcome: 'created', deduplicated: false, neverSendTightened: false, reading: { state: 'read', reason: null }, nameDisagrees: false };
   assert.equal(broughtInNotice(base), 'file-read');
   assert.equal(broughtInNotice({ ...base, reading: { state: 'read_in_part', reason: null } }), 'file-read-in-part');
   assert.equal(broughtInNotice({ ...base, reading: { state: 'not_read', reason: 'no_text' } }), 'file-not-read');

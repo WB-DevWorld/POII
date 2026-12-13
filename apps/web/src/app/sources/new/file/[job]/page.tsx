@@ -55,8 +55,7 @@ export default async function FileReadingPage({ params, searchParams }: { params
   if (view.status === 'succeeded') {
     const result = FileBroughtIn.safeParse(view.result);
     if (result.success) {
-      const named = (view.result as { nameDisagrees?: unknown } | null)?.nameDisagrees === true;
-      redirect(`/sources/${encodeURIComponent(result.data.sourceId)}/read?notice=${broughtInNotice({ ...result.data, nameDisagrees: named }, !!sourceId)}`);
+      redirect(`/sources/${encodeURIComponent(result.data.sourceId)}/read?notice=${broughtInNotice(result.data, !!sourceId)}`);
     }
   }
 
