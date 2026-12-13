@@ -1,7 +1,8 @@
 // ADR-0021 §10: pure helpers for the organising page (/ai/organise), unit-tested in test/ai-organise.test.ts. The page
 // previews one organising request of one source ("Ask every time"), or approves and starts a run of it ("Ask once": an
-// approval for this run only; or under a standing approval), and follows the run (`GET /v1/jobs/:id`) to its end. A
-// run of a list (a folder, a project, a saved view or an import batch, `?from=`) is approved or started the same way.
+// approval for this run only, or one for this source naming organising; or under an approval in force that names
+// organising), and follows the run (`GET /v1/jobs/:id`) to its end. A run of a list (a folder, a project, a saved view or
+// an import batch, `?from=`) is approved for that run or started under a standing approval.
 // Only types come from @poii/contracts, so the client components that use these never load the contracts' schemas.
 import type {
   AiOrganiseReply, AiOrganiseScope, AiProvider, AiTier, BrowseView, JobView, OrganiseRunEstimate, OrganiseRunFrom, OrganiseRunResult,
@@ -139,16 +140,28 @@ export type RunStartBody = {
 };
 
 /**
- * The run form: approve this run and start it (`approve`), or start it under the standing approval in force (`consent`).
- * Of one source (`sourceId`) or of a list (`from`).
+ * What "Ask once" approves for one source (ADR-0021 §8): `run`, an approval of this run only, which ends with it (the
+ * usual); or `source`, an approval of this source naming organising, which ends after its time (24 hours unless
+ * chosen) or when withdrawn, so later runs of this source start under it without asking again. A list is always `run`.
  */
-export type RunStartForm = { intent: 'approve' | 'consent'; key: string; sourceId?: string; from?: OrganiseRunFrom; body: RunStartBody };
+export type OnceApproval = 'run' | 'source';
+
+/** The kind of approval in the address (`?approval=`): only `run` or `source`. */
+export const approvalOf = (value: string | undefined): OnceApproval | undefined => (value === 'run' || value === 'source' ? value : undefined);
 
 /**
- * Reads the run form. Both: the source or the list, the provider, the model, what to send and the form's Idempotency-Key (one per
+ * The run form: approve this run and start it (`approve`), approve this source for organising and start a run under that
+ * approval (`source`), or start it under an approval in force that names organising (`consent`). Of one source
+ * (`sourceId`) or of a list (`from`); `source` only of one source.
+ */
+export type RunStartForm = { intent: 'approve' | 'consent' | 'source'; key: string; sourceId?: string; from?: OrganiseRunFrom; body: RunStartBody };
+
+/**
+ * Reads the run form. All: the source or the list, the provider, the model, what to send and the form's Idempotency-Key (one per
  * drawing of the form: pressing twice starts one run). `approve`: the run's own spending limit (empty: the run's upper
  * estimate when it starts, the API's default) and when its approval ends (the default, 24 hours, is the API's).
- * `consent`: the approval it starts under.
+ * `consent`: the approval it starts under. `source`: nothing more here; the approval's own limit and end are the grant's
+ * (lib/ai-consent.ts parseGrantForm), and the action names the approval it gave.
  */
 export function parseRunStartForm(
   fd: FormData,
@@ -156,7 +169,7 @@ export function parseRunStartForm(
   now: Date,
 ): { ok: true; form: RunStartForm } | { ok: false; message: string } {
   const intent = field(fd, 'intent');
-  if (intent !== 'approve' && intent !== 'consent') return { ok: false, message: 'Reload the page and try again.' };
+  if (intent !== 'approve' && intent !== 'consent' && intent !== 'source') return { ok: false, message: 'Reload the page and try again.' };
   const key = field(fd, 'runKey');
   if (!/^[A-Za-z0-9-]{8,100}$/.test(key)) return { ok: false, message: 'Reload the page and try again.' };
   const sourceId = field(fd, 'sourceId');
@@ -171,6 +184,11 @@ export function parseRunStartForm(
   if (!isScope(scope)) return { ok: false, message: 'Choose what to send: only what is new, or everything again.' };
   const subject = from ? { from } : { sourceId };
   const body: RunStartBody = { ...(from ? { from } : { sources: [sourceId] as [string] }), provider, tier, scope };
+  if (intent === 'source') {
+    // An approval of one source never covers a list (ADR-0021 §8).
+    if (from) return { ok: false, message: 'An approval for one source cannot start a run of a list. Approve this run instead.' };
+    return { ok: true, form: { intent, key, ...subject, body } };
+  }
   if (intent === 'consent') {
     const consentId = field(fd, 'consentId');
     if (!isId(consentId)) return { ok: false, message: 'The approval is missing. Reload the page.' };

@@ -7,14 +7,21 @@
 // start it, or start it under the standing approval in force (`POST /v1/ai/organise/runs`), and stop it
 // (`POST /v1/jobs/:id/cancel`); of one source, or of a list (`from`, ADR-0021 §9) the API fixes when the run starts.
 // Without JavaScript each form posts and the page is drawn again.
+//
+// ADR-0021 §8: "Approve for this source and start organising" gives an approval to ask once for this source naming
+// organising (`POST /v1/ai/consents`), then starts the run under it; the approval stays for later runs of this source
+// until it ends.
+import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import {
-  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type AiExecuteResponse, type AiPreviewResponse, type AiSentView, type JobView,
-  type OrganiseRunStarted,
+  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type AiConsentsResponse, type AiConsentView, type AiExecuteResponse,
+  type AiPreviewResponse, type AiSentView, type JobView, type MeResponse, type OrganiseRunStarted,
 } from '@poii/contracts';
 import { nextPress, reuseBody, reuseChoiceOf, runKeyOf, sentPreviewId, type ReuseChoice } from '@/app/ai/logic';
 import type { ActionState } from '@/lib/action-state';
 import { capScopeOf } from '@/lib/ai-allowance';
+import { grantProblem, parseGrantForm } from '@/lib/ai-consent';
+import { retryAfterOf } from '@/lib/ai-spending';
 import { ApiError, apiJson, toProblem, type Problem } from '@/lib/api';
 import { API_LONG_TIMEOUT_MS } from '@/lib/timeouts';
 import { explainOrganiseCode, fromParam, isId, organiseHref, parseFrom, parseOrganisePreviewForm, parseRunStartForm } from './logic';
@@ -115,15 +122,64 @@ export async function startRunAction(_state: ActionState, fd: FormData): Promise
   const { form } = parsed;
   // The run's page keeps what it organises: the source, or the list (a folder, a project, a saved view or a batch).
   const subject = { source: form.sourceId, from: form.from ? fromParam(form.from) : undefined };
+  if (form.intent === 'source') {
+    // ADR-0021 §8: first the approval for this source naming organising, then the run under it.
+    const grant = parseGrantForm(fd, 'once', { expiryHours: AI_CONSENT_EXPIRY_HOURS, maxCeilingUsd: AI_CONSENT_MAX_CEILING_USD }, new Date());
+    if (!grant.ok) return { ok: false, problem: { code: 'invalid_input', message: grant.message } };
+    const body = grant.body;
+    if (body.subject.kind !== 'source' || body.subject.id !== form.sourceId || body.provider !== form.body.provider
+      || !body.tasks.some(t => t.task === 'organise' && t.tier === form.body.tier)) {
+      return { ok: false, problem: { code: 'invalid_input', message: 'Reload the page and try again.' } };
+    }
+    // A second press of the same form (without JavaScript nothing stops one) uses the approval the first press gave: giving
+    // another would replace it, and the run the first press started would stop at its next request.
+    let consentId = await givenByThisForm(form.sourceId!, form.body.provider, form.body.tier, String(fd.get('drawnAt') ?? ''));
+    if (!consentId) {
+      try {
+        // Never with an Idempotency-Key: the API never stores this route's replies.
+        consentId = (await apiJson<AiConsentView>('/v1/ai/consents', { method: 'POST', body })).id;
+      } catch (error) {
+        return { ok: false, problem: grantProblem(toProblem(error), 'once', error instanceof ApiError ? retryAfterOf(error.body) : null, AI_CONSENT_MAX_CEILING_USD) };
+      }
+    }
+    // The page shows the new approval's line from now on, whatever happens to the run.
+    revalidatePath('/ai/organise');
+    form.body.consentId = consentId;
+  }
   let started: OrganiseRunStarted;
   try {
     started = await apiJson<OrganiseRunStarted>('/v1/ai/organise/runs', { method: 'POST', body: form.body, idempotencyKey: form.key });
   } catch (error) {
     const before = startedBefore(error);
     if (before) redirect(organiseHref({ ...subject, run: before }));
-    return { ok: false, problem: explained(toProblem(error), error) };
+    const problem = explained(toProblem(error), error);
+    // The approval for this source was given; only the run did not start. Say both.
+    return {
+      ok: false,
+      problem: form.intent === 'source'
+        ? { ...problem, message: `Your approval for this source was given, but the run was not started: ${problem.message} Reload the page to start a run under the approval.` }
+        : problem,
+    };
   }
   redirect(organiseHref({ ...subject, run: started.jobId }));
+}
+
+/**
+ * The person's own approval in force for this source and provider naming organising at `tier`, given since the form was
+ * drawn (`drawnAt`): one an earlier press of the same form gave. Null when there is none, or it cannot be told.
+ */
+async function givenByThisForm(sourceId: string, provider: string, tier: string, drawnAt: string): Promise<string | null> {
+  const since = Date.parse(drawnAt);
+  if (!Number.isFinite(since)) return null;
+  try {
+    const [me, list] = await Promise.all([apiJson<MeResponse>('/v1/me'), apiJson<AiConsentsResponse>('/v1/ai/consents')]);
+    const found = list.consents.find(c => c.state === 'in_force' && c.grantedByActorId === me.actor.id && c.mode === 'once'
+      && c.subject.kind === 'source' && c.subject.id === sourceId && c.provider === provider
+      && c.tasks.some(t => t.task === 'organise' && t.tier === tier) && Date.parse(c.createdAt) >= since);
+    return found?.id ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /**

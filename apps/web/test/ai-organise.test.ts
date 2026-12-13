@@ -5,9 +5,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JobView, OrganiseRunResult } from '@poii/contracts';
-import { type ExpiryHours } from '../src/lib/ai-consent';
+import { parseGrantForm, type ExpiryHours } from '../src/lib/ai-consent';
 import {
-  choiceOf, droppedCount, explainOrganiseCode, fromParam, isId, listWords, mayStop, modelWords, nextPart, organiseHref, outcomeTone, parseFrom,
+  approvalOf, choiceOf, droppedCount, explainOrganiseCode, fromParam, isId, listWords, mayStop, modelWords, nextPart, organiseHref, outcomeTone, parseFrom,
   parseOrganisePreviewForm, parseRunStartForm, passagesWords, replyWords, requestWords, runPhase, runProgressWords, runResultOf, runSourceName,
   runStateWords, scopeLabel, sentHref, stopWords, vocabularyWords,
 } from '../src/app/ai/organise/logic';
@@ -100,6 +100,34 @@ test('starting under a standing approval names it, and never sends a limit or an
   });
   const missing = parseRunStartForm(form({ intent: 'consent', runKey: RUN_FORM, sourceId: SOURCE, provider: 'openai', tier: 'mid' }), LIMITS, NOW);
   assert.deepEqual(missing, { ok: false, message: 'The approval is missing. Reload the page.' });
+});
+
+test('ADR-0021 §8: "Ask once" approves this run or this source; the address names only one of the two', () => {
+  assert.equal(approvalOf('run'), 'run');
+  assert.equal(approvalOf('source'), 'source');
+  for (const other of [undefined, '', 'standing', 'SOURCE']) assert.equal(approvalOf(other), undefined, String(other));
+});
+
+test('ADR-0021 §8: approving this source and starting: the run form names no limit, end or approval; the grant form names organising', () => {
+  const fields = {
+    intent: 'source', runKey: RUN_FORM, sourceId: SOURCE, provider: 'anthropic', tier: 'small', scope: 'new', task: 'organise',
+    ceiling: '1.00', expiry: '24', replaces: CONSENT,
+  };
+  const fd = form(fields);
+  fd.append('taskTier', 'find_decisions:mid');
+  assert.deepEqual(parseRunStartForm(fd, LIMITS, NOW), {
+    ok: true,
+    form: { intent: 'source', key: RUN_FORM, sourceId: SOURCE, body: { sources: [SOURCE], provider: 'anthropic', tier: 'small', scope: 'new' } },
+  });
+  // The same form read as the approval: this source, organising at the model chosen, what the replaced one named kept.
+  const grant = parseGrantForm(fd, 'once', LIMITS, NOW);
+  assert.ok(grant.ok, JSON.stringify(grant));
+  assert.deepEqual(grant.body, {
+    mode: 'once', subject: { kind: 'source', id: SOURCE }, provider: 'anthropic',
+    tasks: [{ task: 'find_decisions', tier: 'mid' }, { task: 'organise', tier: 'small' }], ceilingUsd: 1, replacesConsentId: CONSENT,
+  });
+  const ofList = parseRunStartForm(form({ ...fields, sourceId: '', from: `folder:${SOURCE}` }), LIMITS, NOW);
+  assert.deepEqual(ofList, { ok: false, message: 'An approval for one source cannot start a run of a list. Approve this run instead.' });
 });
 
 test('a list in the address: a folder, a project, a saved view or an import batch, each by id or code; anything else is no list', () => {
