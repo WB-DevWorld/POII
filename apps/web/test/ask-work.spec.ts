@@ -212,7 +212,9 @@ test('Ask every time: the question waits after each step that asks to read; Send
     await expect(page.getByRole('heading', { level: 1, name: 'What the model asks to read' })).toBeVisible();
     await expect(page.getByTestId('ask-round-asked').getByTestId('ask-work-read')).toHaveCount(1);
     await expect(page.getByTestId('ask-round-asked')).toContainText('the list of what it may read');
-    await expect(page.getByTestId('ask-round-asked')).toContainText('Waiting for your choice');
+    // Nothing is sent yet: each read says what Send these would send, never that it was sent.
+    await expect(page.getByTestId('ask-round-asked').getByTestId('ask-work-read')).toContainText(/^Listed files the list of what it may read\s*With Send these: Sent whole \(/);
+    await expect(page.getByTestId('ask-round-asked')).not.toContainText('sent in step');
     await expectNoSeriousAxeFindings(page, 'the round check');
     await expectTouchTargets(page, 'the round check');
     await page.getByRole('button', { name: 'Send these' }).click();

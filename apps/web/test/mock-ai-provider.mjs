@@ -173,8 +173,11 @@ function workReply(body) {
   const last = messages[messages.length - 1] ?? { role: 'user', content: '' };
   // The question of this turn: the newest user message that is the person's text, not results.
   const question = [...messages].reverse().find(m => m.role === 'user' && typeof m.content === 'string');
-  // The person's own words: the message without the files sent with it (their reads carry POII's "Attached file" line).
-  const words = contentText(question?.content ?? '').replace(/<<<POII-READ (R\d+) ([0-9a-f]+)>>>[\s\S]*?<<<END POII-READ \1 \2>>>/g, '');
+  // The person's own words: what follows POII's "Message:" heading, never the files attached before it (their heading
+  // and POII's line in each say "Attached").
+  const text = contentText(question?.content ?? '');
+  const heading = 'Message:\n';
+  const words = text.includes(heading) ? text.slice(text.lastIndexOf(heading) + heading.length) : text;
   const steps = messages.filter(m => m.role === 'assistant' && Array.isArray(m.content) && m.content.some(b => b?.type === 'tool_use')).length;
   const use = (name, input) => ({ stop: 'tool_use', content: [{ type: 'tool_use', id: `toolu_mock_${steps + 1}_${name}`, name, input }] });
   let played;
