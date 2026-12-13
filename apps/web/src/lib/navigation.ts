@@ -199,13 +199,6 @@ export const MENU_ID = 'menu';
 /** The id of the "Search or jump to" field, which Ctrl K moves to. */
 export const MENU_SEARCH_ID = 'menu-search';
 
-/**
- * The most records read to count what waits for review: the records list answers with at most this many, and no
- * call of the API counts them (ADR-0023 "Open points" 3). At the cap the menu says "200+", never a figure it cannot
- * know.
- */
-export const WAITING_LIMIT = 200;
-
 /** A line of the menu that leads somewhere and has no icon: a project, or a recent item. */
 export type MenuLink = { href: string; label: string };
 
@@ -213,10 +206,13 @@ export type MenuLink = { href: string; label: string };
 export const MENU_PROJECTS = 5;
 export const MENU_RECENT = 5;
 
-/** The count as the menu shows it: "12", or "200+" at the cap. Nothing waiting, or not known: no figure at all. */
+/**
+ * The count as the menu shows it: "12". The API counts the review queue exactly, whatever the number (lib/menu), so
+ * the figure is never rounded or capped. Nothing waiting, or not known: no figure at all.
+ */
 export function waitingFigure(count: number | null): string | null {
   if (!count || count < 0) return null;
-  return count >= WAITING_LIMIT ? `${WAITING_LIMIT}+` : String(count);
+  return String(count);
 }
 
 /**
@@ -226,11 +222,11 @@ export function waitingFigure(count: number | null): string | null {
 export function menuButtonName(count: number | null): string {
   if (count === null || count < 0) return menuWords.open;
   if (count === 0) return `${menuWords.open}, nothing waiting for review`;
-  return `${menuWords.open}, ${count >= WAITING_LIMIT ? `${WAITING_LIMIT} or more` : count} waiting for review`;
+  return `${menuWords.open}, ${count} waiting for review`;
 }
 
-/** What is said after the menu item "Waiting for review": "12 waiting", "200 or more waiting". */
+/** What is said after the menu item "Waiting for review": "12 waiting". */
 export function waitingWords(count: number | null): string | null {
   if (!count || count < 0) return null;
-  return `${count >= WAITING_LIMIT ? `${WAITING_LIMIT} or more` : count} waiting`;
+  return `${count} waiting`;
 }

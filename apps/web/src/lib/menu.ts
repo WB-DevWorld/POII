@@ -3,13 +3,13 @@
 // API already has; each is left out of the menu when it fails, and none ever sends anyone to sign in (the page
 // itself does that). The words and the figures' rules are in ./navigation, which the browser also loads.
 import { cache } from 'react';
-import type { AiUsageResponse, ProjectView, RecordSummary, SourceView } from '@poii/contracts';
+import type { AiUsageResponse, ProjectView, RecordCountResponse, SourceView } from '@poii/contracts';
 import { apiJson } from './api';
 import { sourceOrigin } from './format';
-import { MENU_PROJECTS, MENU_RECENT, WAITING_LIMIT, type MenuLink } from './navigation';
+import { MENU_PROJECTS, MENU_RECENT, type MenuLink } from './navigation';
 
 export type MenuData = {
-  /** Records awaiting review, counted up to WAITING_LIMIT; null when the API did not say. */
+  /** Records awaiting review, as the API counts them; null when the API did not say. */
   waiting: number | null;
   /** The first projects in use, as the API lists them; "All projects" leads to the rest. */
   projects: MenuLink[];
@@ -30,14 +30,13 @@ async function quietly<T>(path: string): Promise<T | null> {
 }
 
 /**
- * How many records wait for review. No call of the API counts them, so this reads the review queue itself, as Start
- * and the current picture do, up to the most the API gives at once (WAITING_LIMIT): beyond that the menu says "200+".
- * This function is the one place the count is read: when the API can count the queue itself, it asks there instead
- * and the cap goes (WAITING_LIMIT in ./navigation, and the "200+" wording with it).
+ * How many records wait for review: the API counts them, exactly and whatever the number (GET /v1/records/count,
+ * with the filter of the review queue), so the menu never reads the queue itself to count it. This function is the
+ * one place the count is read.
  */
 export const waitingCount = cache(async (): Promise<number | null> => {
-  const waiting = await quietly<RecordSummary[]>(`/v1/records?reviewState=candidate&limit=${WAITING_LIMIT}`);
-  return waiting ? waiting.length : null;
+  const counted = await quietly<RecordCountResponse>('/v1/records/count?reviewState=candidate');
+  return counted && Number.isInteger(counted.total) && counted.total >= 0 ? counted.total : null;
 });
 
 /** The menu's data for this request. `withSpending`: only for someone the menu offers "AI spending today". */

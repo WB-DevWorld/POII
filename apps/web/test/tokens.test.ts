@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   accountNav, connectorNav, menuButtonName, moreNav, newChatNav, offered, openingRedirect, peopleNav, primaryNav, searchNav, sharingNav, showsMenu, spendingTodayNav,
-  waitingFigure, waitingNav, waitingWords, WAITING_LIMIT,
+  waitingFigure, waitingNav, waitingWords,
   DEVICE_WIDTHS, menuWords,
 } from '../src/lib/navigation';
 
@@ -295,25 +295,30 @@ test('the menu\'s order and words are the decided ones (ADR-0023 §4); five labe
   for (const item of rail) assert.ok(item.short.length <= 8, `${item.label}: "${item.short}" fits under an icon on the rail`);
 });
 
-test('the count of what waits for review: a figure for the eye, words for the name, "200+" at the most the API counts', () => {
-  assert.equal(WAITING_LIMIT, 200);
+test('the count of what waits for review: a figure for the eye, words for the name, exact whatever the number', () => {
   // The menu button says the count in words, never a number alone (ADR-0023 §2).
   assert.equal(menuButtonName(12), 'Open the menu, 12 waiting for review');
   assert.equal(menuButtonName(1), 'Open the menu, 1 waiting for review');
   assert.equal(menuButtonName(0), 'Open the menu, nothing waiting for review');
   assert.equal(menuButtonName(199), 'Open the menu, 199 waiting for review');
-  // At the cap POII does not know how many more there are, and says so.
-  assert.equal(menuButtonName(200), 'Open the menu, 200 or more waiting for review');
+  // The API counts the queue itself, so the figure is exact past the 200 a list gives at once: never "200+".
+  assert.equal(menuButtonName(200), 'Open the menu, 200 waiting for review');
+  assert.equal(menuButtonName(1234), 'Open the menu, 1234 waiting for review');
   // Not known (the API did not answer): no count is claimed.
   assert.equal(menuButtonName(null), 'Open the menu');
   assert.equal(waitingFigure(12), '12');
-  assert.equal(waitingFigure(200), '200+');
+  assert.equal(waitingFigure(200), '200');
+  assert.equal(waitingFigure(1234), '1234');
   assert.equal(waitingFigure(0), null);
   assert.equal(waitingFigure(null), null);
   assert.equal(waitingWords(12), '12 waiting');
-  assert.equal(waitingWords(200), '200 or more waiting');
+  assert.equal(waitingWords(200), '200 waiting');
   assert.equal(waitingWords(0), null);
   assert.equal(waitingWords(null), null);
+  // lib/menu asks the API for the count (one small answer a page); it does not read the queue to count it.
+  const menuLib = readFileSync(join(__dirname, '..', 'src', 'lib', 'menu.ts'), 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(menuLib, /'\/v1\/records\/count\?reviewState=candidate'/);
+  assert.doesNotMatch(menuLib, /\/v1\/records\?/);
 });
 
 test('Home stays one step away whatever the opening screen: the menu leads to /start, never to "/"', () => {

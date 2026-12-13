@@ -46,20 +46,21 @@ export async function menuLink(page: Page, name: string): Promise<Locator> {
   return (await openMenu(page)).getByRole('link', { name, exact: true });
 }
 
-/** How many records wait for review as the API counts them, up to the 200 it lists at once. */
+/** How many records wait for review, as the API counts them: exactly, whatever the number. */
 export async function waitingInApi(page: Page): Promise<number> {
   const api = `http://127.0.0.1:${Number(process.env.SMOKE_API_PORT ?? 3001)}`;
-  const response = await page.request.get(`${api}/v1/records?reviewState=candidate&limit=200`);
-  expect(response.status(), 'the review queue').toBe(200);
-  return ((await response.json()) as unknown[]).length;
+  const response = await page.request.get(`${api}/v1/records/count?reviewState=candidate`);
+  expect(response.status(), 'the count of the review queue').toBe(200);
+  const { total } = (await response.json()) as { total: number };
+  expect(Number.isInteger(total), 'a whole number').toBe(true);
+  return total;
 }
 
 /** The names the menu button and the Waiting for review item carry for `count` records (lib/navigation). */
 export function countWords(count: number): { button: string; figure: string | null; item: string | null } {
-  const many = count >= 200;
   return {
-    button: count === 0 ? 'Open the menu, nothing waiting for review' : `Open the menu, ${many ? '200 or more' : count} waiting for review`,
-    figure: count === 0 ? null : many ? '200+' : String(count),
-    item: count === 0 ? null : `${many ? '200 or more' : count} waiting`,
+    button: count === 0 ? 'Open the menu, nothing waiting for review' : `Open the menu, ${count} waiting for review`,
+    figure: count === 0 ? null : String(count),
+    item: count === 0 ? null : `${count} waiting`,
   };
 }
