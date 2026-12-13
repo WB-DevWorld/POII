@@ -13,7 +13,7 @@
 // so the reply shows what was sent in full rather than folded.
 import type { AiCapPeriod, AiReuseOffer } from '@poii/contracts';
 import { startTransition, useActionState, useState, type FormEvent } from 'react';
-import { reuseChoiceOf, reuseOfferWords, submittedFormData, type ReuseChoice } from '@/app/ai/logic';
+import { aiSentHref, reuseChoiceOf, reuseOfferWords, submittedFormData, type ReuseChoice } from '@/app/ai/logic';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { formatTime } from '@/lib/format';
 import { aiReuseChoiceTerms, codeTitle, labelOf } from '@/lib/labels';
@@ -71,7 +71,7 @@ export function OrganiseSendForm(props: Props) {
     return (
       <p className="notice" role="status" data-testid="organise-preview-used">
         This preview was sent already, so it cannot be sent again. <a href={organiseHref({ source: sourceId })}>Prepare a new preview</a>, or see{' '}
-        <a href={`/sources/${encodeURIComponent(sourceId)}/ai/sent/${encodeURIComponent(previewId)}`}>what was sent</a>.
+        <a href={aiSentHref(previewId)}>what was sent</a>.
       </p>
     );
   }

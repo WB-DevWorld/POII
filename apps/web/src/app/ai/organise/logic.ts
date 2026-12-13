@@ -8,6 +8,7 @@ import { formatUsd, providerLabel, tierLabel } from '../../../lib/ai-spending';
 import { formatTime } from '../../../lib/format';
 import { aiOrganiseScopeTerms, labelOf, organiseRunStopTerms } from '../../../lib/labels';
 import { API_LONG_TIMEOUT_MS } from '../../../lib/timeouts';
+import { aiSentHref } from '../logic';
 
 /** The page's address. */
 export const ORGANISE_PAGE = '/ai/organise';
@@ -223,12 +224,12 @@ export function stopWords(result: Pick<OrganiseRunResult, 'stop' | 'stopDetails'
 }
 
 /**
- * "What was sent" for one request of a run (ADR-0019 §6), or null: an earlier answer used again sent nothing, and the
- * page it would open says so (its own request is linked from where it was first made).
+ * "What was sent" for one request of a run (ADR-0019 §6), at its own address (ADR-0023 §5), or null: an earlier answer
+ * used again sent nothing, and the page it would open says so (its own request is linked from where it was first made).
  */
-export function sentHref(sourceId: string, request: Pick<OrganiseRunRequestResult, 'status' | 'previewId'>): string | null {
+export function sentHref(request: Pick<OrganiseRunRequestResult, 'status' | 'previewId'>): string | null {
   if (request.status === 'reused') return null;
-  return `/sources/${encodeURIComponent(sourceId)}/ai/sent/${encodeURIComponent(request.previewId)}`;
+  return aiSentHref(request.previewId);
 }
 
 /** One request of a run in words: "Part 1: Sent, 2 suggestions, $0.0012". */

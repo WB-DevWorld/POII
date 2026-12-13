@@ -4,7 +4,7 @@
 // when the source has more to send. A stored answer used again (ADR-0018 §6) says that nothing was sent and nothing
 // spent, and shows what its own request sent when it was made. Rendered by OrganiseSendForm.
 import type { AiExecuteResponse } from '@poii/contracts';
-import { reuseCostWords, sentPreviewId } from '@/app/ai/logic';
+import { aiSentHref, reuseCostWords, sentPreviewId } from '@/app/ai/logic';
 import { SentText } from '@/app/ai/SentText';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { ProblemNotice } from '@/components/ProblemNotice';
@@ -26,9 +26,9 @@ export function OrganiseResult({ result, sent, sourceId, textAbove = false }: Pr
   const reply = result.organise;
   const reuse = result.reuse;
   const next = reply ? nextPart(reply) : null;
-  // A stored answer was made by an earlier request, possibly for another source with exactly the same text: its page.
-  const sentSource = sent.ok && sent.view.sourceId ? sent.view.sourceId : sourceId;
-  const sentHref = `/sources/${encodeURIComponent(sentSource)}/ai/sent/${encodeURIComponent(sentPreviewId(result))}`;
+  // "What was sent" has its own address, named by the request alone: a stored answer made by an earlier request,
+  // possibly for another source with exactly the same text, opens that request's page.
+  const sentHref = aiSentHref(sentPreviewId(result));
   const name = providerLabel(result.provider);
   // While the preview is above, what was sent is the same text, so it stays folded here; otherwise it shows in full.
   const showText = !textAbove || !!reuse;

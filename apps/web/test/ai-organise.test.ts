@@ -200,9 +200,9 @@ test('a run’s sources lead with their titles, never an id (ADR-0023 §6); each
 
 test('a request of a run: what was sent is linked, an earlier answer used again sent nothing', () => {
   const sent = { part: 1, previewId: PREVIEW, status: 'sent' as const, suggestions: 2, dropped: { duplicate: 1 }, costUsd: 0.0012 };
-  assert.equal(sentHref(SOURCE, sent), `/sources/${SOURCE}/ai/sent/${PREVIEW}`);
-  assert.equal(sentHref(SOURCE, { ...sent, status: 'reused' }), null);
-  assert.equal(sentHref(SOURCE, { ...sent, status: 'sent_before' }), `/sources/${SOURCE}/ai/sent/${PREVIEW}`);
+  assert.equal(sentHref(sent), `/ai/sent/${PREVIEW}`);
+  assert.equal(sentHref({ ...sent, status: 'reused' }), null);
+  assert.equal(sentHref({ ...sent, status: 'sent_before' }), `/ai/sent/${PREVIEW}`);
   assert.equal(requestWords(sent), 'Part 1: sent, 2 suggestions, 1 left out by POII’s checks, $0.0012');
   assert.equal(requestWords({ ...sent, status: 'reused', suggestions: 1, dropped: {}, costUsd: 0 }), 'Part 1: used an earlier answer, 1 suggestion, $0.00');
   assert.equal(requestWords({ ...sent, part: 2, status: 'sent_before', dropped: {} }), 'Part 2: sent before a restart, 2 suggestions, $0.0012');

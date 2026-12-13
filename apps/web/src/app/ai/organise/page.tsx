@@ -823,7 +823,7 @@ async function RunPage({ runId, sourceParam, stopped }: { runId: string; sourceP
                 {s.outcome !== 'never_send' && s.requests.length ? (
                   <ul className={styles.requests}>
                     {s.requests.map(r => {
-                      const href = sentHref(s.sourceId, r);
+                      const href = sentHref(r);
                       return (
                         <li key={r.part} data-testid="organise-run-request" data-status={r.status} data-outcome={r.outcome ?? ''}>
                           {requestWords(r)}
