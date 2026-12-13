@@ -14,10 +14,15 @@
 // links. On a phone, with scripting on, the message box is docked at the foot of the screen, above the on-screen
 // keyboard (AskDock), with "How POII answers" folded under one line that says what is chosen; without scripting it sits
 // at the end of the chat, as before (chat.module.css).
+//
+// ADR-0024 §13, a chat of "Work with a model": its scope in one line at the top ("Looks in: … · change", and "Stop
+// sharing with the model" while an approval covers it), each question's attachments, steps and reads (WorkTurn.tsx), and
+// a message box with Attach and "Your own instructions". Its approvals name the task `work`.
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import {
-  AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_MAX_TURNS, type AiConsentsResponse, type AiConsentView,
+  AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENTS_PER_MESSAGE,
+  CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_MAX_TURNS, type AiConsentsResponse, type AiConsentView,
   type AiSentView, type AiStatusResponse, type AiUsageResponse, type ChatDetail, type ChatTurnView, type CurrentDecision, type MeResponse,
   type ReadingMark, type ReadingView, type SourceView,
 } from '@poii/contracts';
@@ -25,6 +30,7 @@ import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskDock } from '@/components/ai/AskDock';
 import { AskHowFields, type ApprovalFacts } from '@/components/ai/AskHowFields';
 import { AskMessageField } from '@/components/ai/AskMessageField';
+import { AskWorkFields } from '@/components/ai/AskWorkFields';
 import { markedText } from '@/components/MarkedText';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
@@ -33,12 +39,13 @@ import { withdrawConsentAction } from '@/app/settings/ai/actions';
 import {
   announcement, answerEnd, ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, CHAT_PAGE_TURNS, chatHref, chatReadingHref, consentsForChat, coveringConsent, evidenceHref,
   evidenceParam, evidenceTurn, failureOpening, failureWords, howChoice, howChoices, isId, leftWords, mayChooseTier, modelValue, offersTopModel,
-  replacedConsent, startingHow, turnAnchor, turnParam, type HowContext,
+  replacedConsent, scopeHref, startingHow, turnAnchor, turnParam, type HowContext,
 } from '@/lib/ai-ask';
+import { GO_ON_WORDS, scopeLine, turnAttachments, WORK_DEFAULT_TIER } from '@/lib/ai-work';
 import { consentModelsWords, consentTimeWords, consentUseWords, expiryChoices } from '@/lib/ai-consent';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
-import { aiConsentModeTerms, chatScopeTerms, codeTitle, labelOf } from '@/lib/labels';
+import { aiConsentModeTerms, chatModeTerms, chatScopeTerms, codeTitle, labelOf } from '@/lib/labels';
 import { markdownSpans } from '@/lib/markdown';
 import { first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
@@ -49,6 +56,7 @@ import s from '../ask.module.css';
 import e from './chat.module.css';
 import { ChatEvidence } from './ChatEvidence';
 import { ChatTurn } from './ChatTurn';
+import { workParts } from './WorkTurn';
 
 export const metadata: Metadata = { title: 'Ask POII chat' };
 
@@ -109,6 +117,10 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const aiOn = me.ok && me.data.aiEnabled;
   const ai = mine && aiOn && mayUseAi;
   const scopeSourceId = chat.scope.kind === 'source' ? chat.scope.sourceId : null;
+  // ADR-0024: a chat of "Work with a model" (its mode is fixed at its start).
+  const isWork = chat.mode === 'model';
+  const work = isWork ? chat.work : null;
+  const task = isWork ? 'work' : 'ask';
 
   // The turns of this page, oldest first; the newest of the chat decides what the page offers.
   const turns = [...chat.turns].reverse();
@@ -148,11 +160,12 @@ export default async function ChatPage({ params, searchParams }: { params: Param
 
   const newest = before ? undefined : turns[turns.length - 1];
   const scopeGone = chat.scope.kind === 'source' && !chat.scope.sourceId;
-  const waiting = turns.some(t => t.state === 'waiting');
+  // A question of this mode waiting for the person's check is still on its way: no new message until it ends.
+  const waiting = turns.some(t => t.state === 'waiting' || t.state === 'to_check');
 
   // The chat's provider and model: its own, or what it gets the first time it is sent with AI (the settings' provider at
   // Ask POII's own tier).
-  const askTier = (status?.ok ? status.data.tasks.find(t => t.task === 'ask')?.tier : undefined) ?? ASK_DEFAULT_TIER;
+  const askTier = (status?.ok ? status.data.tasks.find(t => t.task === task)?.tier : undefined) ?? (isWork ? WORK_DEFAULT_TIER : ASK_DEFAULT_TIER);
   const provider = chat.provider ?? (status?.ok ? status.data.defaultProvider : null);
   const tier = chat.tier ?? askTier;
   // ADR-0022: the most capable model only for someone whose allowance includes it; the API refuses the rest with the
@@ -161,8 +174,8 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const topTierMissing = mayUseAi && !mayChooseTier(me.ok ? me.data.allowed : undefined, tier);
   const offered = status?.ok && provider ? status.data.providers.find(p => p.provider === provider) : undefined;
   const modelInfo = offered?.tiers.find(t => t.tier === tier);
-  const mineConsents = consents?.ok ? consentsForChat(consents.data.consents, actorId, chat.id) : [];
-  const covering: AiConsentView | null = coveringConsent(mineConsents, provider, tier);
+  const mineConsents = consents?.ok ? consentsForChat(consents.data.consents, actorId, chat.id, task) : [];
+  const covering: AiConsentView | null = coveringConsent(mineConsents, provider, tier, task);
   const context: HowContext = {
     aiOn: aiOn && !!modelInfo?.available,
     mayUseAi,
@@ -177,7 +190,8 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const material = chat.scope.kind === 'source'
     ? `${labelOf(chatScopeTerms, 'source')}: ${scopeSource?.ok ? scopeSource.data.title : 'no longer held'}`
     : labelOf(chatScopeTerms, 'workspace');
-  const approval: ApprovalFacts | null = provider && modelInfo
+  // In a chat of this mode, "Ask once" approves on "Check before it is sent" (ADR-0024 §3), not in the message box.
+  const approval: ApprovalFacts | null = provider && modelInfo && !isWork
     ? {
       chat: 'This chat',
       material,
@@ -192,8 +206,24 @@ export default async function ChatPage({ params, searchParams }: { params: Param
     : null;
   const modelField = provider ? <input type="hidden" name="model" value={modelValue(provider, tier)} /> : null;
   const howFields = (prefix: string) => (
-    <AskHowFields idPrefix={prefix} choices={choices} checked={checked} consent={covering} models={null} approval={approval} />
+    <AskHowFields idPrefix={prefix} mode={chat.mode} choices={choices} checked={checked} consent={covering} models={null} approval={approval} />
   );
+  // The parts of a message box of this mode: the mode, Attach, and "Your own instructions" as they are set now.
+  const attachLimits = { perMessage: CHAT_ATTACHMENTS_PER_MESSAGE, maxMb: Math.round(CHAT_ATTACHMENT_MAX_BYTES / (1024 * 1024)) };
+  const workFields = (prefix: string, withInstructions: boolean) => isWork ? (
+    <>
+      <input type="hidden" name="mode" value="model" />
+      {withInstructions ? <input type="hidden" name="instructionsWas" value={work?.instructions?.text ?? ''} /> : null}
+      <AskWorkFields
+        idPrefix={prefix}
+        lookIn={null}
+        chats={null}
+        attach={attachLimits}
+        instructions={withInstructions ? { value: work?.instructions?.text ?? '', max: CHAT_INSTRUCTIONS_MAX_CHARS } : null}
+        turnLimit={null}
+      />
+    </>
+  ) : null;
 
   // The question of each turn is drawn from the chat's text, with its marks.
   const renderer = view
@@ -235,6 +265,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
         {/* The turn's job as drawn: a second press after it was sent only opens it (lib/ai-ask.ts sentSinceDrawn). */}
         <input type="hidden" name="drawnJob" value={turn.jobId ?? ''} />
         {modelField}
+        {workFields(`turn-${turn.turnNo}`, false)}
         {howFields(`turn-${turn.turnNo}`)}
         <div className={s.send}>
           <SubmitButton>{turn.state === 'failed' ? 'Send again' : 'Send'}</SubmitButton>
@@ -258,6 +289,9 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       </p>
       <h1>{chat.title}</h1>
       <p className={s.facts} data-testid="ask-chat-facts">
+        {isWork ? (
+          <span data-code="model" title={codeTitle(chatModeTerms, 'model')}>{labelOf(chatModeTerms, 'model')}</span>
+        ) : (
         <span data-code={chat.scope.kind}>
           {chat.scope.kind === 'source' && scopeSourceId && scopeSource?.ok ? (
             <>
@@ -267,10 +301,26 @@ export default async function ChatPage({ params, searchParams }: { params: Param
             material
           )}
         </span>
+        )}
         {mine ? '' : ` · started by ${chat.createdByDisplayName ?? 'someone'}`}
         {chat.provider && chat.tier ? ` · ${providerLabel(chat.provider)} · ${tierLabel(chat.tier)}` : ''}
         {chat.aiAllowedRequested ? '' : ' · never send to AI'} · <a href={chatReadingHref(chat.id)} data-testid="ask-reading-link">Open in the reading view</a>
       </p>
+      {work ? (
+        <div className={s.scopeLine} data-testid="ask-work-scope-line" data-files={work.scope.scope.files.kind} data-chats={work.scope.scope.chats.kind}>
+          <span>{scopeLine(work)}</span>
+          {mine && !chat.archivedAt ? (
+            <a href={scopeHref(chat.id)} aria-label="change what the model may read" data-testid="ask-work-scope-change">change</a>
+          ) : null}
+          {ai && covering ? (
+            <ActionForm action={withdrawConsentAction} className="bare inline" aria-label="Stop sharing with the model" testId="ask-work-stop-form">
+              <input type="hidden" name="consentId" value={covering.id} />
+              <input type="hidden" name="back" value={`/ask/${chat.id}`} />
+              <SubmitButton className="secondary">Stop sharing with the model</SubmitButton>
+            </ActionForm>
+          ) : null}
+        </div>
+      ) : null}
       {/* A phone and a tablet: the evidence opens over the chat. A desktop shows it beside the chat, always. */}
       <p className={e.opener}>
         <a href={evidenceHref(chat.id, { before, view: evidenceView, turn: shownTurn?.turnNo })} data-testid="ask-evidence-open">
@@ -335,6 +385,14 @@ export default async function ChatPage({ params, searchParams }: { params: Param
             sendForm={sendForm(turn)}
             evidenceHref={evidenceFor(turn)}
             evidenceShown={turn === shownTurn}
+            work={isWork ? workParts({
+              chatId: chat.id,
+              turn,
+              attachments: turnAttachments(work, turn.turnNo),
+              mine,
+              mayWrite: canWrite && !chat.archivedAt && !atLimit && !before,
+              sentEvidenceHref: evidenceHref(chat.id, { before, view: 'sent', turn: turn.turnNo }),
+            }) : null}
           />
         ))}
       </ol>
@@ -348,11 +406,14 @@ export default async function ChatPage({ params, searchParams }: { params: Param
             <span data-testid="ask-consent-spent">{consentUseWords(covering)}</span> · {consentTimeWords(covering)}.
           </p>
           <div className="row">
+            {/* A chat of "Work with a model" ends it with "Stop sharing with the model", on its scope line. */}
+            {isWork ? null : (
             <ActionForm action={withdrawConsentAction} className="bare inline" aria-label="Withdraw your approval" testId="ask-withdraw-form">
               <input type="hidden" name="consentId" value={covering.id} />
               <input type="hidden" name="back" value={`/ask/${chat.id}`} />
               <SubmitButton className="secondary">Withdraw</SubmitButton>
             </ActionForm>
+            )}
             <a href={`/settings/ai/approvals/${encodeURIComponent(covering.id)}`}>What it was used for</a>
           </div>
         </div>
@@ -376,17 +437,18 @@ export default async function ChatPage({ params, searchParams }: { params: Param
               maxLength={ASK_MESSAGE_MAX}
               describedBy="ask-message-hint"
               className={`${s.messageField} ${e.dockField}`}
-              defaultValue={againTurn?.message.text}
+              defaultValue={againTurn?.message.text ?? (isWork && first(sp.goon) === '1' ? GO_ON_WORDS : undefined)}
             />
             <p className={`hint ${e.dockHint}`} id="ask-message-hint">
               At most {ASK_MESSAGE_MAX.toLocaleString('en-US')} characters. Send, or press Ctrl+Enter.
             </p>
+            {workFields('ask-next', true)}
             <details className={e.howFold} open={howOpen} data-testid="ask-how-fold">
               <summary className="fold">
                 How POII answers
                 {choices.map(how => (
                   <span key={how} className={e.howNow} data-how={how}>
-                    : {howChoice(how, covering?.mode).label}
+                    : {howChoice(how, covering?.mode, chat.mode).label}
                   </span>
                 ))}
               </summary>
