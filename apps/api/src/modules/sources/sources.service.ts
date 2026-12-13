@@ -14,6 +14,7 @@ import { audit } from '../../common/audit.js';
 import { unexpectedFailure } from '../../common/background-failure.js';
 import { AppError, badRequest, conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
+import { loadRevisionMap } from '../../common/revision-maps.js';
 import { DB, STORAGE_PORT } from '../../common/tokens.js';
 import { newId, sha256Hex } from '../../common/util.js';
 import { requireCapability } from '../../authorization/authorization.js';
@@ -506,6 +507,8 @@ export class SourcesService {
     }
     const newest = (await this.db.orm.select({ revisionNo: sourceRevision.revisionNo }).from(sourceRevision)
       .where(eq(sourceRevision.sourceId, id)).orderBy(desc(sourceRevision.revisionNo)).limit(1))[0];
+    // ADR-0025 §3: a span of a file names its place, as a locator of the same span would; a text source has none.
+    const place = row.readState !== null ? placeOf(await loadRevisionMap(this.db.orm, row.id), row.contentText, startChar, endChar) : null;
     return {
       sourceId: src.id,
       sourceTitle: src.title,
@@ -519,6 +522,7 @@ export class SourcesService {
       endLine: locator.endLine,
       text: row.contentText.slice(startChar, endChar),
       textSha256: locator.excerptSha256,
+      ...(place ? { place } : {}),
     };
   }
 
