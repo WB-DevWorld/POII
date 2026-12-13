@@ -7,8 +7,8 @@
 // An answer is shown, never recorded as a record; a proposal becomes a candidate only when a person presses; nothing
 // here confirms or approves a record. An "approval" is ADR-0019's: to send and to spend, never a record's approval.
 import type {
-  AiConsentView, AiProvider, AiReplyCost, AiTier, AiUsageResponse, ChatCitationLabel, ChatCitationView, ChatItemLabel, ChatScopeKind,
-  ChatTurnCounts, ChatTurnItemView, ChatTurnPreviewResponse, ChatTurnView, ReadingBlock,
+  AiConsentView, AiProvider, AiReplyCost, AiTier, AiUsageResponse, ChatCitationLabel, ChatCitationView, ChatScopeKind, ChatTurnCounts,
+  ChatTurnItemView, ChatTurnPreviewResponse, ChatTurnView, ReadingBlock,
 } from '@poii/contracts';
 import { formatUsd } from './ai-spending';
 import { formatDay, modelName } from './format';
@@ -765,7 +765,7 @@ export type NumberedPlace = {
   key: string;
   href: string | null;
   name: string;
-  label: ChatItemLabel;
+  label: ChatCitationLabel;
   quote: string | null;
   /** The statements that cite it, by number. */
   statements: number[];
