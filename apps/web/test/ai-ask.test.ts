@@ -9,7 +9,8 @@ import {
   modelsLeftOut, offersTopModel, sentSinceDrawn, shortModelName,
   turnPageBefore, evidenceHref, evidenceParam, evidenceTurn,
   formKeyOf, howChoice, howChoices, labelCountWords, leftWords, lookedLines, modelValue, notFromConfirmed, parseMessage, parseModel, parseStartForm,
-  pinnedOf, placeHref, placeName, previewHref, removedWords, replacedConsent, sentHref, startingHow, turnAnchor, turnParam, type HowContext,
+  pinnedOf, placeHref, placeName, previewHref, removedWords, replacedConsent, scopeHref, sentHref, startingHow, taskOfMode, turnAnchor, turnParam,
+  type HowContext,
 } from '../src/lib/ai-ask';
 import { enterSends } from '../src/lib/ai-ask-enter';
 
@@ -584,4 +585,38 @@ test('owner decision 34: the short sheet of Check before it is sent says what go
     checkSummary({ turnNo: 2, historyFrom: 1, items: [passage(FILE_A), passage(FILE_B)], model: 'claude-sonnet-5-5', estimatedCostUsd: 0.0412, remainingDailyCapUsd: 1.2 }),
     'Your question, the chat so far and 2 passages from 2 files to Claude Sonnet 5.5, at most $0.0412. Left today $1.20.',
   );
+});
+
+test('ADR-0024 §3: "Work with a model" has its own task, its own words for the ways of answering, and its own approvals', () => {
+  assert.equal(taskOfMode('model'), 'work');
+  assert.equal(taskOfMode('records'), 'ask');
+  assert.equal(howChoice('approve', undefined, 'model').label, 'Ask once: approve for this chat');
+  assert.match(howChoice('approve', undefined, 'model').meaning, /what the model may read/);
+  assert.match(howChoice('every_request', undefined, 'model').meaning, /before every step/);
+  assert.match(howChoice('consent', 'standing', 'model').label, /standing/);
+  assert.equal(howChoice('approve').label, howChoice('approve', undefined, 'records').label, 'the first mode keeps its words');
+  const work = consent({ id: '01900000-0000-7000-8000-0000000000f2', tasks: [{ task: 'work', tier: 'mid', model: 'claude-sonnet-5-5' }] });
+  const ask = consent({});
+  assert.deepEqual(consentsForChat([ask, work], ME, CHAT, 'work').map(c => c.id), [work.id], 'an approval for the first mode never covers this one');
+  assert.deepEqual(consentsForChat([ask, work], ME, CHAT).map(c => c.id), [ask.id], 'and the other way round');
+  assert.equal(coveringConsent([work], 'anthropic', 'mid', 'work')?.id, work.id);
+  assert.equal(coveringConsent([work], 'anthropic', 'mid'), null);
+  assert.equal(consentCovers(work, 'anthropic', 'mid', 'work'), true);
+  assert.equal(consentCovers(work, 'anthropic', 'top', 'work'), false);
+});
+
+test('ADR-0024 §13: the addresses of the scope page, of asking once, and of Go on', () => {
+  assert.equal(scopeHref(CHAT), `/ask/${CHAT}/scope`);
+  assert.equal(previewHref(CHAT, 2, 'approve'), `/ask/${CHAT}/turns/2/preview?how=approve`);
+  assert.equal(previewHref(CHAT, 2), `/ask/${CHAT}/turns/2/preview`);
+  assert.equal(chatHref(CHAT, { goOn: true }, 'ask-message'), `/ask/${CHAT}?goon=1#ask-message`);
+});
+
+test('ADR-0024: each refusal of this mode is told in words, and says that nothing was sent where nothing was', () => {
+  for (const code of ['attachment_not_text', 'attachment_never_send', 'attachment_too_large', 'attachment_limit', 'attachment_failed', 'instructions_never_send', 'turn_limit_too_low', 'chat_scope_too_large', 'chat_mode_fixed']) {
+    const words = failureWords(code);
+    assert.ok(words && !words.includes(code), `${code} has words of its own`);
+  }
+  assert.match(failureWords('attachment_not_text'), /Nothing was attached and nothing was sent/);
+  assert.match(failureWords('turn_limit_too_low'), /What the model may read/);
 });
