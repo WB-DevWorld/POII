@@ -293,6 +293,76 @@ export type FileBroughtIn = z.infer<typeof FileBroughtIn>;
 /** The job kind that brings in a file. */
 export const BRING_IN_FILE_JOB = 'source.bring_in_file';
 
+/**
+ * ADR-0025 §5, "Read again": the original of a file's current revision is read again, unchanged, by the extractor that
+ * reads its kind now (or, for a kind no extractor reads, recognised again). `POST /v1/sources/:id/read-again` does it for
+ * one file (capability `propose`, as adding a revision; the `source.read_again` job); `POST /v1/sources/read-again` for
+ * every file of the workspace (capability `oversee_work`, the owner; the `source.read_all_again` job). Both answer 202
+ * with the job (FileJobAccepted). Nothing is ever read again by itself: not on a deploy, not when an extractor changes.
+ */
+export const ReadAgainRequest = z.object({});
+export type ReadAgainRequest = z.infer<typeof ReadAgainRequest>;
+/**
+ * What reading one file again did.
+ * - `unchanged`: the same text and the same map; nothing is created, and an audit event records that it was checked and
+ *   by which extractor and version.
+ * - `revision_added`: another text or map; a new revision of the same source, made from the same original, its evidence
+ *   re-anchored (`exact`, `moved` or `lost`, never silently re-pointed; a citation's `place` worked out again).
+ * - `not_stored`: another result that is not stored (`code` says why): the new reading holds no text where the current
+ *   revision holds some (`code` is its reason: `stopped`, `too_large`, `damaged` …), so marks are never lost to a reading
+ *   that stopped; or another revision of the source already has exactly that text (`revision_content_exists`, until the
+ *   old uniqueness rule is dropped by its contract migration).
+ * - `source_changed`: the source got another revision, stopped being a file or was deleted before the reading was
+ *   stored; nothing is stored.
+ */
+export const ReadAgainOutcome = z.enum(['unchanged', 'revision_added', 'not_stored', 'source_changed']);
+export type ReadAgainOutcome = z.infer<typeof ReadAgainOutcome>;
+/** The `result` of a finished `source.read_again` job, and one file of the owner's run. */
+export const FileReadAgain = z.object({
+  sourceId: Id,
+  /** The revision whose original was read again. */
+  readRevisionId: Id,
+  outcome: ReadAgainOutcome,
+  /** The new revision, with `revision_added`; null otherwise. */
+  revisionId: Id.nullable(),
+  /** What read the original this time; null with `source_changed`. */
+  textMadeBy: TextMadeBy.nullable(),
+  /** How much of the file was read this time; null with `source_changed`. */
+  reading: z.object({ state: FileReadState, reason: FileReadReason.nullable() }).nullable(),
+  /** With `revision_added`: how evidence re-anchored. */
+  reanchored: z.object({ exact: z.number().int().nonnegative(), moved: z.number().int().nonnegative(), lost: z.number().int().nonnegative() }).optional(),
+  /** With `not_stored`: why. Null otherwise. */
+  code: z.string().nullable(),
+});
+export type FileReadAgain = z.infer<typeof FileReadAgain>;
+/** The job kind that reads one file again. */
+export const READ_AGAIN_JOB = 'source.read_again';
+/** The most files a run's `changed` lists. */
+export const MAX_READ_AGAIN_LISTED = 100;
+/**
+ * The `result` of a finished `source.read_all_again` job: every file of the workspace (a source whose current revision
+ * is a file, archived ones included; never a text source, a conversation or an Ask POII chat), read again one after
+ * another, each stored in its own transaction. A source deleted, or no longer a file, by the time the run reaches it is
+ * left out. The run stops at a file whose stored original is not the one its revision recorded (`original_changed`) or
+ * is gone (`original_missing`); the files before it stay done. Asking again while a run waits or runs returns that
+ * run's job.
+ */
+export const FilesReadAgain = z.object({
+  /** Files read again. */
+  files: z.number().int().nonnegative(),
+  unchanged: z.number().int().nonnegative(),
+  revisionsAdded: z.number().int().nonnegative(),
+  notStored: z.number().int().nonnegative(),
+  sourceChanged: z.number().int().nonnegative(),
+  /** Every file whose outcome is not `unchanged`, at most MAX_READ_AGAIN_LISTED. */
+  changed: z.array(FileReadAgain).max(MAX_READ_AGAIN_LISTED),
+  /** True when more files changed than `changed` lists. */
+  more: z.boolean(),
+});
+export type FilesReadAgain = z.infer<typeof FilesReadAgain>;
+/** The job kind of the owner's run over every file. */
+export const READ_ALL_AGAIN_JOB = 'source.read_all_again';
+
 export const SourceDetail = SourceView.extend({
   revisions: z.array(RevisionMeta),
   currentRevision: RevisionView,
