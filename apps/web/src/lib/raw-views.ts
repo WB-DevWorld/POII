@@ -315,10 +315,11 @@ export function pointerOf(path: readonly (string | number)[]): string {
  */
 export const STRUCTURE_MAX_BYTES = 4 * 1024 * 1024;
 /**
- * The most rows one Structure page draws, all levels together, so the page keeps to its budget: a row weighs some
- * 300 bytes in the response, twice that with a text in it (it is sent twice, like everything on the page).
+ * The most rows one Structure page draws, all levels together, so the page keeps to the reading view's budget: a row
+ * weighs some 300 bytes in the response, up to twice that with a text in it (it is sent twice, as HTML and as React's
+ * data), and the Reader around it some 40 KB (test/raw-views.spec.ts weighs it).
  */
-export const STRUCTURE_ROWS = 120;
+export const STRUCTURE_ROWS = 80;
 /** The values of the part opened are listed this many at a time (`?from=`). */
 export const STRUCTURE_PAGE = 50;
 /** Inside a nested part, this many values are listed before it says how many more there are. */
@@ -326,7 +327,7 @@ export const STRUCTURE_NESTED = 20;
 /** How many levels below the part opened are drawn; deeper parts are links that open them. */
 export const STRUCTURE_DEPTH = 4;
 /** A text in a row shows this many characters; the rest is one link away. */
-export const STRUCTURE_TEXT = 120;
+export const STRUCTURE_TEXT = 100;
 /** A text opened on its own shows this many characters; the rest is in Raw. */
 export const STRUCTURE_TEXT_OPENED = 20_000;
 

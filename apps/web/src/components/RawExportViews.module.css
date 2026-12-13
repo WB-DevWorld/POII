@@ -206,12 +206,13 @@
   cursor: pointer;
 }
 
-.name {
-  font-family: var(--font-mono);
+.tree code,
+.tree b {
   font-weight: 600;
 }
 
-.kind {
+.kind,
+.tree small {
   display: inline-block;
   padding: 0 0.45rem;
   border-radius: var(--radius-pill);
@@ -222,8 +223,7 @@
   line-height: 1.6;
 }
 
-.value {
-  font-family: var(--font-mono);
+.tree samp {
   white-space: pre-wrap;
 }
 
@@ -256,7 +256,8 @@
   .viewList a[aria-current='true'] {
     border-color: Highlight;
   }
-  .kind {
+  .kind,
+  .tree small {
     border: 1px solid CanvasText;
   }
 }

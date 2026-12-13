@@ -94,7 +94,7 @@ test('a held raw export reads four ways: Read as before, Raw byte for byte as te
 
   // Read: the Reader as it was, with the four views offered and Read open.
   await page.goto(`/sources/${sourceId}/read`);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(small.title);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(`ChatGPT · ${small.title}`);
   await expect(page.getByTestId('reading-text')).toBeVisible();
   await expect(views(page).getByRole('link')).toHaveText(['Read', 'Structure', 'Raw', 'Side by side']);
   await expect(viewLink(page, 'Read')).toHaveAttribute('aria-current', 'true');
@@ -132,7 +132,7 @@ test('a held raw export reads four ways: Read as before, Raw byte for byte as te
   await expect(top.first()).toContainText('title');
   await expect(top.first()).toContainText(small.title);
   await expect(tree.locator(':scope > li', { hasText: 'zz_word' })).toContainText('“café”');
-  await expect(tree.locator(':scope > li', { hasText: 'zz_markup' }).getByTestId('structure-value')).toHaveText(`“${small.html}”`);
+  await expect(tree.locator(':scope > li', { hasText: 'zz_markup' }).locator('samp')).toHaveText(`“${small.html}”`);
   await expect(page.getByTestId('structure-view').locator('b, img, script')).toHaveCount(0);
   const mapping = tree.locator(':scope > li', { hasText: /^mapping/ });
   await expect(mapping.locator('[data-code="object"]').first()).toHaveText('Fields');
@@ -172,7 +172,7 @@ test('a held raw export reads four ways: Read as before, Raw byte for byte as te
   await expect(page.getByTestId('raw-view')).toHaveCount(0);
 });
 
-test('a long raw export: Raw a page at a time, the pages together exactly the original; Structure a hundred values at a time; each within the reading budget', async ({ page, request }) => {
+test('a long raw export: Raw a page at a time, the pages together exactly the original; Structure a page of values at a time; each within the reading budget', async ({ page, request }) => {
   test.setTimeout(180_000);
   const id = randomUUID();
   const title = `Raw views, long ${runId}`;

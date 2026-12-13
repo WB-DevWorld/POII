@@ -190,12 +190,18 @@ function TechnicalDetails({ revision }: { revision: Revision }) {
 /** A row's name: a field's own name, or "Item 3" for the third value of a list. */
 const nameOf = (name: string | number) => (typeof name === 'number' ? `Item ${name + 1}` : name);
 
-/** The kind of a value, in words, its code beside it (ADR-0014). The tooltip only where a part is opened: a row repeats it. */
+/**
+ * The kind of a value, in words, its code beside it (ADR-0014). The tooltip only where a part is opened. In a row of
+ * the tree, like the row's name and value, it is a bare element the stylesheet reaches through the tree: a page of
+ * Structure sends each row twice (HTML and React's data), so a row carries no class or test id of its own.
+ */
 function KindTag({ kind, tip = false }: { kind: StructureRow['kind']; tip?: boolean }) {
-  return (
-    <span className={v.kind} data-code={kind} title={tip ? codeTitle(jsonKindTerms, kind) : undefined}>
+  return tip ? (
+    <small className={v.kind} data-code={kind} title={codeTitle(jsonKindTerms, kind)}>
       {labelOf(jsonKindTerms, kind)}
-    </span>
+    </small>
+  ) : (
+    <small data-code={kind}>{labelOf(jsonKindTerms, kind)}</small>
   );
 }
 
@@ -203,7 +209,8 @@ type OpenPart = (path: readonly (string | number)[], from?: number) => string;
 
 /** One value of Structure: a part drawn as a disclosure with its values, or a link that opens it; any other value as text. */
 function Row({ row, depth, open }: { row: StructureRow; depth: number; open: OpenPart }) {
-  const name = <span className={v.name}>{nameOf(row.name)}</span>;
+  // A field's name is the export's own text (mono); "Item 3" is POII's words.
+  const name = typeof row.name === 'number' ? <b>{nameOf(row.name)}</b> : <code>{row.name}</code>;
   if (isPart(row.kind)) {
     const n = row.count ?? 0;
     const openLink = n ? (
@@ -241,9 +248,7 @@ function Row({ row, depth, open }: { row: StructureRow; depth: number; open: Ope
   return (
     <li>
       {name} <KindTag kind={row.kind} />{' '}
-      <span className={v.value} data-testid="structure-value">
-        {row.kind === 'string' ? `“${row.value ?? ''}${row.length ? '…' : ''}”` : row.value}
-      </span>
+      <samp>{row.kind === 'string' ? `“${row.value ?? ''}${row.length ? '…' : ''}”` : row.value}</samp>
       {row.length ? (
         <>
           {' '}
