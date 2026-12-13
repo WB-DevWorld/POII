@@ -32,6 +32,7 @@ import { SourcesService } from './modules/sources/sources.service.js';
 import { OriginalsService } from './modules/sources/originals.service.js'; // ADR-0023 §8
 import { FilesController } from './modules/sources/files.controller.js'; // ADR-0025 files that are not text
 import { FilesService } from './modules/sources/files.service.js';
+import { ReadAgainService } from './modules/sources/read-again.service.js'; // ADR-0025 §5 read again
 import { PassageIndexer } from './modules/sources/passage-indexer.service.js';
 import { RecognitionService } from './modules/sources/recognition.service.js';
 import { LinksController } from './modules/sources/links.controller.js'; // ADR-0015 §6 level 7
@@ -171,6 +172,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       RecognitionService, PassageIndexer, // ADR-0015 §6 and §8
       LinksService, // ADR-0015 §6 level 7
       FilesService, // ADR-0025 files that are not text
+      ReadAgainService, // ADR-0025 §5 read again
       AiService, AiCapsService, AiConsentService, // #13 AI; ADR-0015 §11 caps; ADR-0019 consents
       OrganiseRunService, // ADR-0021 §9 organising runs
       AiResultExpiry, // ADR-0018 §6 stored results expire
