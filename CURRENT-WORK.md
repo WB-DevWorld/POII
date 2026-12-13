@@ -2,6 +2,19 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## AccessLobby sign-in rules: ADR-0012 Amendment 1, items 4 to 6 — 2026-12-13 UTC
+
+Gated (identity, sessions, the HTTP contract, the web sign-in and Account pages). Built on the renewal branch (`claude/accesslobby-renewal`). MOCKED AccessLobby only.
+
+- **Verified email.** Scope `openid email`; sign-in and Connect require a signed `email_verified === true` (`403 EMAIL_NOT_VERIFIED`, audited, nothing created). The address is never read. New optional `POII_ACCESSLOBBY_WEB_URL`; `/accesslobby/status` returns `verifyEmailUrl`, and the sign-in page links to it.
+- **Fresh Connect.** `prompt=login` and `max_age=0`; `auth_time` must fall inside the flow (`400 STALE_AUTHENTICATION`).
+- **"All connected apps"** ends POII's sessions, then `POST /v1/session/end` with the stored access token (or `/v1/peer-sessions/end` with the receipt), then the end-session redirect as before; the reply says `accessLobbyEnded`. When the end call is not confirmed the redirect still goes to AccessLobby's end-session page, which ends the browser's sign-in there; the miss is logged.
+- **A different person on one browser.** An AccessLobby sign-in first ends whatever session the browser held (audited when it was another person's).
+- **Refusals** follow AccessLobby's peer guide §9 (`NO_ACCESS`, `ACCESSLOBBY_SETUP`, `SESSION_ENDED`, `EMAIL_NOT_VERIFIED`, outages); after "session ended" or an unverified email the next sign-in asks for a new login. **"Disconnect" is now "Unlink AccessLobby".**
+- **Runbook.** `docs/runbooks/accesslobby-client-registration.md` now points to AccessLobby's registry path and lists the real hosts, client IDs, DNS records and settings.
+- **Run locally** (Node 22.23.5, PostgreSQL 17 in Docker): `pnpm -r typecheck` passed; API `auth.accesslobby*.test.ts`: 44/44; web unit tests: 427 of 428, the one failure is `service-worker.test.ts` needing `URLPattern`, which Node 22 lacks (CI uses Node 24). Playwright was not run.
+- **Owner approval:** awaiting `POII GATED APPROVED: PR #N`.
+
 ## AccessLobby renewal on the server: ADR-0012 Amendment 1, item 3 — 2026-12-13 UTC
 
 Gated (identity, sessions). Built on the receipts branch (`claude/accesslobby-receipts`). MOCKED AccessLobby only (its one-use refresh tokens included); nothing ran against the real issuer.

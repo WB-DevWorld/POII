@@ -80,6 +80,25 @@ export class AccessLobbySessions {
     return this.client.settings.encryptionKey;
   }
 
+  /**
+   * What can end this session's AccessLobby sign-in ("All connected apps", item 6): the stored access token while it is
+   * valid, else the receipt while it is, else nothing. Read before the session row goes.
+   */
+  async endCredential(sessionId: string): Promise<{ accessToken: string } | { receipt: string } | null> {
+    const row = await this.row(sessionId);
+    if (!row) return null;
+    const now = this.now();
+    if (row.accessTokenCiphertext && row.accessTokenExpiresAt && row.accessTokenExpiresAt.getTime() > now.getTime() + 5_000) {
+      const accessToken = openSecret(this.key, row.accessTokenCiphertext, sealContext(sessionId, 'access_token'));
+      if (accessToken) return { accessToken };
+    }
+    if (row.receiptCiphertext && row.receiptExpiresAt && row.receiptExpiresAt > now) {
+      const receipt = openSecret(this.key, row.receiptCiphertext, sealContext(sessionId, 'receipt'));
+      if (receipt) return { receipt };
+    }
+    return null;
+  }
+
   /** Renewal needs the client secret (confidential client) and a stored refresh token. */
   private renewable(row: Pick<Row, 'refreshTokenCiphertext'>): boolean {
     return !!this.client.settings.clientSecret && !!row.refreshTokenCiphertext;

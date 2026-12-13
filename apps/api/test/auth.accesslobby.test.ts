@@ -67,10 +67,10 @@ describe('AccessLobby OIDC with explicit linking (integration; AccessLobby MOCKE
     await database?.drop();
   });
 
-  test('status is public; the authorization request is code + PKCE S256 with state, nonce, scope openid and the exact redirect URI', async () => {
+  test('status is public; the authorization request is code + PKCE S256 with state, nonce, scope openid email and the exact redirect URI', async () => {
     const status = await session(api.base).get('/v1/auth/accesslobby/status');
     assert.equal(status.status, 200);
-    assert.deepEqual(status.body, { enabled: true, signedIn: false, link: null, sessionVia: null });
+    assert.deepEqual(status.body, { enabled: true, signedIn: false, link: null, sessionVia: null, verifyEmailUrl: null });
     const started = await session(api.base).post('/v1/auth/accesslobby/sign-in', { next: '/records' });
     assert.equal(started.status, 200);
     const url = new URL(started.body.url);
@@ -79,7 +79,7 @@ describe('AccessLobby OIDC with explicit linking (integration; AccessLobby MOCKE
     assert.equal(q.get('response_type'), 'code');
     assert.equal(q.get('client_id'), CLIENT_ID);
     assert.equal(q.get('redirect_uri'), REDIRECT_URI);
-    assert.equal(q.get('scope'), 'openid');
+    assert.equal(q.get('scope'), 'openid email', 'ADR-0012 Amendment 1, item 4: email only for email_verified');
     assert.equal(q.get('code_challenge_method'), 'S256');
     assert.match(q.get('code_challenge')!, /^[A-Za-z0-9_-]{43}$/);
     assert.ok((q.get('state') ?? '').length >= 43 && (q.get('nonce') ?? '').length >= 43);
@@ -395,8 +395,11 @@ describe('AccessLobby configuration', () => {
     assert.equal(settings.redirectUri, 'http://localhost:3000/signin/accesslobby/callback');
     assert.equal(settings.postLogoutRedirectUri, 'http://localhost:3000/signin/accesslobby/signed-out');
     assert.equal(settings.apiAudience, 'accesslobby-api');
-    assert.deepEqual(settings.scopes, ['openid']);
+    assert.deepEqual(settings.scopes, ['openid', 'email']);
     assert.equal(settings.clientSecret, undefined);
+    assert.equal(settings.webUrl, null);
+    assert.equal(config({ ...signin, ...accesslobby, POII_ACCESSLOBBY_WEB_URL: 'https://app.lobby.example.test/' })!.accesslobby!.webUrl, 'https://app.lobby.example.test');
+    assert.throws(() => config({ ...signin, ...accesslobby, POII_ACCESSLOBBY_WEB_URL: 'http://app.lobby.example.test' }), /WEB_URL/);
   });
 
   test('refused: under local-owner, without client ID or API URL, plain http off localhost, partial settings without an issuer', () => {
