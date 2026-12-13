@@ -78,8 +78,10 @@
 
 /* The mark's number: small in the line, never under 12 px. It keeps its own size: a larger invisible target
    around it would lie over the words of the line above (WCAG 2.5.8 lets a link in a sentence be as small as its
-   line). */
+   line). It is one box (inline-block), so it never breaks across a line end: a piece of it left at the end of
+   a line, only its padding wide, would take the click and miss. */
 .ref {
+  display: inline-block;
   font-size: var(--text-xs);
   font-weight: 600;
   vertical-align: super;
