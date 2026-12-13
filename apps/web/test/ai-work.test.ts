@@ -34,7 +34,7 @@ function folder(id: string, name: string, parentFolderId: string | null): Folder
 function read(over: Partial<ChatReadView>): ChatReadView {
   return {
     roundNo: 1, orderNo: 1, kind: 'read_file', target: { kind: 'file', key: 'F1', title: 'Pricing talks, March', available: true }, outcome: 'whole',
-    reason: null, readKey: 'R1', startChar: 0, endChar: 1200, totalChars: 1200, chars: 1200, textSha256Prefix: '0123456789ab', sentInRound: 2, ...over,
+    reason: null, readKey: 'R1', startChar: 0, endChar: 1200, totalChars: 1200, chars: 1200, textSha256Prefix: '0123456789ab', fromTurnNo: null, toTurnNo: null, sentInRound: 2, ...over,
   };
 }
 
@@ -204,6 +204,8 @@ test('a read in words: what it asked for (never the words searched), and how muc
   assert.equal(readOutcomeWords(read({ outcome: 'refused', reason: 'never_send' })), 'Not sent: marked never send to AI');
   assert.equal(readOutcomeWords(read({ outcome: 'refused', reason: 'person_refused' })), 'Not sent: you chose not to send it');
   assert.equal(readOutcomeWords(read({ outcome: null })), 'Waiting for your choice');
+  assert.equal(readOutcomeWords(read({ kind: 'read_chat', outcome: 'part', fromTurnNo: 1, toTurnNo: 3, chars: 4800 })), 'Sent in part: turns 1 to 3 (4,800 characters)');
+  assert.equal(readOutcomeWords(read({ kind: 'read_chat', fromTurnNo: 2, toTurnNo: 2, chars: 900 })), 'Sent whole: turn 2 (900 characters)');
   assert.equal(readsWords(1), '1 read');
   assert.equal(readsWords(5), '5 reads');
 });
