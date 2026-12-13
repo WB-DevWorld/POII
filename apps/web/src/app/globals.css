@@ -741,6 +741,12 @@ th { font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
    word (a name with a code in it) would run out at the side on a phone with large text; "anywhere" lets such a word
    break inside its part instead. Words that fit are laid out as before. The tags keep their own break-word. */
 .row.tags { gap: var(--space-1) 0.35rem; margin: var(--space-1) 0; overflow-wrap: anywhere; }
+/* A line of a tag row is as tall as a tag, whatever is on it: a line holding only a hint ("version 2") is not 3 px
+   shorter than one holding a tag. Otherwise a tag that moves to the next line (when a font arrives late and the tags
+   are a little wider, or a word is added) changes the row's height and moves the whole page under it: a layout shift
+   scores that whole moving area against the farthest move, the tag's jump to the next line (0.2 on a record page in
+   CI, fonts.spec.ts). */
+.row.tags > .hint { line-height: calc(var(--text-xs) * 1.4 + 0.25rem + 2px); }
 .row.actions { margin-top: var(--space-4); }
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--space-4); }
 /* A card is a self-contained panel and a size container: what is inside adapts to the card's own width. Being
