@@ -26,13 +26,14 @@ import { readDocx } from './docx.js';
 import { DOCX_EXTRACTOR, OFFICE_MEDIA_TYPES, PPTX_EXTRACTOR, type OfficeKind } from './office-info.js';
 import { NO_COUNTS, OfficePackage, type OfficeCounts, type OfficeRead } from './office-package.js';
 import { readPptx } from './pptx.js';
+import { readXlsx, XLSX_EXTRACTOR } from './xlsx.js';
 import { cleanText, shortName } from './text-layer.js';
 import { damaged, Unreadable } from './unreadable.js';
 import { is } from './xml-stream.js';
 
 type Reader = (pkg: OfficePackage) => Promise<OfficeRead>;
 
-const READERS: Readonly<Partial<Record<OfficeKind, Reader>>> = Object.freeze({ docx: readDocx, pptx: readPptx });
+const READERS: Readonly<Partial<Record<OfficeKind, Reader>>> = Object.freeze({ docx: readDocx, pptx: readPptx, xlsx: readXlsx });
 
 export const docxExtractor: Extractor = Object.freeze({
   ...DOCX_EXTRACTOR,
@@ -44,7 +45,13 @@ export const pptxExtractor: Extractor = Object.freeze({
   extract: (bytes: Uint8Array, limits: ExtractLimits) => run(bytes, limits, 'pptx'),
 });
 
-/** Reads a Word or PowerPoint file (and, from PR 7, an Excel file), whichever its content says it is. */
+export const xlsxExtractor: Extractor = Object.freeze({
+  ...XLSX_EXTRACTOR,
+  mediaTypes: Object.freeze([OFFICE_MEDIA_TYPES.xlsx]),
+  extract: (bytes: Uint8Array, limits: ExtractLimits) => run(bytes, limits, 'xlsx'),
+});
+
+/** Reads a Word, Excel or PowerPoint file, whichever its content says it is. */
 export function extractOffice(bytes: Uint8Array, limits: ExtractLimits): Promise<Extraction> {
   return run(bytes, limits, null);
 }
@@ -65,7 +72,7 @@ async function run(bytes: Uint8Array, limits: ExtractLimits, expected: OfficeKin
     const result = await read(pkg);
     counts = { ...counts, ...result.counts };
     const leftOut = leftOutFrom(counts);
-    // A file with no text lists its slides, each with none, so the Reader can say so slide by slide.
+    // A file with no text lists its slides or sheets, each with none, so the Reader can say so one by one.
     if (result.text === '') return notRead('no_text', { mediaType, parts: result.parts, leftOut, stated });
     const noText = result.parts.some(p => p.state === 'no_text');
     return { state: noText ? 'read_in_part' : 'read', reason: null, limit: null, mediaType, text: result.text, parts: result.parts, leftOut, stated };

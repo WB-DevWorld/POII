@@ -11,7 +11,7 @@ import { mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { Extractor } from '../src/file-reading/extractor.js';
 import { DEFAULT_READING_LIMITS, readingLimitsFromEnv } from '../src/file-reading/limits.js';
-import { docxExtractor, extractOffice, pptxExtractor } from '../src/file-reading/office.js';
+import { docxExtractor, extractOffice, pptxExtractor, xlsxExtractor } from '../src/file-reading/office.js';
 import { DOCX_EXTRACTOR, OFFICE_MEDIA_TYPES, PPTX_EXTRACTOR } from '../src/file-reading/office-info.js';
 import { EXTRACTORS as REGISTERED, sameExtractor } from '../src/file-reading/registry.js';
 import { relsPartOf, resolveTarget } from '../src/file-reading/office-package.js';
@@ -253,13 +253,15 @@ test('recognition: the content decides the kind, never the name; a reader of one
   const wrong = await extractDocx(slidesFixture());
   assert.equal(wrong.state, 'not_read');
   assert.equal(wrong.reason, 'damaged');
-  // Until the Excel extractor lands (PR 7) a workbook is kept, not read; a binary workbook is never read.
+  // A workbook is read by the Excel extractor (one with no sheets has no text); a binary workbook is never read.
   const workbook = makeZip([
     { name: '[Content_Types].xml', data: contentTypesXml({ '/xl/workbook.xml': TYPES.xlsx }) },
     { name: '_rels/.rels', data: relsXml([{ id: 'rId1', type: 'officeDocument', target: 'xl/workbook.xml' }]) },
     { name: 'xl/workbook.xml', data: `${XML_HEAD}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>` },
   ]);
-  assert.equal((await extractOffice(workbook, LIMITS)).reason, 'type_not_read');
+  const empty = await extractOffice(workbook, LIMITS);
+  assert.deepEqual([empty.mediaType, empty.reason], [OFFICE_MEDIA_TYPES.xlsx, 'no_text']);
+  assert.equal((await xlsxExtractor.extract(wordFixture(), LIMITS)).reason, 'damaged');
   const binary = makeZip([
     { name: '[Content_Types].xml', data: contentTypesXml({ '/xl/workbook.bin': TYPES.xlsb }) },
     { name: '_rels/.rels', data: relsXml([{ id: 'rId1', type: 'officeDocument', target: 'xl/workbook.bin' }]) },
@@ -400,7 +402,9 @@ test('the extractors import nothing that could reach the network, run a program 
     }
     assert.ok(!/\bimport\(|\brequire\(/.test(source), `${file} loads nothing at run time`);
   }
-  for (const file of ['docx.ts', 'pptx.ts', 'office-info.ts', 'office-package.ts', 'xml-stream.ts', 'text-layer.ts', 'extractor.ts']) assert.ok(files.has(file), file);
+  for (const file of ['docx.ts', 'pptx.ts', 'xlsx.ts', 'sheet-table.ts', 'office-info.ts', 'office-package.ts', 'xml-stream.ts', 'text-layer.ts', 'extractor.ts']) {
+    assert.ok(files.has(file), file);
+  }
 });
 
 // --- Registered for the reading child (ADR-0025 §5, §8) ------------------------------------------------------
@@ -438,7 +442,7 @@ test('an office file is read under the limits ADR-0025 §8 gives its kind, and t
 // The SHA-256 of the text layer and of the map (canonicalMap) each fixture gives. A change to either, from the
 // extractor's code or from a library update, fails here until the extractor's version is raised and these are
 // reviewed and replaced.
-const EXTRACTORS: Record<string, Extractor> = { 'poii.docx-text': docxExtractor, 'poii.pptx-text': pptxExtractor };
+const EXTRACTORS: Record<string, Extractor> = { 'poii.docx-text': docxExtractor, 'poii.pptx-text': pptxExtractor, 'poii.xlsx-text': xlsxExtractor };
 const EXPECTED: Record<string, { extractor: string; version: number; text: string; map: string; build: () => Buffer }> = {
   word: {
     extractor: 'poii.docx-text',
