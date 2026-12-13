@@ -347,7 +347,7 @@ export interface AiTierStatus {
    */
   perRequestMaxUsd: number | null;
   /** The same for each task at this model (ADR-0021: organising's requests are sized differently); null without a price. */
-  perRequestMaxUsdByTask: Record<AiTask, number | null>;
+  perRequestMaxUsdByTask: Record<AiLedgerTask, number | null>;
 }
 
 export interface AiProviderStatus {
