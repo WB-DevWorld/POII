@@ -12,6 +12,8 @@ import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AiBadge, Attribution, KindBadge, ReviewBadge, StatusBadge } from '@/components/Badges';
 import { AddEvidenceForm } from '@/components/AddEvidenceForm';
 import { CandidateForm } from '@/components/CandidateForm';
+import { FileDownload, FileStateTag } from '@/components/FileParts';
+import { FileSendField } from '@/components/FileSendField';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { Recognition } from '@/components/Recognition';
@@ -19,6 +21,7 @@ import { SourceLinks } from '@/components/SourceLinks';
 import { SourceLabels } from '@/components/SourceLabels';
 import { SourceText } from '@/components/SourceText';
 import { apiTry, query } from '@/lib/api';
+import { FILE_ONLY_ACCEPT } from '@/lib/file-parts';
 import { formatTime } from '@/lib/format';
 import { currentMe } from '@/lib/me';
 import { addToParam, first, type SearchParams } from '@/lib/notices';
@@ -140,7 +143,7 @@ export default async function SourcePage({ params, searchParams }: { params: Par
         ))}
       </dl>
 
-      <h2>Original text</h2>
+      <h2>{revision.reading ? 'Text read from the file' : 'Original text'}</h2>
       <nav className="revisions" aria-label="Revisions">
         <span className="muted">Revision:</span>
         {source.revisions
@@ -168,6 +171,13 @@ export default async function SourcePage({ params, searchParams }: { params: Par
         {revision.lineCount} lines · {revision.byteLength} bytes · sha256 {revision.contentSha256.slice(0, 16)}…
         {revision.note ? ` · ${revision.note}` : ''}
       </p>
+      {revision.reading ? (
+        // ADR-0025 §4: a file that is not text. What is shown below is the text POII read from it; the original is the
+        // download. The Reader says what was read and what was not.
+        <p className="row" data-testid="source-file">
+          <FileStateTag reading={revision.reading} testId="source-file-state" /> <FileDownload sourceId={source.id} revision={{ ...revision, isCurrent }} />
+        </p>
+      ) : null}
       {span ? (
         <p className="notice" role="status" data-testid="span-notice">
           Highlighted passage: characters {span.start}–{span.end}, line {lineOfOffset(content, span.start)}.{' '}
@@ -275,17 +285,34 @@ export default async function SourcePage({ params, searchParams }: { params: Par
         </div>
         <div className="card">
           <h3>Add a revision</h3>
-          <DraftForm action={addRevisionAction} aria-label="Add revision" draft={draft('source-revision')}>
-            <input type="hidden" name="sourceId" value={source.id} />
-            <label htmlFor="rev-content">New content</label>
-            <textarea id="rev-content" name="content" className="short raw" spellCheck={false} />
-            <label htmlFor="rev-file">…or upload a file</label>
-            <input id="rev-file" name="file" type="file" accept=".md,.markdown,.txt,.json,text/plain,text/markdown" />
-            <label htmlFor="rev-note">Note</label>
-            <input id="rev-note" name="note" maxLength={2000} />
-            <p className="hint">Identical content changes nothing. POII looks for every quoted passage in the new revision and marks each one unchanged, moved or not found.</p>
-            <SubmitButton className="secondary">Add revision</SubmitButton>
-          </DraftForm>
+          {source.currentRevision.reading ? (
+            // ADR-0025 §5: a source that is a file takes a new version of the file (other bytes), read as the first was.
+            <DraftForm action={addRevisionAction} aria-label="Add revision" draft={draft('source-revision')}>
+              <input type="hidden" name="sourceId" value={source.id} />
+              <input type="hidden" name="fileSource" value="1" />
+              <label htmlFor="rev-file">New version of the file</label>
+              <FileSendField id="rev-file" name="file" accept={FILE_ONLY_ACCEPT} sourceId={source.id} describedBy="rev-file-hint" />
+              <label htmlFor="rev-note">Note</label>
+              <input id="rev-note" name="note" maxLength={2000} />
+              <p className="hint" id="rev-file-hint">
+                The same file again changes nothing. POII keeps the new file unchanged, reads it, and looks for every quoted passage in its
+                text, marking each one unchanged, moved or not found.
+              </p>
+              <SubmitButton className="secondary">Add revision</SubmitButton>
+            </DraftForm>
+          ) : (
+            <DraftForm action={addRevisionAction} aria-label="Add revision" draft={draft('source-revision')}>
+              <input type="hidden" name="sourceId" value={source.id} />
+              <label htmlFor="rev-content">New content</label>
+              <textarea id="rev-content" name="content" className="short raw" spellCheck={false} />
+              <label htmlFor="rev-file">…or upload a file</label>
+              <input id="rev-file" name="file" type="file" accept=".md,.markdown,.txt,.json,text/plain,text/markdown" />
+              <label htmlFor="rev-note">Note</label>
+              <input id="rev-note" name="note" maxLength={2000} />
+              <p className="hint">Identical content changes nothing. POII looks for every quoted passage in the new revision and marks each one unchanged, moved or not found.</p>
+              <SubmitButton className="secondary">Add revision</SubmitButton>
+            </DraftForm>
+          )}
         </div>
         <div className="card danger-zone">
           <h3>Delete</h3>

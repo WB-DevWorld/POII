@@ -91,6 +91,7 @@ export const PAGE_ROUTES = [
   '/sources/[id]/ai/sent/[previewId]',
   '/sources/[id]/read',
   '/sources/new',
+  '/sources/new/file/[job]',
   '/start',
   '/suggestions',
   '/tokens',

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readTextUpload, uploadRefusal, uploadRefusalCode, type UploadReading, type UploadRefused } from '../src/lib/upload';
+import { KEPT_KINDS, keptFileKind, readTextUpload, uploadRefusal, uploadRefusalCode, type UploadReading, type UploadRefused } from '../src/lib/upload';
 
 // Whether a file chosen in "Add a source" or "Add a revision" is text POII can keep. The file is judged by its bytes,
 // never by its name: whatever is saved as a source stays as it is, so a PDF or a picture read as text would be broken
@@ -170,7 +170,7 @@ test('each refusal says what is wrong, that nothing was saved, and how to bring 
 
   assert.equal(
     uploadRefusal('report.pdf', { ok: false, reason: 'kind', kind: 'pdf' }),
-    '"report.pdf" is a PDF, and POII cannot read PDF files yet. Nothing was saved. Copy its text and paste it here, or save it as a text or Markdown file and choose that. Today POII takes pasted text, text and Markdown files, and ChatGPT or Claude exports (under Import).',
+    '"report.pdf" is a PDF, and this source is text, so a new version of it must be text too. Nothing was saved. Bring the file in as a source of its own under "Add a source", or copy its text and paste it here.',
   );
   assert.equal(uploadRefusal('blank.md', { ok: false, reason: 'empty' }), '"blank.md" is empty: there is no text in it. Nothing was saved. Choose a file with text in it, or paste the text here.');
   // A ZIP may be a chat export: the message names the way in for one.
@@ -184,4 +184,25 @@ test('the file name in a message is shown as text of a sensible length, with no 
   assert.ok(uploadRefusal(`${'a'.repeat(300)}.pdf`, pdf).startsWith(`"${'a'.repeat(79)}…" is a PDF`));
   assert.ok(uploadRefusal('re\u0000port\r\n.pdf', pdf).startsWith('"report.pdf" is a PDF'));
   assert.ok(uploadRefusal('', pdf).startsWith('The file is a PDF'));
+});
+
+test('ADR-0025 §1: a PDF, an office file, a picture, RTF and an e-book are kept as files; sound, video, archives and text are not', () => {
+  assert.deepEqual([...KEPT_KINDS].sort(), ['ebook', 'office', 'pdf', 'picture', 'rich_text']);
+  assert.deepEqual(readTextUpload(bytes([0x50, 0x4b, 0x03, 0x04, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x14, 0, 0, 0, 0x14, 0, 0, 0, 8, 0, 0, 0], 'mimetypeapplication/epub+zip')), { ok: false, reason: 'kind', kind: 'ebook' });
+  // From the first bytes alone, as the browser reads them before sending a file in parts.
+  assert.equal(keptFileKind(utf8(PDF_PLAIN)), 'pdf');
+  assert.equal(keptFileKind(zip('[Content_Types].xml')), 'office');
+  assert.equal(keptFileKind(bytes([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0])), 'office');
+  assert.equal(keptFileKind(Uint8Array.from(PNG)), 'picture');
+  assert.equal(keptFileKind(bytes('GIF89a', [1, 0, 1, 0, 0x80, 0, 0])), 'picture');
+  assert.equal(keptFileKind(bytes('{\\rtf1\\ansi hello}')), 'rich_text');
+  // Refused kinds, text and nothing at all are not kept as files.
+  assert.equal(keptFileKind(zip('conversations.json')), null);
+  assert.equal(keptFileKind(bytes([0x1f, 0x8b, 0x08, 0x08, 0x12, 0x34, 0x56, 0x78, 0x02, 0x03])), null);
+  assert.equal(keptFileKind(bytes('OggS', [0, 2, 0, 0])), null);
+  assert.equal(keptFileKind(utf8('GIF89a is how a GIF picture starts.\n')), null);
+  assert.equal(keptFileKind(utf8('# Notes\n\nThe depot opens at 07:00.\n')), null);
+  // A sample cut in the middle of a character is still text.
+  assert.equal(keptFileKind(utf8('Café ☕').subarray(0, 8)), null);
+  assert.equal(keptFileKind(new Uint8Array(0)), null);
 });
