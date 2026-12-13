@@ -74,9 +74,9 @@ async function fiveTasks(page: Page, testInfo: TestInfo, size: string) {
   await noSidewaysScroll(page, 'after saving');
   done('1 bring in');
 
-  // 2. Find it again through Files and folders, starting from Start.
+  // 2. Find it again through Files and folders, starting from Home.
   await follow(WORDS.home);
-  await expect(page).toHaveURL(/\/start$/, AFTER_SEND);
+  await expect(page).toHaveURL(/\/home$/, AFTER_SEND);
   await follow(WORDS.files);
   await expect(page).toHaveURL(/\/files$/, AFTER_SEND);
   await page.getByTestId('files-list').getByRole('link', { name: PLANT_SALE_FILE, exact: true }).click();
