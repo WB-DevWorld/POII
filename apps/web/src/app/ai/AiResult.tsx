@@ -13,7 +13,7 @@ import { pricesAsOf, providerLabel, replyCostLines, tierLabel } from '@/lib/ai-s
 import { formatDay, formatTime } from '@/lib/format';
 import { aiConsentModeTerms, codeTitle, labelOf } from '@/lib/labels';
 import type { SentResult } from './actions';
-import { aiPageHref, formatUsd, leftOutWords, manualPathHref, reuseCostWords, sentPreviewId } from './logic';
+import { aiPageHref, aiSentHref, formatUsd, leftOutWords, manualPathHref, reuseCostWords, sentPreviewId } from './logic';
 import { SentText } from './SentText';
 
 const KIND_LABEL: Record<string, string> = { fact: 'Fact', requirement: 'Requirement', decision: 'Decision', question: 'Open question' };
@@ -32,9 +32,9 @@ type Props = {
 
 export function AiResult({ result, sent, sourceId, startChar, endChar, runAgain, textAbove = false }: Props) {
   const reuse = result.reuse;
-  // A reused answer was made by an earlier request, possibly for another source with exactly the same text: its page.
-  const sentSource = sent.ok && sent.view.sourceId ? sent.view.sourceId : sourceId;
-  const sentHref = `/sources/${encodeURIComponent(sentSource)}/ai/sent/${encodeURIComponent(sentPreviewId(result))}`;
+  // A reused answer was made by an earlier request, possibly for another source with exactly the same text: its page,
+  // which takes the source from the request itself (ADR-0023 §5).
+  const sentHref = aiSentHref(sentPreviewId(result));
   // "Ask every time" showed the text before it went: while that preview is still above, it is the same text, so it stays
   // folded here. Drawn again without JavaScript the preview is gone (it was used), so the text shows here in full.
   const showText = result.consentMode !== 'every_request' || !textAbove;

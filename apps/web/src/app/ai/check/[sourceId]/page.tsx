@@ -491,7 +491,7 @@ function ConsentLine({ consent, usage, sourceId, span }: { consent: AiConsentVie
           </a>
           <ActionForm action={withdrawConsentAction} className="bare inline" aria-label="Withdraw your approval" testId="ai-withdraw-form">
             <input type="hidden" name="consentId" value={consent.id} />
-            <input type="hidden" name="back" value={`/sources/${sourceId}/ai`} />
+            <input type="hidden" name="back" value={aiPageHref(sourceId)} />
             <SubmitButton className="secondary compact">Withdraw</SubmitButton>
           </ActionForm>
           <a href={`/settings/ai/approvals/${encodeURIComponent(consent.id)}`}>What it was used for</a>
@@ -610,7 +610,7 @@ function ConsentModeSection(props: {
           </p>
         ) : null}
         {provider ? (
-          <form method="get" action={`/sources/${encodeURIComponent(source.id)}/ai`} className={styles.choose} aria-label="Choose the provider and model to approve">
+          <form method="get" action={aiPageHref(source.id)} className={styles.choose} aria-label="Choose the provider and model to approve">
             {Object.entries(hidden).map(([name, value]) => (value === undefined || value === '' ? null : <input key={name} type="hidden" name={name} value={String(value)} />))}
             <div>
               <label htmlFor="once-provider">AI provider</label>
