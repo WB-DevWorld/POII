@@ -8,6 +8,10 @@
 // - test/page-weight.spec.ts (in the browser suite): a cold browser load of a sample of pages fetches no script that
 //   list leaves out, so the list can be trusted; and the HTML of the reading view of a long source.
 //
+// The fonts (ADR-0023 §3 and §11) have a budget of their own, in the same two places: the font files of the build and
+// the part of them a page preloads (FONT_BUDGET_BYTES, FONT_PRELOAD_BUDGET_BYTES), and test/fonts.spec.ts for what a
+// browser really fetches.
+//
 // test/page-weight.test.ts covers everything here.
 //
 // Units: 1 KB is 1,000 bytes, as browsers' developer tools count, the stricter of the two readings.
@@ -23,6 +27,16 @@ export const KB = 1000;
 export const JS_BUDGET_BYTES = 170 * KB;
 /** ADR-0015 Targets: reading-view HTML ≤ 100 KB before long content is paged in. */
 export const READING_HTML_BUDGET_BYTES = 100 * KB;
+/**
+ * ADR-0023 §11: "a font budget is added to the page-weight check with the measured figure". POII's own font files
+ * (src/app/fonts.ts), as they are sent: woff2 is compressed already, and `next start` sends it as it is. Measured on
+ * 2026-12-06: Geist 400 to 600 in one file 19,792 bytes, Instrument Serif 400 14,468, Geist Mono 400 9,012; together
+ * 43,272, of which a page preloads the first two, 34,260. Each budget is set just above its figure, so that another
+ * weight, a wider character set or a third preloaded file fails the check. Raise one only with the owner's decision.
+ */
+export const FONT_BUDGET_BYTES = 45 * KB;
+/** The font files a page preloads (they compete with the page's first paint for the connection), per page. */
+export const FONT_PRELOAD_BUDGET_BYTES = 36 * KB;
 
 /**
  * A measurement known to be over its budget when this check was written. It is never reported as within budget: it is
@@ -157,6 +171,82 @@ export function routeOfPage(file: string): string | null {
 }
 
 export type RouteWeight = { route: string; chunks: string[]; raw: number; gzip: number; brotli: number };
+
+/** Where a build keeps the files its stylesheets link: the fonts among them. */
+export const MEDIA_DIR = '.next/static/media';
+/** Where Next.js 16 writes which font files each page preloads (those of next/font with `preload: true`). */
+export const FONT_MANIFEST_FILE = '.next/server/next-font-manifest.json';
+
+/** A font file of any format. Only woff2 is expected (ADR-0023 §3); another format is weighed too, and reported. */
+export function isFontFile(name: string): boolean {
+  return /\.(woff2?|ttf|otf|eot)$/i.test(name);
+}
+
+/** `static/media/a.woff2` (Next's font manifest) as a path in the web app: `.next/static/media/a.woff2`. Only fonts of the build. */
+export function fontPath(path: string): string {
+  const p = `.next/${path.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\.next\//, '')}`;
+  if (!p.startsWith(`${MEDIA_DIR}/`) || !isFontFile(p) || /\s/.test(p) || p.split('/').includes('..')) {
+    throw new Error(`${FONT_MANIFEST_FILE}: not a font file of the build: ${path}`);
+  }
+  return p;
+}
+
+export type PagePreloads = {
+  /** Next's name for the page or layout, for example `[project]/apps/web/src/app/files/page`. */
+  entry: string;
+  /** The font files it preloads, as paths in the web app, each once. */
+  fonts: string[];
+};
+
+/**
+ * Reads next-font-manifest.json: `{ app: { <entry>: ["static/media/….woff2", …] }, pages: { … } }`. The file is Next's
+ * own and undocumented, so anything unexpected stops the check with a message rather than measuring less.
+ */
+export function parseFontManifest(json: unknown): PagePreloads[] {
+  const fail = (why: string): never => {
+    throw new Error(`${FONT_MANIFEST_FILE}: ${why}. Next.js may have changed what it writes there; adapt scripts/page-weight.ts.`);
+  };
+  const isMap = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+  if (!isMap(json) || !isMap(json.app) || !isMap(json.pages)) return fail('expected the keys "app" and "pages"');
+  return [...Object.entries(json.app), ...Object.entries(json.pages)].map(([entry, files]) => {
+    if (!Array.isArray(files) || !files.every(f => typeof f === 'string')) return fail(`${entry} has no list of files`);
+    return { entry, fonts: [...new Set((files as string[]).map(fontPath))] };
+  });
+}
+
+export type FontWeights = {
+  /** Every font file of the build, largest first. `preloadedBy`: how many pages preload it. */
+  files: Array<{ path: string; bytes: number; preloadedBy: number }>;
+  /** All font files together. */
+  total: number;
+  /** The most any one page preloads, and a page that does. */
+  preload: number;
+  preloadEntry: string | null;
+};
+
+/** The font files of a build against what its pages preload. A preloaded file the build does not hold is an error. */
+export function fontWeights(files: ReadonlyArray<{ path: string; bytes: number }>, preloads: readonly PagePreloads[]): FontWeights {
+  const size = new Map(files.map(f => [f.path, f.bytes]));
+  let preload = 0;
+  let preloadEntry: string | null = null;
+  for (const page of preloads) {
+    let sum = 0;
+    for (const font of page.fonts) {
+      const bytes = size.get(font);
+      if (bytes === undefined) throw new Error(`${FONT_MANIFEST_FILE}: ${page.entry} preloads ${font}, which is not in ${MEDIA_DIR}`);
+      sum += bytes;
+    }
+    if (sum > preload) [preload, preloadEntry] = [sum, page.entry];
+  }
+  return {
+    files: files
+      .map(f => ({ ...f, preloadedBy: preloads.filter(p => p.fonts.includes(f.path)).length }))
+      .sort((a, b) => b.bytes - a.bytes || a.path.localeCompare(b.path)),
+    total: files.reduce((sum, f) => sum + f.bytes, 0),
+    preload,
+    preloadEntry,
+  };
+}
 
 /** Each route's total over the files it needs, each file once, heaviest first. */
 export function routeWeights(routes: readonly RouteChunks[], sizeOf: (chunk: string) => Sizes): RouteWeight[] {

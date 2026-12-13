@@ -3,13 +3,14 @@
 // No build is needed: the list is a fixture in the shape Next.js 16.4 writes. scripts/check-page-weight.ts runs the
 // same functions on a real build in CI; test/page-weight.spec.ts checks the list against a browser.
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import {
-  GROWTH_ALLOWANCE, JS_BUDGET_BYTES, KB, KNOWN_OVER_BUDGET, READING_HTML_BUDGET_BYTES, chunkPath, chunkUrlPath, compressedSizes, formatTable, judge, kb,
-  parseBundleStats, routeOfPage, routeWeights, type KnownOverBudget, type Sizes,
+  FONT_BUDGET_BYTES, FONT_PRELOAD_BUDGET_BYTES, GROWTH_ALLOWANCE, JS_BUDGET_BYTES, KB, KNOWN_OVER_BUDGET, READING_HTML_BUDGET_BYTES, chunkPath, chunkUrlPath,
+  compressedSizes, fontPath, fontWeights, formatTable, isFontFile, judge, kb, parseBundleStats, parseFontManifest, routeOfPage, routeWeights,
+  type KnownOverBudget, type Sizes,
 } from '../scripts/page-weight';
 
 /** As Next writes it on Windows; on Linux the same with forward slashes. */
@@ -169,4 +170,106 @@ test('the table: one row per route, numbers right-aligned', () => {
     table,
     ['Route          JS gzip KB  Budget KB', '-------------  ----------  ---------', '/sources/[id]       148.9      170.0', '/                    43.0      170.0'].join('\n'),
   );
+});
+
+// ----- fonts (ADR-0023 §3 and §11) -----------------------------------------------------------------------------------
+
+/** As Next.js 16.4 writes next-font-manifest.json: per page, the font files it preloads. */
+const fontManifest = {
+  app: {
+    '[project]/apps/web/src/app/files/page': ['static/media/geist.p.abc.woff2', 'static/media/serif.p.def.woff2'],
+    '[project]/apps/web/src/app/tokens/page': ['static/media/geist.p.abc.woff2', 'static\\media\\geist.p.abc.woff2'],
+  },
+  appUsingSizeAdjust: false,
+  pages: {},
+  pagesUsingSizeAdjust: false,
+};
+
+test('the font budgets sit just above what was measured on 2026-12-06', () => {
+  const measured = { total: 43_272, preloaded: 34_260 };
+  assert.equal(FONT_BUDGET_BYTES, 45_000);
+  assert.equal(FONT_PRELOAD_BUDGET_BYTES, 36_000);
+  assert.ok(FONT_PRELOAD_BUDGET_BYTES < FONT_BUDGET_BYTES);
+  // Just above: room for a few characters more, not for another weight (about 12 KB) or another family.
+  assert.ok(FONT_BUDGET_BYTES - measured.total < 5_000 && FONT_PRELOAD_BUDGET_BYTES - measured.preloaded < 5_000);
+});
+
+test('the font files in the repository: woff2 only, each one used, licensed beside them, within the budget', () => {
+  const dir = join(__dirname, '..', 'src', 'app', 'fonts');
+  const declared = readFileSync(join(__dirname, '..', 'src', 'app', 'fonts.ts'), 'utf8');
+  const names = readdirSync(dir);
+  const fonts = names.filter(isFontFile);
+  assert.deepEqual(fonts.sort(), ['geist-latin-wght-400-600.woff2', 'geist-mono-latin-400.woff2', 'instrument-serif-latin-400.woff2']);
+  let total = 0;
+  let preloaded = 0;
+  for (const name of fonts) {
+    const bytes = readFileSync(join(dir, name));
+    assert.equal(bytes.subarray(0, 4).toString('latin1'), 'wOF2', `${name} is a woff2 file`);
+    // Used: fonts.ts loads it, with font-display: swap, and says whether it is preloaded.
+    const call = new RegExp(`localFont\\(\\{\\s*src: './fonts/${name.replace(/\./g, '\\.')}',[^}]*?display: 'swap',\\s*preload: (true|false),`).exec(declared);
+    assert.ok(call, `fonts.ts loads ${name} with display: 'swap' and says whether it is preloaded`);
+    total += bytes.length;
+    if (call[1] === 'true') preloaded += bytes.length;
+  }
+  assert.equal(judge('fonts, all files', total, FONT_BUDGET_BYTES).ok, true, `${total} bytes of fonts`);
+  assert.equal(judge('fonts, preloaded by a page', preloaded, FONT_PRELOAD_BUDGET_BYTES).ok, true, `${preloaded} bytes preloaded`);
+  assert.ok(preloaded > 0 && preloaded < total, 'Geist and Instrument Serif are preloaded, Geist Mono is not');
+  // The SIL Open Font License asks that its text travels with the fonts.
+  for (const licence of ['OFL-Geist.txt', 'OFL-Instrument-Serif.txt']) {
+    assert.ok(names.includes(licence), licence);
+    assert.match(readFileSync(join(dir, licence), 'utf8'), /SIL OPEN FONT LICENSE Version 1\.1/);
+  }
+  // Nothing else is kept there: no other weight, no source file.
+  assert.deepEqual(names.filter(n => !isFontFile(n)).sort(), ['OFL-Geist.txt', 'OFL-Instrument-Serif.txt']);
+});
+
+test("Next's list of preloaded fonts is read as paths in the web app, each file once", () => {
+  assert.deepEqual(parseFontManifest(fontManifest), [
+    { entry: '[project]/apps/web/src/app/files/page', fonts: ['.next/static/media/geist.p.abc.woff2', '.next/static/media/serif.p.def.woff2'] },
+    { entry: '[project]/apps/web/src/app/tokens/page', fonts: ['.next/static/media/geist.p.abc.woff2'] },
+  ]);
+  assert.deepEqual(parseFontManifest({ app: {}, pages: {} }), []);
+  assert.equal(fontPath('static/media/a.woff2'), '.next/static/media/a.woff2');
+  assert.equal(fontPath('.next/static/media/a.woff2'), '.next/static/media/a.woff2');
+  assert.equal(isFontFile('a.woff2') && isFontFile('a.woff') && isFontFile('A.TTF') && isFontFile('a.otf'), true);
+  assert.equal(isFontFile('a.css') || isFontFile('woff2') || isFontFile('a.woff2.txt'), false);
+});
+
+test('anything unexpected in the list of preloaded fonts stops the check instead of measuring less', () => {
+  const bad: Array<[unknown, RegExp]> = [
+    [null, /expected the keys "app" and "pages"/],
+    [[], /expected the keys "app" and "pages"/],
+    [{ app: {} }, /expected the keys "app" and "pages"/],
+    [{ app: { page: 'static/media/a.woff2' }, pages: {} }, /page has no list of files/],
+    [{ app: { page: [1] }, pages: {} }, /page has no list of files/],
+    [{ app: { page: ['static/chunks/a.js'] }, pages: {} }, /not a font file of the build/],
+    [{ app: { page: ['static/media/../../a.woff2'] }, pages: {} }, /not a font file of the build/],
+    [{ app: { page: ['/etc/a.woff2'] }, pages: {} }, /not a font file of the build/],
+  ];
+  for (const [json, message] of bad) assert.throws(() => parseFontManifest(json), message, JSON.stringify(json));
+});
+
+test('the fonts weigh the sum of the files; the preloaded part is the most any one page preloads', () => {
+  const files = [
+    { path: '.next/static/media/mono.ghi.woff2', bytes: 9_000 },
+    { path: '.next/static/media/geist.p.abc.woff2', bytes: 20_000 },
+    { path: '.next/static/media/serif.p.def.woff2', bytes: 14_000 },
+  ];
+  const weights = fontWeights(files, parseFontManifest(fontManifest));
+  assert.deepEqual(weights, {
+    files: [
+      { path: '.next/static/media/geist.p.abc.woff2', bytes: 20_000, preloadedBy: 2 },
+      { path: '.next/static/media/serif.p.def.woff2', bytes: 14_000, preloadedBy: 1 },
+      { path: '.next/static/media/mono.ghi.woff2', bytes: 9_000, preloadedBy: 0 },
+    ],
+    total: 43_000,
+    preload: 34_000,
+    preloadEntry: '[project]/apps/web/src/app/files/page',
+  });
+  assert.equal(judge('fonts, all files', weights.total, FONT_BUDGET_BYTES).status, 'within');
+  // Another weight of about 12 KB, preloaded or not, is over.
+  assert.equal(judge('fonts, all files', weights.total + 12_000, FONT_BUDGET_BYTES).status, 'over');
+  assert.equal(judge('fonts, preloaded by a page', weights.preload + 9_000, FONT_PRELOAD_BUDGET_BYTES).status, 'over');
+  assert.deepEqual(fontWeights([], []), { files: [], total: 0, preload: 0, preloadEntry: null });
+  assert.throws(() => fontWeights([], parseFontManifest(fontManifest)), /preloads \.next\/static\/media\/geist\.p\.abc\.woff2, which is not in \.next\/static\/media/);
 });
