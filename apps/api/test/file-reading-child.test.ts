@@ -156,10 +156,13 @@ test('recursion without end stops the reading', async () => {
 });
 
 test('a heap filled to its limit kills the child: stopped', async () => {
-  const reading = await read('test.heap', '');
+  // V8 collects garbage over and over before it gives up: about 8 s on one CPU at this heap limit (measured in the
+  // Node 24 image), well under a second on several. The clock is set beyond that, so that it is the heap that ends it.
+  const timeMs = 30_000;
+  const reading = await read('test.heap', '', { timeMs });
   assert.ok(reading.failure === 'crashed' || reading.failure === 'memory_limit', String(reading.failure));
   assert.deepEqual([reading.extraction.state, reading.extraction.reason], ['not_read', 'stopped']);
-  assert.ok(reading.stats!.elapsedMs < LIMITS.timeMs, 'ended by the heap limit, not the clock');
+  assert.ok(reading.stats!.elapsedMs < timeMs, 'ended by the heap limit, not the clock');
   assert.ok(gone(reading.stats?.pid));
 });
 
@@ -247,7 +250,9 @@ test('a child that cannot start under its kernel limit is POII\'s failure, never
 });
 
 test('a child that answers but does not end is killed at the time limit, and its answer is not taken', async () => {
-  const reading = await read('raw.linger', '', { timeMs: 1_500 }, RAW);
+  // Long enough for the child to start and say it is ready on a busy machine: a time limit passed before that is
+  // POII's failure (the child never saw the file), which is not what this test is about.
+  const reading = await read('raw.linger', '', { timeMs: 4_000 }, RAW);
   assert.equal(reading.failure, 'time_limit');
   assert.equal(reading.extraction.reason, 'stopped');
 });

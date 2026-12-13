@@ -9,8 +9,9 @@
 //   its extractor names, and nothing else; it may write nothing and start no process, worker or native add-on. It reads
 //   the file from its standard input, so it needs no access to storage at all;
 // - with code generation from strings switched off and a heap limit (`heapMb`);
-// - on Linux, under a kernel limit on the private memory it may commit (`dataMb`, RLIMIT_DATA, set by /bin/sh before it
-//   becomes Node), so that one large allocation fails inside the child instead of filling the container;
+// - on Linux, under a kernel limit on the private memory it may commit (`dataMb`, RLIMIT_DATA): /bin/sh sets it and
+//   then becomes Node through `env -i` (a shell exports variables of its own, such as PWD and SHLVL), so that one
+//   large allocation fails inside the child instead of filling the container;
 // - at the lowest CPU priority, and, on Linux, first in line for the kernel's out-of-memory killer (oom_score_adj 1000,
 //   which a process may always raise for its own user's processes).
 // While it runs, the API looks at its resident memory every `watchMs` (Linux, /proc) and kills it past `rssMb`, and
@@ -197,9 +198,9 @@ export async function readInChild(options: ReadInChildOptions): Promise<ChildRea
     info.name,
     JSON.stringify(childArguments),
   ];
-  const dataLimited = process.platform === 'linux' && existsSync('/bin/sh');
+  const dataLimited = process.platform === 'linux' && existsSync('/bin/sh') && existsSync('/usr/bin/env');
   const child = dataLimited
-    ? spawn('/bin/sh', ['-c', `ulimit -d "$1" || exit ${EXIT_OWN_FAILURE}; shift; exec "$@"`, 'poii-read', String(limits.dataMb * 1024), process.execPath, ...nodeArguments], {
+    ? spawn('/bin/sh', ['-c', `ulimit -d "$1" || exit ${EXIT_OWN_FAILURE}; shift; exec /usr/bin/env -i "$@"`, 'poii-read', String(limits.dataMb * 1024), process.execPath, ...nodeArguments], {
       env: {}, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true,
     })
     : spawn(process.execPath, nodeArguments, { env: {}, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
