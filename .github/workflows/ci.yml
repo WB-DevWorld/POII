@@ -130,7 +130,7 @@ jobs:
       # this run (ADR-0015 §13; it needs local-signin, and its API origin is the default loopback one), so the
       # Assistants page is checked with it on (connector-settings.signin.spec.ts); the smoke above checks it off.
       # Saving chats from connected tools is on in this run too (ADR-0026), so the page's capture part is checked
-      # with it on (capture-settings.signin.spec.ts); the smoke above checks it off.
+      # with it on (saving-chats.signin.spec.ts); the smoke above checks it off.
       - name: Sign-in journey under local-signin (Playwright)
         env:
           POII_E2E_IDENTITY: local-signin
