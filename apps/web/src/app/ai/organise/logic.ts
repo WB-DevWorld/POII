@@ -1,19 +1,26 @@
 // ADR-0021 §10: pure helpers for the organising page (/ai/organise), unit-tested in test/ai-organise.test.ts. The page
 // previews one organising request of one source ("Ask every time"), or approves and starts a run of it ("Ask once": an
-// approval for this run only; or under a standing approval), and follows the run (`GET /v1/jobs/:id`) to its end.
+// approval for this run only; or under a standing approval), and follows the run (`GET /v1/jobs/:id`) to its end. A
+// run of a list (a folder, a project, a saved view or an import batch, `?from=`) is approved or started the same way.
 // Only types come from @poii/contracts, so the client components that use these never load the contracts' schemas.
-import type { AiOrganiseReply, AiOrganiseScope, AiProvider, AiTier, JobView, OrganiseRunResult, OrganiseRunRequestResult } from '@poii/contracts';
+import type {
+  AiOrganiseReply, AiOrganiseScope, AiProvider, AiTier, BrowseView, JobView, OrganiseRunEstimate, OrganiseRunFrom, OrganiseRunResult,
+  OrganiseRunRequestResult,
+} from '@poii/contracts';
 import { expiresAtFor, expiryChoices, parseCeiling, type ExpiryHours } from '../../../lib/ai-consent';
 import { formatUsd, providerLabel, tierLabel } from '../../../lib/ai-spending';
 import { formatTime } from '../../../lib/format';
-import { aiOrganiseScopeTerms, labelOf, organiseRunStopTerms } from '../../../lib/labels';
+import { aiOrganiseScopeTerms, browseViewTerms, labelOf, organiseRunStopTerms } from '../../../lib/labels';
 import { API_LONG_TIMEOUT_MS } from '../../../lib/timeouts';
 import { aiSentHref } from '../logic';
 
 /** The page's address. */
 export const ORGANISE_PAGE = '/ai/organise';
 
-/** The page with its query: `source`, `mode`, `preview`, `provider`, `tier`, `scope`, `part`, or `run`. */
+/**
+ * The page with its query: `source` or `from` (a list, see `parseFrom`), `mode`, `preview`, `provider`, `tier`, `scope`,
+ * `part`, or `run`.
+ */
 export function organiseHref(params: Record<string, string | number | undefined> = {}, hash = ''): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== '') search.set(key, String(value));
@@ -30,6 +37,36 @@ export const scopeLabel = (scope: string): string => labelOf(aiOrganiseScopeTerm
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** True for an id as the API makes them; anything else never reaches the API. */
 export const isId = (value: string | undefined): value is string => !!value && ID.test(value);
+
+/**
+ * ADR-0021 §9: a run's list named in the address (`?from=`), fixed by the API when the run starts: `folder:<id>` (the
+ * folder and every folder below it), `project:<id>`, `view:<code>` (a saved view; `unfiled` is "Not in a folder yet") or
+ * `import_batch:<id>` (the items it brought in). Anything else is null, so it never reaches the API.
+ */
+export function parseFrom(value: string | undefined): OrganiseRunFrom | null {
+  const m = /^(folder|project|import_batch|view):(.+)$/.exec(value ?? '');
+  if (!m) return null;
+  const kind = m[1] as 'folder' | 'project' | 'import_batch' | 'view';
+  const rest = m[2]!;
+  if (kind === 'view') return Object.hasOwn(browseViewTerms, rest) ? { kind, view: rest as BrowseView } : null;
+  return isId(rest) ? { kind, id: rest.toLowerCase() } : null;
+}
+
+/** The `from` of the address and of the run form, as `parseFrom` reads it. */
+export const fromParam = (from: OrganiseRunFrom): string => (from.kind === 'view' ? `view:${from.view}` : `${from.kind}:${from.id}`);
+
+/**
+ * A run's list in words, for its approval (ADR-0021 §8, §9): "12 sources in this run; 2 marked never send to AI, left
+ * out; 3 with nothing new, left out; 40 more than one run takes, for a later run".
+ */
+export function listWords(estimate: Pick<OrganiseRunEstimate, 'sourceIds' | 'neverSend' | 'nothingNew' | 'remaining'>): string {
+  return [
+    `${plural(estimate.sourceIds.length, 'source')} in this run`,
+    ...(estimate.neverSend ? [`${estimate.neverSend} marked never send to AI, left out`] : []),
+    ...(estimate.nothingNew ? [`${estimate.nothingNew} with nothing new, left out`] : []),
+    ...(estimate.remaining ? [`${estimate.remaining} more than one run takes, for a later run`] : []),
+  ].join('; ');
+}
 
 const isProvider = (value: string): value is AiProvider => value === 'anthropic' || value === 'openai';
 const isTier = (value: string): value is AiTier => value === 'small' || value === 'mid' || value === 'top';
@@ -89,9 +126,10 @@ export function parseOrganisePreviewForm(fd: FormData): { ok: true; body: Organi
   return { ok: true, body };
 }
 
-/** The body of `POST /v1/ai/organise/runs` (OrganiseRunRequest) for one source, as this page sends it. */
+/** The body of `POST /v1/ai/organise/runs` (OrganiseRunRequest) for one source or for a list, as this page sends it. */
 export type RunStartBody = {
-  sources: [string];
+  sources?: [string];
+  from?: OrganiseRunFrom;
   provider: AiProvider;
   tier: AiTier;
   scope: AiOrganiseScope;
@@ -100,11 +138,14 @@ export type RunStartBody = {
   consentId?: string;
 };
 
-/** The run form: approve this run and start it (`approve`), or start it under the standing approval in force (`consent`). */
-export type RunStartForm = { intent: 'approve' | 'consent'; key: string; sourceId: string; body: RunStartBody };
+/**
+ * The run form: approve this run and start it (`approve`), or start it under the standing approval in force (`consent`).
+ * Of one source (`sourceId`) or of a list (`from`).
+ */
+export type RunStartForm = { intent: 'approve' | 'consent'; key: string; sourceId?: string; from?: OrganiseRunFrom; body: RunStartBody };
 
 /**
- * Reads the run form. Both: the source, the provider, the model, what to send and the form's Idempotency-Key (one per
+ * Reads the run form. Both: the source or the list, the provider, the model, what to send and the form's Idempotency-Key (one per
  * drawing of the form: pressing twice starts one run). `approve`: the run's own spending limit (empty: the run's upper
  * estimate when it starts, the API's default) and when its approval ends (the default, 24 hours, is the API's).
  * `consent`: the approval it starts under.
@@ -119,19 +160,22 @@ export function parseRunStartForm(
   const key = field(fd, 'runKey');
   if (!/^[A-Za-z0-9-]{8,100}$/.test(key)) return { ok: false, message: 'Reload the page and try again.' };
   const sourceId = field(fd, 'sourceId');
-  if (!isId(sourceId)) return { ok: false, message: 'The source is missing. Open the page from the source again.' };
+  // A source named wins over a list; a list that is not one is no list.
+  const from = sourceId ? null : parseFrom(field(fd, 'from'));
+  if (!isId(sourceId) && !from) return { ok: false, message: 'The source is missing. Open the page from the source again.' };
   const provider = field(fd, 'provider');
   if (!isProvider(provider)) return { ok: false, message: 'Choose Anthropic or OpenAI.' };
   const tier = field(fd, 'tier');
   if (!isTier(tier)) return { ok: false, message: 'Choose Quick, Standard or Most capable.' };
   const scope = field(fd, 'scope') || 'new';
   if (!isScope(scope)) return { ok: false, message: 'Choose what to send: only what is new, or everything again.' };
-  const body: RunStartBody = { sources: [sourceId], provider, tier, scope };
+  const subject = from ? { from } : { sourceId };
+  const body: RunStartBody = { ...(from ? { from } : { sources: [sourceId] as [string] }), provider, tier, scope };
   if (intent === 'consent') {
     const consentId = field(fd, 'consentId');
     if (!isId(consentId)) return { ok: false, message: 'The approval is missing. Reload the page.' };
     body.consentId = consentId;
-    return { ok: true, form: { intent, key, sourceId, body } };
+    return { ok: true, form: { intent, key, ...subject, body } };
   }
   const ceiling = parseCeiling(field(fd, 'ceiling'), limits.maxCeilingUsd);
   if (!ceiling.ok) return { ok: false, message: ceiling.message.replace('or leave it empty for none', 'or leave it empty for the run’s estimate') };
@@ -140,7 +184,7 @@ export function parseRunStartForm(
   if (!expiryChoices('once', limits.expiryHours).some(c => c.hours === hours)) return { ok: false, message: 'Choose when the approval ends.' };
   const expiresAt = expiresAtFor('once', hours, limits.expiryHours, now);
   if (expiresAt) body.expiresAt = expiresAt;
-  return { ok: true, form: { intent, key, sourceId, body } };
+  return { ok: true, form: { intent, key, ...subject, body } };
 }
 
 /**

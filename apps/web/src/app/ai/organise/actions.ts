@@ -5,7 +5,8 @@
 // part (`POST /v1/ai/preview`, task organise), then Send (`POST /v1/ai/execute`) with what was sent; when POII holds a
 // stored answer for exactly that text (ADR-0018 §6), "Use it" (nothing sent, nothing spent) or "Run again". A run: approve it and
 // start it, or start it under the standing approval in force (`POST /v1/ai/organise/runs`), and stop it
-// (`POST /v1/jobs/:id/cancel`). Without JavaScript each form posts and the page is drawn again.
+// (`POST /v1/jobs/:id/cancel`); of one source, or of a list (`from`, ADR-0021 §9) the API fixes when the run starts.
+// Without JavaScript each form posts and the page is drawn again.
 import { redirect } from 'next/navigation';
 import {
   AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type AiExecuteResponse, type AiPreviewResponse, type AiSentView, type JobView,
@@ -16,7 +17,7 @@ import type { ActionState } from '@/lib/action-state';
 import { capScopeOf } from '@/lib/ai-allowance';
 import { ApiError, apiJson, toProblem, type Problem } from '@/lib/api';
 import { API_LONG_TIMEOUT_MS } from '@/lib/timeouts';
-import { explainOrganiseCode, isId, organiseHref, parseOrganisePreviewForm, parseRunStartForm } from './logic';
+import { explainOrganiseCode, fromParam, isId, organiseHref, parseFrom, parseOrganisePreviewForm, parseRunStartForm } from './logic';
 
 /** "What was sent" (ADR-0019 §6), read with the reply: the text, or why it is not shown, or why it could not be read. */
 export type OrganiseSentResult = { ok: true; view: AiSentView } | { ok: false; problem: Problem };
@@ -112,15 +113,17 @@ export async function startRunAction(_state: ActionState, fd: FormData): Promise
   const parsed = parseRunStartForm(fd, { expiryHours: AI_CONSENT_EXPIRY_HOURS, maxCeilingUsd: AI_CONSENT_MAX_CEILING_USD }, new Date());
   if (!parsed.ok) return { ok: false, problem: { code: 'invalid_input', message: parsed.message } };
   const { form } = parsed;
+  // The run's page keeps what it organises: the source, or the list (a folder, a project, a saved view or a batch).
+  const subject = { source: form.sourceId, from: form.from ? fromParam(form.from) : undefined };
   let started: OrganiseRunStarted;
   try {
     started = await apiJson<OrganiseRunStarted>('/v1/ai/organise/runs', { method: 'POST', body: form.body, idempotencyKey: form.key });
   } catch (error) {
     const before = startedBefore(error);
-    if (before) redirect(organiseHref({ source: form.sourceId, run: before }));
+    if (before) redirect(organiseHref({ ...subject, run: before }));
     return { ok: false, problem: explained(toProblem(error), error) };
   }
-  redirect(organiseHref({ source: form.sourceId, run: started.jobId }));
+  redirect(organiseHref({ ...subject, run: started.jobId }));
 }
 
 /**
@@ -130,11 +133,12 @@ export async function startRunAction(_state: ActionState, fd: FormData): Promise
 export async function stopRunAction(_state: ActionState, fd: FormData): Promise<ActionState> {
   const jobId = String(fd.get('jobId') ?? '');
   const sourceId = String(fd.get('sourceId') ?? '');
+  const from = parseFrom(String(fd.get('from') ?? ''));
   if (!isId(jobId)) return { ok: false, problem: { code: 'invalid_input', message: 'The run is missing. Reload the page.' } };
   try {
     await apiJson<JobView>(`/v1/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', body: {} });
   } catch (error) {
     return { ok: false, problem: toProblem(error) };
   }
-  redirect(organiseHref({ source: isId(sourceId) ? sourceId : undefined, run: jobId, stopped: 1 }));
+  redirect(organiseHref({ source: isId(sourceId) ? sourceId : undefined, from: from ? fromParam(from) : undefined, run: jobId, stopped: 1 }));
 }

@@ -8,6 +8,10 @@
 // /v1/ai/organise/estimate`, nothing created), then the approval's spending limit and end, and "Approve and start
 // organising". "Standing approval" shows only while one in force names organising; the run then starts under it.
 //
+// `?from=` (ADR-0021 §9): a run over a list the API fixes when the run starts: a folder and every folder below it, a
+// project, a saved view ("Not in a folder yet") or the items an import batch brought in. It is approved like a run of one
+// source ("Ask once") or started under a standing approval; asking every time is for one source at a time.
+//
 // `?run=`: the run, read from `GET /v1/jobs/:id`: its state (JobWatcher refreshes the page when it ends; without
 // JavaScript "Check again"), Stop while it waits or goes, what it sent and cost, each source's outcome with "What was
 // sent" for each request, and how many suggestions wait for a person. Never-send sources are never shown as sent.
@@ -19,8 +23,9 @@
 import type { Metadata } from 'next';
 import {
   AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, ORGANISE_RUN_JOB_KIND, type AiConsentsResponse, type AiConsentView, type AiOrganiseScope,
-  type AiPreviewResponse, type AiStatusResponse, type AiTier, type AiUsageResponse, type JobView, type MyAiAllowanceResponse,
-  type OrganiseRunEstimate, type OrganiseRunResult, type SourceDetail, type SuggestionsResponse,
+  type AiPreviewResponse, type AiStatusResponse, type AiTier, type AiUsageResponse, type FolderView, type ImportBatchView, type JobView,
+  type MeResponse, type MyAiAllowanceResponse, type OrganiseRunEstimate, type OrganiseRunFrom, type OrganiseRunResult, type ProjectView,
+  type SourceDetail, type SuggestionsResponse,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { JobWatcher } from '@/components/JobWatcher';
@@ -29,14 +34,18 @@ import { allowanceLine } from '@/lib/ai-allowance';
 import { consentModelsWords, consentsCovering, consentTimeWords, consentUseWords, expiryChoices, pickConsent, startingMode, type AskMode } from '@/lib/ai-consent';
 import { AI_TIERS, capWarning, comparedWords, formatUsd, leftOf, pricesAsOf, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, type Problem } from '@/lib/api';
+import { filesHref, folderLine, pathText } from '@/lib/files';
 import { formatTime } from '@/lib/format';
 import { meTry } from '@/lib/me';
-import { aiConsentModeTerms, aiOrganiseScopeTerms, aiTaskTerms, aiTierTerms, codeTitle, labelOf, organiseRunOutcomeTerms } from '@/lib/labels';
+import {
+  aiConsentModeTerms, aiOrganiseScopeTerms, aiTaskTerms, aiTierTerms, browseViewTerms, codeTitle, labelOf, organiseRunOutcomeTerms,
+} from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { previewOrganiseAction, startRunAction, stopRunAction } from './actions';
 import {
-  choiceOf, explainOrganiseCode, isId, mayStop, modelWords, organiseHref, ORGANISE_SCOPES, outcomeTone, passagesWords, requestWords, RUN_TITLES_READ,
-  runPhase, runProgressWords, runResultOf, runSourceName, runStateWords, scopeLabel, sentHref, stopWords, vocabularyWords,
+  choiceOf, explainOrganiseCode, fromParam, isId, listWords, mayStop, modelWords, organiseHref, ORGANISE_SCOPES, outcomeTone, parseFrom,
+  passagesWords, requestWords, RUN_TITLES_READ, runPhase, runProgressWords, runResultOf, runSourceName, runStateWords, scopeLabel, sentHref,
+  stopWords, vocabularyWords,
 } from './logic';
 import styles from './organise.module.css';
 import { OrganiseSendForm } from './OrganiseSendForm';
@@ -54,7 +63,9 @@ export default async function OrganisePage({ searchParams }: { searchParams: Sea
   const sp = await searchParams;
   const run = first(sp.run);
   const sourceParam = first(sp.source);
-  if (run !== undefined) return <RunPage runId={run} sourceParam={sourceParam} stopped={!!first(sp.stopped)} />;
+  const from = isId(sourceParam) ? null : parseFrom(first(sp.from));
+  if (run !== undefined) return <RunPage runId={run} sourceParam={sourceParam} from={from} stopped={!!first(sp.stopped)} />;
+  if (from) return <ListPage from={from} sp={sp} />;
   if (!isId(sourceParam)) return <NoSource />;
 
   const [detail, me] = await Promise.all([apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(sourceParam)}`), meTry()]);
@@ -130,13 +141,9 @@ export default async function OrganisePage({ searchParams }: { searchParams: Sea
     taskTier: (status.ok ? status.data.tasks.find(t => t.task === TASK)?.tier : undefined) ?? 'small',
     maySpend: me.data.allowed?.includes('ai_execute') ?? false,
     mayTop: me.data.allowed?.includes('ai_top_tier') ?? false,
-    allowance: null,
+    allowance: await allowanceOf(me.data),
   };
-  // ADR-0022: an approver's own daily limit applies too; the API answers null for anyone else, so only they ask.
-  if (me.data.role === 'approver') {
-    const mine = await apiTry<MyAiAllowanceResponse>('/v1/ai/allowance');
-    ctx.allowance = mine.ok ? mine.data.allowance : null;
-  }
+  const target: Target = { sourceId: source.id, title: source.title };
   // ADR-0019 §1: a standing approval of this person in force that names organising; the page starts with it.
   const covering = consents.ok ? consentsCovering(consents.data.consents, me.data.actor.id, source.id, TASK) : { once: [], standing: [] };
   const standing = pickConsent(covering.standing, ctx.status?.defaultProvider ?? null);
@@ -153,38 +160,16 @@ export default async function OrganisePage({ searchParams }: { searchParams: Sea
       <UsageTable ctx={ctx} problem={usage.ok ? null : usage.problem} />
       {!status.ok ? <ProblemNotice problem={status.problem} title="The models and their prices could not be loaded." /> : null}
 
-      <section aria-labelledby="organise-ask-heading" data-testid="organise-ask" data-mode={mode}>
-        <h2 id="organise-ask-heading">How POII asks</h2>
-        <ul className={styles.modes}>
-          {modes.map(m => (
-            <li key={m.mode}>
-              <a
-                className={styles.mode}
-                href={organiseHref({ source: source.id, mode: m.mode })}
-                aria-current={m.mode === mode ? 'true' : undefined}
-                data-mode={m.mode}
-                data-testid="organise-ask-mode"
-                title={codeTitle(aiConsentModeTerms, m.mode)}
-              >
-                <span className={styles.modeName}>{labelOf(aiConsentModeTerms, m.mode)}</span>
-                <span className={styles.modeMeaning}>{m.meaning}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-        <p className="hint">
-          An approval lets POII send and spend within its scope. It confirms nothing: every suggestion waits for a person to confirm or
-          reject it. Material marked never send to AI is never sent, whatever an approval says. <a href="/settings/ai#approvals">Your AI approvals</a>.
-        </p>
-      </section>
+      <AskModes modes={modes} mode={mode} target={target} />
 
       {mode === 'every_request' ? (
         <EveryRequest ctx={ctx} previewId={previewId} preview={preview} query={choiceOf({ provider: first(sp.provider), tier: first(sp.tier), scope: first(sp.scope) })} />
       ) : mode === 'standing' && standing ? (
-        <UnderStanding ctx={ctx} consent={standing} />
+        <UnderStanding ctx={ctx} target={target} consent={standing} />
       ) : (
         <AskOnce
           ctx={ctx}
+          target={target}
           canGrant={consents.ok && consents.data.canGrant}
           consentsProblem={consents.ok ? null : consents.problem}
           query={choiceOf({ provider: first(sp.provider), tier: first(sp.tier), scope: first(sp.scope) })}
@@ -198,8 +183,8 @@ export default async function OrganisePage({ searchParams }: { searchParams: Sea
   );
 }
 
-type Context = {
-  source: SourceDetail;
+/** The models, prices and limits a choice is made with: the same for one source and for a list. */
+type Limits = {
   status: AiStatusResponse | null;
   usage: AiUsageResponse | null;
   /** Organising's own tier (ADR-0018: Quick unless the owner set another). */
@@ -211,6 +196,195 @@ type Context = {
   /** An approver's own AI allowance (ADR-0022), with their daily limits; null for anyone else. */
   allowance: MyAiAllowanceResponse['allowance'];
 };
+
+type Context = Limits & { source: SourceDetail };
+
+/** ADR-0022: an approver's own daily limit applies too; the API answers null for anyone else, so only they ask. */
+async function allowanceOf(me: MeResponse): Promise<MyAiAllowanceResponse['allowance']> {
+  if (me.role !== 'approver') return null;
+  const mine = await apiTry<MyAiAllowanceResponse>('/v1/ai/allowance');
+  return mine.ok ? mine.data.allowance : null;
+}
+
+/** What a run organises: one source (`?source=`), or a list the API fixes when the run starts (`?from=`). */
+type Target = { sourceId: string; from?: undefined; title: string } | { sourceId?: undefined; from: OrganiseRunFrom; title: string };
+
+/** The page's query for what it organises. */
+const targetQuery = (target: Target) => (target.from ? { from: fromParam(target.from) } : { source: target.sourceId });
+
+/** The hidden field that names what a form organises: `source` in the page's own address (`get`), else `sourceId`. */
+function TargetField({ target, get = false }: { target: Target; get?: boolean }) {
+  return target.from ? (
+    <input type="hidden" name="from" value={fromParam(target.from)} />
+  ) : (
+    <input type="hidden" name={get ? 'source' : 'sourceId'} value={target.sourceId} />
+  );
+}
+
+/** "How POII asks": one link per mode offered, the one in use marked. */
+function AskModes({ modes, mode, target }: { modes: Array<{ mode: AskMode; meaning: string }>; mode: AskMode; target: Target }) {
+  return (
+    <section aria-labelledby="organise-ask-heading" data-testid="organise-ask" data-mode={mode}>
+      <h2 id="organise-ask-heading">How POII asks</h2>
+      <ul className={styles.modes}>
+        {modes.map(m => (
+          <li key={m.mode}>
+            <a
+              className={styles.mode}
+              href={organiseHref({ ...targetQuery(target), mode: m.mode })}
+              aria-current={m.mode === mode ? 'true' : undefined}
+              data-mode={m.mode}
+              data-testid="organise-ask-mode"
+              title={codeTitle(aiConsentModeTerms, m.mode)}
+            >
+              <span className={styles.modeName}>{labelOf(aiConsentModeTerms, m.mode)}</span>
+              <span className={styles.modeMeaning}>{m.meaning}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      {target.from ? (
+        <p className="hint" data-testid="organise-list-every-request">
+          Asking every time is for one source at a time: open a source and choose &ldquo;Suggest labels and folders&rdquo; there to see
+          exactly what one request would send before it goes.
+        </p>
+      ) : null}
+      <p className="hint">
+        An approval lets POII send and spend within its scope. It confirms nothing: every suggestion waits for a person to confirm or
+        reject it. Material marked never send to AI is never sent, whatever an approval says. <a href="/settings/ai#approvals">Your AI approvals</a>.
+      </p>
+    </section>
+  );
+}
+
+/** Where a list comes from, named for people: its name, what it holds, and the page that shows it. */
+type Place = { name: string; holds: string; href: string; up: { text: string; href: string } };
+
+const FILES_UP = { text: 'Files and folders', href: '/files' };
+
+/** Names the list of `?from=` from the API; a list that cannot be read is still named by its kind. */
+async function placeOf(from: OrganiseRunFrom): Promise<Place> {
+  if (from.kind === 'view') {
+    return { name: labelOf(browseViewTerms, from.view), holds: 'the sources this saved view shows', href: filesHref({ view: from.view }), up: FILES_UP };
+  }
+  if (from.kind === 'import_batch') {
+    const batch = await apiTry<ImportBatchView>(`/v1/import-batches/${encodeURIComponent(from.id)}`);
+    return {
+      name: batch.ok && batch.data.uploads.length ? batch.data.uploads.map(u => u.fileName).join(', ') : 'An import batch',
+      holds: 'the sources this import brought in',
+      href: `/imports/library/${encodeURIComponent(from.id)}`,
+      up: { text: 'Import library', href: '/imports/library' },
+    };
+  }
+  const projects = await apiTry<ProjectView[]>('/v1/projects');
+  const list = projects.ok ? projects.data : [];
+  if (from.kind === 'project') {
+    return {
+      name: list.find(p => p.id === from.id)?.name ?? 'A project',
+      holds: 'everything filed in this project, its folders included',
+      href: filesHref({ project: from.id }),
+      up: FILES_UP,
+    };
+  }
+  const folders = await Promise.all(list.map(p => apiTry<FolderView[]>(`/v1/projects/${encodeURIComponent(p.id)}/folders`)));
+  const at = list.findIndex((_, i) => folders[i]?.ok && folders[i].data.some(f => f.id === from.id));
+  const inProject = at >= 0 && folders[at]?.ok ? folders[at].data : [];
+  return {
+    name: at >= 0 ? pathText([list[at]!.name, ...folderLine(inProject, from.id).map(f => f.name)]) : 'A folder',
+    holds: 'everything filed in this folder and in the folders inside it',
+    href: at >= 0 ? filesHref({ project: list[at]!.id, folder: from.id }) : '/files',
+    up: FILES_UP,
+  };
+}
+
+/**
+ * ADR-0021 §8, §9: a run over a list (`?from=`): "Ask once" approves this run, with the list fixed when it starts; a
+ * standing approval in force that names organising starts it instead. The API fixes the list, leaves out never-send
+ * sources and says so, and takes at most 200 sources a run.
+ */
+async function ListPage({ from, sp }: { from: OrganiseRunFrom; sp: Awaited<SearchParams> }) {
+  const [place, me] = await Promise.all([placeOf(from), meTry()]);
+  const target: Target = { from, title: place.name };
+  const header = (
+    <>
+      <p className="crumbs">
+        <a href={place.up.href}>{place.up.text}</a> / <a href={place.href}>{place.name}</a>
+      </p>
+      <h1>Organise with AI</h1>
+      <p className="lede">
+        An AI reads each source on this list and suggests how to organise it: a project and a folder, topics, tags and mentions, each
+        quoting the passage it rests on. Every suggestion waits for a person to confirm or reject it: nothing is labelled, created or
+        filed until then. You see what the run may send, and what it may cost, before anything is sent.
+      </p>
+      <p data-testid="organise-list" data-from={fromParam(from)}>
+        The list: <a href={place.href}>{place.name}</a>, {place.holds}. It is fixed when the run starts; sources marked never send to
+        AI are left out.
+      </p>
+    </>
+  );
+  if (!me.ok || !me.data.aiEnabled) {
+    return (
+      <section>
+        {header}
+        <div className="notice" role="status" data-testid="organise-unavailable" data-reason="off">
+          <strong>AI is off on this POII instance.</strong> Labelling and filing by hand work without it. To switch it on, the person who
+          runs POII sets <span className="mono">POII_AI_ENABLED=true</span> and an Anthropic or OpenAI key.
+        </div>
+        {!me.ok ? <ProblemNotice problem={me.problem} title="Whether AI is on could not be checked." /> : null}
+        <p>
+          <a href={place.href}>Back to {place.name}</a>
+        </p>
+      </section>
+    );
+  }
+
+  const [status, usage, consents, allowance] = await Promise.all([
+    apiTry<AiStatusResponse>('/v1/ai/status'),
+    apiTry<AiUsageResponse>('/v1/ai/usage'),
+    apiTry<AiConsentsResponse>('/v1/ai/consents'),
+    allowanceOf(me.data),
+  ]);
+  const ctx: Limits = {
+    status: status.ok ? status.data : null,
+    usage: usage.ok ? usage.data : null,
+    taskTier: (status.ok ? status.data.tasks.find(t => t.task === TASK)?.tier : undefined) ?? 'small',
+    maySpend: me.data.allowed?.includes('ai_execute') ?? false,
+    mayTop: me.data.allowed?.includes('ai_top_tier') ?? false,
+    allowance,
+  };
+  // Only a standing approval covers a list (ADR-0021 §8); a `once` approval of one source never does.
+  const covering = consents.ok ? consentsCovering(consents.data.consents, me.data.actor.id, '', TASK) : { once: [], standing: [] };
+  const standing = pickConsent(covering.standing, ctx.status?.defaultProvider ?? null);
+  const asked = first(sp.mode);
+  const mode: AskMode = standing && asked !== 'once' ? 'standing' : 'once';
+  const modes: Array<{ mode: AskMode; meaning: string }> = [
+    { mode: 'once', meaning: 'You approve one run for these sources, with its own spending limit and end. POII then sends every part of each source without asking again.' },
+    ...(standing ? [{ mode: 'standing' as const, meaning: 'Your standing approval for the whole workspace names organising: start a run under it.' }] : []),
+  ];
+
+  return (
+    <section>
+      {header}
+      <UsageTable ctx={ctx} problem={usage.ok ? null : usage.problem} />
+      {!status.ok ? <ProblemNotice problem={status.problem} title="The models and their prices could not be loaded." /> : null}
+      <AskModes modes={modes} mode={mode} target={target} />
+      {mode === 'standing' && standing ? (
+        <UnderStanding ctx={ctx} target={target} consent={standing} />
+      ) : (
+        <AskOnce
+          ctx={ctx}
+          target={target}
+          canGrant={consents.ok && consents.data.canGrant}
+          consentsProblem={consents.ok ? null : consents.problem}
+          query={choiceOf({ provider: first(sp.provider), tier: first(sp.tier), scope: first(sp.scope) })}
+        />
+      )}
+      <p className="hint">
+        Prefer to do it yourself? <a href={place.href}>Label and file them by hand</a>. <a href={organiseHref(targetQuery(target))}>Start over</a>.
+      </p>
+    </section>
+  );
+}
 
 type Choice = ReturnType<typeof choiceOf>;
 
@@ -237,13 +411,13 @@ function leftWords(usage: AiUsageResponse | null, provider: string): string | nu
 }
 
 /** The provider to use: the one asked for when it is set up, else the default, else the first set up. */
-function providerOf(ctx: Context, asked: string | undefined) {
+function providerOf(ctx: Limits, asked: string | undefined) {
   const providers = ctx.status?.providers.filter(p => p.configured) ?? [];
   return providers.find(p => p.provider === asked) ?? providers.find(p => p.provider === ctx.status?.defaultProvider) ?? providers[0] ?? null;
 }
 
 /** The spending limits of each provider, today and this month (ADR-0015 §11). */
-function UsageTable({ ctx, problem }: { ctx: Context; problem: Problem | null }) {
+function UsageTable({ ctx, problem }: { ctx: Limits; problem: Problem | null }) {
   if (!ctx.usage) return problem ? <ProblemNotice problem={problem} title="Usage could not be loaded." /> : null;
   return (
     <>
@@ -282,7 +456,7 @@ function UsageTable({ ctx, problem }: { ctx: Context; problem: Problem | null })
 }
 
 /** The model choices for organising: the usual one named; Most capable only for someone allowed it (ADR-0022 §4). */
-function TierOptions({ ctx, usable }: { ctx: Context; usable: (tier: AiTier) => boolean }) {
+function TierOptions({ ctx, usable }: { ctx: Limits; usable: (tier: AiTier) => boolean }) {
   return (
     <>
       {AI_TIERS.map(tier => (
@@ -482,19 +656,29 @@ function EveryRequest({ ctx, previewId, preview, query }: {
 }
 
 /**
- * "Ask once" (ADR-0021 §9, §10): approve one run of this source. The choice (a GET form, so it works without JavaScript),
- * the run's estimate with what it would send, then the approval's own spending limit (the estimate rounded up to the cent
- * unless changed) and its end, and "Approve and start organising".
+ * "Ask once" (ADR-0021 §9, §10): approve one run of this source, or of the list (`?from=`). The choice (a GET form, so it
+ * works without JavaScript), the run's estimate with what it would send, then the approval's own spending limit (the
+ * estimate rounded up to the cent unless changed) and its end, and "Approve and start organising".
  */
-async function AskOnce({ ctx, canGrant, consentsProblem, query }: { ctx: Context; canGrant: boolean; consentsProblem: Problem | null; query: Choice }) {
-  const { source } = ctx;
+async function AskOnce({ ctx, target, canGrant, consentsProblem, query }: {
+  ctx: Limits;
+  target: Target;
+  canGrant: boolean;
+  consentsProblem: Problem | null;
+  query: Choice;
+}) {
   if (consentsProblem) return <ProblemNotice problem={consentsProblem} title="Your approvals could not be loaded, so no run can be approved now." />;
   if (!canGrant || !ctx.maySpend) {
     return (
       <p className="notice" role="status" data-testid="organise-once-not-allowed">
-        Only someone who may use AI approves a run: the owner, or an approver the owner allowed AI.{' '}
-        <a href={organiseHref({ source: source.id, mode: 'every_request' })}>Ask every time</a> instead: you can still prepare a preview and see
-        exactly what would be sent.
+        Only someone who may use AI approves a run: the owner, or an approver the owner allowed AI.
+        {target.sourceId ? (
+          <>
+            {' '}
+            <a href={organiseHref({ source: target.sourceId, mode: 'every_request' })}>Ask every time</a> instead: you can still prepare a
+            preview and see exactly what would be sent.
+          </>
+        ) : null}
       </p>
     );
   }
@@ -505,7 +689,10 @@ async function AskOnce({ ctx, canGrant, consentsProblem, query }: { ctx: Context
   const scope: AiOrganiseScope = query.scope ?? 'new';
   const chosen = provider?.tiers.find(t => t.tier === tier);
   const estimate = provider && chosen?.available
-    ? await apiTry<OrganiseRunEstimate>('/v1/ai/organise/estimate', { method: 'POST', body: { sources: [source.id], provider: provider.provider, tier, scope } })
+    ? await apiTry<OrganiseRunEstimate>('/v1/ai/organise/estimate', {
+      method: 'POST',
+      body: { ...(target.from ? { from: target.from } : { sources: [target.sourceId] }), provider: provider.provider, tier, scope },
+    })
     : null;
   const perRequest = chosen?.perRequestMaxUsdByTask?.[TASK] ?? null;
   const left = provider ? ctx.usage?.providers.find(u => u.provider === provider.provider) : undefined;
@@ -520,13 +707,14 @@ async function AskOnce({ ctx, canGrant, consentsProblem, query }: { ctx: Context
     <section data-testid="organise-once" aria-labelledby="ask-once">
       <h2 id="ask-once">1. What you approve</h2>
       <p>
-        With &ldquo;Ask once&rdquo; you approve one run that organises this source: POII sends every part of what you chose, one request
-        at a time, without asking again, and stops at the approval&apos;s spending limit, at its end, or when you press Stop. The approval
-        ends with the run. It confirms nothing: every suggestion waits for a person to confirm or reject it.
+        With &ldquo;Ask once&rdquo; you approve one run that organises {target.from ? 'these sources' : 'this source'}: POII sends every
+        part of what you chose, one request at a time, without asking again, and stops at the approval&apos;s spending limit, at its end,
+        or when you press Stop. The approval ends with the run. It confirms nothing: every suggestion waits for a person to confirm or
+        reject it.
       </p>
       {provider ? (
         <form method="get" action="/ai/organise" className={styles.choose} aria-label="Choose the provider, the model and what to send">
-          <input type="hidden" name="source" value={source.id} />
+          <TargetField target={target} get />
           <input type="hidden" name="mode" value="once" />
           <div>
             <label htmlFor="once-provider">AI provider</label>
@@ -574,17 +762,26 @@ async function AskOnce({ ctx, canGrant, consentsProblem, query }: { ctx: Context
           />
           {estimate.problem.code === 'nothing_new' && scope === 'new' ? (
             <p>
-              <a href={organiseHref({ source: source.id, mode: 'once', provider: provider.provider, tier, scope: 'all' })}>Choose everything again</a>
+              <a href={organiseHref({ ...targetQuery(target), mode: 'once', provider: provider.provider, tier, scope: 'all' })}>Choose everything again</a>
             </p>
           ) : null}
         </>
       ) : estimate?.ok ? (
         <>
           <dl className="meta" data-testid="organise-once-scope">
-            <div>
-              <dt>Source</dt>
-              <dd>{source.title}</dd>
-            </div>
+            {target.from ? (
+              <div>
+                <dt>Sources</dt>
+                <dd data-testid="organise-once-sources" data-count={estimate.data.sourceIds.length}>
+                  {target.title}: {listWords(estimate.data)}
+                </dd>
+              </div>
+            ) : (
+              <div>
+                <dt>Source</dt>
+                <dd>{target.title}</dd>
+              </div>
+            )}
             <div>
               <dt>Task</dt>
               <dd data-code={TASK} title={codeTitle(aiTaskTerms, TASK)}>{labelOf(aiTaskTerms, TASK)}</dd>
@@ -602,7 +799,9 @@ async function AskOnce({ ctx, canGrant, consentsProblem, query }: { ctx: Context
             <div>
               <dt>Requests</dt>
               <dd data-testid="organise-once-requests">
-                {estimate.data.requests} ({estimate.data.requests === 1 ? 'the source fits in one' : 'one for each part of the source'})
+                {`${estimate.data.requests} (${
+                  target.from ? 'one for each part of each source' : estimate.data.requests === 1 ? 'the source fits in one' : 'one for each part of the source'
+                })`}
               </dd>
             </div>
             <div>
@@ -638,7 +837,7 @@ async function AskOnce({ ctx, canGrant, consentsProblem, query }: { ctx: Context
           <ActionForm action={startRunAction} aria-label="Approve and start organising" className="card stack" testId="organise-approve-form">
             <input type="hidden" name="intent" value="approve" />
             <input type="hidden" name="runKey" value={runKey} />
-            <input type="hidden" name="sourceId" value={source.id} />
+            <TargetField target={target} />
             <input type="hidden" name="provider" value={estimate.data.provider} />
             <input type="hidden" name="tier" value={estimate.data.tier} />
             <input type="hidden" name="scope" value={estimate.data.scope} />
@@ -673,8 +872,7 @@ async function AskOnce({ ctx, canGrant, consentsProblem, query }: { ctx: Context
 }
 
 /** "Standing approval": one line for the approval in force that names organising, and "Start organising" under it. */
-function UnderStanding({ ctx, consent }: { ctx: Context; consent: AiConsentView }) {
-  const { source } = ctx;
+function UnderStanding({ ctx, target, consent }: { ctx: Limits; target: Target; consent: AiConsentView }) {
   const named = consent.tasks.filter(t => t.task === TASK);
   const left = leftWords(ctx.usage, consent.provider);
   const runKey = crypto.randomUUID();
@@ -689,7 +887,7 @@ function UnderStanding({ ctx, consent }: { ctx: Context; consent: AiConsentView 
           {left ? <> · left with {providerLabel(consent.provider)}: {left}</> : null}.
         </p>
         <p className="row">
-          <a href={organiseHref({ source: source.id, mode: 'every_request' })}>Ask every time instead</a>
+          {target.sourceId ? <a href={organiseHref({ source: target.sourceId, mode: 'every_request' })}>Ask every time instead</a> : null}
           <a href={`/settings/ai/approvals/${encodeURIComponent(consent.id)}`}>What it was used for</a>
         </p>
       </div>
@@ -697,7 +895,7 @@ function UnderStanding({ ctx, consent }: { ctx: Context; consent: AiConsentView 
       <ActionForm action={startRunAction} aria-label="Start organising under your approval" className="card stack" testId="organise-start-form">
         <input type="hidden" name="intent" value="consent" />
         <input type="hidden" name="runKey" value={runKey} />
-        <input type="hidden" name="sourceId" value={source.id} />
+        <TargetField target={target} />
         <input type="hidden" name="provider" value={consent.provider} />
         <input type="hidden" name="consentId" value={consent.id} />
         <label htmlFor="standing-tier">Model</label>
@@ -709,7 +907,10 @@ function UnderStanding({ ctx, consent }: { ctx: Context; consent: AiConsentView 
           ))}
         </select>
         <ScopeField id="standing-scope" value="new" />
-        <p className="hint">The run sends every part of this source under your approval, within its limit, and its page shows each request.</p>
+        <p className="hint">
+          The run sends every part of {target.from ? 'each source on the list' : 'this source'} under your approval, within its limit, and
+          its page shows each request.
+        </p>
         <SubmitButton>Start organising</SubmitButton>
       </ActionForm>
     </section>
@@ -718,9 +919,10 @@ function UnderStanding({ ctx, consent }: { ctx: Context; consent: AiConsentView 
 
 // ----- a run -------------------------------------------------------------------------------------------------------------
 
-async function RunPage({ runId, sourceParam, stopped }: { runId: string; sourceParam: string | undefined; stopped: boolean }) {
+async function RunPage({ runId, sourceParam, from, stopped }: { runId: string; sourceParam: string | undefined; from: OrganiseRunFrom | null; stopped: boolean }) {
   const sourceId = isId(sourceParam) ? sourceParam : undefined;
-  const here = organiseHref({ source: sourceId, run: runId });
+  const fromValue = from ? fromParam(from) : undefined;
+  const here = organiseHref({ source: sourceId, from: fromValue, run: runId });
   const job = isId(runId) ? await apiTry<JobView>(`/v1/jobs/${encodeURIComponent(runId)}`) : null;
   if (!job?.ok || job.data.kind !== ORGANISE_RUN_JOB_KIND) {
     return (
@@ -733,7 +935,13 @@ async function RunPage({ runId, sourceParam, stopped }: { runId: string; sourceP
             That is not an organising run.
           </p>
         )}
-        <p>{sourceId ? <a href={organiseHref({ source: sourceId })}>Back to organising</a> : <a href="/files">Back to Files and folders</a>}</p>
+        <p>
+          {sourceId || fromValue ? (
+            <a href={organiseHref({ source: sourceId, from: fromValue })}>Back to organising</a>
+          ) : (
+            <a href="/files">Back to Files and folders</a>
+          )}
+        </p>
       </section>
     );
   }
@@ -785,6 +993,7 @@ async function RunPage({ runId, sourceParam, stopped }: { runId: string; sourceP
         <ActionForm action={stopRunAction} aria-label="Stop the run" testId="organise-stop-form">
           <input type="hidden" name="jobId" value={view.id} />
           {sourceId ? <input type="hidden" name="sourceId" value={sourceId} /> : null}
+          {fromValue ? <input type="hidden" name="from" value={fromValue} /> : null}
           <SubmitButton className="danger">Stop the run</SubmitButton>
           <p className="hint">A request already on its way finishes and is counted; nothing more is sent, and the run&apos;s approval ends.</p>
         </ActionForm>
@@ -869,6 +1078,10 @@ async function RunPage({ runId, sourceParam, stopped }: { runId: string; sourceP
         <p className="row">
           <a href={`/sources/${encodeURIComponent(sourceId)}`}>Back to the source</a>
           <a href={organiseHref({ source: sourceId })}>Organise again</a>
+        </p>
+      ) : fromValue ? (
+        <p className="row">
+          <a href={organiseHref({ from: fromValue })}>Organise this list again</a>
         </p>
       ) : null}
       <details className={styles.technical} data-testid="organise-run-technical">
