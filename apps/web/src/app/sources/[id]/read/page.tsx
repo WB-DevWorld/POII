@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { Fragment } from 'react';
 import {
   recordKinds, type ActorView, type AssignmentView, type BrowseResponse, type ChangeView, type CurrentDecision, type LabelView,
-  type ReadingBlock, type ReadingMark, type ReadingView, type RecordDetail, type RecordSummary, type SearchResponse, type SourceDetail,
+  type OrganisePending, type ReadingBlock, type ReadingMark, type ReadingView, type RecordDetail, type RecordSummary, type SearchResponse, type SourceDetail,
   type SourceFiling, type SuggestionsResponse,
 } from '@poii/contracts';
 import { addEvidenceAction, confirmRecordAction, createRecordAction, markPassageAction, rejectRecordAction, setStatusAction } from '@/app/actions';
@@ -41,6 +41,7 @@ import {
   recordKindPlurals, recordKindTerms, statedRoleTerms, statementModeTerms,
 } from '@/lib/labels';
 import { markdownSpans } from '@/lib/markdown';
+import { pendingApiPath } from '@/lib/organise-pending';
 import { addToParam, first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
@@ -239,7 +240,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         : pageParam(first(sp.page), pages);
   const shown = pageList[page - 1]!.parts;
   const weekAgo = new Date(Date.now() - WEEK).toISOString();
-  const [detail, me, current, filing, assignments, labelChoices, found, questions, changes, person, organising, sourceDetail, addTarget, confirmedRecords, quotingRecords] = await Promise.all([
+  const [detail, me, current, filing, assignments, labelChoices, found, questions, changes, person, organising, sourceDetail, addTarget, confirmedRecords, quotingRecords, pending] = await Promise.all([
     selected ? apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(selected.recordId)}`) : null,
     meTry(),
     // For the current-picture pane (sketch 11), for "Does it replace an earlier decision?", and for what was replaced.
@@ -261,6 +262,12 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     detailsOpen ? apiTry<RecordSummary[]>('/v1/records?reviewState=confirmed&limit=200') : null,
     // For "Records that quote it": every record that quotes this source, in any version.
     detailsOpen ? apiTry<RecordSummary[]>(`/v1/sources/${encodeURIComponent(view.source.id)}/records`) : null,
+    // ADR-0021 §2: whether this source has passages not organised yet, said before "Suggest labels and folders" (which
+    // is not in the Reader in the review walk, nor for a never-send source). Read with the rest, so the page waits for
+    // nothing more; shown only with the button.
+    !reviewBatch && view.source.aiAllowed
+      ? apiTry<OrganisePending>(pendingApiPath({ kind: 'source', id: view.source.id }))
+      : null,
   ]);
   // The decisions in force: what a decision awaiting review can replace, and what the approvals of those in force
   // named as replaced (lib/replacing.ts).
@@ -733,7 +740,11 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           // ADR-0021 §2, §10 and ADR-0023 §5 (the Reader is where an action on one source starts): a link to the
           // organising page for this source, dashed like every AI suggestion. In the review queue it sits in the review
           // bar instead, asking every time.
-          <OrganiseLink to={{ source: view.source.id }} testId="reader-organise">
+          <OrganiseLink
+            to={{ source: view.source.id }}
+            pending={pending?.ok ? { counts: pending.data, place: { kind: 'source' } } : null}
+            testId="reader-organise"
+          >
             Suggest labels and folders
           </OrganiseLink>
         ) : null}

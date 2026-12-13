@@ -142,9 +142,9 @@ async function expectButton(page: Page, testId: string, text: string | RegExp, h
 
 /** The N a list's link says: "… for these 4 sources", "… for the 1 source brought in". */
 async function buttonCount(page: Page, testId: string): Promise<number> {
-  const m = /for (?:this|these|the) (\d+) sources?/.exec((await page.getByTestId(testId).textContent()) ?? '');
+  const m = /for (?:this|these|the) ([\d,]+) sources?/.exec((await page.getByTestId(testId).textContent()) ?? '');
   expect(m, `${testId}: says how many sources`).toBeTruthy();
-  return Number(m![1]);
+  return Number((m?.[1] ?? '').replace(/,/g, ''));
 }
 
 /**
@@ -165,14 +165,20 @@ test('one source: the Reader and each item of the review walk, asking every time
   const d = seed!;
   await page.goto(web(`/sources/${d.inFolder}/read`));
   await expectButton(page, 'reader-organise', 'Suggest labels and folders', `/ai/organise?source=${d.inFolder}`);
-  // The API counts a list, not one source: no count beside the Reader's link rather than a guess.
-  await expect(page.getByTestId('reader-organise-pending')).toHaveCount(0);
+  // Before it, whether this source has passages not organised yet (ADR-0021 §2), describing the link.
+  const readerCount = page.getByTestId('reader-organise-pending');
+  await expect(readerCount).toHaveText('This source has passages not organised yet.');
+  await expect(readerCount).toHaveAttribute('data-sources', '1');
+  await expect(readerCount).toHaveAttribute('data-nothing-new', '0');
+  await expect(page.getByTestId('reader-organise')).toHaveAttribute('aria-describedby', 'reader-organise-pending');
   await expectNoSeriousAxeFindings(page, 'the Reader with “Suggest labels and folders”', testInfo);
 
-  // The review walk: asking every time, for this item, in the review bar; the Reader's own link is not doubled there.
+  // The review walk: asking every time, for this item, in the review bar; the Reader's own link is not doubled there,
+  // nor its count.
   await page.goto(web(`/sources/${d.unfiled}/read?review=${d.batchId}`));
   await expectButton(page, 'review-organise', 'Suggest labels and folders', `/ai/organise?source=${d.unfiled}&mode=every_request`);
   await expect(page.getByTestId('reader-organise')).toHaveCount(0);
+  await expect(page.getByTestId('reader-organise-pending')).toHaveCount(0);
   // The review queue's count (ADR-0021 §2): the batch's, before the item's link, which it does not describe.
   const reviewCount = page.getByTestId('review-organise-pending');
   await expect(reviewCount).toHaveText('1 source brought in has passages not organised yet.');
@@ -183,9 +189,10 @@ test('one source: the Reader and each item of the review walk, asking every time
   await expect(page.getByTestId('organise-ask')).toHaveAttribute('data-mode', 'every_request');
   await expect(page.getByRole('button', { name: 'Prepare preview', exact: true })).toBeVisible();
 
-  // Never send to AI: no button for it.
+  // Never send to AI: no button for it, and no count.
   await page.goto(web(`/sources/${d.kept}/read`));
   await expect(page.getByTestId('reader-organise')).toHaveCount(0);
+  await expect(page.getByTestId('reader-organise-pending')).toHaveCount(0);
 });
 
 test('lists: a folder counts the folders inside it once, a project, “Not in a folder yet” and an import batch, N said', async ({ page }, testInfo) => {
@@ -277,6 +284,13 @@ test('a folder’s run: the estimate names the list and what it leaves out, and 
     await expect(await expectCount(page, 'files-organise', { sources: 0, neverSend: 1, nothingNew: 3 })).toHaveText(
       'No source here has passages not organised yet. 3 with nothing new; 1 marked never send to AI, left out. This counts the folders inside this one too.',
     );
+    // And in the Reader, a source the run organised has nothing new; the button stays, to ask for everything again.
+    await page.goto(web(`/sources/${d.inFolder}/read`));
+    const readerCount = page.getByTestId('reader-organise-pending');
+    await expect(readerCount).toHaveText('This source has nothing new to organise. Everything in it was organised before, or it has no text.');
+    await expect(readerCount).toHaveAttribute('data-sources', '0');
+    await expect(readerCount).toHaveAttribute('data-nothing-new', '1');
+    await expectButton(page, 'reader-organise', 'Suggest labels and folders', `/ai/organise?source=${d.inFolder}`);
   });
 });
 
