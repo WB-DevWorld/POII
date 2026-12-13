@@ -5,7 +5,7 @@ import {
   aiAvailability, aiPageHref, approveAgainHref, explainAiCode, formatUsd, leftOutWords, manualPathHref, mayBeOnItsWay, NEVER_SEND_AFTER_APPROVAL,
   NEVER_SEND_RECORD, nextPress, parsePreviewForm, parseRunForm, refusalOf, requestNote, REUSE_NO_ANSWER, reuseBody, reuseChoiceOf, reuseCostWords,
   reuseOfferWords, runKeyOf, sentPreviewId, unavailableWords, wouldExceedCap,
-} from '../src/app/sources/[id]/ai/logic';
+} from '../src/app/ai/logic';
 
 const form = (entries: Record<string, string>) => {
   const fd = new FormData();

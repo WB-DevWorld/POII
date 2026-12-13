@@ -7,7 +7,7 @@ import {
   ALLOWANCE_NEEDS_SIGNIN, allowanceFormValues, allowanceLine, allowanceProblem, allowanceSavedWords, capField, capScopeOf, explainOwnLimit,
   formatLimit, parseAllowanceForm,
 } from '../src/lib/ai-allowance';
-import { explainAiCode } from '../src/app/sources/[id]/ai/logic';
+import { explainAiCode } from '../src/app/ai/logic';
 
 /** AI_CAP_MAX_USD.daily and AI_ALLOWANCE_DEFAULT_DAILY_CAP_USD of the contracts (the unit tests import only types). */
 const MAX_DAILY = 100;

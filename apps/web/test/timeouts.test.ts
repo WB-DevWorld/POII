@@ -4,7 +4,7 @@ import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as timeouts from '../src/lib/timeouts';
-import { explainAiCode } from '../src/app/sources/[id]/ai/logic';
+import { explainAiCode } from '../src/app/ai/logic';
 
 // ADR-0015 §8, Cloudflare proxy: Cloudflare cuts a request whose answer has not started within 100 s. Every wait of
 // the web server on the API stays well below that; only an upload part's transfer may take longer (it is not a wait).
