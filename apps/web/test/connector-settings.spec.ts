@@ -26,7 +26,7 @@ test('Assistants with the connector off: not in the menu, and the page says the 
     await expect(technical).not.toHaveAttribute('open', /.*/);
     await expect(technical.locator('dd')).toContainText('docs/runbooks/staging-deploy.md');
     // Saving chats from connected tools is off here too (POII_CAPTURE_ENABLED): the page says so and who switches it on.
-    // With it on: capture-settings.signin.spec.ts.
+    // With it on: saving-chats.signin.spec.ts.
     await expect(p.getByTestId('capture-off')).toContainText('Saving chats from connected tools is off on this POII. Once the owner switches it on');
     // Nothing to register, list or revoke, and no error.
     await expect(p.getByTestId('problem')).toHaveCount(0);
