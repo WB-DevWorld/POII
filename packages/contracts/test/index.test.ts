@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  FileBroughtIn, FileReadAgain, FilesReadAgain, Locator, MAX_READ_AGAIN_LISTED, OrganisePendingQuery, OrganiseRunRequest, Place,
-  READ_AGAIN_JOB, READ_ALL_AGAIN_JOB, ReadAgainOutcome, ReadingPart, RecordKind, SearchHit, SourceSpanView, StatementMode, filePartKinds,
-  filePartStates, fileReadReasons, fileReadStates, placeKinds, statedRoles,
+  FileBroughtIn, FilePartView, FileReadAgain, FilesReadAgain, ImportItemPreview, ImportItemView, Locator, MAX_READ_AGAIN_LISTED,
+  OrganisePendingQuery, OrganiseRunRequest, Place, READ_AGAIN_JOB, READ_ALL_AGAIN_JOB, ReadAgainOutcome, ReadingPart, RecordKind, SearchHit,
+  SourceSpanView, StatementMode, filePartKinds, filePartStates, fileReadReasons, fileReadStates, placeKinds, statedRoles,
 } from '../src/index.js';
 
 test('vocabulary keeps attribution separate from approval', () => {
@@ -144,4 +144,28 @@ test('ADR-0025 §9: search hits and spans name the place of a file; a text sourc
   };
   assert.equal('place' in SourceSpanView.parse(span), false);
   assert.deepEqual(SourceSpanView.parse({ ...span, place: { kind: 'slide', from: 7, to: 7, notes: true } }).place, { kind: 'slide', from: 7, to: 7, notes: true });
+});
+
+test('ADR-0025 §9: an import library item may be a file, with how much of it was read; its preview may carry the map', () => {
+  const id = '019277a0-0000-7000-8000-000000000000';
+  const item = {
+    id, batchId: id, position: 0, kind: 'document', provider: null, externalId: null, originKey: null, title: 'report.pdf',
+    fileName: 'docs/report.pdf', createdAt: null, updatedAt: null, projectId: null, messageCount: null, charLength: 0, preview: '',
+    existingState: 'new', existingSourceId: null, decision: 'undecided', importStatus: 'not_imported', sourceId: null, importOutcome: null,
+    importError: null, reviewedAt: null,
+  };
+  assert.equal(ImportItemView.safeParse(item).success, true, 'an item without `file` parses as before');
+  assert.equal(ImportItemView.parse({ ...item, file: null }).file, null);
+  const file = { mediaType: 'application/pdf', sha256: 'a'.repeat(64), byteLength: 1670, reading: { state: 'not_read', reason: 'no_text' } };
+  assert.deepEqual(ImportItemView.parse({ ...item, file }).file, file);
+  assert.equal(ImportItemView.safeParse({ ...item, file: { ...file, reading: { state: 'unread', reason: null } } }).success, false);
+  assert.equal(ImportItemView.safeParse({ ...item, file: { ...file, byteLength: 0 } }).success, false);
+
+  const preview = { item, text: 'Page one.', layout: { kind: 'document', format: 'plain', blocks: [] } };
+  assert.equal(ImportItemPreview.parse(preview).parts, undefined, 'a preview without `parts` parses as before');
+  const parts = [{ kind: 'page', number: 1, name: null, level: null, startChar: 0, endChar: 9, state: 'read', hidden: false }];
+  assert.deepEqual(ImportItemPreview.parse({ ...preview, parts }).parts, parts);
+  assert.equal(ImportItemPreview.safeParse({ ...preview, parts: [{ ...parts[0], kind: 'chapter' }] }).success, false);
+  assert.equal(FilePartView.safeParse({ kind: 'heading', number: 3, name: 'Pricing', level: 2, startChar: 4, endChar: 11, state: 'read', hidden: false }).success, true);
+  assert.equal(FilePartView.safeParse({ kind: 'heading', number: 3, name: 'Pricing', level: 10, startChar: 4, endChar: 11, state: 'read', hidden: false }).success, false);
 });

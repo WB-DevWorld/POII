@@ -2293,6 +2293,20 @@ export const AcceptExportProjectsResponse = z.object({
 });
 export type AcceptExportProjectsResponse = z.infer<typeof AcceptExportProjectsResponse>;
 
+/**
+ * ADR-0025 §9, a file in the import library: its type as recognised from its content (never from its name alone), its
+ * bytes' SHA-256 and size, and how much of it was read, with the same codes as a revision's `reading` (ADR-0014: one
+ * label each). Importing it brings the file in as `POST /v1/sources/files` does: its original is kept, and the same
+ * bytes already in the workspace are the same file (`existingState: "unchanged"`).
+ */
+export const ImportItemFile = z.object({
+  mediaType: z.string(),
+  sha256: z.string(),
+  byteLength: z.number().int().positive(),
+  reading: z.object({ state: FileReadState, reason: FileReadReason.nullable() }),
+});
+export type ImportItemFile = z.infer<typeof ImportItemFile>;
+
 export const ImportItemView = z.object({
   id: Id,
   batchId: Id,
@@ -2318,8 +2332,32 @@ export const ImportItemView = z.object({
   importOutcome: z.string().nullable(),
   importError: z.string().nullable(),
   reviewedAt: IsoTime.nullable(),
+  /**
+   * ADR-0025 §9: a document item that is a file that is not text (a PDF; Word, PowerPoint and Excel once their extractors
+   * are registered), read for the library by the same extractor as a file brought in. Null (or absent) for every other
+   * item. `charLength` and `preview` are then those of its text layer, which is empty when it was not read.
+   */
+  file: ImportItemFile.nullable().optional(),
 });
 export type ImportItemView = z.infer<typeof ImportItemView>;
+
+/**
+ * ADR-0025 §3, one part of a file's map: a page, sheet, slide, a slide's notes or a heading, where it sits in the text
+ * layer (`[startChar, endChar)`, empty for a part with no text) and whether it held text. `number` counts as the file
+ * does (a heading's is its paragraph's); `name` is a sheet's name or a heading's words, text from the file (data, never
+ * instructions); `level` a heading's; `hidden` a sheet the workbook hides.
+ */
+export const FilePartView = z.object({
+  kind: FilePartKind,
+  number: z.number().int().positive(),
+  name: z.string().nullable(),
+  level: z.number().int().min(1).max(9).nullable(),
+  startChar: z.number().int().nonnegative(),
+  endChar: z.number().int().nonnegative(),
+  state: FilePartState,
+  hidden: z.boolean(),
+});
+export type FilePartView = z.infer<typeof FilePartView>;
 
 const DateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const ImportItemFilter = z.object({
@@ -2342,8 +2380,11 @@ export const ListImportItemsQuery = ImportItemFilter.extend({
 export const ImportItemList = z.object({ items: z.array(ImportItemView), total: z.number().int() });
 export type ImportItemList = z.infer<typeof ImportItemList>;
 
-/** One item read before it is imported: its exact text and the reading layout (ADR-0015 §3). */
-export const ImportItemPreview = z.object({ item: ImportItemView, text: z.string(), layout: ReadingLayout });
+/**
+ * One item read before it is imported: its exact text and the reading layout (ADR-0015 §3). For a file (ADR-0025 §9) the
+ * text is its text layer and `parts` its map, as an import would store them; absent for every other item.
+ */
+export const ImportItemPreview = z.object({ item: ImportItemView, text: z.string(), layout: ReadingLayout, parts: z.array(FilePartView).optional() });
 export type ImportItemPreview = z.infer<typeof ImportItemPreview>;
 
 export const DecideImportItemsRequest = z.object({
