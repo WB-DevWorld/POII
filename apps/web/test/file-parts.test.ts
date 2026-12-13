@@ -1,0 +1,232 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ReadingPart } from '@poii/contracts';
+import {
+  broughtInNotice, citationWhere, columnName, downloadWords, fileKindWords, fileLayout, filePageWords, filePages, fileStateSentences, noTextSentence,
+  numbersWords, originalHref, partHeading, placeOf, placeWords, tooLargeSentence,
+} from '../src/lib/file-parts';
+import { pageOf, PAGE_WEIGHT } from '../src/lib/reading';
+import { placePassage } from '../src/lib/reader-passage';
+
+// ADR-0025 §1, §3 and §4: the words of a file's states, the places a passage of a file is cited by, and the Reader's
+// pages of a file, part by part. Every text here is made up in this file.
+
+const part = (p: Partial<ReadingPart> & Pick<ReadingPart, 'kind' | 'number' | 'startChar' | 'endChar'>): ReadingPart => ({
+  name: null, level: null, hidden: false, state: p.endChar > p.startChar ? 'read' : 'no_text', lineRuns: null, ...p,
+});
+
+/** A PDF's text layer as the extractor joins it: pages with text one after the other, a blank line between two. */
+function pdf(pages: Array<string | null>): { text: string; parts: ReadingPart[] } {
+  let text = '';
+  const parts: ReadingPart[] = [];
+  pages.forEach((page, i) => {
+    if (page === null) {
+      parts.push(part({ kind: 'page', number: i + 1, startChar: text.length, endChar: text.length }));
+      return;
+    }
+    if (text) text += '\n\n';
+    parts.push(part({ kind: 'page', number: i + 1, startChar: text.length, endChar: text.length + page.length }));
+    text += page;
+  });
+  return { text, parts };
+}
+
+test('numbers in words: runs of three or more as "from to"', () => {
+  assert.equal(numbersWords([3]), '3');
+  assert.equal(numbersWords([3, 7, 8, 9]), '3 and 7 to 9');
+  assert.equal(numbersWords([1, 3, 5]), '1, 3 and 5');
+  assert.equal(numbersWords([5, 6]), '5 and 6');
+  assert.equal(numbersWords([9, 3, 3, 8, 7]), '3 and 7 to 9');
+  assert.equal(numbersWords([1, 3, 5, 7], 2), '1, 3 and 2 more');
+});
+
+test('ADR-0025 §1: what the Reader says of each state, in the words of the table', () => {
+  const { parts } = pdf(['One', 'Two', null, 'Four', 'Five', 'Six', null, null, null, 'Ten']);
+  const none = { limit: null };
+  assert.deepEqual(fileStateSentences({ state: 'read', reason: null, ...none }, pdf(['One', 'Two']).parts), [
+    'This is the text POII read from the file, page by page. The layout, pictures and formatting are in the original.',
+  ]);
+  const inPart = fileStateSentences({ state: 'read_in_part', reason: null, ...none }, parts);
+  assert.equal(
+    inPart[0],
+    'Pages 3 and 7 to 9 hold no text (they may be pictures or blank). POII kept them but did not read them. Nothing on those pages can be found by search or quoted.',
+  );
+  const one = fileStateSentences({ state: 'read_in_part', reason: null, ...none }, pdf(['One', null]).parts);
+  assert.equal(one[0], 'Page 2 holds no text (it may be a picture or blank). POII kept it but did not read it. Nothing on that page can be found by search or quoted.');
+  assert.deepEqual(fileStateSentences({ state: 'not_read', reason: 'no_text', ...none }, []), [
+    'This file is made of pictures of pages. POII kept it unchanged but did not read it: it does not read text from pictures yet. It cannot be found by its words or quoted. Download the original to read it.',
+  ]);
+  const locked = fileStateSentences({ state: 'not_read', reason: 'locked', ...none }, []);
+  assert.equal(
+    locked[0],
+    'POII kept the file unchanged. It does not open files that need a password, or files in the old Office formats (.doc, .xls, .ppt). Save a copy without a password, or as .docx, .xlsx or .pptx, and bring that in.',
+  );
+  // A file that was not read can be found by browsing, not by its words: the Reader says so.
+  for (const reason of ['locked', 'damaged', 'too_large', 'type_not_read', 'stopped'] as const) {
+    const said = fileStateSentences({ state: 'not_read', reason, ...none }, []);
+    assert.match(said.join(' '), /found by browsing, not by its words/, reason);
+  }
+  assert.equal(fileStateSentences({ state: 'not_read', reason: 'damaged', ...none }, [])[0], 'POII kept the file unchanged but could not read it: it is damaged, or not the kind of file its name says.');
+  assert.equal(fileStateSentences({ state: 'not_read', reason: 'type_not_read', ...none }, [])[0], 'POII does not read this kind of file yet. It kept the file unchanged.');
+  assert.equal(fileStateSentences({ state: 'not_read', reason: 'stopped', ...none }, [])[0], 'Reading took too long or too much memory, so POII stopped. The file is kept unchanged.');
+});
+
+test('"too large to read" names the limit that was passed and the file\'s own figure', () => {
+  assert.equal(tooLargeSentence({ name: 'maxPdfPages', allowed: 2000, found: 10_000_000 }), 'POII kept the file unchanged but did not read it: it reads PDF files of up to 2,000 pages; this one has 10,000,000 pages.');
+  assert.equal(tooLargeSentence({ name: 'maxPdfBytes', allowed: 50 * 1024 * 1024, found: 61 * 1024 * 1024 }), 'POII kept the file unchanged but did not read it: it reads PDF files of up to 50.0 MB; this one is 61.0 MB.');
+  assert.equal(tooLargeSentence({ name: 'maxPdfPages', allowed: 2000, found: null }), 'POII kept the file unchanged but did not read it: it reads PDF files of up to 2,000 pages.');
+  assert.equal(tooLargeSentence({ name: 'maxSomethingNew', allowed: 1, found: 2 }), 'POII kept the file unchanged but did not read it: the file passed one of the limits on reading a file.');
+  assert.equal(tooLargeSentence(null), 'POII kept the file unchanged but did not read it: the file passed one of the limits on reading a file.');
+});
+
+test('the original: its kind, its size and its link', () => {
+  assert.equal(downloadWords({ mediaType: 'application/pdf', byteLength: Math.round(2.3 * 1024 * 1024) }), 'Download the original (PDF, 2.3 MB)');
+  assert.equal(fileKindWords('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), 'Excel');
+  assert.equal(fileKindWords('application/vnd.openxmlformats-officedocument.wordprocessingml.document'), 'Word');
+  assert.equal(fileKindWords('application/vnd.openxmlformats-officedocument.presentationml.presentation'), 'PowerPoint');
+  assert.equal(fileKindWords('image/png'), 'picture (PNG)');
+  assert.equal(fileKindWords('application/x-unknown'), 'file');
+  const id = '00000000-0000-4000-8000-000000000001';
+  assert.equal(originalHref(id, id), `/sources/${id}/original?revision=${id}`);
+});
+
+test('ADR-0025 §3: a place in the words a citation uses', () => {
+  assert.equal(placeWords({ kind: 'page', from: 4, to: 4 }), 'page 4');
+  assert.equal(placeWords({ kind: 'page', from: 4, to: 5 }), 'pages 4 to 5');
+  assert.equal(placeWords({ kind: 'sheet', sheet: 'Prices', range: 'B2:D9' }), 'sheet Prices, B2:D9');
+  assert.equal(placeWords({ kind: 'slide', from: 7, to: 7, notes: false }), 'slide 7');
+  assert.equal(placeWords({ kind: 'slide', from: 7, to: 7, notes: true }), 'slide 7, notes');
+  assert.equal(placeWords({ kind: 'paragraph', from: 12, to: 12, heading: 'Pricing' }), "paragraph 12, under 'Pricing'");
+  // A name from a file is shown on one line.
+  assert.equal(placeWords({ kind: 'sheet', sheet: 'Q1\nPrices ', range: 'A1' }), 'sheet Q1 Prices, A1');
+  assert.equal(citationWhere({ startLine: 3, endLine: 5 }), 'lines 3–5');
+  assert.equal(citationWhere({ startLine: 3, endLine: 5, place: { kind: 'page', from: 2, to: 2 } }), 'page 2');
+});
+
+test('ADR-0025 §3: a passage of a PDF is on the pages it touches; its edges name none of their own', () => {
+  const { text, parts } = pdf(['Invented page one.', 'Invented page two.', null, 'Invented page four.']);
+  const two = text.indexOf('page two');
+  assert.deepEqual(placeOf(parts, text, two, two + 8), { kind: 'page', from: 2, to: 2 });
+  assert.deepEqual(placeOf(parts, text, text.indexOf('one'), text.indexOf('four') + 4), { kind: 'page', from: 1, to: 4 });
+  // The blank line after page one, then page two: page two only.
+  assert.deepEqual(placeOf(parts, text, text.indexOf('one.') + 4, two + 4), { kind: 'page', from: 2, to: 2 });
+  assert.equal(placeOf(undefined, text, 0, 5), null);
+  assert.equal(placeOf(parts, text, 5, 5), null);
+});
+
+test('ADR-0025 §3: a passage of a sheet names its block of cells; one from a sheet into another has no place', () => {
+  // Sheet "Prices": row 2 from column B (B2, C2, D2), row 3 from column B; sheet "Notes": row 1 from column A.
+  const prices = 'Item\tPrice\tUnit\nTea\t4.5\tbox';
+  const notes = 'Invented note';
+  const text = `${prices}\n\n${notes}`;
+  const parts: ReadingPart[] = [
+    part({ kind: 'sheet', number: 1, name: 'Prices', startChar: 0, endChar: prices.length, lineRuns: [[2, 2, 2]] }),
+    part({ kind: 'sheet', number: 2, name: 'Notes', startChar: prices.length + 2, endChar: text.length, lineRuns: [[1, 1, 1]] }),
+  ];
+  assert.deepEqual(placeOf(parts, text, 0, prices.length), { kind: 'sheet', sheet: 'Prices', range: 'B2:D3' });
+  assert.deepEqual(placeOf(parts, text, prices.indexOf('4.5'), prices.indexOf('4.5') + 3), { kind: 'sheet', sheet: 'Prices', range: 'C3' });
+  // Tabs at the edges of a selection name no cell.
+  assert.deepEqual(placeOf(parts, text, prices.indexOf('Price') - 1, prices.indexOf('Price') + 6), { kind: 'sheet', sheet: 'Prices', range: 'C2' });
+  assert.equal(placeOf(parts, text, prices.indexOf('box'), text.length), null);
+  assert.equal(columnName(1), 'A');
+  assert.equal(columnName(27), 'AA');
+  assert.equal(columnName(16_384), 'XFD');
+});
+
+test('ADR-0025 §3: slides and their notes; a Word file by its paragraphs under their heading', () => {
+  const text = 'Invented slide one\n\nSpeaker notes for one\n\nInvented slide two';
+  const parts: ReadingPart[] = [
+    part({ kind: 'slide', number: 1, startChar: 0, endChar: 18 }),
+    part({ kind: 'notes', number: 1, startChar: 20, endChar: 41 }),
+    part({ kind: 'slide', number: 2, startChar: 43, endChar: text.length }),
+  ];
+  assert.deepEqual(placeOf(parts, text, 25, 30), { kind: 'slide', from: 1, to: 1, notes: true });
+  assert.deepEqual(placeOf(parts, text, 0, text.length), { kind: 'slide', from: 1, to: 2, notes: false });
+
+  const word = 'Invented title\n\nPricing\n\nTea costs more.\n\nIt costs 4.5 a box.';
+  const headings: ReadingPart[] = [part({ kind: 'heading', number: 2, name: 'Pricing', level: 1, startChar: 16, endChar: 23 })];
+  assert.deepEqual(placeOf(headings, word, word.indexOf('Tea'), word.length), { kind: 'paragraph', from: 3, to: 4, heading: 'Pricing' });
+  assert.deepEqual(placeOf(headings, word, 0, 8), { kind: 'paragraph', from: 1, to: 1, heading: null });
+});
+
+test('ADR-0025 §4: the headings parts are read under', () => {
+  const { parts } = pdf(['a', 'b', null, null, 'e']);
+  assert.equal(partHeading(parts, parts[0]!), 'Page 1 of 5');
+  assert.equal(partHeading(parts, parts[2]!, parts[3]!), 'Pages 3 to 4 of 5');
+  assert.equal(partHeading([], part({ kind: 'sheet', number: 1, name: 'Prices', startChar: 0, endChar: 1 })), 'Sheet: Prices');
+  assert.equal(partHeading([], part({ kind: 'sheet', number: 2, name: 'Old', hidden: true, startChar: 0, endChar: 1 })), 'Sheet: Old (hidden sheet)');
+  assert.equal(partHeading([], part({ kind: 'slide', number: 7, startChar: 0, endChar: 1 })), 'Slide 7');
+  assert.equal(partHeading([], part({ kind: 'notes', number: 7, startChar: 0, endChar: 1 })), 'Slide 7, notes');
+  assert.match(noTextSentence('page', false), /^This page holds no text/);
+  assert.match(noTextSentence('page', true), /^These pages hold no text/);
+});
+
+test('ADR-0025 §4: a file is read a part at a time, whole parts while they fit, under their headings; every offset is the text\'s own', () => {
+  const { text, parts } = pdf(['Invented page one.\nIts second line.', 'Invented page two.', null, null, 'Invented page five.']);
+  const file = fileLayout(parts, text);
+  assert.equal(file.paged, true);
+  // Each page's paragraphs are its own blocks; nothing is read as Markdown ("# " is not a heading in a PDF).
+  for (const b of file.layout.blocks) assert.equal(b.type, 'paragraph');
+  assert.deepEqual(file.layout.blocks[0]!.ranges, [[0, 18], [19, 35]]);
+  const pages = filePages(parts, file, text, [], PAGE_WEIGHT);
+  assert.equal(pages.length, 1);
+  assert.deepEqual(pages[0]!.sections.map(s => [s.heading, s.noText]), [
+    ['Page 1 of 5', false], ['Page 2 of 5', false], ['Pages 3 to 4 of 5', true], ['Page 5 of 5', false],
+  ]);
+  assert.equal(filePageWords(parts, pages[0]!), 'Pages 1 to 5 of 5');
+
+  // A small budget: one part a page, and a part longer than a page goes on under "continued".
+  const long = pdf([`${'Invented words for a long page. '.repeat(60)}`, 'Invented page two.']);
+  const longFile = fileLayout(long.parts, long.text);
+  const small = filePages(long.parts, longFile, long.text, [], 2_000);
+  assert.ok(small.length >= 3, `${small.length} pages`);
+  assert.equal(small[0]!.sections[0]!.heading, 'Page 1 of 2');
+  assert.equal(small[1]!.sections[0]!.heading, 'Page 1 of 2, continued');
+  assert.equal(small[small.length - 1]!.sections.at(-1)!.heading, 'Page 2 of 2');
+  // Every character of the text shows on exactly one page, and a passage opens the page it starts on.
+  const shown = small.flatMap(p => p.parts.flatMap(pp => pp.block.ranges));
+  let covered = 0;
+  for (const [a, b] of shown) covered += b - a;
+  assert.equal(covered, long.text.replace(/\n\n/g, '').length);
+  const two = long.text.indexOf('Invented page two');
+  assert.equal(pageOf(small, two), small.length);
+  const placed = placePassage(longFile.layout.blocks, long.text, small, { start: two, end: two + 8 });
+  assert.equal(placed.page, small.length);
+  assert.deepEqual(placed.here.map(p => long.text.slice(p.start, p.end)), ['Invented']);
+});
+
+test('ADR-0025 §4: a sheet is a table: each filled row a block, its cells ranges of the text', () => {
+  const prices = 'Item\tPrice\nTea\t4.5\n\t\tnote';
+  const parts: ReadingPart[] = [part({ kind: 'sheet', number: 1, name: 'Prices', startChar: 0, endChar: prices.length, lineRuns: [[2, 2, 2], [9, 1, 1]] })];
+  const file = fileLayout(parts, prices);
+  const rows = file.rowsOf.get(0)!;
+  assert.deepEqual(rows.map(r => r.row), [2, 3, 9]);
+  assert.deepEqual(rows[1]!.cells.map(c => [columnName(c.column), prices.slice(c.start, c.end)]), [['B', 'Tea'], ['C', '4.5']]);
+  assert.deepEqual(rows[2]!.cells.map(c => [columnName(c.column), prices.slice(c.start, c.end)]), [['A', ''], ['B', ''], ['C', 'note']]);
+  const [page] = filePages(parts, file, prices, [], PAGE_WEIGHT);
+  assert.equal(page!.sections[0]!.heading, 'Sheet: Prices');
+  assert.equal(page!.sections[0]!.rows!.length, 3);
+});
+
+test('a Word file is read by paragraphs, its headings shown as headings at their level', () => {
+  const word = 'Invented title\n\nPricing\n\nTea costs more.';
+  const parts: ReadingPart[] = [part({ kind: 'heading', number: 2, name: 'Pricing', level: 2, startChar: 16, endChar: 23 })];
+  const file = fileLayout(parts, word);
+  assert.equal(file.paged, false);
+  assert.deepEqual(file.layout.blocks.map(b => [b.type, word.slice(b.start, b.end)]), [
+    ['paragraph', 'Invented title'], ['heading', 'Pricing'], ['paragraph', 'Tea costs more.'],
+  ]);
+});
+
+test('after a file is brought in, the Reader opens with the notice that fits', () => {
+  const base = { outcome: 'created', deduplicated: false, neverSendTightened: false, reading: { state: 'read', reason: null } };
+  assert.equal(broughtInNotice(base), 'file-read');
+  assert.equal(broughtInNotice({ ...base, reading: { state: 'read_in_part', reason: null } }), 'file-read-in-part');
+  assert.equal(broughtInNotice({ ...base, reading: { state: 'not_read', reason: 'no_text' } }), 'file-not-read');
+  assert.equal(broughtInNotice({ ...base, reading: null }), 'created-read');
+  assert.equal(broughtInNotice({ ...base, nameDisagrees: true }), 'file-name-disagrees');
+  assert.equal(broughtInNotice({ ...base, outcome: 'same_content', deduplicated: true }), 'deduplicated');
+  assert.equal(broughtInNotice({ ...base, outcome: 'same_content', deduplicated: true, neverSendTightened: true }), 'deduplicated-never-send');
+  assert.equal(broughtInNotice({ ...base, outcome: 'revision_added' }, true), 'file-revision');
+  assert.equal(broughtInNotice({ ...base, outcome: 'same_content', deduplicated: true }, true), 'file-same');
+});
