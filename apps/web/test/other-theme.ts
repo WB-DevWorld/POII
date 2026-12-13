@@ -42,9 +42,33 @@ export async function showInScheme(page: Page, scheme: Scheme, what: string) {
 /** The axe rules whose answer depends on the colours: the contrast of text, and a link told apart from the text around it. */
 const COLOUR_RULES = ['color-contrast', 'link-in-text-block'];
 
+type Finding = { id: string; impact?: string | null; help: string; nodes: Array<{ target: unknown[]; failureSummary?: string }> };
+type Findings = { violations: Finding[]; passes: unknown[]; incomplete: unknown[] };
+
+/**
+ * The colour rules' findings on the page as it stands. After a full axe pass (expectNoSeriousAxeFindings) axe is
+ * still in the page, and is asked there: one call, where a second AxeBuilder pass puts axe into the page again and
+ * opens another page to put the results together (about half a second a page, a minute over the suite). On a page
+ * axe has not been put into, AxeBuilder does it. POII's pages have no frames, which is what AxeBuilder's longer way
+ * is for.
+ */
+async function colourFindings(page: Page): Promise<Findings> {
+  const inPage = await page.evaluate(async rules => {
+    const axe = (window as unknown as { axe?: { run(context: Document, options: object): Promise<Findings> } }).axe;
+    if (!axe) return null;
+    const results = await axe.run(document, { runOnly: { type: 'rule', values: rules } });
+    return {
+      violations: results.violations.map(v => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 5).map(n => ({ target: n.target.map(String), failureSummary: n.failureSummary })) })),
+      passes: results.passes.map(() => null),
+      incomplete: results.incomplete.map(() => null),
+    };
+  }, COLOUR_RULES);
+  return inPage ?? (await new AxeBuilder({ page }).withRules(COLOUR_RULES).analyze());
+}
+
 /** axe on the page as it stands, for the rules that depend on the colours only: no serious or critical finding. */
 export async function expectNoSeriousColourFindings(page: Page, what: string, testInfo?: TestInfo) {
-  const results = await new AxeBuilder({ page }).withRules(COLOUR_RULES).analyze();
+  const results = await colourFindings(page);
   const serious = results.violations
     .filter(v => v.impact === 'serious' || v.impact === 'critical')
     .map(v => `${v.id}: ${v.help} → ${v.nodes.slice(0, 5).map(n => `${n.target.join(' ')} (${n.failureSummary?.replace(/\s+/g, ' ')})`).join(' | ')}`);
