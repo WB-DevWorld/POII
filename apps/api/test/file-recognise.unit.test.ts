@@ -19,6 +19,17 @@ describe('recognising a file by its content (ADR-0025 §1)', () => {
     }
   });
 
+  test('a file that starts with another kind\'s signature is that kind, even with a PDF inside its first kilobyte', () => {
+    // An export ZIP that stores a PDF uncompressed near its start is an archive (the import library reads it as one).
+    const zip = makeZip([{ name: 'a.json', data: '[]' }, { name: 'docs/report.pdf', data: pdf }]);
+    assert.ok(zip.subarray(0, 1024).includes('%PDF-'));
+    assert.deepEqual(recogniseFile(zip, 'export.zip'), { handling: 'refused', mediaType: 'application/zip', reason: null, nameDisagrees: false });
+    const ole = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.from(' %PDF-1.7 '), Buffer.alloc(512, 7)]);
+    assert.equal(recogniseFile(ole, 'old.doc').reason, 'locked');
+    // A reader still accepts some bytes before "%PDF-" in a file that starts with no other signature.
+    assert.equal(recogniseFile(Buffer.concat([Buffer.from('junk before\n'), pdf]), 'report.pdf').mediaType, PDF);
+  });
+
   test('text is text whatever its name says, and keeps the type of a text name', () => {
     const text = Buffer.from('# Notes\n\nCafé — naïve façade.\n');
     assert.deepEqual(recogniseFile(text, 'notes.md'), { handling: 'text', mediaType: 'text/markdown', reason: null, nameDisagrees: false });

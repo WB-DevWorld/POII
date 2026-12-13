@@ -117,8 +117,9 @@ export function recogniseFile(head: Uint8Array, fileName: string, whole = head.l
 }
 
 function recogniseContent(head: Uint8Array, ext: string, whole: boolean): Omit<RecognisedFile, 'nameDisagrees'> {
-  // PDF: "%PDF-" in the first kilobyte (a reader accepts some bytes before it).
-  if (ascii(head, 0, 1024).includes('%PDF-')) return { handling: 'read', mediaType: PDF, reason: null };
+  // PDF: "%PDF-" at the start; a file that starts with another kind's signature is that kind, even when a PDF sits
+  // inside it (an archive that stores one uncompressed, say). Further down, "%PDF-" anywhere in the first kilobyte.
+  if (ascii(head, 0, 5) === '%PDF-') return { handling: 'read', mediaType: PDF, reason: null };
 
   // ZIP: an Office Open XML package, OpenDocument or EPUB (each kept or read), or another archive (refused).
   if (startsWith(head, [0x50, 0x4b, 0x03, 0x04])) {
@@ -161,6 +162,9 @@ function recogniseContent(head: Uint8Array, ext: string, whole: boolean): Omit<R
 
   // RTF is text, but not text POII reads: it is markup for a word processor.
   if (ascii(head, 0, 5) === '{\\rtf') return kept('application/rtf');
+
+  // PDF: a reader accepts some bytes before "%PDF-", within the first kilobyte.
+  if (ascii(head, 0, 1024).includes('%PDF-')) return { handling: 'read', mediaType: PDF, reason: null };
 
   if (looksLikeText(head, whole)) {
     if (ext === 'eml') return kept('message/rfc822');
