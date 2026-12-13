@@ -45,6 +45,11 @@ import type {
   Authority,
   BrowseView,
   EvidenceRole,
+  FileLeftOutKind,
+  FilePartKind,
+  FilePartState,
+  FileReadReason,
+  FileReadState,
   IdentifierKind,
   KnownByState,
   LabelKind,
@@ -56,6 +61,7 @@ import type {
   OpeningScreen,
   OrganiseRunSourceOutcome,
   OrganiseRunStop,
+  PlaceKind,
   RecordKind,
   ReviewState,
   RuleAction,
@@ -729,6 +735,65 @@ export const organiseRunStopTerms: Vocabulary<OrganiseRunStop> = {
   unavailable: { label: 'Stopped: AI not available', meaning: 'AI, the provider or the tier could no longer be used, or the person who started the run may no longer use AI. Nothing more was sent.' },
 };
 
+// ----- files that are not text (ADR-0025 §1, §3) ------------------------------------------------------------------
+// The words of ADR-0025 §1's table: a file-level state, a reason when it was not read, and a state for each page, sheet
+// or slide. The longer sentences the Reader says for each are in lib/file-parts.ts.
+
+export const fileReadStateTerms: Vocabulary<FileReadState> = {
+  read: { label: 'Read', meaning: 'POII read the text of the whole file. The layout, pictures and formatting are in the original, which is kept unchanged.' },
+  read_in_part: {
+    label: 'Read in part',
+    meaning: 'Some pages, sheets or slides hold no text (they may be pictures or blank). POII kept them but did not read them: nothing on them can be found by search or quoted.',
+  },
+  not_read: {
+    label: 'Not read',
+    meaning: 'POII kept the file unchanged but has no text from it, so it can be found by browsing but not by its words, and cannot be quoted. Download the original to read it.',
+  },
+};
+
+export const fileReadReasonTerms: Vocabulary<FileReadReason> = {
+  no_text: { label: 'Not read: no text in it', meaning: 'The file is made of pictures of pages, such as a scan. POII does not read text from pictures yet.' },
+  locked: {
+    label: 'Not read: password-protected or old format',
+    meaning: 'The file needs a password, or is in an old Office format (.doc, .xls, .ppt). POII opens neither; a copy without a password, or saved as .docx, .xlsx or .pptx, can be read.',
+  },
+  damaged: { label: 'Not read: damaged', meaning: 'POII could not read the file: it is damaged, or not the kind of file its name says.' },
+  too_large: { label: 'Not read: too large to read', meaning: 'The file passed one of the limits on reading a file: its size, its pages, sheets or slides, or the length of its text.' },
+  type_not_read: { label: 'Kept, not read', meaning: 'POII keeps this kind of file but does not read it yet.' },
+  stopped: { label: 'Not read: reading was stopped', meaning: 'Reading took too long or too much memory, so POII stopped. The file is kept unchanged.' },
+};
+
+export const filePartKindTerms: Vocabulary<FilePartKind> = {
+  page: { label: 'Page', meaning: 'A page of a PDF, numbered as the file numbers it.' },
+  sheet: { label: 'Sheet', meaning: 'A sheet of a workbook, by its name. A hidden sheet is read like any other and says it is hidden.' },
+  slide: { label: 'Slide', meaning: 'A slide of a presentation, numbered as the file numbers it.' },
+  notes: { label: 'Slide notes', meaning: 'The speaker notes of a slide.' },
+  heading: { label: 'Heading', meaning: 'A heading of a document. The paragraphs under it are found by it.' },
+};
+
+export const filePartStateTerms: Vocabulary<FilePartState> = {
+  read: { label: 'Read', meaning: 'POII read the text of this page, sheet or slide.' },
+  no_text: { label: 'No text', meaning: 'This page, sheet or slide holds no text (it may be a picture or blank). POII kept it but did not read it.' },
+};
+
+export const fileLeftOutTerms: Vocabulary<FileLeftOutKind> = {
+  pictures: { label: 'Pictures', meaning: 'Text inside pictures is not read.' },
+  charts: { label: 'Charts', meaning: 'Text inside charts is not read.' },
+  embedded_files: { label: 'Files inside it', meaning: 'Files kept inside this file are never opened.' },
+  macros: { label: 'Macros', meaning: 'The file holds macros. POII never runs them.' },
+  headers_footers: { label: 'Headers and footers', meaning: 'The text of headers and footers is not read.' },
+  tracked_deletions: { label: 'Tracked deletions', meaning: 'Text marked as deleted with tracked changes is not read.' },
+  form_fields: { label: 'Form fields', meaning: 'What is typed into a form field is not read.' },
+  linked_content: { label: 'Content linked from outside it', meaning: 'Pictures, templates or files the file links to are never fetched.' },
+};
+
+export const placeKindTerms: Vocabulary<PlaceKind> = {
+  page: { label: 'Page', meaning: 'A passage of a PDF is found by its page: "page 4", "pages 4 to 5".' },
+  sheet: { label: 'Sheet and cells', meaning: 'A passage of a workbook is found by its sheet and cells: "sheet Prices, B2:D9".' },
+  slide: { label: 'Slide', meaning: 'A passage of a presentation is found by its slide: "slide 7", or "slide 7, notes" for its speaker notes.' },
+  paragraph: { label: 'Paragraph', meaning: "A passage of a Word document is found by its paragraph and the heading above it: \"paragraph 12, under 'Pricing'\"." },
+};
+
 /** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */
 export function labelOf(terms: Record<string, Term>, code: string | null | undefined): string {
   if (!code) return '';
@@ -813,4 +878,10 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'AI organising: why a suggestion was left out', field: 'dropped (AI organising)', terms: suggestionLeftOutReasonTerms },
   { heading: 'Organising runs: each source', field: 'sources[].outcome (organising run)', terms: organiseRunOutcomeTerms },
   { heading: 'Organising runs: why they ended', field: 'stop (organising run)', terms: organiseRunStopTerms },
+  { heading: 'Files: how much was read', field: 'reading.state', terms: fileReadStateTerms },
+  { heading: 'Files: why one was not read', field: 'reading.reason', terms: fileReadReasonTerms },
+  { heading: 'Files: their parts', field: 'kind (parts)', terms: filePartKindTerms },
+  { heading: 'Files: a part with no text', field: 'state (parts)', terms: filePartStateTerms },
+  { heading: 'Files: what was not read', field: 'reading.leftOut', terms: fileLeftOutTerms },
+  { heading: 'Files: where a passage is', field: 'place.kind', terms: placeKindTerms },
 ];
