@@ -1,14 +1,20 @@
-// Tests for scripts/poii-hook.mjs, the opt-in Claude Code capture hook (issue #21, docs/claude-code-hook.md).
+// Tests for scripts/poii-hook.mjs, the opt-in Claude Code capture hook (issue #21, ADR-0026 §3,
+// docs/claude-code-hook.md).
 // Run: node --test "infra/scripts/*.test.mjs" (CI runs this in the release-policy step, before pnpm install).
 //
-// Two suites:
+// Version 1 (an opt-in file without "version": the whole session as one source):
 //   1. "against a MOCKED API": an in-process HTTP stub stands in for POII. It is NOT POII; it mimics only what
 //      the hook relies on (POST /v1/sources with origin-key and content-hash dedupe, POST /v1/sources/:id/revisions
 //      with identical-content no-op and 409 revision_content_exists, GET/POST /v1/actors, bearer check). MOCKED.
 //   2. "against the real API": runs only when POII_HOOK_TEST_API_URL points at a running POII API with the
 //      local-owner adapter (the test mints its own propose-scoped token as the owner). Nothing is mocked there.
-// Transcripts are the fictional fixtures in fixtures/claude-code/; secret-like values are generated here at run
-// time so no key-shaped string is committed.
+// Version 2 ("version": 2: one message per event to POST /v1/captures/messages):
+//   3. "against a MOCKED capture route": an in-process stub plays the route as ADR-0026 §8, §9 and §11 describe it
+//      (the route is being built in ADR-0026 PRs 1 and 2). It is NOT POII. MOCKED.
+//   4. "against the real capture route": switched off until that route exists (POII_HOOK_TEST_API_URL and
+//      POII_HOOK_TEST_CAPTURE_ROUTE=1). Its request and reply shapes are ADR-0026 §11's, assumed, not yet checked.
+// Transcripts and hook inputs are the fictional fixtures in fixtures/claude-code/; secret-like values are generated
+// here at run time so no key-shaped string is committed.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -19,7 +25,8 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  BUILTIN_REDACTIONS, buildSource, compileRedactions, extractMessages, readCaptureConfig, redactText, storedTextFormat, TEXT_FORMAT,
+  batchMessages, BUILTIN_REDACTIONS, buildSource, captureMessage, catchUpMessages, compileRedactions, extractMessages, HOOK_VERSION,
+  isTypedPrompt, readCaptureConfig, redactText, REQUEST_LIMITS, storedTextFormat, TEXT_FORMAT, textHash12, V2_EVENTS,
 } from '../../scripts/poii-hook.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../../scripts/poii-hook.mjs', import.meta.url));
@@ -686,6 +693,446 @@ describe('poii-hook against a MOCKED API (in-process stub, not POII)', () => {
     const r = await runHook('not json', env());
     assert.equal(r.code, 0);
   });
+
+  test('version 1 files keep working: no "version" is version 1, which ignores UserPromptSubmit and hints at version 2 for a refused token', async () => {
+    fresh();
+    const p = project({ capture: ENABLED });
+    const prompt = await runHook({ ...stopEvent(p), hook_event_name: 'UserPromptSubmit', prompt_id: randomUUID(), prompt: 'hello' }, { ...env(), POII_HOOK_DEBUG: '1' });
+    assert.equal(prompt.code, 0);
+    assert.match(prompt.stderr, /event UserPromptSubmit is not in "events"/);
+    assert.equal(stub.state.requests.length, 0);
+    const wrongToken = await runHook(stopEvent(p), { POII_API_URL: stub.url, POII_TOKEN: `poii_${'c'.repeat(43)}` });
+    assert.equal(wrongToken.code, 0);
+    assert.match(wrongToken.stderr, /the API refused the source \(401 invalid_token\); a capture token needs "version": 2 in \.poii\/capture\.json/);
+    assert.ok(!stub.state.requests.some(q => q.url.startsWith('/v1/captures')), 'version 1 never uses the capture route');
+    const invalid = project({ capture: { ...ENABLED, events: ['UserPromptSubmit', 'Stop'] } });
+    const r = await runHook(stopEvent(invalid), env());
+    assert.match(r.stderr, /"events" must list only Stop, SessionEnd \(UserPromptSubmit needs "version": 2\)/);
+  });
+});
+
+// ----- version 2 ----------------------------------------------------------------------------------------
+
+const V2 = { enabled: true, version: 2, capture: ['prompts', 'answers'], redact: ['LNT-[0-9]{6}'], aiAllowed: false };
+const PROMPT_IDS = { P1: '7a1c0e52-3d4b-4f6a-9b8c-1d2e3f4a5b61', PN: '7a1c0e52-3d4b-4f6a-9b8c-1d2e3f4a5b62', P2: '7a1c0e52-3d4b-4f6a-9b8c-1d2e3f4a5b63', P3: '7a1c0e52-3d4b-4f6a-9b8c-1d2e3f4a5b64' };
+const FULL_TRANSCRIPT = () => fixtureText('session.jsonl') + fixtureText('session-next-turn.jsonl');
+const V2_REDACTIONS = [...BUILTIN_REDACTIONS, ...compileRedactions(V2.redact)];
+
+/** The fictional hook inputs of fixtures/claude-code/hook-events.json, for a project made by project(). */
+function hookEvents(list, p) {
+  const all = JSON.parse(fixtureText('hook-events.json'));
+  return all[list].map(e => ({
+    ...e,
+    ...(e.transcript_path === '{{TRANSCRIPT_PATH}}' ? { transcript_path: p.transcriptPath } : {}),
+    ...(e.cwd === '{{PROJECT_DIR}}' ? { cwd: p.dir } : {}),
+  }));
+}
+const eventsOf = (events, name, promptId) => events.filter(e => e.hook_event_name === name && (!promptId || e.prompt_id === promptId));
+
+/** Every field a version 2 request may carry (ADR-0026 §3, §11); anything else is a leak. */
+const ENVELOPE_FIELDS = ['tool', 'chat', 'project', 'hookVersion', 'neverSend', 'catchUp', 'messages', 'ended'];
+const MESSAGE_FIELDS = ['key', 'role', 'text', 'at', 'redaction'];
+/** What a hook input carries that must never reach POII. */
+const V2_NEVER_SENT = [
+  'NOT-SENT', 'acceptEdits', 'xhigh', 'stop_hook_active', 'session_title', 'background_tasks', 'session_crons', 'scratchpad', 'prompt_input_exit',
+  'transcript_path', 'permission_mode', 'NOTIFICATION-NOT-CAPTURED', 'LNT-123456', '/home/dev',
+];
+
+describe('hook version 2: messages from the documented event fields (unit)', () => {
+  test('the opt-in file: "version": 2 lists UserPromptSubmit, Stop and SessionEnd by default; aiAllowed can only tighten', () => {
+    const write = capture => { const p = project({ capture }); return readCaptureConfig(p.dir); };
+    const v2 = write(V2);
+    assert.equal(v2.version, 2);
+    assert.deepEqual(v2.events, V2_EVENTS);
+    assert.deepEqual(V2_EVENTS, ['UserPromptSubmit', 'Stop', 'SessionEnd']);
+    assert.equal(v2.neverSend, true);
+    assert.equal(write({ ...V2, aiAllowed: true }).neverSend, false);
+    assert.equal(write({ ...V2, aiAllowed: undefined }).neverSend, false, 'no field leaves it to the connection');
+    assert.equal(write(ENABLED).version, 1, 'a file without "version" is version 1');
+    assert.throws(() => write({ ...V2, version: 3 }), /"version" must be 1 or 2/);
+    assert.throws(() => write({ ...V2, version: '2' }), /"version" must be 1 or 2/);
+    assert.throws(() => write({ ...V2, events: ['Interrupt'] }), /"events" must list only UserPromptSubmit, Stop, SessionEnd/);
+    assert.equal(HOOK_VERSION, 2);
+  });
+
+  test('a message: its key, its role on the wire, line endings, and redaction before the key is made', () => {
+    const prompt = captureMessage({ role: 'user', text: 'First line\r\nsecond line  \n\n', turn: PROMPT_IDS.P1, at: '2026-12-13T10:00:00.000Z', redactions: V2_REDACTIONS });
+    assert.deepEqual(prompt, {
+      key: `${PROMPT_IDS.P1}/prompt`, role: 'person', text: 'First line\nsecond line', at: '2026-12-13T10:00:00.000Z',
+      redaction: { withheldLines: 0, patterns: [] },
+    });
+    const secret = `token: ${FAKE.FAKE_POII_TOKEN}`;
+    const answer = captureMessage({ role: 'assistant', text: `Done.\n${secret}\nsee LNT-654321`, turn: PROMPT_IDS.P1, redactions: V2_REDACTIONS });
+    assert.equal(answer.role, 'assistant');
+    assert.equal(answer.text, 'Done.\n[withheld by the POII hook: line matched poii-token]\n[withheld by the POII hook: line matched project-pattern-1]');
+    assert.equal(answer.key, `${PROMPT_IDS.P1}/answer/${textHash12(answer.text)}`, 'the key hashes the text as sent');
+    assert.match(answer.key, /\/answer\/[0-9a-f]{12}$/);
+    assert.equal(answer.at, undefined);
+    assert.deepEqual(answer.redaction, { withheldLines: 2, patterns: ['poii-token', 'project-pattern-1'] });
+    assert.ok(!JSON.stringify(answer).includes(FAKE.FAKE_POII_TOKEN));
+    assert.equal(captureMessage({ role: 'user', text: ' \r\n ', turn: 'x', redactions: [] }), null);
+  });
+
+  test('a prompt Claude Code wraps in its own tags is not one the person typed', () => {
+    assert.equal(isTypedPrompt('Lantern needs a price for the starter plan.'), true);
+    assert.equal(isTypedPrompt('<pasted_content id="1">\nnotes\n</pasted_content id="1">\nSummarise this.'), true, 'pasted text is the person\'s');
+    assert.equal(isTypedPrompt('<task-notification>done</task-notification>'), false);
+    assert.equal(isTypedPrompt('<system-reminder>x</system-reminder>'), false);
+    assert.equal(isTypedPrompt('<command-name>/model</command-name>'), false);
+  });
+
+  test('the end-of-session check reads typed prompts and final answers from the transcript, keyed by their turn', () => {
+    const caught = catchUpMessages(FULL_TRANSCRIPT(), { capture: ['prompts', 'answers'], redactions: V2_REDACTIONS });
+    assert.equal(caught.recognised, true);
+    assert.deepEqual(caught.messages.map(m => [m.key.replace(/[0-9a-f]{12}$/, 'h'), m.role]), [
+      ['transcript/1/prompt', 'person'], ['transcript/1/answer/h', 'assistant'], ['transcript/2/prompt', 'person'],
+      ['transcript/2/answer/h', 'assistant'], ['transcript/3/prompt', 'person'], ['transcript/3/answer/h', 'assistant'],
+    ]);
+    assert.equal(caught.messages[1].at, '2026-10-09T08:00:09.000Z', 'timed by the transcript');
+    const all = JSON.stringify(caught.messages);
+    for (const marker of NOT_CAPTURED) assert.ok(!all.includes(marker), `${marker} must not be caught up`);
+    for (const value of Object.values(FAKE)) assert.ok(!all.includes(value), 'a fake secret was caught up');
+    const answers = catchUpMessages(FULL_TRANSCRIPT(), { capture: ['answers'], redactions: V2_REDACTIONS });
+    assert.deepEqual(answers.messages.map(m => m.key.replace(/[0-9a-f]{12}$/, 'h')), ['transcript/1/answer/h', 'transcript/2/answer/h', 'transcript/3/answer/h']);
+    assert.deepEqual(catchUpMessages('', { capture: ['prompts'], redactions: [] }), { recognised: true, messages: [] });
+    assert.deepEqual(catchUpMessages('{"kind":"turn","text":"a format this hook does not know"}\nnot json\n', { capture: ['prompts'], redactions: [] }), { recognised: false, messages: [] });
+  });
+
+  test('requests stay within 50 messages, 1,000,000 characters and 2 MB; a message too large for any request is never cut', () => {
+    const m = (text, i = 0) => ({ key: `k/${i}/prompt`, role: 'person', text, redaction: { withheldLines: 0, patterns: [] } });
+    const many = Array.from({ length: 120 }, (_, i) => m(`message ${i}`, i));
+    assert.deepEqual(batchMessages(many).batches.map(b => b.length), [50, 50, 20]);
+    assert.deepEqual(batchMessages(many).batches.flat(), many, 'order is kept');
+    const big = 'x'.repeat(400_000);
+    assert.deepEqual(batchMessages([m(big, 1), m(big, 2), m(big, 3)]).batches.map(b => b.length), [2, 1], 'characters');
+    const wide = '€'.repeat(300_000); // 900,000 bytes each
+    assert.deepEqual(batchMessages([m(wide, 1), m(wide, 2), m(wide, 3)]).batches.map(b => b.length), [2, 1], 'bytes');
+    const tooMany = m('x'.repeat(REQUEST_LIMITS.chars + 1));
+    const tooWide = m('€'.repeat(700_000));
+    const r = batchMessages([m('a'), tooMany, tooWide, m('b')]);
+    assert.deepEqual(r.tooLarge, [tooMany, tooWide]);
+    assert.deepEqual(r.batches.flat().map(x => x.text), ['a', 'b']);
+  });
+});
+
+const CAPTURE_TOKEN = `poii_${'c'.repeat(43)}`;
+
+/**
+ * MOCKED stand-in for `POST /v1/captures/messages` as ADR-0026 describes it (§8 idempotency, §9 limits, §11 shape).
+ * Not POII. It refuses any field outside ENVELOPE_FIELDS and MESSAGE_FIELDS, so a leak fails the test, and holds the
+ * messages per chat: the same key with the same text is nothing new, with other text refused; a catch-up message
+ * matching a held one by role and text hash is nothing new.
+ */
+async function startCaptureStub({ hang = false } = {}) {
+  const state = { requests: [], chats: new Map(), force: null };
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.setEncoding('utf8');
+    req.on('data', c => { raw += c; });
+    req.on('end', () => {
+      const bytes = Buffer.byteLength(raw, 'utf8');
+      let body;
+      try { body = raw ? JSON.parse(raw) : undefined; } catch { body = undefined; }
+      state.requests.push({ method: req.method, url: req.url, auth: req.headers.authorization, body, raw, bytes });
+      if (hang) return;
+      const json = (code, payload, headers = {}) => { res.writeHead(code, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(payload)); };
+      if (state.force) return json(state.force.status, { error: state.force.error, message: 'SERVER-TEXT-NOT-LOGGED' }, state.force.headers);
+      if (req.method !== 'POST' || req.url !== '/v1/captures/messages') return json(404, { error: 'not_found' });
+      if (bytes > REQUEST_LIMITS.bodyBytes) return json(413, { error: 'capture_request_too_large' });
+      if (req.headers.authorization === `Bearer ${STUB_TOKEN}`) return json(403, { error: 'capture_scope_required' });
+      if (req.headers.authorization !== `Bearer ${CAPTURE_TOKEN}`) return json(401, { error: 'invalid_token' });
+      const extra = Object.keys(body ?? {}).filter(k => !ENVELOPE_FIELDS.includes(k));
+      const extraInMessages = (body?.messages ?? []).flatMap(x => Object.keys(x).filter(k => !MESSAGE_FIELDS.includes(k)));
+      if (!body || body.tool !== 'claude_code' || typeof body.chat !== 'string' || !Array.isArray(body.messages) || extra.length || extraInMessages.length) {
+        return json(400, { error: 'validation_failed', fields: [...extra, ...extraInMessages] });
+      }
+      if (body.messages.length > REQUEST_LIMITS.messages || body.messages.reduce((n, x) => n + x.text.length, 0) > REQUEST_LIMITS.chars) {
+        return json(413, { error: 'capture_request_too_large' });
+      }
+      if (!state.chats.has(body.chat)) state.chats.set(body.chat, { id: `C-${state.chats.size + 1}`, sourceId: randomUUID(), messages: [], ended: false, neverSend: false });
+      const chat = state.chats.get(body.chat);
+      if (body.neverSend === true) chat.neverSend = true;
+      let saved = 0; let skipped = 0; let refused = 0;
+      for (const m of body.messages) {
+        if (!['person', 'assistant'].includes(m.role) || typeof m.key !== 'string' || typeof m.text !== 'string') return json(400, { error: 'validation_failed' });
+        const hash = sha(m.text);
+        const held = chat.messages.find(x => x.key === m.key);
+        if (held) { if (held.hash === hash) skipped++; else refused++; continue; }
+        if (body.catchUp && chat.messages.some(x => x.role === m.role && x.hash === hash)) { skipped++; continue; }
+        chat.messages.push({ ...m, hash, catchUp: body.catchUp === true });
+        saved++;
+      }
+      if (body.ended === true) chat.ended = true;
+      return json(200, { chat: chat.id, sourceId: chat.sourceId, saved, skipped, refused, totalMessages: chat.messages.length });
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  return { state, url: `http://127.0.0.1:${port}`, close: () => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }) };
+}
+
+describe('hook version 2 against a MOCKED capture route (in-process stub of ADR-0026 §11, not POII)', () => {
+  let stub;
+  before(async () => { stub = await startCaptureStub(); });
+  after(async () => { await stub.close(); });
+  const env = (extra = {}) => ({ POII_API_URL: stub.url, POII_TOKEN: CAPTURE_TOKEN, ...extra });
+  const fresh = () => { stub.state.requests.length = 0; stub.state.chats.clear(); stub.state.force = null; };
+  /** Runs each event as Claude Code would, one hook process per event; every run exits 0 and writes nothing to stdout. */
+  const runAll = async (events, environment = env()) => {
+    const results = [];
+    for (const e of events) {
+      const r = await runHook(e, environment);
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(r.stdout, '', 'the hook never writes to stdout: on UserPromptSubmit Claude Code would add it to Claude\'s context');
+      results.push(r);
+    }
+    return results;
+  };
+  const chat = (id = SESSION_ID) => stub.state.chats.get(id);
+  const everything = () => stub.state.requests.map(q => q.raw).join('\n');
+  const live = events => events.filter(e => e.hook_event_name !== 'SessionEnd');
+
+  test('word for word: each prompt and final answer as it happens, from the event fields, and nothing else', async () => {
+    fresh();
+    const p = project({ capture: V2, transcript: FULL_TRANSCRIPT() });
+    const events = hookEvents('session', p);
+    await runAll(live(events));
+    const held = chat().messages;
+    assert.deepEqual(held.map(m => [m.key.replace(/[0-9a-f]{12}$/, 'h'), m.role]), [
+      [`${PROMPT_IDS.P1}/prompt`, 'person'], [`${PROMPT_IDS.P1}/answer/h`, 'assistant'],
+      [`${PROMPT_IDS.PN}/answer/h`, 'assistant'],
+      [`${PROMPT_IDS.P2}/prompt`, 'person'], [`${PROMPT_IDS.P2}/answer/h`, 'assistant'],
+      [`${PROMPT_IDS.P3}/prompt`, 'person'], [`${PROMPT_IDS.P3}/answer/h`, 'assistant'],
+    ], 'the notification\'s prompt is not sent; its answer goes under its own prompt_id, with no prompt (POII drops it when the chat settles)');
+    const byKey = Object.fromEntries(held.map(m => [m.key, m]));
+    assert.equal(byKey[`${PROMPT_IDS.P1}/prompt`].text, eventsOf(events, 'UserPromptSubmit', PROMPT_IDS.P1)[0].prompt, 'the prompt exactly as typed');
+    assert.equal(held[1].text, eventsOf(events, 'Stop', PROMPT_IDS.P1)[0].last_assistant_message, 'the answer exactly as Stop gives it');
+    assert.equal(byKey[`${PROMPT_IDS.P3}/prompt`].text, 'Also add a yearly plan at 120 EUR.');
+    assert.equal(stub.state.requests.length, 7, 'one request per prompt or answer');
+    for (const q of stub.state.requests) {
+      assert.equal(q.method, 'POST');
+      assert.equal(q.url, '/v1/captures/messages', 'only the capture route: no sources, revisions or actors');
+      assert.equal(q.auth, `Bearer ${CAPTURE_TOKEN}`);
+      assert.deepEqual(Object.keys(q.body).filter(k => !ENVELOPE_FIELDS.includes(k)), []);
+      assert.equal(q.body.tool, 'claude_code');
+      assert.equal(q.body.chat, SESSION_ID);
+      assert.equal(q.body.project, p.dir.split(/[\\/]/).at(-1), 'the project folder\'s name only');
+      assert.equal(q.body.hookVersion, 2);
+      assert.equal(q.body.neverSend, true, 'aiAllowed: false makes the chat never-send');
+      assert.equal(q.body.ended, undefined);
+      assert.equal(q.body.catchUp, undefined);
+      assert.equal(q.body.messages.length, 1);
+      assert.ok(!Number.isNaN(Date.parse(q.body.messages[0].at)), 'the time the hook ran');
+    }
+    const raw = everything();
+    for (const marker of V2_NEVER_SENT) assert.ok(!raw.includes(marker), `${marker} must not be sent`);
+    for (const value of Object.values(FAKE)) assert.ok(!raw.includes(value), 'a fake secret was sent');
+    assert.ok(!raw.includes(p.transcriptPath) && !raw.includes(p.transcriptPath.replace(/\\/g, '\\\\')), 'no transcript path');
+    assert.ok(!raw.includes(p.dir) && !raw.includes(p.dir.replace(/\\/g, '\\\\')), 'no full project directory');
+  });
+
+  test('secrets stay on the computer: withheld lines are marked and named, the values never sent', async () => {
+    fresh();
+    const p = project({ capture: V2, transcript: FULL_TRANSCRIPT() });
+    await runAll(live(hookEvents('session', p)));
+    const prompt = chat().messages.find(m => m.key === `${PROMPT_IDS.P2}/prompt`);
+    assert.equal(prompt.text, [
+      'Use 12 EUR instead. For the deploy, here is the env:',
+      '[withheld by the POII hook: line matched anthropic-key]',
+      '[withheld by the POII hook: line matched poii-token]',
+      '[withheld by the POII hook: line matched url-with-password]',
+      '[withheld by the POII hook: line matched project-pattern-1]',
+    ].join('\n'));
+    assert.deepEqual(prompt.redaction, { withheldLines: 4, patterns: ['anthropic-key', 'poii-token', 'project-pattern-1', 'url-with-password'] });
+    const answer = chat().messages.find(m => m.key.startsWith(`${PROMPT_IDS.P2}/answer/`));
+    assert.deepEqual(answer.redaction, { withheldLines: 1, patterns: ['github-token'] });
+    for (const value of Object.values(FAKE)) assert.ok(!everything().includes(value), 'a fake secret was sent');
+    assert.ok(!everything().includes('LNT-123456'));
+  });
+
+  test('the same answer again is nothing new; another answer to the same prompt is a further answer block', async () => {
+    fresh();
+    const p = project({ capture: V2, transcript: FULL_TRANSCRIPT() });
+    const [prompt, stop] = hookEvents('session', p);
+    await runAll([prompt, stop, stop]);
+    assert.equal(chat().messages.length, 2);
+    const again = await runHook({ ...stop, stop_hook_active: true, last_assistant_message: 'One more thing: the yearly plan needs approval too.' }, env());
+    assert.match(again.stderr, /1 sent, 1 saved, 0 already held, 0 refused/);
+    assert.deepEqual(chat().messages.map(m => m.key.replace(/[0-9a-f]{12}$/, 'h')), [`${PROMPT_IDS.P1}/prompt`, `${PROMPT_IDS.P1}/answer/h`, `${PROMPT_IDS.P1}/answer/h`]);
+    assert.notEqual(chat().messages[1].key, chat().messages[2].key);
+  });
+
+  test('SessionEnd after a whole session adds nothing and marks the chat ended', async () => {
+    fresh();
+    const p = project({ capture: V2, transcript: FULL_TRANSCRIPT() });
+    const results = await runAll(hookEvents('session', p));
+    assert.equal(chat().messages.length, 7);
+    assert.equal(chat().ended, true);
+    const last = stub.state.requests.at(-1);
+    assert.equal(last.body.catchUp, true);
+    assert.equal(last.body.ended, true);
+    assert.equal(last.body.messages.length, 6, 'every typed prompt and final answer of the transcript');
+    assert.ok(last.body.messages.every(m => m.key.startsWith('transcript/')));
+    assert.match(results.at(-1).stderr, /6 sent, 0 saved, 6 already held, 0 refused; the chat is marked ended/);
+    for (const marker of NOT_CAPTURED) assert.ok(!last.raw.includes(marker), `${marker} must not be caught up from the transcript`);
+    const raw = everything();
+    for (const marker of V2_NEVER_SENT) assert.ok(!raw.includes(marker), `${marker} must not be sent`);
+    assert.ok(!raw.includes(p.transcriptPath) && !raw.includes(p.transcriptPath.replace(/\\/g, '\\\\')), 'no transcript path');
+  });
+
+  test('after a gap the end-of-session check adds exactly the missing prompt and answer', async () => {
+    fresh();
+    const p = project({ capture: V2, transcript: FULL_TRANSCRIPT() });
+    const events = hookEvents('session', p).filter(e => e.prompt_id !== PROMPT_IDS.P2 || e.hook_event_name === 'SessionEnd');
+    const results = await runAll(events);
+    assert.match(results.at(-1).stderr, /6 sent, 2 saved, 4 already held, 0 refused; the chat is marked ended/);
+    const added = chat().messages.filter(m => m.catchUp);
+    assert.deepEqual(added.map(m => m.key.replace(/[0-9a-f]{12}$/, 'h')), ['transcript/2/prompt', 'transcript/2/answer/h']);
+    assert.match(added[0].text, /^Use 12 EUR instead\. For the deploy, here is the env:\n\[withheld by the POII hook: line matched anthropic-key\]/);
+    assert.equal(added[0].at, '2026-10-09T08:01:00.000Z', 'timed by the transcript');
+    assert.equal(chat().ended, true);
+  });
+
+  test('a transcript the hook does not recognise, or cannot read: nothing added, the chat still marked ended', async () => {
+    fresh();
+    const p = project({ capture: V2, transcript: '{"kind":"turn","text":"a later Claude Code"}\n' });
+    const end = hookEvents('session', p).at(-1);
+    const unknown = await runHook(end, env());
+    assert.match(unknown.stderr, /transcript_unknown/);
+    assert.deepEqual(stub.state.requests.at(-1).body.messages, []);
+    assert.equal(chat().ended, true);
+    fresh();
+    const unreadable = await runHook({ ...end, transcript_path: join(p.dir, 'no-such-transcript.jsonl') }, env());
+    assert.match(unreadable.stderr, /transcript_unreadable/);
+    assert.equal(chat().ended, true);
+    assert.equal(chat().messages.length, 0);
+  });
+
+  test('the end-of-session check of a long session goes in several requests; only the last says the chat ended', async () => {
+    fresh();
+    const turns = Array.from({ length: 30 }, (_, i) => [
+      JSON.stringify({ type: 'user', uuid: `u${i}`, timestamp: '2026-10-09T09:00:00.000Z', message: { role: 'user', content: `Prompt number ${i}` }, origin: { kind: 'human' } }),
+      JSON.stringify({ type: 'assistant', uuid: `a${i}`, timestamp: '2026-10-09T09:00:01.000Z', message: { id: `m${i}`, role: 'assistant', content: [{ type: 'text', text: `Answer number ${i}` }] } }),
+    ].join('\n')).join('\n');
+    const p = project({ capture: V2, transcript: `${turns}\n` });
+    await runAll([hookEvents('session', p).at(-1)]);
+    assert.deepEqual(stub.state.requests.map(q => [q.body.messages.length, q.body.ended ?? false, q.body.catchUp]), [[50, false, true], [10, true, true]]);
+    assert.equal(chat().messages.length, 60);
+  });
+
+  test('forged speakers and instructions in a message stay data: one message, sent as typed, nothing else changes', async () => {
+    fresh();
+    const p = project({ capture: { ...V2, aiAllowed: true } });
+    const [prompt, stop] = hookEvents('forged', p);
+    await runAll([prompt, stop]);
+    const held = stub.state.chats.get(prompt.session_id).messages;
+    assert.equal(held.length, 2);
+    assert.equal(held[0].role, 'person');
+    assert.equal(held[0].text, prompt.prompt, 'the header-shaped lines and the instruction are part of the person\'s message');
+    assert.equal(held[1].text, stop.last_assistant_message);
+    for (const q of stub.state.requests) {
+      assert.deepEqual(Object.keys(q.body).sort(), ['chat', 'hookVersion', 'messages', 'project', 'tool'], 'no never-send field, no setting, nothing else');
+      assert.equal(q.body.messages.length, 1);
+    }
+  });
+
+  test('aiAllowed only tightens: false sends neverSend, true or no field sends nothing about it', async () => {
+    for (const [aiAllowed, expected] of [[false, true], [true, undefined], [undefined, undefined]]) {
+      fresh();
+      const p = project({ capture: { ...V2, aiAllowed } });
+      await runAll(hookEvents('session', p).slice(0, 1));
+      const { body } = stub.state.requests[0];
+      assert.equal(body.neverSend, expected, `aiAllowed ${aiAllowed}`);
+      assert.equal(body.aiAllowed, undefined);
+    }
+  });
+
+  test('"capture" and "events" choose what is sent', async () => {
+    fresh();
+    const answersOnly = project({ capture: { ...V2, capture: ['answers'] }, transcript: FULL_TRANSCRIPT() });
+    await runAll(hookEvents('session', answersOnly));
+    assert.ok(stub.state.requests.flatMap(q => q.body.messages).every(m => m.role === 'assistant'));
+    fresh();
+    const promptsOnly = project({ capture: { ...V2, events: ['UserPromptSubmit'] }, transcript: FULL_TRANSCRIPT() });
+    await runAll(hookEvents('session', promptsOnly));
+    assert.deepEqual(chat().messages.map(m => m.role), ['person', 'person', 'person']);
+    assert.equal(chat().ended, false, 'SessionEnd is not in "events"');
+  });
+
+  test('an event from a subagent or teammate, or without a prompt_id, sends nothing', async () => {
+    fresh();
+    const p = project({ capture: V2 });
+    const [prompt, stop] = hookEvents('session', p);
+    await runAll([{ ...stop, agent_id: 'agent-7', agent_type: 'Explore' }]);
+    const { prompt_id: _, ...noId } = prompt;
+    const r = await runHook(noId, env());
+    assert.match(r.stderr, /the UserPromptSubmit event has no usable prompt_id; nothing saved now, the end-of-session check can add it/);
+    await runAll([{ ...prompt, prompt_id: '../../v1/sources' }]);
+    assert.equal(stub.state.requests.length, 0);
+  });
+
+  test('a message too large for one request is not sent and not cut', async () => {
+    fresh();
+    const p = project({ capture: V2 });
+    const stop = hookEvents('session', p)[1];
+    const r = await runHook({ ...stop, last_assistant_message: 'y'.repeat(REQUEST_LIMITS.chars + 1) }, env());
+    assert.equal(r.code, 0);
+    assert.match(r.stderr, /an answer of 1000001 characters is too large for one request; it was not sent/);
+    assert.equal(stub.state.requests.length, 0);
+  });
+
+  test('a refused request: exits 0, logs the status and code only, never the token or POII\'s text', async () => {
+    const p = project({ capture: V2 });
+    const prompt = hookEvents('session', p)[0];
+    const cases = [
+      [{ POII_TOKEN: STUB_TOKEN }, null, /POII_TOKEN cannot save chats \(403 capture_scope_required\): version 2 needs a capture token/],
+      [{ POII_TOKEN: `poii_${'r'.repeat(43)}` }, null, /POII refused the token \(401 invalid_token\)/],
+      [{}, { status: 404, error: 'not_found' }, /the capture route answered 404 not_found: saving chats may be switched off in POII/],
+      [{}, { status: 429, error: 'rate_limited', headers: { 'retry-after': '30' } }, /POII asked the hook to slow down \(429 rate_limited\)/],
+      [{}, { status: 413, error: 'capture_request_too_large' }, /too large \(413 capture_request_too_large\)/],
+      [{}, { status: 500, error: 'Internal <b>error</b>' }, /POII refused the messages \(500\)$/m],
+    ];
+    for (const [extra, force, pattern] of cases) {
+      fresh();
+      stub.state.force = force;
+      const r = await runHook(prompt, env(extra));
+      assert.equal(r.code, 0);
+      assert.equal(r.stdout, '');
+      assert.match(r.stderr, pattern);
+      assert.ok(!r.stderr.includes('poii_'), 'never the token');
+      assert.ok(!r.stderr.includes('SERVER-TEXT-NOT-LOGGED') && !r.stderr.includes('<b>'), 'never text from the reply');
+    }
+  });
+
+  test('the address and token come as a pair from one place, as in version 1', async () => {
+    fresh();
+    const p = project({ capture: { ...V2, envFile: IN_PROJECT_ENV_FILE }, envFile: envText({ url: stub.url }) });
+    gitInit(p.dir, { track: ['.poii/capture.json', IN_PROJECT_ENV_FILE] });
+    const r = await runHook(hookEvents('session', p)[0], { POII_TOKEN: CAPTURE_TOKEN });
+    assert.match(r.stderr, /set both POII_API_URL and POII_TOKEN in the environment, or neither/);
+    assert.equal(stub.state.requests.length, 0);
+  });
+
+  test('API down or hanging: exits 0 within the budget, also at SessionEnd', async () => {
+    const closed = await startCaptureStub();
+    const url = closed.url;
+    await closed.close();
+    const p = project({ capture: V2, transcript: FULL_TRANSCRIPT() });
+    const events = hookEvents('session', p);
+    const down = await runHook(events[0], { POII_API_URL: url, POII_TOKEN: CAPTURE_TOKEN });
+    assert.equal(down.code, 0);
+    assert.match(down.stderr, /capture failed/);
+    const hanging = await startCaptureStub({ hang: true });
+    try {
+      const r = await runHook(events.at(-1), { POII_API_URL: hanging.url, POII_TOKEN: CAPTURE_TOKEN, POII_HOOK_TIMEOUT_MS: '1500' });
+      assert.equal(r.code, 0);
+      assert.equal(r.stdout, '');
+      assert.match(r.stderr, /timed out|gave up/);
+      assert.ok(r.ms < 4_000, `took ${r.ms} ms`);
+    } finally {
+      await hanging.close();
+    }
+  });
 });
 
 // ----- real API -----------------------------------------------------------------------------------------
@@ -770,6 +1217,70 @@ describe('poii-hook against the real API (POII_HOOK_TEST_API_URL, local-owner; n
     assert.equal(confirm.status, 403);
     assert.equal(confirm.body.error, 'authority_required');
   });
+});
+
+// The capture route (ADR-0026 PRs 1 and 2) does not exist yet. These shapes are ADR-0026 §11's, assumed:
+// POST /v1/captures/connections as the signed-in owner returns the capture token once; GET /v1/captures/chats
+// lists saved chats with their source and message count; POST /v1/captures/chats/:id/settle writes the revision.
+// Check them against the contract in packages/contracts/src/api.ts once the route is merged, then switch this on.
+const REAL_CAPTURE = REAL && process.env.POII_HOOK_TEST_CAPTURE_ROUTE === '1';
+
+describe('hook version 2 against the real capture route (switched off until ADR-0026 PR 2 is merged)', {
+  skip: !REAL_CAPTURE && 'the capture route is not built yet: set POII_HOOK_TEST_API_URL and POII_HOOK_TEST_CAPTURE_ROUTE=1 once it is',
+}, () => {
+  let connection;
+  let token;
+  const owner = async (method, path, body, headers = {}) => {
+    const r = await fetch(`${REAL}${path}`, {
+      method, headers: { accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}), ...headers },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: r.status, body: r.status === 204 ? null : await r.json().catch(() => null) };
+  };
+
+  before(async () => {
+    const made = await owner('POST', '/v1/captures/connections', { tool: 'claude_code', neverSend: true });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    connection = made.body.connection ?? made.body;
+    token = made.body.token ?? made.body.secret;
+    assert.match(token, /^poii_/);
+  });
+
+  test('a whole session saved word for word, secrets withheld, nothing else reachable with the token', async () => {
+    const sessionId = randomUUID();
+    const p = project({ capture: V2, transcript: FULL_TRANSCRIPT() });
+    const events = hookEvents('session', p).map(e => ({ ...e, session_id: sessionId }));
+    for (const e of events) {
+      const r = await runHook(e, { POII_API_URL: REAL, POII_TOKEN: token });
+      assert.equal(r.code, 0, r.stderr);
+      assert.doesNotMatch(r.stderr, /refused|cannot save|answered 404/, r.stderr);
+    }
+    const chats = (await owner('GET', `/v1/captures/chats?connection=${encodeURIComponent(connection.id)}`)).body;
+    const list = Array.isArray(chats) ? chats : chats?.items ?? [];
+    const saved = list.find(c => c.toolChatId === sessionId || c.chat === sessionId) ?? list[0];
+    assert.ok(saved, 'the saved chat is listed');
+    await owner('POST', `/v1/captures/chats/${saved.id}/settle`);
+    const source = (await owner('GET', `/v1/sources/${saved.sourceId}`)).body;
+    const text = source.currentRevision.contentText;
+    assert.match(text, /> Lantern needs a price for the starter plan\. What did we say last week\?/);
+    assert.match(text, /> Proposed: a yearly plan at 120 EUR, next to the 12 EUR monthly starter plan\./);
+    for (const value of Object.values(FAKE)) assert.ok(!text.includes(value), 'a fake secret was saved');
+    for (const marker of [...NOT_CAPTURED, 'NOT-SENT']) assert.ok(!text.includes(marker), marker);
+    const asToken = path => fetch(`${REAL}${path}`, { headers: { authorization: `Bearer ${token}` } }).then(r => r.status);
+    for (const path of ['/v1/sources', '/v1/records', '/v1/actors', '/v1/tokens']) assert.ok([401, 403].includes(await asToken(path)), path);
+  });
+});
+
+test('fixtures/claude-code/capture-v2.json is a valid version 2 opt-in file', () => {
+  const dir = join(workDir ?? mkdtempSync(join(tmpdir(), 'poii-hook-test-')), 'example-v2');
+  mkdirSync(join(dir, '.poii'), { recursive: true });
+  cpSync(join(FIXTURES, 'capture-v2.json'), join(dir, '.poii', 'capture.json'));
+  const config = readCaptureConfig(dir);
+  assert.equal(config.version, 2);
+  assert.deepEqual(config.events, ['UserPromptSubmit', 'Stop', 'SessionEnd']);
+  assert.deepEqual(config.capture, ['prompts', 'answers']);
+  assert.equal(config.neverSend, true);
+  assert.equal(config.redactions.length, BUILTIN_REDACTIONS.length + 1);
 });
 
 test('fixtures/claude-code/capture.json is a valid opt-in file', () => {
