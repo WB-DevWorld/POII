@@ -4,10 +4,13 @@
    Sections: 1 tokens · 2 base · 3 application shell · 4 navigation · 5 components · 6 record kinds and states
    · 7 panes · 8 narrow screens · 9 preferences (motion, forced colours, print).
 
-   Device classes (ADR-0015 §7), as em media queries so they also follow a larger default font size:
-   phone < 37.5em (600 px) · rail 37.5em–56.25em (600–899 px) · side menu 56.25em+ (900 px+, collapsible to the
-   rail) · 80em (1280 px) and 120em (1920 px) give the extra room to panes, never to wider text. Under 20em and 17em
-   (section 8) is a phone with the browser's text size raised. */
+   Device classes (ADR-0023 §2), as em media queries so they also follow a larger default font size:
+   phone < 43.75em (700 px, a menu button and a drawer) · tablet 43.75em–68.75em (700–1099 px, an icon rail) ·
+   desktop 68.75em+ (1100 px+, a side menu) · 80em (1280 px) and 120em (1920 px) give the extra room to panes, never to
+   wider text. The two widths are the owner's to change (ADR-0023 "Open points" 10): they are written once as px in
+   lib/navigation (DEVICE_WIDTHS) and here as em (px / 16) in the media queries of sections 4 and 8; a unit test
+   (test/tokens.test.ts) fails when the two disagree. Under 20em and 17em (section 8) is a phone with the browser's
+   text size raised. */
 
 /* ----- 1 tokens ------------------------------------------------------------------------------------ */
 :root {
@@ -356,15 +359,27 @@ mark { background: var(--mark); color: var(--on-mark); }
 }
 
 /* ----- 3 application shell ------------------------------------------------------------------------ */
-/* Header on top, navigation (bottom bar, rail or side menu), the page, the footer. The same order at every size, so
-   keyboard and screen-reader order never change with the layout. */
+/* The menu, the header, the page, the footer: the same order at every size, so keyboard and screen-reader order never
+   change with the layout. On a phone the menu is only its button, in a cell of its own at the start of the header's
+   row, as wide as the button and its count need; from the tablet's width it is a column of its own beside the
+   header, the page and the footer (section 4). A page without the menu (sign-in) leaves that cell empty. */
+:root {
+  /* The one menu's sizes (ADR-0023 §2), set here because this change leaves section 1 alone: the rail 76 px, the side
+     menu 272 px, the drawer 304 px or 86% of a narrow screen. There is no bottom bar any more, so its height is
+     nothing: the sheets of the reading view and of Files and folders, which sit "on the bar", sit on the foot of
+     the screen. */
+  --bar-height: 0rem;
+  --rail-width: 4.75rem;
+  --side-width: 17rem;
+  --drawer-width: min(19rem, 86vw);
+}
 .app-shell {
   min-height: 100vh;
   min-height: 100dvh;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: auto 1fr auto;
-  grid-template-areas: "header" "main" "footer";
+  grid-template-areas: "nav header" "main main" "footer footer";
 }
 .skip-link {
   position: absolute; z-index: 100; top: var(--space-2); left: var(--gutter-start);
@@ -380,6 +395,8 @@ mark { background: var(--mark); color: var(--on-mark); }
   padding: max(var(--space-2), env(safe-area-inset-top)) var(--gutter-end) var(--space-2) var(--gutter-start);
   border-bottom: 1px solid var(--line); background: var(--surface);
 }
+/* On a phone the menu button stands before this row, in its own cell (section 4): the two read as one top bar. */
+.app-nav + .site-header { padding-left: var(--space-2); }
 .brand {
   display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--target); margin-right: auto;
   font-weight: 700; font-size: var(--text-lg); letter-spacing: 0.04em; text-decoration: none; color: var(--fg);
@@ -420,113 +437,150 @@ mark { background: var(--mark); color: var(--on-mark); }
 }
 
 /* ----- 4 navigation --------------------------------------------------------------------------------- */
-/* Phone first: a bottom bar. Labels under the icons are the short words; the full words stay the accessible
-   name (a visually hidden span), so "Waiting" is read as "Waiting for review". */
+/* One menu for every device (ADR-0023 §2 and §4). <nav> holds the menu button and the menu itself, which is one
+   native popover (#menu): it opens and closes without script, Escape and a tap beside it close it.
+   - Phone (under 43.75em, 700 px): only the button shows, in the header's row; it opens the menu as a drawer.
+   - Tablet (43.75em to 68.75em): the closed menu shows its ways in as an icon rail; the button opens the drawer.
+   - Desktop (68.75em, 1100 px, and wider): the closed menu shows whole, as the side menu; there is no button.
+   The rules come in that order: the items as the drawer and the side menu list them, the drawer (the popover open,
+   at any width), then the rail and the side menu in their media queries. Nothing needs hover or a swipe. */
 .app-nav {
-  position: fixed; inset: auto 0 0 0; z-index: 10; /* below any sheet a page opens (the reading view's mark card is 20); on a phone those sit on it, never over it */
-  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  border-top: 1px solid var(--line); background: var(--surface);
+  grid-area: nav; display: flex; align-items: center;
+  padding: max(var(--space-2), env(safe-area-inset-top)) 0 var(--space-2) var(--gutter-start);
+  border-bottom: 1px solid var(--line); background: var(--surface); /* one top bar with the header beside it */
 }
 .nav-list { list-style: none; margin: 0; padding: 0; }
-.nav-primary { display: flex; min-height: var(--bar-height); padding: var(--space-1) var(--space-1) 0; }
-/* The bar's items share its width by what each holds: the room left over is shared out evenly, so the items stand
-   almost evenly, and a longer short word ("Waiting", "Picture", bold when it is the page shown) keeps the room it
-   needs, also with WCAG 1.4.12's text spacing, where equal sixths cut it. min-width: 0 keeps the bar inside the
-   window at the narrowest, where a word ends in an ellipsis and its full words stay the link's name. The items have
-   no padding at the sides: icon and word are centred in the item's share, so that padding only took room from the word. */
-.nav-primary > li { flex: 1 1 auto; min-width: 0; display: flex; }
-.nav-primary > .nav-not-phone { display: none; }
-.nav-primary .nav-item { padding-inline: 0; }
 .nav-item {
   position: relative;
-  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem;
-  width: 100%; min-width: var(--target); min-height: var(--target); padding: var(--space-1);
+  display: flex; align-items: center; justify-content: flex-start; gap: var(--space-3);
+  width: 100%; min-width: var(--target); min-height: var(--target); padding: var(--space-2) var(--space-3);
   border: 0; border-radius: var(--radius); background: none; color: var(--fg-2);
-  font: inherit; font-size: var(--text-xs); font-weight: 500; line-height: 1.2; text-align: left; text-decoration: none;
+  font: inherit; font-size: var(--text-md); font-weight: 400; line-height: 1.3; text-align: left; text-decoration: none;
   cursor: pointer;
 }
-.nav-item .icon { padding: 0.125rem 0.75rem; box-sizing: content-box; border-radius: var(--radius-pill); }
-.nav-item[aria-current="page"], .nav-item[data-current] { color: var(--fg); font-weight: 700; }
-.nav-item[aria-current="page"] .icon, .nav-item[data-current] .icon { background: var(--surface-2); }
-.nav-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.nav-short { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nav-toggle { display: none; }
+.nav-item[aria-current="page"] { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); color: var(--fg); font-weight: 600; }
+.nav-label { min-width: 0; overflow-wrap: anywhere; }
+.nav-short { display: none; }
 
-/* "More": a bottom sheet on a phone (a native popover, so Escape and a tap outside close it). */
-.nav-more {
-  position: fixed; inset: auto 0 0 0; margin: 0;
-  width: 100%; max-width: none; height: auto; max-height: min(85dvh, 36rem); overflow-y: auto; overscroll-behavior: contain;
-  padding: var(--space-3) max(var(--space-3), env(safe-area-inset-right)) calc(var(--space-4) + env(safe-area-inset-bottom)) max(var(--space-3), env(safe-area-inset-left));
-  border: 0; border-top: 1px solid var(--line); border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  background: var(--surface); color: var(--fg); box-shadow: var(--shadow-sheet);
+/* The menu button. Its name says what it does and how much waits for review; the figure beside the icon is for
+   the eye. On a phone it is an icon with that figure; on the rail it also carries the word "Menu". */
+.menu-open { width: auto; height: var(--target); justify-content: center; gap: var(--space-1); padding: 0 var(--space-2); color: var(--fg); }
+.menu-open .nav-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.menu-count {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 1.5rem; height: 1.5rem; padding: 0 0.375rem;
+  border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--tag-waiting-bg); color: var(--tag-waiting-fg);
+  font-size: var(--text-xs); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
 }
-.nav-more::backdrop { background: var(--scrim); }
-.nav-more-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
-.nav-group-title { margin: 0; padding-left: var(--space-3); font-weight: 700; }
-.nav-sheet-close {
+
+/* The menu's own parts, as the drawer and the side menu show them. Closed, the browser hides a popover; the rail
+   and the side menu show it again in their media queries. */
+.menu {
+  flex-direction: column; inset: auto; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 0;
+  border: 0; overflow: visible; background: none; color: inherit;
+}
+.menu-head { display: none; }
+.menu-title { margin: 0; padding-left: var(--space-3); font-weight: 700; }
+.menu-close {
   display: inline-flex; align-items: center; justify-content: center; width: var(--target); height: var(--target); min-height: 0;
-  padding: 0; border: 0; border-radius: var(--radius); background: var(--surface-2); color: var(--fg);
+  padding: 0; border: 0; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--fg); cursor: pointer;
 }
-.nav-secondary { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: var(--space-1); }
-.nav-secondary .nav-item { flex-direction: row; justify-content: flex-start; gap: var(--space-3); min-height: 3rem; padding: var(--space-2) var(--space-3); font-size: var(--text-md); }
-.nav-secondary .nav-item .icon { padding: 0; }
-.nav-secondary .nav-item[aria-current="page"] { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
-.nav-secondary .nav-label { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; }
-.nav-secondary .nav-short { display: none; }
+.menu-new .nav-item { border-radius: var(--radius-pill); background: var(--action); color: var(--on-action); font-weight: 600; }
+.menu-new .nav-item[aria-current="page"] { box-shadow: none; background: var(--action); color: var(--on-action); text-decoration: underline; text-underline-offset: 0.2em; }
+.menu-new .nav-item:focus-visible { outline-offset: 3px; }
+.menu-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); margin: var(--space-3) 0; }
+.menu-search input {
+  width: 100%; min-width: 0; min-height: var(--target); padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--surface); color: var(--fg);
+  font: inherit; font-size: var(--text-md);
+}
+.menu-search-go {
+  display: inline-flex; align-items: center; justify-content: center; width: var(--target); height: var(--target); min-height: 0;
+  padding: 0; border: 0; border-radius: var(--radius-pill); background: none; color: var(--fg); cursor: pointer;
+}
+.menu-hint { grid-column: 1 / -1; margin: 0; padding-left: var(--space-3); color: var(--muted); font-size: var(--text-xs); }
+.nav-counted { display: flex; align-items: center; gap: var(--space-1); }
+.nav-counted .nav-item { flex: 1; width: auto; min-width: 0; }
+.nav-counted .menu-count { margin-right: var(--space-2); }
+.menu-group, .menu-foot { margin-top: var(--space-4); }
+.nav-group-title {
+  margin: 0 0 var(--space-1); padding: 0 var(--space-3);
+  color: var(--muted); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+}
+/* A project or a recent item shows its whole name, on as many lines as it takes (.nav-label wraps). Kept to one
+   line with an ellipsis, a name that fitted lost its end once the reader spaced the text out (WCAG 1.4.12). */
+.menu-foot { padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.menu-figure { margin-left: auto; padding-left: var(--space-2); color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.menu-person { margin-top: var(--space-3); color: var(--fg); font-size: var(--text-sm); letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
 .nav-secondary form { display: flex; }
 
-/* 600 px and wider: an icon rail beside the page; "More" opens as a side sheet next to it. */
-@media (width >= 37.5em) {
+/* The drawer: the menu open, over the page from the left edge, at whatever width it was opened. Focus goes to
+   "Close the menu" as it opens (autofocus) and back to the menu button as it closes; both are the browser's own. */
+.menu:popover-open {
+  display: flex; position: fixed; inset: 0 auto 0 0; width: var(--drawer-width); height: 100vh; height: 100dvh;
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: max(var(--space-3), env(safe-area-inset-top)) var(--space-3) max(var(--space-4), env(safe-area-inset-bottom)) max(var(--space-3), env(safe-area-inset-left));
+  border-right: 1px solid var(--line); background: var(--menu); color: var(--fg); box-shadow: var(--shadow-sheet);
+}
+.menu:popover-open .menu-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
+.menu::backdrop { background: var(--scrim); }
+/* While the drawer is open, the page behind it takes no focus and no clicks and is not read out, so focus is never
+   under the drawer (WCAG 2.4.11). A browser without this property gets the same from the menu's script (AppNav). */
+body:has(.menu:popover-open) > .skip-link,
+.app-shell:has(.menu:popover-open) > :not(.app-nav),
+.app-nav:has(.menu:popover-open) .menu-open { interactivity: inert; }
+
+/* 700 px and wider: the menu is a column of its own, the full height of the page; its content stays in view. */
+@media (width >= 43.75em) {
   .app-shell {
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas: "header header" "nav main" "nav footer";
+    grid-template-areas: "nav header" "nav main" "nav footer";
   }
   .app-nav {
-    position: relative; inset: auto; z-index: auto; grid-area: nav;
+    display: block;
     width: calc(var(--rail-width) + env(safe-area-inset-left));
     padding: 0 0 0 env(safe-area-inset-left);
-    border-top: 0; border-right: 1px solid var(--line);
+    border-bottom: 0; border-right: 1px solid var(--line); background: var(--menu);
   }
-  .nav-scroll { position: sticky; top: 0; max-height: 100vh; max-height: 100dvh; overflow-y: auto; padding: var(--space-3) var(--space-2); }
-  .nav-primary { flex-direction: column; gap: var(--space-1); min-height: 0; padding: 0; }
-  .nav-primary > li { flex: none; }
-  .nav-primary > .nav-not-phone { display: flex; }
-  .nav-item { min-height: 3.5rem; }
-  .nav-more {
-    inset: 0 auto 0 calc(var(--rail-width) + env(safe-area-inset-left));
-    width: min(20rem, calc(100vw - var(--rail-width))); height: 100vh; height: 100dvh; max-height: none;
-    padding: var(--space-4) var(--space-3); border-top: 0; border-right: 1px solid var(--line); border-radius: 0;
+  .app-nav + .site-header { padding-left: var(--gutter-start); }
+  .nav-scroll {
+    position: sticky; top: 0; max-height: 100vh; max-height: 100dvh; overflow-y: auto;
+    padding: max(var(--space-3), env(safe-area-inset-top)) var(--space-1) var(--space-3);
   }
-  .nav-secondary { grid-template-columns: minmax(0, 1fr); }
-  .header-action { display: none; }
   :root { --gutter: var(--space-5); }
 }
 
-/* 900 px and wider: a side menu with every item named, which the person may collapse to the rail (the choice
-   is kept in a cookie, so the next page arrives the same way). */
-@media (width >= 56.25em) {
-  .nav-toggle { display: flex; margin-bottom: var(--space-3); color: var(--muted); }
-  .app-nav:not([data-collapsed]) { width: calc(var(--side-width) + env(safe-area-inset-left)); }
-  .app-nav:not([data-collapsed]) .nav-item {
-    flex-direction: row; justify-content: flex-start; gap: var(--space-3);
-    min-height: var(--target); padding: var(--space-2) var(--space-3); font-size: var(--text-md); font-weight: 400;
+/* 700 to 1099 px: the rail. The closed menu shows New chat and the four ways in, each an icon over a short word (the
+   full words stay the link's name); the button above them opens the drawer, which holds everything. */
+@media (43.75em <= width < 68.75em) {
+  .menu:not(:popover-open) { display: flex; position: static; gap: var(--space-1); }
+  .menu:not(:popover-open) > :not(.menu-new, .nav-primary) { display: none; }
+  .menu:not(:popover-open) .nav-primary { display: flex; flex-direction: column; gap: var(--space-1); }
+  .menu-open, .menu:not(:popover-open) .nav-item {
+    flex-direction: column; justify-content: center; gap: 0.125rem; width: 100%; height: auto; min-height: 3.5rem; padding: var(--space-1) 0.125rem;
+    font-size: var(--text-xs); font-weight: 500; line-height: 1.2; text-align: center;
   }
-  .app-nav:not([data-collapsed]) .nav-item .icon { padding: 0; background: none; }
-  .app-nav:not([data-collapsed]) .nav-item[aria-current="page"] { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); font-weight: 600; }
-  .app-nav:not([data-collapsed]) .nav-label { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; }
-  .app-nav:not([data-collapsed]) .nav-short { display: none; }
-  .app-nav:not([data-collapsed]) .nav-more-slot { display: none; }
-  .app-nav:not([data-collapsed]) .nav-more {
-    display: block; position: static; inset: auto; width: auto; height: auto; max-height: none; overflow: visible;
-    margin: var(--space-5) 0 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: inherit;
-  }
-  .app-nav:not([data-collapsed]) .nav-sheet-close { display: none; }
-  .app-nav:not([data-collapsed]) .nav-more-head { margin-bottom: var(--space-1); }
-  .app-nav:not([data-collapsed]) .nav-group-title {
-    font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
-  }
-  .app-nav:not([data-collapsed]) .nav-secondary { gap: 0; }
+  .menu-open { margin-bottom: var(--space-1); }
+  .menu-open .menu-count { position: absolute; top: 0; right: 0.125rem; }
+  .menu-open .nav-short, .menu:not(:popover-open) .nav-short { display: block; max-width: 100%; overflow-wrap: anywhere; }
+  .menu:not(:popover-open) .nav-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .menu:not(:popover-open) .nav-counted { display: block; }
+  .menu:not(:popover-open) .nav-counted .menu-count { display: none; }
+  .menu:not(:popover-open) .nav-item .icon { padding: 0.125rem 0.75rem; box-sizing: content-box; border-radius: var(--radius-pill); }
+  .menu:not(:popover-open) .nav-primary .nav-item[aria-current="page"] { background: none; box-shadow: none; font-weight: 700; }
+  .menu:not(:popover-open) .nav-primary .nav-item[aria-current="page"] .icon { background: var(--surface-2); box-shadow: inset 0 -3px 0 var(--accent); }
+}
+
+/* 1100 px and wider: the side menu. The closed menu shows whole and needs no button. */
+@media (width >= 68.75em) {
+  .app-nav { width: calc(var(--side-width) + env(safe-area-inset-left)); }
+  .nav-scroll { padding-inline: var(--space-3); }
+  .menu-open { display: none; }
+  .menu:not(:popover-open) { display: flex; position: static; }
+  .header-action { display: none; }
   :root { --gutter: var(--space-6); }
+}
+@media (forced-colors: active) {
+  /* System colours replace backgrounds: the drawer, the count and New chat keep an edge. */
+  .menu:popover-open, .menu-count, .menu-new .nav-item { border: 1px solid CanvasText; }
 }
 
 /* ----- 5 components ------------------------------------------------------------------------------- */
@@ -828,15 +882,21 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
 @media (pointer: coarse) {
   :root { --control-height: var(--target); }
 }
-@media (width < 37.5em) {
+/* A phone (under 700 px, ADR-0023 §2): the menu is a button in the header's row, so nothing covers the foot of the
+   page and it needs no room kept there. The top bar scrolls with the page, as the header always has. */
+@media (width < 43.75em) {
   h1 { font-size: 1.5rem; }
-  /* the bottom bar covers the end of the page: keep room for it, and keep focused controls clear of it */
-  .app-shell { padding-bottom: calc(var(--bar-height) + env(safe-area-inset-bottom)); }
-  html { scroll-padding-bottom: calc(var(--bar-height) + env(safe-area-inset-bottom) + var(--space-2)); }
   .page { padding-top: var(--space-4); padding-bottom: var(--space-6); }
   .site-footer { flex-direction: column; gap: var(--space-1); }
   pre.source .line { padding-left: 2.75rem; text-indent: -2.75rem; }
   pre.source .line::before { width: 2.25rem; }
+}
+/* The narrowest screens (under 17em: a 320 px phone with the text at 200%): the menu button takes a row of its own
+   above the header, so the header keeps the whole width for the POII mark, the way to search and the AI status. */
+@media (width < 17em) {
+  .app-shell { grid-template-rows: auto auto 1fr auto; grid-template-areas: "nav nav" "header header" "main main" "footer footer"; }
+  .app-nav { border-bottom: 0; padding-bottom: 0; }
+  .app-nav + .site-header { padding-left: var(--gutter-start); }
 }
 @media (max-width: 40rem) {
   /* Phones: tables keep readable columns and scroll sideways instead of squeezing every cell (staff test,
@@ -858,16 +918,6 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
   input, textarea, select { padding-inline: var(--space-1); }
   .pairs { grid-template-columns: minmax(0, 1fr); }
   .pairs dd { margin-bottom: 0.4rem; }
-}
-/* Narrower than 17em (a 390 px phone from 24 px text): the bottom bar's five ways in and More (six items) no longer
-   fit in a row. The menu then stands in the page under the header, in two rows of three, which is also its place in
-   the page's order.
-   Nothing fixed covers the text any more, and a sheet sits at the bottom of the window, with no bar under it. */
-@media (width < 17em) {
-  :root { --bar-height: 0rem; }
-  .app-shell { grid-template-rows: auto auto 1fr auto; grid-template-areas: "header" "nav" "main" "footer"; }
-  .app-nav { position: static; grid-area: nav; padding-bottom: 0; border-top: 0; border-bottom: 1px solid var(--line); }
-  .nav-primary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-bottom: var(--space-1); }
 }
 
 /* ----- 9 preferences ----------------------------------------------------------------------------------- */
