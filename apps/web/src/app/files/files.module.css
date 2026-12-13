@@ -493,13 +493,13 @@ a.rowTitle {
 }
 
 .kind {
-  margin: 0;
+  margin: 0 0 var(--space-3);
   color: var(--muted);
   font-size: var(--text-sm);
 }
 
 .detailsTitle {
-  margin: var(--space-1) 0 var(--space-3);
+  margin: var(--space-1) 0 var(--space-1);
   font-size: var(--text-lg);
   overflow-wrap: anywhere;
 }

@@ -49,7 +49,7 @@ test('file checks: missing, empty, too large, not JSON', () => {
 test('date span in UTC: range, single day, unknown', () => {
   assert.equal(formatSpan('2026-03-02T09:14:00.000Z', '2026-03-04T23:59:00.000Z'), '2 Mar 2026 – 4 Mar 2026');
   assert.equal(formatSpan('2026-03-02T09:14:00.000Z', '2026-03-02T23:00:00.000Z'), '2 Mar 2026');
-  assert.equal(formatSpan(null, null), 'unknown');
+  assert.equal(formatSpan(null, null), 'dates not known');
 });
 
 test('a file that is not an export is named plainly, with where it does come in', () => {

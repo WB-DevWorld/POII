@@ -1,13 +1,20 @@
 import type { Metadata } from 'next';
 import type { ImportBatchView } from '@poii/contracts';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { apiTry } from '@/lib/api';
+import { formatBytes } from '@/lib/backup';
 import { formatTime } from '@/lib/format';
+import { codeTitle, importBatchStatusTerms, labelOf } from '@/lib/labels';
 import s from './library.module.css';
 
 export const metadata: Metadata = { title: 'Import library' };
 
-// ADR-0015 §4: every batch brought in, with how far its review has come.
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+// ADR-0015 §4: every upload brought in, with how far its review has come. Not a registry (ADR-0023 §6): the page opens
+// with one sentence and one main action; each upload leads with its file names, then when it came in and what it
+// holds; where its reading stands is a plain-word tag; its ids and hashes sit under "Technical details".
 export default async function LibraryPage() {
   const batches = await apiTry<ImportBatchView[]>('/v1/import-batches');
   return (
@@ -16,9 +23,9 @@ export default async function LibraryPage() {
         <a href="/imports">Import</a>
       </p>
       <h1>Import library</h1>
-      <p className={s.lede}>
-        Each upload you bring in is read into a list of conversations and documents. Read any of them, choose what to bring in, then
-        review what was imported. Nothing is imported until you choose.
+      <p className={s.lede} data-testid="page-purpose">
+        Every export or set of files you uploaded, with the conversations and documents POII found in it, so you can read them first
+        and choose what to bring in.
       </p>
       <p>
         <a className="button" href="/imports/library/new">Bring in an export or files</a>
@@ -27,21 +34,41 @@ export default async function LibraryPage() {
         batches.data.length ? (
           <ul className={s.batches} data-testid="batches">
             {batches.data.map(b => (
-              <li key={b.id} className={s.batch}>
+              <li key={b.id} className={s.batch} data-testid="batch-row" data-batch-id={b.id}>
                 <a href={`/imports/library/${b.id}`}>{b.uploads.map(u => u.fileName).join(', ')}</a>
                 <p className={s.meta}>
-                  {formatTime(b.createdAt)} ·{' '}
-                  {b.status === 'reading'
-                    ? 'being read'
-                    : b.status === 'failed'
-                      ? 'could not be read'
-                      : `${b.counts.conversations} conversations, ${b.counts.documents} documents · decided ${b.progress.total - b.progress.undecided} of ${b.progress.total} · imported ${b.progress.imported} · reviewed ${b.progress.reviewed}`}
+                  {formatTime(b.createdAt)}
+                  {b.status === 'ready'
+                    ? ` · ${plural(b.counts.conversations, 'conversation', 'conversations')}, ${plural(b.counts.documents, 'document', 'documents')} · decided ${b.progress.total - b.progress.undecided} of ${b.progress.total} · imported ${b.progress.imported} · reviewed ${b.progress.reviewed}`
+                    : ''}
                 </p>
+                <p className={s.tags}>
+                  <span
+                    className={`tag ${b.status === 'failed' ? 'danger' : b.status === 'ready' ? 'ok' : ''}`.trim()}
+                    data-code={b.status}
+                    title={codeTitle(importBatchStatusTerms, b.status)}
+                  >
+                    {labelOf(importBatchStatusTerms, b.status)}
+                  </span>
+                </p>
+                <TechnicalDetails
+                  testId="batch-technical"
+                  rows={[
+                    ['Import batch id', b.id],
+                    ...b.uploads.map((u, i): [string, string] => [
+                      `File ${i + 1}`,
+                      `${u.fileName} · ${formatBytes(u.byteLength)} · SHA-256 ${u.sha256} · upload ${u.uploadId}`,
+                    ]),
+                  ]}
+                />
               </li>
             ))}
           </ul>
         ) : (
-          <p className="hint">Nothing brought in yet.</p>
+          <p className="hint" data-testid="library-empty">
+            Nothing brought in yet. Start with <a href="/imports/library/new">Bring in an export or files</a>: POII lists what is in it,
+            and imports nothing until you choose.
+          </p>
         )
       ) : (
         <ProblemNotice problem={batches.problem} title="The library could not be loaded." />

@@ -44,8 +44,10 @@ import type {
   ConnectorScope,
   ConversationImportOutcome,
   ConversationImportState,
+  ImportBatchView,
   ImportDecision,
   ImportItemStatus,
+  ImportItemView,
   ActorKind,
   AnchorResult,
   Authority,
@@ -285,6 +287,48 @@ export const importOutcomeTerms: Vocabulary<ConversationImportOutcome> = {
   older_revision: { label: 'Older copy, no change', meaning: 'POII holds a later version; nothing changed.' },
   deleted_skipped: { label: 'Skipped: deleted in POII', meaning: 'It was deleted in POII, so it was not brought back.' },
   duplicate_content: { label: 'Same text already in POII', meaning: 'POII already held the same text in another source; nothing new was stored.' },
+};
+
+/** Import library: how far POII has read an upload (`ImportBatchView.status`). */
+export const importBatchStatusTerms: Vocabulary<ImportBatchView['status']> = {
+  reading: { label: 'Being read', meaning: 'POII is still listing what is in the upload. Nothing is imported meanwhile.' },
+  ready: { label: 'Read', meaning: 'POII has listed the conversations and documents in the upload; you choose what to bring in.' },
+  failed: { label: 'Could not be read', meaning: 'POII could not read the upload. The file is kept as it arrived, and the reason is shown with it.' },
+};
+
+/** Import library: what an item of an upload is (`ImportItemView.kind`). */
+export const importItemKindTerms: Vocabulary<ImportItemView['kind']> = {
+  conversation: { label: 'Conversation', meaning: 'A chat from a ChatGPT or Claude export.' },
+  document: { label: 'Document', meaning: 'A Markdown or text file that was uploaded.' },
+};
+
+/**
+ * What an export is (the Export page). `context_pack` and `backup` are the `kind` of an export run; `agent_instructions`
+ * is derived: a `context_pack` run whose manifest format is `poii.agent-instructions`.
+ */
+export const exportKindTerms: Record<'context_pack' | 'agent_instructions' | 'backup', Term> = {
+  context_pack: { label: 'Context pack', meaning: 'Records with the passages they quote, as Markdown and JSON, for a colleague or an AI to read.' },
+  agent_instructions: {
+    label: 'Agent instructions',
+    meaning: 'The current decisions and requirements as AGENTS.md and CLAUDE.md, for a coding agent in another repository.',
+  },
+  backup: { label: 'Backup', meaning: 'A backup of the whole workspace, listed with the other exports. It is made, downloaded and restored on the Backup page.' },
+};
+
+/**
+ * Why a context pack lists a source as included, left out or not possible to include (`reason` in the pack's manifest).
+ * A plain string in the contract, so listed here with the API's values.
+ */
+export const packSourceReasonTerms: Record<string, Term> = {
+  cited: { label: 'Quoted by a record', meaning: 'A record in the pack quotes this source.' },
+  archived: { label: 'Archived', meaning: 'The source is archived, so the pack leaves it out.' },
+  filtered: { label: 'Not chosen', meaning: 'The pack was asked for chosen sources only, and this one was not among them.' },
+  never_send_to_ai: {
+    label: 'Never sent to AI',
+    meaning: 'The pack is for an AI and the source is marked "Never send to AI", so it and the records quoting it are left out. Its title is withheld too.',
+  },
+  deleted: { label: 'Deleted', meaning: 'The source was deleted. POII kept a note that it existed, not its text.' },
+  not_found: { label: 'No longer in POII', meaning: 'POII holds no source with this id any more.' },
 };
 
 /** How a source came into POII (`SourceView.kind`). */
@@ -806,6 +850,10 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Import library: your choice', field: 'decision', terms: importDecisionTerms },
   { heading: 'Import library: imported', field: 'importStatus', terms: importItemStatusTerms },
   { heading: 'What an import did', field: 'importOutcome', terms: importOutcomeTerms },
+  { heading: 'Import library: an upload', field: 'status (import batches)', terms: importBatchStatusTerms },
+  { heading: 'Import library: what an item is', field: 'kind (import items)', terms: importItemKindTerms },
+  { heading: 'Exports: what they are', field: 'kind (exports)', terms: exportKindTerms },
+  { heading: 'Context packs: why a source is in or out', field: 'reason (pack manifest)', terms: packSourceReasonTerms },
   { heading: 'People and programs', field: 'actor kind', terms: actorKindTerms },
   { heading: 'Authority to confirm', field: 'authority', terms: authorityTerms },
   { heading: 'People: roles', field: 'role', terms: memberRoleTerms },

@@ -8,6 +8,11 @@
   color: var(--muted);
 }
 
+/* Help text under its own headings, after a page's action. */
+.help {
+  max-width: 70ch;
+}
+
 .summary {
   display: flex;
   flex-wrap: wrap;

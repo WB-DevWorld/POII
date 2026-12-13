@@ -1,5 +1,7 @@
 # POII
 
+POII keeps what you said, what you decided and where it came from, so you and any AI you use can pick up where you stopped.
+
 Personal/Organizational Intelligence Infrastructure: an owner-controlled record of evidence, decisions, authority, change history and current state. It gives a person, or any AI, the relevant current context with exact sources: who decided what, what it replaced, what was actually built or observed, and what is still unknown.
 
 Own the knowledge, rent the intelligence. AI providers are replaceable workers; POII keeps the record.

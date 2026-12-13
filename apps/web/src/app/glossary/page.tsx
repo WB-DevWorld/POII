@@ -8,10 +8,13 @@ export default function GlossaryPage() {
   return (
     <section>
       <h1>Glossary</h1>
-      <p className="lede">
-        The words POII shows, what they mean, and the code each one stands for. People see the words. The API, exports and AI
-        agents use the codes, which never change, so a colleague and an agent can always tell they mean the same thing.
+      {/* One sentence saying what the page is for (ADR-0023 §6). A page to look things up on: it has no action of its
+          own. The Code column stays: showing each word's code is this page's purpose. */}
+      <p className="lede" data-testid="page-purpose">
+        Every word POII shows in place of a code, what it means and the code itself, so you and a program can tell that you mean
+        the same thing.
       </p>
+      <p className="hint">People see the words. The API, exports and AI agents use the codes, which never change.</p>
       <h2>Words used everywhere</h2>
       <dl className="pairs">
         <dt>Source</dt>

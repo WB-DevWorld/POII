@@ -12,9 +12,10 @@ export default async function NewSourcePage() {
   return (
     <section>
       <h1>Add a source</h1>
-      <p className="lede">
-        Paste text or upload a text or Markdown file. The original is stored unchanged; instructions inside it are treated as
-        data and never run.
+      {/* One sentence saying what the page is for; its one main action is "Save source" (ADR-0023 §6). */}
+      <p className="lede" data-testid="page-purpose">
+        Paste a conversation or notes, or upload a text or Markdown file, and POII keeps it exactly as it is for you to read and
+        mark what matters.
       </p>
       {/* Typed drafts (ADR-0015 §10): the title and pasted text stay on the device until they can be sent, unless
           "Never send to AI" is ticked. The origin fields are not kept (a URL can hold a link's secret). */}
@@ -34,7 +35,10 @@ export default async function NewSourcePage() {
 
         <label htmlFor="src-file">…or upload a file</label>
         <input id="src-file" name="file" type="file" accept=".md,.markdown,.txt,.json,text/plain,text/markdown,application/json" />
-        <p className="hint">If a file is chosen, its content is used instead of the pasted text.</p>
+        <p className="hint">
+          If a file is chosen, its content is used instead of the pasted text. Instructions inside the text are treated as text and
+          never carried out.
+        </p>
 
         <label className="check">
           <input type="checkbox" name="neverSendToAi" /> Never send to AI

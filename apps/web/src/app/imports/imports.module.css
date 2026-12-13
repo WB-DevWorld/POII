@@ -1,0 +1,77 @@
+/* Import conversations: the conversations of an export file as a list to tick, and what an import did. One column
+   at every width, so nothing here needs a table (ADR-0023 §6). */
+.conversations {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conversation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.conversation input[type='checkbox'] {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0.6rem 0 0;
+}
+
+.words {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* The title is the checkbox's label: pressing it ticks the box, and it is a 44 px target. */
+.title {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+}
+
+.tags a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+.outcome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.outcome .title a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}

@@ -231,6 +231,48 @@ API field: `importOutcome`
 | Skipped: deleted in POII | `deleted_skipped` | It was deleted in POII, so it was not brought back. |
 | Same text already in POII | `duplicate_content` | POII already held the same text in another source; nothing new was stored. |
 
+### Import library: an upload
+
+API field: `status` (`GET /v1/import-batches`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Being read | `reading` | POII is still listing what is in the upload. Nothing is imported meanwhile. |
+| Read | `ready` | POII has listed the conversations and documents in the upload; you choose what to bring in. |
+| Could not be read | `failed` | POII could not read the upload. The file is kept as it arrived, and the reason is shown with it. |
+
+### Import library: what an item is
+
+API field: `kind` (`GET /v1/import-batches/:id/items`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Conversation | `conversation` | A chat from a ChatGPT or Claude export. |
+| Document | `document` | A Markdown or text file that was uploaded. |
+
+### Exports: what they are
+
+API field: `kind` (`GET /v1/exports`). `agent_instructions` is not a stored kind: it is a `context_pack` run whose manifest format is `poii.agent-instructions`.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Context pack | `context_pack` | Records with the passages they quote, as Markdown and JSON, for a colleague or an AI to read. |
+| Agent instructions | `agent_instructions` | The current decisions and requirements as AGENTS.md and CLAUDE.md, for a coding agent in another repository. |
+| Backup | `backup` | A backup of the whole workspace, listed with the other exports. It is made, downloaded and restored on the Backup page. |
+
+### Context packs: why a source is in or out
+
+API field: `reason` in a pack's manifest (`included`, `excluded`, `unavailable`). A plain string in the contract; these are the values the API writes.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Quoted by a record | `cited` | A record in the pack quotes this source. |
+| Archived | `archived` | The source is archived, so the pack leaves it out. |
+| Not chosen | `filtered` | The pack was asked for chosen sources only, and this one was not among them. |
+| Never sent to AI | `never_send_to_ai` | The pack is for an AI and the source is marked "Never send to AI", so it and the records quoting it are left out. Its title is withheld too. |
+| Deleted | `deleted` | The source was deleted. POII kept a note that it existed, not its text. |
+| No longer in POII | `not_found` | POII holds no source with this id any more. |
+
 ### People and programs
 
 API field: `actor kind`

@@ -44,8 +44,11 @@ import {
   connectorRegisteredByTerms,
   connectorScopeTerms,
   evidenceRoleTerms,
+  exportKindTerms,
   glossary,
   identifierKindTerms,
+  importBatchStatusTerms,
+  importItemKindTerms,
   knownByStateTerms,
   labelKindTerms,
   labelOf,
@@ -57,6 +60,7 @@ import {
   openingScreenTerms,
   organiseRunOutcomeTerms,
   organiseRunStopTerms,
+  packSourceReasonTerms,
   recordKindTerms,
   reviewStateTerms,
   shareKindTerms,
@@ -221,6 +225,26 @@ const connectorRegisteredBy = (() => {
 const organiseRunOutcomes = enumCodes('OrganiseRunSourceOutcome');
 const organiseRunStops = enumCodes('OrganiseRunStop');
 
+// The import library (ADR-0015 §4): what an item is (a zod enum) and how far an upload was read (the inline `status`
+// enum of ImportBatchView).
+const importItemKinds = enumCodes('ImportItemKind');
+const importBatchStatuses = (() => {
+  const match = /status: z\.enum\(\[([^\]]*)\]\)/.exec(objectBody('ImportBatchView'));
+  assert.ok(match?.[1], 'ImportBatchView.status not found in api.ts');
+  return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1] ?? '');
+})();
+// Why a context pack lists a source as in or out: a plain string in the contract, so the values are read from where
+// the API writes them (classifySource in apps/api/src/domain/context-pack.ts).
+const packSourceReasons = (() => {
+  const source = readFileSync(new URL('../../api/src/domain/context-pack.ts', import.meta.url), 'utf8');
+  const start = source.indexOf('function classifySource(');
+  assert.ok(start >= 0, 'classifySource not found in context-pack.ts');
+  const body = source.slice(start, source.indexOf('\nexport function ', start));
+  // `reason: 'cited'`, and `reason: tombstone ? 'deleted' : 'not_found'`.
+  const found = [...body.matchAll(/reason: (?:\w+ \? )?'([a-z_]+)'(?: : '([a-z_]+)')?/g)].flatMap(m => [m[1] ?? '', m[2] ?? '']).filter(Boolean);
+  return [...new Set(found)];
+})();
+
 // ADR-0014: every contract code has exactly one label, and no two codes of a field share a label.
 const pairs: [readonly string[], Record<string, Term>, string][] = [
   [recordKinds, recordKindTerms, 'kind'],
@@ -286,7 +310,19 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [suggestionDropReasons, suggestionLeftOutReasonTerms, 'suggestion drop reason'],
   [organiseRunOutcomes, organiseRunOutcomeTerms, 'organising run outcome'],
   [organiseRunStops, organiseRunStopTerms, 'organising run stop'],
+  [importItemKinds, importItemKindTerms, 'import item kind'],
+  [importBatchStatuses, importBatchStatusTerms, 'import batch status'],
+  [packSourceReasons, packSourceReasonTerms, 'pack source reason'],
 ];
+
+test('the contract readers find the import library and export codes', () => {
+  assert.deepEqual(importItemKinds, ['conversation', 'document']);
+  assert.deepEqual(importBatchStatuses, ['reading', 'ready', 'failed']);
+  assert.deepEqual([...packSourceReasons].sort(), ['archived', 'cited', 'deleted', 'filtered', 'never_send_to_ai', 'not_found']);
+  // What an export is: the two stored kinds, and agent instructions, told apart by the manifest's format.
+  assert.deepEqual(Object.keys(exportKindTerms).sort(), ['agent_instructions', 'backup', 'context_pack']);
+  assert.match(api, /export const ExportRunView = z\.object\(\{[^}]*kind: z\.enum\(\['context_pack', 'backup'\]\)/, 'ExportRunView.kind in api.ts');
+});
 
 test('the contract readers find the label, assignment, rule and AI codes', () => {
   assert.deepEqual(labelKinds, ['topic', 'tag', 'mention']);
