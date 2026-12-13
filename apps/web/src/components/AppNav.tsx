@@ -34,12 +34,15 @@ export function AppNav({
   allowed,
   initiallyCollapsed,
   signOut,
+  foot,
 }: {
   signedIn: boolean;
   /** What this person may do (GET /v1/me): the menu offers only the pages their role can use. */
   allowed: readonly Capability[];
   initiallyCollapsed: boolean;
   signOut: ReactNode;
+  /** What sits at the foot of the menu, after its last item: the theme switch (ADR-0023 §3). */
+  foot?: ReactNode;
 }) {
   const pathname = usePathname() ?? '/';
   const search = useSearchParams() ?? new URLSearchParams();
@@ -96,6 +99,7 @@ export function AppNav({
               ))}
               {signOut ? <li>{signOut}</li> : null}
             </ul>
+            {foot}
           </div>
         </div>
       </div>

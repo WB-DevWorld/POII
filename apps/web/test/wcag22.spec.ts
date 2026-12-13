@@ -1,6 +1,6 @@
 import { expect, test } from './security-guard';
 import { openScreen, pathOf, SCREEN_PAGES, screenSeed } from './screens';
-import { hoverRevealRules, nameAndFieldFaults, pageFacts, spacingFaults, tabWalkFaults } from './wcag';
+import { focusFaults, hoverRevealRules, nameAndFieldFaults, pageFacts, spacingFaults, tabWalkFaults } from './wcag';
 
 // WCAG 2.2 AA beyond what axe decides (docs/accessibility-audit.md has one row per criterion: how each is checked,
 // the result, what is left). axe itself runs on every page in a11y.spec.ts; focus visible, focus not obscured and
@@ -14,16 +14,44 @@ import { hoverRevealRules, nameAndFieldFaults, pageFacts, spacingFaults, tabWalk
 //   visible edge, an id pointed to is on one element, and no name sits on an element that cannot carry one;
 // - 2.4.2, 2.4.6, 3.2.3 and 3.2.6: every page has a title of its own and a main heading, and the same menu (with
 //   the Glossary, the help) in the same order.
+// What depends on the colours runs in both themes on both shapes (ADR-0023 §11), so also on a desktop in the dark
+// theme and on a phone in the light theme:
+// - 1.4.11: every field has an edge with 3:1 against what is around it (with the names, which cost nothing more);
+// - 2.4.7, 2.4.11 and 1.4.11: every control shows a focus ring with 3:1 against what is behind it, and is not hidden.
+// The Tab round, text spacing, the hover rules, titles and menus do not change with the colours; they stay on the
+// two shapes they ran on (a round of all pages takes minutes, and a second one in other colours would prove nothing).
 // And on their own: the main forms' errors (3.3.1, 3.3.3, 3.3.7), signing in (3.3.8) and the reading view's single
 // keys (2.1.4).
+const DESKTOP = { viewport: { width: 1280, height: 800 } };
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const SHAPES = [
-  { name: 'desktop, light', options: { viewport: { width: 1280, height: 800 }, colorScheme: 'light' as const } },
-  { name: 'phone, dark', options: { viewport: { width: 390, height: 844 }, colorScheme: 'dark' as const, hasTouch: true, isMobile: true } },
+  { name: 'desktop, light', options: { ...DESKTOP, colorScheme: 'light' as const }, everything: true },
+  { name: 'desktop, dark', options: { ...DESKTOP, colorScheme: 'dark' as const }, everything: false },
+  { name: 'phone, light', options: { ...PHONE, colorScheme: 'light' as const }, everything: false },
+  { name: 'phone, dark', options: { ...PHONE, colorScheme: 'dark' as const }, everything: true },
 ];
 
 for (const shape of SHAPES) {
   test.describe(shape.name, () => {
     test.use(shape.options);
+
+    if (!shape.everything) {
+      test(`every page, what depends on the colours: field edges and the focus ring (${shape.name})`, async ({ page }) => {
+        test.setTimeout(600_000);
+        const seed = await screenSeed();
+        let controls = 0;
+        for (const screen of SCREEN_PAGES) {
+          const what = `${screen.name} (${shape.name})`;
+          await openScreen(page, pathOf(screen, seed), screen.name);
+          expect.soft((await nameAndFieldFaults(page)).faults, `${what}: names, ids and fields (2.4.4, 2.5.3, 1.4.11, 1.3.1, 4.1.2)`).toEqual([]);
+          const focus = await focusFaults(page);
+          controls += focus.controls;
+          expect.soft(focus.faults, `${what}: focus shown, with 3:1, and not hidden (2.4.7, 2.4.11, 1.4.11)`).toEqual([]);
+        }
+        expect(controls, 'controls were found and focused').toBeGreaterThan(SCREEN_PAGES.length);
+      });
+      return;
+    }
 
     test(`every page, beyond axe: keyboard round, text spacing, hover, names, titles and menus (${shape.name})`, async ({ page }, testInfo) => {
       test.setTimeout(600_000);
@@ -41,6 +69,7 @@ for (const shape of SHAPES) {
         if (screen.menu !== false) menus.set(screen.name, facts.menu);
         for (const rule of await hoverRevealRules(page)) hover.add(rule);
         expect.soft((await nameAndFieldFaults(page)).faults, `${what}: names, ids and fields (2.4.4, 2.5.3, 1.4.11, 1.3.1, 4.1.2)`).toEqual([]);
+        expect.soft((await focusFaults(page)).faults, `${what}: focus shown, with 3:1, and not hidden (2.4.7, 2.4.11, 1.4.11)`).toEqual([]);
         expect.soft((await tabWalkFaults(page)).faults, `${what}: Tab round the page (2.1.1, 2.1.2, 3.2.1)`).toEqual([]);
         expect.soft((await spacingFaults(page)).faults, `${what}: text spacing (1.4.12)`).toEqual([]);
       }

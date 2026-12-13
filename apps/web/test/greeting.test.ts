@@ -13,7 +13,7 @@ test('the greeting follows the hour of the person\'s own clock', () => {
 });
 
 test('a real name is greeted; the default "Owner" and nothing are left out', () => {
-  assert.equal(greetingName('Frank'), 'Frank');
+  assert.equal(greetingName('Alex'), 'Alex');
   assert.equal(greetingName('  Mara Jones '), 'Mara Jones');
   assert.equal(greetingName('Owner'), null);
   assert.equal(greetingName('owner'), null);

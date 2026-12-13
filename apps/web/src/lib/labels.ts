@@ -64,6 +64,7 @@ import type {
   SuggestionKind,
   TimeStatus,
 } from '@poii/contracts';
+import type { ThemeChoice } from './theme';
 
 export type Term = { label: string; meaning: string };
 
@@ -300,6 +301,18 @@ export const openingScreenTerms: Vocabulary<OpeningScreen> = {
   start: { label: 'Start', meaning: 'Opens on Start: bring something in, continue reading, see what is decided.' },
   files: { label: 'Files and folders', meaning: 'Opens on Files and folders: projects, folders and saved views.' },
   ask: { label: 'Ask POII', meaning: 'Opens on Ask POII: ask a question, answered from confirmed records first.' },
+};
+
+/**
+ * Light or dark colours (ADR-0023 §3, lib/theme.ts). A choice kept on the device in a cookie: not a field of the
+ * API and not an account setting, so it is not in the `glossary` list below, which names API fields.
+ * docs/glossary.md lists it under "Theme".
+ */
+export const themeTitle = 'Theme';
+export const themeChoiceTerms: Vocabulary<ThemeChoice> = {
+  device: { label: 'Device', meaning: 'Light or dark, as this phone or computer is set.' },
+  light: { label: 'Light', meaning: 'Light colours, however the device is set.' },
+  dark: { label: 'Dark', meaning: 'Dark colours, however the device is set.' },
 };
 
 /**

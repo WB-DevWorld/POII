@@ -22,8 +22,13 @@ test('every page links the manifest, the icons and the Apple touch icon, and eac
   await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute('content', 'POII');
   await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveAttribute('content', 'default');
   await expect(page.locator('meta[name="mobile-web-app-capable"]')).toHaveAttribute('content', 'yes');
-  // The browser colours stay as they were: light and dark (layout.tsx, viewport).
+  // The browser's own bars follow the accent, light and dark (layout.tsx generateViewport, lib/theme.ts). With no
+  // theme chosen on this device there is one colour for each setting of the device; install.test.ts ties the values
+  // to the stylesheet's tokens, the icon and the manifest.
   await expect(page.locator('meta[name="theme-color"]')).toHaveCount(2);
+  await expect(page.locator('meta[name="theme-color"][media="(prefers-color-scheme: light)"]')).toHaveAttribute('content', '#0d4a41');
+  await expect(page.locator('meta[name="theme-color"][media="(prefers-color-scheme: dark)"]')).toHaveAttribute('content', '#18362d');
+  await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'light dark');
   await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', /viewport-fit=cover/);
 
   // The request context carries no cookie: these load without a session (the proxy's matcher leaves them out).

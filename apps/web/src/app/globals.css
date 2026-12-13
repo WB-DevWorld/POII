@@ -13,75 +13,102 @@
 :root {
   color-scheme: light dark;
 
+  /* The New look (ADR-0023 §3). One green accent. The yellow marker is only for the exact words a source is
+     quoted on. State colours are separate from the accent and always come with a word (ADR-0014 §5). */
+
   /* surfaces and text (light) */
-  --bg: #f6f7f9;
-  --surface: #ffffff;
-  --surface-2: #e9ecf1;
-  --fg: #16191d;
-  --fg-2: #3c434c;
-  --muted: #59616b;
-  --line: #e3e6ea;
-  --line-strong: #868e99; /* form-control borders: 3:1 against the surface (WCAG 1.4.11) */
-  --line-no: #868e99;
-  --accent: #1d4ed8;
-  --accent-contrast: #ffffff;
-  --accent-bg: #e6edfc;
-  --action: #16191d; /* the main button on a page */
-  --on-action: #ffffff;
-  --focus: #1d4ed8;
-  --brand: #1f5f8b;
-  --on-brand: #ffffff;
-  --warn: #8a4200;
-  --warn-bg: #fdeedc;
-  --ok: #166534;
-  --ok-bg: #e5f4ea;
-  --danger: #b42318;
-  --danger-bg: #fdecea;
+  --bg: #f4f3ee; /* page */
+  --menu: #ecebe4;
+  --surface: #fefdfb;
+  --surface-2: #eae9e1; /* sunken */
+  --fg: #131c19;
+  --fg-2: #33403b;
+  --muted: #55605b;
+  --line: #dad8cd;
+  --line-soft: #e6e4da;
+  --line-strong: #767f79; /* form-control borders: 3:1 against the page and the surface (WCAG 1.4.11) */
+  --line-no: #767f79;
+  --accent: #0d4a41;
+  --accent-contrast: #f6fbf8; /* text on accent */
+  --accent-bg: #dce9e2; /* accent tint */
+  --action: #0d4a41; /* the main button on a page is the accent */
+  --on-action: #f6fbf8;
+  --focus: #0d4a41;
+  --brand: #0d4a41;
+  --on-brand: #f6fbf8;
+  --warn: #7f4500;
+  --warn-bg: #fae9cf;
+  --ok: #155c37;
+  --ok-bg: #dbeee1;
+  --danger: #a3241a;
+  --danger-bg: #fbe9e6;
   --on-danger: #ffffff;
-  --mark: #fff2a8;
-  --scrim: rgb(22 25 29 / 0.32);
-  --shadow-sheet: 0 -6px 24px rgb(22 25 29 / 0.16);
+  --mark: #fae59a; /* marker */
+  --on-mark: #2e2400;
+  --chart-gold: #c9952b; /* a graphic only, never text and never the only carrier of a value */
+  --scrim: rgb(19 28 25 / 0.32);
+  --shadow-sheet: 0 -6px 24px rgb(19 28 25 / 0.16);
+  --shadow-card: 0 1px 2px rgb(19 28 25 / 0.04);
+  --shadow-box: 0 1px 0 rgb(19 28 25 / 0.03), 0 2px 6px rgb(19 28 25 / 0.04), 0 24px 48px -24px rgb(19 28 25 / 0.22);
+
+  /* state tags, text on fill: decision or open · waiting · confirmed or held · source */
+  --tag-open-fg: #1b3f99;
+  --tag-open-bg: #e3e9fa;
+  --tag-waiting-fg: #7f4500;
+  --tag-waiting-bg: #fae9cf;
+  --tag-confirmed-fg: #155c37;
+  --tag-confirmed-bg: #dbeee1;
+  --tag-source-fg: #3f4a45;
+  --tag-source-bg: #e6e5dd;
 
   /* record kinds: text, tint, line. Always shown with a word or icon, never colour alone (ADR-0014 §5). */
-  --kind-decision-fg: #1d4ed8;
-  --kind-decision-bg: #e6edfc;
-  --kind-decision-line: #1d4ed8;
-  --kind-requirement-fg: #6d28d9;
-  --kind-requirement-bg: #f1ebfd;
-  --kind-requirement-line: #6d28d9;
+  --kind-decision-fg: #1b3f99;
+  --kind-decision-bg: #e3e9fa;
+  --kind-decision-line: #1b3f99;
+  --kind-requirement-fg: #5b2bb8;
+  --kind-requirement-bg: #eee8fb;
+  --kind-requirement-line: #5b2bb8;
   --kind-fact-fg: #0f6b5c;
-  --kind-fact-bg: #e2f3ef;
+  --kind-fact-bg: #dff0eb;
   --kind-fact-line: #0f7a69;
-  --kind-question-fg: #a3195b;
-  --kind-question-bg: #fceaf2;
+  --kind-question-fg: #9a1b58;
+  --kind-question-bg: #fbe8f0;
   --kind-question-line: #b8306f;
   /* record states: suggested (awaiting review, code candidate), confirmed, replaced, rejected */
-  --state-suggested-fg: #8a4200;
-  --state-suggested-bg: #fdeedc;
-  --state-suggested-line: #b35c00;
-  --state-confirmed-fg: #166534;
-  --state-confirmed-bg: #e5f4ea;
+  --state-suggested-fg: #7f4500;
+  --state-suggested-bg: #fae9cf;
+  --state-suggested-line: #a85c00;
+  --state-confirmed-fg: #155c37;
+  --state-confirmed-bg: #dbeee1;
   --state-confirmed-line: #1d7a42;
-  --state-replaced-fg: #59616b;
-  --state-replaced-bg: #eef0f3;
-  --state-replaced-line: #7b838e;
-  --state-rejected-fg: #b42318;
-  --state-rejected-bg: #fdecea;
+  --state-replaced-fg: #1b3f99;
+  --state-replaced-bg: #e3e9fa;
+  --state-replaced-line: #4a67b5;
+  --state-rejected-fg: #a3241a;
+  --state-rejected-bg: #fbe9e6;
   --state-rejected-line: #c4321f;
 
   /* type: system fonts only; a system serif for long reading */
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-serif: ui-serif, "Iowan Old Style", "Charter", "Sitka Text", Cambria, Georgia, "Times New Roman", serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-  --text-xs: 0.75rem;
-  --text-sm: 0.875rem;
-  --text-md: 1rem;
+  --text-xs: 0.75rem; /* 12 px: nothing is smaller */
+  --text-sm: 0.8125rem; /* 13 px: small text, raw text and code */
+  --text-md: 0.9375rem; /* 15 px: body */
   --text-lg: 1.125rem;
-  --text-xl: 1.375rem;
-  --text-2xl: 1.75rem;
+  --text-xl: 1.5rem; /* 24 px: a section heading on a phone */
+  --text-2xl: 1.75rem; /* 28 px: a section heading */
+  --text-answer: 1.03125rem; /* 16.5 px */
+  --text-reading: 1.09375rem; /* 17.5 px */
+  --text-title-phone: 2.625rem; /* 42 px */
+  --text-title-tablet: 3.5rem; /* 56 px */
+  --text-title: 4.25rem; /* 68 px */
+  --tracking-title: -0.022em;
+  --leading-title: 1;
   --leading-tight: 1.25;
   --leading: 1.5;
-  --leading-reading: 1.65;
+  --leading-answer: 1.65;
+  --leading-reading: 1.7;
   --measure: 70ch; /* reading text stays near 70 characters a line */
 
   /* space, shape, size */
@@ -95,11 +122,14 @@
   --radius-sm: 0.375rem;
   --radius: 0.5rem;
   --radius-lg: 0.875rem;
+  --radius-card: 1.125rem; /* 18 px */
+  --radius-box: 1.625rem; /* 26 px: the message box */
   --radius-pill: 999px;
+  --icon-stroke: 1.6;
   --focus-width: 3px;
   --focus-offset: 2px;
-  --target: 2.75rem; /* 44 px: every navigation control and every control on a touch screen */
-  --control-height: 2.5rem; /* buttons and fields with a mouse; 44 px on touch (section 8) */
+  --target: 2.75rem; /* 44 px: every control */
+  --control-height: 2.75rem; /* buttons and fields are 44 px tall on every device (ADR-0023 §3) */
   --bar-height: 3.75rem; /* the phone's bottom bar, without the safe area below it */
   --rail-width: 5rem;
   --side-width: 15rem;
@@ -114,38 +144,63 @@
   line-height: var(--leading);
 }
 
+/* The theme (ADR-0023 §3). The person chooses Device, Light or Dark (components/ThemeSwitch.tsx). The choice is a
+   cookie that the server reads (app/layout.tsx), so <html> arrives with data-theme="light" or "dark", or without
+   the attribute for Device: nothing flashes, and it works without JavaScript.
+   - no data-theme: the device decides, through the media query below;
+   - data-theme="dark": the dark values, on any device;
+   - data-theme="light": the light values of :root above, also on a dark device (the media query leaves it out).
+   The dark values are written twice, because a media query and an attribute cannot share one rule. Change both
+   copies together: test/tokens.test.ts fails when they differ in any value. */
+:root[data-theme="light"] { color-scheme: light; }
+
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #131518;
-    --surface: #1c1f23;
-    --surface-2: #2a2f36;
-    --fg: #e9ebee;
-    --fg-2: #c9ced6;
-    --muted: #a3aab5;
-    --line: #2f343b;
-    --line-strong: #6f7782;
-    --line-no: #7c8490;
-    --accent: #8ab0ff;
-    --accent-contrast: #0c1424;
-    --accent-bg: #1c2b4d;
-    --action: #e9ebee;
-    --on-action: #131518;
-    --focus: #8ab0ff;
-    --brand: #2c79ad;
-    --on-brand: #ffffff;
-    --warn: #f4b76b;
+  :root:not([data-theme="light"]) {
+    --bg: #0e1513;
+    --menu: #0a100e;
+    --surface: #161f1c;
+    --surface-2: #1e2925;
+    --fg: #e9eeea;
+    --fg-2: #c5cec9;
+    --muted: #9eaba5;
+    --line: #27332f;
+    --line-soft: #1f2a26;
+    --line-strong: #6f7d77;
+    --line-no: #7b8983;
+    --accent: #8ed4b6;
+    --accent-contrast: #082019;
+    --accent-bg: #18362d;
+    --action: #8ed4b6;
+    --on-action: #082019;
+    --focus: #8ed4b6;
+    --brand: #8ed4b6;
+    --on-brand: #082019;
+    --warn: #f3bc7c;
     --warn-bg: #3a2a12;
-    --ok: #86d7a1;
-    --ok-bg: #16311f;
+    --ok: #8bdba8;
+    --ok-bg: #132e21;
     --danger: #ffa196;
     --danger-bg: #3e1b18;
     --on-danger: #131518;
-    --mark: #5c4d00;
+    --mark: #57460f;
+    --on-mark: #fff1c2;
+    --chart-gold: #ddae4a;
     --scrim: rgb(0 0 0 / 0.5);
     --shadow-sheet: 0 -6px 24px rgb(0 0 0 / 0.5);
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-box: 0 1px 0 rgb(0 0 0 / 0.2), 0 2px 6px rgb(0 0 0 / 0.25), 0 24px 48px -24px rgb(0 0 0 / 0.6);
 
-    --kind-decision-fg: #9fbcff;
-    --kind-decision-bg: #1c2b4d;
+    --tag-open-fg: #a9c1ff;
+    --tag-open-bg: #1a2644;
+    --tag-waiting-fg: #f3bc7c;
+    --tag-waiting-bg: #3a2a12;
+    --tag-confirmed-fg: #8bdba8;
+    --tag-confirmed-bg: #132e21;
+    --tag-source-fg: #c3ccc7;
+    --tag-source-bg: #232e2a;
+
+    --kind-decision-fg: #a9c1ff;
+    --kind-decision-bg: #1a2644;
     --kind-decision-line: #6f97f7;
     --kind-requirement-fg: #c9b0ff;
     --kind-requirement-bg: #2b2147;
@@ -156,19 +211,91 @@
     --kind-question-fg: #f5a3d3;
     --kind-question-bg: #3b1b32;
     --kind-question-line: #de72b5;
-    --state-suggested-fg: #f4b76b;
+    --state-suggested-fg: #f3bc7c;
     --state-suggested-bg: #3a2a12;
     --state-suggested-line: #d9933d;
-    --state-confirmed-fg: #86d7a1;
-    --state-confirmed-bg: #16311f;
+    --state-confirmed-fg: #8bdba8;
+    --state-confirmed-bg: #132e21;
     --state-confirmed-line: #4cb672;
-    --state-replaced-fg: #a3aab5;
-    --state-replaced-bg: #262a30;
-    --state-replaced-line: #79818c;
+    --state-replaced-fg: #a9c1ff;
+    --state-replaced-bg: #1a2644;
+    --state-replaced-line: #6f97f7;
     --state-rejected-fg: #ffa196;
     --state-rejected-bg: #3e1b18;
     --state-rejected-line: #e8695c;
   }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0e1513;
+  --menu: #0a100e;
+  --surface: #161f1c;
+  --surface-2: #1e2925;
+  --fg: #e9eeea;
+  --fg-2: #c5cec9;
+  --muted: #9eaba5;
+  --line: #27332f;
+  --line-soft: #1f2a26;
+  --line-strong: #6f7d77;
+  --line-no: #7b8983;
+  --accent: #8ed4b6;
+  --accent-contrast: #082019;
+  --accent-bg: #18362d;
+  --action: #8ed4b6;
+  --on-action: #082019;
+  --focus: #8ed4b6;
+  --brand: #8ed4b6;
+  --on-brand: #082019;
+  --warn: #f3bc7c;
+  --warn-bg: #3a2a12;
+  --ok: #8bdba8;
+  --ok-bg: #132e21;
+  --danger: #ffa196;
+  --danger-bg: #3e1b18;
+  --on-danger: #131518;
+  --mark: #57460f;
+  --on-mark: #fff1c2;
+  --chart-gold: #ddae4a;
+  --scrim: rgb(0 0 0 / 0.5);
+  --shadow-sheet: 0 -6px 24px rgb(0 0 0 / 0.5);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-box: 0 1px 0 rgb(0 0 0 / 0.2), 0 2px 6px rgb(0 0 0 / 0.25), 0 24px 48px -24px rgb(0 0 0 / 0.6);
+
+  --tag-open-fg: #a9c1ff;
+  --tag-open-bg: #1a2644;
+  --tag-waiting-fg: #f3bc7c;
+  --tag-waiting-bg: #3a2a12;
+  --tag-confirmed-fg: #8bdba8;
+  --tag-confirmed-bg: #132e21;
+  --tag-source-fg: #c3ccc7;
+  --tag-source-bg: #232e2a;
+
+  --kind-decision-fg: #a9c1ff;
+  --kind-decision-bg: #1a2644;
+  --kind-decision-line: #6f97f7;
+  --kind-requirement-fg: #c9b0ff;
+  --kind-requirement-bg: #2b2147;
+  --kind-requirement-line: #a684f2;
+  --kind-fact-fg: #74d8c3;
+  --kind-fact-bg: #12332d;
+  --kind-fact-line: #3db59b;
+  --kind-question-fg: #f5a3d3;
+  --kind-question-bg: #3b1b32;
+  --kind-question-line: #de72b5;
+  --state-suggested-fg: #f3bc7c;
+  --state-suggested-bg: #3a2a12;
+  --state-suggested-line: #d9933d;
+  --state-confirmed-fg: #8bdba8;
+  --state-confirmed-bg: #132e21;
+  --state-confirmed-line: #4cb672;
+  --state-replaced-fg: #a9c1ff;
+  --state-replaced-bg: #1a2644;
+  --state-replaced-line: #6f97f7;
+  --state-rejected-fg: #ffa196;
+  --state-rejected-bg: #3e1b18;
+  --state-rejected-line: #e8695c;
 }
 
 /* ----- 2 base ------------------------------------------------------------------------------------- */
