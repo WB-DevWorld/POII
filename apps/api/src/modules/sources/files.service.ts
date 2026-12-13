@@ -296,17 +296,19 @@ export class FilesService implements OnModuleInit {
     });
     const result: FileBroughtIn = {
       sourceId: view.id, revisionId: view.currentRevision.id, outcome: created ? 'created' : 'same_content', deduplicated: !created,
-      neverSendTightened: view.neverSendTightened ?? false, mediaType: recognised.mediaType, reading: null,
+      neverSendTightened: view.neverSendTightened ?? false, mediaType: recognised.mediaType, reading: null, nameDisagrees: recognised.nameDisagrees,
     };
-    return { ...result, nameDisagrees: recognised.nameDisagrees };
+    return result;
   }
 
+  /** The job's result, exactly as FileBroughtIn says it (contracts): nothing beside it. */
   private result(stored: StoredFile, reading: FileBroughtIn['reading'], nameDisagrees = false): Record<string, unknown> {
     const result: FileBroughtIn = {
       sourceId: stored.sourceId, revisionId: stored.revisionId, outcome: stored.outcome, deduplicated: stored.deduplicated,
-      neverSendTightened: stored.neverSendTightened, mediaType: stored.mediaType, reading,
+      neverSendTightened: stored.neverSendTightened, mediaType: stored.mediaType, reading, nameDisagrees,
+      ...(stored.reanchored ? { reanchored: stored.reanchored } : {}),
     };
-    return { ...result, ...(stored.reanchored ? { reanchored: stored.reanchored } : {}), nameDisagrees };
+    return result;
   }
 }
 

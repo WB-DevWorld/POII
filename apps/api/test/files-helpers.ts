@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { FileBroughtIn, JobView, UploadView } from '@poii/contracts';
-import { z } from 'zod';
 import { JobRunner } from '../src/jobs/job-runner.js';
 import type { Client, TestApi } from './helpers.js';
 
@@ -28,8 +27,8 @@ export async function uploadFile({ api, c }: Install, fileName: string, bytes: B
   return { id: view.id, sha256: sha(bytes) };
 }
 
-/** The job's result: what FileBroughtIn says, and whether the name disagreed with the content. */
-export const BringInResult = FileBroughtIn.extend({ nameDisagrees: z.boolean() });
+/** The job's result: what FileBroughtIn says, strictly: the job sends nothing the contract does not name. */
+export const BringInResult = FileBroughtIn.strict();
 
 /** Uploads a file and brings it in (or adds it to `path`'s source); returns the finished job and its result (null when it failed). */
 export async function bringIn(one: Install, fileName: string, bytes: Buffer, body: Record<string, unknown> = {}, path = '/v1/sources/files') {

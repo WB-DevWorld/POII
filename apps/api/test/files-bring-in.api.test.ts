@@ -246,7 +246,7 @@ describe('bringing in a file that is not text (integration, fresh databases)', {
     assert.equal(made.status, 201, JSON.stringify(made.body));
     const second = await bringIn(one, 'plan v2.pdf', v2, { note: 'second version' }, `/v1/sources/${id}/files`);
     assert.deepEqual([second.result?.outcome, second.result?.sourceId], ['revision_added', id]);
-    assert.deepEqual((second.job.result as { reanchored?: unknown }).reanchored, { exact: 0, moved: 1, lost: 1 });
+    assert.deepEqual(second.result?.reanchored, { exact: 0, moved: 1, lost: 1 });
     const d = await detail(one.c, id);
     assert.equal(d.revisions.length, 2);
     assert.deepEqual(d.revisions.map(r => r.original?.sha256), [sha(v1), sha(v2)]);
