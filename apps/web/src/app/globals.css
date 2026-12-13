@@ -34,12 +34,17 @@
    as wide in the fallback as in Geist (15 px) and in Instrument Serif (24 and 42 px, the title's tracking). The first
    figures, from a general English sample, left them 1 to 2% off (the fallback wider for Geist, narrower for
    Instrument Serif), and a line that ends near the edge then wrapped differently when the font came: the bold fallback
-   at 101.16% moved 3.7 times as many lines as at 99.5%. */
+   at 101.16% moved 3.7 times as many lines as at 99.5%.
+   Weight 500 (tags, chips, column labels) has a face of its own too: the regular face at 102.5% is 2.3% narrower than
+   Geist 500, and on a record page that let a row of tags keep its last tag on the first line until the font came,
+   when the tag jumped to the next line: a shift that far scores the whole moving page (0.2 in CI on a phone). At 105%
+   the four tags of a record are as wide as in Geist 500. */
 @font-face { font-family: "Geist Fallback Segoe"; src: local("Segoe UI"); size-adjust: 105.29%; ascent-override: 95.45%; descent-override: 28.02%; line-gap-override: 0%; }
 @font-face { font-family: "Geist Fallback Roboto"; src: local("Roboto"); size-adjust: 104.76%; ascent-override: 95.93%; descent-override: 28.16%; line-gap-override: 0%; }
 @font-face { font-family: "Geist Fallback Arial"; src: local("Arial"), local("Liberation Sans"), local("Arimo"); size-adjust: 102.5%; ascent-override: 98.05%; descent-override: 28.78%; line-gap-override: 0%; }
 @font-face { font-family: "Geist Fallback DejaVu"; src: local("DejaVu Sans"); size-adjust: 91.35%; ascent-override: 110.01%; descent-override: 32.29%; line-gap-override: 0%; }
 @font-face { font-family: "Geist Fallback Segoe"; font-weight: 600 900; src: local("Segoe UI Semibold"); size-adjust: 106.83%; ascent-override: 94.07%; descent-override: 27.61%; line-gap-override: 0%; }
+@font-face { font-family: "Geist Fallback Arial"; font-weight: 500 599; src: local("Arial"), local("Liberation Sans"), local("Arimo"); size-adjust: 105%; ascent-override: 95.71%; descent-override: 28.1%; line-gap-override: 0%; }
 @font-face { font-family: "Geist Fallback Arial"; font-weight: 600 900; src: local("Arial Bold"), local("Liberation Sans Bold"), local("Arimo Bold"); size-adjust: 99.5%; ascent-override: 101.01%; descent-override: 29.65%; line-gap-override: 0%; }
 @font-face { font-family: "Geist Fallback DejaVu"; font-weight: 600 900; src: local("DejaVu Sans Bold"); size-adjust: 84.57%; ascent-override: 118.84%; descent-override: 34.88%; line-gap-override: 0%; }
 @font-face { font-family: "Instrument Serif Fallback Times"; src: local("Times New Roman"), local("Liberation Serif"), local("Tinos"); size-adjust: 83.25%; ascent-override: 118.92%; descent-override: 37.24%; line-gap-override: 0%; }
@@ -843,11 +848,14 @@ ol.chain li + li::before { content: " ← "; color: var(--muted); }
 .pager { margin: var(--space-4) 0; }
 /* A scroll box is also the containing block of what is absolutely positioned inside it (a .visually-hidden column
    label), or that escapes the box and widens the whole page. */
-.table-wrap { position: relative; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+/* scroll-padding-inline: a control that a scroll box shows only a sliver of is scrolled fully into sight when it takes
+   focus. Without it the browser counts a control 2 px inside the edge as shown and does not scroll (the last column's
+   "full data of this version" at 200% text, text-size.spec.ts). */
+.table-wrap { position: relative; overflow-x: auto; -webkit-overflow-scrolling: touch; scroll-padding-inline: 3rem; }
 /* A table placed straight in a card, outside a .table-wrap (the token list), scrolls inside its own box: the card is a
    size container and never grows to fit it. Positioned, so a visually hidden header inside it stays in that box
    instead of widening the page (as the backup list does in its own module). */
-.card > table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; position: relative; }
+.card > table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; position: relative; scroll-padding-inline: 3rem; }
 pre.snapshot { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); padding: var(--space-3); border-radius: var(--radius); max-height: 24rem; overflow: auto; }
 .side-by-side .card { margin-top: 0; }
 .side-by-side h2 { margin-top: 0; }
@@ -957,7 +965,7 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
   /* Phones: tables keep readable columns and scroll sideways instead of squeezing every cell (staff test,
      26 Nov 2026). A table outside a .table-wrap becomes its own scroll box, positioned so a hidden column label
      ("Actions") stays inside it: unpositioned, the label escaped and made a phone page 662 px wide (1 Dec 2026). */
-  table:not(.table-wrap > table) { display: block; position: relative; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table:not(.table-wrap > table) { display: block; position: relative; overflow-x: auto; -webkit-overflow-scrolling: touch; scroll-padding-inline: 3rem; }
   th, td { min-width: 7rem; overflow-wrap: anywhere; }
   th:has(> input), td:has(> input[type="checkbox"]), th:has(> .visually-hidden) { min-width: 0; }
 }
