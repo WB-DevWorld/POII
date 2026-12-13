@@ -173,6 +173,8 @@ describe('release-one acceptance: sharing (integration, local-signin, fresh data
     const openToApprover: Record<string, string> = {
       'POST /v1/actors': 'propose: name a person or app a source mentions',
       'POST /v1/sources': 'propose', 'POST /v1/sources/:id/revisions': 'propose',
+      'POST /v1/sources/files': 'propose: brings in their own upload as a file (ADR-0025)',
+      'POST /v1/sources/:id/files': 'propose: a new version of a file, as the next revision (ADR-0025)',
       'PATCH /v1/sources/:id': 'propose: a new title (its never-send and archived settings are refused above)',
       'POST /v1/records': 'propose', 'PATCH /v1/records/:id': 'propose: a candidate gets a new version',
       'POST /v1/records/:id/evidence': 'propose', 'DELETE /v1/records/:id/evidence/:evidenceId': 'propose: a candidate\'s quote, never the source',
