@@ -204,6 +204,13 @@
       "when": 1797207359599,
       "tag": "0028_work_with_a_model",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797207551841,
+      "tag": "0029_capture",
+      "breakpoints": true
     }
   ]
 }

@@ -469,3 +469,4 @@ export * from './people.js'; // ADR-0016 slice 1 people and invitations
 export * from './share-links.js'; // ADR-0016 slice 2 share links
 export * from './connector.js'; // ADR-0015 §13 connector
 export * from './chat.js'; // ADR-0020 Ask POII
+export * from './capture.js'; // ADR-0026 saving chats from connected tools
