@@ -110,3 +110,71 @@ test('without JavaScript, every page arrives whole: its heading in the page, not
     await expectWhole(page, screen.name);
   }
 });
+
+// The theme switch (ADR-0023 §3 and §11): a plain form post. With JavaScript off the choice still takes hold at once,
+// because the server reads the device's cookie and writes the theme into the page's first HTML.
+test('without JavaScript, the theme switch changes the colours at once, keeps the page and its query, and is kept on this device', async ({ page, context }) => {
+  const LIGHT_PAGE = 'rgb(244, 243, 238)';
+  const DARK_PAGE = 'rgb(14, 21, 19)';
+  const html = page.locator('html');
+  const body = page.locator('body');
+  const choice = (name: string) => page.getByTestId('theme-switch').getByRole('button', { name, exact: true });
+  const themeCookie = async () => (await context.cookies()).find(c => c.name === 'poii_theme');
+
+  // A light device, the side menu in view: nothing chosen, so the page follows the device.
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/records?reviewState=candidate');
+  await expectWhole(page, 'Waiting for review');
+  await expect(html).not.toHaveAttribute('data-theme');
+  await expect(body).toHaveCSS('background-color', LIGHT_PAGE);
+  await expect(page.getByTestId('theme-switch').getByText('Theme', { exact: true }), 'the switch has a label in view').toBeVisible();
+  await expect(choice('Device')).toHaveAttribute('aria-pressed', 'true');
+  await expect(choice('Dark')).toHaveAttribute('aria-pressed', 'false');
+  expect(await themeCookie()).toBeUndefined();
+
+  // Dark: the same page with its query, dark in its first HTML, and the browser's bars follow.
+  await choice('Dark').click();
+  await expect(page).toHaveURL(/\/records\?reviewState=candidate$/);
+  await expectWhole(page, 'Waiting for review, dark');
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await expect(body).toHaveCSS('background-color', DARK_PAGE);
+  await expect(choice('Dark')).toHaveAttribute('aria-pressed', 'true');
+  await expect(choice('Device')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('meta[name="theme-color"]')).toHaveCount(1);
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#18362d');
+  await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'dark');
+  // Kept on this device only: a cookie that scripts cannot read and that holds the one word.
+  const kept = await themeCookie();
+  expect(kept).toMatchObject({ value: 'dark', path: '/', httpOnly: true, sameSite: 'Lax' });
+  expect(kept!.expires, 'kept for about a year').toBeGreaterThan(Date.now() / 1000 + 300 * 24 * 60 * 60);
+
+  // The next page arrives dark too, a page without the menu included.
+  await page.goto('/glossary');
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await expect(body).toHaveCSS('background-color', DARK_PAGE);
+  await page.goto('/signin');
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await expect(body).toHaveCSS('background-color', DARK_PAGE);
+
+  // On a phone the switch is at the foot of "More", which opens without a script. Light, chosen on a dark device.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/glossary');
+  await page.getByTestId('nav-more').click();
+  await expect(choice('Light')).toBeVisible();
+  await choice('Light').click();
+  await expect(page).toHaveURL(/\/glossary$/);
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  await expect(body).toHaveCSS('background-color', LIGHT_PAGE);
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#0d4a41');
+  expect((await themeCookie())?.value).toBe('light');
+
+  // Device: the choice is forgotten (no cookie) and the page follows the device again, which is dark here.
+  await page.getByTestId('nav-more').click();
+  await choice('Device').click();
+  await expect(html).not.toHaveAttribute('data-theme');
+  await expect(body).toHaveCSS('background-color', DARK_PAGE);
+  expect(await themeCookie()).toBeUndefined();
+  await expect(page.locator('meta[name="theme-color"]')).toHaveCount(2);
+});

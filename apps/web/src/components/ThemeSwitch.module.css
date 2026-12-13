@@ -1,0 +1,18 @@
+/* The theme switch (components/ThemeSwitch.tsx): a visible label and three pills, each 44 px tall. The one in use
+   is told apart by a tick, a heavier edge and bold words, not by colour alone. Colours come from the tokens only,
+   so the switch itself changes with the theme. */
+.form { margin: var(--space-4) 0 0; padding: var(--space-3) var(--space-3) var(--space-2); border-top: 1px solid var(--line); }
+.group { margin: 0; padding: 0; border: 0; border-radius: 0; min-width: 0; }
+.title { padding: 0; margin-bottom: var(--space-2); font-size: var(--text-sm); font-weight: 600; color: var(--muted); }
+.choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.choice {
+  flex: 1 1 auto; min-width: var(--target); min-height: var(--target); padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: transparent; color: var(--fg);
+  font-size: var(--text-md); font-weight: 400;
+}
+.choice[aria-pressed="true"] { border: 2px solid var(--accent); background: var(--accent-bg); font-weight: 600; }
+.tick { display: none; flex: none; width: 0.4rem; height: 0.7rem; margin: -0.15rem 0.15rem 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.choice[aria-pressed="true"] .tick { display: block; }
+@media (forced-colors: active) {
+  .choice[aria-pressed="true"] { border-color: Highlight; }
+}
