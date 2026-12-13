@@ -7,7 +7,8 @@
 // An answer is shown, never recorded as a record; a proposal becomes a candidate only when a person presses; nothing
 // here confirms or approves a record. An "approval" is ADR-0019's: to send and to spend, never a record's approval.
 import type {
-  AiConsentView, AiProvider, AiTier, AiUsageResponse, ChatCitationLabel, ChatCitationView, ChatScopeKind, ChatTurnCounts, ChatTurnItemView, ChatTurnView,
+  AiConsentView, AiProvider, AiTier, AiUsageResponse, ChatCitationLabel, ChatCitationView, ChatMode, ChatScopeKind, ChatTurnCounts, ChatTurnItemView,
+  ChatTurnView,
   ReadingBlock,
 } from '@poii/contracts';
 import { expiresAtFor, expiryChoices, parseCeiling, type ExpiryHours } from './ai-consent';
@@ -80,8 +81,37 @@ export function startingHow(c: HowContext, asked?: string): AskHow {
   return 'without_ai';
 }
 
-/** The words of each way, for the radio buttons of the mode line. */
-export function howChoice(how: AskHow, consentMode?: 'once' | 'standing'): HowChoice {
+/**
+ * The task a chat sends with, by its mode (ADR-0024 §1): `ask` for "From my records", `work` for "Work with a model". An
+ * approval covers a chat only when it names the chat's task.
+ */
+export type ChatTask = 'ask' | 'work';
+export const taskOfMode = (mode: ChatMode): ChatTask => (mode === 'model' ? 'work' : 'ask');
+
+/**
+ * The words of each way, for the radio buttons of the mode line. In "Work with a model" (ADR-0024 §3) asking once and
+ * asking every time both open "Check before it is sent" first: once, to approve for the chat what the model may read and
+ * its limits; every time, to see each step before it goes.
+ */
+export function howChoice(how: AskHow, consentMode?: 'once' | 'standing', mode: ChatMode = 'records'): HowChoice {
+  if (mode === 'model') {
+    switch (how) {
+      case 'consent':
+        return consentMode === 'standing'
+          ? { how, label: 'Under your standing approval', meaning: 'POII sends what the model asks to read from what you allow, without asking again, within your standing approval. Every read is listed.' }
+          : { how, label: 'Under your approval for this chat', meaning: 'POII sends what the model asks to read from what you allow, without asking again until the approval ends. Every read is listed.' };
+      case 'approve':
+        return {
+          how,
+          label: 'Ask once: approve for this chat',
+          meaning: 'POII first shows what the model may read, what is sent now and the limits. You approve once; then POII sends what the model asks to read from what you allow without asking each time.',
+        };
+      case 'every_request':
+        return { how, label: 'Ask every time', meaning: 'POII shows exactly what it would send before every step, and sends nothing until you choose.' };
+      default:
+        break;
+    }
+  }
   switch (how) {
     case 'consent':
       return consentMode === 'standing'
@@ -105,20 +135,22 @@ export function howChoice(how: AskHow, consentMode?: 'once' | 'standing'): HowCh
  * chat, and standing approvals for the whole workspace that name Ask POII. Another person's approval never covers
  * anyone else's request.
  */
-export function consentsForChat(consents: readonly AiConsentView[], actorId: string, chatId: string): AiConsentView[] {
+export function consentsForChat(consents: readonly AiConsentView[], actorId: string, chatId: string, task: ChatTask = 'ask'): AiConsentView[] {
   return consents.filter(c =>
-    c.state === 'in_force' && c.grantedByActorId === actorId && c.tasks.some(t => t.task === 'ask')
+    c.state === 'in_force' && c.grantedByActorId === actorId && c.tasks.some(t => t.task === task)
     && ((c.mode === 'once' && c.subject.kind === 'chat' && c.subject.id === chatId) || (c.mode === 'standing' && c.subject.kind === 'workspace')));
 }
 
 /** Whether an approval covers Ask POII at this provider and model: its provider, the task at that tier, and not waiting to be renewed. */
-export function consentCovers(c: Pick<AiConsentView, 'provider' | 'tasks' | 'needsRenewal'>, provider: string | null, tier: AiTier | null): boolean {
-  return !!provider && !!tier && c.provider === provider && c.tasks.some(t => t.task === 'ask' && t.tier === tier) && !c.needsRenewal;
+export function consentCovers(
+  c: Pick<AiConsentView, 'provider' | 'tasks' | 'needsRenewal'>, provider: string | null, tier: AiTier | null, task: ChatTask = 'ask',
+): boolean {
+  return !!provider && !!tier && c.provider === provider && c.tasks.some(t => t.task === task && t.tier === tier) && !c.needsRenewal;
 }
 
 /** The approval that covers sending the chat at its provider and model: the chat's own first, then a standing one. */
-export function coveringConsent(consents: readonly AiConsentView[], provider: string | null, tier: AiTier | null): AiConsentView | null {
-  const covers = (c: AiConsentView) => consentCovers(c, provider, tier);
+export function coveringConsent(consents: readonly AiConsentView[], provider: string | null, tier: AiTier | null, task: ChatTask = 'ask'): AiConsentView | null {
+  const covers = (c: AiConsentView) => consentCovers(c, provider, tier, task);
   return consents.find(c => c.mode === 'once' && covers(c)) ?? consents.find(c => c.mode === 'standing' && covers(c)) ?? null;
 }
 
@@ -128,14 +160,14 @@ export function coveringConsent(consents: readonly AiConsentView[], provider: st
  * action asks this before it makes the chat: a send it would refuse never leaves an empty chat behind.
  */
 export function coversNewChat(
-  consents: readonly AiConsentView[], actorId: string, consentId: string, provider: string | null, tier: AiTier | null,
+  consents: readonly AiConsentView[], actorId: string, consentId: string, provider: string | null, tier: AiTier | null, task: ChatTask = 'ask',
 ): boolean {
-  return consentsForChat(consents, actorId, '').some(c => c.id === consentId && c.mode === 'standing' && consentCovers(c, provider, tier));
+  return consentsForChat(consents, actorId, '', task).some(c => c.id === consentId && c.mode === 'standing' && consentCovers(c, provider, tier, task));
 }
 
 /** "Anthropic · Standard, Most capable": what an approval covers for Ask POII, for the words beside it. */
-export function consentModelWords(c: Pick<AiConsentView, 'provider' | 'tasks'>): string {
-  const tiers = AI_TIERS.filter(t => c.tasks.some(x => x.task === 'ask' && x.tier === t));
+export function consentModelWords(c: Pick<AiConsentView, 'provider' | 'tasks'>, task: ChatTask = 'ask'): string {
+  const tiers = AI_TIERS.filter(t => c.tasks.some(x => x.task === task && x.tier === t));
   return `${providerLabel(c.provider)} · ${tiers.map(tierLabel).join(', ')}`;
 }
 
@@ -224,7 +256,7 @@ export type ApprovalBody = {
   mode: 'once';
   subject: { kind: 'chat'; id: string };
   provider: AiProvider;
-  tasks: Array<{ task: 'ask'; tier: AiTier }>;
+  tasks: Array<{ task: ChatTask; tier: AiTier }>;
   ceilingUsd: number | null;
   expiresAt?: string;
   replacesConsentId?: string;
@@ -233,10 +265,12 @@ export type ApprovalBody = {
 /**
  * ADR-0020 §7: the approval to ask once for one chat: its provider, Ask POII at the chat's model (and the models an
  * approval it replaces named, `keep`), its own spending limit (USD 1.00 unless changed) and its end (24 hours unless
- * changed). The form's `ceiling` and `expiry`; `replaces` the chat's earlier approval.
+ * changed). The form's `ceiling` and `expiry`; `replaces` the chat's earlier approval. ADR-0024 §3: a chat of "Work with
+ * a model" names the task `work` (its limit is USD 2.00 unless changed; the API adds the scope version and turn limit).
  */
 export function approvalBody(
   fd: FormData, chatId: string, provider: AiProvider, tier: AiTier, limits: { expiryHours: ExpiryHours; maxCeilingUsd: number }, now: Date,
+  task: ChatTask = 'ask',
 ): { ok: true; body: ApprovalBody } | { ok: false; message: string } {
   const tiers = new Set<AiTier>([tier]);
   for (const t of field(fd, 'keep').split(',').map(x => x.trim()).filter(Boolean)) if (isTier(t)) tiers.add(t);
@@ -248,7 +282,7 @@ export function approvalBody(
     mode: 'once',
     subject: { kind: 'chat', id: chatId },
     provider,
-    tasks: AI_TIERS.filter(t => tiers.has(t)).map(t => ({ task: 'ask', tier: t })),
+    tasks: AI_TIERS.filter(t => tiers.has(t)).map(t => ({ task, tier: t })),
     ceilingUsd: ceiling.ceilingUsd,
   };
   const expiresAt = expiresAtFor('once', hours, limits.expiryHours, now);
@@ -361,16 +395,26 @@ export function beforeParam(value: string | undefined): number | undefined {
   return n >= 2 && n <= 51 ? n : undefined;
 }
 
-/** A chat page: earlier turns (`before`), a question to ask again (`again`), a fixed notice or a failure code, and an anchor. */
+/**
+ * A chat page: earlier turns (`before`), a question to ask again (`again`), "Go on" in the message box after a question
+ * that stopped (`goOn`, ADR-0024 §4), a fixed notice or a failure code, and an anchor.
+ */
 export function chatHref(
   chatId: string,
-  params: { before?: number; again?: number; notice?: string; failed?: string; how?: AskHow } = {},
+  params: { before?: number; again?: number; goOn?: boolean; notice?: string; failed?: string; how?: AskHow } = {},
   anchor?: string,
 ): string {
   const notice = params.notice && /^[a-z-]{1,40}$/.test(params.notice) ? params.notice : undefined;
   const failed = params.failed && /^[a-z_]{1,40}$/.test(params.failed) ? params.failed : undefined;
-  return withQuery(`/ask/${encodeURIComponent(chatId)}`, { before: params.before, again: params.again, how: params.how, notice, failed }, anchor);
+  return withQuery(
+    `/ask/${encodeURIComponent(chatId)}`,
+    { before: params.before, again: params.again, goon: params.goOn ? '1' : undefined, how: params.how, notice, failed },
+    anchor,
+  );
 }
+
+/** ADR-0024 §3 and §13: the page that changes what a chat of "Work with a model" may read ("change" on the scope line). */
+export const scopeHref = (chatId: string): string => `/ask/${encodeURIComponent(chatId)}/scope`;
 
 // ----- the chat's evidence (ADR-0023 §2 and §4) ------------------------------------------------------------------------
 
@@ -401,7 +445,12 @@ export function evidenceTurn<T extends { turnNo: number; answer: unknown }>(turn
   return turns.find(t => t.turnNo === asked) ?? [...turns].reverse().find(t => t.answer) ?? turns[turns.length - 1];
 }
 
-export const previewHref = (chatId: string, turnNo: number): string => `/ask/${encodeURIComponent(chatId)}/turns/${turnNo}/preview`;
+/**
+ * A question's "Check before it is sent". ADR-0024 §3: for a chat of "Work with a model", `how: 'approve'` opens it as the
+ * page that approves once for the chat ("Ask once"); without it, it sends this question and shows every step first.
+ */
+export const previewHref = (chatId: string, turnNo: number, how?: 'approve'): string =>
+  `/ask/${encodeURIComponent(chatId)}/turns/${turnNo}/preview${how ? `?how=${how}` : ''}`;
 export const sentHref = (chatId: string, turnNo: number): string => `/ask/${encodeURIComponent(chatId)}/turns/${turnNo}/sent`;
 /** The chat in the reading view, where it is marked and confirmed like any source. */
 export const chatReadingHref = (chatId: string, evidenceId?: string): string =>
@@ -585,6 +634,25 @@ export function failureWords(code: string | null, context: { topTierMissing?: bo
       return 'Only the newest question of a chat is sent. Ask again in a new message.';
     case 'chat_turn_limit':
       return 'This chat holds the most questions a chat can. Continue in a new chat.';
+    // ADR-0024 §12, "Work with a model".
+    case 'attachment_not_text':
+      return 'POII cannot read this kind of file yet. Nothing was attached and nothing was sent. Your question is saved; send it without the file, or attach a text file.';
+    case 'attachment_never_send':
+      return 'This file contains a passage from a source marked never send to AI. It was not attached and nothing was sent. Your question is saved.';
+    case 'attachment_too_large':
+      return 'This file is larger than an attachment may be. Nothing was attached and nothing was sent. Your question is saved.';
+    case 'attachment_limit':
+      return 'This message or this chat already holds as many attachments as it may. Nothing more was attached and nothing was sent. Your question is saved.';
+    case 'attachment_failed':
+      return 'POII could not take in the file you attached. Nothing was attached and nothing was sent. Your question is saved; try attaching it again.';
+    case 'instructions_never_send':
+      return 'Your own instructions contain a passage from a source marked never send to AI, so they were not saved and nothing was sent. Your question is still in the message box.';
+    case 'turn_limit_too_low':
+      return 'The limit for one question is too low to send even the first step of this one, so nothing was sent. Raise it on the chat’s page What the model may read (change, beside Looks in), or Find without AI.';
+    case 'chat_scope_too_large':
+      return 'More files or earlier chats are named than a chat may read. Nothing was changed and nothing was sent.';
+    case 'chat_mode_fixed':
+      return 'A chat keeps the way it works from its start. Start a new chat to work the other way.';
     case 'api_timeout':
     case 'api_unreachable':
       return 'POII did not answer in time. Your question is saved; reload the page to see whether it was sent.';
