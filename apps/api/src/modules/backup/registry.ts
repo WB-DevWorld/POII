@@ -12,6 +12,7 @@ import {
 import { sourceRevisionPart } from '../../db/schema/index.js'; // ADR-0025 files that are not text
 import { chat, chatCitation, chatMaterial, chatProposal, chatTurn } from '../../db/schema/index.js'; // ADR-0020 Ask POII
 import { chatAttachment, chatInstruction, chatKey, chatRead, chatRound, chatScope, chatScopeItem } from '../../db/schema/index.js'; // ADR-0024
+import { captureChat, captureMessage } from '../../db/schema/index.js'; // ADR-0026 saving chats from connected tools
 import type { Exec } from '../../db/types.js';
 import { originalStorageKey } from '../sources/originals.service.js'; // ADR-0023 §8
 
@@ -200,6 +201,15 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   { name: 'chat_key', table: chatKey, label: 'the keys of Ask POII chats', scope: ofWorkspace(chatKey.workspaceId), v1Key: null, hasWorkspaceId: true },
   { name: 'chat_attachment', table: chatAttachment, label: 'files attached in Ask POII chats', scope: ofWorkspace(chatAttachment.workspaceId), v1Key: null, hasWorkspaceId: true },
   { name: 'chat_round', table: chatRound, label: 'the steps of Ask POII answers', scope: ofWorkspace(chatRound.workspaceId), v1Key: null, hasWorkspaceId: true },
+  // Saving chats from connected tools (ADR-0026 §11, without a change of format version): a saved chat is a source
+  // (above); its row and its messages are carried, so that a restore can still settle the messages waiting to settle
+  // (their text is held only until then) and keeps the keys that stop duplicates. Their connection is not (access data,
+  // NOT_BACKED_UP): `connection_id` has no foreign key and leads nowhere after a restore, and each tool is connected again.
+  { name: 'capture_chat', table: captureChat, label: 'saved chats from connected tools', scope: ofWorkspace(captureChat.workspaceId), v1Key: null, hasWorkspaceId: true },
+  {
+    name: 'capture_message', table: captureMessage, label: 'messages of saved chats', scope: ofWorkspace(captureMessage.workspaceId), v1Key: null,
+    hasWorkspaceId: true, rowBytes: sql`coalesce(octet_length(${captureMessage.text}), 0)`,
+  },
 ];
 
 /** The bulk of a revision row: its text. */
@@ -267,6 +277,9 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   auth_oauth_refresh_token: 'access: connector refresh tokens (only digests)',
   auth_oauth_consent: 'access: connector consents',
   auth_oauth_client_assertion: 'access: replay protection for client assertions',
+  // ADR-0026 §11: a connected tool is access, like a connector connection (its capture token is an owner_token row, also
+  // left out); a restore starts without any, and the person connects each tool again. Its saved chats are carried.
+  capture_connection: 'access: tools connected to save chats (the restored workspace has none until connected again)',
   // A staging area (ADR-0015 §4): an export being read into items before anything is imported.
   import_batch: 'staging area: import library batches',
   import_item: 'staging area: import library items',
