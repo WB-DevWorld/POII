@@ -96,7 +96,9 @@ describe('backup drill at size, tiny (synthetic workspace with originals, runner
     for (const step of ['decrypted and checked against the pointer', 'file checked on its own', 'uploaded', 'restore job finished']) {
       assert.ok(verified.stdout.includes(`"step":"${step}"`), `verify prints the step "${step}"`);
     }
-    assert.match(verified.stdout, /"phase":"Indexing the restored texts for search"/);
+    // At this tiny size the indexing takes milliseconds, so the drill may poll the job only after it is done: either
+    // phase shows that verify reports the indexing (it failed CI once on 2026-12-13, seeing only "Indexed").
+    assert.match(verified.stdout, /"phase":"(Indexing the restored texts for search|Indexed)"/);
     // The longest part of a restore at size says how far it got, and ends with every text indexed.
     const progress = (await api!.db.pool.query<{ progress: unknown }>("SELECT progress FROM job WHERE kind = 'backup.restore'")).rows[0]!.progress;
     assert.deepEqual(progress, { done: filled.revisions, total: filled.revisions, message: `Indexed ${filled.revisions} texts for search` });
