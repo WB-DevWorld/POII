@@ -22,6 +22,10 @@
 //   of its searches, the files it listed (their names were sent) and the files it read or had attached (`chat_read`), of
 //   the attempt that ended the turn. A turn that stopped at a limit has no answer, but its message and its reads are in
 //   the history of every later turn, so they count for the answers after it, as an answered turn's do.
+// - ADR-0024 §7: an earlier chat a turn read, or whose title a list sent, counts by its kept flag: when it comes to hold
+//   a withheld answer, or is marked never send to AI, the answers that read it are withheld too, and so on down a chain
+//   of chats (chatsTouchedBy finds the readers of a chat; records.repository.ts keepNeverSendFlags goes on from every
+//   chat whose answers changed).
 // - The message check (default, owner to confirm) is best-effort: it catches a pasted paragraph or message, not a
 //   sentence copied out of one. Paragraphs shorter than MIN_COMPARED_PASSAGE_CHARS are not compared (as recognition
 //   level 4), so "Yes, go ahead." is never refused for matching a short line of a never-send source.
@@ -266,7 +270,14 @@ export async function chatState(exec: Exec, chatId: string, workspaceId: string)
       JOIN chat_turn t ON t.id = cr.chat_turn_id
       JOIN ai_preview p ON p.id = t.preview_id
       LEFT JOIN source s ON s.id = cr.source_id AND s.workspace_id = ${workspaceId}
-      WHERE t.chat_id = ${chatId} AND cr.kind IN ('attachment', 'read_file') AND cr.outcome IN ('whole', 'part') AND ${ofAttempt}`))
+      WHERE t.chat_id = ${chatId} AND cr.kind IN ('attachment', 'read_file') AND cr.outcome IN ('whole', 'part') AND ${ofAttempt}
+      UNION ALL
+      SELECT p.id, cr.read_key, CASE WHEN s.id IS NULL THEN NULL ELSE s.ai_allowed END
+      FROM chat_read cr
+      JOIN chat_turn t ON t.id = cr.chat_turn_id
+      JOIN ai_preview p ON p.id = t.preview_id
+      LEFT JOIN source s ON s.id = cr.target_chat_id AND s.kind = 'chat' AND s.workspace_id = ${workspaceId}
+      WHERE t.chat_id = ${chatId} AND cr.kind = 'read_chat' AND cr.outcome IN ('whole', 'part') AND ${ofAttempt}`))
       .rows.map(r => ({ previewId: r.preview_id, itemKey: r.item_key, allowed: r.allowed }))
     : [];
   return {
@@ -343,9 +354,10 @@ export async function chatsTouchedBy(exec: Exec, changed: { recordIds: string[];
     const rows = await exec.execute<{ chat_id: string }>(sql`
       SELECT DISTINCT t.chat_id FROM chat_material m JOIN chat_turn t ON t.id = m.chat_turn_id WHERE m.source_id IN (${ids(part)})`);
     for (const r of rows.rows) out.add(r.chat_id);
-    // ADR-0024 §5: a file a turn read or had attached.
+    // ADR-0024 §5 and §7: a file a turn read or had attached, and an earlier chat a turn read.
     const read = await exec.execute<{ chat_id: string }>(sql`
-      SELECT DISTINCT chat_id FROM chat_read WHERE source_id IN (${ids(part)}) AND outcome IN ('whole', 'part')`);
+      SELECT DISTINCT chat_id FROM chat_read
+      WHERE (source_id IN (${ids(part)}) OR target_chat_id IN (${ids(part)})) AND outcome IN ('whole', 'part')`);
     for (const r of read.rows) out.add(r.chat_id);
   }
   if (!sourceIds.length) return [...out];

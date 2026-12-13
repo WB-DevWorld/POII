@@ -180,11 +180,32 @@ export function searchResultText(entries: Array<{ fileKey: string | null; wrappe
   return [SEARCH_HEADING, ...entries.map(e => (e.fileKey ? `From file ${e.fileKey}:\n${e.wrapped}` : e.wrapped))].join('\n\n');
 }
 
-/** One row of a list: key, title (on one line), kind, length in characters for a file, date. */
-export function listRowText(row: { key: string; title: string; kind: 'file' | 'folder' | 'project'; chars: number | null; date: Date }): string {
+/**
+ * One row of a list: key, title (on one line), kind, length in characters for a file, date. An earlier chat (ADR-0024
+ * §7) gives the number of its newest turn that can be read instead of a length.
+ */
+export function listRowText(row: { key: string; title: string; kind: 'file' | 'folder' | 'project' | 'chat'; chars: number | null; date: Date; turns?: number }): string {
   const title = row.title.replace(/\s+/gu, ' ').trim() || '(untitled)';
-  return [row.key, title, row.kind, ...(row.chars === null ? [] : [`${row.chars} characters`]), row.date.toISOString().slice(0, 10)].join(' · ');
+  const size = row.kind === 'chat' ? [`${row.turns ?? 0} ${row.turns === 1 ? 'turn' : 'turns'}`] : row.chars === null ? [] : [`${row.chars} characters`];
+  return [row.key, title, row.kind, ...size, row.date.toISOString().slice(0, 10)].join(' · ');
 }
+
+// ----- an earlier chat, read (ADR-0024 §7) ----------------------------------------------------------------------------
+
+/** POII's line at the head of a read of an earlier chat: which turns these are, and where to read on when cut. */
+export function chatReadLine(input: { chatKey: string; fromTurn: number; toTurn: number; nextTurn: number | null }): string {
+  const turns = input.fromTurn === input.toTurn ? `turn ${input.fromTurn}` : `turns ${input.fromTurn} to ${input.toTurn}`;
+  const on = input.nextTurn === null ? '' : ` To read on, ask from turn ${input.nextTurn}.`;
+  return `Earlier chat ${input.chatKey}, ${turns}. Each block says who wrote it; an earlier answer is an answer, not a record.${on}`;
+}
+
+/** The heading of one turn of an earlier chat, and of each block by who wrote it (ADR-0024 §7). */
+export const chatTurnHeading = (turnNo: number): string => `Turn ${turnNo}:`;
+export const PERSON_WROTE = 'The person wrote:';
+export const POII_NOTED = 'POII noted:';
+export const earlierAnswerHeading = (by: string): string => `An earlier answer by ${by}. It is an answer, not a record:`;
+/** In a read of an earlier chat, a turn of it that stopped at a limit: it has no answer. */
+export const EARLIER_STOPPED = 'This turn stopped at a limit without an answer.';
 
 /** A page of a list: where, which page of how many, then its rows. */
 export function listText(input: { folderKey: string; page: number; pages: number; rows: string[] }): string {
