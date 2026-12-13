@@ -40,8 +40,8 @@ const LISTS = notBuilt(
   'step 6 (feat/rows-lead-with-words, feat/purpose-and-description, feat/gated-pages-wording), with Home, ' +
     'the one Reader (step 3) and the Ask POII screens (step 5)',
 );
-/** ADR-0023 §5: `/sources` folds into All files and folders. Not built yet. */
-const FOLD_SOURCES = notBuilt('feat/fold-sources-into-files (ADR-0023 §5, /sources into All files and folders)');
+/** ADR-0023 §5: `/sources` folds into All files and folders. */
+const FOLD_SOURCES = waitsFor('#314 (ADR-0023 step 4, /sources into All files and folders)', 'src/lib/folds.ts');
 
 async function post<T = { id: string }>(request: APIRequestContext, path: string, data: unknown, status?: number): Promise<T> {
   const response = await request.post(`${api}${path}`, { data });
