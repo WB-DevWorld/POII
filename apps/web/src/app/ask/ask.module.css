@@ -1,5 +1,5 @@
-/* ADR-0020 §9: Ask POII, /ask and the chat. One column on every screen, the message box in the page's flow (never
-   fixed to the bottom of a phone's screen), every control at least 44 px high. Labels, coverage and states are words,
+/* ADR-0020 §9: Ask POII, /ask and the chat. One column on every screen, every control at least 44 px high. A chat's
+   layout beside its evidence, and its message box docked on a phone (ADR-0023 §2), are in [id]/chat.module.css. Labels, coverage and states are words,
    with a shape or a line where colour helps; never colour alone. No class name here holds the word for a door opener:
    the image scan reads the built CSS. */
 

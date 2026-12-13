@@ -372,6 +372,35 @@ export function chatHref(
   return withQuery(`/ask/${encodeURIComponent(chatId)}`, { before: params.before, again: params.again, how: params.how, notice, failed }, anchor);
 }
 
+// ----- the chat's evidence (ADR-0023 §2 and §4) ------------------------------------------------------------------------
+
+/** The three views of a chat's evidence panel: where an answer's citations were said, the chat's marks, what was sent. */
+export type EvidenceView = 'where' | 'marks' | 'sent';
+export const EVIDENCE_VIEWS: readonly EvidenceView[] = ['where', 'marks', 'sent'];
+/** The id of the panel: its links end with it, so the page opens there. */
+export const EVIDENCE_ANCHOR = 'ask-evidence';
+
+/** `evidence` as the address gives it: one of the views, else null (the panel closed on a phone and a tablet). */
+export function evidenceParam(value: string | undefined): EvidenceView | null {
+  return value !== undefined && (EVIDENCE_VIEWS as readonly string[]).includes(value) ? (value as EvidenceView) : null;
+}
+
+/**
+ * The chat page with its evidence panel open at a view, for one question (`turn`), on the page of turns it is on
+ * (`before`). A link, so the panel opens without JavaScript: beside the chat on a desktop, over it on a tablet and as
+ * a bottom sheet on a phone.
+ */
+export const evidenceHref = (chatId: string, params: { before?: number | null; view: EvidenceView; turn?: number }): string =>
+  withQuery(`/ask/${encodeURIComponent(chatId)}`, { before: params.before ?? undefined, evidence: params.view, turn: params.turn }, EVIDENCE_ANCHOR);
+
+/**
+ * The question whose evidence the panel shows: the one the address names when this page shows it; else the newest on
+ * the page that has an answer; else the newest on the page.
+ */
+export function evidenceTurn<T extends { turnNo: number; answer: unknown }>(turns: readonly T[], asked: number | null): T | undefined {
+  return turns.find(t => t.turnNo === asked) ?? [...turns].reverse().find(t => t.answer) ?? turns[turns.length - 1];
+}
+
 export const previewHref = (chatId: string, turnNo: number): string => `/ask/${encodeURIComponent(chatId)}/turns/${turnNo}/preview`;
 export const sentHref = (chatId: string, turnNo: number): string => `/ask/${encodeURIComponent(chatId)}/turns/${turnNo}/sent`;
 /** The chat in the reading view, where it is marked and confirmed like any source. */
