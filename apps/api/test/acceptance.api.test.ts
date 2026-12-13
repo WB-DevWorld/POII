@@ -186,6 +186,7 @@ describe('release-one acceptance: sharing (integration, local-signin, fresh data
       'POST /v1/import-batches': 'propose', 'DELETE /v1/import-batches/:id': 'their own batch; what it imported stays',
       'POST /v1/import-batches/:id/decisions': 'propose', 'POST /v1/import-batches/:id/projects': 'propose',
       'POST /v1/import-batches/:id/import': 'propose', 'POST /v1/import-batches/:id/items/:itemId/reviewed': 'propose',
+      'POST /v1/raw-exports/backfill': 'propose: keeps raw exports of their own uploads only; adds no source, revision or record (ADR-0023 §8)',
       'POST /v1/projects': 'propose', 'PATCH /v1/projects/:id': 'propose: a name; loosening never-send is refused above',
       'POST /v1/folders': 'propose', 'PATCH /v1/folders/:id': 'propose', 'DELETE /v1/folders/:id': 'navigation only: its sources stay',
       'POST /v1/filing': 'propose', 'POST /v1/filing/remove': 'navigation only: the sources stay',
