@@ -795,17 +795,19 @@ export type AiTier = z.infer<typeof AiTier>;
 /**
  * The AI tasks. `find_decisions`: candidate records in a span of one source; its own tier is `mid`. `ask` (ADR-0020):
  * one turn of an Ask POII chat; its own tier is `mid`. `organise` (ADR-0021): suggestions of labels, projects and folders
- * for the passages of one source; its own tier is `small`.
+ * for the passages of one source; its own tier is `small`. `work` (ADR-0024 §1): one turn of an Ask POII chat in
+ * "Work with a model", in which the model asks POII to read inside the scope the person allowed; its own tier is `mid`.
+ * A consent given before `work` existed does not cover it.
  */
-export const AiTask = z.enum(['find_decisions', 'ask', 'organise']);
+export const AiTask = z.enum(['find_decisions', 'ask', 'organise', 'work']);
 export type AiTask = z.infer<typeof AiTask>;
 /**
  * The tasks a preview (`POST /v1/ai/preview`) and a run may name: finding decisions in a span, and organising one
  * source's passages (a run refuses `organise` until organising runs exist, ADR-0021 §9). `ask` is not one of them: a chat
- * turn is previewed and sent through `/v1/chats` (ADR-0020 §6). A consent may name any task (AiConsentGrantRequest):
- * `ask` only for a chat or the workspace, never for a source.
+ * turn is previewed and sent through `/v1/chats` (ADR-0020 §6), and so is `work` (ADR-0024). A consent may name any task
+ * but `work` (AiConsentGrantRequest): `ask` only for a chat or the workspace, never for a source.
  */
-export const AiSpanTask = AiTask.exclude(['ask']);
+export const AiSpanTask = AiTask.exclude(['ask', 'work']);
 export type AiSpanTask = z.infer<typeof AiSpanTask>;
 /** ADR-0021 §3: `new`, only passages no earlier organising request of the source covered; `all`, every passage again. */
 export const AiOrganiseScope = z.enum(['new', 'all']);
@@ -1206,8 +1208,12 @@ export type AiConsentEndReason = z.infer<typeof AiConsentEndReason>;
 /** `409 consent_required`, `details.reason`: no consent in force (another person's id is `unknown` too). */
 export const AiConsentRequiredReason = z.enum(['unknown', 'ended', 'expired']);
 export type AiConsentRequiredReason = z.infer<typeof AiConsentRequiredReason>;
-/** `409 consent_out_of_scope`, `details.reason`: the part of the request the consent does not cover (ADR-0019 §2). */
-export const AiConsentScopeReason = z.enum(['task', 'provider', 'tier', 'model', 'price_version', 'subject', 'ceiling']);
+/**
+ * `409 consent_out_of_scope`, `details.reason`: the part of the request the consent does not cover (ADR-0019 §2).
+ * `scope` (ADR-0024 §3): the chat's scope was widened since the consent was given (a file, folder or chat added,
+ * `named` to `folder`, `none` to `named`), or its turn limit raised.
+ */
+export const AiConsentScopeReason = z.enum(['task', 'provider', 'tier', 'model', 'price_version', 'subject', 'ceiling', 'scope']);
 export type AiConsentScopeReason = z.infer<typeof AiConsentScopeReason>;
 /** A consent still in force that a request would find out of scope: a tier's model or the price table changed since. */
 export const AiConsentRenewal = z.enum(['model', 'price_version']);
@@ -1303,6 +1309,13 @@ export const AiConsentDetail = AiConsentView.extend({ uses: z.array(AiConsentUse
 export type AiConsentDetail = z.infer<typeof AiConsentDetail>;
 
 /**
+ * The tasks a consent may name now. `work` (ADR-0024 §3) is left out until its consents are built (ADR-0024 §15 PR 4):
+ * a consent for it names the chat's scope version, which no grant can name yet.
+ */
+export const AiConsentGrantTask = AiTask.exclude(['work']);
+export type AiConsentGrantTask = z.infer<typeof AiConsentGrantTask>;
+
+/**
  * `POST /v1/ai/consents` (`ai_execute`; `standing` also `manage_caps` and `currentPassword`). `once` names one source or
  * one of the caller's Ask POII chats (ADR-0020 §7), `standing` the workspace. A chat's consent names the task `ask` only,
  * a source's never names it. Each task once per tier; the server fills in each tier's model and the price version. A
@@ -1315,7 +1328,7 @@ export const AiConsentGrantRequest = z.object({
     z.object({ kind: z.literal('source'), id: Id }), z.object({ kind: z.literal('chat'), id: Id }), z.object({ kind: z.literal('workspace') }),
   ]),
   provider: AiProvider,
-  tasks: z.array(z.object({ task: AiTask, tier: AiTier })).min(1).max(AiTask.options.length * AiTier.options.length),
+  tasks: z.array(z.object({ task: AiConsentGrantTask, tier: AiTier })).min(1).max(AiConsentGrantTask.options.length * AiTier.options.length),
   ceilingUsd: z.number().min(0.01).max(AI_CONSENT_MAX_CEILING_USD).refine(wholeCents, 'ceilingUsd has at most two decimals (whole cents)')
     .nullable().optional(),
   expiresAt: IsoTime.optional(),
@@ -2893,9 +2906,11 @@ export type ChatScopeKind = z.infer<typeof ChatScopeKind>;
 /**
  * Where a turn stands: the message is saved first (`unsent`); `waiting` while its job runs (one per chat); then answered
  * by a provider (`answered`), answered by POII without AI (`answered_without_ai`), or not answered (`failed`, with its
- * code; "Send again" makes a new preview).
+ * code; "Send again" makes a new preview). ADR-0024 (`model` chats only): `to_check`, a turn waiting for the person to
+ * check the reads the model asked for under "Ask every time" (it counts as in flight); `stopped`, a turn that ended at a
+ * limit without an answer (`failureCode` `work_round_limit` or `work_turn_limit`), whose reads stay in the history.
  */
-export const ChatTurnState = z.enum(['unsent', 'waiting', 'answered', 'answered_without_ai', 'failed']);
+export const ChatTurnState = z.enum(['unsent', 'waiting', 'answered', 'answered_without_ai', 'failed', 'to_check', 'stopped']);
 export type ChatTurnState = z.infer<typeof ChatTurnState>;
 /** How far an answer covers the question; `not_covered`: POII says so, and where it looked, and never guesses. */
 export const ChatCoverage = z.enum(['answered', 'partly', 'not_covered']);
@@ -2918,10 +2933,21 @@ export type ChatItemKind = z.infer<typeof ChatItemKind>;
  * only a passage that a checked citation of the chat opened, or the person's own message in it). `send_in_progress`:
  * `POST /v1/chats/:id/turns/:n/send` with an `Idempotency-Key` whose first request is still on its way after a short
  * wait; nothing was done for this one, and the same key answers the first one's reply once it is there.
+ *
+ * ADR-0024 §12 ("Work with a model"): `chat_mode_fixed` (409: a chat's mode is chosen when it starts and never changes;
+ * the person starts a new chat), `chat_scope_too_large` (400: more named files or chats than CHAT_SCOPE_MAX_FILES or
+ * CHAT_SCOPE_MAX_CHATS), `attachment_not_text` (400: POII cannot read this kind of file yet; nothing was attached and
+ * nothing was sent), `attachment_never_send` (409: the file contains a passage of a source marked never send to AI),
+ * `attachment_too_large` (400: more than CHAT_ATTACHMENT_MAX_BYTES), `attachment_limit` (409: the message or the chat
+ * holds as many attachments as it may), `instructions_never_send` (409: "Your own instructions" contain a passage of a
+ * source marked never send to AI; nothing was saved) and `turn_limit_too_low` (409: the turn limit cannot pay for one
+ * round of the request as it stands).
  */
 export const ChatErrorCode = z.enum([
   'source_is_chat', 'chat_turn_in_flight', 'chat_turn_limit', 'chat_scope_gone', 'chat_not_yours',
   'chat_archived', 'chat_turn_answered', 'chat_turn_not_latest', 'chat_proposal_evidence', 'send_in_progress',
+  'chat_mode_fixed', 'chat_scope_too_large', 'attachment_not_text', 'attachment_never_send', 'attachment_too_large',
+  'attachment_limit', 'instructions_never_send', 'turn_limit_too_low',
 ]);
 export type ChatErrorCode = z.infer<typeof ChatErrorCode>;
 
@@ -3226,3 +3252,166 @@ export const ChatDetail = ChatView.extend({
   neverSendNote: z.string().nullable(),
 });
 export type ChatDetail = z.infer<typeof ChatDetail>;
+
+// ----- Ask POII, "Work with a model" (ADR-0024 §12) ------------------------------------------------
+// The second mode of a chat: the model asks POII to read, inside the scope the person allowed, and every read is listed.
+// Its codes, limits and the requests that set a chat's scope, its own instructions and its attachments (ADR-0024 §15
+// PR 1; the API takes them from PR 2, with the mode, scope and turn limit of `POST /v1/chats`). The turn's rounds and
+// reads, the statements' basis and "What was sent" for this mode come with the PRs that build them (PRs 4 to 6), and so
+// do `GET /v1/chats/:id/turns/:n/reads` and `POST /v1/chats/:id/turns/:n/rounds/:r`.
+
+/** ADR-0024 §3 (default, owner to confirm): the most files a `named` scope names, attachments not counted. */
+export const CHAT_SCOPE_MAX_FILES = 20;
+/** ADR-0024 §3: the most earlier chats a scope names (`chats.kind` `named`). */
+export const CHAT_SCOPE_MAX_CHATS = 10;
+/** ADR-0024 §6 (default, owner to confirm): attachments per message and per chat, and the largest, in bytes of text. */
+export const CHAT_ATTACHMENTS_PER_MESSAGE = 5;
+export const CHAT_ATTACHMENTS_PER_CHAT = 20;
+export const CHAT_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
+/** ADR-0024 §10: the longest "Your own instructions", in UTF-16 code units like every locator. */
+export const CHAT_INSTRUCTIONS_MAX_CHARS = 2000;
+/**
+ * ADR-0024 §4 and open question 1 (default, owner to confirm): a turn's limit in money when the person sets none, at every
+ * tier (setting `POII_AI_WORK_TURN_LIMIT_USD`); the highest a person may set is the highest daily cap.
+ */
+export const CHAT_WORK_TURN_LIMIT_USD = 1;
+export const CHAT_WORK_TURN_LIMIT_MAX_USD = AI_CAP_MAX_USD.daily;
+/** ADR-0024 §3 (default, owner to confirm): the ceiling of a `once` consent for a chat of this mode, when it names none. */
+export const CHAT_WORK_CONSENT_CEILING_USD = 2;
+/** ADR-0024 §9 (default, owner to confirm): the most statements an answer of this mode keeps. */
+export const CHAT_WORK_MAX_STATEMENTS = 40;
+
+/** ADR-0024 §1: a chat's mode, chosen when it starts and never changed (`409 chat_mode_fixed`). Existing chats are `records`. */
+export const ChatMode = z.enum(['records', 'model']);
+export type ChatMode = z.infer<typeof ChatMode>;
+/**
+ * ADR-0024 §3: what files the model may ask to read: only what the person attaches or names (`named`, the default for a
+ * new chat), one folder or one project and everything in it as it is at each read, or everything but never-send.
+ */
+export const ChatFilesScopeKind = z.enum(['named', 'folder', 'project', 'workspace']);
+export type ChatFilesScopeKind = z.infer<typeof ChatFilesScopeKind>;
+/** ADR-0024 §7: which earlier chats it may ask to read; never another person's chats. `none` is the default. */
+export const ChatChatsScopeKind = z.enum(['none', 'named', 'mine']);
+export type ChatChatsScopeKind = z.infer<typeof ChatChatsScopeKind>;
+/**
+ * ADR-0024 §9: what a statement of an answer rests on: `records`, at least one checked citation; `model`, none: the
+ * model's own reasoning or knowledge, kept and labelled on the statement itself (open question 8).
+ */
+export const ChatStatementBasis = z.enum(['records', 'model']);
+export type ChatStatementBasis = z.infer<typeof ChatStatementBasis>;
+/**
+ * ADR-0024 §7: the labels of a citation, strongest first: those of ADR-0020 (ChatItemLabel), then a passage of an earlier
+ * chat the model read, said by a model (`earlier_answer`) or written by the person (`earlier_message`).
+ */
+export const ChatCitationLabel = z.enum(['confirmed', 'replaced', 'candidate', 'source', 'earlier_answer', 'earlier_message']);
+export type ChatCitationLabel = z.infer<typeof ChatCitationLabel>;
+/**
+ * ADR-0024 §2 and §6: one read of a turn: a file the person attached (sent with the message), or what the model asked
+ * for: a list of what is in scope, a file read from a place, a search, or an earlier chat. Each is listed under
+ * "What was sent", served or refused.
+ */
+export const ChatReadKind = z.enum(['attachment', 'list', 'read_file', 'search', 'read_chat']);
+export type ChatReadKind = z.infer<typeof ChatReadKind>;
+/** ADR-0024 §2: a read was sent whole, sent in part (a line from POII says which characters), or not sent. */
+export const ChatReadOutcome = z.enum(['whole', 'part', 'refused']);
+export type ChatReadOutcome = z.infer<typeof ChatReadOutcome>;
+/**
+ * ADR-0024 §2: why a read was not sent. The model gets one fixed line for `out_of_scope`, `never_send` and `gone` alike
+ * (`(Not available to this chat.)`), so it cannot learn that a never-send file exists; the person sees which it was.
+ */
+export const ChatReadRefusal = z.enum(['out_of_scope', 'never_send', 'gone', 'no_text', 'limit', 'person_refused', 'not_understood']);
+export type ChatReadRefusal = z.infer<typeof ChatReadRefusal>;
+/**
+ * ADR-0024 §4: the failure code of a `stopped` turn: the model still asked to read after the last round, or the next
+ * round no longer fitted inside the turn's limit. Nothing more was sent; the reads stay in the chat.
+ */
+export const ChatTurnStopCode = z.enum(['work_round_limit', 'work_turn_limit']);
+export type ChatTurnStopCode = z.infer<typeof ChatTurnStopCode>;
+
+const ChatKeyText = z.string().regex(/^[FGC][1-9][0-9]{0,3}$/);
+const ScopeVersionNo = z.number().int().min(1);
+/** Ids named once each; the API refuses more than the scope's limit with `400 chat_scope_too_large` (`details.max`). */
+const NamedIds = z.array(Id).max(100).refine(ids => new Set(ids).size === ids.length, 'Each is named once');
+
+/**
+ * ADR-0024 §3: what files a chat of this mode may ask to read. `named` lists the sources named in "Look in" (a chat
+ * started from a file's Reader starts with that file); attachments made in the chat are in its scope whatever it says.
+ */
+export const ChatFilesScope = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('named'), sourceIds: NamedIds.default([]) }),
+  z.strictObject({ kind: z.literal('folder'), folderId: Id }),
+  z.strictObject({ kind: z.literal('project'), projectId: Id }),
+  z.strictObject({ kind: z.literal('workspace') }),
+]);
+export type ChatFilesScope = z.infer<typeof ChatFilesScope>;
+/** ADR-0024 §7: which of the person's own earlier chats it may ask to read. */
+export const ChatChatsScope = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('none') }),
+  z.strictObject({ kind: z.literal('named'), chatIds: NamedIds.refine(ids => ids.length > 0, 'Name at least one chat') }),
+  z.strictObject({ kind: z.literal('mine') }),
+]);
+export type ChatChatsScope = z.infer<typeof ChatChatsScope>;
+/** ADR-0024 §3: the scope of a chat of this mode. Each change is a new version; a wider one asks for approval again. */
+export const ChatModelScope = z.strictObject({
+  files: ChatFilesScope,
+  chats: ChatChatsScope.default({ kind: 'none' }),
+});
+export type ChatModelScope = z.infer<typeof ChatModelScope>;
+
+/** ADR-0024 §4: a turn's limit in USD, whole cents, at most CHAT_WORK_TURN_LIMIT_MAX_USD. */
+export const ChatTurnLimitUsd = z.number().min(0.01).max(CHAT_WORK_TURN_LIMIT_MAX_USD)
+  .refine(wholeCents, 'The turn limit has at most two decimals (whole cents)');
+/**
+ * ADR-0024 §10: "Your own instructions", the person's words for one chat, sent with every message while they are set.
+ * Empty (or only spaces) clears them. They are checked for never-send passages like a message.
+ */
+export const ChatInstructionsText = z.string().max(CHAT_INSTRUCTIONS_MAX_CHARS);
+
+/**
+ * `PUT /v1/chats/:id/scope` (the person who started a chat of this mode): a new version of its scope. The same scope
+ * again changes nothing (`changed` false). A wider scope (a file, folder or chat added, `named` to `folder`, `none` to
+ * `named`) is `widened`: a consent given for the earlier version asks again (`consent_out_of_scope`, reason `scope`).
+ * Narrowing does not unsend what the chat already read.
+ */
+export const SetChatScopeRequest = ChatModelScope;
+export type SetChatScopeRequest = z.infer<typeof SetChatScopeRequest>;
+/** Ids, the version and its hash, never titles. */
+export const ChatScopeSavedResponse = z.strictObject({
+  chatId: Id, versionNo: ScopeVersionNo, scopeSha256: Sha256Hex, changed: z.boolean(), widened: z.boolean(),
+});
+export type ChatScopeSavedResponse = z.infer<typeof ChatScopeSavedResponse>;
+
+/** `PUT /v1/chats/:id/instructions` (the person who started a chat of this mode): a new version of its own instructions. */
+export const SetChatInstructionsRequest = z.strictObject({ text: ChatInstructionsText });
+export type SetChatInstructionsRequest = z.infer<typeof SetChatInstructionsRequest>;
+/**
+ * The version, its hash and whether instructions are set now; never the text. The same text again changes nothing
+ * (`changed` false), and so does clearing instructions that were never set (`versionNo` and `textSha256` null).
+ */
+export const ChatInstructionsSavedResponse = z.strictObject({
+  chatId: Id, versionNo: z.number().int().min(1).nullable(), textSha256: Sha256Hex.nullable(), set: z.boolean(), changed: z.boolean(),
+});
+export type ChatInstructionsSavedResponse = z.infer<typeof ChatInstructionsSavedResponse>;
+
+/**
+ * `POST /v1/chats/:id/attachments` (the person who started a chat of this mode): attaches a completed upload
+ * (`POST /v1/uploads`) to the newest turn, which is not sent yet. It becomes an ordinary source of kind `upload`, stated
+ * by the person, recognised by its content: an exact copy of a source is that source, with its flags. Until ADR-0025's
+ * reading exists only text is accepted (`400 attachment_not_text`); a passage of a never-send source is refused
+ * (`409 attachment_never_send`), and so is more than CHAT_ATTACHMENT_MAX_BYTES (`400 attachment_too_large`) or the
+ * limits per message and per chat (`409 attachment_limit`). Nothing is sent.
+ */
+export const AddChatAttachmentRequest = z.strictObject({
+  turnNo: TurnNo,
+  uploadId: Id,
+  /** The source's title; defaults to the uploaded file's name. */
+  title: z.string().trim().min(1).max(500).optional(),
+});
+export type AddChatAttachmentRequest = z.infer<typeof AddChatAttachmentRequest>;
+/** 201 (or 200 when the file was attached to this turn before): ids and the key, never the title or text. */
+export const ChatAttachmentSavedResponse = z.strictObject({
+  chatId: Id, turnNo: TurnNo, sourceId: Id, revisionId: Id, key: ChatKeyText,
+  /** The file is an exact copy of a source that already existed, and was attached as that source. */
+  sameContent: z.boolean(),
+});
+export type ChatAttachmentSavedResponse = z.infer<typeof ChatAttachmentSavedResponse>;
