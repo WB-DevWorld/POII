@@ -111,7 +111,7 @@ test('a held raw export reads four ways: Read as before, Raw byte for byte as te
   const raw = page.getByTestId('raw-text');
   expect(await raw.textContent(), 'Raw is the bytes POII holds, as text').toBe(small.spelled);
   await expect(raw).toContainText('caf\\u00e9');
-  await expect(raw).toContainText(small.html);
+  await expect(raw, 'the markup as the export spells it, inside a JSON string').toContainText(JSON.stringify(small.html));
   await expect(page.getByTestId('raw-view').locator('b, img, script')).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __rawRan?: number }).__rawRan), 'nothing in the raw export ran').toBeUndefined();
   await expect(page.getByTestId('raw-where')).toHaveText(`Bytes 1 to ${bytes.byteLength.toLocaleString('en-GB')} of ${bytes.byteLength.toLocaleString('en-GB')}`);
@@ -133,7 +133,9 @@ test('a held raw export reads four ways: Read as before, Raw byte for byte as te
   await expect(top.first()).toContainText(small.title);
   await expect(tree.locator(':scope > li', { hasText: 'zz_word' })).toContainText('“café”');
   await expect(tree.locator(':scope > li', { hasText: 'zz_markup' }).locator('samp')).toHaveText(`“${small.html}”`);
-  await expect(page.getByTestId('structure-view').locator('b, img, script')).toHaveCount(0);
+  // Structure names a list's values "Item n" in <b>; the export's own <b> is never one.
+  await expect(page.getByTestId('structure-view').locator('img, script')).toHaveCount(0);
+  await expect(page.getByTestId('structure-view').locator('b', { hasText: /^not bold$/ })).toHaveCount(0);
   const mapping = tree.locator(':scope > li', { hasText: /^mapping/ });
   await expect(mapping.locator('[data-code="object"]').first()).toHaveText('Fields');
   await mapping.getByRole('link', { name: 'Open mapping' }).click();
