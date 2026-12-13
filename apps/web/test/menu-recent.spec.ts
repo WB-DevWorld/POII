@@ -20,7 +20,8 @@ const NEEDLE = 'We close the shop at noon on Saturdays.';
 /** A pasted source with one sentence to point at. */
 async function source(request: APIRequestContext, n: number): Promise<{ id: string; title: string; start: number; end: number }> {
   const title = `Opening hours ${n} ${runId}`;
-  const content = `Notes ${runId}\n\n${NEEDLE}\n`;
+  // Each its own text: the API keeps one source per text (a second paste of the same text answers 200 with the first).
+  const content = `Notes ${runId}-${n}\n\n${NEEDLE}\n`;
   const created = await post(request, '/v1/sources', { title, kind: 'paste', content });
   const start = content.indexOf(NEEDLE);
   return { id: created.id as string, title, start, end: start + NEEDLE.length };
@@ -55,7 +56,7 @@ test.describe("the menu's Recent", () => {
 
     // Opened again, the first source comes back to the top, with the passage it was opened at.
     await page.goto(`/sources/${first.id}/read?select=${first.start}-${first.end}`);
-    await page.goto('/home');
+    await page.goto('/files'); // a page that names no item, so it adds nothing to the list
     await expect(links).toHaveCount(5);
     await expect(links.first()).toHaveText(first.title);
     await expect(links.first()).toHaveAttribute('href', `/sources/${first.id}/read?start=${first.start}&end=${first.end}#span`);
@@ -74,7 +75,7 @@ test.describe("the menu's Recent", () => {
     const noScript = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1280, height: 900 }, baseURL });
     try {
       const plain = await noScript.newPage();
-      await plain.goto('/home');
+      await plain.goto('/files');
       const plainLinks = plain.getByTestId('menu-recent').getByRole('link');
       await expect(plainLinks).toHaveCount(5);
       await plainLinks.filter({ hasText: record.title }).click();
