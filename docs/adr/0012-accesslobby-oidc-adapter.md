@@ -81,7 +81,7 @@ AccessLobby's brief asks the owner seven questions, each with a recommended defa
    - `active: true`: continue; a shorter `expiresAt` shortens the session, a later one never extends it. `active: false` or `401 invalid_peer_session`: that POII session ends (only that one), the person's POII data and link stay, the request is `401` and the web app shows "Sign-in session ended".
    - Timeout, 5xx, 429 or an invalid reply: reads (`GET`, `HEAD`) are served for less than `offlineGraceSeconds` (at most 90 s) from the start of the last good check, then refused with `503 ACCESSLOBBY_UNAVAILABLE`; the session is kept so a later good check resumes it. A clock that moved backwards counts as unavailable.
    - **Writes get no grace.** Every other method on an AccessLobby session (confirming records, AI spend, deletes, settings, tokens) runs a fresh status check first and is refused with `503` if it cannot complete. This follows Matlao ("mutations always recheck").
-2. **Application entry.** At sign-in and at Connect, after `/v1/me` and before anything is created or changed, `GET /v1/application-entry` with the access token must answer contract `accesslobby.app-entry.v0.1`, `clientId` equal to POII's, `admitted: true`. It is checked again before sensitive actions: creating an owner token or a connector grant, export, backup and restore, and deleting a source or a record, using the stored access token (renewed if expired, item 3); if no valid access token can be had, the action asks for a fresh AccessLobby sign-in. Password sessions are not affected.
+2. **Application entry.** At sign-in and at Connect, after `/v1/me` and before anything is created or changed, `GET /v1/application-entry` with the access token must answer contract `accesslobby.app-entry.v0.1`, `clientId` equal to POII's, `admitted: true`. Before sensitive actions (creating an owner token or a connector grant, export, backup and restore, deletes) the recheck is the receipt check of item 1: every write on an AccessLobby session rechecks its receipt first, and AccessLobby ends a receipt when the person's entry is revoked, the person is suspended, or the app is suspended (peer guide §6). A separate `/v1/application-entry` call per action would ask the same question again. Password sessions are not affected.
 3. **Session length and renewal.**
    - POII becomes a confidential client: `POII_ACCESSLOBBY_CLIENT_SECRET`, `client_secret_basic` (the setting already exists). PKCE S256 stays.
    - An AccessLobby-backed POII session never outlives its receipt. Its Better Auth `expiresAt` is set to the receipt's `expiresAt` and moved only by a successful renewal, never past the **absolute deadline**: 30 days from the original AccessLobby sign-in, fixed at sign-in and never moved.
@@ -119,6 +119,6 @@ AccessLobby's brief asks the owner seven questions, each with a recommended defa
 ### Delivery (one gated PR each)
 
 1. This amendment.
-2. Receipts, entry check, encryption and the migration (items 1, 2 and 7).
+2. Receipts, entry check, encryption and the migration (items 1, 2 and 7). Migration `0023_accesslobby_receipts`.
 3. Renewal with the confidential client (item 3).
 4. Verified email, fresh Connect, sign-out, a different person, refusal pages and the "Unlink" wording (items 4 to 6), plus the rewritten registration runbook and `.env.example`.
