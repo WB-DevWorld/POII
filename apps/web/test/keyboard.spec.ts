@@ -3,9 +3,9 @@ import { expect, test } from './security-guard';
 import { openScreen, screenSeed } from './screens';
 
 // The keyboard-only journey (ADR-0015 Targets: "the whole journey works by keyboard alone"; WCAG 2.1.1, 2.4.1,
-// 2.4.7 and 2.4.11): the skip link, the navigation, opening a source and reaching its main action, with Tab and
-// Enter only, on a desktop and on a phone. Every stop shows a visible focus ring and is not hidden behind the
-// navigation bar.
+// 2.4.7 and 2.4.11): the skip link, the menu, opening a source and reaching its main action, with Tab and Enter
+// only, on a desktop (the side menu), a tablet (the rail) and a phone (the menu button and its drawer). Every stop
+// shows a visible focus ring and is not hidden behind the menu.
 
 /** Presses Tab until the focused element matches `selector` (and has exactly `text`, if given); fails after `max` presses. */
 async function tabTo(page: Page, selector: string, max = 250, text?: string): Promise<number> {
@@ -28,20 +28,21 @@ async function arrived(page: Page, url: RegExp) {
   await page.waitForURL(url);
 }
 
-/** The focused element has a visible focus ring, sits inside the window and is not covered by the navigation. */
+/**
+ * The focused element has a visible focus ring, sits inside the window and is not covered by the menu: not by the
+ * open drawer (a control of the page under it), and not by anything else drawn over its middle.
+ */
 async function expectVisibleFocus(page: Page, what: string) {
   const focus = await page.evaluate(() => {
     const el = document.activeElement as HTMLElement | null;
     if (!el || el === document.body) return null;
     const style = getComputedStyle(el);
     const r = el.getBoundingClientRect();
-    const nav = document.querySelector('nav[aria-label="Primary"]');
-    const n = nav?.getBoundingClientRect();
-    const insideNav = nav?.contains(el) ?? false;
-    const covered =
-      !insideNav && n && getComputedStyle(nav!).position === 'fixed'
-        ? Math.max(0, Math.min(r.bottom, n.bottom) - Math.max(r.top, n.top)) >= r.height - 1
-        : false;
+    const drawer = document.querySelector('#menu:popover-open');
+    const d = drawer?.getBoundingClientRect();
+    const underDrawer = !!drawer && !drawer.contains(el) && !!d && r.left < d.right && r.right > d.left && r.top < d.bottom && r.bottom > d.top;
+    const hit = document.elementFromPoint(Math.min(Math.max((r.left + r.right) / 2, 0), window.innerWidth - 1), Math.min(Math.max((r.top + r.bottom) / 2, 0), window.innerHeight - 1));
+    const covered = underDrawer || (!!hit && !el.contains(hit) && !hit.contains(el));
     return {
       tag: el.tagName.toLowerCase(),
       text: (el.textContent ?? '').trim().slice(0, 40),
@@ -58,16 +59,19 @@ async function expectVisibleFocus(page: Page, what: string) {
   expect(focus!.outlineWidth, `${what}: the focus ring is at least 2 px`).toBeGreaterThanOrEqual(2);
   expect(focus!.bottom, `${what}: the focused control is in the window`).toBeGreaterThan(0);
   expect(focus!.top, `${what}: the focused control is in the window`).toBeLessThan(focus!.height);
-  expect(focus!.covered, `${what}: the focused control is hidden behind the navigation bar`).toBe(false);
+  expect(focus!.covered, `${what}: the focused control is hidden behind the menu or something else`).toBe(false);
 }
 
 const SIZES = [
   { name: 'desktop', viewport: { width: 1280, height: 800 } },
+  { name: 'tablet', viewport: { width: 768, height: 1024 } },
   { name: 'phone', viewport: { width: 390, height: 844 } },
 ];
+const MENU_BUTTON = 'nav[aria-label="Primary"] [data-testid="menu-open"]';
+const FILES_LINK = 'nav[aria-label="Primary"] a[href="/files"]';
 
 for (const size of SIZES) {
-  test(`keyboard only (${size.name}): skip link, navigation, open a source, reach its main action`, async ({ page }) => {
+  test(`keyboard only (${size.name}): skip link, the menu, open a source, reach its main action`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize(size.viewport);
     const seed = await screenSeed();
@@ -82,13 +86,22 @@ for (const size of SIZES) {
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => document.querySelector('#main')?.contains(document.activeElement) ?? false), 'the next Tab stays in the page').toBe(true);
 
-    // 2. From the top again, Tab through the header into the navigation; Enter opens Files and folders.
+    // 2. From the top again, Tab into the menu, which comes first; Enter opens All files and folders. On a desktop and
+    //    on a tablet's rail the link is there; on a phone the menu button comes first, Enter opens the drawer, focus
+    //    goes into it ("Close the menu"), and Tab goes on to the link.
     await openScreen(page, '/');
-    await tabTo(page, 'nav[aria-label="Primary"] a[href="/files"]', 20);
-    await expectVisibleFocus(page, 'navigation: Files and folders');
+    if (size.name === 'phone') {
+      await tabTo(page, MENU_BUTTON, 3);
+      await expectVisibleFocus(page, 'the menu button');
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('button', { name: 'Close the menu' })).toBeFocused();
+      await expectVisibleFocus(page, 'Close the menu');
+    }
+    await tabTo(page, FILES_LINK, 20);
+    await expectVisibleFocus(page, 'the menu: All files and folders');
     await page.keyboard.press('Enter');
     await arrived(page, /\/files$/);
-    await expect(page.locator('nav[aria-label="Primary"] a[href="/files"]')).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator(FILES_LINK)).toHaveAttribute('aria-current', 'page');
 
     // 3. Tab to this run's source in the list and open it for reading; from there, on to its details page.
     await tabTo(page, `main a[href="/sources/${seed.sourceId}/read"]`, 150);
@@ -96,7 +109,8 @@ for (const size of SIZES) {
     await page.keyboard.press('Enter');
     await arrived(page, new RegExp(`/sources/${seed.sourceId}/read$`));
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(seed.sourceTitle);
-    await tabTo(page, `main a[href="/sources/${seed.sourceId}"]`, 30);
+    // (On a desktop Tab goes through the whole side menu first, some 35 stops; the skip link of step 1 is the short way.)
+    await tabTo(page, `main a[href="/sources/${seed.sourceId}"]`, 80);
     await expectVisibleFocus(page, 'the details of this source');
     await page.keyboard.press('Enter');
     await arrived(page, new RegExp(`/sources/${seed.sourceId}$`));
@@ -109,25 +123,53 @@ for (const size of SIZES) {
   });
 }
 
-test('keyboard only (phone): More opens with Enter, its links take Tab, Escape closes it', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await openScreen(page, '/');
-  await tabTo(page, '[data-testid="nav-more"]', 30);
-  await expectVisibleFocus(page, 'More');
-  await page.keyboard.press('Enter');
-  const sheet = page.locator('#nav-more');
-  await expect(sheet).toBeVisible();
-  await tabTo(page, '#nav-more a[href="/glossary"]', 15);
-  await expectVisibleFocus(page, 'Glossary in the sheet');
-  await page.keyboard.press('Enter');
-  await arrived(page, /\/glossary$/);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Glossary');
+for (const size of SIZES.filter(size => size.name !== 'desktop')) {
+  test(`keyboard only (${size.name}): the menu button opens the drawer with Enter, Tab stays in it, its links take Enter, Escape closes it`, async ({ page }) => {
+    await page.setViewportSize(size.viewport);
+    await openScreen(page, '/');
+    await tabTo(page, MENU_BUTTON, 3);
+    await expectVisibleFocus(page, 'the menu button');
+    await expect(page.locator(MENU_BUTTON)).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('Enter');
+    // "Close the menu" shows only while the menu is open as a drawer (on a tablet the closed menu is the rail).
+    const close = page.getByRole('button', { name: 'Close the menu' });
+    await expect(close).toBeVisible();
+    await expect(page.locator(MENU_BUTTON)).toHaveAttribute('aria-expanded', 'true');
+    // Focus is in the drawer at once, on "Close the menu", and Tab goes through the drawer's own controls.
+    await expect(close).toBeFocused();
+    await expectVisibleFocus(page, 'Close the menu');
+    await tabTo(page, '#menu a[href="/glossary"]', 60);
+    await expectVisibleFocus(page, 'Glossary in the drawer');
+    // Past the drawer's last control Tab leaves for the browser and comes back into the drawer: never to the page
+    // behind it, which takes no focus while the drawer is open.
+    for (let presses = 0; presses < 80; presses++) {
+      await page.keyboard.press('Tab');
+      const where = await page.evaluate(() => {
+        const el = document.activeElement;
+        return !el || el === document.body ? 'the browser' : el.closest('#menu') ? 'the drawer' : `the page behind (${el.tagName.toLowerCase()})`;
+      });
+      expect(['the browser', 'the drawer'], `Tab ${presses + 1} with the drawer open`).toContain(where);
+    }
+    await tabTo(page, '#menu a[href="/glossary"]', 80);
+    await page.keyboard.press('Enter');
+    await arrived(page, /\/glossary$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Glossary');
+    await expect(close).toBeHidden();
 
-  // Escape closes the sheet without choosing anything.
-  await tabTo(page, '[data-testid="nav-more"]', 30);
-  await page.keyboard.press('Enter');
-  await expect(sheet).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(sheet).toBeHidden();
-  await expect(page).toHaveURL(/\/glossary$/);
-});
+    // Escape closes the drawer without choosing anything, and focus is back on the menu button.
+    await tabTo(page, MENU_BUTTON, 3);
+    await page.keyboard.press('Enter');
+    await expect(close).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(close).toBeHidden();
+    await expect(page.locator(MENU_BUTTON)).toBeFocused();
+    await expectVisibleFocus(page, 'the menu button, after Escape');
+    await expect(page).toHaveURL(/\/glossary$/);
+    // "Close the menu" takes Enter too.
+    await page.keyboard.press('Enter');
+    await expect(close).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(close).toBeHidden();
+    await expect(page.locator(MENU_BUTTON)).toBeFocused();
+  });
+}

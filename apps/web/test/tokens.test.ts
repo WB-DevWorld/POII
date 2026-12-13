@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { accountNav, connectorNav, moreNav, offered, openingRedirect, peopleNav, primaryNav, sharingNav, showsMenu } from '../src/lib/navigation';
+import {
+  accountNav, connectorNav, menuButtonName, moreNav, newChatNav, offered, openingRedirect, peopleNav, primaryNav, searchNav, sharingNav, showsMenu, spendingTodayNav,
+  waitingFigure, waitingNav, waitingWords, WAITING_LIMIT,
+  DEVICE_WIDTHS, menuWords,
+} from '../src/lib/navigation';
 
 /** Every CSS module of the app, as text. */
 function moduleCss(): string[] {
@@ -202,7 +206,8 @@ test('the theme follows the device unless the person chose: selectors and color-
 
 test('reduced motion and forced colours are still answered, whatever the theme', () => {
   assert.match(plainCss, /@media \(prefers-reduced-motion: reduce\)/);
-  const forced = block(plainCss, plainCss.indexOf('@media (forced-colors: active)'));
+  // Forced colours are answered in two places (the menu in section 4, the rest in section 9): both are read.
+  const forced = [...plainCss.matchAll(/@media \(forced-colors: active\)/g)].map(m => block(plainCss, m.index)).join('\n');
   assert.match(forced, /:focus-visible\s*\{[^}]*Highlight/, 'the focus ring takes a system colour');
   // Forced colours replace the tokens with system colours; nothing in that block may depend on the theme.
   assert.doesNotMatch(forced, /data-theme|prefers-color-scheme/);
@@ -228,21 +233,23 @@ test('every box a table scrolls in is positioned, so a hidden column label canno
   }
 });
 
-test('navigation: one label and one short word per item, the current page found from path and query', () => {
-  const items = [...primaryNav, ...moreNav, peopleNav, sharingNav, connectorNav, accountNav];
+test('the menu: one label and one short word per item, the current page found from path and query', () => {
+  const items = [newChatNav, ...primaryNav, ...moreNav, peopleNav, sharingNav, connectorNav, accountNav];
   assert.equal(new Set(items.map(i => i.href)).size, items.length, 'no address listed twice');
-  assert.equal(new Set(items.map(i => i.label)).size, items.length, 'no label used twice');
-  for (const item of items) {
+  // Every label in the menu is used once: the fixed items, the search field's and the line with today's AI spending.
+  const labels = [...items, searchNav, spendingTodayNav].map(i => i.label);
+  assert.equal(new Set(labels).size, labels.length, 'no label used twice');
+  for (const item of [...items, searchNav, spendingTodayNav]) {
     assert.ok(item.label.toLowerCase().includes(item.short.toLowerCase()), `${item.label}: the short word is part of the name (WCAG 2.5.3)`);
   }
   const current = (path: string) => {
     const url = new URL(path, 'http://poii.test');
-    return items.filter(i => i.current(url.pathname, url.searchParams)).map(i => i.label);
+    return [...items, spendingTodayNav].filter(i => i.current(url.pathname, url.searchParams)).map(i => i.label);
   };
-  assert.deepEqual(current('/'), ['Start']);
-  assert.deepEqual(current('/start'), ['Start']);
-  assert.deepEqual(current('/files'), ['Files and folders']);
-  assert.deepEqual(current('/files?view=waiting'), ['Files and folders']);
+  assert.deepEqual(current('/'), ['Home']);
+  assert.deepEqual(current('/start'), ['Home']);
+  assert.deepEqual(current('/files'), ['All files and folders']);
+  assert.deepEqual(current('/files?view=waiting'), ['All files and folders']);
   assert.deepEqual(current('/sources/abc'), ['Sources']);
   assert.deepEqual(current('/records?reviewState=candidate'), ['Waiting for review']);
   assert.deepEqual(current('/records?reviewState=confirmed'), ['All records']);
@@ -250,6 +257,7 @@ test('navigation: one label and one short word per item, the current page found 
   assert.deepEqual(current('/export/agent-instructions'), ['Export']);
   assert.deepEqual(current('/account'), ['Account']);
   assert.deepEqual(current('/settings/people'), ['People']);
+  // One page, one current item: the page's own item under the person, never also the line "AI spending today".
   assert.deepEqual(current('/settings/ai'), ['AI spending']);
   assert.deepEqual(current('/settings/connector'), ['Assistants']);
   assert.deepEqual(current('/sharing'), ['Shared links']);
@@ -259,17 +267,59 @@ test('navigation: one label and one short word per item, the current page found 
   assert.deepEqual(current('/labels'), ['Topics and tags']);
   assert.deepEqual(current('/labels/abc'), ['Topics and tags']);
   assert.deepEqual(current('/rules'), ['Rules']);
-  assert.deepEqual(current('/ask'), ['Ask POII']);
-  assert.deepEqual(current('/ask/0b7a6c1e-2f3d-4a5b-8c9d-0e1f2a3b4c5d'), ['Ask POII']);
+  assert.deepEqual(current('/ask'), ['New chat']);
+  assert.deepEqual(current('/ask/0b7a6c1e-2f3d-4a5b-8c9d-0e1f2a3b4c5d'), ['New chat']);
   assert.deepEqual(current('/signin'), []);
-  // Five ways in on a phone's bottom bar, with More (Search sits in the phone's top bar): ADR-0020 §9 adds Ask POII.
-  assert.ok(primaryNav.filter(i => !i.inPhoneHeader).length <= 5, 'at most five ways in on the bottom bar');
 });
 
-test('Start stays one step away whatever the opening screen: the menu leads to /start, never to "/"', () => {
-  const start = primaryNav.find(i => i.label === 'Start');
-  assert.equal(start?.href, '/start');
-  assert.ok(primaryNav.some(i => i.href === '/files' && i.short === 'Files'), 'Files and folders is a way in');
+test('the menu\'s order and words are the decided ones (ADR-0023 §4); five labels changed, the rest are as they were', () => {
+  // New chat; "Search or jump to"; Home; Waiting for review; The current picture; All files and folders; (Projects;
+  // Recent;) AI spending today; then, under the person, the lists and setup pages with the labels they always had.
+  assert.equal(newChatNav.label, 'New chat');
+  assert.equal(newChatNav.href, '/ask');
+  assert.equal(searchNav.label, 'Search or jump to');
+  assert.equal(searchNav.href, '/search');
+  assert.deepEqual(primaryNav.map(i => i.label), ['Home', 'Waiting for review', 'The current picture', 'All files and folders']);
+  assert.equal(primaryNav[1], waitingNav);
+  assert.equal(spendingTodayNav.label, 'AI spending today');
+  assert.equal(spendingTodayNav.href, '/settings/ai');
+  assert.deepEqual(
+    [...moreNav, peopleNav, sharingNav, connectorNav, accountNav].map(i => i.label),
+    ['Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'AI spending', 'Glossary', 'People', 'Shared links', 'Assistants', 'Account'],
+  );
+  // The rail of a tablet shows New chat and the ways in under their short words: few enough to fit a short screen, each
+  // a short word that is part of its label. Everything else is one press away, in the drawer the rail's button opens
+  // (every way in is reachable on every device: screens.spec.ts opens the drawer and reads its list).
+  const rail = [newChatNav, ...primaryNav];
+  assert.ok(rail.length <= 5, 'at most five ways in on the rail, under the menu button');
+  for (const item of rail) assert.ok(item.short.length <= 8, `${item.label}: "${item.short}" fits under an icon on the rail`);
+});
+
+test('the count of what waits for review: a figure for the eye, words for the name, "200+" at the most the API counts', () => {
+  assert.equal(WAITING_LIMIT, 200);
+  // The menu button says the count in words, never a number alone (ADR-0023 §2).
+  assert.equal(menuButtonName(12), 'Open the menu, 12 waiting for review');
+  assert.equal(menuButtonName(1), 'Open the menu, 1 waiting for review');
+  assert.equal(menuButtonName(0), 'Open the menu, nothing waiting for review');
+  assert.equal(menuButtonName(199), 'Open the menu, 199 waiting for review');
+  // At the cap POII does not know how many more there are, and says so.
+  assert.equal(menuButtonName(200), 'Open the menu, 200 or more waiting for review');
+  // Not known (the API did not answer): no count is claimed.
+  assert.equal(menuButtonName(null), 'Open the menu');
+  assert.equal(waitingFigure(12), '12');
+  assert.equal(waitingFigure(200), '200+');
+  assert.equal(waitingFigure(0), null);
+  assert.equal(waitingFigure(null), null);
+  assert.equal(waitingWords(12), '12 waiting');
+  assert.equal(waitingWords(200), '200 or more waiting');
+  assert.equal(waitingWords(0), null);
+  assert.equal(waitingWords(null), null);
+});
+
+test('Home stays one step away whatever the opening screen: the menu leads to /start, never to "/"', () => {
+  const home = primaryNav.find(i => i.label === 'Home');
+  assert.equal(home?.href, '/start');
+  assert.ok(primaryNav.some(i => i.href === '/files' && i.short === 'Files'), 'All files and folders is a way in');
   assert.equal(openingRedirect('files'), '/files');
   assert.equal(openingRedirect('start'), null);
   // Ask POII (ADR-0020 §9) opens /ask; anything unknown or a setting that could not be read opens on Start.
@@ -285,19 +335,55 @@ test('the sign-in and invitation pages show no menu; every other page does', () 
   }
 });
 
-test('each role is offered only the pages it can use: a viewer reads, an approver also imports, the owner has the rest', () => {
-  const items = [...primaryNav, ...moreNav, peopleNav, sharingNav, connectorNav];
+test('each role is offered only the pages it can use: a viewer reads, an approver also asks and imports, the owner has the rest', () => {
+  const items = [newChatNav, ...primaryNav, spendingTodayNav, ...moreNav, peopleNav, sharingNav, connectorNav];
   const menu = (allowed: Parameters<typeof offered>[1]) => items.filter(i => offered(i, allowed)).map(i => i.label);
-  const reading = ['Start', 'Files and folders', 'Waiting for review', 'The current picture', 'Search', 'Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Export', 'Glossary'];
-  // The capabilities of each role, as apps/api/src/authorization/authorization.ts gives them. Ask POII needs `propose`.
+  const waysIn = ['Home', 'Waiting for review', 'The current picture', 'All files and folders'];
+  const reading = [...waysIn, 'Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Export', 'Glossary'];
+  // The capabilities of each role, as apps/api/src/authorization/authorization.ts gives them. New chat needs `propose`.
   assert.deepEqual(menu(['read']), reading);
-  assert.deepEqual(menu(['read', 'propose', 'confirm']), [...reading.slice(0, 4), 'Ask POII', ...reading.slice(4, 10), 'Import', 'Export', 'Glossary']);
-  // ADR-0022: an approver the owner allows AI also finds AI spending, with their own daily limits.
-  assert.deepEqual(menu(['read', 'propose', 'confirm', 'ai_execute']), [...reading.slice(0, 4), 'Ask POII', ...reading.slice(4, 10), 'Import', 'Export', 'AI spending', 'Glossary']);
+  assert.deepEqual(menu(['read', 'propose', 'confirm']), ['New chat', ...reading.slice(0, 9), 'Import', 'Export', 'Glossary']);
+  // ADR-0022: an approver the owner allows AI also finds AI spending, with their own daily limits, and today's figure.
+  assert.deepEqual(menu(['read', 'propose', 'confirm', 'ai_execute']), ['New chat', ...waysIn, 'AI spending today', ...reading.slice(4, 9), 'Import', 'Export', 'AI spending', 'Glossary']);
   const owner = menu(['read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps']);
   // ADR-0015 §13: Assistants only while the connector is on, when /v1/me also offers the owner manage_connectors.
   assert.deepEqual(owner, items.filter(i => i !== connectorNav).map(i => i.label));
   assert.deepEqual(menu(['read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors']), items.map(i => i.label));
   // Not known (the API did not answer): only the reading pages, as the API fails closed.
   assert.deepEqual(menu([]), reading);
+});
+
+test('the three device classes switch where lib/navigation says, in every media query of the menu and the phone rules', () => {
+  // ADR-0023 §2 and "Open points" 10: a phone under 700 px, a tablet from 700, a desktop from 1100. The stylesheet
+  // writes them in em (px / 16), so they follow a larger text size; a media query cannot read a constant, so this
+  // test holds the stylesheet to the one place the widths are written (DEVICE_WIDTHS).
+  assert.deepEqual(DEVICE_WIDTHS, { tablet: 700, desktop: 1100 }, 'the decided widths');
+  const [tablet, desktop] = [DEVICE_WIDTHS.tablet / 16, DEVICE_WIDTHS.desktop / 16];
+  const between = (from: string, to: string) => css.slice(css.indexOf(from), css.indexOf(to));
+  const widths = (part: string) => [...part.matchAll(/@media \(([^)]*width[^)]*)\)/g)].map(m => m[1]!);
+  assert.deepEqual(
+    widths(between('----- 4 navigation', '----- 5 components')),
+    [`width >= ${tablet}em`, `${tablet}em <= width < ${desktop}em`, `width >= ${desktop}em`],
+    'section 4: the menu as a column from the tablet width, the rail between the two, the side menu from the desktop width',
+  );
+  assert.ok(widths(between('----- 8 narrow screens', '----- 9 preferences')).includes(`width < ${tablet}em`), 'section 8: the phone rules end where the tablet begins');
+});
+
+test('the menu\'s own words are the decided ones, each written once (lib/navigation)', () => {
+  assert.deepEqual(menuWords, {
+    title: 'Menu', open: 'Open the menu', close: 'Close the menu', searchGo: 'Search', shortcutHint: 'moves here',
+    projects: 'Projects', allProjects: 'All projects', recent: 'Recent', noName: 'You',
+  });
+  // The component writes none of them itself.
+  const appNav = readFileSync(join(__dirname, '..', 'src', 'components', 'AppNav.tsx'), 'utf8');
+  const code = appNav.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const words of Object.values(menuWords)) assert.ok(!code.includes(`>${words}<`) && !code.includes(`'${words}'`), `"${words}" is written in lib/navigation only`);
+});
+
+test('no name in the menu is cut to one line with an ellipsis: a project or a recent source shows its whole name (WCAG 1.4.12)', () => {
+  // Cut to one line, a name that fitted lost its end as soon as the reader spaced the text out; test/wcag22.spec.ts
+  // finds that in the browser, this finds the rule that would bring it back.
+  const menu = css.slice(css.indexOf('----- 4 navigation'), css.indexOf('----- 5 components')).replace(/\/\*[\s\S]*?\*\//g, '');
+  const cutting = [...menu.matchAll(/([^{}]+)\{[^{}]*text-overflow\s*:\s*ellipsis[^{}]*\}/g)].map(m => m[1]!.trim());
+  assert.deepEqual(cutting, []);
 });
