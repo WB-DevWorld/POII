@@ -19,9 +19,11 @@ import {
 import { ErrorReporter, reportProcessErrors } from '../src/error-tracking/reporter.js';
 import { JobFailed, JobRunner, type JobRow } from '../src/jobs/job-runner.js';
 
-const CANARY = 'CANARY-7f3e source text';
+// The middle part is not hexadecimal on purpose: request, event and trace ids are hex, and a hex canary turns up in
+// them by chance (one failed CI on 2026-12-13), which would fail the test with nothing leaked. As in #295.
+const CANARY = 'CANARY-7q3z source text';
 /** Pieces of the canary that must not appear either (a word of it, URL-encoded or not). */
-const CANARY_PARTS = ['CANARY', '7f3e', 'source text', 'source%20text'];
+const CANARY_PARTS = ['CANARY', '7q3z', 'source text', 'source%20text'];
 const DSN = 'https://publickey@errors.example.com/1';
 const BASE_ENV = { DATABASE_URL: 'postgres://x', GIT_SHA: 'abc123' };
 
@@ -151,10 +153,10 @@ describe('the event is built from the allowlist only', () => {
       body: { title: CANARY, content: `Some ${CANARY} paragraph` },
       headers: {
         cookie: `poii_session=${encoded}`, authorization: `Bearer ${encoded}`, 'user-agent': CANARY, referer: `https://x.example/${encoded}`,
-        'x-request-id': 'CANARY-7f3e', 'x-forwarded-for': '203.0.113.9',
+        'x-request-id': 'CANARY-7q3z', 'x-forwarded-for': '203.0.113.9',
       },
       // A client-chosen request id that passed the API's own shape check is still not a UUID: left out.
-      requestId: 'CANARY-7f3e',
+      requestId: 'CANARY-7q3z',
       socket: { remoteAddress: '203.0.113.9' },
       ...extra,
     });
@@ -205,7 +207,7 @@ describe('the event is built from the allowlist only', () => {
       column: 'content_text', where: CANARY, hint: CANARY, schema: 'public',
     });
     // Drizzle wraps it with the statement and its parameters in the message; a parameter can even look like a frame.
-    const params = [`${CANARY}\n    at evil (${APP_ROOT}CANARY-7f3e.js:1:1)`, 'other'];
+    const params = [`${CANARY}\n    at evil (${APP_ROOT}CANARY-7q3z.js:1:1)`, 'other'];
     const error = new DrizzleQueryError('insert into "source_revision" ("content_text") values ($1)', params, cause);
     const event = buildEvent(error, requestTags(error, { method: 'POST', route: '/v1/sources/:id/revisions', status: 500, code: 'internal' }), {
       release: 'abc123', environment: 'staging',
