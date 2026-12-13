@@ -194,6 +194,9 @@ test('the font budgets sit just above what was measured on 2026-12-06', () => {
   assert.ok(FONT_BUDGET_BYTES - measured.total < 5_000 && FONT_PRELOAD_BUDGET_BYTES - measured.preloaded < 5_000);
 });
 
+/** A text as a regular expression that matches it and nothing else: every character with a meaning there is escaped. */
+const escapeRegExp = (text: string) => text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+
 test('the font files in the repository: woff2 only, each one used, licensed beside them, within the budget', () => {
   const dir = join(__dirname, '..', 'src', 'app', 'fonts');
   const declared = readFileSync(join(__dirname, '..', 'src', 'app', 'fonts.ts'), 'utf8');
@@ -206,7 +209,7 @@ test('the font files in the repository: woff2 only, each one used, licensed besi
     const bytes = readFileSync(join(dir, name));
     assert.equal(bytes.subarray(0, 4).toString('latin1'), 'wOF2', `${name} is a woff2 file`);
     // Used: fonts.ts loads it, with font-display: swap, and says whether it is preloaded.
-    const call = new RegExp(`localFont\\(\\{\\s*src: './fonts/${name.replace(/\./g, '\\.')}',[^}]*?display: 'swap',\\s*preload: (true|false),`).exec(declared);
+    const call = new RegExp(`localFont\\(\\{\\s*src: './fonts/${escapeRegExp(name)}',[^}]*?display: 'swap',\\s*preload: (true|false),`).exec(declared);
     assert.ok(call, `fonts.ts loads ${name} with display: 'swap' and says whether it is preloaded`);
     total += bytes.length;
     if (call[1] === 'true') preloaded += bytes.length;
