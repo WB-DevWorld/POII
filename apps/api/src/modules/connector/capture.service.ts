@@ -15,6 +15,10 @@
 //   never-send source each make the chat never-send; nothing a tool sends loosens it.
 // - Source text is data (§10): every message line is quoted (capture-render.ts); replies hold counts, keys and ids only;
 //   nothing in a message changes anything. Audit events and logs carry codes, ids and counts, never text or keys.
+// - A save through the connector (§4, poii_save_chat): the connector answers the tool in-process (connector-writes.ts)
+//   and hands it to saveChat(), which takes the same path as the capture route under the assistant's own connection:
+//   the same limits, never-send on arrival, rendering and settling. The chat is found by the host's conversation id
+//   (ChatGPT) or POII's chat key; messages the chat already holds at its end are skipped, the rest appended.
 //
 // The capture token holds no capability of authorization.ts (which is unchanged): every other route refuses it, and
 // this service checks the token's scope and connection itself.
@@ -22,12 +26,13 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   CAPTURE_MAX_MESSAGES_PER_REQUEST, CAPTURE_MAX_REQUEST_CHARS, CAPTURE_MAX_WAITING_MESSAGES, CAPTURE_QUIET_MINUTES, CAPTURE_RECENT_CHATS,
   CAPTURE_SETTLE_EVERY_MINUTES, CAPTURE_TOKEN_SCOPE, type CaptureChatsQuery, type CaptureChatView,
-  type CaptureConnectionListItem, type CaptureConnectionsQuery, type CaptureConnectionView,
-  type CaptureMessagesRequest, type CaptureMessagesResponse, type CaptureNeverSendReason, type CaptureRefusedMessage,
+  type CaptureConnectionListItem, type CaptureConnectionsQuery, type CaptureConnectionView, type CaptureMessageRole,
+  type CaptureMessagesRequest, type CaptureMessagesResponse, type CaptureNeverSendReason, type CaptureRedaction, type CaptureRefusedMessage,
   type CaptureRefusedReason, type CaptureSaves, type CaptureTool, type CreateCaptureConnectionRequest, type CreatedCaptureConnectionResponse,
   type UpdateCaptureConnectionRequest,
 } from '@poii/contracts';
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, max, ne, sql } from 'drizzle-orm';
+import type { SaveChatAnswer, SaveChatRequest } from '@poii/mcp-tools';
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, max, ne, or, sql } from 'drizzle-orm';
 import { randomInt } from 'node:crypto';
 import { v7 } from 'uuid';
 import type { z } from 'zod';
@@ -72,6 +77,15 @@ const CHAT_CODE_LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const RATE_WINDOW_MS = 60_000;
 /** The most chats one sweep of the settler settles. */
 const SETTLE_BATCH = 200;
+/**
+ * §4: the tool chat id of a chat a host named (ChatGPT's `_meta["openai/session"]`): this prefix and the id's sha256, so
+ * POII keeps no copy of the host's id and its form never matters. A chat without one (Claude) has its chat key as its id.
+ */
+export const HOST_CONVERSATION_PREFIX = 'openai-session:';
+/** §8: the key of a message a save brought: its place in the chat. */
+export const SAVE_KEY_PREFIX = 'message/';
+/** The lock of a connection's saves (§4): one at a time per connection. Never a tool chat id (those start with a letter or digit). */
+const SAVES_LOCK = '*saves';
 
 /** 429 rate_limited; the controller sets Retry-After. */
 export class CaptureRateLimited extends AppError {
@@ -86,6 +100,44 @@ const tooLarge = (what: string) => new AppError(413, 'capture_request_too_large'
 
 /** How a settle was asked for: with the first request (an answer whose prompt has not arrived yet waits), or later. */
 type SettleMode = 'first' | 'later';
+
+/** One message as the shared path takes it: the capture route's (keyed by the tool), or a save's (keyed here, §8). */
+interface ArrivingMessage {
+  key: string;
+  role: CaptureMessageRole;
+  text: string;
+  at?: string;
+  redaction?: CaptureRedaction;
+  /** A save's pairing (§4): the person message before an answer. Left out, the key's own turn says it (§3). */
+  promptKey?: string | null;
+}
+
+/** What one request asks of one chat, whichever way it came: the capture route (§3) or a save through the connector (§4). */
+interface ChatRequest {
+  /** Requests of one connection with the same lock run one at a time. */
+  lock: string;
+  /** The chat, found and locked inside the transaction; null when the request starts one. Throws to refuse (nothing saved). */
+  find: (tx: Exec) => Promise<CaptureChatRow | null>;
+  /** The messages to add, keyed, and how many of the request's the chat already held (a save's overlap, §4). */
+  arriving: (tx: Exec, chat: CaptureChatRow | null) => Promise<{ messages: ArrivingMessage[]; held: number }>;
+  /** A new chat: the tool's id for it (null: POII's chat key is its id), its title (null: POII's), and its origin's facts. */
+  start: { toolChatId: string | null; title: string | null; project: string; hookVersion?: number; assistantModel?: string; hostConversation?: boolean };
+  neverSend?: boolean;
+  saves?: CaptureSaves[];
+  ended?: boolean;
+  catchUp?: boolean;
+}
+
+/** The reply of the shared path, and whether the chat may now be sent to AI (null when no chat was made). */
+type Received = CaptureMessagesResponse & { aiAllowed: boolean | null };
+
+/** §9: the request's own size, before anything: nothing of a request over the limits is saved. */
+function checkRequest(messages: ReadonlyArray<{ text: string }>): void {
+  if (messages.length > CAPTURE_MAX_MESSAGES_PER_REQUEST) throw tooLarge(`this one has ${messages.length} messages`);
+  const chars = messages.reduce((sum, m) => sum + m.text.length, 0);
+  if (chars > CAPTURE_MAX_REQUEST_CHARS) throw tooLarge(`this one has ${chars.toLocaleString('en-US')} characters`);
+  if (messages.some(m => m.text.includes('\u0000'))) throw badRequest('invalid_content', 'Message text may not contain NUL characters');
+}
 
 type SettleResult = { settled: number; dropped: number; revisionId: string | null };
 
@@ -383,33 +435,50 @@ export class CaptureService {
   // ----- the capture route (§3, §8, §9) -------------------------------------------------------------------------
 
   async capture(ctx: RequestContext, body: CaptureMessagesRequest): Promise<CaptureMessagesResponse> {
-    // §9: the request's own size first: nothing of a request over the limits is saved.
-    if (body.messages.length > CAPTURE_MAX_MESSAGES_PER_REQUEST) throw tooLarge(`this one has ${body.messages.length} messages`);
-    const chars = body.messages.reduce((sum, m) => sum + m.text.length, 0);
-    if (chars > CAPTURE_MAX_REQUEST_CHARS) throw tooLarge(`this one has ${chars.toLocaleString('en-US')} characters`);
-    if (body.messages.some(m => m.text.includes('\u0000'))) throw badRequest('invalid_content', 'Message text may not contain NUL characters');
+    checkRequest(body.messages);
     const connection = await this.captureConnectionOf(ctx);
     if (connection.tool !== body.tool) {
       throw conflict('capture_chat_mismatch', 'This capture token saves chats of another tool', { tool: connection.tool });
     }
+    this.countRequest(connection);
+    const { aiAllowed: _aiAllowed, ...reply } = await this.receive(ctx, connection, {
+      // One request at a time per chat of a connection: two first messages of a new chat make one chat.
+      lock: body.chat,
+      find: async tx => (await tx.select().from(captureChat)
+        .where(and(eq(captureChat.connectionId, connection.id), eq(captureChat.toolChatId, body.chat))).for('update'))[0] ?? null,
+      arriving: async () => ({ messages: body.messages, held: 0 }),
+      start: { toolChatId: body.chat, title: null, project: body.project ? oneLine(body.project, 200) : '', hookVersion: body.hookVersion },
+      neverSend: body.neverSend, saves: body.saves, ended: body.ended, catchUp: body.catchUp,
+    });
+    return reply;
+  }
+
+  /** §9: one more request of this connection, or 429 rate_limited. */
+  private countRequest(connection: CaptureConnectionRow): void {
     const wait = this.limiter.hit(connection.id);
     if (wait !== null) throw new CaptureRateLimited(wait);
+  }
 
+  /**
+   * The path every request takes, under its connection (§2, §6, §8, §9): the chat found or started, each message saved
+   * when it arrives, never-send tightened, refusals counted, the readable copy settled when it is due. Counts, keys and
+   * ids come back, never text.
+   */
+  private async receive(ctx: RequestContext, connection: CaptureConnectionRow, request: ChatRequest): Promise<Received> {
     // Set inside the transaction: a refusal answered once its counts are committed, and the source a new chat made.
     const after: { refusal: AppError | null; createdSource: SourceRow | null } = { refusal: null, createdSource: null };
-    const reply = await this.db.orm.transaction(async tx => {
-      // One request at a time per chat of a connection: two first messages of a new chat make one chat.
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.capture:${connection.id}:${body.chat}`}))`);
-      let chat = (await tx.select().from(captureChat)
-        .where(and(eq(captureChat.connectionId, connection.id), eq(captureChat.toolChatId, body.chat))).for('update'))[0] ?? null;
+    const reply = await this.db.orm.transaction(async (tx): Promise<Received | null> => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.capture:${connection.id}:${request.lock}`}))`);
+      let chat = await request.find(tx);
+      const { messages, held } = await request.arriving(tx, chat);
       const now = new Date();
-      if (!chat && !body.messages.length) {
-        return { chat: null, sourceId: null, state: null, saved: 0, skipped: 0, refused: [], waiting: 0, totalMessages: 0 } satisfies CaptureMessagesResponse;
+      if (!chat && !messages.length) {
+        return { chat: null, sourceId: null, state: null, saved: 0, skipped: held, refused: [], waiting: 0, totalMessages: 0, aiAllowed: null };
       }
       // §8: a chat deleted in POII is not brought back; §9: a chat at its limit saves nothing more. Both count.
       if (chat && (chat.state === 'deleted' || chat.state === 'limit')) {
         const deleted = chat.state === 'deleted';
-        const n = body.messages.length;
+        const n = messages.length;
         if (n) {
           await tx.update(captureChat).set(deleted
             ? { notSavedDeleted: sql`${captureChat.notSavedDeleted} + ${n}`, updatedAt: now }
@@ -425,7 +494,7 @@ export class CaptureService {
 
       let isNew = false;
       if (!chat) {
-        const created = await this.startChat(tx, ctx, connection, body, now);
+        const created = await this.startChat(tx, ctx, connection, request, now);
         chat = created.chat;
         after.createdSource = created.source;
         isNew = true;
@@ -434,16 +503,16 @@ export class CaptureService {
 
       // §6: the tool asks for more care; nothing it sends loosens a chat.
       const tighten: CaptureNeverSendReason[] = [];
-      if (body.neverSend === true && !isNew && sourceRow.aiAllowed) tighten.push('tool');
+      if (request.neverSend === true && !isNew && sourceRow.aiAllowed) tighten.push('tool');
 
-      const outcome = await this.addMessages(tx, ctx, chat, body, now);
+      const outcome = await this.addMessages(tx, ctx, chat, messages, request.catchUp === true, now);
       if (outcome.neverSendPassage && sourceRow.aiAllowed && !tighten.length) tighten.push('passage');
 
       const changes: Partial<CaptureChatRow> = { updatedAt: now };
-      if (body.saves) changes.saves = savesOf(body.saves);
-      if (body.messages.length && chat.state === 'ended') { changes.state = 'saving'; changes.endedAt = null; }
+      if (request.saves) changes.saves = savesOf(request.saves);
+      if (messages.length && chat.state === 'ended') { changes.state = 'saving'; changes.endedAt = null; }
       if (outcome.hitLimit) changes.state = 'limit';
-      const endedNow = body.ended === true && (changes.state ?? chat.state) === 'saving';
+      const endedNow = request.ended === true && (changes.state ?? chat.state) === 'saving';
       if (endedNow) { changes.state = 'ended'; changes.endedAt = now; }
       if (tighten.length && !chat.neverSendReason) changes.neverSendReason = tighten[0]!;
       chat = (await tx.update(captureChat).set(changes).where(eq(captureChat.id, chat.id)).returning())[0]!;
@@ -462,15 +531,20 @@ export class CaptureService {
       if (isNew) await this.settle(tx, ctx, chat, 'first', true);
       else if (chat.state === 'ended' || chat.state === 'limit' || waitingNow >= CAPTURE_MAX_WAITING_MESSAGES) await this.settle(tx, ctx, chat, 'later');
       const final = (await tx.select().from(captureChat).where(eq(captureChat.id, chat.id)))[0]!;
+      const allowed = (await tx.select({ aiAllowed: source.aiAllowed }).from(source).where(eq(source.id, final.sourceId!)))[0]?.aiAllowed ?? null;
       return {
         chat: final.chatKey, sourceId: final.sourceId, state: final.state as CaptureMessagesResponse['state'], saved: outcome.saved,
-        skipped: outcome.skipped, refused: outcome.refused, waiting: await waitingCount(tx, final.id), totalMessages: final.messageCount,
-      } satisfies CaptureMessagesResponse;
+        skipped: held + outcome.skipped, refused: outcome.refused, waiting: await waitingCount(tx, final.id), totalMessages: final.messageCount,
+        aiAllowed: allowed,
+      };
     });
     if (after.refusal) throw after.refusal;
     // ADR-0015 §6: organising rules and link suggestions run on a new source, as on any other (a never-send project
     // filing tightens it). A listener that fails is audited and does not undo the chat.
-    if (after.createdSource) await this.sources.afterCreated(ctx, after.createdSource);
+    if (after.createdSource) {
+      const row = await this.sources.afterCreated(ctx, after.createdSource);
+      return { ...reply!, aiAllowed: row.aiAllowed && reply!.aiAllowed === true };
+    }
     return reply!;
   }
 
@@ -492,51 +566,107 @@ export class CaptureService {
     return row.connection;
   }
 
+  // ----- a save through the connector (§4) ----------------------------------------------------------------------
+
+  /**
+   * ADR-0026 §4: poii_save_chat from a connected assistant, answered in-process by the connector (connector-writes.ts)
+   * under that assistant's own connection, through the path the capture route takes: the same limits (the request's
+   * size, the per-message and per-chat limits, the connection's requests per minute), never-send on arrival, the quoted
+   * rendering and settling. `403 capture_off` when saving was never switched on for the connection, is off, or stopped.
+   * Which saved chat (§4): the one a `chat` key names (409 capture_chat_mismatch when it is not this connection's, or
+   * when the host named another conversation for it); else the one of the host's conversation id (ChatGPT); else a new
+   * one. Messages the chat already holds at its end are skipped; the rest are appended, keyed by their place in the chat
+   * (§8), each answer paired with the person message before it. Counts, keys and ids come back, never text.
+   */
+  async saveChat(ctx: RequestContext, grantId: string, body: SaveChatRequest): Promise<SaveChatAnswer> {
+    checkRequest(body.messages);
+    const connection = await this.connectorConnectionOf(ctx, grantId);
+    this.countRequest(connection);
+    const conversation = body.conversation !== undefined ? `${HOST_CONVERSATION_PREFIX}${sha256Hex(body.conversation)}` : null;
+    const received = await this.receive(ctx, connection, {
+      lock: SAVES_LOCK,
+      find: tx => savedChatOf(tx, connection, body.chat ?? null, conversation),
+      arriving: (tx, chat) => retold(tx, chat, body.messages),
+      start: { toolChatId: conversation, title: body.title, project: '', assistantModel: body.model, hostConversation: conversation !== null },
+      neverSend: body.neverSend, ended: body.ended,
+    });
+    // A save always has a message, so its chat exists (a deleted or full chat was refused above).
+    return {
+      chat: received.chat!, sourceId: received.sourceId!, state: received.state!, saved: received.saved, skipped: received.skipped,
+      refused: received.refused, waiting: received.waiting, totalMessages: received.totalMessages, aiAllowed: received.aiAllowed === true,
+    };
+  }
+
+  /**
+   * The capture connection of the calling connector connection (§5), for its own assistant actor. `403 capture_off`
+   * when there is none (saving was never switched on), or it is off or stopped: the reads of the connection go on.
+   */
+  private async connectorConnectionOf(ctx: RequestContext, grantId: string): Promise<CaptureConnectionRow> {
+    if (ctx.actor.kind !== 'ai_assistant' || !ctx.actor.connector) {
+      throw new AppError(403, 'capture_scope_required', 'Saving a chat with poii_save_chat takes a connector connection');
+    }
+    const row = (await this.db.orm.select().from(captureConnection).where(and(
+      eq(captureConnection.connectorGrantId, grantId), eq(captureConnection.workspaceId, ctx.workspace.id),
+      eq(captureConnection.way, 'connector'), isNull(captureConnection.stoppedAt),
+    )))[0];
+    if (!row || !row.saving || row.assistantActorId !== ctx.actor.id) {
+      throw new AppError(403, 'capture_off', 'Saving chats is off for this connection. The person can switch it on in POII under Assistants.');
+    }
+    return row;
+  }
+
   /** A new saved chat: its row and its source (kind `import`). Its first revision follows from settle(). */
-  private async startChat(tx: Exec, ctx: RequestContext, connection: CaptureConnectionRow, body: CaptureMessagesRequest, now: Date) {
+  private async startChat(tx: Exec, ctx: RequestContext, connection: CaptureConnectionRow, request: ChatRequest, now: Date) {
     const tool = connection.tool as CaptureTool;
     let chatKey = newChatKey();
     for (let i = 0; i < 5; i++) {
+      // A chat without a tool chat id of its own (Claude, §4) takes its key as its id: neither may be taken.
       const taken = (await tx.select({ id: captureChat.id }).from(captureChat)
-        .where(and(eq(captureChat.connectionId, connection.id), eq(captureChat.chatKey, chatKey))))[0];
+        .where(and(eq(captureChat.connectionId, connection.id), or(eq(captureChat.chatKey, chatKey), eq(captureChat.toolChatId, chatKey)))))[0];
       if (!taken) break;
       chatKey = newChatKey();
     }
     const chatId = newId();
-    const project = body.project ? oneLine(body.project, 200) : '';
-    const reason: CaptureNeverSendReason | null = !connection.aiAllowed ? 'connection' : body.neverSend === true ? 'tool' : null;
+    const { project, hookVersion, assistantModel, hostConversation } = request.start;
+    const toolChatId = request.start.toolChatId ?? chatKey;
+    const reason: CaptureNeverSendReason | null = !connection.aiAllowed ? 'connection' : request.neverSend === true ? 'tool' : null;
     const origin: Record<string, unknown> = {
       importedFrom: CAPTURE_ORIGIN, formatVersion: CAPTURE_ORIGIN_FORMAT_VERSION, tool, fidelity: fidelityOf(tool), way: wayOf(tool),
       captureConnectionId: connection.id, captureChatId: chatId, chatKey,
-      ...(project ? { project } : {}), ...(body.hookVersion !== undefined ? { hookVersion: body.hookVersion } : {}),
+      ...(project ? { project } : {}), ...(hookVersion !== undefined ? { hookVersion } : {}),
+      // #100: the model as the assistant stated it, unverified, or "not stated".
+      ...(assistantModel !== undefined ? { assistantModel } : {}),
     };
-    const title = captureTitle({ tool, toolChatId: body.chat, project: project || null, chatKey });
+    const title = (request.start.title !== null ? oneLine(request.start.title, 500) : '')
+      || captureTitle({ tool, toolChatId, project: project || null, chatKey });
     const row = (await tx.insert(source).values({
       id: chatId, workspaceId: ctx.workspace.id, title, kind: 'import', mediaType: 'text/markdown', origin, originKey: `${CAPTURE_ORIGIN}:${chatId}`,
       aiAllowed: reason === null, createdByActorId: ctx.actor.id,
     }).returning())[0]!;
     const chat = (await tx.insert(captureChat).values({
-      id: chatId, workspaceId: ctx.workspace.id, connectionId: connection.id, tool, fidelity: fidelityOf(tool), toolChatId: body.chat, chatKey,
+      id: chatId, workspaceId: ctx.workspace.id, connectionId: connection.id, tool, fidelity: fidelityOf(tool), toolChatId, chatKey,
       sourceId: chatId, assistantActorId: connection.assistantActorId, createdByActorId: ctx.actor.id, state: 'saving', neverSendReason: reason,
-      saves: savesOf(body.saves ?? SAVES_ORDER), createdAt: now, updatedAt: now,
+      saves: savesOf(request.saves ?? SAVES_ORDER), createdAt: now, updatedAt: now,
     }).returning())[0]!;
     await audit(tx, ctx, 'capture.chat_started', 'capture_chat', chatId, {
       connectionId: connection.id, sourceId: chatId, tool, fidelity: fidelityOf(tool), aiAllowed: reason === null, neverSendReason: reason,
+      // §4, for the live runs (§12 test 13): whether the host named the conversation (ChatGPT's id), never the id itself.
+      ...(hostConversation !== undefined ? { hostConversation } : {}),
     });
     return { chat, source: row };
   }
 
   /** Each message of the request, in order (§8): new, nothing new, or refused; held until it settles. */
-  private async addMessages(tx: Exec, ctx: RequestContext, chat: CaptureChatRow, body: CaptureMessagesRequest, now: Date) {
+  private async addMessages(tx: Exec, ctx: RequestContext, chat: CaptureChatRow, messages: ArrivingMessage[], catchUp: boolean, now: Date) {
     const out = { saved: 0, skipped: 0, refused: [] as CaptureRefusedMessage[], hitLimit: false, neverSendPassage: false };
-    if (!body.messages.length) return out;
+    if (!messages.length) return out;
     let seq = Number((await tx.select({ n: max(captureMessage.seq) }).from(captureMessage).where(eq(captureMessage.chatId, chat.id)))[0]?.n ?? 0);
     let chars = chat.charCount;
     let held = chat.messageCount;
     let atLimit = false;
     const counts = { changed: 0, too_large: 0, limit: 0 };
     let first: Date | null = null;
-    for (const message of body.messages) {
+    for (const message of messages) {
       const sha = sha256Hex(message.text);
       const same = (await tx.select({ id: captureMessage.id, sha: captureMessage.textSha256 }).from(captureMessage)
         .where(and(eq(captureMessage.chatId, chat.id), eq(captureMessage.messageKey, message.key))))[0];
@@ -545,7 +675,7 @@ export class CaptureService {
         else { out.refused.push({ key: message.key, reason: 'changed' }); counts.changed++; }
         continue;
       }
-      if (body.catchUp === true) {
+      if (catchUp) {
         // §8: the end-of-session check sends what the transcript holds; a message the chat holds by role and text is nothing
         // new. One dropped as an answer without its prompt does not count: the catch-up may bring that prompt now.
         const match = (await tx.select({ id: captureMessage.id, catchUpTurn: captureMessage.catchUpTurn }).from(captureMessage)
@@ -574,7 +704,8 @@ export class CaptureService {
       await tx.insert(captureMessage).values({
         id: newId(), chatId: chat.id, workspaceId: chat.workspaceId, createdByActorId: ctx.actor.id, seq, messageKey: message.key, role: message.role,
         state: 'waiting', text: overLimit ? null : message.text, textSha256: sha, charCount: length, overLimit,
-        promptKey: message.role === 'assistant' ? await this.promptKeyOf(tx, chat.id, message.key) : null,
+        promptKey: message.role !== 'assistant' ? null
+          : message.promptKey !== undefined ? message.promptKey : await this.promptKeyOf(tx, chat.id, message.key),
         withheldLines: message.redaction?.withheldLines ?? 0, redactionPatterns: [...new Set(message.redaction?.patterns ?? [])],
         statedAt: message.at ? new Date(message.at) : null, arrivedAt: now,
       });
@@ -776,6 +907,65 @@ export class CaptureService {
       .innerJoin(workspace, eq(workspace.id, actor.workspaceId)).where(eq(actor.id, chat.createdByActorId)))[0];
     return row ? { actor: row.actor, workspace: row.workspace, requestId: v7() } : null;
   }
+}
+
+/**
+ * §4: the saved chat a save belongs to, locked: the one its `chat` key names, else the one of the host's conversation
+ * id, else none (a new chat). A key that is not this connection's, or names a chat the host recorded for another
+ * conversation, is refused, and the save starts no chat.
+ */
+async function savedChatOf(tx: Exec, connection: CaptureConnectionRow, key: string | null, conversation: string | null): Promise<CaptureChatRow | null> {
+  if (key !== null) {
+    const chat = (await tx.select().from(captureChat)
+      .where(and(eq(captureChat.connectionId, connection.id), eq(captureChat.chatKey, key))).for('update'))[0];
+    if (!chat) {
+      throw conflict('capture_chat_mismatch', 'This chat key is not one of the chats saved through this connection. Pass the key an earlier save of this conversation returned.');
+    }
+    if (conversation !== null && chat.toolChatId.startsWith(HOST_CONVERSATION_PREFIX) && chat.toolChatId !== conversation) {
+      throw conflict('capture_chat_mismatch', 'This chat key belongs to another conversation.');
+    }
+    return chat;
+  }
+  if (conversation === null) return null;
+  return (await tx.select().from(captureChat)
+    .where(and(eq(captureChat.connectionId, connection.id), eq(captureChat.toolChatId, conversation))).for('update'))[0] ?? null;
+}
+
+/**
+ * §4 and §8: a save's messages against the chat. The longest run of messages at the chat's end that equals, by role and
+ * text hash, the start of the save is skipped (a retelling that differs by a word is new text and is appended); each
+ * other message is keyed by its place in the chat (`message/<n>`), and an answer is paired with the person message
+ * before it, so the screen's "prompts without an answer" counts what the retelling holds.
+ */
+async function retold(tx: Exec, chat: CaptureChatRow | null, list: SaveChatRequest['messages']): Promise<{ messages: ArrivingMessage[]; held: number }> {
+  let place = 0;
+  let tail: Array<{ key: string; role: string; sha: string }> = [];
+  let prompt: string | null = null;
+  if (chat) {
+    place = Number((await tx.select({ n: max(captureMessage.seq) }).from(captureMessage).where(eq(captureMessage.chatId, chat.id)))[0]?.n ?? 0);
+    const kept = and(eq(captureMessage.chatId, chat.id), ne(captureMessage.state, 'dropped'));
+    tail = (await tx.select({ key: captureMessage.messageKey, role: captureMessage.role, sha: captureMessage.textSha256 }).from(captureMessage)
+      .where(kept).orderBy(desc(captureMessage.seq)).limit(list.length)).reverse();
+    prompt = (await tx.select({ key: captureMessage.messageKey }).from(captureMessage)
+      .where(and(kept, eq(captureMessage.role, 'person'))).orderBy(desc(captureMessage.seq)).limit(1))[0]?.key ?? null;
+  }
+  const arriving = list.map(m => ({ role: m.role, sha: sha256Hex(m.text) }));
+  let held = 0;
+  for (let k = Math.min(tail.length, arriving.length); k > 0; k--) {
+    const end = tail.slice(tail.length - k);
+    if (end.every((m, i) => m.role === arriving[i]!.role && m.sha === arriving[i]!.sha)) {
+      held = k;
+      break;
+    }
+  }
+  const messages = list.slice(held).map((m): ArrivingMessage => {
+    place += 1;
+    const key = `${SAVE_KEY_PREFIX}${place}`;
+    const promptKey = m.role === 'assistant' ? prompt : null;
+    if (m.role === 'person') prompt = key;
+    return { key, role: m.role, text: m.text, promptKey };
+  });
+  return { messages, held };
 }
 
 function tokenState(token: OwnerTokenRow, now: Date): 'active' | 'expired' | 'revoked' {
