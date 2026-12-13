@@ -6,12 +6,21 @@
 //
 // ADR-0023 §5 and ADR-0024 §13: this is "Check before it is sent" for a question of a chat, drawn as the one for a file
 // is (app/ai/check): what will be sent and what is left, then the whole request, each a card, then Send.
+//
+// ADR-0024 §3: for a question of "Work with a model" the API answers with the first request of the turn, and the page
+// draws WorkCheck.tsx: under "Ask once" (`?how=approve`) it approves for the chat and sends, under "Ask every time" it
+// sends and later steps are checked on the round check page.
 import type { Metadata } from 'next';
-import type { AiUsageResponse, ChatDetail, ChatTurnPreviewResponse, MeResponse } from '@poii/contracts';
+import {
+  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_WORK_CONSENT_CEILING_USD, type AiConsentsResponse, type AiUsageResponse, type ChatDetail,
+  type ChatTurnPreviewResponse, type ChatTurnView, type ChatWorkPreviewResponse, type MeResponse,
+} from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskRequest } from '@/components/ai/AskRequest';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { explainAiCode } from '@/app/ai/logic';
+import { expiryChoices } from '@/lib/ai-consent';
+import { first, type SearchParams } from '@/lib/notices';
 import { chatHref, isId, labelCountWords, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
 import { capWarning, formatUsd, pricesAsOf, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
@@ -20,6 +29,7 @@ import { aiTaskTerms, aiTierTerms, chatLeftOutTerms, codeTitle, labelOf } from '
 import { sendTurnAction } from '../../../../actions';
 import c from '@/app/ai/ai.module.css';
 import s from '../../../../ask.module.css';
+import { WorkCheck } from './WorkCheck';
 
 export const metadata: Metadata = { title: 'Check before it is sent' };
 
@@ -27,8 +37,9 @@ const TITLE = 'Check before it is sent';
 
 type Params = Promise<{ id: string; n: string }>;
 
-export default async function TurnPreviewPage({ params }: { params: Params }) {
+export default async function TurnPreviewPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const { id, n } = await params;
+  const sp = await searchParams;
   const turnNo = turnParam(n);
   const valid = isId(id) && turnNo !== null;
   const [chat, me] = await Promise.all([
@@ -56,9 +67,12 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
   }
 
   // Making a preview sends nothing: it stores the request's sha256 and estimate, never its text.
-  const [preview, usage] = await Promise.all([
-    apiTry<ChatTurnPreviewResponse>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}/preview`, { method: 'POST' }),
+  const isWork = chat.data.mode === 'model';
+  const [preview, usage, consents, turn] = await Promise.all([
+    apiTry<ChatTurnPreviewResponse | ChatWorkPreviewResponse>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}/preview`, { method: 'POST' }),
     apiTry<AiUsageResponse>('/v1/ai/usage'),
+    isWork ? apiTry<AiConsentsResponse>('/v1/ai/consents') : null,
+    isWork ? apiTry<ChatTurnView>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}`) : null,
   ]);
 
   if (!preview.ok) {
@@ -72,6 +86,32 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
         <p>
           <a href={back}>Back to the chat</a>, where Find without AI still answers.
         </p>
+      </section>
+    );
+  }
+
+  if (preview.data.task === 'work') {
+    const w = preview.data;
+    return (
+      <section className={c.check} data-testid="ask-preview-page" data-mode="model">
+        {crumbs}
+        <h1>{TITLE}</h1>
+        <WorkCheck
+          p={w}
+          chatId={id}
+          back={back}
+          work={chat.data.work}
+          how={first(sp.how) === 'approve' ? 'approve' : 'every_request'}
+          canGrant={consents?.ok ? consents.data.canGrant : false}
+          mayUseAi={me.ok && (me.data.allowed?.includes('ai_execute') ?? false)}
+          resets={{ daily: usage.ok ? usage.data.dayResetsAt : null, monthly: usage.ok ? usage.data.monthResetsAt : null }}
+          drawnJob={turn?.ok ? turn.data.jobId ?? '' : ''}
+          approval={{
+            ceilingDefault: CHAT_WORK_CONSENT_CEILING_USD.toFixed(2),
+            maxCeiling: formatUsd(AI_CONSENT_MAX_CEILING_USD),
+            expiry: expiryChoices('once', AI_CONSENT_EXPIRY_HOURS),
+          }}
+        />
       </section>
     );
   }
