@@ -21,13 +21,15 @@ import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { type Replacement, replacementIn } from '@/lib/picture';
 import { recordVisit } from '@/lib/visit';
+import { OrganisingWaiting, readOrganisingWaiting } from './OrganisingWaiting';
 import { HomeDock } from './HomeDock';
 import s from './home.module.css';
 
 // Home (ADR-0023 §4), which replaces Start (ADR-0015 §3). In this order: one sentence saying what POII is for (§9),
 // which leads the page: Home greets no one by name (ADR-0023, open point 9: a greeting by name is the owner's call);
 // the message box, with "Look in" and how POII answers, for people who may ask; bringing something in, and what waits
-// for review; "Where you stopped"; "Since your last visit"; what is decided now. Everything Start did is here
+// for review, and apart from it the organising suggestions that wait (OrganisingWaiting); "Where you stopped"; "Since
+// your last visit"; what is decided now. Everything Start did is here
 // (ADR-0023 §5, "no fold loses a function"): the PR that made this page lists each function and where it went.
 //
 // Every list row leads with the title or the words, then where and when, then its kind or state as a plain-word tag
@@ -61,6 +63,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   // The root layout has already noted this request as part of a visit; this is the same answer (lib/visit).
   const visit = await recordVisit();
   const since = visit?.previousVisitAt ?? null;
+  const organising = readOrganisingWaiting();
   const asking = apiTry<MeResponse>('/v1/me');
   const [ready, browse, waiting, decisions, changes, me, person, status] = await Promise.all([
     apiTry<HealthReady>('/health/ready'),
@@ -232,6 +235,8 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
             <a className="button secondary" href="/records?reviewState=candidate">Start reviewing</a>
           </div>
         ) : null}
+
+        <OrganisingWaiting waiting={organising} />
       </div>
 
       <div className={s.lists}>
