@@ -92,14 +92,20 @@ export function lookInFiles(items: readonly BrowseItem[], limit: number): LookIn
 }
 
 /**
- * The count line of "Since your last visit", from what was counted: records that changed, sources brought in, and
- * decisions to check. "100+" when a count reached the most the page reads, never a figure it cannot know. Null when
- * nothing changed.
+ * The count line of "Since your last visit", from what was counted: records that changed, sources brought in, exports
+ * read (or that could not be read), and decisions to check. "100+" when a count reached the most the page reads, never
+ * a figure it cannot know. Null when nothing changed.
  */
-export function sinceCountWords(c: { changed: number; changedLimit: number; broughtIn: number; broughtInLimit: number; checks: number }): string | null {
+export function sinceCountWords(c: {
+  changed: number; changedLimit: number; broughtIn: number; broughtInLimit: number; checks: number; exportsRead?: number; exportsFailed?: number;
+}): string | null {
+  const read = c.exportsRead ?? 0;
+  const failed = c.exportsFailed ?? 0;
   const parts = [
     c.changed ? `${countLabel(c.changed, c.changedLimit)} ${c.changed === 1 ? 'record changed' : 'records changed'}` : '',
     c.broughtIn ? `${countLabel(c.broughtIn, c.broughtInLimit)} ${c.broughtIn === 1 ? 'source was brought in' : 'sources were brought in'}` : '',
+    read ? `${read} ${read === 1 ? 'export was read' : 'exports were read'}` : '',
+    failed ? `${failed} ${failed === 1 ? 'export could not be read' : 'exports could not be read'}` : '',
     c.checks ? `${c.checks} ${c.checks === 1 ? 'decision is worth a check' : 'decisions are worth a check'}` : '',
   ].filter(Boolean);
   if (!parts.length) return null;
