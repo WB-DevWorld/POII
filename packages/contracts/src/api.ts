@@ -3744,6 +3744,290 @@ export const ConnectorGrantView = z.object({
 });
 export type ConnectorGrantView = z.infer<typeof ConnectorGrantView>;
 
+// ----- Saving chats from connected tools (ADR-0026 §11) -------------------------------------------
+// A chat in a tool the person connected is saved while it happens: each message when it arrives, the readable copy (one
+// source of kind `import`, rendered like an imported conversation, every message line quoted with "> ") in revisions
+// when the chat settles. Off unless POII_CAPTURE_ENABLED=true; then the routes below exist, otherwise each answers 404.
+// `POST /v1/captures/messages` takes a capture token only (scope `capture`); every other route needs a signed-in person
+// holding `manage_connectors`. Nothing POII returns to a tool carries saved text: replies hold counts, keys and ids.
+// docs/api.md, "Saving chats from connected tools (ADR-0026)".
+
+/**
+ * ADR-0026 §3: the scope of a capture token, made only by a capture connection (`POST /v1/captures/connections`), never
+ * by `POST /v1/tokens` (which offers `read` and `propose`). It adds messages to chats of its own connection and does
+ * nothing else: it reads nothing, creates no other source and proposes nothing (every other route refuses it).
+ */
+export const CAPTURE_TOKEN_SCOPE = 'capture';
+/** The tools a chat can be saved from (§1), in the order they are built. */
+export const CaptureTool = z.enum(['claude_code', 'claude', 'chatgpt']);
+export type CaptureTool = z.infer<typeof CaptureTool>;
+/** How a tool saves (§1): POII's hook on the person's computer, or the assistant's save tool through the connector. */
+export const CaptureWay = z.enum(['hook', 'connector']);
+export type CaptureWay = z.infer<typeof CaptureWay>;
+/** How faithful a saved chat's words are (§1): word for word (the hook), or as the assistant retells them. */
+export const CaptureFidelity = z.enum(['exact', 'retold']);
+export type CaptureFidelity = z.infer<typeof CaptureFidelity>;
+/**
+ * Where a saved chat stands: `saving`; `ended` (the tool said it ended; a later message saves it again); `stopped`
+ * (its connection stopped saving); `limit` (it reached POII's limit, §9: later messages are only counted); `deleted`
+ * (its source was deleted in POII: later messages are only counted, never brought back, §8).
+ */
+export const CaptureChatState = z.enum(['saving', 'ended', 'stopped', 'limit', 'deleted']);
+export type CaptureChatState = z.infer<typeof CaptureChatState>;
+/**
+ * Why POII did not keep a message's text (§8, §9, §3): `changed` (its key was saved before with other text; the first
+ * stays), `too_large` (over the per-message limit: saved as POII's note of its size), `deleted` (its chat was deleted in
+ * POII), `alone` (an answer still without its prompt when the chat settled), `limit` (the chat had reached POII's limit).
+ */
+export const CaptureRefusedReason = z.enum(['changed', 'too_large', 'deleted', 'alone', 'limit']);
+export type CaptureRefusedReason = z.infer<typeof CaptureRefusedReason>;
+/**
+ * Why saving made a chat never-send (§6), when it did: the connection's choice for new chats, the tool's own request
+ * (`neverSend: true`; the hook's `aiAllowed: false`), or a message copying a passage of a source marked never send to AI.
+ */
+export const CaptureNeverSendReason = z.enum(['connection', 'tool', 'passage']);
+export type CaptureNeverSendReason = z.infer<typeof CaptureNeverSendReason>;
+/**
+ * A connection as the screen states it (§5): `waiting` (no message yet), `saving`, or `stopped` (saving switched off,
+ * or stopped for good: a hook's token revoked, a connector connection no longer saving).
+ */
+export const CaptureConnectionState = z.enum(['waiting', 'saving', 'stopped']);
+export type CaptureConnectionState = z.infer<typeof CaptureConnectionState>;
+/** Who said a message: the person, or the assistant (stated by the connection's assistant actor, §7). */
+export const CaptureMessageRole = z.enum(['person', 'assistant']);
+export type CaptureMessageRole = z.infer<typeof CaptureMessageRole>;
+/**
+ * The error codes of saving chats (§11). `capture_off` (403: saving is switched off for this connection, or it stopped),
+ * `capture_scope_required` (403: the capture route takes a capture token only), `capture_chat_mismatch` (409: the
+ * request names another tool than its connection's, or a chat key of another connection or conversation),
+ * `capture_message_changed` (a key saved before arrived with other text: refused and counted per message, reason
+ * `changed`; the first stays), `capture_chat_deleted` (409: the chat was deleted in POII; its new messages were dropped
+ * and counted), `capture_chat_limit` (409: the chat reached POII's limit; its new messages were counted),
+ * `capture_request_too_large` (413: more than 50 messages, 1,000,000 characters or a 2 MB body in one request; nothing of
+ * it was saved).
+ */
+export const CaptureErrorCode = z.enum([
+  'capture_off', 'capture_scope_required', 'capture_chat_mismatch', 'capture_message_changed', 'capture_chat_deleted',
+  'capture_chat_limit', 'capture_request_too_large',
+]);
+export type CaptureErrorCode = z.infer<typeof CaptureErrorCode>;
+
+/** §9: the most messages one capture request carries (a constant). */
+export const CAPTURE_MAX_MESSAGES_PER_REQUEST = 50;
+/** §9: the most characters (UTF-16 code units, as every locator) of message text in one capture request (a constant). */
+export const CAPTURE_MAX_REQUEST_CHARS = 1_000_000;
+/** §9: the largest request body the capture route reads; a larger one is refused before it is parsed (a constant). */
+export const CAPTURE_MAX_BODY_BYTES = 2 * 1024 * 1024;
+/** §9 (default, owner to confirm): characters per message (POII_CAPTURE_MAX_MESSAGE_CHARS). A longer one is saved as a note. */
+export const CAPTURE_DEFAULT_MAX_MESSAGE_CHARS = 200_000;
+/** §9 (default, owner to confirm): characters per saved chat (POII_CAPTURE_MAX_CHAT_CHARS), the hook's limit until now. */
+export const CAPTURE_DEFAULT_MAX_CHAT_CHARS = 5_000_000;
+/** §9 (default, owner to confirm): capture requests per connection per minute (POII_CAPTURE_RATE_LIMIT_PER_MINUTE). */
+export const CAPTURE_DEFAULT_RATE_LIMIT_PER_MINUTE = 120;
+/** §9: messages waiting to settle before a revision is written at once (a constant). */
+export const CAPTURE_MAX_WAITING_MESSAGES = 500;
+/** §2 (default, owner to confirm; open question 1): a chat with no new message for this long settles. */
+export const CAPTURE_QUIET_MINUTES = 10;
+/** §2 (default, owner to confirm; open question 1): while messages wait, a revision is written at least this often. */
+export const CAPTURE_SETTLE_EVERY_MINUTES = 30;
+
+/** The tool's own key of a message: the hook's `<prompt_id>/prompt` and `<prompt_id>/answer/<12 hex>`, or a position. */
+export const CaptureMessageKey = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,199}$/);
+/** The tool's own id of a conversation (Claude Code's `session_id`). */
+export const CaptureToolChatId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/);
+/** POII's own key of a saved chat, valid only for its connection (`C-4F2A90`). */
+export const CaptureChatKey = z.string().regex(/^C-[0-9A-Z]{5,12}$/);
+/** A redaction pattern's name as the tool reports it (`aws-access-key`, `project-pattern-1`); never the value it hit. */
+const CaptureRedactionName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/);
+/**
+ * What a tool sends of a chat (ADR-0026 §3, the hook's `capture` setting): the person's prompts, the assistant's answers.
+ * With answers only, an answer is kept without its prompt; with prompts only, a prompt without an answer is no gap.
+ */
+export const CaptureSaves = z.enum(['prompts', 'answers']);
+export type CaptureSaves = z.infer<typeof CaptureSaves>;
+
+/** What the tool's own redaction did to a message (§3): how many lines it withheld, and the names of the patterns that hit. */
+export const CaptureRedaction = z.strictObject({
+  withheldLines: z.number().int().min(0).max(CAPTURE_MAX_REQUEST_CHARS),
+  patterns: z.array(CaptureRedactionName).max(50),
+});
+export type CaptureRedaction = z.infer<typeof CaptureRedaction>;
+
+/**
+ * One message of `POST /v1/captures/messages`. `key`: the hook's `<prompt_id>/prompt` and
+ * `<prompt_id>/answer/<first 12 hex of the text's sha256>`, or `transcript/<n>/prompt` and `transcript/<n>/answer/<hex>`
+ * in the catch-up; an answer pairs with the prompt of its own turn (the key before `/answer/`). `text` is the message
+ * after the tool's own redaction (§3: a line that looked like a secret is already replaced by the tool's withheld
+ * marker), and `redaction` says what that did. `at`: when the tool saw it (the hook: when it ran). The length limits of
+ * §9 are checked after parsing, so that they answer their own codes (the 2 MB body bounds what is parsed).
+ */
+export const CaptureMessageInput = z.strictObject({
+  key: CaptureMessageKey,
+  role: CaptureMessageRole,
+  text: z.string().max(CAPTURE_MAX_BODY_BYTES),
+  at: IsoTime.optional(),
+  redaction: CaptureRedaction.optional(),
+});
+export type CaptureMessageInput = z.infer<typeof CaptureMessageInput>;
+
+/**
+ * `POST /v1/captures/messages` (a capture token only, §3 and §11): messages of one chat, in the order the tool sent them.
+ * `tool` must be the connection's. `chat`: the tool's id of the conversation (Claude Code's `session_id`). `project`: the
+ * project folder's name only, never a path (empty is the same as none). `neverSend: true` (the hook sends it for the
+ * opt-in file's `aiAllowed: false`) makes the chat never-send; it only tightens, and `false` changes nothing (§6).
+ * `saves`: what the tool sends of this chat (the hook's `capture` setting; both when left out). `ended: true`: the tool
+ * says the chat ended (Claude Code's `SessionEnd`); it settles at once, and a later message opens it again. `catchUp:
+ * true`: these messages come from the end-of-session check, and each one is nothing new when the chat already holds a
+ * message of the same role and text (§8), whatever its key. At most 50 messages and 1,000,000 characters (413
+ * capture_request_too_large); `messages: []` only with `ended: true`.
+ */
+export const CaptureMessagesRequest = z.strictObject({
+  tool: CaptureTool,
+  chat: CaptureToolChatId,
+  project: z.string().max(300).regex(/^[^\p{Cc}]*$/u, 'One line of text, without control characters').optional(),
+  hookVersion: z.number().int().min(1).max(1000).optional(),
+  neverSend: z.boolean().optional(),
+  saves: z.array(CaptureSaves).min(1).max(2).refine(list => new Set(list).size === list.length, 'Each value once').optional(),
+  ended: z.boolean().optional(),
+  catchUp: z.boolean().optional(),
+  messages: z.array(CaptureMessageInput),
+}).refine(body => body.messages.length > 0 || body.ended === true, { message: 'Send at least one message, or ended: true', path: ['messages'] });
+export type CaptureMessagesRequest = z.infer<typeof CaptureMessagesRequest>;
+
+/** A message whose text POII did not keep, by the tool's key. */
+export const CaptureRefusedMessage = z.strictObject({ key: CaptureMessageKey, reason: CaptureRefusedReason });
+export type CaptureRefusedMessage = z.infer<typeof CaptureRefusedMessage>;
+
+/**
+ * The reply of `POST /v1/captures/messages`: counts, keys and ids, never text (§6, §10). `chat` is POII's key of the saved
+ * chat and `sourceId` its source; both null only for `ended: true` with no messages for a chat POII never saw. `saved`:
+ * messages this request added (a message over the size limit is saved as POII's note and is also listed in `refused`
+ * with `too_large`); `skipped`: messages the chat already held (`already_saved`, §8); `refused`: messages whose text was
+ * not kept; `waiting`: messages saved and not yet in the readable copy; `totalMessages`: messages the chat holds now.
+ */
+export const CaptureMessagesResponse = z.strictObject({
+  chat: CaptureChatKey.nullable(),
+  sourceId: Id.nullable(),
+  state: CaptureChatState.nullable(),
+  saved: z.number().int().min(0),
+  skipped: z.number().int().min(0),
+  refused: z.array(CaptureRefusedMessage),
+  waiting: z.number().int().min(0),
+  totalMessages: z.number().int().min(0),
+});
+export type CaptureMessagesResponse = z.infer<typeof CaptureMessagesResponse>;
+
+/** A capture token as the connection screen shows it: never its secret. */
+export const CaptureTokenView = z.object({
+  id: Id,
+  /** First characters of the secret, for recognising it. */
+  secretPrefix: z.string(),
+  expiresAt: IsoTime,
+  lastUsedAt: IsoTime.nullable(),
+  revokedAt: IsoTime.nullable(),
+  status: z.enum(['active', 'expired', 'revoked']),
+});
+export type CaptureTokenView = z.infer<typeof CaptureTokenView>;
+
+/** A connected tool (§5), as the owner sees it (`GET /v1/captures/connections`, newest first). */
+export const CaptureConnectionView = z.object({
+  id: Id,
+  tool: CaptureTool,
+  way: CaptureWay,
+  fidelity: CaptureFidelity,
+  state: CaptureConnectionState,
+  saving: z.boolean(),
+  /** The never-send choice for new chats: false = kept away from AI. */
+  aiAllowed: z.boolean(),
+  /** The actor that states the assistant's messages ("Claude Code, through the POII hook"). */
+  assistantActorId: Id,
+  assistantDisplayName: z.string(),
+  /** The connector connection it saves through; null for a hook. */
+  connectorGrantId: Id.nullable(),
+  /** A hook's capture token; null for a connector connection. */
+  token: CaptureTokenView.nullable(),
+  chats: z.number().int().min(0),
+  messages: z.number().int().min(0),
+  lastMessageAt: IsoTime.nullable(),
+  createdByActorId: Id,
+  createdAt: IsoTime,
+  stoppedAt: IsoTime.nullable(),
+  stoppedByActorId: Id.nullable(),
+});
+export type CaptureConnectionView = z.infer<typeof CaptureConnectionView>;
+
+/**
+ * `POST /v1/captures/connections` (`manage_connectors`): connect a tool. Claude Code makes a capture token (shown once, in
+ * `secret`), which expires at `expiresAt` (within 366 days, as owner tokens; 90 days when not given). Claude and ChatGPT
+ * name an active connector connection (`connectorGrantId`) whose saving this switches on. `aiAllowed`: the never-send
+ * choice for new chats; a request that names none keeps them away from AI (§6, the API's default).
+ */
+export const CreateCaptureConnectionRequest = z.discriminatedUnion('tool', [
+  z.strictObject({ tool: z.literal('claude_code'), aiAllowed: z.boolean().default(false), expiresAt: IsoTime.optional() }),
+  z.strictObject({ tool: z.enum(['claude', 'chatgpt']), aiAllowed: z.boolean().default(false), connectorGrantId: Id }),
+]);
+export type CreateCaptureConnectionRequest = z.infer<typeof CreateCaptureConnectionRequest>;
+/** The only reply that ever holds a capture token's secret (a hook connection); null for a connector connection. */
+export const CreatedCaptureConnectionResponse = z.object({ connection: CaptureConnectionView, secret: z.string().nullable() });
+export type CreatedCaptureConnectionResponse = z.infer<typeof CreatedCaptureConnectionResponse>;
+
+/**
+ * `PATCH /v1/captures/connections/:id` (`manage_connectors`): saving on or off, and the never-send choice for new chats,
+ * which only tightens here (`aiAllowed: false`). A stopped connection cannot be switched on again: connect again.
+ */
+export const UpdateCaptureConnectionRequest = z.strictObject({
+  saving: z.boolean().optional(),
+  aiAllowed: z.literal(false).optional(),
+}).refine(body => body.saving !== undefined || body.aiAllowed !== undefined, { message: 'Nothing to change' });
+export type UpdateCaptureConnectionRequest = z.infer<typeof UpdateCaptureConnectionRequest>;
+
+/** `GET /v1/captures/chats?connection=<id>` (`manage_connectors`): the saved chats of one connection, newest first. */
+export const CaptureChatsQuery = z.object({ connection: Id });
+export type CaptureChatsQuery = z.infer<typeof CaptureChatsQuery>;
+
+/** How many messages POII did not keep, by reason (CaptureRefusedReason). */
+export const CaptureNotSavedCounts = z.object({
+  changed: z.number().int().min(0),
+  too_large: z.number().int().min(0),
+  deleted: z.number().int().min(0),
+  alone: z.number().int().min(0),
+  limit: z.number().int().min(0),
+});
+export type CaptureNotSavedCounts = z.infer<typeof CaptureNotSavedCounts>;
+
+/**
+ * A saved chat (§2, §5): its counts and times, never its text (the source holds the readable copy). `waiting`: messages
+ * saved and not yet in the readable copy; `settlesBy`: when they will show at the latest (null when none waits).
+ * `promptsWithoutAnswer` and `notSaved.alone` are the gaps the screen names. `title` and `aiAllowed` are the source's
+ * (null once it was deleted).
+ */
+export const CaptureChatView = z.object({
+  id: Id,
+  connectionId: Id,
+  chat: CaptureChatKey,
+  tool: CaptureTool,
+  fidelity: CaptureFidelity,
+  state: CaptureChatState,
+  sourceId: Id.nullable(),
+  title: z.string().nullable(),
+  aiAllowed: z.boolean().nullable(),
+  neverSendReason: CaptureNeverSendReason.nullable(),
+  /** What the tool said it sends of this chat (its latest request). */
+  saves: z.array(CaptureSaves),
+  messages: z.number().int().min(0),
+  characters: z.number().int().min(0),
+  waiting: z.number().int().min(0),
+  promptsWithoutAnswer: z.number().int().min(0),
+  notSaved: CaptureNotSavedCounts,
+  firstMessageAt: IsoTime.nullable(),
+  lastMessageAt: IsoTime.nullable(),
+  lastSettledAt: IsoTime.nullable(),
+  settlesBy: IsoTime.nullable(),
+  endedAt: IsoTime.nullable(),
+  createdAt: IsoTime,
+});
+export type CaptureChatView = z.infer<typeof CaptureChatView>;
+
 // ----- Ask POII (ADR-0020 §10) -------------------------------------------------------------------
 // A chat is a source of kind `chat` whose id is the chat's id. Answers come from confirmed records first, with checked
 // citations; nothing is confirmed from a chat. The replies of starting a chat, saving a message, sending, proposing and
