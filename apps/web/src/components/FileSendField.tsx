@@ -116,8 +116,12 @@ export function FileSendField({
       const submitter = event.submitter;
       void known.then(isKept => {
         if (isKept) return send(file);
-        pass.current = true;
-        form.requestSubmit(submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement ? submitter : undefined);
+        // Sent again from a task of its own: while the browser is still dispatching this submit event (and a promise
+        // already settled resolves within it), a form ignores a new submission.
+        setTimeout(() => {
+          pass.current = true;
+          form.requestSubmit(submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement ? submitter : undefined);
+        }, 0);
       });
     };
     window.addEventListener('submit', onSubmit, true);
