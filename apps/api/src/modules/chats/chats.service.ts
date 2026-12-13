@@ -46,11 +46,12 @@ import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type {
   AddChatAttachmentRequest, ChatAttachmentSavedResponse, ChatCreatedResponse, ChatDetail, ChatDetailQuery, ChatInstructionsSavedResponse,
   ChatProposalSavedResponse, ChatScopeSavedResponse, ChatTurnPreviewResponse, ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnView,
+  ChatWorkPreviewResponse,
   ChatUpdatedResponse, ChatView, CreateChatRequest, CreateModelChatRequest, ListChatsQuery, SendChatTurnRequest, SetChatInstructionsRequest,
   SetChatScopeRequest, UpdateChatRequest,
 } from '@poii/contracts';
 import {
-  CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENTS_PER_CHAT, CHAT_ATTACHMENTS_PER_MESSAGE, CHAT_MAX_TURNS, CHAT_WORK_TURN_LIMIT_USD,
+  CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENTS_PER_CHAT, CHAT_ATTACHMENTS_PER_MESSAGE, CHAT_MAX_TURNS,
 } from '@poii/contracts';
 import { and, asc, count, desc, eq, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -78,7 +79,7 @@ import { normalisedSha256 } from '../../domain/normalise.js';
 import { keepNeverSendFlags } from '../records/records.repository.js';
 import { countLines } from '../../domain/text.js';
 import { enqueueJob, JobFailed, JobRunner, type JobRun } from '../../jobs/job-runner.js';
-import type { AiAskPreview, AiAskSent, AiExecutionPort, AiProviderName } from '../../ports/ai-execution.js';
+import type { AiAskPreview, AiAskSent, AiExecutionPort, AiProviderName, AiWorkPreview, AiWorkSent } from '../../ports/ai-execution.js';
 import type { StoragePort } from '../../ports/storage.js';
 import { aiAssistantActor } from '../ai/ai.service.js';
 import { writePassages } from '../sources/passages.js';
@@ -94,6 +95,8 @@ import {
   workView, writeScope, type ModelScope,
 } from './chat-work.js';
 import { aiAnswerBlock, answerWithoutAi, type CitedItem } from './poii-answer.js';
+import { workAnswerBlock } from './work-answer.js';
+import { workTaskInput } from '../../ai/work-turn.js';
 import {
   itemText, pinnedPassage, retrieve, searchWords, type FoundItem, type FoundPassage, type RetrievalScope,
 } from './retrieval.js';
@@ -122,10 +125,6 @@ const aiOff = () => new AppError(503, 'ai_disabled', 'AI is off, so Ask POII ans
 });
 /** ADR-0024 §1: a chat keeps the mode it started with. */
 const modeFixed = (why: string) => conflict('chat_mode_fixed', `${why}; a chat keeps the mode it started with, so start a new chat`);
-/** ADR-0024 §15: until the turn of "Work with a model" is built (PR 4), such a chat answers only without AI. */
-const notYetWithAi = () => badRequest('not_for_task', 'A chat of Work with a model is not sent with AI yet; Find only, no AI answers it', {
-  task: 'work', withoutAi: true,
-});
 /** ADR-0024 §5 and §10. */
 const instructionsNeverSend = () => conflict('instructions_never_send',
   'Your own instructions contain a passage from a source marked never send to AI. Nothing was saved.');
@@ -135,6 +134,11 @@ const attachmentNeverSend = () => conflict('attachment_never_send',
   'This file contains a passage from a source marked never send to AI. It was not attached and nothing was sent.');
 /** ADR-0020 §6: the job that sends one turn and saves its answer. One attempt: it never repeats a provider call. */
 export const ASK_TURN_JOB = 'ask_turn';
+/**
+ * ADR-0024 §2 and §4: the job that runs one turn of "Work with a model", round after round, and saves its answer. One
+ * attempt: a round is never sent twice (a run that finds its preview claimed settles what was sent and fails the turn).
+ */
+export const WORK_TURN_JOB = 'work_turn';
 
 function assertStorable(text: string) {
   if (text.includes('\u0000')) throw badRequest('invalid_content', 'A message may not contain NUL characters');
@@ -174,6 +178,32 @@ function scopeAudit(saved: { versionNo: number; scopeSha256: string }, scope: Mo
   };
 }
 
+/**
+ * ADR-0024 §3 and §11: the contract's view of a work turn's first request: the definitions, the instructions and every
+ * message, with an earlier round's reply shown only by its hash and the number of its items (the model's reasoning is
+ * never shown). Never stored for replay.
+ */
+function workPreviewView(p: AiWorkPreview): ChatWorkPreviewResponse {
+  return {
+    previewId: p.previewId, chatId: p.chatId, turnNo: p.turnNo, provider: p.provider, model: p.model, task: 'work', tier: p.tier,
+    defaultTier: p.defaultTier, priceVersion: p.priceVersion, tools: p.request.tools, instructions: p.request.instructions,
+    messages: p.request.messages.map(m => {
+      if (m.kind !== 'reply') return m;
+      const items = JSON.stringify(m.reply.items);
+      return { kind: 'reply' as const, replySha256: sha256Hex(items), itemCount: m.reply.items.length };
+    }),
+    promptSha256: p.promptSha256, envelopeSha256: p.envelopeSha256, promptChars: p.promptChars, historyFrom: p.historyFrom,
+    historyPlainTo: p.historyPlainTo, leftOut: p.leftOut,
+    attachments: p.attachments.map(a => ({
+      readKey: a.readKey, fileKey: a.fileKey, sourceId: a.sourceId, outcome: a.outcome, reason: a.reason as ChatWorkPreviewResponse['attachments'][number]['reason'],
+      startChar: a.startChar, endChar: a.endChar, totalChars: a.totalChars,
+    })),
+    inputTokensEstimate: p.inputTokensEstimate, maxOutputTokens: p.maxOutputTokens, estimatedCostUsd: p.estimatedCostUsd, turnLimitUsd: p.turnLimitUsd,
+    limits: p.limits, remainingCapUsd: p.remainingCapUsd, monthlyCapUsd: p.monthlyCapUsd, dailyCapUsd: p.dailyCapUsd,
+    remainingDailyCapUsd: p.remainingDailyCapUsd, expiresAt: iso(p.expiresAt),
+  };
+}
+
 /** The contract's view of a turn's preview: the exact request (system part and messages), never stored for replay. */
 function previewView(p: AiAskPreview): ChatTurnPreviewResponse {
   return {
@@ -200,6 +230,8 @@ export class ChatsService implements OnModuleInit {
   onModuleInit() {
     // ADR-0020 §6: the job runs as the person who sent the turn, and the runner checks `ai_execute` again before it runs.
     this.runner.register(ASK_TURN_JOB, 'ai_execute', run => this.answerTurn(run));
+    // ADR-0024 §2: the same for a turn of "Work with a model"; the port checks the person again before every round.
+    this.runner.register(WORK_TURN_JOB, 'ai_execute', run => this.answerWorkTurn(run));
   }
 
   // ----- reads ----------------------------------------------------------------------------------------
@@ -384,10 +416,12 @@ export class ChatsService implements OnModuleInit {
       });
     }
     requireCapability(ctx.actor, 'ai_execute');
-    await this.readyToAsk(ctx, id, turnNo);
+    const mode = await this.readyToAsk(ctx, id, turnNo);
     // ADR-0019 §5 steps 1 to 4 under a consent: the preview is made now, with the consent, and sent by the job.
     const previewId = 'consentId' in input
-      ? (await this.ai.previewAsk(ctx, { chatId: id, turnNo, consentId: input.consentId })).previewId
+      ? (mode === 'model'
+        ? await this.ai.previewWork(ctx, { chatId: id, turnNo, consentId: input.consentId })
+        : await this.ai.previewAsk(ctx, { chatId: id, turnNo, consentId: input.consentId })).previewId
       : input.previewId;
     return this.db.orm.transaction(async tx => {
       const found = await this.findChat(tx, ctx, id, true);
@@ -395,7 +429,17 @@ export class ChatsService implements OnModuleInit {
       await repairWaiting(tx, id);
       const turn = await this.sendableTurn(tx, id, turnNo);
       await this.assertMaySendWithAi(tx, ctx, found, turn);
-      const preview = await this.sendablePreview(tx, ctx, turn, previewId);
+      if (found.chat.mode === 'model') {
+        // ADR-0024 §2: a turn of "Work with a model" always goes to the model, which may ask to read before it answers.
+        const preview = await this.sendablePreview(tx, ctx, turn, previewId, 'work');
+        const queued = await enqueueJob(tx, ctx, WORK_TURN_JOB, { chatId: id, turnId: turn.id, turnNo, previewId }, { maxAttempts: 1 });
+        await tx.update(chatTurn).set({
+          state: 'waiting', failureCode: null, previewId, jobId: queued.id, historyPlainTo: workTaskInput(preview.taskInput)?.historyPlainTo ?? null,
+        }).where(eq(chatTurn.id, turn.id));
+        await tx.update(chat).set({ updatedAt: new Date() }).where(eq(chat.sourceId, id));
+        return { reply: { chatId: id, turnNo, state: 'waiting' as const, jobId: queued.id }, status: 202 as const };
+      }
+      const preview = await this.sendablePreview(tx, ctx, turn, previewId, 'ask');
       if (await this.asksNothing(tx, turn, preview)) {
         // ADR-0020 §2 (default, owner to confirm): nothing found and nothing earlier carried: no call, no cost.
         await this.answerWithoutAi(tx, ctx, found, turn);
@@ -426,10 +470,12 @@ export class ChatsService implements OnModuleInit {
    * `POST /v1/chats/:id/turns/:n/preview` ("Ask every time"): the exact request the job would send, its estimate and its
    * limits. Stored as a preview (its hash, never its text) with the turn's new items; sends nothing.
    */
-  async preview(ctx: RequestContext, id: string, turnNo: number): Promise<ChatTurnPreviewResponse> {
+  async preview(ctx: RequestContext, id: string, turnNo: number): Promise<ChatTurnPreviewResponse | ChatWorkPreviewResponse> {
     this.requirePerson(ctx);
     requireCapability(ctx.actor, 'ai_execute');
-    await this.readyToAsk(ctx, id, turnNo);
+    const mode = await this.readyToAsk(ctx, id, turnNo);
+    // ADR-0024 §3, "Check before it is sent": a chat of the second mode shows its first request and the turn limit.
+    if (mode === 'model') return workPreviewView(await this.ai.previewWork(ctx, { chatId: id, turnNo, consentId: null }));
     return previewView(await this.ai.previewAsk(ctx, { chatId: id, turnNo, consentId: null }));
   }
 
@@ -438,11 +484,10 @@ export class ChatsService implements OnModuleInit {
    * answered, the person's flag and the message allow AI (ADR-0020 §8), and AI is on (503 ai_disabled otherwise). A chat
    * started without AI gets the settings' provider and the task's own tier the first time it is sent with AI.
    */
-  private async readyToAsk(ctx: RequestContext, id: string, turnNo: number): Promise<void> {
-    await this.db.orm.transaction(async tx => {
+  private async readyToAsk(ctx: RequestContext, id: string, turnNo: number): Promise<string> {
+    return this.db.orm.transaction(async tx => {
       const found = await this.findChat(tx, ctx, id, true);
       this.assertCanSend(ctx, found);
-      if (found.chat.mode === 'model') throw notYetWithAi();
       await repairWaiting(tx, id);
       const turn = await this.sendableTurn(tx, id, turnNo);
       await this.assertMaySendWithAi(tx, ctx, found, turn);
@@ -452,6 +497,7 @@ export class ChatsService implements OnModuleInit {
         await tx.update(chat).set({ provider: ai.provider, tier: ai.tier, updatedAt: new Date() }).where(eq(chat.sourceId, id));
         await audit(tx, ctx, 'chat.updated', 'source', id, { changes: ['provider', 'tier'], provider: ai.provider, tier: ai.tier });
       }
+      return found.chat.mode;
     });
   }
 
@@ -460,10 +506,10 @@ export class ChatsService implements OnModuleInit {
    * (the turn shows the counts of its newest preview). Otherwise 404, or 409 preview_used, preview_expired or
    * preview_stale. The job checks it all again, with disclosure and the request's hash, before anything is sent.
    */
-  private async sendablePreview(tx: Exec, ctx: RequestContext, turn: ChatTurnRow, previewId: string) {
+  private async sendablePreview(tx: Exec, ctx: RequestContext, turn: ChatTurnRow, previewId: string, task: 'ask' | 'work') {
     const row = (await tx.select().from(aiPreview).where(and(eq(aiPreview.id, previewId), eq(aiPreview.workspaceId, ctx.workspace.id))))[0];
     if (!row || row.createdByActorId !== ctx.actor.id) throw notFound('Preview');
-    if (row.task !== 'ask' || row.chatTurnId !== turn.id) throw conflict('preview_stale', 'This preview is not for this turn; create a new preview');
+    if (row.task !== task || row.chatTurnId !== turn.id) throw conflict('preview_stale', 'This preview is not for this turn; create a new preview');
     if (row.executedAt) throw conflict('preview_used', 'This preview was already sent; create a new preview');
     if (row.expiresAt.getTime() <= Date.now()) throw conflict('preview_expired', 'This preview has expired; create a new preview');
     const newest = (await tx.select({ id: aiPreview.id }).from(aiPreview).where(eq(aiPreview.chatTurnId, turn.id))
@@ -522,13 +568,103 @@ export class ChatsService implements OnModuleInit {
       throw new JobFailed('malformed', parsed.error ?? 'The provider answer is not in the answer format');
     }
     const checked = checkAnswer(parsed.answer, sent.items);
-    const saved = await this.saveAnswer(ctx, turn, run.job.id, sent, checked, parsed.answer.coverage === 'not_covered');
+    const modelNotCovered = parsed.answer.coverage === 'not_covered';
+    const saved = await this.saveAnswer(ctx, turn, run.job.id, sent, checked, (found, current, cited) => aiAnswerBlock({
+      cited, statementsKept: checked.statements.length, statementsRemoved: checked.statementsRemoved, citationsRemoved: checked.citationsRemoved,
+      modelNotCovered,
+      looked: {
+        scope: found.chat.scopeKind as 'workspace' | 'source', words: current.searchWords, pinnedKey: null,
+        found: { confirmed: current.foundConfirmed, replaced: current.foundReplaced, candidate: current.foundCandidate, source: current.foundSource },
+      },
+      sent: { confirmed: current.sentConfirmed, replaced: current.sentReplaced, candidate: current.sentCandidate, source: current.sentSource },
+    }));
     if (!saved) throw new JobFailed('turn_not_waiting', 'The turn stopped waiting while the provider answered; the answer was not saved');
     return {
       chatId, turnNo: turn.turnNo, previewId, state: 'answered', coverage: checked.coverage, statementsKept: checked.statements.length,
       statementsRemoved: checked.statementsRemoved, citationsRemoved: checked.citationsRemoved, proposals: checked.proposals.length,
       costUsd: sent.usage.costUsd,
     };
+  }
+
+  /**
+   * ADR-0024 §2 and §4, one turn of "Work with a model": the port runs its rounds (the person, the consent and disclosure
+   * again before each, the reads checked and served, the turn limit). The turn then waits for the person's check
+   * (`to_check`, "Ask every time"), stops at a limit (`stopped`, its reads kept), fails with its code, or is answered:
+   * the answer parsed and every citation checked against what the turn's requests held before anything of it is saved.
+   */
+  private async answerWorkTurn(run: JobRun): Promise<Record<string, unknown>> {
+    const { ctx } = run;
+    const payload = run.job.payload as { chatId?: unknown; turnId?: unknown; previewId?: unknown };
+    if (typeof payload.chatId !== 'string' || typeof payload.turnId !== 'string' || typeof payload.previewId !== 'string') {
+      throw new JobFailed('invalid_payload', 'The job names no chat turn; nothing was sent');
+    }
+    const { chatId, turnId, previewId } = payload as { chatId: string; turnId: string; previewId: string };
+    const turn = (await this.db.orm.select().from(chatTurn)
+      .where(and(eq(chatTurn.id, turnId), eq(chatTurn.chatId, chatId), eq(chatTurn.workspaceId, ctx.workspace.id))))[0];
+    if (!turn || turn.state !== 'waiting' || turn.jobId !== run.job.id || turn.previewId !== previewId) {
+      throw new JobFailed('turn_not_waiting', 'The turn is no longer waiting for this job; nothing was sent');
+    }
+    let sent: AiWorkSent;
+    try {
+      sent = await this.ai.sendWork(ctx, previewId);
+    } catch (error) {
+      // A claimed preview means an earlier run of this job got as far as the first round: never sent twice.
+      const code = error instanceof AppError ? (error.code === 'preview_used' ? 'interrupted' : error.code) : 'interrupted';
+      await this.failTurn(ctx, turn, run.job.id, code);
+      if (error instanceof AppError) throw new JobFailed(code, error.message);
+      throw error;
+    }
+    const base = { chatId, turnNo: turn.turnNo, previewId, rounds: sent.rounds, reads: sent.reads, costUsd: sent.usage.costUsd };
+    if (sent.end === 'to_check' || sent.end === 'stopped') {
+      const held = await this.holdTurn(ctx, turn, run.job.id, sent.end, sent.end === 'stopped' ? sent.code : null, sent);
+      if (!held) throw new JobFailed('turn_not_waiting', 'The turn stopped waiting while the model worked; nothing more was saved');
+      return { ...base, state: sent.end, code: sent.code };
+    }
+    if (sent.end !== 'answer') {
+      const code = sent.code ?? 'provider_error';
+      await this.failTurn(ctx, turn, run.job.id, code);
+      throw new JobFailed(code, sent.errors.join(' ') || 'The model gave no answer');
+    }
+    const parsed = parseAskAnswer(sent.answerText);
+    if (!parsed.answer) {
+      await this.failTurn(ctx, turn, run.job.id, 'malformed');
+      throw new JobFailed('malformed', parsed.error ?? 'The model\'s answer is not in the answer format');
+    }
+    const checked = checkAnswer(parsed.answer, sent.items);
+    const modelNotCovered = parsed.answer.coverage === 'not_covered';
+    const saved = await this.saveAnswer(ctx, turn, run.job.id, sent, checked, (_found, _current, cited) => workAnswerBlock({
+      cited, statementsKept: checked.statements.length, statementsRemoved: checked.statementsRemoved, citationsRemoved: checked.citationsRemoved,
+      modelNotCovered, reads: { whole: sent.reads.whole, part: sent.reads.part, refused: sent.reads.refused }, rounds: sent.rounds,
+    }));
+    if (!saved) throw new JobFailed('turn_not_waiting', 'The turn stopped waiting while the model answered; the answer was not saved');
+    return {
+      ...base, state: 'answered', coverage: checked.coverage, statementsKept: checked.statements.length, statementsRemoved: checked.statementsRemoved,
+      citationsRemoved: checked.citationsRemoved, proposals: checked.proposals.length,
+    };
+  }
+
+  /**
+   * ADR-0024 §3 and §4: the turn waits for the person's check (`to_check`) or stopped at a limit (`stopped`, with its
+   * code), if it is still waiting for this job. Its reads stay in the chat; audited without text.
+   */
+  private async holdTurn(
+    ctx: RequestContext, turn: ChatTurnRow, jobId: string, state: 'to_check' | 'stopped', code: string | null, sent: AiWorkSent,
+  ): Promise<boolean> {
+    return this.db.orm.transaction(async tx => {
+      await tx.select({ id: chat.sourceId }).from(chat).where(eq(chat.sourceId, turn.chatId)).for('update');
+      const held = await tx.update(chatTurn).set({ state, failureCode: code })
+        .where(and(eq(chatTurn.id, turn.id), eq(chatTurn.state, 'waiting'), eq(chatTurn.jobId, jobId))).returning({ id: chatTurn.id });
+      if (!held.length) return false;
+      await tx.update(chat).set({ updatedAt: new Date() }).where(eq(chat.sourceId, turn.chatId));
+      if (state === 'stopped') {
+        // ADR-0024 §5: a stopped turn's reads are in every later request of the chat; the flags follow what it read.
+        await keepNeverSendFlags(tx, { chatIds: [turn.chatId] });
+      }
+      await audit(tx, ctx, state === 'stopped' ? 'chat.turn_stopped' : 'chat.turn_to_check', 'source', turn.chatId, {
+        turnNo: turn.turnNo, state, code, previewId: turn.previewId, jobId, rounds: sent.rounds, reads: sent.reads,
+      });
+      return true;
+    });
   }
 
   /** The turn `failed` with its code, if it is still waiting for this job; audited without text. */
@@ -551,7 +687,8 @@ export class ChatsService implements OnModuleInit {
    * confirmed or created as a record. False when the turn no longer waits for this job (nothing is saved then).
    */
   private async saveAnswer(
-    ctx: RequestContext, turn: ChatTurnRow, jobId: string, sent: AiAskSent, checked: CheckedAnswer, modelNotCovered: boolean,
+    ctx: RequestContext, turn: ChatTurnRow, jobId: string, sent: Pick<AiAskSent, 'items' | 'provider' | 'model'>, checked: CheckedAnswer,
+    poiiBlock: (found: ChatWithSource, current: ChatTurnRow, cited: CitedItem[]) => { text: string },
   ): Promise<boolean> {
     return this.db.orm.transaction(async tx => {
       const found = (await chatWithSource(tx).where(and(eq(chat.sourceId, turn.chatId), eq(chat.workspaceId, ctx.workspace.id)))
@@ -565,15 +702,7 @@ export class ChatsService implements OnModuleInit {
         .sort((a, b) => keyNo(a) - keyNo(b) || a.localeCompare(b))
         .map(key => ({ key, label: itemBy.get(key)!.label, recordKind: itemBy.get(key)!.record?.kind ?? null }));
       const citationsKept = checked.statements.reduce((n, st) => n + st.citations.length, 0);
-      const poii = aiAnswerBlock({
-        cited, statementsKept: checked.statements.length, statementsRemoved: checked.statementsRemoved, citationsRemoved: checked.citationsRemoved,
-        modelNotCovered,
-        looked: {
-          scope: found.chat.scopeKind as 'workspace' | 'source', words: current.searchWords, pinnedKey: null,
-          found: { confirmed: current.foundConfirmed, replaced: current.foundReplaced, candidate: current.foundCandidate, source: current.foundSource },
-        },
-        sent: { confirmed: current.sentConfirmed, replaced: current.sentReplaced, candidate: current.sentCandidate, source: current.sentSource },
-      });
+      const poii = poiiBlock(found, current, cited);
       const now = new Date();
       const kept = checked.statements.length > 0;
       // The revision has one author: the AI actor of the provider and model when it holds the model's statements, else POII.
@@ -690,7 +819,7 @@ export class ChatsService implements OnModuleInit {
     const instructions = instructionsText(input.instructions);
     assertStorable(instructions);
     // ADR-0024 §4 and open question 1 (default, owner to confirm): USD 1.00 at every tier unless the person sets another.
-    const turnLimitMicroUsd = usdToMicro(input.turnLimitUsd ?? CHAT_WORK_TURN_LIMIT_USD);
+    const turnLimitMicroUsd = usdToMicro(input.turnLimitUsd ?? this.settings.ai.work.turnLimitUsd);
     const scope: ModelScope = input.scope;
     return this.db.orm.transaction(async tx => {
       await assertMessageMaySend(tx, ctx.workspace.id, message, null);
@@ -1096,6 +1225,10 @@ export class ChatsService implements OnModuleInit {
     if (turn.state === 'answered' || turn.state === 'answered_without_ai') {
       throw conflict('chat_turn_answered', 'This turn is answered; ask again in a new message');
     }
+    // ADR-0024 §3 and §4: a turn waiting for the person's check is in flight; one that stopped at a limit keeps its reads
+    // and is not sent again ("Go on" asks in a new message).
+    if (turn.state === 'to_check') throw conflict('chat_turn_in_flight', 'This turn is waiting for you to check what the model asks to read');
+    if (turn.state === 'stopped') throw conflict('chat_turn_answered', 'This turn stopped at a limit; ask again in a new message');
     if (turns[0]!.turnNo !== turnNo) {
       throw conflict('chat_turn_not_latest', 'Only the newest message of a chat is sent, so that its answer follows it', { latestTurnNo: turns[0]!.turnNo });
     }
