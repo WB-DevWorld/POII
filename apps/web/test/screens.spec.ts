@@ -180,7 +180,7 @@ test.describe('the navigation per device class', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openScreen(page, '/');
     // A probe with a long, endless animation and a slow transition (set through the style object, which the
-    // Content-Security-Policy allows): the reduced-motion rule in globals.css cuts both to an instant, once.
+    // Content-Security-Policy allows): the reduced-motion rule in globals.css takes both away.
     const motion = await page.evaluate(() => {
       const probe = document.createElement('span');
       probe.style.animation = 'probe-spin 2s linear infinite';

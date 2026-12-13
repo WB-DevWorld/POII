@@ -874,8 +874,11 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
 }
 
 /* ----- 9 preferences ----------------------------------------------------------------------------------- */
+/* Reduced motion: nothing moves. Animations and transitions are taken away, not shortened: a transition of a
+   hundredth of a millisecond still starts (a theme switch would start one on every coloured part), and nothing
+   here waits for one to end. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 @media (forced-colors: active) {
   /* System colours replace backgrounds and shadows: show the current page, sheets, tags, cards and the message box
