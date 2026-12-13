@@ -39,7 +39,7 @@ import type {
   AiAskLeftOut, AiAskSentItem, AiProviderName, AiTier, AiToolResult, AiWorkAttachmentRead, AiWorkLimits, AiWorkMessage, AiWorkRequest,
 } from '../ports/ai-execution.js';
 import { answerMessageText, itemsFromStore, LEFT_OUT_ANSWER, LEFT_OUT_ITEM, LEFT_OUT_MESSAGE, materialAllowed } from './ask-request.js';
-import { chatReadsWithNeverSendMessage, messageNeverSend, MESSAGE_NEVER_SEND } from './disclosure-chat.js';
+import { chatReadsWithNeverSendMessage, chatsWithNeverSendTitle, messageNeverSend, MESSAGE_NEVER_SEND } from './disclosure-chat.js';
 import { aiNotAllowed, splitsSurrogatePair, withheldNames } from './disclosure.js';
 import { rebuildChatRead } from './work-chat-read.js';
 import {
@@ -273,17 +273,17 @@ export async function readsAllowed(exec: Exec, workspaceId: string, chatId: stri
       .where(and(inArray(source.id, sourceIds), eq(source.workspaceId, workspaceId)));
     for (const s of rowsOf) flags.set(s.id, s.aiAllowed && s.kind !== 'chat');
   }
-  // ADR-0024 §7: earlier chats, listed or read, by their kept flag (a chat holding a withheld answer is never-send).
-  const chatIds = [...new Set([
-    ...lists.flatMap(r => listedKeys(r.listText ?? '').flatMap(k => (byKey.get(k)?.kind === 'chat' ? [byKey.get(k)!.targetId] : []))),
-    ...served.flatMap(r => (r.kind === 'read_chat' && r.targetChatId ? [r.targetChatId] : [])),
-  ])];
+  // ADR-0024 §7: earlier chats, listed or read, by their kept flag (a chat holding a withheld answer is never-send); a
+  // listed one also by its title (§5: cut from its first message).
+  const listedChats = [...new Set(lists.flatMap(r => listedKeys(r.listText ?? '').flatMap(k => (byKey.get(k)?.kind === 'chat' ? [byKey.get(k)!.targetId] : []))))];
+  const chatIds = [...new Set([...listedChats, ...served.flatMap(r => (r.kind === 'read_chat' && r.targetChatId ? [r.targetChatId] : []))])];
   const chatFlags = new Map<string, boolean>();
   if (chatIds.length) {
     const rowsOf = await exec.select({ id: source.id, aiAllowed: source.aiAllowed }).from(source)
       .where(and(inArray(source.id, chatIds), eq(source.workspaceId, workspaceId), eq(source.kind, 'chat')));
     for (const s of rowsOf) chatFlags.set(s.id, s.aiAllowed);
   }
+  const titles = await chatsWithNeverSendTitle(exec, workspaceId, listedChats.filter(id => chatFlags.get(id) === true));
   const chatReads = served.filter(r => r.kind === 'read_chat' && r.targetChatId && r.fromTurnNo !== null && r.toTurnNo !== null
     && chatFlags.get(r.targetChatId) === true);
   const withNeverSend = await chatReadsWithNeverSendMessage(exec, workspaceId, chatReads.map(r => ({
@@ -309,7 +309,7 @@ export async function readsAllowed(exec: Exec, workspaceId: string, chatId: stri
         if (target.kind === 'file') return flags.get(target.targetId) ?? null;
         if (target.kind === 'folder') return !withheld?.folders.has(target.targetId);
         if (target.kind === 'project') return !withheld?.projects.has(target.targetId);
-        if (target.kind === 'chat') return chatFlags.get(target.targetId) ?? null;
+        if (target.kind === 'chat') return titles.has(target.targetId) ? false : chatFlags.get(target.targetId) ?? null;
         return null;
       })));
     } else if (row.kind === 'read_chat' && row.targetChatId) {

@@ -21,7 +21,7 @@ import { readingLayout } from '../domain/reading-layout.js';
 import { unquote } from '../modules/chats/chat-text.js';
 import { spanReaderText } from '../modules/chats/retrieval.js';
 import type { AiAskSentItem } from '../ports/ai-execution.js';
-import { CHAT_READ_TURN_STATES, messageNeverSend } from './disclosure-chat.js';
+import { CHAT_READ_TURN_STATES, chatsWithNeverSendTitle, messageNeverSend } from './disclosure-chat.js';
 import {
   chatReadLine, chatTurnHeading, EARLIER_STOPPED, earlierAnswerHeading, PERSON_WROTE, POII_NOTED, readMarkerHex, wrapRead,
 } from './work-prompt.js';
@@ -188,5 +188,7 @@ export async function listableChats(exec: Exec, input: { workspaceId: string; se
     WHERE c.workspace_id = ${input.workspaceId}::uuid AND c.created_by_actor_id = ${input.personId}::uuid AND s.ai_allowed
       AND c.source_id <> ${input.selfChatId}::uuid
       ${input.only ? sql`AND c.source_id IN (${sql.join(input.only.map(id => sql`${id}::uuid`), sql`, `)})` : sql``}`)).rows;
-  return rows.map(r => ({ id: r.id, title: r.title, createdAt: new Date(r.created_at), turns: Number(r.turns ?? 0) }));
+  // ADR-0024 §5: a chat whose title holds never-send words (it is cut from the first message) is not listed.
+  const titles = await chatsWithNeverSendTitle(exec, input.workspaceId, rows.map(r => r.id));
+  return rows.filter(r => !titles.has(r.id)).map(r => ({ id: r.id, title: r.title, createdAt: new Date(r.created_at), turns: Number(r.turns ?? 0) }));
 }
