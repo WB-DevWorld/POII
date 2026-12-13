@@ -37,6 +37,11 @@
   margin: 0;
 }
 
+/* "Add a source" (from the folded sources list, ADR-0023 §5): the page's main action, at the end of the title row. */
+.addSource {
+  margin-left: auto;
+}
+
 .note {
   margin: var(--space-1) 0 0;
   color: var(--muted);
@@ -298,9 +303,14 @@
   margin: 0 0 var(--space-3);
 }
 
-.filter input {
+.filter input,
+.filter select {
   flex: 1 1 10rem;
   min-width: 0;
+}
+
+.filter select {
+  flex-basis: 12rem;
 }
 
 .rows {

@@ -408,7 +408,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
               </li>
             ))}
             <li>
-              <a href={`/sources?addTo=${record.id}`}>Another source…</a>
+              <a href={`/files?addTo=${record.id}`}>Another source…</a>
             </li>
           </ul>
         </div>
