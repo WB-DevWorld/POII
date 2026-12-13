@@ -289,9 +289,12 @@ for (const device of DEVICE_CLASSES) {
         await page.goto('/glossary');
         const nav = primaryNav(page);
 
-        // The decided items are all in the menu, for whoever may use them.
+        // The decided items are all in the menu, for whoever may use them: the menu as a person sees it, opened where it
+        // sits behind its button (a phone, a tablet), as it stands where it is always shown (a desktop).
+        if (await menuButton(page).isVisible()) await menuButton(page).click();
+        await expect(nav.getByRole('link', { name: 'Glossary', exact: true }), 'the menu is open').toBeVisible();
         for (const item of DECIDED_MENU) {
-          const link = nav.getByRole('link', { name: item.name, exact: typeof item.name === 'string', includeHidden: true });
+          const link = nav.getByRole('link', { name: item.name, exact: typeof item.name === 'string' });
           const offered = !item.needs || allowed.has(item.needs);
           await expect(link, `${String(item.name)}: ${offered ? 'in the menu' : `left out without ${item.needs}`}`).toHaveCount(offered ? 1 : 0);
         }
