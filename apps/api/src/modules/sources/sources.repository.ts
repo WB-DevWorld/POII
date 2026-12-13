@@ -1,4 +1,4 @@
-import type { RevisionMeta, SourceView } from '@poii/contracts';
+import type { RevisionMeta, RevisionOriginal, SourceView, TextMadeBy } from '@poii/contracts';
 import { and, asc, count, countDistinct, desc, eq, inArray } from 'drizzle-orm';
 import { notFound } from '../../common/errors.js';
 import { iso } from '../../common/util.js';
@@ -16,9 +16,33 @@ export const revisionMetaColumns = {
   createdAt: sourceRevision.createdAt,
   createdByActorId: sourceRevision.createdByActorId,
   storageKey: sourceRevision.storageKey,
+  // A revision whose text was made from held bytes (ADR-0023 §8): the original and how the text was made.
+  originalSha256: sourceRevision.originalSha256,
+  originalByteLength: sourceRevision.originalByteLength,
+  originalMediaType: sourceRevision.originalMediaType,
+  textMadeBy: sourceRevision.textMadeBy,
+  textMadeByVersion: sourceRevision.textMadeByVersion,
 };
 
-type MetaRow = { id: string; revisionNo: number; contentSha256: string; byteLength: number; lineCount: number; note: string | null; createdAt: Date; createdByActorId: string };
+type OriginalColumns = {
+  originalSha256: string | null; originalByteLength: number | null; originalMediaType: string | null;
+  textMadeBy: string | null; textMadeByVersion: number | null;
+};
+
+/** The held original a revision row names, and how its text was made from it; both null for a revision of plain text. */
+export function toOriginal(row: OriginalColumns): { original: RevisionOriginal | null; textMadeBy: TextMadeBy | null } {
+  return {
+    original: row.originalSha256 !== null && row.originalByteLength !== null && row.originalMediaType !== null
+      ? { sha256: row.originalSha256, byteLength: row.originalByteLength, mediaType: row.originalMediaType }
+      : null,
+    textMadeBy: row.textMadeBy !== null && row.textMadeByVersion !== null ? { name: row.textMadeBy, version: row.textMadeByVersion } : null,
+  };
+}
+
+type MetaRow = {
+  id: string; revisionNo: number; contentSha256: string; byteLength: number; lineCount: number; note: string | null; createdAt: Date; createdByActorId: string;
+  originalSha256: string | null; originalByteLength: number | null; originalMediaType: string | null; textMadeBy: string | null; textMadeByVersion: number | null;
+};
 
 export function toRevisionMeta(row: MetaRow): RevisionMeta {
   return {
@@ -30,6 +54,7 @@ export function toRevisionMeta(row: MetaRow): RevisionMeta {
     note: row.note,
     createdAt: iso(row.createdAt),
     createdByActorId: row.createdByActorId,
+    ...toOriginal(row),
   };
 }
 
