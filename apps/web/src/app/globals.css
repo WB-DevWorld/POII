@@ -669,6 +669,9 @@ input[type="file"]:hover::file-selector-button { background: var(--surface-2); }
 input.fit { width: auto; }
 textarea { min-height: 12rem; line-height: var(--leading); }
 textarea.short { min-height: 5rem; }
+/* A field for raw text (a source pasted or a revision's content, stored as it is) shows it as raw text: in the mono
+   family, at the field's own size. Other fields keep the text family. */
+textarea.raw { font-family: var(--font-mono); }
 /* On a touch screen a field's text is never under 16 px: below that, Safari on iPhone zooms the page in when the
    field takes focus. */
 @media (pointer: coarse) {
