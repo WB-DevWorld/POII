@@ -270,6 +270,95 @@ describe('files and folders (integration, fresh database)', { skip: skipIntegrat
     assert.deepEqual(titles((await browse(`view=waiting&q=${tag}`)).view), [`Wait ${tag}`]);
   });
 
+  test('browsing by archived or not (ADR-0023 §5): Active, Archived and All in every place and saved view, with totals; left out is All, as before', async () => {
+    const tag = nonce();
+    const p = await newProject(`Shelf ${tag}`);
+    const f = await newFolder(p.id, 'Box');
+    const waitText = `Put away ${tag}\nMaybe a red crate.\n`;
+    const inUse = await newSource(`In use ${tag}`);
+    const boxed = await newSource(`Boxed ${tag}`);
+    const putAway = await newSource(`Put away ${tag}`, waitText);
+    const boxedAway = await newSource(`Boxed away ${tag}`, undefined, false);
+    const looseAway = await newSource(`Loose away ${tag}`);
+    await file({ sourceIds: [inUse.id, putAway.id], projectId: p.id });
+    await file({ sourceIds: [boxed.id, boxedAway.id], folderId: f.id });
+    // A suggestion quoting a source that is archived afterwards: the "waiting" view still knows it.
+    const waiting = await owner.post('/v1/records', {
+      kind: 'decision', title: 'Maybe a red crate.', statementMode: 'quoted', statedRole: 'owner',
+      evidence: [{ sourceId: putAway.id, ...span(waitText, 'Maybe a red crate.') }],
+    });
+    assert.equal(waiting.status, 201, JSON.stringify(waiting.body));
+
+    const everything = `projectId=${p.id}&scope=all`;
+    const before = (await browse(everything)).view;
+    const archivedAt = new Map<string, string>();
+    for (const s of [putAway, boxedAway, looseAway]) {
+      const r = await owner.patch(`/v1/sources/${s.id}`, { archived: true });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      archivedAt.set(s.id, SourceView.parse(r.body).archivedAt!);
+    }
+
+    // Left out: exactly what it gave before the filter existed, archived sources mixed in. `all` says the same.
+    const leftOut = (await browse(everything)).view;
+    assert.deepEqual(leftOut.items.map(i => i.source.id), before.items.map(i => i.source.id), 'the same sources in the same order');
+    assert.equal(leftOut.total, 4);
+    assert.deepEqual((await browse(`${everything}&archived=all`)).view, leftOut);
+    // Every item says whether it is archived, and since when.
+    for (const item of leftOut.items) assert.equal(item.source.archivedAt, archivedAt.get(item.source.id) ?? null, item.source.title);
+
+    const active = (await browse(`${everything}&archived=active`)).view;
+    assert.deepEqual(titles(active), [`Boxed ${tag}`, `In use ${tag}`]);
+    assert.equal(active.total, 2);
+    assert.ok(active.items.every(i => i.source.archivedAt === null));
+    const archived = (await browse(`${everything}&archived=archived`)).view;
+    assert.deepEqual(titles(archived), [`Boxed away ${tag}`, `Put away ${tag}`]);
+    assert.equal(archived.total, 2);
+    assert.ok(archived.items.every(i => i.source.archivedAt !== null));
+    assert.equal(active.total + archived.total, leftOut.total, 'Active and Archived split All');
+
+    // Every place: a folder, the top of a project.
+    assert.deepEqual(titles((await browse(`folderId=${f.id}&archived=active`)).view), [`Boxed ${tag}`]);
+    assert.deepEqual(titles((await browse(`folderId=${f.id}&archived=archived`)).view), [`Boxed away ${tag}`]);
+    assert.deepEqual(titles((await browse(`projectId=${p.id}&archived=active`)).view), [`In use ${tag}`]);
+    assert.deepEqual(titles((await browse(`projectId=${p.id}&archived=archived`)).view), [`Put away ${tag}`]);
+
+    // Every saved view, and its count (the page asks each view with limit=1 and shows `total`).
+    for (const [view, activeTitles, archivedTitles] of [
+      ['waiting', [], [`Put away ${tag}`]],
+      ['never_sent', [], [`Boxed away ${tag}`]],
+      ['unfiled', [], [`Loose away ${tag}`]],
+    ] as Array<[string, string[], string[]]>) {
+      const all = (await browse(`view=${view}&q=${tag}`)).view;
+      const on = (await browse(`view=${view}&q=${tag}&archived=active`)).view;
+      const off = (await browse(`view=${view}&q=${tag}&archived=archived`)).view;
+      assert.deepEqual(titles(on), activeTitles, `${view}, active`);
+      assert.deepEqual(titles(off), archivedTitles, `${view}, archived`);
+      assert.equal(on.total + off.total, all.total, `${view}: the two counts add up to the whole view`);
+      assert.equal((await browse(`view=${view}&q=${tag}&archived=archived&limit=1`)).view.total, off.total, `${view}: the count does not depend on the page size`);
+    }
+
+    // Paging follows the filter: one a page, two pages, no archived source on either.
+    const pageOne = (await browse(`${everything}&archived=active&limit=1`)).view;
+    const pageTwo = (await browse(`${everything}&archived=active&limit=1&offset=1`)).view;
+    assert.equal(pageOne.total, 2);
+    assert.deepEqual([...titles(pageOne), ...titles(pageTwo)].sort(), [`Boxed ${tag}`, `In use ${tag}`]);
+
+    // #18, AI context: the never-send source is left out and counted, within the filter only.
+    const aiArchived = await browse(`${everything}&archived=archived`, { [AI_CONTEXT_HEADER]: '1' });
+    assert.deepEqual(titles(aiArchived.view), [`Put away ${tag}`]);
+    assert.equal(aiArchived.headers.get(WITHHELD_HEADER), '1');
+    const aiActive = await browse(`${everything}&archived=active`, { [AI_CONTEXT_HEADER]: '1' });
+    assert.deepEqual(titles(aiActive.view), [`Boxed ${tag}`, `In use ${tag}`]);
+    assert.equal(aiActive.headers.get(WITHHELD_HEADER), '0');
+
+    // Unarchiving brings it back among the active ones; any other value is refused.
+    assert.equal((await owner.patch(`/v1/sources/${putAway.id}`, { archived: false })).status, 200);
+    assert.deepEqual(titles((await browse(`${everything}&archived=active`)).view), [`Boxed ${tag}`, `In use ${tag}`, `Put away ${tag}`]);
+    const bad = await owner.get(`/v1/browse?${everything}&archived=true`);
+    assert.equal(bad.status, 400);
+    assert.equal(bad.body.error, 'validation_failed');
+  });
+
   test('Ask POII chats: browsing in AI context leaves out one holding a withheld answer; a never-send project writes a chat\'s own flag', async () => {
     // ADR-0020 §8: organising reads source.ai_allowed (a chat's kept flag), and every path that marks a chat never send to
     // AI writes the person's own flag: so does a never-send project, for a chat already withheld too, ending its consents.

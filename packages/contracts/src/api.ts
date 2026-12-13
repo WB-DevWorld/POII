@@ -312,14 +312,30 @@ export const RecordDetail = RecordSummary.extend({
 });
 export type RecordDetail = z.infer<typeof RecordDetail>;
 
-export const ListRecordsQuery = z.object({
+/** The filters of the records list, shared by the list and its count (`GET /v1/records/count`). */
+const RecordFilters = {
   kind: RecordKind.optional(),
   reviewState: ReviewState.optional(),
   lifecycleStatus: LifecycleStatus.optional(),
   sourceId: Id.optional(),
+  /**
+   * ADR-0023 §5, "Decided now" as a filter of Records. `true`: only records that count now, by the rule of
+   * `GET /v1/decisions/current` (confirmed, with an approval, and replaced by no confirmed record), of every kind
+   * unless `kind` names one; each row then carries `current` (`RecordListItem`). `false` or left out: no such filter,
+   * and the rows are plain `RecordSummary`. It combines with the other filters like they combine with each other.
+   */
+  current: z.enum(['true', 'false']).optional(),
+};
+export const ListRecordsQuery = z.object({
+  ...RecordFilters,
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
+/** `GET /v1/records/count`: the filters of `GET /v1/records`, without paging. */
+export const CountRecordsQuery = z.object(RecordFilters);
+/** How many records match, exactly: never capped, never rounded. */
+export const RecordCountResponse = z.object({ total: z.number().int().nonnegative() });
+export type RecordCountResponse = z.infer<typeof RecordCountResponse>;
 
 // ----- views ----------------------------------------------------------------------------------
 
@@ -356,6 +372,19 @@ export const CurrentDecision = z.object({
   filedIn: z.array(RecordPlace).optional(),
 });
 export type CurrentDecision = z.infer<typeof CurrentDecision>;
+
+/**
+ * What a row of `GET /v1/records?current=true` says about a record that counts now: the parts of a `CurrentDecision`
+ * besides the record itself and where it is filed, worked out the same way. Who confirmed it and with what authority
+ * (`approval`, the latest), the records it replaced (`replaced`, oldest last), the passage it rests on
+ * (`primaryEvidence`, with the source's title, the lines and the anchor state; `available: false` when the source was
+ * deleted) and whether it was seen in practice lately (`staleness`).
+ */
+export const RecordCurrentFacts = CurrentDecision.pick({ approval: true, replaced: true, primaryEvidence: true, staleness: true });
+export type RecordCurrentFacts = z.infer<typeof RecordCurrentFacts>;
+/** A row of `GET /v1/records`. `current` is there only when the list was asked for with `current=true`. */
+export const RecordListItem = RecordSummary.extend({ current: RecordCurrentFacts.optional() });
+export type RecordListItem = z.infer<typeof RecordListItem>;
 
 /**
  * `GET /v1/decisions/current` and `GET /v1/questions/open`. `asOf` shows the view as it stood at that moment, rebuilt
@@ -1571,6 +1600,9 @@ export type WithheldRecord = z.infer<typeof WithheldRecord>;
 /** `GET /v1/records`, `GET /v1/sources/:id/records` in AI context. */
 export const AiRecordSummary = z.union([WithheldRecord, RecordSummary]);
 export type AiRecordSummary = z.infer<typeof AiRecordSummary>;
+/** `GET /v1/records?current=true` in AI context: a withheld record never carries `current`. */
+export const AiRecordListItem = z.union([WithheldRecord, RecordListItem]);
+export type AiRecordListItem = z.infer<typeof AiRecordListItem>;
 /** `GET /v1/records/:id` in AI context (version snapshots are empty objects there). */
 export const AiRecordDetail = z.union([WithheldRecord, RecordDetail]);
 export type AiRecordDetail = z.infer<typeof AiRecordDetail>;
@@ -2059,6 +2091,9 @@ export type SourceFiling = z.infer<typeof SourceFiling>;
 /** Saved views that fill themselves. */
 export const BrowseView = z.enum(['decided_now', 'waiting', 'replaced', 'never_sent', 'unfiled']);
 export type BrowseView = z.infer<typeof BrowseView>;
+/** Which sources a browse shows by whether they are archived. */
+export const BrowseArchived = z.enum(['active', 'archived', 'all']);
+export type BrowseArchived = z.infer<typeof BrowseArchived>;
 export const BrowseQuery = z.object({
   projectId: Id.optional(),
   folderId: Id.optional(),
@@ -2068,10 +2103,18 @@ export const BrowseQuery = z.object({
   /** Sources with this label confirmed on them or on one of their passages (ADR-0015 §6). */
   labelId: Id.optional(),
   q: z.string().max(200).optional(),
+  /**
+   * ADR-0023 §5, the flat list's Active, Archived and All in Files and folders. `active`: sources that are not
+   * archived; `archived`: archived ones only; `all` or left out: both, as before this filter existed. It narrows
+   * every place and saved view, and `total` with it. Each item says whether it is archived, and since when, in
+   * `source.archivedAt`.
+   */
+  archived: BrowseArchived.optional(),
   offset: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 export const BrowseResponse = z.object({
+  /** `source.archivedAt` is null for a source in use, and the moment it was archived otherwise. */
   items: z.array(z.object({ source: SourceView, filing: SourceFiling })),
   total: z.number().int(),
 });

@@ -1,7 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { ChangesQuery, ChangeView, CurrentDecision, RecordPlace, RecordSummary, WithheldCurrentDecision, WithheldRecord } from '@poii/contracts';
+import type {
+  ApprovalView, ChangesQuery, ChangeView, CurrentDecision, EvidenceView, RecordCurrentFacts, RecordListItem, RecordPlace, RecordSummary,
+  WithheldCurrentDecision, WithheldRecord,
+} from '@poii/contracts';
 import type { z } from 'zod';
-import { and, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import type { RequestContext } from '../../common/request-context.js';
 import { DB } from '../../common/tokens.js';
 import { iso } from '../../common/util.js';
@@ -32,6 +35,28 @@ export function stalenessOf(observedAt: Date | null, now = new Date()): CurrentD
 }
 
 /**
+ * The rule of "counts now" for a query over `record`: confirmed, with no confirmed successor (nothing confirmed
+ * supersedes it and no confirmed record's approval names it as antecedent). One place, so the current decisions and
+ * the records list's `current=true` (ADR-0023 §5) can never drift apart.
+ */
+export function confirmedAndNotReplaced(): SQL[] {
+  return [
+    eq(record.reviewState, 'confirmed'),
+    sql`NOT EXISTS (SELECT 1 FROM record s WHERE s.supersedes_record_id = ${record.id} AND s.review_state = 'confirmed')`,
+    sql`NOT EXISTS (SELECT 1 FROM approval a JOIN record s ON s.id = a.record_id
+      WHERE a.antecedent_record_id = ${record.id} AND s.review_state = 'confirmed' AND s.id <> ${record.id})`,
+  ];
+}
+
+/**
+ * `confirmedAndNotReplaced`, and confirmed through an approval: exactly the records `GET /v1/decisions/current` shows
+ * now (a confirmed row without an approval is never shown as current), for `GET /v1/records?current=true`.
+ */
+export function countsNow(): SQL[] {
+  return [...confirmedAndNotReplaced(), sql`EXISTS (SELECT 1 FROM approval a WHERE a.record_id = ${record.id})`];
+}
+
+/**
  * Confirmed records with no confirmed successor: nothing supersedes them and no confirmed record's approval
  * names them as antecedent. Derived on every call; nothing stores "current".
  */
@@ -39,11 +64,44 @@ export async function currentRecordRows(exec: Exec, workspaceId: string, kind: R
   return exec.select().from(record).where(and(
     eq(record.workspaceId, workspaceId),
     kind ? eq(record.kind, kind) : undefined,
-    eq(record.reviewState, 'confirmed'),
-    sql`NOT EXISTS (SELECT 1 FROM record s WHERE s.supersedes_record_id = ${record.id} AND s.review_state = 'confirmed')`,
-    sql`NOT EXISTS (SELECT 1 FROM approval a JOIN record s ON s.id = a.record_id
-      WHERE a.antecedent_record_id = ${record.id} AND s.review_state = 'confirmed' AND s.id <> ${record.id})`,
+    ...confirmedAndNotReplaced(),
   )).orderBy(desc(record.recordedAt), desc(record.id));
+}
+
+/**
+ * What is shown beside a record that counts now, besides the record: the approval that confirmed it, the records it
+ * replaced, the passage it rests on and whether it was seen in practice lately (as of `now`).
+ */
+async function currentFacts(
+  exec: Exec, workspaceId: string, row: RecordRow, latest: ApprovalView, evidence: EvidenceView[], now: Date,
+): Promise<RecordCurrentFacts> {
+  return {
+    approval: latest,
+    replaced: await replacedChain(exec, workspaceId, row, latest.antecedentRecordId),
+    primaryEvidence: evidence.find(e => e.role === 'primary') ?? evidence[0] ?? null,
+    staleness: stalenessOf(row.observedAtStatus === 'known' ? row.observedAt : null, now),
+  };
+}
+
+/**
+ * The rows of `GET /v1/records?current=true` (ADR-0023 §5): each summary with `current`, the facts
+ * `GET /v1/decisions/current` gives for the same record. `rows` and `summaries` are the same records in the same order.
+ */
+export async function withCurrentFacts(exec: Exec, workspaceId: string, rows: RecordRow[], summaries: RecordSummary[]): Promise<RecordListItem[]> {
+  if (!rows.length) return [];
+  const ids = rows.map(r => r.id);
+  const evidence = await loadEvidence(exec, ids);
+  const approvals = await loadApprovals(exec, ids);
+  const now = new Date();
+  const out: RecordListItem[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    const latest = (approvals.get(row.id) ?? []).at(-1);
+    out.push(latest
+      ? { ...summaries[i]!, current: await currentFacts(exec, workspaceId, row, latest, evidence.get(row.id) ?? [], now) }
+      : summaries[i]!);
+  }
+  return out;
 }
 
 /**
@@ -86,13 +144,9 @@ export async function currentDecisionsOf(
       out.push({ record: withheldRecord(summaries[i]!), contentWithheld: true });
       continue;
     }
-    const list = evidence.get(row.id) ?? [];
     out.push({
       record: summaries[i]!,
-      approval: latest,
-      replaced: await replacedChain(exec, workspaceId, row, latest.antecedentRecordId),
-      primaryEvidence: list.find(e => e.role === 'primary') ?? list[0] ?? null,
-      staleness: stalenessOf(row.observedAtStatus === 'known' ? row.observedAt : null, now),
+      ...await currentFacts(exec, workspaceId, row, latest, evidence.get(row.id) ?? [], now),
       filedIn: places.get(row.id) ?? [],
     });
   }

@@ -1,8 +1,8 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
 import {
-  ConfirmRecordRequest, CreateRecordRequest, EvidenceInput, ListRecordsQuery, RejectRecordRequest, SetStatusRequest,
+  ConfirmRecordRequest, CountRecordsQuery, CreateRecordRequest, EvidenceInput, ListRecordsQuery, RejectRecordRequest, SetStatusRequest,
   SupersedeRecordRequest, UpdateRecordRequest,
-  type RecordDetail, type RecordSummary,
+  type RecordCountResponse, type RecordDetail, type RecordListItem,
   AI_CONTEXT_HEADER, type WithheldRecord, // #18
 } from '@poii/contracts';
 import { aiContextRequested } from '../../ai/disclosure.js';
@@ -26,10 +26,21 @@ export class RecordsController {
     return this.records.create(ctx, parse(CreateRecordRequest, body), 'create', aiContextRequested(aiContext));
   }
 
+  /** `current=true` (ADR-0023 §5): only records that count now, each with `current` (`RecordListItem`). */
   @Get()
-  list(@Ctx() ctx: RequestContext, @Query() query: unknown, @Headers(AI_CONTEXT_HEADER) aiContext?: string): Promise<Array<RecordSummary | WithheldRecord>> {
+  list(@Ctx() ctx: RequestContext, @Query() query: unknown, @Headers(AI_CONTEXT_HEADER) aiContext?: string): Promise<Array<RecordListItem | WithheldRecord>> {
     requireCapability(ctx.actor, 'read');
     return this.records.list(ctx, parse(ListRecordsQuery, query), aiContextRequested(aiContext));
+  }
+
+  /**
+   * How many records match the list's filters, exactly (ADR-0023 §4: the menu's "Waiting for review" with its count is
+   * `?reviewState=candidate`). Declared before `:id`, so "count" is never read as an id.
+   */
+  @Get('count')
+  count(@Ctx() ctx: RequestContext, @Query() query: unknown): Promise<RecordCountResponse> {
+    requireCapability(ctx.actor, 'read');
+    return this.records.count(ctx, parse(CountRecordsQuery, query));
   }
 
   @Get(':id')

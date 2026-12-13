@@ -18,13 +18,13 @@ import type { ActionState } from '@/lib/action-state';
 import { apiJson, apiTry, toProblem, type Problem } from '@/lib/api';
 import { API_LONG_TIMEOUT_MS } from '@/lib/timeouts';
 import { isoFromInput, parseConflictLines, type TimeConflictValue } from '@/lib/format';
-import { guessMediaType, looksBinary } from '@/lib/upload';
+import { guessMediaType, readTextUpload, uploadRefusal, uploadRefusalCode } from '@/lib/upload';
 import { recordsListReturn } from '@/lib/notices';
 import { readingReturn } from '@/lib/reading';
 import { SAMPLE_CONVERSATION, SAMPLE_DECISION, SAMPLE_TITLE, sampleSpan } from '@/lib/sample';
 
 class InputProblem extends Error {
-  constructor(message: string) {
+  constructor(message: string, readonly code = 'invalid_input') {
     super(message);
   }
 }
@@ -34,7 +34,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fail = (problem: Problem): ActionState => ({ ok: false, problem });
 const invalid = (message: string): ActionState => fail({ code: 'invalid_input', message });
 const failure = (error: unknown): ActionState =>
-  error instanceof InputProblem ? invalid(error.message) : fail(toProblem(error));
+  error instanceof InputProblem ? fail({ code: error.code, message: error.message }) : fail(toProblem(error));
 
 const text = (fd: FormData, name: string): string => {
   const value = fd.get(name);
@@ -60,12 +60,20 @@ function int(fd: FormData, name: string, label: string): number {
   return Number(raw);
 }
 
+/**
+ * The file chosen in a form, as text. A file that is not text saved as UTF-8 (a PDF, an office file, a picture, text
+ * in another encoding) or that is empty is refused here, before anything is saved: the `accept` list on the file
+ * field is only a hint to the browser, and whatever is saved as a source stays as it is (lib/upload.ts).
+ */
 async function readUpload(fd: FormData, name: string): Promise<{ content: string; fileName: string; mediaType: string } | null> {
   const file = fd.get(name);
-  if (!file || typeof file === 'string' || file.size === 0) return null;
-  const content = await file.text();
-  if (looksBinary(content)) throw new InputProblem('Only text or Markdown files can be imported.');
-  return { content, fileName: file.name, mediaType: guessMediaType(file.name, file.type) };
+  if (!file || typeof file === 'string') return null;
+  // No file chosen: the browser sends the field as an empty file without a name. Sent by script, such a part reaches
+  // the action with the word "undefined" as its name (the form reader gives a part without a file name none at all).
+  if (file.size === 0 && (!file.name || file.name === 'undefined')) return null;
+  const reading = readTextUpload(new Uint8Array(await file.arrayBuffer()));
+  if (!reading.ok) throw new InputProblem(uploadRefusal(file.name, reading), uploadRefusalCode(reading));
+  return { content: reading.text, fileName: file.name, mediaType: guessMediaType(file.name, file.type) };
 }
 
 // ----- actors -----------------------------------------------------------------------------------

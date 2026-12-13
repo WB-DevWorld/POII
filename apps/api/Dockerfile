@@ -1,4 +1,4 @@
-FROM public.ecr.aws/docker/library/node:24.23.0-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS build
+FROM public.ecr.aws/docker/library/node:24.24.0-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS build
 WORKDIR /app
 RUN npm install -g pnpm@11.19.0
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
@@ -22,7 +22,7 @@ RUN pnpm --filter @poii/contracts build && pnpm --filter @poii/mcp-tools build &
 # dependencies and resolve, at the same versions, through pnpm's hoisted node_modules/.pnpm/node_modules. Besides
 # those, it drops only @types/pg and pg-cloudflare, which pg loads on Cloudflare Workers alone. A package the API needs
 # only as an optionalDependency (a platform binary, say) would be dropped too: make it a regular dependency.
-FROM public.ecr.aws/docker/library/node:24.23.0-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS prod-deps
+FROM public.ecr.aws/docker/library/node:24.24.0-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS prod-deps
 WORKDIR /app
 RUN npm install -g pnpm@11.19.0
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
@@ -31,7 +31,7 @@ COPY packages/contracts/package.json packages/contracts/package.json
 COPY packages/mcp-tools/package.json packages/mcp-tools/package.json
 RUN pnpm install --frozen-lockfile --prod --no-optional --filter "@poii/api..."
 
-FROM public.ecr.aws/docker/library/node:24.23.0-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
+FROM public.ecr.aws/docker/library/node:24.24.0-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
 # The image runs `node` and nothing else (compose.dokploy.yaml, the Dokploy backup schedule), so the package managers
 # the Node image ships stay in the build stages: npm, npx, corepack and Yarn. npm's own bundled packages were where
 # every known vulnerability among the Node packages of this image sat (infra/scripts/image-vuln-scan.mjs, 2026-12-04).

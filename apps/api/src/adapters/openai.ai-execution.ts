@@ -12,9 +12,12 @@
 // `implicit`) and bills a cache write at 1.25x the input price. A one-shot request opts out: `mode: "explicit"` with no
 // `prompt_cache_breakpoint` anywhere, which OpenAI's guide says "does not use prompt caching or create cache writes".
 // The first real OpenAI call checks it: its `cache_write_tokens` must be 0.
-// ADR-0020 §6, `answer` (Ask POII): `instructions` (the system part), then `input` (the messages, in order), the
-// answer's JSON schema as `text.format`, `store: false`; with `cache: true` no `prompt_cache_options`, so OpenAI's
-// implicit caching applies (ADR-0018 §5) and the next turn of the chat reads what this one wrote.
+// ADR-0020 §6, `answer` (Ask POII): `input` begins with a `developer` message holding the system part, then the
+// messages, in order; the answer's JSON schema as `text.format`, `store: false`; with `cache: true` no
+// `prompt_cache_options`, so OpenAI's implicit caching applies (ADR-0018 §5) and the next turn of the chat reads what
+// this one wrote. Not the top-level `instructions` (2026-12-06): from GPT-6.2 on, OpenAI places those after `input`,
+// beyond every cache breakpoint, and bills them at the uncached price on every request. A `developer` message at the
+// beginning of `input` is cacheable (prompt caching guide, read 2026-12-06).
 // Usage: `input_tokens` is the whole input; `cached_tokens` (read) and `cache_write_tokens` (written) are parts of it.
 // A response that does not say what it wrote is settled as if everything not read had been written (pricing.ts).
 // This client is constructed only after disclosure has passed, and it is the only code that sends text.
@@ -92,14 +95,17 @@ export class OpenAiAiExecution implements AiProviderClient {
   }
 
   /**
-   * ADR-0020 §6: the exact JSON body of a chat turn. Exposed so tests can prove the instructions and the input equal the
-   * preview, that it is never stored (`store: false`) and that a cached request opts out of nothing.
+   * ADR-0020 §6: the exact JSON body of a chat turn. Exposed so tests can prove the system part (the first, `developer`
+   * message) and the messages equal the preview, that it is never stored (`store: false`) and that a cached request opts
+   * out of nothing.
    */
   answerBody(request: AiChatRequest, maxOutputTokens: number, schema: object, cache: boolean): Record<string, unknown> {
     return {
       model: this.options.model,
-      instructions: request.system,
-      input: request.messages.map(m => ({ role: m.role, content: m.text })),
+      input: [
+        { role: 'developer', content: request.system },
+        ...request.messages.map(m => ({ role: m.role, content: m.text })),
+      ],
       max_output_tokens: maxOutputTokens,
       store: false,
       ...(cache ? {} : { prompt_cache_options: OPENAI_NO_PROMPT_CACHE }),

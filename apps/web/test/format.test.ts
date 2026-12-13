@@ -25,7 +25,7 @@ import {
   sourceOrigin,
   weekdayDay,
 } from '../src/lib/format';
-import { guessMediaType, looksBinary } from '../src/lib/upload';
+import { guessMediaType } from '../src/lib/upload';
 
 test('since your last visit: the time today, the weekday and day this year, the full day before that (UTC)', () => {
   const now = new Date('2026-12-02T15:00:00.000Z');
@@ -260,8 +260,7 @@ test('upload helpers', () => {
   assert.equal(guessMediaType('notes.MD', ''), 'text/markdown');
   assert.equal(guessMediaType('a.txt', 'text/plain'), 'text/plain');
   assert.equal(guessMediaType('a', ''), 'text/plain');
-  assert.equal(looksBinary('abc\u0000def'), true);
-  assert.equal(looksBinary('plain text'), false);
+  // Whether a chosen file is text at all: test/upload.test.ts.
 });
 
 test('where a source came from, said once: the chat app, a named platform, the sample, or how it came in', () => {

@@ -10,8 +10,10 @@ import {
   WebErrorReporter, type ErrorEvent,
 } from '../src/lib/error-tracking';
 
-const CANARY = 'CANARY-7f3e source text';
-const CANARY_PARTS = ['CANARY', '7f3e', 'source text', 'source%20text'];
+// The middle part is not hexadecimal on purpose: random event, trace and span ids are hex, and a hex canary such as
+// '7f3e' turns up in them by chance (CI on main, 2026-12-13), which would fail the test with nothing leaked.
+const CANARY = 'CANARY-qz7x source text';
+const CANARY_PARTS = ['CANARY', 'qz7x', 'source text', 'source%20text'];
 const SHA = 'a'.repeat(40);
 
 function assertNoCanary(text: string, where: string) {
@@ -141,7 +143,7 @@ describe('the web reporter on its own', () => {
     assert.equal(framePath('/app/apps/web/.next/server/chunks/ssr/[root-of-the-server]__0a1b._.js', '/app/apps/web'), '.next/server/chunks/ssr/[root-of-the-server]__0a1b._.js');
     assert.equal(framePath('/app/node_modules/.pnpm/next@16.4.6/node_modules/next/dist/server/base-server.js', '/app/apps/web'), 'node_modules/next/dist/server/base-server.js');
     assert.equal(framePath('/home/someone/x.js', '/app/apps/web'), undefined);
-    const tricky = new Error(`x\n    at evil (${process.cwd()}/${'CANARY-7f3e'}.js:1:1)`);
+    const tricky = new Error(`x\n    at evil (${process.cwd()}/${'CANARY-qz7x'}.js:1:1)`);
     assert.ok(!stackFrames(tricky, process.cwd()).some(f => f.function === 'evil'));
   });
 
