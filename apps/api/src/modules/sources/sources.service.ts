@@ -4,6 +4,7 @@ import type {
   ReadingPart, ReadingQuery, ReadingView, RecordSummary, RevisionMeta, RevisionView, SourceArrivalView, SourceDetail, SourceView, UpdateSourceRequest,
 } from '@poii/contracts';
 import { MAX_SPAN_CHARS, type SourceSpanQuery, type SourceSpanView, type WithheldRecord } from '@poii/contracts';
+import type { FileReadAgain, ReadAgainOutcome } from '@poii/contracts'; // ADR-0025 §5
 import { endSourceConsents } from '../../ai/consent.js';
 import { assertSourceReadableByAi, recordsForAi, splitsSurrogatePair } from '../../ai/disclosure.js';
 import { forgetResultsOfSource } from '../../ai/result-cache.js';
@@ -166,6 +167,23 @@ function fileAuditOf(original: Pick<FileOriginal, 'sha256' | 'byteLength' | 'med
     originalSha256: original.sha256, originalByteLength: original.byteLength, mediaType: original.mediaType,
     readState: ex.state, readReason: ex.reason, textMadeBy: extractor.name, textMadeByVersion: extractor.version, parts: ex.parts.length,
   };
+}
+
+/** ADR-0025 §5: one row of a map, compared field by field (the map a reading gives against the one a revision holds). */
+const partKey = (p: { kind: string; number: number; name: string | null; level: number | null; hidden: boolean; start: number; end: number; state: string; lineRuns: ReadonlyArray<readonly number[]> | null }) =>
+  JSON.stringify([p.kind, p.number, p.name, p.level, p.hidden, p.start, p.end, p.state, p.lineRuns]);
+
+/** ADR-0025 §5: reading a file's original again, as the read-again job hands it over to be stored. */
+export interface ReadAgain {
+  sourceId: string;
+  /** The revision whose original was read; only that revision, still the current one, is compared and followed. */
+  readRevisionId: string;
+  /** The original's type as recognised this time (the extractor's answer stands over the first bytes'). */
+  mediaType: string;
+  extractor: ExtractorInfo;
+  extraction: Extraction;
+  /** The owner's run over every file this reading belongs to; null for one file. */
+  runJobId: string | null;
 }
 
 @Injectable()
@@ -915,6 +933,82 @@ export class SourcesService {
     if ('row' in result && result.row) await this.afterCreated(ctx, result.row);
     const { row: _row, ...stored } = result as StoredFile & { row?: SourceRow };
     return stored;
+  }
+
+  /**
+   * ADR-0025 §5, "Read again": what reading a file's original again gave, against the revision it was read from, which
+   * must still be the source's current revision (otherwise `source_changed`, nothing stored). In one transaction with
+   * its audit event (`source.read_again`, every outcome; hashes, sizes, codes and versions, never the file's name or text):
+   * - the same text and the same map: `unchanged`, nothing created (the event says which extractor and version checked it);
+   * - a reading with no text where the current revision holds some (stopped, too large, damaged …): `not_stored`, with the
+   *   reason as its code, so a reading that stopped never takes a file's text and marks away;
+   * - text that another revision of the source already has: `not_stored`, `revision_content_exists` (one source holds one
+   *   revision per text until source_revision_hash_unique is dropped by its contract migration, ADR-0003);
+   * - otherwise a new revision of the same source, made from the same original (the same stored object, the same
+   *   `original_from` and file name), with its map, passages and never-send flags, and its evidence re-anchored with
+   *   `place` worked out from its map: `revision_added`. No arrival: nothing arrived; the same bytes were read again.
+   */
+  async storeReadAgain(ctx: RequestContext, input: ReadAgain): Promise<FileReadAgain> {
+    requireCapability(ctx.actor, 'propose');
+    const ex = input.extraction;
+    assertStorableText(ex.text);
+    const sha = sha256Hex(ex.text);
+    const reading = { state: ex.state, reason: ex.reason };
+    const textMadeBy = { name: input.extractor.name, version: input.extractor.version };
+    const answer = (outcome: ReadAgainOutcome, extra: Partial<FileReadAgain> = {}): FileReadAgain => ({
+      sourceId: input.sourceId, readRevisionId: input.readRevisionId, outcome, revisionId: null,
+      textMadeBy: outcome === 'source_changed' ? null : textMadeBy, reading: outcome === 'source_changed' ? null : reading, code: null, ...extra,
+    });
+    return this.db.orm.transaction(async tx => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.sources:${ctx.workspace.id}`}))`);
+      const src = (await tx.select().from(source)
+        .where(and(eq(source.id, input.sourceId), eq(source.workspaceId, ctx.workspace.id))).for('update'))[0];
+      const revisions = src ? await revisionsOf(tx, src.id) : [];
+      const current = revisions[revisions.length - 1];
+      const recorded = async (result: FileReadAgain, more: Record<string, unknown> = {}) => {
+        await audit(tx, ctx, 'source.read_again', 'source', input.sourceId, {
+          outcome: result.outcome, readRevisionId: input.readRevisionId, ...(result.code ? { code: result.code } : {}),
+          ...(input.runJobId ? { runJobId: input.runJobId } : {}), ...more,
+        });
+        return result;
+      };
+      if (!src || src.kind === 'chat' || !current || current.id !== input.readRevisionId || current.readState === null || current.originalSha256 === null) {
+        return recorded(answer('source_changed'));
+      }
+      const original: FileOriginal = {
+        storageKey: current.storageKey!, sha256: current.originalSha256, byteLength: current.originalByteLength!, mediaType: input.mediaType,
+        from: { ...((await tx.select({ from: sourceRevision.originalFrom }).from(sourceRevision).where(eq(sourceRevision.id, current.id)))[0]?.from ?? {}) },
+        fileName: current.originalFileName ?? null,
+      };
+      // What checked it: this reading's extractor and version, and the revision's own, so the event says both.
+      const checked = {
+        ...fileAuditOf(original, input.extractor, ex),
+        libraries: { ...input.extractor.libraries },
+        revisionTextMadeBy: current.textMadeBy, revisionTextMadeByVersion: current.textMadeByVersion,
+        revisionReadState: current.readState, revisionReadReason: current.readReason,
+      };
+      const held = await tx.select().from(sourceRevisionPart).where(eq(sourceRevisionPart.revisionId, current.id)).orderBy(asc(sourceRevisionPart.ordinal));
+      const sameMap = held.length === ex.parts.length
+        && held.every((p, i) => partKey({ ...p, start: p.startChar, end: p.endChar }) === partKey(ex.parts[i]!));
+      if (sha === current.contentSha256 && sameMap) return recorded(answer('unchanged'), { file: checked });
+      if (ex.state === 'not_read' && current.readState !== 'not_read') {
+        return recorded(answer('not_stored', { code: ex.reason }), { file: checked });
+      }
+      const sameText = revisions.find(r => r.contentSha256 === sha);
+      if (sameText) {
+        return recorded(answer('not_stored', { code: 'revision_content_exists' }), { file: checked, sameTextRevisionId: sameText.id });
+      }
+      const revisionId = newId();
+      const revisionNo = current.revisionNo + 1;
+      await tx.insert(sourceRevision).values(fileRevisionValues(ctx, { sourceId: src.id, revisionId, revisionNo }, null, original, input.extractor, ex));
+      await writeFileParts(tx, ctx, revisionId, ex.parts);
+      await writePassages(tx, { id: revisionId, sourceId: src.id, workspaceId: ctx.workspace.id, contentText: ex.text, origin: src.origin, title: src.title, createdByActorId: ctx.actor.id });
+      if (!src.aiAllowed) await keepNeverSendFlags(tx, { sourceIds: [src.id] });
+      // The source's type is its current original's (ADR-0025 §2): an extractor may recognise the same bytes better.
+      if (src.mediaType !== input.mediaType) await tx.update(source).set({ mediaType: input.mediaType }).where(eq(source.id, src.id));
+      const reanchored = await this.reanchorEvidence(tx, ctx, src.id, revisionId, revisionNo, ex.text, mapOfParts(ex.parts));
+      return recorded(answer('revision_added', { revisionId, reanchored }), { revisionId, revisionNo, contentSha256: sha, reanchored, file: checked });
+    });
   }
 
   /** Records citing this source, including through evidence that became unavailable when it was deleted. */
