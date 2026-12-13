@@ -265,9 +265,13 @@ describe('bringing in a file that is not text (integration, fresh databases)', {
     const twin = await bringIn(one, 'plan v2 resaved.pdf', sameText, {}, `/v1/sources/${id}/files`);
     assert.deepEqual([twin.job.status, twin.job.error?.code, twin.job.attempts], ['failed', 'revision_content_exists', 1]);
     assert.ok(!stored(one.api, originalStorageKey(id, sha(sameText))), 'the copy nothing names is gone');
-    // A text file is not a new version of a file; a text source takes no file.
+    // A text file is not a new version of a file, and neither is text sent as a revision; a text source takes no file.
     const text = await bringIn(one, 'plan.txt', Buffer.from('Plain words.\n'), {}, `/v1/sources/${id}/files`);
     assert.equal(text.job.error?.code, 'file_kind_refused');
+    const typed = await one.c.post(`/v1/sources/${id}/revisions`, { content: 'Plain words typed as the next version.\n', note: 'typed up' });
+    assert.deepEqual([typed.status, typed.body.error], [409, 'source_is_a_file']);
+    const after = await detail(one.c, id);
+    assert.deepEqual([after.revisions.length, after.currentRevision.original?.sha256], [2, sha(v2)], 'the file is as it was');
     const paste = await one.c.post('/v1/sources', { title: 'A paste', kind: 'paste', content: 'Some pasted words.\n' });
     const up = await uploadFile(one, 'plan.pdf', v1);
     const refused = await one.c.post(`/v1/sources/${paste.body.id}/files`, { uploadId: up.id });

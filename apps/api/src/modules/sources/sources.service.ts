@@ -80,6 +80,12 @@ export interface StoredFile {
 
 /** ADR-0020 §1: a chat's text is added only by Ask POII. */
 const sourceIsChat = () => conflict('source_is_chat', 'This source is an Ask POII chat; only Ask POII adds text to it');
+/**
+ * ADR-0025 §5: a source that is a file takes a new version of the file (POST /v1/sources/:id/files), never text: its
+ * text is only ever what was read from its original. The mirror of `source_not_a_file` on the files route.
+ */
+const sourceIsAFile = () =>
+  conflict('source_is_a_file', 'This source is a file; bring in its new version as a file, or add the text as a source of its own');
 
 /**
  * ADR-0020 §8: the chat whose source this is, locked, or null for any other source. Every write to a chat locks its chat
@@ -444,6 +450,7 @@ export class SourcesService {
         // ADR-0020 §1: only Ask POII adds text to a chat, at its end and without re-anchoring (modules/chats).
         if (src.kind === 'chat') throw sourceIsChat();
         const revisions = await revisionsOf(tx, id);
+        if (revisions.some(r => r.readState !== null)) throw sourceIsAFile();
         const current = revisions[revisions.length - 1]!;
         const recordArrival = async (revisionId: string, outcome: ArrivalOutcome) => {
           if (options.arrivalId) {
