@@ -10,6 +10,7 @@ import {
   personSetting, project, record, recordEvidence, recordVersion, source, sourceArrival, sourceLink, sourceProject, sourceRevision, sourceTombstone,
 } from '../../db/schema/index.js';
 import { chat, chatCitation, chatMaterial, chatProposal, chatTurn } from '../../db/schema/index.js'; // ADR-0020 Ask POII
+import { chatAttachment, chatInstruction, chatKey, chatRead, chatRound, chatScope, chatScopeItem } from '../../db/schema/index.js'; // ADR-0024
 import type { Exec } from '../../db/types.js';
 
 /** The `restored` counts of v1 (RestoreResponse), so v1 and v2 restores report the same way. */
@@ -69,6 +70,7 @@ const ofWorkspace = (column: PgColumn) => (_exec: Exec, ws: string) => eq(column
 const sourcesOf = (exec: Exec, ws: string) => exec.select({ id: source.id }).from(source).where(eq(source.workspaceId, ws));
 const recordsOf = (exec: Exec, ws: string) => exec.select({ id: record.id }).from(record).where(eq(record.workspaceId, ws));
 const chatTurnsOf = (exec: Exec, ws: string) => exec.select({ id: chatTurn.id }).from(chatTurn).where(eq(chatTurn.workspaceId, ws));
+const chatScopesOf = (exec: Exec, ws: string) => exec.select({ id: chatScope.id }).from(chatScope).where(eq(chatScope.workspaceId, ws));
 
 /** In restore order: every foreign key points at a table earlier in the list (or at the same table, linked last). */
 export const BACKUP_TABLES: readonly BackupTable[] = [
@@ -141,8 +143,20 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   // checked citations and the AI-drafted proposals. Carried so that never-send still reaches a restored chat's answers
   // (chat_turn.answer_ai_allowed, chat.ai_allowed_requested). The previews they name are not (ai_preview), so "What was
   // sent" answers not_held after a restore; the ledger rows are (ai_usage).
+  //
+  // ADR-0024 §12 ("Work with a model", migration 0024): a chat's own instructions come before its turns (a turn names the
+  // version its message carried), and a turn's reads before its material (a search item or a listed source names its
+  // read). The scope versions, keys, attachments and rounds follow. Carried so that never-send still reaches a restored
+  // chat's answers and its list of reads is still there; the reply items of each round are not (chat_round_reply), so a
+  // restored chat sends its history plain, and neither are the previews and consents, so "What was sent" answers
+  // not_held and a restored workspace starts with no consent.
   { name: 'chat', table: chat, label: 'Ask POII chats', scope: ofWorkspace(chat.workspaceId), v1Key: null, hasWorkspaceId: true, keyColumns: ['sourceId'] },
+  {
+    name: 'chat_instruction', table: chatInstruction, label: 'your own instructions for Ask POII chats', scope: ofWorkspace(chatInstruction.workspaceId),
+    v1Key: null, hasWorkspaceId: true,
+  },
   { name: 'chat_turn', table: chatTurn, label: 'Ask POII questions and answers', scope: ofWorkspace(chatTurn.workspaceId), v1Key: null, hasWorkspaceId: true },
+  { name: 'chat_read', table: chatRead, label: 'what the model asked to read', scope: ofWorkspace(chatRead.workspaceId), v1Key: null, hasWorkspaceId: true },
   {
     name: 'chat_material', table: chatMaterial, label: 'what Ask POII sent', v1Key: null, hasWorkspaceId: false,
     scope: (exec, ws) => inArray(chatMaterial.chatTurnId, chatTurnsOf(exec, ws)),
@@ -155,6 +169,14 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     name: 'chat_proposal', table: chatProposal, label: 'Ask POII proposals', v1Key: null, hasWorkspaceId: false,
     scope: (exec, ws) => inArray(chatProposal.chatTurnId, chatTurnsOf(exec, ws)),
   },
+  { name: 'chat_scope', table: chatScope, label: 'what Ask POII chats may read', scope: ofWorkspace(chatScope.workspaceId), v1Key: null, hasWorkspaceId: true },
+  {
+    name: 'chat_scope_item', table: chatScopeItem, label: 'what each Ask POII chat names to read', v1Key: null, hasWorkspaceId: false,
+    scope: (exec, ws) => inArray(chatScopeItem.chatScopeId, chatScopesOf(exec, ws)),
+  },
+  { name: 'chat_key', table: chatKey, label: 'the keys of Ask POII chats', scope: ofWorkspace(chatKey.workspaceId), v1Key: null, hasWorkspaceId: true },
+  { name: 'chat_attachment', table: chatAttachment, label: 'files attached in Ask POII chats', scope: ofWorkspace(chatAttachment.workspaceId), v1Key: null, hasWorkspaceId: true },
+  { name: 'chat_round', table: chatRound, label: 'the steps of Ask POII answers', scope: ofWorkspace(chatRound.workspaceId), v1Key: null, hasWorkspaceId: true },
 ];
 
 /** The bulk of a revision row: its text. */
@@ -174,6 +196,9 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   ops_backup_run: 'operational: backup runner history',
   idempotency_key: 'operational: stored replies of retried requests',
   ai_preview: 'operational: a single-use preview that expires within minutes',
+  // ADR-0024 §11: the model's reply items of each round (reasoning items with their signatures), opaque to POII and needed
+  // only to send a chat's history as it was sent; a restored chat sends its history plain instead.
+  chat_round_reply: 'operational: the reply items of the model as received, opaque, needed only to send the history of a chat as it was sent',
   // ADR-0015 §11: a cap is this install's spending limit, changed only by the owner with the password entered again; a
   // backup must not raise it. A restore starts from the settings (POII_AI_*_CAP_USD_*); the changes stay in the audit log.
   ai_cap: 'spending: AI caps stored on this install (a restore starts from the settings)',

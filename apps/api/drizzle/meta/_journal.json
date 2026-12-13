@@ -169,6 +169,13 @@
       "when": 1797178199136,
       "tag": "0023_accesslobby_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797184668025,
+      "tag": "0024_work_with_a_model",
+      "breakpoints": true
     }
   ]
 }
