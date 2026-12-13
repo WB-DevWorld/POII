@@ -18,6 +18,10 @@
 //   or a record's flag changes, both ways, as it keeps `record.ai_allowed`. Like a record, an answer is never brought
 //   back to allowed by something that is gone: material whose record or source was deleted can no longer prove it was
 //   allowed.
+// - ADR-0024 §5, "Work with a model": what a turn's request held is also what it read, so a turn's material is the items
+//   of its searches, the files it listed (their names were sent) and the files it read or had attached (`chat_read`), of
+//   the attempt that ended the turn. A turn that stopped at a limit has no answer, but its message and its reads are in
+//   the history of every later turn, so they count for the answers after it, as an answered turn's do.
 // - The message check (default, owner to confirm) is best-effort: it catches a pasted paragraph or message, not a
 //   sentence copied out of one. Paragraphs shorter than MIN_COMPARED_PASSAGE_CHARS are not compared (as recognition
 //   level 4), so "Yes, go ahead." is never refused for matching a short line of a never-send source.
@@ -45,6 +49,8 @@ export const WITHHELD_ANSWER_NOTE = 'Withheld from AI: something this answer\'s 
 
 const ANSWERED = new Set(['answered', 'answered_without_ai']);
 const isAnswered = (state: string) => ANSWERED.has(state);
+/** ADR-0024 §4: the turns a later request carries: answered by a provider, or (second mode) stopped at a limit. */
+const inHistory = (state: string) => state === 'answered' || state === 'stopped';
 /** Bound parameters per IN list. */
 const IN_LIST = 1000;
 
@@ -122,7 +128,7 @@ export interface ChatStateTurn {
   state: string;
   previewId: string | null;
   answerAiAllowed: boolean;
-  /** The person's message of this turn matches never-send material now (answered turns only; false otherwise). */
+  /** The person's message of this turn matches never-send material now (answered and stopped turns only; false otherwise). */
   messageNeverSend: boolean;
 }
 
@@ -181,7 +187,7 @@ export function answerFlags(state: ChatState): Map<string, boolean> {
       const leftOut = new Map((preview?.leftOut ?? []).map(l => [l.turnNo, l]));
       for (const u of turns) {
         if (u.turnNo >= t.turnNo) break;
-        if (u.turnNo < from || u.state !== 'answered') continue;
+        if (u.turnNo < from || !inHistory(u.state)) continue;
         const l = leftOut.get(u.turnNo);
         take(u.previewId ? material.get(u.previewId) : undefined, new Set(l?.itemKeys ?? []));
         if (!l?.message && u.messageNeverSend) bad = true;
@@ -202,7 +208,7 @@ export function leftOutNow(state: ChatState): ChatLeftOut[] {
   const out: ChatLeftOut[] = [];
   const keyNo = (key: string) => Number(key.slice(1));
   for (const u of [...state.turns].sort(byTurnNo)) {
-    if (u.state !== 'answered') continue;
+    if (!inHistory(u.state)) continue;
     const itemKeys = state.material.filter(m => m.previewId === u.previewId && m.allowed !== true).map(m => m.itemKey)
       .sort((a, b) => keyNo(a) - keyNo(b) || a.localeCompare(b));
     const answer = !u.answerAiAllowed;
@@ -221,7 +227,7 @@ export async function chatState(exec: Exec, chatId: string, workspaceId: string)
   }>(sql`
     SELECT id, turn_no, state, preview_id, answer_ai_allowed, message_start_char, message_end_char
     FROM chat_turn WHERE chat_id = ${chatId} ORDER BY turn_no`)).rows;
-  const answered = turnRows.filter(t => isAnswered(t.state));
+  const answered = turnRows.filter(t => isAnswered(t.state) || t.state === 'stopped');
   const messageNeverSendOf = new Map<string, boolean>();
   if (answered.length) {
     const text = (await exec.execute<{ content_text: string }>(sql`
@@ -232,23 +238,36 @@ export async function chatState(exec: Exec, chatId: string, workspaceId: string)
   }
   const turnIds = turnRows.map(t => t.id);
   const previews = new Map<string, { historyFrom: number; leftOut: AiPreviewLeftOut[] }>();
-  if (turnRows.some(t => t.state === 'answered')) {
+  if (turnRows.some(t => inHistory(t.state))) {
     const rows = (await exec.execute<{ id: string; history_from: number | null; left_out: AiPreviewLeftOut[] | null }>(sql`
       SELECT id, history_from, left_out FROM ai_preview WHERE chat_turn_id IN (${sql.join(turnIds.map(id => sql`${id}::uuid`), sql`, `)})`)).rows;
     for (const r of rows) previews.set(r.id, { historyFrom: Number(r.history_from ?? 1), leftOut: Array.isArray(r.left_out) ? r.left_out : [] });
   }
+  // A work turn's reads belong to the attempt that ended it (ADR-0024 §2): its attachments, and the rounds from its own.
+  const ofAttempt = sql`(cr.round_no >= coalesce((p.task_input->>'firstRoundNo')::int, 1)
+    OR (cr.round_no = 0 AND cr.id::text IN (SELECT jsonb_array_elements_text(coalesce(p.task_input->'attachmentReadIds', '[]'::jsonb)))))`;
   const material = answered.length
     ? (await exec.execute<{ preview_id: string; item_key: string; allowed: boolean | null }>(sql`
-      SELECT m.preview_id, m.item_key,
+      SELECT coalesce(p.id, m.preview_id) AS preview_id, m.item_key,
         CASE WHEN m.item_kind = 'record' THEN
           CASE WHEN r.id IS NULL THEN NULL ELSE (r.ai_allowed AND NOT EXISTS (
             SELECT 1 FROM record_evidence e JOIN source es ON es.id = e.source_id WHERE e.record_id = r.id AND NOT es.ai_allowed)) END
         ELSE CASE WHEN s.id IS NULL THEN NULL ELSE s.ai_allowed END END AS allowed
       FROM chat_material m
       JOIN chat_turn t ON t.id = m.chat_turn_id
+      LEFT JOIN chat_read cr ON cr.id = m.chat_read_id
+      LEFT JOIN ai_preview p ON cr.id IS NOT NULL AND p.id = t.preview_id
       LEFT JOIN record r ON r.id = m.record_id AND r.workspace_id = ${workspaceId}
       LEFT JOIN source s ON s.id = m.source_id AND s.workspace_id = ${workspaceId}
-      WHERE t.chat_id = ${chatId}`)).rows.map(r => ({ previewId: r.preview_id, itemKey: r.item_key, allowed: r.allowed }))
+      WHERE t.chat_id = ${chatId} AND (m.chat_read_id IS NULL OR (p.id IS NOT NULL AND ${ofAttempt}))
+      UNION ALL
+      SELECT p.id, cr.read_key, CASE WHEN s.id IS NULL THEN NULL ELSE s.ai_allowed END
+      FROM chat_read cr
+      JOIN chat_turn t ON t.id = cr.chat_turn_id
+      JOIN ai_preview p ON p.id = t.preview_id
+      LEFT JOIN source s ON s.id = cr.source_id AND s.workspace_id = ${workspaceId}
+      WHERE t.chat_id = ${chatId} AND cr.kind IN ('attachment', 'read_file') AND cr.outcome IN ('whole', 'part') AND ${ofAttempt}`))
+      .rows.map(r => ({ previewId: r.preview_id, itemKey: r.item_key, allowed: r.allowed }))
     : [];
   return {
     turns: turnRows.map(t => ({
@@ -324,6 +343,10 @@ export async function chatsTouchedBy(exec: Exec, changed: { recordIds: string[];
     const rows = await exec.execute<{ chat_id: string }>(sql`
       SELECT DISTINCT t.chat_id FROM chat_material m JOIN chat_turn t ON t.id = m.chat_turn_id WHERE m.source_id IN (${ids(part)})`);
     for (const r of rows.rows) out.add(r.chat_id);
+    // ADR-0024 §5: a file a turn read or had attached.
+    const read = await exec.execute<{ chat_id: string }>(sql`
+      SELECT DISTINCT chat_id FROM chat_read WHERE source_id IN (${ids(part)}) AND outcome IN ('whole', 'part')`);
+    for (const r of read.rows) out.add(r.chat_id);
   }
   if (!sourceIds.length) return [...out];
 
@@ -336,7 +359,7 @@ export async function chatsTouchedBy(exec: Exec, changed: { recordIds: string[];
   for (const [workspaceId, hashes] of hashesBy) {
     const turns = (await exec.execute<{ chat_id: string; message_start_char: number; message_end_char: number }>(sql`
       SELECT chat_id, message_start_char, message_end_char FROM chat_turn
-      WHERE workspace_id = ${workspaceId} AND state IN ('answered', 'answered_without_ai')`)).rows;
+      WHERE workspace_id = ${workspaceId} AND state IN ('answered', 'answered_without_ai', 'stopped')`)).rows;
     const spansOf = new Map<string, Array<[number, number]>>();
     for (const t of turns) {
       if (out.has(t.chat_id)) continue;
