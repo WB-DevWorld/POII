@@ -280,9 +280,10 @@ for (const link of OLD_LINKS) {
     const old = link.old(record);
     const now = link.now(record);
 
-    // For good (308), with the query in the words of /files. The part after # never reaches the server.
+    // Temporary (307) until the owner has seen the New look on staging, with the query in the words of /files. The
+    // part after # never reaches the server.
     const answer = await page.request.get(old.split('#')[0]!, { maxRedirects: 0 });
-    expect(answer.status(), old).toBe(308);
+    expect(answer.status(), old).toBe(307);
     expect(answer.headers()['location'], old).toBe(now.split('#')[0]);
 
     // In the browser, which carries the part after # over itself, onto the page that has every function of the list.
