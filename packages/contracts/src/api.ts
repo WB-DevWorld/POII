@@ -2524,11 +2524,14 @@ export const ORGANISE_RUN_JOB_KIND = 'ai.organise_run';
 export const ORGANISE_RUN_MAX_SOURCES = 200;
 /** The most source ids one request may list (a selection in Files and folders). */
 export const ORGANISE_RUN_MAX_LISTED = 1000;
+/** The most sources a list given by `from` is read to: its newest 10,000 (a batch's first 10,000 items). */
+export const ORGANISE_FROM_MAX_SOURCES = 10_000;
 
 /**
  * Where a run's list comes from, when not listed: a folder and every folder below it, a project (everything filed in it,
  * its folders included), a saved view of Files and folders (`unfiled` is "Not in a folder yet"), or the items an import
- * batch brought in. Newest first, as Files and folders lists them; a batch in its own order.
+ * batch brought in. Newest first, as Files and folders lists them; a batch in its own order. Read to
+ * ORGANISE_FROM_MAX_SOURCES: the newest 10,000 sources (a batch's first 10,000 items).
  */
 export const OrganiseRunFrom = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('folder'), id: Id }),
@@ -2735,13 +2738,17 @@ export type OrganisePendingQuery = z.infer<typeof OrganisePendingQuery>;
  * folders" on Start, the review queue and Files and folders. The same reading as a run's list under `scope` `new`:
  * `sources`, those with passages not organised yet (a current revision with a passage no earlier organising request of
  * that source covered, or one not indexed yet), never-send ones left out; `neverSend`, the never-send sources left out, a
- * number only; and `nothingNew`, those with nothing new (everything organised before, or no text). Counts only: no id,
- * title or name, and nothing is sent, created or audited.
+ * number only; and `nothingNew`, those with nothing new (everything organised before, or no text). A list is read as a
+ * run reads it, to its newest ORGANISE_FROM_MAX_SOURCES (a batch's first 10,000 items), so the three add up to at most
+ * 10,000; `limited` is true when the list goes on past them (the sources past them are not counted, as a run does not
+ * take them), and always false for the whole workspace. Counts only: no id, title or name, and nothing is sent, created
+ * or audited.
  */
 export const OrganisePending = z.object({
   sources: z.number().int().nonnegative(),
   neverSend: z.number().int().nonnegative(),
   nothingNew: z.number().int().nonnegative(),
+  limited: z.boolean(),
 });
 export type OrganisePending = z.infer<typeof OrganisePending>;
 

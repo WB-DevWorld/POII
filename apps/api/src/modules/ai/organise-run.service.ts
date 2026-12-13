@@ -19,7 +19,8 @@
 // widens or continues a run: only a person's request does.
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import {
-  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, ORGANISE_RUN_JOB_KIND, ORGANISE_RUN_MAX_LISTED, ORGANISE_RUN_MAX_SOURCES,
+  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, ORGANISE_FROM_MAX_SOURCES, ORGANISE_RUN_JOB_KIND, ORGANISE_RUN_MAX_LISTED,
+  ORGANISE_RUN_MAX_SOURCES,
   OrganiseRunRequest, type AiOrganiseCost, type AiOrganiseCostResponse, type OrganisePending, type OrganiseRunEstimate,
   type OrganiseRunFrom, type OrganiseRunRequestResult, type OrganiseRunResult, type OrganiseRunSource, type OrganiseRunSourceOutcome,
   type OrganiseRunStarted, type OrganiseRunStop,
@@ -41,7 +42,7 @@ import { AI_EXECUTION_PORT, DB, SETTINGS } from '../../common/tokens.js';
 import { iso, newId, parse } from '../../common/util.js';
 import type { Settings } from '../../config.js';
 import type { Db } from '../../db/client.js';
-import { aiConsent, aiUsage, folder, importBatch, importItem, job, project, source } from '../../db/schema/index.js';
+import { aiConsent, aiUsage, folder, importBatch, job, project, source } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
 import { JobCancelled, JobRunner, type JobRun } from '../../jobs/job-runner.js';
 import { aiProviderNames, aiTiers, TASK_DEFAULT_TIER, type AiExecution, type AiExecutionPort, type AiProviderName, type AiTier } from '../../ports/ai-execution.js';
@@ -50,8 +51,8 @@ import { AiService, requireAiExecute, requireTopTier } from './ai.service.js';
 
 type StartInput = z.output<typeof OrganiseRunRequest>;
 
-/** The most sources a list given by `from` is read to (a folder, a project, a view or a batch). */
-const FROM_MAX_SOURCES = 10_000;
+/** The most sources a list given by `from` is read to (a folder, a project, a view or a batch): its newest 10,000. */
+const FROM_MAX_SOURCES = ORGANISE_FROM_MAX_SOURCES;
 const HOUR_MS = 3_600_000;
 /** One cent in micro-USD: the smallest ceiling a consent can have. */
 const CENT_MICRO = 10_000;
@@ -450,23 +451,28 @@ export class OrganiseRunService implements OnModuleInit {
    * counted apart; those with nothing new counted apart). Capability `read`, with AI on or off. One query after the
    * list's own check, whatever the list's size; it sends, creates and audits nothing, and names no source.
    *
+   * A list is read as a run reads it (readOrder): its first FROM_MAX_SOURCES, newest first (a batch's first items), so the
+   * counts never take in more than a run would. One more row is read to say whether the list goes on past them
+   * (`limited`). The whole workspace is not a run's list: it is counted whole, and never `limited`.
+   *
    * Each source's state is worked out once (MATERIALIZED: otherwise PostgreSQL repeats the check in every count), and a
    * never-send source is never checked. The check reads every passage of a source organised before, so its cost grows
    * with the passages listed.
    */
   async pending(ctx: RequestContext, from: OrganiseRunFrom | undefined): Promise<OrganisePending> {
     requireCapability(ctx.actor, 'read');
-    const listed = from ? await this.fromIds(ctx, from) : null;
-    const row = (await this.db.orm.execute<{ sources: number; never_send: number; nothing_new: number }>(sql`
-      WITH t AS MATERIALIZED (
+    const read = from ? this.readOrder(ctx, from, await this.fromIds(ctx, from), FROM_MAX_SOURCES + 1) : null;
+    const row = (await this.db.orm.execute<{ sources: number; never_send: number; nothing_new: number; limited: boolean }>(sql`
+      WITH ${read ? sql`r AS MATERIALIZED (${read}),` : sql``} t AS MATERIALIZED (
         SELECT CASE WHEN NOT s.ai_allowed THEN 2 WHEN ${somethingToSend('new')} THEN 1 ELSE 0 END AS state
         FROM source s
-        WHERE s.workspace_id = ${ctx.workspace.id}${listed ? sql` AND s.id IN (${listed})` : sql``}
+        WHERE s.workspace_id = ${ctx.workspace.id}${read ? sql` AND s.id IN (SELECT r.id FROM r WHERE r.n <= ${FROM_MAX_SOURCES})` : sql``}
       )
       SELECT count(*) FILTER (WHERE state = 1)::int AS sources, count(*) FILTER (WHERE state = 2)::int AS never_send,
-        count(*) FILTER (WHERE state = 0)::int AS nothing_new
+        count(*) FILTER (WHERE state = 0)::int AS nothing_new,
+        ${read ? sql`(SELECT count(*) FROM r) > ${FROM_MAX_SOURCES}` : sql`false`} AS limited
       FROM t`)).rows[0];
-    return { sources: row?.sources ?? 0, neverSend: row?.never_send ?? 0, nothingNew: row?.nothing_new ?? 0 };
+    return { sources: row?.sources ?? 0, neverSend: row?.never_send ?? 0, nothingNew: row?.nothing_new ?? 0, limited: row?.limited ?? false };
   }
 
   /**
@@ -474,7 +480,7 @@ export class OrganiseRunService implements OnModuleInit {
    * once), once `from` is found in this workspace: a folder and every folder below it, a project (everything filed in it,
    * its folders included), the items an import batch brought in (the caller's own batch, or any with `oversee_work`, as
    * the import library shows them), or a saved view as Files and folders lists it. An unknown `from`, or another
-   * workspace's, is 404 as an unknown id is. listFrom orders and limits it for a run; pending counts it.
+   * workspace's, is 404 as an unknown id is. readOrder orders and limits it as a run reads it.
    */
   private async fromIds(ctx: RequestContext, from: OrganiseRunFrom): Promise<SQL> {
     const workspaceId = ctx.workspace.id;
@@ -509,20 +515,31 @@ export class OrganiseRunService implements OnModuleInit {
     }
   }
 
-  /** The sources `from` names, newest first as Files and folders lists them (a batch in its own order). */
-  private async listFrom(ctx: RequestContext, from: OrganiseRunFrom): Promise<string[]> {
-    // fromIds finds `from` first (404 when unknown here); a batch then keeps its own order.
-    const listed = await this.fromIds(ctx, from);
+  /**
+   * `from`'s list in the order a run reads it, to `limit` rows, as one SQL query: column `id`, and `n`, its place from 1.
+   * Newest first as Files and folders lists them (`listed` is fromIds' query for `from`); a batch in its own order, item by
+   * item (a source may come twice, an item may name none), as the import library lists them. listFrom reads it for a run
+   * and pending counts the same rows, so the two never differ.
+   */
+  private readOrder(ctx: RequestContext, from: OrganiseRunFrom, listed: SQL, limit: number): SQL {
     if (from.kind === 'import_batch') {
-      const items = await this.db.orm.select({ id: importItem.sourceId }).from(importItem)
-        .where(and(eq(importItem.batchId, from.id), eq(importItem.importStatus, 'imported')))
-        .orderBy(importItem.position).limit(FROM_MAX_SOURCES);
-      return [...new Set(items.map(i => i.id).filter((id): id is string => !!id))];
+      return sql`
+        SELECT i.source_id AS id, row_number() OVER (ORDER BY i.position, i.id) AS n FROM import_item i
+        WHERE i.batch_id = ${from.id} AND i.import_status = 'imported'
+        ORDER BY n LIMIT ${limit}`;
     }
-    return (await this.db.orm.execute<{ id: string }>(sql`
-      SELECT s.id FROM source s
+    return sql`
+      SELECT s.id, row_number() OVER (ORDER BY s.created_at DESC, s.id DESC) AS n FROM source s
       WHERE s.workspace_id = ${ctx.workspace.id} AND s.id IN (${listed})
-      ORDER BY s.created_at DESC, s.id DESC LIMIT ${FROM_MAX_SOURCES}`)).rows.map(r => r.id);
+      ORDER BY n LIMIT ${limit}`;
+  }
+
+  /** The sources `from` names, as a run takes them: the first FROM_MAX_SOURCES in readOrder's order, each once. */
+  private async listFrom(ctx: RequestContext, from: OrganiseRunFrom): Promise<string[]> {
+    // fromIds finds `from` first (404 when unknown here).
+    const read = this.readOrder(ctx, from, await this.fromIds(ctx, from), FROM_MAX_SOURCES);
+    const rows = (await this.db.orm.execute<{ id: string | null }>(read)).rows;
+    return [...new Set(rows.map(r => r.id).filter((id): id is string => !!id))];
   }
 
   // ----- the job ------------------------------------------------------------------------------------------------------------

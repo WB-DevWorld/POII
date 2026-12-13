@@ -2,8 +2,8 @@
 // review queue and Files and folders show next to "Suggest labels and folders", through the real HTTP API on a fresh,
 // migrated database under local-signin: for each kind of list a run takes (`from`) and for the whole workspace, the same
 // reading as a run started on that list; never-send sources left out and only counted; with AI off; for a token with
-// only `read` and for a viewer; and an unknown or another workspace's list refused like an unknown id. Nothing is sent,
-// created or audited.
+// only `read` and for a viewer; an unknown or another workspace's list refused like an unknown id; and a list longer
+// than a run reads (10,000 sources), counted to what a run takes. Nothing is sent, created or audited.
 // MOCKED: AI is on with fake keys and a stub fetch injected into the provider clients that fails the test if called; no
 // live provider is called. The job runner is not started, so a run started to compare its list is never run (it is
 // cancelled at once). "Organised before" is the coverage a complete answer records (organise_passage_done), written here
@@ -13,7 +13,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import {
-  AcceptInvitationResponse, CreatedInvitationResponse, CreateSourceRequest, JobView, MeResponse, OrganisePending, OrganiseRunStarted,
+  AcceptInvitationResponse, CreatedInvitationResponse, CreateSourceRequest, JobView, MeResponse, ORGANISE_FROM_MAX_SOURCES, OrganisePending,
+  OrganiseRunStarted,
 } from '@poii/contracts';
 import { createAiExecution } from '../src/ai/factory.js';
 import type { RequestContext } from '../src/common/request-context.js';
@@ -76,7 +77,7 @@ describe('ADR-0021 the count of sources with passages not organised yet (integra
   }
   async function counts(from?: string, who: Browserish = owner): Promise<OrganisePending> {
     const r = await pending(from, who);
-    assert.deepEqual(Object.keys(r.body).sort(), ['neverSend', 'nothingNew', 'sources'], 'counts only');
+    assert.deepEqual(Object.keys(r.body).sort(), ['limited', 'neverSend', 'nothingNew', 'sources'], 'counts only');
     return OrganisePending.parse(r.body);
   }
   const triple = (p: OrganisePending) => [p.sources, p.neverSend, p.nothingNew];
@@ -162,7 +163,9 @@ describe('ADR-0021 the count of sources with passages not organised yet (integra
   test('each kind of list and the whole workspace: what is still to do, never-send counted apart, the same as a run’s list', async () => {
     const d = seed;
     // Still to do: in the folder, in the folder inside it, in both (once), the one that grew, the loose one.
-    assert.deepEqual(triple(await counts()), [5, 2, 2], 'the whole workspace');
+    const whole = await counts();
+    assert.deepEqual(triple(whole), [5, 2, 2], 'the whole workspace');
+    assert.equal(whole.limited, false, 'the whole workspace is counted whole');
     const lists: Array<[string, number[], Record<string, unknown>]> = [
       [`folder:${d.folder}`, [3, 1, 1], { kind: 'folder', id: d.folder }],
       [`folder:${d.inner}`, [2, 0, 0], { kind: 'folder', id: d.inner }],
@@ -174,6 +177,7 @@ describe('ADR-0021 the count of sources with passages not organised yet (integra
     for (const [from, expected, body] of lists) {
       const p = await counts(from);
       assert.deepEqual(triple(p), expected, from);
+      assert.equal(p.limited, false, `${from}: shorter than a run reads`);
       // A run started on the same list reads the same: what it takes (all of it, under 200), and what it leaves out.
       assert.deepEqual(await asARun(body), expected, `${from}: as a run's list`);
     }
@@ -283,5 +287,59 @@ describe('ADR-0021 the count of sources with passages not organised yet (integra
     } finally {
       await off.close();
     }
+  });
+
+  test('a list longer than a run reads: its newest 10,000 sources (a batch’s first 10,000 items) counted, as a run takes them, and `limited`', async () => {
+    assert.equal(ORGANISE_FROM_MAX_SOURCES, 10_000);
+    // A project of 10,002 sources: one pasted now (still to do), and 10,001 older ones made here with no text (nothing new),
+    // a second apart, the oldest of them never send. A run reads the newest 10,000: the pasted one and all but the two
+    // oldest, so the never-send one is past the limit and not counted.
+    const bulk = await owner.post('/v1/projects', { name: `Bulk ${run}`, neverSendDefault: false });
+    assert.equal(bulk.status, 201, JSON.stringify(bulk.body));
+    const made = await sql(`
+      INSERT INTO source (id, workspace_id, title, kind, ai_allowed, created_at, created_by_actor_id)
+      SELECT gen_random_uuid(), $1::uuid, 'Bulk ' || g || ' ${run}', 'paste', g < 10001, now() - interval '1 day' - g * interval '1 second', $2::uuid
+      FROM generate_series(1, 10001) g`, [workspaceId, ownerId]);
+    assert.equal(made.rowCount, 10_001);
+    await sql(`
+      INSERT INTO source_project (workspace_id, source_id, project_id, filed_by_actor_id)
+      SELECT s.workspace_id, s.id, $1::uuid, $2::uuid FROM source s WHERE s.workspace_id = $3 AND s.title LIKE 'Bulk % ${run}'`, [bulk.body.id, ownerId, workspaceId]);
+    const fresh = await paste('newest');
+    assert.equal((await owner.post('/v1/filing', { sourceIds: [fresh.id], projectId: bulk.body.id })).status, 200);
+
+    const p = await counts(`project:${bulk.body.id}`);
+    assert.deepEqual(triple(p), [1, 0, 9_999], 'the newest 10,000: the pasted one still to do, the never-send one past the limit');
+    assert.equal(p.limited, true, 'the list goes on past what a run reads');
+    assert.deepEqual(await asARun({ kind: 'project', id: bulk.body.id }), triple(p), 'a run on the same list takes the same');
+
+    // A batch of 10,001 items, in its own order: 9,999 of the older ones, then the pasted one (the 10,000th item), then
+    // the never-send one (past the limit).
+    const batch = randomUUID();
+    await sql(`INSERT INTO import_batch (id, workspace_id, created_by_actor_id, uploads, status) VALUES ($1, $2, $3, '[]'::jsonb, 'ready')`, [batch, workspaceId, ownerId]);
+    const item = (position: string, sourceId: string) => sql(`
+      INSERT INTO import_item (id, batch_id, workspace_id, position, kind, title, char_length, preview, storage_key, existing_state, decision,
+        import_status, source_id)
+      SELECT gen_random_uuid(), $1::uuid, $2::uuid, ${position}, 'conversation', 'An item', 10, '', 'organise-pending-test/' || $1::text || '/' || ${position},
+        'new', 'bring_in', 'imported', ${sourceId}`, [batch, workspaceId]);
+    const older = `(SELECT s.id, row_number() OVER (ORDER BY s.created_at DESC) - 1 AS at FROM source s WHERE s.workspace_id = $2::uuid AND s.title LIKE 'Bulk % ${run}') o`;
+    await sql(`
+      INSERT INTO import_item (id, batch_id, workspace_id, position, kind, title, char_length, preview, storage_key, existing_state, decision,
+        import_status, source_id)
+      SELECT gen_random_uuid(), $1::uuid, $2::uuid, o.at, 'conversation', 'An item', 10, '', 'organise-pending-test/' || $1::text || '/' || o.at,
+        'new', 'bring_in', 'imported', o.id FROM ${older} WHERE o.at < 9999`, [batch, workspaceId]);
+    await item('9999', `'${fresh.id}'::uuid`);
+    await item('10000', `(SELECT s.id FROM source s WHERE s.workspace_id = $2::uuid AND s.title = 'Bulk 10001 ${run}')`);
+    assert.equal(await count(`SELECT count(*)::int AS n FROM import_item WHERE batch_id = $1`, [batch]), 10_001);
+
+    const b = await counts(`import_batch:${batch}`);
+    assert.deepEqual(triple(b), [1, 0, 9_999], 'the first 10,000 items: the pasted one still to do, the never-send one past the limit');
+    assert.equal(b.limited, true);
+    assert.deepEqual(await asARun({ kind: 'import_batch', id: batch }), triple(b), 'a run on the same batch takes the same');
+
+    // The whole workspace is not a run's list: every source counted, never limited.
+    const whole = await counts();
+    assert.equal(whole.limited, false);
+    assert.ok(whole.sources + whole.neverSend + whole.nothingNew > ORGANISE_FROM_MAX_SOURCES, 'counted whole');
+    assert.equal(calls, 0, 'nothing was sent');
   });
 });
