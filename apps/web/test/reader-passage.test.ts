@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { ReadingBlock } from '@poii/contracts';
-// The API's own layout code, so the placing is checked against the layouts the Reader really gets. A pure file with
-// no imports; nothing of the API runs here.
-import { readingLayout } from '../../api/src/domain/reading-layout';
+import type { ReadingBlock, ReadingLayout } from '@poii/contracts';
 import { readerPassageHref, renderLines, spanHref, type Span } from '../src/lib/offsets';
 import { passageExact, passageNotes, passageRequest, passageWhere, placePassage } from '../src/lib/reader-passage';
 import { readingPages } from '../src/lib/reading';
+
+// The API's own layout code, so the placing is checked against the layouts the Reader really gets. A pure file with
+// no imports; nothing of the API runs here. It is loaded by a path worked out at run time, not imported, because the
+// web app's image is built from apps/web alone and typechecks the tests there, where apps/api is not present.
+const { readingLayout } = require(join(__dirname, '..', '..', 'api', 'src', 'domain', 'reading-layout')) as {
+  readingLayout: (text: string, origin?: Record<string, unknown>) => ReadingLayout;
+};
 
 const fixture = (name: string) => readFileSync(join(__dirname, '..', '..', '..', 'fixtures', name), 'utf8');
 const FIXTURES = ['decision-chain.md', 'intent-vs-observed.md', 'price-conflict.md'];
