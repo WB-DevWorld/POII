@@ -21,13 +21,13 @@ import { readingLayout } from '../domain/reading-layout.js';
 import { unquote } from '../modules/chats/chat-text.js';
 import { spanReaderText } from '../modules/chats/retrieval.js';
 import type { AiAskSentItem } from '../ports/ai-execution.js';
-import { messageNeverSend } from './disclosure-chat.js';
+import { CHAT_READ_TURN_STATES, messageNeverSend } from './disclosure-chat.js';
 import {
   chatReadLine, chatTurnHeading, EARLIER_STOPPED, earlierAnswerHeading, PERSON_WROTE, POII_NOTED, readMarkerHex, wrapRead,
 } from './work-prompt.js';
 
 /** The states of a turn whose blocks a read of its chat sends: none of them changes again. */
-export const READ_CHAT_STATES = ['answered', 'answered_without_ai', 'stopped'] as const;
+export const READ_CHAT_STATES = CHAT_READ_TURN_STATES;
 
 const PROVIDER_WORDS: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI' };
 
