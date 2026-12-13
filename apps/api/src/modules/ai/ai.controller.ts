@@ -1,13 +1,13 @@
 // #13 AI endpoints (docs/api.md, "AI-assisted extraction"). With the `off` adapter every one answers 503 ai_disabled,
 // except the caps and the usage (ADR-0015 §11), which the owner can read and set before AI is switched on, and, since
 // ADR-0019, listing and withdrawing consents and "what was sent", since ADR-0022 the caller's own AI allowance, and
-// (ADR-0021 §8) the cost of organising.
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Req, Res } from '@nestjs/common';
+// (ADR-0021 §8) the cost of organising, and (ADR-0021 §2) the count of sources with passages not organised yet.
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Req, Res } from '@nestjs/common';
 import {
-  AiCapChangeRequest, AiConsentGrantRequest, AiExecuteRequest, AiPreviewRequest, AiRunRequest, type AiCapsResponse,
+  AiCapChangeRequest, AiConsentGrantRequest, AiExecuteRequest, AiPreviewRequest, AiRunRequest, OrganisePendingQuery, type AiCapsResponse,
   type AiConsentDetail, type AiConsentsResponse, type AiConsentView, type AiExecuteResponse, type AiPreviewResponse, type AiSentView,
-  type AiOrganiseCostResponse, type AiStatusResponse, type AiUsageResponse, type MyAiAllowanceResponse, type OrganiseRunEstimate,
-  type OrganiseRunStarted,
+  type AiOrganiseCostResponse, type AiStatusResponse, type AiUsageResponse, type MyAiAllowanceResponse, type OrganisePending,
+  type OrganiseRunEstimate, type OrganiseRunStarted,
 } from '@poii/contracts';
 import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
@@ -108,6 +108,17 @@ export class AiController {
   run(@Ctx() ctx: RequestContext, @Body() body: unknown, @Req() req: PoiiRequest): Promise<AiExecuteResponse> {
     requireAiExecute(ctx.actor);
     return this.ai.run(ctx, parse(AiRunRequest, body), headerValue(req, 'idempotency-key'));
+  }
+
+  /**
+   * ADR-0021 §2, §3: how many sources of a list (`?from=`, as a run takes it), or of the whole workspace, have passages
+   * not organised yet, with the never-send ones and those with nothing new counted apart. Counts only; nothing is sent,
+   * created or audited. Capability `read`, checked before the query is read (ADR-0022); answers with AI off.
+   */
+  @Get('organise/pending')
+  organisePending(@Ctx() ctx: RequestContext, @Query() query: unknown): Promise<OrganisePending> {
+    requireCapability(ctx.actor, 'read');
+    return this.runs.pending(ctx, parse(OrganisePendingQuery, query).from);
   }
 
   /**

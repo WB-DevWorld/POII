@@ -2709,6 +2709,42 @@ export const OrganiseRunResult = z.object({
 });
 export type OrganiseRunResult = z.infer<typeof OrganiseRunResult>;
 
+/** `folder:<id>`, `project:<id>`, `import_batch:<id>` or `view:<code>` as an OrganiseRunFrom to check; anything else unchanged, to fail. */
+function fromWords(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  const at = value.indexOf(':');
+  if (at < 0) return value;
+  const kind = value.slice(0, at);
+  const rest = value.slice(at + 1);
+  return kind === 'view' ? { kind, view: rest } : { kind, id: rest };
+}
+
+/**
+ * The query of `GET /v1/ai/organise/pending`: `from`, a list as a run takes it (OrganiseRunFrom), written as a page's
+ * address writes it: `folder:<id>`, `project:<id>`, `import_batch:<id>` or `view:<code>`. Without it, the whole
+ * workspace.
+ */
+export const OrganisePendingQuery = z.object({
+  from: z.preprocess(fromWords, OrganiseRunFrom).optional(),
+});
+export type OrganisePendingQuery = z.infer<typeof OrganisePendingQuery>;
+
+/**
+ * `GET /v1/ai/organise/pending` (`read`; answers with AI off too): how many sources of the list, or of the whole workspace,
+ * a person could still ask AI to organise (ADR-0021 §2, §3), for the count ADR-0021 §2 puts next to "Suggest labels and
+ * folders" on Start, the review queue and Files and folders. The same reading as a run's list under `scope` `new`:
+ * `sources`, those with passages not organised yet (a current revision with a passage no earlier organising request of
+ * that source covered, or one not indexed yet), never-send ones left out; `neverSend`, the never-send sources left out, a
+ * number only; and `nothingNew`, those with nothing new (everything organised before, or no text). Counts only: no id,
+ * title or name, and nothing is sent, created or audited.
+ */
+export const OrganisePending = z.object({
+  sources: z.number().int().nonnegative(),
+  neverSend: z.number().int().nonnegative(),
+  nothingNew: z.number().int().nonnegative(),
+});
+export type OrganisePending = z.infer<typeof OrganisePending>;
+
 // ----- typed links between sources (ADR-0015 §6, recognition level 7) ----------------------------
 // A person with authority links (confirmed); an owner token or recognition suggests. Only a person with authority
 // confirms or rejects; a rejected suggestion does not come back. Links never merge, change or delete a source.
