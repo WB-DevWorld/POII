@@ -7,12 +7,17 @@
 //   polling. `active: false` or `401 invalid_peer_session` ends that one session; the person's data and link stay;
 // - during an outage, reads are served for less than `offlineGraceSeconds` (at most 90 s) from the start of the last
 //   good check, then refused (503); writes always recheck and get no grace (as Matlao does).
+// - renewal (item 3): with a client secret and a refresh token, a request that finds the receipt within 2 minutes of its
+//   expiry (or past it) renews once on the server: it commits a one-use claim on the stored refresh token, calls the
+//   token endpoint once, checks the new tokens, `/v1/me` (a fresh receipt) and application entry, and stores the new
+//   refresh token in place of the old one in one transaction. A claimed token is never sent again: after a failure the
+//   session simply ends at its current receipt. The 30-day deadline from the original sign-in never moves.
 // Password sessions have no accesslobby_session row and are untouched. Nothing here logs a receipt or a token.
 import { and, eq, isNull, lt, lte, or } from 'drizzle-orm';
 import { AppError } from '../common/errors.js';
 import type { Db } from '../db/client.js';
 import { accessLobbySession, authSession } from '../db/schema/index.js';
-import { AccessLobbyUnavailable, type AccessLobbyClient, type PeerSession } from './accesslobby-oidc.identity.js';
+import { AccessLobbyRejected, AccessLobbyUnavailable, type AccessLobbyClient, type PeerSession } from './accesslobby-oidc.identity.js';
 import { openSecret, sealSecret } from './identity-secrets.js';
 
 type Log = (event: Record<string, unknown>) => void;
@@ -28,6 +33,10 @@ const CLAIM_MS = 5_000;
 const WRITE_WAIT_MS = 3_500;
 const WRITE_POLL_MS = 100;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+/** Renew when the receipt has less than this left (receipts follow 15-minute access tokens today). */
+export const RENEW_BEFORE_MS = 2 * 60_000;
+/** A request that finds another one renewing waits this long for the new receipt. */
+const RENEW_WAIT_MS = 6_000;
 
 /** The column a sealed value lives in is part of its associated data: a value moved to another column never opens. */
 export const sealContext = (sessionId: string, column: 'receipt' | 'access_token' | 'refresh_token') => `accesslobby_session:${sessionId}:${column}`;
@@ -50,7 +59,11 @@ export interface RecordAccessLobbySession {
   accessToken: string;
   /** Seconds since the epoch. */
   accessTokenExp: number;
+  /** Kept only when renewal is possible (a client secret is set). */
+  refreshToken: string | undefined;
 }
+
+type Row = typeof accessLobbySession.$inferSelect;
 
 export class AccessLobbySessions {
   constructor(
@@ -67,11 +80,17 @@ export class AccessLobbySessions {
     return this.client.settings.encryptionKey;
   }
 
+  /** Renewal needs the client secret (confidential client) and a stored refresh token. */
+  private renewable(row: Pick<Row, 'refreshTokenCiphertext'>): boolean {
+    return !!this.client.settings.clientSecret && !!row.refreshTokenCiphertext;
+  }
+
   /** At sign-in, after every check passed: keeps the receipt and the access token sealed, and caps the session. */
   async record(input: RecordAccessLobbySession): Promise<void> {
     const now = this.now();
     const receiptExpiresAt = new Date(input.peerSession.expiresAt * 1000);
     const deadlineAt = new Date(now.getTime() + ACCESSLOBBY_SESSION_MAX_MS);
+    const refreshToken = this.client.settings.clientSecret ? input.refreshToken : undefined;
     await this.db.orm.transaction(async tx => {
       await tx.insert(accessLobbySession).values({
         sessionId: input.sessionId, issuer: input.issuer, subject: input.subject, sid: input.sid, idToken: input.idToken,
@@ -84,15 +103,14 @@ export class AccessLobbySessions {
         nextCheckAt: new Date(now.getTime() + input.peerSession.checkAfterSeconds * 1000),
         accessTokenCiphertext: sealSecret(this.key, input.accessToken, sealContext(input.sessionId, 'access_token')),
         accessTokenExpiresAt: new Date(input.accessTokenExp * 1000),
+        ...(refreshToken ? { refreshTokenCiphertext: sealSecret(this.key, refreshToken, sealContext(input.sessionId, 'refresh_token')) } : {}),
         signedInAt: now,
         deadlineAt,
       });
-      // The Better Auth session row decides whether the cookie still works: it never outlives the receipt.
-      const [row] = await tx.select({ expiresAt: authSession.expiresAt }).from(authSession).where(eq(authSession.id, input.sessionId)).limit(1);
-      if (row) {
-        await tx.update(authSession).set({ expiresAt: earlier(earlier(row.expiresAt, receiptExpiresAt), deadlineAt) })
-          .where(eq(authSession.id, input.sessionId));
-      }
+      // The Better Auth session row decides whether the cookie still works. Without renewal it never outlives the
+      // receipt. With renewal it lives to the 30-day deadline, and check() ends it whenever its receipt lapses unrenewed.
+      await tx.update(authSession).set({ expiresAt: refreshToken ? deadlineAt : earlier(receiptExpiresAt, deadlineAt) })
+        .where(eq(authSession.id, input.sessionId));
     });
   }
 
@@ -110,11 +128,16 @@ export class AccessLobbySessions {
       // Written before Amendment 1: no receipt, so POII cannot follow this sign-in. The person signs in again once.
       return this.end(sessionId, userId, 'no_receipt');
     }
-    if (requestStart >= row.receiptExpiresAt || (row.deadlineAt && requestStart >= row.deadlineAt)) {
-      return this.end(sessionId, userId, 'expired');
+    if (row.deadlineAt && requestStart >= row.deadlineAt) return this.end(sessionId, userId, 'deadline');
+    if (this.renewable(row) && requestStart.getTime() >= row.receiptExpiresAt.getTime() - RENEW_BEFORE_MS) {
+      // A fresh receipt and entry check from AccessLobby are as good as a status check, for reads and writes alike.
+      if (await this.renew(row, userId)) return;
+      row = await this.row(sessionId);
+      if (!row) throw ended();
     }
-    const clockMovedBack = requestStart < row.lastGoodCheckAt;
-    if (!write && !clockMovedBack && requestStart < row.nextCheckAt) return;
+    if (requestStart >= row.receiptExpiresAt!) return this.end(sessionId, userId, 'expired');
+    const clockMovedBack = requestStart < row.lastGoodCheckAt!;
+    if (!write && !clockMovedBack && requestStart < row.nextCheckAt!) return;
 
     for (;;) {
       if (await this.claim(sessionId, !write)) return this.runCheck(row!, userId, write);
@@ -190,11 +213,89 @@ export class AccessLobbySessions {
         nextCheckAt: new Date(now.getTime() + row.checkAfterSeconds! * 1000),
       }).where(eq(accessLobbySession.sessionId, sessionId));
       const [session] = await tx.select({ expiresAt: authSession.expiresAt }).from(authSession).where(eq(authSession.id, sessionId)).limit(1);
-      if (session && session.expiresAt > receiptExpiresAt) {
+      if (session && session.expiresAt > receiptExpiresAt && !this.renewable(row)) {
         await tx.update(authSession).set({ expiresAt: receiptExpiresAt }).where(eq(authSession.id, sessionId));
       }
     });
     if (now >= receiptExpiresAt) return this.end(sessionId, userId, 'expired');
+  }
+
+  /**
+   * One renewal (item 3). True when this request, or another one it waited for, stored a new receipt. False when no
+   * renewal happened (AccessLobby unreachable, the token already claimed by a request that did not finish): the
+   * session then lives until its current receipt expires. A refusal by AccessLobby ends the session.
+   */
+  private async renew(row: Row, userId: string): Promise<boolean> {
+    const { sessionId } = row;
+    const claimed = await this.db.orm.update(accessLobbySession)
+      .set({ refreshClaimedAt: this.now() })
+      .where(and(
+        eq(accessLobbySession.sessionId, sessionId),
+        isNull(accessLobbySession.refreshClaimedAt),
+        eq(accessLobbySession.refreshTokenCiphertext, row.refreshTokenCiphertext!),
+      ))
+      .returning({ id: accessLobbySession.sessionId });
+    if (claimed.length !== 1) return this.awaitRenewal(row);
+    // The claim is committed: from here on this refresh token is never sent again, whatever happens.
+    const refreshToken = openSecret(this.key, row.refreshTokenCiphertext!, sealContext(sessionId, 'refresh_token'));
+    if (!refreshToken) return false;
+    let renewed;
+    try {
+      const tokens = await this.client.refresh(refreshToken);
+      const access = await this.client.verifyAccessToken(tokens.accessToken, row.subject);
+      if (access.sid !== row.sid) throw new AccessLobbyRejected('RENEWAL_REFUSED', 'the renewed access token names another sid');
+      if (tokens.idToken) {
+        const id = await this.client.verifyIdToken(tokens.idToken, null);
+        if (id.sub !== row.subject || (id.sid !== undefined && id.sid !== row.sid)) throw new AccessLobbyRejected('RENEWAL_REFUSED', 'the renewed ID token names another subject or sid');
+      }
+      const me = await this.client.resolvePerson(tokens.accessToken, { accessTokenExp: access.exp });
+      if (me.id !== row.personId) throw new AccessLobbyRejected('RENEWAL_REFUSED', 'AccessLobby now reports another person');
+      await this.client.applicationEntry(tokens.accessToken);
+      renewed = { ...tokens, accessTokenExp: access.exp, peerSession: me.peerSession };
+    } catch (error) {
+      if (error instanceof AccessLobbyUnavailable) {
+        this.deps.log({ event: 'identity.accesslobby_unavailable', step: 'renewal', reason: error.reason });
+        return false;
+      }
+      if (error instanceof AccessLobbyRejected) {
+        this.deps.log({ event: 'identity.accesslobby_rejected', step: 'renewal', code: error.code, reason: error.reason });
+        return this.end(sessionId, userId, `renewal_refused:${error.code.toLowerCase()}`);
+      }
+      throw error;
+    }
+    const now = this.now();
+    const receiptExpiresAt = new Date(renewed.peerSession.expiresAt * 1000);
+    await this.db.orm.update(accessLobbySession).set({
+      refreshTokenCiphertext: sealSecret(this.key, renewed.refreshToken, sealContext(sessionId, 'refresh_token')),
+      refreshClaimedAt: null,
+      accessTokenCiphertext: sealSecret(this.key, renewed.accessToken, sealContext(sessionId, 'access_token')),
+      accessTokenExpiresAt: new Date(renewed.accessTokenExp * 1000),
+      ...(renewed.idToken ? { idToken: renewed.idToken } : {}),
+      receiptCiphertext: sealSecret(this.key, renewed.peerSession.receipt, sealContext(sessionId, 'receipt')),
+      receiptExpiresAt,
+      checkAfterSeconds: renewed.peerSession.checkAfterSeconds,
+      offlineGraceSeconds: renewed.peerSession.offlineGraceSeconds,
+      lastGoodCheckAt: now,
+      nextCheckAt: new Date(now.getTime() + renewed.peerSession.checkAfterSeconds * 1000),
+      checkClaimedUntil: null,
+    }).where(eq(accessLobbySession.sessionId, sessionId));
+    await this.deps.audit('identity.accesslobby_session_renewed', {}, userId);
+    return true;
+  }
+
+  /** Another request holds the renewal: wait briefly for the new receipt it stores. */
+  private async awaitRenewal(before: Row): Promise<boolean> {
+    const started = this.now().getTime();
+    while (this.now().getTime() - started < RENEW_WAIT_MS) {
+      await sleep(WRITE_POLL_MS);
+      const row = await this.row(before.sessionId);
+      if (!row) throw ended();
+      if (row.refreshTokenCiphertext !== before.refreshTokenCiphertext && row.refreshClaimedAt === null) return true;
+      // The other request gave up (its token stays claimed): nothing more can be renewed.
+      if (row.refreshClaimedAt && row.refreshTokenCiphertext === before.refreshTokenCiphertext
+        && this.now().getTime() - row.refreshClaimedAt.getTime() > RENEW_WAIT_MS) return false;
+    }
+    return false;
   }
 
   /** Ends exactly this POII session (its accesslobby_session row goes with it) and refuses the request. */

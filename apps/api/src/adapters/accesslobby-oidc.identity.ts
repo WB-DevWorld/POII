@@ -6,7 +6,7 @@
 // ADR-0012 Amendment 1 adds the peer-session receipt (`accesslobby.peer-session.v0.1`: requested on `/v1/me`,
 // checked with `POST /v1/peer-sessions/status`) and the application-entry check (`accesslobby.app-entry.v0.1`).
 // Nothing here logs or returns a token.
-import { authorizationCodeRequest, createAuthorizationURL } from 'better-auth/oauth2';
+import { authorizationCodeRequest, createAuthorizationURL, refreshAccessTokenRequest } from 'better-auth/oauth2';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 import type { AccessLobbySettings } from '../auth/settings.js';
 
@@ -151,8 +151,8 @@ export class AccessLobbyClient {
     return url.toString();
   }
 
-  /** Exchanges the code (with the PKCE verifier) for the ID token and the access token. */
-  async exchangeCode(code: string, codeVerifier: string): Promise<{ idToken: string; accessToken: string }> {
+  /** Exchanges the code (with the PKCE verifier) for the ID token, the access token and, when issued, a refresh token. */
+  async exchangeCode(code: string, codeVerifier: string): Promise<{ idToken: string; accessToken: string; refreshToken: string | undefined }> {
     const doc = await this.discover();
     const { body, headers } = await authorizationCodeRequest({
       code,
@@ -173,16 +173,44 @@ export class AccessLobbyClient {
     if (typeof data.token_type === 'string' && data.token_type.toLowerCase() !== 'bearer') {
       throw new AccessLobbyRejected('CODE_REJECTED', 'token_type is not Bearer');
     }
-    return { idToken: data.id_token, accessToken: data.access_token };
+    const refreshToken = isNonEmptyString(data.refresh_token, MAX_TOKEN_LENGTH) ? data.refresh_token : undefined;
+    return { idToken: data.id_token, accessToken: data.access_token, refreshToken };
+  }
+
+  /**
+   * ADR-0012 Amendment 1, item 3: one renewal with a single-use refresh token (confidential client, client_secret_basic).
+   * Called once per token: the caller has already committed its one-use claim, and never sends the token again,
+   * whatever this answers. `400 invalid_grant` (a used or ended token) is AccessLobbyRejected('RENEWAL_REFUSED').
+   */
+  async refresh(refreshToken: string): Promise<{ accessToken: string; idToken: string | undefined; refreshToken: string }> {
+    if (!this.settings.clientSecret) throw new AccessLobbyRejected('RENEWAL_REFUSED', 'renewal needs the client secret');
+    const doc = await this.discover();
+    const { body, headers } = await refreshAccessTokenRequest({
+      refreshToken,
+      options: { clientId: this.settings.clientId, clientSecret: this.settings.clientSecret },
+      tokenEndpoint: doc.token_endpoint,
+      authentication: 'basic',
+    });
+    const response = await this.fetch(doc.token_endpoint, { method: 'POST', headers, body }, 'token endpoint (renewal)');
+    if (response.status >= 500 || response.status === 429) throw new AccessLobbyUnavailable(`renewal answered ${response.status}`);
+    const data = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!response.ok) throw new AccessLobbyRejected('RENEWAL_REFUSED', `renewal answered ${response.status} ${String(data?.error ?? '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 64)}`.trim());
+    if (!data || !isNonEmptyString(data.access_token, MAX_TOKEN_LENGTH) || !isNonEmptyString(data.refresh_token, MAX_TOKEN_LENGTH)) {
+      throw new AccessLobbyRejected('RENEWAL_REFUSED', 'renewal lacks an access_token or a new refresh_token');
+    }
+    if (typeof data.token_type === 'string' && data.token_type.toLowerCase() !== 'bearer') throw new AccessLobbyRejected('RENEWAL_REFUSED', 'token_type is not Bearer');
+    const idToken = isNonEmptyString(data.id_token, MAX_TOKEN_LENGTH) ? data.id_token : undefined;
+    return { accessToken: data.access_token, idToken, refreshToken: data.refresh_token };
   }
 
   /** ID token: signature (JWKS), issuer, audience = client, azp, exp/iat, nonce. */
-  async verifyIdToken(idToken: string, nonce: string): Promise<VerifiedIdToken> {
+  async verifyIdToken(idToken: string, nonce: string | null): Promise<VerifiedIdToken> {
     const payload = await this.verifyJwt(idToken, this.settings.clientId, 'INVALID_ID_TOKEN', { requiredClaims: ['sub', 'iat', 'exp'] });
     const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
     if (payload.azp !== undefined && payload.azp !== this.settings.clientId) throw new AccessLobbyRejected('INVALID_ID_TOKEN', 'azp is another client');
     if (audiences.length > 1 && payload.azp !== this.settings.clientId) throw new AccessLobbyRejected('INVALID_ID_TOKEN', 'several audiences without azp');
-    if (payload.nonce !== nonce) throw new AccessLobbyRejected('INVALID_ID_TOKEN', 'nonce does not match the flow');
+    // A renewal's ID token (nonce null) belongs to no flow; the caller compares its sub and sid with the session's.
+    if (nonce !== null && payload.nonce !== nonce) throw new AccessLobbyRejected('INVALID_ID_TOKEN', 'nonce does not match the flow');
     if (!isNonEmptyString(payload.sub, 255)) throw new AccessLobbyRejected('INVALID_ID_TOKEN', 'sub missing');
     const sid = payload.sid === undefined ? undefined : isNonEmptyString(payload.sid, 255) ? payload.sid : null;
     if (sid === null) throw new AccessLobbyRejected('INVALID_ID_TOKEN', 'sid is not a string');

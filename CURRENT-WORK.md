@@ -2,6 +2,15 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## AccessLobby renewal on the server: ADR-0012 Amendment 1, item 3 — 2026-12-13 UTC
+
+Gated (identity, sessions). Built on the receipts branch (`claude/accesslobby-receipts`). MOCKED AccessLobby only (its one-use refresh tokens included); nothing ran against the real issuer.
+
+- **Confidential client.** With `POII_ACCESSLOBBY_CLIENT_SECRET` set, the code exchange and renewal use `client_secret_basic`, and the refresh token from sign-in is sealed in `accesslobby_session`. The Better Auth session then lives to the 30-day deadline fixed at sign-in, and the receipt check ends it whenever its receipt lapses unrenewed. Without the secret nothing changes from the receipts PR (no refresh token is kept).
+- **Renewal.** A request that finds the receipt within 2 minutes of expiry, or past it, commits a one-use claim on the stored refresh token, calls the token endpoint once, verifies the new access token (same `sub`, `sid`, `azp`) and any new ID token, gets a fresh receipt from `/v1/me` (same `person.id`) and the entry check, then stores the new refresh token, access token and receipt in place of the old ones. A claimed token is never sent again: AccessLobby unreachable means the session ends with its current receipt; `invalid_grant` or a refusal ends it at once. The deadline never moves. Audit `identity.accesslobby_session_renewed`.
+- **Run locally** (Node 22.23.5, PostgreSQL 17 in Docker): `pnpm -r typecheck` passed; `auth.accesslobby*.test.ts` and `settings-gated.test.ts`: 42/42, twice; `check-coverage.mjs`: every sensitive file gated. The whole suite was not run again (only AccessLobby files changed since the receipts run).
+- **Owner approval:** awaiting `POII GATED APPROVED: PR #N`.
+
 ## AccessLobby session receipts and the entry check: ADR-0012 Amendment 1, items 1, 2 and 7 — 2026-12-13 UTC
 
 Gated (identity, sessions, schema and migrations; `test/settings-gated.test.ts` gains the new key). Built on the ADR branch of #298. MOCKED AccessLobby only: no AccessLobby client exists for POII, and nothing ran against the real issuer.

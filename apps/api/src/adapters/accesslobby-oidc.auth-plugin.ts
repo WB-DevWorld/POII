@@ -220,6 +220,7 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
         if (iss !== undefined && iss !== issuer) throw failure('BAD_REQUEST', 'ISSUER_MISMATCH');
 
         let sub: string, sid: string | undefined, personId: string, idToken: string, accessToken: string, accessTokenExp: number;
+        let refreshToken: string | undefined;
         let peerSession: PeerSession | undefined;
         try {
           const tokens = await client.exchangeCode(code, flow.codeVerifier);
@@ -241,6 +242,7 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
           idToken = tokens.idToken;
           accessToken = tokens.accessToken;
           accessTokenExp = access.exp;
+          refreshToken = tokens.refreshToken;
         } catch (caught) {
           if (caught instanceof AccessLobbyRejected && caught.code === 'NO_ACCESS') {
             await audit('identity.accesslobby_signin_refused', { issuer, reason: 'no_access', intent: flow.intent });
@@ -299,7 +301,7 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
         const session = await ctx.context.internalAdapter.createSession(user.id);
         try {
           await sessions.record({
-            sessionId: session.id, issuer, subject: sub, sid: sid!, idToken, personId, peerSession: peerSession!, accessToken, accessTokenExp,
+            sessionId: session.id, issuer, subject: sub, sid: sid!, idToken, personId, peerSession: peerSession!, accessToken, accessTokenExp, refreshToken,
           });
         } catch (caught) {
           await db.orm.delete(authSession).where(eq(authSession.id, session.id));

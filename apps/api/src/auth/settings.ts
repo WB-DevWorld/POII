@@ -123,7 +123,10 @@ export interface AccessLobbySettings {
   /** Exact issuer; discovery is `${issuer}/.well-known/openid-configuration` and must name the same issuer. */
   issuer: string;
   clientId: string;
-  /** Confidential client only (client_secret_basic); unset = public client with PKCE (the contract's default profile). */
+  /**
+   * Confidential client (client_secret_basic). With it, AccessLobby sessions are renewed on the server with single-use refresh
+   * tokens up to 30 days (ADR-0012 Amendment 1, item 3); unset = public client with PKCE and no renewal.
+   */
   clientSecret: string | undefined;
   /** AccessLobby API base URL; POII calls `${apiUrl}/v1/me` with the access token to obtain person.id. */
   apiUrl: string;
