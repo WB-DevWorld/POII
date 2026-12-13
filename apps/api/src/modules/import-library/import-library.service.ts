@@ -4,6 +4,8 @@
 // time from the file and kept byte for byte; Markdown and text files become document items; anything else is
 // listed as not read. Nothing is imported until someone marks items "bring in" and starts the import job,
 // which uses the same importer as before (#20), so re-importing an unchanged conversation changes nothing.
+// ADR-0023 §8: an item holds the conversation's exact bytes and where they sat in the upload; the import keeps them
+// as the raw original of the source it makes.
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -53,6 +55,8 @@ type ItemInsert = typeof importItem.$inferInsert;
 type Filter = z.output<typeof ImportItemFilter>;
 
 const itemKey = (batchId: string, itemId: string, ext: 'json' | 'txt') => `imports/${batchId}/${itemId}.${ext}`;
+/** U+FFFD in UTF-8: what a decoder puts where bytes were not valid text. */
+const REPLACEMENT_CHARACTER = Buffer.from([0xef, 0xbf, 0xbd]);
 
 function toItemView(row: ItemRow): ImportItemView {
   return {
@@ -253,11 +257,11 @@ export class ImportLibraryService implements OnModuleInit {
     const head = await this.firstBytes(key, 4);
     if (!head) throw new JobFailed('upload_missing', `The uploaded file ${displayName(fileName)} is no longer stored`);
     if (head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04) {
-      await this.readZip(run, state, key);
+      await this.readZip(run, state, key, sha256);
       return;
     }
     if (fileName.toLowerCase().endsWith('.json')) {
-      await this.readConversationsJson(run, state, (await this.storage.openRead(key))!, fileName);
+      await this.readConversationsJson(run, state, (await this.storage.openRead(key))!, fileName, { uploadSha256: sha256, member: null });
       return;
     }
     if (isDocumentName(fileName)) {
@@ -293,7 +297,7 @@ export class ImportLibraryService implements OnModuleInit {
     return Buffer.concat(parts);
   }
 
-  private async readZip(run: JobRun, state: ReadState, key: string) {
+  private async readZip(run: JobRun, state: ReadState, key: string, uploadSha256: string) {
     const temp = join(tmpdir(), `poii-import-${randomUUID()}.zip`);
     try {
       await pipeline(Readable.from((await this.storage.openRead(key))!), createWriteStream(temp));
@@ -307,7 +311,7 @@ export class ImportLibraryService implements OnModuleInit {
           if (isConversationsEntry(name)) {
             // conversations.json, or each numbered part of a split ChatGPT export in archive order: all feed one list,
             // and a conversation already listed from an earlier file is a repeat, as across uploads.
-            await this.readConversationsJson(run, state, await zip.open(entry), name);
+            await this.readConversationsJson(run, state, await zip.open(entry), name, { uploadSha256, member: displayName(name) });
           } else if (base === 'projects.json' && entry.uncompressedSize <= 64 * 1024 * 1024) {
             this.readProjects(state, await this.collect(await zip.open(entry), 64 * 1024 * 1024));
           } else if (isDocumentName(name) && entry.uncompressedSize <= MAX_DOCUMENT_CHARS * 4) {
@@ -341,7 +345,13 @@ export class ImportLibraryService implements OnModuleInit {
     }
   }
 
-  private async readConversationsJson(run: JobRun, state: ReadState, stream: AsyncIterable<Uint8Array>, fileName: string) {
+  /**
+   * `where`: the upload these bytes come from and, for a ZIP, the member being read. Each conversation's bytes are
+   * kept exactly as they stand in that (uncompressed) stream, with where they start and end in it (ADR-0023 §8).
+   */
+  private async readConversationsJson(
+    run: JobRun, state: ReadState, stream: AsyncIterable<Uint8Array>, fileName: string, where: { uploadSha256: string; member: string | null },
+  ) {
     try {
       for await (const element of jsonArrayElements(stream)) {
         const position = state.position;
@@ -367,7 +377,7 @@ export class ImportLibraryService implements OnModuleInit {
         state.seen.add(read.parsed.originKey);
         const id = newId();
         const key = itemKey(state.batch.id, id, 'json');
-        await this.storage.put(key, Buffer.from(element.text, 'utf8'));
+        await this.storage.put(key, element.bytes);
         const summary = summariseConversation(read.parsed);
         state.pending.push({
           parsed: read.parsed,
@@ -377,6 +387,7 @@ export class ImportLibraryService implements OnModuleInit {
             sourceCreatedAt: summary.createdAt ? new Date(summary.createdAt) : null, sourceUpdatedAt: summary.updatedAt ? new Date(summary.updatedAt) : null,
             projectId: read.projectId, messageCount: summary.messageCount, charLength: summary.charLength, preview: summary.preview,
             storageKey: key, existingState: 'new',
+            uploadSha256: where.uploadSha256, uploadMember: where.member, rawByteStart: element.byteStart, rawByteEnd: element.byteEnd,
           },
         });
         state.conversations++;
@@ -621,8 +632,20 @@ export class ImportLibraryService implements OnModuleInit {
     }
     const read = readConversation(JSON.parse(raw), item.position);
     if (!read.ok) throw new JobFailed('not_a_conversation', read.reason);
+    // ADR-0023 §8: the item's bytes are the conversation's bytes in the upload, kept as the source's raw original. An
+    // item read before byte ranges were recorded was stored as decoded text: its bytes equal the upload's unless the
+    // decoder replaced something, so one holding U+FFFD is not kept from here (the backfill reads the upload itself).
+    const stored = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const ranged = item.uploadSha256 !== null && item.rawByteStart !== null && item.rawByteEnd !== null;
+    const exact = ranged || !stored.includes(REPLACEMENT_CHARACTER);
     const [result] = await this.imports.importParsed(run.ctx, read.provider, [read.parsed], {
       aiAllowed, ...(item.fileName ? { fileName: item.fileName } : {}),
+      ...(exact ? {
+        raw: new Map([[read.parsed.originKey, {
+          bytes: stored,
+          upload: ranged ? { sha256: item.uploadSha256!, member: item.uploadMember, byteStart: item.rawByteStart!, byteEnd: item.rawByteEnd! } : null,
+        }]]),
+      } : {}),
     });
     return { sourceId: result!.sourceId, outcome: result!.outcome };
   }
