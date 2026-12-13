@@ -4,7 +4,8 @@
 // answer, POII's block) is read from the chat's newest revision: one text per chat, however many turns it holds.
 import type { AiReplyCost, ChatCitationView, ChatProposalView, ChatStatementView, ChatTurnItemView, ChatTurnView, ChatView } from '@poii/contracts';
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
-import { statementsOfBlock, strongestLabel } from '../../ai/ask-answer.js';
+import { statementsOfBlock } from '../../ai/ask-answer.js';
+import { strongestWorkLabel, workStatementsOfBlock } from '../../ai/work-answer-check.js';
 import { WITHHELD_ANSWER_NOTE } from '../../ai/disclosure-chat.js';
 import { microToUsd } from '../../ai/pricing.js';
 import { iso } from '../../common/util.js';
@@ -111,7 +112,7 @@ export async function toTurnViews(
           revisionId: turn.answerRevisionId,
           coverage: turn.coverage as NonNullable<ChatTurnView['answer']>['coverage'],
           // ADR-0020 §4: the kept statements of a provider's answer, in its words, with their checked citations; POII's
-          // own answers have none.
+          // own answers have none. ADR-0024 §9: a statement of the model's own has its basis and no citation.
           statements: statementsOf(turn, slice(turn.answerStartChar, turn.answerEndChar), citationRows, citations),
           poiiText: slice(turn.poiiStartChar, turn.poiiEndChar),
           answeredAt: iso(turn.answeredAt),
@@ -124,7 +125,7 @@ export async function toTurnViews(
       })),
       items: key ? materials.filter(m => m.chatTurnId === turn.id && m.previewId === key).map(m => items.get(m.id)!) : [],
       counts: {
-        statementsKept: turn.statementsKept, statementsRemoved: turn.statementsRemoved,
+        statementsKept: turn.statementsKept, statementsModel: turn.statementsModel, statementsRemoved: turn.statementsRemoved,
         citationsKept: turn.citationsKept, citationsRemoved: turn.citationsRemoved,
         found: { confirmed: turn.foundConfirmed, replaced: turn.foundReplaced, candidate: turn.foundCandidate, source: turn.foundSource },
         sent: { confirmed: turn.sentConfirmed, replaced: turn.sentReplaced, candidate: turn.sentCandidate, source: turn.sentSource },
@@ -143,23 +144,28 @@ export async function toTurnViews(
 }
 
 /**
- * The statements of an answer from a provider: its answer block (each statement on its own line with its keys) with the
- * checked citations stored for it. A block that does not hold the turn's kept statements (it cannot happen: both are
- * written together) shows none rather than mismatched ones.
+ * The statements of an answer from a provider: its answer block (each statement on its own line with its keys, or, for
+ * one of the model's own, after "(From the model)") with the checked citations stored for it. The stored rows say which
+ * statements are cited; a turn with no statement of the model's own reads as the first mode's. A block that does not
+ * hold the turn's kept statements (it cannot happen: both are written together) shows none rather than mismatched ones.
  */
 function statementsOf(
   turn: ChatTurnRow, block: string | null, rows: ChatCitationRow[], citations: ReadonlyMap<string, ChatCitationView>,
 ): ChatStatementView[] {
   if (block === null || !turn.statementsKept) return [];
-  const parsed = statementsOfBlock(block, turn.statementsKept);
+  const ownOf = (no: number) => rows.filter(r => r.chatTurnId === turn.id && r.statementNo === no).map(r => citations.get(r.id)!);
+  const cited = Array.from({ length: turn.statementsKept }, (_, i) => ownOf(i + 1).length > 0);
+  if (cited.filter(c => !c).length !== turn.statementsModel) return [];
+  const parsed = turn.statementsModel
+    ? workStatementsOfBlock(block, cited)
+    : statementsOfBlock(block, turn.statementsKept)?.map(st => ({ ...st, basis: 'records' as const }));
   if (!parsed) return [];
-  const out: ChatStatementView[] = [];
-  for (const [i, statement] of parsed.entries()) {
-    const own = rows.filter(r => r.chatTurnId === turn.id && r.statementNo === i + 1).map(r => citations.get(r.id)!);
-    if (!own.length) return [];
-    out.push({ statementNo: i + 1, text: statement.text, label: strongestLabel(own.map(c => c.label)), citations: own });
-  }
-  return out;
+  return parsed.map((statement, i): ChatStatementView => {
+    const own = ownOf(i + 1);
+    return statement.basis === 'model'
+      ? { statementNo: i + 1, text: statement.text, basis: 'model', label: null, citations: [] }
+      : { statementNo: i + 1, text: statement.text, basis: 'records', label: strongestWorkLabel(own.map(c => c.label)), citations: own };
+  });
 }
 
 /**

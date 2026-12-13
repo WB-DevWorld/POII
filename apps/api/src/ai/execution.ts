@@ -84,6 +84,7 @@ import {
   type ResultMaterial, type StoredOrganiseAnswer,
 } from './result-cache.js';
 import { aiModelSettingName } from './settings.js';
+import { workAnswerSchema } from './work-answer-check.js';
 import { LAST_READ_NOTE, WORK_INSTRUCTIONS_VERSION } from './work-prompt.js';
 import { countNeverSend, nextReadKeyNo, scopeVersion, serveRound, turnReads, withRevisionTexts, workScope } from './work-reads.js';
 import { withRound } from './work-request.js';
@@ -1443,8 +1444,10 @@ export class GatedAiExecution implements AiExecutionPort {
       await this.db.orm.insert(chatRound).values({ id: roundId, chatTurnId: turn.id, workspaceId: ctx.workspace.id, roundNo, requestSha256, boundMicroUsd: bound });
       let result: ProviderWorkResult;
       try {
+        // The answer format goes with the instructions' version, which the envelope binds (ADR-0024 §9: version 2 has a basis).
         result = await client.work(request, {
-          maxOutputTokens: limits.maxOutputTokens, timeoutMs: this.settings.ai.askTimeoutMs, schema: ASK_ANSWER_JSON_SCHEMA, cache: ASK_MAY_WRITE_CACHE,
+          maxOutputTokens: limits.maxOutputTokens, timeoutMs: this.settings.ai.askTimeoutMs, schema: workAnswerSchema(input.instructionsVersion),
+          cache: ASK_MAY_WRITE_CACHE,
         });
       } catch {
         result = {
@@ -1571,7 +1574,8 @@ export class GatedAiExecution implements AiExecutionPort {
       reported ? 'reported' : !anyReported && settled === 0 ? 'not_billed' : 'estimate', PRICE_VERSION, reported ? tokens.cacheReadTokens : null, consent);
     return {
       previewId, chatId: preview.sourceId, turnNo: turn.turnNo, provider, model: reg.model, tier: reg.tier, ...consentFields,
-      promptSha256: preview.promptSha256, end, code, answerText, errors, items: await withRevisionTexts(this.db.orm, items), rounds, reads: readCounts,
+      promptSha256: preview.promptSha256, instructionsVersion: input.instructionsVersion, end, code, answerText, errors,
+      items: await withRevisionTexts(this.db.orm, items), rounds, reads: readCounts,
       usage: { ...usageTokens, reservedUsd: microToUsd(turnLimit), costUsd: microToUsd(settled), reconciled: reported },
       cost,
     };
