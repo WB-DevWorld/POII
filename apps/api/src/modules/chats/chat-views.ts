@@ -6,6 +6,7 @@ import type { AiReplyCost, ChatCitationView, ChatProposalView, ChatStatementView
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { statementsOfBlock, strongestLabel } from '../../ai/ask-answer.js';
 import { WITHHELD_ANSWER_NOTE } from '../../ai/disclosure-chat.js';
+import { microToUsd } from '../../ai/pricing.js';
 import { iso } from '../../common/util.js';
 import {
   actor, chat, chatCitation, chatMaterial, chatProposal, chatTurn, record, source, sourceRevision, type ChatCitationRow, type ChatRow,
@@ -42,6 +43,8 @@ export async function toChatViews(exec: Exec, rows: Array<{ chat: ChatRow; sourc
     turnCount: turnCount.get(c.sourceId) ?? 0,
     createdAt: iso(c.createdAt),
     updatedAt: iso(c.updatedAt),
+    mode: c.mode as ChatView['mode'],
+    turnLimitUsd: c.turnLimitMicroUsd === null ? null : microToUsd(c.turnLimitMicroUsd),
   }));
 }
 
