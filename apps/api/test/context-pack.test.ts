@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { ContextPackManifest, type EvidenceView, type RecordSummary } from '@poii/contracts';
+import { ContextPackManifest, type EvidenceView, type Place, type RecordSummary } from '@poii/contracts';
 import { buildContextPack, type ContextPackInput, type PackRecord, type PackRecordInput } from '../src/domain/context-pack.js';
 
 const id = (n: number) => `01900000-0000-7000-8000-${String(n).padStart(12, '0')}`;
@@ -130,4 +130,43 @@ test('ADR-0025 §9: a pack of text sources is byte for byte what it was before p
     ai: ['a74e024fbca65be1a00c54b1bc6fdf0032781eca41c86f9cdfd9bd2689b01886', '4ed2d3c29e7228a21f4159d9cc3bcd740c1371915f3ee65dee21b6310f4decc8'],
     bare: ['769e47016393258c7e29b9d79f85ad7fbde588e479e3f848bc9ea85115fe98e3', '6048f0b13e9ea16bfb75d8943ba62b3192bcbfff513a43dca8024d8d5c3da590'],
   });
+});
+
+test('ADR-0025 §9: a citation of a file names its place in the JSON and beside its characters in the Markdown', () => {
+  const page = { kind: 'page' as const, from: 3, to: 3 };
+  const sheet = { kind: 'sheet' as const, sheet: 'Prices\n## Not a heading', range: 'B2:D9' };
+  const at = (n: number, sourceId: string | null, original: string, place: Place, extra: Partial<EvidenceView> = {}) => {
+    const e = evidence(n, sourceId, original, extra);
+    return { ...e, locator: { ...e.locator, place } };
+  };
+  const records = [
+    rec(30, true, [
+      at(1, sAllowed, sAllowed, page, { sourceAiAllowed: true }),
+      at(4, null, sDeleted, sheet),
+      at(2, sNever, sNever, { kind: 'slide', from: 7, to: 7, notes: true }, { sourceAiAllowed: false }),
+    ]),
+  ];
+  const person = buildContextPack(input('person', { records }));
+  const [onPage, deleted, never] = (person.json.records as PackRecord[])[0]!.evidence;
+  assert.deepEqual(onPage!.place, page);
+  assert.deepEqual(Object.keys(onPage!).slice(11, 14), ['endLine', 'place', 'excerptSha256'], 'beside the offsets');
+  assert.deepEqual(deleted!.place, sheet, 'a deleted source’s citation keeps its place');
+  assert.deepEqual(never!.place, { kind: 'slide', from: 7, to: 7, notes: true }, 'a person’s pack names every place');
+  assert.match(person.markdown, /chars 10–20 \(page 3\), lines 2–2/);
+  assert.match(person.markdown, /unavailable: deleted \(original source `[^`]+`, revision `[^`]+`, chars 10–20 \(sheet Prices ## Not a heading, B2:D9\), lines/);
+  assert.ok(!/^## Not a heading/m.test(person.markdown), 'a name from the file never starts a line');
+  assert.match(person.markdown, /chars 10–20 \(slide 7, notes\)/);
+  assert.match(person.markdown, /- A passage of a file that is not text \(a PDF, an office file\) names its place in brackets after its characters/);
+  assert.equal(person.json.formatVersion, 1, 'an optional field: the format version stays (ADR-0008)');
+
+  // For an AI, a never-send source is left out with its title, and so is its place: a sheet's or heading's name is its text.
+  const ai = buildContextPack(input('ai', { records }));
+  const evidenceForAi = (ai.json.records as PackRecord[])[0]!.evidence;
+  assert.equal(evidenceForAi[2]!.status, 'excluded');
+  assert.equal('place' in evidenceForAi[2]!, false);
+  assert.ok(!ai.markdown.includes('slide 7'));
+  assert.deepEqual(evidenceForAi[0]!.place, page);
+
+  // Without a place anywhere, the explanation is not added either.
+  assert.ok(!buildContextPack(input('person')).markdown.includes('names its place'));
 });
