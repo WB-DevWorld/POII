@@ -73,6 +73,10 @@ describe('saving chats from connected tools (integration)', { skip: skipIntegrat
     const offOwner = session(off.base);
     assert.equal((await offOwner.get('/v1/captures/connections')).status, 404);
     assert.equal((await offOwner.post('/v1/captures/messages', { tool: 'claude_code', chat: 's', messages: [] })).status, 404);
+    // ADR-0026 §5: the Assistants page is offered while the connector or saving chats is on; here only saving is.
+    const offered = async (who: Browserish) => ((await who.get('/v1/me')).body as { allowed?: string[] }).allowed ?? [];
+    assert.ok(!(await offered(offOwner)).includes('manage_connectors'), 'both off: the page is not offered');
+    assert.ok((await offered(owner)).includes('manage_connectors'), 'saving on: the page is offered');
 
     const { connection, secret } = await connectHook();
     assert.equal(connection.tool, 'claude_code');
