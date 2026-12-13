@@ -72,7 +72,11 @@ test('a standing approval: the owner gives one with the password; a wrong one is
     await expect(page.getByTestId('standing-grant').getByRole('heading', { name: 'Give a standing approval' })).toBeVisible();
     await expect(page.getByTestId('standing-not-here')).toHaveCount(0);
     await expect(page.getByTestId('ai-approvals-none')).toBeVisible();
-    await expect(form.getByRole('checkbox', { name: 'Standard' })).toBeChecked();
+    await expect(form.getByRole('group', { name: 'Finding decisions with' }).getByRole('checkbox', { name: 'Standard' })).toBeChecked();
+    // ADR-0021 §8: organising only when ticked; none is by default.
+    const organising = form.getByRole('group', { name: 'Organising with (optional)' }).getByRole('checkbox');
+    await expect(organising).toHaveCount(3);
+    for (const box of await organising.all()) await expect(box).not.toBeChecked();
     await expectNoSeriousAxeFindings(page, 'AI spending with the standing approval form');
   });
 

@@ -8,7 +8,9 @@ import type { ReactNode } from 'react';
 import type { AiConsentsResponse, AiConsentView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { consentModelsWords, consentSubjectWords, consentTimeWords, consentUseWords, STANDING_NEEDS_SIGNIN } from '@/lib/ai-consent';
+import {
+  consentModelsWords, consentSubjectWords, consentTimeWords, consentUseWords, mayAddOrganising, organiseAgainHref, STANDING_NEEDS_SIGNIN,
+} from '@/lib/ai-consent';
 import { pricesAsOf, providerLabel, SIGNIN_SETTING } from '@/lib/ai-spending';
 import type { Problem } from '@/lib/api';
 import { formatTime } from '@/lib/format';
@@ -36,9 +38,10 @@ export function Approvals({ consents, actorId, mayManage, aiEnabled, standingFor
       <h2 id="approvals-heading">Your AI approvals</h2>
       <p>
         An approval lets POII send to an AI provider and spend within a stated scope without asking you each time: &ldquo;Ask once&rdquo;
-        for one source, given on its &ldquo;Draft records with AI&rdquo; page, or a standing approval for the whole workspace. It is
-        to send and to spend, never to confirm a record: every draft still waits for a person. Withdrawing one needs no password and
-        takes effect from the next request.
+        for one source, given on its &ldquo;Draft records with AI&rdquo; or &ldquo;Organise with AI&rdquo; page, one organising run,
+        or a standing approval for the whole workspace. It covers only the tasks it names. It is to send and to spend, never to
+        confirm: every draft and every suggestion still waits for a person. Withdrawing one needs no password and takes effect from
+        the next request.
       </p>
       {mayManage ? (
         <p className="hint" data-testid="ai-approvals-everyone">
@@ -159,6 +162,12 @@ export function ApprovalCard({ consent, actorId, detail = false }: { consent: Ai
             What it was used for
           </a>
         )}
+        {/* ADR-0021 §8: a person's own approval in force that does not name organising is given again with it added. */}
+        {!detail && mayAddOrganising(consent, actorId) ? (
+          <a href={organiseAgainHref(consent.id)} data-testid="ai-approval-organise-again">
+            Approve again with organising added
+          </a>
+        ) : null}
         {consent.state === 'in_force' ? (
           <ActionForm action={withdrawConsentAction} className="bare inline" aria-label="Withdraw this approval" testId="ai-approval-withdraw">
             <input type="hidden" name="consentId" value={consent.id} />
