@@ -92,7 +92,7 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Reading a long source at a passage on a later page', path: s => `/sources/${s.longSourceId}/read?start=30000&end=30200` },
   { name: 'Reading a long source, a page in the middle', path: s => `/sources/${s.longSourceId}/read?page=2` },
   { name: 'Reading a source, a decision awaiting review open', path: s => `/sources/${s.longSourceId}/read?mark=${s.longDecisionEvidenceId}` },
-  { name: 'Draft records with AI', path: s => `/sources/${s.sourceId}/ai` },
+  { name: 'Check before it is sent', path: s => `/ai/check/${s.sourceId}` },
   // Ask POII (ADR-0020 §9). With AI off (as here) the preview says why nothing can be sent, and nothing was sent for the
   // chat's question; ask.spec.ts opens them with answers, with AI on through the mocked provider.
   { name: 'Ask POII', path: '/ask' },
@@ -136,7 +136,7 @@ export const SCREEN_PAGES: ScreenPage[] = [
   // ADR-0019: one approval and what was sent. With AI off (as here) neither exists, so these are their "not found"
   // pages; ai-consent.spec.ts opens both with content, with AI on through the mocked provider.
   { name: 'An AI approval', path: `/settings/ai/approvals/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
-  { name: 'What was sent to AI', path: s => `/sources/${s.sourceId}/ai/sent/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
+  { name: 'What was sent', path: `/ai/sent/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
   // ADR-0015 §13: the assistants that use the connector. Under local-owner (as here) the connector is off, so this is the
   // page that says so; connector-settings.signin.spec.ts checks it with the connector on, its lists filled, at sizes too.
   { name: 'Assistants', path: '/settings/connector' },

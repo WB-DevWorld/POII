@@ -531,7 +531,7 @@ test('only a page that shows a source or a record makes a copy, and only when a 
   const sw = worker(SERVICE_WORKER_SCRIPT, readingSite({ [`/offline/source/${SOURCE}`]: () => copyPage(keepMeta(`source:${SOURCE}`)) }));
   await sw.lifecycle('install');
   const secret = `poii_shr_${'S'.repeat(43)}`;
-  for (const path of ['/start', '/sources', '/sources/new', `/sources/${SOURCE}/ai`, `/records/${RECORD}/supersede`, `/records/${RECORD}/read`, '/picture', `/s/${secret}`,
+  for (const path of ['/start', '/sources', '/sources/new', `/sources/${SOURCE}/ai`, `/ai/check/${SOURCE}`, `/ai/sent/${SOURCE}`, `/records/${RECORD}/supersede`, `/records/${RECORD}/read`, '/picture', `/s/${secret}`,
     `/s/${SOURCE}`, `/sharing/${SOURCE}`, `/api/sources/${SOURCE}`, `/offline/source/${SOURCE}`, `/sources/${SOURCE.toUpperCase().replace(/0/g, 'A')}`, '']) {
     await sw.message(read(path));
   }

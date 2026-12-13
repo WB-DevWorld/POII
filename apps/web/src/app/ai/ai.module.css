@@ -1,0 +1,44 @@
+/* ADR-0019 §1: "How POII asks", the three modes as plain links, so the choice works without JavaScript. The one in
+   use is marked with aria-current and drawn with the accent border; each wraps on a 320 px phone. */
+.modes { list-style: none; padding: 0; margin: var(--space-2) 0 var(--space-4); display: grid; gap: var(--space-2); }
+.mode {
+  display: block; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--surface); color: var(--fg); text-decoration: none; overflow-wrap: anywhere;
+}
+.mode:hover { background: var(--surface-2); }
+.mode[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.mode[aria-current="true"] .modeName { color: var(--accent); }
+.modeName { display: block; font-weight: 600; }
+.modeMeaning { display: block; color: var(--muted); font-size: var(--text-sm); }
+.choose { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: flex-end; }
+.choose > div { flex: 1 1 11rem; min-width: 0; }
+.choose label { margin-top: 0; }
+@media (forced-colors: active) {
+  .mode[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+/* ----- "Check before it is sent" and "What was sent" (ADR-0023 §5) -------------------------------------------------
+   One column on every device, as wide as the reading measure allows: the choice of how POII asks, what will be sent,
+   then what is left, each a card. The page's wrappers get no containment, transform or filter (globals.css, .page). */
+.check { max-width: 48rem; }
+.part { margin-top: var(--space-4); }
+.part > h2:first-child { margin-top: 0; }
+/* A form that is a card of its own (AiRunForm) sits flat inside its part, so a card never holds a card's frame. */
+.sending :global(.card) { margin: var(--space-3) 0 0; padding: 0; border: 0; background: none; box-shadow: none; }
+/* The way each mode is drawn: a ring, filled for the one in use, so it is told by shape as well as colour. */
+.mode { position: relative; padding-left: calc(var(--space-3) + 1.5rem); }
+.mode::before {
+  content: ""; position: absolute; left: var(--space-3); top: 0.8em; width: 1rem; height: 1rem;
+  border: 2px solid var(--line-strong); border-radius: 50%; box-sizing: border-box;
+}
+.mode[aria-current="true"]::before { border: 5px solid var(--accent); }
+/* "Models and prices", folded under What is left: AI spending shows the same table. */
+.fold { margin-top: var(--space-3); }
+.fold > summary {
+  display: flex; align-items: center; min-height: var(--target); cursor: pointer; font-weight: 600;
+}
+.fold[open] > summary { margin-bottom: var(--space-2); }
+@media (forced-colors: active) {
+  .mode::before { border-color: CanvasText; }
+  .mode[aria-current="true"]::before { border-color: Highlight; }
+}

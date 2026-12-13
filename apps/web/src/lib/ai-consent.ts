@@ -259,9 +259,13 @@ export function grantedWords(consent: Pick<AiConsentView, 'provider' | 'tasks' |
   return `Standing approval given for ${providerLabel(consent.provider)}: ${consentModelsWords(consent.tasks)}, with ${limit}, until ${formatTime(consent.expiresAt)}.`;
 }
 
-/** The pages a withdrawal may return to: AI spending, one approval, a source's AI page, or an Ask POII chat (ADR-0020 §9). */
+/**
+ * The pages a withdrawal may return to: AI spending, one approval, "Check before it is sent" for a source (ADR-0023 §5;
+ * also at its old address, which leads there), or an Ask POII chat (ADR-0020 §9).
+ */
 export function withdrawReturnPath(value: string): string {
-  return /^\/settings\/ai(?:\/approvals\/[0-9a-f-]{36})?$/.test(value) || /^\/sources\/[0-9a-f-]{36}\/ai$/.test(value) || /^\/ask\/[0-9a-f-]{36}$/.test(value)
+  return /^\/settings\/ai(?:\/approvals\/[0-9a-f-]{36})?$/.test(value) || /^\/ai\/check\/[0-9a-f-]{36}$/.test(value)
+    || /^\/sources\/[0-9a-f-]{36}\/ai$/.test(value) || /^\/ask\/[0-9a-f-]{36}$/.test(value)
     ? value
     : '/settings/ai';
 }

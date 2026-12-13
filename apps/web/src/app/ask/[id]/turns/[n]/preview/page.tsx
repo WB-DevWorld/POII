@@ -3,21 +3,27 @@
 // left today and this month, and sends nothing until Send. The API keeps no preview's text and gives no way to read
 // one back, so each visit makes a new preview (`POST /v1/chats/:id/turns/:n/preview`); Send sends the newest one, the
 // one on the page. Nothing is sent by opening this page. A server page; without JavaScript Send is a form post.
+//
+// ADR-0023 §5 and ADR-0024 §13: this is "Check before it is sent" for a question of a chat, drawn as the one for a file
+// is (app/ai/check): what will be sent and what is left, then the whole request, each a card, then Send.
 import type { Metadata } from 'next';
 import type { AiUsageResponse, ChatDetail, ChatTurnPreviewResponse, MeResponse } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskRequest } from '@/components/ai/AskRequest';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { explainAiCode } from '@/app/sources/[id]/ai/logic';
+import { explainAiCode } from '@/app/ai/logic';
 import { chatHref, isId, labelCountWords, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
 import { capWarning, formatUsd, pricesAsOf, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { aiTaskTerms, aiTierTerms, chatLeftOutTerms, codeTitle, labelOf } from '@/lib/labels';
 import { sendTurnAction } from '../../../../actions';
+import c from '@/app/ai/ai.module.css';
 import s from '../../../../ask.module.css';
 
-export const metadata: Metadata = { title: 'What POII would send' };
+export const metadata: Metadata = { title: 'Check before it is sent' };
+
+const TITLE = 'Check before it is sent';
 
 type Params = Promise<{ id: string; n: string }>;
 
@@ -38,9 +44,9 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
   );
   if (!valid || !chat?.ok) {
     return (
-      <section className={s.page}>
+      <section className={c.check}>
         {crumbs}
-        <h1>What POII would send</h1>
+        <h1>{TITLE}</h1>
         {chat && !chat.ok ? <ProblemNotice problem={chat.problem} title="The chat could not be loaded." /> : (
           <p className="notice warn" role="status">There is no such question.</p>
         )}
@@ -58,9 +64,9 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
   if (!preview.ok) {
     const explanation = explainAiCode(preview.problem.code);
     return (
-      <section className={s.page} data-testid="ask-preview-page">
+      <section className={c.check} data-testid="ask-preview-page">
         {crumbs}
-        <h1>What POII would send</h1>
+        <h1>{TITLE}</h1>
         <ProblemNotice problem={preview.problem} title="POII cannot prepare this question for sending. Nothing was sent." />
         {explanation ? <p className="hint">{explanation}</p> : null}
         <p>
@@ -78,13 +84,15 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
   const mayUseAi = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);
 
   return (
-    <section className={s.page} data-testid="ask-preview-page">
+    <section className={c.check} data-testid="ask-preview-page">
       {crumbs}
-      <h1>What POII would send</h1>
+      <h1>{TITLE}</h1>
       <p className="lede">
         Exactly what POII would send to {providerLabel(p.provider)} for question {p.turnNo}, and what it may cost. Nothing is sent until you
         press Send. The answer is shown in the chat; nothing it says is recorded as a record or confirmed.
       </p>
+      <section className={`card ${c.part}`} aria-labelledby="ask-preview-what-heading">
+      <h2 id="ask-preview-what-heading">What will be sent</h2>
       <dl className="meta" data-testid="ask-preview-facts">
         <div>
           <dt>Task</dt>
@@ -130,8 +138,10 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
           replaced by a fixed line. {chatLeftOutTerms.left_out.meaning}
         </p>
       ) : null}
+      </section>
 
-      <h2>The request</h2>
+      <section className={`card ${c.part}`} aria-labelledby="ask-preview-request-heading">
+      <h2 id="ask-preview-request-heading">The request</h2>
       <p className="hint mono break" data-testid="ask-preview-proof">
         {p.promptChars.toLocaleString('en-US')} characters · sha256 {p.promptSha256}
       </p>
@@ -139,6 +149,7 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
       <p className="hint">
         The request also carries the fixed answer format, the model name and the limit on the answer&apos;s length, and no other text.
       </p>
+      </section>
 
       {blocked ? (
         <p className="notice danger" role="alert" data-testid="ask-preview-blocked">

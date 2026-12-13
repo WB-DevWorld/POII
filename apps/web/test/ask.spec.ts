@@ -201,7 +201,7 @@ test('Ask once from /ask: Ctrl+Enter sends, the chat opens at the answer with la
   await test.step('What was sent: the whole request, the system part and the message with the question', async () => {
     await turn.getByTestId('ask-sent-link').click();
     await expect(page).toHaveURL(new RegExp(`/ask/${chatId}/turns/1/sent$`));
-    await expect(page.getByRole('heading', { level: 1, name: 'What was sent to AI' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'What was sent' })).toBeVisible();
     await expect(page.getByTestId('ask-sent-mode')).toHaveAttribute('data-code', 'once');
     await expect(page.getByTestId('ask-sent-model')).toContainText('Anthropic');
     await expect(page.getByTestId('ask-sent-proof')).toContainText('sha256');
@@ -235,7 +235,7 @@ test('Ask every time: a follow-up opens its preview, which sends nothing until S
   await write(box, FOLLOW_UP, 'every_request');
   await send(box);
   await expect(page).toHaveURL(new RegExp(`/ask/${chatId}/turns/2/preview$`), { timeout: 30_000 });
-  await expect(page.getByRole('heading', { level: 1, name: 'What POII would send' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Check before it is sent' })).toBeVisible();
   await expect(page.getByTestId('ask-preview-estimate')).toContainText('$');
   await expect(page.getByTestId('ask-preview-model')).toContainText('Anthropic');
   await expect(page.getByTestId('ask-request-message').last()).toContainText(FOLLOW_UP);
