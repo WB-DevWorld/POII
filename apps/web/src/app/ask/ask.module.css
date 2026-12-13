@@ -241,19 +241,12 @@
   margin: var(--space-1) 0;
 }
 
-/* A citation: small in its line, with a 44 px target around it (ADR-0023 §3). */
+/* A citation: on a line of its own, so it is a 44 px target itself (ADR-0023 §3). No invisible larger target: one
+   would lie over the citation or the details above or below it and take their clicks. */
 .citations a {
-  position: relative;
-  display: inline-block;
-  min-height: 1.5rem;
-}
-
-.citations a::after {
-  content: '';
-  position: absolute;
-  inset: 50% 0 auto;
-  height: var(--target);
-  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
 }
 
 .citations details > summary {
