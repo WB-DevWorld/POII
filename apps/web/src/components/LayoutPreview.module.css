@@ -95,3 +95,11 @@
   height: var(--target);
   transform: translateY(-50%);
 }
+
+/* The target reaches up and to the left of the number, never below or to the right of it: an area that reached past
+   the end of its line counted as text running out of its box once the browser's text size is doubled
+   (text-size.spec.ts, WCAG 1.4.4); what lies above or before a box is never counted. Still 44 px high. */
+.ref::after {
+  inset: auto 0 0 -0.75rem;
+  transform: none;
+}

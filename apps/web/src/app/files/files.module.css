@@ -37,6 +37,15 @@ a.rowTitle::after {
   transform: translateY(-50%);
 }
 
+/* The target reaches up from the foot of the words, never below them. An area that reached below its link counted as
+   text running out of its box, and out of the row around it, once the browser's text size is doubled
+   (text-size.spec.ts, WCAG 1.4.4); what lies above a box is never counted. It is still 44 px high. */
+.crumbs a::after,
+a.rowTitle::after {
+  inset: auto 0 0;
+  transform: none;
+}
+
 .titleRow {
   display: flex;
   flex-wrap: wrap;
