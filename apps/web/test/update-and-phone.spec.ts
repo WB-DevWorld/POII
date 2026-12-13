@@ -41,16 +41,12 @@ test('a form sent to a newer release explains the update and offers a reload', a
 });
 
 test('on a phone, table columns keep their width and the table scrolls sideways', async ({ page }) => {
-  // A source of our own, so the sources table has at least one row whatever the database holds.
-  await page.goto('/sources/new');
-  await page.getByLabel('Title').fill(`Phone table check ${runId} with a long enough title to need room`);
-  await page.getByLabel('Paste text or Markdown').fill(`Phone table text ${runId}.`);
-  await page.getByRole('button', { name: 'Save source' }).click();
-  await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}/);
-
+  // The table of the staff test was the flat list of sources, which folded into Files and folders (ADR-0023 §5) and
+  // has no table now. AI spending's limits stand in: six columns, and rows whatever the database holds (one per
+  // provider, AI on or off).
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto('/sources');
-  const table = page.locator('main table').first();
+  await page.goto('/settings/ai');
+  const table = page.getByTestId('ai-caps-table').first();
   await expect(table).toBeVisible();
 
   const widths = await table.locator('thead th').evaluateAll((cells) => cells.map((c) => c.getBoundingClientRect().width));
@@ -59,7 +55,7 @@ test('on a phone, table columns keep their width and the table scrolls sideways'
 
   // The table is wider than the phone and its box scrolls; the page itself does not.
   const layout = await page.evaluate(() => {
-    const t = document.querySelector('main table') as HTMLElement;
+    const t = document.querySelector('main [data-testid="ai-caps-table"]') as HTMLElement;
     const scroller = (t.closest('.table-wrap') as HTMLElement | null) ?? t;
     return {
       scrollerScrolls: scroller.scrollWidth > scroller.clientWidth,

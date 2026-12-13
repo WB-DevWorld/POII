@@ -80,8 +80,8 @@ test('sign-in journey: redirect → wrong password → sign in → write → sig
     await page.getByRole('button', { name: 'Save source', exact: true }).click();
     await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\/read\?notice=created-read/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(sourceTitle);
-    await page.goto('/sources');
-    await expect(page.getByTestId('sources-table').getByRole('link', { name: sourceTitle, exact: true })).toBeVisible();
+    await page.goto('/files');
+    await expect(page.getByTestId('files-list').getByRole('link', { name: sourceTitle, exact: true })).toBeVisible();
   });
 
   await test.step('sign-out, by keyboard, returns to /signin and protected pages redirect again', async () => {

@@ -84,6 +84,44 @@ test('without JavaScript, a source, its reading view and the records list show t
   await expect(page.getByRole('heading', { level: 1 })).toContainText(recordTitle);
 });
 
+// The flat list of sources folded into Files and folders (ADR-0023 §5): its old address, Show, "Add a source" and
+// choosing a source for a record all work as plain links and forms.
+test('without JavaScript, the old list of sources leads to Files and folders, where Show, "Add a source" and choosing a source for a record work', async ({ page, request }) => {
+  const seed = await screenSeed();
+  const title = `Archived without script ${runId}`;
+  const archived = await post(request, '/v1/sources', { title, kind: 'paste', content: `${title}\n\nOwner: Put away.\n` });
+  const patched = await request.patch(`${api}/v1/sources/${archived.id}`, { data: { archived: true } });
+  expect(patched.ok(), `archiving: ${await patched.text()}`).toBe(true);
+  const row = page.locator(`[data-testid="files-row"][data-source="${archived.id}"]`);
+
+  // The old address with the flat list's "Archived sources": the server leads on, no script needed.
+  await page.goto('/sources?archived=true');
+  await expect(page).toHaveURL(/\/files\?archived=archived$/);
+  await expectWhole(page, 'Files and folders, archived sources');
+  await expect(row.getByTestId('files-row-archived')).toHaveText('Archived');
+
+  // Show is a plain form: back to sources in use, where the archived one is apart.
+  await page.getByTestId('files-show').getByLabel('Show').selectOption({ label: 'Active sources' });
+  await page.getByTestId('files-show').getByRole('button', { name: 'Apply' }).click();
+  await expect(page).toHaveURL(/\/files\?archived=active$/);
+  await expectWhole(page, 'Files and folders, sources in use');
+  await expect(row).toHaveCount(0);
+
+  // "Add a source" is a plain link.
+  await page.getByTestId('files-add-source').click();
+  await expect(page).toHaveURL(/\/sources\/new$/);
+  await expectWhole(page, 'Add a source');
+
+  // Choosing a source for a record: the notice, and titles that lead to "Add as evidence" for it.
+  await page.goto(`/files?addTo=${seed.candidateId}&q=${encodeURIComponent(seed.sourceTitle)}`);
+  await expectWhole(page, 'Files and folders, choosing a source');
+  await expect(page.getByTestId('picking-source')).toBeVisible();
+  await page.locator(`[data-testid="files-row"][data-source="${seed.sourceId}"]`).getByTestId('files-open').click();
+  await expect(page).toHaveURL(new RegExp(`/sources/${seed.sourceId}\\?addTo=${seed.candidateId}#add-evidence$`));
+  await expectWhole(page, 'the source, adding a passage');
+  await expect(page.getByTestId('add-evidence-form')).toBeVisible();
+});
+
 test('without JavaScript, the "Archived projects" fold opens, and an archived project and its folder are browsed like any other', async ({ page }) => {
   const seed = await screenSeed();
   await page.goto('/files');

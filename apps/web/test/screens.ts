@@ -62,6 +62,9 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Start from the menu', path: '/start' },
   { name: 'Files and folders', path: '/files' },
   { name: 'A saved view', path: '/files?view=waiting' },
+  // What the flat list of sources did, folded in here (ADR-0023 §5): archived sources apart, and choosing a source for a record.
+  { name: 'Files and folders, archived sources', path: '/files?archived=archived' },
+  { name: 'Choosing a source for a record', path: s => `/files?addTo=${s.candidateId}` },
   { name: 'Details of an item', path: s => `/files?item=${s.sourceId}` },
   { name: 'An archived project', path: s => `/files?project=${s.archivedProjectId}` },
   { name: 'Sources', path: '/sources' },

@@ -75,7 +75,7 @@ test('a cold load of a page fetches only the JavaScript files the build lists fo
   // The heaviest route (a source), the reading view, pages with and without their own scripts, and Next's not-found.
   const sample: Array<[path: string, route: string]> = [
     ['/', '/'],
-    ['/sources', '/sources'],
+    ['/files', '/files'],
     [`/sources/${source.id}`, '/sources/[id]'],
     [`/sources/${source.id}/read`, '/sources/[id]/read'],
     [`/records/${record.id}`, '/records/[id]'],

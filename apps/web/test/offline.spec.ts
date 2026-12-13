@@ -479,7 +479,7 @@ test('a deleted item leaves the device: at once when deleted here, and when POII
   await page.goto(`/sources/${here.sourceId}`);
   await page.getByLabel('I understand that derived evidence becomes unavailable').check();
   await page.getByRole('button', { name: 'Delete source' }).click();
-  await expect(page).toHaveURL(/\/sources\?notice=deleted$/);
+  await expect(page).toHaveURL(/\/files\?notice=deleted$/);
   await expect.poll(() => readingPaths(page), KEEPING).not.toContain(`/offline/source/${here.sourceId}`);
   expect(await readingPaths(page)).toContain(`/offline/source/${elsewhere.sourceId}`);
 
