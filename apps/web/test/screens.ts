@@ -104,6 +104,9 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'An Ask POII chat', path: s => `/ask/${s.chatId}` },
   { name: 'A chat question, before sending', path: s => `/ask/${s.chatId}/turns/1/preview` },
   { name: 'A chat question, what was sent', path: s => `/ask/${s.chatId}/turns/1/sent` },
+  // ADR-0021 §10: with AI off (as here) the page says so; organise-page.spec.ts opens every state with AI on (mocked).
+  { name: 'Organising with AI', path: s => `/ai/organise?source=${s.sourceId}` },
+  { name: 'An organising run', path: s => `/ai/organise?source=${s.sourceId}&run=${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
   { name: 'Waiting for review', path: '/records?reviewState=candidate' },
   { name: 'All records', path: '/records' },
   { name: 'A confirmed record', path: s => `/records/${s.decisionId}` },
