@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import type { APIRequestContext, Browser, Page } from '@playwright/test';
-import type { FileBroughtIn, JobView, ReadingView, UploadView } from '@poii/contracts';
+import type { Browser, Page } from '@playwright/test';
+import type { FileBroughtIn, ReadingView } from '@poii/contracts';
 import { makePdf, NOT_READ } from '../../api/test/file-reading/pdf-fixtures';
+import { bringInFile, READ_WAIT, tenPagePdf } from './files-api';
 import { expectNoSeriousAxeFindings } from './screens';
 import { expect, test } from './security-guard';
 
@@ -17,17 +18,7 @@ test.describe.configure({ timeout: 180_000 });
 const api = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
 const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const ID = '[0-9a-f-]{36}';
-/** Bringing a file in is a job: the upload, putting it together, reading it in the child. */
-const READ_WAIT = { timeout: 90_000 };
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-
-/** Ten invented pages, of which 3 and 7 are pictures with no text (ADR-0025 §12 test 3). */
-const tenPages = () =>
-  makePdf({
-    pages: Array.from({ length: 10 }, (_, i) =>
-      i === 2 || i === 6 ? { picture: true } : { lines: [`Invented page ${i + 1} of the depot plan ${runId}.`, `The depot opens at 0${i}:00 on page ${i + 1}.`] },
-    ),
-  });
 
 async function withoutScripts(browser: Browser, baseURL: string | undefined, run: (page: Page) => Promise<void>) {
   const context = await browser.newContext({ baseURL, javaScriptEnabled: false });
@@ -56,44 +47,13 @@ async function waitForReader(page: Page): Promise<string> {
   }
 }
 
-/** A PDF brought in through the API (an upload, then the job), for the tests that are not about the form. */
-async function bringIn(request: APIRequestContext, bytes: Buffer, fileName: string, title: string): Promise<FileBroughtIn> {
-  const created = await request.post(`${api}/v1/uploads`, { data: { fileName, mediaType: 'application/pdf', byteLength: bytes.length } });
-  expect(created.status(), await created.text()).toBe(201);
-  let upload = (await created.json()) as UploadView;
-  for (let i = 0; i < upload.chunkCount; i++) {
-    const part = bytes.subarray(i * upload.chunkSize, Math.min(bytes.length, (i + 1) * upload.chunkSize));
-    const put = await request.put(`${api}/v1/uploads/${upload.id}/parts/${i}`, { data: part, headers: { 'content-type': 'application/octet-stream' } });
-    expect(put.ok(), await put.text()).toBe(true);
-  }
-  const complete = await request.post(`${api}/v1/uploads/${upload.id}/complete`, { data: {} });
-  expect(complete.status(), await complete.text()).toBe(202);
-  await expect
-    .poll(async () => {
-      upload = (await (await request.get(`${api}/v1/uploads/${upload.id}`)).json()) as UploadView;
-      return upload.status;
-    }, READ_WAIT)
-    .toBe('complete');
-  const started = await request.post(`${api}/v1/sources/files`, { data: { uploadId: upload.id, title, aiAllowed: true } });
-  expect(started.status(), await started.text()).toBe(202);
-  const { jobId } = (await started.json()) as { jobId: string };
-  let job: JobView | null = null;
-  await expect
-    .poll(async () => {
-      job = (await (await request.get(`${api}/v1/jobs/${jobId}`)).json()) as JobView;
-      return job.status;
-    }, READ_WAIT)
-    .toBe('succeeded');
-  return (job as JobView | null)!.result as unknown as FileBroughtIn;
-}
-
 test('without JavaScript: a PDF is brought in, read page by page, a passage on a page is marked as "page N", and the original downloads byte for byte', async ({
   page: withScripts,
   browser,
   baseURL,
   request,
 }, testInfo) => {
-  const bytes = tenPages();
+  const bytes = tenPagePdf(runId);
   const title = `Depot plan ${runId}`;
   let read = '';
   await withoutScripts(browser, baseURL, async page => {
@@ -205,7 +165,9 @@ test('a scanned PDF says it was not read and how it can be found; its original d
   // that a second run against the same database brings in a new file rather than finding this one again.
   expect(NOT_READ['scanned']!.reason).toBe('no_text');
   const bytes = makePdf({ pages: [{ picture: true }, { picture: true }], info: { Title: `Scanned minutes ${runId}` } });
-  const brought = await bringIn(request, bytes, 'scanned-minutes.pdf', `Scanned minutes ${runId}`);
+  const job = await bringInFile(request, api, { bytes, fileName: 'scanned-minutes.pdf', title: `Scanned minutes ${runId}` });
+  expect(job.status, JSON.stringify(job.error)).toBe('succeeded');
+  const brought = job.result as unknown as FileBroughtIn;
   expect(brought.reading).toEqual({ state: 'not_read', reason: 'no_text' });
   const view = (await (await request.get(`${api}/v1/sources/${brought.sourceId}/reading`)).json()) as ReadingView;
   expect(view.revision.contentText).toBe('');

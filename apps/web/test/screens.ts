@@ -10,11 +10,14 @@
 //   this module), so pages that need an id (a source, a record) have one. CI runs one worker for every spec file, so
 //   specs that run earlier add sources after the seed: never assume the seed's source is on the first page of a
 //   paged list such as Files and folders (50 a page); page to it, as keyboard.spec.ts does.
+// - SCREENS_ONLY: set it to a regular expression, and only the pages whose name it matches are walked, by every spec
+//   that walks SCREEN_PAGES (to check new screens at every size without walking all of them). Unset, as in CI: all.
 import AxeBuilder from '@axe-core/playwright';
 import { request, type Page, type TestInfo } from '@playwright/test';
 import { DEVICE_WIDTHS } from '../src/lib/navigation';
 import { fontsReady } from './fonts-ready';
 import { expect } from './security-guard';
+import { bringInFile, tenPagePdf } from './files-api';
 import { untracedAgent } from './untraced-agent';
 
 const apiUrl = `http://127.0.0.1:${Number(process.env.SMOKE_API_PORT ?? 3001)}`;
@@ -58,13 +61,19 @@ export type ScreenSeed = {
   decisionSelect: string;
   /** An Ask POII chat about the source (ADR-0020 §9), its first question answered without AI. */
   chatId: string;
+  /** ADR-0025: a ten-page PDF brought in, read in part (pages 3 and 7 are pictures), filed in the project's folder. */
+  fileSourceId: string;
+  /** A passage on its page 5 ("start-end"), picked: the Reader names its place. */
+  fileSelect: string;
+  /** The job that refused a recording brought in as a file: the page that waits on it says so. */
+  refusedJobId: string;
 };
 
 /** `menu: false`: a page shown without the app's menu (sign-in), checked for that instead. */
 export type ScreenPage = { name: string; path: string | ((seed: ScreenSeed) => string); menu?: false };
 
 /** Every page the suite can reach. Add a page in one line: `{ name, path }`, the path a string or built from the seed. */
-export const SCREEN_PAGES: ScreenPage[] = [
+const ALL_SCREEN_PAGES: ScreenPage[] = [
   { name: 'Home', path: '/' },
   { name: 'Home from the menu', path: '/home' },
   { name: 'Files and folders', path: '/files' },
@@ -95,6 +104,16 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Reading a long source at a passage on a later page', path: s => `/sources/${s.longSourceId}/read?start=30000&end=30200` },
   { name: 'Reading a long source, a page in the middle', path: s => `/sources/${s.longSourceId}/read?page=2` },
   { name: 'Reading a source, a decision awaiting review open', path: s => `/sources/${s.longSourceId}/read?mark=${s.longDecisionEvidenceId}` },
+  // ADR-0025: a file that is not text. Its Reader by page (two pages with no text among them), at a passage picked on
+  // a page, with the Details panel open; its source page, with the file's new version as the revision form; and the
+  // page that waits on a bring-in, here for a job that refused the file and for no job at all. "Add a source" with
+  // its file field is "Add a source" above.
+  { name: 'A file read in part, in the Reader', path: s => `/sources/${s.fileSourceId}/read` },
+  { name: 'A file in the Reader, a passage on a page picked', path: s => `/sources/${s.fileSourceId}/read?select=${s.fileSelect}` },
+  { name: 'A file in the Reader, the details panel open', path: s => `/sources/${s.fileSourceId}/read?details=1` },
+  { name: 'A file, its source page', path: s => `/sources/${s.fileSourceId}` },
+  { name: 'A file brought in, refused by its job', path: s => `/sources/new/file/${s.refusedJobId}` },
+  { name: 'A file brought in, no such job', path: `/sources/new/file/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
   { name: 'Check before it is sent', path: s => `/ai/check/${s.sourceId}` },
   // Ask POII (ADR-0020 §9). With AI off (as here) the preview says why nothing can be sent, and nothing was sent for the
   // chat's question; ask.spec.ts opens them with answers, with AI on through the mocked provider.
@@ -159,6 +178,9 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'A shared page', path: `/s/poii_shr_${'S'.repeat(43)}`, menu: false },
   { name: 'Page not found', path: '/no-such-page' },
 ];
+
+const only = process.env.SCREENS_ONLY ? new RegExp(process.env.SCREENS_ONLY) : null;
+export const SCREEN_PAGES: ScreenPage[] = only ? ALL_SCREEN_PAGES.filter(page => only.test(page.name)) : ALL_SCREEN_PAGES;
 
 export const pathOf = (page: ScreenPage, seed: ScreenSeed) => (typeof page.path === 'string' ? page.path : page.path(seed));
 
@@ -356,12 +378,26 @@ async function makeSeed(): Promise<ScreenSeed> {
     const { chatId } = (await chatResponse.json()) as { chatId: string };
     const answered = await api.post(`/v1/chats/${chatId}/turns/1/send`, { data: { withoutAi: true } });
     expect(answered.ok(), `send without AI: ${answered.status()} ${await answered.text()}`).toBeTruthy();
+    // ADR-0025: a PDF of this run's own, brought in and read (its pages 3 and 7 hold no text), filed in the folder; and
+    // a recording brought in as a file, which its job refuses.
+    const fileJob = await bringInFile(api, apiUrl, { bytes: tenPagePdf(runId), fileName: 'depot-plan.pdf', title: `Depot plan, a PDF ${runId}` });
+    expect(fileJob.status, `bringing in a PDF: ${JSON.stringify(fileJob.error)}`).toBe('succeeded');
+    const fileSourceId = (fileJob.result as { sourceId: string }).sourceId;
+    await post('/v1/filing', { sourceIds: [fileSourceId], folderId: folder.id });
+    const fileText = ((await (await api.get(`/v1/sources/${fileSourceId}/reading`)).json()) as { revision: { contentText: string } }).revision.contentText;
+    const onPage5 = 'The depot opens at 04:00 on page 5.';
+    const fileAt = fileText.indexOf(onPage5);
+    expect(fileAt, 'the PDF was read').toBeGreaterThan(0);
+    const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01]), Buffer.from(` ${runId}\n`)]);
+    const refused = await bringInFile(api, apiUrl, { bytes: webm, fileName: 'meeting.webm', mediaType: 'video/webm', title: `A recording ${runId}` });
+    expect(refused.status, 'a recording is refused').toBe('failed');
     return {
       runId, word, sourceId: source.id, sourceTitle, decisionId: decision.id, decisionEvidenceId: decision.evidence![0]!.id,
       candidateId: candidate.id, linkedSourceId: summary.id,
       labelId: topic.id, narrowerLabelId: narrower.id, ruleId: rule.rule.id, longSourceId: long.id,
       longDecisionId: longRecord.id, longDecisionEvidenceId: longRecord.evidence![0]!.id, archivedProjectId: archivedProject.id, projectId: project.id,
       revisionId: currentRevision.id, decisionSelect: `${passage.startChar}-${passage.endChar}`, chatId,
+      fileSourceId, fileSelect: `${fileAt}-${fileAt + onPage5.length}`, refusedJobId: refused.id,
     };
   } finally {
     await api.dispose();
