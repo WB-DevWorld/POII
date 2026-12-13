@@ -76,6 +76,17 @@ export const CreateSourceRequest = z.object({
 });
 export type CreateSourceRequest = z.infer<typeof CreateSourceRequest>;
 
+/** The held original of a revision: the SHA-256 (hex) of its bytes, their size and their media type. */
+export const RevisionOriginal = z.object({
+  sha256: z.string(),
+  byteLength: z.number().int().positive(),
+  mediaType: z.string(),
+});
+export type RevisionOriginal = z.infer<typeof RevisionOriginal>;
+/** What made a revision's text from its original, for example `poii.conversation-import` version 1. */
+export const TextMadeBy = z.object({ name: z.string(), version: z.number().int().positive() });
+export type TextMadeBy = z.infer<typeof TextMadeBy>;
+
 export const RevisionMeta = z.object({
   id: Id,
   revisionNo: z.number().int().positive(),
@@ -85,6 +96,14 @@ export const RevisionMeta = z.object({
   note: z.string().nullable(),
   createdAt: IsoTime,
   createdByActorId: Id,
+  /**
+   * A revision whose text was made from held bytes (ADR-0023 §8; later, files that are not text): the held original,
+   * which `GET /v1/sources/:id/original?revisionId=` returns byte for byte. Null for a revision that is its own
+   * original (a paste, a text upload, a chat). `contentSha256`, `byteLength` and `lineCount` describe the text.
+   */
+  original: RevisionOriginal.nullable(),
+  /** How the text was made from the original: the importer or extractor and its version. Null without an original. */
+  textMadeBy: TextMadeBy.nullable(),
   /** Only on the response to POST /v1/sources/:id/revisions when a new revision was added: how evidence re-anchored. */
   reanchored: z.object({ exact: z.number().int().nonnegative(), moved: z.number().int().nonnegative(), lost: z.number().int().nonnegative() }).optional(),
 });
@@ -153,9 +172,53 @@ export const SourceArrivalView = z.object({
 });
 export type SourceArrivalView = z.infer<typeof SourceArrivalView>;
 
+/**
+ * ADR-0023 §8: the raw export of an imported conversation, kept byte for byte as the original of its revision
+ * (docs/conversation-import.md, "The raw export"). `held`: POII holds the exact bytes the revision was read from;
+ * `GET /v1/sources/:id/original` returns them. `not_held`: an imported conversation whose raw export POII does not
+ * hold (it was imported before raw exports were kept and its upload is gone, or it was sent as parsed JSON).
+ * `not_applicable`: not an imported conversation (a paste, a document, a hook capture, an Ask POII chat).
+ */
+export const RawExportHeld = z.object({
+  state: z.literal('held'),
+  /** The revision whose text was made from these bytes. */
+  revisionId: Id,
+  sha256: z.string(),
+  byteLength: z.number().int().positive(),
+  mediaType: z.string(),
+  /** Which export it is one conversation of, and the conversation's own id in it (from the source's origin). */
+  exportFormat: z.enum(['chatgpt-export', 'claude-export']),
+  conversationId: z.string(),
+  /** The importer whose rendering of these bytes is the revision's text, and its version. */
+  textMadeBy: TextMadeBy,
+  /** Where the bytes sat in a kept upload, when they came from one; null for a file sent in a request. */
+  upload: z.object({
+    sha256: z.string(),
+    /** The archive member when the upload is a ZIP; null when the upload is the JSON file itself. */
+    member: z.string().nullable(),
+    /** In the member or file, uncompressed: start inclusive, end exclusive. */
+    byteStart: z.number().int().nonnegative(),
+    byteEnd: z.number().int().positive(),
+  }).nullable(),
+});
+export type RawExportHeld = z.infer<typeof RawExportHeld>;
+export const SourceRawExport = z.discriminatedUnion('state', [
+  RawExportHeld,
+  z.object({ state: z.literal('not_held') }),
+  z.object({ state: z.literal('not_applicable') }),
+]);
+export type SourceRawExport = z.infer<typeof SourceRawExport>;
+/** `?revisionId=` of `GET /v1/sources/:id/original`: the current revision by default. */
+export const OriginalQuery = z.object({ revisionId: Id.optional() });
+export type OriginalQuery = z.infer<typeof OriginalQuery>;
+/** The response header of `GET /v1/sources/:id/original` naming the SHA-256 (hex) of the bytes in the body. */
+export const ORIGINAL_SHA256_HEADER = 'x-poii-sha256';
+
 export const SourceDetail = SourceView.extend({
   revisions: z.array(RevisionMeta),
   currentRevision: RevisionView,
+  /** ADR-0023 §8: the raw export of the current revision. Each revision says its own in `revisions[].original`. */
+  rawExport: SourceRawExport,
 });
 export type SourceDetail = z.infer<typeof SourceDetail>;
 
@@ -1691,11 +1754,21 @@ export type ConversationProvider = z.infer<typeof ConversationProvider>;
 /** At most this many conversations per import request: selected, never bulk. */
 export const CONVERSATION_IMPORT_MAX_SELECTED = 50;
 
-/** The parsed `conversations.json` of one export, sent as JSON (the API's JSON body limit applies). */
+/** The most characters of `fileText`: the API's JSON body limit (100 MB) bounds the request anyway. */
+export const CONVERSATION_FILE_TEXT_MAX_CHARS = 100_000_000;
+const oneOfFileAndText = (v: { file?: unknown; fileText?: string }) => (v.file !== undefined) !== (v.fileText !== undefined);
+const ONE_OF_FILE_AND_TEXT = 'Send the export either as file (parsed JSON) or as fileText (the exact text of the file), not both';
+
+/**
+ * One export's `conversations.json`, sent as JSON (the API's JSON body limit applies): either `file`, the parsed
+ * array, or `fileText`, the exact text of the file (ADR-0023 §8). Only `fileText` lets an import keep each
+ * conversation's raw export byte for byte; with `file` the bytes never reach the API.
+ */
 export const ConversationPreviewRequest = z.object({
-  file: z.unknown(),
+  file: z.unknown().optional(),
+  fileText: z.string().min(1).max(CONVERSATION_FILE_TEXT_MAX_CHARS).optional(),
   fileName: z.string().max(500).optional(),
-});
+}).refine(oneOfFileAndText, ONE_OF_FILE_AND_TEXT);
 export type ConversationPreviewRequest = z.infer<typeof ConversationPreviewRequest>;
 
 /** How a conversation in the file relates to what this workspace already holds (by origin key). */
@@ -1730,14 +1803,16 @@ export const ConversationPreviewResponse = z.object({
 export type ConversationPreviewResponse = z.infer<typeof ConversationPreviewResponse>;
 
 export const ConversationImportRequest = z.object({
-  file: z.unknown(),
+  file: z.unknown().optional(),
+  /** ADR-0023 §8: the exact text of the file. Each imported conversation's raw export is then kept as an original. */
+  fileText: z.string().min(1).max(CONVERSATION_FILE_TEXT_MAX_CHARS).optional(),
   fileName: z.string().max(500).optional(),
   conversationIds: z.array(z.string().min(1).max(200)).min(1).max(CONVERSATION_IMPORT_MAX_SELECTED)
     .refine(ids => new Set(ids).size === ids.length, 'conversationIds must be unique'),
   /** When the export was produced, if the caller knows it. Recorded in origin; never inferred. */
   exportedAt: IsoTime.optional(),
   aiAllowed: z.boolean().default(true),
-});
+}).refine(oneOfFileAndText, ONE_OF_FILE_AND_TEXT);
 export type ConversationImportRequest = z.infer<typeof ConversationImportRequest>;
 
 /**
@@ -1774,8 +1849,22 @@ export const ConversationImportResult = z.object({
   revisionNo: z.number().int().positive().nullable(),
   messageCount: z.number().int().nonnegative(),
   messages: z.array(ImportedMessageAttribution),
+  /**
+   * ADR-0023 §8, the raw export of the revision named here: `held` (kept by this import), `already_held` (kept by an
+   * earlier one; nothing was written), `not_held` (the request carried parsed JSON, the text already exists as another
+   * source, or the conversation was deleted and is not brought back).
+   */
+  rawExport: z.enum(['held', 'already_held', 'not_held']),
 });
 export type ConversationImportResult = z.infer<typeof ConversationImportResult>;
+
+/**
+ * ADR-0023 §8: `POST /v1/raw-exports/backfill` (202) starts the `raw_export.backfill` job, which reads the kept
+ * uploads again and keeps the raw export of every conversation already imported from them. Its result, on the job:
+ * `{ uploads, uploadsMissing, conversations, held, alreadyHeld, notImported, noMatchingRevision }`.
+ */
+export const RawExportBackfillResponse = z.object({ jobId: Id });
+export type RawExportBackfillResponse = z.infer<typeof RawExportBackfillResponse>;
 
 export const ConversationImportResponse = z.object({
   provider: ConversationProvider,
