@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AiConsentView, ChatTurnView } from '@poii/contracts';
+import type { AiConsentView, ChatCitationLabel, ChatTurnView } from '@poii/contracts';
 import {
   announcement, answerEnd, answerHeading, approvalBody, ASK_MESSAGE_MAX, askHref, beforeParam, chatHref, chatReadingHref, consentCovers, consentModelWords,
   consentsForChat, coveringConsent, coversNewChat, failureOpening, failureWords, leftWordsAll, mayChooseTier, modelChoices, offersTopModel, sentSinceDrawn,
@@ -217,7 +217,7 @@ test('a citation names the source and revision, or the record and version, and o
 });
 
 const counts = (over: Partial<ChatTurnView['counts']> = {}): ChatTurnView['counts'] => ({
-  statementsKept: 0, statementsRemoved: 0, citationsKept: 0, citationsRemoved: 0,
+  statementsKept: 0, statementsModel: 0, statementsRemoved: 0, citationsKept: 0, citationsRemoved: 0,
   found: { confirmed: 0, replaced: 0, candidate: 0, source: 0 }, sent: { confirmed: 0, replaced: 0, candidate: 0, source: 0 }, neverSendLeftOut: 0, ...over,
 });
 
@@ -241,10 +241,16 @@ test('"Where POII looked" comes from the turn’s own counts: the scope, the wor
 test('what the citation check removed, and "Not from confirmed records"', () => {
   assert.equal(removedWords(counts()), null);
   assert.match(removedWords(counts({ citationsRemoved: 2, statementsRemoved: 1 }))!, /^POII removed 2 citations and 1 statement it could not check/);
-  const st = (...labels: Array<'confirmed' | 'replaced' | 'candidate' | 'source'>) => ({ citations: labels.map(label => ({ label })) });
+  const st = (...labels: ChatCitationLabel[]) => ({ citations: labels.map(label => ({ label })) });
   assert.equal(notFromConfirmed([st('source'), st('candidate')]), true);
   assert.equal(notFromConfirmed([st('source', 'confirmed')]), false);
   assert.equal(notFromConfirmed([]), false);
+  // ADR-0024 §7 and §9: an earlier chat is never a confirmed record; a statement of the model's own cites nothing and
+  // carries its own label, so an answer made only of those is not "Not from confirmed records".
+  assert.equal(notFromConfirmed([st('earlier_answer'), st('earlier_message')]), true);
+  assert.equal(notFromConfirmed([st(), st()]), false);
+  assert.equal(notFromConfirmed([st(), st('confirmed')]), false);
+  assert.equal(notFromConfirmed([st(), st('source')]), true);
 });
 
 test('why there is no answer, in plain words; an unknown code is shown, never hidden', () => {

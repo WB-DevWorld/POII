@@ -4,8 +4,8 @@ import {
   AddChatAttachmentRequest, AiConsentGrantRequest, AiConsentGrantTask, AiConsentScopeReason, AiPreviewRequest, AiSpanTask, AiTask,
   CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_MESSAGE_MAX_CHARS, CHAT_PINNED_MAX_CHARS, CHAT_WORK_TURN_LIMIT_MAX_USD, ChatAttachmentSavedResponse,
   ChatCitationLabel, ChatCreatedResponse, ChatErrorCode, ChatInstructionsSavedResponse, ChatItemLabel, ChatModelScope,
-  ChatProposalSavedResponse, ChatReadView, ChatRoundChoiceRequest, ChatScopeSavedResponse, ChatTurnLimitUsd, ChatTurnReadsView,
-  ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnState,
+  ChatProposalSavedResponse, ChatReadView, ChatRoundChoiceRequest, ChatScopeSavedResponse, ChatStatementView, ChatTurnCounts, ChatTurnLimitUsd,
+  ChatTurnReadsView, ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnState,
   ChatUpdatedResponse, ChatView, ChatWorkView, CreateChatRequest, CreateModelChatRequest, CreateRecordsChatRequest, SendChatTurnRequest,
   SetChatInstructionsRequest, UpdateChatRequest,
 } from '../src/index.js';
@@ -220,4 +220,28 @@ test('ADR-0024 §11 (§15 PR 6): a read in the list has its round, outcome, size
   assert.equal(ChatReadView.safeParse({ ...read, textSha256Prefix: '0'.repeat(64) }).success, false, 'a prefix of 12 characters');
   assert.equal(ChatReadView.safeParse({ ...read, target: { ...read.target, key: 'R1' } }).success, false, 'a target is a key POII issued');
   assert.equal(ChatTurnReadsView.safeParse({ chatId: id, turnNo: 1, previewId: null, rounds: [], reads: [read] }).success, true);
+});
+
+test('ADR-0024 §9: a statement from your records has a label and citations; one of the model\'s own has neither; counts name both', () => {
+  const citation = {
+    citationNo: 1, itemKey: 'R1', label: 'earlier_answer', recordId: null, recordVersionNo: null, sourceId: id, revisionId: id, revisionNo: 2,
+    startChar: 10, endChar: 40, title: 'An earlier chat', quote: 'It leaves at 07:15.', available: true,
+  };
+  const records = { statementNo: 40, text: 'An earlier answer said 07:15.', basis: 'records', label: 'earlier_answer', citations: [citation] };
+  const model = { statementNo: 2, text: 'A later ferry would help.', basis: 'model', label: null, citations: [] };
+  assert.equal(ChatStatementView.safeParse(records).success, true, 'a citation may point to an earlier chat; up to 40 statements');
+  assert.equal(ChatStatementView.safeParse(model).success, true);
+  assert.equal(ChatStatementView.safeParse({ ...records, statementNo: 41 }).success, false);
+  assert.equal(ChatStatementView.safeParse({ ...records, citations: [] }).success, false, 'from your records with no citation');
+  assert.equal(ChatStatementView.safeParse({ ...records, label: null }).success, false, 'from your records with no label');
+  assert.equal(ChatStatementView.safeParse({ ...model, label: 'source' }).success, false, 'the model\'s own with a label');
+  assert.equal(ChatStatementView.safeParse({ ...model, citations: [citation] }).success, false, 'the model\'s own with a citation');
+  assert.equal(ChatStatementView.safeParse({ ...records, basis: undefined }).success, false, 'the basis is always named');
+  const counts = {
+    statementsKept: 3, statementsModel: 1, statementsRemoved: 0, citationsKept: 2, citationsRemoved: 0,
+    found: { confirmed: 0, replaced: 0, candidate: 0, source: 0 }, sent: { confirmed: 0, replaced: 0, candidate: 0, source: 0 }, neverSendLeftOut: 0,
+  };
+  assert.equal(ChatTurnCounts.safeParse(counts).success, true);
+  const { statementsModel: _left, ...without } = counts;
+  assert.equal(ChatTurnCounts.safeParse(without).success, false, 'the count of the model\'s own statements is always given');
 });

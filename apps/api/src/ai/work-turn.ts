@@ -41,6 +41,7 @@ import type {
 import { answerMessageText, itemsFromStore, LEFT_OUT_ANSWER, LEFT_OUT_ITEM, LEFT_OUT_MESSAGE, materialAllowed } from './ask-request.js';
 import { messageNeverSend, MESSAGE_NEVER_SEND } from './disclosure-chat.js';
 import { aiNotAllowed, splitsSurrogatePair, withheldNames } from './disclosure.js';
+import { anyMessageNeverSend, earlierChat, readRevisionOf, rebuildChatRead, revisionText } from './work-chat-read.js';
 import {
   fileReadText, knownWorkInstructionsVersion, LAST_READ_NOTE, readMarkerHex, refusalLine, searchResultText, STOPPED_NO_ANSWER,
   workInstructions, workMessageText, wrapList, wrapRead, type WorkRefusal,
@@ -229,6 +230,14 @@ export async function servedReadResults(exec: Exec, workspaceId: string, chatId:
       }
     } else if (row.kind === 'list' && row.listText !== null) {
       result = { text: wrapList(readMarkerHex(row.id), row.listText), items: [] };
+    } else if (row.kind === 'read_chat' && row.readKey && row.targetChatId && row.fromTurnNo !== null && row.toTurnNo !== null) {
+      // ADR-0024 §7: an earlier chat, rebuilt from its turns (work-chat-read.ts).
+      const chatKeyOf = keys.find(k => k.kind === 'chat' && k.targetId === row.targetChatId)?.key;
+      const r = chatKeyOf ? await rebuildChatRead(exec, {
+        workspaceId, readId: row.id, readKey: row.readKey, chatKey: chatKeyOf, targetChatId: row.targetChatId, fromTurnNo: row.fromTurnNo,
+        toTurnNo: row.toTurnNo, part: row.outcome === 'part',
+      }) : null;
+      if (r) result = { text: r.text, items: [r.item] };
     }
     out.set(row.id, result && sha256Hex(result.text) === row.textSha256 ? result : null);
   }
@@ -242,8 +251,9 @@ export const resultTextOf = (row: Pick<ChatReadRow, 'outcome' | 'reason'>, serve
 /**
  * Each served read's flag now (ADR-0024 §5): true while everything it holds may go to AI, false when something is never
  * send to AI, null when something is gone. A file read or an attachment: its source. A search: every item (a record by
- * its own flag and the sources it quotes, a passage by its source's). A list page: every file it names, and every
- * folder or project name it shows must not be withheld. Reads only.
+ * its own flag and the sources it quotes, a passage by its source's). A list page: every file and earlier chat it names
+ * (a chat by its kept flag), and every folder or project name it shows must not be withheld. An earlier chat read
+ * (§7): its kept flag, and no message it sent may match never-send material now. Reads only.
  */
 export async function readsAllowed(exec: Exec, workspaceId: string, chatId: string, rows: ChatReadRow[]): Promise<Map<string, boolean | null>> {
   const out = new Map<string, boolean | null>();
@@ -262,6 +272,17 @@ export async function readsAllowed(exec: Exec, workspaceId: string, chatId: stri
     const rowsOf = await exec.select({ id: source.id, aiAllowed: source.aiAllowed, kind: source.kind }).from(source)
       .where(and(inArray(source.id, sourceIds), eq(source.workspaceId, workspaceId)));
     for (const s of rowsOf) flags.set(s.id, s.aiAllowed && s.kind !== 'chat');
+  }
+  // ADR-0024 §7: earlier chats, listed or read, by their kept flag (a chat holding a withheld answer is never-send).
+  const chatIds = [...new Set([
+    ...lists.flatMap(r => listedKeys(r.listText ?? '').flatMap(k => (byKey.get(k)?.kind === 'chat' ? [byKey.get(k)!.targetId] : []))),
+    ...served.flatMap(r => (r.kind === 'read_chat' && r.targetChatId ? [r.targetChatId] : [])),
+  ])];
+  const chatFlags = new Map<string, boolean>();
+  if (chatIds.length) {
+    const rowsOf = await exec.select({ id: source.id, aiAllowed: source.aiAllowed }).from(source)
+      .where(and(inArray(source.id, chatIds), eq(source.workspaceId, workspaceId), eq(source.kind, 'chat')));
+    for (const s of rowsOf) chatFlags.set(s.id, s.aiAllowed);
   }
   const searchIds = served.filter(r => r.kind === 'search').map(r => r.id);
   const material = searchIds.length ? await exec.select({ id: chatMaterial.id, readId: chatMaterial.chatReadId }).from(chatMaterial)
@@ -283,13 +304,28 @@ export async function readsAllowed(exec: Exec, workspaceId: string, chatId: stri
         if (target.kind === 'file') return flags.get(target.targetId) ?? null;
         if (target.kind === 'folder') return !withheld?.folders.has(target.targetId);
         if (target.kind === 'project') return !withheld?.projects.has(target.targetId);
+        if (target.kind === 'chat') return chatFlags.get(target.targetId) ?? null;
         return null;
       })));
+    } else if (row.kind === 'read_chat' && row.targetChatId) {
+      out.set(row.id, await chatReadAllowed(exec, workspaceId, row, chatFlags.get(row.targetChatId)));
     } else {
       out.set(row.id, null);
     }
   }
   return out;
+}
+
+/** An earlier chat read's flag now: its kept flag, then the person's words it sent against never-send material. */
+async function chatReadAllowed(exec: Exec, workspaceId: string, row: ChatReadRow, kept: boolean | undefined): Promise<boolean | null> {
+  if (kept === undefined) return null;
+  if (!kept) return false;
+  const earlier = await earlierChat(exec, workspaceId, row.targetChatId!);
+  const turns = earlier?.turns.filter(t => t.turnNo >= (row.fromTurnNo ?? 1) && t.turnNo <= (row.toTurnNo ?? 0)) ?? [];
+  if (!earlier || !turns.length) return null;
+  const text = await revisionText(exec, earlier.chatId, readRevisionOf(turns));
+  if (text === null) return null;
+  return !(await anyMessageNeverSend(exec, earlier, text, turns));
 }
 
 /** The keys a left-out read held, for the person's view ("What was sent", the turn's `leftOut`). */
@@ -697,7 +733,10 @@ export async function buildWorkRequest(exec: Exec, input: {
   const changedNow = (from: number) => {
     const kept = nowOf.filter(n => n.earlier.turn.turnNo >= from);
     return kept.some(n => leftOutBy.has(n.earlier.turn.turnNo) || n.earlier.provider !== input.provider || n.earlier.model !== input.model
-      || (n.earlier.turn.state === 'stopped' && n.earlier.turn.turnNo > (plainBefore ?? 0)));
+      || (n.earlier.turn.state === 'stopped' && n.earlier.turn.turnNo > (plainBefore ?? 0))
+      // A turn sent under other definitions or instructions (ADR-0024 §15 PR 5 brought version 2): a provider checks the
+      // reasoning items it returned against what came before them, so that history goes plain.
+      || (n.earlier.input !== null && (n.earlier.input.toolsVersion !== input.toolsVersion || n.earlier.input.instructionsVersion !== input.instructionsVersion)));
   };
   const plainAll = turn.turnNo > 1 ? turn.turnNo - 1 : null;
   let from = floor;

@@ -620,6 +620,12 @@ export interface AiAskSentItem {
     sourceId: string; revisionId: string; startChar: number; endChar: number; readerStart: number;
     segments: Array<{ at: number; from: number; length: number }>; revisionText: string;
   } | null;
+  /**
+   * ADR-0024 §7, a read of an earlier chat ("Work with a model"): its passage is the chat's text, and each block it sent,
+   * by its characters in that revision, with what a quote from it is labelled: the person's words `earlier_message`, an
+   * earlier answer `earlier_answer`, POII's own block null (never citable). A proposal never cites such an item.
+   */
+  chat?: { blocks: Array<{ start: number; end: number; label: 'earlier_answer' | 'earlier_message' | null }> };
 }
 
 /** The job's part of a turn, done: the call's outcome, the model's answer as returned (unchecked), and the cost. */
@@ -724,6 +730,8 @@ export interface AiWorkSent {
   consentMode: AiConsentModeName;
   consentId: string | null;
   promptSha256: string;
+  /** The version of the work instructions the turn was sent with: it says which answer format the model was given. */
+  instructionsVersion: number;
   end: AiWorkEnd;
   /** The stop or failure code; null for an answer or a turn waiting for the person. */
   code: string | null;

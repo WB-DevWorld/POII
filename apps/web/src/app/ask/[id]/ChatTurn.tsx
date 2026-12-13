@@ -11,7 +11,7 @@
 // reply as its own (the model said nothing covers it, or the check removed every statement) and when the turn failed
 // after the call (truncated, malformed, refused, interrupted).
 import type { ReactNode } from 'react';
-import type { ChatLeftOut, ChatScopeKind, ChatStatementView, ChatTurnView, ReadingMark } from '@poii/contracts';
+import type { ChatCitationLabel, ChatLeftOut, ChatScopeKind, ChatStatementView, ChatTurnView, ReadingMark } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { JobWatcher } from '@/components/JobWatcher';
 import {
@@ -21,7 +21,8 @@ import {
 import { replyCostLines } from '@/lib/ai-spending';
 import { formatTime } from '@/lib/format';
 import {
-  chatCoverageTerms, chatItemLabelTerms, chatLeftOutTerms, chatTurnStateTerms, codeTitle, labelOf, markStateTerms, recordKindTerms, shapeOf,
+  chatCitationLabelTerms, chatCoverageTerms, chatLeftOutTerms, chatStatementBasisTerms, chatTurnStateTerms, codeTitle, labelOf, markStateTerms,
+  recordKindTerms, shapeOf,
 } from '@/lib/labels';
 import { passageHref } from '@/lib/labelling';
 import type { MarkState } from '@/lib/reading';
@@ -57,17 +58,33 @@ type Props = {
   evidenceShown: boolean;
 };
 
-export const LabelTag = ({ code }: { code: ChatStatementView['label'] }) => (
-  <span className={s.label} data-code={code} title={codeTitle(chatItemLabelTerms, code)} data-testid="ask-label">
-    {labelOf(chatItemLabelTerms, code)}
+export const LabelTag = ({ code }: { code: ChatCitationLabel }) => (
+  <span className={s.label} data-code={code} title={codeTitle(chatCitationLabelTerms, code)} data-testid="ask-label">
+    {labelOf(chatCitationLabelTerms, code)}
+  </span>
+);
+
+/** ADR-0024 §9: a statement of the model's own, labelled as such where a cited one shows its strongest label. */
+const ModelTag = () => (
+  <span className={s.label} data-code="model" title={codeTitle(chatStatementBasisTerms, 'model')} data-testid="ask-label">
+    {labelOf(chatStatementBasisTerms, 'model')}
   </span>
 );
 
 /** "a confirmed record and 2 passages of sources": what the citations of an answer rest on, by label. */
 function citedWords(statements: readonly ChatStatementView[]): string {
   const counts = { confirmed: 0, replaced: 0, candidate: 0, source: 0 };
-  for (const st of statements) for (const c of st.citations) counts[c.label] += 1;
-  return labelCountWords(counts);
+  let earlier = 0;
+  for (const st of statements) {
+    for (const c of st.citations) {
+      if (c.label === 'earlier_answer' || c.label === 'earlier_message') earlier += 1;
+      else counts[c.label] += 1;
+    }
+  }
+  const words = labelCountWords(counts);
+  if (!earlier) return words;
+  const fromChats = earlier === 1 ? 'a passage of an earlier chat' : `${earlier} passages of earlier chats`;
+  return words === 'nothing' ? fromChats : `${words}, and ${fromChats}`;
 }
 
 function leftOutWords(left: ChatLeftOut): string {
@@ -209,8 +226,9 @@ export function ChatTurn({
               ) : null}
               <ol className={s.statements} data-testid="ask-statements">
                 {statements.map(st => (
-                  <li key={st.statementNo} data-testid="ask-statement" data-code={st.label}>
-                    <LabelTag code={st.label} /> <span className={s.statementText}>{st.text}</span>
+                  <li key={st.statementNo} data-testid="ask-statement" data-code={st.label ?? st.basis}>
+                    {st.label ? <LabelTag code={st.label} /> : <ModelTag />} <span className={s.statementText}>{st.text}</span>
+                    {st.citations.length ? (
                     <ul className={s.citations} aria-label={`What statement ${st.statementNo} rests on`}>
                       {st.citations.map(c => {
                         const href = placeHref(c);
@@ -230,6 +248,7 @@ export function ChatTurn({
                         );
                       })}
                     </ul>
+                    ) : null}
                   </li>
                 ))}
               </ol>
