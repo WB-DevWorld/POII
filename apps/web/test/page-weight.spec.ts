@@ -8,6 +8,7 @@ import {
 } from '../scripts/page-weight';
 import { markdownSpans } from '../src/lib/markdown';
 import { readingPages } from '../src/lib/reading';
+import { bringInFile, tenPagePdf } from './files-api';
 import { expect, test } from './security-guard';
 
 // Page weight, ADR-0015 "Targets" (scripts/page-weight.ts has the budgets and the rules), in a browser against the
@@ -63,7 +64,7 @@ function conversation(title: string, messages: number, length: number) {
 }
 
 test('a cold load of a page fetches only the JavaScript files the build lists for its route, within budget', async ({ browser, baseURL, request }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   const listed = new Map(parseBundleStats(JSON.parse(readFileSync(join(webDir, BUNDLE_STATS_FILE), 'utf8'))).map(r => [r.route, r.chunks.map(chunkUrlPath)]));
   const content = `# Weighing ${runId}\n\nWe keep one region for now.\n\nBackups run nightly.`;
   const source = await post(request, '/v1/sources', { title: `Weighing ${runId}`, kind: 'paste', content });
@@ -72,12 +73,22 @@ test('a cold load of a page fetches only the JavaScript files the build lists fo
     kind: 'decision', title: `One region (${runId})`, statementMode: 'quoted', statedRole: 'owner',
     evidence: [{ sourceId: source.id, startChar, endChar: startChar + 'We keep one region for now.'.length }],
   });
-  // The heaviest route (a source), the reading view, pages with and without their own scripts, and Next's not-found.
+  // ADR-0025: a file that is not text, whose source page and Add a source carry the file field that sends in parts.
+  const fileJob = await bringInFile(request, api, { bytes: tenPagePdf(runId), fileName: 'weighing.pdf', title: `Weighing a PDF ${runId}` });
+  expect(fileJob.status, JSON.stringify(fileJob.error)).toBe('succeeded');
+  const file = (fileJob.result as { sourceId: string }).sourceId;
+  // The heaviest route (a source), the reading view, pages with and without their own scripts, and Next's not-found;
+  // and a file's pages: Add a source and a file's source page with their file field, a file in the Reader, and the
+  // page that waits on its job (here for no job: its script, the job watcher, is the route's all the same).
   const sample: Array<[path: string, route: string]> = [
     ['/', '/'],
     ['/files', '/files'],
     [`/sources/${source.id}`, '/sources/[id]'],
     [`/sources/${source.id}/read`, '/sources/[id]/read'],
+    ['/sources/new', '/sources/new'],
+    [`/sources/${file}`, '/sources/[id]'],
+    [`/sources/${file}/read`, '/sources/[id]/read'],
+    [`/sources/new/file/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}`, '/sources/new/file/[job]'],
     [`/records/${record.id}`, '/records/[id]'],
     ['/backup', '/backup'],
     ['/signin', '/signin'],
@@ -115,7 +126,7 @@ test('a cold load of a page fetches only the JavaScript files the build lists fo
     const gzip = fetched.reduce((sum, f) => sum + f.gzip, 0);
     const verdict = judge(`js ${route}`, gzip, JS_BUDGET_BYTES);
     if (!verdict.ok) problems.push(verdict.message);
-    rows.push([route, `${fetched.length}/${expected!.length}`, kb(gzip), kb(fetched.reduce((sum, f) => sum + f.sent, 0)), kb(JS_BUDGET_BYTES)]);
+    rows.push([path.includes(file) ? `${route}, a file` : route, `${fetched.length}/${expected!.length}`, kb(gzip), kb(fetched.reduce((sum, f) => sum + f.sent, 0)), kb(JS_BUDGET_BYTES)]);
   }
   console.log(`\nJavaScript of a cold load (fetched/listed files; gzip as measured, and as next start sent it):\n${formatTable(['Route', 'Files', 'gzip KB', 'Sent KB', 'Budget KB'], rows)}\n`);
   expect(problems).toEqual([]);
