@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "version": "0.1.0",
-  "description": "POII's MCP tools (six read, two propose), shared by the stdio server (apps/mcp) and the connector endpoint of the API (ADR-0015 §13).",
+  "description": "POII's MCP tools (six read, two propose), shared by the stdio server (apps/mcp) and the connector endpoint of the API (ADR-0015 §13), and poii_save_chat, which only the connector offers (ADR-0026).",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
