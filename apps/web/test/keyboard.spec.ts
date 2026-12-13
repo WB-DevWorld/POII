@@ -23,6 +23,23 @@ async function tabTo(page: Page, selector: string, max = 250, text?: string): Pr
   throw new Error(`Tab never reached ${selector}${text ? ` "${text}"` : ''} in ${max} presses`);
 }
 
+/**
+ * How many stops Tab has on the page as it stands: the controls Tab can reach (shown, not disabled, not inert, not
+ * taken out of the order). Tab passes each once before it comes round again, so a control on the page is reached
+ * within this many presses (and a few more for the browser's own stops at the ends) from wherever focus is.
+ */
+async function tabStops(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          'a[href], area[href], button, input:not([type="hidden"]), select, textarea, summary, iframe, [tabindex], [contenteditable=""], [contenteditable="true"]',
+        ),
+      ).filter(el => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && !el.closest('[inert]') && el.checkVisibility({ visibilityProperty: true }))
+        .length,
+  );
+}
+
 /** Waits until the keyboard has taken the browser to the page (pages arrive whole, so its content is there). */
 async function arrived(page: Page, url: RegExp) {
   await page.waitForURL(url);
@@ -90,8 +107,10 @@ for (const size of SIZES) {
     await arrived(page, /\/files$/);
     await expect(page.locator('nav[aria-label="Primary"] a[href="/files"]')).toHaveAttribute('aria-current', 'page');
 
-    // 3. Tab to this run's source in the list and open it for reading; from there, on to its details page.
-    await tabTo(page, `main a[href="/sources/${seed.sourceId}/read"]`, 150);
+    // 3. Tab to this run's source in the list and open it for reading; from there, on to its details page. The
+    // folder tree has a stop for every project in the database, and other specs leave theirs behind, so the limit
+    // is one pass through the page's own stops, not a fixed number that a busier database outgrows.
+    await tabTo(page, `main a[href="/sources/${seed.sourceId}/read"]`, (await tabStops(page)) + 5);
     await expectVisibleFocus(page, 'the source in the list');
     await page.keyboard.press('Enter');
     await arrived(page, new RegExp(`/sources/${seed.sourceId}/read$`));
