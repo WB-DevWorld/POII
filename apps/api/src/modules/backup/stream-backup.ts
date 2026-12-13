@@ -258,8 +258,8 @@ export class StreamBackup {
         if (options.cancelled && (await options.cancelled())) throw new BackupCancelled();
         for (const row of page) {
           const key = entry.originalKey ? (row[entry.originalKey] as string | null) : null;
-          if (key) {
-            const original = await this.readOriginal(key, row);
+          const original = key ? await this.readOriginal(key, row, entry) : null;
+          if (key && original) {
             yield encoder.row(entry.name, toJson(row), original.sha256);
             if (!written.has(original.sha256)) {
               written.add(original.sha256);
@@ -332,11 +332,17 @@ export class StreamBackup {
 
   /**
    * The SHA-256 and size of a row's original. A small original is kept for writing (one read); a large one is read
-   * again when written. A missing object falls back to the row's text, as v1 did.
+   * again when written. A missing object falls back to the row's text, as v1 did. A held original the text was made
+   * from (the row fills `originalSha256`: a conversation's raw export, ADR-0023 §8) is not the text and has nothing to
+   * fall back to: when its bytes are missing, or no longer hash to the name the row gives them, null is returned and
+   * the row is carried without an original, saying what the install holds.
    */
-  private async readOriginal(key: string, row: Row): Promise<{ sha256: string; byteLength: number; bytes: Buffer | null }> {
+  private async readOriginal(key: string, row: Row, entry: BackupTable): Promise<{ sha256: string; byteLength: number; bytes: Buffer | null } | null> {
+    const named = entry.originalSha256 ? row[entry.originalSha256] : null;
+    const expected = typeof named === 'string' && named ? named : null;
     const stream = await this.storage.openRead(key);
     if (!stream) {
+      if (expected !== null) return null;
       const bytes = Buffer.from(String(row.contentText ?? ''), 'utf8');
       return { sha256: createHash('sha256').update(bytes).digest('hex'), byteLength: bytes.byteLength, bytes };
     }
@@ -349,7 +355,9 @@ export class StreamBackup {
       if (byteLength <= ORIGINAL_PART_BYTES) kept.push(Buffer.from(chunk));
       else kept.length = 0;
     }
-    return { sha256: hash.digest('hex'), byteLength, bytes: byteLength <= ORIGINAL_PART_BYTES ? Buffer.concat(kept, byteLength) : null };
+    const sha256 = hash.digest('hex');
+    if (expected !== null && sha256 !== expected) return null;
+    return { sha256, byteLength, bytes: byteLength <= ORIGINAL_PART_BYTES ? Buffer.concat(kept, byteLength) : null };
   }
 
   private async *originalLines(encoder: StreamEncoder, key: string, row: Row, original: { sha256: string; byteLength: number; bytes: Buffer | null }): AsyncGenerator<Buffer> {
@@ -492,15 +500,19 @@ export class StreamBackup {
             if (next.original) {
               const key = table.originalKey ? (values[table.originalKey] as string | null) : null;
               if (!key) throw new BackupFormatError('damaged', `A row of ${table.name} names an original but has no storage key`);
-              assertRestorableKey(key, next.original);
+              const held = table.originalSha256 ? values[table.originalSha256] : null;
+              assertRestorableKey(key, next.original, typeof held === 'string' && held ? (table.heldOriginalKey?.(values) ?? null) : null, !!table.heldOriginalKey);
               if (next.originalFollows) {
                 await this.storage.putStream(key, reader.originalBytes());
                 firstKey.set(next.original, key);
               } else {
                 const from = firstKey.get(next.original);
-                const stream = from ? await this.storage.openRead(from) : null;
-                if (!stream) throw new BackupFormatError('damaged', `Original ${next.original.slice(0, 12)}… is named before its bytes`);
-                await this.storage.putStream(key, stream);
+                // Revisions made from the same held bytes (ADR-0023 §8) name one object: it is already written.
+                if (from !== key) {
+                  const stream = from ? await this.storage.openRead(from) : null;
+                  if (!stream) throw new BackupFormatError('damaged', `Original ${next.original.slice(0, 12)}… is named before its bytes`);
+                  await this.storage.putStream(key, stream);
+                }
               }
               written.push(key);
             }
@@ -570,8 +582,12 @@ function assertKnownTables(header: StreamHeader): void {
   }
 }
 
-/** Original keys stay out of the operational areas, and a content address must hold that content. */
-function assertRestorableKey(key: string, sha256: string): void {
+/**
+ * Original keys stay out of the operational areas, and a content address must hold that content. `heldKey`: the key a
+ * held original of this row must have (ADR-0023 §8), null when the row has none; `holdsOriginals`: whether the table
+ * can hold them at all, so a row of it without one never writes into a folder of held originals.
+ */
+function assertRestorableKey(key: string, sha256: string, heldKey: string | null, holdsOriginals: boolean): void {
   try {
     assertStorageKey(key);
   } catch {
@@ -580,6 +596,13 @@ function assertRestorableKey(key: string, sha256: string): void {
   const top = key.split('/')[0];
   if (top === 'backups' || top === 'uploads') throw new BackupFormatError('damaged', `The backup would write an original into ${top}/, which holds no originals`);
   if (top === 'originals' && key !== `originals/${sha256}`) throw new BackupFormatError('damaged', 'The backup names a stored original under another SHA-256');
+  // ADR-0023 §8: a held original is exactly these bytes, kept under their SHA-256 in its own source's folder.
+  if (heldKey !== null && (key !== heldKey || !heldKey.endsWith(`/${sha256}`))) {
+    throw new BackupFormatError('damaged', 'The backup names a held original under another key or another SHA-256 than its bytes have');
+  }
+  if (heldKey === null && holdsOriginals && key.split('/')[2] === 'originals') {
+    throw new BackupFormatError('damaged', 'The backup would write a revision\'s text into the folder of held originals');
+  }
 }
 
 /**
