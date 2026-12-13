@@ -2,6 +2,8 @@
 
 A stdio [Model Context Protocol](https://modelcontextprotocol.io) server that lets an AI client read POII (current decisions, search, records, exact source spans and context packs) and, with a token of scope `propose`, save text as a source and propose candidates citing an exact passage. It is a thin wrapper over the POII HTTP API (`docs/api.md`, "Read-only API for external clients" and "Connector"). Nothing can be confirmed, rejected, deleted or changed through it: a proposal is a candidate that waits for a person with authority.
 
+This server runs on your own computer, next to the AI client. Assistants that reach only remote servers over HTTPS (claude.ai, ChatGPT) use POII's remote connector instead, which is part of the API and is off until the owner switches it on: see "The remote connector" below.
+
 Every request carries `X-POII-AI-Context: 1`, so the API withholds never-send-to-AI material: such sources answer `ai_not_allowed`, records derived from them show only their title and ids (`contentWithheld: true`), search never looks at them, and a candidate cannot cite them.
 
 ## Tools
@@ -34,7 +36,9 @@ Build once from the repository root: `pnpm install && pnpm run contracts && pnpm
 
 Keep the token out of Git: do not commit a `.mcp.json` or `.cursor/mcp.json` that contains it.
 
-### Claude Code (tested, see `docs/compatibility-matrix.md`)
+### Claude Code (tested with the read tools, see `docs/compatibility-matrix.md`)
+
+That run (2026-10-10) listed the six read tools and called one of them. The two propose tools came later and have not been run from Claude Code.
 
 ```sh
 claude mcp add poii -e POII_API_URL=http://127.0.0.1:3001 -e POII_TOKEN=poii_… -- node /path/to/poii/apps/mcp/dist/index.js
@@ -84,7 +88,17 @@ The default scope is `local` (this project, stored in your Claude Code user conf
 
 ### ChatGPT (not verified)
 
-Not verified. As far as is known here, ChatGPT connects only to remote MCP servers reached over HTTPS (custom connectors in developer mode), not to local stdio servers, so this server cannot be added to ChatGPT as it is. A remote transport (streamable HTTP behind TLS, with its own authentication) would be a separate, reviewed change.
+Not verified. As far as is known here, ChatGPT connects only to remote MCP servers reached over HTTPS (custom connectors in developer mode), not to local stdio servers, so this server cannot be added to ChatGPT as it is. ChatGPT would use the remote connector (next section) instead; no such run has happened yet.
+
+## The remote connector (claude.ai, ChatGPT)
+
+The remote transport exists: it is the connector (ADR-0015 §13, PRs #179 and #185). It is part of the POII API, not of this package. It serves the same eight tools (both share their definitions through `@poii/mcp-tools`) over streamable HTTP at `<origin>/v1/mcp`, with OAuth 2.1 through POII's own sign-in (Better Auth is the authorisation server). Every path, setting and rule is in `docs/api.md`, "Connector".
+
+- **It is off until the owner switches it on.** `POII_CONNECTOR_ENABLED` is `false` by default, and while it is off every connector path answers `404`. Switching it on needs local sign-in, a public https origin for the API and the routes to it; the owner's checklist is `docs/runbooks/staging-deploy.md`, "The connector".
+- **No real assistant has connected yet.** `docs/compatibility-matrix.md` has no row for it. Its tests (`apps/api/test/connector.api.test.ts`) play the assistant themselves with the MCP SDK's client; no run from Claude (claude.ai, the desktop or the phone app) or ChatGPT has happened. ADR-0015 §13 asks for a real run with each assistant, recorded in the matrix, before anyone relies on it.
+- **No owner token.** A person signs in to POII and allows the assistant; the assistant then gets its own short-lived access tokens (`poii_mcp_at_…`), scopes `read` and `propose`. Those tokens work only at `/v1/mcp` (every REST route refuses them), and `/v1/mcp` takes no owner token, so `POII_TOKEN` above has no part in it.
+- **Who it is.** Each connection acts as its own assistant actor, named after the registered client (for example "Claude, through the connector"), with the model "not stated" unless the assistant gives one. A candidate it proposes is stated as the assistant's own (`ai_extracted`, role `assistant`), not "in other words" as through this server. It reads in AI context always, so never-send material is withheld exactly as here. Every tool call is audited (never its arguments or text) and rate-limited per connection.
+- **Connecting, once it is on.** The owner registers the assistant on the web app's Assistants page (`/settings/connector`, in the menu only while the connector is on) with the callback URL it uses, then adds a custom connector in the assistant with the address the page shows (`https://<host>/v1/mcp`) and the client ID. When the assistant connects, POII asks the owner to sign in and allow it. The same page revokes a connection or disables the assistant; either stops it on the next request.
 
 ## Tests
 
