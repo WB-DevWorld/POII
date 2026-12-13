@@ -76,6 +76,7 @@ import type {
   LinkMadeBy,
   MemberRole,
   MentionType,
+  OpenedKind,
   OpeningScreen,
   OrganiseRunSourceOutcome,
   OrganiseRunStop,
@@ -431,6 +432,16 @@ export const openingScreenTerms: Vocabulary<OpeningScreen> = {
   start: { label: 'Home', meaning: 'Opens on Home: ask, bring something in, carry on where you stopped, see what changed.' },
   files: { label: 'Files and folders', meaning: 'Opens on Files and folders: projects, folders and saved views.' },
   ask: { label: 'Ask POII', meaning: 'Opens on Ask POII: ask a question, answered from confirmed records first.' },
+};
+
+/**
+ * What a person opened (`RecentItem.kind`, `GET /v1/me/recent`, ADR-0023 §9 item 2): Home's "Where you stopped" says it
+ * of an item when it knows nothing closer (how a source came in, the kind of a record).
+ */
+export const openedKindTerms: Vocabulary<OpenedKind> = {
+  source: { label: 'Source', meaning: 'A conversation or a document in POII: pasted, uploaded or brought in from an export.' },
+  record: { label: 'Record', meaning: 'A fact, requirement, decision or open question, quoted from where it was said.' },
+  chat: { label: 'Ask POII chat', meaning: 'A chat with Ask POII: your questions and its answers.' },
 };
 
 /**
@@ -1099,6 +1110,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'How a source came in', field: 'source kind', terms: sourceKindTerms },
   { heading: 'Saved views in Files and folders', field: 'view', terms: browseViewTerms },
   { heading: 'Where POII opens', field: 'openingScreen', terms: openingScreenTerms },
+  { heading: 'What you opened', field: 'kind (what you opened)', terms: openedKindTerms },
   { heading: 'Links between sources', field: 'link kind', terms: linkKindTerms },
   { heading: 'Who made a link', field: 'madeBy', terms: linkMadeByTerms },
   { heading: 'What identifies a source', field: 'identifier kind', terms: identifierKindTerms },
