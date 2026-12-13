@@ -45,8 +45,8 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type {
   AddChatAttachmentRequest, ChatAttachmentSavedResponse, ChatCreatedResponse, ChatDetail, ChatDetailQuery, ChatInstructionsSavedResponse,
-  ChatProposalSavedResponse, ChatScopeSavedResponse, ChatTurnPreviewResponse, ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnView,
-  ChatWorkPreviewResponse,
+  ChatProposalSavedResponse, ChatRoundCheckView, ChatRoundChoiceRequest, ChatScopeSavedResponse, ChatTurnPreviewResponse, ChatTurnReadsView,
+  ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnView, ChatWorkPreviewResponse,
   ChatUpdatedResponse, ChatView, CreateChatRequest, CreateModelChatRequest, ListChatsQuery, SendChatTurnRequest, SetChatInstructionsRequest,
   SetChatScopeRequest, UpdateChatRequest,
 } from '@poii/contracts';
@@ -58,6 +58,7 @@ import type { z } from 'zod';
 import { answerBlockText, checkAnswer, parseAskAnswer, type AskCoverage, type CheckedProposal } from '../../ai/ask-answer.js';
 import { checkWorkAnswer, parseWorkAnswer, workAnswerBlockText } from '../../ai/work-answer-check.js';
 import { turnCosts } from '../../ai/ask-cost.js';
+import { turnWorkViews } from '../../ai/work-read-list.js';
 import {
   assertChatMaySend, assertMessageMaySend, CHAT_NEVER_SEND_NOTE, chatState, LEFT_OUT_NOTE, leftOutNow, MESSAGE_NEVER_SEND, messageNeverSend,
 } from '../../ai/disclosure-chat.js';
@@ -80,7 +81,7 @@ import { normalisedSha256 } from '../../domain/normalise.js';
 import { keepNeverSendFlags } from '../records/records.repository.js';
 import { countLines } from '../../domain/text.js';
 import { enqueueJob, JobFailed, JobRunner, type JobRun } from '../../jobs/job-runner.js';
-import type { AiAskPreview, AiAskSent, AiExecutionPort, AiProviderName, AiWorkPreview, AiWorkSent } from '../../ports/ai-execution.js';
+import type { AiAskPreview, AiAskSent, AiExecutionPort, AiProviderName, AiWorkFrom, AiWorkPreview, AiWorkSent } from '../../ports/ai-execution.js';
 import type { StoragePort } from '../../ports/storage.js';
 import { aiAssistantActor } from '../ai/ai.service.js';
 import { writePassages } from '../sources/passages.js';
@@ -322,7 +323,96 @@ export class ChatsService implements OnModuleInit {
   private async turnViews(ctx: RequestContext, chatId: string, turns: ChatTurnRow[]): Promise<ChatTurnView[]> {
     const previewIds = turns.flatMap(t => (t.previewId && t.state !== 'unsent' ? [t.previewId] : []));
     const costs = await turnCosts(this.db.orm, this.settings, ctx.workspace.id, chatId, previewIds).catch(() => new Map());
-    return toTurnViews(this.db.orm, chatId, turns, costs);
+    // ADR-0024 §11: a turn of "Work with a model" shows its rounds, its reads and what its requests sent.
+    const work = await turnWorkViews(this.db.orm, ctx.workspace.id, chatId, turns);
+    return toTurnViews(this.db.orm, chatId, turns, costs, work);
+  }
+
+  /**
+   * `GET /v1/chats/:id/turns/:n/reads` (ADR-0024 §11): the rounds and the reads of a turn of "Work with a model" (its
+   * newest sending), in order: what was asked, the outcome, sizes and hash prefixes; never a text, never a never-send
+   * title. Empty for a turn not sent with AI.
+   */
+  async reads(ctx: RequestContext, id: string, turnNo: number, aiContext = false): Promise<ChatTurnReadsView> {
+    requireCapability(ctx.actor, 'read');
+    const found = await this.findChat(this.db.orm, ctx, id);
+    if (aiContext) assertSourceReadableByAi(found.source);
+    const row = (await this.db.orm.select().from(chatTurn).where(and(eq(chatTurn.chatId, id), eq(chatTurn.turnNo, turnNo))))[0];
+    if (!row) throw notFound('Turn');
+    const work = (await turnWorkViews(this.db.orm, ctx.workspace.id, id, [row])).get(row.id);
+    return {
+      chatId: id, turnNo, previewId: work ? row.previewId : null, rounds: work?.view.rounds ?? [], reads: work?.view.reads ?? [],
+    };
+  }
+
+  /**
+   * `GET /v1/chats/:id/turns/:n/rounds/:r` (ADR-0024 §3, "Ask every time"): what the model asks to read in round `r`, as
+   * "Send these" would send it, and the exact next request for each choice. Only the person who started the chat, with
+   * `ai_execute`, while the turn waits for this check. Nothing is read for the model and nothing is sent.
+   */
+  async checkRound(ctx: RequestContext, id: string, turnNo: number, roundNo: number): Promise<ChatRoundCheckView> {
+    this.requirePerson(ctx);
+    requireCapability(ctx.actor, 'ai_execute');
+    const found = await this.findChat(this.db.orm, ctx, id);
+    this.assertCanSend(ctx, found);
+    const turn = await this.waitingForCheck(this.db.orm, id, turnNo);
+    const check = await this.ai.checkWorkRound(ctx, turn.previewId!, roundNo);
+    return { chatId: id, turnNo, ...check };
+  }
+
+  /**
+   * `POST /v1/chats/:id/turns/:n/rounds/:r` (ADR-0024 §3): the person's choice. In one transaction under the chat's lock:
+   * the reads served (each checked again) or refused with the person's line, the next request rebuilt and compared with
+   * the one the person saw (409 preview_stale, nothing kept: check again), then the job that goes on with it (202,
+   * `waiting`). A turn that cannot go on (something is now never send to AI, the request no longer rebuilds, the scope is
+   * gone) is `failed` with that code: "Send again" makes a new preview.
+   */
+  async chooseRound(
+    ctx: RequestContext, id: string, turnNo: number, roundNo: number, input: ChatRoundChoiceRequest,
+  ): Promise<{ reply: ChatTurnSentResponse; status: 202 }> {
+    this.requirePerson(ctx);
+    requireCapability(ctx.actor, 'ai_execute');
+    try {
+      return await this.db.orm.transaction(async tx => {
+        const found = await this.findChat(tx, ctx, id, true);
+        this.assertCanSend(ctx, found);
+        const turn = await this.waitingForCheck(tx, id, turnNo);
+        await this.assertMaySendWithAi(tx, ctx, found, turn);
+        const from = await this.ai.decideWorkRound(tx, ctx, { previewId: turn.previewId!, roundNo, choice: input.choice, requestSha256: input.requestSha256 });
+        const queued = await enqueueJob(tx, ctx, WORK_TURN_JOB, { chatId: id, turnId: turn.id, turnNo, previewId: turn.previewId, from }, { maxAttempts: 1 });
+        await tx.update(chatTurn).set({ state: 'waiting', failureCode: null, jobId: queued.id }).where(eq(chatTurn.id, turn.id));
+        await tx.update(chat).set({ updatedAt: new Date() }).where(eq(chat.sourceId, id));
+        await audit(tx, ctx, 'chat.turn_checked', 'source', id, { turnNo, roundNo, choice: input.choice, previewId: turn.previewId, jobId: queued.id });
+        return { reply: { chatId: id, turnNo, state: 'waiting' as const, jobId: queued.id }, status: 202 as const };
+      });
+    } catch (error) {
+      // A turn that cannot go on ends (the message or something it holds is now never send to AI, its requests no longer
+      // rebuild, its scope is gone); a stale choice or an archived chat leaves it waiting.
+      const ends = error instanceof AppError
+        && (error.code === 'ai_not_allowed' || (error.details as { turnEnds?: boolean } | undefined)?.turnEnds === true);
+      if (ends) await this.endCheckedTurn(ctx, id, turnNo, error.code);
+      throw error;
+    }
+  }
+
+  /** The turn, waiting for the person's check under "Ask every time" (409 chat_round_not_waiting otherwise). */
+  private async waitingForCheck(exec: Exec, chatId: string, turnNo: number): Promise<ChatTurnRow> {
+    const turn = (await exec.select().from(chatTurn).where(and(eq(chatTurn.chatId, chatId), eq(chatTurn.turnNo, turnNo))))[0];
+    if (!turn) throw notFound('Turn');
+    if (turn.state !== 'to_check' || !turn.previewId) throw conflict('chat_round_not_waiting', 'This turn does not wait for your check');
+    return turn;
+  }
+
+  /** A turn waiting for the person's check that cannot go on: `failed` with the code; audited without text. */
+  private async endCheckedTurn(ctx: RequestContext, chatId: string, turnNo: number, code: string): Promise<void> {
+    await this.db.orm.transaction(async tx => {
+      await tx.select({ id: chat.sourceId }).from(chat).where(eq(chat.sourceId, chatId)).for('update');
+      const ended = await tx.update(chatTurn).set({ state: 'failed', failureCode: code })
+        .where(and(eq(chatTurn.chatId, chatId), eq(chatTurn.turnNo, turnNo), eq(chatTurn.state, 'to_check'))).returning();
+      if (ended.length) {
+        await audit(tx, ctx, 'chat.turn_failed', 'source', chatId, { turnNo, code, previewId: ended[0]!.previewId, jobId: ended[0]!.jobId });
+      }
+    });
   }
 
   // ----- writes ---------------------------------------------------------------------------------------
@@ -613,11 +703,16 @@ export class ChatsService implements OnModuleInit {
    */
   private async answerWorkTurn(run: JobRun): Promise<Record<string, unknown>> {
     const { ctx } = run;
-    const payload = run.job.payload as { chatId?: unknown; turnId?: unknown; previewId?: unknown };
+    const payload = run.job.payload as { chatId?: unknown; turnId?: unknown; previewId?: unknown; from?: unknown };
     if (typeof payload.chatId !== 'string' || typeof payload.turnId !== 'string' || typeof payload.previewId !== 'string') {
       throw new JobFailed('invalid_payload', 'The job names no chat turn; nothing was sent');
     }
     const { chatId, turnId, previewId } = payload as { chatId: string; turnId: string; previewId: string };
+    // ADR-0024 §3 (§15 PR 6): after the person's check, the turn goes on from the round and the request the person chose.
+    const from = payload.from as AiWorkFrom | undefined;
+    if (from !== undefined && (typeof from !== 'object' || from === null || !Number.isInteger(from.roundNo) || typeof from.requestSha256 !== 'string')) {
+      throw new JobFailed('invalid_payload', 'The job names no round to go on from; nothing was sent');
+    }
     const turn = (await this.db.orm.select().from(chatTurn)
       .where(and(eq(chatTurn.id, turnId), eq(chatTurn.chatId, chatId), eq(chatTurn.workspaceId, ctx.workspace.id))))[0];
     if (!turn || turn.state !== 'waiting' || turn.jobId !== run.job.id || turn.previewId !== previewId) {
@@ -625,7 +720,7 @@ export class ChatsService implements OnModuleInit {
     }
     let sent: AiWorkSent;
     try {
-      sent = await this.ai.sendWork(ctx, previewId);
+      sent = await this.ai.sendWork(ctx, previewId, from);
     } catch (error) {
       // A claimed preview means an earlier run of this job got as far as the first round: never sent twice.
       const code = error instanceof AppError ? (error.code === 'preview_used' ? 'interrupted' : error.code) : 'interrupted';

@@ -149,6 +149,13 @@ export interface ServeInput {
   fits: (results: string[]) => boolean;
   /** "Ask every time" (ADR-0024 §3): record the requests, serve none; the person chooses. */
   hold: boolean;
+  /**
+   * ADR-0024 §3 (§15 PR 6), the person's choice on a round held under "Ask every time": `rows` are the round's reads as
+   * recorded (one per call, in order). `send` serves each as it would have been served (the same read id, so the same
+   * markers); `without` refuses each with "(Not read: the person chose not to send this.)". A read refused when it was
+   * asked (not understood) keeps its outcome. The rows are updated, never inserted again.
+   */
+  decide?: { choice: 'send' | 'without'; rows: ChatReadRow[] };
 }
 
 export interface ServedRound {
@@ -227,7 +234,8 @@ async function checkedFile(exec: Exec, scope: WorkScope, key: string): Promise<
 /**
  * Runs one round's read requests in the order asked (ADR-0024 §2): each checked, then served (whole, in part) or refused
  * with its fixed line, and recorded with its result's hash (never its text, except a list page's, which has no other
- * source). Under "Ask every time" the requests are recorded and none is served. The caller holds the chat's row lock.
+ * source). Under "Ask every time" the requests are recorded and none is served, until the person chooses (`decide`).
+ * The caller holds the chat's row lock.
  */
 export async function serveRound(tx: Exec, input: ServeInput): Promise<ServedRound> {
   const { ctx, scope } = input;
@@ -244,13 +252,20 @@ export async function serveRound(tx: Exec, input: ServeInput): Promise<ServedRou
   for (const [index, call] of input.calls.entries()) {
     const orderNo = index + 1;
     const asked = parseWorkToolCall(call);
-    const id = newId();
+    const existing = input.decide?.rows[index];
+    if (input.decide && (!existing || existing.callId !== call.callId || existing.orderNo !== orderNo || existing.roundNo !== input.roundNo)) {
+      throw new Error('The reads to decide are not those the reply asked for');
+    }
+    const id = existing?.id ?? newId();
     const base = {
       id, chatId: scope.chatId, workspaceId: ws, chatTurnId: input.turnId, roundNo: input.roundNo, orderNo, callId: call.callId,
       kind: kindOf(asked, call), arguments: argumentsOf(call),
     };
     const record = async (row: typeof chatRead.$inferInsert, text: string | null, items: AiAskSentItem[] = [], material: Array<typeof chatMaterial.$inferInsert> = []) => {
-      const saved = (await tx.insert(chatRead).values(row).returning())[0]!;
+      const { id: _id, ...fields } = row;
+      const saved = existing
+        ? (await tx.update(chatRead).set(fields).where(eq(chatRead.id, existing.id)).returning())[0]!
+        : (await tx.insert(chatRead).values(row).returning())[0]!;
       if (material.length) await tx.insert(chatMaterial).values(material);
       out.rows.push(saved);
       if (text !== null) out.results.push({ callId: call.callId, text });
@@ -265,6 +280,16 @@ export async function serveRound(tx: Exec, input: ServeInput): Promise<ServedRou
     const refuse = (reason: WorkRefusal, sourceId: string | null = null) =>
       record({ ...base, outcome: 'refused', reason, sourceId: base.kind === 'read_file' ? sourceId : null }, refusalLine(reason));
 
+    if (existing && existing.outcome !== null) {
+      // Refused when it was asked: its line is already decided.
+      out.rows.push(existing);
+      out.results.push({ callId: call.callId, text: refusalLine(existing.reason as WorkRefusal) });
+      continue;
+    }
+    if (input.decide?.choice === 'without') {
+      await refuse('person_refused');
+      continue;
+    }
     // 1. Well formed.
     if (!asked) {
       await refuse('not_understood');
