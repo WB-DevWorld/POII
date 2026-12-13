@@ -70,7 +70,7 @@ export default async function SourceCopyPage({ params }: { params: Promise<{ id:
           {marks.map((mark, i) => (
             <li key={mark.evidenceId} id={`mark-${i + 1}`} className="card" data-testid="offline-copy-mark">
               <p className="row tags">
-                <strong>{i + 1}.</strong> <KindBadge kind={mark.record.kind} /> <strong>{mark.record.title}</strong>
+                <strong>{i + 1}.</strong> <strong>{mark.record.title}</strong> <KindBadge kind={mark.record.kind} />
                 <span className="tag" data-code={markStateOf(mark.record)}>{labelOf(markStateTerms, markStateOf(mark.record))}</span>
               </p>
               <p>

@@ -1,0 +1,273 @@
+/* ADR-0023 §2 and §4: a chat beside its evidence, on the three device classes, and the message box docked on a phone.
+   - Desktop (68.75em, 1100 px, and wider): the chat and its evidence side by side; the evidence stays in view while
+     the chat scrolls, and scrolls on its own.
+   - Tablet (43.75em to 68.75em): the chat alone; "Show the evidence" opens the panel, which slides over the chat from
+     the side, and "Close" closes it. Both are links, so the panel works without JavaScript.
+   - Phone (under 43.75em, 700 px): the same, the panel a sheet from the foot of the screen. With scripting on, the
+     message box is docked at the foot of the screen (AskDock keeps it above the on-screen keyboard); without
+     scripting it sits at the end of the chat.
+   The page's wrappers get no containment, transform or filter (globals.css, .page): the panel and the box are fixed to
+   the window on a phone and a tablet, and any of those would pin them to the wrapper instead. Media queries, not
+   container queries, for the same reason.
+
+   No class name here holds the word for a door opener: the image scan reads the built CSS. */
+
+.chatPage {
+  max-width: none;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.column {
+  min-width: 0;
+  max-width: 48rem;
+}
+
+.opener a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+/* ----- the evidence panel ----------------------------------------------------------------------------------------- */
+.evidence {
+  display: none;
+}
+
+.evidenceHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+.evidenceHead > h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--target);
+  min-height: var(--target);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  color: var(--fg);
+  text-decoration: none;
+}
+
+/* The three views, as a row of tabs that wraps: the one shown is marked by its frame and weight, not by colour alone. */
+.views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: var(--space-3) 0;
+  padding: var(--space-1);
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+}
+
+.views a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.views a[aria-current="page"] {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  font-weight: 700;
+  box-shadow: var(--shadow-box);
+}
+
+.places {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.places > li {
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.places > li > p {
+  margin: 0;
+}
+
+.places > li > p + p,
+.places > li > blockquote + p {
+  margin-top: var(--space-1);
+}
+
+.placeHead a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+/* Opened over the chat (a phone and a tablet): fixed to the window, over the docked box, under the menu's drawer. */
+.evidence.open {
+  position: fixed;
+  z-index: 20;
+  display: block;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-sheet);
+}
+
+/* A phone: a sheet over at least half of the screen, so it reads as a sheet that closes, never as a bar the page
+   must scroll clear of (a short view would otherwise cover the end of the page). */
+@media (width < 43.75em) {
+  .evidence.open {
+    inset: auto 0 0 0;
+    min-height: 50dvh;
+    max-height: 70dvh;
+    padding: var(--space-4) max(var(--space-4), env(safe-area-inset-right)) calc(var(--space-4) + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
+    border-top: 1px solid var(--line);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+}
+
+@media (43.75em <= width < 68.75em) {
+  .evidence.open {
+    inset: 0 0 0 auto;
+    width: min(24rem, 85vw);
+    padding: max(var(--space-4), env(safe-area-inset-top)) max(var(--space-4), env(safe-area-inset-right)) var(--space-4) var(--space-4);
+    border-left: 1px solid var(--line);
+  }
+}
+
+/* A desktop: beside the chat, always, in view while the chat scrolls. Nothing to open or close. */
+@media (width >= 68.75em) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
+  }
+
+  .evidence,
+  .evidence.open {
+    position: sticky;
+    top: var(--space-4);
+    z-index: auto;
+    display: block;
+    max-height: calc(100dvh - var(--space-6));
+    overflow-y: auto;
+    padding: var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    box-shadow: none;
+  }
+
+  .opener,
+  .close {
+    display: none;
+  }
+}
+
+/* ----- "How POII answers", folded in the message box ----------------------------------------------------------------
+   One line says what is chosen: the words of the checked choice, by the stylesheet alone, so they follow a change with
+   or without JavaScript. Open, the fieldset shows every choice. */
+.howFold {
+  margin-top: var(--space-3);
+}
+
+.howFold > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: var(--target);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.howNow {
+  display: none;
+  font-weight: 400;
+}
+
+.howFold:has(input[value="consent"]:checked) .howNow[data-how="consent"],
+.howFold:has(input[value="approve"]:checked) .howNow[data-how="approve"],
+.howFold:has(input[value="every_request"]:checked) .howNow[data-how="every_request"],
+.howFold:has(input[value="without_ai"]:checked) .howNow[data-how="without_ai"] {
+  display: inline;
+}
+
+/* ----- the message box docked on a phone (ADR-0023 §2) ---------------------------------------------------------------
+   Only while scripting is on (AskDock keeps the box above the on-screen keyboard, which a stylesheet cannot do), and
+   only on an upright phone: on a low window a docked box would leave too little of the chat. Nothing at the end of the
+   page is covered: the shell keeps as much room under the footer as the box may take (--ask-dock-room), and the box
+   never grows past it (what does not fit scrolls inside the box). Opening "How POII answers" gives it more room. */
+@media (scripting: enabled) and (width < 43.75em) and (height >= 30em) {
+  :global(html):has(.dock) {
+    --ask-dock-room: 13.5rem;
+    scroll-padding-bottom: calc(var(--ask-dock-room) + env(safe-area-inset-bottom) + var(--space-2));
+  }
+
+  :global(html):has(.dock .howFold[open]) {
+    --ask-dock-room: min(30rem, 60dvh);
+  }
+
+  :global(.app-shell):has(.dock) {
+    padding-bottom: calc(var(--ask-dock-room) + env(safe-area-inset-bottom));
+  }
+
+  .dock {
+    position: fixed;
+    z-index: 9; /* under any sheet (20) and the menu's drawer */
+    inset: auto 0 var(--ask-keyboard, 0px) 0;
+    max-height: min(calc(var(--ask-dock-room) + env(safe-area-inset-bottom)), calc(100dvh - var(--ask-keyboard, 0px) - var(--space-7)));
+    margin: 0;
+    padding: var(--space-3) var(--gutter-end) calc(var(--space-3) + env(safe-area-inset-bottom)) var(--gutter-start);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-width: 1px 0 0;
+    border-radius: var(--radius-box) var(--radius-box) 0 0;
+    box-shadow: var(--shadow-sheet);
+  }
+
+  /* Said by the field's label and the button; still read out, not drawn. */
+  .dockTitle,
+  .dockHint {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .dock form > label {
+    margin-top: 0;
+  }
+
+  .dockField {
+    min-height: 0;
+    height: 3.5rem;
+    resize: none;
+  }
+
+  .dock .howFold {
+    margin-top: var(--space-2);
+  }
+}

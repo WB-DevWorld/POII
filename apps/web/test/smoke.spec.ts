@@ -181,7 +181,8 @@ test('manual journey: source → candidates → confirm → supersede → curren
   // 6. Search, then open the original at the span.
   await page.goto('/search');
   await page.locator('#q').fill('JetStream');
-  await page.getByRole('button', { name: 'Search' }).click();
+  // The page's own button: the menu's "Search or jump to" has a button by the same name.
+  await page.getByRole('main').getByRole('button', { name: 'Search', exact: true }).click();
   await page.waitForURL(/\/search\?q=JetStream/);
   await expect(page.getByTestId('record-hit').filter({ hasText: runId }).first()).toBeVisible();
   const hit = page.getByTestId('source-hit').filter({ hasText: sourceTitle });

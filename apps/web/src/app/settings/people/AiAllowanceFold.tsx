@@ -26,10 +26,20 @@ function Answer({ state, refused }: { state: ActionState; refused: string }) {
     return (
       <div className="notice danger break" role="alert" data-testid="problem" data-code={state.problem.code}>
         <strong>{refused}</strong> {state.problem.message}
-        <div className="hint">
-          <span className="mono">{state.problem.code}</span>
-          {state.problem.requestId ? <> · request {state.problem.requestId}</> : null}
-        </div>
+        {/* ADR-0023 §6: the stable code and the request stay reachable for support and agents, closed until opened. */}
+        <details data-testid="problem-details">
+          <summary className="fold">Technical details</summary>
+          <dl className="pairs mono">
+            <dt>Code</dt>
+            <dd>{state.problem.code}</dd>
+            {state.problem.requestId ? (
+              <>
+                <dt>Request</dt>
+                <dd>{state.problem.requestId}</dd>
+              </>
+            ) : null}
+          </dl>
+        </details>
       </div>
     );
   }
@@ -69,7 +79,7 @@ export function AiAllowanceFold({
       <p className="hint">
         {on
           ? `${name} may use AI within these limits. Changing them needs your password; taking AI away does not.`
-          : `${name} may not use AI. Allow it with a daily limit for each provider; whatever AI proposes stays a candidate until someone confirms it.`}
+          : `${name} may not use AI. Allow it with a daily limit for each provider; whatever AI drafts waits for review until someone confirms it.`}
       </p>
       <Answer state={state} refused="Nothing was changed." />
       <Answer state={removed} refused="AI was not taken away." />

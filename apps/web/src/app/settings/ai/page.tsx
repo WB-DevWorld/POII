@@ -53,7 +53,7 @@ export default async function AiSpendingPage({ searchParams }: { searchParams: S
   return (
     <section>
       <h1>AI spending</h1>
-      <p className="lede">
+      <p className="lede" data-testid="page-purpose">
         What AI has cost, and the limits that stop it. Each AI provider has a limit for the day and one for the month, in US
         dollars. When a call would go over either, POII sends nothing and says so; adding records by hand keeps working.
       </p>
@@ -239,8 +239,8 @@ function MyAllowance({ allowance }: { allowance: AiAllowanceView }) {
       ) : null}
       {on ? (
         <p className="hint">
-          Today is {allowance.day} (UTC); your limits start again {formatTime(allowance.dayResetsAt)}. What AI proposes stays a
-          candidate until someone confirms it.
+          Today is {allowance.day} (UTC); your limits start again {formatTime(allowance.dayResetsAt)}. What AI drafts waits for
+          review until someone confirms it.
         </p>
       ) : null}
     </div>

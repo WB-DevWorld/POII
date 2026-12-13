@@ -1,97 +1,208 @@
 'use client';
 
-// The one navigation for every device class (ADR-0015 §7). The markup is the same everywhere; globals.css lays it out:
-// - phone (under 600 px): a bottom bar with five ways in and "More", which opens a bottom sheet;
-// - 600 to 899 px: an icon rail, "More" opens a side sheet next to it;
-// - 900 px and wider: a side menu with every item listed, which the person may collapse to the rail.
-// "More" is a native popover: it opens and closes without script, closes on Escape or a tap outside, and the
-// stylesheet shows its content as a plain list in the side menu. Nothing here needs hover.
+// The one menu for every device class (ADR-0023 §2 and §4). The markup is the same everywhere; globals.css lays it out:
+// - phone (under 700 px): a menu button in the top bar opens the menu as a drawer;
+// - tablet (700 to 1099 px): an icon rail with the ways in, whose button opens the same drawer;
+// - desktop (1100 px and wider): a side menu with every item listed.
+// The menu is one native popover: the button opens it and "Close the menu", Escape or a tap beside it close it, all
+// without script, and the stylesheet shows the same element as the rail or the side menu. While it is open as a drawer
+// the page behind takes no focus and no clicks (the stylesheet's `interactivity: inert`). Nothing here needs hover or
+// a swipe. Script only adds: the button's state for assistive technology (aria-expanded), the same "page behind is
+// inert" in a browser that lacks the style, and Ctrl K, which moves to "Search or jump to".
 import type { Capability } from '@poii/contracts';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  accountNav, connectorNav, MENU_COLLAPSED, MENU_COOKIE, MENU_EXPANDED, moreNav, offered, peopleNav, primaryNav, sharingNav, showsMenu, type NavItem,
+  accountNav, connectorNav, MENU_ID, MENU_SEARCH_ID, menuButtonName, menuWords, moreNav, newChatNav, offered, peopleNav, primaryNav, searchNav, sharingNav, showsMenu,
+  spendingTodayNav, waitingFigure, waitingNav, waitingWords, type MenuLink, type NavItem,
 } from '@/lib/navigation';
 import { Icon } from './Icon';
 
-const YEAR_SECONDS = 365 * 24 * 60 * 60;
 const NAV_TEST_IDS = new Map<NavItem, string>([
   [accountNav, 'nav-account'], [peopleNav, 'nav-people'], [sharingNav, 'nav-sharing'], [connectorNav, 'nav-connector'],
 ]);
+/** Every project: the tree of projects at the top of Files and folders (its id there). */
+const ALL_PROJECTS: MenuLink = { href: '/files#projects', label: menuWords.allProjects };
+const WAITING_COUNT_ID = 'menu-waiting-count';
+const SEARCH_HINT_ID = 'menu-search-hint';
+/** The switch that turns the reading view's keys off (components/ReaderKeys.tsx): Ctrl K follows it (ADR-0023 §4). */
+const SHORTCUTS_SETTING = 'poii-reader-keys';
 
-function NavLink({ item, current, testId }: { item: NavItem; current: boolean; testId?: string }) {
+function shortcutsOn(): boolean {
+  try {
+    return window.localStorage.getItem(SHORTCUTS_SETTING) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+function NavLink({ item, current, testId, short = false, describedBy }: { item: NavItem; current: boolean; testId?: string; short?: boolean; describedBy?: string }) {
   return (
-    <a href={item.href} className="nav-item" aria-current={current ? 'page' : undefined} data-testid={testId}>
+    <a href={item.href} className="nav-item" aria-current={current ? 'page' : undefined} aria-describedby={describedBy} data-testid={testId}>
       <Icon name={item.icon} />
       <span className="nav-label">{item.label}</span>
-      <span className="nav-short" aria-hidden="true">{item.short}</span>
+      {short ? <span className="nav-short" aria-hidden="true">{item.short}</span> : null}
     </a>
+  );
+}
+
+function PlainLinks({ links, labelledBy, testId, last }: { links: MenuLink[]; labelledBy: string; testId: string; last?: MenuLink }) {
+  return (
+    <ul className="nav-list nav-sub" aria-labelledby={labelledBy} data-testid={testId}>
+      {[...links, ...(last ? [last] : [])].map(link => (
+        <li key={link.href}>
+          <a href={link.href} className="nav-item">
+            <span className="nav-label">{link.label}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }
 
 export function AppNav({
   signedIn,
   allowed,
-  initiallyCollapsed,
+  person,
+  waiting,
+  projects,
+  recent,
+  spentToday,
   signOut,
   foot,
 }: {
   signedIn: boolean;
   /** What this person may do (GET /v1/me): the menu offers only the pages their role can use. */
   allowed: readonly Capability[];
-  initiallyCollapsed: boolean;
+  /** The person's name, over the lists and setup pages at the foot; null when POII has none to show. */
+  person: string | null;
+  /** Records awaiting review, up to the most the API counts; null when not known. */
+  waiting: number | null;
+  projects: MenuLink[];
+  recent: MenuLink[];
+  /** What AI cost today, as words ("$0.12"); null when not offered or not known. */
+  spentToday: string | null;
   signOut: ReactNode;
   /** What sits at the foot of the menu, after its last item: the theme switch (ADR-0023 §3). */
   foot?: ReactNode;
 }) {
   const pathname = usePathname() ?? '/';
   const search = useSearchParams() ?? new URLSearchParams();
-  const [collapsed, setCollapsed] = useState(initiallyCollapsed);
+  const menu = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  /** The words for the shortcut once it works here ("Ctrl K"); null without script or with the shortcuts switched off. */
+  const [shortcut, setShortcut] = useState<string | null>(null);
+  const shown = showsMenu(pathname);
+
+  useEffect(() => {
+    const drawer = menu.current;
+    const button = opener.current;
+    if (!shown || !drawer || !button) return;
+    setShortcut(shortcutsOn() ? (/Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd K' : 'Ctrl K') : null);
+    // Where the stylesheet cannot make the page behind the drawer inert, the attribute does: before the drawer shows,
+    // and off again before it hides, so focus can go back to the button.
+    const styled = typeof CSS !== 'undefined' && CSS.supports('interactivity', 'inert');
+    const onBeforeToggle = (event: Event) => {
+      const open = (event as ToggleEvent).newState === 'open';
+      button.setAttribute('aria-expanded', String(open));
+      if (styled) return;
+      for (const el of document.querySelectorAll<HTMLElement>('.skip-link, .app-shell > :not(.app-nav), .menu-open')) el.inert = open;
+    };
+    const onShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k' || !shortcutsOn()) return;
+      const field = document.getElementById(MENU_SEARCH_ID);
+      if (!field) return;
+      event.preventDefault();
+      // On a phone and a tablet the field is in the closed drawer: open it first.
+      if (!field.checkVisibility()) drawer.showPopover();
+      field.focus();
+    };
+    button.setAttribute('aria-expanded', String(drawer.matches(':popover-open')));
+    drawer.addEventListener('beforetoggle', onBeforeToggle);
+    document.addEventListener('keydown', onShortcut);
+    return () => {
+      drawer.removeEventListener('beforetoggle', onBeforeToggle);
+      document.removeEventListener('keydown', onShortcut);
+    };
+  }, [shown]);
+
+  if (!shown) return null;
+
   const isCurrent = (item: NavItem) => item.current(pathname, new URLSearchParams(search.toString()));
-  const primary = primaryNav.filter(item => offered(item, allowed));
   const more = [...moreNav, peopleNav, sharingNav, connectorNav].filter(item => offered(item, allowed)).concat(signedIn ? [accountNav] : []);
-  const currentInMore = more.some(isCurrent);
-
-  function toggle() {
-    const next = !collapsed;
-    setCollapsed(next);
-    const secure = window.location.protocol === 'https:' ? '; secure' : '';
-    document.cookie = `${MENU_COOKIE}=${next ? MENU_COLLAPSED : MENU_EXPANDED}; path=/; max-age=${YEAR_SECONDS}; samesite=lax${secure}`;
-  }
-
-  if (!showsMenu(pathname)) return null;
+  const figure = waitingFigure(waiting);
 
   return (
-    <nav aria-label="Primary" className="app-nav" data-collapsed={collapsed ? '' : undefined} data-testid="primary-nav">
+    <nav aria-label="Primary" className="app-nav" data-testid="primary-nav">
       <div className="nav-scroll">
-        <button type="button" className="nav-item nav-toggle" aria-expanded={!collapsed} aria-controls="nav-lists" onClick={toggle}>
-          <Icon name={collapsed ? 'expand' : 'collapse'} />
-          <span className="nav-label">{collapsed ? 'Expand menu' : 'Collapse menu'}</span>
+        <button ref={opener} type="button" className="nav-item menu-open" popoverTarget={MENU_ID} data-testid="menu-open">
+          <Icon name="menu" />
+          <span className="nav-label">{menuButtonName(waiting)}</span>
+          <span className="nav-short" aria-hidden="true">{menuWords.title}</span>
+          {figure ? <span className="menu-count" aria-hidden="true">{figure}</span> : null}
         </button>
-        <div id="nav-lists" className="nav-lists">
-          <ul className="nav-list nav-primary">
-            {primary.map(item => (
-              <li key={item.href} className={item.inPhoneHeader ? 'nav-not-phone' : undefined}>
-                <NavLink item={item} current={isCurrent(item)} />
-              </li>
-            ))}
-            <li className="nav-more-slot">
-              <button type="button" className="nav-item" popoverTarget="nav-more" data-current={currentInMore ? '' : undefined} data-testid="nav-more">
-                <Icon name="more" />
-                <span className="nav-label">More</span>
-                <span className="nav-short" aria-hidden="true">More</span>
-              </button>
-            </li>
-          </ul>
-          <div id="nav-more" popover="auto" className="nav-more">
-            <div className="nav-more-head">
-              <p id="nav-more-title" className="nav-group-title">More</p>
-              <button type="button" className="nav-sheet-close" popoverTarget="nav-more" popoverTargetAction="hide">
-                <Icon name="close" />
-                <span className="visually-hidden">Close</span>
-              </button>
+        <div ref={menu} id={MENU_ID} popover="auto" className="menu" data-testid="menu">
+          <div className="menu-head">
+            <p className="menu-title">{menuWords.title}</p>
+            <button type="button" className="menu-close" popoverTarget={MENU_ID} popoverTargetAction="hide" autoFocus data-testid="menu-close">
+              <Icon name="close" />
+              <span className="visually-hidden">{menuWords.close}</span>
+            </button>
+          </div>
+          {offered(newChatNav, allowed) ? (
+            <div className="menu-new">
+              <NavLink item={newChatNav} current={isCurrent(newChatNav)} short />
             </div>
-            <ul className="nav-list nav-secondary" aria-labelledby="nav-more-title">
+          ) : null}
+          <form method="get" action={searchNav.href} role="search" aria-label={searchNav.label} className="menu-search" data-testid="menu-search">
+            <label htmlFor={MENU_SEARCH_ID} className="visually-hidden">{searchNav.label}</label>
+            <input
+              id={MENU_SEARCH_ID} name="q" type="search" placeholder={searchNav.label} maxLength={500} autoComplete="off" enterKeyHint="search"
+              aria-describedby={shortcut ? SEARCH_HINT_ID : undefined}
+            />
+            <button type="submit" className="menu-search-go">
+              <Icon name="search" />
+              <span className="visually-hidden">{menuWords.searchGo}</span>
+            </button>
+            {shortcut ? <p id={SEARCH_HINT_ID} className="menu-hint" data-testid="menu-search-hint">{shortcut} {menuWords.shortcutHint}</p> : null}
+          </form>
+          <ul className="nav-list nav-primary">
+            {primaryNav.map(item => {
+              const counted = item === waitingNav && figure;
+              return (
+                <li key={item.href} className={counted ? 'nav-counted' : undefined}>
+                  <NavLink item={item} current={isCurrent(item)} short describedBy={counted ? WAITING_COUNT_ID : undefined} />
+                  {counted ? (
+                    <span id={WAITING_COUNT_ID} className="menu-count" data-testid="menu-waiting-count">
+                      <span aria-hidden="true">{figure}</span>
+                      <span className="visually-hidden">{waitingWords(waiting)}</span>
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+          <div className="menu-group">
+            <p id="menu-projects" className="nav-group-title">{menuWords.projects}</p>
+            <PlainLinks links={projects} labelledBy="menu-projects" testId="menu-projects" last={ALL_PROJECTS} />
+          </div>
+          {recent.length ? (
+            <div className="menu-group">
+              <p id="menu-recent" className="nav-group-title">{menuWords.recent}</p>
+              <PlainLinks links={recent} labelledBy="menu-recent" testId="menu-recent" />
+            </div>
+          ) : null}
+          <div className="menu-foot">
+            {offered(spendingTodayNav, allowed) ? (
+              <a href={spendingTodayNav.href} className="nav-item menu-spending" data-testid="menu-spending">
+                <Icon name={spendingTodayNav.icon} />
+                <span className="nav-label">{spendingTodayNav.label}</span>
+                {spentToday ? <span className="menu-figure">{spentToday}</span> : null}
+              </a>
+            ) : null}
+            <p id="menu-person" className="nav-group-title menu-person" data-testid="menu-person">{person ?? menuWords.noName}</p>
+            <ul className="nav-list nav-secondary" aria-labelledby="menu-person">
               {more.map(item => (
                 <li key={item.href}>
                   <NavLink item={item} current={isCurrent(item)} testId={NAV_TEST_IDS.get(item)} />

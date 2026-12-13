@@ -3,13 +3,13 @@
 import type {
   AiConsentRequiredReason, AiConsentScopeReason, AiProvider, AiReuseOffer, AiReuseUsed, AiSentView, AiTask, AiTier,
 } from '@poii/contracts';
-import { raisedCeiling } from '../../../../lib/ai-consent';
-import { formatUsd, pricesAsOf, providerLabel, tierLabel } from '../../../../lib/ai-spending';
-import { formatDay, formatTime } from '../../../../lib/format';
-import { API_LONG_TIMEOUT_MS } from '../../../../lib/timeouts';
+import { raisedCeiling } from '../../lib/ai-consent';
+import { formatUsd, pricesAsOf, providerLabel, tierLabel } from '../../lib/ai-spending';
+import { formatDay, formatTime } from '../../lib/format';
+import { API_LONG_TIMEOUT_MS } from '../../lib/timeouts';
 
 // Money and limits are shared with the AI spending page (ADR-0015 §11).
-export { capWarning, formatUsd, wouldExceedCap } from '../../../../lib/ai-spending';
+export { capWarning, formatUsd, wouldExceedCap } from '../../lib/ai-spending';
 
 export type AiAvailability = 'never_send' | 'off' | 'on';
 
@@ -383,12 +383,32 @@ export function approveAgainHref(
   return `${aiPageHref(sourceId, params)}#ask-once`;
 }
 
+/**
+ * "Check before it is sent" for finding decisions in one source (ADR-0023 §5: the fold of `/sources/[id]/ai`), with its
+ * choices in the query: the mode, a preview, the provider and model, the part of the source, an approval to renew.
+ */
 export const aiPageHref = (sourceId: string, params: Record<string, string | number | undefined> = {}): string => {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== '') search.set(key, String(value));
   const text = search.toString();
-  return `/sources/${encodeURIComponent(sourceId)}/ai${text ? `?${text}` : ''}`;
+  return `/ai/check/${encodeURIComponent(sourceId)}${text ? `?${text}` : ''}`;
 };
+
+/** "What was sent" for one request (ADR-0019 §6), on its own page: the fold of `/sources/[id]/ai/sent/[previewId]`. */
+export const aiSentHref = (previewId: string): string => `/ai/sent/${encodeURIComponent(previewId)}`;
+
+/**
+ * An old address folded into a new one (ADR-0023 §5): the new path with the old address's query, every value of every
+ * name in the order it came. The part after `#` never reaches a server; the browser carries it over itself.
+ */
+export function foldedHref(path: string, query: Record<string, string | string[] | undefined>): string {
+  const kept = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) {
+    for (const one of Array.isArray(value) ? value : [value]) if (typeof one === 'string') kept.append(name, one);
+  }
+  const text = kept.toString();
+  return text ? `${path}?${text}` : path;
+}
 
 /** The manual path for the same span: the source page with the span highlighted and the candidate form ready. */
 export const manualPathHref = (sourceId: string, startChar?: number, endChar?: number): string =>

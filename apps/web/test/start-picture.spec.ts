@@ -86,7 +86,8 @@ test('first use on an empty install: try the sample, confirm its decision, mark 
 
   // Trying the sample again changes nothing: still one decision, no second suggestion.
   await page.goto(`${clean.webUrl}/sources`);
-  await expect(page.getByRole('link', { name: 'Sample: choosing a backup time', exact: true })).toHaveCount(1);
+  // Counted in the page itself: the menu's "Recent" names the same source once more.
+  await expect(page.getByRole('main').getByRole('link', { name: 'Sample: choosing a backup time', exact: true })).toHaveCount(1);
 });
 
 test('a record tells its story: where it came from, what happened, and the way back to the passage', async ({ page, request }) => {

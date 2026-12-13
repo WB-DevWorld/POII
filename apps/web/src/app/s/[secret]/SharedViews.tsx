@@ -8,6 +8,8 @@ import s from './shared.module.css';
 // What a guest reads on a shared page (ADR-0016 slice 2), one view per kind. Only what the API sent: no ids, no links
 // into POII (the guest has no account), people by name. Who said something stays apart from who confirmed it, as on
 // every other page. Everything is drawn as text, never as HTML.
+// ADR-0023 §6: a row leads with its words (the title, or the quoted passage), then the date; its kind and state come
+// after, as tags.
 
 type Conversation = Extract<SharedItem, { kind: 'conversation' }>;
 type Story = Extract<SharedItem, { kind: 'story' }>;
@@ -37,14 +39,14 @@ function Approval({ approval }: { approval: SharedApproval }) {
 function Evidence({ evidence }: { evidence: SharedEvidence }) {
   return (
     <li data-testid="shared-evidence">
+      {evidence.available ? <blockquote>{evidence.excerpt}</blockquote> : <p className="hint">{evidence.excerpt}</p>}
       <p className="row tags">
         <strong>{evidence.sourceTitle ?? 'A source'}</strong>
+        <span className="hint">{lineRange(evidence.startLine, evidence.endLine)}</span>
         {evidence.revisionNo ? <span className="hint">version {evidence.revisionNo}</span> : null}
         <CodeTag terms={evidenceRoleTerms} code={evidence.role} />
         <AnchorBadge result={evidence.anchorResult} />
-        <span className="hint">{lineRange(evidence.startLine, evidence.endLine)}</span>
       </p>
-      {evidence.available ? <blockquote>{evidence.excerpt}</blockquote> : <p className="hint">{evidence.excerpt}</p>}
     </li>
   );
 }
@@ -69,7 +71,7 @@ export function SharedConversationView({ item }: { item: Conversation }) {
           {item.marks.map((mark, i) => (
             <li key={i} id={`mark-${i + 1}`} className="card" data-testid="shared-mark">
               <p className="row tags">
-                <strong>{i + 1}.</strong> <KindBadge kind={mark.record.kind} /> <strong>{mark.record.title}</strong>
+                <strong>{i + 1}.</strong> <strong>{mark.record.title}</strong> <KindBadge kind={mark.record.kind} />
               </p>
               {mark.record.body && mark.record.body !== mark.record.title ? <p className={s.body}>{mark.record.body}</p> : null}
               <p>
@@ -138,7 +140,7 @@ export function SharedStoryView({ item }: { item: Story }) {
           <h2>What it replaced</h2>
           <ul className="plain" data-testid="shared-replaced">
             {item.replaced.map((r, i) => (
-              <li key={i}><RecordTags record={r} /> {r.title}</li>
+              <li key={i}>{r.title} <RecordTags record={r} /></li>
             ))}
           </ul>
         </>
@@ -147,16 +149,16 @@ export function SharedStoryView({ item }: { item: Story }) {
       <div className="table-wrap" role="region" aria-labelledby="history-title" tabIndex={0}>
         <table data-testid="shared-history">
           <thead>
-            <tr><th>Version</th><th>What changed</th><th>By</th><th>When</th><th>Note</th></tr>
+            <tr><th>When</th><th>What changed</th><th>By</th><th>Note</th><th>Version</th></tr>
           </thead>
           <tbody>
             {item.versions.map(v => (
               <tr key={v.versionNo}>
-                <td>{v.versionNo}</td>
+                <td className="nowrap">{formatTime(v.changedAt)}</td>
                 <td><CodeTag terms={changeKindTerms} code={v.changeKind} /></td>
                 <td>{v.changedByDisplayName}</td>
-                <td className="nowrap">{formatTime(v.changedAt)}</td>
                 <td>{v.note ?? ''}</td>
+                <td>{v.versionNo}</td>
               </tr>
             ))}
           </tbody>
@@ -179,7 +181,7 @@ export function SharedPictureView({ item }: { item: Picture }) {
           {item.decisions.map((d, i) => (
             <li key={i} className="card" data-testid="shared-decision">
               <p className="row tags">
-                <KindBadge kind={d.record.kind} /> <strong>{d.record.title}</strong>
+                <strong>{d.record.title}</strong> <KindBadge kind={d.record.kind} />
                 <CodeTag terms={stalenessTerms} code={d.staleness.label} tone={d.staleness.label === 'stale' ? 'warn' : undefined} />
               </p>
               <p><Approval approval={d.approval} /></p>
@@ -195,7 +197,7 @@ export function SharedPictureView({ item }: { item: Picture }) {
       ) : (
         <ul className="plain" data-testid="shared-questions">
           {item.openQuestions.map((q, i) => (
-            <li key={i}><KindBadge kind={q.kind} /> {q.title} <span className="hint">· asked {formatTime(q.recordedAt)}</span></li>
+            <li key={i}>{q.title} <span className="hint">· asked {formatTime(q.recordedAt)}</span> <KindBadge kind={q.kind} /></li>
           ))}
         </ul>
       )}

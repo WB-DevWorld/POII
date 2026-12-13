@@ -15,7 +15,8 @@ export function CreateTokenForm() {
         <div className="notice ok" role="status" data-testid="token-secret">
           <strong>Copy this token now. It will not be shown again.</strong>
           <p className="hint">
-            {state.name} · {state.scopes.join(' + ')} · expires {new Date(state.expiresAt).toUTCString()}
+            {state.name} · <span data-code={state.scopes.join(' ')}>{state.scopes.includes('propose') ? 'read, and add records for review' : 'read only'}</span> ·
+            expires {new Date(state.expiresAt).toUTCString()}
           </p>
           <input readOnly aria-label="New token secret" className="mono" value={state.secret} onFocus={e => e.currentTarget.select()} />
           <p className="hint">Give it to the agent or script, which sends it as <span className="mono">Authorization: Bearer &lt;token&gt;</span>. Treat it like a password.</p>

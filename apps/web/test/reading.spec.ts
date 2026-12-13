@@ -123,10 +123,14 @@ test('an imported conversation reads as messages, and on a phone a mark opens as
   // The sheet slides up for 120 ms; measure once it has settled.
   await card.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
   const box = (await card.boundingBox())!;
-  // It sits on the menu bar at the foot of the screen, never over it: the bar stays in sight (WCAG 2.4.11).
-  const bar = (await page.getByTestId('primary-nav').boundingBox())!;
-  expect(Math.round(bar.y + bar.height), 'the menu bar sits on the bottom edge of the screen').toBeGreaterThanOrEqual(843);
-  expect(Math.abs(box.y + box.height - bar.y), 'the sheet sits on the menu bar').toBeLessThanOrEqual(1.5);
+  // It sits on the foot of the screen (there is no menu bar there any more, ADR-0023 §2) and never covers the way to
+  // the menu (WCAG 2.4.11): the page opened at the mark, further down; back at its top, the menu button in the top
+  // bar is in sight, above the sheet.
+  expect(Math.abs(box.y + box.height - 844), 'the sheet sits on the foot of the screen').toBeLessThanOrEqual(1.5);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const menuButton = (await page.getByTestId('menu-open').boundingBox())!;
+  expect(menuButton.y, 'the menu button is in the window').toBeGreaterThanOrEqual(0);
+  expect(menuButton.y + menuButton.height, 'the menu button is above the sheet').toBeLessThanOrEqual((await card.boundingBox())!.y);
 });
 
 test('acting from a mark: confirm, reject and set the stage, each returning to the same mark with what changed', async ({ page, request }) => {

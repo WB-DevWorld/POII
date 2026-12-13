@@ -432,9 +432,10 @@ test('one record cites several passages: two kept at creation, more added from t
 
   // A fourth, from another source, chosen in the sources list. Without a passage the form asks for one.
   await page.getByTestId('cite-another').getByRole('link', { name: 'Another source…' }).click();
-  await page.waitForURL(new RegExp(`/sources\\?addTo=${recordId}`));
+  // The flat sources list folded into All files and folders (ADR-0023 §5), which keeps the picking mode.
+  await page.waitForURL(new RegExp(`/files\\?addTo=${recordId}`));
   await expect(page.getByTestId('picking-source')).toContainText(recordTitle);
-  await page.getByTestId('sources-table').getByRole('link', { name: limitTitle }).click();
+  await page.getByTestId('files-list').getByRole('link', { name: limitTitle, exact: true }).click();
   await page.waitForURL(new RegExp(`/sources/${limitId}\\?addTo=${recordId}`));
   await expect(page.getByTestId('add-evidence-record')).toContainText(recordTitle);
   await expect(addForm.getByRole('button', { name: 'Use current selection' })).toBeVisible();
@@ -845,8 +846,9 @@ test('restore into a clean install reproduces the source, the record, its approv
   // The clean install is up and empty.
   await page.goto(`${clean}/`);
   await expect(page.getByTestId('api-status')).toContainText('ready');
+  // The flat sources list folded into All files and folders (ADR-0023 §5).
   await page.goto(`${clean}/sources`);
-  await expect(page.getByText('No sources here yet.')).toBeVisible();
+  await expect(page.getByTestId('files-empty')).toHaveText('Nothing in POII yet. Bring in a conversation or document from Start.');
   await page.goto(`${clean}/records/${seed.recordId}`);
   await expect(page.getByText('This record does not exist or was deleted.')).toBeVisible();
 

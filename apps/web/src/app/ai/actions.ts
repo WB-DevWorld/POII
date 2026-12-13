@@ -123,7 +123,7 @@ export async function runAiAction(_state: AiSendState, fd: FormData): Promise<Ai
   const parsed = parseRunForm(fd);
   if (!parsed.ok) return { ok: false, stage: 'run', problem: { code: 'invalid_input', message: parsed.message }, retryId: crypto.randomUUID() };
   const { form } = parsed;
-  const page = `/sources/${encodeURIComponent(form.run.sourceId)}/ai`;
+  const page = aiPageHref(form.run.sourceId);
   let consentId = form.consentId;
   let consentMode = form.consentMode;
   let granted: Pick<AiConsentView, 'id' | 'mode'> | null = null;

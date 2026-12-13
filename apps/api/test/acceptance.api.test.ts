@@ -144,6 +144,7 @@ describe('release-one acceptance: sharing (integration, local-signin, fresh data
       ['DELETE', '/v1/ai/consents/:id', `/v1/ai/consents/${newId()}`],
       ['POST', '/v1/ai/execute', '/v1/ai/execute', {}],
       ['POST', '/v1/ai/run', '/v1/ai/run', {}],
+      ['POST', '/v1/ai/organise/runs', '/v1/ai/organise/runs', { sources: [open.id] }],
       ['POST', '/v1/tokens', '/v1/tokens', { name: 'approver token', scopes: ['read'], expiresAt: fromNow(DAY) }],
       ['DELETE', '/v1/tokens/:id', `/v1/tokens/${token.token.id}`],
       ['POST', '/v1/people/invitations', '/v1/people/invitations', { role: 'viewer' }],

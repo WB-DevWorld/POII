@@ -60,7 +60,8 @@ test('sign-in journey: redirect → wrong password → sign in → write → sig
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type(password);
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/decisions$/);
+    // /decisions folded into Records (ADR-0023 §5): the requested page leads on to its new place.
+    await expect(page).toHaveURL(/\/records\?kind=decision&current=true$/);
     // The page itself, not only the address: the redirect must render the requested page, signed in.
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Current decisions');
     await expect(page.getByTestId('sign-out')).toBeVisible();
@@ -80,8 +81,8 @@ test('sign-in journey: redirect → wrong password → sign in → write → sig
     await page.getByRole('button', { name: 'Save source', exact: true }).click();
     await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\/read\?notice=created-read/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(sourceTitle);
-    await page.goto('/sources');
-    await expect(page.getByTestId('sources-table').getByRole('link', { name: sourceTitle, exact: true })).toBeVisible();
+    await page.goto('/files');
+    await expect(page.getByTestId('files-list').getByRole('link', { name: sourceTitle, exact: true })).toBeVisible();
   });
 
   await test.step('sign-out, by keyboard, returns to /signin and protected pages redirect again', async () => {

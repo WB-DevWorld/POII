@@ -1,13 +1,15 @@
 import type { Page } from '@playwright/test';
 import { THEME_COOKIE } from '../src/lib/theme';
 import { expect, test } from './security-guard';
+import { expectNoSeriousColourFindings } from './other-theme';
 import { openScreen } from './screens';
 
 // The theme (ADR-0023 §3): POII follows the device's setting, and the person can choose Device, Light or Dark with
 // the theme switch at the foot of the menu. The choice is a cookie on the device; the server writes it into the
 // page's first HTML. Here, with JavaScript on: the switch by keyboard, its size and label, the colours the browser
-// really computes for every combination of device and choice, forced colours and print. Without JavaScript:
-// no-script.spec.ts. The token values and their contrast: tokens.test.ts. axe in both themes: a11y.spec.ts.
+// really computes for every combination of device and choice (with axe's colour rules where the choice goes against
+// the device), forced colours and reduced motion. Without JavaScript: no-script.spec.ts. The token values and their
+// contrast: tokens.test.ts. axe in both themes on every page: a11y.spec.ts.
 
 /** Every colour token as the browser computes it on <html>, with the scheme its own parts take. */
 async function computedTokens(page: Page): Promise<Record<string, string>> {
@@ -33,32 +35,38 @@ async function computedTokens(page: Page): Promise<Record<string, string>> {
 const LIGHT_PAGE = '#f4f3ee';
 const DARK_PAGE = '#0e1513';
 
-test('the colours follow the device unless the person chose; a chosen dark theme is the device\'s dark theme, value for value', async ({ browser, baseURL }) => {
+test('the colours follow the device unless the person chose; a chosen dark theme is the device\'s dark theme, value for value', async ({ page, context, baseURL }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
   const seen = new Map<string, Record<string, string>>();
   for (const device of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: device });
     for (const chosen of [null, 'light', 'dark'] as const) {
-      const context = await browser.newContext({ colorScheme: device, viewport: { width: 1280, height: 800 } });
-      try {
-        if (chosen) await context.addCookies([{ name: THEME_COOKIE, value: chosen, url: baseURL! }]);
-        const page = await context.newPage();
-        await page.goto(`${baseURL}/glossary`);
-        const what = `a ${device} device, ${chosen ?? 'nothing'} chosen`;
-        const shown = chosen ?? device;
-        if (chosen) await expect(page.locator('html'), what).toHaveAttribute('data-theme', chosen);
-        else await expect(page.locator('html'), what).not.toHaveAttribute('data-theme');
-        const tokens = await computedTokens(page);
-        expect(Object.keys(tokens).length, `${what}: the tokens were read`).toBeGreaterThan(80);
-        expect(tokens['--bg'], `${what}: the page colour`).toBe(shown === 'dark' ? DARK_PAGE : LIGHT_PAGE);
-        expect(tokens['color-scheme'], `${what}: the browser's own parts`).toBe(chosen ?? 'light dark');
-        // The choice the switch shows as pressed is the one in force.
-        await expect(page.getByTestId('theme-switch').locator('button[aria-pressed="true"]'), what).toHaveAttribute('data-code', chosen ?? 'device');
-        delete tokens['color-scheme'];
-        seen.set(`${device}/${chosen ?? 'device'}`, tokens);
-      } finally {
-        await context.close();
-      }
+      await context.clearCookies({ name: THEME_COOKIE });
+      if (chosen) await context.addCookies([{ name: THEME_COOKIE, value: chosen, url: baseURL! }]);
+      await openScreen(page, '/glossary');
+      const what = `a ${device} device, ${chosen ?? 'nothing'} chosen`;
+      const shown = chosen ?? device;
+      if (chosen) await expect(page.locator('html'), what).toHaveAttribute('data-theme', chosen);
+      else await expect(page.locator('html'), what).not.toHaveAttribute('data-theme');
+      const tokens = await computedTokens(page);
+      expect(Object.keys(tokens).length, `${what}: the tokens were read`).toBeGreaterThan(80);
+      expect(tokens['--bg'], `${what}: the page colour`).toBe(shown === 'dark' ? DARK_PAGE : LIGHT_PAGE);
+      expect(tokens['color-scheme'], `${what}: the browser's own parts`).toBe(chosen ?? 'light dark');
+      // The choice the switch shows as pressed is the one in force.
+      await expect(page.getByTestId('theme-switch').locator('button[aria-pressed="true"]'), what).toHaveAttribute('data-code', chosen ?? 'device');
+      delete tokens['color-scheme'];
+      seen.set(`${device}/${chosen ?? 'device'}`, tokens);
+      // A theme chosen against the device: the menu, the switch and the page pass axe's colour rules as they do
+      // when the device sets the theme (a11y.spec.ts, every page).
+      if (chosen && chosen !== device) await expectNoSeriousColourFindings(page, what, testInfo);
     }
   }
+  // A value the switch never sends is not kept: anything but Light and Dark follows the device.
+  await context.clearCookies({ name: THEME_COOKIE });
+  await context.addCookies([{ name: THEME_COOKIE, value: 'sepia', url: baseURL! }]);
+  await openScreen(page, '/glossary');
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme');
+  await expect(page.getByTestId('theme-switch').getByRole('button', { name: 'Device', exact: true })).toHaveAttribute('aria-pressed', 'true');
   // One light theme and one dark theme, however they were reached.
   const light = seen.get('light/device')!;
   const dark = seen.get('dark/device')!;
@@ -91,7 +99,7 @@ test.describe('the theme switch', () => {
     await expect(choice('Device').locator('span[aria-hidden="true"]')).toBeVisible();
     await expect(choice('Dark').locator('span[aria-hidden="true"]')).toBeHidden();
 
-    // Tab from the last menu item before it reaches the three choices in order.
+    // Tab from an item near the foot of the menu reaches the three choices in order.
     await page.getByTestId('primary-nav').getByRole('link', { name: 'Glossary', exact: true }).focus();
     const reached: string[] = [];
     for (let i = 0; i < 12 && reached.length < 3; i++) {
@@ -124,14 +132,7 @@ test.describe('the theme switch', () => {
     expect((await context.cookies()).find(c => c.name === THEME_COOKIE)).toBeUndefined();
   });
 
-  test('a value the switch never sends is not kept: anything but Light and Dark follows the device', async ({ page, context, baseURL }) => {
-    await context.addCookies([{ name: THEME_COOKIE, value: 'sepia', url: baseURL! }]);
-    await openScreen(page, '/glossary');
-    await expect(page.locator('html')).not.toHaveAttribute('data-theme');
-    await expect(page.getByTestId('theme-switch').getByRole('button', { name: 'Device', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  test('forced colours: the choice in use is still told apart, and the page takes the system colours', async ({ page, context, baseURL }) => {
+  test('forced colours: the choice in use is still told apart, and the page takes the system colours; reduced motion: choosing a theme animates nothing', async ({ page, context, baseURL }) => {
     await context.addCookies([{ name: THEME_COOKIE, value: 'dark', url: baseURL! }]);
     await page.emulateMedia({ forcedColors: 'active' });
     await openScreen(page, '/glossary');
@@ -144,22 +145,20 @@ test.describe('the theme switch', () => {
     expect(await pressed.evaluate(edge)).toBeGreaterThan(await other.evaluate(edge));
     // The system's colours replace the theme's: the page is not painted in the dark token.
     await expect(page.locator('body')).not.toHaveCSS('background-color', 'rgb(14, 21, 19)');
-  });
 
-  test('reduced motion: choosing a theme animates nothing', async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await openScreen(page, '/glossary');
-    const dark = page.getByTestId('theme-switch').getByRole('button', { name: 'Dark', exact: true });
-    const motion = await dark.evaluate(el => {
+    // Reduced motion, on the same page with the theme's own colours back: Dark is in use, Light is chosen.
+    await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'reduce' });
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(14, 21, 19)');
+    const motion = await other.evaluate(el => {
       const { transitionDuration, animationName } = getComputedStyle(el);
       return { transition: Math.max(...transitionDuration.split(',').map(parseFloat)), animationName };
     });
     expect(motion.transition).toBeLessThan(0.001);
     expect(motion.animationName).toBe('none');
-    await dark.click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await other.click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     expect(await page.evaluate(() => document.getAnimations().length), 'nothing is animating after the change').toBe(0);
-    await page.getByTestId('theme-switch').getByRole('button', { name: 'Device', exact: true }).click();
+    await themeSwitch.getByRole('button', { name: 'Device', exact: true }).click();
     await expect(page.locator('html')).not.toHaveAttribute('data-theme');
   });
 });
@@ -167,14 +166,14 @@ test.describe('the theme switch', () => {
 test.describe('the theme switch on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
 
-  test('at the foot of "More": Light on a dark phone, then back to the device', async ({ page }) => {
+  test('at the foot of the menu\'s drawer: Light on a dark phone, then back to the device', async ({ page }) => {
     await openScreen(page, '/glossary');
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(14, 21, 19)');
-    await page.getByTestId('nav-more').click();
+    await page.getByTestId('menu-open').click();
     const themeSwitch = page.getByTestId('theme-switch');
     await expect(themeSwitch).toBeVisible();
-    // The foot of the sheet: after the last item of the list.
-    const lastItem = (await page.locator('#nav-more .nav-secondary > li').last().boundingBox())!;
+    // The foot of the drawer: after the last item of the list.
+    const lastItem = (await page.locator('#menu .nav-secondary > li').last().boundingBox())!;
     const box = (await themeSwitch.boundingBox())!;
     expect(box.y, 'the switch is below the last menu item').toBeGreaterThanOrEqual(lastItem.y + lastItem.height - 1);
     expect(box.x + box.width, 'inside the phone').toBeLessThanOrEqual(390);
@@ -185,7 +184,7 @@ test.describe('the theme switch on a phone', () => {
     await themeSwitch.getByRole('button', { name: 'Light', exact: true }).tap();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(244, 243, 238)');
-    if (!(await themeSwitch.isVisible())) await page.getByTestId('nav-more').click();
+    if (!(await themeSwitch.isVisible())) await page.getByTestId('menu-open').click();
     await themeSwitch.getByRole('button', { name: 'Device', exact: true }).tap();
     await expect(page.locator('html')).not.toHaveAttribute('data-theme');
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(14, 21, 19)');

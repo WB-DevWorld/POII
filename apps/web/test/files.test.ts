@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FolderView } from '@poii/contracts';
 import {
-  BROWSE_VIEWS, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, parsePlace, pathText, readingPlace, rowBadge,
+  BROWSE_VIEWS, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, openHref, parsePlace, pathText, readingPlace, rowBadge,
   splitProjects, whereFrom,
 } from '../src/lib/files';
 import { noticeText } from '../src/lib/notices';
@@ -138,4 +138,16 @@ test('every refusal of the folders API is explained in plain words', () => {
     assert.match(text, /Nothing was changed\.$/, `${code} says nothing changed`);
     assert.doesNotMatch(text, /_/, `${code}: no code in the words`);
   }
+});
+
+test('the folded sources list (ADR-0023 §5): which sources, and the record a source is chosen for, stay in the address', () => {
+  const R = '0b7a6c1e-2f3d-4a5b-8c9d-0e1f2a3b4c5d';
+  assert.deepEqual(parsePlace({ archived: 'active', addTo: R.toUpperCase() }), { archived: 'active', addTo: R });
+  assert.deepEqual(parsePlace({ archived: 'archived' }), { archived: 'archived' });
+  assert.deepEqual(parsePlace({ archived: 'true', addTo: '../x' }), {}, 'only the two known values and an id are read');
+  assert.equal(filesHref({ archived: 'archived', addTo: R, offset: 50 }), `/files?archived=archived&addTo=${R}&offset=50`);
+  assert.equal(browseQuery({ archived: 'active' }), '/v1/browse?archived=active&limit=50');
+  assert.equal(browseQuery({ view: 'waiting', archived: 'archived', addTo: R }, 1), '/v1/browse?view=waiting&archived=archived&limit=1');
+  assert.equal(openHref(R, {}), `/sources/${R}/read`);
+  assert.equal(openHref(R, { addTo: R }), `/sources/${R}?addTo=${R}#add-evidence`);
 });

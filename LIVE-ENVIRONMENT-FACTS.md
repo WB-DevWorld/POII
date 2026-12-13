@@ -2,6 +2,47 @@
 
 Observed deployments only, by digest, with the time of observation. CI success is recorded in `CURRENT-WORK.md`, not here. Nothing in this file is a secret: hostnames, addresses, digests, run ids, models, list prices and caps only. Keys, tokens, Dokploy ids and backup credentials never belong here.
 
+## 2026-12-13
+
+### What staging serves
+
+- `https://poii-staging.cetechbpa.com` has served source `892a8f4e68f2f7db4bd047f653e8a8157c9b0322` (#296) since 2026-12-13 17:41 UTC. It was deployed by [run 49141936388](https://github.com/WB-DevWorld/POII/actions/runs/49141936388), started by publish run 49141610097. The manifest is `infra/releases/staging-20261213T174131Z-892a8f4e68f2.json`.
+- `/health/version` reports:
+  - migrations `0022_approver_ai` applied and latest;
+  - `node` `v24.24.0` (it was `v24.23.0` on 2026-12-06; #288 moved the API image to Node 24.24.0);
+  - `backup`: last run 2026-12-13 03:15:01 UTC, target `s3`, status `succeeded`. On 2026-12-06 it was `null`.
+
+  Observed at 17:48 UTC.
+- `/health/live` answers 200 `ok` with the same SHA, and `/health/disk` answers 200 `{"status":"ok"}` (17:48 UTC).
+- The sign-in page sends `Cache-Control: private, no-store, max-age=0` and no `Alt-Svc` header (curl, 17:48 UTC), with the same security headers as on 2026-12-06.
+- Not observed: the monitoring server, and anything behind sign-in.
+
+### Release manifests recorded
+
+- The 38 successful staging deploys after `0e8c3db`, from 2026-12-06 13:54 UTC (run 47657647860, `9c56930`) to 2026-12-13 17:41 UTC (run 49141936388, `892a8f4`), are recorded, copied unchanged from each run's manifest artifact `poii-staging-manifest-<sha>-1`. Each `observedReadyVersion` equals its `sourceSha`.
+- In the same period three `Deploy staging` runs were skipped: 47652059573 (`56c6d8d`), 49108891481 (`21d4703`) and 49134827943 (`892a8f4`). The publish run that started each was itself skipped, and nothing was deployed by them. `21d4703` and `892a8f4` were deployed by a later run.
+- Two runs failed, and neither wrote a manifest: 49009329265 and 49010910492, both started by `workflow_dispatch` for `20cb9c0` (#290) on 2026-12-12, the first by `github-actions[bot]` after publish run 49008970884 was started the same way, the second as a retry. Both stopped at the step that points Dokploy at the new digests and deploys, with "Dokploy deployment error: no error message". Dokploy's deployment log showed GHCR refusing to serve the new API image: Dokploy's GHCR pull credential no longer worked. After it was replaced, run 49013333102 deployed `20cb9c0` at 19:00 UTC.
+- Run 47691126985, started for `977005c`, deployed `552c467` (#257), the commit of an earlier push; the manifest names the commit that was deployed. Run 47696770277 deployed `977005c` (#279) at 20:18 UTC, after publish run 47696454050 was started by `workflow_dispatch`.
+- Two main commits were never deployed on their own; staging got them with a later deploy: `56c6d8d` (#258) and `41722eb` (#272). No publish run exists for `41722eb`.
+- Nothing was merged to `main` between 2026-12-07 10:53 UTC (`673a5d3`) and 2026-12-12 17:24 UTC (`41722eb`), so no deploy ran between 2026-12-07 11:25 and 2026-12-12 18:20 UTC.
+- **The `previous` field.** The first ten of these manifests (to 2026-12-06 17:55 UTC) name `staging-20261204T113100Z-136edc8f0d2d.json`; the other 28 name `staging-20261206T125236Z-0e8c3db93b73.json`. The workflow takes the newest manifest recorded in the repository at deploy time, and #267, which recorded `0e8c3db`, merged at 17:56 UTC. The files are kept as the workflow wrote them. For a one-step rollback, use the manifest just before by time.
+- **Four older deploys of 2026-11-26** had been left out of every earlier record, although the sections 2026-12-06 and 2026-12-02 below say `infra/releases/` holds a manifest for every successful staging deploy. They are recorded now, copied unchanged the same way: `41cd4b1` (#97, run 45808262384, 11:12 UTC), `add8831` (#98, run 45811608130, 11:33 UTC), `de8f721` (#99, run 45833637269, 13:54 UTC) and `9f8f7ec` (#100, run 45851621953, 15:42 UTC). All four name `staging-20261126T104356Z-4ea8020a9720.json` as `previous`.
+- With these 42, `infra/releases/` holds a manifest for every `Deploy staging` run that succeeded and wrote one, through `staging-20261213T174131Z-892a8f4e68f2.json`: each of the 190 successful runs up to run 49141936388 was compared with this folder. The 19 successful runs without a manifest artifact are the 15 of 2026-10-10 and 2026-10-12 and the 4 of 2026-11-24 before the first manifest at 18:07 UTC; none of them wrote one.
+
+### Backups on staging, and the first restore drill
+
+- **The first staging backup** ran by hand on 2026-12-12 at 19:43:05 UTC (`/health/version`: `lastStatus` `succeeded`, `lastTarget` `s3`, observed 21:18 UTC that day). **The schedule ran by itself** on 2026-12-13 at 03:15:01 UTC (`lastRunAt` `2026-12-13T03:15:01.798Z`, `succeeded`, `s3`; observed 12:20 and 17:48 UTC).
+- **The restore drill passed** on 2026-12-12, about 20:32 to 20:45 UTC (`docs/runbooks/rollback-and-restore.md` §3, `backup-and-restore-drill.md` §6). Observed by the agent that guided it, except where it says "reported by the owner":
+  - **Where:** the owner's own computer only, from a fresh clone at `15427288433c6a3e50518a8789d3836c91db5728` (what staging served then), with a throwaway PostgreSQL 17 container migrated through `0022` (23 migrations), local-owner sign-in and AI off. No server and no Dokploy setting was touched.
+  - **What was restored:** `staging/poii-backup-01a20dc2-eec8-7582-8fda-4c203681f717-2026-12-12T19-43-05-477Z.ndjson.gz.age`, the object `latest.json` pointed to: 968,270 bytes encrypted, its SHA-256 matching the pointer; 967,846 bytes decrypted. The owner downloaded and decrypted it (reported by the owner; the agent never saw the age key).
+  - **How:** `node dist/ops/drill.js verify`, given a copy of the pointer with its encryption field set to null and the decrypted file's length and hash.
+  - **Duration:** the restore job 4.4 s; the whole verify 7 s.
+  - **Counts** (pointer = restore job = read back from the database): actors 8, sources 12, revisions 12, tombstones 1, source arrivals 13, records 30, versions 48, evidence 30, approvals 7, audit events 105. The file on its own: 288 lines, 12 originals, content SHA-256 matching the pointer. `/health/ready` answered `ready`.
+  - **After the restore:** the context-pack export answered 201 for both destinations (`person`, `ai`) with 3 sources and 7 records; Current decisions showed the 2 restored decisions with their replaced predecessors, approvals and "Passage unchanged" evidence.
+  - **Playwright smoke** (`apps/web/test/smoke.spec.ts`): 2 passed, 1 failed ("manual journey": "Use current selection" not visible within 5 s). The same test failed the same way on an empty control database at the same build on that computer, and CI run 49017288172 passed at that commit, so it is a local timing failure, not a restore failure. Not investigated further.
+  - **Afterwards:** the drill container and its volume were removed; the folder with the decrypted copies was deleted (reported by the owner, its absence checked by the agent). No decrypted copy remains.
+- If a PR changes the backup format (`docs/backup-format.md`) before launch day, the drill is run again (launch prompt, A4).
+
 ## 2026-12-06
 
 ### What staging serves

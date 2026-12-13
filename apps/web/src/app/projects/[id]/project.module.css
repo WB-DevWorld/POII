@@ -1,0 +1,190 @@
+/* A project's page (ADR-0023 §4). Colours, type and radii come from the tokens of globals.css section 1, so the
+   theme and the New look decide them; this file only lays the page out. Rows follow All files and folders. */
+
+.project {
+  max-width: 70rem;
+}
+
+.head {
+  margin-bottom: var(--space-3);
+}
+
+.crumbs {
+  margin: 0 0 var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.crumbs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.titleRow h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.purpose,
+.note {
+  max-width: 70ch;
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+}
+
+/* The sections: links, one address each, so they work without JavaScript. The one in view says so (aria-current)
+   and is underlined, never by colour alone. */
+.sections {
+  margin: 0 0 var(--space-4);
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+}
+
+.sections ul {
+  display: flex;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sections a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 var(--space-3);
+  border-bottom: 3px solid transparent;
+  color: var(--fg);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sections a[aria-current='page'] {
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
+.overview {
+  display: grid;
+  gap: var(--space-4);
+}
+
+@media (min-width: 56.25em) {
+  .overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .overview > section:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.hint {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.empty {
+  margin: var(--space-2) 0;
+  color: var(--muted);
+}
+
+.more {
+  margin: var(--space-2) 0 0;
+}
+
+.more a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+.rows {
+  list-style: none;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-height: 3.5rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.rowIcon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--fg-2);
+}
+
+.rowIcon :global(.icon) {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.rowText {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.rowTitle {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 600;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.rowMeta {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.pager a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}

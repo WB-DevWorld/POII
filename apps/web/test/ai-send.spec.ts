@@ -86,7 +86,7 @@ for (const javaScriptEnabled of [true, false]) {
     const context = await browser.newContext({ javaScriptEnabled, viewport: { width: 360, height: 740 } });
     const page = await context.newPage();
     try {
-      await page.goto(web(`/sources/${id}/ai?mode=every_request`));
+      await page.goto(web(`/ai/check/${id}?mode=every_request`));
       await page.getByRole('button', { name: 'Prepare preview', exact: true }).click();
       await expect(page).toHaveURL(/[?&]preview=[0-9a-f-]{36}/, { timeout: 30_000 });
       const previewUrl = page.url();
@@ -123,14 +123,14 @@ for (const javaScriptEnabled of [true, false]) {
       // The same part of the source as before the press, in the fields and the links.
       await expect(page.locator('#ai-start')).toHaveValue(start);
       await expect(page.locator('#ai-end')).toHaveValue(end);
-      await expect(result.getByRole('link', { name: 'Find decisions again', exact: true })).toHaveAttribute('href', `/sources/${id}/ai?start=${start}&end=${end}`);
+      await expect(result.getByRole('link', { name: 'Find decisions again', exact: true })).toHaveAttribute('href', `/ai/check/${id}?start=${start}&end=${end}`);
       await expect(page.getByRole('link', { name: 'Add records by hand', exact: true })).toHaveAttribute('href', `/sources/${id}?start=${start}&end=${end}#span`);
       await expectNoSeriousAxeFindingsAsDrawn(browser, page, javaScriptEnabled, `the reply after Send ${how} on a phone`);
       await expectSoundLayout(page, `the reply after Send ${how} on a phone`);
       expect(await providerCalls(request), 'Send calls the provider once').toBe(before + 1);
 
       await page.getByTestId('ai-sent-link').click();
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText('What was sent to AI');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('What was sent');
       await expect(page.getByTestId('ai-sent-text')).toContainText(decision);
       await expectNoSeriousAxeFindingsAsDrawn(browser, page, javaScriptEnabled, `What was sent ${how} on a phone`);
       await expectSoundLayout(page, `What was sent ${how} on a phone`);
