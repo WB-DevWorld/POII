@@ -114,6 +114,9 @@ const ALL_SCREEN_PAGES: ScreenPage[] = [
   { name: 'A file, its source page', path: s => `/sources/${s.fileSourceId}` },
   { name: 'A file brought in, refused by its job', path: s => `/sources/new/file/${s.refusedJobId}` },
   { name: 'A file brought in, no such job', path: `/sources/new/file/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
+  // ADR-0023 §8: the page that asks first, for a source with no raw export (nothing to offer); readable-copy.spec.ts
+  // opens it with an offer, at a phone's width.
+  { name: 'A new readable copy, nothing to make', path: s => `/sources/${s.sourceId}/readable-copy` },
   { name: 'Check before it is sent', path: s => `/ai/check/${s.sourceId}` },
   // Ask POII (ADR-0020 §9). With AI off (as here) the preview says why nothing can be sent, and nothing was sent for the
   // chat's question; ask.spec.ts opens them with answers, with AI on through the mocked provider.
