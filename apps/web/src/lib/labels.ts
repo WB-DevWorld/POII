@@ -36,6 +36,7 @@ import type {
   ChatReadKind,
   ChatReadOutcome,
   ChatReadRefusal,
+  ChatRoundEnd,
   ChatScopeKind,
   ChatStatementBasis,
   ChatTurnState,
@@ -774,6 +775,14 @@ export const chatReadRefusalTerms: Vocabulary<ChatReadRefusal> = {
   not_understood: { label: 'Not sent: the request was not understood', meaning: 'The model asked in a way POII does not take, so nothing was read.' },
 };
 
+/** ADR-0024 §4 and §11: how one step of a question (one round, one call to the model) ended (`endedAs` of a round). */
+export const chatRoundEndTerms: Vocabulary<ChatRoundEnd> = {
+  reads: { label: 'Asked to read', meaning: 'The model asked to read more before it answers; POII served what it allows in the next step.' },
+  answer: { label: 'Answered', meaning: 'The model answered in this step.' },
+  limit: { label: 'Stopped at the limit', meaning: 'The model still asked to read in the last step POII allows, or the next step would have passed the money limit.' },
+  failed: { label: 'Failed', meaning: 'The call did not succeed, or POII could not use what came back. Nothing more was sent.' },
+};
+
 /** ADR-0024 §4: why a question stopped without an answer (`failureCode` of a stopped turn). */
 export const chatTurnStopTerms: Vocabulary<ChatTurnStopCode> = {
   work_round_limit: {
@@ -985,6 +994,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Ask POII: what the model read', field: 'kind (chat reads)', terms: chatReadKindTerms },
   { heading: 'Ask POII: how much of a read was sent', field: 'outcome (chat reads)', terms: chatReadOutcomeTerms },
   { heading: 'Ask POII: why a read was not sent', field: 'reason (chat reads)', terms: chatReadRefusalTerms },
+  { heading: 'Ask POII: how a step ended', field: 'endedAs (rounds of a chat turn)', terms: chatRoundEndTerms },
   { heading: 'Ask POII: why a question stopped', field: 'failureCode (stopped chat turns)', terms: chatTurnStopTerms },
   { heading: 'AI for approvers', field: 'state (AI allowance)', terms: aiAllowanceStateTerms },
   { heading: 'AI limits: whose', field: 'scope (cap_reached)', terms: aiCapScopeTerms },

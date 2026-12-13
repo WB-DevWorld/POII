@@ -818,6 +818,17 @@ API field: `reason` of a read (ADR-0024 §2). The model gets one line for the fi
 | Not sent: you chose not to send it | `person_refused` | Under Ask every time you chose Answer without them. |
 | Not sent: the request was not understood | `not_understood` | The model asked in a way POII does not take, so nothing was read. |
 
+### Ask POII: how a step ended
+
+API field: `endedAs` of a round of a chat turn (ADR-0024 §4 and §11). A step is one call to the model; a question takes at most five.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Asked to read | `reads` | The model asked to read more before it answers; POII served what it allows in the next step. |
+| Answered | `answer` | The model answered in this step. |
+| Stopped at the limit | `limit` | The model still asked to read in the last step POII allows, or the next step would have passed the money limit. |
+| Failed | `failed` | The call did not succeed, or POII could not use what came back. Nothing more was sent. |
+
 ### Ask POII: why a question stopped
 
 API field: `failureCode` of a turn in state `stopped` (ADR-0024 §4)
