@@ -15,6 +15,7 @@ import { AddEvidenceForm } from '@/components/AddEvidenceForm';
 import { CodeTag } from '@/components/Badges';
 import { CandidateForm } from '@/components/CandidateForm';
 import { Icon } from '@/components/Icon';
+import { FileFacts, FileState, FileTechnical, FileText } from '@/components/FileParts';
 import { PageNotice } from '@/components/PageNotice';
 import { ReaderDetails } from '@/components/ReaderDetails';
 import { ReaderKeys, ReaderKeysHint } from '@/components/ReaderKeys';
@@ -29,6 +30,7 @@ import { ASK_PINNED_MAX, askHref } from '@/lib/ai-ask';
 import { SuggestionList } from '@/components/Suggestions';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry, query as apiQuery } from '@/lib/api';
+import { fileKindWords, fileLayout, filePageWords, filePages, placeOf, placeWords } from '@/lib/file-parts';
 import { browseQuery, filesHref, readingPlace, rowBadge } from '@/lib/files';
 import { actorName, formatDay, formatTime, latestPerRecord, midSentence, searchCutAt } from '@/lib/format';
 import { LABEL_LIMIT, choiceValue, excerpt, labelKindGroups, passageHref, plural, readerLabels, type ReaderPassage } from '@/lib/labelling';
@@ -48,9 +50,10 @@ import { passageExact, passageNotes, passageRequest, passageWhere, placePassage 
 import { sharingHref } from '@/lib/share-links';
 import { SOURCE_SUGGESTIONS, actorNames, suggestionsApiPath } from '@/lib/suggestions';
 import {
-  MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, outlineOf, pageOf, pageParam, readingPages,
+  MAX_PASSAGE, PAGE_WEIGHT, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, outlineOf, pageOf, pageParam, readingPages,
   type MarkFilter, type PagePart, type Run,
 } from '@/lib/reading';
+import d from '@/components/ReaderDetails.module.css';
 import p from '@/components/ReaderPassage.module.css';
 import s from './reading.module.css';
 
@@ -204,11 +207,16 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   });
   const detailsOpen = panel.part === 'details';
   const replaceQuery = selected ? (first(sp.replace) ?? '').trim().slice(0, 200) : '';
-  const blocks = view.layout.blocks;
+  // ADR-0025 §4: a file that is not text is laid out from its map, part by part (lib/file-parts.ts). Its text is not Markdown.
+  const file = view.parts ? fileLayout(view.parts, text) : null;
+  const layout = file?.layout ?? view.layout;
+  const blocks = layout.blocks;
   // Markdown, styled but kept exactly as written (lib/markdown.ts).
-  const md = markdownSpans(text);
-  // Pages by size (lib/reading.ts readingPages): a mark or a picked passage opens the page it starts on.
-  const pageList = readingPages(blocks, text, view.marks, md);
+  const md = file ? [] : markdownSpans(text);
+  // Pages by size (lib/reading.ts readingPages): a mark or a picked passage opens the page it starts on. A file's pages
+  // hold whole pages, sheets or slides while they fit, each under its heading.
+  const filePageList = file?.paged ? filePages(view.parts ?? [], file, text, view.marks, PAGE_WEIGHT) : null;
+  const pageList = filePageList ?? readingPages(blocks, text, view.marks, md);
   const pages = pageList.length;
   // The passage opens the page it starts on; `?page=` only moves along a passage that runs over several pages.
   const placed =
@@ -335,7 +343,9 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const listedElsewhere = new Map<number, number>();
   for (const p of pageOfMark.values()) if (p !== page) listedElsewhere.set(p, (listedElsewhere.get(p) ?? 0) + 1);
   /** "In this document" (sketch 3): the headings of a document, each with the marks in its part. */
-  const outline = outlineOf(view.layout, text, view.marks, pageList);
+  const outline = outlineOf(layout, text, view.marks, pageList);
+  /** ADR-0025 §3: where a passage of a file is ("page 4", "sheet Prices, B2:D9"), from its map; null for text. */
+  const placeAt = (start: number, end: number) => placeOf(view.parts, text, start, end);
 
   /**
    * Where a labelled passage is, from the topic pane: the mark on it when there is one; else the passage picked, as
@@ -380,7 +390,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
 
   // The text with its marks (components/MarkedText.tsx), the same renderer an Ask POII chat uses (ADR-0020 §9), with
   // each mark's state as this page reads it: Replaced too for a confirmed decision an approval replaced.
-  const { renderLines } = markedText({
+  const { renderLines, renderRange } = markedText({
     text, md, marks: view.marks, kept, stateOf, selectedId: selected?.evidenceId, markHref: m => href({ mark: m.evidenceId }),
     passage: placed ? { start: placed.span.start, end: placed.span.end, near: placed.near ? placed.anchor : null } : undefined,
     shown: shown.flatMap(part => part.block.ranges),
@@ -392,6 +402,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const passageSaid = placed ? passageNotes(placed, passageCut) : [];
   /** The marks on the passage a link points to, for "This passage" while nothing else is open. */
   const coveringHere = placed && !placed.near ? view.marks.filter(m => m.startChar < placed.span.end && m.endChar > placed.span.start) : [];
+  const passagePlace = placed && !placed.near ? placeAt(placed.span.start, placed.span.end) : null;
+  const passageIn = placed ? passageWhere(placed) || (passagePlace ? `on ${placeWords(passagePlace)}` : '') : '';
   /** The Reader at the same passage, on the page holding its part before or after this one. */
   const passageAt = (toPage: number) => {
     const query = new URLSearchParams();
@@ -619,8 +631,12 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             <h1>{view.source.title}</h1>
             {/* One sentence that says what this is (ADR-0023 §6), and a small line of tags and counts. */}
             <p className={s.lead} data-testid="reader-lead">
-              {view.layout.kind === 'conversation' ? 'A conversation' : 'A document'} brought in on {formatDay(view.source.createdAt)}, kept
-              exactly as it arrived.
+              {view.layout.kind === 'conversation'
+                ? 'A conversation'
+                : view.revision.reading && view.revision.original
+                  ? `A file (${fileKindWords(view.revision.original.mediaType)})`
+                  : 'A document'}{' '}
+              brought in on {formatDay(view.source.createdAt)}, kept exactly as it arrived.
             </p>
             <p className={s.meta} data-testid="reader-summary">
               {view.source.archivedAt || !view.source.aiAllowed ? (
@@ -663,6 +679,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             ) : null}
           </p>
         </div>
+        {view.revision.reading ? <FileState sourceId={view.source.id} revision={view.revision} parts={view.parts ?? []} /> : null}
         <OfflineMark item={`source:${view.source.id}`} notKept={sourceNotKept(view.source, text.length)} />
         {view.marks.length ? (
           // Each count is a filter: a link, so it works without JavaScript; the one in use is aria-current, drawn as the
@@ -692,7 +709,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             ) : null}
           </ul>
         ) : null}
-        {canPropose && !view.marks.length ? (
+        {canPropose && text && !view.marks.length ? (
           // Nothing is marked yet, and with AI off nothing suggests anything: say how, on every screen size, above the
           // text. It goes once something is marked; after that, how to mark is said under the text.
           <p className={s.markHint} data-testid="mark-hint">
@@ -728,7 +745,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               <strong>The passage this link points to cannot be highlighted.</strong>
             ) : (
               <>
-                <strong>The passage this link points to is highlighted{passageWhere(placed) ? ` ${passageWhere(placed)}` : ''}:</strong>{' '}
+                <strong>The passage this link points to is highlighted{passageIn ? ` ${passageIn}` : ''}:</strong>{' '}
                 <span className={p.words} data-testid="passage-words">“{passageQuote}”</span>
               </>
             )}
@@ -869,14 +886,20 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         ) : null}
         <div className={s.textCol}>
           <article className={s.text} id="reading-text" aria-label="Source text" data-testid="reading-text" data-kind={view.layout.kind}>
-            {shown.length ? foldRuns(shown, part => foldable(part.block)).map(renderRun) : <p className="hint">This version has no text to show.</p>}
+            {filePageList ? (
+              <FileText parts={view.parts ?? []} page={filePageList[page - 1]!} renderBlock={renderBlock} renderRange={renderRange} />
+            ) : shown.length ? (
+              foldRuns(shown, part => foldable(part.block)).map(renderRun)
+            ) : (
+              <p className="hint">{view.revision.reading ? 'There is no text from this file to show.' : 'This version has no text to show.'}</p>
+            )}
             {pages > 1 ? (
               <nav className={s.pager} aria-label="Pages of this source">
-                {page > 1 ? <a href={href({ page: page - 1 })}>Previous page</a> : <span />}
-                <span>
-                  Page {page} of {pages}
+                {page > 1 ? <a href={href({ page: page - 1 })}>{filePageList ? 'Earlier in the file' : 'Previous page'}</a> : <span />}
+                <span data-testid="reader-page">
+                  {filePageList ? filePageWords(view.parts ?? [], filePageList[page - 1]!) : `Page ${page} of ${pages}`}
                 </span>
-                {page < pages ? <a href={href({ page: page + 1 })}>Next page</a> : <span />}
+                {page < pages ? <a href={href({ page: page + 1 })}>{filePageList ? 'Later in the file' : 'Next page'}</a> : <span />}
               </nav>
             ) : null}
           </article>
@@ -938,6 +961,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               revisionDraft={draftSpec(person, 'source-revision', [view.source.id], `source:${view.source.id}`, neverSendSource)}
               citing={quotingRecords}
               addPassageHref={recordId => `${base}?${view.revision.isCurrent ? '' : `revision=${encodeURIComponent(view.revision.id)}&`}addTo=${recordId}#add-evidence`}
+              facts={view.revision.reading ? <FileFacts sourceId={view.source.id} revision={view.revision} /> : undefined}
+              technical={view.revision.reading ? <FileTechnical revision={view.revision} codeClass={d.code ?? ''} /> : undefined}
             />
           ) : null}
           {panel.part === 'passage' && addTo ? (
@@ -1116,6 +1141,9 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             <section className={s.card} id="new-mark" data-testid="new-mark" aria-labelledby="new-mark-title">
               <h2 id="new-mark-title" className={s.cardTitle}>Mark this passage</h2>
               <blockquote className={s.quote}>{text.slice(newSpan.start, newSpan.end)}</blockquote>
+              {placeAt(newSpan.start, newSpan.end) ? (
+                <p className="hint" data-testid="new-mark-place">Where: {placeWords(placeAt(newSpan.start, newSpan.end)!)}</p>
+              ) : null}
               {canPropose ? (
                 <DraftForm
                   action={markPassageAction}
@@ -1206,6 +1234,12 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                 </p>
               ) : null}
               <dl className={s.facts}>
+                {placeAt(selected.startChar, selected.endChar) ? (
+                  <>
+                    <dt>Where</dt>
+                    <dd data-testid="mark-place">{placeWords(placeAt(selected.startChar, selected.endChar)!)}</dd>
+                  </>
+                ) : null}
                 <dt>Who said it</dt>
                 <dd>
                   {selected.record.statedByDisplayName

@@ -32,7 +32,7 @@ import d from './ReaderDetails.module.css';
 // The labels on the controls are the details page's own, unchanged (choice 22).
 
 export function ReaderDetails({
-  view, versions, versionsProblem, versionHref, aiHref, shareHref, detail, actors, searchParams, writeRecord, revisionDraft, citing, addPassageHref,
+  view, versions, versionsProblem, versionHref, aiHref, shareHref, detail, actors, searchParams, writeRecord, revisionDraft, citing, addPassageHref, facts, technical,
 }: {
   view: Pick<ReadingView, 'source' | 'revision'>;
   /** The source's versions, newest first; null when the list could not be loaded. */
@@ -56,6 +56,10 @@ export function ReaderDetails({
   citing: Result<RecordSummary[]> | null;
   /** The Reader at this version, picking a passage to add to that record (`?addTo=`, "This passage"). */
   addPassageHref: (recordId: string) => string;
+  /** More of what POII holds, after where it came from: for a file that is not text, its original (ADR-0025 §4). */
+  facts?: ReactNode;
+  /** More rows of "Technical details" (`<div><dt/><dd/></div>`): for a file, its original's SHA-256 and what read it. */
+  technical?: ReactNode;
 }) {
   const { source, revision } = view;
   const origin = originEntries(source.origin);
@@ -109,6 +113,7 @@ export function ReaderDetails({
             </div>
           ) : null}
         </dl>
+        {facts}
       </details>
 
       <details className={d.fold} open data-testid="details-ai-fold">
@@ -326,6 +331,7 @@ export function ReaderDetails({
             <dt>SHA-256 of version {revision.revisionNo}</dt>
             <dd className={d.code} data-testid="details-sha">{revision.contentSha256}</dd>
           </div>
+          {technical}
           <div>
             <dt>Media type</dt>
             <dd className={d.code} data-testid="details-media-type">{source.mediaType}</dd>
