@@ -625,6 +625,92 @@ export interface ProviderAnswerResult {
   stoppedEarly: boolean;
 }
 
+// ----- "Work with a model" (ADR-0024 §2, §11): the model asks POII to read --------------------------------------------
+// One round is one provider call. The model's reply either asks to read (one or more tool requests) or answers. POII
+// runs every read itself (nothing runs at the provider) and sends the results back in the next round, with the reply as
+// received in front of them. These types are the provider-neutral form; each client renders them the same way every time.
+
+/**
+ * ADR-0024 §2: one read request POII runs itself, as every request of a chat defines it (`WORK_TOOLS`, apps/api/src/ai/
+ * work-tools.ts): its name, what it does, and the JSON schema of its arguments: an object, every property required and no
+ * others, so both providers' strict modes take it as it is.
+ */
+export interface AiToolDefinition {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+/**
+ * ADR-0024 §11: the model's reply to one round, as received. Opaque: `items` are the provider's own content exactly as
+ * parsed from its response (Anthropic: the message's `content` blocks, `thinking` and `redacted_thinking` included;
+ * OpenAI: the response's `output` items, `reasoning` included), and they go back unchanged in every later request that
+ * sends this round. POII never shows, searches or edits the reasoning in them. A reply is sent back only to the provider
+ * and model that wrote it: another model cannot read the first one's reasoning items, so a chat whose model changed sends
+ * its earlier turns plain (§8).
+ */
+export interface AiProviderReply {
+  provider: AiProviderName;
+  model: string;
+  items: unknown[];
+}
+
+/** ADR-0024 §2: one read request of a reply, in the order asked. The name and the arguments are data: POII checks both. */
+export interface AiToolCall {
+  /** The provider's id of the request (Anthropic `tool_use.id`, OpenAI `call_id`); its result names it. */
+  callId: string;
+  name: string;
+  /** The arguments as a JSON object; null when what the model wrote is not one (the request was not understood). */
+  arguments: Record<string, unknown> | null;
+}
+
+/** ADR-0024 §2: POII's answer to one read request: what was read, wrapped as data, or one of the fixed lines. */
+export interface AiToolResult {
+  callId: string;
+  text: string;
+}
+
+/**
+ * One message of a work request, in order (ADR-0024 §11). `user` and `assistant` are text: the person's message (its
+ * attachments, "Your own instructions" and words, already wrapped by POII) and, for an earlier turn sent plain, its
+ * message and answer. `reply` is a round's reply as received; `results` follows it with one result per read request of
+ * that reply, in the order asked, then POII's own note (outside the data markers) when there is one.
+ */
+export type AiWorkMessage =
+  | { kind: 'user'; text: string }
+  | { kind: 'assistant'; text: string }
+  | { kind: 'reply'; reply: AiProviderReply }
+  | { kind: 'results'; results: AiToolResult[]; note: string | null };
+
+/**
+ * ADR-0024 §11: the whole request of one round, in the order each provider caches it: the tool definitions, the
+ * instructions, then every message. The definitions and the instructions are the same bytes in every request of a chat.
+ */
+export interface AiWorkRequest {
+  tools: AiToolDefinition[];
+  instructions: string;
+  messages: AiWorkMessage[];
+}
+
+/**
+ * The result of one round (`work`). `outcome` `ok` with `toolCalls` is a reply that asks to read (the round ended with
+ * reads; `text` is null, and whatever the model wrote beside its requests stays inside `reply`); `ok` without them is the
+ * answer, its text returned unchecked. `truncated` stopped at the output limit: no request of it is answered. `malformed`
+ * also covers a request POII could not render (then `httpStatus` is null, `notBilled` true and nothing was sent).
+ */
+export interface ProviderWorkResult {
+  outcome: AiOutcome;
+  /** The reply as received, to be sent back unchanged; null when the provider returned no message. */
+  reply: AiProviderReply | null;
+  toolCalls: AiToolCall[];
+  text: string | null;
+  errors: string[];
+  usage: ReportedUsage | null;
+  httpStatus: number | null;
+  notBilled: boolean;
+  stoppedEarly: boolean;
+}
+
 export interface AiProviderClient {
   readonly provider: AiProviderName;
   readonly model: string;
@@ -638,4 +724,11 @@ export interface AiProviderClient {
    * answer; with `cache`, the provider may cache the request's beginning (ADR-0018 §5). No streaming. Never throws.
    */
   answer(request: AiChatRequest, options: { maxOutputTokens: number; timeoutMs: number; schema: object; cache: boolean }): Promise<ProviderAnswerResult>;
+  /**
+   * ADR-0024 §2 and §11: one round of a "Work with a model" turn: the definitions, the instructions and the messages in
+   * order, with the JSON schema of the answer; `tool_choice` stays `auto`, so the model may ask to read (several requests
+   * at once allowed) or answer. With `cache`, the provider may cache the request's beginning (ADR-0018 §5). Every earlier
+   * reply goes back exactly as received. No streaming. Never throws.
+   */
+  work(request: AiWorkRequest, options: { maxOutputTokens: number; timeoutMs: number; schema: object; cache: boolean }): Promise<ProviderWorkResult>;
 }
