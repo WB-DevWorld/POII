@@ -13,6 +13,7 @@
 // Where the page docks the box on a phone (Home, a chat), `dock` names the page, and the stylesheet draws the box
 // compact there: the line under it is not drawn, the chips scroll sideways above it, and Send stays in view.
 import type { ReactNode } from 'react';
+import type { ChatMode } from '@poii/contracts';
 import { SubmitButton } from '@/components/ActionForm';
 import { Icon } from '@/components/Icon';
 import { howChoice, type AskHow, type ModelChoice } from '@/lib/ai-ask';
@@ -31,6 +32,8 @@ type Props = {
   /** The ways the form offers, the one checked first, and the approval mode that covers the chat, for their words. */
   ways: readonly AskHow[];
   consentMode?: 'once' | 'standing';
+  /** The chat's mode, for the words of each way (ADR-0024 §13); "From my records" unless said. */
+  mode?: ChatMode;
   /** The models to choose from (radio buttons named `model`), or the chat's own, fixed, in words. */
   models: { choices: readonly ModelChoice[] } | { fixed: string | null };
   /** What the popover holds after the models: "How POII answers", notes, links. */
@@ -50,7 +53,7 @@ type Props = {
 /** The words "Find only, no AI" (one label for the code `without_ai`). */
 const FIND_ONLY = howChoice('without_ai').label;
 
-export function MessageBox({ fieldId, maxLength, placeholder, defaultValue, lookIn, ways, consentMode, models, menu, menuOpen = false, chips, sendQuiet = false, dock }: Props) {
+export function MessageBox({ fieldId, maxLength, placeholder, defaultValue, lookIn, ways, consentMode, mode = 'records', models, menu, menuOpen = false, chips, sendQuiet = false, dock }: Props) {
   const menuId = `${fieldId}-menu`;
   const lineId = `${fieldId}-line`;
   const choices = 'choices' in models ? models.choices : [];
@@ -157,7 +160,7 @@ export function MessageBox({ fieldId, maxLength, placeholder, defaultValue, look
       )}
       <p className={m.line} id={lineId} data-part="line" data-testid="ask-line">
         {ways.map(how => {
-          const words = howChoice(how, consentMode);
+          const words = howChoice(how, consentMode, mode);
           return (
             <span key={how} className={m.lineNow} data-how={how}>
               {words.label}: {words.meaning}{' '}
