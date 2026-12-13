@@ -171,13 +171,13 @@ describe('the raw export is kept as an original (integration, fresh databases)',
       const raw = held(source);
       assert.deepEqual(raw, {
         state: 'held', revisionId: source.currentRevision.id, sha256: sha(expected.bytes), byteLength: expected.bytes.byteLength, mediaType: 'application/json',
-        exportFormat: 'chatgpt-export', conversationId: i === 0 ? BACKUP : GLOSSARY, textMadeBy: { name: 'poii.conversation-import', version: 1 },
+        exportFormat: 'chatgpt-export', conversationId: i === 0 ? BACKUP : GLOSSARY, textMadeBy: { name: 'poii.conversation-import', version: 1, currentVersion: 1 },
         upload: { sha256: zipSha, member: 'conversations.json', byteStart: expected.byteStart, byteEnd: expected.byteEnd },
       });
       // Where it sat: that range of the uncompressed member is these bytes.
       assert.equal(sha(Buffer.from(zipFile.text, 'utf8').subarray(raw.upload!.byteStart, raw.upload!.byteEnd)), raw.sha256);
       assert.deepEqual(source.revisions.map(r => [r.original, r.textMadeBy]), [[
-        { sha256: raw.sha256, byteLength: raw.byteLength, mediaType: 'application/json' }, { name: 'poii.conversation-import', version: 1 },
+        { sha256: raw.sha256, byteLength: raw.byteLength, mediaType: 'application/json' }, { name: 'poii.conversation-import', version: 1, currentVersion: 1 },
       ]]);
 
       const got = await original(one.api, id);
