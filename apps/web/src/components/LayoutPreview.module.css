@@ -76,9 +76,10 @@
   padding: 0 0.05em;
 }
 
-/* The mark's number: small in the line, with a 44 px target around it (ADR-0023 §3). Never under 12 px. */
+/* The mark's number: small in the line, never under 12 px. It keeps its own size: a larger invisible target
+   around it would lie over the words of the line above (WCAG 2.5.8 lets a link in a sentence be as small as its
+   line). */
 .ref {
-  position: relative;
   font-size: var(--text-xs);
   font-weight: 600;
   vertical-align: super;
@@ -86,20 +87,4 @@
   margin: 0 0.1em;
   padding: 0 0.15em;
   text-decoration: none;
-}
-
-.ref::after {
-  content: '';
-  position: absolute;
-  inset: 50% -0.5rem auto;
-  height: var(--target);
-  transform: translateY(-50%);
-}
-
-/* The target reaches up and to the left of the number, never below or to the right of it: an area that reached past
-   the end of its line counted as text running out of its box once the browser's text size is doubled
-   (text-size.spec.ts, WCAG 1.4.4); what lies above or before a box is never counted. Still 44 px high. */
-.ref::after {
-  inset: auto 0 0 -0.75rem;
-  transform: none;
 }

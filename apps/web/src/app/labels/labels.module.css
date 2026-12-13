@@ -170,41 +170,12 @@
   min-width: 0;
 }
 
-/* A 44 px target around a name, a title, a quoted passage or a crumb (ADR-0023 §3): the words look the same, the
-   area a finger can hit is taller. */
-.name,
-.targetTitle,
-.quote,
-.crumbs a {
-  position: relative;
-}
-
-.name::after,
-.targetTitle::after,
-.quote::after,
-.crumbs a::after {
-  content: '';
-  position: absolute;
-  inset: 50% 0 auto;
-  height: var(--target);
-  transform: translateY(-50%);
-}
-
-/* The target reaches up from the foot of the words, never below them. An area that reached below its link counted as
-   text running out of its box, and out of the row around it, once the browser's text size is doubled
-   (text-size.spec.ts, WCAG 1.4.4); what lies above a box is never counted. It is still 44 px high. */
-.name::after,
-.targetTitle::after,
-.quote::after,
-.crumbs a::after {
-  inset: auto 0 0;
-  transform: none;
-}
-
+/* A label's name is a 44 px target by its own box (ADR-0023 §3), not by an invisible area laid over what is next to
+   it: nothing else is covered, and nothing reaches out of the row at any text size. */
 .name {
   display: inline-flex;
   align-items: center;
-  min-height: 1.75rem;
+  min-height: var(--target);
   font-weight: 600;
   overflow-wrap: anywhere;
 }

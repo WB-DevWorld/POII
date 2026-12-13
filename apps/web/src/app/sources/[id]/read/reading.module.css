@@ -708,27 +708,9 @@
   font-weight: 400;
 }
 
-/* The label stays small in the line; a 44 px target lies around it (ADR-0023 §3). */
-.tag {
-  position: relative;
-}
-
-.tag::after {
-  content: '';
-  position: absolute;
-  inset: 50% 0 auto;
-  height: var(--target);
-  transform: translateY(-50%);
-}
-
-/* The target reaches up from the foot of the label, never below it: an area that reached below the last line of a
-   paragraph counted as text running out of its box once the browser's text size is doubled (text-size.spec.ts,
-   WCAG 1.4.4); what lies above a box is never counted. Still 44 px high. */
-.tag::after {
-  inset: auto 0 0;
-  transform: none;
-}
-
+/* The label keeps its own size in the line. An invisible larger target around it lay over the words, or over
+   another mark's label, on the line above or below, and took their clicks; a link inside a sentence may be as
+   small as its line (WCAG 2.5.8). */
 .tag:hover,
 .tag:focus-visible {
   text-decoration: underline;
