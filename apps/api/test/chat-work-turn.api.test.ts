@@ -495,9 +495,12 @@ describe('Ask POII "Work with a model", the turn (integration, MOCKED provider r
     const p = await preview(chatId, 2);
     // The read and the list row that named the file (its title was sent) are left out, and so is the answer.
     assert.deepEqual(p.leftOut, [{ turnNo: 1, itemKeys: ['F1', readKey], answer: true, message: false }]);
+    assert.equal(p.historyPlainTo, 1, 'something left out: the reasoning items are dropped and the history goes plain');
+    assert.equal(p.messages.filter(m => m.kind === 'reply').length, 0);
     const before = mock.requests.length;
     const next = await run(chatId, 2, consentId, { answer: NOTHING });
     assert.equal(next.state, 'answered');
+    assert.deepEqual(mock.violations, []);
     assert.ok(!mock.requests.slice(before).some(r => r.raw.includes('late on Mondays')), 'neither the read nor the answer went again');
     assert.match(next.answer!.poiiText!, new RegExp(NOTHING_READ_COVERS_THIS.replace(/\./g, '\\.')));
   });
