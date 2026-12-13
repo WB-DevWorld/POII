@@ -1,26 +1,35 @@
 #!/usr/bin/env node
-// POII Claude Code hook: opt-in capture of a session's prompts and final answers as a POII source (issue #21).
+// POII Claude Code hook: opt-in saving of a session's typed prompts and final answers in POII (issue #21,
+// ADR-0026 §3).
 //
-// Exactly what it captures, what it never captures, the opt-in file, the settings.json snippet and how to
-// remove it are documented in docs/claude-code-hook.md. In short:
+// Exactly what it saves, what it never saves, the opt-in file, the settings.json snippet and how to remove it
+// are documented in docs/claude-code-hook.md. In short:
 //   - It does nothing unless the project directory has `.poii/capture.json` with `"enabled": true`, the hook
 //     event is listed in its `events`, and POII_API_URL and POII_TOKEN are set as a pair in one place: both in
 //     the environment, or (when neither is there) both in the file's `envFile`. The two are never mixed. An
 //     `envFile` that git tracks is never read, and one inside the project is read only while git confirms it is
 //     untracked, so a cloned repository cannot choose where captures go or with which token.
-//   - When enabled it reads the session transcript (JSONL) and keeps only the user's own typed prompts and the
-//     assistant's final answer to each of them. Tool calls, tool output, file contents, thinking, attachments,
-//     system and subagent messages are dropped. Every line that looks like a key, token, password or private
-//     key (plus the project's own `redact` patterns) is withheld and never sent.
-//   - It proposes, never decides: it creates or extends one source per session (`POST /v1/sources`, origin key
-//     `claude-code:<sessionId>`; a longer transcript later becomes a new revision via
-//     `POST /v1/sources/:id/revisions`) and ensures an `ai_assistant` actor "Claude Code (hook)" exists. It
-//     never creates records or approvals; a `propose` token cannot confirm anything anyway.
-//   - The text is in format 2 (`origin.textFormat`): the conversation importer's "### Message N · role · speaker ·
-//     time" headers with every message line quoted with "> ", so nothing inside a message can forge a header or a
-//     speaker. A chat the first hook began (format 1, unquoted) goes on in format 1, so its earlier text never changes.
-//   - It never blocks Claude Code: every failure is logged to stderr with the prefix `[poii-hook]` and the
-//     process exits 0, at the latest after POII_HOOK_TIMEOUT_MS (default 10000 ms, at most 60000 ms).
+//   - Every line that looks like a key, token, password or private key (plus the project's own `redact`
+//     patterns) is withheld on this computer and never sent.
+//   - Version 2 (`"version": 2` in the opt-in file, ADR-0026 §3) is built from the hook events' own documented
+//     fields: `UserPromptSubmit`'s `prompt` and `Stop`'s `last_assistant_message`, each sent as one message to
+//     `POST /v1/captures/messages` with a capture token as the event happens. Only `SessionEnd` reads the
+//     transcript, best effort, to send what POII may have missed (the catch-up) and mark the chat ended. The
+//     request holds the session id, the project folder's name, each message's key, role, text (after
+//     redaction), time and withheld-line count with pattern names, and the hook version: never the transcript
+//     path, the full working directory, the permission mode, the effort level or the git branch.
+//   - Version 1 (no `version`, or `"version": 1`: the files installed before version 2) works as before: it
+//     reads the transcript and keeps one source per session (`POST /v1/sources`, origin key
+//     `claude-code:<sessionId>`, new revisions as it grows) with a `propose` token, and ensures an
+//     `ai_assistant` actor "Claude Code (hook)". Its text is in format 2 (`origin.textFormat`): the conversation
+//     importer's "### Message N · role · speaker · time" headers with every message line quoted with "> ", so
+//     nothing inside a message can forge a header or a speaker. A chat the first hook began (format 1,
+//     unquoted) goes on in format 1, so its earlier text never changes.
+//   - It proposes, never decides: it never creates records or approvals.
+//   - It never blocks or steers Claude Code: it never writes to stdout (on `UserPromptSubmit` Claude Code would
+//     add stdout to Claude's context), every failure is logged to stderr with the prefix `[poii-hook]`, and the
+//     process exits 0, at the latest after POII_HOOK_TIMEOUT_MS (default 10000 ms, at most 60000 ms). Nothing
+//     POII answers is acted on beyond logging its counts and error code.
 //
 // Node 24, no dependencies. Reads the hook event JSON on stdin. Never prints the token or captured text.
 //
@@ -28,15 +37,23 @@
 //   node /path/to/poii/scripts/poii-hook.mjs
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { closeSync, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const HOOK_VERSION = 1;
+/** The hook's own version. Version 1's sources record `hookVersion: 1` in their origin, as they always did. */
+export const HOOK_VERSION = 2;
+const V1_ORIGIN_HOOK_VERSION = 1;
+/** Versions of `.poii/capture.json`: no `version` means 1, the files written before version 2. */
+export const CONFIG_VERSIONS = [1, 2];
 export const ASSISTANT_ACTOR_NAME = 'Claude Code (hook)';
 export const DEFAULT_TIMEOUT_MS = 10_000;
 export const MAX_TIMEOUT_MS = 60_000;
+/** Events version 1 acts on. */
 export const SUPPORTED_EVENTS = ['Stop', 'SessionEnd'];
+/** Events version 2 acts on (ADR-0026 §3). */
+export const V2_EVENTS = ['UserPromptSubmit', 'Stop', 'SessionEnd'];
 export const CAPTURE_KINDS = ['prompts', 'answers'];
 const MAX_TRANSCRIPT_BYTES = 100 * 1024 * 1024;
 const MAX_CONTENT_CHARS = 5_000_000;
@@ -297,6 +314,112 @@ function buildQuoted({ sessionId, projectName, kept, what, redactions }) {
   return { textFormat: 2, content, messages: index, redaction: { withheldLines: withheld, patterns: [...hits].sort() } };
 }
 
+// ----- version 2: one message per event (ADR-0026 §3, §8, §11) -------------------------------------------
+//
+// The request shape is the one ADR-0026 §11 states for `POST /v1/captures/messages`, `{ tool, chat, project?,
+// messages: [{ key, role, text, at? }], ended? }`, plus what §3 and §6 say the hook sends with it: the hook version,
+// each message's withheld-line count and pattern names, `neverSend` when the opt-in file says `aiAllowed: false`,
+// and `catchUp` on the end-of-session check, whose messages POII matches by role and text hash (§8).
+
+export const CAPTURE_PATH = '/v1/captures/messages';
+export const CAPTURE_TOOL = 'claude_code';
+/** The roles on the wire, as ADR-0026 §4 names them for a saved chat's messages. */
+export const WIRE_ROLE = { user: 'person', assistant: 'assistant' };
+/** ADR-0026 §9: at most 50 messages and 1,000,000 characters per request, and a body of at most 2 MB. */
+export const REQUEST_LIMITS = { messages: 50, chars: 1_000_000, bodyBytes: 2_000_000 };
+const ID_PATTERN = /^[A-Za-z0-9-]{1,100}$/;
+
+/** The first 12 hex characters of the text's SHA-256 (UTF-8), as answer keys carry. */
+export const textHash12 = text => createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 12);
+
+/**
+ * True for a prompt a person typed, as far as the prompt's text can tell. Claude Code also runs
+ * `UserPromptSubmit` on turns it starts itself (a background subagent reporting back, a scheduled task, a
+ * message from another session) and documents no field that says which; a prompt wrapped in one of Claude
+ * Code's own tags (`<task-notification>`, `<system-reminder>`, a command echo) is not one the person typed.
+ */
+export function isTypedPrompt(text) {
+  return !NOT_A_PROMPT.test(text) && !/^Caveat: The messages below were generated by the user while running local commands/.test(text);
+}
+
+/**
+ * One message as sent: line endings as `\n`, trailing white space dropped, every secret-like line withheld. Its
+ * key is `<turn>/prompt` for a prompt and `<turn>/answer/<first 12 hex of the sent text's SHA-256>` for an answer,
+ * where the turn is Claude Code's `prompt_id` (or `transcript/<n>` in the catch-up). Null when nothing is left.
+ */
+export function captureMessage({ role, text, turn, at, redactions }) {
+  const normalised = String(text).replace(/\r\n/g, '\n').trimEnd();
+  if (!normalised.trim()) return null;
+  const r = redactText(normalised, redactions);
+  const key = role === 'user' ? `${turn}/prompt` : `${turn}/answer/${textHash12(r.text)}`;
+  return {
+    key,
+    role: WIRE_ROLE[role],
+    text: r.text,
+    ...(at ? { at } : {}),
+    redaction: { withheldLines: r.withheld, patterns: [...r.patterns].sort() },
+  };
+}
+
+/** True when the transcript has at least one line shaped as version 1 reads them, or no lines at all. */
+function transcriptRecognised(jsonl) {
+  let lines = 0;
+  for (const raw of jsonl.split('\n')) {
+    if (!raw.trim()) continue;
+    lines++;
+    let entry;
+    try { entry = JSON.parse(raw); } catch { continue; }
+    if (entry && (entry.type === 'user' || entry.type === 'assistant') && entry.message && typeof entry.message.role === 'string') return true;
+  }
+  return lines === 0;
+}
+
+/**
+ * The end-of-session check (ADR-0026 §3): every typed prompt and final answer in the transcript, read as version 1
+ * reads it, keyed by its turn's place in the transcript (`transcript/<n>/...`) and timed by the transcript.
+ * `recognised` is false when the transcript's shape is not the one this hook knows; then nothing is sent.
+ */
+export function catchUpMessages(jsonl, { capture, redactions }) {
+  if (!transcriptRecognised(jsonl)) return { recognised: false, messages: [] };
+  const messages = [];
+  let turn = 0;
+  for (const m of extractMessages(jsonl)) {
+    if (m.role === 'user') turn++;
+    if (!capture.includes(m.role === 'user' ? 'prompts' : 'answers')) continue;
+    const message = captureMessage({ role: m.role, text: m.text, turn: `transcript/${turn}`, at: headerTime(m.timestamp), redactions });
+    if (message) messages.push(message);
+  }
+  return { recognised: true, messages };
+}
+
+/**
+ * Splits messages into requests within REQUEST_LIMITS, keeping their order. A message that cannot fit in any
+ * request on its own (more characters than a request may hold, or a body over the limit) is returned in
+ * `tooLarge` and never sent: it is not cut.
+ */
+export function batchMessages(messages, { envelopeBytes = 0, limits = REQUEST_LIMITS } = {}) {
+  const batches = [];
+  const tooLarge = [];
+  let current = [];
+  let chars = 0;
+  let bytes = envelopeBytes;
+  for (const m of messages) {
+    const size = Buffer.byteLength(JSON.stringify(m), 'utf8') + 1; // and a comma
+    if (m.text.length > limits.chars || envelopeBytes + size > limits.bodyBytes) { tooLarge.push(m); continue; }
+    if (current.length && (current.length >= limits.messages || chars + m.text.length > limits.chars || bytes + size > limits.bodyBytes)) {
+      batches.push(current);
+      current = [];
+      chars = 0;
+      bytes = envelopeBytes;
+    }
+    current.push(m);
+    chars += m.text.length;
+    bytes += size;
+  }
+  if (current.length) batches.push(current);
+  return { batches, tooLarge };
+}
+
 // ----- configuration ----------------------------------------------------------------------------------
 
 /** Reads `.poii/capture.json`. Returns null when the project has not opted in. Throws when the file is invalid. */
@@ -312,9 +435,13 @@ export function readCaptureConfig(projectDir) {
   const parsed = JSON.parse(text);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('.poii/capture.json must be a JSON object');
   if (parsed.enabled !== true) return null;
-  const events = parsed.events ?? ['Stop'];
-  if (!Array.isArray(events) || events.some(e => !SUPPORTED_EVENTS.includes(e))) {
-    throw new Error(`"events" must list only ${SUPPORTED_EVENTS.join(', ')}`);
+  const version = parsed.version ?? 1;
+  if (!CONFIG_VERSIONS.includes(version)) throw new Error(`"version" must be ${CONFIG_VERSIONS.join(' or ')}`);
+  const allowed = version === 2 ? V2_EVENTS : SUPPORTED_EVENTS;
+  const events = parsed.events ?? (version === 2 ? V2_EVENTS : ['Stop']);
+  if (!Array.isArray(events) || events.some(e => !allowed.includes(e))) {
+    const hint = version === 1 && Array.isArray(events) && events.includes('UserPromptSubmit') ? ' (UserPromptSubmit needs "version": 2)' : '';
+    throw new Error(`"events" must list only ${allowed.join(', ')}${hint}`);
   }
   const capture = parsed.capture ?? CAPTURE_KINDS;
   if (!Array.isArray(capture) || capture.length === 0 || capture.some(c => !CAPTURE_KINDS.includes(c))) {
@@ -323,10 +450,15 @@ export function readCaptureConfig(projectDir) {
   if (parsed.aiAllowed !== undefined && typeof parsed.aiAllowed !== 'boolean') throw new Error('"aiAllowed" must be true or false');
   if (parsed.envFile !== undefined && (typeof parsed.envFile !== 'string' || !parsed.envFile)) throw new Error('"envFile" must be a path');
   return {
+    version,
     events,
     capture: CAPTURE_KINDS.filter(c => capture.includes(c)),
     redactions: [...BUILTIN_REDACTIONS, ...compileRedactions(parsed.redact ?? [])],
+    // Version 1: the source's "may be sent to AI" flag, false unless the file says true.
     aiAllowed: parsed.aiAllowed ?? false,
+    // Version 2 can only tighten (ADR-0026 §6): `false` makes the chat never-send; `true` or no field leaves it to
+    // the connection's choice in POII.
+    neverSend: parsed.aiAllowed === false,
     envFile: parsed.envFile ? (isAbsolute(parsed.envFile) ? parsed.envFile : join(projectDir, parsed.envFile)) : null,
   };
 }
@@ -486,6 +618,7 @@ export async function run({ env = process.env, stdinText, now = () => new Date()
   const raw = stdinText ?? await readStdin(deadline);
   let input;
   try { input = JSON.parse(raw); } catch { log('hook input is not JSON; nothing captured'); return 'bad-input'; }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) { log('hook input is not a JSON object; nothing captured'); return 'bad-input'; }
   const projectDir = env.CLAUDE_PROJECT_DIR || input.cwd;
   if (typeof projectDir !== 'string' || !projectDir) { if (debug) log('no project directory'); return 'disabled'; }
 
@@ -525,20 +658,152 @@ export async function run({ env = process.env, stdinText, now = () => new Date()
   try { base = apiBase(settings.POII_API_URL); } catch (error) { log(`${error.message}; nothing captured`); return 'bad-url'; }
 
   const sessionId = input.session_id;
-  if (typeof sessionId !== 'string' || !/^[A-Za-z0-9-]{1,100}$/.test(sessionId)) { log('hook input has no usable session_id'); return 'bad-input'; }
-  const transcriptPath = input.transcript_path;
-  if (typeof transcriptPath !== 'string') { log('hook input has no transcript_path; nothing captured'); return 'no-transcript'; }
-  // One open file descriptor for the size check and the read, so the file cannot change between the two.
-  let transcriptText;
+  if (typeof sessionId !== 'string' || !ID_PATTERN.test(sessionId)) { log('hook input has no usable session_id'); return 'bad-input'; }
+  const context = { input, config, token: settings.POII_TOKEN, base, projectDir, sessionId, deadline, debug, now };
+  return config.version === 2 ? await runVersion2(context) : await runVersion1(context);
+}
+
+/**
+ * Reads the transcript through one open file descriptor, so the size check and the read see the same file.
+ * Returns `{ ok: true, text }` or `{ ok: false, reason }` with reason `missing`, `unreadable` or `too-large`.
+ */
+function readTranscript(transcriptPath) {
+  if (typeof transcriptPath !== 'string') return { ok: false, reason: 'missing' };
   try {
     const fd = openSync(transcriptPath, 'r');
     try {
-      if (fstatSync(fd).size > MAX_TRANSCRIPT_BYTES) { log('transcript is larger than 100 MB; nothing captured'); return 'too-large'; }
-      transcriptText = readFileSync(fd, 'utf8');
+      if (fstatSync(fd).size > MAX_TRANSCRIPT_BYTES) return { ok: false, reason: 'too-large' };
+      return { ok: true, text: readFileSync(fd, 'utf8') };
     } finally {
       closeSync(fd);
     }
-  } catch { log('transcript file not found or unreadable; nothing captured'); return 'no-transcript'; }
+  } catch {
+    return { ok: false, reason: 'unreadable' };
+  }
+}
+
+// ----- version 2 ---------------------------------------------------------------------------------------
+
+/** An error code from POII's reply, only when it has the shape of one: never other text from the reply. */
+const replyCode = body => (typeof body?.error === 'string' && /^[a-z0-9_.]{1,64}$/.test(body.error) ? body.error : null);
+const count = value => (Number.isInteger(value) && value >= 0 ? value : null);
+
+/** What a refused request means for the person reading the log. */
+function explainRefusal(reply) {
+  const code = replyCode(reply.body);
+  const what = `${reply.status}${code ? ` ${code}` : ''}`;
+  if (reply.status === 401) return `POII refused the token (${what}); nothing saved`;
+  if (reply.status === 403) return `POII_TOKEN cannot save chats (${what}): version 2 needs a capture token, made in POII where Claude Code is connected; nothing saved`;
+  if (reply.status === 404) return `the capture route answered ${what}: saving chats may be switched off in POII, or the API predates version 2 of the hook; nothing saved`;
+  if (reply.status === 413) return `POII refused the request as too large (${what}); nothing of it saved`;
+  if (reply.status === 429) return `POII asked the hook to slow down (${what}); nothing of this request saved, the end-of-session check can add it`;
+  return `POII refused the messages (${what})`;
+}
+
+/**
+ * Sends messages in as few requests as REQUEST_LIMITS allow. `ended` goes with the last request (alone, with no
+ * messages, when there are none). Returns the outcome: `saved`, `refused`, or `too-large` when the only message
+ * was too large to send.
+ */
+async function sendMessages({ token, base, sessionId, deadline, debug }, envelope, messages, { ended = false } = {}) {
+  const envelopeBytes = Buffer.byteLength(JSON.stringify({ ...envelope, messages: [], ...(ended ? { ended: true } : {}) }), 'utf8');
+  const { batches, tooLarge } = batchMessages(messages, { envelopeBytes });
+  for (const m of tooLarge) log(`${m.role === 'person' ? 'a prompt' : 'an answer'} of ${m.text.length} characters is too large for one request; it was not sent`);
+  if (batches.length === 0 && !ended) return tooLarge.length ? 'too-large' : 'empty';
+  if (batches.length === 0) batches.push([]);
+  let refused = false;
+  const totals = { sent: 0, saved: 0, skipped: 0, refused: 0 };
+  for (const [i, batch] of batches.entries()) {
+    const last = i === batches.length - 1;
+    const body = { ...envelope, messages: batch, ...(ended && last ? { ended: true } : {}) };
+    const reply = await call(base, token, 'POST', CAPTURE_PATH, body, deadline);
+    if (reply.status < 200 || reply.status > 299) { log(explainRefusal(reply)); refused = true; continue; }
+    totals.sent += batch.length;
+    for (const k of ['saved', 'skipped', 'refused']) totals[k] += count(reply.body?.[k]) ?? 0;
+  }
+  if (totals.sent > 0 || !refused) {
+    const ending = ended && !refused ? '; the chat is marked ended' : '';
+    log(`session ${sessionId.slice(0, 8)}: ${totals.sent} sent, ${totals.saved} saved, ${totals.skipped} already held, ${totals.refused} refused${ending}`);
+  } else if (debug) {
+    log(`session ${sessionId.slice(0, 8)}: nothing saved`);
+  }
+  if (refused) return 'refused';
+  return 'saved';
+}
+
+/**
+ * Version 2 (ADR-0026 §3): `UserPromptSubmit` sends the prompt, `Stop` the final answer, each as one message
+ * from the event's own field; `SessionEnd` runs the end-of-session check and marks the chat ended.
+ */
+async function runVersion2(context) {
+  const { input, config, projectDir, sessionId, debug, now } = context;
+  const event = input.hook_event_name;
+  if (typeof input.agent_id === 'string' && input.agent_id) {
+    if (debug) log('the event came from a subagent or a teammate; nothing saved');
+    return 'subagent';
+  }
+  const envelope = {
+    tool: CAPTURE_TOOL,
+    chat: sessionId,
+    project: oneLine(basename(resolve(projectDir))),
+    hookVersion: HOOK_VERSION,
+    ...(config.neverSend ? { neverSend: true } : {}),
+  };
+
+  if (event === 'UserPromptSubmit' || event === 'Stop') {
+    const isPrompt = event === 'UserPromptSubmit';
+    const role = isPrompt ? 'user' : 'assistant';
+    if (!config.capture.includes(isPrompt ? 'prompts' : 'answers')) {
+      if (debug) log(`"capture" leaves out ${isPrompt ? 'prompts' : 'answers'}; nothing saved`);
+      return 'not-captured';
+    }
+    const text = isPrompt ? input.prompt : input.last_assistant_message;
+    if (typeof text !== 'string' || !text.trim()) {
+      if (!isPrompt && text === undefined) log('the Stop event has no last_assistant_message (an older Claude Code?); nothing saved now, the end-of-session check can add it');
+      else if (debug) log(`the ${isPrompt ? 'prompt' : 'answer'} is empty; nothing saved`);
+      return 'empty';
+    }
+    if (isPrompt && !isTypedPrompt(text)) {
+      if (debug) log('the prompt is a notification or command output, not typed; nothing saved');
+      return 'not-typed';
+    }
+    const promptId = typeof input.prompt_id === 'string' && ID_PATTERN.test(input.prompt_id) ? input.prompt_id : null;
+    if (!promptId) {
+      log(`the ${event} event has no usable prompt_id; nothing saved now, the end-of-session check can add it`);
+      return 'no-prompt-id';
+    }
+    const message = captureMessage({ role, text, turn: promptId, at: now().toISOString(), redactions: config.redactions });
+    if (!message) { if (debug) log('nothing left to save'); return 'empty'; }
+    return await sendMessages(context, envelope, [message]);
+  }
+
+  // SessionEnd: the end-of-session check, best effort, then the chat is marked ended.
+  let messages = [];
+  const transcript = readTranscript(input.transcript_path);
+  if (!transcript.ok) {
+    log(`end-of-session check: transcript_unreadable (${transcript.reason}); nothing to add from it`);
+  } else {
+    const caught = catchUpMessages(transcript.text, { capture: config.capture, redactions: config.redactions });
+    if (!caught.recognised) log("end-of-session check: transcript_unknown, the transcript's shape is not one this hook knows; nothing to add from it");
+    messages = caught.messages;
+  }
+  const outcome = await sendMessages(context, { ...envelope, catchUp: true }, messages, { ended: true });
+  return outcome === 'saved' ? 'ended' : outcome;
+}
+
+// ----- version 1 ---------------------------------------------------------------------------------------
+
+/** Version 1, unchanged for the files installed before version 2: the whole session as one source. */
+async function runVersion1({ input, config, token, base, projectDir, sessionId, deadline, debug, now }) {
+  const settings = { POII_TOKEN: token };
+  const transcript = readTranscript(input.transcript_path);
+  if (!transcript.ok) {
+    if (transcript.reason === 'missing') { log('hook input has no transcript_path; nothing captured'); return 'no-transcript'; }
+    if (transcript.reason === 'too-large') { log('transcript is larger than 100 MB; nothing captured'); return 'too-large'; }
+    log('transcript file not found or unreadable; nothing captured');
+    return 'no-transcript';
+  }
+  const transcriptText = transcript.text;
 
   const messages = extractMessages(transcriptText, {
     lastAssistantMessage: input.hook_event_name === 'Stop' ? input.last_assistant_message : null,
@@ -559,7 +824,7 @@ export async function run({ env = process.env, stdinText, now = () => new Date()
     originKey,
     origin: {
       importedFrom: 'claude-code-hook',
-      hookVersion: HOOK_VERSION,
+      hookVersion: V1_ORIGIN_HOOK_VERSION,
       textFormat: built.textFormat,
       sessionId,
       cwd: projectName,
@@ -579,7 +844,12 @@ export async function run({ env = process.env, stdinText, now = () => new Date()
     log(`captured session ${sessionId.slice(0, 8)}: new source ${created.body?.id} (${built.messages.length} messages, ${built.redaction.withheldLines} lines withheld)`);
     return 'created';
   }
-  if (created.status !== 200 || !created.body?.deduplicated) { log(`the API refused the source (${describeError(created)})`); return 'refused'; }
+  if (created.status !== 200 || !created.body?.deduplicated) {
+    // A capture token is refused here: it belongs to version 2.
+    const hint = created.status === 401 || created.status === 403 ? '; a capture token needs "version": 2 in .poii/capture.json' : '';
+    log(`the API refused the source (${describeError(created)})${hint}`);
+    return 'refused';
+  }
   if (created.body.originKey !== originKey) {
     // Same content as a source with another origin key: never add revisions to someone else's source.
     log(`identical content already exists as source ${created.body.id}; nothing added`);
