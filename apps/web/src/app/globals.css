@@ -891,6 +891,16 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
   pre.source .line { padding-left: 2.75rem; text-indent: -2.75rem; }
   pre.source .line::before { width: 2.25rem; }
 }
+/* A small phone (under 22.5em, 360 px): the menu button and the header share one row only with less room between
+   their parts. With the usual room the row wrapped at 320 px, the header grew a second line, and a reading page's
+   title went down under an open mark's sheet (screens.spec.ts, 320×568). Still 44 px targets, still the whole word
+   POII; under 17em (below) the button takes a row of its own instead. */
+@media (width < 22.5em) {
+  .app-nav { padding-left: max(var(--space-2), env(safe-area-inset-left)); }
+  .menu-open { padding-inline: var(--space-1); }
+  .site-header { column-gap: var(--space-2); }
+  .app-nav + .site-header { padding-left: var(--space-1); }
+}
 /* The narrowest screens (under 17em: a 320 px phone with the text at 200%): the menu button takes a row of its own
    above the header, so the header keeps the whole width for the POII mark, the way to search and the AI status. */
 @media (width < 17em) {
