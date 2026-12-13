@@ -2,8 +2,9 @@
 // The locator's `place` (packages/contracts, ADR-0025 PR 1) is computed with this whenever a locator is computed or
 // re-anchored, exactly as its lines are. Until that field exists the shape below follows the ADR's table.
 //
-// Offsets are UTF-16 code units of the text layer, like every locator. Separators at either end of a span (line
-// breaks and tabs, which the extractors write between parts, blocks, rows and cells) are not part of its place.
+// Offsets are UTF-16 code units of the text layer, like every locator. White space at either end of a span (line
+// breaks and tabs, which the extractors write between parts, blocks, rows and cells, and spaces) is not part of its
+// place. The rules are those of apps/api/src/domain/place.ts on the place branch, which this may give way to.
 import type { Part } from './extractor.js';
 import { OFFICE_MEDIA_TYPES } from './office-package.js';
 
@@ -47,9 +48,9 @@ export function placeOf(layer: TextLayerWithMap, start: number, end: number): Pl
   }
 }
 
-const isSeparator = (ch: string | undefined) => ch === '\n' || ch === '\r' || ch === '\t';
+const isSeparator = (ch: string | undefined) => ch === '\n' || ch === '\r' || ch === '\t' || ch === ' ';
 
-/** The span without line breaks and tabs at its ends, inside the text; null when nothing else is in it. */
+/** The span without line breaks, tabs and spaces at its ends, inside the text; null when nothing else is in it. */
 export function trimSeparators(text: string, start: number, end: number): [number, number] | null {
   let s = Math.max(0, start);
   let e = Math.min(text.length, end);
@@ -72,17 +73,23 @@ function numberedPlace(parts: readonly Part[], [s, e]: [number, number], kinds: 
   return { kind: 'slide', from: first.number, to: last.number, notes: first.kind === 'notes' && last.kind === 'notes' };
 }
 
-/** The paragraph (block) that holds the character at `at`, counted from 1: one more than the blank lines before it. */
+/**
+ * The paragraph that holds the character at `at`, counted from 1. Paragraphs are the text's blocks between blank lines;
+ * a blank line holds nothing, or only spaces and tabs; a character on a blank line belongs to the paragraph before it.
+ * (The rule of `paragraphAt` in apps/api/src/domain/place.ts, which numbers every citation's paragraph.)
+ */
 export function paragraphAt(text: string, at: number): number {
+  const blank = /\n(?:[ \t]*\n)+/g;
   let n = 1;
-  for (let i = text.indexOf('\n\n'); i !== -1 && i + 2 <= at; i = text.indexOf('\n\n', i + 2)) n++;
+  for (let m = blank.exec(text); m && m.index + m[0].length <= at; m = blank.exec(text)) if (m.index > 0) n++;
   return n;
 }
 
 /**
  * "Paragraph 12, under 'Pricing'" (ADR-0025 open question 2): a Word file's blocks counted from the start of its text,
- * as its headings are numbered. The Word extractor writes no blank line inside a block, so the blank lines before a
- * character count the blocks before it. The footnotes, endnotes and comments follow the body and are counted on from it.
+ * as its headings are numbered. The Word extractor writes no blank line, and no line of spaces, inside a block, so
+ * its blocks are exactly the paragraphs of this rule. The footnotes, endnotes and comments follow the body and are
+ * counted on from it.
  */
 function paragraphPlace(text: string, parts: readonly Part[], [s, e]: [number, number]): Place {
   const place: Place = { kind: 'paragraph', from: paragraphAt(text, s), to: paragraphAt(text, e - 1) };

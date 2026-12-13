@@ -3,11 +3,10 @@
 // This module opens one from bytes held in memory, recognises which kind it is by its content, never by a name,
 // and reads the parts an extractor asks for, as a stream of XML (ADR-0025 §1 and §8).
 //
-// Limits are checked before anything is unpacked: the number of entries, each part's declared size and the running
-// total of declared sizes of the parts opened (ExtractLimits: maxOfficeEntries, maxOfficePartBytes,
-// maxOfficeUnpackedBytes). yauzl then stops a part that unpacks to anything but its declared size. The file's own size
-// (maxOfficeBytes) is held by the reading child before the bytes reach an extractor. Nothing is written to disk, and a
-// name from the archive is only ever a lookup key.
+// Limits are checked before anything is unpacked: the file's size, the number of entries, each part's declared size
+// and the running total of declared sizes of the parts opened (ExtractLimits: maxOfficeBytes, maxOfficeEntries,
+// maxOfficePartBytes, maxOfficeUnpackedBytes). yauzl then stops a part that unpacks to anything but its declared size.
+// Nothing is written to disk, and a name from the archive is only ever a lookup key.
 //
 // Only the parts that hold text, and the small lists that lead to them (content types, relationships, styles, the
 // file's stated properties), are ever opened. Macros, embedded files, pictures and charts are counted from the
@@ -157,11 +156,12 @@ export class OfficePackage {
 
   /**
    * Opens the package and recognises it. Throws Unreadable: `locked` for an OLE file or an encrypted entry,
-   * `too_large` past the entry limit, `damaged` for anything that is not a readable OOXML package, and
+   * `too_large` past the size and entry limits, `damaged` for anything that is not a readable OOXML package, and
    * `type_not_read` for an OOXML kind POII keeps without reading (.xlsb).
    */
   static async open(bytes: Uint8Array, limits: ExtractLimits): Promise<OfficePackage> {
     const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (buffer.length > limits.maxOfficeBytes) throw passed('maxOfficeBytes', limits.maxOfficeBytes, buffer.length);
     if (buffer.subarray(0, OLE_SIGNATURE.length).equals(OLE_SIGNATURE)) throw new Unreadable('locked');
     if (!buffer.subarray(0, 2).equals(ZIP_SIGNATURE)) throw damaged();
 

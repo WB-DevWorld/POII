@@ -3,16 +3,17 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import dns from 'node:dns';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import net from 'node:net';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { LEFT_OUT_KINDS, MAX_PART_NAME, type Extraction, type ExtractLimits, type Extractor, type Part } from '../src/file-reading/extractor.js';
+import type { Extractor } from '../src/file-reading/extractor.js';
 import { docxExtractor, extractOffice, pptxExtractor } from '../src/file-reading/office.js';
 import { OFFICE_MEDIA_TYPES, relsPartOf, resolveTarget } from '../src/file-reading/office-package.js';
-import { INVALID_SPAN, paragraphAt, placeOf } from '../src/file-reading/places.js';
+import { INVALID_SPAN, placeOf } from '../src/file-reading/places.js';
+import { assertWellFormed, canonicalMap, LIMITS, limits } from './office-checks.js';
 import {
   aRun,
   contentTypesXml,
@@ -24,6 +25,7 @@ import {
   SLIDES_FIXTURE_PARTS,
   TYPES,
   W_NS,
+  WORD_STYLES,
   WORD_FIXTURE_BLOCKS,
   wordFixture,
   wordWithMacrosFixture,
@@ -34,61 +36,8 @@ import { makeZip } from './zip-writer.js';
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 const para = (text: string) => `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
 
-/** ADR-0025 §8's defaults, as the reading child passes them (limits.ts of the child process). */
-const LIMITS: ExtractLimits = Object.freeze({
-  maxTextChars: 20_000_000,
-  maxPdfPages: 2_000,
-  maxOfficeEntries: 10_000,
-  maxOfficePartBytes: 64 * 1024 * 1024,
-  maxOfficeUnpackedBytes: 200 * 1024 * 1024,
-  maxSheets: 200,
-  maxRows: 100_000,
-  maxCells: 500_000,
-  maxSlides: 2_000,
-});
-const limits = (overrides: Partial<ExtractLimits>): ExtractLimits => ({ ...LIMITS, ...overrides });
 const extractDocx = (bytes: Uint8Array, given = LIMITS) => docxExtractor.extract(bytes, given);
 const extractPptx = (bytes: Uint8Array, given = LIMITS) => pptxExtractor.extract(bytes, given);
-
-/** The map in one fixed form, field by field, for the expected hashes. */
-const canonicalMap = (parts: readonly Part[]) =>
-  JSON.stringify(parts.map(p => [p.kind, p.number, p.name, p.level, p.start, p.end, p.state, p.lineRuns, p.hidden]));
-
-/**
- * The rules the reading child checks of every answer (checkExtraction, ADR-0025 PR 2), restated so these tests stand on
- * their own until the branches are stacked: exact keys, offsets in range, the map in order of start, pages, sheets,
- * slides and notes never overlapping, headings numbered as the paragraph they are, names of 1 to MAX_PART_NAME
- * characters, no NUL or lone surrogate, states that go with their reason.
- */
-function assertWellFormed(result: Extraction) {
-  assert.deepEqual(Object.keys(result).sort(), ['leftOut', 'limit', 'mediaType', 'parts', 'reason', 'state', 'stated', 'text']);
-  for (const [kind, count] of Object.entries(result.leftOut)) {
-    assert.ok((LEFT_OUT_KINDS as readonly string[]).includes(kind) && Number.isSafeInteger(count) && count! >= 1, `left out: ${kind}`);
-  }
-  for (const value of Object.values(result.stated)) assert.ok(value === null || (value.length >= 1 && value.length <= MAX_PART_NAME));
-  assert.ok(!/\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(result.text), 'storable text');
-  assert.equal(result.state === 'not_read', result.reason !== null);
-  let spanEnd = 0;
-  let previousStart = 0;
-  for (const [i, part] of result.parts.entries()) {
-    assert.deepEqual(Object.keys(part).sort(), ['end', 'hidden', 'kind', 'level', 'lineRuns', 'name', 'number', 'start', 'state']);
-    assert.ok(Number.isSafeInteger(part.number) && part.number >= 1, `part ${i} numbered`);
-    assert.ok(0 <= part.start && part.start <= part.end && part.end <= result.text.length, `part ${i} in range`);
-    assert.ok(part.start >= previousStart, `part ${i} in order of start`);
-    previousStart = part.start;
-    assert.equal(part.state === 'read', part.end > part.start);
-    assert.equal(part.hidden && part.kind !== 'sheet', false);
-    assert.equal(part.name !== null, part.kind === 'sheet' || part.kind === 'heading');
-    if (part.name !== null) assert.ok(part.name.length >= 1 && part.name.length <= MAX_PART_NAME);
-    if (part.kind === 'heading') {
-      assert.equal(part.state, 'read');
-      assert.equal(part.number, paragraphAt(result.text, part.start), 'a heading is numbered as the paragraph it is');
-    } else {
-      assert.ok(part.start >= spanEnd, `part ${i} does not overlap the one before`);
-      spanEnd = part.end;
-    }
-  }
-}
 
 // --- Word ----------------------------------------------------------------------------------------------------
 
@@ -147,6 +96,61 @@ test('places: a Word passage is "paragraph N, under its heading" (§3, §12 test
   assert.equal(placeOf(layer, sep, sep + 2), null);
   // A text source has no place.
   assert.equal(placeOf({ mediaType: 'text/plain', text: 'a\n\nb', parts: [] }, 0, 1), null);
+});
+
+test('places: a small Word file read and then numbered by paragraph gives each passage the paragraph and heading the document shows', async () => {
+  // The rule every citation is numbered by (paragraphAt in apps/api/src/domain/place.ts, on its own branch until the
+  // branches are stacked), as written there: paragraphs are blocks between blank lines, a line of only spaces and tabs
+  // is blank, a character on a blank line belongs to the paragraph before it, and a passage is under the last heading
+  // that starts at or before it.
+  const ruleParagraphAt = (text: string, offset: number) => {
+    const blank = /\n(?:[ \t]*\n)+/g;
+    let n = 1;
+    for (let m = blank.exec(text); m && m.index + m[0].length <= offset; m = blank.exec(text)) if (m.index > 0) n++;
+    return n;
+  };
+  const tableRow = (...cells: string[]) => `<w:tr>${cells.map(c => `<w:tc><w:p>${c ? `<w:r><w:t xml:space="preserve">${c}</w:t></w:r>` : ''}</w:p></w:tc>`).join('')}</w:tr>`;
+  const styled = (text: string, style: string) => `<w:p><w:pPr><w:pStyle w:val="${style}"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  const body = [
+    styled('Allotments', 'Titre1'),
+    para('Plots are let by the year.'),
+    para(''),
+    // A line of spaces between two lines of one paragraph: it must not split the paragraph in two.
+    `<w:p><w:r><w:t>First line</w:t><w:br/><w:t xml:space="preserve">   </w:t><w:br/><w:t>Third line</w:t></w:r></w:p>`,
+    para('\t'),
+    styled('Pricing', 'PlotHeading'),
+    `<w:tbl>${tableRow('Plot', 'Price')}${tableRow('  ', '')}${tableRow('A', '4.50')}</w:tbl>`,
+    para('   '),
+    para('Water is included.'),
+  ].join('');
+  const result = await extractDocx(docx({ body, styles: WORD_STYLES }));
+  assertWellFormed(result);
+  assert.ok(!/\n[ \t]*\n[ \t]*\n/.test(result.text) && !/\n[ \t]+\n/.test(result.text), 'blocks are separated by exactly one blank line');
+
+  // What the document shows, paragraph by paragraph, with the heading each one is under.
+  const expected: Array<[words: string, paragraph: number, heading: string]> = [
+    ['Allotments', 1, 'Allotments'],
+    ['Plots are let', 2, 'Allotments'],
+    ['First line', 3, 'Allotments'],
+    ['Third line', 3, 'Allotments'],
+    ['Pricing', 4, 'Pricing'],
+    ['Plot\tPrice', 5, 'Pricing'],
+    ['A\t4.50', 6, 'Pricing'],
+    ['Water is included.', 7, 'Pricing'],
+  ];
+  const headings = result.parts.filter(p => p.kind === 'heading');
+  for (const [words, paragraph, heading] of expected) {
+    const at = result.text.indexOf(words);
+    assert.ok(at >= 0, words);
+    const under = headings.filter(h => h.start <= at).at(-1);
+    assert.deepEqual([ruleParagraphAt(result.text, at), under?.name], [paragraph, heading], words);
+    assert.deepEqual(placeOf(result, at, at + words.length), { kind: 'paragraph', from: paragraph, to: paragraph, heading });
+  }
+  // A heading's number in the map is the paragraph the rule gives it.
+  assert.deepEqual(headings.map(h => [h.name, h.number, ruleParagraphAt(result.text, h.start)]), [
+    ['Allotments', 1, 1],
+    ['Pricing', 4, 4],
+  ]);
 });
 
 test('Word: headings are found by style name, "based on", and outline level, not by a style id in English', async () => {
@@ -341,7 +345,9 @@ test('hostile: an entity bomb in a DOCTYPE, a million nested tags, one enormous 
   assert.deepEqual(result.limit, { name: 'maxTextChars', allowed: 1_000_000, found: null });
 });
 
-test('hostile: the entry count and the unpacked total each have a limit (the file size is the reading child\'s)', async () => {
+test('hostile: the file size, the entry count and the unpacked total each have a limit', async () => {
+  const file = wordFixture();
+  assert.deepEqual((await extractDocx(file, limits({ maxOfficeBytes: 100 }))).limit, { name: 'maxOfficeBytes', allowed: 100, found: file.length });
   const many = docx({ body: para('x'), extra: Array.from({ length: 30 }, (_, i) => ({ name: `word/media/image${i}.png`, data: 'p' })) });
   assert.deepEqual((await extractDocx(many, limits({ maxOfficeEntries: 20 }))).limit, { name: 'maxOfficeEntries', allowed: 20, found: 34 });
   const big = docx({ body: para('y'.repeat(50_000)) });
@@ -379,16 +385,20 @@ test('macros, a remote template, a linked picture and an embedded workbook: read
 });
 
 test('the extractors import nothing that could reach the network, run a program or touch the disk', () => {
+  // Every module the office extractors load, followed from office.ts through its relative imports.
   const folder = fileURLToPath(new URL('../src/file-reading/', import.meta.url));
   const allowed = new Set(['sax', 'yauzl']);
-  for (const file of readdirSync(folder).filter(f => f.endsWith('.ts'))) {
+  const files = new Set(['office.ts']);
+  for (const file of files) {
     const source = readFileSync(join(folder, file), 'utf8');
+    for (const [, local] of source.matchAll(/from\s+'\.\/([^']+)\.js'/g)) files.add(`${local}.ts`);
     for (const [statement, specifier] of source.matchAll(/^\s*(?:import|export)\s[^'"]*?from\s+'([^']+)'/gm)) {
       const typeOnly = /^\s*import\s+type\s/.test(statement);
       assert.ok(specifier!.startsWith('./') || allowed.has(specifier!) || typeOnly, `${file} imports ${specifier}`);
     }
     assert.ok(!/\bimport\(|\brequire\(/.test(source), `${file} loads nothing at run time`);
   }
+  for (const file of ['docx.ts', 'pptx.ts', 'office-package.ts', 'xml-stream.ts', 'text-layer.ts', 'extractor.ts']) assert.ok(files.has(file), file);
 });
 
 // --- Same bytes, same extractor, same text (§5, §12 test 5) -------------------------------------------------
