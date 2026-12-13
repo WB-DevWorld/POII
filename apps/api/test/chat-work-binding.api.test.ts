@@ -19,10 +19,10 @@ import {
 import { and, asc, eq } from 'drizzle-orm';
 import { AnthropicAiExecution } from '../src/adapters/anthropic.ai-execution.js';
 import { OpenAiAiExecution } from '../src/adapters/openai.ai-execution.js';
-import { ASK_ANSWER_JSON_SCHEMA } from '../src/ai/ask-answer.js';
 import { ASK_MAY_WRITE_CACHE, GatedAiExecution } from '../src/ai/execution.js';
 import { buildRegistrations, providerStatuses } from '../src/ai/factory.js';
-import { PERSON_REFUSED, workInstructions } from '../src/ai/work-prompt.js';
+import { workAnswerSchema } from '../src/ai/work-answer-check.js';
+import { PERSON_REFUSED, WORK_INSTRUCTIONS_VERSION, workInstructions } from '../src/ai/work-prompt.js';
 import { rebuildWorkTurn } from '../src/ai/work-rounds.js';
 import { workTools } from '../src/ai/work-tools.js';
 import { workRequestSha256, workTaskInput } from '../src/ai/work-turn.js';
@@ -39,6 +39,7 @@ const answerJson = (value: unknown) => JSON.stringify(value);
 const NOTHING = answerJson({ coverage: 'not_covered', statements: [], proposals: [] });
 const list = (folder = '', page = 1) => ({ name: 'poii_list', args: { folder, page } });
 const readFile = (file: string, start = 0) => ({ name: 'poii_read_file', args: { file, start } });
+const readChat = (chat: string, fromTurn = 1) => ({ name: 'poii_read_chat', args: { chat, from_turn: fromTurn } });
 /** The key a list result gives a title: its row starts with the key. */
 const keyIn = (results: MockSeen['results'], title: string): string => {
   for (const r of results) {
@@ -70,6 +71,12 @@ describe('Ask POII "Work with a model", the binding and "What was sent" (integra
     const reply = await c.post('/v1/chats', {
       mode: 'model', message: `When does the ${word} ferry leave?`, scope: { files: { kind: 'named', sourceIds } },
     });
+    assert.equal(reply.status, 201, JSON.stringify(reply.body));
+    return ChatCreatedResponse.parse(reply.body).chatId;
+  }
+  /** A chat of this mode with its own first message; `chats` is the scope's earlier chats (none by default). */
+  async function startWith(message: string, sourceIds: string[], chats: Record<string, unknown> = { kind: 'none' }): Promise<string> {
+    const reply = await c.post('/v1/chats', { mode: 'model', message, scope: { files: { kind: 'named', sourceIds }, chats } });
     assert.equal(reply.status, 201, JSON.stringify(reply.body));
     return ChatCreatedResponse.parse(reply.body).chatId;
   }
@@ -132,14 +139,14 @@ describe('Ask POII "Work with a model", the binding and "What was sent" (integra
   async function assertBound(previewId: string, firstRequest: number): Promise<void> {
     const stored = await previewRow(previewId);
     const rebuilt = await rebuildWorkTurn(api.db.orm, me.workspace.id, stored);
-    const limits = workTaskInput(stored.taskInput)!.limits;
+    const { limits, instructionsVersion } = workTaskInput(stored.taskInput)!;
     const adapter = new AnthropicAiExecution({ apiKey: FAKE_KEY, model: stored.model, fetch: async () => new Response('{}') });
     const rows = await roundsOf(stored.chatTurnId!);
     assert.equal(rebuilt.rounds.length, rows.length);
     assert.equal(rows[0]!.requestSha256, stored.promptSha256, 'the first round sends the previewed request');
     for (const [i, round] of rebuilt.rounds.entries()) {
       const sent = mock.requests[firstRequest + i]!;
-      assert.equal(JSON.stringify(adapter.workBody(round.request, limits.maxOutputTokens, ASK_ANSWER_JSON_SCHEMA, ASK_MAY_WRITE_CACHE)), sent.raw,
+      assert.equal(JSON.stringify(adapter.workBody(round.request, limits.maxOutputTokens, workAnswerSchema(instructionsVersion), ASK_MAY_WRITE_CACHE)), sent.raw,
         `round ${round.row.roundNo}: the bytes sent are the request rebuilt`);
       assert.equal(workRequestSha256(round.request), rows[i]!.requestSha256, `round ${round.row.roundNo}: its hash was stored before it was sent`);
       assert.deepEqual(sent.body.tools, mock.requests[firstRequest]!.body.tools, 'the definitions are identical in every round');
@@ -268,7 +275,7 @@ describe('Ask POII "Work with a model", the binding and "What was sent" (integra
     assert.equal(view.unavailableReason, null);
     assert.equal(view.task, 'work');
     assert.deepEqual(view.work!.tools, workTools(1));
-    assert.equal(view.work!.instructions, workInstructions(1));
+    assert.equal(view.work!.instructions, workInstructions(WORK_INSTRUCTIONS_VERSION), 'the instructions of the version the turn was previewed with');
     assert.deepEqual(view.work!.messages, p.messages);
     assert.deepEqual(view.work!.rounds.map(r => [r.roundNo, r.requestSha256, r.added?.map(m => m.kind)]),
       [[1, p.promptSha256, undefined], [2, first.send.requestSha256, ['reply', 'results']], [3, second.send.requestSha256, ['reply', 'results']]]);
@@ -404,5 +411,82 @@ describe('Ask POII "Work with a model", the binding and "What was sent" (integra
     assert.deepEqual([turn.state, turn.failureCode], ['failed', 'preview_stale'], 'the turn ends; "Send again" makes a new preview');
     assert.equal(mock.requests.length, 1, 'nothing more was sent');
     assert.deepEqual((await readsOf((await turnRow(chatId, 1)).id)).map(r => r.outcome), [null], 'nothing was read');
+  });
+
+  test('an earlier chat read: the round check and the list of reads name the chat and its turns, and never a never-send title', async () => {
+    const harbour = await paste(`Ferry desk ${t}`, `Ferry desk ${t}\n\n${sentence}\n`);
+    const earlier = await startWith(`Pier opening hours of the ${word} quay?`, [harbour]);
+    assert.equal((await run(earlier, 1, await consentFor(earlier), { answer: NOTHING })).state, 'answered');
+    const title = (await c.get(`/v1/sources/${earlier}`)).body.title as string;
+
+    const chatId = await startWith(`What did I ask about the ${word} quay?`, [harbour], { kind: 'mine' });
+    const p = await preview(chatId, 1);
+    let key = '';
+    mock.play(
+      { reads: [list()] },
+      seen => {
+        key = keyIn(seen.results, title);
+        return { reads: [readChat(key)] };
+      },
+      seen => {
+        assert.ok(seen.results[0]!.text.includes(`Pier opening hours of the ${word} quay?`), 'the earlier chat as sent');
+        return { answer: NOTHING };
+      },
+    );
+    await send(chatId, 1, { previewId: p.previewId });
+    await drain();
+    const first = await check(chatId, 1, 1);
+    await choose(chatId, 1, 1, 'send', first.send.requestSha256);
+    await drain();
+    // The check names the chat by its key and title, and the turns "Send these" would send.
+    const second = await check(chatId, 1, 2);
+    assert.deepEqual(second.asked.map(r => [r.kind, r.outcome, r.target, r.readKey, r.fromTurnNo, r.toTurnNo, r.startChar]),
+      [['read_chat', 'whole', { kind: 'chat', key, title, available: true }, 'R1', 1, 1, null]]);
+    assert.ok(second.asked[0]!.chars! > 0 && /^[0-9a-f]{12}$/.test(second.asked[0]!.textSha256Prefix!));
+    await choose(chatId, 1, 2, 'send', second.send.requestSha256);
+    await drain();
+    const turn = await turnOf(chatId, 1);
+    assert.equal(turn.state, 'answered', JSON.stringify(turn));
+    assert.deepEqual(turn.work!.reads.map(r => [r.roundNo, r.kind, r.outcome, r.target?.title ?? null, r.fromTurnNo, r.toTurnNo, r.sentInRound]),
+      [[1, 'list', 'whole', null, null, null, 2], [2, 'read_chat', 'whole', title, 1, 1, 3]]);
+
+    // Marked never send to AI: the list of reads keeps the read and its turns, by key only.
+    assert.equal((await c.patch(`/v1/sources/${earlier}`, { aiAllowed: false })).status, 200);
+    const after = await turnOf(chatId, 1);
+    assert.deepEqual(after.work!.reads[1]!.target, { kind: 'chat', key, title: null, available: true });
+    assert.deepEqual([after.work!.reads[1]!.fromTurnNo, after.work!.reads[1]!.toTurnNo], [1, 1]);
+    const view = await sentOf(turn.previewId!);
+    assert.equal(view.unavailableReason, 'never_send');
+    for (const shown of [JSON.stringify(view), JSON.stringify(after.work), JSON.stringify((await c.get(`/v1/chats/${chatId}/turns/1/reads`)).body)]) {
+      assert.ok(!shown.includes(title), 'no never-send title');
+    }
+  });
+
+  test('an earlier chat whose first message matches never-send material: the list of reads gives its key, not its title', async () => {
+    const paragraph = `The ${word} quay crane is serviced every second Tuesday by the contractor from the north yard.`;
+    const harbour = await paste(`Crane desk ${t}`, `Crane desk ${t}\n\n${sentence}\n`);
+    // Never sent: its turn has no answer, so nothing it holds changes a flag of its own chat.
+    const x = await startWith(`Crane service?\n\n${paragraph}`, [harbour]);
+    const title = (await c.get(`/v1/sources/${x}`)).body.title as string;
+    assert.ok(title.includes('quay crane'), title);
+    const chatId = await startWith(`Which chats mention the ${word} crane?`, [harbour], { kind: 'mine' });
+    let key = '';
+    const turn = await run(chatId, 1, await consentFor(chatId),
+      { reads: [list()] },
+      seen => {
+        key = keyIn(seen.results, title);
+        return { reads: [readChat(key)] };
+      },
+      { answer: NOTHING });
+    assert.equal(turn.state, 'answered', JSON.stringify(turn));
+    assert.deepEqual(turn.work!.reads.map(r => [r.kind, r.outcome, r.reason, r.target, r.fromTurnNo]),
+      [['list', 'whole', null, null, null], ['read_chat', 'refused', 'not_understood', { kind: 'chat', key, title, available: true }, null]]);
+
+    const memo = await paste(`Crane memo ${t}`, `Crane memo ${t}\n\n${paragraph}\n`);
+    assert.equal((await c.patch(`/v1/sources/${memo}`, { aiAllowed: false })).status, 200);
+    const after = await turnOf(chatId, 1);
+    assert.equal(after.answerAiAllowed, false, 'its list named the title');
+    assert.deepEqual(after.work!.reads[1]!.target, { kind: 'chat', key, title: null, available: true });
+    assert.ok(!JSON.stringify(after.work).includes(title));
   });
 });

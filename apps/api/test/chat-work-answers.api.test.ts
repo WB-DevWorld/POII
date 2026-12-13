@@ -9,7 +9,10 @@
 //   one labelled "From an earlier answer, not a record" or "You wrote this in an earlier chat", never counted as from
 //   your records; the read rebuilt byte for byte in the next turn's history;
 // - never-send (§5): an earlier chat that is never send to AI is not listed or read; one that becomes never send
-//   withholds every answer that read it, and down a chain of chats that read each other.
+//   withholds every answer that read it, and down a chain of chats that read each other; a message of a turn the read
+//   sent that matches never-send material later (a stopped turn's included) withholds the answer that read it; a chat's
+//   title is cut from its first message: never listed while that message matches never-send material, and a list that
+//   named it withholds the answer.
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
@@ -327,5 +330,89 @@ describe('Ask POII "Work with a model", answers and earlier chats (integration, 
     assert.equal((await turnOf(b, 1)).answerAiAllowed, true);
     assert.equal((await turnOf(cc, 1)).answerAiAllowed, true);
     assert.deepEqual([await keptFlag(a), await keptFlag(b), await keptFlag(cc)], [true, true, true]);
+  });
+
+  test('a read sent a stopped turn\'s message that matches never-send material later: the answer that read it is withheld', async () => {
+    const paragraph = `The ${word} harbour master keeps the spare keys of the pier office in the blue cabinet by the door.`;
+    const memo = await paste(`Pier office memo ${t}`, `Pier office memo ${t}\n\n${paragraph}\n`);
+    const a = await answeredChat(`Stopped turn about the ${word} ferry`);
+    // Turn 2 pastes the memo's paragraph and stops at the round limit: it has no answer, so it changes no flag of its own chat.
+    assert.equal((await c.post(`/v1/chats/${a}/turns`, { message: `Where are the keys?\n\n${paragraph}` })).status, 201);
+    const stopped = await run(a, 2, await consentFor(a), ...Array.from({ length: 5 }, () => ({ reads: [list()] })));
+    assert.deepEqual([stopped.state, stopped.failureCode], ['stopped', 'work_round_limit']);
+
+    const b = await startModel(`What did the stopped chat say about the ${word} ferry?`, { kind: 'mine' });
+    const read = await run(b, 1, await consentFor(b),
+      { reads: [list()] },
+      seen => ({ reads: [readChat(keyIn(seen.results, `Stopped turn about the ${word} ferry`))] }),
+      seen => {
+        assert.ok(seen.results[0]!.text.includes(paragraph), 'the stopped turn\'s message was sent');
+        assert.ok(seen.results[0]!.text.includes('This turn stopped at a limit without an answer.'));
+        return {
+          answer: answerJson({
+            coverage: 'answered', proposals: [],
+            statements: [{ text: 'An earlier answer gave 07:15.', basis: 'records', citations: [{ item: readKeyIn(seen.results[0]!.text), quote: 'It leaves at 07:15 on weekdays.' }] }],
+          }),
+        };
+      });
+    assert.equal(read.state, 'answered', JSON.stringify(read));
+    const readRow = (await readsOf((await turnRow(b, 1)).id)).find(r => r.kind === 'read_chat')!;
+    assert.deepEqual([readRow.fromTurnNo, readRow.toTurnNo], [1, 2]);
+    assert.equal(read.answerAiAllowed, true);
+
+    assert.equal((await c.patch(`/v1/sources/${memo}`, { aiAllowed: false })).status, 200);
+    assert.equal(await keptFlag(a), true, 'the earlier chat keeps its flag: its only answer came before the message');
+    assert.equal((await turnOf(b, 1)).answerAiAllowed, false, 'the answer that read the message is withheld');
+    assert.equal(await keptFlag(b), false);
+    // The next turn of the reading chat leaves the read out.
+    assert.equal((await c.post(`/v1/chats/${b}/turns`, { message: 'And on Sundays?' })).status, 201);
+    const p = await preview(b, 2);
+    assert.equal(p.leftOut.length, 1);
+    assert.ok(p.leftOut[0]!.itemKeys.includes(readRow.readKey!) && p.leftOut[0]!.answer, JSON.stringify(p.leftOut));
+
+    // Allowed again, the answer comes back.
+    assert.equal((await c.patch(`/v1/sources/${memo}`, { aiAllowed: true })).status, 200);
+    assert.equal((await turnOf(b, 1)).answerAiAllowed, true);
+    assert.equal(await keptFlag(b), true);
+  });
+
+  test('a chat\'s title is cut from its first message: a list that named it withholds the answer, and it is not listed again', async () => {
+    const paragraph = `The ${word} lighthouse keeper logs the lamp hours in the green ledger on the second shelf.`;
+    // Its turn is never sent: no answer, so it changes no flag of its own chat.
+    const x = await startModel(`Lamp hours?\n\n${paragraph}`);
+    const title = (await c.get(`/v1/sources/${x}`)).body.title as string;
+    assert.ok(title.includes('lighthouse keeper'), title);
+    const modelSays = (text: string) => answerJson({ coverage: 'answered', proposals: [], statements: [{ text, basis: 'model', citations: [] }] });
+
+    const b = await startModel(`Which chats mention the ${word} lighthouse?`, { kind: 'mine' });
+    const listed = await run(b, 1, await consentFor(b),
+      { reads: [list()] },
+      seen => {
+        assert.match(keyIn(seen.results, title), /^C\d+$/, 'listed while its first message is allowed');
+        return { answer: modelSays('One chat asks about lamp hours.') };
+      });
+    assert.equal(listed.state, 'answered', JSON.stringify(listed));
+    assert.equal(listed.answerAiAllowed, true);
+
+    const memo = await paste(`Lighthouse memo ${t}`, `Lighthouse memo ${t}\n\n${paragraph}\n`);
+    assert.equal((await c.patch(`/v1/sources/${memo}`, { aiAllowed: false })).status, 200);
+    assert.equal(await keptFlag(x), true, 'the chat itself keeps its flag: its turn has no answer');
+    assert.equal((await turnOf(b, 1)).answerAiAllowed, false, 'the answer whose list named the title is withheld');
+    assert.equal(await keptFlag(b), false);
+
+    const d = await startModel(`Which chats mention the ${word} lighthouse now?`, { kind: 'mine' });
+    const again = await run(d, 1, await consentFor(d),
+      { reads: [list()] },
+      seen => {
+        assert.ok(!seen.results[0]!.text.includes(title), 'a title cut from a never-send message is not listed');
+        assert.ok(!seen.results[0]!.text.includes(`Which chats mention the ${word} lighthouse?`), 'nor a chat that holds a withheld answer');
+        return { answer: modelSays('No chat is listed about lamp hours.') };
+      });
+    assert.equal(again.state, 'answered', JSON.stringify(again));
+    assert.equal(again.answerAiAllowed, true);
+
+    assert.equal((await c.patch(`/v1/sources/${memo}`, { aiAllowed: true })).status, 200);
+    assert.equal((await turnOf(b, 1)).answerAiAllowed, true, 'allowed again, the answer comes back');
+    assert.equal(await keptFlag(b), true);
   });
 });

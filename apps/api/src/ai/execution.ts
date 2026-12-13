@@ -90,7 +90,7 @@ import {
 } from './result-cache.js';
 import { aiModelSettingName } from './settings.js';
 import { workAnswerSchema } from './work-answer-check.js';
-import { LAST_READ_NOTE, WORK_INSTRUCTIONS_VERSION } from './work-prompt.js';
+import { WORK_INSTRUCTIONS_VERSION } from './work-prompt.js';
 import { readViews } from './work-read-list.js';
 import {
   countNeverSend, nextReadKeyNo, scopeVersion, serveRound, turnReads, withRevisionTexts, workScope, type ServedRound, type WorkScope,

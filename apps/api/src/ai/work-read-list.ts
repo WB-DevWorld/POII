@@ -3,10 +3,12 @@
 //
 // Each read, in order: the round and its place; what was asked (the kind, and the target as a key POII issued in this
 // chat with what it names now); the outcome (sent whole, in part with which characters of how many, or not sent and
-// why; nothing yet while the person has not chosen); the size of the text as sent and the first 12 characters of its
-// sha256; and the round whose request carried it. Never the text of a read, never a never-send title (a file or chat
-// marked never send to AI, a folder or project whose name is withheld: disclosure.ts withheldNames), and never what the
-// model wrote as arguments (a key it made up, the words it searched for): only keys POII issued are named.
+// why; nothing yet while the person has not chosen; for an earlier chat, which of its turns); the size of the text as
+// sent and the first 12 characters of its sha256; and the round whose request carried it. Never the text of a read, never
+// a never-send title (a file or chat marked never send to AI, a chat whose title is cut from a first message that matches
+// never-send material: disclosure-chat.ts chatsWithNeverSendTitle, a folder or project whose name is withheld:
+// disclosure.ts withheldNames), and never what the model wrote as arguments (a key it made up, the words it searched
+// for): only keys POII issued are named.
 import type { ChatReadView, ChatRoundView, ChatTurnItemView, ChatTurnWorkView } from '@poii/contracts';
 import { and, eq, inArray } from 'drizzle-orm';
 import { iso } from '../common/util.js';
@@ -15,6 +17,7 @@ import {
 } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
 import { resolveItems } from '../modules/chats/chat-views.js';
+import { chatsWithNeverSendTitle } from './disclosure-chat.js';
 import { withheldNames } from './disclosure.js';
 import { microToUsd } from './pricing.js';
 import { carriedBy, workAttempt } from './work-rounds.js';
@@ -70,6 +73,7 @@ export async function readViews(
     ? await exec.select({ id: project.id, name: project.name }).from(project).where(and(inArray(project.id, projectIds), eq(project.workspaceId, workspaceId)))
     : [];
   const withheld = folderIds.length || projectIds.length ? await withheldNames(exec, workspaceId) : null;
+  const chatTitles = await chatsWithNeverSendTitle(exec, workspaceId, sources.filter(x => x.kind === 'chat' && x.aiAllowed).map(x => x.id));
 
   const targetOf = (a: (typeof asked)[number]): Target | null => {
     if (!a) return null;
@@ -77,7 +81,7 @@ export async function readViews(
     if (kind === 'file' || kind === 'chat') {
       const s = sources.find(x => x.id === a.targetId);
       const available = !!s && (kind === 'chat') === (s.kind === 'chat');
-      return { kind, key: a.key, title: available && s!.aiAllowed ? s!.title : null, available };
+      return { kind, key: a.key, title: available && s!.aiAllowed && !chatTitles.has(s!.id) ? s!.title : null, available };
     }
     if (kind === 'folder') {
       const f = folders.find(x => x.id === a.targetId);
@@ -98,6 +102,8 @@ export async function readViews(
     startChar: r.startChar,
     endChar: r.endChar,
     totalChars: r.totalChars,
+    fromTurnNo: r.kind === 'read_chat' && (r.outcome === 'whole' || r.outcome === 'part') ? r.fromTurnNo : null,
+    toTurnNo: r.kind === 'read_chat' && (r.outcome === 'whole' || r.outcome === 'part') ? r.toTurnNo : null,
     chars: r.charsSent,
     textSha256Prefix: r.textSha256 ? r.textSha256.slice(0, 12) : null,
     sentInRound: carriedBy(r, rounds, firstRoundNo),

@@ -200,28 +200,6 @@ test('ADR-0024: a chat\'s view says its mode and turn limit; the work view holds
   assert.equal(ChatWorkView.safeParse({ ...work, instructions: { ...work.instructions, text: '' } }).success, false, 'cleared instructions are null');
 });
 
-test('ADR-0024 §3 (§15 PR 6): the person\'s choice on a round names the request it saw and nothing else', () => {
-  const sha = 'a'.repeat(64);
-  assert.equal(ChatRoundChoiceRequest.safeParse({ choice: 'send', requestSha256: sha }).success, true);
-  assert.equal(ChatRoundChoiceRequest.safeParse({ choice: 'without', requestSha256: sha }).success, true);
-  assert.equal(ChatRoundChoiceRequest.safeParse({ choice: 'send' }).success, false, 'the request seen is named');
-  assert.equal(ChatRoundChoiceRequest.safeParse({ choice: 'all', requestSha256: sha }).success, false);
-  assert.equal(ChatRoundChoiceRequest.safeParse({ choice: 'send', requestSha256: sha, reads: ['R1'] }).success, false, 'strict');
-  assert.equal(ChatErrorCode.safeParse('chat_round_not_waiting').success, true);
-});
-
-test('ADR-0024 §11 (§15 PR 6): a read in the list has its round, outcome, sizes and hash prefix; a waiting read has no outcome', () => {
-  const read = {
-    roundNo: 1, orderNo: 1, kind: 'read_file', target: { kind: 'file', key: 'F2', title: null, available: true }, outcome: null, reason: null,
-    readKey: null, startChar: null, endChar: null, totalChars: null, chars: null, textSha256Prefix: null, sentInRound: null,
-  };
-  assert.equal(ChatReadView.safeParse(read).success, true);
-  assert.equal(ChatReadView.safeParse({ ...read, outcome: 'whole', readKey: 'R1', chars: 120, textSha256Prefix: '0123456789ab', sentInRound: 2 }).success, true);
-  assert.equal(ChatReadView.safeParse({ ...read, textSha256Prefix: '0'.repeat(64) }).success, false, 'a prefix of 12 characters');
-  assert.equal(ChatReadView.safeParse({ ...read, target: { ...read.target, key: 'R1' } }).success, false, 'a target is a key POII issued');
-  assert.equal(ChatTurnReadsView.safeParse({ chatId: id, turnNo: 1, previewId: null, rounds: [], reads: [read] }).success, true);
-});
-
 test('ADR-0024 §9: a statement from your records has a label and citations; one of the model\'s own has neither; counts name both', () => {
   const citation = {
     citationNo: 1, itemKey: 'R1', label: 'earlier_answer', recordId: null, recordVersionNo: null, sourceId: id, revisionId: id, revisionNo: 2,
@@ -244,4 +222,33 @@ test('ADR-0024 §9: a statement from your records has a label and citations; one
   assert.equal(ChatTurnCounts.safeParse(counts).success, true);
   const { statementsModel: _left, ...without } = counts;
   assert.equal(ChatTurnCounts.safeParse(without).success, false, 'the count of the model\'s own statements is always given');
+});
+
+test('ADR-0024 §3 (§15 PR 6): the person\'s choice on a round names the request it saw and nothing else', () => {
+  const sha = 'a'.repeat(64);
+  assert.equal(ChatRoundChoiceRequest.safeParse({ choice: 'send', requestSha256: sha }).success, true);
+  assert.equal(ChatRoundChoiceRequest.safeParse({ choice: 'without', requestSha256: sha }).success, true);
+  assert.equal(ChatRoundChoiceRequest.safeParse({ choice: 'send' }).success, false, 'the request seen is named');
+  assert.equal(ChatRoundChoiceRequest.safeParse({ choice: 'all', requestSha256: sha }).success, false);
+  assert.equal(ChatRoundChoiceRequest.safeParse({ choice: 'send', requestSha256: sha, reads: ['R1'] }).success, false, 'strict');
+  assert.equal(ChatErrorCode.safeParse('chat_round_not_waiting').success, true);
+});
+
+test('ADR-0024 §11 (§15 PR 6): a read in the list has its round, outcome, sizes and hash prefix; a waiting read has no outcome', () => {
+  const read = {
+    roundNo: 1, orderNo: 1, kind: 'read_file', target: { kind: 'file', key: 'F2', title: null, available: true }, outcome: null, reason: null,
+    readKey: null, startChar: null, endChar: null, totalChars: null, fromTurnNo: null, toTurnNo: null, chars: null, textSha256Prefix: null,
+    sentInRound: null,
+  };
+  assert.equal(ChatReadView.safeParse(read).success, true);
+  assert.equal(ChatReadView.safeParse({ ...read, outcome: 'whole', readKey: 'R1', chars: 120, textSha256Prefix: '0123456789ab', sentInRound: 2 }).success, true);
+  assert.equal(ChatReadView.safeParse({ ...read, textSha256Prefix: '0'.repeat(64) }).success, false, 'a prefix of 12 characters');
+  assert.equal(ChatReadView.safeParse({ ...read, target: { ...read.target, key: 'R1' } }).success, false, 'a target is a key POII issued');
+  assert.equal(ChatTurnReadsView.safeParse({ chatId: id, turnNo: 1, previewId: null, rounds: [], reads: [read] }).success, true);
+  // ADR-0024 §7: an earlier chat read names the turns it sent; its title is null while it is never send to AI.
+  const chatRead = { ...read, kind: 'read_chat', target: { kind: 'chat', key: 'C1', title: null, available: true }, outcome: 'part', readKey: 'R2', fromTurnNo: 2, toTurnNo: 4, chars: 900 };
+  assert.equal(ChatReadView.safeParse(chatRead).success, true);
+  assert.equal(ChatReadView.safeParse({ ...chatRead, fromTurnNo: 0 }).success, false, 'turns count from 1');
+  const { fromTurnNo: _from, ...noTurns } = chatRead;
+  assert.equal(ChatReadView.safeParse(noTurns).success, false, 'the turns are always named, null when not a chat read');
 });

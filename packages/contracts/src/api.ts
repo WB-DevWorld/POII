@@ -3517,10 +3517,12 @@ export type ChatWorkAttachmentView = z.infer<typeof ChatWorkAttachmentView>;
 /**
  * ADR-0024 §11 (§15 PR 6), the list of reads: one read of a turn, in the order asked (round, then place in the reply;
  * round 0 is a file the person attached to the message). What was asked: the kind (null when the request named none of
- * the four) and its target, a key POII issued in this chat with what it names; `title` is null where naming it would
- * reveal something marked never send to AI (or once it is gone, `available` false). Null `target`: the top of the scope
- * (a list) or all of it (a search), or a key POII never issued. The outcome: sent whole, in part (`startChar` to `endChar`
- * of `totalChars`), refused with its reason, or null while the person has not chosen under "Ask every time". `chars` is
+ * the five) and its target, a key POII issued in this chat with what it names; `title` is null where naming it would
+ * reveal something marked never send to AI (an earlier chat's title also while the first message it is cut from matches
+ * never-send material), or once it is gone (`available` false). Null `target`: the top of the scope (a list) or all of it
+ * (a search), or a key POII never issued. The outcome: sent whole, in part (`startChar` to `endChar` of `totalChars`; for
+ * an earlier chat, its turns `fromTurnNo` to `toTurnNo`, the later ones left for another read), refused with its reason,
+ * or null while the person has not chosen under "Ask every time". `chars` is
  * the size of the text as sent and `textSha256Prefix` the first 12 characters of its sha256. `sentInRound` is the round
  * whose request carried it; null while no request has (the next round was not sent). Never the text of a read, never
  * the words the model asked to search for.
@@ -3541,6 +3543,9 @@ export const ChatReadView = z.object({
   startChar: z.number().int().nonnegative().nullable(),
   endChar: z.number().int().positive().nullable(),
   totalChars: z.number().int().nonnegative().nullable(),
+  /** An earlier chat read and sent (ADR-0024 §7): the first and the last of its turns sent; null for every other read. */
+  fromTurnNo: TurnNo.nullable(),
+  toTurnNo: TurnNo.nullable(),
   chars: z.number().int().nonnegative().nullable(),
   textSha256Prefix: z.string().regex(/^[0-9a-f]{12}$/).nullable(),
   sentInRound: z.number().int().min(1).max(20).nullable(),
