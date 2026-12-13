@@ -2,7 +2,9 @@
 //
 // Every revision of a chat starts with the one before, byte for byte, so every span of every turn (the message, the
 // answer, POII's block) is read from the chat's newest revision: one text per chat, however many turns it holds.
-import type { AiReplyCost, ChatCitationView, ChatProposalView, ChatStatementView, ChatTurnItemView, ChatTurnView, ChatView } from '@poii/contracts';
+import type {
+  AiReplyCost, ChatCitationView, ChatProposalView, ChatStatementView, ChatTurnItemView, ChatTurnView, ChatTurnWorkView, ChatView,
+} from '@poii/contracts';
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { statementsOfBlock, strongestLabel } from '../../ai/ask-answer.js';
 import { WITHHELD_ANSWER_NOTE } from '../../ai/disclosure-chat.js';
@@ -64,10 +66,12 @@ export async function newestText(exec: Exec, chatId: string): Promise<string> {
 
 /**
  * Turns shaped for the person's screen, in the order given. `costs` (ai/ask-cost.ts turnCosts) gives the cost of each
- * turn sent with AI by its preview id, with the chat's running total.
+ * turn sent with AI by its preview id, with the chat's running total. `work` (ai/work-read-list.ts turnWorkViews) gives
+ * the rounds, reads and items of each turn of "Work with a model" sent with AI, by turn id (ADR-0024 §11).
  */
 export async function toTurnViews(
   exec: Exec, chatId: string, turns: ChatTurnRow[], costs: ReadonlyMap<string, AiReplyCost> = new Map(),
+  work: ReadonlyMap<string, { view: ChatTurnWorkView; items: ChatTurnItemView[] }> = new Map(),
 ): Promise<ChatTurnView[]> {
   if (!turns.length) return [];
   const text = await newestText(exec, chatId);
@@ -122,7 +126,7 @@ export async function toTurnViews(
         sourceId: p.sourceId, revisionId: p.revisionId, startChar: p.startChar, endChar: p.endChar, recordId: p.recordId,
         proposedByActorId: p.proposedByActorId, proposedAt: iso(p.proposedAt),
       })),
-      items: key ? materials.filter(m => m.chatTurnId === turn.id && m.previewId === key).map(m => items.get(m.id)!) : [],
+      items: work.get(turn.id)?.items ?? (key ? materials.filter(m => m.chatTurnId === turn.id && m.previewId === key).map(m => items.get(m.id)!) : []),
       counts: {
         statementsKept: turn.statementsKept, statementsRemoved: turn.statementsRemoved,
         citationsKept: turn.citationsKept, citationsRemoved: turn.citationsRemoved,
@@ -138,6 +142,7 @@ export async function toTurnViews(
       jobId: turn.jobId,
       // ADR-0020 §7: the cost of the turn's call, with the chat's running total; null for a turn sent without AI.
       cost: turn.previewId ? costs.get(turn.previewId) ?? null : null,
+      work: work.get(turn.id)?.view ?? null,
     };
   });
 }
@@ -205,8 +210,12 @@ async function resolveCitations(exec: Exec, rows: ChatCitationRow[]): Promise<Ma
   return out;
 }
 
+/** What resolveItems reads of a material row (a read of a file of "Work with a model" is shaped the same way). */
+type ItemRow = Pick<typeof chatMaterial.$inferSelect,
+  'id' | 'itemKey' | 'itemKind' | 'label' | 'recordId' | 'recordVersionNo' | 'sourceId' | 'revisionId' | 'startChar' | 'endChar'>;
+
 /** Each material row as an item a reader opens: its title and revision number read now, or unavailable once gone. */
-async function resolveItems(exec: Exec, rows: Array<typeof chatMaterial.$inferSelect>): Promise<Map<string, ChatTurnItemView>> {
+export async function resolveItems(exec: Exec, rows: ItemRow[]): Promise<Map<string, ChatTurnItemView>> {
   const recordIds = [...new Set(rows.map(r => r.recordId).filter((id): id is string => !!id))];
   const revisionIds = [...new Set(rows.map(r => r.revisionId).filter((id): id is string => !!id))];
   const records = recordIds.length

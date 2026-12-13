@@ -10,13 +10,18 @@
 // ADR-0024 "Work with a model", without AI (§15 PR 2): `POST /v1/chats` with `mode` `model` (its scope, turn limit and
 // own instructions), `PUT /v1/chats/:id/scope`, `PUT /v1/chats/:id/instructions` and `POST /v1/chats/:id/attachments`.
 // Their replies carry ids, versions, keys and hashes, never a title or text. Nothing here sends anything.
+//
+// §15 PR 6: `GET /v1/chats/:id/turns/:n/reads` (the rounds and the list of reads of a turn), and the round check of "Ask
+// every time": `GET /v1/chats/:id/turns/:n/rounds/:r` (what the model asks and what each choice would send; sends
+// nothing) and `POST` to the same address (the person's choice: 202 with the job that goes on; ids only).
 import { Body, Controller, Get, Headers, Inject, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import {
-  AddChatAttachmentRequest, AddChatTurnRequest, AI_CONTEXT_HEADER, CHAT_MAX_TURNS, ChatDetailQuery, CreateModelChatRequest,
+  AddChatAttachmentRequest, AddChatTurnRequest, AI_CONTEXT_HEADER, CHAT_MAX_TURNS, ChatDetailQuery, ChatRoundChoiceRequest, CreateModelChatRequest,
   CreateRecordsChatRequest, ListChatsQuery, ProposeChatProposalRequest, SendChatTurnRequest, SetChatInstructionsRequest, SetChatScopeRequest,
   UpdateChatRequest, WITHHELD_HEADER,
   type ChatAttachmentSavedResponse, type ChatCreatedResponse, type ChatDetail, type ChatInstructionsSavedResponse, type ChatProposalSavedResponse,
-  type ChatScopeSavedResponse, type ChatTurnPreviewResponse, type ChatTurnSavedResponse, type ChatTurnSentResponse, type ChatTurnView,
+  type ChatRoundCheckView, type ChatScopeSavedResponse, type ChatTurnPreviewResponse, type ChatTurnReadsView, type ChatTurnSavedResponse,
+  type ChatTurnSentResponse, type ChatTurnView,
   type ChatUpdatedResponse, type ChatView, type ChatWorkPreviewResponse,
 } from '@poii/contracts';
 import { z } from 'zod';
@@ -30,6 +35,8 @@ import { ChatsService } from './chats.service.js';
 
 const parseTurnNo = (value: string): number => z.coerce.number().int().min(1).max(CHAT_MAX_TURNS).parse(value);
 const parseProposalNo = (value: string): number => z.coerce.number().int().min(1).max(MAX_PROPOSALS).parse(value);
+/** ADR-0024 §4: `chat_round.round_no` is 1 to 20. */
+const parseRoundNo = (value: string): number => z.coerce.number().int().min(1).max(20).parse(value);
 /** ADR-0024: a body naming `mode` `model` is a chat of "Work with a model"; any other is read as before ("From my records"). */
 const startsModelChat = (body: unknown): boolean => !!body && typeof body === 'object' && (body as { mode?: unknown }).mode === 'model';
 
@@ -114,6 +121,37 @@ export class ChatsController {
   ): Promise<ChatTurnView> {
     requireCapability(ctx.actor, 'read');
     return this.chats.turn(ctx, parseId(id), parseTurnNo(n), aiContextRequested(aiContext));
+  }
+
+  /** ADR-0024 §11: the rounds and the reads of a turn of "Work with a model", in order. Never a text or a never-send title. */
+  @Get(':id/turns/:n/reads')
+  reads(
+    @Ctx() ctx: RequestContext, @Param('id') id: string, @Param('n') n: string, @Headers(AI_CONTEXT_HEADER) aiContext?: string,
+  ): Promise<ChatTurnReadsView> {
+    requireCapability(ctx.actor, 'read');
+    return this.chats.reads(ctx, parseId(id), parseTurnNo(n), aiContextRequested(aiContext));
+  }
+
+  /**
+   * ADR-0024 §3, "Ask every time": what the model asks to read in round `r` and the exact next request for each choice.
+   * The person who started the chat only. Sends nothing, reads nothing for the model.
+   */
+  @Get(':id/turns/:n/rounds/:r')
+  checkRound(@Ctx() ctx: RequestContext, @Param('id') id: string, @Param('n') n: string, @Param('r') r: string): Promise<ChatRoundCheckView> {
+    requireCapability(ctx.actor, 'ai_execute');
+    return this.chats.checkRound(ctx, parseId(id), parseTurnNo(n), parseRoundNo(r));
+  }
+
+  /** The person's choice on round `r`: 202 with the job that goes on ("Send these" or "Answer without them"). Ids only. */
+  @Post(':id/turns/:n/rounds/:r')
+  async chooseRound(
+    @Ctx() ctx: RequestContext, @Param('id') id: string, @Param('n') n: string, @Param('r') r: string, @Body() body: unknown,
+    @Res({ passthrough: true }) res: PoiiResponse,
+  ): Promise<ChatTurnSentResponse> {
+    requireCapability(ctx.actor, 'ai_execute');
+    const { reply, status } = await this.chats.chooseRound(ctx, parseId(id), parseTurnNo(n), parseRoundNo(r), parse(ChatRoundChoiceRequest, body));
+    res.status(status);
+    return reply;
   }
 
   /**
