@@ -34,12 +34,24 @@
 // - Only a person starts a chat or sends its turns, and only the person who started it (§1, §7): agent tokens and the
 //   connector send no turns.
 // - Nothing here confirms a record (§5, §13); only "Propose as candidate" creates one, a candidate.
+//
+// ADR-0024 "Work with a model", without AI (§15 PR 2; gated: information policy). A chat's mode is chosen when it starts
+// and never changes (`409 chat_mode_fixed`). A chat of the second mode holds versions of its scope (what the model may
+// ask POII to read) with the keys of what they name, versions of "Your own instructions" (each kept in the chat's text
+// as a block by the person), its turn limit, and attachments: completed uploads that become ordinary sources of kind
+// `upload`, recognised by their content (chat-work.ts). The message, the instructions and every attachment are checked
+// for never-send passages before anything is saved. Until the turn of this mode is built (PR 4) such a chat is answered
+// only without AI; its preview and a send with AI are `400 not_for_task`. "From my records" is unchanged.
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type {
-  ChatCreatedResponse, ChatDetail, ChatDetailQuery, ChatProposalSavedResponse, ChatTurnPreviewResponse, ChatTurnSavedResponse,
-  ChatTurnSentResponse, ChatTurnView, ChatUpdatedResponse, ChatView, CreateChatRequest, ListChatsQuery, SendChatTurnRequest, UpdateChatRequest,
+  AddChatAttachmentRequest, ChatAttachmentSavedResponse, ChatCreatedResponse, ChatDetail, ChatDetailQuery, ChatInstructionsSavedResponse,
+  ChatProposalSavedResponse, ChatScopeSavedResponse, ChatTurnPreviewResponse, ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnView,
+  ChatUpdatedResponse, ChatView, CreateChatRequest, CreateModelChatRequest, ListChatsQuery, SendChatTurnRequest, SetChatInstructionsRequest,
+  SetChatScopeRequest, UpdateChatRequest,
 } from '@poii/contracts';
-import { CHAT_MAX_TURNS } from '@poii/contracts';
+import {
+  CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENTS_PER_CHAT, CHAT_ATTACHMENTS_PER_MESSAGE, CHAT_MAX_TURNS, CHAT_WORK_TURN_LIMIT_USD,
+} from '@poii/contracts';
 import { and, asc, count, desc, eq, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { answerBlockText, checkAnswer, parseAskAnswer, type CheckedAnswer } from '../../ai/ask-answer.js';
@@ -48,17 +60,18 @@ import {
   assertChatMaySend, assertMessageMaySend, CHAT_NEVER_SEND_NOTE, chatState, LEFT_OUT_NOTE, leftOutNow, MESSAGE_NEVER_SEND, messageNeverSend,
 } from '../../ai/disclosure-chat.js';
 import { aiNotAllowed, assertSourceReadableByAi } from '../../ai/disclosure.js';
+import { microToUsd, usdToMicro } from '../../ai/pricing.js';
 import { audit } from '../../common/audit.js';
 import { AppError, badRequest, conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
-import { AI_EXECUTION_PORT, DB, SETTINGS } from '../../common/tokens.js';
+import { AI_EXECUTION_PORT, DB, SETTINGS, STORAGE_PORT } from '../../common/tokens.js';
 import { iso, newId, sha256Hex } from '../../common/util.js';
 import { can, requireCapability } from '../../authorization/authorization.js';
 import type { Settings } from '../../config.js';
 import type { Db } from '../../db/client.js';
 import {
-  actor, aiPreview, chat, chatCitation, chatMaterial, chatProposal, chatTurn, source, sourceArrival, sourceIdentifier, sourcePassage,
-  sourceRevision, type ChatRow, type ChatTurnRow,
+  actor, aiPreview, chat, chatAttachment, chatCitation, chatInstruction, chatKey, chatMaterial, chatProposal, chatTurn, source, sourceArrival,
+  sourceIdentifier, sourcePassage, sourceRevision, upload, type ChatRow, type ChatTurnRow,
 } from '../../db/schema/index.js';
 import type { Exec, SourceRow } from '../../db/types.js';
 import { normalisedSha256 } from '../../domain/normalise.js';
@@ -66,20 +79,30 @@ import { keepNeverSendFlags } from '../records/records.repository.js';
 import { countLines } from '../../domain/text.js';
 import { enqueueJob, JobFailed, JobRunner, type JobRun } from '../../jobs/job-runner.js';
 import type { AiAskPreview, AiAskSent, AiExecutionPort, AiProviderName } from '../../ports/ai-execution.js';
+import type { StoragePort } from '../../ports/storage.js';
 import { aiAssistantActor } from '../ai/ai.service.js';
 import { writePassages } from '../sources/passages.js';
+import { SourcesService } from '../sources/sources.service.js';
 import { proposeDraft } from './chat-proposals.js';
 import {
-  appendBlocks, CHAT_ORIGIN_FORMAT, CHAT_ORIGIN_FORMAT_VERSION, chatHeader, chatOriginKey, chatTitleFrom, normaliseMessage, POII_SPEAKER,
-  unquote, type ChatBlock, type PlacedBlock,
+  appendBlocks, CHAT_ORIGIN_FORMAT, CHAT_ORIGIN_FORMAT_VERSION, chatHeader, chatOriginKey, chatTitleFrom, instructionsBlockText,
+  normaliseMessage, POII_SPEAKER, unquote, type ChatBlock, type PlacedBlock,
 } from './chat-text.js';
 import { chatLastUsedAt, chatWithSource, chatWithSourceAndLastUse, newestText, toChatViews, toTurnViews } from './chat-views.js';
+import {
+  assertScopeTargets, attachmentText, instructionsText, issueKeys, newestInstruction, newestScope, scopeItems, scopeSha256, scopeWidened,
+  workView, writeScope, type ModelScope,
+} from './chat-work.js';
 import { aiAnswerBlock, answerWithoutAi, type CitedItem } from './poii-answer.js';
 import {
   itemText, pinnedPassage, retrieve, searchWords, type FoundItem, type FoundPassage, type RetrievalScope,
 } from './retrieval.js';
 
 type CreateChat = z.output<typeof CreateChatRequest>;
+type CreateModelChat = z.output<typeof CreateModelChatRequest>;
+type SetScope = z.output<typeof SetChatScopeRequest>;
+type SetInstructions = z.output<typeof SetChatInstructionsRequest>;
+type AddAttachment = z.output<typeof AddChatAttachmentRequest>;
 type UpdateChat = z.output<typeof UpdateChatRequest>;
 type ListChats = z.output<typeof ListChatsQuery>;
 type DetailQuery = z.output<typeof ChatDetailQuery>;
@@ -97,6 +120,19 @@ const personOnly = () => new AppError(403, 'forbidden', 'Ask POII chats are star
 const aiOff = () => new AppError(503, 'ai_disabled', 'AI is off, so Ask POII answers without AI; send with withoutAi to let POII answer with what it finds', {
   withoutAi: true,
 });
+/** ADR-0024 §1: a chat keeps the mode it started with. */
+const modeFixed = (why: string) => conflict('chat_mode_fixed', `${why}; a chat keeps the mode it started with, so start a new chat`);
+/** ADR-0024 §15: until the turn of "Work with a model" is built (PR 4), such a chat answers only without AI. */
+const notYetWithAi = () => badRequest('not_for_task', 'A chat of Work with a model is not sent with AI yet; Find only, no AI answers it', {
+  task: 'work', withoutAi: true,
+});
+/** ADR-0024 §5 and §10. */
+const instructionsNeverSend = () => conflict('instructions_never_send',
+  'Your own instructions contain a passage from a source marked never send to AI. Nothing was saved.');
+/** ADR-0024 §6: the refusals of an attachment, audited with their code only. */
+const ATTACHMENT_REFUSALS = new Set(['attachment_not_text', 'attachment_never_send', 'attachment_too_large', 'attachment_limit']);
+const attachmentNeverSend = () => conflict('attachment_never_send',
+  'This file contains a passage from a source marked never send to AI. It was not attached and nothing was sent.');
 /** ADR-0020 §6: the job that sends one turn and saves its answer. One attempt: it never repeats a provider call. */
 export const ASK_TURN_JOB = 'ask_turn';
 
@@ -118,6 +154,26 @@ async function repairWaiting(tx: Exec, chatId: string): Promise<void> {
     WHERE t.chat_id = ${chatId} AND t.state = 'waiting' AND j.id = t.job_id AND j.status NOT IN ('queued', 'running')`);
 }
 
+/** ADR-0024 §6 (default, owner to confirm): at most 5 attachments per message and 20 per chat. */
+function assertAttachmentRoom(attached: Array<{ chatTurnId: string }>, turnId: string): void {
+  if (attached.filter(a => a.chatTurnId === turnId).length >= CHAT_ATTACHMENTS_PER_MESSAGE) {
+    throw conflict('attachment_limit', `A message carries at most ${CHAT_ATTACHMENTS_PER_MESSAGE} attachments`, { max: CHAT_ATTACHMENTS_PER_MESSAGE, per: 'message' });
+  }
+  if (attached.length >= CHAT_ATTACHMENTS_PER_CHAT) {
+    throw conflict('attachment_limit', `A chat holds at most ${CHAT_ATTACHMENTS_PER_CHAT} attachments; continue in a new chat`, { max: CHAT_ATTACHMENTS_PER_CHAT, per: 'chat' });
+  }
+}
+
+/** What the audit log keeps of a scope version: kinds, counts, the version and its hash; never a title. */
+function scopeAudit(saved: { versionNo: number; scopeSha256: string }, scope: ModelScope, widened: boolean | null): Record<string, unknown> {
+  const items = scopeItems(scope);
+  return {
+    versionNo: saved.versionNo, scopeSha256: saved.scopeSha256, files: scope.files.kind, chats: scope.chats.kind,
+    namedFiles: items.filter(i => i.kind === 'source').length, namedChats: items.filter(i => i.kind === 'chat').length,
+    ...(widened === null ? {} : { widened }),
+  };
+}
+
 /** The contract's view of a turn's preview: the exact request (system part and messages), never stored for replay. */
 function previewView(p: AiAskPreview): ChatTurnPreviewResponse {
   return {
@@ -137,6 +193,8 @@ export class ChatsService implements OnModuleInit {
     @Inject(AI_EXECUTION_PORT) private readonly ai: AiExecutionPort,
     @Inject(SETTINGS) private readonly settings: Settings,
     @Inject(JobRunner) private readonly runner: JobRunner,
+    @Inject(SourcesService) private readonly sources: SourcesService,
+    @Inject(STORAGE_PORT) private readonly storage: StoragePort,
   ) {}
 
   onModuleInit() {
@@ -198,7 +256,8 @@ export class ChatsService implements OnModuleInit {
     const leftOut = leftOutNow(state);
     const withheld = state.turns.some(t => (t.state === 'answered' || t.state === 'answered_without_ai') && !t.answerAiAllowed);
     const neverSendNote = !found.chat.aiAllowedRequested ? CHAT_NEVER_SEND_NOTE : leftOut.length || withheld ? LEFT_OUT_NOTE : null;
-    return { ...view!, turns: await this.turnViews(ctx, id, turns), nextBefore, leftOut, neverSendNote };
+    const work = found.chat.mode === 'model' ? await workView(this.db.orm, id, aiContext) : null;
+    return { ...view!, turns: await this.turnViews(ctx, id, turns), nextBefore, leftOut, neverSendNote, work };
   }
 
   /** `GET /v1/chats/:id/turns/:n`: one turn and its state, for JobWatcher. */
@@ -225,6 +284,7 @@ export class ChatsService implements OnModuleInit {
    * (`unsent`): the message is saved before anything else, so a request carrying it can always be rebuilt. Sends nothing.
    */
   async create(ctx: RequestContext, input: CreateChat): Promise<ChatCreatedResponse> {
+    if (input.mode === 'model') return this.createModel(ctx, input);
     this.requirePerson(ctx);
     requireCapability(ctx.actor, 'propose');
     const chosen = input.provider !== undefined || input.tier !== undefined;
@@ -284,16 +344,19 @@ export class ChatsService implements OnModuleInit {
       await repairWaiting(tx, id);
       const turns = await tx.select({ turnNo: chatTurn.turnNo, state: chatTurn.state }).from(chatTurn)
         .where(eq(chatTurn.chatId, id)).orderBy(asc(chatTurn.turnNo));
-      if (turns.some(t => t.state === 'waiting')) throw conflict('chat_turn_in_flight', 'A turn of this chat is waiting for its answer');
+      if (turns.some(t => t.state === 'waiting' || t.state === 'to_check')) throw conflict('chat_turn_in_flight', 'A turn of this chat is waiting for its answer');
       if (turns.length >= CHAT_MAX_TURNS) {
         throw conflict('chat_turn_limit', `A chat holds at most ${CHAT_MAX_TURNS} turns; continue in a new chat`, { maxTurns: CHAT_MAX_TURNS });
       }
       const turnNo = (turns[turns.length - 1]?.turnNo ?? 0) + 1;
       const now = new Date();
       const { revision, placed } = await this.append(tx, ctx, found.source, [{ role: 'user', speaker: ctx.actor.displayName, at: now, text: message }], ctx.actor.id);
+      // ADR-0024 §10: in the second mode the message carries "Your own instructions" in force (none: null).
+      const instruction = found.chat.mode === 'model' ? await newestInstruction(tx, id) : null;
       await tx.insert(chatTurn).values({
         id: newId(), chatId: id, workspaceId: ctx.workspace.id, turnNo, askedByActorId: ctx.actor.id, messageRevisionId: revision.id,
         messageStartChar: placed[0]!.bodyStart, messageEndChar: placed[0]!.bodyEnd, createdAt: now,
+        ...(instruction?.text ? { instructionId: instruction.id } : {}),
       });
       await tx.update(chat).set({ updatedAt: now }).where(eq(chat.sourceId, id));
       await audit(tx, ctx, 'chat.turn_saved', 'source', id, { turnNo, revisionId: revision.id });
@@ -379,6 +442,7 @@ export class ChatsService implements OnModuleInit {
     await this.db.orm.transaction(async tx => {
       const found = await this.findChat(tx, ctx, id, true);
       this.assertCanSend(ctx, found);
+      if (found.chat.mode === 'model') throw notYetWithAi();
       await repairWaiting(tx, id);
       const turn = await this.sendableTurn(tx, id, turnNo);
       await this.assertMaySendWithAi(tx, ctx, found, turn);
@@ -565,10 +629,13 @@ export class ChatsService implements OnModuleInit {
     this.requirePerson(ctx);
     requireCapability(ctx.actor, 'propose');
     const choosing = input.provider !== undefined || input.tier !== undefined;
-    if (choosing) requireCapability(ctx.actor, 'ai_execute');
+    if (choosing || input.turnLimitUsd !== undefined) requireCapability(ctx.actor, 'ai_execute');
     return this.db.orm.transaction(async tx => {
       const found = await this.findChat(tx, ctx, id, true);
       if (found.chat.createdByActorId !== ctx.actor.id) throw notYours();
+      // ADR-0024 §1 and §4: the mode never changes; only a chat of "Work with a model" has a turn limit.
+      if (input.mode !== undefined && input.mode !== found.chat.mode) throw modeFixed('This chat cannot change its mode');
+      if (input.turnLimitUsd !== undefined && found.chat.mode !== 'model') throw modeFixed('Only a chat of Work with a model has a turn limit');
       const changes: string[] = [];
       if (input.title !== undefined && input.title !== found.source.title) {
         await tx.update(source).set({ title: input.title }).where(eq(source.id, id));
@@ -581,14 +648,279 @@ export class ChatsService implements OnModuleInit {
         if (ai.tier !== tier) changes.push('tier');
         ({ provider, tier } = ai);
       }
+      let turnLimit = found.chat.turnLimitMicroUsd;
+      let raised = false;
+      if (input.turnLimitUsd !== undefined && usdToMicro(input.turnLimitUsd) !== turnLimit) {
+        const next = usdToMicro(input.turnLimitUsd);
+        raised = next > (turnLimit ?? 0);
+        turnLimit = next;
+        changes.push('turn_limit');
+      }
       const updatedAt = changes.length ? new Date() : found.chat.updatedAt;
       if (changes.length) {
-        await tx.update(chat).set({ provider, tier, updatedAt }).where(eq(chat.sourceId, id));
-        // Never the title itself: it can hold the words of the first message.
-        await audit(tx, ctx, 'chat.updated', 'source', id, { changes, provider, tier });
+        await tx.update(chat).set({ provider, tier, turnLimitMicroUsd: turnLimit, updatedAt }).where(eq(chat.sourceId, id));
+        // Never the title itself: it can hold the words of the first message. A raised turn limit asks again (ADR-0024 §3).
+        await audit(tx, ctx, 'chat.updated', 'source', id, {
+          changes, provider, tier, ...(changes.includes('turn_limit') ? { turnLimitUsd: microToUsd(turnLimit!), raised } : {}),
+        });
       }
-      return { chatId: id, provider: provider as ChatUpdatedResponse['provider'], tier: tier as ChatUpdatedResponse['tier'], updatedAt: updatedAt.toISOString() };
+      return {
+        chatId: id, provider: provider as ChatUpdatedResponse['provider'], tier: tier as ChatUpdatedResponse['tier'], updatedAt: updatedAt.toISOString(),
+        ...(found.chat.mode === 'model' && turnLimit !== null ? { turnLimitUsd: microToUsd(turnLimit) } : {}),
+      };
     });
+  }
+
+  // ----- "Work with a model", without AI (ADR-0024 §15 PR 2) ---------------------------------------------------------
+
+  /**
+   * `POST /v1/chats` with `mode` `model`: the chat's source, the chat with its turn limit, scope version 1 with the keys of
+   * what it names, "Your own instructions" version 1 when given (kept in the text as a block by the person, before the
+   * message), and turn 1 (`unsent`). The message, the instructions and what the scope names are checked before anything
+   * is saved. Sends nothing.
+   */
+  private async createModel(ctx: RequestContext, input: CreateModelChat): Promise<ChatCreatedResponse> {
+    this.requirePerson(ctx);
+    requireCapability(ctx.actor, 'propose');
+    const chosen = input.provider !== undefined || input.tier !== undefined;
+    if (chosen || input.turnLimitUsd !== undefined) requireCapability(ctx.actor, 'ai_execute');
+    const ai = this.chatAi(ctx, input.provider ?? null, input.tier ?? null, chosen);
+    const message = normaliseMessage(input.message);
+    assertStorable(message);
+    const instructions = instructionsText(input.instructions);
+    assertStorable(instructions);
+    // ADR-0024 §4 and open question 1 (default, owner to confirm): USD 1.00 at every tier unless the person sets another.
+    const turnLimitMicroUsd = usdToMicro(input.turnLimitUsd ?? CHAT_WORK_TURN_LIMIT_USD);
+    const scope: ModelScope = input.scope;
+    return this.db.orm.transaction(async tx => {
+      await assertMessageMaySend(tx, ctx.workspace.id, message, null);
+      if (instructions && await messageNeverSend(tx, ctx.workspace.id, instructions, null)) throw instructionsNeverSend();
+      const chatId = newId();
+      await assertScopeTargets(tx, ctx, chatId, scope);
+      const now = new Date();
+      const title = chatTitleFrom(message);
+      const header = chatHeader({ title, chatId, scope: { kind: 'workspace' }, startedAt: now, mode: 'model' });
+      const speaker = ctx.actor.displayName;
+      const blocks: ChatBlock[] = [
+        ...(instructions ? [{ role: 'user' as const, speaker, at: now, text: instructionsBlockText(instructions) }] : []),
+        { role: 'user', speaker, at: now, text: message },
+      ];
+      const { text, placed } = appendBlocks(header, blocks);
+      const messagePlace = placed[placed.length - 1]!;
+      const origin: Record<string, unknown> = { askPoii: true, format: CHAT_ORIGIN_FORMAT, formatVersion: CHAT_ORIGIN_FORMAT_VERSION };
+      const row = (await tx.insert(source).values({
+        id: chatId, workspaceId: ctx.workspace.id, title, kind: 'chat', mediaType: 'text/markdown', origin, originKey: chatOriginKey(chatId),
+        aiAllowed: true, createdByActorId: ctx.actor.id,
+      }).returning())[0]!;
+      // ADR-0024 §3: the scope of this mode is its versions; the first mode's two scope columns stay `workspace` and empty.
+      await tx.insert(chat).values({
+        sourceId: chatId, workspaceId: ctx.workspace.id, createdByActorId: ctx.actor.id, scopeKind: 'workspace', scopeSourceId: null,
+        provider: ai.provider, tier: ai.tier, mode: 'model', turnLimitMicroUsd, createdAt: now, updatedAt: now,
+      });
+      const revision = await this.writeRevision(tx, ctx, row, { revisionNo: 1, text, actorId: ctx.actor.id, outcome: 'created' });
+      const instruction = instructions ? await this.writeInstruction(tx, ctx, chatId, 1, instructions) : null;
+      const saved = await writeScope(tx, ctx, chatId, 1, scope);
+      const turnNo = 1;
+      await tx.insert(chatTurn).values({
+        id: newId(), chatId, workspaceId: ctx.workspace.id, turnNo, askedByActorId: ctx.actor.id, messageRevisionId: revision.id,
+        messageStartChar: messagePlace.bodyStart, messageEndChar: messagePlace.bodyEnd, createdAt: now, instructionId: instruction?.id ?? null,
+      });
+      // No text, no title: kinds, counts, ids and hashes.
+      await audit(tx, ctx, 'chat.created', 'source', chatId, {
+        mode: 'model', provider: ai.provider, tier: ai.tier, turnLimitUsd: microToUsd(turnLimitMicroUsd), contentSha256: revision.contentSha256,
+        byteLength: revision.byteLength,
+      });
+      await audit(tx, ctx, 'chat.scope_set', 'source', chatId, scopeAudit(saved, scope, null));
+      if (instruction) await audit(tx, ctx, 'chat.instructions_changed', 'source', chatId, { versionNo: 1, textSha256: instruction.textSha256, set: true });
+      await audit(tx, ctx, 'chat.turn_saved', 'source', chatId, { turnNo, revisionId: revision.id });
+      return { chatId, turnNo, state: 'unsent' as const };
+    });
+  }
+
+  /**
+   * `PUT /v1/chats/:id/scope` (the person who started a chat of "Work with a model"): a new version of what the model may
+   * ask POII to read, with the keys of what it names. The same scope again changes nothing. A wider one is `widened`: a
+   * consent given for an earlier version does not cover it (ADR-0024 §3). Narrowing does not unsend what the chat already
+   * read. Allowed while a turn is in flight: its reads check the scope in force at each read. Sends nothing.
+   */
+  async setScope(ctx: RequestContext, id: string, input: SetScope): Promise<ChatScopeSavedResponse> {
+    this.requirePerson(ctx);
+    requireCapability(ctx.actor, 'propose');
+    const scope: ModelScope = input;
+    return this.db.orm.transaction(async tx => {
+      const found = await this.findChat(tx, ctx, id, true);
+      this.assertCanChangeWork(ctx, found, 'Only a chat of Work with a model has a scope to change');
+      const before = await newestScope(tx, id);
+      const { projectOfFolder } = await assertScopeTargets(tx, ctx, id, scope);
+      const sha = scopeSha256(scope);
+      if (before && before.row.scopeSha256 === sha) {
+        return { chatId: id, versionNo: before.row.versionNo, scopeSha256: sha, changed: false, widened: false };
+      }
+      const widened = before ? scopeWidened(before.scope, scope, projectOfFolder) : true;
+      const saved = await writeScope(tx, ctx, id, (before?.row.versionNo ?? 0) + 1, scope);
+      await tx.update(chat).set({ updatedAt: new Date() }).where(eq(chat.sourceId, id));
+      await audit(tx, ctx, before ? 'chat.scope_changed' : 'chat.scope_set', 'source', id, scopeAudit(saved, scope, widened));
+      return { chatId: id, versionNo: saved.versionNo, scopeSha256: saved.scopeSha256, changed: true, widened };
+    });
+  }
+
+  /**
+   * `PUT /v1/chats/:id/instructions` (the person who started a chat of "Work with a model"): a new version of "Your own
+   * instructions", kept in the chat's text as a block by the person; empty (or only spaces) clears them. The same text
+   * again changes nothing. Checked for never-send passages like a message (`409 instructions_never_send`, nothing saved).
+   * The newest message, while it is not sent, carries the new version. Sends nothing.
+   */
+  async setInstructions(ctx: RequestContext, id: string, input: SetInstructions): Promise<ChatInstructionsSavedResponse> {
+    this.requirePerson(ctx);
+    requireCapability(ctx.actor, 'propose');
+    const text = instructionsText(input.text);
+    assertStorable(text);
+    return this.db.orm.transaction(async tx => {
+      const found = await this.findChat(tx, ctx, id, true);
+      this.assertCanChangeWork(ctx, found, 'Only a chat of Work with a model has its own instructions');
+      const before = await newestInstruction(tx, id);
+      if ((before?.text ?? '') === text) {
+        return { chatId: id, versionNo: before?.versionNo ?? null, textSha256: before?.textSha256 ?? null, set: !!text, changed: false };
+      }
+      if (text && await messageNeverSend(tx, ctx.workspace.id, text, id)) throw instructionsNeverSend();
+      const now = new Date();
+      await this.append(tx, ctx, found.source, [{ role: 'user', speaker: ctx.actor.displayName, at: now, text: instructionsBlockText(text) }], ctx.actor.id);
+      const versionNo = (before?.versionNo ?? 0) + 1;
+      const saved = await this.writeInstruction(tx, ctx, id, versionNo, text);
+      const newest = (await tx.select({ id: chatTurn.id, state: chatTurn.state }).from(chatTurn).where(eq(chatTurn.chatId, id))
+        .orderBy(desc(chatTurn.turnNo)).limit(1))[0];
+      if (newest?.state === 'unsent') await tx.update(chatTurn).set({ instructionId: text ? saved.id : null }).where(eq(chatTurn.id, newest.id));
+      await tx.update(chat).set({ updatedAt: now }).where(eq(chat.sourceId, id));
+      await audit(tx, ctx, 'chat.instructions_changed', 'source', id, { versionNo, textSha256: saved.textSha256, set: !!text });
+      return { chatId: id, versionNo, textSha256: saved.textSha256, set: !!text, changed: true };
+    });
+  }
+
+  /**
+   * `POST /v1/chats/:id/attachments` (ADR-0024 §6; the person who started a chat of "Work with a model"): a completed upload
+   * of the caller's, attached to the newest turn while it can still be sent. Before anything is created: at most
+   * CHAT_ATTACHMENT_MAX_BYTES (`400 attachment_too_large`), text by its content (`400 attachment_not_text`), the limits
+   * per message and per chat (`409 attachment_limit`) and never-send (`409 attachment_never_send`: an exact copy of a
+   * never-send source, or a paragraph of never-send material). Then it becomes an ordinary source of kind `upload`, stated
+   * by the person (an exact copy of a source is that source), and is linked to the turn with its key; the checks run again
+   * under the chat's lock. A refusal is audited with its code only. 201, or 200 when this file was attached to this turn
+   * before. Sends nothing.
+   */
+  async addAttachment(ctx: RequestContext, id: string, input: AddAttachment): Promise<{ reply: ChatAttachmentSavedResponse; status: 200 | 201 }> {
+    this.requirePerson(ctx);
+    requireCapability(ctx.actor, 'propose');
+    try {
+      return await this.attach(ctx, id, input);
+    } catch (error) {
+      if (error instanceof AppError && ATTACHMENT_REFUSALS.has(error.code)) {
+        await this.db.orm.transaction(tx => audit(tx, ctx, 'chat.attachment_refused', 'source', id, { code: error.code }));
+      }
+      throw error;
+    }
+  }
+
+  private async attach(ctx: RequestContext, id: string, input: AddAttachment): Promise<{ reply: ChatAttachmentSavedResponse; status: 200 | 201 }> {
+    const ws = ctx.workspace.id;
+    const file = (await this.db.orm.select().from(upload)
+      .where(and(eq(upload.id, input.uploadId), eq(upload.workspaceId, ws), eq(upload.createdByActorId, ctx.actor.id))))[0];
+    if (!file) throw notFound('Upload');
+    if (file.status !== 'complete' || !file.sha256 || !file.storageKey) {
+      throw conflict('upload_not_complete', `This upload is ${file.status}; attach it once the whole file has arrived and been checked`);
+    }
+    // The chat first, so that a chat that cannot take an attachment says so before the file is read.
+    await this.db.orm.transaction(async tx => this.attachable(tx, ctx, id, input.turnNo));
+    if (file.byteLength > CHAT_ATTACHMENT_MAX_BYTES) {
+      throw badRequest('attachment_too_large', `An attachment holds at most ${CHAT_ATTACHMENT_MAX_BYTES / (1024 * 1024)} MB of text. Nothing was attached and nothing was sent.`, {
+        maxBytes: CHAT_ATTACHMENT_MAX_BYTES,
+      });
+    }
+    const bytes = await this.storage.get(file.storageKey);
+    if (!bytes) throw conflict('upload_not_complete', 'The uploaded file is no longer held; upload it again');
+    const text = attachmentText(bytes);
+    if (text === null) throw badRequest('attachment_not_text', 'POII cannot read this kind of file yet. Nothing was attached and nothing was sent.');
+    const sha = sha256Hex(text);
+    // The source an exact copy is (the duplicate check of SourcesService.create, by content).
+    const copyOf = async (tx: Exec) => (await tx.select({ id: source.id, aiAllowed: source.aiAllowed }).from(source)
+      .innerJoin(sourceRevision, eq(sourceRevision.sourceId, source.id))
+      .where(and(eq(source.workspaceId, ws), eq(sourceRevision.contentSha256, sha), ne(source.kind, 'chat')))
+      .orderBy(asc(source.createdAt)).limit(1))[0] ?? null;
+
+    // Every check before anything is created; a file attached to this turn before answers as it did.
+    const before = await this.db.orm.transaction(async tx => {
+      const { turn, attached } = await this.attachable(tx, ctx, id, input.turnNo);
+      const copy = await copyOf(tx);
+      if (copy && !copy.aiAllowed) throw attachmentNeverSend();
+      if (await messageNeverSend(tx, ws, text, id)) throw attachmentNeverSend();
+      const again = copy ? attached.find(a => a.chatTurnId === turn.id && a.sourceId === copy.id) : undefined;
+      if (!again) assertAttachmentRoom(attached, turn.id);
+      return again ? { reply: await this.attachmentReply(tx, id, input.turnNo, again) } : null;
+    });
+    if (before) return { reply: before.reply, status: 200 };
+
+    const title = (input.title ?? file.fileName).trim().slice(0, 500) || 'Attached file';
+    const made = await this.sources.create(ctx, {
+      title, kind: 'upload', content: text, mediaType: file.mediaType.startsWith('text/') ? file.mediaType.slice(0, 100) : 'text/plain',
+      fileName: file.fileName.slice(0, 500), origin: { attachedInChat: id }, aiAllowed: true,
+    });
+    return this.db.orm.transaction(async tx => {
+      const { turn, attached } = await this.attachable(tx, ctx, id, input.turnNo);
+      const kept = (await tx.select({ id: source.id, aiAllowed: source.aiAllowed }).from(source).where(eq(source.id, made.view.id)))[0];
+      if (!kept) throw notFound('Source');
+      // Marked never send to AI, or a passage of it became never-send, since the checks above.
+      if (!kept.aiAllowed || await messageNeverSend(tx, ws, text, id)) throw attachmentNeverSend();
+      const again = attached.find(a => a.chatTurnId === turn.id && a.sourceId === kept.id);
+      if (again) return { reply: await this.attachmentReply(tx, id, input.turnNo, again), status: 200 as const };
+      assertAttachmentRoom(attached, turn.id);
+      const revision = (await tx.select({ id: sourceRevision.id }).from(sourceRevision)
+        .where(and(eq(sourceRevision.sourceId, kept.id), eq(sourceRevision.contentSha256, sha))).orderBy(asc(sourceRevision.revisionNo)).limit(1))[0];
+      if (!revision) throw new AppError(500, 'internal', 'An attached source without the revision of its text');
+      await tx.insert(chatAttachment).values({
+        id: newId(), chatId: id, workspaceId: ws, chatTurnId: turn.id, sourceId: kept.id, revisionId: revision.id, attachedByActorId: ctx.actor.id,
+      });
+      const [key] = await issueKeys(tx, id, ws, [{ kind: 'file', targetId: kept.id }]);
+      await tx.update(chat).set({ updatedAt: new Date() }).where(eq(chat.sourceId, id));
+      const sameContent = !made.created;
+      // No title, no text: ids, the key, its size and hash.
+      await audit(tx, ctx, 'chat.attachment_added', 'source', id, {
+        turnNo: turn.turnNo, sourceId: kept.id, revisionId: revision.id, key, sameContent, contentSha256: sha, byteLength: Buffer.byteLength(text, 'utf8'),
+      });
+      return { reply: { chatId: id, turnNo: turn.turnNo, sourceId: kept.id, revisionId: revision.id, key: key!, sameContent }, status: 201 as const };
+    });
+  }
+
+  /** The chat (locked) may take an attachment on this turn: its own, not archived, of the second mode, the turn sendable. */
+  private async attachable(tx: Exec, ctx: RequestContext, id: string, turnNo: number) {
+    const found = await this.findChat(tx, ctx, id, true);
+    this.assertCanChangeWork(ctx, found, 'Only a chat of Work with a model takes attachments');
+    await repairWaiting(tx, id);
+    const turn = await this.sendableTurn(tx, id, turnNo);
+    const attached = await tx.select({ chatTurnId: chatAttachment.chatTurnId, sourceId: chatAttachment.sourceId, revisionId: chatAttachment.revisionId })
+      .from(chatAttachment).where(eq(chatAttachment.chatId, id));
+    return { found, turn, attached };
+  }
+
+  /** The reply for a file attached to this turn before: the same source, revision and key. */
+  private async attachmentReply(
+    exec: Exec, chatId: string, turnNo: number, row: { sourceId: string; revisionId: string },
+  ): Promise<ChatAttachmentSavedResponse> {
+    const key = (await exec.select({ key: chatKey.key }).from(chatKey)
+      .where(and(eq(chatKey.chatId, chatId), eq(chatKey.kind, 'file'), eq(chatKey.targetId, row.sourceId))))[0]?.key;
+    if (!key) throw new AppError(500, 'internal', 'An attachment without its key');
+    return { chatId, turnNo, sourceId: row.sourceId, revisionId: row.revisionId, key, sameContent: true };
+  }
+
+  /** One version of "Your own instructions": the text as stored (empty when cleared) and its SHA-256. */
+  private async writeInstruction(tx: Exec, ctx: RequestContext, chatId: string, versionNo: number, text: string) {
+    const row = { id: newId(), chatId, workspaceId: ctx.workspace.id, versionNo, text, textSha256: sha256Hex(text), createdByActorId: ctx.actor.id };
+    await tx.insert(chatInstruction).values(row);
+    return row;
+  }
+
+  /** Only the person who started it, while it is not archived, and only in the second mode (`409 chat_mode_fixed`). */
+  private assertCanChangeWork(ctx: RequestContext, found: ChatWithSource, why: string): void {
+    if (found.chat.createdByActorId !== ctx.actor.id) throw notYours();
+    if (found.source.archivedAt) throw conflict('chat_archived', 'This chat is archived; unarchive it to go on');
+    if (found.chat.mode !== 'model') throw modeFixed(why);
   }
 
   // ----- POII's own answer ----------------------------------------------------------------------------
