@@ -226,9 +226,10 @@ test('hostile PDFs end inside the time limit with the child gone (§12 test 4)',
 });
 
 test('a page that inflates to gigabytes is stopped at the memory limit (Linux, §12 test 4)', { skip: !LINUX && 'only Linux can hold the child' }, async () => {
-  const bytes = inflatingPage(2_048);
-  assert.ok(bytes.length < LIMITS.maxPdfBytes, `${bytes.length} bytes`);
-  const reading = await read(bytes);
+  const bytes = inflatingPage(2_048); // about 2 MB that inflate to 2 GB
+  const maxPdfBytes = 4 * MB;
+  assert.ok(bytes.length < maxPdfBytes, `${bytes.length} bytes`);
+  const reading = await read(bytes, { maxPdfBytes });
   assert.ok(reading.failure === 'memory_limit' || reading.failure === null, String(reading.failure));
   assert.deepEqual([reading.extraction.state, reading.extraction.reason], ['not_read', 'stopped']);
   assert.ok((reading.stats!.peakRssBytes ?? 0) < LIMITS.dataMb * MB, String(reading.stats!.peakRssBytes));
