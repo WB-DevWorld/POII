@@ -636,7 +636,10 @@ th { font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
 .notice .hint { margin-top: var(--space-1); }
 .row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
 .row.spread { justify-content: space-between; }
-.row.tags { gap: var(--space-1) 0.35rem; margin: var(--space-1) 0; }
+/* A row of tags often holds a title too. Each part of a flex row is at least as wide as its longest word, so a long
+   word (a name with a code in it) would run out at the side on a phone with large text; "anywhere" lets such a word
+   break inside its part instead. Words that fit are laid out as before. The tags keep their own break-word. */
+.row.tags { gap: var(--space-1) 0.35rem; margin: var(--space-1) 0; overflow-wrap: anywhere; }
 .row.actions { margin-top: var(--space-4); }
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--space-4); }
 /* A card is a self-contained panel and a size container: what is inside adapts to the card's own width. Being
