@@ -2142,6 +2142,88 @@ export const VisitResponse = z.object({
 });
 export type VisitResponse = z.infer<typeof VisitResponse>;
 
+// ----- what a person opened last (ADR-0023 §9 item 2: Home's "Where you stopped" and the menu's Recent) ----------
+// The visit call may name the item its page shows. POII keeps, per person and workspace, the most recent distinct items
+// they opened, newest first, at most RECENT_ITEMS_KEPT, with where in a source they were when the page knew it. Only the
+// person themselves reads it back (`GET /v1/me/recent`): never another person, whatever their role, never a token, the
+// connector or an AI context. They can clear it (`DELETE /v1/me/recent`).
+
+/**
+ * How many items a person's list keeps. Home's "Where you stopped" shows a few and the menu's Recent five; ten leaves
+ * room for items left out when read (deleted since) while the list stays a short memory, not a history.
+ */
+export const RECENT_ITEMS_KEPT = 10;
+/** What a page shows that a person can open again: a source (also a file or an imported conversation), a record, or an Ask POII chat. */
+export const OpenedKind = z.enum(['source', 'record', 'chat']);
+export type OpenedKind = z.infer<typeof OpenedKind>;
+/** The largest character offset a position may name: a source's text is at most this long. */
+const OPENED_MAX_CHAR = 20_000_000;
+/**
+ * Where in a source the person was, as far as the page knew it: a passage or a point by characters of the text it showed
+ * (`?start=&end=` on the source page, `?select=` in the Reader), the Reader's page (`?page=`), or the mark it had open
+ * (`?mark=`, the mark's evidence id). Each part is optional; none at all means the top. `endChar` needs a `startChar`
+ * before it. Kept as given: when it is read back, the text may have changed since.
+ */
+export const OpenedPosition = z.strictObject({
+  startChar: z.number().int().min(0).max(OPENED_MAX_CHAR).optional(),
+  endChar: z.number().int().min(1).max(OPENED_MAX_CHAR).optional(),
+  page: z.number().int().min(1).max(100_000).optional(),
+  markId: Id.optional(),
+}).refine(p => p.endChar === undefined || (p.startChar !== undefined && p.endChar > p.startChar), {
+  message: 'endChar needs a smaller startChar', path: ['endChar'],
+});
+export type OpenedPosition = z.infer<typeof OpenedPosition>;
+/** The item a page shows, as the visit call names it. A chat is named by its id (which is its source's id). */
+export const OpenedItem = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('source'), id: Id, position: OpenedPosition.optional() }),
+  z.strictObject({ kind: z.literal('record'), id: Id }),
+  z.strictObject({ kind: z.literal('chat'), id: Id }),
+]);
+export type OpenedItem = z.infer<typeof OpenedItem>;
+/**
+ * `POST /v1/me/visit` body: `{}`, or `{ opened }` on a page that shows one item. Naming an item needs a signed-in
+ * person (a token or the connector gets 403 `person_required`). An item that is not in the workspace is not noted;
+ * the visit still is.
+ */
+export const VisitRequest = z.strictObject({ opened: OpenedItem.optional() });
+export type VisitRequest = z.infer<typeof VisitRequest>;
+
+/** `GET /v1/me/recent` query: how many items to answer with, at most RECENT_ITEMS_KEPT (the default). Nothing else. */
+export const RecentQuery = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(RECENT_ITEMS_KEPT).default(RECENT_ITEMS_KEPT),
+});
+export type RecentQuery = z.infer<typeof RecentQuery>;
+/** One item a person opened, as it is now. */
+export const RecentItem = z.object({
+  kind: OpenedKind,
+  id: Id,
+  /** Its title as it is now, never as it was when it was opened. */
+  title: z.string(),
+  /** The last time the person opened it. */
+  openedAt: IsoTime,
+  /** Sources only: where the person was, when the page knew it; null otherwise. */
+  position: OpenedPosition.nullable(),
+  /**
+   * False when it is never send to AI (a source or chat marked so, or a record derived from one). The person still
+   * reads it; a screen says so in words.
+   */
+  aiAllowed: z.boolean(),
+  /** A source or chat that was archived, and since when; null when in use, and always for a record. */
+  archivedAt: IsoTime.nullable(),
+});
+export type RecentItem = z.infer<typeof RecentItem>;
+/**
+ * `GET /v1/me/recent`: the person's own list, newest first. Every item listed still exists in the workspace and can be
+ * read by them, with its current title. Items deleted since they were opened are left out and counted in `leftOut`,
+ * never shown with their old title.
+ */
+export const RecentResponse = z.object({
+  items: z.array(RecentItem),
+  /** Kept items left out because they no longer exist. */
+  leftOut: z.number().int().min(0),
+});
+export type RecentResponse = z.infer<typeof RecentResponse>;
+
 // ----- labels, assignments and rules (ADR-0015 §6) ------------------------------------------------
 // Topics (one shared tree with synonyms), tags (personal, mergeable, promotable to a topic) and mentions share one
 // table with a kind column. Assignments say what a label is attached to, who or what made it, and whether it is
