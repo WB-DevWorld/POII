@@ -3,13 +3,13 @@
 import type {
   AiConsentRequiredReason, AiConsentScopeReason, AiProvider, AiReuseOffer, AiReuseUsed, AiSentView, AiTask, AiTier,
 } from '@poii/contracts';
-import { raisedCeiling } from '../../../../lib/ai-consent';
-import { formatUsd, pricesAsOf, providerLabel, tierLabel } from '../../../../lib/ai-spending';
-import { formatDay, formatTime } from '../../../../lib/format';
-import { API_LONG_TIMEOUT_MS } from '../../../../lib/timeouts';
+import { raisedCeiling } from '../../lib/ai-consent';
+import { formatUsd, pricesAsOf, providerLabel, tierLabel } from '../../lib/ai-spending';
+import { formatDay, formatTime } from '../../lib/format';
+import { API_LONG_TIMEOUT_MS } from '../../lib/timeouts';
 
 // Money and limits are shared with the AI spending page (ADR-0015 §11).
-export { capWarning, formatUsd, wouldExceedCap } from '../../../../lib/ai-spending';
+export { capWarning, formatUsd, wouldExceedCap } from '../../lib/ai-spending';
 
 export type AiAvailability = 'never_send' | 'off' | 'on';
 

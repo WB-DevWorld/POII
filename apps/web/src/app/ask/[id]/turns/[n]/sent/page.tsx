@@ -6,7 +6,7 @@ import type { Metadata } from 'next';
 import type { AiSentView, ChatDetail, ChatTurnView } from '@poii/contracts';
 import { AskRequest } from '@/components/ai/AskRequest';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { requestNote, unavailableWords } from '@/app/sources/[id]/ai/logic';
+import { requestNote, unavailableWords } from '@/app/ai/logic';
 import { chatHref, isId, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';

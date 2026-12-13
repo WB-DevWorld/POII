@@ -33,20 +33,20 @@ import { formatTime } from '@/lib/format';
 import { aiConsentModeTerms, aiConsentRenewalTerms, aiTaskTerms, aiTierTerms, codeTitle, labelOf } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { withdrawConsentAction } from '../../../settings/ai/actions';
-import { previewAiAction } from './actions';
-import styles from './ai.module.css';
-import { AiRunForm, type TierChoice } from './AiRunForm';
-import { AiSendForm } from './AiSendForm';
-import { aiAvailability, aiPageHref, capWarning, explainAiCode, formatUsd, manualPathHref, PAGE_TASK } from './logic';
+import { previewAiAction } from '../../actions';
+import styles from '../../ai.module.css';
+import { AiRunForm, type TierChoice } from '../../AiRunForm';
+import { AiSendForm } from '../../AiSendForm';
+import { aiAvailability, aiPageHref, capWarning, explainAiCode, formatUsd, manualPathHref, PAGE_TASK } from '../../logic';
 
 export const metadata: Metadata = { title: 'Draft records with AI' };
 
-type Params = Promise<{ id: string }>;
+type Params = Promise<{ sourceId: string }>;
 
 const PROVIDER_LABEL: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI' };
 
 export default async function AiPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
-  const { id } = await params;
+  const { sourceId: id } = await params;
   const sp = await searchParams;
   const [detail, me] = await Promise.all([
     apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(id)}`),

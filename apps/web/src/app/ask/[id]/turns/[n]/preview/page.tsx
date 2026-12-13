@@ -8,7 +8,7 @@ import type { AiUsageResponse, ChatDetail, ChatTurnPreviewResponse, MeResponse }
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskRequest } from '@/components/ai/AskRequest';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { explainAiCode } from '@/app/sources/[id]/ai/logic';
+import { explainAiCode } from '@/app/ai/logic';
 import { chatHref, isId, labelCountWords, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
 import { capWarning, formatUsd, pricesAsOf, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
