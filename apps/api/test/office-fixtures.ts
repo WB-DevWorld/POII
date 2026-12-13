@@ -248,14 +248,17 @@ export const WORD_FIXTURE_BLOCKS = [
   'Check the price with the treasurer.',
 ];
 
-/** A macro-enabled Word file that names a remote template, links a picture and embeds a workbook (ADR-0025 §12 test 11). */
-export function wordWithMacrosFixture(): Buffer {
+/**
+ * A macro-enabled Word file that names a remote template, links a picture and embeds a workbook (ADR-0025 §12 test 11).
+ * The template and the picture are at `remote` (a test that watches for connections gives an address of its own).
+ */
+export function wordWithMacrosFixture(remote = 'https://example.invalid'): Buffer {
   return docx({
     mainType: TYPES.docm,
     body: para(run('Planting rota for the season.')) + para(`<w:r><w:object><v:shape style="width:60pt;height:40pt"/></w:object></w:r>`),
-    settingsRels: [{ id: 'rId1', type: 'attachedTemplate', target: 'https://example.invalid/templates/rota.dotm', external: true }],
+    settingsRels: [{ id: 'rId1', type: 'attachedTemplate', target: `${remote}/templates/rota.dotm`, external: true }],
     documentRels: [
-      { id: 'rId60', type: 'image', target: 'https://example.invalid/pictures/plot-map.png', external: true },
+      { id: 'rId60', type: 'image', target: `${remote}/pictures/plot-map.png`, external: true },
       { id: 'rId61', type: 'package', target: 'embeddings/Microsoft_Excel_Worksheet.xlsx' },
       { id: 'rId62', type: 'vbaProject', target: 'vbaProject.bin' },
     ],
