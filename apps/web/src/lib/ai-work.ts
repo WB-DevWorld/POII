@@ -278,11 +278,21 @@ export function readTargetWords(read: Pick<ChatReadView, 'kind' | 'target'>): st
   }
 }
 
-/** How much of a read was sent: "Sent whole (1,200 characters)", "Sent in part: characters 0 to 25,000 of 80,000", or why not. */
-export function readOutcomeWords(read: Pick<ChatReadView, 'outcome' | 'reason' | 'startChar' | 'endChar' | 'totalChars' | 'chars'>): string {
+/**
+ * How much of a read was sent: "Sent whole (1,200 characters)", "Sent in part: characters 0 to 25,000 of 80,000", for an
+ * earlier chat "Sent in part: turns 1 to 3 (4,800 characters)", or why not.
+ */
+export function readOutcomeWords(
+  read: Pick<ChatReadView, 'outcome' | 'reason' | 'startChar' | 'endChar' | 'totalChars' | 'chars'> & Partial<Pick<ChatReadView, 'fromTurnNo' | 'toTurnNo'>>,
+): string {
   if (read.outcome === null) return 'Waiting for your choice';
   if (read.outcome === 'refused') return read.reason ? labelOf(chatReadRefusalTerms, read.reason) : labelOf(chatReadOutcomeTerms, 'refused');
   const size = read.chars !== null ? ` (${count(read.chars, 'character', 'characters')})` : '';
+  const from = read.fromTurnNo ?? null;
+  const to = read.toTurnNo ?? null;
+  if (from !== null && to !== null) {
+    return `${labelOf(chatReadOutcomeTerms, read.outcome)}: ${from === to ? `turn ${from}` : `turns ${from} to ${to}`}${size}`;
+  }
   if (read.outcome === 'part' && read.startChar !== null && read.endChar !== null && read.totalChars !== null) {
     return `${labelOf(chatReadOutcomeTerms, 'part')}: characters ${read.startChar.toLocaleString('en-US')} to ${read.endChar.toLocaleString('en-US')} of ${read.totalChars.toLocaleString('en-US')}`;
   }
