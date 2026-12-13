@@ -1,6 +1,6 @@
 # ADR-0012 AccessLobby OIDC with explicit account linking
 
-Status: proposed · 2026-10-10 · Implements the `accesslobby-oidc` part of ADR-0004 (ND-2) to the AccessLobby consumer contract v0.1 (MVP-PROVISIONAL, `docs/integration-contract-v0.1.md` in the AccessLobby repository, read 2026-10-10). Identity, session and schema code are gated classes. Registering POII as an AccessLobby client changes another peer: the request is `docs/runbooks/accesslobby-client-registration.md`; the owner approves and applies it, the agent never changes AccessLobby. Tested only against a MOCKED AccessLobby so far.
+Status: proposed · 2026-10-10 · Implements the `accesslobby-oidc` part of ADR-0004 (ND-2) to the AccessLobby consumer contract v0.1 (MVP-PROVISIONAL, `docs/integration-contract-v0.1.md` in the AccessLobby repository, read 2026-10-10). Identity, session and schema code are gated classes. Registering POII as an AccessLobby client changes another peer: the request is `docs/runbooks/accesslobby-client-registration.md`; the owner approves and applies it, the agent never changes AccessLobby. Tested only against a MOCKED AccessLobby so far. **Amended 2026-12-13** (Amendment 1 below): the December 2026 peer contract (session receipts, application entry, server-side renewal with a confidential client, verified email, fresh Connect). Where the amendment and the sections above differ, the amendment wins.
 
 ## Context
 
@@ -58,3 +58,67 @@ The sign-in page shows "Sign in with AccessLobby" when the API reports it config
 - **Locally**, AccessLobby's IAM container must be able to reach the web app's registered back-channel URL; with `http://localhost:3000` inside Docker it usually cannot, so back-channel logout is exercised on staging.
 - **Tests use a MOCKED AccessLobby** (`apps/api/test/accesslobby-mock.ts`). Nothing here claims AccessLobby has registered POII or that the flow ran against the real issuer.
 - **Owner-only.** Exactly one link can exist (the owner's). A second person signing in with AccessLobby needs a contract migration of `auth_user_single_owner` and a decision about Join (`prompt=create`), which the contract describes and POII does not implement.
+
+## Amendment 1 — the December 2026 peer contract
+
+Status: proposed · 2026-12-13. Applies the owner's request of 2026-12-13 to move POII's sign-in to AccessLobby, and AccessLobby's integration brief for POII of the same day (read against POII `1e07a02` and AccessLobby `bf888d6`). The authoritative rules are AccessLobby's peer guide (`docs/peers/README.md`) and contract v0.1 (`docs/integration-contract-v0.1.md`); where this amendment and they differ, they win and this amendment is corrected. Gated (identity, sessions, schema). Nothing here is built yet; each numbered item below ships as its own gated PR, tested against the MOCKED AccessLobby (`apps/api/test/accesslobby-mock.ts`), extended for the new endpoints.
+
+### Why
+
+The sections above follow AccessLobby's October contract. Since then AccessLobby requires, or expects as Matlao does it: session receipts (`accesslobby.peer-session.v0.1`), the application-entry check (`accesslobby.app-entry.v0.1`), a local session that never outlives the AccessLobby sign-in, single-use refresh tokens for longer sessions, a signed `email_verified`, and registration through its first-party registry instead of a manual client. Without receipts POII never learns that a person signed out elsewhere, was suspended, lost entry, or disconnected POII at AccessLobby (AccessLobby ADR 032, option A: disconnect ends receipts and apps must check them).
+
+### Defaults taken
+
+AccessLobby's brief asks the owner seven questions, each with a recommended default. This amendment follows the defaults until the owner answers otherwise: (1) long sessions through server-side renewal with a client secret, capped at 30 days; (2) the AccessLobby client is `hidden` and `authenticated_open` (POII's own link check still refuses anyone not linked); (3) the owner links first, members only after the owner's production run passes; (4) password sign-in stays; (5) a verified AccessLobby email is required; (6) the owner supplies the logo; (7) production `poii` is registered only after AccessLobby production is verified, POII production is live, the staging test plan passes, and the owner says yes.
+
+### Decision
+
+1. **Session receipts.**
+   - The sign-in (and Connect) `GET /v1/me` sends `x-accesslobby-session-receipt: 1`. A present `peerSession` must match the peer guide §4 exactly (receipt `^[A-Za-z0-9_-]{43}$`; `expiresAt` an integer in the future, no later than the access token's `exp` and at most one hour away; `checkAfterSeconds` 1 to 30; `offlineGraceSeconds` from `checkAfterSeconds` to 90; the ID and access tokens carry the same non-empty `sid`). A malformed one fails the sign-in. An absent one also fails it: POII has no fallback for an API without receipts.
+   - The receipt is stored encrypted (item 7) in `accesslobby_session`, against the Better Auth session. It never reaches a cookie, the browser, a URL, a log or an error report.
+   - The check runs inside the identity port: `BetterAuthIdentity.resolve`, after Better Auth finds the session and only for a session that has an `accesslobby_session` row. Password sessions are unchanged.
+   - When the check is due (`next_check_at` passed), one request claims it with a conditional update (one check at a time per session) and calls `POST /v1/peer-sessions/status` with `Authorization: PeerSession <receipt>` and `x-accesslobby-client-id`, 3 s timeout, no redirects, 4 KiB reply limit. No background polling. Other requests in that moment use the last result.
+   - `active: true`: continue; a shorter `expiresAt` shortens the session, a later one never extends it. `active: false` or `401 invalid_peer_session`: that POII session ends (only that one), the person's POII data and link stay, the request is `401` and the web app shows "Sign-in session ended".
+   - Timeout, 5xx, 429 or an invalid reply: reads (`GET`, `HEAD`) are served for less than `offlineGraceSeconds` (at most 90 s) from the start of the last good check, then refused with `503 ACCESSLOBBY_UNAVAILABLE`; the session is kept so a later good check resumes it. A clock that moved backwards counts as unavailable.
+   - **Writes get no grace.** Every other method on an AccessLobby session (confirming records, AI spend, deletes, settings, tokens) runs a fresh status check first and is refused with `503` if it cannot complete. This follows Matlao ("mutations always recheck").
+2. **Application entry.** At sign-in and at Connect, after `/v1/me` and before anything is created or changed, `GET /v1/application-entry` with the access token must answer contract `accesslobby.app-entry.v0.1`, `clientId` equal to POII's, `admitted: true`. It is checked again before sensitive actions: creating an owner token or a connector grant, export, backup and restore, and deleting a source or a record, using the stored access token (renewed if expired, item 3); if no valid access token can be had, the action asks for a fresh AccessLobby sign-in. Password sessions are not affected.
+3. **Session length and renewal.**
+   - POII becomes a confidential client: `POII_ACCESSLOBBY_CLIENT_SECRET`, `client_secret_basic` (the setting already exists). PKCE S256 stays.
+   - An AccessLobby-backed POII session never outlives its receipt. Its Better Auth `expiresAt` is set to the receipt's `expiresAt` and moved only by a successful renewal, never past the **absolute deadline**: 30 days from the original AccessLobby sign-in, fixed at sign-in and never moved.
+   - Renewal runs on the server only, inside the request that finds the receipt within 2 minutes of expiry (or already past it but the session not yet ended). It (a) claims the stored refresh token with a committed one-use marker, (b) calls the token endpoint once, (c) in one transaction stores the new refresh token in place of the old one, the new access token and ID token, (d) calls `/v1/me` with the receipt header for a fresh receipt and re-runs the entry check, and only then extends the session, up to the deadline.
+   - A refresh token whose claim is committed is never sent again, whatever happened (crash, timeout, unknown reply). Such a session simply ends at its current receipt expiry and the person signs in again. `400 invalid_grant` ends the session. The `sub`, `sid` and `person.id` after renewal must equal the stored ones, or the session ends.
+   - The 30-day figure is a ceiling, not a promise: AccessLobby decides how long its sign-in lasts (about 30 minutes idle and 10 hours without "Keep me signed in", up to 30 days with it). POII's text never promises 30 days.
+   - Password sessions keep `POII_SESSION_TTL_HOURS` unchanged.
+4. **Verified email.** Scope becomes `openid email`. The verified ID token must carry `email_verified === true` at sign-in and at Connect; otherwise nothing is created and the page says "Verify your AccessLobby email to continue", with a link to `<AccessLobby web origin>/verify-email` (no parameters) and "Sign in again". The email address itself is still never read, stored, matched, linked or merged.
+5. **Connect proves a fresh AccessLobby sign-in.** Connect sends `prompt=login` and `max_age=0`, and requires the ID token's `auth_time` to fall inside the flow (after the flow started, within its 10 minutes, 5 s tolerance).
+6. **Sign-out, a different person, refusals and wording.**
+   - "All connected apps": end POII's sessions first (unchanged), then `POST /v1/session/end` with the stored access token (or `POST /v1/peer-sessions/end` with the receipt when no valid access token is left), then redirect to `end_session_endpoint` as today. A failure of the end call is shown, not hidden.
+   - A different person on the same browser: on every callback, if the browser holds a POII session for another user, or the callback's `sub` or `person.id` differs from that session's, that session ends completely before the new one is created. Nothing carries across.
+   - Refusals follow the peer guide §9: `403 application_entry_denied`, `application_unavailable`, `identity_suspended`, `401 invalid_peer_session` (at sign-in) and `401 unauthorized` are "You don't have access to POII yet"; `401 session_ended` and `missing_session` are "Sign-in session ended" (the next attempt sends `prompt=login`); `429` is "Please wait" (honouring `Retry-After`); `400 session_receipt_unavailable` and unknown 4xx are "POII's sign-in setup needs attention"; only network errors, timeouts and 5xx are "AccessLobby is unavailable". The request ID is shown. POII's own `NOT_LINKED`, `OWNER_ONLY` and `IDENTITY_CONFLICT` stay.
+   - POII's Account page action "Disconnect" becomes **"Unlink AccessLobby"**, because AccessLobby's "Disconnect" is a different action (AccessLobby ADR 032).
+7. **Data and secrets.**
+   - Migration (next free number, expand only) adds nullable columns to `accesslobby_session`: `person_id`, `receipt_ciphertext`, `receipt_expires_at`, `check_after_seconds`, `offline_grace_seconds`, `last_good_check_at`, `next_check_at`, `check_claimed_until`, `access_token_ciphertext`, `access_token_expires_at`, `refresh_token_ciphertext`, `refresh_claimed_at`, `signed_in_at`, `deadline_at`. Rows written before it have no receipt and end at their next request (a person signs in again once).
+   - Encryption: AES-256-GCM with a new key `POII_ACCESSLOBBY_ENCRYPTION_KEY` (32 random bytes, canonical base64), a fresh 12-byte nonce per value, and the session id plus column name as associated data, so a value cannot be moved to another row or column. Without the key, AccessLobby stays off and the API says why at start. Changing the key ends every AccessLobby session (people sign in again); rotation is not built.
+   - New setting `POII_ACCESSLOBBY_WEB_URL` (AccessLobby's web origin, for `/verify-email`).
+   - Neither table nor any secret is in backups (unchanged).
+
+### Not changed
+
+- Back-channel logout stays as built and is registered. It still ends every session of the linked user (residual risk above). It is narrowed to sessions matching both `sid` and `sub` when members can sign in with AccessLobby.
+- Owner-only linking stays (`OWNER_ONLY`). Members linking, and Join with `prompt=create` from an invitation, are later decisions (default 3).
+- Password sign-in, `local-owner`, the link table and its unique constraints, and the rule that nothing is ever linked or matched by email.
+- POII never registers or changes its AccessLobby client. AccessLobby's project does that through its first-party registry (its runbook `docs/runbooks/register-poii.md`), staging first. The old request in `docs/runbooks/accesslobby-client-registration.md` is rewritten to point there.
+
+### Consequences
+
+- POII learns within about 30 seconds of a person's next request that they signed out elsewhere, were suspended, lost entry, or disconnected POII at AccessLobby.
+- Each AccessLobby-backed request may wait for one status call (at most 3 s) every 30 seconds, and every write waits for one. An AccessLobby outage stops writes at once and reads after 90 seconds, for AccessLobby sessions only; the owner's password session is the way in during an outage (no automatic fallback, unchanged).
+- POII now holds a client secret, an encryption key, and encrypted refresh tokens, access tokens and receipts. A leaked database without the key exposes none of them.
+- Tests stay MOCKED until AccessLobby registers `poii-staging`; nothing counts as done until the brief's staging test plan passes with a real person and is recorded in `CURRENT-WORK.md`.
+
+### Delivery (one gated PR each)
+
+1. This amendment.
+2. Receipts, entry check, encryption and the migration (items 1, 2 and 7).
+3. Renewal with the confidential client (item 3).
+4. Verified email, fresh Connect, sign-out, a different person, refusal pages and the "Unlink" wording (items 4 to 6), plus the rewritten registration runbook and `.env.example`.

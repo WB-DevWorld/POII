@@ -2,6 +2,15 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## AccessLobby sign-in to the December contract: ADR-0012 Amendment 1 — 2026-12-13 UTC
+
+Docs only: `docs/adr/0012-accesslobby-oidc-adapter.md` gains Amendment 1, and this entry. Nothing was run.
+
+- **Why.** The owner asked on 2026-12-13 for POII to sign in through AccessLobby. AccessLobby's integration brief for POII (same day, read against POII `1e07a02` and AccessLobby `bf888d6`) lists what POII lacks: session receipts, the application-entry check, server-side renewal with a confidential client (30-day cap), the verified-email rule, a fresh Connect, `POST /v1/session/end`, a different person on one browser, the refusal table, and the "Disconnect" wording.
+- **Defaults.** The brief's seven open questions follow its recommended defaults until the owner answers otherwise (listed in the amendment).
+- **State.** No AccessLobby client exists for POII. Nothing is built; the adapter is still tested only against a MOCKED AccessLobby. Three gated implementation PRs follow, in the order the amendment gives.
+- **Owner approval:** awaiting `POII GATED APPROVED: PR #N`.
+
 ## Production launch on the New look: the owner's decisions of 2026-12-11, and the record of #279 to #285 — 2026-12-12 UTC
 
 Docs only: this entry. Nothing was run to write it; the facts come from GitHub (merge commits, PR state) and from the staging host's `/health/version`.
