@@ -8,7 +8,7 @@
 // Nothing here confirms or approves: a chat can suggest records, never confirm them. Everything a source or an answer
 // says is rendered as text, never as HTML.
 import type { ReactNode } from 'react';
-import type { AiSentView, ChatTurnView, ReadingMark } from '@poii/contracts';
+import type { AiSentView, ChatCitationLabel, ChatTurnView, ReadingMark } from '@poii/contracts';
 import { AskRequest } from '@/components/ai/AskRequest';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { requestNote, unavailableWords } from '@/app/ai/logic';
@@ -45,7 +45,7 @@ type Props = {
 const VIEW_WORDS: Record<EvidenceView, string> = { where: 'Where it was said', marks: 'Marks', sent: 'What was sent' };
 
 /** One place an answer cites, with every statement that cites it. */
-type Place = { key: string; href: string | null; name: string; label: ChatTurnView['items'][number]['label']; quote: string | null; statements: number[] };
+type Place = { key: string; href: string | null; name: string; label: ChatCitationLabel; quote: string | null; statements: number[] };
 
 function placesOf(turn: ChatTurnView): Place[] {
   const places = new Map<string, Place>();
