@@ -19,6 +19,7 @@ import { FileFacts, FileState, FileTechnical, FileText } from '@/components/File
 import { PageNotice } from '@/components/PageNotice';
 import { ReaderDetails } from '@/components/ReaderDetails';
 import { ReaderKeys, ReaderKeysHint } from '@/components/ReaderKeys';
+import { RawExportView, RawViewsBar, rawLayoutClass } from '@/components/RawExportViews';
 import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/ReplaceChoice';
 import { ReviewBar } from '@/components/ReviewBar';
 import { SearchCutNotice } from '@/components/SearchCutNotice';
@@ -43,6 +44,7 @@ import { addToParam, first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived, sourceNotKept } from '@/lib/offline-store';
+import { rawViewsOf } from '@/lib/raw-views';
 import { replaceChoices, replacedBy, replacedStateOf } from '@/lib/replacing';
 import { detailsParam, versionRows, type VersionRow } from '@/lib/reader-details';
 import { initials, panelParam, panelState, sizeWords, type PanelPart } from '@/lib/reader-panel';
@@ -165,6 +167,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const text = view.revision.contentText;
   const base = `/sources/${encodeURIComponent(view.source.id)}/read`;
   const show = filterParam(first(sp.show));
+  // ADR-0023 §8: Read, Structure, Raw and Side by side for a conversation whose raw export is held (`?view=`).
+  const rawViews = rawViewsOf(view, sp, base);
   /**
    * A link within this reading view. The filter carries over unless `show` names another one (null: every mark).
    * `select` picks a passage, as selecting it does (the "Mark this passage" card).
@@ -178,6 +182,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     if (q.mark) query.set('mark', q.mark);
     if (q.select) query.set('select', `${q.select.start}-${q.select.end}`);
     if (q.page && q.page > 1) query.set('page', String(q.page));
+    rawViews.keep(query);
     const qs = query.toString();
     return `${base}${qs ? `?${qs}` : ''}${q.mark ? `#mark-${q.mark}` : q.select ? '#new-mark' : ''}`;
   };
@@ -216,7 +221,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   // Pages by size (lib/reading.ts readingPages): a mark or a picked passage opens the page it starts on. A file's pages
   // hold whole pages, sheets or slides while they fit, each under its heading.
   const filePageList = file?.paged ? filePages(view.parts ?? [], file, text, view.marks, PAGE_WEIGHT) : null;
-  const pageList = filePageList ?? readingPages(blocks, text, view.marks, md);
+  const pageList = filePageList ?? readingPages(blocks, text, view.marks, md, rawViews.textBudget);
   const pages = pageList.length;
   // The passage opens the page it starts on; `?page=` only moves along a passage that runs over several pages.
   const placed =
@@ -681,6 +686,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         </div>
         {view.revision.reading ? <FileState sourceId={view.source.id} revision={view.revision} parts={view.parts ?? []} /> : null}
         <OfflineMark item={`source:${view.source.id}`} notKept={sourceNotKept(view)} />
+        <RawViewsBar views={rawViews} />
         {view.marks.length ? (
           // Each count is a filter: a link, so it works without JavaScript; the one in use is aria-current, drawn as the
           // pressed chip. The kinds and "Awaiting review" in words, with the count in a bubble.
@@ -781,8 +787,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         ) : null}
       </header>
 
-      <div className={s.layout}>
-        {showPlace || showTopics ? (
+      <div className={[s.layout, rawLayoutClass(rawViews)].filter(Boolean).join(' ')}>
+        {(showPlace || showTopics) && !rawViews.wide ? (
           // Only on very wide screens (reading.module.css): one sticky column beside the text. Everywhere else the
           // breadcrumb leads to the same folder, and the source's page lists its labels.
           <div className={s.side} data-testid="reader-side">
@@ -885,7 +891,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           </div>
         ) : null}
         <div className={s.textCol}>
-          <article className={s.text} id="reading-text" aria-label="Source text" data-testid="reading-text" data-kind={view.layout.kind}>
+          {rawViews.replacesText ? null : <article className={s.text} id="reading-text" aria-label="Source text" data-testid="reading-text" data-kind={view.layout.kind}>
             {filePageList ? (
               <FileText parts={view.parts ?? []} page={filePageList[page - 1]!} renderBlock={renderBlock} renderRange={renderRange} />
             ) : shown.length ? (
@@ -902,7 +908,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                 {page < pages ? <a href={href({ page: page + 1 })}>{filePageList ? 'Later in the file' : 'Next page'}</a> : <span />}
               </nav>
             ) : null}
-          </article>
+          </article>}
+          <RawExportView views={rawViews} sourceId={view.source.id} revision={view.revision} />
           {canPropose && view.marks.length ? (
             // How marking works (steps 3 to 5), under the text, once something is marked.
             <p className={s.howTo} data-testid="reader-how">
@@ -1522,7 +1529,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           <ReaderKeysHint className={s.shortcutHint} />
         </aside>
 
-        {showPicture ? (
+        {showPicture && !rawViews.wide ? (
           <aside className={s.picture} aria-labelledby="reader-picture-title" data-testid="reader-picture">
             <h2 id="reader-picture-title" className={s.boxTitle}>The current picture</h2>
             {picture.decided.length ? (

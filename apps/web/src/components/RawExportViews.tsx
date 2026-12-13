@@ -1,0 +1,377 @@
+import type { ReadingView } from '@poii/contracts';
+import { ApiError, apiRaw, toProblem, type Problem } from '@/lib/api';
+import { formatBytes } from '@/lib/backup';
+import { codeTitle, jsonKindTerms, labelOf, rawExportStateTerms, readerViewTerms } from '@/lib/labels';
+import {
+  JsonShapeError, STRUCTURE_MAX_BYTES, STRUCTURE_PAGE, decodeRaw, isPart, rawPageAt, rawPageOf, rawPageWindow, readWindow, readerViews, structureOf,
+  type RawViews, type StructureRow, type ViewPlace,
+} from '@/lib/raw-views';
+import { ProblemNotice } from './ProblemNotice';
+import v from './RawExportViews.module.css';
+
+// The four views of an imported conversation's raw export in the Reader (ADR-0023 §8, lib/raw-views.ts).
+//
+// RawViewsBar, in the Reader's header: the four views as links (`?view=`), the one open marked aria-current, and
+// whether POII holds the raw export. RawExportView, in the Reader's layout: Raw or Structure in place of the readable
+// text, or Raw beside it (Side by side). Read is the Reader as it always was. All of it is plain HTML rendered on the
+// server: the views, the pages of Raw and the parts of Structure are links, and Structure's parts are native
+// disclosures, so everything works without JavaScript.
+//
+// The raw export is never run or rendered as HTML: Raw puts its bytes, decoded as UTF-8, in a <pre> as text (React
+// escapes it), and Structure shows names and values as text. Only a person reads it: the API refuses a token, the
+// connector and AI context (`GET /v1/sources/:id/original`), and the web app reads it with the person's own session.
+//
+// Not built here (the API has no such call yet): making a new readable copy from the raw export when the importer
+// changes (docs/conversation-import.md, "The readable copy can be made again").
+
+const count = (n: number) => n.toLocaleString('en-GB');
+
+/** Side by side: the Reader's layout as one column, Read and Raw side by side in it from 1100 px, the rest below. */
+export function rawLayoutClass(views: RawViews): string {
+  return views.wide ? v.sideBySide! : '';
+}
+
+export function RawViewsBar({ views }: { views: RawViews }) {
+  if (views.state === 'not_applicable') return null;
+  if (views.state === 'not_held') {
+    return (
+      <p className={v.state} data-testid="raw-export-state" data-code="not_held" title={codeTitle(rawExportStateTerms, 'not_held')}>
+        {labelOf(rawExportStateTerms, 'not_held')}: POII holds only the readable copy of this conversation.
+      </p>
+    );
+  }
+  const place = (view: ViewPlace['view']): ViewPlace =>
+    view === 'raw' || view === 'side_by_side' ? { view, rawPage: views.rawPage } : view === 'structure' && views.view === 'structure' ? { view, at: views.at } : { view };
+  return (
+    <nav className={v.views} aria-label="Ways to read this conversation" data-testid="reader-views" data-view={views.view}>
+      <ul className={v.viewList}>
+        {readerViews.map(code => (
+          <li key={code}>
+            <a
+              href={views.href(place(code))}
+              aria-current={views.view === code ? 'true' : undefined}
+              data-view={code}
+              data-code={code}
+              title={codeTitle(readerViewTerms, code)}
+            >
+              {labelOf(readerViewTerms, code)}
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p className={v.state} data-testid="raw-export-state" data-code="held" title={codeTitle(rawExportStateTerms, 'held')}>
+        {labelOf(rawExportStateTerms, 'held')} · {formatBytes(views.byteLength)}, as it sat in the export
+      </p>
+    </nav>
+  );
+}
+
+type Opened = { ok: true; body: ReadableStream<Uint8Array> } | { ok: false; problem: Problem };
+
+/** The held original of the version being read, as a stream; the person's own session reads it. */
+async function openOriginal(sourceId: string, revisionId: string): Promise<Opened> {
+  try {
+    const response = await apiRaw(`/v1/sources/${encodeURIComponent(sourceId)}/original?revisionId=${encodeURIComponent(revisionId)}`, {
+      headers: { accept: '*/*' },
+    });
+    if (response.ok && response.body) return { ok: true, body: response.body };
+    const text = await response.text().catch(() => '');
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = { error: `http_${response.status}`, message: text.slice(0, 500) };
+    }
+    return { ok: false, problem: toProblem(new ApiError(response.status, body)) };
+  } catch (error) {
+    return { ok: false, problem: toProblem(error) };
+  }
+}
+
+/** What went wrong reading the original, in plain words: missing bytes get a sentence of their own. */
+function OriginalProblem({ problem }: { problem: Problem }) {
+  if (problem.code === 'original_missing') {
+    return (
+      <p className="notice warn" role="status" data-testid="raw-missing" data-code="original_missing">
+        POII has a record of this raw export, but its bytes are missing from storage. The readable copy is not affected. A backup made
+        before they went missing still holds them.
+      </p>
+    );
+  }
+  return <ProblemNotice problem={problem} title="The raw export could not be read." />;
+}
+
+type Revision = ReadingView['revision'];
+
+/** Raw or Structure in place of the readable text, or Raw beside it (Side by side); nothing for Read. */
+export async function RawExportView({ views, sourceId, revision }: { views: RawViews; sourceId: string; revision: Revision }) {
+  if (views.view === 'read' || views.state !== 'held' || !revision.original) return null;
+  if (views.view === 'structure') return <StructurePanel views={views} sourceId={sourceId} revision={revision} />;
+  return <RawPanel views={views} sourceId={sourceId} revision={revision} />;
+}
+
+async function RawPanel({ views, sourceId, revision }: { views: RawViews; sourceId: string; revision: Revision }) {
+  const original = revision.original!;
+  const { from, to } = rawPageWindow(views.rawPage, original.byteLength);
+  const opened = await openOriginal(sourceId, revision.id);
+  const page = opened.ok ? rawPageOf(await readWindow(opened.body, from, to), from, views.rawPage, original.byteLength) : null;
+  const decoded = page ? decodeRaw(page.bytes) : null;
+  const pageHref = (n: number) => views.href({ view: views.view === 'side_by_side' ? 'side_by_side' : 'raw', rawPage: n });
+  return (
+    <section className={v.panel} id="raw-view" aria-labelledby="raw-view-title" data-testid="raw-view" data-view={views.view}>
+      <h2 id="raw-view-title" className={v.title}>Raw export</h2>
+      <p className={v.lead}>
+        Exactly the bytes POII holds of this conversation, as they sat in the export, every branch included. Shown as text: nothing in it
+        runs.
+      </p>
+      {!opened.ok ? <OriginalProblem problem={opened.problem} /> : null}
+      {page && decoded ? (
+        <>
+          <p className={v.where} data-testid="raw-where">
+            Bytes {count(page.start + 1)} to {count(page.end)} of {count(original.byteLength)}
+            {page.pages > 1 ? ` · page ${page.page} of ${page.pages}` : ''}
+          </p>
+          {page.page > 1 ? <p className={v.continued}>Continued from the previous page</p> : null}
+          <pre className={v.bytes} data-testid="raw-text" data-start={page.start} data-end={page.end}>
+            {decoded.text}
+          </pre>
+          {page.page < page.pages ? <p className={v.continued}>Continues on the next page</p> : null}
+          {decoded.replaced ? (
+            <p className="notice warn" data-testid="raw-not-utf8">
+              Some bytes on this page are not UTF-8 text. They show as � here; the bytes POII holds are unchanged.
+            </p>
+          ) : null}
+          {page.pages > 1 ? (
+            <nav className={v.pager} aria-label="Pages of the raw export">
+              {page.page > 1 ? <a href={pageHref(page.page - 1)}>Previous page</a> : <span />}
+              <span>
+                Page {page.page} of {page.pages}
+              </span>
+              {page.page < page.pages ? <a href={pageHref(page.page + 1)}>Next page</a> : <span />}
+            </nav>
+          ) : null}
+        </>
+      ) : null}
+      <TechnicalDetails revision={revision} />
+    </section>
+  );
+}
+
+/** Under "Technical details" (ADR-0023 §6): the SHA-256, the exact size, the media type and what made the readable copy. */
+function TechnicalDetails({ revision }: { revision: Revision }) {
+  const original = revision.original!;
+  return (
+    <details className={v.technical} data-testid="raw-technical">
+      <summary>Technical details</summary>
+      <dl className={v.facts}>
+        <div>
+          <dt>SHA-256 of the raw export</dt>
+          <dd className={v.code} data-testid="raw-sha">{original.sha256}</dd>
+        </div>
+        <div>
+          <dt>Size</dt>
+          <dd>
+            {count(original.byteLength)} bytes · {original.mediaType}
+          </dd>
+        </div>
+        {revision.textMadeBy ? (
+          <div>
+            <dt>Readable copy made by</dt>
+            <dd data-testid="raw-made-by">
+              <span className={v.code}>{revision.textMadeBy.name}</span>, version {revision.textMadeBy.version}
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+    </details>
+  );
+}
+
+/** A row's name: a field's own name, or "Item 3" for the third value of a list. */
+const nameOf = (name: string | number) => (typeof name === 'number' ? `Item ${name + 1}` : name);
+
+/** The kind of a value, in words, its code beside it (ADR-0014). The tooltip only where a part is opened: a row repeats it. */
+function KindTag({ kind, tip = false }: { kind: StructureRow['kind']; tip?: boolean }) {
+  return (
+    <span className={v.kind} data-code={kind} title={tip ? codeTitle(jsonKindTerms, kind) : undefined}>
+      {labelOf(jsonKindTerms, kind)}
+    </span>
+  );
+}
+
+type OpenPart = (path: readonly (string | number)[], from?: number) => string;
+
+/** One value of Structure: a part drawn as a disclosure with its values, or a link that opens it; any other value as text. */
+function Row({ row, depth, open }: { row: StructureRow; depth: number; open: OpenPart }) {
+  const name = <span className={v.name}>{nameOf(row.name)}</span>;
+  if (isPart(row.kind)) {
+    const n = row.count ?? 0;
+    const openLink = n ? (
+      <a href={open(row.path)} aria-label={`Open ${nameOf(row.name)}`}>
+        Open
+      </a>
+    ) : null;
+    if (!row.children || !n) {
+      return (
+        <li>
+          {name} <KindTag kind={row.kind} /> · {count(n)} {openLink}
+        </li>
+      );
+    }
+    const more = n - row.children.length;
+    return (
+      <li>
+        <details className={v.fold} open={depth === 1}>
+          <summary>
+            {name} <KindTag kind={row.kind} /> · {count(n)}
+          </summary>
+          <ul className={v.tree}>
+            {row.children.map(child => (
+              <Row key={String(child.name)} row={child} depth={depth + 1} open={open} />
+            ))}
+          </ul>
+          <p className={v.more}>
+            {more ? `${count(more)} more not listed here. ` : ''}
+            {openLink}
+          </p>
+        </details>
+      </li>
+    );
+  }
+  return (
+    <li>
+      {name} <KindTag kind={row.kind} />{' '}
+      <span className={v.value} data-testid="structure-value">
+        {row.kind === 'string' ? `“${row.value ?? ''}${row.length ? '…' : ''}”` : row.value}
+      </span>
+      {row.length ? (
+        <>
+          {' '}
+          <a href={open(row.path)}>
+            All {count(row.length)} characters
+          </a>
+        </>
+      ) : null}
+    </li>
+  );
+}
+
+async function StructurePanel({ views, sourceId, revision }: { views: RawViews; sourceId: string; revision: Revision }) {
+  const original = revision.original!;
+  const lead = (
+    <p className={v.lead}>
+      The raw export read as JSON: its fields and lists in the order the export writes them. Open a part to see what it holds.
+    </p>
+  );
+  if (original.byteLength > STRUCTURE_MAX_BYTES) {
+    return (
+      <section className={v.panel} id="raw-view" aria-labelledby="raw-view-title" data-testid="structure-view">
+        <h2 id="raw-view-title" className={v.title}>Structure</h2>
+        {lead}
+        <p className="notice" role="status" data-testid="structure-too-large">
+          This raw export is {formatBytes(original.byteLength)}. Structure draws the tree of a raw export up to {STRUCTURE_MAX_BYTES / 1024 / 1024} MB;
+          read this one in <a href={views.href({ view: 'raw' })}>Raw</a>, a page at a time.
+        </p>
+        <TechnicalDetails revision={revision} />
+      </section>
+    );
+  }
+  const opened = await openOriginal(sourceId, revision.id);
+  let problem: Problem | null = opened.ok ? null : opened.problem;
+  let text = '';
+  let replaced = false;
+  if (opened.ok) ({ text, replaced } = decodeRaw(await readWindow(opened.body, 0, STRUCTURE_MAX_BYTES)));
+  let part: ReturnType<typeof structureOf> = null;
+  let notJson: string | null = null;
+  if (!problem) {
+    try {
+      part = structureOf(text, views.at, views.from);
+    } catch (error) {
+      if (error instanceof JsonShapeError) notJson = error.message;
+      else problem = toProblem(error);
+    }
+  }
+  const open: OpenPart = (path, from) => views.href({ view: 'structure', at: path, ...(from ? { from } : {}) });
+  const inRaw = part ? views.href({ view: 'raw', rawPage: rawPageAt(text, part.start) }) : '';
+
+  return (
+    <section className={v.panel} id="raw-view" aria-labelledby="raw-view-title" data-testid="structure-view">
+      <h2 id="raw-view-title" className={v.title}>Structure</h2>
+      {lead}
+      {problem ? <OriginalProblem problem={problem} /> : null}
+      {notJson ? (
+        <p className="notice warn" role="status" data-testid="structure-not-json">
+          This raw export cannot be read as JSON ({notJson}). <a href={views.href({ view: 'raw' })}>Raw</a> shows its bytes as they are.
+        </p>
+      ) : null}
+      {replaced && !problem ? (
+        <p className="notice warn" data-testid="raw-not-utf8">
+          Some bytes of this raw export are not UTF-8 text. They show as � here; the bytes POII holds are unchanged.
+        </p>
+      ) : null}
+      {!problem && !notJson && !part ? (
+        <p className="notice warn" role="status" data-testid="structure-no-part">
+          This part is not in the raw export. <a href={open([])}>Go to the top</a>
+        </p>
+      ) : null}
+      {part ? (
+        <>
+          <nav className={v.crumbs} aria-label="Where this part is in the raw export" data-testid="structure-crumbs">
+            <ol>
+              <li>{part.path.length ? <a href={open([])}>Top</a> : <span aria-current="true">Top</span>}</li>
+              {part.path.map((step, i) => (
+                <li key={i}>
+                  <span aria-hidden="true">› </span>
+                  {i < part!.path.length - 1 ? (
+                    <a href={open(part!.path.slice(0, i + 1))}>{nameOf(step)}</a>
+                  ) : (
+                    <span aria-current="true">{nameOf(step)}</span>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </nav>
+          <p className={v.where} data-testid="structure-part">
+            <KindTag kind={part.kind} tip />
+            {isPart(part.kind) ? ` · ${count(part.count)}` : ''}
+            {isPart(part.kind) && part.count > STRUCTURE_PAGE
+              ? ` · values ${count(part.from + 1)} to ${count(Math.min(part.from + STRUCTURE_PAGE, part.count))}`
+              : ''}{' '}
+            · <a href={inRaw}>See it in Raw</a>
+          </p>
+          {isPart(part.kind) ? (
+            part.rows.length ? (
+              <ul className={`${v.tree} ${v.top}`} data-testid="structure-tree">
+                {part.rows.map(row => (
+                  <Row key={String(row.name)} row={row} depth={1} open={open} />
+                ))}
+              </ul>
+            ) : (
+              <p className={v.lead}>Nothing is in it.</p>
+            )
+          ) : (
+            <pre className={v.bytes} data-testid="structure-value">
+              {part.value}
+            </pre>
+          )}
+          {part.length ? (
+            <p className={v.continued}>
+              The first {count(part.value?.length ?? 0)} of {count(part.length)} characters. The rest is in{' '}
+              <a href={inRaw}>Raw</a>.
+            </p>
+          ) : null}
+          {isPart(part.kind) && part.count > STRUCTURE_PAGE ? (
+            <nav className={v.pager} aria-label="Values of this part">
+              {part.from > 0 ? <a href={open(part.path, part.from - STRUCTURE_PAGE)}>Previous values</a> : <span />}
+              <span>
+                {count(part.from + 1)} to {count(Math.min(part.from + STRUCTURE_PAGE, part.count))} of {count(part.count)}
+              </span>
+              {part.from + STRUCTURE_PAGE < part.count ? <a href={open(part.path, part.from + STRUCTURE_PAGE)}>Next values</a> : <span />}
+            </nav>
+          ) : null}
+        </>
+      ) : null}
+      <TechnicalDetails revision={revision} />
+    </section>
+  );
+}
