@@ -65,6 +65,12 @@ export interface MockAccessLobby {
   issuedIdTokens: string[];
   /** Receipts issued by `/v1/me`, newest last. Set `active: false` to end one (signed out elsewhere, disconnected). */
   receipts: MockReceipt[];
+  /**
+   * Subjects whose POII connection was ended at AccessLobby (Disconnect at /apps/connected, "Sign out other devices";
+   * peer guide §15, rule 8): their receipts answer `401 invalid_peer_session` and `/v1/me` answers `401 session_ended`,
+   * while the refresh grant still issues tokens.
+   */
+  disconnected: Set<string>;
   /** Replaces fields of the next issued `peerSession` (`null` issues none). */
   peerSessionOverrides: Record<string, unknown> | null | undefined;
   /** How `POST /v1/peer-sessions/status` answers: normally, 503, or never (the connection hangs). */
@@ -125,7 +131,7 @@ export async function startMockAccessLobby(options: { clientId: string; redirect
   const mock: MockAccessLobby = {
     base: '', issuer: '', clientId: options.clientId, redirectUri: options.redirectUri,
     nextLogin: undefined, down: false, identityDown: false, idTokenOverrides: undefined, lastAuthorize: undefined, issuedIdTokens: [],
-    receipts: [], peerSessionOverrides: undefined, statusMode: 'normal', statusCalls: 0, accessTokenSeconds: 300,
+    receipts: [], disconnected: new Set(), peerSessionOverrides: undefined, statusMode: 'normal', statusCalls: 0, accessTokenSeconds: 300,
     refreshMode: 'normal', refreshCalls: 0, reusedRefreshTokens: 0, sessionEnds: [],
     async authorize(url) {
       const response = await fetch(url, { redirect: 'manual' });
@@ -273,6 +279,7 @@ export async function startMockAccessLobby(options: { clientId: string; redirect
         const receipt = /^PeerSession (.+)$/.exec(req.headers.authorization ?? '')?.[1];
         const found = mock.receipts.find(r => r.receipt === receipt);
         if (!found || req.headers['x-accesslobby-client-id'] !== mock.clientId) return json(res, 401, { error: 'invalid_peer_session' });
+        if (mock.disconnected.has(found.sub)) return json(res, 401, { error: 'invalid_peer_session' });
         const now = Math.floor(Date.now() / 1000);
         if (!found.active || found.expiresAt <= now) return json(res, 200, { contract: 'accesslobby.peer-session.v0.1', active: false, requestId: randomUUID() });
         return json(res, 200, {
@@ -297,6 +304,7 @@ export async function startMockAccessLobby(options: { clientId: string; redirect
           if (login.entryDenied) return json(res, 403, { error: 'application_entry_denied', requestId: randomUUID() });
           return json(res, 200, { contract: 'accesslobby.app-entry.v0.1', applicationId: randomUUID(), clientId: payload.azp, admitted: true, requestId: randomUUID() });
         }
+        if (mock.disconnected.has(sub)) return json(res, 401, { error: 'session_ended', requestId: randomUUID() });
         const body: Record<string, unknown> = { contract: 'accesslobby.identity.v0.1', person: { id: login.personId, status: 'active' }, requestId: randomUUID() };
         if (req.headers['x-accesslobby-session-receipt'] === '1' && mock.peerSessionOverrides !== null) {
           // The real API admits the person first; without entry it answers 401 invalid_peer_session.

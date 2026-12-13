@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { ApiError, ApiTimeoutError, apiBase, apiJson, apiRaw, apiUrl, issueLines, query, toProblem } from '../src/lib/api';
+import { ApiError, ApiTimeoutError, apiBase, apiJson, apiRaw, apiUrl, issueLines, query, signInPath, toProblem } from '../src/lib/api';
 import { forwardToApi } from '../src/lib/forward';
 import { explainCode } from '../src/lib/format';
 import { API_LONG_TIMEOUT_MS, API_TIMEOUT_MS } from '../src/lib/timeouts';
@@ -177,4 +177,9 @@ test('a refused path never leaves the web app: apiJson, apiRaw and forwardToApi 
     assert.equal((await forwardToApi(new Request('http://web.test/api/jobs/x'), '/v1/fine', 'GET')).status, 200);
     assert.deepEqual(api.seen.map(call => call.url), ['/v1/fine']);
   });
+});
+
+test('a 401 from a sign-in AccessLobby ended sends the browser to the AccessLobby sign-in with prompt=login (peer guide §15, rule 8)', async () => {
+  assert.equal(await signInPath(), '/signin');
+  assert.equal(await signInPath({ accessLobbyEnded: true }), '/signin?accesslobby=session_ended');
 });

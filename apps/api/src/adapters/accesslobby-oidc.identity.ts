@@ -63,6 +63,8 @@ export interface VerifiedLogoutToken {
   sub: string | undefined;
   sid: string | undefined;
   jti: string;
+  /** Seconds since the epoch: when AccessLobby issued the event. */
+  iat: number;
 }
 
 /** OpenID Connect Back-Channel Logout 1.0 event name. */
@@ -375,7 +377,7 @@ export class AccessLobbyClient {
     const sub = payload.sub === undefined ? undefined : isNonEmptyString(payload.sub, 255) ? payload.sub : null;
     const sid = payload.sid === undefined ? undefined : isNonEmptyString(payload.sid, 255) ? payload.sid : null;
     if (sub === null || sid === null || (!sub && !sid)) throw fail('sub and sid missing or malformed');
-    return { sub, sid, jti: payload.jti };
+    return { sub, sid, jti: payload.jti, iat: payload.iat };
   }
 
   /** RP-initiated logout at AccessLobby: id_token_hint (when POII has one), client_id and the registered post-logout URI. */

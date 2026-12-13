@@ -42,7 +42,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
       ) : null}
       {accessLobbyCode ? (
         <div className="notice danger" role="alert" data-testid="accesslobby-problem" data-code={accessLobbyCode}>
-          <strong>AccessLobby sign-in did not work.</strong> {accessLobbyMessage(accessLobbyCode) ?? 'Start again.'}
+          <strong>{accessLobbyCode === 'session_ended' ? 'AccessLobby signed you out.' : 'AccessLobby sign-in did not work.'}</strong> {accessLobbyMessage(accessLobbyCode) ?? 'Start again.'}
           {accessLobbyCode === 'email_not_verified' && accessLobby?.verifyEmailUrl ? (
             <>
               {' '}

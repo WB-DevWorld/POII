@@ -19,7 +19,7 @@ import { deleteSessionCookie, setSessionCookie } from 'better-auth/cookies';
 import {
   AccessLobbyBackchannelLogoutRequest, AccessLobbyCallbackRequest, AccessLobbySignInRequest, AccessLobbyUnlinkRequest,
 } from '@poii/contracts';
-import { and, eq, inArray, like, lt, ne } from 'drizzle-orm';
+import { and, eq, inArray, like, lt, lte, ne } from 'drizzle-orm';
 import * as z from 'zod';
 import { newId } from '../common/util.js';
 import type { Db } from '../db/client.js';
@@ -49,6 +49,8 @@ export const ACCESSLOBBY_AUTH_PATHS = [
 ] as const;
 
 /** A started flow lives this long (Better Auth verification row, consumed once). */
+/** Peer guide §15, rule 7: a logout event covers sessions started up to this long after its iat (whole seconds, clock skew). */
+const LOGOUT_CLOCK_SLACK_MS = 5_000;
 const FLOW_TTL_MS = 10 * 60_000;
 /** Seen logout-token jti values are kept longer than a logout token may be old. */
 const LOGOUT_JTI_TTL_MS = 15 * 60_000;
@@ -415,6 +417,11 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
           log({ event: 'identity.accesslobby_logout_token_refused', reason: 'replayed jti' });
           throw failure('BAD_REQUEST', 'INVALID_LOGOUT_TOKEN');
         }
+        // Peer guide §15, rule 7: AccessLobby can reuse a sid when the person signs in again (with a later auth_time),
+        // so a logout event never ends a POII session that started after AccessLobby issued it, and nothing keeps a
+        // list of ended sids: a later sign-in with the same sid always gets through.
+        // iat counts whole seconds, and the two clocks may differ a little: allow LOGOUT_CLOCK_SLACK_MS after it.
+        const issuedAt = new Date(token.iat * 1000 + LOGOUT_CLOCK_SLACK_MS);
         let userId: string | undefined;
         if (token.sub) {
           userId = (await db.orm.select({ userId: identityLink.authUserId }).from(identityLink)
@@ -422,12 +429,14 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
         } else if (token.sid) {
           userId = (await db.orm.select({ userId: authSession.userId }).from(accessLobbySession)
             .innerJoin(authSession, eq(authSession.id, accessLobbySession.sessionId))
-            .where(and(eq(accessLobbySession.issuer, issuer), eq(accessLobbySession.sid, token.sid))).limit(1))[0]?.userId;
+            .where(and(eq(accessLobbySession.issuer, issuer), eq(accessLobbySession.sid, token.sid), lte(authSession.createdAt, issuedAt)))
+            .limit(1))[0]?.userId;
         }
         // Unknown subjects get the same 200 as known ones: the answer never says which subjects exist.
         if (userId) {
           // Every POII session of the linked user ends (ADR-0012: owner-only, a password session is not tied to a sid).
-          const ended = await db.orm.delete(authSession).where(eq(authSession.userId, userId)).returning({ id: authSession.id });
+          const ended = await db.orm.delete(authSession).where(and(eq(authSession.userId, userId), lte(authSession.createdAt, issuedAt)))
+            .returning({ id: authSession.id });
           await audit('identity.accesslobby_backchannel_logout', { issuer, endedSessions: ended.length, bySid: !token.sub }, userId);
         }
         return ctx.json({});

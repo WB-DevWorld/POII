@@ -2,6 +2,15 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## AccessLobby peer guide §15, rules 7 and 8 (addendum to ADR-0012 Amendment 1) — 2026-12-13 UTC
+
+Gated (identity, sessions, the HTTP contract, the web sign-in redirect). On the same branch as items 4 to 6 (`claude/accesslobby-signin-rules`). MOCKED AccessLobby only.
+
+- **Rule 7.** No list of ended sids exists, so a reused `sid` with a later `auth_time` signs in. Back-channel logout now ends only sessions created before the token's `iat` (+5 s).
+- **Rule 8.** `401 invalid_peer_session` from the status check and `401 session_ended` from `/v1/me` on renewal end that one session, keep the account and link, and answer `401 accesslobby_session_ended`; the web app redirects to `/signin?accesslobby=session_ended`, which signs in again with `prompt=login`. The mock gained `disconnected` subjects.
+- **Run locally** (Node 22, PostgreSQL 17 in Docker): `pnpm -r typecheck` passed; API `auth.accesslobby*.test.ts` + `settings-gated.test.ts`: 51/51 (new `auth.accesslobby-addendum.test.ts`: 4); web unit tests: 452 of 453, the one failure is the known `URLPattern` one (Node 22). Playwright was not run.
+- **Owner approval:** awaiting `POII GATED APPROVED: PR #N`.
+
 ## AccessLobby sign-in rules: ADR-0012 Amendment 1, items 4 to 6 — 2026-12-13 UTC
 
 Gated (identity, sessions, the HTTP contract, the web sign-in and Account pages). Built on the renewal branch (`claude/accesslobby-renewal`). MOCKED AccessLobby only.
