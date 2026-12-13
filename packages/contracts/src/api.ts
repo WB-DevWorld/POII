@@ -271,7 +271,8 @@ export const FileJobAccepted = z.object({ jobId: Id });
 export type FileJobAccepted = z.infer<typeof FileJobAccepted>;
 /**
  * The `result` of a finished `source.bring_in_file` job. `outcome` is the arrival's (`created`, `same_content`,
- * `revision_added`). `reading` is null for a text file, which becomes a source of text as a paste does. A kind POII
+ * `revision_added`). `reading` is null for a text file, which becomes a source of text as a paste does; for the same
+ * bytes again, it is how much of the file they already are was read. A kind POII
  * refuses (sound, video, archives, programs, anything unknown) fails the job with `file_kind_refused`, and nothing is kept.
  * `nameDisagrees`: the file's name says another kind than its content; the content decided (ADR-0025 §1, "the screen
  * says so"). `reanchored`, only when a new version of a file was added: how evidence re-anchored, as for text.

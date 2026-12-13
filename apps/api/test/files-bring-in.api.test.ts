@@ -212,6 +212,8 @@ describe('bringing in a file that is not text (integration, fresh databases)', {
     const first = await bringIn(one, 'note.pdf', pdf);
     const again = await bringIn(one, 'copy of note.pdf', pdf);
     assert.deepEqual([again.result?.outcome, again.result?.deduplicated, again.result?.sourceId], ['same_content', true, first.result!.sourceId]);
+    // It says how much of the file it already is was read, as the first time did.
+    assert.deepEqual([first.result?.reading, again.result?.reading], [{ state: 'read', reason: null }, { state: 'read', reason: null }]);
     assert.notEqual(again.upload.id, first.upload.id);
     const arrivals = await one.api.db.orm.select().from(sourceArrival).where(eq(sourceArrival.sourceId, first.result!.sourceId)).orderBy(asc(sourceArrival.arrivedAt));
     assert.deepEqual(arrivals.map(a => [a.outcome, a.contentSha256, a.fileName]), [['created', sha(pdf), 'note.pdf'], ['same_content', sha(pdf), 'copy of note.pdf']]);
@@ -221,10 +223,13 @@ describe('bringing in a file that is not text (integration, fresh databases)', {
     const allowed = await bringIn(one, 'note.pdf', pdf, { aiAllowed: true });
     assert.equal(allowed.result?.neverSendTightened, false);
     assert.equal((await detail(one.c, first.result!.sourceId)).aiAllowed, false, 'an allowed arrival never loosens');
-    // Two pictures: both empty of text, never taken for the same file.
+    // Two pictures: both empty of text, never taken for the same file. The same picture again says it was not read.
     const a = await bringIn(one, 'a.png', Buffer.concat([PNG, Buffer.from('a')]));
     const b = await bringIn(one, 'b.png', Buffer.concat([PNG, Buffer.from('b')]));
     assert.notEqual(a.result!.sourceId, b.result!.sourceId);
+    const aAgain = await bringIn(one, 'a again.png', Buffer.concat([PNG, Buffer.from('a')]));
+    assert.deepEqual([aAgain.result?.sourceId, aAgain.result?.deduplicated], [a.result!.sourceId, true]);
+    assert.deepEqual([a.result?.reading, aAgain.result?.reading], [{ state: 'not_read', reason: 'type_not_read' }, { state: 'not_read', reason: 'type_not_read' }]);
     // Text and a PDF of the same words are two sources too (the PDF is identified by its bytes).
     const words = (await detail(one.c, first.result!.sourceId)).currentRevision.contentText;
     const pasted = await one.c.post('/v1/sources', { title: 'Pasted', kind: 'paste', content: words });
@@ -257,7 +262,7 @@ describe('bringing in a file that is not text (integration, fresh databases)', {
     assert.ok((await original(one.api, id)).bytes.equals(v2));
     // The same bytes again: nothing is created.
     const same = await bringIn(one, 'plan v2 again.pdf', v2, {}, `/v1/sources/${id}/files`);
-    assert.deepEqual([same.result?.outcome, same.result?.deduplicated], ['same_content', true]);
+    assert.deepEqual([same.result?.outcome, same.result?.deduplicated, same.result?.reading], ['same_content', true, { state: 'read', reason: null }]);
     assert.equal((await detail(one.c, id)).revisions.length, 2);
     // Other bytes with the very same text: one source cannot hold two revisions of the same text until the old
     // uniqueness rule is narrowed (ADR-0025 §6, a later contract migration). The job says so once, and is not retried.

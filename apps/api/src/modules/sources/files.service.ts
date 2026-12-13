@@ -226,7 +226,7 @@ export class FilesService implements OnModuleInit {
 
     // 1. The same bytes again: nothing is read.
     const again = await this.sources.fileArrivesAgain(ctx, arrival);
-    if (again) return this.result(again, null);
+    if (again) return this.result(again, again.reading ?? null);
 
     // 2. The kind, by content.
     const uploaded = row.storageKey ?? uploadOriginalKey(sha256);
@@ -261,7 +261,8 @@ export class FilesService implements OnModuleInit {
       });
       kept = !stored.deduplicated || (await this.named(key));
       await run.progress(3, 3, 'Done');
-      return this.result(stored, stored.deduplicated ? null : { state: extraction.state, reason: extraction.reason }, recognised.nameDisagrees);
+      // The same bytes stored meanwhile by another job: the reading of the revision they already are.
+      return this.result(stored, stored.deduplicated ? (stored.reading ?? null) : { state: extraction.state, reason: extraction.reason }, recognised.nameDisagrees);
     } finally {
       // Nothing names the copy this job wrote (a failure, or the same bytes arrived meanwhile): it goes.
       if (wrote && !kept && !(await this.named(key).catch(() => true))) await this.storage.delete(key).catch(() => undefined);

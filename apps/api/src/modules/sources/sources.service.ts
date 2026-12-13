@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
-  AddRevisionRequest, ArrivalOutcome, CreateSourceRequest, DeleteSourceRequest, ListSourcesQuery, Locator, ReadingElsewhere, ReadingMark,
+  AddRevisionRequest, ArrivalOutcome, CreateSourceRequest, DeleteSourceRequest, FileBroughtIn, ListSourcesQuery, Locator, ReadingElsewhere, ReadingMark,
   ReadingQuery, ReadingView, RecordSummary, RevisionMeta, RevisionView, SourceArrivalView, SourceDetail, SourceView, UpdateSourceRequest,
 } from '@poii/contracts';
 import { MAX_SPAN_CHARS, type SourceSpanQuery, type SourceSpanView, type WithheldRecord } from '@poii/contracts';
@@ -76,6 +76,11 @@ export interface StoredFile {
   neverSendTightened: boolean;
   created: boolean;
   reanchored?: { exact: number; moved: number; lost: number };
+  /**
+   * ADR-0025 §6 level 1: for the same bytes again (`deduplicated`), how much of the revision they already are was read.
+   * Unset when the file was stored here: the job knows its reading from the extraction.
+   */
+  reading?: FileBroughtIn['reading'];
 }
 
 /** ADR-0020 §1: a chat's text is added only by Ask POII. */
@@ -86,6 +91,14 @@ const sourceIsChat = () => conflict('source_is_chat', 'This source is an Ask POI
  */
 const sourceIsAFile = () =>
   conflict('source_is_a_file', 'This source is a file; bring in its new version as a file, or add the text as a source of its own');
+
+/** A file of the workspace that the same bytes already are: its source, the revision, and how much of it was read. */
+type FileMatch = { row: SourceRow; revisionId: string; reading: FileBroughtIn['reading'] };
+
+type FileReadingOf = NonNullable<FileBroughtIn['reading']>;
+/** How much of a revision of a file was read, as a bring-in result says it; null for a revision that is not a file. */
+const readingOf = (r: { readState: FileReadingOf['state'] | null; readReason: FileReadingOf['reason'] }): FileBroughtIn['reading'] =>
+  r.readState ? { state: r.readState, reason: r.readReason } : null;
 
 /**
  * ADR-0020 §8: the chat whose source this is, locked, or null for any other source. Every write to a chat locks its chat
@@ -682,15 +695,15 @@ export class SourcesService {
    * ADR-0025 §6 level 1: the source in this workspace that holds a file revision of exactly these bytes (the same
    * `original_sha256`), the oldest first, or null. A conversation's raw export is not a file and is never matched.
    */
-  async findFileByOriginal(exec: Exec, workspaceId: string, originalSha256: string): Promise<{ row: SourceRow; revisionId: string } | null> {
-    const found = (await exec.select({ s: source, revisionId: sourceRevision.id }).from(source)
+  async findFileByOriginal(exec: Exec, workspaceId: string, originalSha256: string): Promise<FileMatch | null> {
+    const found = (await exec.select({ s: source, revisionId: sourceRevision.id, readState: sourceRevision.readState, readReason: sourceRevision.readReason }).from(source)
       .innerJoin(sourceRevision, eq(sourceRevision.sourceId, source.id))
       .where(and(
         eq(source.workspaceId, workspaceId), eq(sourceRevision.originalSha256, originalSha256), isNotNull(sourceRevision.readState),
         ne(source.kind, 'chat'),
       ))
       .orderBy(asc(source.createdAt), asc(sourceRevision.revisionNo)).limit(1))[0];
-    return found ? { row: found.s, revisionId: found.revisionId } : null;
+    return found ? { row: found.s, revisionId: found.revisionId, reading: readingOf(found) } : null;
   }
 
   /**
@@ -707,14 +720,14 @@ export class SourcesService {
   }
 
   private async arrivedAgain(tx: Exec, ctx: RequestContext, input: FileArrival): Promise<StoredFile | null> {
-    let match: { row: SourceRow; revisionId: string } | null;
+    let match: FileMatch | null;
     if (input.sourceId) {
       const row = await findSource(tx, ctx.workspace.id, input.sourceId, true);
       if (row.kind === 'chat') throw sourceIsChat();
-      const same = (await tx.select({ id: sourceRevision.id }).from(sourceRevision).where(and(
+      const same = (await tx.select({ id: sourceRevision.id, readState: sourceRevision.readState, readReason: sourceRevision.readReason }).from(sourceRevision).where(and(
         eq(sourceRevision.sourceId, row.id), eq(sourceRevision.originalSha256, input.originalSha256), isNotNull(sourceRevision.readState),
       )).orderBy(asc(sourceRevision.revisionNo)).limit(1))[0];
-      match = same ? { row, revisionId: same.id } : null;
+      match = same ? { row, revisionId: same.id, reading: readingOf(same) } : null;
     } else {
       match = await this.findFileByOriginal(tx, ctx.workspace.id, input.originalSha256);
     }
@@ -730,7 +743,7 @@ export class SourcesService {
     }
     return {
       sourceId: row.id, mediaType: row.mediaType, revisionId: match.revisionId, outcome: 'same_content', deduplicated: true, neverSendTightened: tighten,
-      created: false,
+      created: false, reading: match.reading,
     };
   }
 
