@@ -46,18 +46,19 @@
   display: block;
 }
 
-/* One stage: its word, and in plain words what it means. The current one is outlined, not pressable. */
+/* One stage: its word, and in plain words what it means. The current one is outlined, not pressable. A pill on one
+   line, a rounded box when the meaning wraps under the word. */
 .stage {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.25rem 0.5rem;
   width: 100%;
-  min-height: 2.75rem;
+  min-height: var(--target);
   margin: 0;
-  padding: 0.5rem 0.75rem;
+  padding: 0.5rem 1.25rem;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-box);
   text-align: left;
   justify-content: flex-start;
 }

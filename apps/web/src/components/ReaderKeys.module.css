@@ -4,15 +4,15 @@
   width: min(26rem, calc(100vw - 2rem));
   padding: 1.25rem 1.375rem;
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
   background: var(--surface);
   color: var(--fg);
-  box-shadow: var(--shadow-sheet);
+  box-shadow: var(--shadow-box);
   font-family: var(--font-sans);
 }
 
 .dialog::backdrop {
-  background: rgb(0 0 0 / 0.35);
+  background: var(--scrim);
 }
 
 .title {
@@ -38,18 +38,19 @@
   padding: 0.1rem 0.4rem;
   border: 1px solid var(--line-strong);
   border-bottom-width: 2px;
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   background: var(--bg);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
   text-align: center;
 }
 
-/* The switch for the single keys (WCAG 2.1.4): a box of 24 px with its words beside it. */
+/* The switch for the single keys (WCAG 2.1.4): a box of 24 px with its words beside it, in a row 44 px high. */
 .setting {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  min-height: var(--target);
   margin: 0 0 1rem;
 }
 

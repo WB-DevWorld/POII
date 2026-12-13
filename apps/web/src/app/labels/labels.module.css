@@ -78,7 +78,8 @@
   margin-top: var(--space-4);
   padding: var(--space-3) var(--space-4) var(--space-4);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
 }
 
@@ -169,10 +170,12 @@
   min-width: 0;
 }
 
+/* A label's name is a 44 px target by its own box (ADR-0023 §3), not by an invisible area laid over what is next to
+   it: nothing else is covered, and nothing reaches out of the row at any text size. */
 .name {
   display: inline-flex;
   align-items: center;
-  min-height: 1.75rem;
+  min-height: var(--target);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -194,7 +197,7 @@
   min-width: var(--target);
   min-height: var(--control-height);
   padding: 0 var(--space-2);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
 }
 
 .change[aria-current='true'] {
@@ -219,9 +222,9 @@
   gap: var(--space-2);
   min-height: var(--control-height);
   margin: 0;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--fg);
   font-weight: 600;
@@ -273,7 +276,8 @@
   margin: var(--space-4) 0;
   padding: var(--space-4);
   border: 1px solid var(--accent);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
   scroll-margin-top: var(--space-4);
 }
@@ -447,7 +451,6 @@
   display: inline-block;
   min-height: 1.75rem;
   padding: var(--space-1) 0;
-  font-family: var(--font-serif);
   overflow-wrap: anywhere;
 }
 

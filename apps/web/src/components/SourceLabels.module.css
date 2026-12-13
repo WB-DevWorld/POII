@@ -7,7 +7,8 @@
   margin: var(--space-5) 0;
   padding: var(--space-3) var(--space-4) var(--space-4);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
   scroll-margin-top: var(--space-4);
 }
@@ -58,6 +59,7 @@
   gap: var(--space-2);
 }
 
+/* A chip: a pill on one line, a rounded box when the label's name wraps. */
 .chip {
   display: flex;
   flex-wrap: wrap;
@@ -65,9 +67,9 @@
   gap: var(--space-1) var(--space-2);
   min-width: 0;
   max-width: 100%;
-  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-box);
   background: var(--bg);
 }
 
@@ -79,10 +81,12 @@
   min-width: 0;
 }
 
+/* A label's name is a 44 px target by its own box (ADR-0023 §3), not by an invisible area laid over what is next to
+   it. */
 .chipName {
   display: inline-flex;
   align-items: center;
-  min-height: 1.75rem;
+  min-height: var(--target);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -113,7 +117,6 @@
   display: inline-block;
   margin-bottom: var(--space-2);
   padding: var(--space-1) 0;
-  font-family: var(--font-serif);
   overflow-wrap: anywhere;
 }
 
