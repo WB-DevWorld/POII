@@ -65,11 +65,13 @@ const ROUTE_KINDS: Readonly<Record<string, Exclude<RouteKind, 'standard'>>> = {
   'POST /v1/uploads/:id/complete': 'import',
   'POST /v1/import-batches': 'import',
   'POST /v1/import-batches/:id/import': 'import',
+  'POST /v1/raw-exports/backfill': 'import', // ADR-0023 §8
   'POST /v1/restore': 'import',
   'POST /v1/backup': 'transfer',
   'GET /v1/backups/:id/download': 'transfer',
   'GET /v1/exports/:id': 'transfer',
   'GET /v1/exports/:id/files/:name': 'transfer',
+  'GET /v1/sources/:id/original': 'transfer', // ADR-0023 §8: a held original, byte for byte
   'GET /metrics': 'monitoring',
   'GET /health/live': 'monitoring',
   'GET /health/ready': 'monitoring',
