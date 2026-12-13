@@ -3,11 +3,13 @@ import type { SourceDetail, SourceView } from '@poii/contracts';
 import { expectNoSeriousAxeFindings } from './screens';
 import { expect, test } from './security-guard';
 
-// A file that is not text is refused before anything is saved, on "Add a source" and on "Add a revision", against the
-// real built API and web app. The file field's `accept` list is only a hint to the browser, and a source stays as it
-// was saved, so a PDF read as text would be broken characters for good. The refusal says what the file is, that
-// nothing was saved and how to bring its text in (ADR-0014 §3); what was typed in the other fields stays. The rules
-// themselves are in test/upload.test.ts. Every file here is made up in this file.
+// A file POII neither reads as text nor keeps is refused before anything is saved, on "Add a source" and on "Add a
+// revision", against the real built API and web app. The file field's `accept` list is only a hint to the browser, and
+// a text source stays as it was saved, so a file read as text would be broken characters for good. The refusal says
+// what the file is, that nothing was saved and what to do instead (ADR-0014 §3); what was typed in the other fields
+// stays. Since ADR-0025 a PDF, an office file or a picture chosen on "Add a source" is brought in as a file and kept
+// (test/files-not-text.spec.ts); as a new version of a text source it is still refused, here. The rules themselves are
+// in test/upload.test.ts. Every file here is made up in this file.
 test.describe.configure({ timeout: 150_000 });
 
 const api = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
@@ -21,6 +23,9 @@ const AFTER_SEND = { timeout: 45_000 };
  * check before this one (a zero character in the text) let such a file through.
  */
 const pdf = (word: string) => Buffer.from(`%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n% ${word}\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n`);
+
+/** The opening of a WebM recording (Matroska), then a word of its own: a kind POII does not keep (ADR-0025 §5). */
+const webm = (word: string) => Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01]), Buffer.from(` ${word}\n`)]);
 
 async function withoutScripts(browser: Browser, baseURL: string | undefined, run: (page: Page) => Promise<void>) {
   const context = await browser.newContext({ baseURL, javaScriptEnabled: false });
@@ -53,22 +58,22 @@ async function sourceDetail(request: APIRequestContext, id: string): Promise<Sou
 }
 
 test.describe('Add a source', () => {
-  test('a PDF is refused whatever it is called: nothing is saved, the reason is in plain words and what was typed stays', async ({ page, request }, testInfo) => {
+  test('a recording is refused whatever it is called: nothing is saved, the reason is in plain words and what was typed stays', async ({ page, request }, testInfo) => {
     const title = `Board minutes ${runId}`;
-    const word = `pdfword${runId}a`;
+    const word = `webmword${runId}a`;
     await page.goto('/sources/new');
     await page.getByLabel('Title').fill(title);
     await page.getByLabel('Never send to AI').check();
     await page.getByText('Origin (optional)').click();
     await page.getByLabel('Platform', { exact: true }).fill('Email');
-    await page.locator('#src-file').setInputFiles({ name: 'board-minutes.pdf', mimeType: 'application/pdf', buffer: pdf(word) });
+    await page.locator('#src-file').setInputFiles({ name: 'board-meeting.webm', mimeType: 'video/webm', buffer: webm(word) });
     await page.getByRole('button', { name: 'Save source', exact: true }).click();
 
     const problem = page.getByTestId('new-source-form').getByTestId('problem');
     await expect(problem).toHaveAttribute('data-code', 'file_not_text', AFTER_SEND);
-    await expect(problem).toContainText('"board-minutes.pdf" is a PDF, and POII cannot read PDF files yet. Nothing was saved.');
-    await expect(problem).toContainText('Copy its text and paste it here, or save it as a text or Markdown file and choose that.');
-    await expect(problem).toContainText('ChatGPT or Claude exports (under Import)');
+    await expect(problem).toContainText('"board-meeting.webm" is a sound or video file, and POII does not keep those. Nothing was saved.');
+    await expect(problem).toContainText('Paste a written copy of what is said instead.');
+    await expect(problem).toContainText('PDFs, Word, Excel and PowerPoint files, pictures, and ChatGPT or Claude exports (under Import)');
     await expect(page).toHaveURL(/\/sources\/new$/);
     // What was typed and ticked is still there.
     await expect(page.getByLabel('Title')).toHaveValue(title);
@@ -78,10 +83,10 @@ test.describe('Add a source', () => {
     await expectNoSeriousAxeFindings(page, 'a refused file on Add a source', testInfo);
 
     // The same bytes called notes.txt, sent as text: the name and the type the browser gives decide nothing.
-    const renamed = `pdfword${runId}b`;
-    await page.locator('#src-file').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: pdf(renamed) });
+    const renamed = `webmword${runId}b`;
+    await page.locator('#src-file').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: webm(renamed) });
     await page.getByRole('button', { name: 'Save source', exact: true }).click();
-    await expect(problem).toContainText('"notes.txt" is a PDF', AFTER_SEND);
+    await expect(problem).toContainText('"notes.txt" is a sound or video file', AFTER_SEND);
     await expect(problem).toHaveAttribute('data-code', 'file_not_text');
     await expectNothingSaved(request, title, renamed);
 
@@ -98,15 +103,15 @@ test.describe('Add a source', () => {
 
   test('without JavaScript the same file is refused the same way, and nothing is saved', async ({ browser, baseURL, request }) => {
     const title = `Minutes without JavaScript ${runId}`;
-    const word = `pdfword${runId}c`;
+    const word = `webmword${runId}c`;
     await withoutScripts(browser, baseURL, async page => {
       await page.goto('/sources/new');
       await page.getByLabel('Title').fill(title);
-      await page.locator('#src-file').setInputFiles({ name: 'board-minutes.pdf', mimeType: 'application/pdf', buffer: pdf(word) });
+      await page.locator('#src-file').setInputFiles({ name: 'board-meeting.webm', mimeType: 'video/webm', buffer: webm(word) });
       await page.getByRole('button', { name: 'Save source', exact: true }).click();
       const problem = page.getByTestId('new-source-form').getByTestId('problem');
       await expect(problem).toHaveAttribute('data-code', 'file_not_text', AFTER_SEND);
-      await expect(problem).toContainText('"board-minutes.pdf" is a PDF, and POII cannot read PDF files yet. Nothing was saved.');
+      await expect(problem).toContainText('"board-meeting.webm" is a sound or video file, and POII does not keep those. Nothing was saved.');
       // The form is there to try again.
       await expect(page.getByLabel('Title')).toBeVisible();
       await expect(page.locator('#src-file')).toBeVisible();
@@ -114,19 +119,23 @@ test.describe('Add a source', () => {
     await expectNothingSaved(request, title, word);
   });
 
-  test('a picture, a Word file, text saved as UTF-16 and an empty file each get their own words; none is saved', async ({ page, request }) => {
+  test('a ZIP file, a packed archive, text saved as UTF-16 and an empty file each get their own words; none is saved', async ({ page, request }) => {
     const title = `Refused files ${runId}`;
     const word = `utfword${runId}`;
     const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`Decision ${word}: ship on Friday.\r\n`, 'utf16le')]);
-    const docx = Buffer.concat([
-      Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00, 0x08, 0x00, 0, 0, 0x21, 0, 1, 2, 3, 4, 9, 0, 0, 0, 9, 0, 0, 0, 19, 0, 0, 0]),
-      Buffer.from('[Content_Types].xml'),
+    // A ZIP whose first entry is a text file, not an office file's "[Content_Types].xml".
+    const zip = Buffer.concat([
+      Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00, 0, 0, 0x21, 0, 1, 2, 3, 4, 9, 0, 0, 0, 9, 0, 0, 0, 9, 0, 0, 0]),
+      Buffer.from('notes.txt'),
       Buffer.from([0xb5, 0x55, 0x30, 0x23]),
     ]);
-    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]);
+    const gzip = Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0x00, 0x03, 0x4b, 0x4c, 0x4a, 0x06, 0x00]);
     const cases: { name: string; mimeType: string; buffer: Buffer; code: string; says: string }[] = [
-      { name: 'whiteboard.png', mimeType: 'image/png', buffer: png, code: 'file_not_text', says: '"whiteboard.png" is a picture, and POII cannot read pictures yet. Nothing was saved.' },
-      { name: 'minutes.docx', mimeType: 'text/plain', buffer: docx, code: 'file_not_text', says: '"minutes.docx" is a Word, Excel, PowerPoint or similar office file, and POII cannot read those yet. Nothing was saved.' },
+      {
+        name: 'minutes.zip', mimeType: 'application/zip', buffer: zip, code: 'file_not_text',
+        says: '"minutes.zip" is a ZIP file, and this form cannot open one. Nothing was saved. If it is a ChatGPT or Claude export, bring it in under Import',
+      },
+      { name: 'backup.tar.gz', mimeType: 'text/plain', buffer: gzip, code: 'file_not_text', says: '"backup.tar.gz" is a packed archive, and this form cannot open one. Nothing was saved. Unpack it and choose a file from it.' },
       { name: 'notes.txt', mimeType: 'text/plain', buffer: utf16, code: 'file_not_text', says: '"notes.txt" is text, but it is saved as UTF-16, and POII reads only UTF-8 today. Nothing was saved' },
       { name: 'blank.md', mimeType: 'text/markdown', buffer: Buffer.alloc(0), code: 'file_empty', says: '"blank.md" is empty: there is no text in it. Nothing was saved.' },
     ];
@@ -176,7 +185,7 @@ test.describe('Add a source', () => {
 });
 
 test.describe('Add a revision', () => {
-  test('a file that is not text adds no revision, with and without JavaScript; a text file still does', async ({ page, browser, baseURL, request }) => {
+  test('a PDF adds no revision to a text source, with and without JavaScript; a text file still does', async ({ page, browser, baseURL, request }) => {
     const first = `Depot plan ${runId}\nThe depot opens at 07:00.\n`;
     const created = await request.post(`${api}/v1/sources`, { data: { title: `Depot plan ${runId}`, kind: 'paste', content: first } });
     expect(created.status(), await created.text()).toBe(201);
@@ -190,7 +199,8 @@ test.describe('Add a revision', () => {
     await form.getByRole('button', { name: 'Add revision', exact: true }).click();
     const problem = form.getByTestId('problem');
     await expect(problem).toHaveAttribute('data-code', 'file_not_text', AFTER_SEND);
-    await expect(problem).toContainText('"depot-plan.pdf" is a PDF, and POII cannot read PDF files yet. Nothing was saved.');
+    await expect(problem).toContainText('"depot-plan.pdf" is a PDF, and this source is text, so a new version of it must be text too. Nothing was saved.');
+    await expect(problem).toContainText('Bring the file in as a source of its own under "Add a source", or copy its text and paste it here.');
     await expect(form.getByLabel('Note')).toHaveValue('Scanned copy from the office');
     await expect(page).toHaveURL(new RegExp(`/sources/${source.id}$`));
 
