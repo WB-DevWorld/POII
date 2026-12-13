@@ -1,5 +1,5 @@
 // ADR-0025 PR 7: the Excel extractor (.xlsx, .xlsm, and the templates). Bytes in; text layer, map with each sheet's
-// line runs, and state out.
+// line runs, and state out. Its name, version and libraries are XLSX_EXTRACTOR in office-info.ts.
 //
 // The rules of version 1 (part of the version: changing any of them changes the text or the map, ADR-0025 §5):
 // - Sheets in the workbook's order, each a `sheet` part numbered 1, 2, 3 … in that order, with its name; a hidden or
@@ -19,19 +19,13 @@
 //   names, data validation lists, and the formulas themselves.
 // - Limits (ADR-0025 §8): sheets in the workbook, filled rows and filled cells in all sheets together, and the text,
 //   with the shared strings counted against the text limit as they are read.
-import type { ExtractorInfo, Part, SheetLineRun } from './extractor.js';
+import type { Part, SheetLineRun } from './extractor.js';
 import { MAX_PART_NAME } from './extractor.js';
 import type { OfficePackage, OfficeRead } from './office-package.js';
 import { MAX_COLUMN, MAX_ROW, parseCellRef } from './sheet-table.js';
 import { cleanText, oneLine, TextLayer } from './text-layer.js';
 import { damaged, passed } from './unreadable.js';
 import { attr, is, NS } from './xml-stream.js';
-
-export const XLSX_EXTRACTOR: Readonly<ExtractorInfo> = Object.freeze({
-  name: 'poii.xlsx-text',
-  version: 1,
-  libraries: Object.freeze({ sax: '1.6.1', yauzl: '3.4.0' }),
-});
 
 /** What a formula with no stored value reads (ADR-0025 §1). */
 export const NOT_CALCULATED = '[not calculated]';

@@ -23,10 +23,10 @@ import {
   type Stated,
 } from './extractor.js';
 import { readDocx } from './docx.js';
-import { DOCX_EXTRACTOR, OFFICE_MEDIA_TYPES, PPTX_EXTRACTOR, type OfficeKind } from './office-info.js';
+import { DOCX_EXTRACTOR, OFFICE_MEDIA_TYPES, PPTX_EXTRACTOR, XLSX_EXTRACTOR, type OfficeKind } from './office-info.js';
 import { NO_COUNTS, OfficePackage, type OfficeCounts, type OfficeRead } from './office-package.js';
 import { readPptx } from './pptx.js';
-import { readXlsx, XLSX_EXTRACTOR } from './xlsx.js';
+import { readXlsx } from './xlsx.js';
 import { cleanText, shortName } from './text-layer.js';
 import { damaged, Unreadable } from './unreadable.js';
 import { is } from './xml-stream.js';
@@ -47,7 +47,6 @@ export const pptxExtractor: Extractor = Object.freeze({
 
 export const xlsxExtractor: Extractor = Object.freeze({
   ...XLSX_EXTRACTOR,
-  mediaTypes: Object.freeze([OFFICE_MEDIA_TYPES.xlsx]),
   extract: (bytes: Uint8Array, limits: ExtractLimits) => run(bytes, limits, 'xlsx'),
 });
 
