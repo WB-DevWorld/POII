@@ -15,7 +15,9 @@
 // sent; the search leaves never-send records and passages out in SQL (retrieval.ts) and counts them for the person only;
 // a folder or project whose name is withheld (disclosure.ts withheldNames) is not listed.
 //
-// `poii_read_chat` (§7) comes with ADR-0024 §15 PR 5: until then it is refused as not available.
+// Earlier chats (§7; §15 PR 5): only when the scope allows them (`named` or `mine`), only the person's own, never this
+// one; listed at the top of the scope with their keys (`C…`), and read with `poii_read_chat` (work-chat-read.ts) while
+// their kept flag allows it. Never by search.
 import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { audit } from '../common/audit.js';
 import type { RequestContext } from '../common/request-context.js';
@@ -27,6 +29,7 @@ import { retrieve, searchWords, wrapItem, type FoundItem } from '../modules/chat
 import type { AiAskSentItem, AiToolCall, AiWorkLimits } from '../ports/ai-execution.js';
 import { newItemRef, passageRequestText, recordRequestText } from './ask-request.js';
 import { withheldNames } from './disclosure.js';
+import { anyMessageNeverSend, chatReadResult, earlierChat, listableChats, readRevisionOf, revisionText } from './work-chat-read.js';
 import { listRowText, listText, readMarkerHex, refusalLine, searchResultText, wrapList, type WorkRefusal } from './work-prompt.js';
 import { parseWorkToolCall, type WorkReadRequest } from './work-tools.js';
 import { cutAtParagraph, fileReadResult } from './work-turn.js';
@@ -107,6 +110,24 @@ async function containerInVersion(exec: Exec, v: ScopeVersion, ws: string, targe
   if (target.kind === 'project') return false;
   const rows = await exec.execute<{ id: string }>(sql`SELECT id FROM (${folderTree(files.folderId, ws)}) t WHERE t.id = ${target.id}::uuid`);
   return rows.rows.length > 0;
+}
+
+/**
+ * Whether an earlier chat is in one scope version (ADR-0024 §7): `mine` holds every chat of the person's (the caller
+ * checks whose it is), `named` the chats it names, `none` none.
+ */
+function chatInVersion(v: ScopeVersion, chatId: string): boolean {
+  const chats = v.scope.chats;
+  return chats.kind === 'mine' || (chats.kind === 'named' && chats.chatIds.includes(chatId));
+}
+
+/** The chats a list may show under both versions: null for all the person's own, else the ids named in both. */
+function chatsInScope(scope: WorkScope): string[] | null {
+  const [a, b] = [scope.turn.scope.chats, scope.newest.scope.chats];
+  if (a.kind === 'none' || b.kind === 'none') return [];
+  if (a.kind === 'mine' && b.kind === 'mine') return null;
+  const named = a.kind === 'named' ? a.chatIds : (b as { chatIds: string[] }).chatIds;
+  return named.filter(id => chatInVersion(scope.turn, id) && chatInVersion(scope.newest, id));
 }
 
 // ----- one round's reads ---------------------------------------------------------------------------------------------
@@ -259,8 +280,77 @@ export async function serveRound(tx: Exec, input: ServeInput): Promise<ServedRou
     const overCount = input.requestsBefore + orderNo > input.limits.maxRequests;
 
     if (asked.tool === 'poii_read_chat') {
-      // ADR-0024 §7 comes with §15 PR 5: no earlier chat is served before it.
-      await refuse('out_of_scope');
+      // ADR-0024 §7: 2. the key, of a chat; 3. in scope in both versions, the person's own, not this one, and it still
+      // exists; 4. not never send to AI (its kept flag, and every message it would send); 6. a turn to read from there;
+      // 7. the limits: as many whole turns as fit.
+      const target = await keyTarget(tx, scope.chatId, asked.chat);
+      if (!target) {
+        await refuse('out_of_scope');
+        continue;
+      }
+      if (target.kind !== 'chat') {
+        await refuse('not_understood');
+        continue;
+      }
+      const earlier = await earlierChat(tx, ws, target.targetId);
+      if (!earlier) {
+        await refuse('gone');
+        continue;
+      }
+      if (earlier.chatId === scope.chatId || earlier.createdByActorId !== ctx.actor.id
+        || !chatInVersion(scope.turn, earlier.chatId) || !chatInVersion(scope.newest, earlier.chatId)) {
+        await refuse('out_of_scope');
+        continue;
+      }
+      if (!earlier.aiAllowed) {
+        await refuse('never_send');
+        continue;
+      }
+      const turns = earlier.turns.filter(u => u.turnNo >= asked.fromTurn);
+      if (!turns.length) {
+        await refuse('not_understood');
+        continue;
+      }
+      const text = await revisionText(tx, earlier.chatId, readRevisionOf(turns));
+      if (text === null) {
+        await refuse('gone');
+        continue;
+      }
+      if (await anyMessageNeverSend(tx, earlier, text, turns)) {
+        await refuse('never_send');
+        continue;
+      }
+      if (overCount) {
+        await refuse('limit');
+        continue;
+      }
+      const readKey = `R${readKeyNo}`;
+      const build = async (n: number) => {
+        const sent = turns.slice(0, n);
+        const revisionId = readRevisionOf(sent);
+        const revision = revisionId === readRevisionOf(turns) ? text : await revisionText(tx, earlier.chatId, revisionId);
+        if (revision === null) return null;
+        return chatReadResult({
+          readId: id, readKey, chatKey: asked.chat, chatId: earlier.chatId, turns: sent, nextTurn: n < turns.length ? turns[n]!.turnNo : null,
+          revisionId, revisionText: revision, origin: earlier.origin,
+        });
+      };
+      // The most whole turns that fit the characters of a read and the next request's size and money.
+      let n = turns.length;
+      let result = await build(n);
+      while (n > 0 && (!result || result.item.text.length > input.limits.maxReadChars || !fitsWith(result.text, index))) {
+        n--;
+        result = n > 0 ? await build(n) : null;
+      }
+      if (!result) {
+        await refuse('limit');
+        continue;
+      }
+      readKeyNo++;
+      await record({
+        ...base, outcome: n === turns.length ? 'whole' : 'part', readKey, targetChatId: earlier.chatId, fromTurnNo: turns[0]!.turnNo,
+        toTurnNo: turns[n - 1]!.turnNo, charsSent: result.text.length, textSha256: sha256Hex(result.text),
+      }, result.text, [result.item]);
       continue;
     }
 
@@ -408,12 +498,12 @@ export async function serveRound(tx: Exec, input: ServeInput): Promise<ServedRou
       await refuse('limit');
       continue;
     }
-    const page = await listPage(tx, scope, container, asked.page, withheld);
+    const page = await listPage(tx, scope, container, asked.page, withheld, ctx.actor.id);
     const keys = await issueKeys(tx, scope.chatId, ws, page.rows.map(r => ({ kind: r.kind, targetId: r.id })));
     const rows = page.rows.map((r, i) => ({ ...r, key: keys[i]! }));
     const inner = listText({
       folderKey: asked.folder, page: asked.page, pages: page.pages,
-      rows: rows.map(r => listRowText({ key: r.key, title: r.title, kind: r.kind, chars: r.chars, date: r.date })),
+      rows: rows.map(r => listRowText({ key: r.key, title: r.title, kind: r.kind, chars: r.chars, date: r.date, turns: r.turns })),
     });
     const text = wrapList(readMarkerHex(id), inner);
     if (!fitsWith(text, index)) {
@@ -421,9 +511,10 @@ export async function serveRound(tx: Exec, input: ServeInput): Promise<ServedRou
       continue;
     }
     await record({ ...base, outcome: 'whole', listText: inner, charsSent: text.length, textSha256: sha256Hex(text) }, text, [],
-      rows.filter(r => r.kind === 'file').map(r => ({
+      // The files and earlier chats a page names: their titles were sent, so their flags reach the answer (ADR-0024 §5).
+      rows.filter(r => r.kind === 'file' || r.kind === 'chat').map(r => ({
         id: newId(), chatTurnId: input.turnId, previewId: id, chatReadId: id, itemKey: r.key, itemKind: 'listed', label: 'source', sourceId: r.id,
-        textSha256: sha256Hex(listRowText({ key: r.key, title: r.title, kind: r.kind, chars: r.chars, date: r.date })),
+        textSha256: sha256Hex(listRowText({ key: r.key, title: r.title, kind: r.kind, chars: r.chars, date: r.date, turns: r.turns })),
       })));
   }
   return out;
@@ -483,21 +574,24 @@ export async function withRevisionTexts(exec: Exec, items: AiAskSentItem[]): Pro
 // ----- a list page ----------------------------------------------------------------------------------------------------
 
 interface ListRow {
-  kind: 'file' | 'folder' | 'project';
+  kind: 'file' | 'folder' | 'project' | 'chat';
   id: string;
   title: string;
   chars: number | null;
   date: Date;
+  /** An earlier chat: the number of its newest turn that can be read. */
+  turns?: number;
 }
 
 /**
  * One page of what a scope holds at the top, or in a folder or project: folders and projects first, then files, each by
- * title (case ignored) and id. Never a never-send source, a chat, a withheld folder or project name, or anything outside
- * the scope. A folder's row gives no count.
+ * title (case ignored) and id; at the top, then the person's earlier chats the scope allows (ADR-0024 §7). Never a
+ * never-send source or chat, a withheld folder or project name, another person's chat, or anything outside the scope. A
+ * folder's row gives no count.
  */
 async function listPage(
   exec: Exec, scope: WorkScope, container: { kind: 'folder' | 'project'; id: string } | null, page: number,
-  withheld: { projects: Set<string>; folders: Set<string> },
+  withheld: { projects: Set<string>; folders: Set<string> }, personId: string,
 ): Promise<{ rows: ListRow[]; pages: number }> {
   const ws = scope.workspaceId;
   const member = scopeMember(scope);
@@ -547,10 +641,13 @@ async function listPage(
     WHERE s.workspace_id = ${ws}::uuid AND s.kind <> 'chat' AND s.ai_allowed AND s.id IN (${fileQuery}) AND ${member(sql`s.id`)}`)).rows;
   const byTitle = (a: { title: string; id: string }, b: { title: string; id: string }) =>
     a.title.toLowerCase().localeCompare(b.title.toLowerCase()) || a.id.localeCompare(b.id);
+  const chats = container ? [] : await listableChats(exec, { workspaceId: ws, selfChatId: scope.chatId, personId, only: chatsInScope(scope) });
   const all: ListRow[] = [
     ...allowedContainers.sort(byTitle).map(c => ({ kind: c.kind, id: c.id, title: c.title, chars: null, date: c.date })),
     ...fileRows.map(f => ({ id: f.id, title: f.title, date: new Date(f.created_at) })).sort(byTitle)
       .map(f => ({ kind: 'file' as const, id: f.id, title: f.title, chars: 0, date: f.date })),
+    ...chats.map(ch => ({ id: ch.id, title: ch.title, date: ch.createdAt, turns: ch.turns })).sort(byTitle)
+      .map(ch => ({ kind: 'chat' as const, id: ch.id, title: ch.title, chars: null, date: ch.date, turns: ch.turns })),
   ];
   const pages = Math.max(1, Math.ceil(all.length / LIST_PAGE_ROWS));
   const rows = all.slice((page - 1) * LIST_PAGE_ROWS, page * LIST_PAGE_ROWS);
