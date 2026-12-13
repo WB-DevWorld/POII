@@ -3383,11 +3383,15 @@ export const ChatWorkPreviewResponse = z.object({
 });
 export type ChatWorkPreviewResponse = z.infer<typeof ChatWorkPreviewResponse>;
 
-/** A checked citation: the place it resolved to, with the title and the quote while they are held. */
+/**
+ * A checked citation: the place it resolved to, with the title and the quote while they are held. ADR-0024 §7: in a chat
+ * of "Work with a model" a quote from an earlier chat the model read is labelled by the block it lies in
+ * (`earlier_answer`, `earlier_message`); its place is a passage of that chat, and `title` is the chat's.
+ */
 export const ChatCitationView = z.object({
   citationNo: z.number().int().min(1).max(5),
   itemKey: z.string(),
-  label: ChatItemLabel,
+  label: ChatCitationLabel,
   recordId: Id.nullable(),
   recordVersionNo: z.number().int().positive().nullable(),
   sourceId: Id.nullable(),
@@ -3402,12 +3406,24 @@ export const ChatCitationView = z.object({
   available: z.boolean(),
 });
 export type ChatCitationView = z.infer<typeof ChatCitationView>;
-/** A kept statement, in the model's words, with the strongest label of its checked citations. */
+/**
+ * A kept statement, in the model's words. ADR-0024 §9, `basis`: `records`, with the strongest label of its checked
+ * citations (the only basis of "From my records"); `model` (a chat of "Work with a model" only), the model's own, with no
+ * citation and no label: it is shown labelled "From the model, not from your records". A statement whose only citations
+ * are to earlier chats has basis `records` and the label `earlier_answer` or `earlier_message`: it is never counted
+ * under "From your records" (§7). Up to 20 statements in the first mode, CHAT_WORK_MAX_STATEMENTS in the second.
+ */
 export const ChatStatementView = z.object({
-  statementNo: z.number().int().min(1).max(20),
+  statementNo: z.number().int().min(1).max(CHAT_WORK_MAX_STATEMENTS),
   text: z.string(),
-  label: ChatItemLabel,
-  citations: z.array(ChatCitationView).min(1).max(5),
+  basis: ChatStatementBasis,
+  label: ChatCitationLabel.nullable(),
+  citations: z.array(ChatCitationView).max(5),
+}).superRefine((st, ctx) => {
+  const cited = st.citations.length > 0 && st.label !== null;
+  if (st.basis === 'records' ? !cited : st.citations.length > 0 || st.label !== null) {
+    ctx.addIssue({ code: 'custom', message: 'A statement from records has a label and a citation; one from the model has neither', path: ['basis'] });
+  }
 });
 export type ChatStatementView = z.infer<typeof ChatStatementView>;
 /** An AI-drafted candidate under an answer, citing a checked passage; `recordId` once a person proposed it. */
@@ -3437,6 +3453,8 @@ export type ChatLabelCounts = z.infer<typeof ChatLabelCounts>;
 /** What the citation check kept and removed, what retrieval found and sent, and the never-send matches left out (a count). */
 export const ChatTurnCounts = z.object({
   statementsKept: z.number().int().nonnegative(),
+  /** ADR-0024 §9: of the statements kept, those whose basis is the model (always 0 in "From my records"). */
+  statementsModel: z.number().int().nonnegative(),
   statementsRemoved: z.number().int().nonnegative(),
   citationsKept: z.number().int().nonnegative(),
   citationsRemoved: z.number().int().nonnegative(),
