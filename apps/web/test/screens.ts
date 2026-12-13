@@ -4,12 +4,14 @@
 // - SCREEN_SIZES: 320, 390, 768, 1024, 1440 and 2560 px wide, in portrait and landscape, 200% zoom, and 1920 px.
 // - expectNoSeriousAxeFindings / expectSoundLayout: the assertions. No pixel baselines, so fonts that render
 //   differently on Linux CI never fail a run. expectSoundLayout measures boxes instead: no sideways scroll, and no
-//   control or heading cut or overlapping, on the whole page (measureInBrowser).
+//   control or heading cut or overlapping, on the whole page (measureInBrowser). Both openScreen and the measurement
+//   wait for the page's fonts first (fonts-ready.ts), so a page is judged in POII's own fonts on every machine.
 // - screenSeed(): a small fictional workspace made through the API once per spec file, so pages that need an id
 //   (a source, a record) have one.
 import AxeBuilder from '@axe-core/playwright';
 import { request, type Page, type TestInfo } from '@playwright/test';
 import { DEVICE_WIDTHS } from '../src/lib/navigation';
+import { fontsReady } from './fonts-ready';
 import { expect } from './security-guard';
 import { untracedAgent } from './untraced-agent';
 
@@ -149,11 +151,13 @@ export const pathOf = (page: ScreenPage, seed: ScreenSeed) => (typeof page.path 
 
 /**
  * Opens a page. Pages arrive whole, in one piece of HTML (no route has a loading.tsx; see no-script.spec.ts), so
- * the document's load event means the content is there.
+ * the document's load event means the content is there. Its fonts can still be on their way then (font-display:
+ * swap), so this also waits for them, for at most FONTS_TIMEOUT_MS (fonts-ready.ts).
  */
 export async function openScreen(page: Page, path: string, what = path) {
   const response = await page.goto(path);
   expect(response?.status() ?? 0, `${what}: answered without a server error`).toBeLessThan(500);
+  await fontsReady(page, what);
 }
 
 export type ScreenSize = { name: string; width: number; height: number; deviceScaleFactor?: number; touch?: boolean };
@@ -687,8 +691,12 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
   };
 }
 
+/** Measures once the page's fonts are there: a page opened by a spec itself, or changed since, is waited for here. */
 // The device classes follow the text size (em media queries), as the stylesheet's do (lib/navigation DEVICE_WIDTHS).
-const measure = (page: Page): Promise<Layout> => page.evaluate(measureInBrowser, { ...DEVICE_WIDTHS });
+async function measure(page: Page): Promise<Layout> {
+  await fontsReady(page);
+  return page.evaluate(measureInBrowser, { ...DEVICE_WIDTHS });
+}
 
 /** The clipping and overlap part of the measurement alone, for the test that proves the check sees what it should. */
 export async function layoutFaults(page: Page): Promise<{ faults: string[]; truncated: string[] }> {
