@@ -6,12 +6,20 @@
 //
 // A server page: the only scripts are the form's (draft saving, and Enter to send). Without JavaScript the form posts and
 // the chat opens with a full page load.
+//
+// ADR-0024 §13: someone who may ask with AI chooses how a new chat works: "From my records" (the default, as before) or
+// "Work with a model" (`?mode=model` starts with it). The second adds "Look in", the earlier chats, Attach, "Your own
+// instructions", the most one question may cost, and its own "How POII answers". Both modes' parts are in the one form;
+// the stylesheet shows those of the mode chosen (ask.module.css, .modeForm), with or without JavaScript.
 import type { Metadata } from 'next';
 import {
-  AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type AiConsentsResponse, type AiStatusResponse,
-  type AiUsageResponse, type BrowseResponse, type ChatView, type SourceDetail, type SourceSpanView,
+  AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENTS_PER_MESSAGE,
+  CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_SCOPE_MAX_CHATS, CHAT_WORK_TURN_LIMIT_MAX_USD, CHAT_WORK_TURN_LIMIT_USD, type AiConsentsResponse,
+  type AiStatusResponse, type AiUsageResponse, type BrowseResponse, type ChatView, type FolderView, type ProjectView, type SourceDetail,
+  type SourceSpanView,
 } from '@poii/contracts';
 import { AskHowFields } from '@/components/ai/AskHowFields';
+import { AskModeFields, AskWorkFields } from '@/components/ai/AskWorkFields';
 import { FindOnlyChip, LookIn, MessageBox } from '@/components/ai/MessageBox';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
@@ -23,6 +31,7 @@ import {
 import { meTry } from '@/lib/me';
 import { expiryChoices } from '@/lib/ai-consent';
 import { formatUsd } from '@/lib/ai-spending';
+import { lookInGroups, modeParam, WORK_DEFAULT_TIER, WORK_FIELD_NAMES } from '@/lib/ai-work';
 import { apiTry, query } from '@/lib/api';
 import { filesHref } from '@/lib/files';
 import { formatDay } from '@/lib/format';
@@ -70,6 +79,12 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
     canAsk && !sourceParam ? apiTry<BrowseResponse>(`/v1/browse?limit=${LOOK_IN_READ}`) : null,
   ]);
 
+  // ADR-0024 §3: "Look in" offers every project and each of its folders, read only for someone who may ask with AI.
+  const projects = ai ? await apiTry<ProjectView[]>('/v1/projects') : null;
+  const liveProjects = projects?.ok ? projects.data.filter(p => !p.archivedAt).slice(0, 50) : [];
+  const folderLists = await Promise.all(liveProjects.map(p => apiTry<FolderView[]>(`/v1/projects/${encodeURIComponent(p.id)}/folders`)));
+  const folders = new Map(liveProjects.map((p, i) => [p.id, folderLists[i]!.ok ? (folderLists[i] as { data: FolderView[] }).data : []]));
+
   // The one source a chat may be about: not a chat, and not marked never send to AI (the API refuses both).
   const scoped = source?.ok && source.data.kind !== 'chat' && source.data.aiAllowed ? source.data : null;
   const pinned = scoped && pinnedParam && span?.ok ? { ...pinnedParam, text: span.data.text, revisionNo: span.data.revisionNo } : null;
@@ -105,6 +120,27 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
   const material = scoped ? `One source: ${scoped.title}` : 'Whole workspace';
   const neverSend = !!scoped && !scoped.aiAllowed;
 
+  // ADR-0024: "Work with a model", for someone who may ask with AI. Its own task and tier (`work`, mid), its own model
+  // choice, and the approvals that name `work`; a chat started from a source names that file in its scope.
+  // Its model is the work part's own select (AskHowFields `models`): the models the message box offers, the settings'
+  // provider at the work tier recommended; the message box's model belongs to "From my records".
+  const offerWork = ai && options.length > 0;
+  const workTier = (status?.ok ? status.data.tasks.find(t => t.task === 'work')?.tier : undefined) ?? WORK_DEFAULT_TIER;
+  const workModels = modelChoices(providers, workTier, me.ok ? me.data.allowed : undefined, defaultProvider);
+  const workOptions = workModels.map(o => ({
+    value: o.value, label: `${o.name} · ${o.hint}${o.recommended ? ' (the usual for Work with a model)' : ''}`, disabled: false,
+  }));
+  const workSelected = (workModels.find(o => o.recommended) ?? workModels[0])?.value ?? '';
+  const workModel = parseModel(workSelected);
+  const workStanding = consents?.ok
+    ? coveringConsent(consentsForChat(consents.data.consents, actorId, '', 'work'), workModel?.provider ?? null, workModel?.tier ?? null, 'work')
+    : null;
+  const workContext = { ...context, consent: workStanding };
+  const workChoices = howChoices(workContext);
+  const workChecked = startingHow(workContext, first(sp.how));
+  const mode = offerWork ? modeParam(first(sp.mode)) : 'records';
+  const ownChats = chats.ok ? chats.data.filter(c => c.createdByActorId === actorId && !c.archivedAt).map(c => ({ id: c.id, title: c.title })) : [];
+
   return (
     <section className={s.page} data-testid="ask-page">
       <h1>Ask POII</h1>
@@ -124,8 +160,9 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
       ) : null}
 
       {canAsk ? (
-        <section className={s.box} aria-labelledby="ask-new-heading" data-testid="ask-new">
+        <section className={`${s.box} ${s.modeForm}`} aria-labelledby="ask-new-heading" data-testid="ask-new">
           <h2 id="ask-new-heading" className="visually-hidden">Ask a question</h2>
+          <div className={offerWork ? s.recordsPart : undefined}>
           {scoped ? (
             <p data-testid="ask-scope" data-code="source">
               <strong>{labelOf(chatScopeTerms, 'source')}:</strong> <a href={`/sources/${encodeURIComponent(scoped.id)}/read`}>{scoped.title}</a>. POII
@@ -140,6 +177,7 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
               </blockquote>
             </>
           ) : null}
+          </div>
           <DraftForm
             action={startChatAction}
             aria-label="Ask POII a question"
@@ -155,6 +193,7 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
                 <input type="hidden" name="pinned" value={`${pinned.startChar}-${pinned.endChar}`} />
               </>
             ) : null}
+            {offerWork ? <AskModeFields idPrefix="ask-new" checked={mode} /> : null}
             <MessageBox
               fieldId="ask-new-message"
               maxLength={ASK_MESSAGE_MAX}
@@ -213,6 +252,30 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
               }
               chips={choices.some(how => how !== 'without_ai') ? <FindOnlyChip /> : null}
             />
+            {offerWork ? (
+              <div className={s.workPart} data-testid="ask-work-part">
+                <AskWorkFields
+                  idPrefix="ask-new-work"
+                  lookIn={{ groups: lookInGroups(liveProjects, folders), selected: 'named', named: scoped ? [{ id: scoped.id, title: scoped.title }] : [] }}
+                  chats={{ own: ownChats, kind: 'none', named: [], max: CHAT_SCOPE_MAX_CHATS }}
+                  attach={{ perMessage: CHAT_ATTACHMENTS_PER_MESSAGE, maxMb: Math.round(CHAT_ATTACHMENT_MAX_BYTES / (1024 * 1024)) }}
+                  instructions={{ value: '', max: CHAT_INSTRUCTIONS_MAX_CHARS }}
+                  turnLimit={{ value: CHAT_WORK_TURN_LIMIT_USD.toFixed(2), max: formatUsd(CHAT_WORK_TURN_LIMIT_MAX_USD) }}
+                />
+                <AskHowFields
+                  idPrefix="ask-new-work"
+                  mode="model"
+                  names={WORK_FIELD_NAMES}
+                  testPrefix="ask-work"
+                  choices={workChoices}
+                  checked={workChecked}
+                  consent={workStanding}
+                  consentCovers={workStanding ? consentModelWords(workStanding, 'work') : null}
+                  models={workOptions.length ? { options: workOptions, selected: workSelected } : null}
+                  approval={null}
+                />
+              </div>
+            ) : null}
             {scoped ? null : (
               // Where "Look in" looks, read out with the list.
               <p className="visually-hidden" id="ask-look-in-hint" data-testid="ask-scope" data-code="workspace">
