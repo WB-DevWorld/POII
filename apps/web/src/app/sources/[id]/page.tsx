@@ -278,7 +278,7 @@ export default async function SourcePage({ params, searchParams }: { params: Par
           <DraftForm action={addRevisionAction} aria-label="Add revision" draft={draft('source-revision')}>
             <input type="hidden" name="sourceId" value={source.id} />
             <label htmlFor="rev-content">New content</label>
-            <textarea id="rev-content" name="content" className="short" spellCheck={false} />
+            <textarea id="rev-content" name="content" className="short raw" spellCheck={false} />
             <label htmlFor="rev-file">…or upload a file</label>
             <input id="rev-file" name="file" type="file" accept=".md,.markdown,.txt,.json,text/plain,text/markdown" />
             <label htmlFor="rev-note">Note</label>

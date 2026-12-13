@@ -31,7 +31,7 @@ export default async function NewSourcePage() {
         <p className="hint" id="src-title-hint">Defaults to the file name for uploads.</p>
 
         <label htmlFor="src-content">Paste text or Markdown</label>
-        <textarea id="src-content" name="content" spellCheck={false} />
+        <textarea id="src-content" name="content" className="raw" spellCheck={false} />
 
         <label htmlFor="src-file">…or upload a file</label>
         <input id="src-file" name="file" type="file" accept=".md,.markdown,.txt,.json,text/plain,text/markdown,application/json" />

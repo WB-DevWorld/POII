@@ -1,8 +1,10 @@
-/* POII's one stylesheet. The Content-Security-Policy allows styles from this file only: no style="" attributes,
-   no inline CSS, no web fonts (ADR-0015 §8). System fonts load nothing and render at once.
+/* POII's one stylesheet. The Content-Security-Policy allows styles from POII's own stylesheets only: no style=""
+   attributes, no inline CSS (ADR-0015 §8). The fonts are POII's own files (ADR-0023 §3): Geist, Geist Mono and
+   Instrument Serif, declared in fonts.ts beside this file, which builds them into the app's static files; no
+   request goes to a font host. Text shows at once in a system font and changes when the file is there.
 
-   Sections: 1 tokens · 2 base · 3 application shell · 4 navigation · 5 components · 6 record kinds and states
-   · 7 panes · 8 narrow screens · 9 preferences (motion, forced colours, print).
+   Sections: 0 fallback fonts · 1 tokens · 2 base · 3 application shell · 4 navigation · 5 components
+   · 6 record kinds and states · 7 panes · 8 narrow screens · 9 preferences (motion, forced colours, print).
 
    Device classes (ADR-0023 §2), as em media queries so they also follow a larger default font size:
    phone < 43.75em (700 px, a menu button and a drawer) · tablet 43.75em–68.75em (700–1099 px, an icon rail) ·
@@ -11,6 +13,45 @@
    lib/navigation (DEVICE_WIDTHS) and here as em (px / 16) in the media queries of sections 4 and 8; a unit test
    (test/tokens.test.ts) fails when the two disagree. Under 20em and 17em (section 8) is a phone with the browser's
    text size raised. */
+
+/* ----- 0 fallback fonts ---------------------------------------------------------------------------- */
+/* What shows until a font file is there (font-display: swap), and for good if it never comes: a system font, set
+   to the web font's measure so the change moves as little as possible. size-adjust makes ordinary English text as
+   wide as in the web font; the overrides give its line the same height and baseline. One face per system font,
+   because each has a width of its own: Windows (Segoe UI, Times New Roman, Consolas), Android (Roboto, Noto Serif),
+   Apple and others (Arial, Times New Roman, Menlo), Linux (DejaVu, Liberation). A face whose font is not on the
+   device is skipped, and the system stack after it applies as before. Worked out from the font files: size-adjust
+   is the web font's average letter width over a sample of English interface text, divided by the system font's;
+   each override is the web font's own figure divided by that size-adjust. test/fonts.spec.ts holds the shift of a
+   late font under the layout-shift budget.
+   Bold text (600 and up; Geist's heaviest is 600) has faces of its own, from the system font's own bold set to the
+   measure of Geist 600: without them the browser thickens the regular face, which stays 3 to 5% narrower than
+   Geist 600 (measured on Windows), enough to move a title's last word to the next line when the font arrives.
+   Roboto has none: Android may hold it as one file for all weights, with no bold of its own to name.
+   The Arial faces (regular and bold) and the Times face are the ones CI's Linux browser uses (Liberation Sans and
+   Liberation Serif have Arial's and Times New Roman's widths). Their size-adjust is set on POII's own words: the
+   sentences in the pages' and components' source, 210 of them, laid out at every width from 200 to 400 px, so they are
+   as wide in the fallback as in Geist (15 px) and in Instrument Serif (24 and 42 px, the title's tracking). The first
+   figures, from a general English sample, left them 1 to 2% off (the fallback wider for Geist, narrower for
+   Instrument Serif), and a line that ends near the edge then wrapped differently when the font came: the bold fallback
+   at 101.16% moved 3.7 times as many lines as at 99.5%.
+   Weight 500 (tags, chips, column labels) has a face of its own too: the regular face at 102.5% is 2.3% narrower than
+   Geist 500, and on a record page that let a row of tags keep its last tag on the first line until the font came,
+   when the tag jumped to the next line: a shift that far scores the whole moving page (0.2 in CI on a phone). At 105%
+   the four tags of a record are as wide as in Geist 500. */
+@font-face { font-family: "Geist Fallback Segoe"; src: local("Segoe UI"); size-adjust: 105.29%; ascent-override: 95.45%; descent-override: 28.02%; line-gap-override: 0%; }
+@font-face { font-family: "Geist Fallback Roboto"; src: local("Roboto"); size-adjust: 104.76%; ascent-override: 95.93%; descent-override: 28.16%; line-gap-override: 0%; }
+@font-face { font-family: "Geist Fallback Arial"; src: local("Arial"), local("Liberation Sans"), local("Arimo"); size-adjust: 102.5%; ascent-override: 98.05%; descent-override: 28.78%; line-gap-override: 0%; }
+@font-face { font-family: "Geist Fallback DejaVu"; src: local("DejaVu Sans"); size-adjust: 91.35%; ascent-override: 110.01%; descent-override: 32.29%; line-gap-override: 0%; }
+@font-face { font-family: "Geist Fallback Segoe"; font-weight: 600 900; src: local("Segoe UI Semibold"); size-adjust: 106.83%; ascent-override: 94.07%; descent-override: 27.61%; line-gap-override: 0%; }
+@font-face { font-family: "Geist Fallback Arial"; font-weight: 500 599; src: local("Arial"), local("Liberation Sans"), local("Arimo"); size-adjust: 105%; ascent-override: 95.71%; descent-override: 28.1%; line-gap-override: 0%; }
+@font-face { font-family: "Geist Fallback Arial"; font-weight: 600 900; src: local("Arial Bold"), local("Liberation Sans Bold"), local("Arimo Bold"); size-adjust: 99.5%; ascent-override: 101.01%; descent-override: 29.65%; line-gap-override: 0%; }
+@font-face { font-family: "Geist Fallback DejaVu"; font-weight: 600 900; src: local("DejaVu Sans Bold"); size-adjust: 84.57%; ascent-override: 118.84%; descent-override: 34.88%; line-gap-override: 0%; }
+@font-face { font-family: "Instrument Serif Fallback Times"; src: local("Times New Roman"), local("Liberation Serif"), local("Tinos"); size-adjust: 83.25%; ascent-override: 118.92%; descent-override: 37.24%; line-gap-override: 0%; }
+@font-face { font-family: "Instrument Serif Fallback Noto"; src: local("Noto Serif"); size-adjust: 70.08%; ascent-override: 141.26%; descent-override: 44.23%; line-gap-override: 0%; }
+@font-face { font-family: "Instrument Serif Fallback DejaVu"; src: local("DejaVu Serif"), local("DejaVu Sans"); size-adjust: 66%; ascent-override: 150%; descent-override: 46.97%; line-gap-override: 0%; }
+@font-face { font-family: "Geist Mono Fallback Consolas"; src: local("Consolas"); size-adjust: 109.13%; ascent-override: 92.09%; descent-override: 27.03%; line-gap-override: 0%; }
+@font-face { font-family: "Geist Mono Fallback"; src: local("Menlo"), local("Roboto Mono"), local("DejaVu Sans Mono"), local("Liberation Mono"), local("Courier New"); ascent-override: 100.5%; descent-override: 29.5%; line-gap-override: 0%; }
 
 /* ----- 1 tokens ------------------------------------------------------------------------------------ */
 :root {
@@ -91,10 +132,12 @@
   --state-rejected-bg: #fbe9e6;
   --state-rejected-line: #c4321f;
 
-  /* type: system fonts only; a system serif for long reading */
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* type (ADR-0023 §3): headings in Instrument Serif, everything else in Geist, raw text and code in Geist Mono;
+     each then its fallback faces (section 0) and the system stack POII used before. --font-serif is that system serif. */
+  --font-sans: "Geist", "Geist Fallback Segoe", "Geist Fallback Roboto", "Geist Fallback Arial", "Geist Fallback DejaVu", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Instrument Serif", "Instrument Serif Fallback Times", "Instrument Serif Fallback Noto", "Instrument Serif Fallback DejaVu", ui-serif, "Iowan Old Style", "Charter", "Sitka Text", Cambria, Georgia, "Times New Roman", serif;
   --font-serif: ui-serif, "Iowan Old Style", "Charter", "Sitka Text", Cambria, Georgia, "Times New Roman", serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --font-mono: "Geist Mono", "Geist Mono Fallback Consolas", "Geist Mono Fallback", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --text-xs: 0.75rem; /* 12 px: nothing is smaller */
   --text-sm: 0.8125rem; /* 13 px: small text, raw text and code */
   --text-md: 0.9375rem; /* 15 px: body */
@@ -346,6 +389,7 @@ h3 { font-size: var(--text-lg); font-weight: 600; line-height: var(--leading-tig
   body h1 { font-size: var(--text-2xl); }
 }
 
+h1, h2 { font-family: var(--font-display); font-synthesis-weight: none; } /* headings: Instrument Serif has one weight, and none is faked */
 .page :is(p, blockquote, .lede) { max-width: var(--measure); }
 /* Long reading text: 17.5 px at 1.7 in the body's family, near 70 characters a line. */
 .reading { max-width: var(--measure); font-size: var(--text-reading); line-height: var(--leading-reading); }
@@ -637,6 +681,9 @@ input[type="file"]:hover::file-selector-button { background: var(--surface-2); }
 input.fit { width: auto; }
 textarea { min-height: 12rem; line-height: var(--leading); }
 textarea.short { min-height: 5rem; }
+/* A field for raw text (a source pasted or a revision's content, stored as it is) shows it as raw text: in the mono
+   family, at the field's own size. Other fields keep the text family. */
+textarea.raw { font-family: var(--font-mono); }
 /* On a touch screen a field's text is never under 16 px: below that, Safari on iPhone zooms the page in when the
    field takes focus. */
 @media (pointer: coarse) {
@@ -694,6 +741,12 @@ th { font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
    word (a name with a code in it) would run out at the side on a phone with large text; "anywhere" lets such a word
    break inside its part instead. Words that fit are laid out as before. The tags keep their own break-word. */
 .row.tags { gap: var(--space-1) 0.35rem; margin: var(--space-1) 0; overflow-wrap: anywhere; }
+/* A line of a tag row is as tall as a tag, whatever is on it: a line holding only a hint ("version 2") is not 3 px
+   shorter than one holding a tag. Otherwise a tag that moves to the next line (when a font arrives late and the tags
+   are a little wider, or a word is added) changes the row's height and moves the whole page under it: a layout shift
+   scores that whole moving area against the farthest move, the tag's jump to the next line (0.2 on a record page in
+   CI, fonts.spec.ts). */
+.row.tags > .hint { line-height: calc(var(--text-xs) * 1.4 + 0.25rem + 2px); }
 .row.actions { margin-top: var(--space-4); }
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--space-4); }
 /* A card is a self-contained panel and a size container: what is inside adapts to the card's own width. Being
@@ -801,11 +854,14 @@ ol.chain li + li::before { content: " ← "; color: var(--muted); }
 .pager { margin: var(--space-4) 0; }
 /* A scroll box is also the containing block of what is absolutely positioned inside it (a .visually-hidden column
    label), or that escapes the box and widens the whole page. */
-.table-wrap { position: relative; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+/* scroll-padding-inline: a control that a scroll box shows only a sliver of is scrolled fully into sight when it takes
+   focus. Without it the browser counts a control 2 px inside the edge as shown and does not scroll (the last column's
+   "full data of this version" at 200% text, text-size.spec.ts). */
+.table-wrap { position: relative; overflow-x: auto; -webkit-overflow-scrolling: touch; scroll-padding-inline: 3rem; }
 /* A table placed straight in a card, outside a .table-wrap (the token list), scrolls inside its own box: the card is a
    size container and never grows to fit it. Positioned, so a visually hidden header inside it stays in that box
    instead of widening the page (as the backup list does in its own module). */
-.card > table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; position: relative; }
+.card > table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; position: relative; scroll-padding-inline: 3rem; }
 pre.snapshot { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); padding: var(--space-3); border-radius: var(--radius); max-height: 24rem; overflow: auto; }
 .side-by-side .card { margin-top: 0; }
 .side-by-side h2 { margin-top: 0; }
@@ -915,7 +971,7 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
   /* Phones: tables keep readable columns and scroll sideways instead of squeezing every cell (staff test,
      26 Nov 2026). A table outside a .table-wrap becomes its own scroll box, positioned so a hidden column label
      ("Actions") stays inside it: unpositioned, the label escaped and made a phone page 662 px wide (1 Dec 2026). */
-  table:not(.table-wrap > table) { display: block; position: relative; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table:not(.table-wrap > table) { display: block; position: relative; overflow-x: auto; -webkit-overflow-scrolling: touch; scroll-padding-inline: 3rem; }
   th, td { min-width: 7rem; overflow-wrap: anywhere; }
   th:has(> input), td:has(> input[type="checkbox"]), th:has(> .visually-hidden) { min-width: 0; }
 }
