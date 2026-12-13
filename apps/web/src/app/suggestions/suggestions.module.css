@@ -1,0 +1,106 @@
+/* All suggestions (ADR-0021 §10). The layout follows the window, never containment: no container-type, transform or
+   filter here. Controls are at least the control height (44 px on touch screens); names and paths wrap, down to
+   320 px. The suggestions themselves are styled by components/Suggestions. */
+
+.page {
+  min-width: 0;
+}
+
+.head {
+  min-width: 0;
+}
+
+.head h1 {
+  margin-bottom: var(--space-2);
+}
+
+.lede {
+  margin: 0 0 var(--space-3);
+  color: var(--muted);
+  max-width: 48rem;
+}
+
+.filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2) var(--space-3);
+  margin: var(--space-3) 0;
+}
+
+.field {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.field label {
+  margin: 0 0 var(--space-1);
+}
+
+.field select {
+  width: 100%;
+  max-width: 100%;
+}
+
+.filter button {
+  min-height: var(--target);
+}
+
+.chips {
+  list-style: none;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.clear {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  margin-left: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.listPanel {
+  min-width: 0;
+  margin-top: var(--space-3);
+  scroll-margin-top: var(--space-4);
+}
+
+.listTitle {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-lg);
+}
+
+.hint {
+  margin: 0 0 var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.empty {
+  margin: var(--space-4) 0;
+  color: var(--muted);
+}
+
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.pages a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+.pageText {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}

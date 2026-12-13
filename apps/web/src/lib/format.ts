@@ -369,6 +369,8 @@ export function explainCode(code: string): string | null {
       return 'This project is archived, so nothing can be filed in it. Nothing was changed.';
     case 'suggestion_rejected':
       return 'This was rejected before, so it is not suggested again. A person with authority can still add it. Nothing was changed.';
+    case 'suggestion_decided':
+      return 'Someone decided this suggestion the other way already. A new label or a filing is decided once. Nothing was changed.';
     case 'link_to_itself':
       // The web app's name for the API's 400 on a link from a source to the same source (CreateLinkRequest).
       return 'A source cannot be linked to itself. Choose another source. Nothing was changed.';
