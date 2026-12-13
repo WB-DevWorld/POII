@@ -5,6 +5,11 @@
 // approval's fields only while "Ask once" is chosen. A server component: no script of its own.
 //
 // An approval is ADR-0019's: to send and to spend within its scope. It confirms nothing: no record is approved here.
+//
+// ADR-0024 §13: a chat of "Work with a model" has the same choices in its own words (`mode`). On /ask both modes' choices
+// are in one form, each under its mode, so the second set posts under names of its own (`names`) and carries test ids of
+// its own (`testPrefix`). Its "Ask once" approves on "Check before it is sent", so it carries no approval fields here.
+import type { ChatMode } from '@poii/contracts';
 import s from '@/app/ask/ask.module.css';
 import type { ExpiryChoice } from '@/lib/ai-consent';
 import { howChoice, type AskHow } from '@/lib/ai-ask';
@@ -40,26 +45,34 @@ type Props = {
   /** The provider and model select of a new chat; null on a chat page, where they are the chat's. */
   models: { options: ModelOption[]; selected: string } | null;
   approval: ApprovalFacts | null;
+  /** The chat's mode, for the words of each choice (ADR-0024); "From my records" unless said. */
+  mode?: ChatMode;
+  /** The names the fields post under; `how`, `model` and `consentId` unless said. */
+  names?: { how: string; model: string; consentId: string };
+  /** The start of the fields' test ids; `ask` unless said. */
+  testPrefix?: string;
 };
 
-export function AskHowFields({ idPrefix, choices, checked, consent, consentCovers, models, approval }: Props) {
+const NAMES = { how: 'how', model: 'model', consentId: 'consentId' };
+
+export function AskHowFields({ idPrefix, choices, checked, consent, consentCovers, models, approval, mode = 'records', names = NAMES, testPrefix = 'ask' }: Props) {
   const id = (name: string) => `${idPrefix}-${name}`;
   return (
-    <fieldset className={s.how} data-testid="ask-how" data-checked={checked}>
+    <fieldset className={s.how} data-testid={`${testPrefix}-how`} data-checked={checked}>
       <legend>How POII answers</legend>
       {choices.map(how => {
-        const words = howChoice(how, consent?.mode);
+        const words = howChoice(how, consent?.mode, mode);
         return (
           <div key={how}>
             <label className={s.choice} htmlFor={id(`how-${how}`)}>
               <input
                 type="radio"
                 id={id(`how-${how}`)}
-                name="how"
+                name={names.how}
                 value={how}
                 defaultChecked={how === checked}
                 aria-describedby={id(`how-${how}-meaning`)}
-                data-testid="ask-how-choice"
+                data-testid={`${testPrefix}-how-choice`}
                 data-how={how}
               />
               {words.label}
@@ -71,12 +84,12 @@ export function AskHowFields({ idPrefix, choices, checked, consent, consentCover
           </div>
         );
       })}
-      {consent && choices.includes('consent') ? <input type="hidden" name="consentId" value={consent.id} /> : null}
+      {consent && choices.includes('consent') ? <input type="hidden" name={names.consentId} value={consent.id} /> : null}
 
       {models && choices.some(how => how !== 'without_ai') ? (
         <div className={s.model}>
           <label htmlFor={id('model')}>Provider and model</label>
-          <select id={id('model')} name="model" defaultValue={models.selected} data-testid="ask-model" aria-describedby={id('model-hint')}>
+          <select id={id('model')} name={names.model} defaultValue={models.selected} data-testid={`${testPrefix}-model`} aria-describedby={id('model-hint')}>
             {models.options.map(option => (
               <option key={option.value} value={option.value} disabled={option.disabled}>
                 {option.label}
