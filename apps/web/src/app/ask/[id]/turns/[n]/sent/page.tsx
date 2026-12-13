@@ -5,9 +5,13 @@
 //
 // ADR-0023 §5: "What was sent" for a question of a chat, drawn as the one for any request is (app/ai/sent): the request,
 // then its text, each a card. The chat's evidence panel shows the same under "What was sent".
+//
+// ADR-0024 §11: a question of "Work with a model" shows every step (its figures and what its request added), the list
+// of reads and the first request whole (components/ai/AskWorkSent.tsx).
 import type { Metadata } from 'next';
 import type { AiSentView, ChatDetail, ChatTurnView } from '@poii/contracts';
 import { AskRequest } from '@/components/ai/AskRequest';
+import { AskWorkSent } from '@/components/ai/AskWorkSent';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { requestNote, unavailableWords } from '@/app/ai/logic';
 import { chatHref, isId, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
@@ -136,6 +140,11 @@ export default async function TurnSentPage({ params }: { params: Params }) {
       </dl>
       </section>
 
+      {view.work ? (
+      <section className={`card ${c.part}`} aria-labelledby="ask-sent-work-steps" data-testid="ask-sent-work">
+        <AskWorkSent work={view.work} view={view} idPrefix="ask-sent-work" />
+      </section>
+      ) : (
       <section className={`card ${c.part}`} aria-labelledby="ask-sent-text-heading">
       <h2 id="ask-sent-text-heading">The whole request</h2>
       {view.system && view.messages ? (
@@ -154,6 +163,7 @@ export default async function TurnSentPage({ params }: { params: Params }) {
         </div>
       )}
       </section>
+      )}
       <p className="hint">
         <a href={back}>Back to the chat</a> · <a href="/settings/ai#approvals">Your AI approvals</a>
       </p>

@@ -8,10 +8,12 @@
 // ADR-0023 §5: the fold of `/sources/[id]/ai/sent/[previewId]`, which now leads here. The address names the request
 // alone and the page takes its source from the request, so a request is never shown under another source's name. A
 // question of an Ask POII chat shows its whole request, the instructions and every message (ADR-0020 §3), as the
-// chat's own "What was sent" does.
+// chat's own "What was sent" does. A question of "Work with a model" (ADR-0024 §11) shows every step, the list of
+// reads and the first request whole (components/ai/AskWorkSent.tsx).
 import type { Metadata } from 'next';
 import type { AiSentView, SourceDetail } from '@poii/contracts';
 import { AskRequest } from '@/components/ai/AskRequest';
+import { AskWorkSent } from '@/components/ai/AskWorkSent';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry } from '@/lib/api';
@@ -55,7 +57,7 @@ export default async function SentPage({ params }: { params: Params }) {
   const view = sent.data;
   // The source the request was made for, when the text is shown (the API names it only then): the page it came from.
   const detail = view.sourceId ? await apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(view.sourceId)}`) : null;
-  const chat = view.task === 'ask';
+  const chat = view.task === 'ask' || view.task === 'work';
   const title = detail?.ok ? detail.data.title : null;
   const from = view.sourceId
     ? chat
@@ -159,6 +161,11 @@ export default async function SentPage({ params }: { params: Params }) {
         </dl>
       </section>
 
+      {view.work ? (
+        <section className={`card ${styles.part}`} aria-labelledby="ai-sent-work-steps" data-testid="ai-sent-work">
+          <AskWorkSent work={view.work} view={view} idPrefix="ai-sent-work" />
+        </section>
+      ) : (
       <section className={`card ${styles.part}`} aria-labelledby="ai-sent-text-heading">
         <h2 id="ai-sent-text-heading">{whole ? 'The whole request' : 'The text'}</h2>
         {whole ? (
@@ -173,6 +180,7 @@ export default async function SentPage({ params }: { params: Params }) {
           <SentText view={view} />
         )}
       </section>
+      )}
       <p className="hint">
         {from ? (
           <>
