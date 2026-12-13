@@ -33,6 +33,7 @@ import { OriginalsService } from './modules/sources/originals.service.js'; // AD
 import { FilesController } from './modules/sources/files.controller.js'; // ADR-0025 files that are not text
 import { FilesService } from './modules/sources/files.service.js';
 import { ReadAgainService } from './modules/sources/read-again.service.js'; // ADR-0025 §5 read again
+import { RevisionFromOriginalService } from './modules/sources/revision-from-original.service.js'; // ADR-0023 §8
 import { PassageIndexer } from './modules/sources/passage-indexer.service.js';
 import { RecognitionService } from './modules/sources/recognition.service.js';
 import { LinksController } from './modules/sources/links.controller.js'; // ADR-0015 §6 level 7
@@ -190,6 +191,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       JobRunner, JobsService, UploadsService, // ADR-0017
       ImportLibraryService, // ADR-0015 §4
       RawExportBackfillService, // ADR-0023 §8
+      RevisionFromOriginalService, // ADR-0023 §8: a new readable copy when a person asks
       OrganiseService, // ADR-0015 §5
       LabelsService, RulesService, // ADR-0015 §6
       SuggestionsService, // ADR-0021 organising suggestions

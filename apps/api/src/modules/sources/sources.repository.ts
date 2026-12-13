@@ -5,6 +5,7 @@ import { iso } from '../../common/util.js';
 import { record, recordEvidence, source, sourceRevision, sourceRevisionPart } from '../../db/schema/index.js';
 import type { Exec, SourceRow } from '../../db/types.js';
 import { countsNow } from '../views/views.service.js';
+import { withCurrentVersion } from './text-makers.js';
 
 export const revisionMetaColumns = {
   id: sourceRevision.id,
@@ -37,7 +38,10 @@ type OriginalColumns = {
   textMadeBy: string | null; textMadeByVersion: number | null; originalFileName?: string | null;
 };
 
-/** The held original a revision row names, and how its text was made from it; both null for a revision of plain text. */
+/**
+ * The held original a revision row names, and how its text was made from it, with the version of that importer this
+ * POII runs now (text-makers.ts); both null for a revision of plain text.
+ */
 export function toOriginal(row: OriginalColumns): { original: RevisionOriginal | null; textMadeBy: TextMadeBy | null } {
   return {
     original: row.originalSha256 !== null && row.originalByteLength !== null && row.originalMediaType !== null
@@ -47,7 +51,7 @@ export function toOriginal(row: OriginalColumns): { original: RevisionOriginal |
         ...(row.originalFileName ? { fileName: row.originalFileName } : {}),
       }
       : null,
-    textMadeBy: row.textMadeBy !== null && row.textMadeByVersion !== null ? { name: row.textMadeBy, version: row.textMadeByVersion } : null,
+    textMadeBy: row.textMadeBy !== null && row.textMadeByVersion !== null ? withCurrentVersion({ name: row.textMadeBy, version: row.textMadeByVersion }) : null,
   };
 }
 

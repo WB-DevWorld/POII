@@ -1,7 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   AddRevisionRequest, ArrivalOutcome, CreateSourceRequest, DeleteSourceRequest, FileBroughtIn, ListSourcesQuery, Locator, ReadingElsewhere, ReadingMark,
-  ReadingPart, ReadingQuery, ReadingView, RecordSummary, RevisionMeta, RevisionView, SourceArrivalView, SourceDetail, SourceView, UpdateSourceRequest,
+  ReadingPart, ReadingQuery, ReadingView, RecordSummary, RevisionMeta, RevisionOriginal, RevisionView, SourceArrivalView, SourceDetail, SourceView,
+  UpdateSourceRequest,
 } from '@poii/contracts';
 import { MAX_SPAN_CHARS, type SourceSpanQuery, type SourceSpanView, type WithheldRecord } from '@poii/contracts';
 import type { FileReadAgain, ReadAgainOutcome } from '@poii/contracts'; // ADR-0025 §5
@@ -94,6 +95,22 @@ export interface StoredFile {
    * Unset when the file was stored here: the job knows its reading from the extraction.
    */
   reading?: FileBroughtIn['reading'];
+}
+
+/**
+ * ADR-0023 §8: a revision whose text was made again from the held original of the revision before it, by the importer
+ * this POII runs now (RevisionFromOriginalService). It names the same stored object as that revision; no copy of its
+ * text is stored.
+ */
+export interface RevisionFromHeldOriginal {
+  /** The revision whose original it was made from: it must still be the current one. */
+  fromRevisionId: string;
+  storageKey: string;
+  original: RevisionOriginal;
+  originalFrom: Record<string, unknown> | null;
+  textMadeBy: { name: string; version: number };
+  previousTextMadeBy: { name: string; version: number };
+  jobId: string;
 }
 
 /** ADR-0020 §1: a chat's text is added only by Ask POII. */
@@ -541,9 +558,11 @@ export class SourcesService {
    * Adds a revision (identical content is a no-op) and re-anchors every evidence locator on this source. Recorded as
    * an arrival (ADR-0015 §6), unless `arrivalId` names the arrival a caller already recorded for this content (the
    * conversation importer: create() matched the origin key, then the new content lands here); that arrival is updated.
+   * `fromOriginal` (ADR-0023 §8): the text was made again from the current revision's held original; the new revision
+   * names that original instead of storing a copy of its text, and the one audit event says so.
    */
   async addRevision(
-    ctx: RequestContext, id: string, input: AddRevision, options: { arrivalId?: string } = {},
+    ctx: RequestContext, id: string, input: AddRevision, options: { arrivalId?: string; fromOriginal?: RevisionFromHeldOriginal } = {},
   ): Promise<{ meta: RevisionMeta; created: boolean }> {
     requireCapability(ctx.actor, 'propose');
     assertStorableText(input.content);
@@ -558,6 +577,12 @@ export class SourcesService {
         const revisions = await revisionsOf(tx, id);
         if (revisions.some(r => r.readState !== null)) throw sourceIsAFile();
         const current = revisions[revisions.length - 1]!;
+        const made = options.fromOriginal;
+        if (made && current.id !== made.fromRevisionId) {
+          throw conflict('revision_changed', 'This source has a newer version than the one its readable copy was made from; nothing was changed', {
+            revisionId: current.id, revisionNo: current.revisionNo,
+          });
+        }
         const recordArrival = async (revisionId: string, outcome: ArrivalOutcome) => {
           if (options.arrivalId) {
             await tx.update(sourceArrival).set({ revisionId, outcome })
@@ -567,7 +592,8 @@ export class SourcesService {
           await tx.insert(sourceArrival).values({
             id: newId(), workspaceId: ctx.workspace.id, sourceId: id, revisionId, outcome, actorId: ctx.actor.id,
             requestId: ctx.requestId ?? null, kind: src.kind, title: src.title, fileName: null, originKey: src.originKey,
-            origin: {}, contentSha256: sha, byteLength: bytes.byteLength, aiAllowedRequested: src.aiAllowed,
+            origin: made ? { madeFromOriginal: made.original.sha256, textMadeBy: made.textMadeBy, fromRevisionId: made.fromRevisionId } : {},
+            contentSha256: sha, byteLength: bytes.byteLength, aiAllowedRequested: src.aiAllowed,
           });
         };
         if (current.contentSha256 === sha) {
@@ -584,8 +610,13 @@ export class SourcesService {
         const key = revisionStorageKey(id, revisionId);
         const inserted = (await tx.insert(sourceRevision).values({
           id: revisionId, sourceId: id, revisionNo: current.revisionNo + 1, contentText: input.content, contentSha256: sha,
-          byteLength: bytes.byteLength, lineCount: countLines(input.content), storageKey: key, note: input.note ?? null,
+          byteLength: bytes.byteLength, lineCount: countLines(input.content), storageKey: made ? made.storageKey : key, note: input.note ?? null,
           createdByActorId: ctx.actor.id, normalisedSha256: normalisedSha256(input.content),
+          // ADR-0023 §8: the same held original as the revision it was made from, and what made its text now.
+          ...(made ? {
+            originalSha256: made.original.sha256, originalByteLength: made.original.byteLength, originalMediaType: made.original.mediaType,
+            originalFrom: made.originalFrom, textMadeBy: made.textMadeBy.name, textMadeByVersion: made.textMadeBy.version,
+          } : {}),
         }).returning(revisionMetaColumns))[0]!;
         await writePassages(tx, {
           id: revisionId, sourceId: id, workspaceId: ctx.workspace.id, contentText: input.content, origin: src.origin, title: src.title,
@@ -594,12 +625,23 @@ export class SourcesService {
         // ADR-0020 §8: new passages of a never-send source are never-send passages (the message check of chats).
         if (!src.aiAllowed) await keepNeverSendFlags(tx, { sourceIds: [id] });
         await recordArrival(inserted.id, 'revision_added');
-        await this.storage.put(key, bytes);
-        storedKey = key;
+        // A revision made from a held original stores no copy of its text: its original is that object, already stored.
+        if (!made) {
+          await this.storage.put(key, bytes);
+          storedKey = key;
+        }
         const reanchored = await this.reanchorEvidence(tx, ctx, id, inserted.id, inserted.revisionNo, input.content);
-        await audit(tx, ctx, 'source.revision_added', 'source', id, {
-          revisionId, revisionNo: inserted.revisionNo, contentSha256: sha, reanchored,
-        });
+        if (made) {
+          await audit(tx, ctx, 'source.revision_from_original', 'source', id, {
+            outcome: 'revision_added', revisionId, revisionNo: inserted.revisionNo, contentSha256: sha, reanchored,
+            fromRevisionId: made.fromRevisionId, originalSha256: made.original.sha256, textMadeBy: made.textMadeBy,
+            previousTextMadeBy: made.previousTextMadeBy, jobId: made.jobId,
+          });
+        } else {
+          await audit(tx, ctx, 'source.revision_added', 'source', id, {
+            revisionId, revisionNo: inserted.revisionNo, contentSha256: sha, reanchored,
+          });
+        }
         return { meta: { ...toRevisionMeta(inserted), reanchored }, created: true };
       });
     } catch (error) {
