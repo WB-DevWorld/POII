@@ -359,7 +359,7 @@ export default async function CheckPage({ params, searchParams }: { params: Para
       {/* Folded: AI spending shows the same table. Open, it names each provider's model for each choice and its price. */}
       {status.ok ? (
         <details className={styles.fold} data-testid="ai-models-fold">
-          <summary id="ai-models-heading">Models and prices</summary>
+          <summary id="ai-models-heading" className="fold">Models and prices</summary>
           <AiModelsTable status={status.data} providers={providers} id="ai-models-heading" />
         </details>
       ) : (
