@@ -105,7 +105,7 @@ test.describe('where you stopped', () => {
     );
 
     // The export, opened last: its files, then how far it has come and when it was opened, then where it stands.
-    const exportRow = stopped.getByRole('link', { name: new RegExp(exportName.replace(/\./g, '\\.')) });
+    const exportRow = stopped.getByRole('link', { name: new RegExp(escapeRegExp(exportName)) });
     await expect(exportRow).toHaveAttribute('href', `/imports/library/${batch.id}?decision=undecided`);
     await expect(exportRow.locator('> span').first()).toHaveText(exportName);
     await expect(exportRow.getByTestId('start-row-meta')).toHaveText(new RegExp(`^2 of 2 still to choose · opened ${DAY_WORDS}$`));
@@ -141,7 +141,7 @@ test.describe('where you stopped', () => {
     await checkBothThemes(page, 'on a computer');
 
     // The export's row leads to the items still to choose, where the person stopped.
-    await page.getByTestId('start-continue').getByRole('link', { name: new RegExp(exportName.replace(/\./g, '\\.')) }).click();
+    await page.getByTestId('start-continue').getByRole('link', { name: new RegExp(escapeRegExp(exportName)) }).click();
     await expect(page).toHaveURL(new RegExp(`/imports/library/${batch.id}\\?decision=undecided$`));
     await expect(page.getByTestId('item')).toHaveCount(2);
     for (const decision of await page.getByTestId('item').evaluateAll(els => els.map(el => el.getAttribute('data-decision')))) expect(decision).toBe('undecided');
@@ -203,8 +203,13 @@ test.describe('since your last visit', () => {
     await expect(news.locator('[data-code="ready"]')).toHaveText(importBatchStatusTerms.ready.label);
 
     // It is also where the person stopped: nothing in it is chosen yet.
-    await expect(page.getByTestId('start-continue').getByRole('link', { name: new RegExp(exportName.replace(/\./g, '\\.')) }))
+    await expect(page.getByTestId('start-continue').getByRole('link', { name: new RegExp(escapeRegExp(exportName)) }))
       .toHaveAttribute('href', `/imports/library/${batch.id}?decision=undecided`);
     await checkBothThemes(page, 'since the last visit, on a computer');
   });
 });
+
+/** Every character a regular expression gives a meaning to, escaped, so a name is matched as written. */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
