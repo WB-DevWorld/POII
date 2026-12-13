@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import type { ActorView, BrowseResponse, FolderView, MeResponse, ProjectView, SourceFiling, SourceView, SuggestionsResponse } from '@poii/contracts';
+import type { ActorView, BrowseResponse, FolderView, MeResponse, ProjectView, RecordDetail, SourceFiling, SourceView, SuggestionsResponse } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { Icon } from '@/components/Icon';
 import { PageNotice } from '@/components/PageNotice';
@@ -8,7 +8,7 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { SuggestionList } from '@/components/Suggestions';
 import { apiTry, type Problem, type Result } from '@/lib/api';
 import {
-  BROWSE_VIEWS, FILES_PAGE, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, parsePlace, pathText, rowBadge,
+  BROWSE_VIEWS, FILES_PAGE, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, openHref, parsePlace, pathText, rowBadge,
   splitProjects, whereFrom, type FilesPlace, type FolderNode,
 } from '@/lib/files';
 import { formatDay } from '@/lib/format';
@@ -39,6 +39,10 @@ import s from './files.module.css';
 // Organising suggestions (ADR-0021 §10), dashed and apart from records waiting for review: each source in the list
 // says how many wait for it, a project or folder links to those waiting there, and the details list the chosen
 // source's filing and label suggestions with Confirm, "File it here" and Reject.
+//
+// All files and folders (ADR-0023 §5): the flat sources list (/sources) folded in here. What only it had is here now:
+// active, archived or all sources (`?archived=`, each archived source marked so), "Add a source", and choosing the
+// source of one more passage for a record (`?addTo=`), which every link of the page keeps until a source is chosen.
 
 export const metadata: Metadata = { title: 'Files and folders' };
 
@@ -67,6 +71,8 @@ function AtFields({ place }: { place: FilesPlace }) {
     ['at.view', place.view],
     ['at.scope', place.scope],
     ['at.q', place.q],
+    ['at.archived', place.archived],
+    ['at.addTo', place.addTo],
     ['at.offset', place.offset ? String(place.offset) : undefined],
   ];
   return (
@@ -77,23 +83,26 @@ function AtFields({ place }: { place: FilesPlace }) {
 }
 
 /** One project in the tree; the one in view shows its folders under it. An archived one says so in words. */
-function ProjectNode({ project, open, here, tree, current }: {
-  project: ProjectView; open: boolean; here: boolean; tree: FolderNode[]; current: string | undefined;
+/** What every link of the page carries along: which sources, and the record a source is being chosen for. */
+type Keep = Pick<FilesPlace, 'archived' | 'addTo'>;
+
+function ProjectNode({ project, open, here, tree, current, keep }: {
+  project: ProjectView; open: boolean; here: boolean; tree: FolderNode[]; current: string | undefined; keep: Keep;
 }) {
   return (
     <li>
-      <a className={s.node} href={filesHref({ project: project.id })} aria-current={here ? 'page' : undefined} data-testid="tree-project">
+      <a className={s.node} href={filesHref({ ...keep, project: project.id })} aria-current={here ? 'page' : undefined} data-testid="tree-project">
         <span className={s.chev} aria-hidden="true">{open ? '▾' : '▸'}</span>
         <span className={s.nodeName}>{project.name}</span>
         {project.archivedAt ? <span className="tag warn">Archived</span> : null}
         <span className={s.nodeCount}>{project.sourceCount}</span>
       </a>
-      {open ? <Branch nodes={tree} project={project.id} current={current} /> : null}
+      {open ? <Branch nodes={tree} project={project.id} current={current} keep={keep} /> : null}
     </li>
   );
 }
 
-function Branch({ nodes, project, current }: { nodes: FolderNode[]; project: string; current: string | undefined }) {
+function Branch({ nodes, project, current, keep }: { nodes: FolderNode[]; project: string; current: string | undefined; keep: Keep }) {
   if (!nodes.length) return null;
   return (
     <ul className={s.branch}>
@@ -101,7 +110,7 @@ function Branch({ nodes, project, current }: { nodes: FolderNode[]; project: str
         <li key={node.id}>
           <a
             className={s.node}
-            href={filesHref({ project, folder: node.id })}
+            href={filesHref({ ...keep, project, folder: node.id })}
             aria-current={node.id === current ? 'page' : undefined}
             data-testid="tree-folder"
           >
@@ -109,7 +118,7 @@ function Branch({ nodes, project, current }: { nodes: FolderNode[]; project: str
             <span className={s.nodeName}>{node.name}</span>
             <span className={s.nodeCount}>{node.sourceCount}</span>
           </a>
-          <Branch nodes={node.children} project={project} current={current} />
+          <Branch nodes={node.children} project={project} current={current} keep={keep} />
         </li>
       ))}
     </ul>
@@ -143,8 +152,11 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
     apiTry<ProjectView[]>('/v1/projects?archived=true'),
     apiTry<BrowseResponse>(browseQuery(asked)),
     apiTry<SuggestionsResponse>(suggestionsApiPath({ where, limit: COUNTED })),
-    ...BROWSE_VIEWS.map(view => apiTry<BrowseResponse>(`/v1/browse?view=${view}&limit=1`)),
+    ...BROWSE_VIEWS.map(view => apiTry<BrowseResponse>(browseQuery({ view, archived: asked.archived }, 1))),
   ]);
+  // `?addTo=`: the page was opened from a record to choose the source of one more passage.
+  const target = asked.addTo ? await apiTry<RecordDetail>(`/v1/records/${asked.addTo}`) : null;
+  const picking = target?.ok ? target.data : null;
   const { inUse: projects, archived: archivedProjects } = splitProjects(projectsResult.ok ? projectsResult.data : []);
   // The folders of every project in use (for the tree and for filing), and of an archived one only while it is in view.
   const withFolders = [...projects, ...archivedProjects.filter(p => p.id === asked.project)];
@@ -158,7 +170,8 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
   const folder = asked.folder ? [...foldersOf.values()].flat().find(f => f.id === asked.folder) : undefined;
   const project = withFolders.find(p => p.id === (folder?.projectId ?? asked.project));
   const archivedHere = !!project?.archivedAt;
-  const place: FilesPlace = { ...asked, ...(folder ? { project: folder.projectId } : {}) };
+  const place: FilesPlace = { ...asked, ...(folder ? { project: folder.projectId } : {}), addTo: picking?.id };
+  const keep: Keep = { archived: place.archived, addTo: place.addTo };
   const atRoot = !place.project && !place.folder && !place.view;
   const projectFolders = project ? foldersOf.get(project.id) ?? [] : [];
   const tree = folderTree(projectFolders);
@@ -217,19 +230,19 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
       <header className={s.head}>
         {atRoot ? null : (
           <nav aria-label="Where you are" className={s.crumbs} data-testid="files-crumbs">
-            <a href="/files">Files and folders</a>
+            <a href={filesHref(keep)}>Files and folders</a>
             {place.view ? <span> <span aria-hidden="true">›</span> Saved views</span> : null}
             {archivedHere ? <span> <span aria-hidden="true">›</span> Archived projects</span> : null}
             {project && folder ? (
               <>
                 {' '}
-                <span aria-hidden="true">›</span> <a href={filesHref({ project: project.id })}>{project.name}</a>
+                <span aria-hidden="true">›</span> <a href={filesHref({ ...keep, project: project.id })}>{project.name}</a>
               </>
             ) : null}
             {line.slice(0, -1).map(f => (
               <span key={f.id}>
                 {' '}
-                <span aria-hidden="true">›</span> <a href={filesHref({ project: f.projectId, folder: f.id })}>{f.name}</a>
+                <span aria-hidden="true">›</span> <a href={filesHref({ ...keep, project: f.projectId, folder: f.id })}>{f.name}</a>
               </span>
             ))}
           </nav>
@@ -238,14 +251,29 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
           <h1>{title}</h1>
           {archivedHere && !folder ? <span className="tag warn" data-testid="project-archived">Archived</span> : null}
           {project?.neverSendDefault && !folder ? <span className="tag warn" data-testid="project-never-send">Never sent to AI</span> : null}
+          {picking ? null : (
+            <a className={`button ${s.addSource}`} href="/sources/new" data-testid="add-source">Add a source</a>
+          )}
         </div>
         <p className={s.note}>{note}</p>
+        {project && !folder && !place.view && !picking ? (
+          <p className={s.note}>
+            <a href={`/projects/${project.id}`} data-testid="files-project-page">The project page</a>: where {project.name} stands, its chats, files and
+            records.
+          </p>
+        ) : null}
         {archivedNote ? <p className={s.note} data-testid="archived-note">{archivedNote}</p> : null}
       </header>
       <PageNotice notice={sp.notice} />
+      {picking ? (
+        <p className="notice" role="status" data-testid="picking-source">
+          Choose the source that holds the passage to add to <a href={`/records/${picking.id}`}>{picking.title}</a>.{' '}
+          <a href={filesHref({ ...place, addTo: undefined, item: undefined })}>Stop choosing</a>
+        </p>
+      ) : null}
 
       <div className={s.layout}>
-        <nav className={s.tree} aria-label="Projects, folders and saved views" data-root={atRoot ? '' : undefined} data-testid="files-tree">
+        <nav id="projects" className={s.tree} aria-label="Projects, folders and saved views" data-root={atRoot ? '' : undefined} data-testid="files-tree">
           <h2 className={s.paneTitle}>Projects and folders</h2>
           {!projectsResult.ok ? <ProblemNotice problem={projectsResult.problem} title="The projects could not be loaded." /> : null}
           {projects.length ? (
@@ -258,6 +286,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                   here={p.id === project?.id && !folder && !place.view}
                   tree={tree}
                   current={folder?.id}
+                  keep={keep}
                 />
               ))}
             </ul>
@@ -288,7 +317,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                 <li key={view}>
                   <a
                     className={s.node}
-                    href={filesHref({ view })}
+                    href={filesHref({ ...keep, view })}
                     aria-current={place.view === view ? 'page' : undefined}
                     data-code={view}
                     title={codeTitle(browseViewTerms, view)}
@@ -317,6 +346,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                     here={p.id === project?.id && !folder && !place.view}
                     tree={tree}
                     current={folder?.id}
+                    keep={keep}
                   />
                 ))}
               </ul>
@@ -382,7 +412,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                   </Tool>
                 </>
               ) : (
-                <a className={s.toolLink} href={filesHref({ project: project.id, scope: place.scope === 'all' ? undefined : 'all' })}>
+                <a className={s.toolLink} href={filesHref({ ...keep, project: project.id, scope: place.scope === 'all' ? undefined : 'all' })}>
                   {place.scope === 'all' ? 'Show only what is in no folder' : 'Show everything in this project'}
                 </a>
               )}
@@ -402,6 +432,15 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
             {project && !place.view ? <input type="hidden" name="project" value={project.id} /> : null}
             {folder ? <input type="hidden" name="folder" value={folder.id} /> : null}
             {place.scope ? <input type="hidden" name="scope" value={place.scope} /> : null}
+            {place.addTo ? <input type="hidden" name="addTo" value={place.addTo} /> : null}
+            <label htmlFor="files-archived" className="visually-hidden">
+              Which sources
+            </label>
+            <select id="files-archived" name="archived" defaultValue={place.archived ?? ''} data-testid="files-archived-filter">
+              <option value="">Active and archived</option>
+              <option value="active">Active only</option>
+              <option value="archived">Archived only</option>
+            </select>
             <label htmlFor="files-q" className="visually-hidden">
               Filter by title
             </label>
@@ -411,7 +450,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
 
           {listGone ? (
             <p className="notice warn" role="status" data-testid="files-gone">
-              This {asked.folder ? 'folder' : 'project'} is not there any more. It may have been removed. <a href="/files">Back to Files and folders</a>
+              This {asked.folder ? 'folder' : 'project'} is not there any more. It may have been removed. <a href={filesHref(keep)}>Back to Files and folders</a>
             </p>
           ) : !listResult.ok ? (
             <ProblemNotice problem={listResult.problem} title="This list could not be loaded." />
@@ -422,7 +461,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
               {!place.q && !place.offset
                 ? subfolders.map(f => (
                     <li key={f.id}>
-                      <a className={s.folderRow} href={filesHref({ project: f.projectId, folder: f.id })} data-testid="files-folder-row">
+                      <a className={s.folderRow} href={filesHref({ ...keep, project: f.projectId, folder: f.id })} data-testid="files-folder-row">
                         <span className={s.rowIcon}>
                           <Icon name="files" />
                         </span>
@@ -447,12 +486,18 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                       <Icon name={source.kind === 'import' || source.kind === 'chat' ? 'chat' : 'document'} />
                     </span>
                     <span className={s.rowText}>
-                      <a className={s.rowTitle} href={`/sources/${source.id}/read`} data-testid="files-open">
+                      <a className={s.rowTitle} href={openHref(source.id, place)} data-testid="files-open">
                         {source.title}
                       </a>
                       <span className={s.rowMeta}>
                         <span data-code={source.kind}>{labelOf(sourceKindTerms, source.kind)}</span> · {formatDay(source.createdAt)}
                         {source.aiAllowed ? '' : ' · Never sent to AI'}
+                        {source.archivedAt ? (
+                          <>
+                            {' · '}
+                            <span className="tag warn" data-testid="files-row-archived">Archived</span>
+                          </>
+                        ) : null}
                       </span>
                       {suggested ? (
                         <a
@@ -483,6 +528,8 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
             <p className={s.empty} data-testid="files-empty">
               {place.q
                 ? 'Nothing here has that in its title.'
+                : place.archived === 'archived'
+                  ? 'Nothing archived here.'
                 : place.view
                   ? 'Nothing in this view yet.'
                   : atRoot

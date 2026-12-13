@@ -37,7 +37,10 @@
 // asked for the organising answer format (`extract` with ORGANISE_FORMAT; finding decisions' is CANDIDATES_FORMAT, and
 // Ask POII's own `answer` call is unchanged); the answer is checked against the request and returned as items for the
 // labels module to store as `suggested` rows. `POST /v1/ai/run` refuses it (`400 not_for_task`): under a consent,
-// organising is always a run (ADR-0021 §9, its own slice).
+// organising is always a run (ADR-0021 §9): `runOrganise` makes one part of one source of an `ai.organise_run` job, in
+// the order of `run`, with the run's job in the scope check (a run approval covers only its own job's requests), the
+// preview id derived from the job, the source and the part (a job taken over after a crash finds that preview claimed,
+// 409 preview_used, and never sends it twice), and the passages' coverage read as it was when the run started.
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { AppError, badRequest, conflict, notFound } from '../common/errors.js';
 import { audit } from '../common/audit.js';
@@ -51,7 +54,7 @@ import type { SourceRow } from '../db/types.js';
 import type {
   AiAskPreview, AiAskRequest, AiAskSent, AiConsentModeName, AiDefaultTierEstimate, AiExecution, AiExecutionPort, AiPreview, AiPreviewRequest,
   AiProviderClient, AiProviderName, AiProviderStatus, AiReplyCost, AiRunRequest, AiSpanTask, AiStatusInfo, AiSubject, AiTask, AiTier, AiUsageInfo,
-  OrganiseAnswer, OrganisePreviewInfo, ProviderAnswerResult, ProviderCallResult,
+  OrganiseAnswer, OrganisePreviewInfo, OrganiseRunPartRequest, ProviderAnswerResult, ProviderCallResult,
 } from '../ports/ai-execution.js';
 import { aiTasks, TASK_DEFAULT_TIER } from '../ports/ai-execution.js';
 import { sendAllowance } from './allowance.js';
@@ -153,11 +156,21 @@ const organiseSpan = (input: OrganiseTaskInput) => ({
  * claimed and is refused (409 preview_used); once the first has answered, the stored reply is replayed.
  */
 export function runPreviewId(workspaceId: string, actorId: string, idempotencyKey: string): string {
-  const h = sha256Hex(`poii.ai.run:${workspaceId}:${actorId}:${idempotencyKey}`).slice(0, 32).split('');
+  return derivedId(`poii.ai.run:${workspaceId}:${actorId}:${idempotencyKey}`);
+}
+
+/** An RFC 9562 version 8 UUID from the sha256 of `seed`: the same seed always gives the same id. */
+export function derivedId(seed: string): string {
+  const h = sha256Hex(seed).slice(0, 32).split('');
   h[12] = '8';
   h[16] = ((parseInt(h[16]!, 16) & 0x3) | 0x8).toString(16);
   const x = h.join('');
   return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20, 32)}`;
+}
+
+/** ADR-0021 §9: the preview id of one part of one source of an organising run, the same however often the job runs. */
+export function organiseRunPreviewId(jobId: string, sourceId: string, part: number): string {
+  return derivedId(`poii.ai.organise_run:${jobId}:${sourceId}:${part}`);
 }
 
 /** What a preview is made under: nothing (`every_request`), or the caller's consent in force. */
@@ -165,6 +178,8 @@ interface PreviewUnder {
   consent: ConsentRow | null;
   /** The preview's id, when the caller fixes it (a run with an Idempotency-Key). An unused one of the caller's is replaced. */
   previewId?: string;
+  /** ADR-0021 §9: an organising run's request: its job (for the scope check) and the moment the run started (coverage). */
+  run?: { jobId: string; coveredBefore: Date };
 }
 
 type PreviewRow = typeof aiPreview.$inferSelect;
@@ -357,9 +372,10 @@ export class GatedAiExecution implements AiExecutionPort {
       try {
         await checkScope(this.db.orm, consent, {
           provider, task, tier, model: this.settings.ai[provider].models[tier], sourceId, recordIds: material?.recordIds ?? [],
+          runJobId: under.run?.jobId ?? null,
         });
       } catch (error) {
-        await this.auditRunRefused(this.db.orm, ctx, sourceId, error, { consentMode });
+        await this.auditRunRefused(this.db.orm, ctx, sourceId, error, { consentMode, ...(under.run ? { runJobId: under.run.jobId } : {}) });
         throw error;
       }
     }
@@ -376,7 +392,7 @@ export class GatedAiExecution implements AiExecutionPort {
       const plan = await planOrganise(this.db.orm, {
         workspaceId: ctx.workspace.id, source: organiseSource!, scope: request.scope ?? 'new', part: request.part ?? 1,
         maxInputChars: this.settings.ai.maxInputChars, longPromptTokens: reg.price.longContext?.overInputTokens ?? null,
-        estimateTokens: estimateInputTokens,
+        estimateTokens: estimateInputTokens, coveredBefore: under.run?.coveredBefore ?? null,
       });
       prepared = {
         revisionId: plan.revisionId, ...organiseSpan(plan.taskInput), recordIds: [], recordVersions: [],
@@ -422,8 +438,9 @@ export class GatedAiExecution implements AiExecutionPort {
         endChar: prepared.endChar, recordIds: prepared.recordIds, promptSha256, promptChars: promptText.length,
         inputTokensEstimate, maxOutputTokens, estimatedCostUsd: microToUsd(estimateMicro),
         ...consentFields, instructionsVersion, recordVersions, storedResultId: stored?.id ?? null,
-        // ADR-0021: counts only, never a name or a passage's text.
+        // ADR-0021: counts only, never a name or a passage's text; and the organising run that made it.
         ...(prepared.organise ? { organise: prepared.organise } : {}),
+        ...(under.run ? { runJobId: under.run.jobId } : {}),
         // Only ever AI-allowed material reaches this point; text is logged only when the owner opted in.
         ...(this.settings.ai.logRequestText ? { promptText } : {}),
       });
@@ -598,6 +615,27 @@ export class GatedAiExecution implements AiExecutionPort {
     // ADR-0018 §6: under a consent a stored result is used unless the request says to run it again (`reuse: false`):
     // the consent is to send and to spend, and using a stored result does neither.
     return this.send(ctx, preview.previewId, reuse === false ? 'never' : 'preferred');
+  }
+
+  /**
+   * ADR-0021 §9: one part of one source of an organising run, under the run's consent, in the order of `run`: the
+   * consent in force (409 consent_required), disclosure, the scope with the run's job (a run approval covers only its own
+   * job's requests, for sources on its list), the preview with the id derived from the job, the source and the part (a
+   * part already claimed is 409 preview_used: never sent twice), its passages as covered when the run started; then the
+   * execute path, which uses a stored result for exactly this text when there is one.
+   */
+  async runOrganise(ctx: RequestContext, request: OrganiseRunPartRequest): Promise<AiExecution> {
+    let consent: ConsentRow;
+    try {
+      consent = await consentInForce(this.db.orm, ctx, request.consentId, this.now());
+    } catch (error) {
+      await this.auditRunRefused(this.db.orm, ctx, request.sourceId, error, { runJobId: request.jobId });
+      throw error;
+    }
+    const preview = await this.createPreview(ctx, {
+      sourceId: request.sourceId, task: 'organise', provider: request.provider, tier: request.tier, scope: request.scope, part: request.part,
+    }, { consent, previewId: request.previewId, run: { jobId: request.jobId, coveredBefore: request.coveredBefore } });
+    return this.send(ctx, preview.previewId, 'preferred');
   }
 
   /**

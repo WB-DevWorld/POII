@@ -1,0 +1,71 @@
+import type { RecordCurrentFacts } from '@poii/contracts';
+import { AnchorBadge } from '@/components/Badges';
+import { formatTime, lineRange } from '@/lib/format';
+import { authorityTerms, codeTitle, labelOf, stalenessTerms } from '@/lib/labels';
+import { spanHref } from '@/lib/offsets';
+import { shortQuote } from '@/lib/short-quote';
+
+// What a record that counts now carries on the Records list filtered to "Decided now" (ADR-0023 §5): whether it was
+// seen in practice lately, who confirmed it and with what authority, the chain it replaced and the passage it rests on.
+// These are the parts the Current decisions page showed (it folded into that filter); the API works them out with the
+// same code as GET /v1/decisions/current. Each row also quotes the words its record rests on, short (lib/short-quote.ts)
+// (ADR-0023 §6: a record is shown with the quote it came from); the record's page and the source show all of it.
+
+export function Staleness({ label, last }: { label: RecordCurrentFacts['staleness']['label']; last: string | null }) {
+  const tone = label === 'observed' ? 'ok' : label === 'stale' ? 'warn' : 'danger';
+  return (
+    <span>
+      <span className={`tag ${tone}`} data-testid="staleness" data-code={label} title={codeTitle(stalenessTerms, label)}>
+        {labelOf(stalenessTerms, label)}
+      </span>
+      <span className="hint">{last ? ` last seen in practice ${formatTime(last)}` : ' never recorded as seen in practice'}</span>
+    </span>
+  );
+}
+
+export function CurrentFacts({ facts }: { facts: RecordCurrentFacts }) {
+  const evidence = facts.primaryEvidence;
+  return (
+    <>
+      <p>
+        Confirmed by <strong>{facts.approval.approvedByDisplayName}</strong> (
+        <span data-code={facts.approval.authority}>{labelOf(authorityTerms, facts.approval.authority)}</span> authority) at{' '}
+        <time dateTime={facts.approval.approvedAt}>{formatTime(facts.approval.approvedAt)}</time>
+      </p>
+      {facts.replaced.length ? (
+        <div>
+          <span className="muted">Replaced earlier records: </span>
+          <ol className="chain">
+            {facts.replaced.map(r => (
+              <li key={r.id}>
+                <a href={`/records/${r.id}`}>{r.title}</a>
+                {r.approvedAt ? <span className="hint"> (confirmed {formatTime(r.approvedAt)})</span> : null}
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : (
+        <p className="hint">Replaced no earlier record.</p>
+      )}
+      {evidence ? (
+        evidence.available && evidence.sourceId ? (
+          <div className="evidence" data-testid="current-evidence">
+            <blockquote data-testid="current-quote">{shortQuote(evidence.locator.excerpt)}</blockquote>
+            <p>
+              <a href={spanHref(evidence.sourceId, evidence.revisionId ?? evidence.locator.revisionId, evidence.locator.startChar, evidence.locator.endChar)}>
+                Main evidence: {evidence.sourceTitle ?? 'source'}, {lineRange(evidence.locator.startLine, evidence.locator.endLine)}
+              </a>{' '}
+              <AnchorBadge result={evidence.anchorResult} />
+            </p>
+          </div>
+        ) : (
+          <p>
+            <span className="tag danger" data-code="unavailable">evidence unavailable</span> the quoted source was deleted.
+          </p>
+        )
+      ) : (
+        <p className="hint">No main evidence.</p>
+      )}
+    </>
+  );
+}

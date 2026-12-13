@@ -43,10 +43,17 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
       {accessLobbyCode ? (
         <div className="notice danger" role="alert" data-testid="accesslobby-problem" data-code={accessLobbyCode}>
           <strong>AccessLobby sign-in did not work.</strong> {accessLobbyMessage(accessLobbyCode) ?? 'Start again.'}
-          <div className="hint mono">{accessLobbyCode}</div>
+          {/* ADR-0023 §6: the code stays reachable for support and agents, closed until opened. */}
+          <details data-testid="problem-details">
+            <summary className="fold">Technical details</summary>
+            <dl className="pairs mono">
+              <dt>Code</dt>
+              <dd>{accessLobbyCode}</dd>
+            </dl>
+          </details>
         </div>
       ) : null}
-      <p className="lede">Sign in with your POII login and password. You stay signed in until you sign out or the session expires.</p>
+      <p className="lede" data-testid="page-purpose">Sign in with your POII login and password. You stay signed in until you sign out or the session expires.</p>
       <ActionForm action={signInAction} className="card stack" aria-label="Sign in" testId="signin-form">
         <input type="hidden" name="next" value={next} />
         <label htmlFor="signin-login">Login</label>

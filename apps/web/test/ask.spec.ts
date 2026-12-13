@@ -1,6 +1,7 @@
 import type { APIRequestContext, Browser, Locator, Page } from '@playwright/test';
 import { startCleanInstall, type CleanInstall } from './clean-install';
 import { expectNoSeriousAxeFindings, expectSoundLayout } from './screens';
+import { WORDS } from './menu';
 import { expect, test } from './security-guard';
 
 // Ask POII (ADR-0020 §9): /ask, a chat, a question's preview and "What was sent", with the real built API and web app.
@@ -406,9 +407,9 @@ test('without JavaScript on a 360 px phone: ask once, the answer, What was sent,
 });
 
 test('the ways in: the menu, Start’s question box, Ask POII about this source and Ask about this passage', async ({ page }) => {
-  await test.step('the menu: "Ask POII", marked as the current page on /ask', async () => {
+  await test.step('the menu: "New chat" (the menu’s words for Ask POII, ADR-0023 §4), marked as the current page on /ask', async () => {
     await page.goto(web('/ask'));
-    const link = page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Ask POII', exact: true });
+    const link = page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: WORDS.newChat, exact: true });
     await expect(link).toHaveAttribute('href', '/ask');
     await expect(link).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('ask-chats').getByTestId('ask-chat')).not.toHaveCount(0);

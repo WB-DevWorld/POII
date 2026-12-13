@@ -13,7 +13,7 @@ import { CreateTokenForm } from './CreateTokenForm';
 export const metadata: Metadata = { title: 'Tokens' };
 export const dynamic = 'force-dynamic';
 
-const when = (iso: string | null) => (iso ? new Date(iso).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '—');
+const when = (iso: string | null, none = '—') => (iso ? new Date(iso).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : none);
 
 export default async function TokensPage() {
   const [tokens, store] = await Promise.all([apiTry<TokenView[]>('/v1/tokens'), cookies()]);
@@ -21,7 +21,7 @@ export default async function TokensPage() {
   return (
     <section>
       <h1>Tokens</h1>
-      <p className="lede">
+      <p className="lede" data-testid="page-purpose">
         A token is a key that lets an AI agent or a script read POII (through the API or the MCP server) and, if you allow it,
         add sources and records. Everything a token adds is saved awaiting review until you confirm it. Revoking a token stops
         it from its next request on.
@@ -34,7 +34,7 @@ export default async function TokensPage() {
           {!tokens.ok ? (
             <ProblemNotice problem={tokens.problem} />
           ) : tokens.data.length === 0 ? (
-            <p className="hint">No tokens yet.</p>
+            <p className="hint">No tokens yet. Create one above when an agent or a script should read POII.</p>
           ) : (
             <table data-testid="token-list">
               <thead>
@@ -45,7 +45,18 @@ export default async function TokensPage() {
                   <tr key={token.id}>
                     <td>
                       {token.name}
-                      <div className="hint mono">{token.secretPrefix}…</div>
+                      {/* ADR-0023 §6: how the secret starts and the codes, closed until opened. Never the token's id (#276). */}
+                      <details data-testid="technical-fold">
+                        <summary className="fold">Technical details</summary>
+                        <dl className="pairs mono">
+                          <dt>starts with</dt>
+                          <dd>{token.secretPrefix}…</dd>
+                          <dt>scopes</dt>
+                          <dd>{token.scopes.join(' ')}</dd>
+                          <dt>status</dt>
+                          <dd>{token.status}</dd>
+                        </dl>
+                      </details>
                     </td>
                     <td data-code={token.scopes.join(' ')}>{token.scopes.includes('propose') ? 'read, and add records for review' : 'read only'}</td>
                     <td>
@@ -54,7 +65,7 @@ export default async function TokensPage() {
                       </span>
                     </td>
                     <td className="nowrap">{when(token.expiresAt)}</td>
-                    <td className="nowrap">{when(token.lastUsedAt)}</td>
+                    <td className="nowrap">{when(token.lastUsedAt, 'Not yet')}</td>
                     <td>
                       {token.status === 'active' ? (
                         <ActionForm action={revokeTokenAction} aria-label={`Revoke ${token.name}`}>

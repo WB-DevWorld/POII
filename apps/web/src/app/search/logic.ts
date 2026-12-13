@@ -1,0 +1,166 @@
+// The search results page (ADR-0023 §5 and §6), worked out from what the API gives. Pure: no API calls, so it runs
+// on the server and in unit tests alike. The page is the results of the menu's search field and of "Find only, no
+// AI": one address, `/search?q=`, a plain GET form.
+import type { EvidenceView, SearchResponse, SourceFiling } from '@poii/contracts';
+import { filesHref, pathText, readingPlace } from '../../lib/files';
+import type { HeadlinePart } from '../../lib/format';
+import { spanHref } from '../../lib/offsets';
+
+export type Hit = SearchResponse['hits'][number];
+
+/** The most results one search asks the API for, passages and records together. */
+export const SEARCH_LIMIT = 50;
+/** The longest query the API takes. */
+export const QUERY_MAX = 500;
+
+/** The words to search for, from `?q=`: trimmed and cut to what the API takes. Empty: nothing is searched. */
+export function queryOf(value: string | undefined): string {
+  return (value ?? '').trim().slice(0, QUERY_MAX);
+}
+
+/**
+ * Where a result opens. A record: its page. A passage: its source at the first word found, else at the whole passage
+ * (the match was another form of the word, so no word is found literally), else the source itself (an API older than
+ * passage search). The same address every link to a passage uses (`spanHref`), so it follows wherever that leads.
+ */
+export function hitHref(hit: Hit): string {
+  if (hit.type === 'record') return `/records/${hit.id}`;
+  if (hit.span) return spanHref(hit.id, hit.span.revisionId, hit.span.startChar, hit.span.endChar);
+  if (hit.passage && hit.passage.endChar > hit.passage.startChar) {
+    return spanHref(hit.id, hit.passage.revisionId, hit.passage.startChar, hit.passage.endChar);
+  }
+  return `/sources/${hit.id}`;
+}
+
+/** The line a passage result opens at, when the API says. */
+export function hitLine(hit: Hit): number | null {
+  return hit.span?.startLine ?? hit.passage?.startLine ?? null;
+}
+
+/** The two groups of the page, each in the API's order (best match first). */
+export function groupHits(hits: readonly Hit[]): { said: Hit[]; records: Hit[] } {
+  return { said: hits.filter(h => h.type === 'source'), records: hits.filter(h => h.type === 'record') };
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * One line saying how much was found. At the limit the API may hold more, and gives no total, so the line says "the
+ * best" and never a count it does not know.
+ */
+export function summaryLine(q: string, said: number, records: number, limit = SEARCH_LIMIT): string {
+  const total = said + records;
+  const parts = [said ? plural(said, 'passage', 'passages') : '', records ? plural(records, 'record', 'records') : ''].filter(Boolean).join(' and ');
+  if (total >= limit) return `The ${total} best results for “${q}”: ${parts}. There may be more; add a word to narrow the search.`;
+  return `${plural(total, 'result', 'results')} for “${q}”: ${parts}.`;
+}
+
+const WORD_EDGE_BEFORE = '(?<![\\p{L}\\p{N}])';
+const WORD_EDGE_AFTER = '(?![\\p{L}\\p{N}])';
+
+/**
+ * A record's title cut where the words the search marked occur in it, so they are shown marked in the sentence
+ * itself. The API marks words in a snippet of title and text; the same words, as whole words in any case, are marked
+ * here. Nothing is marked when none of them is in the title.
+ */
+export function titleParts(title: string, headline: readonly HeadlinePart[]): HeadlinePart[] {
+  const words = [...new Set(headline.filter(p => p.hit).map(p => p.text.trim().toLowerCase()).filter(Boolean))];
+  if (!words.length) return [{ text: title, hit: false }];
+  const escaped = words.sort((a, b) => b.length - a.length).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const found = new RegExp(`${WORD_EDGE_BEFORE}(?:${escaped.join('|')})${WORD_EDGE_AFTER}`, 'giu');
+  const parts: HeadlinePart[] = [];
+  let at = 0;
+  for (const match of title.matchAll(found)) {
+    if (match.index > at) parts.push({ text: title.slice(at, match.index), hit: false });
+    parts.push({ text: match[0], hit: true });
+    at = match.index + match[0].length;
+  }
+  if (at < title.length) parts.push({ text: title.slice(at), hit: false });
+  return parts.length ? parts : [{ text: title, hit: false }];
+}
+
+const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/**
+ * What a record's snippet says beyond its title. The API takes the snippet from the title and the text together, so it
+ * often opens with the title, and for a record found by its title alone it only repeats it. The title is already the
+ * row's first line: it is taken off the front of the snippet, and nothing is left when the snippet holds nothing more.
+ */
+export function snippetBeyondTitle(title: string, headline: readonly HeadlinePart[]): HeadlinePart[] {
+  const snippet = headline.map(p => p.text).join('');
+  if (!flat(snippet) || flat(title).includes(flat(snippet))) return [];
+  const lead = snippet.length - snippet.trimStart().length;
+  if (!title || !snippet.startsWith(title, lead)) return [...headline];
+  let skip = lead + title.length;
+  const rest: HeadlinePart[] = [];
+  for (const part of headline) {
+    if (skip >= part.text.length) {
+      skip -= part.text.length;
+      continue;
+    }
+    rest.push({ text: part.text.slice(skip), hit: part.hit });
+    skip = 0;
+  }
+  if (rest[0]) rest[0] = { text: rest[0].text.trimStart(), hit: rest[0].hit };
+  return rest.filter(part => part.text !== '');
+}
+
+/** The one name of the link from a record to the place it was said, as on a record's page. */
+export const READ_WHERE_SAID = 'Read it where it was said';
+
+/** How much of a quote a row shows before it is cut. */
+export const ROW_QUOTE_CHARS = 240;
+
+/** A quote for a row: on one line, cut at a word near `max` characters; the ellipsis only when something was left out. */
+export function shortQuote(text: string, max = ROW_QUOTE_CHARS): string {
+  const line = flat(text);
+  if (line.length <= max) return line;
+  const cut = line.slice(0, max);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trim()}…`;
+}
+
+type QuotedEvidence = Pick<EvidenceView, 'id' | 'sourceId' | 'sourceTitle' | 'revisionId' | 'available' | 'role' | 'locator'>;
+
+/** The quote under a record's sentence: the words, where they are from and the way back to them. */
+export type RowQuote = {
+  /** The passage as it was said, shortened for the row; null when its source was deleted, so it is not shown. */
+  text: string | null;
+  sourceTitle: string | null;
+  /** The source it is in, while that still exists: where the record is filed follows from it. */
+  sourceId: string | null;
+  /** The exact place in the reading view; null when the source is no longer available. */
+  href: string | null;
+};
+
+/**
+ * The quote a row shows for a record: its main evidence (the first marked so, else the first it has). Null when the
+ * record quotes nothing: the row then shows no quote, never an invented one.
+ */
+export function rowQuote(evidence: readonly QuotedEvidence[] | null | undefined): RowQuote | null {
+  const e = evidence?.find(x => x.role === 'primary') ?? evidence?.[0];
+  if (!e) return null;
+  if (!e.available || !e.sourceId) return { text: null, sourceTitle: e.sourceTitle, sourceId: null, href: null };
+  const text = shortQuote(e.locator.excerpt);
+  if (!text) return null;
+  const revision = e.revisionId ?? e.locator.revisionId;
+  return { text, sourceTitle: e.sourceTitle, sourceId: e.sourceId, href: `/sources/${e.sourceId}/read?revision=${revision}&mark=${e.id}#mark-${e.id}` };
+}
+
+/** Where a row says its result belongs: the project, and the folder in it when there is one. */
+export type RowPlace = { name: string; href: string };
+
+/** The place a row names for a source: its home project (else the first) and its folder there. Null: filed nowhere. */
+export function rowPlace(filing: SourceFiling): RowPlace | null {
+  const place = readingPlace(filing);
+  if (!place) return null;
+  return {
+    name: place.folder ? pathText(place.folder.path) || place.project.name : place.project.name,
+    href: filesHref({ project: place.project.id, folder: place.folder?.id }),
+  };
+}
+
+/** Each value once, in the order first seen. */
+export function unique<T>(values: readonly T[]): T[] {
+  return [...new Set(values)];
+}

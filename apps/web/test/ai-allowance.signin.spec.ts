@@ -97,6 +97,12 @@ test('AI allowance: the owner allows an approver AI with the password, with and 
     const problem = fold(page).getByTestId('problem');
     await expect(problem).toHaveAttribute('data-code', 'wrong_password');
     await expect(problem).toContainText('That is not your password, so nothing was changed.');
+    // ADR-0023 §6: the code is not in the sentence; it sits under "Technical details", closed until opened.
+    const technical = problem.getByTestId('problem-details');
+    await expect(technical.locator('summary')).toHaveText('Technical details');
+    await expect(technical).not.toHaveAttribute('open', /.*/);
+    await expect(technical.locator('dd').first()).toBeHidden();
+    await expect(technical.locator('dd').first()).toHaveText('wrong_password');
     await expect(fold(page).getByLabel('Daily limit with Anthropic, in US dollars')).toHaveValue('2.50');
     await expect(row(page).getByTestId('member-ai')).toHaveText('No AI');
     expect(await page.content()).not.toContain(wrong);

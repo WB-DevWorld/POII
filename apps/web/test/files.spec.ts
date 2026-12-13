@@ -1,4 +1,5 @@
 import { request, type APIRequestContext, type Page } from '@playwright/test';
+import { WORDS } from './menu';
 import { expect, test } from './security-guard';
 
 // Files and folders and the opening screen (ADR-0015 §5), against the real built API and web app: a project with
@@ -301,11 +302,13 @@ test('phone: inside a project the crumbs and folder rows lead the way; chosen de
   const sheet = page.getByTestId('files-details');
   await expect(sheet).toBeVisible();
   await expect(sheet.getByRole('heading', { level: 2 })).toHaveText(waitingTitle);
-  // The sheet sits on the menu bar at the foot of the screen, never over it: the bar stays in sight (WCAG 2.4.11).
+  // The sheet sits on the foot of the screen (there is no menu bar there any more, ADR-0023 §2), and the menu button
+  // in the top bar is clear of it, above it (WCAG 2.4.11).
   const box = (await sheet.boundingBox())!;
-  const bar = (await page.getByTestId('primary-nav').boundingBox())!;
-  expect(bar.y + bar.height).toBeCloseTo(844, 0);
-  expect(Math.abs(box.y + box.height - bar.y)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(box.y + box.height - 844)).toBeLessThanOrEqual(1.5);
+  const menuButton = (await page.getByTestId('menu-open').boundingBox())!;
+  expect(menuButton.y + menuButton.height, 'the menu button is above the sheet').toBeLessThanOrEqual(box.y);
+  expect(menuButton.y, 'the menu button is in the window').toBeGreaterThanOrEqual(0);
   expect(await sheet.evaluate(el => getComputedStyle(el).position)).toBe('fixed');
   await sheet.getByTestId('details-close').click();
   await expect(page).not.toHaveURL(/item=/);
@@ -338,14 +341,14 @@ test('the opening screen: Files and folders or Ask POII opens POII, Start stays 
   await settle(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Files and folders');
   const nav = page.getByRole('navigation', { name: 'Primary' });
-  await expect(nav.getByRole('link', { name: 'Files and folders' })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('link', { name: WORDS.files, exact: true })).toHaveAttribute('aria-current', 'page');
 
-  // Start is one step away, in the menu.
-  await nav.getByRole('link', { name: 'Start', exact: true }).click();
+  // Start is one step away, in the menu, which calls it Home (ADR-0023 §4; the page keeps its name until Home is built).
+  await nav.getByRole('link', { name: WORDS.home, exact: true }).click();
   await expect(page).toHaveURL(/\/start$/);
   await settle(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Start');
-  await expect(nav.getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('link', { name: WORDS.home, exact: true })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('link', { name: 'POII' }).first().click();
   await expect(page).toHaveURL(/\/files$/);
 
