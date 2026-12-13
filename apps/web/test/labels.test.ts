@@ -26,6 +26,7 @@ import {
   authorityTerms,
   memberRoleTerms,
   browseViewTerms,
+  captureAiChoiceTerms,
   captureChatStateTerms,
   captureConnectionStateTerms,
   captureFidelityTerms,
@@ -476,6 +477,15 @@ test('the contract readers find the saved-chat codes, and their labels are the o
   });
   assert.equal(captureConnectionStateTerms.waiting.label, 'Waiting for the first message');
   assert.match(captureNeverSendReasonTerms.passage.meaning, /contains a passage from a source marked never send to AI/);
+});
+
+test('ADR-0026 §6: a connection’s choice for new chats has the two choices’ words, and the connection reason quotes the first', () => {
+  assert.deepEqual(Object.keys(captureAiChoiceTerms).sort(), ['false', 'true']);
+  assert.equal(labelOf(captureAiChoiceTerms, 'false'), 'Keep chats from this tool away from AI');
+  assert.equal(labelOf(captureAiChoiceTerms, 'true'), 'Chats from this tool may be sent to AI');
+  assert.ok(captureNeverSendReasonTerms.connection.meaning.includes(`"${captureAiChoiceTerms.false.label}"`));
+  assert.match(codeTitle(captureAiChoiceTerms, 'false') ?? '', /\(code: false\)$/);
+  assert.ok(glossary.some(group => group.terms === captureAiChoiceTerms), 'the glossary lists the choice');
 });
 
 test('every contract code has a label and a meaning, and labels are unique per field', () => {
