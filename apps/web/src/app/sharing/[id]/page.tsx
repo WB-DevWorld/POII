@@ -58,6 +58,9 @@ export default async function SharedLinkPage({ params }: { params: Promise<{ id:
     <section>
       <p className="crumbs"><a href="/sharing">Shared links</a></p>
       <h1 data-testid="share-link-title">Shared link: {linkName(link)}</h1>
+      <p className="lede" data-testid="page-purpose">
+        What this link shows, whether it still opens, and each time it was opened.
+      </p>
       <p className="row tags">
         <CodeTag terms={shareKindTerms} code={link.kind} testId="share-link-kind" />
         <CodeTag terms={shareLinkStateTerms} code={link.state} tone={link.state === 'active' ? 'ok' : undefined} testId="share-link-state" />
@@ -134,6 +137,29 @@ export default async function SharedLinkPage({ params }: { params: Promise<{ id:
           {views.data.length === VIEWS_SHOWN ? <p className="hint">The newest {VIEWS_SHOWN} are shown.</p> : null}
         </div>
       )}
+      {/* ADR-0023 §6, ADR-0014 §1: the link's id and codes, closed until opened. Never the link itself: POII does not keep it. */}
+      <details className="card" data-testid="technical-details">
+        <summary>Technical details (ids and codes used by the API and agents)</summary>
+        <dl className="pairs mono">
+          <dt>id</dt>
+          <dd>{link.id}</dd>
+          <dt>kind</dt>
+          <dd>{link.kind}</dd>
+          <dt>state</dt>
+          <dd>{link.state}</dd>
+          <dt>targetId</dt>
+          <dd>{link.targetId ?? 'null'}</dd>
+          <dt>projectId</dt>
+          <dd>{link.projectId ?? 'null'}</dd>
+          <dt>targetGone</dt>
+          <dd>{String(link.targetGone)}</dd>
+          <dt>includeNeverSend</dt>
+          <dd>{String(link.includeNeverSend)}</dd>
+        </dl>
+        <p className="hint">
+          What each code means is in the <a href="/glossary">glossary</a>.
+        </p>
+      </details>
     </section>
   );
 }

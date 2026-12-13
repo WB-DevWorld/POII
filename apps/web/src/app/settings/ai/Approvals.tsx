@@ -3,6 +3,7 @@
 // everyone's (the API's answer: everyone's with `manage_caps`) and may withdraw any; only a person's own requests ever
 // use their approval. "Give a standing approval" for the owner only (`canGrantStanding`), with the password. An
 // approval is to send and to spend, never a record's approval (that reads "Confirmed by").
+// ADR-0023 §6: a card leads with what the approval covers; its kind and its state come after.
 import type { ReactNode } from 'react';
 import type { AiConsentsResponse, AiConsentView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
@@ -103,8 +104,9 @@ export function ApprovalCard({ consent, actorId, detail = false }: { consent: Ai
   return (
     <Wrapper className="card" data-testid="ai-approval" data-consent={consent.id} data-state={consent.state} data-mode={consent.mode}>
       <p>
-        <strong data-code={consent.mode} title={codeTitle(aiConsentModeTerms, consent.mode)}>{labelOf(aiConsentModeTerms, consent.mode)}</strong> ·{' '}
-        {sourceHref ? <a href={`${sourceHref}/ai`}>{subject}</a> : subject} · {providerLabel(consent.provider)}
+        <strong>{sourceHref ? <a href={`${sourceHref}/ai`}>{subject}</a> : subject}</strong> ·{' '}
+        <span data-code={consent.mode} title={codeTitle(aiConsentModeTerms, consent.mode)}>{labelOf(aiConsentModeTerms, consent.mode)}</span> ·{' '}
+        {providerLabel(consent.provider)}
         {consent.grantedByActorId !== actorId ? (
           <span data-testid="ai-approval-given-by"> · given by {consent.grantedByDisplayName ?? 'another person'}</span>
         ) : null}

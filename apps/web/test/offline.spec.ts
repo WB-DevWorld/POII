@@ -304,6 +304,12 @@ test('a source and a record read online open offline from the device: script-fre
     await expect(page.getByTestId('offline-copy-notice'), path).toContainText('Copy kept on this device');
     await expect(page.getByTestId('offline-text'), path).toContainText('We keep the weekly delivery on Tuesdays.');
     await expect(page.getByTestId('offline-copy-mark').first(), path).toContainText('Weekly delivery on Tuesdays');
+    // ADR-0023 §6: a mark leads with its words; its kind comes after, as a tag.
+    expect(await page.getByTestId('offline-copy-mark').first().evaluate(mark => {
+      const title = [...mark.querySelectorAll('strong')][1];
+      const kind = mark.querySelector('[data-testid="record-kind"]');
+      return !!title && !!kind && (title.compareDocumentPosition(kind) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    }), `${path}: the title comes before the kind`).toBe(true);
     await expect(page.getByRole('navigation', { name: 'Primary' }), path).toHaveCount(0);
     expect(await page.evaluate(() => document.scripts.length), `${path}: no script`).toBe(0);
     // Styled: the stylesheet kept with the copy applies (the notice's border comes from globals.css).
@@ -313,6 +319,9 @@ test('a source and a record read online open offline from the device: script-fre
   await expect(page.getByTestId('offline-copy')).toHaveAttribute('data-item', `record:${seed.decisionId}`);
   await expect(page.getByTestId('record-title')).toContainText('Weekly delivery on Tuesdays');
   await expect(page.getByTestId('offline-evidence')).toContainText('We keep the weekly delivery on Tuesdays.');
+  // ADR-0023 §6: a quoted passage leads with its words, and a line of the history with when it happened.
+  expect(await page.getByTestId('offline-evidence').locator('li').first().evaluate(li => li.firstElementChild?.tagName)).toBe('BLOCKQUOTE');
+  await expect(page.getByTestId('offline-history').locator('thead th').first()).toHaveText('When');
 
   // A page never read is not there: the offline page.
   await page.goto(`/records/${seed.candidateId}`);

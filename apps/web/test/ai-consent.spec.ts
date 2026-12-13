@@ -211,6 +211,9 @@ test('Your AI approvals on AI spending: the one in force, the ended ones and why
   await expect(inForce).toHaveCount(1);
   await expect(inForce).toHaveAttribute('data-mode', 'once');
   await expect(inForce).toContainText(`Consent journey ${runId}`);
+  // ADR-0023 §6: a card leads with what the approval covers; its kind comes after.
+  await expect(inForce.locator('p').first().locator(':scope > :first-child')).toContainText(`Consent journey ${runId}`);
+  await expect(inForce.locator('[data-code="once"]')).toHaveText('Ask once');
   const ended = page.getByTestId('ai-approvals-ended').getByTestId('ai-approval-end');
   await expect(ended.filter({ hasText: 'Withdrawn' })).toHaveCount(1);
   await expect(ended.filter({ hasText: 'Replaced' })).toHaveCount(1);
@@ -227,6 +230,22 @@ test('Your AI approvals on AI spending: the one in force, the ended ones and why
     await expect(uses).toHaveCount(1);
     await expect(uses).toContainText('Finding decisions');
     await expect(uses).toContainText('Answered');
+    // ADR-0023 §6: the approval's id and codes, and each use's model name, positions and id, sit under "Technical
+    // details", closed until opened, and are not in the words of the page.
+    const consentId = page.url().split('/').pop()!;
+    await expect(page.getByTestId('page-purpose')).toContainText('What this approval lets POII send and spend');
+    const technical = page.getByTestId('technical-details');
+    await expect(technical.locator('summary')).toContainText('Technical details');
+    await expect(technical).not.toHaveAttribute('open', /.*/);
+    await expect(technical.locator('dd').first()).toBeHidden();
+    await expect(technical.locator('dd').first()).toHaveText(consentId);
+    const useFold = uses.getByTestId('technical-fold');
+    await expect(useFold).not.toHaveAttribute('open', /.*/);
+    await expect(useFold.locator('dd').first()).toBeHidden();
+    await expect(useFold.locator('dd').last()).toHaveText(/^[0-9a-f-]{36}$/);
+    const words = await page.locator('main').innerText();
+    expect(words, 'no id in the words of the page').not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+    expect(words, 'no position in the source in the words of the page').not.toMatch(/characters \d/);
     await expectNoSeriousAxeFindings(page, 'An AI approval');
     await uses.getByTestId('ai-approval-use-sent').click();
     await expect(page.getByTestId('ai-sent-text')).toContainText(DECISION);
