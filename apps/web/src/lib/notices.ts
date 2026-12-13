@@ -45,6 +45,10 @@ const notices: Record<string, string> = {
   'opening-ask': 'Saved. POII opens on Ask POII. Start stays in the menu.',
   // Ask POII (ADR-0020 §5, §4). Nothing on its pages confirms a record.
   'ask-proposed': 'Saved as a candidate, awaiting review. Nobody has confirmed it: a person with authority confirms or rejects it in the review queue or the reading view.',
+  'ask-scope-saved': 'Saved what the model may read in this chat. What it already read stays in the chat and is sent again with later questions.',
+  'ask-scope-widened':
+    'Saved what the model may read in this chat. It may now read more than you approved, so POII asks you again before it sends.',
+  'ask-scope-same': 'Nothing changed: the chat may read what it could before.',
   'ask-top':
     'This chat now uses the most capable model. Your last question is back in the message box; nothing was sent. POII asks for approval again before it sends with the new model.',
   // Topics, tags, mentions and rules (ADR-0015 §6). None of them changes a source, a revision or a record.
