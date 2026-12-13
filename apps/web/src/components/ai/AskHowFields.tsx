@@ -6,9 +6,17 @@
 // (MessageBox.tsx) it sits under the models, behind the model button; "Find only, no AI" is its last choice.
 //
 // An approval is ADR-0019's: to send and to spend within its scope. It confirms nothing: no record is approved here.
+//
+// ADR-0024 §13: a chat of "Work with a model" has the same choices in its own words (`mode`). On /ask both modes' choices
+// are in one form, each under its mode, so the second set posts under names of its own (`names`) and carries test ids of
+// its own (`testPrefix`). Its "Ask once" approves on "Check before it is sent", so it carries no approval fields here.
+import type { ChatMode } from '@poii/contracts';
 import s from '@/app/ask/ask.module.css';
 import type { ExpiryChoice } from '@/lib/ai-consent';
 import { howChoice, type AskHow } from '@/lib/ai-ask';
+
+/** A model of the work part's own select on /ask (the records' model is chosen in the message box, MessageBox.tsx). */
+export type ModelOption = { value: string; label: string; disabled: boolean };
 
 /** What "Ask once" approves, in words, and the defaults of its limit and its end. */
 export type ApprovalFacts = {
@@ -36,27 +44,40 @@ type Props = {
   consent: { id: string; mode: 'once' | 'standing' } | null;
   /** On /ask, where another model may be chosen: what that approval covers, in words ("Anthropic · Standard"). */
   consentCovers?: string | null;
+  /**
+   * A provider and model select of its own, posted under `names.model`: only the work part of /ask (ADR-0024 §13) has one.
+   * Elsewhere the model is the message box's (MessageBox.tsx) or the chat's.
+   */
+  models?: { options: ModelOption[]; selected: string } | null;
   approval: ApprovalFacts | null;
+  /** The chat's mode, for the words of each choice (ADR-0024); "From my records" unless said. */
+  mode?: ChatMode;
+  /** The names the fields post under; `how`, `model` and `consentId` unless said. */
+  names?: { how: string; model: string; consentId: string };
+  /** The start of the fields' test ids; `ask` unless said. */
+  testPrefix?: string;
 };
 
-export function AskHowFields({ idPrefix, choices, checked, consent, consentCovers, approval }: Props) {
+const NAMES = { how: 'how', model: 'model', consentId: 'consentId' };
+
+export function AskHowFields({ idPrefix, choices, checked, consent, consentCovers, models, approval, mode = 'records', names = NAMES, testPrefix = 'ask' }: Props) {
   const id = (name: string) => `${idPrefix}-${name}`;
   return (
-    <fieldset className={s.how} data-testid="ask-how" data-checked={checked}>
+    <fieldset className={s.how} data-testid={`${testPrefix}-how`} data-checked={checked}>
       <legend>How POII answers</legend>
       {choices.map(how => {
-        const words = howChoice(how, consent?.mode);
+        const words = howChoice(how, consent?.mode, mode);
         return (
           <div key={how}>
             <label className={s.choice} htmlFor={id(`how-${how}`)}>
               <input
                 type="radio"
                 id={id(`how-${how}`)}
-                name="how"
+                name={names.how}
                 value={how}
                 defaultChecked={how === checked}
                 aria-describedby={id(`how-${how}-meaning`)}
-                data-testid="ask-how-choice"
+                data-testid={`${testPrefix}-how-choice`}
                 data-how={how}
               />
               {words.label}
@@ -68,7 +89,23 @@ export function AskHowFields({ idPrefix, choices, checked, consent, consentCover
           </div>
         );
       })}
-      {consent && choices.includes('consent') ? <input type="hidden" name="consentId" value={consent.id} /> : null}
+      {consent && choices.includes('consent') ? <input type="hidden" name={names.consentId} value={consent.id} /> : null}
+
+      {models && choices.some(how => how !== 'without_ai') ? (
+        <div className={s.model}>
+          <label htmlFor={id('model')}>Provider and model</label>
+          <select id={id('model')} name={names.model} defaultValue={models.selected} data-testid={`${testPrefix}-model`} aria-describedby={id('model-hint')}>
+            {models.options.map(option => (
+              <option key={option.value} value={option.value} disabled={option.disabled}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <p className="hint" id={id('model-hint')}>
+            The chat keeps this provider and model for every question; a different one asks for approval again.
+          </p>
+        </div>
+      ) : null}
 
       {approval && choices.includes('approve') ? (
         <div className={s.approval} data-testid="ask-approval">

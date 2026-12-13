@@ -1,0 +1,38 @@
+// ADR-0024 §11 and §13: the list of a question's reads, in the order asked: what the model asked for (by its key and the
+// title POII may show), how much of it was sent or why not, its size and the start of its sha256, and the step whose
+// request carried it. A list, not a table, so it reads on a phone; long titles wrap. Never the text of a read, and never
+// a title that would reveal something marked never send to AI (the API leaves it out).
+import type { ChatReadView } from '@poii/contracts';
+import s from '@/app/ask/ask.module.css';
+import { readOutcomeWords, readTargetWords } from '@/lib/ai-work';
+import { chatReadKindTerms, chatReadOutcomeTerms, chatReadRefusalTerms, codeTitle, labelOf } from '@/lib/labels';
+
+export function AskWorkReads({ reads, testId = 'ask-work-reads' }: { reads: readonly ChatReadView[]; testId?: string }) {
+  if (!reads.length) return <p className="hint" data-testid={`${testId}-none`}>The model asked to read nothing.</p>;
+  return (
+    <ol className={s.reads} data-testid={testId}>
+      {reads.map(read => (
+        <li key={`${read.roundNo}-${read.orderNo}`} data-testid="ask-work-read" data-kind={read.kind ?? undefined} data-outcome={read.outcome ?? 'waiting'}>
+          {read.kind ? (
+            <>
+              <span className={s.readKind} data-code={read.kind} title={codeTitle(chatReadKindTerms, read.kind)}>
+                {labelOf(chatReadKindTerms, read.kind)}
+              </span>{' '}
+            </>
+          ) : null}
+          {readTargetWords(read)}
+          <br />
+          <span
+            data-code={read.reason ?? read.outcome ?? undefined}
+            title={read.reason ? codeTitle(chatReadRefusalTerms, read.reason) : read.outcome ? codeTitle(chatReadOutcomeTerms, read.outcome) : undefined}
+          >
+            {readOutcomeWords(read)}
+          </span>
+          {read.readKey ? <> · <span className="mono">{read.readKey}</span></> : null}
+          {read.textSha256Prefix ? <> · <span className="mono">sha256 {read.textSha256Prefix}…</span></> : null}
+          {read.roundNo === 0 ? ' · sent with your message' : read.sentInRound ? ` · sent in step ${read.sentInRound}` : read.outcome !== 'refused' ? ' · not sent yet' : ''}
+        </li>
+      ))}
+    </ol>
+  );
+}
