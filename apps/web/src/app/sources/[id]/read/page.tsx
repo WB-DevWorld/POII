@@ -689,18 +689,13 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             ) : null}
           </div>
         ) : null}
-        <p className={d.toPanel}>
-          {detailsOpen ? (
+        {detailsOpen ? (
+          <p className={d.toPanel}>
             <a className={d.open} href="#reader-details" data-testid="reader-details-open">
               Go to the details <span aria-hidden="true">↓</span>
             </a>
-          ) : (
-            // A link, so the panel opens without JavaScript; the anchor leads to it where it sits after the text.
-            <a className={d.open} href={withDetails(true)} data-testid="reader-details-open">
-              Show details
-            </a>
-          )}
-        </p>
+          </p>
+        ) : null}
       </header>
 
       <div className={s.layout}>
@@ -828,7 +823,16 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               versionHref={versionHref}
               closeHref={withDetails(false)}
             />
-          ) : null}
+          ) : (
+            // Closed, its link sits where the panel opens: beside the text on a wide screen, after the text on a phone
+            // or a tablet, so the header is no taller and the text still starts on a phone's first screen. A link, so
+            // the panel opens without JavaScript; its anchor leads to the panel.
+            <p className={d.toPanelRail}>
+              <a className={d.open} href={withDetails(true)} data-testid="reader-details-open">
+                Show details
+              </a>
+            </p>
+          )}
           {newSpan && labelling ? (
             <section className={s.card} id="new-label" data-testid="new-label" aria-labelledby="new-label-title">
               <h2 id="new-label-title" className={s.cardTitle}>Label this passage</h2>

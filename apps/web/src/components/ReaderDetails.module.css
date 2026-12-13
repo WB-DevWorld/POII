@@ -155,3 +155,8 @@
 .toPanel {
   margin: 0.25rem 0 0;
 }
+
+/* "Show details" while the panel is closed: at the top of the rail, where the panel opens. */
+.toPanelRail {
+  margin: 0 0 0.5rem;
+}
