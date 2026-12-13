@@ -72,8 +72,8 @@ export function CurrentFacts({ facts }: { facts: RecordCurrentFacts }) {
       )}
       {evidence ? (
         evidence.available && evidence.sourceId ? (
-          <div data-testid="current-evidence">
-            <blockquote className={s.quote} data-testid="current-quote">{shortQuote(evidence.locator.excerpt)}</blockquote>
+          <div className="excerpt" data-testid="current-evidence">
+            <blockquote data-testid="current-quote">{shortQuote(evidence.locator.excerpt)}</blockquote>
             <p>
               <a href={spanHref(evidence.sourceId, evidence.revisionId ?? evidence.locator.revisionId, evidence.locator.startChar, evidence.locator.endChar)}>
                 Main evidence: {evidence.sourceTitle ?? 'source'}, {lineRange(evidence.locator.startLine, evidence.locator.endLine)}

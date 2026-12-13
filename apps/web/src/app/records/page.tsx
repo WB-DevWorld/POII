@@ -104,7 +104,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
           </select>
         </div>
         <div className={s.current}>
-          <label htmlFor="f-current" data-code={CURRENT} title={codeTitle(recordCurrentTerms, CURRENT)}>
+          <label htmlFor="f-current" className="check" data-code={CURRENT} title={codeTitle(recordCurrentTerms, CURRENT)}>
             <input id="f-current" type="checkbox" name="current" value={CURRENT} defaultChecked={Boolean(current)} />
             {labelOf(recordCurrentTerms, CURRENT)}
           </label>

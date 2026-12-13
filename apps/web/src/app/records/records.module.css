@@ -39,26 +39,10 @@
   min-width: 0;
 }
 
-/* "Decided now" among the filters (ADR-0023 §5): a box to tick, as tall as the lists beside it (44 px), so the whole
-   line is the target; the box itself is 24 px. */
+/* "Decided now" among the filters (ADR-0023 §5): a check as the app has them (label.check, 44 px tall with its words),
+   as wide as its words beside the lists, at the foot of the row like them. */
 .current {
   flex: 0 1 auto !important;
-}
-
-.current label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control-height);
-  margin: 0;
-  cursor: pointer;
-}
-
-.current input {
-  flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
-  margin: 0;
 }
 
 /* Under "Decided now", what a row adds about a record that counts now: whether it was seen in practice lately, who
@@ -69,12 +53,4 @@
 
 .facts p {
   margin: var(--space-1) 0;
-}
-
-.quote {
-  margin: var(--space-2) 0 var(--space-1);
-  padding: 0.4rem var(--space-3);
-  border-left: 3px solid var(--mark);
-  background: var(--bg);
-  overflow-wrap: anywhere;
 }

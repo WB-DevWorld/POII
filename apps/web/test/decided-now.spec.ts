@@ -89,7 +89,8 @@ async function makeSeed(): Promise<Seed> {
     const candidate = await record('decision', `A second driver (${runId})`, lines.candidate);
 
     // A decision whose source is deleted afterwards: it still counts, and its evidence is unavailable.
-    const goneText = 'The van is leased, not bought.';
+    // Its text names this run: the API answers a paste of text it already holds with the source it holds.
+    const goneText = `The van is leased, not bought (${runId}).`;
     const goneBody = `Owner: ${goneText}\n`;
     const goneSource = await post('/v1/sources', { title: `Van notes ${runId}`, kind: 'paste', content: goneBody });
     const gone = await post('/v1/records', {
