@@ -4,7 +4,8 @@ import {
   AddChatAttachmentRequest, AiConsentGrantRequest, AiConsentGrantTask, AiConsentScopeReason, AiPreviewRequest, AiSpanTask, AiTask,
   CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_MESSAGE_MAX_CHARS, CHAT_PINNED_MAX_CHARS, CHAT_WORK_TURN_LIMIT_MAX_USD, ChatAttachmentSavedResponse,
   ChatCitationLabel, ChatCreatedResponse, ChatErrorCode, ChatInstructionsSavedResponse, ChatItemLabel, ChatModelScope,
-  ChatProposalSavedResponse, ChatScopeSavedResponse, ChatTurnLimitUsd, ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnState,
+  ChatProposalSavedResponse, ChatReadView, ChatRoundChoiceRequest, ChatScopeSavedResponse, ChatTurnLimitUsd, ChatTurnReadsView,
+  ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnState,
   ChatUpdatedResponse, ChatView, ChatWorkView, CreateChatRequest, CreateModelChatRequest, CreateRecordsChatRequest, SendChatTurnRequest,
   SetChatInstructionsRequest, UpdateChatRequest,
 } from '../src/index.js';
@@ -197,4 +198,26 @@ test('ADR-0024: a chat\'s view says its mode and turn limit; the work view holds
   };
   assert.equal(ChatWorkView.safeParse(work).success, true);
   assert.equal(ChatWorkView.safeParse({ ...work, instructions: { ...work.instructions, text: '' } }).success, false, 'cleared instructions are null');
+});
+
+test('ADR-0024 §3 (§15 PR 6): the person\'s choice on a round names the request it saw and nothing else', () => {
+  const sha = 'a'.repeat(64);
+  assert.equal(ChatRoundChoiceRequest.safeParse({ choice: 'send', requestSha256: sha }).success, true);
+  assert.equal(ChatRoundChoiceRequest.safeParse({ choice: 'without', requestSha256: sha }).success, true);
+  assert.equal(ChatRoundChoiceRequest.safeParse({ choice: 'send' }).success, false, 'the request seen is named');
+  assert.equal(ChatRoundChoiceRequest.safeParse({ choice: 'all', requestSha256: sha }).success, false);
+  assert.equal(ChatRoundChoiceRequest.safeParse({ choice: 'send', requestSha256: sha, reads: ['R1'] }).success, false, 'strict');
+  assert.equal(ChatErrorCode.safeParse('chat_round_not_waiting').success, true);
+});
+
+test('ADR-0024 §11 (§15 PR 6): a read in the list has its round, outcome, sizes and hash prefix; a waiting read has no outcome', () => {
+  const read = {
+    roundNo: 1, orderNo: 1, kind: 'read_file', target: { kind: 'file', key: 'F2', title: null, available: true }, outcome: null, reason: null,
+    readKey: null, startChar: null, endChar: null, totalChars: null, chars: null, textSha256Prefix: null, sentInRound: null,
+  };
+  assert.equal(ChatReadView.safeParse(read).success, true);
+  assert.equal(ChatReadView.safeParse({ ...read, outcome: 'whole', readKey: 'R1', chars: 120, textSha256Prefix: '0123456789ab', sentInRound: 2 }).success, true);
+  assert.equal(ChatReadView.safeParse({ ...read, textSha256Prefix: '0'.repeat(64) }).success, false, 'a prefix of 12 characters');
+  assert.equal(ChatReadView.safeParse({ ...read, target: { ...read.target, key: 'R1' } }).success, false, 'a target is a key POII issued');
+  assert.equal(ChatTurnReadsView.safeParse({ chatId: id, turnNo: 1, previewId: null, rounds: [], reads: [read] }).success, true);
 });
