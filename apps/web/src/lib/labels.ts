@@ -814,6 +814,22 @@ export const captureSavesTerms: Vocabulary<CaptureSaves> = {
   answers: { label: 'Answers', meaning: 'The assistant’s final answers are saved.' },
 };
 
+/**
+ * ADR-0026 §6: a connection's never-send choice for the chats it saves from now on (`aiAllowed` of a connection; a
+ * boolean, so not a contract enum). Chosen when the tool is connected, with nothing preselected; afterwards only
+ * tightened on the Assistants page.
+ */
+export const captureAiChoiceTerms: Record<'true' | 'false', Term> = {
+  false: {
+    label: 'Keep chats from this tool away from AI',
+    meaning: 'Each new chat saved from this tool is marked never send to AI. Only a person with authority can allow one later, in POII.',
+  },
+  true: {
+    label: 'Chats from this tool may be sent to AI',
+    meaning: 'New chats saved from this tool may be sent to AI, like any source that allows it. The tool, or a copied never-send passage, can still keep one away from AI.',
+  },
+};
+
 /** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */
 export function labelOf(terms: Record<string, Term>, code: string | null | undefined): string {
   if (!code) return '';
@@ -904,6 +920,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Saved chats: messages not saved', field: 'reason (saved chat messages)', terms: captureRefusedReasonTerms },
   { heading: 'Saved chats: why kept away from AI', field: 'neverSendReason (saved chats)', terms: captureNeverSendReasonTerms },
   { heading: 'Saved chats: what a tool sends', field: 'saves (saved chats)', terms: captureSavesTerms },
+  { heading: 'Saved chats: new chats and AI', field: 'aiAllowed (saved chat connections)', terms: captureAiChoiceTerms },
   { heading: 'AI organising: why a suggestion was left out', field: 'dropped (AI organising)', terms: suggestionLeftOutReasonTerms },
   { heading: 'Organising runs: each source', field: 'sources[].outcome (organising run)', terms: organiseRunOutcomeTerms },
   { heading: 'Organising runs: why they ended', field: 'stop (organising run)', terms: organiseRunStopTerms },

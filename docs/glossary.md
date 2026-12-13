@@ -861,6 +861,15 @@ API field: `saves` (`GET /v1/captures/chats`, and the capture request; ADR-0026 
 | Prompts | `prompts` | The prompts the person sent are saved. |
 | Answers | `answers` | The assistant’s final answers are saved. |
 
+### Saved chats: new chats and AI
+
+API field: `aiAllowed` of a connection (`GET /v1/captures/connections`; ADR-0026 §6). Chosen when a tool is connected on the Assistants page, with nothing preselected; afterwards it can only be tightened there. Each chat keeps the setting it was saved with.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Keep chats from this tool away from AI | `false` | Each new chat saved from this tool is marked never send to AI. Only a person with authority can allow one later, in POII. |
+| Chats from this tool may be sent to AI | `true` | New chats saved from this tool may be sent to AI, like any source that allows it. The tool, or a copied never-send passage, can still keep one away from AI. |
+
 ### AI organising: why a suggestion was left out
 
 API field: `dropped` (the reply of an organising request; ADR-0021 §6). Nothing of an item left out was stored.
