@@ -1,4 +1,4 @@
-import type { RevisionMeta, RevisionOriginal, SourceView, TextMadeBy } from '@poii/contracts';
+import type { FileReading, RevisionMeta, RevisionOriginal, SourceView, TextMadeBy } from '@poii/contracts';
 import { and, asc, count, countDistinct, desc, eq, inArray } from 'drizzle-orm';
 import { notFound } from '../../common/errors.js';
 import { iso } from '../../common/util.js';
@@ -23,27 +23,56 @@ export const revisionMetaColumns = {
   originalMediaType: sourceRevision.originalMediaType,
   textMadeBy: sourceRevision.textMadeBy,
   textMadeByVersion: sourceRevision.textMadeByVersion,
+  // ADR-0025: a file that is not text, how much of it was read and why not.
+  originalFileName: sourceRevision.originalFileName,
+  readState: sourceRevision.readState,
+  readReason: sourceRevision.readReason,
+  readLimit: sourceRevision.readLimit,
+  textMadeWith: sourceRevision.textMadeWith,
+  readLeftOut: sourceRevision.readLeftOut,
 };
 
 type OriginalColumns = {
   originalSha256: string | null; originalByteLength: number | null; originalMediaType: string | null;
-  textMadeBy: string | null; textMadeByVersion: number | null;
+  textMadeBy: string | null; textMadeByVersion: number | null; originalFileName?: string | null;
 };
 
 /** The held original a revision row names, and how its text was made from it; both null for a revision of plain text. */
 export function toOriginal(row: OriginalColumns): { original: RevisionOriginal | null; textMadeBy: TextMadeBy | null } {
   return {
     original: row.originalSha256 !== null && row.originalByteLength !== null && row.originalMediaType !== null
-      ? { sha256: row.originalSha256, byteLength: row.originalByteLength, mediaType: row.originalMediaType }
+      ? {
+        sha256: row.originalSha256, byteLength: row.originalByteLength, mediaType: row.originalMediaType,
+        // ADR-0025 §4: a file's name as it arrived; a raw export has none and says nothing.
+        ...(row.originalFileName ? { fileName: row.originalFileName } : {}),
+      }
       : null,
     textMadeBy: row.textMadeBy !== null && row.textMadeByVersion !== null ? { name: row.textMadeBy, version: row.textMadeByVersion } : null,
   };
 }
 
+type FileColumns = {
+  readState?: FileReading['state'] | null; readReason?: FileReading['reason']; readLimit?: FileReading['limit'] | null;
+  textMadeWith?: Record<string, string> | null; readLeftOut?: Record<string, number> | null;
+};
+
 type MetaRow = {
   id: string; revisionNo: number; contentSha256: string; byteLength: number; lineCount: number; note: string | null; createdAt: Date; createdByActorId: string;
   originalSha256: string | null; originalByteLength: number | null; originalMediaType: string | null; textMadeBy: string | null; textMadeByVersion: number | null;
-};
+  originalFileName?: string | null;
+} & FileColumns;
+
+/** ADR-0025: how much of a file revision was read and why not; null for every other revision. */
+export function toFileReading(row: FileColumns): FileReading | null {
+  if (!row.readState) return null;
+  return {
+    state: row.readState,
+    reason: row.readReason ?? null,
+    limit: row.readLimit ?? null,
+    libraries: { ...(row.textMadeWith ?? {}) },
+    leftOut: { ...(row.readLeftOut ?? {}) } as FileReading['leftOut'],
+  };
+}
 
 export function toRevisionMeta(row: MetaRow): RevisionMeta {
   return {
@@ -56,6 +85,7 @@ export function toRevisionMeta(row: MetaRow): RevisionMeta {
     createdAt: iso(row.createdAt),
     createdByActorId: row.createdByActorId,
     ...toOriginal(row),
+    reading: toFileReading(row),
   };
 }
 

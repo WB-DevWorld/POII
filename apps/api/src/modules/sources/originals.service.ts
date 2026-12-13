@@ -5,7 +5,8 @@
 // importers and the backfill, read back only by a person through GET /v1/sources/:id/original, carried in backups as
 // the revision's original, and removed with their source. Nothing else reads them: not AI context, not Ask POII, not
 // search, not exports, share links, the connector or offline copies. Never-send is the source's own flag; an
-// original has none. Files that are not text will hold their originals the same way.
+// original has none. Files that are not text (ADR-0025) hold their originals the same way: written by the bring-in job
+// (files.service.ts), downloaded here by people only, every download audited (ADR-0025 §7).
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConversationProvider, RawExportHeld, RevisionOriginal, SourceRawExport } from '@poii/contracts';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -159,14 +160,16 @@ export class OriginalsService {
   /**
    * The held original of one revision (the current one by default), as a stream of exactly the bytes that were kept.
    * For people only: a token and a connector hold `read` too, but an original can hold more than the readable text
-   * (every branch of a conversation), which nothing but a person reading the original is meant to see (ADR-0023 §8).
-   * In AI context it is refused for every source, never-send or not.
+   * (every branch of a conversation; a file's pictures, hidden parts and its own bytes), which nothing but a person
+   * reading the original is meant to see (ADR-0023 §8, ADR-0025 §7 and open question 8). In AI context it is refused
+   * for every source, never-send or not. Every download is audited (`source.original_downloaded`, ADR-0025 §7), with
+   * the revision and the bytes' SHA-256 and size, never a file's name.
    */
   async open(ctx: RequestContext, sourceId: string, revisionId: string | undefined, ai: boolean): Promise<{ revisionId: string; original: RevisionOriginal; stream: AsyncIterable<Uint8Array> }> {
     requireCapability(ctx.actor, 'read');
     const src = await findSource(this.db.orm, ctx.workspace.id, sourceId);
     if (ai) {
-      throw new AppError(409, 'original_not_for_ai', 'An original is never given to an AI client: it can hold more than the text POII shows (every branch of a conversation)', { sourceId: src.id });
+      throw new AppError(409, 'original_not_for_ai', 'An original is never given to an AI client: it can hold more than the text POII shows', { sourceId: src.id });
     }
     if (roleOf(ctx.actor) === null) {
       throw new AppError(403, 'forbidden', 'An original is read by a person; tokens and the connector read the readable text');
@@ -175,6 +178,7 @@ export class OriginalsService {
       id: sourceRevision.id, storageKey: sourceRevision.storageKey, originalSha256: sourceRevision.originalSha256,
       originalByteLength: sourceRevision.originalByteLength, originalMediaType: sourceRevision.originalMediaType,
       textMadeBy: sourceRevision.textMadeBy, textMadeByVersion: sourceRevision.textMadeByVersion,
+      originalFileName: sourceRevision.originalFileName,
     }).from(sourceRevision).where(eq(sourceRevision.sourceId, src.id)).orderBy(sourceRevision.revisionNo);
     const row = revisionId ? revisions.find(r => r.id === revisionId) : revisions.at(-1);
     if (!row) throw notFound('Revision');
@@ -190,6 +194,9 @@ export class OriginalsService {
         sourceId: src.id, revisionId: row.id, sha256: original.sha256,
       });
     }
+    await audit(this.db.orm, ctx, 'source.original_downloaded', 'source', src.id, {
+      revisionId: row.id, sha256: original.sha256, byteLength: original.byteLength, mediaType: original.mediaType,
+    });
     return { revisionId: row.id, original, stream };
   }
 }
