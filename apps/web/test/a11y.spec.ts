@@ -1,12 +1,13 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './security-guard';
 import { expectNoSeriousColourFindings, otherScheme, showInScheme, type Scheme } from './other-theme';
 import { expectNoSeriousAxeFindings, openScreen, pathOf, SCREEN_PAGES, screenSeed } from './screens';
 
 // Accessibility (ADR-0015 Targets: "no serious or critical automated findings on any page"; ADR-0014 §5): axe on
 // every page in SCREEN_PAGES, in both themes on both shapes of the shell (ADR-0023 §11): a desktop's side menu and a
-// phone's bottom bar, each in the light and in the dark theme, so both colour sets are checked for contrast on both
-// layouts. WCAG 2.2 target size (24 px) is switched on. A new page joins by adding one line to SCREEN_PAGES in
-// screens.ts.
+// phone's top bar with the menu button, each in the light and in the dark theme, so both colour sets are checked for
+// contrast on both layouts. WCAG 2.2 target size (24 px) is switched on. A new page joins by adding one line to
+// SCREEN_PAGES in screens.ts. The menu's drawer is checked open, at the end: on a phone and over a tablet's rail.
 //
 // Each page is opened once on each shape. All of axe runs in the shape's first theme (a desktop in the light theme,
 // a phone in the dark one); then the device's setting is turned over where the page stands, and axe runs again for
@@ -38,31 +39,38 @@ for (const shape of SHAPES) {
   });
 }
 
-test.describe('open navigation sheets', () => {
-  test('axe: the phone "More" sheet, dark then light', async ({ page }, testInfo) => {
+/** Opens the drawer with its button and waits until it is there, the theme switch at its foot included. */
+async function openDrawer(page: Page) {
+  await page.getByTestId('menu-open').click();
+  await expect(page.getByRole('button', { name: 'Close the menu' })).toBeVisible();
+  await expect(page.getByTestId('theme-switch')).toBeVisible();
+}
+
+test.describe('the menu open as a drawer', () => {
+  test('axe: the phone drawer, dark then light', async ({ page }, testInfo) => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.setViewportSize({ width: 390, height: 844 });
+    await screenSeed();
     await page.goto('/glossary');
-    await page.getByTestId('nav-more').click();
-    await page.locator('#nav-more').waitFor();
-    await expect(page.getByTestId('theme-switch')).toBeVisible();
-    await expectNoSeriousAxeFindings(page, 'phone More sheet, dark', testInfo);
-    await showInScheme(page, 'light', 'phone More sheet');
-    await expect(page.locator('#nav-more'), 'the sheet is still open').toBeVisible();
-    await expectNoSeriousColourFindings(page, 'phone More sheet, light', testInfo);
+    await openDrawer(page);
+    await expectNoSeriousAxeFindings(page, 'phone drawer, dark', testInfo);
+    await showInScheme(page, 'light', 'phone drawer');
+    await expect(page.getByRole('button', { name: 'Close the menu' }), 'the drawer is still open').toBeVisible();
+    await expectNoSeriousColourFindings(page, 'phone drawer, light', testInfo);
   });
 
-  test('axe: the collapsed side menu and its side sheet, light then dark', async ({ page }, testInfo) => {
+  test('axe: the tablet rail and its drawer, light then dark', async ({ page }, testInfo) => {
     await page.emulateMedia({ colorScheme: 'light' });
-    await page.setViewportSize({ width: 1100, height: 800 });
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await screenSeed();
     await page.goto('/sources');
-    await page.getByRole('button', { name: 'Collapse menu' }).click();
-    await page.getByTestId('nav-more').click();
-    await page.locator('#nav-more').waitFor();
-    await expect(page.getByTestId('theme-switch')).toBeVisible();
-    await expectNoSeriousAxeFindings(page, 'collapsed menu with its sheet, light', testInfo);
-    await showInScheme(page, 'dark', 'collapsed menu with its sheet');
-    await expect(page.locator('#nav-more'), 'the sheet is still open').toBeVisible();
-    await expectNoSeriousColourFindings(page, 'collapsed menu with its sheet, dark', testInfo);
+    await expectNoSeriousAxeFindings(page, 'the rail, light', testInfo);
+    await showInScheme(page, 'dark', 'the rail');
+    await expectNoSeriousColourFindings(page, 'the rail, dark', testInfo);
+    await openDrawer(page);
+    await expectNoSeriousAxeFindings(page, 'the rail with its drawer, dark', testInfo);
+    await showInScheme(page, 'light', 'the rail with its drawer');
+    await expect(page.getByRole('button', { name: 'Close the menu' }), 'the drawer is still open').toBeVisible();
+    await expectNoSeriousColourFindings(page, 'the rail with its drawer, light', testInfo);
   });
 });

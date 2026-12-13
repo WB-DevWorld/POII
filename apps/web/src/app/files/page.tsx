@@ -273,7 +273,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
       ) : null}
 
       <div className={s.layout}>
-        <nav className={s.tree} aria-label="Projects, folders and saved views" data-root={atRoot ? '' : undefined} data-testid="files-tree">
+        <nav id="projects" className={s.tree} aria-label="Projects, folders and saved views" data-root={atRoot ? '' : undefined} data-testid="files-tree">
           <h2 className={s.paneTitle}>Projects and folders</h2>
           {!projectsResult.ok ? <ProblemNotice problem={projectsResult.problem} title="The projects could not be loaded." /> : null}
           {projects.length ? (

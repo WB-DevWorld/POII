@@ -1,6 +1,7 @@
 import type { Page, TestInfo } from '@playwright/test';
 import { startCleanInstall, type CleanInstall } from './clean-install';
 import { PLANT_SALE_CHAT, PLANT_SALE_FILE, SATURDAY, SUNDAY } from './first-use-sample';
+import { menuLink, WORDS } from './menu';
 import { expect, test } from './security-guard';
 
 // The first-use test's five tasks (ADR-0015 step 9, the kit in docs/first-use-test.md), done the way the kit says a
@@ -57,7 +58,8 @@ async function fiveTasks(page: Page, testInfo: TestInfo, size: string) {
     times[task] = Date.now() - started;
     started = Date.now();
   };
-  const nav = (name: string) => page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name, exact: true });
+  // A link of the menu, by its words. On the phone the menu is behind its button: the drawer is opened first.
+  const follow = async (name: string) => (await menuLink(page, name)).click();
   await page.goto(`${webUrl}/`);
   await expect(page.getByTestId('start-first')).toBeVisible();
   started = Date.now();
@@ -73,8 +75,9 @@ async function fiveTasks(page: Page, testInfo: TestInfo, size: string) {
   done('1 bring in');
 
   // 2. Find it again through Files and folders, starting from Start.
-  await nav('Start').click();
-  await nav('Files and folders').click();
+  await follow(WORDS.home);
+  await expect(page).toHaveURL(/\/start$/, AFTER_SEND);
+  await follow(WORDS.files);
   await expect(page).toHaveURL(/\/files$/, AFTER_SEND);
   await page.getByTestId('files-list').getByRole('link', { name: PLANT_SALE_FILE, exact: true }).click();
   await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\/read$/, AFTER_SEND);
@@ -117,10 +120,10 @@ async function fiveTasks(page: Page, testInfo: TestInfo, size: string) {
   done('4 replace');
 
   // 5. The current picture: one decision, the Sunday one, saying it replaced the Saturday one. The mark's card is
-  // closed first: on a phone it is a sheet over the bottom of the screen, where the menu's tabs are.
+  // closed first: on a phone it is a sheet over the lower part of the screen.
   await page.getByTestId('mark-close').click();
   await expect(page).not.toHaveURL(/mark=/);
-  await nav('The current picture').click();
+  await follow('The current picture');
   await expect(page).toHaveURL(/\/picture$/, AFTER_SEND);
   const decided = page.getByTestId('picture-decided').locator('li');
   await expect(decided).toHaveCount(1);

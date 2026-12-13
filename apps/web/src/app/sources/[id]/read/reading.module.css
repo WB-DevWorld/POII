@@ -790,10 +790,13 @@
   margin: 0.5rem 0;
 }
 
+/* Previous mark, Close, Next mark: one row, and more rows when the words do not fit beside each other (a phone with
+   the browser's text size doubled, WCAG 1.4.4), rather than running out of the sheet. */
 .cardNav {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0 0.5rem;
 }
 
 .cardNav a,

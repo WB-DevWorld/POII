@@ -6,6 +6,7 @@
 // is not a report of one of POII's pages. The arithmetic is unit-tested in page-timing.test.ts, the API side in
 // apps/api/test/page-timing.api.test.ts.
 import type { BrowserContext, Page, Request } from '@playwright/test';
+import { openMenu } from './menu';
 import { expect, test } from './security-guard';
 import { screenSeed } from './screens';
 
@@ -96,6 +97,8 @@ async function visitAndLeave(page: Page, path: string): Promise<string> {
   await page.waitForLoadState('networkidle');
   await controlledByTheWorker(page);
   await page.keyboard.press('Shift');
+  // On a phone the menu's links are in its drawer: the menu button first, as a person would.
+  await openMenu(page);
   await leaveAndArrive(async () => {
     await page.getByTestId('primary-nav').locator('a[href="/files"]:visible').click();
     await page.waitForURL('**/files');

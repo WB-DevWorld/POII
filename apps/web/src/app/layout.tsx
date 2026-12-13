@@ -8,7 +8,7 @@ import { Nav } from '@/components/Nav';
 import { ErrorCounts } from '@/components/ErrorCounts';
 import { PageTiming } from '@/components/PageTiming';
 import { apiTry, type Result } from '@/lib/api';
-import { showsMenu } from '@/lib/navigation';
+import { searchNav, showsMenu } from '@/lib/navigation';
 import { isOfflinePage } from '@/lib/offline';
 import { offlinePerson } from '@/lib/offline-person';
 import { PATH_HEADER } from '@/lib/session';
@@ -96,13 +96,14 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // The theme: no attribute means "as the device is set" (the stylesheet's media query); a choice made with the
   // theme switch arrives in the first HTML, so the page never shows in the wrong colours first, script or no script.
   const theme = themeAttribute(await chosenTheme());
-  // The application shell (ADR-0015 §7): the same order at every screen size (skip link, header, navigation,
-  // page, footer), laid out by globals.css as a bottom bar, an icon rail or a side menu.
+  // The application shell (ADR-0023 §2): the same order at every screen size (skip link, the menu, header, page,
+  // footer), laid out by globals.css as a menu button with a drawer, an icon rail or a side menu.
   return (
     <html lang="en" data-theme={theme}>
       <body>
         <a className="skip-link" href="#main">Skip to content</a>
         <div className="app-shell">
+          {withMenu ? <Nav /> : null}
           <header className="site-header">
             <a className="brand" href="/">
               <BrandMark />
@@ -110,10 +111,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             </a>
             {pill ? (
               <>
-                {/* On a phone, Search sits here (the bottom bar keeps four ways in and More); from 600 px it is in the menu. */}
-                <a className="header-action" href="/search" data-testid="header-search">
+                {/* On a phone and a tablet the menu's search field is in the closed drawer, so the way to it stands here too. */}
+                <a className="header-action" href={searchNav.href} data-testid="header-search">
                   <Icon name="search" />
-                  <span className="visually-hidden">Search</span>
+                  <span className="visually-hidden">{searchNav.label}</span>
                 </a>
                 <span className={`status-pill${pill.on ? ' on' : ''}`} title={pill.title} data-testid="ai-pill">
                   {pill.on ? 'AI on' : 'AI off'}
@@ -121,7 +122,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               </>
             ) : null}
           </header>
-          {withMenu ? <Nav /> : null}
           <main className="page" id="main" tabIndex={-1}>{children}</main>
           <footer className="site-footer">
             <span>Version {process.env.GIT_SHA?.slice(0, 12) ?? 'dev'}</span>

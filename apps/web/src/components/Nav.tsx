@@ -1,13 +1,17 @@
-// Primary navigation. A server component: it reads two cookies and hands the rest to the client part.
+// The one menu (ADR-0023 §2 and §4). A server component: it reads the session cookie, what the person may do, and the
+// menu's own data, and hands them to the client part.
 // - The session cookie (local-signin): "Account" and "Sign out" show only when the browser carries one. With
 //   local-owner there is no cookie and nothing changes.
-// - The menu cookie: whether the person collapsed the side menu to icons (ADR-0015 §7). Read here, so the page
-//   arrives already laid out the way they left it and nothing moves after it loads.
 // - What the person may do (ADR-0016, `allowed` in GET /v1/me): the menu offers only the pages their role can use.
+// - The count of what waits for review, the projects, what came in last and what AI cost today (lib/menu): read with
+//   the page, so the menu arrives whole and works without JavaScript.
 import { cookies } from 'next/headers';
 import { signOutAction } from '@/app/signin/actions';
+import { formatUsd } from '@/lib/ai-spending';
+import { greetingName } from '@/lib/greeting';
 import { currentMe } from '@/lib/me';
-import { MENU_COLLAPSED, MENU_COOKIE } from '@/lib/navigation';
+import { menuData } from '@/lib/menu';
+import { offered, spendingTodayNav } from '@/lib/navigation';
 import { SESSION_COOKIE } from '@/lib/session';
 import { AppNav } from './AppNav';
 import { Icon } from './Icon';
@@ -16,12 +20,17 @@ import { ThemeSwitch } from './ThemeSwitch';
 export async function Nav() {
   const [store, me] = await Promise.all([cookies(), currentMe()]);
   const signedIn = store.has(SESSION_COOKIE);
-  const collapsed = store.get(MENU_COOKIE)?.value === MENU_COLLAPSED;
+  const allowed = me?.allowed ?? [];
+  const data = await menuData(offered(spendingTodayNav, allowed));
   return (
     <AppNav
       signedIn={signedIn}
-      allowed={me?.allowed ?? []}
-      initiallyCollapsed={collapsed}
+      allowed={allowed}
+      person={greetingName(me?.actor.displayName)}
+      waiting={data.waiting}
+      projects={data.projects}
+      recent={data.recent}
+      spentToday={data.spentTodayUsd === null ? null : formatUsd(data.spentTodayUsd)}
       foot={<ThemeSwitch />}
       signOut={
         signedIn ? (
@@ -29,7 +38,6 @@ export async function Nav() {
             <button type="submit" className="nav-item" data-testid="sign-out">
               <Icon name="signout" />
               <span className="nav-label">Sign out</span>
-              <span className="nav-short" aria-hidden="true">Sign out</span>
             </button>
           </form>
         ) : null
