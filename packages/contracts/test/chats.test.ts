@@ -5,7 +5,8 @@ import {
   CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_MESSAGE_MAX_CHARS, CHAT_PINNED_MAX_CHARS, CHAT_WORK_TURN_LIMIT_MAX_USD, ChatAttachmentSavedResponse,
   ChatCitationLabel, ChatCreatedResponse, ChatErrorCode, ChatInstructionsSavedResponse, ChatItemLabel, ChatModelScope,
   ChatProposalSavedResponse, ChatScopeSavedResponse, ChatTurnLimitUsd, ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnState,
-  ChatUpdatedResponse, CreateChatRequest, SendChatTurnRequest, SetChatInstructionsRequest, UpdateChatRequest,
+  ChatUpdatedResponse, ChatView, ChatWorkView, CreateChatRequest, CreateModelChatRequest, CreateRecordsChatRequest, SendChatTurnRequest,
+  SetChatInstructionsRequest, UpdateChatRequest,
 } from '../src/index.js';
 
 // ADR-0020 §10: Ask POII's contract. Replies of POST and PATCH are stored for Idempotency-Key replay, so they carry ids
@@ -142,4 +143,57 @@ test('ADR-0024: the replies of setting a scope, instructions and an attachment c
     }
   }
   assert.equal(ChatAttachmentSavedResponse.safeParse({ ...replies[3][1], key: 'R1' }).success, false, 'a file key starts with F');
+});
+
+test('ADR-0024: a chat starts in one of two modes; "From my records" reads as before, with or without naming its mode', () => {
+  const records = { message: 'What did we decide?', scope: { kind: 'workspace' } };
+  assert.equal(CreateRecordsChatRequest.safeParse(records).success, true);
+  assert.equal(CreateRecordsChatRequest.safeParse({ ...records, mode: 'records' }).success, true);
+  assert.equal(CreateRecordsChatRequest.safeParse({ ...records, mode: 'model' }).success, false);
+  assert.equal(CreateChatRequest.safeParse({ ...records, mode: 'other' }).success, false);
+  const model = { mode: 'model', message: 'Summarise the attached notes', scope: { files: { kind: 'named' } } };
+  const parsed = CreateModelChatRequest.parse(model);
+  assert.deepEqual(parsed.scope, { files: { kind: 'named', sourceIds: [] }, chats: { kind: 'none' } }, 'nothing named, no earlier chats: the defaults');
+  assert.equal(CreateChatRequest.safeParse(model).success, true);
+  assert.equal(CreateChatRequest.safeParse({ ...model, turnLimitUsd: 2.5, instructions: 'Answer in English.', tier: 'top' }).success, true);
+  assert.equal(CreateChatRequest.safeParse({ ...model, scope: { kind: 'workspace' } }).success, false, 'the first mode\'s scope is not this mode\'s');
+  assert.equal(CreateChatRequest.safeParse({ ...model, pinned: { sourceId: id, revisionId: id, startChar: 0, endChar: 5 } }).success, false,
+    'a chat of this mode names the file in its scope instead');
+  assert.equal(CreateChatRequest.safeParse({ ...model, turnLimitUsd: 0.001 }).success, false);
+  assert.equal(CreateChatRequest.safeParse({ ...model, instructions: 'x'.repeat(CHAT_INSTRUCTIONS_MAX_CHARS + 1) }).success, false);
+  assert.equal(CreateChatRequest.safeParse({ ...records, turnLimitUsd: 1 }).success, false, 'the first mode has no turn limit');
+});
+
+test('ADR-0024: PATCH may name the mode (never another) and a turn limit; its reply names the limit only in the second mode', () => {
+  assert.equal(UpdateChatRequest.safeParse({ mode: 'records' }).success, true);
+  assert.equal(UpdateChatRequest.safeParse({ turnLimitUsd: 3 }).success, true);
+  assert.equal(UpdateChatRequest.safeParse({ turnLimitUsd: 0 }).success, false);
+  const reply = { chatId: id, provider: 'anthropic', tier: 'mid', updatedAt: '2026-12-04T10:00:00.000Z' };
+  assert.equal(ChatUpdatedResponse.safeParse(reply).success, true);
+  assert.equal(ChatUpdatedResponse.safeParse({ ...reply, turnLimitUsd: 1 }).success, true);
+});
+
+test('ADR-0024: a chat\'s view says its mode and turn limit; the work view holds the scope, own instructions and attachments', () => {
+  const view = {
+    id, title: 'A chat', scope: { kind: 'workspace', sourceId: null }, createdByActorId: id, createdByDisplayName: null, provider: null,
+    tier: null, aiAllowed: true, aiAllowedRequested: true, archivedAt: null, turnCount: 1, createdAt: '2026-12-04T10:00:00.000Z',
+    updatedAt: '2026-12-04T10:00:00.000Z',
+  };
+  assert.equal(ChatView.safeParse(view).success, false, 'the mode is always said');
+  assert.equal(ChatView.safeParse({ ...view, mode: 'records', turnLimitUsd: null }).success, true);
+  assert.equal(ChatView.safeParse({ ...view, mode: 'model', turnLimitUsd: 1 }).success, true);
+  const sha = 'b'.repeat(64);
+  const work = {
+    scope: {
+      versionNo: 2, scopeSha256: sha, scope: { files: { kind: 'folder', folderId: id }, chats: { kind: 'none' } },
+      items: [{ kind: 'folder', id, key: 'G1', title: 'Clients', available: true, aiAllowed: null }], setByActorId: id, setAt: '2026-12-04T10:00:00.000Z',
+    },
+    instructions: { versionNo: 1, text: 'Answer briefly.', textSha256: sha, setAt: '2026-12-04T10:00:00.000Z' },
+    attachments: [{
+      turnNo: 1, sourceId: id, revisionId: id, key: 'F1', title: null, available: false, aiAllowed: null, attachedByActorId: id,
+      attachedAt: '2026-12-04T10:00:00.000Z',
+    }],
+  };
+  assert.equal(ChatWorkView.safeParse(work).success, true);
+  assert.equal(ChatWorkView.safeParse({ ...work, instructions: { ...work.instructions, text: '' } }).success, false, 'cleared instructions are null');
 });
