@@ -76,7 +76,9 @@ function Where({ turn }: { turn: ChatTurnView | undefined }) {
           const href = itemHref(item);
           return (
             <li key={item.key} data-testid="ask-where-item" data-code={item.label}>
-              <LabelTag code={item.label} /> {href ? <a href={href}>{itemName(item)}</a> : <span>{itemName(item)}</span>}
+              <p className={e.placeHead}>
+                <LabelTag code={item.label} /> {href ? <a href={href}>{itemName(item)}</a> : <span>{itemName(item)}</span>}
+              </p>
             </li>
           );
         })}
@@ -126,7 +128,7 @@ function Marks({ chatId, marks, stateOf }: { chatId: string; marks: ReadingMark[
               </span>{' '}
               {m.record.title}
             </p>
-            <p>
+            <p className={e.placeHead}>
               <a href={chatReadingHref(chatId, m.evidenceId)}>Open in the reading view</a>
             </p>
           </li>
@@ -149,7 +151,7 @@ function Sent({ chatId, turn, sent }: { chatId: string; turn: ChatTurnView | und
     return (
       <>
         <ProblemNotice problem={sent.problem} title="What was sent could not be loaded." />
-        <p>{page}</p>
+        <p className={e.placeHead}>{page}</p>
       </>
     );
   }
@@ -188,7 +190,7 @@ function Sent({ chatId, turn, sent }: { chatId: string; turn: ChatTurnView | und
           {unavailableWords(view)}
         </p>
       )}
-      <p>{page}</p>
+      <p className={e.placeHead}>{page}</p>
     </div>
   );
 }
