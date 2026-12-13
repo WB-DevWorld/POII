@@ -19,7 +19,9 @@ import { expect, test } from './security-guard';
 // text to paste: test/connector-capture.test.ts.
 //
 // One sign-in per test, and each test ends 10.5 s after it, as connector-settings.signin.spec.ts explains: the API
-// allows three sign-in attempts from one address until 10 s pass without one.
+// allows three sign-in attempts from one address until 10 s pass without one. The sign-in files share one database
+// and run in name order; this one is named to run after connector-settings.signin.spec.ts, which counts every
+// connection on the page, and it revokes the connector connection it makes. It counts none it did not make.
 const capture = process.env.POII_CAPTURE_ENABLED === 'true';
 const connectorOn = process.env.POII_CONNECTOR_ENABLED === 'true';
 const login = process.env.POII_OWNER_LOGIN ?? 'owner';
@@ -254,7 +256,7 @@ test('saving chats: connect Claude Code → the token shown once → its chats �
     await expect(page.getByTestId('capture-connected')).toHaveCount(0);
     await expect(connectionById(page, first.id)).toBeVisible();
     expect(await page.content(), 'the token is in no page after it was shown').not.toContain(first.secret);
-    await page.evaluate(async () => navigator.serviceWorker && (await navigator.serviceWorker.ready));
+    await page.evaluate(async () => { await navigator.serviceWorker.ready; return true; });
     expect(await keptOnDevice(page)).not.toContain(first.secret);
   });
 
@@ -292,8 +294,9 @@ test('saving chats: connect Claude Code → the token shown once → its chats �
   await test.step('the chat reads in POII; what the device keeps of it holds no token', async () => {
     await page.goto(chatSource);
     await expect(page.locator('main')).toContainText('From the north quay, as agreed.');
+    // The worker keeps an offline copy of the chat (it may be sent to AI, so nothing holds it back).
+    await expect(page.getByTestId('offline-mark')).toHaveAttribute('data-state', 'kept', { timeout: 20_000 });
     await page.goto('/settings/connector');
-    await page.waitForTimeout(500);
     expect(await keptOnDevice(page)).not.toContain(first.secret);
   });
 
@@ -381,8 +384,9 @@ test('saving chats: connect Claude Code → the token shown once → its chats �
       await expect(page.getByTestId('capture-needs-connector-chatgpt')).toContainText('which is off on this POII');
       return;
     }
-    await expect(page.getByTestId('capture-no-grant-claude')).toContainText('No connection can be allowed to save yet.');
-    const assistant = await registerAndConnect(page, `Team assistant ${runId}`);
+    const active = page.getByTestId('connector-connection-list').locator('tr[data-state="active"]');
+    if ((await active.count()) === 0) await expect(page.getByTestId('capture-no-grant-claude')).toContainText('No connection can be allowed to save yet.');
+    const assistant = await registerAndConnect(page, `Saving assistant ${runId}`);
     await page.goto('/settings/connector');
     const allow = page.getByTestId('capture-allow-claude');
     const option = await allow.locator('option', { hasText: assistant }).getAttribute('value');
@@ -394,13 +398,19 @@ test('saving chats: connect Claude Code → the token shown once → its chats �
     await expect(connection).toHaveAttribute('data-state', 'waiting');
     await expect(connection.getByTestId('capture-ai-choice')).toHaveAttribute('data-code', 'false');
     // The connection saves now, so it is offered to neither tool again.
-    await expect(page.getByTestId('capture-no-grant-chatgpt')).toBeVisible();
+    await expect(toolCard(page, 'chatgpt').locator('option', { hasText: assistant })).toHaveCount(0);
+    await expect(toolCard(page, 'claude').locator('option', { hasText: assistant })).toHaveCount(0);
     const fold = connection.getByTestId('capture-stop');
     await fold.locator('summary').click();
     await expect(fold).toContainText('it can still read POII and suggest records as before');
     await fold.getByRole('button', { name: 'Stop saving', exact: true }).click();
     await expect(connectionsOf(page, 'claude').first()).toHaveAttribute('data-state', 'stopped');
-    await expect(page.getByTestId('connector-connection-list').locator('tr[data-state="active"]').filter({ hasText: assistant })).toHaveCount(1);
+    const row = active.filter({ hasText: assistant });
+    await expect(row).toHaveCount(1);
+    // Tidy for the files after this one: the connector connection it made is revoked.
+    await row.getByTestId('connection-revoke').locator('summary').click();
+    await row.getByTestId('connection-revoke').getByRole('button', { name: 'Revoke', exact: true }).click();
+    await expect(active.filter({ hasText: assistant })).toHaveCount(0);
   });
 
   await test.step('the token was in no URL and no console message, and is in no page now', async () => {

@@ -9,7 +9,7 @@ import {
 
 // Saving chats from connected tools on the Assistants page (ADR-0026 §5): each tool's lists word for word, the connect
 // forms, the text to paste into Claude Code, and the words for the API's answers. The API's own rules:
-// apps/api/test/capture.api.test.ts. The page in a browser: capture-settings.signin.spec.ts.
+// apps/api/test/capture.api.test.ts. The page in a browser: saving-chats.signin.spec.ts.
 
 const form = (fields: Record<string, string>) => {
   const fd = new FormData();
