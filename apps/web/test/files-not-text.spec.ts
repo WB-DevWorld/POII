@@ -88,12 +88,14 @@ async function bringIn(request: APIRequestContext, bytes: Buffer, fileName: stri
 }
 
 test('without JavaScript: a PDF is brought in, read page by page, a passage on a page is marked as "page N", and the original downloads byte for byte', async ({
+  page: withScripts,
   browser,
   baseURL,
   request,
 }, testInfo) => {
   const bytes = tenPages();
   const title = `Depot plan ${runId}`;
+  let read = '';
   await withoutScripts(browser, baseURL, async page => {
     await page.goto('/sources/new');
     await page.getByLabel('Title').fill(title);
@@ -151,7 +153,7 @@ test('without JavaScript: a PDF is brought in, read page by page, a passage on a
     await expect(page.getByTestId('details-original-sha')).toHaveText(sha256(bytes));
     await expect(page.getByTestId('details-original-size')).toHaveText(`${bytes.length} bytes`);
     await expect(page.getByTestId('details-extractor')).toContainText(' version ');
-    await expectNoSeriousAxeFindings(page, 'the Reader of a PDF read in part, details open', testInfo);
+    read = `/sources/${sourceId}/read?details=1`;
 
     // The original, through the web app, is the upload byte for byte: an attachment the browser never draws.
     const href = await page.getByTestId('file-state').getByTestId('file-download').getAttribute('href');
@@ -166,6 +168,10 @@ test('without JavaScript: a PDF is brought in, read page by page, a passage on a
     expect(got.headers()['x-content-type-options']).toBe('nosniff');
     expect(got.headers()['cache-control']).toContain('no-store');
   });
+  // axe runs in the page, so it needs JavaScript: the same Reader, opened again with it.
+  await withScripts.goto(read);
+  await expect(withScripts.getByTestId('file-part-heading')).toHaveCount(10);
+  await expectNoSeriousAxeFindings(withScripts, 'the Reader of a PDF read in part, details open', testInfo);
 });
 
 test('with JavaScript: the PDF goes up in parts, the page waits by itself, and the downloaded original is the upload', async ({ page }, testInfo) => {
@@ -195,7 +201,10 @@ test('a scanned PDF says it was not read and how it can be found; its original d
   baseURL,
   request,
 }, testInfo) => {
-  const bytes = NOT_READ['scanned']!.make();
+  // Two pages that are only pictures, as NOT_READ['scanned'] is, with this run's id in its document information, so
+  // that a second run against the same database brings in a new file rather than finding this one again.
+  expect(NOT_READ['scanned']!.reason).toBe('no_text');
+  const bytes = makePdf({ pages: [{ picture: true }, { picture: true }], info: { Title: `Scanned minutes ${runId}` } });
   const brought = await bringIn(request, bytes, 'scanned-minutes.pdf', `Scanned minutes ${runId}`);
   expect(brought.reading).toEqual({ state: 'not_read', reason: 'no_text' });
   const view = (await (await request.get(`${api}/v1/sources/${brought.sourceId}/reading`)).json()) as ReadingView;
