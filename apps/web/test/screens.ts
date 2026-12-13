@@ -313,8 +313,12 @@ async function makeSeed(): Promise<ScreenSeed> {
       evidence: [{ sourceId: long.id, startChar: longAt, endChar: longAt + longDecision.length }],
     });
     // An archived project, with a folder and a source filed only there: Files and folders lists it in the "Archived
-    // projects" fold at the end of the tree (closed on the other pages, open on its own).
-    const oldSchedule = await post('/v1/sources', { title: `Old van schedule ${runId}`, kind: 'paste', content: 'Old van schedule\n\nThe vans left at seven.\n' });
+    // projects" fold at the end of the tree (closed on the other pages, open on its own). Its text names this run, as
+    // every seeded source's does: the API answers a paste of text it already holds with the source it holds, so on a
+    // database an earlier run used, the same text would give back that run's source, under that run's title.
+    const oldSchedule = await post('/v1/sources', {
+      title: `Old van schedule ${runId}`, kind: 'paste', content: `Old van schedule (${word})\n\nThe vans left at seven.\n`,
+    });
     const archivedProject = await post('/v1/projects', { name: `Old deliveries, before the new depot ${runId}` });
     const archivedFolder = await post('/v1/folders', { projectId: archivedProject.id, name: 'Schedules' });
     await post('/v1/filing', { sourceIds: [oldSchedule.id], folderId: archivedFolder.id });

@@ -66,7 +66,7 @@ Docs only: this entry. Nothing was run to write it; the facts come from GitHub (
 - Routine: #265 `dba0c2f`, #266 `673a5d3`.
 - Staging served `673a5d3`, migrations `0022_approver_ai`, on 2026-12-12; `backup` is `null` there: no backup has run on staging yet.
 
-**The owner's answer of 2026-12-12:** ADR-0023's open points 1, 2, 9 and 10 keep their defaults ("keep the defaults"): the five menu labels change as the ADR says (1); menu items with no place sit under the person (2); Home greets by first name (9); phone below 700 px, tablet 700 to 1099 px, desktop from 1100 px (10).
+**The owner's answer of 2026-12-12:** ADR-0023's open points 1, 2, 9 and 10 keep their defaults ("keep the defaults"): the five menu labels change as the ADR says (1); menu items with no place sit under the person (2); Home opens with the purpose sentence and greets no one by name, because ADR-0023 leaves a greeting by name to the owner and the default is without it (9; corrected 2026-12-13: this line first said "Home greets by first name", which is not the default); phone below 700 px, tablet 700 to 1099 px, desktop from 1100 px (10).
 
 **Server check (step A1 of the launch), 2026-12-12 17:00 UTC.** The owner ran the read-only check on both servers; nothing was changed on either. The agent read the output.
 

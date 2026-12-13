@@ -1,13 +1,16 @@
 // Unit tests of the installable app (ADR-0015 §10), against the files in public/: the manifest, and every icon and
 // screenshot it lists. Each file exists and is exactly the size it declares (a PNG's IHDR chunk, not its name).
 // There is a maskable icon whose mark stays inside the safe zone, the Apple touch icon is 180 × 180 and opaque, and
-// icon.svg is the mark the header shows. The browser suite (test/install.spec.ts) checks that the running app links
-// and serves them; scripts/make-icons.ts and test/install-screenshots.spec.ts make them.
+// icon.svg is the mark the header shows. And the app has one colour (ADR-0023 §11): the accent is the brand token of
+// the stylesheet, the icon's tile, the manifest's theme colour and the colour of the browser's own bars. The browser
+// suite (test/install.spec.ts) checks that the running app links and serves them; scripts/make-icons.ts and
+// test/install-screenshots.spec.ts make them.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { COLOUR, decodePng, encodePng, pngInfo, type Rgba } from '../scripts/png';
+import { THEME_COLOR, themeColors } from '../src/lib/theme';
 
 const webDir = join(__dirname, '..');
 const publicDir = join(webDir, 'public');
@@ -32,6 +35,28 @@ function declared(sizes: string): [number, number] {
   assert.ok(match, `"${sizes}": one size, as WIDTHxHEIGHT`);
   return [Number(match[1]), Number(match[2])];
 }
+
+/** The body of the rule that starts at `start`, braces balanced. */
+function ruleBody(source: string, start: number): string {
+  const open = source.indexOf('{', start);
+  assert.ok(start >= 0 && open >= 0, 'the rule is in globals.css');
+  let depth = 0;
+  for (let i = open; i < source.length; i++) {
+    if (source[i] === '{') depth++;
+    if (source[i] === '}' && --depth === 0) return source.slice(open + 1, i);
+  }
+  throw new Error('unbalanced braces');
+}
+
+function hexTokens(body: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of body.matchAll(/(--[a-z0-9-]+)\s*:\s*(#[0-9a-f]{6})\s*;/gi)) out[m[1]!] = m[2]!.toLowerCase();
+  return out;
+}
+
+/** The colour tokens of the light theme, and of the dark theme (test/tokens.test.ts proves its two copies agree). */
+const lightTokens = (css: string) => hexTokens(ruleBody(css, css.indexOf(':root {')));
+const darkTokens = (css: string) => ({ ...lightTokens(css), ...hexTokens(ruleBody(css, css.indexOf('@media (prefers-color-scheme: dark)'))) });
 
 function checkPng(resource: ImageResource) {
   assert.equal(resource.type, 'image/png', resource.src);
@@ -138,9 +163,41 @@ test('icon.svg is the mark the header shows (BrandMark), in the brand colour', (
   };
   assert.ok(Object.values(fromComponent).every(Boolean), 'BrandMark found in src/components/Icon.tsx');
   assert.deepEqual(fromSvg, fromComponent);
+  const light = lightTokens(css);
   const tile = /<rect [^>]*fill="(#[0-9a-f]{6})"/i.exec(svg)?.[1]?.toLowerCase();
-  assert.equal(tile, /--brand:\s*(#[0-9a-f]{6})/i.exec(css)?.[1]?.toLowerCase(), 'the tile is the brand colour of the light theme');
+  assert.equal(tile, light['--brand'], 'the tile is the brand colour of the light theme');
   assert.equal(tile, manifest.theme_color);
+  // The letter and the dot are the colour the header draws them in on the tile.
+  assert.equal(/<path [^>]*stroke="(#[0-9a-f]{6})"/i.exec(svg)?.[1]?.toLowerCase(), light['--on-brand'], 'the letter is the text-on-brand colour');
+  assert.equal(/<circle [^>]*fill="(#[0-9a-f]{6})"/i.exec(svg)?.[1]?.toLowerCase(), light['--on-brand'], 'the dot is the text-on-brand colour');
+});
+
+test('the app has one colour: the accent is the brand, the icon tile, the manifest theme colour and the browser bars', () => {
+  const css = readFileSync(join(webDir, 'src', 'app', 'globals.css'), 'utf8');
+  const light = lightTokens(css);
+  const dark = darkTokens(css);
+  // ADR-0023 §3: one green accent, at the ADR's own value. The brand token is the accent in both themes.
+  assert.equal(light['--accent'], '#0d4a41');
+  assert.equal(light['--brand'], light['--accent'], 'the brand colour is the accent (light)');
+  assert.equal(dark['--brand'], dark['--accent'], 'the brand colour is the accent (dark)');
+  assert.equal(manifest.theme_color, light['--accent'], 'the installed app is framed in the accent');
+  assert.equal(manifest.background_color, light['--bg'], 'the installed app opens on the page colour');
+  // The browser's own bars (<meta name="theme-color">, lib/theme.ts): the accent on a light page; on a dark page the
+  // dark theme's accent tint, because its accent is a light green for text and would glare as a bar.
+  assert.equal(THEME_COLOR.light, light['--accent']);
+  assert.equal(THEME_COLOR.dark, dark['--accent-bg']);
+  assert.notEqual(THEME_COLOR.dark, light['--accent-bg'], 'the dark bar is a dark value');
+  assert.deepEqual(themeColors('device'), [
+    { media: '(prefers-color-scheme: light)', color: light['--accent'] },
+    { media: '(prefers-color-scheme: dark)', color: dark['--accent-bg'] },
+  ]);
+  // A chosen theme decides the bars as well, whatever the device says.
+  assert.deepEqual(themeColors('light'), [{ color: light['--accent'] }]);
+  assert.deepEqual(themeColors('dark'), [{ color: dark['--accent-bg'] }]);
+  // The layout takes the colours from there: it writes no colour of its own.
+  const layout = readFileSync(join(webDir, 'src', 'app', 'layout.tsx'), 'utf8');
+  assert.match(layout, /themeColor: themeColors\(/);
+  assert.doesNotMatch(layout, /#[0-9a-f]{6}\b|#[0-9a-f]{3}\b/i, 'no colour is written in layout.tsx');
 });
 
 test('the PNG encoder is lossless and picks a palette, RGB or RGBA', () => {

@@ -11,6 +11,7 @@ import { MENU_COLLAPSED, MENU_COOKIE } from '@/lib/navigation';
 import { SESSION_COOKIE } from '@/lib/session';
 import { AppNav } from './AppNav';
 import { Icon } from './Icon';
+import { ThemeSwitch } from './ThemeSwitch';
 
 export async function Nav() {
   const [store, me] = await Promise.all([cookies(), currentMe()]);
@@ -21,6 +22,7 @@ export async function Nav() {
       signedIn={signedIn}
       allowed={me?.allowed ?? []}
       initiallyCollapsed={collapsed}
+      foot={<ThemeSwitch />}
       signOut={
         signedIn ? (
           <form action={signOutAction} className="bare">

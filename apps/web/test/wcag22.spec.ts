@@ -1,6 +1,7 @@
 import { expect, test } from './security-guard';
+import { otherScheme, showInScheme, type Scheme } from './other-theme';
 import { openScreen, pathOf, SCREEN_PAGES, screenSeed } from './screens';
-import { hoverRevealRules, nameAndFieldFaults, pageFacts, spacingFaults, tabWalkFaults } from './wcag';
+import { focusFaults, hoverRevealRules, nameAndFieldFaults, pageFacts, spacingFaults, tabWalkFaults } from './wcag';
 
 // WCAG 2.2 AA beyond what axe decides (docs/accessibility-audit.md has one row per criterion: how each is checked,
 // the result, what is left). axe itself runs on every page in a11y.spec.ts; focus visible, focus not obscured and
@@ -14,11 +15,18 @@ import { hoverRevealRules, nameAndFieldFaults, pageFacts, spacingFaults, tabWalk
 //   visible edge, an id pointed to is on one element, and no name sits on an element that cannot carry one;
 // - 2.4.2, 2.4.6, 3.2.3 and 3.2.6: every page has a title of its own and a main heading, and the same menu (with
 //   the Glossary, the help) in the same order.
+// What depends on the colours is checked in both themes on both shapes (ADR-0023 §11). The page is not opened a
+// second time for it: the device's setting is turned over where the page stands (other-theme.ts), and turned back.
+// - 1.4.11: every field has an edge with 3:1 against what is around it: in the shape's own theme with the names,
+//   and in the other theme (so in the light and the dark theme on a desktop and on a phone);
+// - 2.4.7, 2.4.11 and 1.4.11: every control shows a focus ring with 3:1 against what is behind it, and is not
+//   hidden: here in the dark theme on both shapes. In the light theme screens.spec.ts does it at every size.
+// The Tab round, text spacing, the hover rules, titles and menus do not change with the colours.
 // And on their own: the main forms' errors (3.3.1, 3.3.3, 3.3.7), signing in (3.3.8) and the reading view's single
 // keys (2.1.4).
 const SHAPES = [
-  { name: 'desktop, light', options: { viewport: { width: 1280, height: 800 }, colorScheme: 'light' as const } },
-  { name: 'phone, dark', options: { viewport: { width: 390, height: 844 }, colorScheme: 'dark' as const, hasTouch: true, isMobile: true } },
+  { name: 'desktop, light', first: 'light' as Scheme, options: { viewport: { width: 1280, height: 800 }, colorScheme: 'light' as const } },
+  { name: 'phone, dark', first: 'dark' as Scheme, options: { viewport: { width: 390, height: 844 }, colorScheme: 'dark' as const, hasTouch: true, isMobile: true } },
 ];
 
 for (const shape of SHAPES) {
@@ -31,6 +39,14 @@ for (const shape of SHAPES) {
       const menus = new Map<string, string[]>();
       const titles: string[] = [];
       const hover = new Set<string>();
+      const second = otherScheme(shape.first);
+      let controls = 0;
+      /** The focus ring of every control, in the theme the page is shown in at that moment. */
+      const focusRings = async (what: string) => {
+        const focus = await focusFaults(page);
+        controls += focus.controls;
+        expect.soft(focus.faults, `${what}: focus shown, with 3:1, and not hidden (2.4.7, 2.4.11, 1.4.11)`).toEqual([]);
+      };
       for (const screen of SCREEN_PAGES) {
         const what = `${screen.name} (${shape.name})`;
         await openScreen(page, pathOf(screen, seed), screen.name);
@@ -41,10 +57,17 @@ for (const shape of SHAPES) {
         if (screen.menu !== false) menus.set(screen.name, facts.menu);
         for (const rule of await hoverRevealRules(page)) hover.add(rule);
         expect.soft((await nameAndFieldFaults(page)).faults, `${what}: names, ids and fields (2.4.4, 2.5.3, 1.4.11, 1.3.1, 4.1.2)`).toEqual([]);
+        // The colours: the dark theme's focus rings, and the fields' edges in the other theme too.
+        if (shape.first === 'dark') await focusRings(what);
+        await showInScheme(page, second, what);
+        expect.soft((await nameAndFieldFaults(page)).faults, `${what}, in the ${second} theme: fields have an edge (1.4.11)`).toEqual([]);
+        if (second === 'dark') await focusRings(`${what}, in the dark theme`);
+        await showInScheme(page, shape.first, what);
         expect.soft((await tabWalkFaults(page)).faults, `${what}: Tab round the page (2.1.1, 2.1.2, 3.2.1)`).toEqual([]);
         expect.soft((await spacingFaults(page)).faults, `${what}: text spacing (1.4.12)`).toEqual([]);
       }
       await testInfo.attach('page titles', { body: titles.join('\n'), contentType: 'text/plain' });
+      expect(controls, 'controls were found and focused in the dark theme').toBeGreaterThan(SCREEN_PAGES.length);
       // 1.4.13: the shell and the pages show nothing on hover or focus of something else. The skip link shows itself
       // when it has focus (it is the focused control, not added content), and title tooltips are the browser's own.
       expect([...hover], 'style rules that show content on hover or focus (1.4.13): review each one').toEqual([]);

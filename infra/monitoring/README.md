@@ -7,6 +7,7 @@
 ## What the rules expect
 
 - The agent on the app server scrapes each POII API at `http://poii-api-internal:3001/metrics` with `job="poii-api"`, and adds an `environment` label (`staging` or `production`) to the target. The alerts group by `environment` and name it in their summary.
+- Staging is scraped today. Production is covered by the same rules without a change, and is scraped from launch day only, after its first deploy ([`docs/runbooks/monitoring.md`](../../docs/runbooks/monitoring.md) §7): until then it has no series, so nothing about it can fire, and no silence or inhibit is needed. Only its two outside uptime monitors exist before launch, created paused; resuming them is a launch-day step. Its scrape keeps `job="poii-api"` (§2 there has the scrape config).
 - Recording and remote-write settings are up to the monitoring repository; these rules use only the series below and `up`.
 
 ## Alerts

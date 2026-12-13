@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { headers } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { connection } from 'next/server';
 import type { ReactNode } from 'react';
 import type { HealthReady } from '@poii/contracts';
@@ -12,6 +12,7 @@ import { showsMenu } from '@/lib/navigation';
 import { isOfflinePage } from '@/lib/offline';
 import { offlinePerson } from '@/lib/offline-person';
 import { PATH_HEADER } from '@/lib/session';
+import { colorSchemeOf, THEME_COOKIE, themeAttribute, themeChoice, themeColors, type ThemeChoice } from '@/lib/theme';
 import { recordVisit } from '@/lib/visit';
 import { OfflineFrame } from './offline/OfflineFrame';
 import { ServiceWorkerRegistration } from './offline/ServiceWorkerRegistration';
@@ -36,16 +37,29 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: 'POII', statusBarStyle: 'default' },
 };
 
-export const viewport: Viewport = {
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
-    { media: '(prefers-color-scheme: dark)', color: '#1c1f23' },
-  ],
-  width: 'device-width',
-  initialScale: 1,
-  // Use the whole screen of a phone with a notch or rounded corners; globals.css keeps content inside the safe areas.
-  viewportFit: 'cover',
-};
+/**
+ * The theme this device chose (ADR-0023 §3, lib/theme.ts): read from its cookie on every request. The offline pages
+ * are the exception: the service worker keeps them on the device and they have a frame of their own (OfflineFrame),
+ * which follows the device's setting, so the browser's bars around them do too.
+ */
+async function chosenTheme(): Promise<ThemeChoice> {
+  const [jar, incoming] = await Promise.all([cookies(), headers()]);
+  if (isOfflinePage(incoming.get(PATH_HEADER))) return 'device';
+  return themeChoice(jar.get(THEME_COOKIE)?.value);
+}
+
+export async function generateViewport(): Promise<Viewport> {
+  const theme = await chosenTheme();
+  return {
+    // The browser's own bars follow the accent, in the theme the page is shown in (lib/theme.ts THEME_COLOR).
+    themeColor: themeColors(theme),
+    colorScheme: colorSchemeOf(theme),
+    width: 'device-width',
+    initialScale: 1,
+    // Use the whole screen of a phone with a notch or rounded corners; globals.css keeps content inside the safe areas.
+    viewportFit: 'cover',
+  };
+}
 
 /** The page's path without its query: the proxy passes both in PATH_HEADER. Unknown means a page with the menu. */
 function pathOf(path: string | null): string {
@@ -79,10 +93,13 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // Each page with the menu is part of the person's visit, so Start can say what changed since the last one (lib/visit).
   const [ready] = withMenu ? await Promise.all([apiTry<HealthReady>('/health/ready'), recordVisit()]) : [null];
   const pill = ready ? aiPill(ready) : null;
+  // The theme: no attribute means "as the device is set" (the stylesheet's media query); a choice made with the
+  // theme switch arrives in the first HTML, so the page never shows in the wrong colours first, script or no script.
+  const theme = themeAttribute(await chosenTheme());
   // The application shell (ADR-0015 §7): the same order at every screen size (skip link, header, navigation,
   // page, footer), laid out by globals.css as a bottom bar, an icon rail or a side menu.
   return (
-    <html lang="en">
+    <html lang="en" data-theme={theme}>
       <body>
         <a className="skip-link" href="#main">Skip to content</a>
         <div className="app-shell">

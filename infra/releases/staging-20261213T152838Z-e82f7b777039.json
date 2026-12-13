@@ -1,0 +1,9 @@
+{
+  "sourceSha": "e82f7b77703982ba418be9f673f491c6a53e23d7",
+  "api": "ghcr.io/wb-devworld/poii-api@sha256:d63ab18d8ea0b434cb11db0e56d893cc08149b14d01888e69487b043e4c81c53",
+  "web": "ghcr.io/wb-devworld/poii-web@sha256:9a9b1f7a25ce5bd81896cc122570fbd2faa4314f04c7182a634deca486fa57a4",
+  "environment": "staging",
+  "deployedAt": "2026-12-13T15:28:38.435Z",
+  "observedReadyVersion": "e82f7b77703982ba418be9f673f491c6a53e23d7",
+  "previous": "staging-20261206T125236Z-0e8c3db93b73.json"
+}
