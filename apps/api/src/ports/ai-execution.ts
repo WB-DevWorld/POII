@@ -35,6 +35,15 @@ export type AiSpanTask = Exclude<AiTask, 'ask'>;
 
 /** ADR-0018 §1: the tier each task uses unless a person chooses another (default, owner to confirm). */
 export const TASK_DEFAULT_TIER: Readonly<Record<AiTask, AiTier>> = { find_decisions: 'mid', ask: 'mid', organise: 'small' };
+/**
+ * ADR-0024, "Work with a model": a chat turn of several rounds. Not among `aiTasks`, which name what `POST /v1/ai/preview`
+ * and the status list; it is sent only from its chat, and its ledger rows, previews and consents name it.
+ */
+export const WORK_TASK = 'work' as const;
+/** ADR-0024 §8: the tier a chat of the second mode works at when it names none (the first mode's, ADR-0020). */
+export const WORK_DEFAULT_TIER: AiTier = 'mid';
+/** Every task a ledger row, a preview or a consent can name. */
+export type AiLedgerTask = AiTask | typeof WORK_TASK;
 
 /** ADR-0021 §3: `new`, only passages no earlier organising request of the source covered; `all`, every passage again. */
 export type OrganiseScope = 'new' | 'all';
@@ -406,6 +415,22 @@ export interface AiExecutionPort {
    * Never called twice for one preview: a claimed preview is 409 preview_used. The answer is returned unchecked.
    */
   sendAsk(ctx: RequestContext, previewId: string): Promise<AiAskSent>;
+  /**
+   * ADR-0024 §2, §3, §4 and §11, the first request of one turn of "Work with a model", built and stored as a preview (under
+   * the caller's consent when one is named: the consent in force, disclosure of everything the request holds, the scope
+   * check that uses the chat's scope version and its turn limit, then the preview with its envelope). Sends nothing.
+   */
+  previewWork(ctx: RequestContext, request: AiAskRequest): Promise<AiWorkPreview>;
+  /**
+   * ADR-0024 §2, §4, §5 and §11, the job's part of a turn of "Work with a model": the first request rebuilt and proven by
+   * its hash, the turn limit reserved whole under the provider's lock (caps, the person's cap, the consent's ceiling),
+   * then round after round: disclosure, the person's rights and the consent again, the round's own upper bound against
+   * the turn limit, the request's hash stored before it is sent, the call, the reads served with every check; then the
+   * ledger settled at the sum of the rounds. Never sends a round twice: a claimed preview is 409 preview_used, and a
+   * turn whose rounds were begun by an earlier run is settled (a round without an end at its upper bound) and not sent
+   * again. The answer goes back unchecked.
+   */
+  sendWork(ctx: RequestContext, previewId: string): Promise<AiWorkSent>;
 }
 
 // ----- Ask POII (ADR-0020) ------------------------------------------------------------------------------
@@ -527,6 +552,101 @@ export interface AiAskSent {
   errors: string[];
   /** Every item the request sent and did not leave out, by key: what the answer may cite. */
   items: AiAskSentItem[];
+  usage: AiExecution['usage'];
+  cost: AiReplyCost | null;
+}
+
+// ----- "Work with a model": the turn (ADR-0024 §2, §4, §11; §15 PR 4) ------------------------------------------------
+
+/** ADR-0024 §4: the limits a turn runs under, as its preview's envelope names them. */
+export interface AiWorkLimits {
+  maxRounds: number;
+  maxRequests: number;
+  maxReadChars: number;
+  maxInputChars: number;
+  maxOutputTokens: number;
+}
+
+/** One attachment of a turn's message, as its first request sends it (ADR-0024 §6): whole, in part, or not sent. */
+export interface AiWorkAttachmentRead {
+  readKey: string | null;
+  fileKey: string | null;
+  sourceId: string;
+  revisionId: string;
+  outcome: 'whole' | 'part' | 'refused';
+  reason: string | null;
+  startChar: number | null;
+  endChar: number | null;
+  totalChars: number | null;
+}
+
+export interface AiWorkPreview {
+  previewId: string;
+  chatId: string;
+  turnNo: number;
+  provider: AiProviderName;
+  model: string;
+  task: 'work';
+  tier: AiTier;
+  defaultTier: AiTier;
+  priceVersion: string;
+  consentMode: AiConsentModeName;
+  consentId: string | null;
+  /** Exactly what the turn's first round sends, if nothing changes before the job runs. */
+  request: AiWorkRequest;
+  /** sha256 of the first request's canonical form (version `canonicalVersion`). */
+  promptSha256: string;
+  canonicalVersion: number;
+  /** sha256 of everything the later rounds may be drawn from (ADR-0024 §11). */
+  envelopeSha256: string;
+  promptChars: number;
+  historyFrom: number;
+  /** The last earlier turn the request sends in its plain form; null when every earlier turn goes as sent. */
+  historyPlainTo: number | null;
+  leftOut: AiAskLeftOut[];
+  attachments: AiWorkAttachmentRead[];
+  inputTokensEstimate: number;
+  maxOutputTokens: number;
+  /** The first round's upper bound (ADR-0018 §4). */
+  estimatedCostUsd: number;
+  /** The turn's limit, reserved whole before its first call. */
+  turnLimitUsd: number;
+  limits: AiWorkLimits;
+  remainingCapUsd: number;
+  monthlyCapUsd: number;
+  dailyCapUsd: number;
+  remainingDailyCapUsd: number;
+  expiresAt: Date;
+}
+
+/**
+ * How a turn of the second mode ended: with the model's answer (unchecked), waiting for the person's check of the next
+ * reads (ADR-0024 §3, "Ask every time"), stopped at a limit (`work_round_limit`, `work_turn_limit`), or failed (the
+ * provider's outcome, or `ai_not_allowed`, `consent_required` … when a check refused the next round).
+ */
+export type AiWorkEnd = 'answer' | 'to_check' | 'stopped' | 'failed';
+
+export interface AiWorkSent {
+  previewId: string;
+  chatId: string;
+  turnNo: number;
+  provider: AiProviderName;
+  model: string;
+  tier: AiTier;
+  consentMode: AiConsentModeName;
+  consentId: string | null;
+  promptSha256: string;
+  end: AiWorkEnd;
+  /** The stop or failure code; null for an answer or a turn waiting for the person. */
+  code: string | null;
+  /** The model's answer text; data, checked before anything of it is shown or saved. */
+  answerText: string | null;
+  /** Readable problems (provider errors, an early stop). Never request text. */
+  errors: string[];
+  /** Everything the turn's requests sent and did not leave out, by key: what the answer may cite. */
+  items: AiAskSentItem[];
+  rounds: number;
+  reads: { whole: number; part: number; refused: number; waiting: number };
   usage: AiExecution['usage'];
   cost: AiReplyCost | null;
 }
