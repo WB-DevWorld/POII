@@ -255,7 +255,7 @@ export async function deleteSourceAction(_state: ActionState, fd: FormData): Pro
   } catch (error) {
     return failure(error);
   }
-  redirect('/sources?notice=deleted');
+  redirect('/files?notice=deleted');
 }
 
 // ----- records ----------------------------------------------------------------------------------

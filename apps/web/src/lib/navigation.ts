@@ -24,6 +24,9 @@ export type NavItem = {
 
 const section = (href: string) => (pathname: string) => pathname === href || pathname.startsWith(`${href}/`);
 const waiting = (pathname: string, search: URLSearchParams) => pathname === '/records' && search.get('reviewState') === 'candidate';
+// Current decisions is a filter of Records since /decisions folded into it (ADR-0023 §5).
+const decided = (pathname: string, search: URLSearchParams) =>
+  pathname === '/decisions' || (pathname === '/records' && search.get('current') === 'true' && search.get('kind') === 'decision');
 
 /**
  * The ways in, always in view: Read (Start), Browse (Files and folders), what waits, the picture, Ask POII (ADR-0020 §9,
@@ -45,14 +48,16 @@ export const primaryNav: NavItem[] = [
 
 /** Lists and setup pages: under "More" on a phone and the rail, lower in the side menu. */
 export const moreNav: NavItem[] = [
-  { href: '/sources', label: 'Sources', short: 'Sources', icon: 'sources', current: section('/sources') },
-  { href: '/decisions', label: 'Current decisions', short: 'Decisions', icon: 'decisions', current: section('/decisions') },
+  // The flat list folded into All files and folders (ADR-0023 §5); the item leads to its active sources there until
+  // the menu of step 2 gives it its new place.
+  { href: '/files?archived=active', label: 'Sources', short: 'Sources', icon: 'sources', current: section('/sources') },
+  { href: '/records?kind=decision&current=true', label: 'Current decisions', short: 'Decisions', icon: 'decisions', current: decided },
   {
     href: '/records',
     label: 'All records',
     short: 'Records',
     icon: 'records',
-    current: (pathname, search) => section('/records')(pathname) && !waiting(pathname, search),
+    current: (pathname, search) => section('/records')(pathname) && !waiting(pathname, search) && !decided(pathname, search),
   },
   // Labels and rules (ADR-0015 §6): topics, tags and mentions, and the rules that file and label new sources.
   { href: '/labels', label: 'Topics and tags', short: 'Topics', icon: 'labels', current: section('/labels') },

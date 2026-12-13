@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
-import type { MeResponse, RecordSummary } from '@poii/contracts';
+import type { MeResponse, RecordListItem } from '@poii/contracts';
 import { lifecycleStatuses, recordKinds, reviewStates } from '@poii/contracts';
 import { confirmRecordAction, rejectRecordAction } from '@/app/actions';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AiBadge, Attribution, KindBadge, ReviewBadge, StatusBadge } from '@/components/Badges';
+import { CurrentFacts, Staleness } from '@/components/CurrentFacts';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry, query } from '@/lib/api';
@@ -15,6 +16,10 @@ import s from './records.module.css';
 // Records, and with `?reviewState=candidate` the list of what waits for review (the menu's "Waiting for review").
 // Whoever may confirm can confirm or reject a suggestion right in the list, and lands back on it; replacing an
 // earlier decision, editing and evidence stay on the record's own page.
+//
+// "Decided now" (`?current=true`, ADR-0023 §5) keeps the records that count now: confirmed, and replaced by no
+// confirmed record. With `kind=decision` it is the menu's "Current decisions", the page /decisions folded into; each
+// row then also says who confirmed it, the chain it replaced, its main evidence and whether it was seen in practice.
 
 const PAGE = 50;
 
@@ -24,7 +29,12 @@ function pick<T extends string>(value: string | undefined, allowed: readonly T[]
 
 export async function generateMetadata({ searchParams }: { searchParams: SearchParams }): Promise<Metadata> {
   const sp = await searchParams;
-  return { title: first(sp.reviewState) === 'candidate' ? 'Waiting for review' : 'Records' };
+  return { title: listTitle(first(sp.reviewState) === 'candidate', first(sp.current) === 'true' && first(sp.kind) === 'decision') };
+}
+
+/** The list's own name: what waits for review, the decisions in force, or every record. */
+function listTitle(waitingList: boolean, currentDecisions: boolean): string {
+  return waitingList ? 'Waiting for review' : currentDecisions ? 'Current decisions' : 'Records';
 }
 
 export default async function RecordsPage({ searchParams }: { searchParams: SearchParams }) {
@@ -32,21 +42,28 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
   const kind = pick(first(sp.kind), recordKinds);
   const reviewState = pick(first(sp.reviewState), reviewStates);
   const lifecycleStatus = pick(first(sp.lifecycleStatus), lifecycleStatuses);
+  const current = first(sp.current) === 'true' ? 'true' : undefined;
   const offset = Math.max(0, Number(first(sp.offset) ?? 0) || 0);
-  const filters = { kind, reviewState, lifecycleStatus };
+  const filters = { kind, reviewState, lifecycleStatus, current };
   const [result, me] = await Promise.all([
-    apiTry<RecordSummary[]>(`/v1/records${query({ ...filters, limit: PAGE, offset })}`),
+    apiTry<RecordListItem[]>(`/v1/records${query({ ...filters, limit: PAGE, offset })}`),
     apiTry<MeResponse>('/v1/me'),
   ]);
   const canConfirm = me.ok && me.data.capabilities.canConfirm;
   const waitingList = reviewState === 'candidate';
+  const currentDecisions = !!current && kind === 'decision' && !reviewState && !lifecycleStatus;
   // Where a confirm or reject made here comes back to: this list, with its filters (app/actions.ts).
   const here = `/records${query({ ...filters, offset: offset || undefined })}`;
 
   return (
     <section>
-      <h1>{waitingList ? 'Waiting for review' : 'Records'}</h1>
-      {waitingList ? (
+      <h1>{listTitle(waitingList, currentDecisions)}</h1>
+      {currentDecisions ? (
+        <p className="lede">
+          Every confirmed decision that no confirmed record has replaced. POII works this list out fresh on every visit from
+          the confirmations and replacements; nothing here is edited by hand. Decisions awaiting review are not listed.
+        </p>
+      ) : waitingList ? (
         <p className="lede">
           Suggestions nobody has confirmed or rejected yet, newest first. Confirm what was really decided or said; reject
           the rest with a reason. Either way the record is kept with its history. To replace an earlier decision, open the
@@ -55,7 +72,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
       ) : (
         <p className="lede">
           Facts, requirements, decisions and open questions, each quoting its evidence. Who said something and who
-          confirmed it are shown separately. To add a record, open a <a href="/sources">source</a> and select the passage it
+          confirmed it are shown separately. To add a record, open a <a href="/files">source</a> and select the passage it
           rests on. The words used are explained in the <a href="/glossary">glossary</a>.
         </p>
       )}
@@ -89,6 +106,10 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
             ))}
           </select>
         </div>
+        <label className="check">
+          <input type="checkbox" name="current" value="true" defaultChecked={!!current} />
+          Decided now: confirmed and not replaced
+        </label>
         <div className="filter-actions">
           <button type="submit" className="secondary">Apply</button>
           <a href="/records">Clear</a>
@@ -97,7 +118,30 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
       {!result.ok ? (
         <ProblemNotice problem={result.problem} title="Records could not be loaded." />
       ) : result.data.length === 0 ? (
-        <p className="muted">{waitingList ? 'Nothing waits for review.' : 'No records match.'}</p>
+        <p className="muted">
+          {waitingList
+            ? 'Nothing waits for review.'
+            : currentDecisions
+              ? 'No confirmed decisions yet. Confirm a decision that is awaiting review to see it here.'
+              : 'No records match.'}
+        </p>
+      ) : current ? (
+        <ul className="decisions" data-testid="decisions-list">
+          {result.data.map(r => (
+            <li key={r.id} className="card" data-testid="decision" data-record-id={r.id}>
+              <h2 className="decision-title">
+                <a href={`/records/${r.id}`}>{r.title}</a>
+              </h2>
+              <p className="row tags">
+                {currentDecisions ? null : <KindBadge kind={r.kind} />}
+                <StatusBadge status={r.lifecycleStatus} />
+                {r.current ? <Staleness label={r.current.staleness.label} last={r.current.staleness.lastObservedAt} /> : null}
+                {!r.aiAllowed ? <AiBadge allowed={false} /> : null}
+              </p>
+              {r.current ? <CurrentFacts facts={r.current} /> : null}
+            </li>
+          ))}
+        </ul>
       ) : (
         <ul className="record-list" data-testid="records-list">
           {result.data.map(r => (

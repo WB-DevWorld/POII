@@ -46,6 +46,8 @@ export type ScreenSeed = {
   longDecisionEvidenceId: string;
   /** An archived project with a folder and a source filed only there: Files and folders keeps it to browse. */
   archivedProjectId: string;
+  /** The project the source is filed in, with its folder: its own page (ADR-0023 §4). */
+  projectId: string;
   /** The source's revision and the decision's passage in it ("start-end"), for "Ask about this passage". */
   revisionId: string;
   decisionSelect: string;
@@ -64,6 +66,9 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'A saved view', path: '/files?view=waiting' },
   { name: 'Details of an item', path: s => `/files?item=${s.sourceId}` },
   { name: 'An archived project', path: s => `/files?project=${s.archivedProjectId}` },
+  { name: 'A project', path: s => `/projects/${s.projectId}` },
+  { name: 'A project, its files and folders', path: s => `/projects/${s.projectId}?section=files` },
+  { name: 'A project, its records', path: s => `/projects/${s.projectId}?section=records` },
   { name: 'Sources', path: '/sources' },
   { name: 'Add a source', path: '/sources/new' },
   { name: 'A source', path: s => `/sources/${s.sourceId}` },
@@ -92,7 +97,7 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'A record awaiting review', path: s => `/records/${s.candidateId}` },
   { name: 'A decision awaiting review', path: s => `/records/${s.longDecisionId}` },
   { name: 'Replace a record', path: s => `/records/${s.decisionId}/supersede` },
-  { name: 'Current decisions', path: '/decisions' },
+  { name: 'Current decisions', path: '/records?kind=decision&current=true' },
   { name: 'The current picture', path: '/picture' },
   { name: 'Search', path: s => `/search?q=${s.word}` },
   { name: 'Import', path: '/imports' },
@@ -334,7 +339,7 @@ async function makeSeed(): Promise<ScreenSeed> {
       runId, word, sourceId: source.id, sourceTitle, decisionId: decision.id, decisionEvidenceId: decision.evidence![0]!.id,
       candidateId: candidate.id, linkedSourceId: summary.id,
       labelId: topic.id, narrowerLabelId: narrower.id, ruleId: rule.rule.id, longSourceId: long.id,
-      longDecisionId: longRecord.id, longDecisionEvidenceId: longRecord.evidence![0]!.id, archivedProjectId: archivedProject.id,
+      longDecisionId: longRecord.id, longDecisionEvidenceId: longRecord.evidence![0]!.id, archivedProjectId: archivedProject.id, projectId: project.id,
       revisionId: currentRevision.id, decisionSelect: `${passage.startChar}-${passage.endChar}`, chatId,
     };
   } finally {

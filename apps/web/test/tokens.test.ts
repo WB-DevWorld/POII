@@ -256,6 +256,9 @@ test('navigation: one label and one short word per item, the current page found 
   assert.deepEqual(current('/sharing/0b7a6c1e-2f3d-4a5b-8c9d-0e1f2a3b4c5d'), ['Shared links']);
   assert.deepEqual(current('/picture'), ['The current picture']);
   assert.deepEqual(current('/decisions'), ['Current decisions']);
+  // ADR-0023 §5: /decisions folded into Records, filtered to the decisions that count now.
+  assert.deepEqual(current('/records?kind=decision&current=true'), ['Current decisions']);
+  assert.deepEqual(current('/records?current=true'), ['All records']);
   assert.deepEqual(current('/labels'), ['Topics and tags']);
   assert.deepEqual(current('/labels/abc'), ['Topics and tags']);
   assert.deepEqual(current('/rules'), ['Rules']);
