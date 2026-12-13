@@ -101,7 +101,7 @@ export default async function RoundCheckPage({ params, searchParams }: { params:
 
       <section className={`card ${c.part}`} aria-labelledby="ask-round-asked-heading">
         <h2 id="ask-round-asked-heading">It asks for</h2>
-        <AskWorkReads reads={v.asked} testId="ask-round-asked" />
+        <AskWorkReads reads={v.asked} testId="ask-round-asked" ifSent />
         <p className="hint">
           Anything marked never send to AI is never sent, also when you choose Send these: the model gets one line saying it is not available.
         </p>
