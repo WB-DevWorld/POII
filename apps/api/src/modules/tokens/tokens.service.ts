@@ -65,7 +65,8 @@ export class TokensService {
 
   async list(ctx: RequestContext): Promise<TokenView[]> {
     requireAccessManagement(ctx.actor);
-    const rows = await this.db.orm.select().from(ownerToken).where(eq(ownerToken.workspaceId, ctx.workspace.id))
+    // ADR-0026: a capture token belongs to its connection (Assistants page), not to this list.
+    const rows = await this.db.orm.select().from(ownerToken).where(and(eq(ownerToken.workspaceId, ctx.workspace.id), isNull(ownerToken.captureConnectionId)))
       .orderBy(desc(ownerToken.createdAt), desc(ownerToken.id));
     const now = new Date();
     return rows.map(r => toTokenView(r, now));
@@ -75,7 +76,8 @@ export class TokensService {
   async revoke(ctx: RequestContext, id: string): Promise<void> {
     requireAccessManagement(ctx.actor);
     await this.db.orm.transaction(async tx => {
-      const row = (await tx.select().from(ownerToken).where(and(eq(ownerToken.id, id), eq(ownerToken.workspaceId, ctx.workspace.id))))[0];
+      const row = (await tx.select().from(ownerToken).where(and(eq(ownerToken.id, id), eq(ownerToken.workspaceId, ctx.workspace.id),
+        isNull(ownerToken.captureConnectionId))))[0];
       if (!row) throw notFound('Token');
       if (row.revokedAt) return;
       const at = new Date();
