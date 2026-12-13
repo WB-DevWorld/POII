@@ -1,7 +1,7 @@
 // ADR-0015 §13 connector: POII's own routes around the authorisation server (consent, clients, connections), the MCP
 // endpoint, and the discovery documents. Registered only while POII_CONNECTOR_ENABLED=true (app.module.ts); otherwise
 // each of these paths answers 404. docs/api.md, "Connector (ADR-0015 §13)".
-import { All, Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Post, Query, Req, Res } from '@nestjs/common';
+import { All, Body, Controller, Delete, Get, Headers, HttpCode, Inject, Optional, Param, Post, Query, Req, Res } from '@nestjs/common';
 import {
   ConnectorAuthorizationQuery, ConnectorDecisionRequest, CreateConnectorClientRequest, type ConnectorAuthorizationView,
   type ConnectorClientView, type ConnectorDecisionResponse, type ConnectorGrantView, type CreatedConnectorClientResponse,
@@ -23,6 +23,7 @@ import { RecordsService } from '../records/records.service.js';
 import { SearchService } from '../search/search.service.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { ViewsService } from '../views/views.service.js';
+import { CaptureService } from './capture.service.js';
 import { connectorReads, type ReadServices } from './connector-reads.js';
 import { connectorWrites, type WriteServices } from './connector-writes.js';
 import { ConnectorService, ConnectorUnauthorized } from './connector.service.js';
@@ -137,8 +138,9 @@ export class ConnectorWellKnownController {
 /**
  * The MCP endpoint (streamable HTTP, stateless: one JSON response per POST, no session, no server-sent stream). Every
  * request needs a connector access token; then the tools of @poii/mcp-tools answer for the connection's assistant actor,
- * always as an AI context: the six read tools (scope read) and the two propose tools (scope propose). Each tool call is
- * audited (tool, outcome and the ids it created or found, never its arguments or text).
+ * always as an AI context: the six read tools (scope read) and the two propose tools (scope propose). While saving chats
+ * is on (POII_CAPTURE_ENABLED, ADR-0026 §4) also poii_save_chat (scope propose, and saving switched on for the
+ * connection). Each tool call is audited (tool, outcome and the ids it created or found, never its arguments or text).
  */
 @Controller('v1/mcp')
 export class ConnectorMcpController {
@@ -153,9 +155,11 @@ export class ConnectorMcpController {
     @Inject(RecordsService) records: RecordsService,
     @Inject(SourcesService) sources: SourcesService,
     @Inject(ExportsService) exports: ExportsService,
+    // ADR-0026: registered only while saving chats is on (app.module.ts).
+    @Optional() @Inject(CaptureService) capture?: CaptureService,
   ) {
     this.reads = { views, search, records, sources, exports };
-    this.writes = { db, sources, records };
+    this.writes = { db, sources, records, capture: capture ?? null };
   }
 
   @All()
@@ -186,8 +190,9 @@ export class ConnectorMcpController {
       res.status(405).json({ error: 'method_not_allowed', message: 'The POII MCP endpoint takes POST only', requestId });
       return;
     }
-    const server = createPoiiServer({ get: connectorReads(this.reads, call.ctx), post: connectorWrites(this.writes, call.ctx) }, {
+    const server = createPoiiServer({ get: connectorReads(this.reads, call.ctx), post: connectorWrites(this.writes, call.ctx, call.grantId) }, {
       observe: event => this.connector.recordToolCall(call, event),
+      saveChat: this.writes.capture != null,
     });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     const raw = res as unknown as ServerResponse;
