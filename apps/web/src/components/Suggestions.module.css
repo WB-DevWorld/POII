@@ -117,6 +117,7 @@
 
 .where,
 .who,
+.run,
 .decided {
   color: var(--muted);
   font-size: var(--text-sm);
@@ -147,6 +148,14 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--target);
+}
+
+/* The run a suggestion came from links to that run's suggestions: a 44 px target around its words, which may wrap. */
+.run a {
+  display: inline-block;
+  max-width: 100%;
+  padding-block: 0.7rem;
+  padding-block: max(var(--space-1), calc((var(--target) - 1lh) / 2));
 }
 
 .why {

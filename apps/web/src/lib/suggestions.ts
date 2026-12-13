@@ -9,10 +9,12 @@
 //
 // Addresses are rebuilt from ids and known codes only, so a link or a return address built here leads back to a POII
 // page and nowhere else.
-import type { ActorView, MentionType, SuggestionDecisionResult, SuggestionView } from '@poii/contracts';
+import type { ActorView, JobView, MentionType, OrganiseRunResult, SuggestionDecisionResult, SuggestionView } from '@poii/contracts';
 import { filesHref, idOrUndefined, parsePlace } from './files';
-import { actorName, formatDay, midSentence, modelName } from './format';
-import { assignmentMadeByTerms, assignmentStateTerms, labelKindTerms, labelOf, mentionTypeTerms, suggestionKindTerms } from './labels';
+import { actorName, formatDay, formatTime, midSentence, modelName } from './format';
+import {
+  aiTaskTerms, assignmentMadeByTerms, assignmentStateTerms, labelKindTerms, labelOf, mentionTypeTerms, organiseRunStopTerms, suggestionKindTerms,
+} from './labels';
 
 /** How many suggestions one page of /suggestions shows. */
 export const SUGGESTIONS_PAGE = 50;
@@ -134,6 +136,8 @@ export function notPossibleWords(reason: string | null): string {
 export type SuggestionsPlace = {
   source?: string;
   label?: string;
+  /** An organising run (ADR-0021 §9): what its requests stored. */
+  run?: string;
   where?: { kind: 'project' | 'folder'; id: string };
   kind?: SuggestionView['kind'];
   state?: 'confirmed' | 'rejected';
@@ -154,6 +158,8 @@ export function parseSuggestionsPlace(raw: Raw): SuggestionsPlace {
   if (source) place.source = source;
   const label = idOrUndefined(one(raw, 'label'));
   if (label) place.label = label;
+  const run = idOrUndefined(one(raw, 'run'));
+  if (run) place.run = run;
   const where = /^(project|folder):(.+)$/.exec(one(raw, 'where') ?? '');
   const whereId = idOrUndefined(where?.[2]);
   if (where && whereId) place.where = { kind: where[1] as 'project' | 'folder', id: whereId };
@@ -171,6 +177,7 @@ function placeQuery(place: SuggestionsPlace): URLSearchParams {
   const query = new URLSearchParams();
   if (place.source) query.set('source', place.source);
   if (place.label) query.set('label', place.label);
+  if (place.run) query.set('run', place.run);
   if (place.where) query.set('where', `${place.where.kind}:${place.where.id}`);
   if (place.kind) query.set('kind', place.kind);
   if (place.state) query.set('state', place.state);
@@ -191,6 +198,7 @@ export function suggestionsApiPath(place: SuggestionsPlace & { limit: number }):
   const query = new URLSearchParams();
   if (place.source) query.set('sourceId', place.source);
   if (place.label) query.set('labelId', place.label);
+  if (place.run) query.set('jobId', place.run);
   if (place.where) query.set(place.where.kind === 'folder' ? 'folderId' : 'projectId', place.where.id);
   if (place.kind) query.set('kind', place.kind);
   query.set('state', place.state ?? 'suggested');
@@ -340,4 +348,59 @@ export function newLabelGroups(items: SuggestionView[]): NewLabelGroup[] {
   }
   for (const g of groups.values()) g.sources = new Set(g.items.map(v => v.source?.id).filter(Boolean)).size;
   return [...groups.values()].sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+}
+
+// ----- organising runs -----------------------------------------------------------------------------------
+
+/** How many of the newest organising runs /suggestions offers to filter by, and names on the suggestions they stored. */
+export const RUNS_LISTED = 20;
+
+/**
+ * The organising runs the caller may see, newest first (`GET /v1/jobs`). The kind is ORGANISE_RUN_JOB_KIND of
+ * @poii/contracts, written out: this file imports only types from there, so its unit tests run under plain node.
+ */
+export const RUNS_API_PATH = `/v1/jobs?kind=ai.organise_run&limit=${RUNS_LISTED}`;
+
+type RunJob = Pick<JobView, 'id' | 'createdAt' | 'status' | 'result'>;
+
+/** The run's result as the job keeps it, or null before its first request (or for a job of another kind). */
+function runResult(job: Pick<JobView, 'result'>): Pick<OrganiseRunResult, 'sources' | 'stop'> | null {
+  const result = job.result as Partial<OrganiseRunResult> | null;
+  return result && Array.isArray(result.sources) ? { sources: result.sources, stop: result.stop ?? null } : null;
+}
+
+/** Where a run is, in a word or two: why it ended (its one label each, ADR-0021 §9), or that it still goes. */
+function runStateWord(job: RunJob): string {
+  const result = runResult(job);
+  if (result?.stop) return midSentence(labelOf(organiseRunStopTerms, result.stop));
+  if (job.status === 'queued') return 'waiting to start';
+  if (job.status === 'running') return 'still going';
+  if (job.status === 'cancelled') return midSentence(labelOf(organiseRunStopTerms, 'cancelled'));
+  return job.status === 'failed' ? 'ended with an error' : 'ended';
+}
+
+/**
+ * An organising run as people read it, wherever a suggestion names its run: "Organising run of 2026-12-04 14:05 UTC,
+ * 3 sources, finished".
+ */
+export function runLabel(job: RunJob): string {
+  const result = runResult(job);
+  const sources = result ? `, ${result.sources.length} ${result.sources.length === 1 ? 'source' : 'sources'}` : '';
+  return `${labelOf(aiTaskTerms, 'organise')} run of ${formatTime(job.createdAt)}${sources}, ${runStateWord(job)}`;
+}
+
+/** A run a suggestion came from: its id (the job's) and its label. */
+export type RunName = { id: string; label: string };
+
+/**
+ * The run each request of these runs made, by the request's preview id: a suggestion names its run through the preview
+ * it came from (`SuggestionView.ai.previewId`). One asked for every time has no run.
+ */
+export function runsByPreview(jobs: RunJob[]): Map<string, RunName> {
+  const out = new Map<string, RunName>();
+  for (const job of jobs) {
+    const name = { id: job.id, label: runLabel(job) };
+    for (const source of runResult(job)?.sources ?? []) for (const request of source.requests ?? []) out.set(request.previewId, name);
+  }
+  return out;
 }

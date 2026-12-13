@@ -151,6 +151,48 @@ async function seed(name: string, newTag = `Kubernetes-${name}-${runId}`): Promi
   return { ...s, sourceId, title, ownerId, newTag, quotes: { billing: billingQuote, invoices: invoicesQuote } };
 }
 
+/** "Organising run of 2026-12-04 14:05 UTC, 1 source, finished": a seeded run as All suggestions names it. */
+const RUN_WORDS = String.raw`[Oo]rganising run of \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC, 1 source, finished`;
+
+/**
+ * An organising run (ADR-0021 §9) that stored three of the five suggestions on `d`'s source: the billing label and the
+ * new tag from its first request, the filing in Platform › Infra from its second; the other two were asked for one by
+ * one. Written as the job keeps it, a finished `ai.organise_run` naming each request's preview id, and the suggestions
+ * carry those preview ids, as AiService.storeOrganise stores them. No page starts a run until the organising page
+ * lands. Returns the run's job id.
+ */
+async function seedRun(d: Seeded): Promise<string> {
+  const jobId = randomUUID();
+  const [first, second] = [randomUUID(), randomUUID()];
+  const at = new Date(Date.now() - 10 * 60_000).toISOString();
+  await withDb(async db => {
+    const workspaceId = (await db.query<{ workspace_id: string }>('SELECT workspace_id FROM source WHERE id = $1', [d.sourceId])).rows[0]!.workspace_id;
+    const marked = [
+      await db.query(`UPDATE label_assignment SET ai_preview_id = $1 WHERE source_id = $2 AND label_id = $3 RETURNING id`, [first, d.sourceId, d.billing.id]),
+      await db.query(`UPDATE organise_suggestion SET ai_preview_id = $1 WHERE source_id = $2 AND kind = 'new_label' RETURNING id`, [first, d.sourceId]),
+      await db.query(`UPDATE organise_suggestion SET ai_preview_id = $1 WHERE source_id = $2 AND folder_id = $3 RETURNING id`, [second, d.sourceId, d.infra.id]),
+    ];
+    expect(marked.map(r => r.rows.length), 'one suggestion of each kind came from the run').toEqual([1, 1, 1]);
+    const request = (part: number, previewId: string, suggestions: number) => ({
+      part, previewId, status: 'sent', outcome: 'ok', costUsd: 0.0004, suggestions, dropped: {}, covered: 2,
+    });
+    const result = {
+      v: 1, consentId: randomUUID(), runApproval: true, provider: 'anthropic', tier: 'small', model: MODEL, scope: 'new', stop: 'finished',
+      stopDetails: null,
+      sources: [{ sourceId: d.sourceId, outcome: 'sent', reason: null, parts: 2, requests: [request(1, first, 2), request(2, second, 1)], costUsd: 0.0008 }],
+      neverSendAtStart: 0, counts: { sent: 1, reused: 0, nothing_new: 0, never_send: 0, failed: 0, not_sent: 0 }, requests: 2, costUsd: 0.0008,
+      reusedSources: 0, estimatedCostUsd: 0.01,
+    };
+    await db.query(
+      `INSERT INTO job (id, workspace_id, created_by_actor_id, kind, status, payload, progress, result, attempts, created_at, started_at,
+         finished_at, updated_at)
+       VALUES ($1, $2, $3, 'ai.organise_run', 'succeeded', '{}'::jsonb, $4::jsonb, $5::jsonb, 1, $6, $6, $6, $6)`,
+      [jobId, workspaceId, d.ownerId, JSON.stringify({ done: 1, total: 1 }), JSON.stringify(result), at],
+    );
+  });
+  return jobId;
+}
+
 /** One suggestion in a list, by a name only it carries. */
 const one = (items: Locator, text: string) => items.filter({ hasText: text });
 
@@ -273,6 +315,65 @@ test.describe('without JavaScript', () => {
     await expect(page).toHaveURL(new RegExp(`state=rejected`));
     await expect(items).toHaveCount(3);
     await expect(page.locator('#list-title')).toHaveText('Rejected · 3');
+  });
+
+  test('All suggestions by organising run: each one names its run; the filter keeps it through Show and a decision; “Show every run” takes it off', async ({ page }) => {
+    const d = await seed('run-a');
+    const jobId = await seedRun(d);
+    await page.goto(`/suggestions?source=${d.sourceId}`);
+    const list = page.getByTestId('all-suggestions');
+    const items = list.getByTestId('suggestion');
+    await expect(items).toHaveCount(5);
+    // The three the run stored name it, as a link to its suggestions; the two asked for one by one name no run.
+    await expect(list.getByTestId('suggestion-run')).toHaveCount(3);
+    for (const name of [d.billing.name, d.newTag, `Infra ${runId}`]) {
+      const line = one(items, name).getByTestId('suggestion-run');
+      await expect(line, name).toHaveAttribute('data-run', jobId);
+      await expect(line, name).toHaveText(new RegExp(`^From the ${RUN_WORDS}$`));
+      await expect(line.getByRole('link'), name).toHaveAttribute('href', `/suggestions?run=${jobId}`);
+    }
+    for (const name of [d.invoices.name, `Secret ${runId}`]) await expect(one(items, name).getByTestId('suggestion-run'), name).toHaveCount(0);
+
+    // The run's own suggestions: the chip names the run, and the filter shows it chosen.
+    await one(items, d.billing.name).getByTestId('suggestion-run').getByRole('link').click();
+    await expect(page).toHaveURL(new RegExp(`/suggestions\\?run=${jobId}$`));
+    const chip = page.getByTestId('suggestions-chip-run');
+    await expect(chip).toContainText(new RegExp(`Run: ${RUN_WORDS}`));
+    await expect(page.getByTestId('suggestions-run')).toHaveValue(jobId);
+    await expect(items).toHaveCount(3);
+    await expect(page.locator('#list-title')).toHaveText('Suggested · 3');
+
+    // Show, as a form without JavaScript, keeps the run: its one filing.
+    await page.getByLabel('Kind').selectOption('filing');
+    await page.getByRole('button', { name: 'Show', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`[?&]run=${jobId}(&|$)`));
+    await expect(page).toHaveURL(/[?&]kind=filing(&|$)/);
+    await expect(items).toHaveCount(1);
+    await expect(items).toContainText(`Infra ${runId}`);
+
+    // A decision comes back to the run's suggestions.
+    await page.goto(`/suggestions?run=${jobId}`);
+    await one(items, d.billing.name).getByRole('checkbox').check();
+    await list.getByRole('button', { name: 'Confirm selected' }).click();
+    await expect(page).toHaveURL(new RegExp(`/suggestions\\?run=${jobId}&notice=suggestions-confirmed#list$`));
+    await expect(items).toHaveCount(2);
+    await expect(chip).toContainText(new RegExp(`Run: ${RUN_WORDS}`));
+
+    // "Show every run" takes only the run off.
+    await chip.getByRole('link', { name: 'Show every run' }).click();
+    await expect(page).toHaveURL(/\/suggestions$/);
+    await expect(chip).toHaveCount(0);
+    await expect(page.getByTestId('suggestions-run')).toHaveValue('');
+
+    // A run that cannot be loaded (gone, or another person's) stays the filter, said so, and Show keeps it.
+    const unknown = randomUUID();
+    await page.goto(`/suggestions?run=${unknown}`);
+    await expect(chip).toContainText('Run: a run that could not be loaded');
+    await expect(page.getByTestId('suggestions-run')).toHaveValue(unknown);
+    await expect(page.getByTestId('suggestions-empty')).toBeVisible();
+    await page.getByRole('button', { name: 'Show', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`[?&]run=${unknown}(&|$)`));
+    await expect(chip).toContainText('Run: a run that could not be loaded');
   });
 
   test('a source’s page: Confirm and Reject work without JavaScript', async ({ page }) => {
@@ -418,4 +519,25 @@ test('at 360 px the new screens fit: All suggestions, a source’s suggestions, 
   await check(`/sources/${d.sourceId}`, 'a source’s suggestions at 360 px', 'source-suggestions');
   await check('/labels', 'new labels suggested at 360 px', 'new-labels');
   await check(`/files?item=${d.sourceId}`, 'an item’s suggestions at 360 px', 'details-suggestions');
+});
+
+test('All suggestions by organising run: axe on one run’s suggestions and on rows naming their run; at 360 px they fit', async ({ page }, testInfo) => {
+  const d = await seed('run-b');
+  const jobId = await seedRun(d);
+  await page.goto(`/suggestions?run=${jobId}`);
+  await expect(page.getByTestId('all-suggestions').getByTestId('suggestion')).toHaveCount(3);
+  await expect(page.getByTestId('suggestions-chip-run')).toContainText(new RegExp(`Run: ${RUN_WORDS}`));
+  await expectNoSeriousAxeFindings(page, 'All suggestions of one organising run', testInfo);
+  await page.goto(`/suggestions?source=${d.sourceId}`);
+  await expect(page.getByTestId('suggestion-run')).toHaveCount(3);
+  await expectNoSeriousAxeFindings(page, 'All suggestions, each naming the run it came from', testInfo);
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto(`/suggestions?run=${jobId}`);
+  await expectSoundLayout(page, 'All suggestions of one run at 360 px');
+  await expectTargets(page.getByTestId('all-suggestions'), 'All suggestions of one run at 360 px');
+  // The run a suggestion names is a link that stands on its own: a 44 px target around its words.
+  const heights = await page.getByTestId('suggestion-run').getByRole('link').evaluateAll(els => els.map(e => e.getBoundingClientRect().height));
+  expect(heights).toHaveLength(3);
+  for (const h of heights) expect(h, 'the run’s link is at least 44 px high').toBeGreaterThanOrEqual(43.5);
 });
