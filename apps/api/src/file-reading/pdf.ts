@@ -96,8 +96,15 @@ function statedDate(value: unknown): string | null {
   return date && !Number.isNaN(date.getTime()) ? date.toISOString() : null;
 }
 
+/** What the file states about itself; a document information that PDF.js cannot read states nothing. */
 async function statedBy(document: pdfjs.PDFDocumentProxy): Promise<Stated> {
-  const { info } = await document.getMetadata();
+  let info: unknown;
+  try {
+    ({ info } = await document.getMetadata());
+  } catch (error) {
+    if (error instanceof RangeError) throw error;
+    return NOTHING_STATED;
+  }
   const fields = (typeof info === 'object' && info !== null ? info : {}) as Record<string, unknown>;
   return {
     title: statedText(fields.Title), author: statedText(fields.Author), created: statedDate(fields.CreationDate),
