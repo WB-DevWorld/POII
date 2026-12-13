@@ -27,15 +27,22 @@
    Bold text (600 and up; Geist's heaviest is 600) has faces of its own, from the system font's own bold set to the
    measure of Geist 600: without them the browser thickens the regular face, which stays 3 to 5% narrower than
    Geist 600 (measured on Windows), enough to move a title's last word to the next line when the font arrives.
-   Roboto has none: Android may hold it as one file for all weights, with no bold of its own to name. */
+   Roboto has none: Android may hold it as one file for all weights, with no bold of its own to name.
+   The Arial faces (regular and bold) and the Times face are the ones CI's Linux browser uses (Liberation Sans and
+   Liberation Serif have Arial's and Times New Roman's widths). Their size-adjust is set on POII's own words: the
+   sentences in the pages' and components' source, 210 of them, laid out at every width from 200 to 400 px, so they are
+   as wide in the fallback as in Geist (15 px) and in Instrument Serif (24 and 42 px, the title's tracking). The first
+   figures, from a general English sample, left them 1 to 2% off (the fallback wider for Geist, narrower for
+   Instrument Serif), and a line that ends near the edge then wrapped differently when the font came: the bold fallback
+   at 101.16% moved 3.7 times as many lines as at 99.5%. */
 @font-face { font-family: "Geist Fallback Segoe"; src: local("Segoe UI"); size-adjust: 105.29%; ascent-override: 95.45%; descent-override: 28.02%; line-gap-override: 0%; }
 @font-face { font-family: "Geist Fallback Roboto"; src: local("Roboto"); size-adjust: 104.76%; ascent-override: 95.93%; descent-override: 28.16%; line-gap-override: 0%; }
-@font-face { font-family: "Geist Fallback Arial"; src: local("Arial"), local("Liberation Sans"), local("Arimo"); size-adjust: 103.61%; ascent-override: 97%; descent-override: 28.47%; line-gap-override: 0%; }
+@font-face { font-family: "Geist Fallback Arial"; src: local("Arial"), local("Liberation Sans"), local("Arimo"); size-adjust: 102.5%; ascent-override: 98.05%; descent-override: 28.78%; line-gap-override: 0%; }
 @font-face { font-family: "Geist Fallback DejaVu"; src: local("DejaVu Sans"); size-adjust: 91.35%; ascent-override: 110.01%; descent-override: 32.29%; line-gap-override: 0%; }
 @font-face { font-family: "Geist Fallback Segoe"; font-weight: 600 900; src: local("Segoe UI Semibold"); size-adjust: 106.83%; ascent-override: 94.07%; descent-override: 27.61%; line-gap-override: 0%; }
-@font-face { font-family: "Geist Fallback Arial"; font-weight: 600 900; src: local("Arial Bold"), local("Liberation Sans Bold"), local("Arimo Bold"); size-adjust: 101.16%; ascent-override: 99.35%; descent-override: 29.16%; line-gap-override: 0%; }
+@font-face { font-family: "Geist Fallback Arial"; font-weight: 600 900; src: local("Arial Bold"), local("Liberation Sans Bold"), local("Arimo Bold"); size-adjust: 99.5%; ascent-override: 101.01%; descent-override: 29.65%; line-gap-override: 0%; }
 @font-face { font-family: "Geist Fallback DejaVu"; font-weight: 600 900; src: local("DejaVu Sans Bold"); size-adjust: 84.57%; ascent-override: 118.84%; descent-override: 34.88%; line-gap-override: 0%; }
-@font-face { font-family: "Instrument Serif Fallback Times"; src: local("Times New Roman"), local("Liberation Serif"), local("Tinos"); size-adjust: 82.45%; ascent-override: 120.07%; descent-override: 37.6%; line-gap-override: 0%; }
+@font-face { font-family: "Instrument Serif Fallback Times"; src: local("Times New Roman"), local("Liberation Serif"), local("Tinos"); size-adjust: 83.25%; ascent-override: 118.92%; descent-override: 37.24%; line-gap-override: 0%; }
 @font-face { font-family: "Instrument Serif Fallback Noto"; src: local("Noto Serif"); size-adjust: 70.08%; ascent-override: 141.26%; descent-override: 44.23%; line-gap-override: 0%; }
 @font-face { font-family: "Instrument Serif Fallback DejaVu"; src: local("DejaVu Serif"), local("DejaVu Sans"); size-adjust: 66%; ascent-override: 150%; descent-override: 46.97%; line-gap-override: 0%; }
 @font-face { font-family: "Geist Mono Fallback Consolas"; src: local("Consolas"); size-adjust: 109.13%; ascent-override: 92.09%; descent-override: 27.03%; line-gap-override: 0%; }
