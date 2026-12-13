@@ -202,9 +202,14 @@ test('the registry: a module runs only when it is the version, to every library,
 
 test('the child may read the packages its extractor names and every package they depend on, and no other', () => {
   const dirs = packageDirs(['yauzl']);
-  const names = dirs.map(dir => dir.replace(/\\/g, '/').split('/node_modules/').at(-1));
-  assert.deepEqual(names, ['pend', 'yauzl'], 'yauzl and the one package it depends on');
-  for (const dir of dirs) assert.equal(realpathSync(dir), dir, 'links resolved');
+  const names = new Set(dirs.map(dir => dir.replace(/\\/g, '/').split('/node_modules/').at(-1)));
+  assert.deepEqual([...names].sort(), ['pend', 'yauzl'], 'yauzl and the one package it depends on');
+  // Where Node finds each package and where it really lives: the permission model checks both.
+  for (const name of names) {
+    const real = dirs.filter(dir => dir.replace(/\\/g, '/').endsWith(`/${name}`)).map(dir => realpathSync(dir));
+    assert.ok(real.length >= 1 && real.every(dir => dir === real[0]), name);
+    assert.ok(dirs.includes(real[0]!), `${name}: its real directory`);
+  }
   assert.deepEqual(packageDirs([]), []);
   assert.deepEqual(packageDirs(['no-such-package-here']), []);
 });

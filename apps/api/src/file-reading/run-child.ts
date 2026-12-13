@@ -103,24 +103,31 @@ const HERE = new URL('./', import.meta.url);
 export const CHILD_CODE_DIR: URL = HERE;
 const SOURCE_HOOKS = new URL('./source-hooks.mjs', import.meta.url);
 
-/** Where a package lives, its links resolved, looked for as Node looks for it from `fromDir`. */
-function packageDir(name: string, fromDir: string): string | null {
+/** Where Node finds a package from `fromDir` (`link`, often a link), and where it really lives (`real`). */
+function packageDir(name: string, fromDir: string): { link: string; real: string } | null {
   for (let dir = fromDir; ; dir = dirname(dir)) {
     const candidate = join(dir, 'node_modules', ...name.split('/'));
-    if (existsSync(join(candidate, 'package.json'))) return realpathSync(candidate);
+    if (existsSync(join(candidate, 'package.json'))) return { link: candidate, real: realpathSync(candidate) };
     if (dirname(dir) === dir) return null;
   }
 }
 
-/** The directories of the named packages and of every package they depend on, their links resolved. */
+/**
+ * The directories of the named packages and of every package they depend on: where Node finds each (it reads the
+ * package's manifest there) and where it really lives (it reads the code there), as the permission model needs both.
+ */
 export function packageDirs(names: readonly string[], fromDir = fileURLToPath(HERE)): string[] {
   const found = new Set<string>();
+  const visited = new Set<string>();
   const visit = (name: string, from: string) => {
     const dir = packageDir(name, from);
-    if (!dir || found.has(dir)) return;
-    found.add(dir);
-    const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { dependencies?: Record<string, string> };
-    for (const dependency of Object.keys(manifest.dependencies ?? {})) visit(dependency, dir);
+    if (!dir) return;
+    found.add(dir.link);
+    if (visited.has(dir.real)) return;
+    visited.add(dir.real);
+    found.add(dir.real);
+    const manifest = JSON.parse(readFileSync(join(dir.real, 'package.json'), 'utf8')) as { dependencies?: Record<string, string> };
+    for (const dependency of Object.keys(manifest.dependencies ?? {})) visit(dependency, dir.real);
   };
   for (const name of names) visit(name, fromDir);
   return [...found].sort();
