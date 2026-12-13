@@ -19,10 +19,10 @@ import {
 import { and, asc, eq } from 'drizzle-orm';
 import { AnthropicAiExecution } from '../src/adapters/anthropic.ai-execution.js';
 import { OpenAiAiExecution } from '../src/adapters/openai.ai-execution.js';
-import { ASK_ANSWER_JSON_SCHEMA } from '../src/ai/ask-answer.js';
 import { ASK_MAY_WRITE_CACHE, GatedAiExecution } from '../src/ai/execution.js';
 import { buildRegistrations, providerStatuses } from '../src/ai/factory.js';
-import { PERSON_REFUSED, workInstructions } from '../src/ai/work-prompt.js';
+import { workAnswerSchema } from '../src/ai/work-answer-check.js';
+import { PERSON_REFUSED, WORK_INSTRUCTIONS_VERSION, workInstructions } from '../src/ai/work-prompt.js';
 import { rebuildWorkTurn } from '../src/ai/work-rounds.js';
 import { workTools } from '../src/ai/work-tools.js';
 import { workRequestSha256, workTaskInput } from '../src/ai/work-turn.js';
@@ -132,14 +132,14 @@ describe('Ask POII "Work with a model", the binding and "What was sent" (integra
   async function assertBound(previewId: string, firstRequest: number): Promise<void> {
     const stored = await previewRow(previewId);
     const rebuilt = await rebuildWorkTurn(api.db.orm, me.workspace.id, stored);
-    const limits = workTaskInput(stored.taskInput)!.limits;
+    const { limits, instructionsVersion } = workTaskInput(stored.taskInput)!;
     const adapter = new AnthropicAiExecution({ apiKey: FAKE_KEY, model: stored.model, fetch: async () => new Response('{}') });
     const rows = await roundsOf(stored.chatTurnId!);
     assert.equal(rebuilt.rounds.length, rows.length);
     assert.equal(rows[0]!.requestSha256, stored.promptSha256, 'the first round sends the previewed request');
     for (const [i, round] of rebuilt.rounds.entries()) {
       const sent = mock.requests[firstRequest + i]!;
-      assert.equal(JSON.stringify(adapter.workBody(round.request, limits.maxOutputTokens, ASK_ANSWER_JSON_SCHEMA, ASK_MAY_WRITE_CACHE)), sent.raw,
+      assert.equal(JSON.stringify(adapter.workBody(round.request, limits.maxOutputTokens, workAnswerSchema(instructionsVersion), ASK_MAY_WRITE_CACHE)), sent.raw,
         `round ${round.row.roundNo}: the bytes sent are the request rebuilt`);
       assert.equal(workRequestSha256(round.request), rows[i]!.requestSha256, `round ${round.row.roundNo}: its hash was stored before it was sent`);
       assert.deepEqual(sent.body.tools, mock.requests[firstRequest]!.body.tools, 'the definitions are identical in every round');
@@ -268,7 +268,7 @@ describe('Ask POII "Work with a model", the binding and "What was sent" (integra
     assert.equal(view.unavailableReason, null);
     assert.equal(view.task, 'work');
     assert.deepEqual(view.work!.tools, workTools(1));
-    assert.equal(view.work!.instructions, workInstructions(1));
+    assert.equal(view.work!.instructions, workInstructions(WORK_INSTRUCTIONS_VERSION), 'the instructions of the version the turn was previewed with');
     assert.deepEqual(view.work!.messages, p.messages);
     assert.deepEqual(view.work!.rounds.map(r => [r.roundNo, r.requestSha256, r.added?.map(m => m.kind)]),
       [[1, p.promptSha256, undefined], [2, first.send.requestSha256, ['reply', 'results']], [3, second.send.requestSha256, ['reply', 'results']]]);
