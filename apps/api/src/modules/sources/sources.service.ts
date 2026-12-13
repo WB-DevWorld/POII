@@ -298,7 +298,8 @@ export class SourcesService {
     this.createdListeners.push(listener);
   }
 
-  private async afterCreated(ctx: RequestContext, row: SourceRow): Promise<SourceRow> {
+  /** Runs the listeners on a new source (ADR-0026: also a saved chat, whose source the capture service makes). */
+  async afterCreated(ctx: RequestContext, row: SourceRow): Promise<SourceRow> {
     if (!this.createdListeners.length) return row;
     for (const listener of this.createdListeners) {
       try {
@@ -612,8 +613,9 @@ export class SourcesService {
    * silently re-pointed; a lost span keeps its old revision and offsets. ADR-0025 §3: for a file, `map` is the new
    * revision's map and a re-anchored locator's `place` is worked out from it again, like its lines (a text revision has
    * no map, and its locators no place). A span that would run from one sheet into another is lost: no passage may.
+   * ADR-0026: also a saved chat's next revision (public for the capture module).
    */
-  private async reanchorEvidence(
+  async reanchorEvidence(
     tx: Exec, ctx: RequestContext, sourceId: string, revisionId: string, revisionNo: number, newText: string, map: readonly MapPart[] | null = null,
   ) {
     const counts = { exact: 0, moved: 0, lost: 0 };
