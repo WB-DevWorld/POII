@@ -45,6 +45,7 @@ import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived, sourceNotKept } from '@/lib/offline-store';
 import { rawViewsOf } from '@/lib/raw-views';
+import { readableAgainOf, readableCopyPath } from '@/lib/readable-copy';
 import { replaceChoices, replacedBy, replacedStateOf } from '@/lib/replacing';
 import { detailsParam, versionRows, type VersionRow } from '@/lib/reader-details';
 import { initials, panelParam, panelState, sizeWords, type PanelPart } from '@/lib/reader-panel';
@@ -290,6 +291,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     : null;
   const canConfirm = me.ok && me.data.capabilities.canConfirm;
   const canPropose = me.ok && me.data.capabilities.canPropose;
+  // ADR-0023 §8: a new readable copy from the raw export, offered when an older importer version made this one.
+  const again = canPropose ? readableAgainOf(view) : null;
   // ADR-0020 §9: Ask POII about this source, or a passage of it: a source that may go to AI and is not a chat itself.
   const askable = canPropose && view.source.aiAllowed && view.source.kind !== 'chat';
   // Typed drafts (ADR-0015 §10): kept on the device when they cannot be sent, never for never-send material. A mark's
@@ -686,7 +689,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         </div>
         {view.revision.reading ? <FileState sourceId={view.source.id} revision={view.revision} parts={view.parts ?? []} /> : null}
         <OfflineMark item={`source:${view.source.id}`} notKept={sourceNotKept(view)} />
-        <RawViewsBar views={rawViews} />
+        <RawViewsBar views={rawViews} again={again ? { href: readableCopyPath(view.source.id), from: again.from, to: again.to } : null} />
         {view.marks.length ? (
           // Each count is a filter: a link, so it works without JavaScript; the one in use is aria-current, drawn as the
           // pressed chip. The kinds and "Awaiting review" in words, with the count in a bubble.
