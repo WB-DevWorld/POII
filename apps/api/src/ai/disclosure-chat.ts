@@ -25,7 +25,9 @@
 // - ADR-0024 §7: an earlier chat a turn read, or whose title a list sent, counts by its kept flag: when it comes to hold
 //   a withheld answer, or is marked never send to AI, the answers that read it are withheld too, and so on down a chain
 //   of chats (chatsTouchedBy finds the readers of a chat; records.repository.ts keepNeverSendFlags goes on from every
-//   chat whose answers changed).
+//   chat whose answers changed). A read also sent the person's messages of the turns it served, a turn without an answer
+//   included (one that stopped at a limit after the chat's last answer changes no flag of that chat): a read counts as
+//   never send to AI while one of those messages matches never-send material (chatReadsWithNeverSendMessage).
 // - The message check (default, owner to confirm) is best-effort: it catches a pasted paragraph or message, not a
 //   sentence copied out of one. Paragraphs shorter than MIN_COMPARED_PASSAGE_CHARS are not compared (as recognition
 //   level 4), so "Yes, go ahead." is never refused for matching a short line of a never-send source.
@@ -99,6 +101,41 @@ export async function neverSendHashes(exec: Exec, workspaceId: string, hashes: s
     for (const r of rows.rows) found.add(r.h);
   }
   return found;
+}
+
+/** ADR-0024 §7: the turns of an earlier chat a read sends: those that never change again. */
+export const CHAT_READ_TURN_STATES = ['answered', 'answered_without_ai', 'stopped'] as const;
+
+/**
+ * ADR-0024 §5 and §7: of the earlier-chat reads given, those that sent a message of the person's that matches never-send
+ * material now (each read's turns from `fromTurnNo` to `toTurnNo` that a read sends). The earlier chat's own messages and
+ * allowed answers are not never-send passages of it, as in the message check. Reads only.
+ */
+export async function chatReadsWithNeverSendMessage(
+  exec: Exec, workspaceId: string, reads: Array<{ id: string; targetChatId: string; fromTurnNo: number; toTurnNo: number }>,
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  const byChat = new Map<string, typeof reads>();
+  for (const r of reads) byChat.set(r.targetChatId, [...(byChat.get(r.targetChatId) ?? []), r]);
+  for (const [targetChatId, own] of byChat) {
+    const turns = (await exec.execute<{ turn_no: number; message_start_char: number; message_end_char: number }>(sql`
+      SELECT turn_no, message_start_char, message_end_char FROM chat_turn
+      WHERE chat_id = ${targetChatId}::uuid AND workspace_id = ${workspaceId}::uuid
+        AND state IN (${sql.join(CHAT_READ_TURN_STATES.map(st => sql`${st}`), sql`, `)})
+        AND turn_no BETWEEN ${Math.min(...own.map(r => r.fromTurnNo))} AND ${Math.max(...own.map(r => r.toTurnNo))}`)).rows;
+    if (!turns.length) continue;
+    // Every revision of a chat starts with the one before, so the newest holds every message at its place.
+    const text = (await exec.execute<{ content_text: string }>(sql`
+      SELECT content_text FROM source_revision WHERE source_id = ${targetChatId}::uuid ORDER BY revision_no DESC LIMIT 1`)).rows[0]?.content_text ?? '';
+    const hashesOf = new Map(turns.map(t => [Number(t.turn_no),
+      messageHashes(unquote(text.slice(Number(t.message_start_char), Number(t.message_end_char))))]));
+    const matched = await neverSendHashes(exec, workspaceId, [...hashesOf.values()].flat(), targetChatId);
+    if (!matched.size) continue;
+    for (const r of own) {
+      if ([...hashesOf].some(([turnNo, hashes]) => turnNo >= r.fromTurnNo && turnNo <= r.toTurnNo && hashes.some(h => matched.has(h)))) out.add(r.id);
+    }
+  }
+  return out;
 }
 
 /** True when the message holds a paragraph (or is a whole passage) of never-send material now. */
@@ -270,16 +307,26 @@ export async function chatState(exec: Exec, chatId: string, workspaceId: string)
       JOIN chat_turn t ON t.id = cr.chat_turn_id
       JOIN ai_preview p ON p.id = t.preview_id
       LEFT JOIN source s ON s.id = cr.source_id AND s.workspace_id = ${workspaceId}
-      WHERE t.chat_id = ${chatId} AND cr.kind IN ('attachment', 'read_file') AND cr.outcome IN ('whole', 'part') AND ${ofAttempt}
-      UNION ALL
-      SELECT p.id, cr.read_key, CASE WHEN s.id IS NULL THEN NULL ELSE s.ai_allowed END
+      WHERE t.chat_id = ${chatId} AND cr.kind IN ('attachment', 'read_file') AND cr.outcome IN ('whole', 'part') AND ${ofAttempt}`))
+      .rows.map(r => ({ previewId: r.preview_id, itemKey: r.item_key, allowed: r.allowed }))
+    : [];
+  // ADR-0024 §7: an earlier chat read, by the chat's kept flag and the person's messages the read sent.
+  const chatReads = answered.length
+    ? (await exec.execute<{ id: string; preview_id: string; read_key: string; target_chat_id: string; from_turn_no: number; to_turn_no: number; kept: boolean | null }>(sql`
+      SELECT cr.id, p.id AS preview_id, cr.read_key, cr.target_chat_id, cr.from_turn_no, cr.to_turn_no,
+        CASE WHEN s.id IS NULL THEN NULL ELSE s.ai_allowed END AS kept
       FROM chat_read cr
       JOIN chat_turn t ON t.id = cr.chat_turn_id
       JOIN ai_preview p ON p.id = t.preview_id
       LEFT JOIN source s ON s.id = cr.target_chat_id AND s.kind = 'chat' AND s.workspace_id = ${workspaceId}
-      WHERE t.chat_id = ${chatId} AND cr.kind = 'read_chat' AND cr.outcome IN ('whole', 'part') AND ${ofAttempt}`))
-      .rows.map(r => ({ previewId: r.preview_id, itemKey: r.item_key, allowed: r.allowed }))
+      WHERE t.chat_id = ${chatId} AND cr.kind = 'read_chat' AND cr.outcome IN ('whole', 'part') AND ${ofAttempt}`)).rows
     : [];
+  const withNeverSend = await chatReadsWithNeverSendMessage(exec, workspaceId, chatReads.filter(r => r.kept === true).map(r => ({
+    id: r.id, targetChatId: r.target_chat_id, fromTurnNo: Number(r.from_turn_no), toTurnNo: Number(r.to_turn_no),
+  })));
+  for (const r of chatReads) {
+    material.push({ previewId: r.preview_id, itemKey: r.read_key, allowed: r.kept === true ? !withNeverSend.has(r.id) : r.kept });
+  }
   return {
     turns: turnRows.map(t => ({
       id: t.id, turnNo: Number(t.turn_no), state: t.state, previewId: t.preview_id, answerAiAllowed: t.answer_ai_allowed,
@@ -337,8 +384,9 @@ export async function keepChatFlags(exec: Exec, chatIds: string[]): Promise<Kept
 /**
  * The chats a change can reach: those whose material names one of the records or sources, and those with an answered
  * turn whose message matches a passage of one of the sources (either way: the source may have become never-send or
- * allowed again). Reads only. The message part reads the newest text of the workspace's answered chats: a source's flag
- * changes seldom, and no index of message paragraphs is stored (it would be a schema change).
+ * allowed again), and (ADR-0024 §7) the chats that read a chat whose message matches: a read sent its messages, a
+ * stopped turn's included. Reads only. The message part reads the newest text of the workspace's answered chats: a
+ * source's flag changes seldom, and no index of message paragraphs is stored (it would be a schema change).
  */
 export async function chatsTouchedBy(exec: Exec, changed: { recordIds: string[]; sourceIds: string[] }): Promise<string[]> {
   const out = new Set<string>();
@@ -372,19 +420,30 @@ export async function chatsTouchedBy(exec: Exec, changed: { recordIds: string[];
     const turns = (await exec.execute<{ chat_id: string; message_start_char: number; message_end_char: number }>(sql`
       SELECT chat_id, message_start_char, message_end_char FROM chat_turn
       WHERE workspace_id = ${workspaceId} AND state IN ('answered', 'answered_without_ai', 'stopped')`)).rows;
+    // A chat another chat read is checked even when it is touched already: its readers are touched through it.
+    const read = new Set((await exec.execute<{ target_chat_id: string }>(sql`
+      SELECT DISTINCT target_chat_id FROM chat_read
+      WHERE workspace_id = ${workspaceId} AND kind = 'read_chat' AND outcome IN ('whole', 'part')`)).rows.map(r => r.target_chat_id));
     const spansOf = new Map<string, Array<[number, number]>>();
     for (const t of turns) {
-      if (out.has(t.chat_id)) continue;
+      if (out.has(t.chat_id) && !read.has(t.chat_id)) continue;
       spansOf.set(t.chat_id, [...(spansOf.get(t.chat_id) ?? []), [Number(t.message_start_char), Number(t.message_end_char)]]);
     }
+    const hits: string[] = [];
     for (const part of chunk([...spansOf.keys()], IN_LIST)) {
       const texts = await exec.execute<{ source_id: string; content_text: string }>(sql`
         SELECT DISTINCT ON (source_id) source_id, content_text FROM source_revision
         WHERE source_id IN (${ids(part)}) ORDER BY source_id, revision_no DESC`);
       for (const { source_id: chatId, content_text: text } of texts.rows) {
         const hit = (spansOf.get(chatId) ?? []).some(([start, end]) => messageHashes(unquote(text.slice(start, end))).some(h => hashes.has(h)));
-        if (hit) out.add(chatId);
+        if (hit) hits.push(chatId);
       }
+    }
+    for (const chatId of hits) out.add(chatId);
+    for (const part of chunk(hits.filter(id => read.has(id)), IN_LIST)) {
+      const readers = await exec.execute<{ chat_id: string }>(sql`
+        SELECT DISTINCT chat_id FROM chat_read WHERE target_chat_id IN (${ids(part)}) AND outcome IN ('whole', 'part')`);
+      for (const r of readers.rows) out.add(r.chat_id);
     }
   }
   return [...out];

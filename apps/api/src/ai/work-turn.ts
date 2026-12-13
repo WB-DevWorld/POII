@@ -41,9 +41,9 @@ import type {
   AiAskLeftOut, AiAskSentItem, AiProviderName, AiTier, AiToolResult, AiWorkAttachmentRead, AiWorkLimits, AiWorkMessage, AiWorkRequest,
 } from '../ports/ai-execution.js';
 import { answerMessageText, itemsFromStore, LEFT_OUT_ANSWER, LEFT_OUT_ITEM, LEFT_OUT_MESSAGE, materialAllowed } from './ask-request.js';
-import { messageNeverSend, MESSAGE_NEVER_SEND } from './disclosure-chat.js';
+import { chatReadsWithNeverSendMessage, messageNeverSend, MESSAGE_NEVER_SEND } from './disclosure-chat.js';
 import { aiNotAllowed, splitsSurrogatePair, withheldNames } from './disclosure.js';
-import { anyMessageNeverSend, earlierChat, readRevisionOf, rebuildChatRead, revisionText } from './work-chat-read.js';
+import { rebuildChatRead } from './work-chat-read.js';
 import {
   fileReadText, knownWorkInstructionsVersion, LAST_READ_NOTE, readMarkerHex, refusalLine, searchResultText, STOPPED_NO_ANSWER,
   workInstructions, workMessageText, wrapList, wrapRead, type WorkRefusal,
@@ -297,6 +297,11 @@ export async function readsAllowed(exec: Exec, workspaceId: string, chatId: stri
       .where(and(inArray(source.id, chatIds), eq(source.workspaceId, workspaceId), eq(source.kind, 'chat')));
     for (const s of rowsOf) chatFlags.set(s.id, s.aiAllowed);
   }
+  const chatReads = served.filter(r => r.kind === 'read_chat' && r.targetChatId && r.fromTurnNo !== null && r.toTurnNo !== null
+    && chatFlags.get(r.targetChatId) === true);
+  const withNeverSend = await chatReadsWithNeverSendMessage(exec, workspaceId, chatReads.map(r => ({
+    id: r.id, targetChatId: r.targetChatId!, fromTurnNo: r.fromTurnNo!, toTurnNo: r.toTurnNo!,
+  })));
   const searchIds = served.filter(r => r.kind === 'search').map(r => r.id);
   const material = searchIds.length ? await exec.select({ id: chatMaterial.id, readId: chatMaterial.chatReadId }).from(chatMaterial)
     .where(inArray(chatMaterial.chatReadId, searchIds)) : [];
@@ -321,24 +326,14 @@ export async function readsAllowed(exec: Exec, workspaceId: string, chatId: stri
         return null;
       })));
     } else if (row.kind === 'read_chat' && row.targetChatId) {
-      out.set(row.id, await chatReadAllowed(exec, workspaceId, row, chatFlags.get(row.targetChatId)));
+      // Its kept flag, then the person's messages it sent against never-send material now.
+      const kept = chatFlags.get(row.targetChatId);
+      out.set(row.id, kept === undefined ? null : kept && !withNeverSend.has(row.id));
     } else {
       out.set(row.id, null);
     }
   }
   return out;
-}
-
-/** An earlier chat read's flag now: its kept flag, then the person's words it sent against never-send material. */
-async function chatReadAllowed(exec: Exec, workspaceId: string, row: ChatReadRow, kept: boolean | undefined): Promise<boolean | null> {
-  if (kept === undefined) return null;
-  if (!kept) return false;
-  const earlier = await earlierChat(exec, workspaceId, row.targetChatId!);
-  const turns = earlier?.turns.filter(t => t.turnNo >= (row.fromTurnNo ?? 1) && t.turnNo <= (row.toTurnNo ?? 0)) ?? [];
-  if (!earlier || !turns.length) return null;
-  const text = await revisionText(exec, earlier.chatId, readRevisionOf(turns));
-  if (text === null) return null;
-  return !(await anyMessageNeverSend(exec, earlier, text, turns));
 }
 
 /** The keys a left-out read held, for the person's view ("What was sent", the turn's `leftOut`). */
