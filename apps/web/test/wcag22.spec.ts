@@ -62,7 +62,7 @@ for (const shape of SHAPES) {
         await showInScheme(page, second, what);
         expect.soft((await nameAndFieldFaults(page)).faults, `${what}, in the ${second} theme: fields have an edge (1.4.11)`).toEqual([]);
         if (second === 'dark') await focusRings(`${what}, in the dark theme`);
-        await showInScheme(page, shape.first, what, { restore: true });
+        await showInScheme(page, shape.first, what);
         expect.soft((await tabWalkFaults(page)).faults, `${what}: Tab round the page (2.1.1, 2.1.2, 3.2.1)`).toEqual([]);
         expect.soft((await spacingFaults(page)).faults, `${what}: text spacing (1.4.12)`).toEqual([]);
       }

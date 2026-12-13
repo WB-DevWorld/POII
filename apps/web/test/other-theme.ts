@@ -17,21 +17,26 @@ export const otherScheme = (scheme: Scheme): Scheme => (scheme === 'light' ? 'da
 const PAGE_COLOUR: Record<Scheme, string> = { light: '#f4f3ee', dark: '#0e1513' };
 
 /**
- * Turns the device's setting to `scheme` on the page as it stands, and returns once the page is painted in that
- * theme. Reduced motion is asked for with it, so no colour is caught halfway through a transition (globals.css cuts
- * every transition short for it); anything still running is waited for. `restore: true` is for the way back on a
- * page that is checked further: the colours change with reduced motion still on, then motion is given back.
+ * Turns the device's setting to `scheme` on the page as it stands, and returns once the page is in that theme's
+ * colours. No colour may be caught halfway through a transition, so every transition the change started is taken to
+ * its end at once. It is not waited for: a transition only moves when the browser draws a frame, and a page behind
+ * another one (axe opens one to put its results together) may draw none, so a wait can last for ever.
  */
-export async function showInScheme(page: Page, scheme: Scheme, what: string, { restore = false } = {}) {
-  await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
-  const shown = await page.evaluate(async () => {
-    // Reading a style makes the browser work the new colours out now, which is when a transition would start.
+export async function showInScheme(page: Page, scheme: Scheme, what: string) {
+  await page.emulateMedia({ colorScheme: scheme });
+  const shown = await page.evaluate(() => {
+    // Reading a style makes the browser work the new colours out now, which is when a transition starts.
     const colour = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim().toLowerCase();
-    await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => undefined)));
+    for (const animation of document.getAnimations()) {
+      try {
+        animation.finish();
+      } catch {
+        // One without an end cannot be finished; it is not a change of colours.
+      }
+    }
     return colour;
   });
   expect(shown, `${what}: the page is in the ${scheme} theme`).toBe(PAGE_COLOUR[scheme]);
-  if (restore) await page.emulateMedia({ reducedMotion: null });
 }
 
 /** The axe rules whose answer depends on the colours: the contrast of text, and a link told apart from the text around it. */
