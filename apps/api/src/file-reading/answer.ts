@@ -29,7 +29,7 @@ const MEDIA_TYPE = /^[a-z]+\/[a-z0-9][a-z0-9.+-]*$/;
 /** A NUL, or a surrogate that is not part of a pair. */
 const UNSTORABLE = /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const LIMIT_NAMES: readonly LimitName[] = [
-  'maxTextChars', 'maxPdfPages', 'maxOfficeEntries', 'maxOfficePartBytes', 'maxOfficeUnpackedBytes', 'maxSheets', 'maxRows',
+  'maxTextChars', 'maxPdfBytes', 'maxPdfPages', 'maxOfficeBytes', 'maxOfficeEntries', 'maxOfficePartBytes', 'maxOfficeUnpackedBytes', 'maxSheets', 'maxRows',
   'maxCells', 'maxSlides', 'maxInputBytes', 'maxMapBytes',
 ];
 /** Pages, sheets, slides and notes: they never overlap one another. Headings lie inside them or on their own. */

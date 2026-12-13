@@ -26,12 +26,8 @@ export interface ChildLimits {
   maxMapBytes: number;
 }
 
-export type ReadingLimits = ExtractLimits & ChildLimits & {
-  /** A PDF that is read, in bytes: 50 MB. */
-  maxPdfBytes: number;
-  /** An office file that is read, as stored, in bytes: 25 MB. */
-  maxOfficeBytes: number;
-};
+/** Every limit: the extractors' own (PDF 50 MB and 2,000 pages, office files 25 MB, ...) and the child's. */
+export type ReadingLimits = ExtractLimits & ChildLimits;
 
 export const DEFAULT_READING_LIMITS: Readonly<ReadingLimits> = Object.freeze({
   maxTextChars: 20_000_000,
@@ -110,7 +106,8 @@ export function readingLimitsFromEnv(env: Record<string, string | undefined> = p
 /** The part of the limits an extractor is given. */
 export function extractLimits(limits: ExtractLimits): ExtractLimits {
   return {
-    maxTextChars: limits.maxTextChars, maxPdfPages: limits.maxPdfPages, maxOfficeEntries: limits.maxOfficeEntries,
+    maxTextChars: limits.maxTextChars, maxPdfBytes: limits.maxPdfBytes, maxPdfPages: limits.maxPdfPages,
+    maxOfficeBytes: limits.maxOfficeBytes, maxOfficeEntries: limits.maxOfficeEntries,
     maxOfficePartBytes: limits.maxOfficePartBytes, maxOfficeUnpackedBytes: limits.maxOfficeUnpackedBytes,
     maxSheets: limits.maxSheets, maxRows: limits.maxRows, maxCells: limits.maxCells, maxSlides: limits.maxSlides,
   };

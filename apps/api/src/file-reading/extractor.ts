@@ -108,8 +108,12 @@ export interface Stated {
 export interface ExtractLimits {
   /** The text layer, in UTF-16 code units: 20,000,000 (today's limit for any source). */
   maxTextChars: number;
+  /** A PDF that is read: its size in bytes. */
+  maxPdfBytes: number;
   /** A PDF that is read: its pages. */
   maxPdfPages: number;
+  /** An office file that is read: its size as stored, in bytes. */
+  maxOfficeBytes: number;
   /** An office file: its entries (files in the ZIP). */
   maxOfficeEntries: number;
   /** An office file: one part, unpacked, in bytes. */

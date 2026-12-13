@@ -186,8 +186,8 @@ test('the limits: the ADR\'s defaults, each a setting, refused when not a whole 
   assert.throws(() => readingLimitsFromEnv({ POII_FILE_READ_RSS_MB: '300', POII_FILE_READ_DATA_MB: '200' }), /POII_FILE_READ_DATA_MB/);
   assert.ok(Object.values(READING_LIMIT_SETTINGS).every(name => name.startsWith('POII_FILE_READ_')));
   assert.deepEqual(Object.keys(extractLimits(defaults)).sort(), [
-    'maxCells', 'maxOfficeEntries', 'maxOfficePartBytes', 'maxOfficeUnpackedBytes', 'maxPdfPages', 'maxRows', 'maxSheets', 'maxSlides',
-    'maxTextChars',
+    'maxCells', 'maxOfficeBytes', 'maxOfficeEntries', 'maxOfficePartBytes', 'maxOfficeUnpackedBytes', 'maxPdfBytes', 'maxPdfPages', 'maxRows',
+    'maxSheets', 'maxSlides', 'maxTextChars',
   ]);
 });
 
