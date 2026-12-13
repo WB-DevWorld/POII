@@ -129,10 +129,13 @@ jobs:
       # no trace and no HTML report (playwright.config.ts), so they reach no artifact either. The connector is on in
       # this run (ADR-0015 §13; it needs local-signin, and its API origin is the default loopback one), so the
       # Assistants page is checked with it on (connector-settings.signin.spec.ts); the smoke above checks it off.
+      # Saving chats from connected tools is on in this run too (ADR-0026), so the page's capture part is checked
+      # with it on (capture-settings.signin.spec.ts); the smoke above checks it off.
       - name: Sign-in journey under local-signin (Playwright)
         env:
           POII_E2E_IDENTITY: local-signin
           POII_CONNECTOR_ENABLED: "true"
+          POII_CAPTURE_ENABLED: "true"
           DATABASE_URL: postgres://poii:test-only-password@127.0.0.1:5432/poii_e2e_signin
           SMOKE_API_PORT: "3101"
           SMOKE_WEB_PORT: "3100"
