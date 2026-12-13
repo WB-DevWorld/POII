@@ -69,6 +69,7 @@ export const PAGE_ROUTES = [
   '/labels',
   '/labels/[id]',
   '/picture',
+  '/projects/[id]',
   '/records',
   '/records/[id]',
   '/records/[id]/supersede',

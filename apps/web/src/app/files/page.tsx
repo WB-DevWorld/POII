@@ -256,6 +256,12 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
           )}
         </div>
         <p className={s.note}>{note}</p>
+        {project && !folder && !place.view && !picking ? (
+          <p className={s.note}>
+            <a href={`/projects/${project.id}`} data-testid="files-project-page">The project page</a>: where {project.name} stands, its chats, files and
+            records.
+          </p>
+        ) : null}
         {archivedNote ? <p className={s.note} data-testid="archived-note">{archivedNote}</p> : null}
       </header>
       <PageNotice notice={sp.notice} />
