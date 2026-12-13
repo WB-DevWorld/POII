@@ -35,10 +35,13 @@ async function get(request: APIRequestContext, path: string) {
   return r.json();
 }
 
-/** A pasted source of one paragraph per tag, each a part of its own; `slow` makes every answer wait. */
-async function newSource(request: APIRequestContext, title: string, tags: string[], { slow = false, aiAllowed = true } = {}): Promise<string> {
+/**
+ * A pasted source of one paragraph per tag, each a part of its own; `slow` makes every answer wait; `pair` adds a second
+ * tag to each paragraph ("<tag> notes"), so each part suggests two (the list ticks and decides in bulk from two).
+ */
+async function newSource(request: APIRequestContext, title: string, tags: string[], { slow = false, aiAllowed = true, pair = false } = {}): Promise<string> {
   const content = tags
-    .map(tag => `Tag: ${tag} ${runId}.${slow ? ' Slow organising.' : ''} The team talked about the plan for ${tag.toLowerCase()} and who writes the notes this week.` +
+    .map(tag => `Tag: ${tag} ${runId}.${pair ? ` Tag: ${tag} notes ${runId}.` : ''}${slow ? ' Slow organising.' : ''} The team talked about the plan for ${tag.toLowerCase()} and who writes the notes this week.` +
       ' The notes go to everyone on the list by Friday, the room is booked for the whole afternoon, and the next meeting is on Monday at nine.')
     .join('\n\n');
   return (await post(request, '/v1/sources', { title: `${title} ${runId}`, kind: 'paste', content, aiAllowed })).id as string;
@@ -280,12 +283,18 @@ test('Ask once: the run’s estimate, its approval with the limit, the end and t
     const items = page.getByTestId('all-suggestions').getByTestId('suggestion');
     await expect(items).toHaveCount(2);
     await expectSuggestedByAi(items);
-    await one(items, `Gamma ${runId}`).getByRole('button', { name: /^Confirm/ }).click();
+    // A new tag's own button says that confirming creates it.
+    await one(items, `Gamma ${runId}`).getByRole('button', { name: /^Create tag and confirm/ }).click();
     await expect(items).toHaveCount(1);
     await one(items, `Delta ${runId}`).getByRole('button', { name: /^Reject/ }).click();
     await expect(items).toHaveCount(0);
-    expect((await get(request, `/v1/suggestions?sourceId=${sourceId}&state=confirmed`)).total).toBe(1);
-    expect((await get(request, `/v1/suggestions?sourceId=${sourceId}&state=rejected`)).total).toBe(1);
+    // Confirming the new tag decided its suggestion and put the tag on, as made by AI; the other was rejected.
+    type Decided = { kind: string; madeBy: string; newLabel: { name: string } | null; label?: { name: string } | null };
+    const confirmed = (await get(request, `/v1/suggestions?sourceId=${sourceId}&state=confirmed`)).items as Decided[];
+    expect(confirmed.filter(x => x.kind === 'new_label').map(x => x.newLabel?.name)).toEqual([`Gamma ${runId}`]);
+    expect(confirmed.filter(x => x.kind === 'label').map(x => [x.label?.name, x.madeBy])).toEqual([[`Gamma ${runId}`, 'ai']]);
+    const rejected = (await get(request, `/v1/suggestions?sourceId=${sourceId}&state=rejected`)).items as Decided[];
+    expect(rejected.map(x => x.newLabel?.name)).toEqual([`Delta ${runId}`]);
   });
 });
 
@@ -351,8 +360,8 @@ async function phoneWithoutScript(browser: Browser) {
 
 test('without JavaScript, on a 360 px phone: the preview and Send, its suggestion confirmed, approving and starting a run, Check again and Stop, the rest rejected in bulk, and AI spending', async ({ browser, request }, testInfo) => {
   test.setTimeout(240_000); // two journeys and a stopped run, each decided, without JavaScript
-  const quick = await newSource(request, 'Organise no script', ['Epsilon']);
-  const slow = await newSource(request, 'Organise no script slow', ['Zeta', 'Eta', 'Theta'], { slow: true });
+  const quick = await newSource(request, 'Organise no script', ['Epsilon'], { pair: true });
+  const slow = await newSource(request, 'Organise no script slow', ['Zeta', 'Eta', 'Theta'], { slow: true, pair: true });
   const context = await phoneWithoutScript(browser);
   const page = await context.newPage();
   let runUrl = '';
@@ -364,19 +373,23 @@ test('without JavaScript, on a 360 px phone: the preview and Send, its suggestio
     await expectSoundLayout(page, 'the organising preview on a phone');
     await page.getByRole('button', { name: 'Send exactly this text to Anthropic', exact: true }).click();
     await expect(page.getByTestId('organise-result')).toHaveAttribute('data-outcome', 'ok', { timeout: 30_000 });
-    await expect(page.getByTestId('organise-result-counts')).toHaveAttribute('data-suggestions', '1');
+    await expect(page.getByTestId('organise-result-counts')).toHaveAttribute('data-suggestions', '2');
     // Drawn again without JavaScript the preview is gone (it was used), so what was sent shows here in full.
     await expect(page.getByTestId('organise-sent').getByTestId('ai-sent-text')).toBeVisible();
     await expectSoundLayout(page, 'the organising reply on a phone');
 
-    // Test 10 without JavaScript: the reply's suggestion, ticked and confirmed.
+    // Test 10 without JavaScript: of the reply's two suggestions, one ticked and confirmed, the other rejected by its own button.
     await page.getByTestId('organise-result-decide').click();
     const items = page.getByTestId('all-suggestions').getByTestId('suggestion');
-    await expect(items).toHaveCount(1);
+    await expect(items).toHaveCount(2);
     await expectSuggestedByAi(items);
     await one(items, `Epsilon ${runId}`).getByRole('checkbox').check();
     await page.getByTestId('all-suggestions').getByRole('button', { name: 'Confirm selected' }).click();
-    await expect(page).toHaveURL(/notice=suggestions-confirmed/);
+    // One ticked new tag: the notice says it was created and confirmed.
+    await expect(page).toHaveURL(/notice=(suggestion-label-created|suggestions-confirmed)/);
+    await expect(items).toHaveCount(1);
+    await one(items, `Epsilon notes ${runId}`).getByRole('button', { name: /^Reject/ }).click();
+    await expect(page).toHaveURL(/notice=suggestion-rejected/);
     await expect(items).toHaveCount(0);
 
     await page.goto(web(`/ai/organise?source=${slow}&mode=once`));
@@ -386,6 +399,9 @@ test('without JavaScript, on a 360 px phone: the preview and Send, its suggestio
     await expect(page.getByTestId('organise-run-check')).toBeVisible();
     await expectSoundLayout(page, 'an organising run on a phone');
     runUrl = page.url();
+    // Stop once the run is going, so its first request is on its way (as in the Stop test above).
+    const jobId = new URL(runUrl).searchParams.get('run')!;
+    await expect.poll(async () => (await get(request, `/v1/jobs/${jobId}`)).status, { timeout: 15_000 }).toBe('running');
     await page.getByTestId('organise-stop-form').getByRole('button', { name: 'Stop the run', exact: true }).click();
     await expect(page).toHaveURL(/[?&]stopped=1/, { timeout: 30_000 });
     // Without JavaScript nothing refreshes the page: "Check again" until the run has ended.
@@ -399,7 +415,7 @@ test('without JavaScript, on a 360 px phone: the preview and Send, its suggestio
 
     // Test 10 without JavaScript, in bulk: what the stopped run suggested, every one rejected at once.
     const waiting = Number(await page.getByTestId('organise-run-suggestions').getAttribute('data-waiting'));
-    expect(waiting, 'the request on its way when Stop was pressed stored its suggestion').toBeGreaterThanOrEqual(1);
+    expect(waiting, 'the request on its way when Stop was pressed stored its two suggestions').toBeGreaterThanOrEqual(2);
     await page.getByTestId('organise-run-decide').click();
     await expect(items).toHaveCount(waiting);
     await expectSuggestedByAi(items);
