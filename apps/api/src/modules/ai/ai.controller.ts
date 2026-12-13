@@ -111,8 +111,9 @@ export class AiController {
   }
 
   /**
-   * ADR-0021 §2, §3: how many sources of a list (`?from=`, as a run takes it), or of the whole workspace, have passages
-   * not organised yet, with the never-send ones and those with nothing new counted apart. Counts only; nothing is sent,
+   * ADR-0021 §2, §3: how many sources of a list (`?from=`, as a run takes it), of one source (`?from=source:<id>`, the
+   * Reader's), or of the whole workspace, have passages not organised yet, with the never-send ones and those with
+   * nothing new counted apart. Counts only; nothing is sent,
    * created or audited. Capability `read`, checked before the query is read (ADR-0022); answers with AI off.
    */
   @Get('organise/pending')

@@ -21,9 +21,9 @@ import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import {
   AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, ORGANISE_FROM_MAX_SOURCES, ORGANISE_RUN_JOB_KIND, ORGANISE_RUN_MAX_LISTED,
   ORGANISE_RUN_MAX_SOURCES,
-  OrganiseRunRequest, type AiOrganiseCost, type AiOrganiseCostResponse, type OrganisePending, type OrganiseRunEstimate,
-  type OrganiseRunFrom, type OrganiseRunRequestResult, type OrganiseRunResult, type OrganiseRunSource, type OrganiseRunSourceOutcome,
-  type OrganiseRunStarted, type OrganiseRunStop,
+  OrganiseRunRequest, type AiOrganiseCost, type AiOrganiseCostResponse, type OrganisePending, type OrganisePendingFrom,
+  type OrganiseRunEstimate, type OrganiseRunFrom, type OrganiseRunRequestResult, type OrganiseRunResult, type OrganiseRunSource,
+  type OrganiseRunSourceOutcome, type OrganiseRunStarted, type OrganiseRunStop,
 } from '@poii/contracts';
 import { and, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
@@ -446,8 +446,8 @@ export class OrganiseRunService implements OnModuleInit {
   }
 
   /**
-   * `GET /v1/ai/organise/pending` (ADR-0021 §2, §3): how many sources of `from` (a run's list), or of the whole workspace
-   * without it, have passages not organised yet, as a run's list under `new` reads them (never-send ones left out and
+   * `GET /v1/ai/organise/pending` (ADR-0021 §2, §3): how many sources of `from` (a run's list, or one source as the
+   * Reader counts it), or of the whole workspace without it, have passages not organised yet, as a run's list under `new` reads them (never-send ones left out and
    * counted apart; those with nothing new counted apart). Capability `read`, with AI on or off. One query after the
    * list's own check, whatever the list's size; it sends, creates and audits nothing, and names no source.
    *
@@ -459,7 +459,7 @@ export class OrganiseRunService implements OnModuleInit {
    * never-send source is never checked. The check reads every passage of a source organised before, so its cost grows
    * with the passages listed.
    */
-  async pending(ctx: RequestContext, from: OrganiseRunFrom | undefined): Promise<OrganisePending> {
+  async pending(ctx: RequestContext, from: OrganisePendingFrom | undefined): Promise<OrganisePending> {
     requireCapability(ctx.actor, 'read');
     const read = from ? this.readOrder(ctx, from, await this.fromIds(ctx, from), FROM_MAX_SOURCES + 1) : null;
     const row = (await this.db.orm.execute<{ sources: number; never_send: number; nothing_new: number; limited: boolean }>(sql`
@@ -479,10 +479,10 @@ export class OrganiseRunService implements OnModuleInit {
    * The ids of the sources `from` names, as one SQL query (column `id`; unordered, unlimited, a source possibly more than
    * once), once `from` is found in this workspace: a folder and every folder below it, a project (everything filed in it,
    * its folders included), the items an import batch brought in (the caller's own batch, or any with `oversee_work`, as
-   * the import library shows them), or a saved view as Files and folders lists it. An unknown `from`, or another
-   * workspace's, is 404 as an unknown id is. readOrder orders and limits it as a run reads it.
+   * the import library shows them), a saved view as Files and folders lists it, or (the count only) one source. An unknown
+   * `from`, or another workspace's, is 404 as an unknown id is. readOrder orders and limits it as a run reads it.
    */
-  private async fromIds(ctx: RequestContext, from: OrganiseRunFrom): Promise<SQL> {
+  private async fromIds(ctx: RequestContext, from: OrganisePendingFrom): Promise<SQL> {
     const workspaceId = ctx.workspace.id;
     switch (from.kind) {
       case 'folder': {
@@ -512,6 +512,12 @@ export class OrganiseRunService implements OnModuleInit {
       case 'view':
         // A saved view reads exactly as Files and folders shows it.
         return sql`SELECT ${source.id} AS id FROM ${source} WHERE ${eq(source.workspaceId, workspaceId)} AND ${await this.organise.viewCondition(ctx, from.view)}`;
+      case 'source': {
+        // The count only (a run takes one source as `sources`): the source itself, as a run of it would find it.
+        const found = await this.db.orm.select({ id: source.id }).from(source).where(and(eq(source.id, from.id), eq(source.workspaceId, workspaceId)));
+        if (!found.length) throw notFound('Source');
+        return sql`SELECT ${from.id}::uuid AS id`;
+      }
     }
   }
 
@@ -521,7 +527,7 @@ export class OrganiseRunService implements OnModuleInit {
    * item (a source may come twice, an item may name none), as the import library lists them. listFrom reads it for a run
    * and pending counts the same rows, so the two never differ.
    */
-  private readOrder(ctx: RequestContext, from: OrganiseRunFrom, listed: SQL, limit: number): SQL {
+  private readOrder(ctx: RequestContext, from: OrganisePendingFrom, listed: SQL, limit: number): SQL {
     if (from.kind === 'import_batch') {
       return sql`
         SELECT i.source_id AS id, row_number() OVER (ORDER BY i.position, i.id) AS n FROM import_item i

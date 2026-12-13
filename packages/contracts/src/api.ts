@@ -2723,19 +2723,29 @@ function fromWords(value: unknown): unknown {
 }
 
 /**
- * The query of `GET /v1/ai/organise/pending`: `from`, a list as a run takes it (OrganiseRunFrom), written as a page's
- * address writes it: `folder:<id>`, `project:<id>`, `import_batch:<id>` or `view:<code>`. Without it, the whole
- * workspace.
+ * What `GET /v1/ai/organise/pending` counts: a list as a run takes it (OrganiseRunFrom), or one source (`source`), for
+ * the count the Reader shows next to its own "Suggest labels and folders". A run takes one source by its id
+ * (`OrganiseRunRequest.sources`), so `source` is for the count only: a run's `from` does not take it.
+ */
+export const OrganisePendingFrom = z.discriminatedUnion('kind', [
+  ...OrganiseRunFrom.options,
+  z.object({ kind: z.literal('source'), id: Id }),
+]);
+export type OrganisePendingFrom = z.infer<typeof OrganisePendingFrom>;
+
+/**
+ * The query of `GET /v1/ai/organise/pending`: `from` (OrganisePendingFrom), written as a page's address writes it:
+ * `folder:<id>`, `project:<id>`, `import_batch:<id>`, `view:<code>` or `source:<id>`. Without it, the whole workspace.
  */
 export const OrganisePendingQuery = z.object({
-  from: z.preprocess(fromWords, OrganiseRunFrom).optional(),
+  from: z.preprocess(fromWords, OrganisePendingFrom).optional(),
 });
 export type OrganisePendingQuery = z.infer<typeof OrganisePendingQuery>;
 
 /**
  * `GET /v1/ai/organise/pending` (`read`; answers with AI off too): how many sources of the list, or of the whole workspace,
  * a person could still ask AI to organise (ADR-0021 §2, §3), for the count ADR-0021 §2 puts next to "Suggest labels and
- * folders" on Start, the review queue and Files and folders. The same reading as a run's list under `scope` `new`:
+ * folders" on Start, the review queue and Files and folders; for one source (the Reader), whether it is still to do. The same reading as a run's list under `scope` `new`:
  * `sources`, those with passages not organised yet (a current revision with a passage no earlier organising request of
  * that source covered, or one not indexed yet), never-send ones left out; `neverSend`, the never-send sources left out, a
  * number only; and `nothingNew`, those with nothing new (everything organised before, or no text). A list is read as a

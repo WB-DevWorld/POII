@@ -1,7 +1,7 @@
 // ADR-0021 §2, §3: `GET /v1/ai/organise/pending`, the count of sources with passages not organised yet that Start, the
-// review queue and Files and folders show next to "Suggest labels and folders", through the real HTTP API on a fresh,
-// migrated database under local-signin: for each kind of list a run takes (`from`) and for the whole workspace, the same
-// reading as a run started on that list; never-send sources left out and only counted; with AI off; for a token with
+// review queue, Files and folders and the Reader show next to "Suggest labels and folders", through the real HTTP API on
+// a fresh, migrated database under local-signin: for each kind of list a run takes (`from`), for one source
+// (`source:<id>`) and for the whole workspace, the same reading as a run started on that list (or of that one source); never-send sources left out and only counted; with AI off; for a token with
 // only `read` and for a viewer; an unknown or another workspace's list refused like an unknown id; and a list longer
 // than a run reads (10,000 sources), counted to what a run takes. Nothing is sent, created or audited.
 // MOCKED: AI is on with fake keys and a stub fetch injected into the provider clients that fails the test if called; no
@@ -87,7 +87,11 @@ describe('ADR-0021 the count of sources with passages not organised yet (integra
    * cancelled at once (the job runner is not started here, so it never sends). Nothing left is 409 nothing_new.
    */
   async function asARun(from: Record<string, unknown>): Promise<number[]> {
-    const r = await owner.post('/v1/ai/organise/runs', { from }, { 'idempotency-key': randomUUID() });
+    return asARunOf({ from });
+  }
+  /** As asARun, for any list a run takes: `{ from }` or `{ sources }`. */
+  async function asARunOf(list: { from: Record<string, unknown> } | { sources: string[] }): Promise<number[]> {
+    const r = await owner.post('/v1/ai/organise/runs', list, { 'idempotency-key': randomUUID() });
     if (r.status === 409) {
       assert.equal(r.body.error, 'nothing_new', JSON.stringify(r.body));
       return [0, r.body.details.neverSend, r.body.details.nothingNew];
@@ -181,6 +185,21 @@ describe('ADR-0021 the count of sources with passages not organised yet (integra
       // A run started on the same list reads the same: what it takes (all of it, under 200), and what it leaves out.
       assert.deepEqual(await asARun(body), expected, `${from}: as a run's list`);
     }
+
+    // One source, as the Reader counts it next to its own button (`source:<id>`): the same reading as a run of that one
+    // source, which a run takes by its id (`sources`). Still to do; never send; organised before; grown since.
+    const one: Array<[string, number[]]> = [
+      [d.ids.inF, [1, 0, 0]], [d.ids.keptF, [0, 1, 0]], [d.ids.doneF, [0, 0, 1]], [d.ids.grown, [1, 0, 0]],
+    ];
+    for (const [id, expected] of one) {
+      const p = await counts(`source:${id}`);
+      assert.deepEqual(triple(p), expected, `source:${id}`);
+      assert.equal(p.limited, false);
+      assert.deepEqual(await asARunOf({ sources: [id] }), expected, `source:${id}: as a run of that one source`);
+    }
+    // A run's `from` does not take one source: that is `sources`.
+    const asFrom = await owner.post('/v1/ai/organise/runs', { from: { kind: 'source', id: d.ids.inF } }, { 'idempotency-key': randomUUID() });
+    assert.deepEqual([asFrom.status, asFrom.body.error], [400, 'validation_failed'], JSON.stringify(asFrom.body));
     assert.equal(calls, 0, 'nothing was sent');
 
     // Organising the loose source (coverage recorded) moves it from still to do to nothing new, everywhere it is listed.
@@ -188,18 +207,21 @@ describe('ADR-0021 the count of sources with passages not organised yet (integra
     assert.deepEqual(triple(await counts()), [4, 2, 3]);
     assert.deepEqual(triple(await counts('view:unfiled')), [0, 1, 2]);
     assert.deepEqual(triple(await counts(`import_batch:${d.batch}`)), [0, 1, 2]);
+    assert.deepEqual(triple(await counts(`source:${d.ids.loose}`)), [0, 0, 1]);
 
     // A source not indexed yet stays still to do, as a run keeps it (its passages are known when the run reaches it).
     await sql(`UPDATE source_revision SET normalised_sha256 = NULL WHERE source_id = $1`, [d.ids.looseDone]);
     await sql(`DELETE FROM source_passage WHERE source_id = $1`, [d.ids.looseDone]);
     assert.deepEqual(triple(await counts('view:unfiled')), [1, 1, 1]);
+    assert.deepEqual(triple(await counts(`source:${d.ids.looseDone}`)), [1, 0, 0]);
   });
 
   test('nothing is sent, created or audited, and nothing names a source', async () => {
     const tables = ['job', 'ai_consent', 'ai_preview', 'ai_usage', 'audit_event', 'organise_passage_done', 'organise_suggestion', 'label_assignment'];
     const before = await Promise.all(tables.map(t => count(`SELECT count(*)::int AS n FROM ${t}`)));
-    const replies = await Promise.all([undefined, `folder:${seed.folder}`, `project:${seed.project}`, 'view:unfiled', `import_batch:${seed.batch}`]
-      .map(from => pending(from)));
+    const replies = await Promise.all([
+      undefined, `folder:${seed.folder}`, `project:${seed.project}`, 'view:unfiled', `import_batch:${seed.batch}`, `source:${seed.ids.keptF}`,
+    ].map(from => pending(from)));
     assert.deepEqual(await Promise.all(tables.map(t => count(`SELECT count(*)::int AS n FROM ${t}`))), before, tables.join(', '));
     assert.equal(calls, 0);
     for (const r of replies) {
@@ -210,7 +232,7 @@ describe('ADR-0021 the count of sources with passages not organised yet (integra
   });
 
   test('refused like an unknown id: an unknown list, another workspace’s, and a malformed one', async () => {
-    for (const from of [`folder:${randomUUID()}`, `project:${randomUUID()}`, `import_batch:${randomUUID()}`]) {
+    for (const from of [`folder:${randomUUID()}`, `project:${randomUUID()}`, `import_batch:${randomUUID()}`, `source:${randomUUID()}`]) {
       const r = await pending(from, owner, 404);
       assert.equal(r.body.error, 'not_found', from);
     }
@@ -228,14 +250,14 @@ describe('ADR-0021 the count of sources with passages not organised yet (integra
     const beforeTheirs = await counts();
     // ADR-0016: a hand-made context carries the role common/membership.ts would have read for this owner.
     const ctx2: RequestContext = { actor: { ...theirOwner, role: 'owner' }, workspace: { id: other, name: 'Second workspace' }, requestId: `ws2-${run}` };
-    await api.app.get(SourcesService).create(ctx2, CreateSourceRequest.parse({ title: `Theirs ${run}`, kind: 'paste', content: `Their note ${run}\n\nIt stays with them.\n` }));
-    for (const from of [`folder:${theirFolder}`, `project:${theirProject}`, `import_batch:${theirBatch}`]) {
+    const theirSource = await api.app.get(SourcesService).create(ctx2, CreateSourceRequest.parse({ title: `Theirs ${run}`, kind: 'paste', content: `Their note ${run}\n\nIt stays with them.\n` }));
+    for (const from of [`folder:${theirFolder}`, `project:${theirProject}`, `import_batch:${theirBatch}`, `source:${theirSource.view.id}`]) {
       const r = await pending(from, owner, 404);
       assert.equal(r.body.error, 'not_found', `${from} of another workspace does not exist here`);
     }
     assert.deepEqual(await counts(), beforeTheirs, 'another workspace’s sources are never counted');
 
-    for (const from of ['folder:not-an-id', 'view:nope', 'shelf:unfiled', 'unfiled', '']) {
+    for (const from of ['folder:not-an-id', 'source:not-an-id', 'view:nope', 'shelf:unfiled', 'unfiled', '']) {
       const r = await pending(from, owner, 400);
       assert.equal(r.body.error, 'validation_failed', from);
     }
@@ -248,6 +270,7 @@ describe('ADR-0021 the count of sources with passages not organised yet (integra
     assert.deepEqual(await counts(undefined, token), await counts());
     assert.deepEqual(await counts(`folder:${seed.folder}`, token), await counts(`folder:${seed.folder}`));
     assert.deepEqual(await counts('view:unfiled', token), await counts('view:unfiled'));
+    assert.deepEqual(await counts(`source:${seed.ids.inF}`, token), await counts(`source:${seed.ids.inF}`));
     // The import library shows a token only its own batches (`oversee_work` sees them all), so the owner's is unknown to it.
     assert.equal((await pending(`import_batch:${seed.batch}`, token, 404)).body.error, 'not_found');
     // Reading the counts gives no right to start a run.
@@ -281,7 +304,7 @@ describe('ADR-0021 the count of sources with passages not organised yet (integra
       assert.equal(MeResponse.parse((await person.get('/v1/me')).body).aiEnabled, false);
       const status = await person.get('/v1/ai/status');
       assert.deepEqual([status.status, status.body.error], [503, 'ai_disabled'], 'AI is off here');
-      for (const from of [undefined, `folder:${seed.folder}`, `project:${seed.project}`, 'view:unfiled', `import_batch:${seed.batch}`]) {
+      for (const from of [undefined, `folder:${seed.folder}`, `project:${seed.project}`, 'view:unfiled', `import_batch:${seed.batch}`, `source:${seed.ids.inF}`]) {
         assert.deepEqual(await counts(from, person), await counts(from), from ?? 'the whole workspace');
       }
     } finally {
