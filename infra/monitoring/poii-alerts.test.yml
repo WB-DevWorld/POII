@@ -28,6 +28,37 @@ tests:
         alertname: PoiiMetricsMissing
         exp_alerts: []
 
+  # Before launch: only staging is scraped and production has no series at all (monitoring.md §7 adds its scrape on
+  # launch day). Nothing about production can fire, and PoiiMetricsMissing stays quiet while staging reports.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="poii-api", instance="poii-api-internal:3001", environment="staging"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: PoiiApiDown
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PoiiMetricsMissing
+        exp_alerts: []
+
+  # After launch: both environments are scraped (production through its own scrape job, relabelled to
+  # job="poii-api"). Production's API stops answering while staging is fine: the alert names production only.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="poii-api", instance="poii-api-internal:3001", environment="staging"}'
+        values: '1x6'
+      - series: 'up{job="poii-api", instance="poii-api-internal:3001", environment="production"}'
+        values: '1 1 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PoiiApiDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: poii-api, instance: "poii-api-internal:3001", environment: production }
+            exp_annotations:
+              summary: "POII production: the API is not answering"
+              description: "The monitoring agent has not been able to read POII's API (poii-api-internal:3001) for 2 minutes. POII is down or restarting, or the agent cannot reach it on the internal network."
+
   # Nothing arrives at all.
   - interval: 1m
     input_series: []

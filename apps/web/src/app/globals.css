@@ -304,15 +304,52 @@
    size; words that fit are never broken. */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overflow-wrap: break-word; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
-a { color: var(--accent); }
+/* Body text is 15 px (ADR-0023 §3), in rem, so it follows the person's own text size. Nothing is under 12 px. */
+body { font-size: var(--text-md); }
+a { color: var(--accent); text-underline-offset: 0.15em; }
 img, svg, video { max-width: 100%; }
 img, pre, table { max-width: 100%; }
+/* The focus ring: 3 px in the accent, 3:1 or better on the page, a surface and a sunken surface (tokens.test.ts). */
 :focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-offset); }
-h1 { font-size: var(--text-2xl); line-height: var(--leading-tight); margin: 0 0 var(--space-3); overflow-wrap: anywhere; }
-h2 { font-size: 1.2rem; line-height: var(--leading-tight); margin: var(--space-5) 0 var(--space-2); }
-h3 { font-size: 1.05rem; line-height: var(--leading-tight); margin: 0 0 var(--space-2); }
+
+/* Headings (ADR-0023 §3). The page title is the page's h1: 42 px on a phone, 56 on a tablet, 68 on a desktop, line
+   height 1, weight 400. A section heading (h2) is 24 px on a phone and 28 px from a tablet up. No font family is set
+   here: headings take theirs where the fonts are declared.
+   THE TWO WIDTHS OF TYPE are the first two media queries below; nothing else in sections 2, 5, 6 and 9 depends on a
+   device class (the third query is for a small window of any class). They are the device classes this stylesheet uses today: 37.5em (phone | tablet)
+   and 56.25em (tablet | desktop). When the classes move to 700 and 1100 px (ADR-0023 §2), change them to 43.75em and
+   68.75em here; section 7 names its own one line. The title is written `body h1` on purpose: it outranks the older
+   phone size for h1 in section 8, which can then be removed. */
+body h1 {
+  font-size: var(--text-title-phone); font-weight: 400; line-height: var(--leading-title); letter-spacing: var(--tracking-title);
+  /* At line height 1 the letters reach above and below their line. The room above and below keeps them inside the
+     title's own box, so they never touch a breadcrumb over it or a control under it, in any font. */
+  margin: 0 0 var(--space-2); padding-block: 0.2em; overflow-wrap: anywhere; text-wrap: balance;
+}
+h2 { font-size: var(--text-xl); font-weight: 400; line-height: 1.15; margin: var(--space-6) 0 var(--space-3); overflow-wrap: anywhere; }
+h3 { font-size: var(--text-lg); font-weight: 600; line-height: var(--leading-tight); margin: 0 0 var(--space-2); }
+@media (width >= 37.5em) { /* tablet and wider */
+  body h1 { font-size: var(--text-title-tablet); }
+  h2 { font-size: var(--text-2xl); }
+}
+@media (width >= 56.25em) { /* desktop */
+  body h1 { font-size: var(--text-title); }
+}
+/* A small window: narrower than 22.5em (360 px: a small phone, or any phone at 200% text size) or less than 25em
+   tall (400 px: a phone on its side, or a small window zoomed to 200%). There the title is 28 px. At its full size
+   a long title filled the first screen and reached under the menu bar at the bottom (screens.spec.ts, 320×568 and
+   568×320), and at 200% text size its long words broke in the middle. */
+@media (width < 22.5em), (height < 25em) {
+  body h1 { font-size: var(--text-2xl); }
+}
+
 .page :is(p, blockquote, .lede) { max-width: var(--measure); }
-.reading { max-width: var(--measure); font-family: var(--font-serif); font-size: var(--text-lg); line-height: var(--leading-reading); }
+/* Long reading text: 17.5 px at 1.7 in the body's family, near 70 characters a line. */
+.reading { max-width: var(--measure); font-size: var(--text-reading); line-height: var(--leading-reading); }
+/* Raw text and code, and only those, are in the mono family, at 13 px. */
+code, kbd, samp, pre, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
+/* The yellow marker is only for quoted words: the exact words of a source that a record quotes or a search found. */
+mark { background: var(--mark); color: var(--on-mark); }
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
   overflow: hidden; clip-path: inset(50%); white-space: nowrap;
@@ -493,54 +530,106 @@ h3 { font-size: 1.05rem; line-height: var(--leading-tight); margin: 0 0 var(--sp
 }
 
 /* ----- 5 components ------------------------------------------------------------------------------- */
-.lede { color: var(--muted); }
+/* The shared parts of the New look (ADR-0023 §3). Every control is at least 44 px tall (--control-height and
+   --target, in rem); buttons and chips are pills; the main button is the accent; a quiet button and a field have an
+   edge of 3:1 (--line-strong), because the line colour alone (about 1.3:1) never shows that something is a control;
+   a card is a surface with a 1 px line, an 18 px radius and a faint shadow. */
+.lede { color: var(--muted); font-size: var(--text-answer); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); margin: var(--space-4) 0; padding: 0; }
-.facts div { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3); background: var(--surface); }
-.facts dt { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.facts div { border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-3) var(--space-4); background: var(--surface); box-shadow: var(--shadow-card); }
+.facts dt { font-size: var(--text-sm); color: var(--muted); }
 .facts dd { margin: var(--space-1) 0 0; font-weight: 600; }
+
+/* buttons: pills. The main one is the accent; .secondary is the quiet one, with a 3:1 edge; .danger deletes. */
 button, .button {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
-  min-height: var(--control-height); padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--action); border-radius: var(--radius); background: var(--action); color: var(--on-action);
+  min-height: var(--control-height); padding: var(--space-2) 1.125rem;
+  border: 1px solid var(--accent); border-radius: var(--radius-pill); background: var(--accent); color: var(--accent-contrast);
   font: inherit; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; cursor: pointer;
 }
+/* :where keeps the hover as weak as the button itself, so a control that is a button with a class of its own (a menu
+   item) never takes the accent when the pointer is over it. */
+button:where(:hover), .button:where(:hover) { background: color-mix(in srgb, var(--accent) 86%, var(--fg)); }
 button.secondary, .button.secondary { background: var(--surface); color: var(--fg); border-color: var(--line-strong); }
-button.danger { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
 button.secondary:hover, .button.secondary:hover { background: var(--surface-2); }
-button:disabled { opacity: 0.6; cursor: progress; }
-button.compact { min-height: 0; padding: 0.1rem 0.6rem; }
+button.danger, .button.danger { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
+/* Smaller words and less room at the sides, for a button in a table row; still 44 px tall. */
+button.compact { padding: var(--space-1) var(--space-3); font-size: var(--text-sm); }
+/* Not available now: a quieter, sunken surface and a dashed edge, in the muted text colour, which keeps 4.5:1 or
+   better on that surface. Never dimmed: opacity would take the words under 4.5:1. The words on the button say what
+   is happening ("Working…"). */
+button:disabled {
+  background: var(--surface-2); border-color: var(--line-strong); border-style: dashed; color: var(--muted); cursor: progress;
+}
+
+/* fields */
 input, textarea, select {
-  font: inherit; width: 100%; padding: var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  font: inherit; width: 100%; padding: var(--space-2) var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-lg);
   background: var(--surface); color: var(--fg);
 }
 input:not([type="checkbox"], [type="radio"], [type="file"]), select { min-height: var(--control-height); }
-/* A file picker: its button looks like the app's other secondary buttons, and the chosen file's name sits beside it. */
-input[type="file"] { padding: var(--space-1); color: var(--muted); cursor: pointer; }
+::placeholder { color: var(--muted); opacity: 1; }
+:is(input, textarea, select):disabled { background: var(--surface-2); color: var(--muted); border-style: dashed; }
+/* A check or a radio button is the browser's own, in the accent. Its label is part of its target (label.check). */
+input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+/* A file picker: its button looks like the app's other quiet buttons, and the chosen file's name sits beside it. */
+input[type="file"] { padding: var(--space-1); border-radius: var(--radius-box); color: var(--muted); cursor: pointer; }
 input[type="file"]::file-selector-button {
-  min-height: var(--control-height); margin-right: var(--space-3); padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--fg);
+  min-height: var(--control-height); margin-right: var(--space-3); padding: var(--space-2) 1.125rem;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--surface); color: var(--fg);
   font: inherit; font-weight: 600; cursor: pointer;
 }
 input[type="file"]:hover::file-selector-button { background: var(--surface-2); }
 input.fit { width: auto; }
-textarea { min-height: 12rem; font-family: var(--font-mono); font-size: 0.9rem; }
+textarea { min-height: 12rem; line-height: var(--leading); }
 textarea.short { min-height: 5rem; }
+/* On a touch screen a field's text is never under 16 px: below that, Safari on iPhone zooms the page in when the
+   field takes focus. */
+@media (pointer: coarse) {
+  input, textarea, select { font-size: max(1rem, 16px); }
+}
 label { display: block; font-weight: 600; margin: var(--space-3) 0 var(--space-1); }
 .hint { color: var(--muted); font-size: var(--text-sm); }
+
+/* tables */
 table { border-collapse: collapse; width: 100%; margin: var(--space-2) 0 var(--space-4); }
-th, td { text-align: left; padding: 0.45rem var(--space-2); border-bottom: 1px solid var(--line); vertical-align: top; }
-th { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
-/* A tag keeps to one line while it fits its container. A longer one, such as "said by" with a long name, wraps
-   inside its pill instead of making a phone page scroll sideways. */
+th, td { text-align: left; padding: var(--space-3) var(--space-2); border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
+
+/* A tag says a kind or a state in plain words, on one of the tag pairs: neutral (a source, or no state), .ok
+   (confirmed or held, green), .warn (waiting, amber), .danger (refused or not found, red), and blue for a decision
+   or what is open (section 6). The word is always there: the colour only repeats it. A tag is not a control.
+   It keeps to one line while it fits its container. A longer one, such as "said by" with a long name, wraps inside
+   its pill instead of making a phone page scroll sideways. */
 .tag {
-  display: inline-block; font-size: var(--text-xs); padding: 0.05rem var(--space-2); margin-right: var(--space-1);
-  max-width: 100%; overflow-wrap: break-word;
-  border-radius: var(--radius-pill); border: 1px solid var(--line-strong); color: var(--muted);
+  display: inline-block; max-width: 100%; margin-right: var(--space-1); padding: 0.125rem var(--space-2);
+  border: 1px solid transparent; border-radius: 0.75rem; /* a pill on one line, a soft box when it wraps */
+  background: var(--tag-source-bg); color: var(--tag-source-fg);
+  font-size: var(--text-xs); font-weight: 500; line-height: 1.4; overflow-wrap: break-word;
 }
-.tag.ok { color: var(--ok); border-color: var(--ok); }
-.tag.warn { color: var(--warn); border-color: var(--warn); }
-.tag.danger { color: var(--danger); border-color: var(--danger); }
-.notice { padding: var(--space-3) var(--space-4); border-left: 4px solid var(--accent); background: var(--surface); margin: var(--space-4) 0; }
+.tag.ok { background: var(--tag-confirmed-bg); color: var(--tag-confirmed-fg); }
+.tag.warn { background: var(--tag-waiting-bg); color: var(--tag-waiting-fg); }
+.tag.danger { background: var(--danger-bg); color: var(--danger); }
+
+/* A chip is a small pill that is a control (a link, a button, a filter that is on or off): 44 px tall, with a 3:1
+   edge. The one that is chosen is said by aria-current or aria-pressed, and shown by the accent tint, a stronger
+   edge and heavier words, never by colour alone. */
+.chip {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: var(--target); max-width: 100%; padding: var(--space-1) var(--space-4);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--surface); color: var(--fg);
+  font: inherit; font-size: var(--text-sm); font-weight: 500; line-height: 1.25; text-decoration: none; cursor: pointer;
+}
+.chip:hover { background: var(--surface-2); }
+.chip[aria-current]:not([aria-current="false"]), .chip[aria-pressed="true"] {
+  background: var(--accent-bg); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600;
+}
+
+.notice {
+  padding: var(--space-3) var(--space-4); margin: var(--space-4) 0;
+  border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius-lg);
+  background: var(--surface); box-shadow: var(--shadow-card);
+}
 .notice.warn { border-left-color: var(--warn); }
 .notice.danger { border-left-color: var(--danger); }
 .notice.ok { border-left-color: var(--ok); }
@@ -552,22 +641,42 @@ th { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-s
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--space-4); }
 /* A card is a self-contained panel and a size container: what is inside adapts to the card's own width. Being
    one, a card is never sized by its content: a card used as a sheet needs explicit insets or a width. */
-.card { container-type: inline-size; border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-4); background: var(--surface); }
+.card {
+  container-type: inline-size; border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-4);
+  background: var(--surface); box-shadow: var(--shadow-card);
+}
 .card + .card, .card.edit, .danger-zone { margin-top: var(--space-4); }
 .grid-2 > .card { margin-top: 0; } /* the grid's gap spaces them; side by side, they start level */
 .card > h2:first-child, .card > h3:first-child, .card > summary:first-child { margin-top: 0; }
+/* The message box (the composer of Home and of a chat): a surface with a 26 px radius and the deeper shadow, on a
+   phone too. Put it on the field itself, or on the form around a field. Its 3:1 edge is the box's own; a field
+   inside it still needs an edge of its own that reaches 3:1 (wcag.ts reads each field), and keeps its focus ring. */
+.message-box {
+  border: 1px solid var(--line-strong); border-radius: var(--radius-box); padding: var(--space-3) var(--space-4);
+  background: var(--surface); color: var(--fg); box-shadow: var(--shadow-box);
+}
+textarea.message-box { min-height: 5rem; padding: var(--space-4) var(--space-5); resize: vertical; }
 .muted { color: var(--muted); }
-.mono { font-family: var(--font-mono); font-size: 0.85rem; }
-.crumbs { margin: 0 0 var(--space-1); font-size: 0.9rem; }
+.crumbs { margin: 0; font-size: var(--text-sm); }
+/* A link that stands on its own (a breadcrumb, a pager, a version) is a control: a 44 px target around its words. */
+.crumbs a, .pager a, .revisions a {
+  display: inline-block; max-width: 100%; padding-block: 0.7rem; padding-block: max(var(--space-1), calc((var(--target) - 1lh) / 2));
+}
 .break, td, dd { overflow-wrap: anywhere; }
 .nowrap { white-space: nowrap; }
 .quick-links { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
 /* forms */
-fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-2) 0.9rem 0.9rem; margin: var(--space-4) 0 0; min-width: 0; }
+fieldset { border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-2) 0.9rem 0.9rem; margin: var(--space-4) 0 0; min-width: 0; }
 legend { font-weight: 600; padding: 0 0.35rem; }
-label.check { display: flex; gap: var(--space-2); align-items: baseline; font-weight: 400; margin: 0.4rem 0; }
+/* A check with its words is one control, 44 px tall or more: the room above and below the words is part of it. */
+label.check {
+  display: flex; gap: var(--space-2); align-items: baseline; font-weight: 400; margin: 0;
+  padding-block: 0.7rem; padding-block: max(var(--space-1), calc((var(--target) - 1lh) / 2));
+}
 label.check input { width: auto; flex: none; }
+/* The box is a little larger than the browser's default and grows with the text. */
+label.check input:is([type="checkbox"], [type="radio"]) { width: 1.125rem; height: 1.125rem; margin: 0; position: relative; top: 0.2em; }
 /* Words set apart in a check's label (a role's name in bold, a quoted passage in grey) flow with its other words, in
    one block beside the box. As flex items of their own they stood in columns side by side, and with the browser's
    text size raised the columns ran out of a phone's form (WCAG 1.4.4). That block may also break inside a word longer
@@ -577,7 +686,10 @@ label.check > :is(strong, .muted) { display: contents; }
 label.check { overflow-wrap: anywhere; }
 .inline-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 0 var(--space-3); }
 .checks { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
-details > summary { cursor: pointer; margin: var(--space-2) 0; }
+/* A fold's heading is a control: 44 px tall or more, whatever its text size (1lh is its own line height). */
+details > summary {
+  cursor: pointer; margin: 0; padding-block: 0.7rem; padding-block: max(var(--space-1), calc((var(--target) - 1lh) / 2));
+}
 /* A summary laid out with flex is no longer a list item and loses the browser's own arrow, so it read as plain text
    ("Reject", "An export project that is not listed"; staging walk-through, 2 Dec 2026). `.fold` draws the arrow back,
    turned when open; the words stay the summary's name for assistive tech (the arrow has empty alt text). */
@@ -600,15 +712,16 @@ details.inline-add { margin-top: var(--space-2); }
 .stack > label:first-child { margin-top: 0; }
 .candidate-form { margin-top: var(--space-5); }
 .candidate-form h2 { margin-top: 0; }
+/* Quoted words: a sunken block with the marker down its side. */
 .excerpt blockquote, .evidence blockquote {
-  margin: 0.4rem 0; padding: 0.4rem var(--space-3); border-left: 3px solid var(--mark); background: var(--bg);
-  white-space: pre-wrap; overflow-wrap: anywhere;
+  margin: 0.4rem 0; padding: var(--space-2) var(--space-3); border-left: 3px solid var(--mark); border-radius: var(--radius-sm);
+  background: var(--surface-2); white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .excerpt { margin: var(--space-2) 0; }
 
 /* lists and metadata */
 .meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--space-2) var(--space-4); margin: var(--space-4) 0; }
-.meta dt { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.meta dt { font-size: var(--text-sm); color: var(--muted); }
 .meta dd { margin: 0.1rem 0 0; }
 .pairs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.35rem var(--space-4); margin: var(--space-2) 0; }
 .pairs dt { color: var(--muted); }
@@ -616,7 +729,7 @@ details.inline-add { margin-top: var(--space-2); }
 ul.plain, ul.record-list, ul.hits, ul.evidence, ul.decisions { list-style: none; padding: 0; margin: var(--space-2) 0; }
 ul.record-list > li, ul.hits > li, ul.evidence > li { padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
 ul.decisions > li { margin-bottom: var(--space-4); }
-.decision-title { margin: 0 0 var(--space-1); font-size: 1.1rem; }
+.decision-title { margin: 0 0 var(--space-1); font-size: var(--text-lg); }
 .record-title { font-weight: 600; overflow-wrap: anywhere; }
 ul.compact, ol.compact { margin: var(--space-1) 0; padding-left: 1.25rem; }
 ol.chain { display: inline; padding: 0; margin: 0; list-style: none; }
@@ -625,10 +738,9 @@ ol.chain li + li::before { content: " ← "; color: var(--muted); }
 .evidence li.unavailable { color: var(--muted); }
 .record-body {
   white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); border: 1px solid var(--line);
-  border-radius: var(--radius); padding: var(--space-3) var(--space-4); margin: var(--space-3) 0;
+  border-radius: var(--radius-card); padding: var(--space-3) var(--space-4); margin: var(--space-3) 0; box-shadow: var(--shadow-card);
 }
 .headline { margin: var(--space-1) 0 0; color: var(--muted); overflow-wrap: anywhere; }
-.headline mark, mark { background: var(--mark); color: var(--fg); } /* highlighted words read at full contrast, also inside muted text */
 .pager { margin: var(--space-4) 0; }
 /* A scroll box is also the containing block of what is absolutely positioned inside it (a .visually-hidden column
    label), or that escapes the box and widens the whole page. */
@@ -637,7 +749,7 @@ ol.chain li + li::before { content: " ← "; color: var(--muted); }
    size container and never grows to fit it. Positioned, so a visually hidden header inside it stays in that box
    instead of widening the page (as the backup list does in its own module). */
 .card > table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; position: relative; }
-pre.snapshot { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; background: var(--bg); padding: var(--space-2); border-radius: var(--radius-sm); max-height: 24rem; overflow: auto; }
+pre.snapshot { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); padding: var(--space-3); border-radius: var(--radius); max-height: 24rem; overflow: auto; }
 .side-by-side .card { margin-top: 0; }
 .side-by-side h2 { margin-top: 0; }
 form.bare { margin: 0; }
@@ -645,18 +757,21 @@ form.bare.inline { display: inline; }
 
 /* the original text with line numbers; line numbers come from CSS so they are never selected */
 pre.source {
-  white-space: pre-wrap; word-break: break-word; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
-  padding: var(--space-3) var(--space-3) var(--space-3) 0; font-size: 0.9rem; line-height: 1.6; counter-reset: line; max-height: 70vh; overflow: auto;
+  white-space: pre-wrap; word-break: break-word; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg);
+  padding: var(--space-3) var(--space-3) var(--space-3) 0; line-height: 1.6; counter-reset: line; max-height: 70vh; overflow: auto;
 }
 pre.source .line { display: block; min-height: 1.6em; padding-left: 3.75rem; text-indent: -3.75rem; }
 pre.source .line::before {
   content: attr(data-line); display: inline-block; width: 3.25rem; margin-right: var(--space-2); text-indent: 0; text-align: right;
   color: var(--line-no); user-select: none; -webkit-user-select: none;
 }
-pre.source mark { background: var(--mark); color: inherit; padding: 0 0.1em; scroll-margin-top: 30vh; outline: 1px solid color-mix(in srgb, var(--warn) 60%, transparent); }
+pre.source mark { padding: 0 0.1em; scroll-margin-top: 30vh; outline: 1px solid color-mix(in srgb, var(--warn) 60%, transparent); }
 pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
-.revisions { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: center; margin: var(--space-1) 0; }
+.revisions { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); align-items: center; margin: var(--space-1) 0; }
 .revisions a[aria-current="page"] { font-weight: 700; text-decoration: none; color: var(--fg); }
+
+/* icons: line icons with a 1.6 px stroke, set here once for every icon the Icon component draws */
+.icon { stroke-width: var(--icon-stroke); }
 
 /* Inside a card, content adapts to the card's own width (container query), wherever the card sits. */
 @container (width < 30rem) {
@@ -666,7 +781,9 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
 
 /* ----- 6 record kinds and states -------------------------------------------------------------------- */
 /* data-kind / data-state set three local colours (--kind-fg, --kind-bg, --kind-line and the same for state) for
-   whatever shows the record: a tag, a mark in the text, a card edge. Pair them with the word, always. */
+   whatever shows the record: a tag, a mark in the text, a card edge. Pair them with the word, always: a kind is its
+   word, its shape (◆ decision, ■ requirement, ● fact, ▲ open question) and its colour; a state is its word, its
+   line (solid when confirmed, dashed while it waits for review) and its colour. Never the colour alone. */
 [data-kind="decision"] { --kind-fg: var(--kind-decision-fg); --kind-bg: var(--kind-decision-bg); --kind-line: var(--kind-decision-line); }
 [data-kind="requirement"] { --kind-fg: var(--kind-requirement-fg); --kind-bg: var(--kind-requirement-bg); --kind-line: var(--kind-requirement-line); }
 [data-kind="fact"] { --kind-fg: var(--kind-fact-fg); --kind-bg: var(--kind-fact-bg); --kind-line: var(--kind-fact-line); }
@@ -675,25 +792,30 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
 [data-state="confirmed"] { --state-fg: var(--state-confirmed-fg); --state-bg: var(--state-confirmed-bg); --state-line: var(--state-confirmed-line); }
 [data-state="replaced"] { --state-fg: var(--state-replaced-fg); --state-bg: var(--state-replaced-bg); --state-line: var(--state-replaced-line); }
 [data-state="rejected"] { --state-fg: var(--state-rejected-fg); --state-bg: var(--state-rejected-bg); --state-line: var(--state-rejected-line); }
-/* The existing tags already carry the word and the code: colour them from the same tokens. */
+/* The existing tags already carry the word and the code: colour them from the same tokens. A decision is on the
+   blue pair; awaiting review on the amber pair, with a dashed edge; confirmed on the green pair; replaced on the
+   blue pair (ADR-0023, open point 5). */
 .tag.kind[data-code="decision"] { color: var(--kind-decision-fg); background: var(--kind-decision-bg); border-color: var(--kind-decision-line); }
 .tag.kind[data-code="requirement"] { color: var(--kind-requirement-fg); background: var(--kind-requirement-bg); border-color: var(--kind-requirement-line); }
 .tag.kind[data-code="fact"] { color: var(--kind-fact-fg); background: var(--kind-fact-bg); border-color: var(--kind-fact-line); }
 .tag.kind[data-code="question"] { color: var(--kind-question-fg); background: var(--kind-question-bg); border-color: var(--kind-question-line); }
 .tag[data-code="candidate"] { color: var(--state-suggested-fg); background: var(--state-suggested-bg); border-color: var(--state-suggested-line); border-style: dashed; }
 .tag[data-code="confirmed"] { color: var(--state-confirmed-fg); background: var(--state-confirmed-bg); border-color: var(--state-confirmed-line); }
+.tag[data-code="replaced"] { color: var(--state-replaced-fg); background: var(--state-replaced-bg); border-color: var(--state-replaced-line); }
 .tag[data-code="rejected"] { color: var(--state-rejected-fg); background: var(--state-rejected-bg); border-color: var(--state-rejected-line); }
 
 /* ----- 7 panes ---------------------------------------------------------------------------------------- */
 /* A page in panes: <div class="panes"> with .pane-main (the text), .pane-side (marks rail or an open card) and
    .pane-extra (the persistent extra pane of very wide screens). The page widens to hold them; the text column
-   never grows past the reading measure. Panes follow the device classes (ADR-0015 §7) with window media
-   queries, never containment (see .page): under 900 px side panes stack under the text (or a screen shows them
-   as a sheet); from 900 px text and rail sit side by side; from 1920 px the extra pane is always there. */
+   never grows past the reading measure. Panes follow the device classes with window media queries, never
+   containment (see .page): on a phone or a tablet side panes stack under the text (or a screen shows them as a
+   sheet); on a desktop text and rail sit side by side; from 1920 px the extra pane is always there.
+   THE ONE WIDTH OF PANES is 56.25em below (tablet | desktop), the same line as in section 2: it becomes 68.75em when
+   the classes move to 700 and 1100 px (ADR-0023 §2). */
 .panes { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); align-items: start; }
 .pane-main, .pane-side, .pane-extra { min-width: 0; }
 .pane-main > * { max-width: var(--measure); margin-inline: auto; }
-@media (width >= 56.25em) {
+@media (width >= 56.25em) { /* desktop */
   .panes:has(> .pane-side) { grid-template-columns: minmax(0, 1fr) minmax(15rem, 20rem); }
   .panes > .pane-extra { grid-column: 1 / -1; }
 }
@@ -753,10 +875,13 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
 @media (forced-colors: active) {
-  /* System colours replace backgrounds: show the current page, sheets and tags with borders instead. */
+  /* System colours replace backgrounds and shadows: show the current page, sheets, tags, cards and the message box
+     with borders instead, and a control that is not available in the system's own grey. */
   .nav-item[aria-current="page"], .nav-item[data-current] { outline: 2px solid Highlight; outline-offset: -2px; }
   .nav-more, .app-nav { border: 1px solid CanvasText; }
-  .tag { border-color: CanvasText; }
+  .tag, .chip, .card, .message-box, .notice, .facts div { border-color: CanvasText; }
+  .chip[aria-current], .chip[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  button:disabled, :is(input, select, textarea):disabled { border-color: GrayText; color: GrayText; }
   .brand-mark-tile { fill: CanvasText; }
   .brand-mark-line { stroke: Canvas; }
   .brand-mark-dot { fill: Canvas; }
@@ -765,4 +890,5 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
 @media print {
   .app-nav, .skip-link, .header-action, .status-pill { display: none; }
   .app-shell { display: block; padding: 0; }
+  .card, .message-box, .notice, .facts div { box-shadow: none; }
 }

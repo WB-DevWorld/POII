@@ -405,7 +405,7 @@ Read from the providers' documentation, signed out. Each fact the decisions abov
 **Not verified, and said so:**
 
 - That OpenAI accepts a JSON answer format and function tools in one request, and returns the encrypted reasoning items needed with `store: false`. Expected, not read on a page. Test 13.
-- The default of OpenAI's `prompt_cache_options.mode`; the guide does not state it.
+- The default of OpenAI's `prompt_cache_options.mode`; the guide does not state it. **Verified since, on 2026-12-13:** the API reference for creating a response (<https://developers.openai.com/api/reference/resources/responses/methods/create>, read signed out) says `mode` takes `implicit` or `explicit` and "Defaults to `implicit`", for `gpt-5.6` and later models. So a request that leaves it out gets the implicit mode §11 relies on.
 - Whether OpenAI's token-counting endpoint is free, and how long files uploaded to OpenAI are kept. Neither is used.
 - The last third of Anthropic's caching page, and the API section of <https://claude.com/pricing>.
 - Real token counts and real reasoning lengths for POII's material. Test 13.
