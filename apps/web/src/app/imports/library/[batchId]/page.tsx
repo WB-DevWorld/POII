@@ -14,6 +14,7 @@ import { first, type SearchParams } from '@/lib/notices';
 import { filesHref } from '@/lib/files';
 import { acceptProjectsAction, decideAction, importAction } from '../actions';
 import s from '../library.module.css';
+import { nameOfUpload } from '../upload-name';
 
 export const metadata: Metadata = { title: 'Import library' };
 
@@ -60,6 +61,7 @@ export default async function BatchPage({ params, searchParams }: { params: Para
     );
   }
   const b = batch.data;
+  const name = await nameOfUpload(b);
   const here = `/imports/library/${b.id}`;
   // Projects to offer as a destination, only when an export project waits to be accepted.
   const waiting = b.projects.filter(p => !p.poiiProject);
@@ -90,13 +92,13 @@ export default async function BatchPage({ params, searchParams }: { params: Para
       <p className="crumbs">
         <a href="/imports">Import</a> <span aria-hidden="true">›</span> <a href="/imports/library">Import library</a>
       </p>
-      <h1>{b.uploads.map(u => u.fileName).join(', ')}</h1>
+      <h1>{name}</h1>
       <p className={s.lede} data-testid="page-purpose">
         Everything POII found in this upload, for you to read and choose what to bring in; nothing becomes part of POII until you
         import it.
       </p>
-      <p className={s.meta}>
-        Brought in {formatTime(b.createdAt)}{' '}
+      <p className={s.meta} data-testid="batch-files">
+        {b.uploads.map(u => u.fileName).join(', ')} · brought in {formatTime(b.createdAt)}{' '}
         <span className={`tag ${b.status === 'failed' ? 'danger' : b.status === 'ready' ? 'ok' : ''}`.trim()} data-code={b.status} title={codeTitle(importBatchStatusTerms, b.status)}>
           {labelOf(importBatchStatusTerms, b.status)}
         </span>
