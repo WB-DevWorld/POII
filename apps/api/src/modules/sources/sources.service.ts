@@ -1002,7 +1002,11 @@ export class SourcesService {
       const revisionNo = current.revisionNo + 1;
       await tx.insert(sourceRevision).values(fileRevisionValues(ctx, { sourceId: src.id, revisionId, revisionNo }, null, original, input.extractor, ex));
       await writeFileParts(tx, ctx, revisionId, ex.parts);
-      await writePassages(tx, { id: revisionId, sourceId: src.id, workspaceId: ctx.workspace.id, contentText: ex.text, origin: src.origin, title: src.title, createdByActorId: ctx.actor.id });
+      // Its passages are cut by its map, as when it was brought in (domain/reading-layout.ts, ADR-0025 §4, §6).
+      await writePassages(tx, {
+        id: revisionId, sourceId: src.id, workspaceId: ctx.workspace.id, contentText: ex.text, origin: src.origin, title: src.title, createdByActorId: ctx.actor.id,
+        parts: ex.parts.map(p => ({ kind: p.kind, level: p.level, startChar: p.start, endChar: p.end, state: p.state, lineRuns: p.lineRuns })),
+      });
       if (!src.aiAllowed) await keepNeverSendFlags(tx, { sourceIds: [src.id] });
       // The source's type is its current original's (ADR-0025 §2): an extractor may recognise the same bytes better.
       if (src.mediaType !== input.mediaType) await tx.update(source).set({ mediaType: input.mediaType }).where(eq(source.id, src.id));
