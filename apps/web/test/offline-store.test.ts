@@ -9,8 +9,8 @@ import { isOfflinePage } from '../src/lib/offline';
 import { personKey } from '../src/lib/offline-person';
 import { SIGNED_OUT_CLEAR_SITE_DATA, SIGNED_OUT_HEADER_RULE } from '../src/lib/offline-sign-out';
 import {
-  checkRecord, checkSource, copyPath, decodeKept, encodeMeta, itemFromKey, itemHref, itemOfPath, keptMarks, locatorPrint, MAX_ITEMS, MAX_TEXT_CHARS,
-  parseCheckRequest, READING_CACHE, recordDerived, recordDigest, recordMeta, sourceMeta, whatWords, type CheckItem,
+  checkRecord, checkSource, copyPath, decodeKept, encodeMeta, itemFromKey, itemHref, itemOfPath, keptMarks, MAX_ITEMS, MAX_TEXT_CHARS, parseCheckRequest,
+  READING_CACHE, recordDerived, recordDigest, recordMeta, sourceMeta, whatWords, type CheckItem,
 } from '../src/lib/offline-store';
 import { readerPassageHref, spanHref } from '../src/lib/offsets';
 import { pageMessage } from '../src/lib/service-worker';
@@ -176,12 +176,22 @@ test('a kept record is made again when a quoted passage moves or a file\'s passa
   // Its characters are in the passage's link on the copy.
   assert.equal(checkRecord(item, at({ startChar: 1, endChar: 5 })), 'changed', 'other characters');
 
-  // A print is short, and the same place prints the same whatever the order of its fields.
-  const page = { ...evidence(1).locator, place: { kind: 'page' as const, from: 5, to: 5 } };
-  assert.match(locatorPrint(page), /^[0-9a-f]{8}$/);
-  assert.equal(locatorPrint(page), locatorPrint({ ...page, place: { to: 5, from: 5, kind: 'page' as const } }));
-  assert.notEqual(locatorPrint(page), locatorPrint({ ...page, place: { kind: 'page', from: 4, to: 5 } }));
-  assert.notEqual(locatorPrint({ ...page, place: { kind: 'sheet', sheet: 'Prices', range: 'B2' } }), locatorPrint({ ...page, place: { kind: 'sheet', sheet: 'Prices', range: 'B3' } }));
+  // The order passages come in, and the order of a place's fields, are not a change.
+  const two = detail({ evidence: [evidence(1), evidence(2, { locator: { ...evidence(2).locator, place: { kind: 'page', from: 5, to: 5 } } })] });
+  const twoMeta = recordMeta(two, PERSON, NOW);
+  if (!twoMeta.keep) throw new Error('not kept');
+  const twoItem: CheckItem = { item: twoMeta.item, digest: twoMeta.digest, records: twoMeta.records, sources: twoMeta.sources };
+  assert.equal(checkRecord(twoItem, { ...two, evidence: [...two.evidence].reverse() }), 'same');
+  const pageOf = (place: object) => ({ ...two, evidence: [two.evidence[0]!, { ...two.evidence[1]!, locator: { ...two.evidence[1]!.locator, place } }] }) as RecordDetail;
+  assert.equal(checkRecord(twoItem, pageOf({ to: 5, from: 5, kind: 'page' })), 'same');
+  assert.equal(checkRecord(twoItem, pageOf({ kind: 'page', from: 4, to: 5 })), 'changed', 'another page');
+  assert.equal(checkRecord(twoItem, pageOf({ kind: 'sheet', sheet: 'Prices', range: 'B2' })), 'changed', 'a sheet');
+  // One of two passages of the same source no longer there: the source is still quoted, so it is a change, not withheld.
+  assert.equal(checkRecord(twoItem, { ...two, evidence: [two.evidence[0]!, { ...two.evidence[1]!, available: false }] }), 'changed', 'availability');
+  // And what was always in it.
+  assert.equal(checkRecord(item, { ...record, title: 'Another title' }), 'changed');
+  assert.equal(checkRecord(item, { ...record, supersedes: { id: id(149), title: 'Older' } } as RecordDetail), 'changed');
+  assert.equal(checkRecord(item, { ...record, approvals: [{}] } as unknown as RecordDetail), 'changed');
 
   // A copy kept before this digest named its passages is 'changed' once, never 'gone' or 'withheld': the worker makes
   // it again (public/sw.js `reconcile`), and from then on it is the same.
