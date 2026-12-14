@@ -5,6 +5,7 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import rows from '@/components/PlainRows.module.css';
 import { apiTry } from '@/lib/api';
+import { formatTime as when } from '@/lib/format';
 import { formatBytes, formatLabel, holdsLine } from '@/lib/backup';
 import { removeBackupFileAction, startBackupAction } from './actions';
 import { BackupJob } from './BackupJob';
@@ -14,7 +15,6 @@ export const metadata: Metadata = { title: 'Backup' };
 export const dynamic = 'force-dynamic';
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const when = (iso: string) => `${new Date(iso).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
 type Search = { job?: string | string[]; remove?: string | string[]; removed?: string | string[] };
 
@@ -80,7 +80,13 @@ export default async function BackupPage({ searchParams }: { searchParams: Promi
               </p>
               <ActionForm action={removeBackupFileAction} aria-label="Remove the backup file" testId="remove-backup-form">
                 <input type="hidden" name="backupId" value={target.id} />
-                <SubmitButton>Remove the file</SubmitButton> <a href="/backup#backups">Keep it</a>
+                {/* An irreversible delete is the danger button; "Keep it" is the quiet way out, a 44 px target too. */}
+                <p className="row">
+                  <SubmitButton className="danger">Remove the file</SubmitButton>
+                  <a className="button secondary" href="/backup#backups">
+                    Keep it
+                  </a>
+                </p>
               </ActionForm>
             </div>
           ) : null;
