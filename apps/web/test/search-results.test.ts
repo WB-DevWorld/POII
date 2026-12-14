@@ -133,3 +133,4 @@ test('a row names the home project of a source and its folder there, or says not
 test('unique keeps each value once, in the order first seen', () => {
   assert.deepEqual(unique(['b', 'a', 'b', 'c', 'a']), ['b', 'a', 'c']);
 });
+

@@ -312,7 +312,8 @@ test.describe('without JavaScript', () => {
   test('the page says what was searched and what was left out, and each part of that is true of this search', async ({ page }) => {
     await page.goto(results(word));
     const scope = page.getByTestId('search-scope');
-    await expect(scope).toContainText('Find only, no AI. This search runs inside POII: nothing is sent to an AI provider, and it costs nothing.');
+    await expect(scope.locator('.tag[data-code="without_ai"]')).toHaveText('Find only, no AI');
+    await expect(scope).toContainText('This search runs inside POII: nothing is sent to an AI provider, and it costs nothing.');
     await expect(page.getByTestId('search-scope-in')).toHaveText(
       'Searched: the newest version of every source, and every record. Records awaiting review and rejected records are included, and so are archived sources and sources marked “never send to AI”.',
     );
@@ -414,15 +415,14 @@ const STATES: Array<{ name: string; path: () => string }> = [
   { name: 'nothing found', path: () => results(noWord) },
 ];
 
-async function expectOrder(page: Page, what: string, width: number) {
-  if (!(await page.getByTestId('source-hits').count())) return;
+async function expectOrder(page: Page, what: string) {
+  const first = page.locator('[data-testid="source-hits"], [data-testid="record-hits"]').first();
+  if (!(await first.count())) return;
   const scope = (await page.getByTestId('search-scope').boundingBox())!;
-  const list = (await page.getByTestId('source-hits').boundingBox())!;
-  const records = (await page.getByTestId('record-hits').boundingBox())!;
-  // 1100 px and wider: what the search covers sits beside the results. Narrower: under them, in one column, so the
-  // first result is near the top of a phone's screen.
-  if (width >= 1100) expect(scope.x, `${what}: what the search covers is beside the results`).toBeGreaterThanOrEqual(list.x + list.width);
-  else expect(scope.y, `${what}: what the search covers is under the results`).toBeGreaterThanOrEqual(records.y + records.height);
+  const list = (await first.boundingBox())!;
+  // At every width what the search covers is a box above the results, in the same column (the New look).
+  expect(scope.y + scope.height, `${what}: what the search covers is above the results`).toBeLessThanOrEqual(list.y);
+  expect(Math.abs(scope.x - list.x), `${what}: in the same column as the results`).toBeLessThanOrEqual(1);
 }
 
 for (const size of SCREEN_SIZES) {
@@ -435,7 +435,7 @@ for (const size of SCREEN_SIZES) {
         const what = `Search, ${state.name}, at ${size.name}`;
         await openScreen(page, state.path(), what);
         await expectSoundLayout(page, what);
-        await expectOrder(page, what, size.width);
+        await expectOrder(page, what);
         expect.soft((await focusFaults(page)).faults, `${what}: focus shown and not hidden (2.4.7, 2.4.11)`).toEqual([]);
         expect.soft((await targetFaults(page)).faults, `${what}: target size (2.5.8)`).toEqual([]);
         // The field and its button are full-size controls on every device (ADR-0023 §3: at least 44 px tall).

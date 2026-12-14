@@ -13,12 +13,14 @@ export const metadata: Metadata = { title: 'Search' };
 
 // The search results page (ADR-0023 §4 to §6). One page for both ways in: the search field of the menu and "Find
 // only, no AI" both load `/search?q=`, a plain GET form, so it works without JavaScript. The field is repeated here
-// with what was searched. Results come in two groups: "What was said" (passages, each leading with the words found)
-// and "Records" (each as its sentence, with the quote it came from and the way back to where it was said).
+// with what was searched, and what the search covers comes next, above the results. Results come in two groups: "What
+// was said" (passages, each leading with the words found) and "Records" (each as its sentence, with the quote it came
+// from and the way back to where it was said).
 //
 // The search answer carries a result's title, snippet and place in the text only. What a row shows beyond that (where
 // a source is filed; a record's quote, who said it and when) is asked for per result, and a row is shown without a
 // part the API did not give, never with a guess.
+
 
 export default async function SearchPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
@@ -64,6 +66,22 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
         Put a phrase in quotation marks to find its words side by side, and a minus sign before a word to leave out what holds it.
       </p>
 
+      <section className={s.scope} aria-label="What this search covers" data-testid="search-scope">
+        <p>
+          <span className="tag" data-code="without_ai">
+            Find only, no AI
+          </span>{' '}
+          This search runs inside POII: nothing is sent to an AI provider, and it costs nothing.
+        </p>
+        <p data-testid="search-scope-in">
+          <strong>{result?.ok ? 'Searched:' : 'Search looks in:'}</strong> the newest version of every source, and every record. Records awaiting review and
+          rejected records are included, and so are archived sources and sources marked “never send to AI”.
+        </p>
+        <p data-testid="search-scope-out">
+          <strong>{result?.ok ? 'Left out:' : 'It leaves out:'}</strong> deleted sources, and earlier versions of a source.
+        </p>
+      </section>
+
       {result && !result.ok ? (
         <div data-testid="search-failed">
           <ProblemNotice problem={result.problem} title="Search failed." />
@@ -73,77 +91,62 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
         </div>
       ) : null}
 
-      <div className={s.layout}>
-        {/* After a failed search there is nothing to list: the notice above says what to do. */}
-        {result && !result.ok ? null : (
-          <div className={s.results}>
-            {!q ? (
-              <div className={`card ${s.empty}`} data-testid="search-empty">
-                <h2>Nothing searched yet</h2>
-                <p>Type a word or two you remember from what was said, then choose Search.</p>
-                <p>
-                  To look around instead, open <a href="/files">Files and folders</a> or <a href="/records">All records</a>.
-                </p>
-              </div>
-            ) : null}
-
-            {result?.ok && hits.length === 0 ? (
-              <div className={`card ${s.empty}`} data-testid="search-none">
-                <h2>Nothing found for “{q}”.</h2>
-                <p>
-                  POII looks for the words as they were written, and for close forms such as a plural, not for what they mean. Try fewer words or another
-                  spelling, or take the quotation marks or a minus sign away.
-                </p>
-                <p>
-                  To look around instead, open <a href="/files">Files and folders</a> or <a href="/records">All records</a>.
-                </p>
-              </div>
-            ) : null}
-
-            {hits.length ? (
-              <p className={s.total} data-testid="search-summary">
-                {summaryLine(q, said.length, records.length)}
+      {/* After a failed search there is nothing to list: the notice above says what to do. */}
+      {result && !result.ok ? null : (
+        <div className={s.results}>
+          {!q ? (
+            <div className={`card ${s.empty}`} data-testid="search-empty">
+              <h2>Nothing searched yet</h2>
+              <p>Type a word or two you remember from what was said, then choose Search.</p>
+              <p>
+                To look around instead, open <a href="/files">Files and folders</a> or <a href="/records">All records</a>.
               </p>
-            ) : null}
-            {cutAt ? <SearchCutNotice cutAt={cutAt} found={hits.length > 0} /> : null}
+            </div>
+          ) : null}
 
-            {said.length ? (
-              <section className={s.group} aria-labelledby="said-title">
-                <h2 id="said-title">What was said ({said.length})</h2>
-                <ul className={s.list} data-testid="source-hits">
-                  {said.map(hit => (
-                    <PassageRow key={hit.id} hit={hit} place={places.get(hit.id)} />
-                  ))}
-                </ul>
-              </section>
-            ) : null}
+          {result?.ok && hits.length === 0 ? (
+            <div className={`card ${s.empty}`} data-testid="search-none">
+              <h2>Nothing found for “{q}”.</h2>
+              <p>
+                POII looks for the words as they were written, and for close forms such as a plural, not for what they mean. Try fewer words or another
+                spelling, or take the quotation marks or a minus sign away.
+              </p>
+              <p>
+                To look around instead, open <a href="/files">Files and folders</a> or <a href="/records">All records</a>.
+              </p>
+            </div>
+          ) : null}
 
-            {records.length ? (
-              <section className={s.group} aria-labelledby="records-title">
-                <h2 id="records-title">Records ({records.length})</h2>
-                <ul className={s.list} data-testid="record-hits">
-                  {records.map(hit => (
-                    <RecordRow key={hit.id} hit={hit} detail={details.get(hit.id) ?? null} quote={quotes.get(hit.id) ?? null} place={recordPlace(hit.id)} />
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-          </div>
-        )}
+          {hits.length ? (
+            <p className={s.total} data-testid="search-summary">
+              {summaryLine(q, said.length, records.length)}
+            </p>
+          ) : null}
+          {cutAt ? <SearchCutNotice cutAt={cutAt} found={hits.length > 0} /> : null}
 
-        <section className={s.scope} aria-label="What this search covers" data-testid="search-scope">
-          <p>
-            <strong>Find only, no AI.</strong> This search runs inside POII: nothing is sent to an AI provider, and it costs nothing.
-          </p>
-          <p data-testid="search-scope-in">
-            <strong>{result?.ok ? 'Searched:' : 'Search looks in:'}</strong> the newest version of every source, and every record. Records awaiting review and
-            rejected records are included, and so are archived sources and sources marked “never send to AI”.
-          </p>
-          <p data-testid="search-scope-out">
-            <strong>{result?.ok ? 'Left out:' : 'It leaves out:'}</strong> deleted sources, and earlier versions of a source.
-          </p>
-        </section>
-      </div>
+          {said.length ? (
+            <section className={s.group} aria-labelledby="said-title">
+              <h2 id="said-title">What was said ({said.length})</h2>
+              <ul className={s.list} data-testid="source-hits">
+                {said.map(hit => (
+                  <PassageRow key={hit.id} hit={hit} place={places.get(hit.id)} />
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {records.length ? (
+            <section className={s.group} aria-labelledby="records-title">
+              <h2 id="records-title">Records ({records.length})</h2>
+              <ul className={s.list} data-testid="record-hits">
+                {records.map(hit => (
+                  <RecordRow key={hit.id} hit={hit} detail={details.get(hit.id) ?? null} quote={quotes.get(hit.id) ?? null} place={recordPlace(hit.id)} />
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </div>
+      )}
 
       {result?.ok ? (
         <TechnicalDetails q={result.data.query} limit={SEARCH_LIMIT} rankLimit={result.data.rankLimit} truncated={result.data.truncated} hits={hits} />
