@@ -20,7 +20,7 @@ export function sentTechnicalRows(view: AiSentView, proofTestId = 'ai-sent-proof
     ['SHA-256', <span data-testid={proofTestId}>{view.promptSha256}</span>],
     ['Request id', view.previewId],
     ['Model id', view.model],
-    ['Characters of the file', view.startChar !== null && view.endChar !== null && view.task !== 'ask' ? `${view.startChar}–${view.endChar}` : null],
+    ['Characters of the file', view.startChar !== null && view.endChar !== null && view.task !== 'ask' ? `${view.startChar.toLocaleString('en-US')}–${view.endChar.toLocaleString('en-US')}` : null],
     ['Codes', codes],
   ];
 }

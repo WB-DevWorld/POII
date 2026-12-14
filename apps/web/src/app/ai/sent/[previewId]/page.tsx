@@ -21,7 +21,7 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
-import { formatTime } from '@/lib/format';
+import { formatTime, modelName } from '@/lib/format';
 import { aiConsentModeTerms, aiCostBasisTerms, aiOutcomeTerms, aiTaskTerms, aiTierTerms, codeTitle, labelOf } from '@/lib/labels';
 import styles from '../../ai.module.css';
 import { aiPageHref, capitalised, contextWords, leftNowWords, outcomeLead, partWords, requestNote } from '../../logic';
@@ -145,7 +145,7 @@ export default async function SentPage({ params }: { params: Params }) {
                   · <span data-code={view.tier} title={codeTitle(aiTierTerms, view.tier)}>{tierLabel(view.tier)}</span>
                 </>
               ) : null}{' '}
-              · {view.model}
+              · {modelName(view.model)}
             </dd>
           </div>
           {view.task ? (

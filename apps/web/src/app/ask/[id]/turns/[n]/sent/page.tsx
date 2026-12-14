@@ -17,7 +17,7 @@ import { sentTechnicalRows } from '@/app/ai/SentText';
 import { chatHref, isId, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
-import { formatTime } from '@/lib/format';
+import { formatTime, modelName } from '@/lib/format';
 import { aiConsentModeTerms, aiCostBasisTerms, aiOutcomeTerms, aiSentUnavailableTerms, aiTaskTerms, aiTierTerms, codeTitle, labelOf } from '@/lib/labels';
 import c from '@/app/ai/ai.module.css';
 
@@ -114,7 +114,7 @@ export default async function TurnSentPage({ params }: { params: Params }) {
           <dt>To which model</dt>
           <dd data-testid="ask-sent-model">
             {providerLabel(view.provider)}
-            {view.tier ? <> · <span data-code={view.tier} title={codeTitle(aiTierTerms, view.tier)}>{tierLabel(view.tier)}</span></> : null} · {view.model}
+            {view.tier ? <> · <span data-code={view.tier} title={codeTitle(aiTierTerms, view.tier)}>{tierLabel(view.tier)}</span></> : null} · {modelName(view.model)}
           </dd>
         </div>
         {view.task ? (
