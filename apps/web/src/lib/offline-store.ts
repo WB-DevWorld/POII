@@ -15,7 +15,7 @@
 //   person's copies at a time and drops them when someone else, or nobody, is signed in.
 // - Each copy says what it was made from (`digest`), so the check can tell whether it was deleted (`gone`), may no
 //   longer be on a device (`withheld`), changed (`changed`) or not (`same`).
-import type { Locator, RecordDetail, RecordSummary, ReadingView, SourceView } from '@poii/contracts';
+import type { RecordDetail, RecordSummary, ReadingView, SourceView } from '@poii/contracts';
 
 /** Raise when copies are stored differently: the worker then drops the older store and the list says so. */
 export const READING_STORE_VERSION = 1;
@@ -127,33 +127,51 @@ export function sourceDigest(source: Pick<SourceView, 'title' | 'currentRevision
 }
 
 /**
- * A short print of where a citation is, as a record's copy shows and links it: its revision, its characters (in the
- * passage's link), its lines, its words (by their hash) and, for a file, its place (ADR-0025 §3). FNV-1a, 32 bits, in hex: it only has to tell a change, and it stays short,
- * so a record quoting thousands of passages still fits a check request (`parseCheckRequest`). The place's fields are
- * sorted, so the same place always prints the same.
+ * A print of a text in a fixed 16 hex characters (64 bits): two 32-bit multiply-xor hashes (FNV-1a's, and one with
+ * MurmurHash's multiplier) run side by side and mixed at the end. It only has to tell that what a copy shows changed;
+ * it is no secret and no signature. Plain arithmetic, synchronous, the same in Node and in a browser.
  */
-export function locatorPrint(locator: Pick<Locator, 'revisionId' | 'startChar' | 'endChar' | 'startLine' | 'endLine' | 'excerptSha256' | 'place'>): string {
-  const place = locator.place ? Object.entries(locator.place).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) : null;
-  const text = JSON.stringify([locator.revisionId, locator.startChar, locator.endChar, locator.startLine, locator.endLine, locator.excerptSha256, place]);
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
-  return hash.toString(16).padStart(8, '0');
+export function print64(text: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x2545f491;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x5bd1e995);
+  }
+  a = Math.imul(a ^ (a >>> 16), 0x85ebca6b);
+  a ^= Math.imul(b ^ (b >>> 13), 0xc2b2ae35);
+  b = Math.imul(b ^ (b >>> 16), 0x85ebca6b);
+  b ^= Math.imul(a ^ (a >>> 13), 0xc2b2ae35);
+  return `${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/** A quoted passage as a record's copy shows and links it; a place's fields sorted, so the same place reads the same. */
+function passageOf({ id, available, locator: l }: RecordDetail['evidence'][number]): string {
+  const place = l.place ? Object.entries(l.place).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) : null;
+  return JSON.stringify([id, available ? 1 : 0, l.revisionId, l.startChar, l.endChar, l.startLine, l.endLine, l.excerptSha256, place]);
 }
 
 /**
- * What a record's copy was made from: its version, what replaced it, which quoted sources are still there, and where
- * each quoted passage is (`locatorPrint`), so a copy is made again when a passage is found again elsewhere or a file's
- * passage is given its place.
+ * What a record's copy was made from, as one print (`print64`) of the same length however many passages it quotes:
+ * its title and version, what it replaced and what replaced it, how many approvals, and each quoted passage (whether
+ * its source is still there, and where it is: revision, characters, lines, words by their hash and, for a file, its
+ * place, ADR-0025 §3). A copy is made again when any of these changes; and one record quoting thousands of passages
+ * never makes a check request too long for the other copies to be checked (`parseCheckRequest`). The server makes it
+ * twice, for the copy (app/offline/record) and for the check (app/offline/check), from the same record; the worker
+ * only keeps it and sends it back.
  */
 export function recordDigest(record: Pick<RecordDetail, 'versionNo' | 'title' | 'supersededBy' | 'supersedes' | 'evidence' | 'approvals'>): string {
-  return [
-    record.title,
-    record.versionNo,
-    record.supersedes?.id ?? '-',
-    record.approvals.length,
-    ...record.supersededBy.map(r => `${r.id}.${r.reviewState}`),
-    ...record.evidence.map(e => `${e.id}.${e.available ? 1 : 0}.${locatorPrint(e.locator)}`).sort(),
-  ].join('|');
+  return print64(
+    JSON.stringify([
+      record.title,
+      record.versionNo,
+      record.supersedes?.id ?? null,
+      record.approvals.length,
+      record.supersededBy.map(r => `${r.id}.${r.reviewState}`),
+      record.evidence.map(passageOf).sort(),
+    ]),
+  );
 }
 
 /** The sources a record's copy quotes: available evidence only (a deleted source's passage is not shown). */
