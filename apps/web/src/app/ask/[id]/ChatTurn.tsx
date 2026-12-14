@@ -22,8 +22,8 @@ import { BrandMark, Icon } from '@/components/Icon';
 import { JobWatcher } from '@/components/JobWatcher';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import {
-  answerHeading, chatHref, chatReadingHref, failureWords, itemHref, itemName, labelCountWords, lookedLines, notFromConfirmed, numberedPlaces,
-  removedWords, replyCostLine, sentHref, sourcesWords, turnAnchor,
+  answerHeading, chatHref, chatReadingHref, failureWords, itemCodeNames, itemHref, itemName, labelCountWords, lookedLines, notFromConfirmed,
+  numberedPlaces, removedWords, replyCostLine, sentHref, sourcesWords, turnAnchor, withoutItemCodes,
 } from '@/lib/ai-ask';
 import { waitingNav } from '@/lib/navigation';
 import { replyCostLines } from '@/lib/ai-spending';
@@ -113,6 +113,8 @@ export function ChatTurn({
   const sent = settled && !!turn.previewId;
   // The answer's places, numbered as its chips are; the panel's "Sources in this answer" uses the same numbers.
   const { places, numberOf } = numberedPlaces(statements);
+  // A code POII gave the model for an item ("M1"), if the model wrote one, reads as the item's name.
+  const codes = itemCodeNames({ items: turn.items, statements });
   const sourceCount = withoutAi ? turn.items.length : places.length;
   // "Review what this answer suggests": the drafts under it while none is proposed; Waiting for review once one is.
   const reviewHref = turn.proposals.some(p => p.recordId) ? waitingNav.href : turn.proposals.length ? `#${turnAnchor(n)}-proposals` : null;
@@ -261,7 +263,7 @@ export function ChatTurn({
                     <li key={st.statementNo} className={s.statement} data-testid="ask-statement" data-code={st.label}>
                       <LabelTag code={st.label} />
                       <p className={s.prose}>
-                        <span className={s.statementText} data-copy="text">{st.text}</span>
+                        <span className={s.statementText} data-copy="text">{withoutItemCodes(st.text, codes)}</span>
                         {plain.length ? <span className={s.cites}> {plain.map(chip)}</span> : null}
                       </p>
                       {quoted.map(c => (

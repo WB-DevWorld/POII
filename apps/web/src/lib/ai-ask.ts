@@ -723,6 +723,24 @@ export function numberedPlaces(statements: ReadonlyArray<{ statementNo: number; 
   return { places: [...byKey.values()], numberOf: c => byKey.get(placeKey(c))?.no ?? 0 };
 }
 
+/**
+ * What a turn's item codes stand for, by name: POII gives the model each item under a code ("M3"), and a model may write
+ * the code in its words ("POII found this in M1"). People read names, never codes (ADR-0014): "Depot planning, revision 1".
+ */
+export function itemCodeNames(turn: {
+  items: readonly ChatTurnItemView[];
+  statements: ReadonlyArray<{ citations: readonly ChatCitationView[] }>;
+}): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const st of turn.statements) for (const c of st.citations) if (!names.has(c.itemKey)) names.set(c.itemKey, placeName(c));
+  for (const item of turn.items) if (!names.has(item.key)) names.set(item.key, placeName(item));
+  return names;
+}
+
+/** A statement's words with each code of the turn's items written as the name of what it is; other words as they are. */
+export const withoutItemCodes = (text: string, names: ReadonlyMap<string, string>): string =>
+  names.size ? text.replace(/\b[A-Z][1-9][0-9]{0,3}\b/g, code => names.get(code) ?? code) : text;
+
 /** "1 source", "3 sources": what an answer rests on, on the button that opens its evidence. */
 export const sourcesWords = (n: number): string => plural(n, 'source', 'sources');
 
