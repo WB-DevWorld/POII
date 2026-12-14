@@ -15,7 +15,7 @@
 //   person's copies at a time and drops them when someone else, or nobody, is signed in.
 // - Each copy says what it was made from (`digest`), so the check can tell whether it was deleted (`gone`), may no
 //   longer be on a device (`withheld`), changed (`changed`) or not (`same`).
-import type { RecordDetail, RecordSummary, ReadingView, SourceView } from '@poii/contracts';
+import type { Locator, RecordDetail, RecordSummary, ReadingView, SourceView } from '@poii/contracts';
 
 /** Raise when copies are stored differently: the worker then drops the older store and the list says so. */
 export const READING_STORE_VERSION = 1;
@@ -126,7 +126,25 @@ export function sourceDigest(source: Pick<SourceView, 'title' | 'currentRevision
   return [source.title, source.currentRevision.id, source.recordCount, ...shown].join('|');
 }
 
-/** What a record's copy was made from: its version, what replaced it and which quoted sources are still there. */
+/**
+ * A short print of where a citation is, as a record's copy shows and links it: its revision, its characters (in the
+ * passage's link), its lines, its words (by their hash) and, for a file, its place (ADR-0025 §3). FNV-1a, 32 bits, in hex: it only has to tell a change, and it stays short,
+ * so a record quoting thousands of passages still fits a check request (`parseCheckRequest`). The place's fields are
+ * sorted, so the same place always prints the same.
+ */
+export function locatorPrint(locator: Pick<Locator, 'revisionId' | 'startChar' | 'endChar' | 'startLine' | 'endLine' | 'excerptSha256' | 'place'>): string {
+  const place = locator.place ? Object.entries(locator.place).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) : null;
+  const text = JSON.stringify([locator.revisionId, locator.startChar, locator.endChar, locator.startLine, locator.endLine, locator.excerptSha256, place]);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return hash.toString(16).padStart(8, '0');
+}
+
+/**
+ * What a record's copy was made from: its version, what replaced it, which quoted sources are still there, and where
+ * each quoted passage is (`locatorPrint`), so a copy is made again when a passage is found again elsewhere or a file's
+ * passage is given its place.
+ */
 export function recordDigest(record: Pick<RecordDetail, 'versionNo' | 'title' | 'supersededBy' | 'supersedes' | 'evidence' | 'approvals'>): string {
   return [
     record.title,
@@ -134,7 +152,7 @@ export function recordDigest(record: Pick<RecordDetail, 'versionNo' | 'title' | 
     record.supersedes?.id ?? '-',
     record.approvals.length,
     ...record.supersededBy.map(r => `${r.id}.${r.reviewState}`),
-    ...record.evidence.map(e => `${e.id}.${e.available ? 1 : 0}`).sort(),
+    ...record.evidence.map(e => `${e.id}.${e.available ? 1 : 0}.${locatorPrint(e.locator)}`).sort(),
   ].join('|');
 }
 
