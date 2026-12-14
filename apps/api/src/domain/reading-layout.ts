@@ -202,11 +202,15 @@ function fileBlocks(text: string, parts: readonly MapPart[]): ReadingBlock[] {
     }
     return blocks;
   }
+  // A Word file: its paragraphs, a paragraph that a heading of the map holds shown as that heading. Headings are their
+  // own paragraphs, in text order, so one pass over both finds each.
   const headings = parts.filter(p => p.kind === 'heading' && p.endChar > p.startChar);
   const paragraphs: ReadingBlock[] = [];
   paragraphsIn(text, 0, text.length, paragraphs);
+  let k = 0;
   for (const b of paragraphs) {
-    const heading = headings.find(h => h.startChar <= b.start && b.end <= h.endChar);
+    while (k < headings.length && headings[k]!.endChar < b.end) k++;
+    const heading = headings[k] && headings[k]!.startChar <= b.start ? headings[k] : undefined;
     blocks.push(heading ? { type: 'heading', level: Math.min(6, heading.level ?? 1), start: b.start, end: b.end, ranges: b.ranges } : b);
   }
   return blocks;

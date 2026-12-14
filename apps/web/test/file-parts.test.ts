@@ -247,11 +247,18 @@ test('ADR-0025 §4: the Reader lays a file out with exactly the API\'s blocks, s
   const prices = '# Item\tPrice\nTea\t4.5\n\t\tnote';
   const word = '# Invented title\n\nPricing\n\nTea costs more.';
   const slides = '# Slide one\n\nIts notes.\n\nSlide two.';
+  const two = '# Not one\n\nFirst heading\n\n# Body one.\n\nSecond heading\n\nBody two.';
   const cases: Array<{ name: string; text: string; parts: ReadingPart[] }> = [
     { name: 'a PDF with "# " lines and a page with no text', ...markup },
     { name: 'a sheet', text: prices, parts: [part({ kind: 'sheet', number: 1, name: 'Prices', startChar: 0, endChar: prices.length, lineRuns: [[2, 2, 2], [9, 1, 1]] })] },
     { name: 'a Word file with a heading in its map', text: word, parts: [part({ kind: 'heading', number: 2, name: 'Pricing', level: 2, startChar: 18, endChar: 25 })] },
     { name: 'a Word file with no headings', text: word, parts: [] },
+    {
+      name: 'a Word file with two headings and "# " lines between', text: two, parts: [
+        part({ kind: 'heading', number: 2, name: 'First heading', level: 1, startChar: two.indexOf('First heading'), endChar: two.indexOf('First heading') + 13 }),
+        part({ kind: 'heading', number: 4, name: 'Second heading', level: 3, startChar: two.indexOf('Second heading'), endChar: two.indexOf('Second heading') + 14 }),
+      ],
+    },
     {
       name: 'slides and notes', text: slides, parts: [
         part({ kind: 'slide', number: 1, startChar: 0, endChar: 11 }), part({ kind: 'notes', number: 1, startChar: 13, endChar: 23 }),

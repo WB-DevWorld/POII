@@ -221,6 +221,16 @@ test('ADR-0025 §4: a sheet is a block a row; a Word file\'s headings are its ma
   assert.deepEqual(headed.blocks.map(b => [b.type, shown(word, b), b.type === 'heading' ? b.level : 0]), [
     ['paragraph', '# Invented title', 0], ['heading', 'Pricing', 2], ['paragraph', 'Tea costs more.', 0],
   ]);
+  // Several headings, each found in one pass, with "# " lines between them that stay text.
+  const two = '# Not one\n\nFirst heading\n\n# Body one.\n\nSecond heading\n\nBody two.';
+  const at = (words: string) => [two.indexOf(words), two.indexOf(words) + words.length] as const;
+  const twoHeadings = [
+    mapPart({ kind: 'heading', level: 1, startChar: at('First heading')[0], endChar: at('First heading')[1] }),
+    mapPart({ kind: 'heading', level: 3, startChar: at('Second heading')[0], endChar: at('Second heading')[1] }),
+  ];
+  assert.deepEqual(readingLayout(two, {}, twoHeadings).blocks.map(b => [b.type, shown(two, b)]), [
+    ['paragraph', '# Not one'], ['heading', 'First heading'], ['paragraph', '# Body one.'], ['heading', 'Second heading'], ['paragraph', 'Body two.'],
+  ]);
   // A heading of the map deeper than six is shown at six, the deepest a reader has.
   const deep = readingLayout(word, {}, [mapPart({ kind: 'heading', level: 9, startChar: 18, endChar: 25 })]);
   assert.equal(deep.blocks[1]!.type === 'heading' && deep.blocks[1]!.level, 6);
