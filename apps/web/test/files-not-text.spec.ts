@@ -475,8 +475,8 @@ test('the offline copy of a record names the page it quotes a PDF from, as the r
 
   // The record page names the page, and so does its offline copy; the text source keeps its line.
   await page.goto(`/records/${recordId}`);
-  await expect(page.getByTestId('evidence-link').filter({ hasText: `Depot plan cited ${runId}` })).toHaveText(`Depot plan cited ${runId}, revision 1, page 5`);
-  await expect(page.getByTestId('evidence-link').filter({ hasText: `Depot notes ${runId}` })).toHaveText(`Depot notes ${runId}, revision 1, line 3`);
+  await expect(page.getByTestId('evidence-link').filter({ hasText: `Depot plan cited ${runId}` })).toHaveText(`Depot plan cited ${runId}, page 5`);
+  await expect(page.getByTestId('evidence-link').filter({ hasText: `Depot notes ${runId}` })).toHaveText(`Depot notes ${runId}, line 3`);
   await page.goto(`/offline/record/${recordId}`);
   await expect(page.getByTestId('offline-copy')).toHaveAttribute('data-item', `record:${recordId}`);
   await expect(whereOf(onPage5)).toHaveText('page 5');
