@@ -5,6 +5,7 @@ import { LayoutPreview } from '@/components/LayoutPreview';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry } from '@/lib/api';
 import { codeTitle, importDecisionTerms, importItemStatusTerms, importStateTerms, labelOf } from '@/lib/labels';
+import { plural } from '@/lib/labelling';
 import { decideOneAction } from '../../../actions';
 import s from '../../../library.module.css';
 
@@ -53,7 +54,7 @@ export default async function ItemPage({ params }: { params: Params }) {
       <p className={s.meta}>
         Item {item.position + 1}
         {total ? ` of ${total}` : ''} ·{' '}
-        {item.kind === 'conversation' ? `${item.messageCount} messages${item.createdAt ? ` · started ${item.createdAt.slice(0, 10)}` : ''}` : `Document · ${item.fileName}`}
+        {item.kind === 'conversation' ? `${plural(item.messageCount ?? 0, 'message', 'messages')}${item.createdAt ? ` · started ${item.createdAt.slice(0, 10)}` : ''}` : `Document · ${item.fileName}`}
         {project ? ` · project ${project}` : ''}
       </p>
       <p className={s.tags}>
