@@ -259,7 +259,10 @@ test.describe('on a computer', () => {
     const changed = page.getByTestId('start-changed');
     await expect(changed).toHaveAttribute('data-since', 'visit');
     await expect(changed.getByRole('heading', { level: 2 })).toHaveText('Since your last visit');
-    await expect(changed.getByTestId('home-since-count')).toHaveText(/^\d+\+? records? changed, \d+\+? sources? (was|were) brought in and \d decisions? (is|are) worth a check\.$/);
+    // Exports read since then are counted between the sources and the checks (home-lists.spec.ts).
+    await expect(changed.getByTestId('home-since-count')).toHaveText(
+      /^\d+\+? records? changed, \d+\+? sources? (was|were) brought in(, \d+ exports? (was|were) read)?(, \d+ exports? could not be read)? and \d decisions? (is|are) worth a check\.$/,
+    );
     await expect(changed.getByTestId('replaced-by').filter({ hasText: replacing.record.title })).toBeVisible();
     await expect(changed.getByTestId('start-brought-in')).toBeVisible();
     // A record made since the last visit that still waits: what happened to it, and that it awaits review, as tags.

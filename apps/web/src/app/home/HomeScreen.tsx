@@ -1,5 +1,5 @@
 import type {
-  AiStatusResponse, BrowseResponse, ChangeView, CurrentDecision, HealthReady, MeResponse, RecordSummary,
+  AiStatusResponse, BrowseResponse, ChangeView, ChatView, CurrentDecision, HealthReady, ImportBatchView, MeResponse, RecordSummary,
 } from '@poii/contracts';
 import { createSampleAction } from '@/app/actions';
 import { startChatAction } from '@/app/ask/actions';
@@ -14,7 +14,8 @@ import { ReplacedBy } from '@/components/ReplacedBy';
 import { ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, howChoice, modelChoices, modelValue, type AskHow } from '@/lib/ai-ask';
 import { apiTry } from '@/lib/api';
 import { actorName, countLabel, formatDay, latestPerRecord, sinceWords, sourceOrigin } from '@/lib/format';
-import { HOME_DESCRIPTION, LOOK_IN_ALL, lookInFiles, sinceCountWords, stoppedRows, UNFILED_WORDS, waitingTag } from '@/lib/home';
+import { HOME_DESCRIPTION, LOOK_IN_ALL, lookInFiles, sinceCountWords } from '@/lib/home';
+import { exportsSince, filedInWords } from '@/lib/home-lists';
 import { changeKindTerms, codeTitle, labelOf, reviewStateTerms } from '@/lib/labels';
 import { type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
@@ -23,6 +24,7 @@ import { type Replacement, replacementIn } from '@/lib/picture';
 import { recordVisit } from '@/lib/visit';
 import { OrganisingWaiting, readOrganisingWaiting } from './OrganisingWaiting';
 import { HomeDock } from './HomeDock';
+import { ExportNewsRow, StoppedList } from './HomeLists';
 import s from './home.module.css';
 
 // Home (ADR-0023 §4), which replaces Start (ADR-0015 §3). In this order: one sentence saying what POII is for (§9),
@@ -42,18 +44,24 @@ import s from './home.module.css';
 // to /home.
 
 const LIMIT = 200;
-const RECENT = 6;
-/** Items read to list RECENT of them on a first visit: archived ones are left out, and "Look in" lists the files it may. */
+/**
+ * Items read on a first visit, for what the person brought in under "Where you stopped" (lib/home-lists: its own
+ * rows, archived ones left out) and for the files "Look in" may offer.
+ */
 const RECENT_READ = 24;
 /** How many files "Look in" offers beside the whole workspace. */
 const LOOK_IN_FILES = 12;
 const CHANGES = 5;
 /** Changes read to count what changed since the last visit (the list shows CHANGES records). */
 const SINCE_CHANGES = 100;
-/** Items read to count those brought in since the last visit (the list shows RECENT). */
+/** Items read to count those brought in since the last visit (and for "Where you stopped", as above). */
 const SINCE_SOURCES = 50;
 /** Decisions not seen working for a while, named under "since your last visit" as things to check. */
 const CHECKS = 2;
+/** The person's own chats read for "Where you stopped" (the API lists the newest started first; the list orders by last use). */
+const CHATS_READ = 50;
+/** Exports "Since your last visit" names at most. */
+const EXPORT_NEWS = 3;
 const DAY = 24 * 60 * 60 * 1000;
 const OPTIONS_ID = 'home-ask-options';
 
@@ -65,7 +73,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   const since = visit?.previousVisitAt ?? null;
   const organising = readOrganisingWaiting();
   const asking = apiTry<MeResponse>('/v1/me');
-  const [ready, browse, waiting, decisions, changes, me, person, status] = await Promise.all([
+  const [ready, browse, waiting, decisions, changes, me, person, status, chats, batches] = await Promise.all([
     apiTry<HealthReady>('/health/ready'),
     // Files and folders' own list (newest first), because it says where each item is filed.
     apiTry<BrowseResponse>(`/v1/browse?limit=${since ? SINCE_SOURCES : RECENT_READ}`),
@@ -79,10 +87,13 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
     asking.then(who => (who.ok && who.data.capabilities.canPropose && who.data.aiEnabled && (who.data.allowed?.includes('ai_execute') ?? false)
       ? apiTry<AiStatusResponse>('/v1/ai/status')
       : null)),
+    // "Where you stopped" (lib/home-lists): the person's own chats, and the exports they are going through, which only
+    // someone who may bring things in has.
+    apiTry<ChatView[]>(`/v1/chats?mine=1&limit=${CHATS_READ}`),
+    asking.then(who => (who.ok && who.data.capabilities.canPropose ? apiTry<ImportBatchView[]>('/v1/import-batches') : null)),
   ]);
   const items = browse.ok ? browse.data.items.filter(item => !item.source.archivedAt) : [];
   const empty = browse.ok && browse.data.total === 0;
-  const rows = stoppedRows(items, RECENT);
   const waitingCount = waiting.ok ? waiting.data.length : null;
   const decided = decisions.ok ? decisions.data : null;
   const perRecord = changes.ok ? latestPerRecord(changes.data) : [];
@@ -107,18 +118,29 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   // One main action on the page: sending a question, or, where nothing is in POII yet or the person may not ask, bringing something in.
   const bringFirst = empty || !canPropose;
 
-  // Since the last visit: what changed, what was brought in, and decisions to check.
-  const newSources = since ? items.filter(x => x.source.createdAt >= since).map(x => x.source) : [];
+  // Since the last visit: what changed, what was brought in, the exports read, and decisions to check.
+  const newItems = since ? items.filter(x => x.source.createdAt >= since) : [];
+  const newSources = newItems.map(x => x.source);
   const broughtIn = newSources.length;
   // "brought in from ChatGPT" when every new source came from the same assistant or platform; nothing when unknown.
   const origins = new Set(newSources.map(x => sourceOrigin(x, '').label));
   const [onlyOrigin] = origins.size === 1 ? [...origins] : [''];
   const broughtInFrom = onlyOrigin && onlyOrigin !== 'Sample' ? ` from ${onlyOrigin}` : '';
+  // ", filed in Garden" when everything brought in is filed in one place (the sketch's "filed in POII").
+  // Only when every one of them was read for the page (fewer came than were asked for, or the oldest read is older):
+  // otherwise the rest could be filed elsewhere.
+  const allNewRead = since !== null && browse.ok
+    && (browse.data.items.length < SINCE_SOURCES || browse.data.items.some(x => x.source.createdAt < since));
+  const broughtInFiled = allNewRead ? filedInWords(newItems) : '';
+  const exportNews = since && batches?.ok ? exportsSince(batches.data, since) : [];
   const checks = since && decided ? decided.filter(d => d.staleness.label === 'stale').slice(0, CHECKS) : [];
   const decisionsChanged = since ? perRecord.filter(c => c.record.kind === 'decision').length : 0;
   const currentById = new Map((decided ?? []).map(d => [d.record.id, d]));
   const sinceCount = since
-    ? sinceCountWords({ changed: perRecord.length, changedLimit: SINCE_CHANGES, broughtIn, broughtInLimit: SINCE_SOURCES, checks: checks.length })
+    ? sinceCountWords({
+      changed: perRecord.length, changedLimit: SINCE_CHANGES, broughtIn, broughtInLimit: SINCE_SOURCES, checks: checks.length,
+      exportsRead: exportNews.filter(n => n.tag.code === 'ready').length, exportsFailed: exportNews.filter(n => n.tag.code === 'failed').length,
+    })
     : null;
 
   return (
@@ -255,36 +277,15 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
             </ActionForm>
           </section>
         ) : (
-          <section className={s.list} aria-labelledby="way-continue" data-testid="start-continue">
-            <h2 id="way-continue">Where you stopped</h2>
-            {browse.ok ? (
-              rows.length ? (
-                <ul className={s.rows}>
-                  {rows.map(row => (
-                    <li key={row.id} data-testid="home-row">
-                      <a href={row.href} className={s.row}>
-                        <span className={s.rowTitle}>{row.title}</span>
-                        <span className={s.rowMeta} data-testid="start-row-meta">
-                          {row.place ?? <span data-code="unfiled">{UNFILED_WORDS}</span>} · {row.atWords} {formatDay(row.at)}
-                        </span>
-                        <span className={s.tags}>
-                          <span className={`${s.tag} ${s.tagSource}`} data-code={row.origin.code} data-testid="home-row-origin">{row.origin.label}</span>
-                          {row.waiting ? (
-                            <span className={`${s.tag} ${s.tagWaiting}`} data-code="candidate" data-testid="home-row-waiting">{waitingTag(row.waiting)}</span>
-                          ) : null}
-                        </span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className={s.hint}>The newest items are archived. Everything is under All sources.</p>
-              )
-            ) : (
-              <p className={s.hint}>The sources could not be loaded.</p>
-            )}
-            <a className={s.more} href="/sources">All sources</a>
-          </section>
+          // The person's own chats, exports and files, newest first (HomeLists, lib/home-lists).
+          <StoppedList
+            actorId={me.ok ? me.data.actor.id : null}
+            items={items}
+            browseOk={browse.ok}
+            chats={chats}
+            batches={batches}
+            canPropose={canPropose}
+          />
         )}
 
         {since ? (
@@ -307,7 +308,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
                     <li data-testid="start-brought-in" className={s.plainRow}>
                       <span className={s.rowTitle}>
                         <a href="/sources">
-                          {broughtIn === 1 ? 'One source' : `${countLabel(broughtIn, SINCE_SOURCES)} sources`} brought in{broughtInFrom}
+                          {broughtIn === 1 ? 'One source' : `${countLabel(broughtIn, SINCE_SOURCES)} sources`} brought in{broughtInFrom}{broughtInFiled}
                         </a>
                       </span>
                       {waitingCount ? (
@@ -320,6 +321,9 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
                       </span>
                     </li>
                   ) : null}
+                  {exportNews.slice(0, EXPORT_NEWS).map(news => (
+                    <ExportNewsRow key={`export-${news.id}`} news={news} />
+                  ))}
                   {checks.map(d => (
                     <li key={`check-${d.record.id}`} data-testid="start-check" className={s.plainRow}>
                       <span className={s.rowTitle}>
