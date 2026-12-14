@@ -334,32 +334,42 @@ function readsOfStep(reads: readonly ChatReadView[]): string {
 
 export type StepLine = { roundNo: number; words: string; ended: string | null; running: boolean };
 
+/** What the steps are drawn from: a question’s rounds and reads, and the round limit its sending runs under when known. */
+export type WorkSteps = Pick<ChatTurnWorkView, 'rounds' | 'reads'> & { maxRounds?: number | null };
+
 /**
- * ADR-0024 §13, the steps of a question from its stored rounds: "Step 1: your question", "Step 2: reading “Pricing
- * talks, March”", each with how it ended (null while it runs). A step reads what the model asked for in the step before
- * it. `maxRounds`, when known, adds "of at most 5".
+ * The step a round is, counted from the first round of the question’s newest sending: a question sent again after a
+ * failure starts again at step 1, as its round limit does (the API numbers its rounds on, `firstRoundNo`).
  */
-export function stepLines(work: Pick<ChatTurnWorkView, 'rounds' | 'reads'>, maxRounds: number | null = null): StepLine[] {
-  const of = maxRounds ? ` of at most ${maxRounds}` : '';
+export const stepNo = (roundNo: number, firstRoundNo: number): number => roundNo - firstRoundNo + 1;
+
+/**
+ * ADR-0024 §13, the steps of a question from its stored rounds: "Step 1 of at most 5: your question", "Step 2 of at most
+ * 5: reading “Pricing talks, March”", each with how it ended (null while it runs). A step reads what the model asked for
+ * in the step before it. "of at most 5" is the round limit the sending runs under (`maxRounds`), left out when not known.
+ */
+export function stepLines(work: WorkSteps): StepLine[] {
+  const of = work.maxRounds ? ` of at most ${work.maxRounds}` : '';
+  const first = work.rounds[0]?.roundNo ?? 1;
+  const attached = work.reads.filter(r => r.roundNo === 0).length;
   return work.rounds.map((round: ChatRoundView) => {
     const asked = work.reads.filter(r => r.roundNo === round.roundNo - 1 && r.kind !== 'attachment');
-    const attached = work.reads.filter(r => r.roundNo === 0).length;
-    const what = round.roundNo === 1
+    const what = round.roundNo === first
       ? `your question${attached ? `, with ${count(attached, 'file', 'files')} you attached` : ''}`
       : `reading ${readsOfStep(asked)}`;
     return {
       roundNo: round.roundNo,
-      words: `Step ${round.roundNo}${of}: ${what}`,
+      words: `Step ${stepNo(round.roundNo, first)}${of}: ${what}`,
       ended: round.endedAs ? labelOf(chatRoundEndTerms, round.endedAs) : null,
       running: round.endedAs === null,
     };
   });
 }
 
-/** The step a waiting question is on, in one line ("Step 2: reading “Pricing talks, March”"); null before the first. */
-export function currentStepWords(work: Pick<ChatTurnWorkView, 'rounds' | 'reads'> | null, maxRounds: number | null = null): string | null {
+/** The step a waiting question is on, in one line ("Step 2 of at most 5: reading “Pricing talks, March”"); null before the first. */
+export function currentStepWords(work: WorkSteps | null): string | null {
   if (!work?.rounds.length) return null;
-  const lines = stepLines(work, maxRounds);
+  const lines = stepLines(work);
   return (lines.find(l => l.running) ?? lines[lines.length - 1]!).words;
 }
 
