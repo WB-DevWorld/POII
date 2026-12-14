@@ -13,6 +13,11 @@
   min-width: 0;
 }
 
+/* A page of two columns: the shell's wide page (globals.css, 1100 px). */
+:global(.page):has(.files) {
+  max-width: var(--page-broad);
+}
+
 .head {
   min-width: 0;
 }

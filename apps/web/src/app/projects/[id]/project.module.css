@@ -3,8 +3,9 @@
    view): cards with an 18 px radius, rows divided by a soft line, 40 px tiles, tabs with a count. The device classes
    are ADR-0023 §2's: a phone under 43.75em (700 px), a desktop from 68.75em (1100 px). */
 
-.project {
-  max-width: 70rem;
+/* A page of two columns: the shell's wide page (globals.css, 1100 px). */
+:global(.page):has(.project) {
+  max-width: var(--page-broad);
 }
 
 .head {

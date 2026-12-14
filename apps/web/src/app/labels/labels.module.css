@@ -6,6 +6,11 @@
   min-width: 0;
 }
 
+/* A page of two columns: the shell's wide page (globals.css, 1100 px). */
+:global(.page):has(.page) {
+  max-width: var(--page-broad);
+}
+
 .head {
   min-width: 0;
 }
@@ -88,14 +93,14 @@
   margin-top: 0;
 }
 
-/* A panel's heading is an h2 for the outline, drawn as the New look's smaller heading: the sans face at 600, not the
-   serif shrunk to 18 px, which is none of the New look's sizes (ADR-0023 §3). */
+/* A panel is a card: its heading is a card's title, the body's family at 17 px, 600 (globals.css .card-title). */
 .panelTitle {
   margin: 0 0 var(--space-2);
   font-family: var(--font-sans);
-  font-size: var(--text-lg);
+  font-size: var(--text-card);
   font-weight: 600;
-  line-height: var(--leading-tight);
+  line-height: 1.35;
+  letter-spacing: 0;
 }
 
 /* New labels suggested by AI (ADR-0021 §10): above the lists, dashed like every suggestion (components/Suggestions). */
