@@ -16,6 +16,15 @@
 // - plain: everything else, as paragraphs (separated by blank lines) and Markdown-style "# " headings.
 // A conversation layout is used only when its headers number the messages 1, 2, 3 … without a gap; otherwise the
 // text is read as a document, so text that merely looks like a header cannot reshape a conversation.
+//
+// A file that is not text (ADR-0025: a PDF; Word, PowerPoint and Excel as their extractors land) is laid out from its
+// map, never from what its text looks like (ADR-0025 §4: the layout "is given the map as well as the text"). Its text
+// layer is text read from the file: a line starting "# " in it is that line, not a Markdown heading, and lines that
+// look like a conversation's headers are text too. So a file is a document of plain paragraphs: each page, slide or
+// notes block its paragraphs, each row of a read sheet a block, and in a file with no pages, sheets or slides (Word)
+// the paragraphs of the whole text, where a heading of the map is shown as a heading. Every block lies in one part.
+// The Reader (apps/web/src/lib/file-parts.ts `fileLayout`) groups the same blocks by part; a web test pins that the
+// two give the same blocks.
 
 export type Range = [number, number];
 
@@ -133,8 +142,84 @@ function hookLayout(lines: Line[]): ReadingLayout | null {
   return { kind: 'conversation', format: 'claude_code_hook', blocks };
 }
 
-/** The reading layout of one revision's text. `origin` is the source's origin; it only chooses which reader to try first. */
-export function readingLayout(text: string, origin: Record<string, unknown> = {}): ReadingLayout {
+/**
+ * ADR-0025 §3: one part of a file's map, as the layout needs it (the map table's fields; packages/contracts
+ * `ReadingPart`): a page, sheet, slide, slide's notes or heading by its [startChar, endChar) in the text layer.
+ */
+export interface MapPart {
+  /** `page`, `sheet`, `slide`, `notes` or `heading`. */
+  kind: string;
+  /** A heading's level, 1 to 9; null for the other kinds. */
+  level: number | null;
+  startChar: number;
+  endChar: number;
+  /** `read`, or `no_text` (an empty range). */
+  state: string;
+  /** A read sheet's text lines as runs `[row, column, lines]`; null on every other part. */
+  lineRuns: ReadonlyArray<readonly [number, number, number]> | null;
+}
+
+/** Paragraphs of [from, to): runs of non-blank lines, one range per line (a carriage return is not shown). */
+function paragraphsIn(text: string, from: number, to: number, into: ReadingBlock[]): void {
+  let ranges: Range[] = [];
+  const close = () => {
+    if (ranges.length) into.push({ type: 'paragraph', start: ranges[0]![0], end: ranges[ranges.length - 1]![1], ranges });
+    ranges = [];
+  };
+  for (let start = from; start <= to; ) {
+    const nl = text.indexOf('\n', start);
+    const end = nl === -1 || nl > to ? to : nl;
+    const shownEnd = end > start && text[end - 1] === '\r' ? end - 1 : end;
+    if (text.slice(start, shownEnd).trim()) ranges.push([start, shownEnd]);
+    else close();
+    if (end >= to) break;
+    start = end + 1;
+  }
+  close();
+}
+
+/** A read sheet's rows, one block each: each filled row is one line of its text (ADR-0025 §3). */
+function sheetRowsIn(text: string, part: MapPart, into: ReadingBlock[]): void {
+  let at = part.startChar;
+  for (const [, , lines] of part.lineRuns ?? []) {
+    for (let n = 0; n < lines && at <= part.endChar; n++) {
+      const newline = text.indexOf('\n', at);
+      const lineEnd = newline === -1 || newline > part.endChar ? part.endChar : newline;
+      into.push({ type: 'paragraph', start: at, end: lineEnd, ranges: [[at, lineEnd]] });
+      at = lineEnd + 1;
+    }
+  }
+}
+
+/** The blocks of a file's text layer, from its map (see the top of this file). */
+function fileBlocks(text: string, parts: readonly MapPart[]): ReadingBlock[] {
+  const blocks: ReadingBlock[] = [];
+  if (parts.some(p => p.kind !== 'heading')) {
+    for (const part of parts) {
+      if (part.kind === 'heading' || part.state !== 'read' || part.endChar <= part.startChar) continue;
+      if (part.kind === 'sheet' && part.lineRuns) sheetRowsIn(text, part, blocks);
+      else paragraphsIn(text, part.startChar, part.endChar, blocks);
+    }
+    return blocks;
+  }
+  const headings = parts.filter(p => p.kind === 'heading' && p.endChar > p.startChar);
+  const paragraphs: ReadingBlock[] = [];
+  paragraphsIn(text, 0, text.length, paragraphs);
+  for (const b of paragraphs) {
+    const heading = headings.find(h => h.startChar <= b.start && b.end <= h.endChar);
+    blocks.push(heading ? { type: 'heading', level: Math.min(6, heading.level ?? 1), start: b.start, end: b.end, ranges: b.ranges } : b);
+  }
+  return blocks;
+}
+
+/**
+ * The reading layout of one revision's text. `origin` is the source's origin; it only chooses which reader to try first.
+ * `parts`: the map of a revision that is a file that is not text (its `read_state` is set), an empty list for a file
+ * with no parts; given, the text is laid out from the map and never read as Markdown or as a conversation. Absent
+ * (undefined or null) for every other revision.
+ */
+export function readingLayout(text: string, origin: Record<string, unknown> = {}, parts?: readonly MapPart[] | null): ReadingLayout {
+  if (parts) return { kind: 'document', format: 'plain', blocks: fileBlocks(text, parts) };
   const lines = linesOf(text);
   const from = origin.importedFrom;
   const order = from === 'claude-code-hook' ? [hookLayout, importLayout] : [importLayout, hookLayout];

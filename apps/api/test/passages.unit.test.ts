@@ -161,3 +161,22 @@ test('empty and white-space-only texts have no passages; cutting is deterministi
   const text = 'One.\n\nTwo.';
   assert.deepEqual(cutPassages(text), cutPassages(text));
 });
+
+test('ADR-0025 §4 and §6: a file\'s passages are the blocks of its map: a "# " line is a paragraph with its "# ", no passage crosses a page', () => {
+  const pages = ['# Not a heading\n\nThe first invented page.', '### Message 1 · user · Someone · time unknown\n\n> Text that looks quoted.'];
+  const text = pages.join('\n\n');
+  const second = pages[0]!.length + 2;
+  const parts = [
+    { kind: 'page', level: null, startChar: 0, endChar: pages[0]!.length, state: 'read', lineRuns: null },
+    { kind: 'page', level: null, startChar: second, endChar: text.length, state: 'read', lineRuns: null },
+  ];
+  const passages = cutPassages(text, {}, PASSAGE_MAX_CHARS, parts);
+  assertExact(text, passages);
+  assert.deepEqual(passages.map(p => [p.kind, p.text]), [
+    ['paragraph', '# Not a heading'], ['paragraph', 'The first invented page.'],
+    ['paragraph', '### Message 1 · user · Someone · time unknown'], ['paragraph', '> Text that looks quoted.'],
+  ]);
+  for (const p of passages) assert.ok(parts.some(part => part.startChar <= p.startChar && p.endChar <= part.endChar), p.text);
+  // Without a map (a text or Markdown source) the same text has its heading, as before: the marker is layout.
+  assert.deepEqual(cutPassages(text).slice(0, 1).map(p => [p.kind, p.text]), [['heading', 'Not a heading']]);
+});

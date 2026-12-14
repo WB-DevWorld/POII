@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderConversation } from '../src/domain/conversation-import/render.js';
 import type { ParsedConversation } from '../src/domain/conversation-import/types.js';
-import { readingLayout, type ReadingBlock } from '../src/domain/reading-layout.js';
+import { readingLayout, type MapPart, type ReadingBlock } from '../src/domain/reading-layout.js';
 // @ts-expect-error: the hook is plain JavaScript without types; buildSource is a pure function.
 import { buildSource } from '../../../scripts/poii-hook.mjs';
 
@@ -147,4 +147,88 @@ test('headers that do not number the messages 1, 2, 3 without a gap leave the te
 test('empty and blank texts give no blocks', () => {
   assert.deepEqual(readingLayout('').blocks, []);
   assert.deepEqual(readingLayout('\n\n  \n').blocks, []);
+});
+
+// ----- a file that is not text (ADR-0025 §4): laid out from its map, never from what its text looks like ----------
+
+/** A part of a file's map, as the reading view and the passages take it. */
+const mapPart = (p: Partial<MapPart> & Pick<MapPart, 'kind' | 'startChar' | 'endChar'>): MapPart => ({
+  level: null, state: p.endChar > p.startChar ? 'read' : 'no_text', lineRuns: null, ...p,
+});
+
+/** A PDF's text layer as the extractor joins it: pages with text one after the other, a blank line between two. */
+function pdfLayer(pages: Array<string | null>): { text: string; parts: MapPart[] } {
+  let text = '';
+  const parts: MapPart[] = [];
+  for (const page of pages) {
+    if (page === null) {
+      parts.push(mapPart({ kind: 'page', startChar: text.length, endChar: text.length }));
+      continue;
+    }
+    if (text) text += '\n\n';
+    parts.push(mapPart({ kind: 'page', startChar: text.length, endChar: text.length + page.length }));
+    text += page;
+  }
+  return { text, parts };
+}
+
+/** Text that reads as Markdown headings and as a conversation, put in a file's pages. */
+const LOOKS_LIKE_MARKUP = [
+  '# Not a heading\n\nThe first page of an invented report.\n\n## Not a heading either',
+  null,
+  '### Message 1 · user · Someone · time unknown\n\n> A line that looks quoted.\n\n### Message 2 · assistant · Else · time unknown\n\n> Another.',
+];
+
+test('ADR-0025 §4: a PDF\'s "# " lines are text: its layout is plain paragraphs from its map, with every character of each line shown', () => {
+  const { text, parts } = pdfLayer(LOOKS_LIKE_MARKUP);
+  const layout = readingLayout(text, {}, parts);
+  assert.equal(layout.kind, 'document');
+  assert.equal(layout.format, 'plain');
+  assert.ok(layout.blocks.every(b => b.type === 'paragraph'), 'no heading, no message, no note');
+  assert.deepEqual(layout.blocks.map(b => shown(text, b)), [
+    '# Not a heading', 'The first page of an invented report.', '## Not a heading either',
+    '### Message 1 · user · Someone · time unknown', '> A line that looks quoted.', '### Message 2 · assistant · Else · time unknown', '> Another.',
+  ]);
+  // Every block lies in one page; the page with no text has none.
+  for (const b of layout.blocks) assert.ok(parts.some(p => p.startChar <= b.start && b.end <= p.endChar && p.state === 'read'), shown(text, b));
+  // The same text as a text source (no map) is read as Markdown and as a conversation, as before.
+  assert.equal(readingLayout(text).blocks.filter(b => b.type === 'heading').length, 2);
+  assert.equal(readingLayout(text, {}, null).blocks.filter(b => b.type === 'heading').length, 2);
+});
+
+test('ADR-0025 §4: a text or Markdown source keeps its headings exactly as before; only a map changes the layout', () => {
+  const markdown = '# Plan\n\nWe keep one region.\n\n## Later\n\nMaybe two regions.\n';
+  const before = readingLayout(markdown);
+  assert.deepEqual(before, {
+    kind: 'document', format: 'plain', blocks: [
+      { type: 'heading', level: 1, start: 0, end: 6, ranges: [[2, 6]] },
+      { type: 'paragraph', start: 8, end: 27, ranges: [[8, 27]] },
+      { type: 'heading', level: 2, start: 29, end: 37, ranges: [[32, 37]] },
+      { type: 'paragraph', start: 39, end: 57, ranges: [[39, 57]] },
+    ],
+  });
+  assert.deepEqual(readingLayout(markdown, {}, undefined), before);
+  assert.deepEqual(readingLayout(markdown, { importedFrom: 'paste' }, null), before);
+});
+
+test('ADR-0025 §4: a sheet is a block a row; a Word file\'s headings are its map\'s, never its "# " lines; a file with no parts is paragraphs', () => {
+  const prices = '# Item\tPrice\nTea\t4.5\n\t\tnote';
+  const sheet = readingLayout(prices, {}, [mapPart({ kind: 'sheet', startChar: 0, endChar: prices.length, lineRuns: [[2, 2, 2], [9, 1, 1]] })]);
+  assert.deepEqual(sheet.blocks.map(b => [b.type, shown(prices, b)]), [['paragraph', '# Item\tPrice'], ['paragraph', 'Tea\t4.5'], ['paragraph', '\t\tnote']]);
+
+  const word = '# Invented title\n\nPricing\n\nTea costs more.';
+  const headed = readingLayout(word, {}, [mapPart({ kind: 'heading', level: 2, startChar: 18, endChar: 25 })]);
+  assert.deepEqual(headed.blocks.map(b => [b.type, shown(word, b), b.type === 'heading' ? b.level : 0]), [
+    ['paragraph', '# Invented title', 0], ['heading', 'Pricing', 2], ['paragraph', 'Tea costs more.', 0],
+  ]);
+  // A heading of the map deeper than six is shown at six, the deepest a reader has.
+  const deep = readingLayout(word, {}, [mapPart({ kind: 'heading', level: 9, startChar: 18, endChar: 25 })]);
+  assert.equal(deep.blocks[1]!.type === 'heading' && deep.blocks[1]!.level, 6);
+
+  assert.deepEqual(readingLayout(word, {}, []).blocks.map(b => [b.type, shown(word, b)]), [
+    ['paragraph', '# Invented title'], ['paragraph', 'Pricing'], ['paragraph', 'Tea costs more.'],
+  ]);
+  // A file that was not read has an empty text layer and no blocks.
+  assert.deepEqual(readingLayout('', {}, []).blocks, []);
+  assert.deepEqual(readingLayout('', {}, [mapPart({ kind: 'page', startChar: 0, endChar: 0 })]).blocks, []);
 });
