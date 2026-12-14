@@ -14,6 +14,9 @@
 // links. On a phone, with scripting on, the message box is docked at the foot of the screen, above the on-screen
 // keyboard (AskDock), with "How POII answers" folded under one line that says what is chosen; without scripting it sits
 // at the end of the chat, as before (chat.module.css).
+//
+// The prototype's chat: the page opens with a row, not a big title: "Ask POII" › the chat's title, and "Saved in POII",
+// which opens the chat in the reading view. The approval in force is one quiet line under the message box.
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import {
@@ -253,10 +256,21 @@ export default async function ChatPage({ params, searchParams }: { params: Param
     <section className={e.chatPage} data-testid="ask-chat-page" data-chat={chat.id}>
       <div className={e.layout}>
       <div className={e.column}>
-      <p className="crumbs">
-        <a href="/ask">Ask POII</a>
-      </p>
-      <h1>{chat.title}</h1>
+      {/* The head as a row (the prototype's chat): the way back, the chat's title as the page's h1 at the size of the
+          words around it, and "Saved in POII", which opens the chat in the reading view. */}
+      <div className={e.head}>
+        <p className={`crumbs ${e.crumb}`}>
+          <a href="/ask">Ask POII</a>
+          <span className={e.crumbSep} aria-hidden="true">›</span>
+        </p>
+        <h1 className={e.title}>{chat.title}</h1>
+        <a className={e.saved} href={chatReadingHref(chat.id)} data-testid="ask-reading-link">
+          <span className="tag ok">
+            <span aria-hidden="true">✓ </span>Saved in POII
+          </span>
+          <span className="visually-hidden">: open it in the reading view</span>
+        </a>
+      </div>
       <p className={s.facts} data-testid="ask-chat-facts">
         <span data-code={chat.scope.kind}>
           {chat.scope.kind === 'source' && scopeSourceId && scopeSource?.ok ? (
@@ -269,7 +283,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
         </span>
         {mine ? '' : ` · started by ${chat.createdByDisplayName ?? 'someone'}`}
         {chat.provider && chat.tier ? ` · ${providerLabel(chat.provider)} · ${tierLabel(chat.tier)}` : ''}
-        {chat.aiAllowedRequested ? '' : ' · never send to AI'} · <a href={chatReadingHref(chat.id)} data-testid="ask-reading-link">Open in the reading view</a>
+        {chat.aiAllowedRequested ? '' : ' · never send to AI'}
       </p>
       {/* A phone and a tablet: the evidence opens over the chat. A desktop shows it beside the chat, always. */}
       <p className={e.opener}>
@@ -340,24 +354,6 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       </ol>
       {!turns.length ? <p className="hint">This chat has no questions yet.</p> : null}
 
-      {ai && covering ? (
-        <div className="notice ok" data-testid="ask-consent-line" data-consent={covering.id} data-mode={covering.mode}>
-          <p>
-            <strong title={codeTitle(aiConsentModeTerms, covering.mode)}>Your approval: {labelOf(aiConsentModeTerms, covering.mode)}</strong> ·{' '}
-            {covering.subject.kind === 'workspace' ? 'Whole workspace' : 'This chat'} · {providerLabel(covering.provider)} · {consentModelsWords(covering.tasks)} ·{' '}
-            <span data-testid="ask-consent-spent">{consentUseWords(covering)}</span> · {consentTimeWords(covering)}.
-          </p>
-          <div className="row">
-            <ActionForm action={withdrawConsentAction} className="bare inline" aria-label="Withdraw your approval" testId="ask-withdraw-form">
-              <input type="hidden" name="consentId" value={covering.id} />
-              <input type="hidden" name="back" value={`/ask/${chat.id}`} />
-              <SubmitButton className="secondary">Withdraw</SubmitButton>
-            </ActionForm>
-            <a href={`/settings/ai/approvals/${encodeURIComponent(covering.id)}`}>What it was used for</a>
-          </div>
-        </div>
-      ) : null}
-
       {showBox ? (
         <section id="ask-message" className={`card ${s.box} ${e.dock}`} aria-labelledby="ask-message-heading" data-testid="ask-message">
           <h2 id="ask-message-heading" className={e.dockTitle}>{againTurn ? 'Ask again' : 'Ask a follow-up question'}</h2>
@@ -404,6 +400,23 @@ export default async function ChatPage({ params, searchParams }: { params: Param
         </p>
       ) : !mine && !before ? (
         <p className="hint" data-testid="ask-not-yours">Only the person who started this chat asks in it. <a href="/ask">Start your own chat</a></p>
+      ) : null}
+      {/* The approval in force, in one quiet line under the box (the prototype's): what it covers, what is spent and
+          left, its end, Withdraw and what it was used for. */}
+      {ai && covering ? (
+        <div className={e.approval} data-testid="ask-consent-line" data-consent={covering.id} data-mode={covering.mode}>
+          <p>
+            <span title={codeTitle(aiConsentModeTerms, covering.mode)}>Your approval: {labelOf(aiConsentModeTerms, covering.mode)}</span> ·{' '}
+            {covering.subject.kind === 'workspace' ? 'Whole workspace' : 'This chat'} · {providerLabel(covering.provider)} · {consentModelsWords(covering.tasks)} ·{' '}
+            <span data-testid="ask-consent-spent">{consentUseWords(covering)}</span> · {consentTimeWords(covering)}.
+          </p>
+          <ActionForm action={withdrawConsentAction} className="bare inline" aria-label="Withdraw your approval" testId="ask-withdraw-form">
+            <input type="hidden" name="consentId" value={covering.id} />
+            <input type="hidden" name="back" value={`/ask/${chat.id}`} />
+            <SubmitButton className={e.quietButton}>Withdraw</SubmitButton>
+          </ActionForm>
+          <a href={`/settings/ai/approvals/${encodeURIComponent(covering.id)}`}>What it was used for</a>
+        </div>
       ) : null}
       </div>
 

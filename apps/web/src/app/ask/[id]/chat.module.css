@@ -34,6 +34,96 @@
   min-height: var(--target);
 }
 
+/* ----- the head: "Ask POII" › the chat's title, and "Saved in POII" (the prototype's crumb row) --------------------
+   The title is the page's one h1, at the size of the words around it: the chat is the page, not its title. */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin: 0;
+}
+
+.crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 0.9375rem;
+}
+
+.crumbSep {
+  color: var(--muted);
+}
+
+.title {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding-block: 0.6rem;
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: normal;
+  text-wrap: wrap;
+}
+
+.saved {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  margin-left: auto;
+  text-decoration: none;
+}
+
+.saved > :global(.tag) {
+  margin: 0;
+}
+
+.saved:hover > :global(.tag) {
+  text-decoration: underline;
+}
+
+/* ----- the approval in force, one quiet line under the message box (the prototype's) ------------------------------ */
+.approval {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.approval > p {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.approval a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+/* Withdraw: a button drawn as a link, in the line's small words; still a 44 px target. */
+.quietButton {
+  min-height: var(--target);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.quietButton:hover {
+  background: none;
+  color: var(--fg);
+}
+
 /* ----- the evidence panel ----------------------------------------------------------------------------------------- */
 .evidence {
   display: none;
