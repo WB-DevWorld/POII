@@ -2,9 +2,12 @@
    place and the details of one item. The panes follow the window (media queries), never containment: no
    container-type, transform or filter on anything here, so the phone's details sheet stays fixed to the screen.
 
-   Under 900 px the panes stack; from 900 px the tree sits beside the list with the details under the list; from
-   1280 px the three sit side by side. On a phone (under 600 px) the tree shows at the top level only, and chosen
-   details open as a bottom sheet. */
+   The New look (A5, A7, A8): the tree and the list sit on the page itself, with no card; the details are a pane with
+   an edge on its left. Under 900 px the tree sits above the list; from 900 px beside it. From 1600 px the details are a
+   third column beside the list (the first file's until one is chosen). Below that they show only when chosen, with
+   "Details": from 600 px as a sheet at the right edge (the rest of the window makes room for it, as the Reader's
+   sheet does, so nothing Tab reaches is under it), on a phone as a bottom sheet. On a phone the tree is a bottom
+   sheet too, opened from a chip that names the place. */
 
 .files {
   min-width: 0;
@@ -82,26 +85,17 @@
   margin-top: var(--space-4);
 }
 
+/* The tree and the list are on the page itself (A5); the details are a pane: a surface with an edge on its left. */
 .tree,
 .list,
 .details {
   min-width: 0;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-}
-
-.tree {
-  padding: var(--space-2) var(--space-2) var(--space-3);
-}
-
-.list {
-  padding: var(--space-3);
 }
 
 .details {
-  padding: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border-left: 1px solid var(--line);
+  background: var(--surface);
   scroll-margin-top: var(--space-4);
 }
 
@@ -109,17 +103,80 @@
   .layout {
     grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
   }
-  .tree {
-    grid-row: span 2;
+}
+
+/* Close: only where chosen details are a sheet (below). */
+.close {
+  display: none;
+}
+
+/* Under 1600 px the details show only when chosen (A7): a file's details under every list pushed the next screen away. */
+@media (width < 100em) {
+  .details:not([data-chosen]) {
+    display: none;
   }
-  .details {
-    grid-column: 2;
+
+  .close {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    float: right;
+    min-width: var(--target);
+    min-height: var(--target);
+    margin: 0 0 var(--space-1) var(--space-2);
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    color: var(--fg);
+    font-weight: 600;
+    text-decoration: none;
   }
+}
+
+/* From 600 to 1599 px, chosen details are a sheet at the right edge of the window (A7). The rest of the window (menu,
+   header, page and footer) makes room for it instead of going under it, so whatever Tab reaches outside the sheet
+   stays in view (WCAG 2.4.11), as with the Reader's sheet. While it is open the list takes the page's width: the
+   tree steps aside (the crumbs, the folder rows and Close lead on), so the list never shrinks to a sliver. */
+@media (37.5em <= width < 100em) {
+  .details[data-chosen] {
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 20;
+    width: min(24rem, 45vw);
+    margin: 0;
+    padding: var(--space-4) var(--space-4) calc(var(--space-5) + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-shadow: var(--shadow-sheet);
+  }
+
+  :global(.app-shell):has(.details[data-chosen]) {
+    padding-right: min(24rem, 45vw);
+  }
+
+  .layout:has(> .details[data-chosen]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .layout:has(> .details[data-chosen]) > .tree {
+    display: none;
+  }
+}
+
+@media (37.5em <= width < 100em) and (prefers-reduced-motion: no-preference) {
+  .details[data-chosen] {
+    animation: slide-in 0.2s ease-out;
+  }
+}
+
+@keyframes slide-in {
+  from { transform: translateX(1.5rem); opacity: 0.6; }
+  to { transform: none; opacity: 1; }
 }
 
 /* The third column only when there are details to show, and only from 1600 px (100em), where the page also widens
    to the shell's --page-wide: at 1280 px with the side menu, three columns left the list a third of the width and
-   every title wrapped (staging walk-through, 1 Dec 2026). Below that the details sit under the list. */
+   every title wrapped (staging walk-through, 1 Dec 2026). There the pane stays in view while the list scrolls. */
 @media (width >= 100em) {
   :global(.page):has(.layout > .details) {
     max-width: var(--page-wide);
@@ -127,11 +184,12 @@
   .layout:has(> .details) {
     grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr) minmax(19rem, 24rem);
   }
-  .layout:has(> .details) > .tree {
-    grid-row: auto;
-  }
-  .layout:has(> .details) > .details {
-    grid-column: auto;
+  .details {
+    position: sticky;
+    top: 0;
+    max-height: 100vh;
+    max-height: 100dvh;
+    overflow-y: auto;
   }
 }
 
@@ -438,6 +496,13 @@
   background: var(--accent-bg);
 }
 
+@media (width >= 100em) {
+  .row[data-shown] {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+  }
+}
+
 .folderRow {
   color: var(--fg);
   text-decoration: none;
@@ -586,9 +651,6 @@ a.rowTitle {
 }
 
 /* ----- the details pane --------------------------------------------------------------------------------- */
-.close {
-  display: none;
-}
 
 .kind {
   margin: 0 0 var(--space-3);
@@ -718,19 +780,78 @@ a.rowTitle {
 }
 
 /* ----- phone ------------------------------------------------------------------------------------------- */
+/* The chip that names the place and opens the tree (A8), and the tree's Close: on a phone only. */
+.where,
+.treeClose {
+  display: none;
+}
+
 @media (width < 37.5em) {
-  /* Inside a project, a folder or a saved view, the crumbs lead up and the folder rows lead down. */
-  .tree:not([data-root]) {
+  /* The place's chip: its name, and a chevron that says it opens. A link to the tree, so it opens without JavaScript. */
+  .where {
+    display: inline-flex;
+    justify-content: flex-start;
+    margin-bottom: var(--space-2);
+  }
+
+  .where :global(.icon) {
+    width: 1.125rem;
+    height: 1.125rem;
+    color: var(--muted);
+  }
+
+  .whereName {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* The tree is a bottom sheet (A8): closed until the chip leads to it (#projects, :target), so the files come first.
+     Its Close leads back to the chip. Like the details sheet, the page gets room under it, so whatever Tab reaches
+     behind it can scroll clear of it (WCAG 2.4.11). */
+  .tree:not(:target) {
     display: none;
   }
 
-  /* Details open only when chosen, as a bottom sheet over the page (the shell's sheet pattern). It sits on the menu
-     bar, not over it, so the bar's links stay in view when Tab reaches them (WCAG 2.4.11); its top stays at 40% of
-     the screen. The page gets room under it, so whatever Tab reaches behind the sheet can scroll clear of it. */
-  .details:not([data-chosen]) {
-    display: none;
+  .tree:target {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 20;
+    max-height: 70dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right)) calc(var(--space-5) + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
+    border-top: 1px solid var(--line);
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+    background: var(--surface);
+    box-shadow: var(--shadow-sheet);
   }
 
+  .files:has(.tree:target) {
+    padding-bottom: 70dvh;
+  }
+
+  :global(html):has(.tree:target) {
+    scroll-padding-bottom: calc(70dvh + var(--space-2));
+  }
+
+  .treeClose {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    float: right;
+    min-width: var(--target);
+    min-height: var(--target);
+    margin: 0 0 var(--space-1) var(--space-2);
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    color: var(--fg);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  /* Chosen details are a bottom sheet over the page (the shell's sheet pattern), its top at 40% of the screen. The
+     page gets room under it, so whatever Tab reaches behind the sheet can scroll clear of it (WCAG 2.4.11). */
   .files:has(.details[data-chosen]) {
     padding-bottom: 60dvh;
   }
@@ -748,12 +869,14 @@ a.rowTitle {
     overscroll-behavior: contain;
     margin: 0;
     padding: var(--space-3) max(var(--space-4), env(safe-area-inset-right)) var(--space-5) max(var(--space-4), env(safe-area-inset-left));
-    border-width: 1px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--line);
     border-radius: var(--radius-card) var(--radius-card) 0 0;
     box-shadow: var(--shadow-sheet);
   }
 
-  .details[data-chosen]::before {
+  .details[data-chosen]::before,
+  .tree:target::before {
     content: '';
     display: block;
     width: 2.5rem;
@@ -761,22 +884,6 @@ a.rowTitle {
     margin: 0 auto var(--space-2);
     border-radius: 0.25rem;
     background: var(--line-strong);
-  }
-
-  .close {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    float: right;
-    min-width: var(--target);
-    min-height: var(--target);
-    margin: 0 0 var(--space-1) var(--space-2);
-    padding: 0 var(--space-3);
-    border-radius: var(--radius-pill);
-    background: var(--surface-2);
-    color: var(--fg);
-    font-weight: 600;
-    text-decoration: none;
   }
 }
 

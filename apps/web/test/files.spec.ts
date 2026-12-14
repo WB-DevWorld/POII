@@ -323,13 +323,26 @@ test('a source filed only in a project archived since is reached by browsing: Ar
   await expect(page.getByTestId('files-place-title')).toHaveText(archivedName);
 });
 
-test('phone: inside a project the crumbs and folder rows lead the way; chosen details open as a sheet', async ({ page }) => {
+test('phone: the tree is a sheet opened from the place’s chip; the crumbs and folder rows lead the way; chosen details open as a sheet', async ({ page }) => {
   const { waitingId, waitingTitle } = await seed();
   await page.setViewportSize({ width: 390, height: 844 });
   await openFiles(page);
-  await expect(page.getByTestId('files-tree')).toBeVisible();
-  // Nothing chosen yet: no details over the list.
+  // The files come first: the tree is closed, behind a chip that names the place (A8). Nothing chosen yet: no details.
+  await expect(page.getByTestId('files-tree')).toBeHidden();
   await expect(page.getByTestId('files-details')).toBeHidden();
+  const where = page.getByTestId('files-where');
+  await expect(where).toHaveText(/Everything/);
+  await where.click();
+  await expect(page).toHaveURL(/#projects$/);
+  const tree = page.getByTestId('files-tree');
+  await expect(tree).toBeVisible();
+  expect(await tree.evaluate(el => getComputedStyle(el).position)).toBe('fixed');
+  const sheetBox = (await tree.boundingBox())!;
+  expect(Math.abs(sheetBox.y + sheetBox.height - 844)).toBeLessThanOrEqual(1.5);
+  await expect(tree.getByTestId('tree-everything')).toHaveAttribute('aria-current', 'page');
+  await expect(tree.getByTestId('new-project')).not.toHaveAttribute('open');
+  await tree.getByTestId('files-tree-close').click();
+  await expect(tree).toBeHidden();
 
   await page.locator(`[data-testid="files-row"][data-source="${waitingId}"]`).getByTestId('files-details-link').click();
   await expect(page).toHaveURL(new RegExp(`item=${waitingId}`));
@@ -352,6 +365,7 @@ test('phone: inside a project the crumbs and folder rows lead the way; chosen de
 
   await openFiles(page, `/files?project=${projectId}`);
   await expect(page.getByTestId('files-tree')).toBeHidden();
+  await expect(page.getByTestId('files-where')).toHaveText(new RegExp(projectName));
   await expect(page.getByTestId('files-crumbs').getByRole('link', { name: 'Files and folders' })).toBeVisible();
   await page.getByTestId('files-folder-row').filter({ hasText: 'Beds' }).click();
   await settle(page);

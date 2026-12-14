@@ -43,6 +43,15 @@ async function tabToMenuLink(page: Page, href: string, what: string) {
   await expectFocus(page, link, what);
 }
 
+/** On a phone the tree of All files and folders is a sheet behind the chip that names the place: Enter on it opens it. */
+async function openTreeOnPhone(page: Page) {
+  if (!(await page.getByTestId('files-where').isVisible())) return;
+  await tabTo(page, '[data-testid="files-where"]');
+  await expectFocus(page, '[data-testid="files-where"]', 'the chip that opens the tree');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('files-tree')).toBeVisible();
+}
+
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const ID = '[0-9a-f-]{36}';
 
@@ -208,6 +217,7 @@ for (const size of SIZES) {
       await tabToMenuLink(page, '/files', 'All files and folders in the menu');
       await page.keyboard.press('Enter');
       await page.waitForURL(/\/files$/);
+      await openTreeOnPhone(page);
       await tabTo(page, '[data-testid="new-project"] > summary');
       await expectFocus(page, '[data-testid="new-project"] > summary', 'New project');
       await page.keyboard.press('Enter');
@@ -240,11 +250,12 @@ for (const size of SIZES) {
     });
 
     await test.step('Files and folders: the source, not in a folder yet, filed in the folder from its details', async () => {
-      // Up to Files and folders by the crumbs (on a phone the tree shows only there), then the saved view.
+      // Up to Files and folders by the crumbs, then the saved view (on a phone, in the tree's sheet).
       await tabTo(page, '[data-testid="files-crumbs"] a[href="/files"]', { back: true });
       await expectFocus(page, '[data-testid="files-crumbs"] a[href="/files"]', 'the crumb Files and folders');
       await page.keyboard.press('Enter');
       await page.waitForURL(/\/files$/);
+      await openTreeOnPhone(page);
       await tabTo(page, 'a[data-testid="tree-view"][data-code="unfiled"]');
       await expectFocus(page, 'a[data-testid="tree-view"][data-code="unfiled"]', 'Not in a folder yet');
       await page.keyboard.press('Enter');

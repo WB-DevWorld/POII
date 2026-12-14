@@ -36,10 +36,10 @@ import s from './files.module.css';
 // tag. The details open with the title too, and keep the ids and hashes under "Technical details".
 //
 // Everything is rendered on the server from the address (lib/files.ts), so it works without JavaScript. Device
-// classes (ADR-0015 §7), by window media queries in files.module.css: from 1280 px the three panes sit side by side;
-// from 900 px the tree sits beside the list with the details under it; under 900 px they stack. On a phone the
-// tree shows at the top level only (inside, the crumbs lead up and the folder rows lead down), and an item's
-// details open as a bottom sheet when it is chosen.
+// classes (ADR-0015 §7), by window media queries in files.module.css: from 1600 px the three panes sit side by side;
+// below that a file's details show only when chosen, as a sheet at the right edge (a bottom sheet on a phone). From
+// 900 px the tree sits beside the list; under it, above. On a phone the tree is a bottom sheet, opened from a chip
+// that names the place (a link to #projects, so it opens without JavaScript).
 //
 // Organising suggestions (ADR-0021 §10), dashed and apart from records waiting for review: each source in the list
 // says how many wait for it, a project or folder links to those waiting there, and the details list the chosen
@@ -287,7 +287,12 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
       ) : null}
 
       <div className={s.layout}>
-        <nav id="projects" className={s.tree} aria-label="Projects, folders and saved views" data-root={atRoot ? '' : undefined} data-testid="files-tree">
+        <nav id="projects" className={s.tree} aria-label="Projects, folders and saved views" data-testid="files-tree">
+          {/* On a phone the tree is a sheet (A8): Close leads back to the chip that opened it. */}
+          <a className={s.treeClose} href="#files-where" data-testid="files-tree-close">
+            <Icon name="close" />
+            <span>Close</span>
+          </a>
           <h2 className={s.paneTitle}>Projects and folders</h2>
           {/* The top of the tree: everything POII keeps, wherever it is filed (A9). */}
           <a className={s.node} href={filesHref(keep)} aria-current={atRoot ? 'page' : undefined} data-testid="tree-everything">
@@ -378,6 +383,13 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
         <section className={s.list} aria-labelledby="files-place-title" data-testid="files-list">
           {/* The place in view (A18): where it sits, its name as the list's heading, and what it holds. */}
           <div className={s.placeTop}>
+            {/* On a phone: the place's name as a chip that opens the tree as a sheet (A8). */}
+            <a id="files-where" className={`chip ${s.where}`} href="#projects" data-testid="files-where">
+              <Icon name="files" />
+              <span className="visually-hidden">Projects and folders: </span>
+              <span className={s.whereName}>{title}</span>
+              <Icon name="down" />
+            </a>
             {atRoot ? null : (
               <nav aria-label="Where you are" className={s.crumbs} data-testid="files-crumbs">
                 <a href={filesHref(keep)}>Files and folders</a>
@@ -549,7 +561,10 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                   ))
                 : null}
               {items.map(({ source, filing }) => {
-                const selected = chosen?.source.id === source.id;
+                // Chosen with "Details": marked at every size. The first file, whose details show beside the list from 1600 px
+                // when none is chosen, is marked only there (files.module.css, data-shown).
+                const shown = chosen?.source.id === source.id;
+                const selected = shown && explicit;
                 const marked = rowBadge(source);
                 const badge = marked.tone === 'none' ? null : marked;
                 const suggested = waiting.get(source.id) ?? 0;
@@ -558,7 +573,14 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                 // (amber) or what is marked, whether it is never sent to AI, whether it is archived. Nothing marked: no tag.
                 const home = filing.projects.find(p => p.isHome) ?? filing.projects[0];
                 return (
-                  <li key={source.id} className={s.row} data-selected={selected ? '' : undefined} data-testid="files-row" data-source={source.id}>
+                  <li
+                    key={source.id}
+                    className={s.row}
+                    data-selected={selected ? '' : undefined}
+                    data-shown={shown && !explicit ? '' : undefined}
+                    data-testid="files-row"
+                    data-source={source.id}
+                  >
                     <span className={s.rowIcon}>
                       <Icon name={source.kind === 'import' || source.kind === 'chat' ? 'chat' : 'document'} />
                     </span>
