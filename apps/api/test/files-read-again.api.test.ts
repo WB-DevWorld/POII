@@ -23,7 +23,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { withMembership } from '../src/common/membership.js';
 import type { RequestContext } from '../src/common/request-context.js';
 import { newId } from '../src/common/util.js';
-import { actor, auditEvent, recordEvidence, sourceRevision, sourceRevisionPart, workspace } from '../src/db/schema/index.js';
+import { actor, auditEvent, recordEvidence, sourcePassage, sourceRevision, sourceRevisionPart, workspace } from '../src/db/schema/index.js';
 import { NOTHING_STATED, type Extraction, type ExtractorInfo, type Part } from '../src/file-reading/extractor.js';
 import { JobRunner } from '../src/jobs/job-runner.js';
 import { originalStorageKey } from '../src/modules/sources/originals.service.js';
@@ -240,6 +240,20 @@ describe('reading a file again (integration, fresh databases)', { skip: skipInte
     const again = await readAgain(one, id);
     assert.deepEqual([again.result?.outcome, again.result?.readRevisionId], ['unchanged', rev2.id]);
     assert.equal((await detail(one.c, id)).revisions.length, 2);
+  });
+
+  test('a file read again is cut into passages by its new map, as when it was brought in: a "# " line and a line like a conversation\'s header are text (ADR-0025 §4)', async () => {
+    // One line a page, so that each would be a block of its own if the text were read as Markdown or as a conversation.
+    const lines = ['# Not a heading', '### Message 1 · user · Someone · time unknown'];
+    const pdf = makePdf({ pages: lines.map(line => ({ lines: [line] })) });
+    const id = await seededByTestReader(one, 'markup-again.pdf', pdf, pages([...lines, MADE_UP]));
+    const { job, result } = await readAgain(one, id);
+    assert.ok(result, JSON.stringify(job.error));
+    assert.equal(result.outcome, 'revision_added');
+    const text = (await detail(one.c, id)).currentRevision.contentText;
+    assert.equal(text, lines.join('\n\n'));
+    const passages = await one.api.db.orm.select().from(sourcePassage).where(eq(sourcePassage.revisionId, result.revisionId!)).orderBy(asc(sourcePassage.ordinal));
+    assert.deepEqual(passages.map(p => [p.kind, p.contentText]), lines.map(line => ['paragraph', line]));
   });
 
   test('a reading with no text never takes a revision\'s text away: not stored, with its reason', async () => {
