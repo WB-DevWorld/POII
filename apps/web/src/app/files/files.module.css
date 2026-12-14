@@ -622,7 +622,7 @@ a.rowTitle:hover {
   flex: none;
 }
 
-.detailsLink[aria-current='true'] {
+a.detailsLink[aria-current='true'] {
   background: var(--accent-bg);
   border-color: var(--accent);
 }
@@ -792,7 +792,7 @@ a.rowTitle:hover {
 
 /* ----- phone ------------------------------------------------------------------------------------------- */
 /* The chip that names the place and opens the tree (A8), and the tree's Close: on a phone only. */
-.where,
+a.where,
 .treeClose {
   display: none;
 }
@@ -828,13 +828,13 @@ a.rowTitle:hover {
   }
 
   /* The place's chip: its name, and a chevron that says it opens. A link to the tree, so it opens without JavaScript. */
-  .where {
+  a.where {
     display: inline-flex;
     justify-content: flex-start;
     margin-bottom: var(--space-2);
   }
 
-  .where :global(.icon) {
+  a.where :global(.icon) {
     width: 1.125rem;
     height: 1.125rem;
     color: var(--muted);
