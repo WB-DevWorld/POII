@@ -95,6 +95,8 @@ test.beforeAll(async () => {
 });
 
 const results = (q: string) => `/search?q=${encodeURIComponent(q)}`;
+/** A day as the rows write it: "14 Dec 2026". */
+const DAY = '\\d{1,2} [A-Z][a-z]{2} \\d{4}';
 
 /** What a row opens with: its first text with a letter or a digit, and whether that sits in a tag or a coded value. */
 function leads(rows: Locator): Promise<Array<{ text: string; inTag: boolean }>> {
@@ -263,10 +265,15 @@ test.describe('without JavaScript', () => {
     // Its first words are what was said, not its title.
     expect((await leads(row))[0]!.text).toContain('We fire the kiln on Fridays');
     const where = row.getByTestId('passage-row-where');
-    await expect(where).toHaveText(`${seed.place} · opens at line 3`);
+    // Where its source is filed, then the day of the version searched (the newest), then the line it opens at.
+    await expect(where).toHaveText(new RegExp(`^${seed.place.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} · ${DAY} · opens at line 3$`));
     await expect(where.getByTestId('passage-row-project')).toHaveAttribute('href', `/files?project=${seed.projectId}&folder=${seed.folderId}`);
+    await expect(where.getByTestId('passage-row-day')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/);
     // A source in no project says so, in words.
-    await expect(rows.filter({ hasText: seed.archivedTitle }).getByTestId('passage-row-where')).toHaveText('Not filed in a project · opens at line 1');
+    await expect(rows.filter({ hasText: seed.archivedTitle }).getByTestId('passage-row-where')).toHaveText(new RegExp(`^Not filed in a project · ${DAY} · opens at line 1$`));
+    // "Never sent to AI" on the passage of a source marked so, and on no other.
+    await expect(rows.filter({ hasText: seed.neverSendTitle }).locator('.tag[data-code="never_send_to_ai"]')).toHaveText('Never sent to AI');
+    await expect(rows.locator('.tag[data-code="never_send_to_ai"]')).toHaveCount(1);
     for (const text of await rows.allInnerTexts()) expect(text).not.toMatch(UUID);
   });
 

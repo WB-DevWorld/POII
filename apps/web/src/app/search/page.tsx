@@ -1,11 +1,11 @@
 import type { Metadata } from 'next';
-import type { RecordDetail, SearchResponse, SourceFiling } from '@poii/contracts';
+import type { RecordDetail, SearchResponse, SourceFiling, SourceView } from '@poii/contracts';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { SearchCutNotice } from '@/components/SearchCutNotice';
 import { apiTry, query } from '@/lib/api';
 import { searchCutAt } from '@/lib/format';
 import { first, type SearchParams } from '@/lib/notices';
-import { groupHits, queryOf, rowPlace, rowQuote, SEARCH_LIMIT, summaryLine, unique, QUERY_MAX, type RowPlace, type RowQuote } from './logic';
+import { groupHits, queryOf, rowPlace, rowQuote, rowSource, SEARCH_LIMIT, summaryLine, unique, QUERY_MAX, type RowPlace, type RowQuote, type RowSource } from './logic';
 import { PassageRow, RecordRow, TechnicalDetails } from './Results';
 import s from './search.module.css';
 
@@ -18,8 +18,8 @@ export const metadata: Metadata = { title: 'Search' };
 // from and the way back to where it was said).
 //
 // The search answer carries a result's title, snippet and place in the text only. What a row shows beyond that (where
-// a source is filed; a record's quote, who said it and when) is asked for per result, and a row is shown without a
-// part the API did not give, never with a guess.
+// a source is filed and when, whether it is never sent to AI; a record's quote, who said it and when) is asked for per
+// result, and a row is shown without a part the API did not give, never with a guess.
 
 
 export default async function SearchPage({ searchParams }: { searchParams: SearchParams }) {
@@ -42,8 +42,16 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
   });
   const filedSources = unique([...said.map(hit => hit.id), ...[...quotes.values()].flatMap(quote => (quote?.sourceId ? [quote.sourceId] : []))]);
   const places = new Map<string, RowPlace | null>();
-  (await Promise.all(filedSources.map(id => apiTry<SourceFiling>(`/v1/sources/${encodeURIComponent(id)}/filing`)))).forEach((found, i) => {
+  const sources = new Map<string, RowSource>();
+  const [filings, passageSources] = await Promise.all([
+    Promise.all(filedSources.map(id => apiTry<SourceFiling>(`/v1/sources/${encodeURIComponent(id)}/filing`))),
+    Promise.all(said.map(hit => apiTry<SourceView>(`/v1/sources/${encodeURIComponent(hit.id)}`))),
+  ]);
+  filings.forEach((found, i) => {
     if (found.ok) places.set(filedSources[i]!, rowPlace(found.data));
+  });
+  passageSources.forEach((found, i) => {
+    if (found.ok) sources.set(said[i]!.id, rowSource(found.data));
   });
   /** Where a record is filed: where the source it quotes is. Left out when that is not known or it is filed nowhere, as in every list of records. */
   const recordPlace = (id: string) => {
@@ -134,7 +142,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
               <h2 id="said-title">What was said ({said.length})</h2>
               <ul className={s.list} data-testid="source-hits">
                 {said.map(hit => (
-                  <PassageRow key={hit.id} hit={hit} place={places.get(hit.id)} />
+                  <PassageRow key={hit.id} hit={hit} place={places.get(hit.id)} source={sources.get(hit.id)} />
                 ))}
               </ul>
             </section>

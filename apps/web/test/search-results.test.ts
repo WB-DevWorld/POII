@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SourceFiling } from '@poii/contracts';
 import {
-  groupHits, hitHref, hitLine, queryOf, rowPlace, rowQuote, shortQuote, snippetBeyondTitle, summaryLine, titleParts, unique, QUERY_MAX, ROW_QUOTE_CHARS, type Hit,
+  groupHits, hitHref, hitLine, queryOf, rowPlace, rowQuote, rowSource, shortQuote, snippetBeyondTitle, summaryLine, titleParts, unique, QUERY_MAX, ROW_QUOTE_CHARS,
+  type Hit,
 } from '../src/app/search/logic';
 import { headlineParts } from '../src/lib/format';
 
@@ -132,5 +133,13 @@ test('a row names the home project of a source and its folder there, or says not
 
 test('unique keeps each value once, in the order first seen', () => {
   assert.deepEqual(unique(['b', 'a', 'b', 'c', 'a']), ['b', 'a', 'c']);
+});
+
+test('a passage row gives the day of its source’s newest version and whether it is never sent to AI', () => {
+  const at = (createdAt: string) => ({ id: REV, revisionNo: 2, contentSha256: '', byteLength: 1, lineCount: 1, note: null, createdAt, createdByActorId: E });
+  assert.deepEqual(rowSource({ aiAllowed: false, createdAt: '2026-03-01T10:00:00Z', currentRevision: at('2026-03-12T10:00:00Z') }), {
+    day: '12 Mar 2026', dayIso: '2026-03-12T10:00:00Z', aiAllowed: false,
+  });
+  assert.equal(rowSource({ aiAllowed: true, createdAt: '2026-03-01T10:00:00Z', currentRevision: at('2026-03-01T10:00:00Z') }).aiAllowed, true);
 });
 

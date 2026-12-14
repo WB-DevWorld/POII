@@ -1,9 +1,9 @@
 // The search results page (ADR-0023 §5 and §6), worked out from what the API gives. Pure: no API calls, so it runs
 // on the server and in unit tests alike. The page is the results of the menu's search field and of "Find only, no
 // AI": one address, `/search?q=`, a plain GET form.
-import type { EvidenceView, SearchResponse, SourceFiling } from '@poii/contracts';
+import type { EvidenceView, SearchResponse, SourceFiling, SourceView } from '@poii/contracts';
 import { filesHref, pathText, readingPlace } from '../../lib/files';
-import type { HeadlinePart } from '../../lib/format';
+import { formatDay, type HeadlinePart } from '../../lib/format';
 import { spanHref } from '../../lib/offsets';
 
 export type Hit = SearchResponse['hits'][number];
@@ -163,5 +163,14 @@ export function rowPlace(filing: SourceFiling): RowPlace | null {
 /** Each value once, in the order first seen. */
 export function unique<T>(values: readonly T[]): T[] {
   return [...new Set(values)];
+}
+
+/** Where a passage row says its source is, and when its newest version came in, with whether it is never sent to AI. */
+export type RowSource = { day: string; dayIso: string; aiAllowed: boolean };
+
+/** What a passage row shows from its source: the day of the version searched (the newest) and whether it may go to AI. */
+export function rowSource(source: Pick<SourceView, 'aiAllowed' | 'createdAt' | 'currentRevision'>): RowSource {
+  const dayIso = source.currentRevision?.createdAt ?? source.createdAt;
+  return { day: formatDay(dayIso), dayIso, aiAllowed: source.aiAllowed };
 }
 
