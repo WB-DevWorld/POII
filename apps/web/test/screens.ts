@@ -12,6 +12,8 @@
 //   paged list such as Files and folders (50 a page); page to it, as keyboard.spec.ts does.
 // - SCREENS_ONLY: set it to a regular expression, and only the pages whose name it matches are walked, by every spec
 //   that walks SCREEN_PAGES (to check new screens at every size without walking all of them). Unset, as in CI: all.
+// - Two pages of "Work with a model" (`mockModel`) need AI on and a model's answer, so they open on a clean install with
+//   the MOCKED model instead (work-screens.ts, its `workSeed` in `seed.work`); the rest on the suite's own servers (AI off).
 import AxeBuilder from '@axe-core/playwright';
 import { request, type Page, type TestInfo } from '@playwright/test';
 import { DEVICE_WIDTHS } from '../src/lib/navigation';
@@ -67,10 +69,27 @@ export type ScreenSeed = {
   fileSelect: string;
   /** The job that refused a recording brought in as a file: the page that waits on it says so. */
   refusedJobId: string;
+  /** The clean install with the MOCKED model and its chat of "Work with a model", where a spec took it (work-screens.ts). */
+  work?: WorkScreenSeed | null;
 };
 
-/** `menu: false`: a page shown without the app's menu (sign-in), checked for that instead. */
-export type ScreenPage = { name: string; path: string | ((seed: ScreenSeed) => string); menu?: false };
+/**
+ * ADR-0024 §13: a chat of "Work with a model" on a clean install with the MOCKED model (work-screens.ts): its web
+ * address, and its question waiting under "Ask every time" for the check of step `roundNo`.
+ */
+export type WorkScreenSeed = { webUrl: string; chatId: string; turnNo: number; roundNo: number };
+
+/**
+ * `menu: false`: a page shown without the app's menu (sign-in), checked for that instead. `mockModel`: a page that needs AI
+ * on and a model's answer, opened on the install with the MOCKED model (work-screens.ts): its path is a whole address.
+ */
+export type ScreenPage = { name: string; path: string | ((seed: ScreenSeed) => string); menu?: false; mockModel?: true };
+
+/** A page of the install with the MOCKED model, by its chat; a spec that walks it takes `workSeed` from work-screens.ts. */
+function onWorkInstall(seed: ScreenSeed, path: (work: WorkScreenSeed) => string): string {
+  if (!seed.work) throw new Error('This page needs the install with the mocked model: give the seed `work` from work-screens.ts (workSeed).');
+  return `${seed.work.webUrl}${path(seed.work)}`;
+}
 
 /** Every page the suite can reach. Add a page in one line: `{ name, path }`, the path a string or built from the seed. */
 const ALL_SCREEN_PAGES: ScreenPage[] = [
@@ -132,6 +151,12 @@ const ALL_SCREEN_PAGES: ScreenPage[] = [
   // ADR-0021 §10: with AI off (as here) the page says so; organise-page.spec.ts opens every state with AI on (mocked).
   { name: 'Organising with AI', path: s => `/ai/organise?source=${s.sourceId}` },
   { name: 'An organising run', path: s => `/ai/organise?source=${s.sourceId}&run=${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
+  // ADR-0024 §13, "Work with a model": the page that changes what a chat may read, and the round check of "Ask every
+  // time" (its question waits after a step whose reply asked to read). This mode is offered only with AI on, and the
+  // check needs a model's answer, so both open on the install with the MOCKED model (work-screens.ts), as
+  // ask-work.spec.ts reaches them.
+  { name: 'What the model may read in a chat', path: s => onWorkInstall(s, w => `/ask/${w.chatId}/scope`), mockModel: true },
+  { name: 'What the model asks to read', path: s => onWorkInstall(s, w => `/ask/${w.chatId}/turns/${w.turnNo}/rounds/${w.roundNo}`), mockModel: true },
   { name: 'Waiting for review', path: '/records?reviewState=candidate' },
   { name: 'All records', path: '/records' },
   { name: 'A confirmed record', path: s => `/records/${s.decisionId}` },
@@ -188,6 +213,13 @@ const ALL_SCREEN_PAGES: ScreenPage[] = [
 
 const only = process.env.SCREENS_ONLY ? new RegExp(process.env.SCREENS_ONLY) : null;
 export const SCREEN_PAGES: ScreenPage[] = only ? ALL_SCREEN_PAGES.filter(page => only.test(page.name)) : ALL_SCREEN_PAGES;
+
+/**
+ * SCREEN_PAGES that open on the suite's own servers (AI off), and those that open on the install with the MOCKED model
+ * (`mockModel`, work-screens.ts). A walk of every page walks both: the second with `workSeed` in its seed.
+ */
+export const SCREEN_PAGES_AI_OFF: ScreenPage[] = SCREEN_PAGES.filter(p => !p.mockModel);
+export const SCREEN_PAGES_MOCK_MODEL: ScreenPage[] = SCREEN_PAGES.filter(p => p.mockModel);
 
 export const pathOf = (page: ScreenPage, seed: ScreenSeed) => (typeof page.path === 'string' ? page.path : page.path(seed));
 

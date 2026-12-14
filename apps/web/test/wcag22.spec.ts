@@ -1,13 +1,14 @@
 import { expect, test } from './security-guard';
 import { otherScheme, showInScheme, type Scheme } from './other-theme';
-import { openScreen, pathOf, SCREEN_PAGES, screenSeed } from './screens';
+import { openScreen, pathOf, SCREEN_PAGES_AI_OFF, screenSeed } from './screens';
 import { focusFaults, hoverRevealRules, nameAndFieldFaults, pageFacts, spacingFaults, tabWalkFaults } from './wcag';
 
 // WCAG 2.2 AA beyond what axe decides (docs/accessibility-audit.md has one row per criterion: how each is checked,
 // the result, what is left). axe itself runs on every page in a11y.spec.ts; focus visible, focus not obscured and
 // target size run on every page at every size in screens.spec.ts; the criteria decided by the code are read from
-// the source in wcag-source.test.ts. Here, on every page of SCREEN_PAGES, on a desktop in the light theme and on a
-// phone in the dark theme:
+// the source in wcag-source.test.ts. Here, on every page of SCREEN_PAGES on the suite's own servers (SCREEN_PAGES_AI_OFF:
+// not the two of "Work with a model" that need the mocked model), on a desktop in the light theme and on a phone in the
+// dark theme:
 // - 2.1.1, 2.1.2 and 3.2.1: Tab goes round the page, reaches every control, is never trapped, never navigates;
 // - 1.4.12: with the criterion's text spacing, nothing is cut that was not and nothing scrolls sideways;
 // - 1.4.13: no style rule shows content because something else is hovered or focused;
@@ -47,7 +48,7 @@ for (const shape of SHAPES) {
         controls += focus.controls;
         expect.soft(focus.faults, `${what}: focus shown, with 3:1, and not hidden (2.4.7, 2.4.11, 1.4.11)`).toEqual([]);
       };
-      for (const screen of SCREEN_PAGES) {
+      for (const screen of SCREEN_PAGES_AI_OFF) {
         const what = `${screen.name} (${shape.name})`;
         await openScreen(page, pathOf(screen, seed), screen.name);
         const facts = await pageFacts(page);
@@ -67,7 +68,7 @@ for (const shape of SHAPES) {
         expect.soft((await spacingFaults(page)).faults, `${what}: text spacing (1.4.12)`).toEqual([]);
       }
       await testInfo.attach('page titles', { body: titles.join('\n'), contentType: 'text/plain' });
-      expect(controls, 'controls were found and focused in the dark theme').toBeGreaterThan(SCREEN_PAGES.length);
+      expect(controls, 'controls were found and focused in the dark theme').toBeGreaterThan(SCREEN_PAGES_AI_OFF.length);
       // 1.4.13: the shell and the pages show nothing on hover or focus of something else. The skip link shows itself
       // when it has focus (it is the focused control, not added content), and title tooltips are the browser's own.
       expect([...hover], 'style rules that show content on hover or focus (1.4.13): review each one').toEqual([]);

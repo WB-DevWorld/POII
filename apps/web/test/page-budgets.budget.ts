@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { RAW_PAGE_BYTES, STRUCTURE_MAX_BYTES } from '../src/lib/raw-views';
 import { brokenAnswer, rounds, type BudgetCall } from './budget-rounds';
-import { SCREEN_PAGES, screenSeed, type ScreenSeed } from './screens';
+import { SCREEN_PAGES_AI_OFF, screenSeed, type ScreenSeed } from './screens';
 
 const CALLS = 6;
 const ROUNDS = 2;
@@ -26,7 +26,7 @@ test('every page renders within its API budget: calls, rounds and JSON', async (
   const seed: ScreenSeed = await screenSeed();
   const rows: string[] = [];
   const over: string[] = [];
-  for (const screen of SCREEN_PAGES) {
+  for (const screen of SCREEN_PAGES_AI_OFF) {
     const path = typeof screen.path === 'function' ? screen.path(seed) : screen.path;
     await fetch(`${proxy}/__budget/mark`);
     const page = await fetch(`${baseURL}${path}`, { redirect: 'manual' });
