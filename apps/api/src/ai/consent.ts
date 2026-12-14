@@ -24,7 +24,7 @@ import type { RequestContext } from '../common/request-context.js';
 import { aiConsent, aiUsage, folder, job, recordEvidence, workspaceMember, type AiConsentRow } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
 import { scopeWidened } from '../modules/chats/chat-work.js';
-import type { AiLedgerTask, AiProviderName, AiTier } from '../ports/ai-execution.js';
+import type { AiLedgerTask, AiProviderName, AiTask, AiTier } from '../ports/ai-execution.js';
 import { MAX_CONTEXT_RECORDS } from './disclosure.js';
 import { organiseMaxInputTokensEstimate } from './organise.js';
 import { estimateInputTokens, microToUsd, PRICE_VERSION, reservationMicroUsd, type ModelPrice } from './pricing.js';

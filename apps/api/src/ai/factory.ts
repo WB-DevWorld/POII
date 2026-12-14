@@ -11,7 +11,7 @@ import type { Db } from '../db/client.js';
 import type {
   AiExecutionPort, AiModelPricing, AiProviderClient, AiProviderName, AiProviderStatus, AiTask, AiTier, AiTierStatus, FetchLike,
 } from '../ports/ai-execution.js';
-import { aiProviderNames, aiTasks, aiTiers, TASK_DEFAULT_TIER } from '../ports/ai-execution.js';
+import { aiProviderNames, aiTasks, aiTiers, TASK_DEFAULT_TIER, type AiLedgerTask } from '../ports/ai-execution.js';
 import { perRequestMaxMicro } from './consent.js';
 import { ASK_MAY_WRITE_CACHE, GatedAiExecution, type ProviderRegistration, type ProviderRegistrations } from './execution.js';
 import { microToUsd, priceOf, type ModelPrice } from './pricing.js';
@@ -53,7 +53,7 @@ export function providerStatuses(settings: Settings, now: Date = new Date()): Ai
       const writes = (task: AiTask) => (task === 'ask' ? ASK_MAY_WRITE_CACHE : ONE_SHOT_WRITES_CACHE[provider]);
       const perTask = (task: AiTask) => (price ? microToUsd(perRequestMaxMicro(price, settings.ai, writes(task), task)) : null);
       // "Work with a model" (ADR-0024 §4) is bounded per round and by the chat's turn limit, not per request: no figure here.
-      const perRequestMaxUsdByTask = { ...Object.fromEntries(aiTasks.map(task => [task, perTask(task)])), work: null } as Record<AiTask | 'work', number | null>;
+      const perRequestMaxUsdByTask = { ...Object.fromEntries(aiTasks.map(task => [task, perTask(task)])), work: null } as Record<AiLedgerTask, number | null>;
       return {
         tier, model, available: reason === null, reason, pricing: price ? pricingView(price) : null,
         perRequestMaxUsd: perRequestMaxUsdByTask.find_decisions, perRequestMaxUsdByTask,
