@@ -40,10 +40,15 @@ export default async function AssistantsPage() {
           The connector is off on this POII, so no assistant can connect to it. Once the owner switches it on, an assistant such as
           claude.ai or ChatGPT can read POII and suggest records here, after a person allows it.
         </p>
-        <p className="hint">
-          It is switched on on the server, with POII’s own sign-in: the owner’s checklist is in <span className="mono break">{RUNBOOK}</span>,
-          “The connector”.
-        </p>
+        {/* ADR-0014: words for people; the checklist's place in the repository is for the owner and agents, folded. */}
+        <p className="hint">The owner switches it on in the server settings, together with POII’s own sign-in.</p>
+        <details data-testid="technical-details">
+          <summary className="fold">Technical details</summary>
+          <dl className="pairs mono">
+            <dt>checklist</dt>
+            <dd>{RUNBOOK}, “The connector”</dd>
+          </dl>
+        </details>
       </section>
     );
   }
