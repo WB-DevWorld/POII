@@ -13,7 +13,7 @@ import { PageNotice } from '@/components/PageNotice';
 import { ReplacedBy } from '@/components/ReplacedBy';
 import { ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, howChoice, modelChoices, modelValue, type AskHow } from '@/lib/ai-ask';
 import { apiTry } from '@/lib/api';
-import { actorName, countLabel, formatDay, fullDayWords, latestPerRecord, sourceOrigin } from '@/lib/format';
+import { actorName, countLabel, fullDayWords, latestPerRecord, shortWhen, sourceOrigin } from '@/lib/format';
 import { broughtInWords, HOME_DESCRIPTION, LOOK_IN_ALL, lookInFiles, sinceCountWords } from '@/lib/home';
 import { exportsSince, filedInProject, filedInWords } from '@/lib/home-lists';
 import { changeKindTerms, codeTitle, labelOf, reviewStateTerms } from '@/lib/labels';
@@ -336,7 +336,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
                   {checks.map(d => (
                     <li key={`check-${d.record.id}`} data-testid="start-check" className={s.plainRow}>
                       <span className={s.rowTitle}>
-                        “<a href={`/records/${d.record.id}`}>{d.record.title}</a>” was last seen working on {formatDay(d.staleness.lastObservedAt)}
+                        “<a href={`/records/${d.record.id}`}>{d.record.title}</a>” was last seen working on {shortWhen(d.staleness.lastObservedAt)}
                       </span>
                       <span className={s.tags}>
                         <span className={`${s.tag} ${s.tagWaiting}`} data-code="check" title="Not seen working for more than 30 days">
@@ -403,7 +403,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
                         <span className={s.rowTitle}>{d.record.title}</span>
                         <span className={s.rowMeta}>
                           {d.filedIn?.[0] ? `${d.filedIn[0].projectName} · ` : ''}
-                          {formatDay(d.approval.approvedAt)}
+                          {shortWhen(d.approval.approvedAt)}
                           {d.replaced.length ? ` · replaced ${d.replaced.length === 1 ? 'an earlier decision' : `${d.replaced.length} earlier decisions`}` : ''}
                         </span>
                         <span className={s.tags}>
@@ -462,7 +462,7 @@ function ChangeRow({ change: c, replacement, project, pictureHref }: { change: C
       </span>
       <span className={s.rowMeta}>
         {project ? `${project} · ` : ''}
-        {actorName(c.changedByDisplayName)} · {formatDay(c.changedAt)}
+        {actorName(c.changedByDisplayName)} · {shortWhen(c.changedAt)}
       </span>
       <span className={s.tags}>
         <span className={`${s.tag} ${c.changeKind === 'confirm' ? s.tagConfirmed : c.changeKind === 'supersede' ? s.tagOpen : s.tagSource}`} data-code={c.changeKind} title={codeTitle(changeKindTerms, c.changeKind)}>

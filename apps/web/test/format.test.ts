@@ -22,6 +22,7 @@ import {
   parseConflictLines,
   searchCutAt,
   searchCutSentence,
+  shortWhen,
   sinceWords,
   sourceOrigin,
   weekdayDay,
@@ -41,6 +42,17 @@ test('since your last visit: the time today, the weekday and day this year, the 
   assert.equal(fullDayWords('2026-11-30T18:30:00.000Z', now), 'Monday 30 November');
   assert.equal(fullDayWords('2025-12-30T10:00:00.000Z', now), 'Tuesday 30 December 2025');
   assert.equal(fullDayWords('not a time', now), 'not a time');
+});
+
+test('a row on Home says when, short: the time today, yesterday, the weekday this week, the day this year, the year before', () => {
+  const now = new Date('2026-12-14T15:30:00.000Z');
+  assert.equal(shortWhen('2026-12-14T15:02:00.000Z', now), 'today 15:02 UTC');
+  assert.equal(shortWhen('2026-12-13T23:59:00.000Z', now), 'yesterday');
+  assert.equal(shortWhen('2026-12-08T10:00:00.000Z', now), 'Tue 8 Dec');
+  assert.equal(shortWhen('2026-11-30T10:00:00.000Z', now), '30 Nov');
+  assert.equal(shortWhen('2025-12-30T10:00:00.000Z', now), '30 Dec 2025');
+  assert.equal(shortWhen(null, now), '');
+  assert.equal(shortWhen('not a time', now), 'not a time');
 });
 
 test('model ids and AI assistants read as people say them; every other name stays exactly as saved', () => {

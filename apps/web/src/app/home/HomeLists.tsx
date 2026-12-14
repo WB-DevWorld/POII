@@ -1,7 +1,7 @@
 import type { BrowseResponse, ChatView, ImportBatchView, SourceFiling } from '@poii/contracts';
 import { apiTry, type Result } from '@/lib/api';
 import { Icon, type IconName } from '@/components/Icon';
-import { formatDay } from '@/lib/format';
+import { shortWhen } from '@/lib/format';
 import { UNFILED_WORDS, waitingTag } from '@/lib/home';
 import {
   chatStops, exportStops, fileStops, knownFrom, placeWords, whereYouStopped, type ExportNews, type StopRow, type StopTone,
@@ -106,7 +106,7 @@ function StopItem({ row }: { row: StopRow }) {
         <span className={s.rowTitle}>{row.title}</span>
         <span className={s.rowMeta} data-testid="start-row-meta">
           {where === undefined ? null : <>{where} · </>}
-          {row.atWords} {formatDay(row.at)}
+          {row.atWords} {shortWhen(row.at)}
         </span>
         <span className={s.tags}>
           <span
@@ -137,7 +137,7 @@ export function ExportNewsRow({ news }: { news: ExportNews }) {
         <a href={news.href}>{news.title}</a>
       </span>
       <span className={s.rowMeta}>
-        {news.words} · {news.atWords} {formatDay(news.at)}
+        {news.words} · {news.atWords} {shortWhen(news.at)}
       </span>
       <span className={s.tags}>
         <span className={`${s.tag} ${TONE[news.tag.tone] ?? ''}`} data-code={news.tag.code} title={news.tag.title}>

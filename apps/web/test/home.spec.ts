@@ -214,7 +214,7 @@ test.describe('on a computer', () => {
     const row = stopped.getByRole('link', { name: new RegExp(file.title) });
     await expect(row).toHaveAttribute('href', `/sources/${file.id}/read`);
     await expect(row.locator('> span').first()).toHaveText(file.title);
-    await expect(row.getByTestId('start-row-meta')).toHaveText(/^Not in a folder yet · brought in \d{1,2} [A-Z][a-z]{2} \d{4}$/);
+    await expect(row.getByTestId('start-row-meta')).toHaveText(/^Not in a folder yet · brought in today \d\d:\d\d UTC$/);
     await expect(row.getByTestId('home-row-origin')).toHaveText('Slack');
     await expect(row.getByTestId('home-row-waiting')).toHaveText('1 awaiting review');
     await expect(row.getByTestId('home-row-waiting')).toHaveAttribute('data-code', 'candidate');

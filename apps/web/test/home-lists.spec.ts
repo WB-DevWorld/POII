@@ -16,7 +16,8 @@ import { expect, test } from './security-guard';
 // The order of Home and the rows of files: home.spec.ts. The first visit and an empty workspace: start-picture.spec.ts.
 const api = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
 const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-const DAY_WORDS = /\d{1,2} [A-Z][a-z]{2} \d{4}/.source;
+/** When, short, as Home says it (lib/format shortWhen): "today 15:02 UTC", "yesterday", "Tue 8 Dec", "30 Nov", "30 Dec 2025". */
+const DAY_WORDS = /(today \d\d:\d\d UTC|yesterday|[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}|\d{1,2} [A-Z][a-z]{2}( \d{4})?)/.source;
 let made = 0;
 
 async function call(request: APIRequestContext, method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, headers?: Record<string, string>) {
