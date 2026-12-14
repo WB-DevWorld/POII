@@ -241,6 +241,13 @@ export function checkRecord(kept: CheckItem, record: RecordDetail | null): Check
   return recordDigest(record) === kept.digest ? 'same' : 'changed';
 }
 
+/**
+ * A kept digest longer than this is not compared. A record's copy kept before record digests had a fixed length could
+ * have one (thousands of passages); it is checked as changed, so it goes if deleted or withheld and is made again
+ * otherwise, with a digest of today's length. It never stops the other copies being checked.
+ */
+const MAX_DIGEST_CHARS = 200_000;
+
 /** A check request as the worker sends it: at most twice MAX_ITEMS items, each well formed; null otherwise. */
 export function parseCheckRequest(body: unknown): { person: string; items: CheckItem[] } | null {
   if (!body || typeof body !== 'object') return null;
@@ -250,9 +257,9 @@ export function parseCheckRequest(body: unknown): { person: string; items: Check
   const out: CheckItem[] = [];
   for (const raw of items) {
     const it = raw as Partial<CheckItem> | null;
-    if (!it || typeof it.item !== 'string' || !itemFromKey(it.item) || typeof it.digest !== 'string' || it.digest.length > 200_000) return null;
+    if (!it || typeof it.item !== 'string' || !itemFromKey(it.item) || typeof it.digest !== 'string') return null;
     if (!ids(it.records) || !ids(it.sources)) return null;
-    out.push({ item: it.item, digest: it.digest, records: it.records!, sources: it.sources! });
+    out.push({ item: it.item, digest: it.digest.length > MAX_DIGEST_CHARS ? '' : it.digest, records: it.records!, sources: it.sources! });
   }
   return { person, items: out };
 }
