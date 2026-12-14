@@ -1,8 +1,12 @@
-import type { Page } from '@playwright/test';
+import type { Page, TestInfo } from '@playwright/test';
 import { countWords, menuLink, menuOf, waitingInApi, WIDTHS, WORDS } from './menu';
-import { expect, test } from './security-guard';
-import { expectSoundLayout, layoutFaults, openScreen, pathOf, saveScreenshot, SCREEN_PAGES, SCREEN_SIZES, screenSeed, sizeOptions } from './screens';
+import {
+  expectSoundLayout, layoutFaults, openScreen, pathOf, saveScreenshot, SCREEN_PAGES_AI_OFF, SCREEN_PAGES_MOCK_MODEL, SCREEN_SIZES, screenSeed, sizeOptions,
+  type ScreenPage, type ScreenSeed, type ScreenSize,
+} from './screens';
+import { expect } from './security-guard';
 import { focusFaults, targetFaults } from './wcag';
+import { test } from './work-screens';
 
 // Screen sizes (ADR-0015 §7, Targets table): every page at 320, 390, 768, 1024, 1440 and 2560 px wide, in portrait
 // and landscape, and at 200% zoom: no sideways scroll, the menu (its button, its rail or the side menu, by device
@@ -11,29 +15,42 @@ import { focusFaults, targetFaults } from './wcag';
 // baselines (see screens.ts). The menu itself, opened and per device class, is at the end of this file.
 // And on every page at every size, WCAG 2.2 beyond axe (wcag.ts): every control Tab reaches shows a ring and is not
 // hidden behind a sheet or a bar when focused (2.4.7, 2.4.11), and every control is a big enough target (2.5.8).
+// The pages of "Work with a model" that need AI on (SCREEN_PAGES_MOCK_MODEL) have a test of their own at each size, on the
+// install with the MOCKED model (work-screens.ts), so the walk of every other page needs no model.
+
+/** Lays out each of `screens` at this size and checks it; what is shortened on purpose and the measuring time go in the report. */
+async function layOutEvery(page: Page, testInfo: TestInfo, size: ScreenSize, screens: ScreenPage[], seed: ScreenSeed) {
+  const shortened: string[] = [];
+  let took = 0;
+  for (const screen of screens) {
+    const what = `${screen.name} at ${size.name}`;
+    await openScreen(page, pathOf(screen, seed), screen.name);
+    const found = await expectSoundLayout(page, what, { menu: screen.menu !== false });
+    shortened.push(...found.truncated.map(line => `${screen.name}: ${line}`));
+    took += found.took;
+    await saveScreenshot(page, `${size.name} ${screen.name}`);
+    expect.soft((await focusFaults(page)).faults, `${what}: focus shown and not hidden (2.4.7, 2.4.11)`).toEqual([]);
+    expect.soft((await targetFaults(page)).faults, `${what}: target size (2.5.8)`).toEqual([]);
+  }
+  // For a person to read: what is shortened on purpose (and where its full words are), and the measuring time.
+  testInfo.annotations.push({ type: `measured ${screens.length} pages in the browser`, description: `${Math.round(took)} ms` });
+  if (shortened.length) await testInfo.attach(`shortened on purpose at ${size.name}`, { body: shortened.join('\n'), contentType: 'text/plain' });
+  if (process.env.LAYOUT_LOG) console.log([`[${size.name}] measured in ${Math.round(took)} ms`, ...shortened].join('\n'));
+}
+
 for (const size of SCREEN_SIZES) {
   test.describe(size.name, () => {
     test.use(sizeOptions(size));
 
     test(`every page lays out at ${size.name}`, async ({ page }, testInfo) => {
       test.setTimeout(420_000);
-      const seed = await screenSeed();
-      const shortened: string[] = [];
-      let took = 0;
-      for (const screen of SCREEN_PAGES) {
-        const what = `${screen.name} at ${size.name}`;
-        await openScreen(page, pathOf(screen, seed), screen.name);
-        const found = await expectSoundLayout(page, what, { menu: screen.menu !== false });
-        shortened.push(...found.truncated.map(line => `${screen.name}: ${line}`));
-        took += found.took;
-        await saveScreenshot(page, `${size.name} ${screen.name}`);
-        expect.soft((await focusFaults(page)).faults, `${what}: focus shown and not hidden (2.4.7, 2.4.11)`).toEqual([]);
-        expect.soft((await targetFaults(page)).faults, `${what}: target size (2.5.8)`).toEqual([]);
-      }
-      // For a person to read: what is shortened on purpose (and where its full words are), and the measuring time.
-      testInfo.annotations.push({ type: `measured ${SCREEN_PAGES.length} pages in the browser`, description: `${Math.round(took)} ms` });
-      if (shortened.length) await testInfo.attach(`shortened on purpose at ${size.name}`, { body: shortened.join('\n'), contentType: 'text/plain' });
-      if (process.env.LAYOUT_LOG) console.log([`[${size.name}] measured in ${Math.round(took)} ms`, ...shortened].join('\n'));
+      await layOutEvery(page, testInfo, size, SCREEN_PAGES_AI_OFF, await screenSeed());
+    });
+
+    // The pages of "Work with a model" that need a model's answer, on the install with the MOCKED model (work-screens.ts).
+    test(`every page of Work with a model lays out at ${size.name}`, async ({ page, workSeed }, testInfo) => {
+      test.skip(!workSeed, 'needs DATABASE_URL (as the API under test does) for the install with the mocked model');
+      await layOutEvery(page, testInfo, size, SCREEN_PAGES_MOCK_MODEL, { ...(await screenSeed()), work: workSeed });
     });
   });
 }
