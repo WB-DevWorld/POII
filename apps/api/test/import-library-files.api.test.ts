@@ -23,7 +23,7 @@ import { makeZip } from './zip-writer.js';
 const CHUNK = 64 * 1024;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
 const OLE = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(1024, 7)]);
-/** A Word package as far as its first bytes go: recognised as Word, which no extractor reads yet on this build. */
+/** A Word package as far as its first bytes go: recognised as Word by its content; the Word extractor finds no document in it. */
 const DOCX = makeZip([{ name: 'word/document.xml', data: '<w:document/>' }, { name: '[Content_Types].xml', data: '<Types/>' }]);
 
 describe('the import library reads PDFs and office files (integration, a fresh database)', { skip: skipIntegration }, () => {
@@ -92,16 +92,15 @@ describe('the import library reads PDFs and office files (integration, a fresh d
     ]);
     const { id: zipUpload, sha256: zipSha } = await upload('export.zip', zip);
     const batch = await readBatch([zipUpload]);
-    assert.deepEqual(batch.counts, { conversations: 0, documents: 4, unreadable: 0 });
+    assert.deepEqual(batch.counts, { conversations: 0, documents: 5, unreadable: 0 });
     assert.deepEqual(batch.notRead.map(g => [g.kind, g.count, g.examples]).sort(), [
-      ['Word, Excel and PowerPoint files (not read yet)', 1, ['plan.docx']],
       ['images', 1, ['notes.md']],
       ['old or password-protected office files', 1, ['old.doc']],
     ], 'by content: a picture named .md is a picture, never text');
 
     const list = await items(batch.id);
     const byName = new Map(list.map(i => [i.fileName, i]));
-    assert.deepEqual([...byName.keys()].sort(), ['data.csv', 'docs/report.pdf', 'minutes.txt', 'scans/scan.pdf']);
+    assert.deepEqual([...byName.keys()].sort(), ['data.csv', 'docs/report.pdf', 'minutes.txt', 'plan.docx', 'scans/scan.pdf']);
     const pdf = byName.get('docs/report.pdf')!;
     assert.deepEqual([pdf.kind, pdf.title, pdf.existingState, pdf.existingSourceId], ['document', 'report.pdf', 'new', null]);
     assert.deepEqual(pdf.file, { mediaType: 'application/pdf', sha256: sha(report), byteLength: report.length, reading: { state: 'read', reason: null } });
@@ -113,6 +112,9 @@ describe('the import library reads PDFs and office files (integration, a fresh d
     assert.equal(named.file?.mediaType, 'application/pdf', 'a PDF named .txt is a PDF');
     assert.ok(!named.preview.includes('%PDF'), 'never read as text');
     assert.equal(byName.get('data.csv')!.file, null, 'a .csv is a text document (ADR-0025 §1)');
+    // Word is read in the reading child (ADR-0025 PR 6): a package with no document in it is listed, and says why it was not read.
+    const word = byName.get('plan.docx')!;
+    assert.deepEqual([word.file?.mediaType, word.file?.reading], ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', { state: 'not_read', reason: 'damaged' }]);
 
     // Readable before it is brought in: the text layer and the map, page by page.
     const seen = await preview(batch.id, pdf.id);
