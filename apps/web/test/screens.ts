@@ -6,8 +6,10 @@
 //   differently on Linux CI never fail a run. expectSoundLayout measures boxes instead: no sideways scroll, and no
 //   control or heading cut or overlapping, on the whole page (measureInBrowser). Both openScreen and the measurement
 //   wait for the page's fonts first (fonts-ready.ts), so a page is judged in POII's own fonts on every machine.
-// - screenSeed(): a small fictional workspace made through the API once per spec file, so pages that need an id
-//   (a source, a record) have one.
+// - screenSeed(): a small fictional workspace made through the API once per Playwright worker (the promise lives in
+//   this module), so pages that need an id (a source, a record) have one. CI runs one worker for every spec file, so
+//   specs that run earlier add sources after the seed: never assume the seed's source is on the first page of a
+//   paged list such as Files and folders (50 a page); page to it, as keyboard.spec.ts does.
 import AxeBuilder from '@axe-core/playwright';
 import { request, type Page, type TestInfo } from '@playwright/test';
 import { DEVICE_WIDTHS } from '../src/lib/navigation';
@@ -205,7 +207,7 @@ export function sizeOptions(size: ScreenSize) {
 
 let seeded: Promise<ScreenSeed> | undefined;
 
-/** The fictional workspace for this spec file: one source, a confirmed decision and a requirement awaiting review. */
+/** The fictional workspace for this worker: one source, a confirmed decision and a requirement awaiting review. */
 export function screenSeed(): Promise<ScreenSeed> {
   seeded ??= makeSeed();
   return seeded;
