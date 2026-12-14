@@ -159,6 +159,8 @@ describe('release-one acceptance: sharing (integration, local-signin, fresh data
       ['DELETE', '/v1/connector/clients/:clientId', `/v1/connector/clients/${connectorClient.client.clientId}`],
       ['DELETE', '/v1/connector/grants/:id', `/v1/connector/grants/${newId()}`],
       ['POST', '/v1/chats/:id/turns/:n/preview', `/v1/chats/${newId()}/turns/1/preview`, {}],
+      // "Ask every time" of Work with a model (ADR-0024 §3): the person's choice on a round serves reads to the model.
+      ['POST', '/v1/chats/:id/turns/:n/rounds/:r', `/v1/chats/${newId()}/turns/1/rounds/1`, { choice: 'send', requestSha256: '0'.repeat(64) }],
       ['PUT', '/v1/people/:actorId/ai-allowance', `/v1/people/${approverId}/ai-allowance`, { dailyCapUsd: { anthropic: 1, openai: 1 }, topTierAllowed: false, currentPassword: MEMBER_PASSWORD }],
       ['DELETE', '/v1/people/:actorId/ai-allowance', `/v1/people/${approverId}/ai-allowance`],
     ];
