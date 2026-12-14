@@ -118,12 +118,17 @@ export function recordNotKept(record: Pick<RecordDetail, 'aiAllowed' | 'evidence
 
 // ----- digests ----------------------------------------------------------------------------------------------------
 
-/** What a source's copy was made from: its title and revision, how many records cite it, and those it may show. */
+/**
+ * What a source's copy was made from, as one print (`print64`) of the same length however many records cite it: its
+ * title and revision, how many records cite it, and those it may show (each one's version, review state and what
+ * replaced it). A copy is made again when any of these changes; and one source cited by thousands of records never
+ * makes a check request too long for the other copies to be checked (`parseCheckRequest`).
+ */
 export function sourceDigest(source: Pick<SourceView, 'title' | 'currentRevision' | 'recordCount'>, records: readonly RecordSummary[]): string {
   const shown = shownRecords(records)
     .map(r => `${r.id}.${r.versionNo}.${r.reviewState}.${r.supersededByReviewState ?? '-'}`)
     .sort();
-  return [source.title, source.currentRevision.id, source.recordCount, ...shown].join('|');
+  return print64(JSON.stringify([source.title, source.currentRevision.id, source.recordCount, shown]));
 }
 
 /**
@@ -242,9 +247,10 @@ export function checkRecord(kept: CheckItem, record: RecordDetail | null): Check
 }
 
 /**
- * A kept digest longer than this is not compared. A record's copy kept before record digests had a fixed length could
- * have one (thousands of passages); it is checked as changed, so it goes if deleted or withheld and is made again
- * otherwise, with a digest of today's length. It never stops the other copies being checked.
+ * A kept digest longer than this is not compared. A copy kept before digests had a fixed length could have one (a
+ * record quoting thousands of passages, a source cited by thousands of records); it is checked as changed, so it goes
+ * if deleted or withheld and is made again otherwise, with a digest of today's length. It never stops the other copies
+ * being checked.
  */
 const MAX_DIGEST_CHARS = 200_000;
 
