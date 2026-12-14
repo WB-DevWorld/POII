@@ -167,6 +167,9 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
         </p>
       ) : null}
       <div className={c.bar} data-testid="ask-preview-bar">
+        <p className={c.summary} data-testid="ask-preview-summary">
+          Question {p.turnNo} to {modelName(p.model)}, at most {formatUsd(p.estimatedCostUsd)}. Left today {formatUsd(p.remainingDailyCapUsd)}.
+        </p>
         {!blocked && mayUseAi ? (
           <ActionForm action={sendTurnAction} aria-label={`Send question ${p.turnNo}`} testId="ask-preview-send">
             <input type="hidden" name="formKey" value={crypto.randomUUID()} />

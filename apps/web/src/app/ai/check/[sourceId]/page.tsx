@@ -477,7 +477,7 @@ export default async function CheckPage({ params, searchParams }: { params: Para
 
   // Send, docked at the foot: what it sends, to which model, the most it may cost and what is left today.
   const summary = shown
-    ? `${part ? 'One passage' : 'The whole file'} to ${PROVIDER_LABEL[shown.provider] ?? shown.provider} · ${tierLabel(shown.tier)}, at most ` +
+    ? `${part ? 'One passage' : 'The whole file'} to ${modelName(shown.model)}, at most ` +
       `${formatUsd(shown.estimatedCostUsd)}. Left today ${formatUsd(shown.remainingDailyCapUsd)}.`
     : undefined;
 
