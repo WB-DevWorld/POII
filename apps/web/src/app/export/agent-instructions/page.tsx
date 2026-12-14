@@ -43,7 +43,9 @@ export default async function AgentInstructionsPage({ searchParams }: { searchPa
         <span className="mono">CLAUDE.md</span>, each with the passage it quotes, for a coding agent working in another repository.
       </p>
 
+      {/* The card opens with its heading, as every card does (ADR-0023 §3), not with a hint's empty top margin. */}
       <ActionForm action={createAgentInstructionsAction} className="card stack" aria-label="Agent instructions" testId="agent-instructions-form">
+        <h2>Make the instruction files</h2>
         <p className="hint">
           Each decision and requirement names its record, its source and version, the exact passage it quotes, and who confirmed it.
           Replaced decisions are left out. Anything that quotes a source marked “Never send to AI” appears only as its title.
