@@ -7,8 +7,10 @@
 // - "Your own instructions" are versions, kept in the chat's text as blocks by the person, carried by the newest unsent
 //   message, and refused when they hold a never-send paragraph (§14 test 1, in part);
 // - an attachment is recognised by its content, not its name (§14 test 10): text becomes an ordinary upload source
-//   stated by the person, an exact copy is that source, a PDF or binary file is refused and leaves no source behind, a
-//   never-send paragraph or copy is refused, the limits hold, and every refusal is audited by its code only;
+//   stated by the person, an exact copy is that source, an archive or another binary file POII does not take is refused
+//   and leaves no source behind, a never-send paragraph or copy is refused, the limits hold, and every refusal is
+//   audited by its code only (a PDF, an office file or a picture is read by a job first, since the owner's decision of
+//   2026-12-14: chat-work-attach-files.api.test.ts);
 // - with AI off, such a chat is answered only without AI; tokens change nothing of it; the audit log holds no title or text.
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
@@ -306,9 +308,11 @@ describe('Ask POII "Work with a model" without AI: scope, keys, attachments, own
 
   test('a file that is not text, or holds never-send material, is refused before any source exists; refusals are audited by code', async () => {
     const sourcesBefore = await sourceCount();
-    const pdf = await attach(fx.model, 1, bytesOf('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n'), 'notes.txt');
-    assert.deepEqual([pdf.status, pdf.body.error], [400, 'attachment_not_text'], 'a PDF is refused by its content, whatever its name');
-    const binary = await attach(fx.model, 1, Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]), 'picture.txt');
+    // A zip archive whose first entry is no office part, named as text: refused by its content, whatever its name.
+    const zip = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, ...Array(16).fill(0), 0x05, 0x00, 0x00, 0x00, ...Buffer.from('a.bin')]);
+    const archive = await attach(fx.model, 1, zip, 'notes.txt');
+    assert.deepEqual([archive.status, archive.body.error], [400, 'attachment_not_text'], 'an archive is refused by its content, whatever its name');
+    const binary = await attach(fx.model, 1, Uint8Array.from([0x00, 0x01, 0x02, 0x03, 0xfe, 0xff, 0x00, 0x10, 0x7f, 0x00, 0x00, 0x0d]), 'picture.txt');
     assert.deepEqual([binary.status, binary.body.error], [400, 'attachment_not_text']);
     const nul = await attach(fx.model, 1, bytesOf('Text with a NUL \u0000 inside it.\n'), 'nul.txt');
     assert.deepEqual([nul.status, nul.body.error], [400, 'attachment_not_text']);

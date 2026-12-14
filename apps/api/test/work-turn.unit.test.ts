@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { answerFlags, leftOutNow, type ChatState } from '../src/ai/disclosure-chat.js';
 import {
-  fileReadText, knownWorkInstructionsVersion, LAST_READ_NOTE, listRowText, listText, NO_TEXT, NOT_AVAILABLE, NOT_UNDERSTOOD, NOTHING_FOUND,
+  fileReadText, knownWorkInstructionsVersion, LAST_READ_NOTE, listRowText, listText, NO_TEXT, noTextLine, NOT_AVAILABLE, NOT_UNDERSTOOD, NOTHING_FOUND,
   PERSON_REFUSED, readMarkerHex, refusalLine, searchResultText, STOPPED_NO_ANSWER, TURN_LIMIT_LINE, workInstructions, WORK_INSTRUCTIONS_VERSION,
   workMessageText, wrapList, wrapRead,
 } from '../src/ai/work-prompt.js';
@@ -63,6 +63,20 @@ test('what POII returns is wrapped as data: markers from the read id, its key, P
   assert.equal(part.text.split('\n')[0], 'Attached file F4, characters 0 to 5 of 10. To read on, ask from 5.');
   const last = fileReadText({ fileKey: 'F4', attached: false, start: 5, end: 10, total: 10, reader: 'hars.' });
   assert.equal(last.text.split('\n')[0], 'File F4, characters 5 to 10 of 10.');
+  // A file read in part (ADR-0025): POII's line says which pages, slides or sheets hold no text; the reader is unchanged.
+  const inPart = fileReadText({ fileKey: 'F4', attached: true, start: 0, end: 10, total: 10, reader: 'Ten chars.', noText: 'Pages 3 and 7 hold no text.' });
+  assert.deepEqual(inPart, {
+    text: 'Attached file F4, whole: 10 characters. Pages 3 and 7 hold no text.\n\nTen chars.',
+    readerStart: 'Attached file F4, whole: 10 characters. Pages 3 and 7 hold no text.\n\n'.length,
+  });
+  assert.deepEqual(fileReadText({ fileKey: 'F4', attached: false, start: 0, end: 10, total: 10, reader: 'Ten chars.', noText: null }), whole, 'none: as before');
+  const piece = (kind: 'page' | 'slide' | 'sheet', number: number, state: 'read' | 'no_text') => ({ kind, number, state });
+  assert.equal(noTextLine([piece('page', 1, 'read'), piece('page', 3, 'no_text'), piece('page', 7, 'no_text')]), 'Pages 3 and 7 hold no text.');
+  assert.equal(noTextLine([piece('slide', 2, 'no_text')]), 'Slide 2 holds no text.');
+  assert.equal(noTextLine([piece('sheet', 1, 'no_text'), piece('sheet', 2, 'no_text'), piece('sheet', 4, 'no_text')]), 'Sheets 1, 2 and 4 hold no text.');
+  assert.equal(noTextLine([2, 3, 4, 5, 9].map(n => piece('page', n, 'no_text'))), 'Pages 2 to 5 and 9 hold no text.');
+  assert.equal(noTextLine([piece('page', 1, 'read')]), null);
+  assert.equal(noTextLine([]), null);
 
   assert.equal(searchResultText([]), NOTHING_FOUND);
   assert.equal(searchResultText([{ fileKey: 'F2', wrapped: 'W1' }, { fileKey: null, wrapped: 'W2' }]),
