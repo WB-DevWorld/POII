@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BrowseResponse, FolderView, Place, SourceFiling } from '@poii/contracts';
 import {
-  browseWord, groupHits, hitHref, hitLine, hitOpens, jumpRows, nameHolds, nameParts, nameWords, queryOf, rowPlace, rowQuote, rowSource, shortQuote,
-  snippetBeyondTitle, summaryLine, titleParts, unique, JUMP_EACH, QUERY_MAX, ROW_QUOTE_CHARS, type Hit,
+  browseWord, groupHits, hitHref, hitLine, hitOpens, jumpRows, nameHolds, nameParts, nameWords, queryOf, quoteFrom, rowPlace, rowQuote, rowSource,
+  shortQuote, snippetBeyondTitle, summaryLine, titleParts, unique, JUMP_EACH, QUERY_MAX, ROW_QUOTE_CHARS, type Hit,
 } from '../src/app/search/logic';
 import { headlineParts } from '../src/lib/format';
 
@@ -140,6 +140,28 @@ test('a record’s row quotes its main evidence, with the way back to where it w
   assert.deepEqual(rowQuote([evidence({ available: false, sourceId: null })]), { text: null, sourceTitle: 'Delivery planning', sourceId: null, href: null });
   assert.equal(rowQuote([]), null);
   assert.equal(rowQuote(null), null);
+  // A text source: where it is from is its title alone, exactly as before.
+  assert.equal(quoteFrom(rowQuote([main])!), 'In “Delivery planning”');
+  assert.equal(quoteFrom(rowQuote([evidence({ available: false, sourceId: null })])!), 'In “Delivery planning”');
+  assert.equal(quoteFrom({ sourceTitle: null }), '');
+});
+
+test('ADR-0025 §3: a record’s row names where in a file its quote is, in the Reader’s words; a deleted file’s evidence keeps it', () => {
+  const inFile = (place: Place, over: Record<string, unknown> = {}) =>
+    rowQuote([evidence({ role: 'primary', sourceTitle: 'Harbour report', locator: { revisionId: REV, excerpt: 'The quillon order is signed.', place }, ...over })])!;
+  const page = inFile({ kind: 'page', from: 4, to: 4 });
+  assert.deepEqual(page, {
+    text: 'The quillon order is signed.', sourceTitle: 'Harbour report', sourceId: S, href: `/sources/${S}/read?revision=${REV}&mark=${E}#mark-${E}`,
+    place: { kind: 'page', from: 4, to: 4 },
+  });
+  assert.equal(quoteFrom(page), 'In “Harbour report”, page 4');
+  assert.equal(quoteFrom(inFile({ kind: 'page', from: 4, to: 5 })), 'In “Harbour report”, pages 4 to 5');
+  assert.equal(quoteFrom(inFile({ kind: 'sheet', sheet: 'Prices', range: 'B2:D9' })), 'In “Harbour report”, sheet Prices, B2:D9');
+  assert.equal(quoteFrom(inFile({ kind: 'slide', from: 7, to: 7, notes: true })), 'In “Harbour report”, slide 7, notes');
+  assert.equal(quoteFrom(inFile({ kind: 'paragraph', from: 12, to: 12, heading: 'Pricing' })), "In “Harbour report”, paragraph 12, under 'Pricing'");
+  const gone = inFile({ kind: 'page', from: 4, to: 4 }, { available: false, sourceId: null });
+  assert.equal(gone.href, null);
+  assert.equal(quoteFrom(gone), 'In “Harbour report”, page 4');
 });
 
 test('a row names the home project of a source and its folder there, or says nothing when it is filed nowhere', () => {
