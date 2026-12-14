@@ -9,14 +9,14 @@ import net from 'node:net';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { placeOf as placeFromMap } from '../src/domain/place.js';
 import type { Extractor } from '../src/file-reading/extractor.js';
 import { DEFAULT_READING_LIMITS, readingLimitsFromEnv } from '../src/file-reading/limits.js';
 import { docxExtractor, extractOffice, pptxExtractor, xlsxExtractor } from '../src/file-reading/office.js';
 import { DOCX_EXTRACTOR, OFFICE_MEDIA_TYPES, PPTX_EXTRACTOR, XLSX_EXTRACTOR } from '../src/file-reading/office-info.js';
 import { EXTRACTORS as REGISTERED, sameExtractor } from '../src/file-reading/registry.js';
 import { relsPartOf, resolveTarget } from '../src/file-reading/office-package.js';
-import { INVALID_SPAN, placeOf } from '../src/file-reading/places.js';
-import { assertWellFormed, canonicalMap, LIMITS, limits } from './office-checks.js';
+import { assertWellFormed, canonicalMap, LIMITS, limits, placeIn } from './office-checks.js';
 import {
   aRun,
   contentTypesXml,
@@ -81,29 +81,32 @@ test('Word: no blank line inside a block, so "paragraph N" can be counted from t
 });
 
 test('places: a Word passage is "paragraph N, under its heading" (§3, §12 test 2)', async () => {
+  // Worked out as the API works it out from the stored map (domain/place.ts, through placeIn).
   const result = await extractDocx(wordFixture());
-  const layer = { mediaType: result.mediaType, text: result.text, parts: result.parts };
+  const placeOf = (start: number, end: number) => placeIn(result, start, end);
   const spanOf = (words: string, length = words.length) => [result.text.indexOf(words), result.text.indexOf(words) + length] as const;
 
-  assert.deepEqual(placeOf(layer, ...spanOf('Bring gloves')), { kind: 'paragraph', from: 3, to: 3, heading: 'Spring planting' });
-  assert.deepEqual(placeOf(layer, ...spanOf('A\t10 m²')), { kind: 'paragraph', from: 7, to: 7, heading: 'Plot prices' });
+  assert.deepEqual(placeOf(...spanOf('Bring gloves')), { kind: 'paragraph', from: 3, to: 3, heading: 'Spring planting' });
+  assert.deepEqual(placeOf(...spanOf('A\t10 m²')), { kind: 'paragraph', from: 7, to: 7, heading: 'Plot prices' });
   // From the second paragraph into the fourth, starting on the blank line before it.
   const [s] = spanOf('The society');
   const [, e] = spanOf('Bring seeds');
-  assert.deepEqual(placeOf(layer, s - 2, e), { kind: 'paragraph', from: 2, to: 4, heading: 'Spring planting' });
-  assert.deepEqual(placeOf(layer, ...spanOf('Spring')), { kind: 'paragraph', from: 1, to: 1, heading: 'Spring planting' });
+  assert.deepEqual(placeOf(s - 2, e), { kind: 'paragraph', from: 2, to: 4, heading: 'Spring planting' });
+  assert.deepEqual(placeOf(...spanOf('Spring')), { kind: 'paragraph', from: 1, to: 1, heading: 'Spring planting' });
   // The footnotes and comments are counted on from the body (the map has no kind for them yet).
-  assert.deepEqual(placeOf(layer, ...spanOf('Members only.')), { kind: 'paragraph', from: 20, to: 20, heading: 'Contacts' });
-  // Only separators: no place.
+  assert.deepEqual(placeOf(...spanOf('Members only.')), { kind: 'paragraph', from: 20, to: 20, heading: 'Contacts' });
+  // Only separators: the blank line after the first paragraph belongs to it, as every character on a blank line
+  // belongs to the paragraph before it (file-reading/places.ts, removed, gave such a span no place;
+  // fixtures/place-agreement.json shows that only such spans differed).
   const [sep] = spanOf('\n\n');
-  assert.equal(placeOf(layer, sep, sep + 2), null);
-  // A text source has no place.
-  assert.equal(placeOf({ mediaType: 'text/plain', text: 'a\n\nb', parts: [] }, 0, 1), null);
+  assert.deepEqual(placeOf(sep, sep + 2), { kind: 'paragraph', from: 1, to: 1, heading: 'Spring planting' });
+  // A text source has no map, so no place.
+  assert.equal(placeFromMap(null, 'a\n\nb', 0, 1), null);
 });
 
 test('places: a small Word file read and then numbered by paragraph gives each passage the paragraph and heading the document shows', async () => {
-  // The rule every citation is numbered by (paragraphAt in apps/api/src/domain/place.ts, on its own branch until the
-  // branches are stacked), as written there: paragraphs are blocks between blank lines, a line of only spaces and tabs
+  // The rule every citation is numbered by (paragraphAt in apps/api/src/domain/place.ts), written out again here so that
+  // the document is checked against the rule, not against the code: paragraphs are blocks between blank lines, a line of only spaces and tabs
   // is blank, a character on a blank line belongs to the paragraph before it, and a passage is under the last heading
   // that starts at or before it.
   const ruleParagraphAt = (text: string, offset: number) => {
@@ -147,7 +150,7 @@ test('places: a small Word file read and then numbered by paragraph gives each p
     assert.ok(at >= 0, words);
     const under = headings.filter(h => h.start <= at).at(-1);
     assert.deepEqual([ruleParagraphAt(result.text, at), under?.name], [paragraph, heading], words);
-    assert.deepEqual(placeOf(result, at, at + words.length), { kind: 'paragraph', from: paragraph, to: paragraph, heading });
+    assert.deepEqual(placeIn(result, at, at + words.length), { kind: 'paragraph', from: paragraph, to: paragraph, heading });
   }
   // A heading's number in the map is the paragraph the rule gives it.
   assert.deepEqual(headings.map(h => [h.name, h.number, ruleParagraphAt(result.text, h.start)]), [
@@ -228,14 +231,14 @@ test('PowerPoint: a presentation of pictures only lists its slides, each with no
 });
 
 test('places: a PowerPoint passage is "slide N" or "slide N, notes", and may run over several slides (§3)', async () => {
+  // Worked out as the API works it out from the stored map (domain/place.ts, through placeIn).
   const result = await extractPptx(slidesFixture());
-  const layer = { mediaType: result.mediaType, text: result.text, parts: result.parts };
   const at = (words: string) => result.text.indexOf(words);
-  assert.deepEqual(placeOf(layer, at('Village'), at('Village') + 7), { kind: 'slide', from: 1, to: 1, notes: false });
-  assert.deepEqual(placeOf(layer, at('tea rota'), at('tea rota') + 8), { kind: 'slide', from: 2, to: 2, notes: true });
-  assert.deepEqual(placeOf(layer, at('Village'), at('What to') + 4), { kind: 'slide', from: 1, to: 2, notes: false });
-  assert.deepEqual(placeOf(layer, at('Map on'), at('tea rota') + 3), { kind: 'slide', from: 2, to: 2, notes: false });
-  assert.notEqual(placeOf(layer, 0, result.text.length), INVALID_SPAN);
+  assert.deepEqual(placeIn(result, at('Village'), at('Village') + 7), { kind: 'slide', from: 1, to: 1, notes: false });
+  assert.deepEqual(placeIn(result, at('tea rota'), at('tea rota') + 8), { kind: 'slide', from: 2, to: 2, notes: true });
+  assert.deepEqual(placeIn(result, at('Village'), at('What to') + 4), { kind: 'slide', from: 1, to: 2, notes: false });
+  assert.deepEqual(placeIn(result, at('Map on'), at('tea rota') + 3), { kind: 'slide', from: 2, to: 2, notes: false });
+  assert.notEqual(placeIn(result, 0, result.text.length), 'invalid_span');
 });
 
 test('PowerPoint: more slides than the limit is too large, before any slide is read', async () => {
