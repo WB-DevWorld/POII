@@ -37,6 +37,7 @@ import { didNotHelpAction, proposeAction } from '../actions';
 import s from '../ask.module.css';
 import e from './chat.module.css';
 import { CopyAnswer } from './CopyAnswer';
+import { MarkRow } from './MarkRow';
 
 type Props = {
   chatId: string;
@@ -294,19 +295,10 @@ export function ChatTurn({
           {answerMarks.length ? (
             <div data-testid="ask-answer-marks">
               <h4>Marked in this answer</h4>
-              <ul className={s.citations}>
-                {answerMarks.map(m => {
-                  const state = stateOf(m);
-                  return (
-                    <li key={m.evidenceId} data-testid="ask-answer-mark">
-                      <span className={s.label} data-code={state}>
-                        <span aria-hidden="true">{shapeOf(m.record.kind)}</span> {labelOf(recordKindTerms, m.record.kind)},{' '}
-                        {labelOf(markStateTerms, state).toLowerCase()}
-                      </span>{' '}
-                      {m.record.title} · <a href={chatReadingHref(chatId, m.evidenceId)}>Open in the reading view</a>
-                    </li>
-                  );
-                })}
+              <ul className={e.rows}>
+                {answerMarks.map(m => (
+                  <MarkRow key={m.evidenceId} mark={m} state={stateOf(m)} href={chatReadingHref(chatId, m.evidenceId)} testId="ask-answer-mark" />
+                ))}
               </ul>
             </div>
           ) : null}

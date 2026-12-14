@@ -35,9 +35,9 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { DraftForm } from '@/app/offline/DraftForm';
 import { withdrawConsentAction } from '@/app/settings/ai/actions';
 import {
-  announcement, answerEnd, ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, CHAT_PAGE_TURNS, chatHref, chatReadingHref, consentsForChat, coveringConsent, evidenceHref,
-  evidenceParam, evidenceTurn, failureOpening, failureWords, howChoice, howChoices, isId, leftWords, mayChooseTier, modelValue, offersTopModel,
-  replacedConsent, startingHow, turnAnchor, turnParam, type HowContext,
+  announcement, answerEnd, ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, CHAT_PAGE_TURNS, chatHref, chatReadingHref, citeParam, consentsForChat, coveringConsent,
+  evidenceHref, evidenceParam, evidenceTurn, failureOpening, failureWords, howChoice, howChoices, isId, leftWords, mayChooseTier, modelValue,
+  numberedPlaces, offersTopModel, replacedConsent, startingHow, turnAnchor, turnParam, type HowContext,
 } from '@/lib/ai-ask';
 import { consentModelsWords, consentTimeWords, consentUseWords, expiryChoices } from '@/lib/ai-consent';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
@@ -137,15 +137,25 @@ export default async function ChatPage({ params, searchParams }: { params: Param
     (view?.marks ?? []).some(m => mayBeReplaced(m) && onQuestion(m, turn)) || answerMarks(turn, turns[i + 1]).some(mayBeReplaced))
     || (evidenceView === 'marks' && (view?.marks ?? []).some(mayBeReplaced));
   const readsSent = evidenceView === 'sent' && !!shownTurn?.previewId && shownTurn.state !== 'waiting';
+  // "Where it was said" opens at one place of the answer (`cite`, else its first): a passage is told with who said it,
+  // where and when, read from its source's text at the revision cited.
+  const places = shownTurn?.answer && shownTurn.state !== 'answered_without_ai' ? numberedPlaces(shownTurn.answer.statements).places : [];
+  const focus = evidenceView === 'where' ? (places[(citeParam(first(sp.cite)) ?? 1) - 1] ?? places[0]) : undefined;
+  const focusPassage = focus && focus.href && !focus.recordId && focus.sourceId && focus.revisionId ? focus : undefined;
+  const focusIsChat = !!focusPassage && view !== null && focusPassage.sourceId === chat.id && focusPassage.revisionId === view.revision.id;
 
-  const [status, consents, usage, scopeSource, current, sent] = await Promise.all([
+  const [status, consents, usage, scopeSource, current, sent, focusRead] = await Promise.all([
     ai ? apiTry<AiStatusResponse>('/v1/ai/status') : null,
     ai ? apiTry<AiConsentsResponse>('/v1/ai/consents') : null,
     ai ? apiTry<AiUsageResponse>('/v1/ai/usage') : null,
     scopeSourceId ? apiTry<SourceView>(`/v1/sources/${encodeURIComponent(scopeSourceId)}`) : null,
     asksReplaced ? apiTry<CurrentDecision[]>('/v1/decisions/current') : null,
     readsSent ? apiTry<AiSentView>(`/v1/ai/sent/${encodeURIComponent(shownTurn!.previewId!)}`) : null,
+    focusPassage && !focusIsChat
+      ? apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(focusPassage.sourceId!)}/reading${query({ revisionId: focusPassage.revisionId! })}`)
+      : null,
   ]);
+  const focusReading = focusIsChat ? view : focusRead?.ok ? focusRead.data : null;
   // A mark's state: as its record says, and Replaced too for a confirmed decision an approval replaced. When the
   // decisions in force could not be read, as its record says; the marks are shown all the same.
   const stateOf = replacedStateOf(current?.ok ? replacedBy(current.data) : new Map<string, never>());
@@ -290,7 +300,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       </p>
       {/* A phone and a tablet: the evidence opens over the chat. A desktop shows it beside the chat, always. */}
       <p className={e.opener}>
-        <a href={evidenceHref(chat.id, { before, view: evidenceView, turn: shownTurn?.turnNo })} data-testid="ask-evidence-open">
+        <a className={e.ghost} href={evidenceHref(chat.id, { before, view: evidenceView, turn: shownTurn?.turnNo })} data-testid="ask-evidence-open">
           Show the evidence: where it was said, marks, what was sent
         </a>
       </p>
@@ -431,8 +441,12 @@ export default async function ChatPage({ params, searchParams }: { params: Param
         view={evidenceView}
         open={evidenceAsked !== null}
         marks={view ? view.marks : null}
+        text={view ? view.revision.contentText : null}
         stateOf={stateOf}
         sent={sent}
+        places={places}
+        focus={focus}
+        focusReading={focusReading}
         closeHref={closeHref}
       />
       </div>
