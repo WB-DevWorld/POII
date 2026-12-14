@@ -1,6 +1,7 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import type { RecordDetail } from '@poii/contracts';
 import { READING_CACHE, STATE_KEY } from '../src/lib/offline-store';
+import { readerPassageHref } from '../src/lib/offsets';
 import { openPersonMenu } from './menu';
 import { expect, test } from './security-guard';
 import { screenSeed } from './screens';
@@ -329,6 +330,20 @@ test('a source and a record read online open offline from the device: script-fre
   // ADR-0023 §6: a quoted passage leads with its words, and a line of the history with when it happened.
   expect(await page.getByTestId('offline-evidence').locator('li').first().evaluate(li => li.firstElementChild?.tagName)).toBe('BLOCKQUOTE');
   await expect(page.getByTestId('offline-history').locator('thead th').first()).toHaveText('When');
+  // A quoted passage links to that passage, as the record page links it (a text source's, on the source's page). Offline
+  // the worker matches the path, not the query: the link opens the source's kept copy, under the passage's own address.
+  const quoted = decision.evidence.find(e => e.available)!;
+  expect(quoted.sourceId, 'the decision quotes the source kept here').toBe(seed.sourceId);
+  const passageHref = `/sources/${seed.sourceId}?revision=${quoted.revisionId ?? quoted.locator.revisionId}&start=${quoted.locator.startChar}&end=${quoted.locator.endChar}#span`;
+  await expect(page.getByTestId('offline-evidence-link').first()).toHaveAttribute('href', passageHref);
+  await page.getByTestId('offline-evidence-link').first().click();
+  await expect(page).toHaveURL(new URL(passageHref, baseURL).href);
+  await expect(page.getByTestId('offline-copy')).toHaveAttribute('data-item', `source:${seed.sourceId}`);
+  // A file's passage link has the Reader's address: offline, the same kept copy; for a source not kept, the offline page.
+  await page.goto(readerPassageHref(seed.sourceId, quoted.locator.revisionId, quoted.locator.startChar, quoted.locator.endChar));
+  await expect(page.getByTestId('offline-copy')).toHaveAttribute('data-item', `source:${seed.sourceId}`);
+  await page.goto(readerPassageHref(seed.linkedSourceId, null, 0, 4));
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(OFFLINE_HEADING);
 
   // A page never read is not there: the offline page.
   await page.goto(`/records/${seed.candidateId}`);
