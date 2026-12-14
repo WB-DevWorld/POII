@@ -101,7 +101,7 @@ function ProjectNode({ project, open, here, tree, current, keep }: {
       <a className={s.node} href={filesHref({ ...keep, project: project.id })} aria-current={here ? 'page' : undefined} data-testid="tree-project">
         <span className={s.chev} aria-hidden="true">{open ? '▾' : '▸'}</span>
         <span className={s.nodeName}>{project.name}</span>
-        {project.archivedAt ? <span className="tag warn">Archived</span> : null}
+        {project.archivedAt ? <span className="tag">Archived</span> : null}
         <span className={s.nodeCount}>{project.sourceCount}</span>
       </a>
       {open ? <Branch nodes={tree} project={project.id} current={current} keep={keep} /> : null}
@@ -258,8 +258,8 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
         )}
         <div className={s.titleRow}>
           <h1>{title}</h1>
-          {archivedHere && !folder ? <span className="tag warn" data-testid="project-archived">Archived</span> : null}
-          {project?.neverSendDefault && !folder ? <span className="tag warn" data-testid="project-never-send">Never sent to AI</span> : null}
+          {archivedHere && !folder ? <span className="tag" data-testid="project-archived">Archived</span> : null}
+          {project?.neverSendDefault && !folder ? <span className="tag" data-testid="project-never-send">Never sent to AI</span> : null}
           {picking ? null : (
             <a className={`button ${s.addSource}`} href="/sources/new" data-testid="add-source">Add a source</a>
           )}
@@ -276,7 +276,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
       <PageNotice notice={sp.notice} />
       {picking ? (
         <p className="notice" role="status" data-testid="picking-source">
-          Choose the source that holds the passage to add to <a href={`/records/${picking.id}`}>{picking.title}</a>.{' '}
+          Choose the file that holds the passage to add to <a href={`/records/${picking.id}`}>{picking.title}</a>.{' '}
           <a href={filesHref({ ...place, addTo: undefined, item: undefined })}>Stop choosing</a>
         </p>
       ) : null}
@@ -303,7 +303,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
             <p className={s.hint}>
               {archivedProjects.length
                 ? 'No projects in use. The archived ones are under “Archived projects”, at the end.'
-                : 'No projects yet. A project holds folders; a source can be filed in several.'}
+                : 'No projects yet. A project holds folders; a file can be filed in several.'}
             </p>
           ) : null}
           {/* Closed until wanted, even with no project yet: open, it pushed the files themselves off a phone's first screen. */}
@@ -340,7 +340,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
               );
             })}
           </ul>
-          <p className={s.hint}>Saved views fill themselves from your records. A source can sit in more than one folder.</p>
+          <p className={s.hint}>Saved views fill themselves from your records. A file can sit in more than one folder.</p>
 
           {/* Last, and closed until opened (open while one of them is in view): a <details>, so it opens without JavaScript. */}
           {archivedProjects.length ? (
@@ -413,7 +413,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                       <input type="hidden" name="projectId" value={project.id} />
                       {folder.parentFolderId ? <input type="hidden" name="parentFolderId" value={folder.parentFolderId} /> : null}
                       <label className="check">
-                        <input type="checkbox" name="confirmRemove" /> Remove this folder and the folders inside it. Their sources are kept and stay in{' '}
+                        <input type="checkbox" name="confirmRemove" /> Remove this folder and the folders inside it. Their files are kept and stay in{' '}
                         {project.name}.
                       </label>
                       <SubmitButton className="danger">Remove folder</SubmitButton>
@@ -443,7 +443,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
             {place.scope ? <input type="hidden" name="scope" value={place.scope} /> : null}
             {place.addTo ? <input type="hidden" name="addTo" value={place.addTo} /> : null}
             <label htmlFor="files-archived" className="visually-hidden">
-              Which sources
+              Which files
             </label>
             <select id="files-archived" name="archived" defaultValue={place.archived ?? ''} data-testid="files-archived-filter">
               <option value="">Active and archived</option>
@@ -477,7 +477,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                         <span className={s.rowText}>
                           <span className={s.rowTitle}>{f.name}</span>
                           <span className={s.rowMeta}>
-                            Folder · {plural(f.sourceCount, 'source', 'sources')}
+                            Folder · {plural(f.sourceCount, 'file', 'files')}
                             {f.children.length ? ` · ${plural(f.children.length, 'folder', 'folders')}` : ''}
                           </span>
                         </span>
@@ -506,8 +506,8 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                         <span className="tag" data-code={source.kind} title={codeTitle(sourceKindTerms, source.kind)} data-testid="files-kind">
                           {labelOf(sourceKindTerms, source.kind)}
                         </span>
-                        {source.aiAllowed ? null : <span className="tag warn">Never sent to AI</span>}
-                        {source.archivedAt ? <span className="tag warn" data-testid="files-row-archived">Archived</span> : null}
+                        {source.aiAllowed ? null : <span className="tag">Never sent to AI</span>}
+                        {source.archivedAt ? <span className="tag" data-testid="files-row-archived">Archived</span> : null}
                       </span>
                       {suggested ? (
                         <a
@@ -665,7 +665,7 @@ function Details({ item, place, projects, foldersOf, archived, suggestions, name
                   ) : null}
                   {p.filedByRule ? <span className="tag">By rule</span> : null}
                   {archived.has(p.id) ? (
-                    <span className="tag warn" data-testid="details-archived">
+                    <span className="tag" data-testid="details-archived">
                       Archived
                     </span>
                   ) : null}
@@ -761,11 +761,11 @@ function Details({ item, place, projects, foldersOf, archived, suggestions, name
       ) : (
         <p className={s.hint}>To file it, make a project first.</p>
       )}
-      <p className={s.hint}>Filing, moving or taking out never changes the source or anything decided from it.</p>
+      <p className={s.hint}>Filing, moving or taking out never changes the file or anything decided from it.</p>
       <TechnicalDetails
         testId="details-technical"
         rows={[
-          ['Source id', source.id],
+          ['File id', source.id],
           ['Kind', source.kind],
           ['Media type', source.mediaType],
           ['Origin key', source.originKey],
