@@ -4117,6 +4117,12 @@ export const ChatTurnItemView = ChatItemView.extend({
   revisionNo: z.number().int().positive().nullable(),
   title: z.string().nullable(),
   available: z.boolean(),
+  /**
+   * ADR-0025 §3: a passage of a file that is not text names where it lies (page, sheet and cells, slide or its notes,
+   * paragraph under its heading), worked out from the revision's map as a locator's `place` is. Absent for a passage of
+   * a text source or a chat, for a record, and once the passage is no longer available.
+   */
+  place: Place.optional(),
 });
 export type ChatTurnItemView = z.infer<typeof ChatTurnItemView>;
 
@@ -4407,6 +4413,13 @@ export const ChatCitationView = z.object({
   /** The quote, read from the stored text at the place; null once that text is gone. */
   quote: z.string().nullable(),
   available: z.boolean(),
+  /**
+   * ADR-0025 §3: a cited passage of a file that is not text names where it lies (page, sheet and cells, slide or its
+   * notes, paragraph under its heading), worked out from the revision's map as a locator's `place` is. Absent for a
+   * passage of a text source or a chat, for a record, and once the passage is no longer available (as its title and
+   * quote are).
+   */
+  place: Place.optional(),
 });
 export type ChatCitationView = z.infer<typeof ChatCitationView>;
 /**
