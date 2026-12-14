@@ -540,7 +540,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         </nav>
         <h1>{view.source.title}</h1>
         <p className={s.meta} data-testid="reader-summary">
-          {view.layout.kind === 'conversation' ? `Conversation · ${messageCount} messages` : 'Document'} · Version {view.revision.revisionNo}
+          {view.layout.kind === 'conversation' ? `Conversation · ${plural(messageCount, 'message', 'messages')}` : 'Document'} · Version {view.revision.revisionNo}
           {view.revision.isCurrent ? '' : ' (an earlier version)'} · {view.marks.length} marked {view.marks.length === 1 ? 'passage' : 'passages'}
           {waiting ? ` · ${waiting} waiting for review` : ''}
           {view.source.aiAllowed ? '' : ' · Never sent to AI'}
