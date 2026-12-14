@@ -164,6 +164,10 @@ test('an empty list says what to do first', async ({ page }) => {
 test('the current picture: a decision is its sentence, the quote it came from and the way back; a change says what changed, in words', async ({ page }) => {
   await page.goto('/picture');
   await expectOneSentence(page);
+  // The one main action, in the head: to what waits, with how many.
+  await expect(page.getByTestId('main-action')).toHaveText(/^Review the (one|\d+) waiting$/);
+  await expect(page.getByTestId('main-action')).toHaveAttribute('href', '/records?reviewState=candidate');
+  await expect(page.locator('main a.button:not(.secondary), main button:not(.secondary):not(.danger)'), 'one main action').toHaveCount(1);
   const decided = page.getByTestId('picture-decided');
   await expectRowsLeadWithWords(decided.locator('li'), 'Decided now');
   const row = decided.locator(`[data-record-id="${seed.decisionId}"]`);
@@ -182,7 +186,10 @@ test('the current picture: a decision is its sentence, the quote it came from an
   await expectRowsLeadWithWords(page.getByTestId('picture-open').locator('li'), 'Still open');
   const question = page.getByTestId('picture-open').locator('li').filter({ hasText: questionTitle });
   expect((await leads(question))[0]!.text).toBe(questionTitle);
-  await expect(question.getByTestId('review-state')).toHaveAttribute('data-code', 'confirmed');
+  // A confirmed question that is still open says so on the blue pair, not as "Confirmed".
+  await expect(question.getByTestId('question-state')).toHaveAttribute('data-code', 'open');
+  await expect(question.getByTestId('question-state')).toHaveText('Open');
+  await expect(question.getByTestId('review-state')).toHaveCount(0);
 
   await expectRowsLeadWithWords(page.getByTestId('picture-waiting').locator('li'), 'Waiting for review');
   await expect(page.getByTestId('picture-waiting').locator('li').first().getByTestId('record-kind')).toHaveAttribute('data-code', /^(fact|requirement|decision|question)$/);
