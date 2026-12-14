@@ -199,7 +199,9 @@ test.describe('since your last visit', () => {
     const news = changed.getByTestId('home-export-news').filter({ hasText: exportName });
     await expect(news).toHaveCount(1);
     await expect(news.locator('> span').first()).toHaveText(exportName);
-    await expect(news.getByRole('link', { name: exportName })).toHaveAttribute('href', `/imports/library/${batch.id}`);
+    // Its words are plain; the row opens the export by its link at the right.
+    await expect(news.getByRole('link')).toHaveCount(1);
+    await expect(news.getByRole('link', { name: 'Open the export' })).toHaveAttribute('href', `/imports/library/${batch.id}`);
     await expect(news.locator('> span').nth(1)).toHaveText(new RegExp(`^2 conversations to go through · read ${DAY_WORDS}$`));
     await expect(news.locator('[data-code="ready"]')).toHaveText(importBatchStatusTerms.ready.label);
 

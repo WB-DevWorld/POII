@@ -336,13 +336,14 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
                   {checks.map(d => (
                     <li key={`check-${d.record.id}`} data-testid="start-check" className={s.plainRow}>
                       <span className={s.rowTitle}>
-                        “<a href={`/records/${d.record.id}`}>{d.record.title}</a>” was last seen working on {shortWhen(d.staleness.lastObservedAt)}
+                        “{d.record.title}” was last seen working on {shortWhen(d.staleness.lastObservedAt)}.
                       </span>
                       <span className={s.tags}>
                         <span className={`${s.tag} ${s.tagWaiting}`} data-code="check" title="Not seen working for more than 30 days">
                           Check
                         </span>
                       </span>
+                      <a className={s.action} href={`/records/${d.record.id}`}>Check it</a>
                     </li>
                   ))}
                 </ul>
@@ -451,14 +452,15 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
 /**
  * One change in "Since your last visit": the record first (or the sentence "“X” was replaced by “Y”"), then its project
  * where POII knows it (only a current decision carries one), who and when, then what kind of change it was as a tag,
- * and "Awaiting review" while the record still waits. A replacement leads on to the picture at the right, as the New
- * look's row does ("See the picture"); every other change is its record's own link.
+ * and "Awaiting review" while the record still waits. The words are plain text, as the New look's rows are; the row
+ * leads on by one link at its right: a replacement to the picture ("See the picture"), a record that waits to its
+ * review ("Review it"), any other to the record ("Open the record").
  */
 function ChangeRow({ change: c, replacement, project, pictureHref }: { change: ChangeView; replacement: Replacement | null; project: string | null; pictureHref: string }) {
   return (
     <li className={s.plainRow} data-testid="home-row">
       <span className={s.rowTitle}>
-        {replacement ? <ReplacedBy replacement={replacement} /> : <a href={`/records/${c.record.id}`}>{c.record.title}</a>}
+        {replacement ? <ReplacedBy replacement={replacement} plain /> : c.record.title}
       </span>
       <span className={s.rowMeta}>
         {project ? `${project} · ` : ''}
@@ -478,7 +480,11 @@ function ChangeRow({ change: c, replacement, project, pictureHref }: { change: C
         <a className={s.action} href={pictureHref}>
           See the picture
         </a>
-      ) : null}
+      ) : (
+        <a className={s.action} href={`/records/${c.record.id}`}>
+          {c.record.reviewState === 'candidate' ? 'Review it' : 'Open the record'}
+        </a>
+      )}
     </li>
   );
 }

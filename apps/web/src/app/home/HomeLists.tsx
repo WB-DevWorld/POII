@@ -129,13 +129,14 @@ function StopItem({ row }: { row: StopRow }) {
   );
 }
 
-/** An export "Since your last visit" names: its files first, then what it holds and when it was read, then its state. */
+/**
+ * An export "Since your last visit" names: its files first, then what it holds and when it was read, then its state,
+ * in plain words; the link at its right opens it ("See why" when it could not be read).
+ */
 export function ExportNewsRow({ news }: { news: ExportNews }) {
   return (
     <li className={s.plainRow} data-testid="home-export-news">
-      <span className={s.rowTitle}>
-        <a href={news.href}>{news.title}</a>
-      </span>
+      <span className={s.rowTitle}>{news.title}</span>
       <span className={s.rowMeta}>
         {news.words} · {news.atWords} {shortWhen(news.at)}
       </span>
@@ -144,6 +145,9 @@ export function ExportNewsRow({ news }: { news: ExportNews }) {
           {news.tag.label}
         </span>
       </span>
+      <a className={s.action} href={news.href}>
+        {news.tag.code === 'failed' ? 'See why' : 'Open the export'}
+      </a>
     </li>
   );
 }
