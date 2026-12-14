@@ -11,6 +11,7 @@ import { apiTry, query } from '@/lib/api';
 import { labelOf, lifecycleStatusTerms, recordKindTerms, reviewStateTerms } from '@/lib/labels';
 import { waitingCount } from '@/lib/menu';
 import { addToParam as recordIdParam, first, type SearchParams } from '@/lib/notices';
+import { rowQuote } from '@/lib/rows';
 import s from './records.module.css';
 
 // Records, and with `?reviewState=candidate` the list of what waits for review (the menu's "Waiting for review").
@@ -27,7 +28,8 @@ import s from './records.module.css';
 // the list is not the waiting list itself (there, Confirm on each card is the action). Each record is a card that
 // leads with its sentence (components/RecordRow.tsx, variant "card"); an empty list is a card that says what to do.
 // `GET /v1/records` answers with `RecordSummary`, which carries neither the passage a record quotes nor the project its
-// source is filed in, so these cards show no quote and no project yet; the counts come from `GET /v1/records/count`.
+// source is filed in, so these cards show no quote and no project yet; under Decided now each card quotes its main
+// evidence right under its sentence (from `current`). The counts come from `GET /v1/records/count`.
 
 const PAGE = 50;
 
@@ -240,11 +242,13 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
               key={r.id}
               record={r}
               variant="card"
+              // The words it rests on, right under the sentence (ADR-0023 §6); the facts of its approval come after.
+              quote={r.current ? rowQuote(r.current.primaryEvidence) : null}
               testId="decision"
               tags={currentDecisions ? ['stage'] : ['kind', 'stage']}
               moreTags={r.current ? <Staleness label={r.current.staleness.label} last={r.current.staleness.lastObservedAt} /> : null}
             >
-              {r.current ? <CurrentFacts facts={r.current} /> : null}
+              {r.current ? <CurrentFacts facts={r.current} quoted /> : null}
             </RecordRow>
           ))}
         </RecordList>
@@ -255,8 +259,6 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
               key={r.id}
               record={r}
               variant="card"
-              // On the waiting list every card awaits review: its kind and that state say enough (the rest is on the record).
-              tags={waitingList ? ['kind', 'review'] : undefined}
               moreTags={<ReplacementTags record={r} />}
             >
               {r.reviewState === 'candidate' ? (

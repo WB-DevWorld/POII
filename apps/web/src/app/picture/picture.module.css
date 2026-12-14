@@ -84,6 +84,8 @@
    The radio button itself lies over its label, unseen, so the keyboard, a click and a screen reader all work it as
    a radio button; its focus ring is drawn on the label. */
 .seg {
+  flex: none;
+  max-width: 100%;
   display: inline-flex;
   flex-wrap: wrap;
   gap: 0.25rem;

@@ -24,7 +24,11 @@ export function Staleness({ label, last }: { label: RecordCurrentFacts['stalenes
   );
 }
 
-export function CurrentFacts({ facts }: { facts: RecordCurrentFacts }) {
+/**
+ * `quoted`: the row above already quotes the words (RecordRow's `quote`, right under the sentence, ADR-0023 §6), so
+ * the main evidence keeps only its link and how its anchor holds.
+ */
+export function CurrentFacts({ facts, quoted = false }: { facts: RecordCurrentFacts; quoted?: boolean }) {
   const evidence = facts.primaryEvidence;
   return (
     <>
@@ -52,10 +56,12 @@ export function CurrentFacts({ facts }: { facts: RecordCurrentFacts }) {
         evidence.available && evidence.sourceId ? (
           <div className={s.evidence} data-testid="current-evidence">
             {/* The words, as every record card quotes them (components/RecordRow.tsx): "From the words:" and the marker. */}
-            <p className={s.words}>
-              <span className={s.lead}>From the words: </span>
-              <mark data-testid="current-quote">{shortQuote(evidence.locator.excerpt)}</mark>
-            </p>
+            {quoted ? null : (
+              <p className={s.words}>
+                <span className={s.lead}>From the words: </span>
+                <mark data-testid="current-quote">{shortQuote(evidence.locator.excerpt)}</mark>
+              </p>
+            )}
             <p>
               <a href={spanHref(evidence.sourceId, evidence.revisionId ?? evidence.locator.revisionId, evidence.locator.startChar, evidence.locator.endChar)}>
                 Main evidence: {evidence.sourceTitle ?? 'source'}, {lineRange(evidence.locator.startLine, evidence.locator.endLine)}

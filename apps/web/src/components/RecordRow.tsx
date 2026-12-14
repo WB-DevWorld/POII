@@ -17,9 +17,12 @@ import s from './RecordRow.module.css';
 // `RecordDetail` passes `rowQuote(...)` and `rowProject(...)` (lib/rows.ts). When the summary gains those fields, the
 // lists pass them here and nothing else changes.
 
-/** The tags a row can show after its words, in this order. */
+/**
+ * The tags a row can show after its words, in this order. A list shows its kind, review state and stage (the New
+ * look's three); who said it is in the line "Said by …", and the role and the mode are on the record's page.
+ */
 export type RecordRowTag = 'kind' | 'review' | 'stage' | 'role' | 'mode';
-const EVERY_TAG: readonly RecordRowTag[] = ['kind', 'review', 'stage', 'role', 'mode'];
+const LIST_TAGS: readonly RecordRowTag[] = ['kind', 'review', 'stage'];
 
 export type RecordRowProps = {
   record: RecordSummary;
@@ -29,7 +32,7 @@ export type RecordRowProps = {
   project?: RowProject | null;
   /** The date the row gives, with the words before it: "Confirmed by Mara on". Default: "Saved on" and the day it was saved. */
   when?: { words: string; at: string | null };
-  /** Which tags follow the words. Default: all of them. A list of one kind leaves "kind" out, and so on. */
+  /** Which tags follow the words. Default: kind, review and stage. A list of one kind leaves "kind" out, and so on. */
   tags?: readonly RecordRowTag[];
   /** More tags after those, for example what a list knows about replacements. */
   moreTags?: ReactNode;
@@ -46,7 +49,7 @@ export type RecordRowProps = {
   children?: ReactNode;
 };
 
-export function RecordRow({ record, quote, project, when, tags = EVERY_TAG, moreTags, as: Row = 'li', variant = 'row', testId = 'record-row', children }: RecordRowProps) {
+export function RecordRow({ record, quote, project, when, tags = LIST_TAGS, moreTags, as: Row = 'li', variant = 'row', testId = 'record-row', children }: RecordRowProps) {
   const date = when ?? { words: 'Saved on', at: record.recordedAt };
   // "Not recorded" is said as such, never left empty (ADR-0014 §2); the role, when the list shows it, is a tag after.
   const saidBy = record.statedByDisplayName ? `Said by ${actorName(record.statedByDisplayName)}` : 'Who said it was not recorded';

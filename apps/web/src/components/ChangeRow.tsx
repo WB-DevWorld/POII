@@ -3,7 +3,7 @@ import type { ChangeView } from '@poii/contracts';
 import { actorName, formatTime } from '@/lib/format';
 import { changeKindTerms, codeTitle, labelOf } from '@/lib/labels';
 import type { Replacement } from '@/lib/picture';
-import { changeWords, type RowProject } from '@/lib/rows';
+import { changeWords, personNote, type RowProject } from '@/lib/rows';
 import { ReplacedBy } from './ReplacedBy';
 import s from './ChangeRow.module.css';
 
@@ -29,6 +29,8 @@ export type ChangeRowProps = {
 };
 
 export function ChangeRow({ change: c, replacement, project, as: Row = 'li', testId = 'change-row', children }: ChangeRowProps) {
+  // Only a note a person wrote: POII's own notes (an AI extraction's preview id and model) stay in the history.
+  const note = personNote(c.note);
   return (
     <Row className={s.row} data-testid={testId} data-record-id={c.record.id}>
       <span className={s.what} data-testid="change-row-what">
@@ -40,9 +42,9 @@ export function ChangeRow({ change: c, replacement, project, as: Row = 'li', tes
           </>
         )}
       </span>
-      {c.note ? (
+      {note ? (
         <span className={s.note} data-testid="change-row-note">
-          “{c.note}”
+          “{note}”
         </span>
       ) : null}
       <span className={s.where} data-testid="change-row-where">
