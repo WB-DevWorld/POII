@@ -212,7 +212,7 @@ test('Ask once from /ask: Ctrl+Enter sends, the chat opens at the answer with la
     await expect(page.getByRole('heading', { level: 1, name: 'What was sent' })).toBeVisible();
     await expect(page.getByTestId('ask-sent-mode')).toHaveAttribute('data-code', 'once');
     await expect(page.getByTestId('ask-sent-model')).toContainText('Anthropic');
-    await expect(page.getByTestId('ask-sent-proof')).toContainText('sha256');
+    await expect(page.getByTestId('ask-sent-proof'), 'the sha256, under Technical details').toHaveText(/^[0-9a-f]{64}$/);
     await expect(page.getByTestId('ask-request-system')).toHaveCount(1);
     await expect(page.getByTestId('ask-request-message').last()).toContainText(QUESTION);
     await expect(page.getByTestId('ask-request-message').last()).toContainText(DECISION);
@@ -246,6 +246,8 @@ test('Ask every time: a follow-up opens its preview, which sends nothing until S
   await expect(page.getByRole('heading', { level: 1, name: 'Check before it is sent' })).toBeVisible();
   await expect(page.getByTestId('ask-preview-estimate')).toContainText('$');
   await expect(page.getByTestId('ask-preview-model')).toContainText('Anthropic');
+  // Send is docked at the foot with what it sends: the question, the model by name, the most it may cost.
+  await expect(page.getByTestId('ask-preview-summary')).toContainText(/^Question 2 to Claude [A-Za-z]+ [\d.]+, at most \$/);
   await expect(page.getByTestId('ask-request-message').last()).toContainText(FOLLOW_UP);
   // The question's earlier answer goes with it: the history is part of the request.
   await expect(page.getByTestId('ask-request-message')).not.toHaveCount(1);
