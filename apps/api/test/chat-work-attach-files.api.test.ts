@@ -182,10 +182,10 @@ describe('Ask POII "Work with a model": PDF and office files attached are read b
 
   test('each kind is attached through the job: read in the reading child, kept as a source stated by the person, attached with its key', async () => {
     const chatId = await startModel();
-    // The workbook fixture has a sheet that holds only a chart: it is read in part.
+    // The deck has a slide that holds only a picture, and the workbook a sheet that holds only a chart: both are read in part.
     const files: Array<[string, Buffer, string, 'read' | 'read_in_part']> = [
       [`report-${t}.pdf`, READABLE['three-pages']!(), PDF, 'read'], [`minutes-${t}.docx`, wordFixture(), DOCX, 'read'],
-      [`deck-${t}.pptx`, slidesFixture(), PPTX, 'read'], [`prices-${t}.xlsx`, workbookFixture(), XLSX, 'read_in_part'],
+      [`deck-${t}.pptx`, slidesFixture(), PPTX, 'read_in_part'], [`prices-${t}.xlsx`, workbookFixture(), XLSX, 'read_in_part'],
     ];
     // Every upload first: putting an upload together runs the jobs, and these should wait to be read.
     const uploads: string[] = [];
