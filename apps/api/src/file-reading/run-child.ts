@@ -9,9 +9,10 @@
 //   its extractor names, and nothing else; it may write nothing and start no process, worker or native add-on. It reads
 //   the file from its standard input, so it needs no access to storage at all;
 // - with code generation from strings switched off and a heap limit (`heapMb`);
-// - on Linux, under a kernel limit on the private memory it may commit (`dataMb`, RLIMIT_DATA): /bin/sh sets it and
-//   then becomes Node through `env -i` (a shell exports variables of its own, such as PWD and SHLVL), so that one
-//   large allocation fails inside the child instead of filling the container;
+// - on Linux, under a kernel limit on the private memory it may commit (`dataMb`, RLIMIT_DATA): /bin/sh runs
+//   limit-data.sh, which sets it and then becomes Node through `env -i` (a shell exports variables of its own, such as
+//   PWD and SHLVL), so that one large allocation fails inside the child instead of filling the container. On Linux the
+//   limit is never left out: without that script, /bin/sh or /usr/bin/env, reading is POII's own failure;
 // - at the lowest CPU priority, and, on Linux, first in line for the kernel's out-of-memory killer (oom_score_adj 1000,
 //   which a process may always raise for its own user's processes).
 // While it runs, the API looks at its resident memory every `watchMs` (Linux, /proc) and kills it past `rssMb`, and
@@ -74,7 +75,10 @@ export interface ChildReading {
 export class FileReadingUnavailable extends Error {
   readonly code = 'file_reading_unavailable';
 
-  /** spawn_failed, child_own_failure (the child's own exit code) or child_start_failed (any other end before READY). */
+  /**
+   * spawn_failed, child_own_failure (the child's own exit code), child_start_failed (any other end before READY) or
+   * no_data_limit (on Linux, what sets the kernel limit is missing, so no child was started).
+   */
   readonly detail: string;
 
   constructor(detail: string) {
@@ -102,6 +106,8 @@ export interface ReadInChildOptions {
   signal?: AbortSignal;
   /** Tests only: another program than this directory's child-main. */
   program?: ChildProgram;
+  /** Tests only: another script than LIMIT_DATA_SCRIPT (a missing one proves that reading then fails on Linux). */
+  dataLimitScript?: URL;
 }
 
 /** True when this module runs from its TypeScript source (development, tests) rather than from dist/. */
@@ -110,6 +116,32 @@ const HERE = new URL('./', import.meta.url);
 /** The directory of the child's own code: any program a test names must let its child read it. */
 export const CHILD_CODE_DIR: URL = HERE;
 const SOURCE_HOOKS = new URL('./source-hooks.mjs', import.meta.url);
+/**
+ * On Linux the child starts through this script, which sets its kernel limit on private memory and then becomes Node
+ * with an empty environment (the script says how). /bin/sh runs it as a file, never through `sh -c`, so no value given
+ * to it can become shell code. It sits next to this module in the source and in dist/ (the build copies it there).
+ */
+export const LIMIT_DATA_SCRIPT: URL = new URL('./limit-data.sh', import.meta.url);
+
+/** How a child is started: the program, its arguments, and whether the kernel limit on its private memory is set. */
+export interface ChildCommand {
+  command: string;
+  args: string[];
+  dataLimited: boolean;
+}
+
+/**
+ * On Linux `/bin/sh limit-data.sh <kilobytes> <node> <node arguments>`; elsewhere Node itself, with no kernel limit.
+ * On Linux the limit is never left out: without the script, /bin/sh or /usr/bin/env this throws FileReadingUnavailable
+ * (`no_data_limit`) before any child starts, so a broken image shows at its first file instead of reading files
+ * without the limit.
+ */
+export function childCommand(nodeArguments: readonly string[], dataMb: number, platform: NodeJS.Platform = process.platform, script: URL = LIMIT_DATA_SCRIPT): ChildCommand {
+  if (platform !== 'linux') return { command: process.execPath, args: [...nodeArguments], dataLimited: false };
+  const scriptPath = fileURLToPath(script);
+  if (![scriptPath, '/bin/sh', '/usr/bin/env'].every(path => existsSync(path))) throw new FileReadingUnavailable('no_data_limit');
+  return { command: '/bin/sh', args: [scriptPath, String(dataMb * 1024), process.execPath, ...nodeArguments], dataLimited: true };
+}
 
 /** Where Node finds a package from `fromDir` (`link`, often a link), and where it really lives (`real`). */
 function packageDir(name: string, fromDir: string): { link: string; real: string } | null {
@@ -198,12 +230,8 @@ export async function readInChild(options: ReadInChildOptions): Promise<ChildRea
     info.name,
     JSON.stringify(childArguments),
   ];
-  const dataLimited = process.platform === 'linux' && existsSync('/bin/sh') && existsSync('/usr/bin/env');
-  const child = dataLimited
-    ? spawn('/bin/sh', ['-c', `ulimit -d "$1" || exit ${EXIT_OWN_FAILURE}; shift; exec /usr/bin/env -i "$@"`, 'poii-read', String(limits.dataMb * 1024), process.execPath, ...nodeArguments], {
-      env: {}, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true,
-    })
-    : spawn(process.execPath, nodeArguments, { env: {}, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+  const { command, args, dataLimited } = childCommand(nodeArguments, limits.dataMb, process.platform, options.dataLimitScript);
+  const child = spawn(command, args, { env: {}, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
 
   const started = performance.now();
   let failure: ChildFailure | null = null;

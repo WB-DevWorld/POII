@@ -5,6 +5,7 @@
 // allocation is inside a child, and the ones that could grow past a few hundred MB run only on Linux, where the kernel
 // limit and the watcher hold them (elsewhere the watcher cannot see a child's memory, and they are skipped).
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -13,7 +14,8 @@ import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_READING_LIMITS, NODE_RESERVED_MB, type ReadingLimits } from '../src/file-reading/limits.js';
-import { CHILD_CODE_DIR, FileReadingUnavailable, readInChild, type ChildProgram, type ChildReading } from '../src/file-reading/run-child.js';
+import { EXIT_OWN_FAILURE } from '../src/file-reading/child-host.js';
+import { CHILD_CODE_DIR, FileReadingUnavailable, LIMIT_DATA_SCRIPT, childCommand, readInChild, type ChildProgram, type ChildReading } from '../src/file-reading/run-child.js';
 
 const PORT = 7100;
 const LINUX = process.platform === 'linux';
@@ -247,6 +249,21 @@ test('a child that cannot start under its kernel limit is POII\'s failure, never
     read('test.echo', 'words', { dataMb: 256 }),
     (error: unknown) => error instanceof FileReadingUnavailable && error.detail === 'child_start_failed',
   );
+});
+
+test('on Linux the child starts as `/bin/sh limit-data.sh`, never through `sh -c`; a limit it cannot set, or no script, is POII\'s failure (Linux)', { skip: !LINUX && 'RLIMIT_DATA is Linux' }, async () => {
+  const launch = childCommand(['child-main.js'], 512);
+  assert.deepEqual(launch, { command: '/bin/sh', args: [fileURLToPath(LIMIT_DATA_SCRIPT), String(512 * 1024), process.execPath, 'child-main.js'], dataLimited: true });
+  // The script itself: a limit the kernel refuses ends it with POII's own exit code, before Node starts.
+  const refused = spawnSync('/bin/sh', [fileURLToPath(LIMIT_DATA_SCRIPT), 'not-a-number', process.execPath, '-e', 'process.exit(0)'], { env: {} });
+  assert.equal(refused.status, EXIT_OWN_FAILURE);
+  // An image whose build lost the script reads no file, rather than reading it without the limit.
+  const unavailable = (error: unknown) => error instanceof FileReadingUnavailable && error.detail === 'no_data_limit';
+  const bytes = Buffer.from('words', 'utf8');
+  await assert.rejects(readInChild({
+    extractor: { name: 'test.echo', version: 1, libraries: {} }, input: bytes, inputBytes: bytes.length, limits: LIMITS, program: HOSTILE,
+    dataLimitScript: new URL('./no-such-limit-data.sh', TEST_DIR),
+  }), unavailable);
 });
 
 test('a child that answers but does not end is killed at the time limit, and its answer is not taken', async () => {

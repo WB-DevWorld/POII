@@ -2,14 +2,15 @@
 // extractor registry. No child process, no database (the child itself: file-reading-child.test.ts).
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { realpathSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { test } from 'node:test';
 import { AnswerReader, BadAnswer, checkExtraction, encodeAnswer, textSha256 } from '../src/file-reading/answer.js';
+import { EXIT_OWN_FAILURE } from '../src/file-reading/child-host.js';
 import { NOTHING_STATED, notRead, storableText, tooLarge, type Extraction, type Part } from '../src/file-reading/extractor.js';
 import { REFUSED_MODULES } from '../src/file-reading/harden.js';
 import { DEFAULT_READING_LIMITS, NODE_RESERVED_MB, READING_LIMIT_SETTINGS, extractLimits, readingLimitsFromEnv } from '../src/file-reading/limits.js';
 import { EXTRACTORS, sameExtractor } from '../src/file-reading/registry.js';
-import { packageDirs } from '../src/file-reading/run-child.js';
+import { FileReadingUnavailable, LIMIT_DATA_SCRIPT, childCommand, packageDirs } from '../src/file-reading/run-child.js';
 
 const LIMITS = { maxTextChars: 1_000, maxMapBytes: 4_096 };
 
@@ -221,4 +222,19 @@ test('the child refuses the modules that reach the network, other processes, cod
   for (const id of ['net', 'tls', 'dgram', 'dns', 'http', 'https', 'http2', 'child_process', 'worker_threads', 'cluster', 'vm', 'v8', 'module', 'inspector']) {
     assert.ok(REFUSED_MODULES.includes(id), id);
   }
+});
+
+test('on Linux the child starts through limit-data.sh and never without its kernel limit; elsewhere Node starts itself', () => {
+  const nodeArguments = ['--permission', 'child-main.js', 'test.echo', '{}'];
+  for (const platform of ['win32', 'darwin'] as const) {
+    assert.deepEqual(childCommand(nodeArguments, 1024, platform), { command: process.execPath, args: nodeArguments, dataLimited: false }, platform);
+  }
+  // A Linux system without the script (an image whose build lost it) starts no child: POII's own failure.
+  assert.throws(
+    () => childCommand(nodeArguments, 1024, 'linux', new URL('./no-such-limit-data.sh', LIMIT_DATA_SCRIPT)),
+    (error: unknown) => error instanceof FileReadingUnavailable && error.detail === 'no_data_limit',
+  );
+  // The script is the whole shell program (run as a file, never with -c); a limit it cannot set is POII's failure.
+  const commands = readFileSync(LIMIT_DATA_SCRIPT, 'utf8').split('\n').filter(line => line !== '' && !line.startsWith('#'));
+  assert.deepEqual(commands, [`ulimit -d "$1" || exit ${EXIT_OWN_FAILURE}`, 'shift', 'exec /usr/bin/env -i "$@"']);
 });
