@@ -120,7 +120,7 @@ export function ChatTurn({
     <>
       {cost ? (
         <details className={s.more} data-testid="ask-cost">
-          <summary>Cost details</summary>
+          <summary className="fold">Cost details</summary>
           <dl className="meta">
             {cost.map(line => (
               <div key={line.id} data-testid={`ask-cost-${line.id}`}>
@@ -305,7 +305,7 @@ export function ChatTurn({
 
           {!notCovered ? (
             <details className={s.more} data-testid="ask-looked">
-              <summary>Where POII looked</summary>
+              <summary className="fold">Where POII looked</summary>
               <ul className={s.lines}>
                 {looked.map(line => <li key={line}>{line}</li>)}
               </ul>
