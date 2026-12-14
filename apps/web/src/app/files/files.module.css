@@ -230,17 +230,81 @@
   background: var(--surface-2);
 }
 
-/* ----- tools: one disclosure per form ------------------------------------------------------------------ */
-.tools {
+/* ----- above the list: which files, the title filter, the place's menu (A3, A4) ------------------------ */
+.controls {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-3);
   margin-bottom: var(--space-3);
 }
 
+/* Active, Archived, All: three chips side by side, the chosen one marked by aria-current (globals.css .chip). */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+/* "This folder" or "This project": one menu that holds the place's tools, each a disclosure of its own. Open, it
+   takes the whole width of the row, above the list. */
+.placeMenu {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.placeMenu[open] {
+  flex-basis: 100%;
+}
+
+.placeMenu > summary,
+.tool > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--fg);
+  font-weight: 600;
+  list-style: none;
+}
+
+.placeMenu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.placeMenu > summary :global(.icon),
+.tool > summary :global(.icon) {
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--muted);
+}
+
+.placeMenu[open] > summary {
+  background: var(--surface-2);
+}
+
+.placeMenu[open] > summary :global(.icon) {
+  transform: rotate(180deg);
+}
+
+.placeMenuBody {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
 .tree .tool {
-  margin: var(--space-2) var(--space-2) 0;
+  margin: var(--space-2) 0 0;
 }
 
 .tool {
@@ -271,17 +335,29 @@
   display: none;
 }
 
-.tool > summary::after {
-  content: '▸';
-  color: var(--muted);
-}
-
 .tool[open] > summary {
   background: var(--surface-2);
 }
 
-.tool[open] > summary::after {
-  content: '▾';
+.tool[open] > summary :global(.icon):last-child {
+  transform: rotate(90deg);
+}
+
+/* "New project" in the tree: a quiet button with a plus, no edge until it is pointed at or open. */
+.quietTool > summary {
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.quietTool > summary:hover,
+.quietTool[open] > summary {
+  background: var(--surface-2);
+}
+
+.quietTool[open] > summary :global(.icon):last-child {
+  transform: none;
 }
 
 .toolBody {
@@ -314,18 +390,17 @@
 .filter {
   display: flex;
   flex-wrap: wrap;
+  flex: 1 1 18rem;
   gap: var(--space-2);
-  margin: 0 0 var(--space-3);
+  min-width: 0;
+  margin: 0;
 }
 
-.filter input,
-.filter select {
+/* The title filter is a search pill (ADR-0023 §3), with its button beside it while both fit. */
+.filter input {
   flex: 1 1 10rem;
   min-width: 0;
-}
-
-.filter select {
-  flex-basis: 12rem;
+  border-radius: var(--radius-pill);
 }
 
 .rows {

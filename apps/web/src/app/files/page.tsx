@@ -10,7 +10,7 @@ import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { apiTry, type Problem, type Result } from '@/lib/api';
 import {
   BROWSE_VIEWS, FILES_PAGE, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, openHref, parsePlace, pathText, rowBadge,
-  splitProjects, whereFrom, type FilesPlace, type FolderNode,
+  splitProjects, whereFrom, type FilesArchived, type FilesPlace, type FolderNode,
 } from '@/lib/files';
 import { formatDay } from '@/lib/format';
 import { browseViewTerms, codeTitle, labelOf, sourceKindTerms } from '@/lib/labels';
@@ -134,15 +134,31 @@ function Branch({ nodes, project, current, keep }: { nodes: FolderNode[]; projec
   );
 }
 
-/** A small disclosure holding one form, so the list's header stays short until a tool is wanted. */
-function Tool({ label, testId, children, open = false }: { label: string; testId: string; children: ReactNode; open?: boolean }) {
+/**
+ * A small disclosure holding one form, so the list's header stays short until a tool is wanted. `quiet`: a quiet
+ * button with a plus ("New project" in the tree); otherwise a pill with a chevron that turns when it opens.
+ */
+function Tool({ label, testId, children, open = false, quiet = false }: {
+  label: string; testId: string; children: ReactNode; open?: boolean; quiet?: boolean;
+}) {
   return (
-    <details className={s.tool} data-testid={testId} open={open}>
-      <summary>{label}</summary>
+    <details className={quiet ? `${s.tool} ${s.quietTool}` : s.tool} data-testid={testId} open={open}>
+      <summary>
+        {quiet ? <Icon name="plus" /> : null}
+        {label}
+        {quiet ? null : <Icon name="right" />}
+      </summary>
       <div className={s.toolBody}>{children}</div>
     </details>
   );
 }
+
+/** Which files the list shows (`?archived=`): links styled as chips, so they work without JavaScript. Left out, both. */
+const ARCHIVED_CHOICES: { code: FilesArchived | undefined; label: string }[] = [
+  { code: 'active', label: 'Active' },
+  { code: 'archived', label: 'Archived' },
+  { code: undefined, label: 'All' },
+];
 
 export default async function FilesPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
@@ -317,7 +333,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
             </p>
           ) : null}
           {/* Closed until wanted, even with no project yet: open, it pushed the files themselves off a phone's first screen. */}
-          <Tool label="New project" testId="new-project">
+          <Tool label="New project" testId="new-project" quiet>
             <ActionForm action={createProjectAction} aria-label="New project">
               <label htmlFor="new-project-name">Name</label>
               <input id="new-project-name" name="name" required maxLength={200} autoComplete="off" />
@@ -375,68 +391,103 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
         </nav>
 
         <section className={s.list} aria-label={`Items in ${title}`} data-testid="files-list">
-          {/* In an archived project only the way to browse it stays: no new folders, no renaming, moving or removing. */}
-          {project && !(archivedHere && folder) ? (
-            <div className={s.tools}>
-              {archivedHere ? null : (
-                <Tool label="New folder" testId="new-folder">
-                  <ActionForm action={createFolderAction} aria-label="New folder">
-                    <input type="hidden" name="projectId" value={project.id} />
-                    {folder ? <input type="hidden" name="parentFolderId" value={folder.id} /> : null}
-                    <label htmlFor="new-folder-name">Name of the new folder {folder ? `in ${folder.name}` : `in ${project.name}`}</label>
-                    <input id="new-folder-name" name="name" required maxLength={200} autoComplete="off" />
-                    <SubmitButton>Create folder</SubmitButton>
-                  </ActionForm>
-                </Tool>
-              )}
-              {folder ? (
-                <>
-                  <Tool label="Rename" testId="rename-folder">
-                    <ActionForm action={renameFolderAction} aria-label="Rename this folder">
-                      <input type="hidden" name="folderId" value={folder.id} />
-                      <label htmlFor="rename-folder-name">New name</label>
-                      <input id="rename-folder-name" name="name" required maxLength={200} defaultValue={folder.name} autoComplete="off" />
-                      <SubmitButton>Rename</SubmitButton>
-                    </ActionForm>
-                  </Tool>
-                  <Tool label="Move" testId="move-folder">
-                    <ActionForm action={moveFolderAction} aria-label="Move this folder">
-                      <input type="hidden" name="folderId" value={folder.id} />
-                      <label htmlFor="move-folder-to">Move it, with everything in it, into</label>
-                      <select id="move-folder-to" name="parentFolderId" defaultValue={folder.parentFolderId ?? ''}>
-                        <option value="">The top of {project.name}</option>
-                        {folderChoices(projectFolders)
-                          .filter(c => c.folder.id !== folder.id)
-                          .map(c => (
-                            <option key={c.folder.id} value={c.folder.id}>
-                              {pathText(c.path)}
-                            </option>
-                          ))}
-                      </select>
-                      <p className={s.hint}>A folder moves within its project. It cannot go inside itself or one of its own folders.</p>
-                      <SubmitButton>Move</SubmitButton>
-                    </ActionForm>
-                  </Tool>
-                  <Tool label="Remove" testId="remove-folder">
-                    <ActionForm action={removeFolderAction} aria-label="Remove this folder">
-                      <input type="hidden" name="folderId" value={folder.id} />
-                      <input type="hidden" name="projectId" value={project.id} />
-                      {folder.parentFolderId ? <input type="hidden" name="parentFolderId" value={folder.parentFolderId} /> : null}
-                      <label className="check">
-                        <input type="checkbox" name="confirmRemove" /> Remove this folder and the folders inside it. Their files are kept and stay in{' '}
-                        {project.name}.
-                      </label>
-                      <SubmitButton className="danger">Remove folder</SubmitButton>
-                    </ActionForm>
-                  </Tool>
-                </>
-              ) : (
-                <a className={s.toolLink} href={filesHref({ ...keep, project: project.id, scope: place.scope === 'all' ? undefined : 'all' })}>
-                  {place.scope === 'all' ? 'Show only what is in no folder' : 'Show everything in this project'}
+          {/* Above the list (A3, A4): which files (active, archived or all, as chips), the title filter, and one menu for
+              the place: "This folder" (New folder, Rename, Move, Remove) or "This project" (New folder). In an archived
+              project only the ways to browse it stay: no new folders, no renaming, moving or removing. */}
+          <div className={s.controls}>
+            <div className={s.choices} role="group" aria-label="Which files to show" data-testid="files-archived-filter">
+              {ARCHIVED_CHOICES.map(({ code, label }) => (
+                <a
+                  key={label}
+                  className="chip"
+                  href={filesHref({ ...place, archived: code, item: undefined, offset: undefined })}
+                  aria-current={place.archived === code ? 'true' : undefined}
+                  data-code={code ?? 'all'}
+                >
+                  {label}
                 </a>
-              )}
+              ))}
             </div>
-          ) : null}
+            <form method="get" action="/files" className={s.filter} role="search" aria-label="Filter by title">
+              {place.view ? <input type="hidden" name="view" value={place.view} /> : null}
+              {project && !place.view ? <input type="hidden" name="project" value={project.id} /> : null}
+              {folder ? <input type="hidden" name="folder" value={folder.id} /> : null}
+              {place.scope ? <input type="hidden" name="scope" value={place.scope} /> : null}
+              {place.archived ? <input type="hidden" name="archived" value={place.archived} /> : null}
+              {place.addTo ? <input type="hidden" name="addTo" value={place.addTo} /> : null}
+              <label htmlFor="files-q" className="visually-hidden">
+                Filter by title
+              </label>
+              <input id="files-q" type="search" name="q" defaultValue={place.q ?? ''} placeholder="Filter by title" maxLength={200} />
+              <button type="submit" className="secondary">Filter</button>
+            </form>
+            {project && !archivedHere ? (
+              <details className={s.placeMenu} data-testid="files-place-menu">
+                <summary>
+                  {folder ? 'This folder' : 'This project'}
+                  <Icon name="down" />
+                </summary>
+                <div className={s.placeMenuBody}>
+                  <Tool label="New folder" testId="new-folder">
+                    <ActionForm action={createFolderAction} aria-label="New folder">
+                      <input type="hidden" name="projectId" value={project.id} />
+                      {folder ? <input type="hidden" name="parentFolderId" value={folder.id} /> : null}
+                      <label htmlFor="new-folder-name">Name of the new folder {folder ? `in ${folder.name}` : `in ${project.name}`}</label>
+                      <input id="new-folder-name" name="name" required maxLength={200} autoComplete="off" />
+                      <SubmitButton>Create folder</SubmitButton>
+                    </ActionForm>
+                  </Tool>
+                  {folder ? (
+                    <>
+                      <Tool label="Rename" testId="rename-folder">
+                        <ActionForm action={renameFolderAction} aria-label="Rename this folder">
+                          <input type="hidden" name="folderId" value={folder.id} />
+                          <label htmlFor="rename-folder-name">New name</label>
+                          <input id="rename-folder-name" name="name" required maxLength={200} defaultValue={folder.name} autoComplete="off" />
+                          <SubmitButton>Rename</SubmitButton>
+                        </ActionForm>
+                      </Tool>
+                      <Tool label="Move" testId="move-folder">
+                        <ActionForm action={moveFolderAction} aria-label="Move this folder">
+                          <input type="hidden" name="folderId" value={folder.id} />
+                          <label htmlFor="move-folder-to">Move it, with everything in it, into</label>
+                          <select id="move-folder-to" name="parentFolderId" defaultValue={folder.parentFolderId ?? ''}>
+                            <option value="">The top of {project.name}</option>
+                            {folderChoices(projectFolders)
+                              .filter(c => c.folder.id !== folder.id)
+                              .map(c => (
+                                <option key={c.folder.id} value={c.folder.id}>
+                                  {pathText(c.path)}
+                                </option>
+                              ))}
+                          </select>
+                          <p className={s.hint}>A folder moves within its project. It cannot go inside itself or one of its own folders.</p>
+                          <SubmitButton>Move</SubmitButton>
+                        </ActionForm>
+                      </Tool>
+                      <Tool label="Remove" testId="remove-folder">
+                        <ActionForm action={removeFolderAction} aria-label="Remove this folder">
+                          <input type="hidden" name="folderId" value={folder.id} />
+                          <input type="hidden" name="projectId" value={project.id} />
+                          {folder.parentFolderId ? <input type="hidden" name="parentFolderId" value={folder.parentFolderId} /> : null}
+                          <label className="check">
+                            <input type="checkbox" name="confirmRemove" /> Remove this folder and the folders inside it. Their files are kept and stay in{' '}
+                            {project.name}.
+                          </label>
+                          <SubmitButton className="danger">Remove folder</SubmitButton>
+                        </ActionForm>
+                      </Tool>
+                    </>
+                  ) : null}
+                </div>
+              </details>
+            ) : null}
+            {project && !folder ? (
+              <a className={s.toolLink} href={filesHref({ ...keep, project: project.id, scope: place.scope === 'all' ? undefined : 'all' })}>
+                {place.scope === 'all' ? 'Show only what is in no folder' : 'Show everything in this project'}
+              </a>
+            ) : null}
+          </div>
 
           {hereWaiting && where ? (
             <p className={s.suggestedHere}>
@@ -445,27 +496,6 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
               </a>
             </p>
           ) : null}
-
-          <form method="get" action="/files" className={s.filter} role="search" aria-label="Filter by title">
-            {place.view ? <input type="hidden" name="view" value={place.view} /> : null}
-            {project && !place.view ? <input type="hidden" name="project" value={project.id} /> : null}
-            {folder ? <input type="hidden" name="folder" value={folder.id} /> : null}
-            {place.scope ? <input type="hidden" name="scope" value={place.scope} /> : null}
-            {place.addTo ? <input type="hidden" name="addTo" value={place.addTo} /> : null}
-            <label htmlFor="files-archived" className="visually-hidden">
-              Which files
-            </label>
-            <select id="files-archived" name="archived" defaultValue={place.archived ?? ''} data-testid="files-archived-filter">
-              <option value="">Active and archived</option>
-              <option value="active">Active only</option>
-              <option value="archived">Archived only</option>
-            </select>
-            <label htmlFor="files-q" className="visually-hidden">
-              Filter by title
-            </label>
-            <input id="files-q" type="search" name="q" defaultValue={place.q ?? ''} placeholder="Filter by title" maxLength={200} />
-            <button type="submit" className="secondary">Filter</button>
-          </form>
 
           {listGone ? (
             <p className="notice warn" role="status" data-testid="files-gone">

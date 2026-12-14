@@ -220,7 +220,12 @@ for (const size of SIZES) {
       await expectFocus(page, '#page-notice[data-notice="project-created"]', 'the notice "Project created"');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(project);
 
-      await tabTo(page, '[data-testid="new-folder"] > summary');
+      // New folder sits in the place's menu, "This project": Enter opens it, and Tab goes on to New folder.
+      await tabTo(page, '[data-testid="files-place-menu"] > summary');
+      await expectFocus(page, '[data-testid="files-place-menu"] > summary', 'This project');
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('files-place-menu')).toHaveAttribute('open', '');
+      await page.keyboard.press('Tab');
       await expectFocus(page, '[data-testid="new-folder"] > summary', 'New folder');
       await page.keyboard.press('Space');
       await expect(page.getByTestId('new-folder')).toHaveAttribute('open', '');

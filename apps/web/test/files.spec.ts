@@ -56,9 +56,14 @@ async function openFiles(page: Page, path = '/files') {
   await settle(page);
 }
 
-/** Opens one of the page's disclosures (New project, New folder, Move, ...) and returns it. */
+/**
+ * Opens one of the page's disclosures (New project, New folder, Move, ...) and returns it. New folder, Rename, Move
+ * and Remove sit in the place's menu ("This folder" or "This project"), which opens first.
+ */
 async function tool(page: Page, testId: string) {
   const box = page.getByTestId(testId);
+  const menu = page.getByTestId('files-place-menu').filter({ has: box });
+  if ((await menu.count()) && (await menu.getAttribute('open')) === null) await menu.locator(':scope > summary').click();
   // Every tool arrives closed ("New project" too, even with no project yet); one already open stays so.
   if ((await box.getAttribute('open')) === null) await box.locator('summary').click();
   await expect(box).toHaveAttribute('open', '');
@@ -100,10 +105,18 @@ test('a project with nested folders, and a source filed in two of them', async (
   await settle(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(projectName);
   await expect(page.getByTestId('notice')).toContainText('Project created.');
+  // One menu for the place's tools, closed until wanted (A4).
+  await expect(page.getByTestId('files-place-menu').locator(':scope > summary')).toHaveText('This project');
+  await expect(page.getByTestId('files-place-menu')).not.toHaveAttribute('open');
+  await expect(page.getByTestId('rename-folder')).toHaveCount(0);
 
   await createFolder(page, 'Beds');
   await createFolder(page, 'Tomatoes');
   await expect(page.getByTestId('files-crumbs')).toHaveText(`Files and folders › ${projectName} › Beds`);
+  await expect(page.getByTestId('files-place-menu').locator(':scope > summary')).toHaveText('This folder');
+  for (const t of ['new-folder', 'rename-folder', 'move-folder', 'remove-folder']) {
+    await expect(page.getByTestId('files-place-menu').getByTestId(t)).toHaveCount(1);
+  }
   await page.getByTestId('files-crumbs').getByRole('link', { name: projectName }).click();
   await settle(page);
   await createFolder(page, 'Tools');

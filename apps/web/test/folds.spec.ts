@@ -36,7 +36,7 @@ test('/sources opens All files and folders on the active sources, and its other 
   await page.goto('/sources?notice=deleted#files-list');
   await expect(page).toHaveURL(/\/files\?archived=active&notice=deleted#files-list$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Files and folders');
-  await expect(page.getByTestId('files-archived-filter')).toHaveValue('active');
+  await expect(page.getByTestId('files-archived-filter').locator('[aria-current]')).toHaveText('Active');
   await expect(page.getByTestId('notice')).toHaveText('Deleted.');
   await page.goto('/sources?archived=true');
   await expect(page).toHaveURL(/\/files\?archived=archived$/);
@@ -60,16 +60,25 @@ test('All files and folders shows archived sources apart, marked in words, and o
   await expect(row(archived.id).getByTestId('files-row-archived')).toHaveText('Archived');
   await expect(row(active.id).getByTestId('files-row-archived')).toHaveCount(0);
 
-  // The choice is a plain form: it works without JavaScript, and keeps the words filtered by.
-  await page.getByTestId('files-archived-filter').selectOption('archived');
-  await page.getByRole('button', { name: 'Filter' }).click();
-  await expect(page).toHaveURL(new RegExp(`/files\\?archived=archived&q=${runId}$`));
+  // The choice is three links as chips (A3): it works without JavaScript, and keeps the words filtered by. Left out,
+  // the list shows both, as before ("All").
+  const choices = page.getByTestId('files-archived-filter');
+  await expect(choices.getByRole('link')).toHaveText(['Active', 'Archived', 'All']);
+  await expect(choices.getByRole('link', { name: 'All', exact: true })).toHaveAttribute('aria-current', 'true');
+  await choices.getByRole('link', { name: 'Archived', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/files\\?q=${runId}&archived=archived$`));
+  await expect(choices.getByRole('link', { name: 'Archived', exact: true })).toHaveAttribute('aria-current', 'true');
   await expect(row(archived.id)).toBeVisible();
   await expect(row(active.id)).toHaveCount(0);
-  await page.getByTestId('files-archived-filter').selectOption('active');
-  await page.getByRole('button', { name: 'Filter' }).click();
+  await choices.getByRole('link', { name: 'Active', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/files\\?q=${runId}&archived=active$`));
   await expect(row(active.id)).toBeVisible();
   await expect(row(archived.id)).toHaveCount(0);
+  // The title filter keeps the choice.
+  await page.locator('#files-q').fill(`Kept in use ${runId}`);
+  await page.getByRole('button', { name: 'Filter' }).click();
+  await expect(page).toHaveURL(/archived=active/);
+  await expect(row(active.id)).toBeVisible();
 
   await expect(page.getByTestId('add-source')).toHaveAttribute('href', '/sources/new');
   // "Bring in" is the main action, and leads to Home's three ways to bring something in; "Add a source" is quiet (A2).
