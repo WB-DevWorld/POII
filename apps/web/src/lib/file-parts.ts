@@ -410,10 +410,11 @@ function sheetRows(text: string, part: ReadingPart, firstBlock: number): { rows:
 }
 
 /**
- * The Reader's layout of a file's text from its map, in place of the API's plain layout: the API's reads a "# " line
- * as a heading, which a PDF's text is not. Each page, slide or notes block is its paragraphs; each row of a read sheet
- * is a block; a Word file is its paragraphs, a heading of the map shown as a heading at its level. Every block lies in
- * one part, and every offset is the text's own.
+ * The Reader's layout of a file's text from its map, grouped by part: a "# " line of a PDF's text is text, not a
+ * heading. Each page, slide or notes block is its paragraphs; each row of a read sheet is a block; a Word file is its
+ * paragraphs, a heading of the map shown as a heading at its level. Every block lies in one part, and every offset is
+ * the text's own. The blocks are the API's own for a file (apps/api/src/domain/reading-layout.ts, `ReadingView.layout`,
+ * which the offline copy and a share link draw); test/file-parts.test.ts pins that the two are the same.
  */
 export function fileLayout(parts: readonly ReadingPart[], text: string): FileLayout {
   const blocks: ReadingBlock[] = [];
