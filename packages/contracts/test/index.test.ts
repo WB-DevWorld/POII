@@ -166,6 +166,10 @@ test('ADR-0025 §9: an import library item may be a file, with how much of it wa
   const parts = [{ kind: 'page', number: 1, name: null, level: null, startChar: 0, endChar: 9, state: 'read', hidden: false }];
   assert.deepEqual(ImportItemPreview.parse({ ...preview, parts }).parts, parts);
   assert.equal(ImportItemPreview.safeParse({ ...preview, parts: [{ ...parts[0], kind: 'chapter' }] }).success, false);
+  // A sheet's line runs come with the map, so the preview draws it as the Reader does; null on a page, absent before.
+  const sheet = { ...parts[0], kind: 'sheet', name: 'Prices', lineRuns: [[1, 1, 2]] };
+  assert.deepEqual(ImportItemPreview.parse({ ...preview, parts: [sheet, { ...parts[0], lineRuns: null }] }).parts?.map(p => p.lineRuns), [[[1, 1, 2]], null]);
+  assert.equal(ImportItemPreview.safeParse({ ...preview, parts: [{ ...sheet, lineRuns: [[0, 1, 2]] }] }).success, false);
   assert.equal(FilePartView.safeParse({ kind: 'heading', number: 3, name: 'Pricing', level: 2, startChar: 4, endChar: 11, state: 'read', hidden: false }).success, true);
   assert.equal(FilePartView.safeParse({ kind: 'heading', number: 3, name: 'Pricing', level: 10, startChar: 4, endChar: 11, state: 'read', hidden: false }).success, false);
 });

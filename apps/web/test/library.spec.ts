@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { makePdf } from '../../api/test/file-reading/pdf-fixtures';
 import { makeZip } from './zip-writer';
 import { expect, test } from './security-guard';
 
@@ -102,4 +103,28 @@ test('an export is uploaded, read, chosen item by item, imported as never-send a
   await page.getByTestId('review-bar').getByRole('button', { name: 'Done reviewing' }).click();
   await expect(page).toHaveURL(/reviewed=all/);
   await expect(page.getByText('You reviewed every imported item of this upload.')).toBeVisible();
+});
+
+// ADR-0025 §4, §9: a PDF read before it is imported is shown as its Reader shows it, page by page from its map: a "# "
+// line is text, and lines like a conversation's headers do not make it a conversation.
+test('a PDF is read before importing as its Reader shows it, page by page, its "# " lines as text', async ({ page }) => {
+  test.setTimeout(120_000);
+  const lines = [
+    `# Not a heading ${runId}`, 'The first invented page of a report.', '### Message 1 · user · Someone · time unknown', '### Message 2 · assistant · Else · time unknown',
+  ];
+  await page.goto('/imports/library/new');
+  await page.getByLabel('Choose the export, or the files').setInputFiles({
+    name: `markup-${runId}.pdf`, mimeType: 'application/pdf', buffer: makePdf({ pages: lines.map(line => ({ lines: [line] })) }),
+  });
+  await page.getByTestId('upload-start').click();
+  await expect(page).toHaveURL(/\/imports\/library\/[0-9a-f-]{36}$/, { timeout: 60_000 });
+  await expect(page.getByTestId('batch-summary')).toContainText(/(^|\D)1 document(?!s)/, { timeout: 60_000 });
+
+  await page.getByTestId('item').first().getByRole('link').first().click();
+  const text = page.getByTestId('item-preview');
+  await expect(text).toHaveAttribute('data-kind', 'document');
+  await expect(text.getByTestId('file-part-heading')).toHaveText(lines.map((_, i) => `Page ${i + 1} of ${lines.length}`));
+  for (const line of lines) await expect(text, `"${line}" is shown whole`).toContainText(line);
+  await expect(text.getByRole('heading', { name: /Not a heading/ })).toHaveCount(0);
+  await expect(text.getByTestId('preview-message')).toHaveCount(0);
 });
