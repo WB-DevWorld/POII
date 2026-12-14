@@ -39,8 +39,8 @@
   margin-top: var(--space-4);
 }
 
-/* What the search covers: a quiet box above the results. A "Find only, no AI" tag, then what was searched and what
-   was left out. */
+/* What the search covers: a quiet box above the results. A "Find only, no AI" tag, what was searched and what was
+   left out, then the way to ask the same in a chat. */
 .scope {
   max-width: 44rem;
   margin-top: var(--space-4);
@@ -61,6 +61,16 @@
   margin-top: var(--space-2);
 }
 
+.scope .ask {
+  margin-top: var(--space-1);
+}
+
+/* A link in a line of small text: a full-size target around the words. */
+.scope .ask a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
 
 .total {
   margin: 0 0 var(--space-2);

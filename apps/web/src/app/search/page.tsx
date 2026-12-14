@@ -80,6 +80,11 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
         <p data-testid="search-scope-out">
           <strong>{result?.ok ? 'Left out:' : 'It leaves out:'}</strong> deleted sources, and earlier versions of a source.
         </p>
+        <p className={s.ask}>
+          <a href="/ask" data-testid="search-ask">
+            Ask this in a chat instead
+          </a>
+        </p>
       </section>
 
       {result && !result.ok ? (

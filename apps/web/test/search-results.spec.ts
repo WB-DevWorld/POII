@@ -314,6 +314,8 @@ test.describe('without JavaScript', () => {
     const scope = page.getByTestId('search-scope');
     await expect(scope.locator('.tag[data-code="without_ai"]')).toHaveText('Find only, no AI');
     await expect(scope).toContainText('This search runs inside POII: nothing is sent to an AI provider, and it costs nothing.');
+    // The same question can be asked in a chat instead.
+    await expect(scope.getByRole('link', { name: 'Ask this in a chat instead' })).toHaveAttribute('href', '/ask');
     await expect(page.getByTestId('search-scope-in')).toHaveText(
       'Searched: the newest version of every source, and every record. Records awaiting review and rejected records are included, and so are archived sources and sources marked “never send to AI”.',
     );
