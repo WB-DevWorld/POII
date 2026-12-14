@@ -1,32 +1,56 @@
 import type { Metadata } from 'next';
-import type { RecordDetail, SearchResponse, SourceFiling, SourceView } from '@poii/contracts';
+import type { BrowseResponse, FolderView, ProjectView, RecordDetail, SearchResponse, SourceFiling, SourceView } from '@poii/contracts';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { SearchCutNotice } from '@/components/SearchCutNotice';
 import { apiTry, query } from '@/lib/api';
 import { searchCutAt } from '@/lib/format';
 import { first, type SearchParams } from '@/lib/notices';
-import { groupHits, queryOf, rowPlace, rowQuote, rowSource, SEARCH_LIMIT, summaryLine, unique, QUERY_MAX, type RowPlace, type RowQuote, type RowSource } from './logic';
-import { PassageRow, RecordRow, TechnicalDetails } from './Results';
+import {
+  browseWord, groupHits, jumpRows, nameWords, queryOf, rowPlace, rowQuote, rowSource, SEARCH_LIMIT, summaryLine, unique, QUERY_MAX, type RowPlace, type RowQuote,
+  type RowSource,
+} from './logic';
+import { JumpGroup, PassageRow, RecordRow, TechnicalDetails } from './Results';
 import s from './search.module.css';
 
 export const metadata: Metadata = { title: 'Search' };
 
 // The search results page (ADR-0023 §4 to §6). One page for both ways in: the search field of the menu and "Find
 // only, no AI" both load `/search?q=`, a plain GET form, so it works without JavaScript. The field is repeated here
-// with what was searched, and what the search covers comes next, above the results. Results come in two groups: "What
-// was said" (passages, each leading with the words found) and "Records" (each as its sentence, with the quote it came
-// from and the way back to where it was said).
+// with what was searched, and what the search covers comes next, above the results. Results come in three groups:
+// "Jump to" (projects, folders and files whose names hold the words), "What was said" (passages, each leading with the
+// words found) and "Records" (each as its sentence, with the quote it came from and the way back to where it was said).
 //
 // The search answer carries a result's title, snippet and place in the text only. What a row shows beyond that (where
 // a source is filed and when, whether it is never sent to AI; a record's quote, who said it and when) is asked for per
-// result, and a row is shown without a part the API did not give, never with a guess.
+// result, and a row is shown without a part the API did not give, never with a guess. "Jump to" reads the lists the
+// rest of the app reads (projects, their folders, and sources by title); it is an aid, so a list that fails is left out.
 
+/** Projects, their folders and the sources whose titles may hold the words, for "Jump to". Nothing when there are no words. */
+async function names(q: string): Promise<{ projects: ProjectView[]; folders: Map<string, FolderView[]>; items: BrowseResponse['items'] }> {
+  const word = browseWord(nameWords(q).words);
+  if (!word) return { projects: [], folders: new Map(), items: [] };
+  const [projects, browse] = await Promise.all([
+    apiTry<ProjectView[]>('/v1/projects?archived=true'),
+    apiTry<BrowseResponse>(`/v1/browse${query({ q: word, limit: 50 })}`),
+  ]);
+  const all = projects.ok ? projects.data : [];
+  const withFolders = all.filter(p => p.folderCount > 0);
+  const folders = new Map<string, FolderView[]>();
+  (await Promise.all(withFolders.map(p => apiTry<FolderView[]>(`/v1/projects/${encodeURIComponent(p.id)}/folders`)))).forEach((found, i) => {
+    if (found.ok) folders.set(withFolders[i]!.id, found.data);
+  });
+  return { projects: all, folders, items: browse.ok ? browse.data.items : [] };
+}
 
 export default async function SearchPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
   const q = queryOf(first(sp.q));
-  const result = q ? await apiTry<SearchResponse>(`/v1/search${query({ q, limit: SEARCH_LIMIT })}`) : null;
+  const [result, named] = q
+    ? await Promise.all([apiTry<SearchResponse>(`/v1/search${query({ q, limit: SEARCH_LIMIT })}`), names(q)])
+    : [null, null];
   const hits = result?.ok ? result.data.hits : [];
+  // After a failed search nothing is listed, names included: the notice says what to do.
+  const jump = result?.ok && named ? jumpRows(q, named.projects, named.folders, named.items) : [];
   // ADR-0015 §8 search at size: the API looked only at the first rankLimit passages holding the words.
   const cutAt = result?.ok ? searchCutAt(result.data) : null;
   const { said, records } = groupHits(hits);
@@ -117,7 +141,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
             </div>
           ) : null}
 
-          {result?.ok && hits.length === 0 ? (
+          {result?.ok && hits.length === 0 && jump.length === 0 ? (
             <div className={`card ${s.empty}`} data-testid="search-none">
               <h2>Nothing found for “{q}”.</h2>
               <p>
@@ -130,12 +154,14 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
             </div>
           ) : null}
 
-          {hits.length ? (
+          {hits.length || jump.length ? (
             <p className={s.total} data-testid="search-summary">
               {summaryLine(q, said.length, records.length)}
             </p>
           ) : null}
           {cutAt ? <SearchCutNotice cutAt={cutAt} found={hits.length > 0} /> : null}
+
+          {jump.length ? <JumpGroup rows={jump} words={nameWords(q).words} /> : null}
 
           {said.length ? (
             <section className={s.group} aria-labelledby="said-title">

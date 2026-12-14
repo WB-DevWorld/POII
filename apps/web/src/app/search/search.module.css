@@ -164,6 +164,20 @@
   font-size: var(--text-lg);
 }
 
+/* A name under "Jump to": a link with a full-size target, what it is and where under it. */
+.name {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  font-weight: 600;
+}
+
+.row.jump {
+  gap: 0;
+  padding: var(--space-2) 0;
+}
+
 /* Where else in the record the words were found. */
 .row .found {
   margin: 0 0 var(--space-1);

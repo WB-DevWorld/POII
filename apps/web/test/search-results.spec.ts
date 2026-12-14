@@ -32,6 +32,7 @@ type Seed = {
   decisionId: string; decisionTitle: string; decisionEvidenceId: string;
   waitingId: string; waitingTitle: string; rejectedId: string; rejectedTitle: string;
   projectId: string; folderId: string; place: string; speaker: string;
+  projectName: string; shelfId: string; shelfName: string;
 };
 let seed: Seed;
 
@@ -50,6 +51,9 @@ test.beforeAll(async () => {
     const projectName = `Studio ${runId}`;
     const project = await post('/v1/projects', { name: projectName });
     const folder = await post('/v1/folders', { projectId: project.id, name: 'Firing' });
+    // Found by its name alone, under "Jump to": no passage or record holds "shelf".
+    const shelfName = `Kiln shelf ${runId}`;
+    const shelf = await post('/v1/folders', { projectId: project.id, parentFolderId: folder.id, name: shelfName });
     await post('/v1/filing', { sourceIds: [main.id], folderId: folder.id, home: true });
 
     const decisionTitle = `The kiln is fired on Fridays (${word})`;
@@ -88,6 +92,7 @@ test.beforeAll(async () => {
       decisionId: decision.id, decisionTitle, decisionEvidenceId: decision.evidence![0]!.id,
       waitingId: waiting.id, waitingTitle, rejectedId: rejected.id, rejectedTitle,
       projectId: project.id, folderId: folder.id, place: `${projectName} › Firing`, speaker,
+      projectName, shelfId: shelf.id, shelfName,
     };
   } finally {
     await context.dispose();
@@ -340,6 +345,47 @@ test.describe('without JavaScript', () => {
     }
   });
 
+  test('"Jump to" lists the projects, folders and files whose names hold the words, each a link to where it is', async ({ page }) => {
+    await page.goto(results(runId));
+    const jump = page.getByTestId('jump-hits');
+    // First, before what was said and the records.
+    await expect(page.locator('main h2').first()).toHaveText('Jump to (6)');
+    const project = jump.locator('[data-jump="project"]');
+    await expect(project.getByTestId('jump-hit')).toHaveText(seed.projectName);
+    await expect(project.getByTestId('jump-hit')).toHaveAttribute('href', `/projects/${seed.projectId}`);
+    await expect(project.getByTestId('jump-row-what')).toHaveText('Project');
+    const folder = jump.locator('[data-jump="folder"]');
+    await expect(folder.getByTestId('jump-hit')).toHaveText(seed.shelfName);
+    await expect(folder.getByTestId('jump-hit')).toHaveAttribute('href', `/files?project=${seed.projectId}&folder=${seed.shelfId}`);
+    await expect(folder.getByTestId('jump-row-what')).toHaveText(`Folder in ${seed.place}`);
+    // At most four files: here the four sources of this run that are not deleted.
+    const files = jump.locator('[data-jump="file"]');
+    await expect(files).toHaveCount(4);
+    const main = files.filter({ hasText: seed.mainTitle });
+    await expect(main.getByTestId('jump-hit')).toHaveAttribute('href', `/sources/${seed.mainId}/read`);
+    await expect(main.getByTestId('jump-row-what')).toHaveText(new RegExp(`^File · ${seed.place.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} · ${DAY}$`));
+    // The words are marked in each name, as in the other rows.
+    for (const text of await jump.locator('mark').allTextContents()) expect(text).toBe(runId);
+    await expect(jump.locator('mark')).toHaveCount(6);
+    await folder.getByTestId('jump-hit').click();
+    await page.waitForURL(url => url.pathname === '/files' && url.searchParams.get('folder') === seed.shelfId);
+  });
+
+  test('a name alone is found: no "Nothing found", and the line says no passage or record holds the words', async ({ page }) => {
+    const q = `shelf ${runId}`;
+    await page.goto(results(q));
+    await expect(page.getByTestId('search-none')).toHaveCount(0);
+    await expect(page.getByTestId('search-summary')).toHaveText(`No passage or record holds “${q}”, but the names below do.`);
+    await expect(page.getByTestId('jump-row')).toHaveCount(1);
+    await expect(page.getByTestId('jump-hit')).toHaveText(seed.shelfName);
+    await expect(page.getByTestId('jump-hit').locator('mark')).toHaveText(['shelf', runId]);
+    for (const id of ['source-hits', 'record-hits']) await expect(page.getByTestId(id)).toHaveCount(0);
+    // A word after a minus sign leaves out the names that hold it.
+    await page.goto(results(`${q} -kiln`));
+    await expect(page.getByTestId('jump-row')).toHaveCount(0);
+    await expect(page.getByTestId('search-none')).toBeVisible();
+  });
+
   test('ids and codes are under a closed "Technical details", which opens without a script', async ({ page }) => {
     await page.goto(results(word));
     const technical = page.getByTestId('search-technical');
@@ -422,10 +468,11 @@ const STATES: Array<{ name: string; path: () => string }> = [
   { name: 'results in both groups', path: () => results(word) },
   { name: 'nothing typed', path: () => '/search' },
   { name: 'nothing found', path: () => results(noWord) },
+  { name: 'names under Jump to', path: () => results(runId) },
 ];
 
 async function expectOrder(page: Page, what: string) {
-  const first = page.locator('[data-testid="source-hits"], [data-testid="record-hits"]').first();
+  const first = page.locator('[data-testid="jump-hits"], [data-testid="source-hits"], [data-testid="record-hits"]').first();
   if (!(await first.count())) return;
   const scope = (await page.getByTestId('search-scope').boundingBox())!;
   const list = (await first.boundingBox())!;
