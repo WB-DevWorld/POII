@@ -12,7 +12,7 @@ import type {
 } from '@poii/contracts';
 import { expiresAtFor, expiryChoices, parseCeiling, type ExpiryHours } from './ai-consent';
 import { AI_TIERS, leftOf, providerLabel, tierLabel } from './ai-spending';
-import { passageHref } from './labelling';
+import { readerPassageHref } from './offsets';
 
 /** ADR-0020 §1 (default, owner to confirm): the longest message. The contract's CHAT_MESSAGE_MAX_CHARS, repeated here so the client field needs no schema. */
 export const ASK_MESSAGE_MAX = 4000;
@@ -440,11 +440,14 @@ export function answerHeading(answer: Pick<NonNullable<ChatTurnView['answer']>, 
   return 'Answer from POII';
 }
 
-/** What a citation or an item opens: a passage at the revision used, selected; a record at its own page. Null once gone. */
+/**
+ * What a citation or an item opens: the Reader at the passage, in the revision used, drawn with the marker ("Open where
+ * it was said"), not the form to mark it; a record at its own page. Null once gone.
+ */
 export function placeHref(p: Pick<ChatCitationView, 'recordId' | 'sourceId' | 'revisionId' | 'startChar' | 'endChar' | 'available'>): string | null {
   if (!p.available) return null;
   if (p.recordId) return `/records/${encodeURIComponent(p.recordId)}`;
-  if (p.sourceId && p.revisionId && p.startChar !== null && p.endChar !== null) return passageHref(p.sourceId, p.revisionId, p.startChar, p.endChar);
+  if (p.sourceId && p.revisionId && p.startChar !== null && p.endChar !== null) return readerPassageHref(p.sourceId, p.revisionId, p.startChar, p.endChar);
   return null;
 }
 

@@ -203,12 +203,12 @@ test('an answer’s heading names the provider and model, or POII', () => {
   assert.equal(answerHeading(null), 'Answer from POII');
 });
 
-test('a citation names the source and revision, or the record and version, and opens the passage selected', () => {
+test('a citation names the source and revision, or the record and version, and opens the Reader at the passage', () => {
   const passage = {
     recordId: null, recordVersionNo: null, sourceId: SOURCE, revisionId: REVISION, revisionNo: 2, startChar: 5, endChar: 30, title: 'Meeting notes', available: true,
   };
   assert.equal(placeName(passage), 'Meeting notes, revision 2');
-  assert.equal(placeHref(passage), `/sources/${SOURCE}/read?revision=${REVISION}&select=5-30#new-mark`);
+  assert.equal(placeHref(passage), `/sources/${SOURCE}/read?revision=${REVISION}&start=5&end=30#span`);
   const record = { ...passage, recordId: CHAT, recordVersionNo: 3, sourceId: null, revisionId: null, revisionNo: null, startChar: null, endChar: null, title: 'Ship on Friday' };
   assert.equal(placeName(record), 'Ship on Friday, version 3');
   assert.equal(placeHref(record), `/records/${CHAT}`);

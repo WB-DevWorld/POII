@@ -23,7 +23,7 @@ import { formatTime } from '@/lib/format';
 import {
   chatCoverageTerms, chatItemLabelTerms, chatLeftOutTerms, chatTurnStateTerms, codeTitle, labelOf, markStateTerms, recordKindTerms, shapeOf,
 } from '@/lib/labels';
-import { passageHref } from '@/lib/labelling';
+import { readerPassageHref } from '@/lib/offsets';
 import type { MarkState } from '@/lib/reading';
 import { didNotHelpAction, proposeAction } from '../actions';
 import s from '../ask.module.css';
@@ -301,7 +301,7 @@ export function ChatTurn({
                     </p>
                     {p.body ? <p className={s.proposalBody}>{p.body}</p> : null}
                     <p className="hint">
-                      <a href={passageHref(p.sourceId, p.revisionId, p.startChar, p.endChar)}>The passage it quotes</a>
+                      <a href={readerPassageHref(p.sourceId, p.revisionId, p.startChar, p.endChar)}>The passage it quotes</a>
                     </p>
                     {p.recordId ? (
                       <p data-testid="ask-proposed">
