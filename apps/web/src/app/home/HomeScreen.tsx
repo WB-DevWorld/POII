@@ -428,7 +428,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
         ) : null}
 
         <p className={s.otherWays} data-testid="start-other-ways">
-          Prefer folders? Open <a href="/files">Files and folders</a>. Both show the same records, and you choose which one POII opens on in{' '}
+          Prefer folders? Open <a href="/files">All files and folders</a>. Both show the same records, and you choose which one POII opens on in{' '}
           <a href="/account">your account</a>. Everything works with AI switched off.
         </p>
 

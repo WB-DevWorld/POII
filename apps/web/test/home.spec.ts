@@ -207,7 +207,8 @@ test.describe('on a computer', () => {
     await expect(waiting).toContainText(/\d+\+? suggestions? (is|are) waiting for your review\./);
     await expect(waiting.getByRole('link', { name: 'Start reviewing' })).toHaveAttribute('href', '/records?reviewState=candidate');
 
-    // "Where you stopped": the title first, then where and when, then how many wait.
+    // "Where you stopped": each row a card, the title first, then where and when, then how many wait; the tile with
+    // the picture of its kind is drawn, not read out.
     const stopped = page.getByTestId('start-continue');
     await expect(stopped.getByRole('heading', { level: 2 })).toHaveText('Where you stopped');
     const row = stopped.getByRole('link', { name: new RegExp(file.title) });
@@ -217,13 +218,16 @@ test.describe('on a computer', () => {
     await expect(row.getByTestId('home-row-origin')).toHaveText('Slack');
     await expect(row.getByTestId('home-row-waiting')).toHaveText('1 awaiting review');
     await expect(row.getByTestId('home-row-waiting')).toHaveAttribute('data-code', 'candidate');
-    await expect(stopped.getByRole('link', { name: 'All sources' })).toHaveAttribute('href', '/sources');
+    await expect(row).toHaveCSS('border-top-left-radius', '18px');
+    await expect(row.locator('[aria-hidden="true"] svg')).toHaveCount(1);
+    // The menu's words for every file and folder, one label for one place (ADR-0014).
+    await expect(stopped.getByRole('link', { name: 'All files and folders' })).toHaveAttribute('href', '/files');
 
     // What Start had at its foot stays: the sample, the way to folders, the status line.
     await expect(page.getByTestId('start-new-here').getByRole('button', { name: 'Try the two-minute sample conversation' })).toBeVisible();
     const other = page.getByTestId('start-other-ways');
     await expect(other).toContainText('Prefer folders?');
-    await expect(other.getByRole('link', { name: 'Files and folders' })).toHaveAttribute('href', '/files');
+    await expect(other.getByRole('link', { name: 'All files and folders' })).toHaveAttribute('href', '/files');
     await expect(other.getByRole('link', { name: 'your account' })).toHaveAttribute('href', '/account');
     await expect(page.getByTestId('api-status')).toContainText('ready');
     await expect(page.getByTestId('home').getByText(/AI assistance (on|off)/)).toBeVisible();

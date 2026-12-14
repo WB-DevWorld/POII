@@ -340,6 +340,89 @@
   font-weight: 600;
 }
 
+/* "Where you stopped" as cards (the prototype's `.cards` and `.card.stop`): side by side as the room allows, each at
+   least 300 px; on a phone one row that scrolls sideways, a card and a part of the next in view (below). A card is one
+   link: the tile and its words at the top, where and when under them, the tags at its foot. In the markup the words
+   come first and the tile last (it is a picture only), so the grid places the tile. */
+.stops {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18.75rem), 1fr));
+  gap: var(--space-4);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stops > li {
+  display: flex;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.stop {
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "tile title"
+    "meta meta"
+    "tags tags";
+  grid-template-rows: auto auto 1fr;
+  align-items: center;
+  gap: var(--space-3) var(--space-3);
+  min-height: var(--target);
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.stop:hover {
+  border-color: var(--accent);
+}
+
+.stop:hover .rowTitle,
+.stop:focus-visible .rowTitle {
+  text-decoration: underline;
+}
+
+.stop > .rowTitle {
+  grid-area: title;
+  font-size: 1.0625rem; /* 17 px, the prototype's card title */
+  line-height: var(--leading-tight);
+}
+
+.stop > .rowMeta {
+  grid-area: meta;
+}
+
+.stop > .tags {
+  grid-area: tags;
+  align-self: end;
+  margin: 0;
+}
+
+/* A 40 px tile in the accent's tint, with the picture of what the card is. */
+.tile {
+  grid-area: tile;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.75rem;
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.tile :global(.icon) {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
 .steps {
   margin: var(--space-3) 0;
   padding-left: 1.25rem;
@@ -393,6 +476,29 @@
   }
   .bring,
   .waiting {
+    padding: var(--space-4);
+  }
+
+  /* "Where you stopped" on a phone: one row of cards that scrolls sideways, edge to edge, a card at a time (the
+     prototype's phone `.cards`). Each card is 82% of the width, so the next one shows that there is more. */
+  .stops {
+    display: flex;
+    gap: var(--space-3);
+    margin-inline: calc(-1 * var(--gutter-start)) calc(-1 * var(--gutter-end));
+    padding: 0 var(--gutter-end) var(--space-1) var(--gutter-start);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: var(--gutter-start) var(--gutter-end);
+    scrollbar-width: none;
+  }
+
+  .stops > li {
+    flex: 0 0 82%;
+    scroll-snap-align: center;
+  }
+
+  .stop {
     padding: var(--space-4);
   }
 }
