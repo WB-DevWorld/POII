@@ -2356,6 +2356,8 @@ export const FilePartView = z.object({
   endChar: z.number().int().nonnegative(),
   state: FilePartState,
   hidden: z.boolean(),
+  /** A read sheet's text lines as runs, as `ReadingPart.lineRuns` (null on every other part); so the preview draws a sheet as the Reader does. */
+  lineRuns: ReadingPart.shape.lineRuns.optional(),
 });
 export type FilePartView = z.infer<typeof FilePartView>;
 
