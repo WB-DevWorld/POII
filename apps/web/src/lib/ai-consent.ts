@@ -140,7 +140,7 @@ const isProvider = (value: string): value is AiProvider => value === 'anthropic'
 const isTier = (value: string): value is AiTier => (AI_TIERS as string[]).includes(value);
 
 /** The AI tasks, in the order the contracts' `AiTask` lists them (test/organise-consent.test.ts checks it against its source). */
-export const AI_TASKS: readonly AiTask[] = ['find_decisions', 'ask', 'organise'];
+export const AI_TASKS: readonly AiTask[] = ['find_decisions', 'ask', 'organise', 'work'];
 const isTask = (value: string): value is AiTask => (AI_TASKS as readonly string[]).includes(value);
 
 /** One task an approval names, at one tier; the API fills in the tier's model. */
