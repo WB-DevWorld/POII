@@ -9,6 +9,7 @@ import {
   describeTime,
   explainCode,
   formatDay,
+  fullDayWords,
   formatTime,
   headlineParts,
   humanize,
@@ -35,6 +36,11 @@ test('since your last visit: the time today, the weekday and day this year, the 
   assert.equal(sinceWords('not a time', now), 'since not a time');
   assert.equal(weekdayDay('2026-11-26', now), 'Thu 26 Nov');
   assert.equal(weekdayDay('2025-11-26', now), '26 Nov 2025');
+  // Home's date beside "Since your last visit", written out as the New look has it.
+  assert.equal(fullDayWords('2026-12-02T09:05:00.000Z', now), 'Today, 09:05 UTC');
+  assert.equal(fullDayWords('2026-11-30T18:30:00.000Z', now), 'Monday 30 November');
+  assert.equal(fullDayWords('2025-12-30T10:00:00.000Z', now), 'Tuesday 30 December 2025');
+  assert.equal(fullDayWords('not a time', now), 'not a time');
 });
 
 test('model ids and AI assistants read as people say them; every other name stays exactly as saved', () => {

@@ -79,14 +79,17 @@ test('Home: since your last visit, what changed, what came in and what to check'
   const changed = page.getByTestId('start-changed');
   await expect(changed).toHaveAttribute('data-since', 'visit');
   await expect(changed.getByRole('heading', { level: 2 })).toHaveText('Since your last visit');
-  // When, on the right of the heading as the sketch has it ("since Wed 26 Nov").
-  await expect(changed.getByTestId('start-since')).toHaveText(/^since (\d\d:\d\d UTC today|\w{3} \d{1,2} \w{3})$/);
+  // When, on the right of the heading, written out as the New look has it ("Monday 30 November").
+  await expect(changed.getByTestId('start-since')).toHaveText(/^(Today, \d\d:\d\d UTC|[A-Z][a-z]+day \d{1,2} [A-Z][a-z]+)$/);
   await expect(changed).toContainText(fresh.record.title);
-  // The sketch's sentence for a replacement, both titles leading to their stories.
+  // The sketch's sentence for a replacement, both titles leading to their stories, and the picture at the right.
   const sentence = changed.getByTestId('replaced-by').filter({ hasText: replacing.record.title });
+  await expect(changed.getByTestId('home-row').filter({ has: sentence }).getByRole('link', { name: 'See the picture' })).toHaveAttribute('href', '/picture?since=visit');
   await expect(sentence).toHaveText(`“${old.record.title}” was replaced by “${replacing.record.title}”`);
   await expect(sentence.getByRole('link', { name: old.record.title })).toHaveAttribute('href', `/records/${old.record.id}`);
-  await expect(changed.getByTestId('start-brought-in')).toContainText(/sources? brought in/);
+  // What came in, by kind, and where to open it: the one project it is all filed in, or every file and folder.
+  await expect(changed.getByTestId('start-brought-in')).toContainText(/(conversations?|files?) brought in/);
+  await expect(changed.getByTestId('start-brought-in-open')).toHaveAttribute('href', /^\/(projects\/[0-9a-f-]{36}|files)$/);
   await expect(changed.getByTestId('start-check').filter({ hasText: stale.record.title })).toContainText('was last seen working on');
   await expect(changed.getByTestId('start-check').first().locator('[data-code="check"]')).toHaveText('Check');
   // The phone sketch: "64 decisions · 2 changed since your last visit".

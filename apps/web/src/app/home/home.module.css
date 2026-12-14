@@ -276,6 +276,33 @@
   text-decoration: none;
 }
 
+/* A row of "Since your last visit" (the prototype's `.row`): its words, where and when, and its tags on the left, and
+   where it leads on at the right, when it leads somewhere its words do not ("See the picture", "Open Garden"). On a
+   phone the link comes under the tags. */
+.plainRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-4);
+  padding-block: var(--space-3);
+}
+
+.plainRow > :not(.action) {
+  grid-column: 1;
+}
+
+/* A link that stands on its own, the prototype's `.link` (look/shell-match brings a shared one). */
+.action {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  min-height: var(--target);
+  font-weight: 500;
+  text-underline-offset: 3px;
+}
+
 .row:hover .rowTitle,
 .row:focus-visible .rowTitle {
   text-decoration: underline;
@@ -477,6 +504,16 @@
   .bring,
   .waiting {
     padding: var(--space-4);
+  }
+
+  .plainRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .action {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
   }
 
   /* "Where you stopped" on a phone: one row of cards that scrolls sideways, edge to edge, a card at a time (the

@@ -13,9 +13,9 @@ import { PageNotice } from '@/components/PageNotice';
 import { ReplacedBy } from '@/components/ReplacedBy';
 import { ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, howChoice, modelChoices, modelValue, type AskHow } from '@/lib/ai-ask';
 import { apiTry } from '@/lib/api';
-import { actorName, countLabel, formatDay, latestPerRecord, sinceWords, sourceOrigin } from '@/lib/format';
-import { HOME_DESCRIPTION, LOOK_IN_ALL, lookInFiles, sinceCountWords } from '@/lib/home';
-import { exportsSince, filedInWords } from '@/lib/home-lists';
+import { actorName, countLabel, formatDay, fullDayWords, latestPerRecord, sourceOrigin } from '@/lib/format';
+import { broughtInWords, HOME_DESCRIPTION, LOOK_IN_ALL, lookInFiles, sinceCountWords } from '@/lib/home';
+import { exportsSince, filedInProject, filedInWords } from '@/lib/home-lists';
 import { changeKindTerms, codeTitle, labelOf, reviewStateTerms } from '@/lib/labels';
 import { type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
@@ -132,6 +132,8 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   const allNewRead = since !== null && browse.ok
     && (browse.data.items.length < SINCE_SOURCES || browse.data.items.some(x => x.source.createdAt < since));
   const broughtInFiled = allNewRead ? filedInWords(newItems) : '';
+  // The row opens the project everything came into, or else every file and folder.
+  const broughtInProject = allNewRead ? filedInProject(newItems) : null;
   const exportNews = since && batches?.ok ? exportsSince(batches.data, since) : [];
   const checks = since && decided ? decided.filter(d => d.staleness.label === 'stale').slice(0, CHECKS) : [];
   const decisionsChanged = since ? perRecord.filter(c => c.record.kind === 'decision').length : 0;
@@ -296,7 +298,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
             <div className={s.listHead}>
               <h2 id="start-changed">Since your last visit</h2>
               <span className={s.since} data-testid="start-since">
-                {sinceWords(since)}
+                {fullDayWords(since)}
               </span>
             </div>
             {sinceCount ? (
@@ -304,14 +306,12 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
                 <p className={s.hint} data-testid="home-since-count">{sinceCount}</p>
                 <ul className={s.rows}>
                   {changed.map((c, i) => (
-                    <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} replacement={replacementIn(c, currentById)} project={currentById.get(c.record.id)?.filedIn?.[0]?.projectName ?? null} />
+                    <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} replacement={replacementIn(c, currentById)} project={currentById.get(c.record.id)?.filedIn?.[0]?.projectName ?? null} pictureHref="/picture?since=visit" />
                   ))}
                   {broughtIn ? (
                     <li data-testid="start-brought-in" className={s.plainRow}>
                       <span className={s.rowTitle}>
-                        <a href="/sources">
-                          {broughtIn === 1 ? 'One source' : `${countLabel(broughtIn, SINCE_SOURCES)} sources`} brought in{broughtInFrom}{broughtInFiled}
-                        </a>
+                        {broughtInWords(newSources.map(x => x.kind), SINCE_SOURCES)} brought in{broughtInFrom}{broughtInFiled}.
                       </span>
                       {waitingCount ? (
                         <span className={s.rowMeta}>
@@ -321,6 +321,13 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
                       <span className={s.tags}>
                         <span className={`${s.tag} ${s.tagSource}`} data-code="new">New</span>
                       </span>
+                      {broughtInProject ? (
+                        <a className={s.action} href={`/projects/${encodeURIComponent(broughtInProject.id)}`} data-testid="start-brought-in-open">
+                          Open {broughtInProject.name}
+                        </a>
+                      ) : (
+                        <a className={s.action} href="/files" data-testid="start-brought-in-open">All files and folders</a>
+                      )}
                     </li>
                   ) : null}
                   {exportNews.slice(0, EXPORT_NEWS).map(news => (
@@ -362,7 +369,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
               <>
                 <ul className={s.rows}>
                   {changed.map((c, i) => (
-                    <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} replacement={replacementIn(c, currentById)} project={currentById.get(c.record.id)?.filedIn?.[0]?.projectName ?? null} />
+                    <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} replacement={replacementIn(c, currentById)} project={currentById.get(c.record.id)?.filedIn?.[0]?.projectName ?? null} pictureHref="/picture" />
                   ))}
                 </ul>
                 <a className={s.more} href="/picture">All changes this week</a>
@@ -444,9 +451,10 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
 /**
  * One change in "Since your last visit": the record first (or the sentence "“X” was replaced by “Y”"), then its project
  * where POII knows it (only a current decision carries one), who and when, then what kind of change it was as a tag,
- * and "Awaiting review" while the record still waits.
+ * and "Awaiting review" while the record still waits. A replacement leads on to the picture at the right, as the New
+ * look's row does ("See the picture"); every other change is its record's own link.
  */
-function ChangeRow({ change: c, replacement, project }: { change: ChangeView; replacement: Replacement | null; project: string | null }) {
+function ChangeRow({ change: c, replacement, project, pictureHref }: { change: ChangeView; replacement: Replacement | null; project: string | null; pictureHref: string }) {
   return (
     <li className={s.plainRow} data-testid="home-row">
       <span className={s.rowTitle}>
@@ -466,6 +474,11 @@ function ChangeRow({ change: c, replacement, project }: { change: ChangeView; re
           </span>
         ) : null}
       </span>
+      {replacement ? (
+        <a className={s.action} href={pictureHref}>
+          See the picture
+        </a>
+      ) : null}
     </li>
   );
 }
