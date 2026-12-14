@@ -71,6 +71,8 @@ test('people journey: invite → join → the link is spent → remove → signe
   await test.step('an approver link, withdrawn, stops working', async () => {
     withdrawnLink = await makeLink(page, 'Approver');
     const row = page.getByTestId('invitation-list').locator('tr').filter({ has: page.locator('td[data-code="approver"]') });
+    // A quiet fold first; the red button is the confirming step.
+    await row.getByText('Withdraw…', { exact: true }).click();
     await row.getByRole('button', { name: 'Withdraw', exact: true }).click();
     await expect(page.getByTestId('invitation-list').locator('td[data-code="approver"]')).toHaveCount(0);
     // The link shown when it was made goes with it.
