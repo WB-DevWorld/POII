@@ -28,7 +28,10 @@ test('a conversation brought in through the import page keeps its raw export, by
   await expect(results).toBeVisible();
   const link = results.getByRole('link', { name: title });
   await expect(link).toBeVisible();
-  const sourceId = (await link.getAttribute('href'))!.split('/').pop()!;
+  // The result leads to the conversation in the Reader (/sources/<id>/read since #323).
+  const href = (await link.getAttribute('href'))!;
+  expect(href).toMatch(/^\/sources\/[^/?#]+\/read$/);
+  const sourceId = href.split('/')[2]!;
 
   const detail = (await (await request.get(`${api}/v1/sources/${sourceId}`)).json()) as SourceDetail;
   expect(detail.rawExport.state).toBe('held');
