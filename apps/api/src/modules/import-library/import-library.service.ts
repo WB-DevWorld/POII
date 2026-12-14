@@ -705,7 +705,8 @@ export class ImportLibraryService implements OnModuleInit {
 
   /**
    * ADR-0025 §9: a file item read before it is brought in: its text layer and its map, as the reading child gave them
-   * and as bringing it in stores them (the same extractor), laid out as the reading view lays out a source's text.
+   * and as bringing it in stores them (the same extractor), laid out as the reading view lays out a source's text: from
+   * its map (ADR-0025 §4), so a "# " line or a line like a conversation's header is text, never a heading or a message.
    */
   private async previewFile(item: ItemRow): Promise<ImportItemPreview> {
     const kept = await this.readingOf(item.batchId, item.id);
@@ -717,12 +718,11 @@ export class ImportLibraryService implements OnModuleInit {
       if (error instanceof BadAnswer) throw conflict('item_unreadable', 'What reading this file gave can no longer be read; read the batch again');
       throw error;
     }
-    return {
-      item: toItemView(item), text: extraction.text, layout: readingLayout(extraction.text),
-      parts: extraction.parts.map(p => ({
-        kind: p.kind, number: p.number, name: p.name, level: p.level, startChar: p.start, endChar: p.end, state: p.state, hidden: p.hidden,
-      })),
-    };
+    const parts = extraction.parts.map(p => ({
+      kind: p.kind, number: p.number, name: p.name, level: p.level, startChar: p.start, endChar: p.end, state: p.state, hidden: p.hidden,
+      lineRuns: p.lineRuns ? p.lineRuns.map(r => [...r] as [number, number, number]) : null,
+    }));
+    return { item: toItemView(item), text: extraction.text, layout: readingLayout(extraction.text, {}, parts), parts };
   }
 
   /** Marks items "bring in", "skip", "later" or undecided: the listed ones, or every one matching a filter. */

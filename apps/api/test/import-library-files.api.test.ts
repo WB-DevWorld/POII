@@ -15,7 +15,7 @@ import { asc, eq } from 'drizzle-orm';
 import { sourceArrival, sourceRevision, sourceRevisionPart } from '../src/db/schema/index.js';
 import { JobRunner } from '../src/jobs/job-runner.js';
 import { originalStorageKey } from '../src/modules/sources/originals.service.js';
-import { NOT_READ, READABLE } from './file-reading/pdf-fixtures.js';
+import { makePdf, NOT_READ, READABLE } from './file-reading/pdf-fixtures.js';
 import { original, sha, uploadFile } from './files-helpers.js';
 import { client, createFreshDatabase, skipIntegration, startApi, span, type Client, type TestApi } from './helpers.js';
 import { makeZip } from './zip-writer.js';
@@ -237,5 +237,20 @@ describe('the import library reads PDFs and office files (integration, a fresh d
     assert.equal(pack.body.json.formatVersion, 1);
     assert.match(pack.body.markdown as string, /chars \d+–\d+ \(page 2\), lines/);
     assert.match(pack.body.markdown as string, /chars \d+–\d+ \(pages 2 to 3\), lines/);
+  });
+
+  test('a PDF whose text has "# " lines and lines like a conversation\'s is previewed as its Reader shows it: laid out from its map (ADR-0025 §4)', async () => {
+    // One line a page: read as Markdown, the first would be a heading, and the last two would make it a conversation.
+    const lines = [
+      '# Not a heading', 'The first invented page of a report.', '### Message 1 · user · Someone · time unknown', '### Message 2 · assistant · Else · time unknown',
+    ];
+    const { id: uploadId } = await upload('markup.pdf', makePdf({ pages: lines.map(line => ({ lines: [line] })) }));
+    const batch = await readBatch([uploadId]);
+    const [item] = await items(batch.id);
+    const seen = await preview(batch.id, item!.id);
+    assert.equal(seen.text, lines.join('\n\n'), 'the text layer is the lines, a page each');
+    assert.deepEqual([seen.layout.kind, seen.layout.format], ['document', 'plain']);
+    assert.deepEqual(seen.layout.blocks.map(b => [b.type, b.ranges.map(([a, z]) => seen.text.slice(a, z)).join('\n')]), lines.map(line => ['paragraph', line]));
+    assert.deepEqual(seen.parts?.map(p => [p.kind, p.number, p.state]), lines.map((_, i) => ['page', i + 1, 'read']));
   });
 });
