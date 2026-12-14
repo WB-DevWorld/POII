@@ -540,9 +540,18 @@
   }
 }
 
+/* ----- a phone without scripting: the message box at the end of the page (ADR-0023 §2) ----------------------------
+   It is not docked (below), so it moves to the end of the column, after the lists and the foot, where the docked box
+   would sit; in the markup it stays first, as it is read out and reached by Tab with scripting on. */
+@media (scripting: none) and (width < 37.5em) {
+  .box {
+    order: 1;
+  }
+}
+
 /* ----- a phone: the message box docked at the foot of the screen (ADR-0023 §2) ----------------------------------
    Only while scripting is on: the script (HomeDock) keeps the box above the on-screen keyboard, which a stylesheet
-   cannot do. With scripting off the box stays where it is in the page, above the lists. Only on an upright phone: on
+   cannot do. With scripting off the box sits at the end of the page (above). Only on an upright phone: on
    a low window (a phone on its side) a docked box would leave too little of the page.
 
    The width is the shell's phone class, where the menu is the bar at the foot of the window: the box sits on that bar.

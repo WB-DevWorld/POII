@@ -346,7 +346,7 @@ async function expectNoSeriousAxeFindingsWithoutScript(page: Page, browser: Brow
   }
 }
 
-test('without JavaScript on a phone: the message box sits in the page and sends, and "Bring in" leads to its three ways', async ({ browser, request, baseURL }) => {
+test('without JavaScript on a phone: the message box sits at the end of the page and sends, and "Bring in" leads to its three ways', async ({ browser, request, baseURL }) => {
   const file = await source(request, 'Rota notes');
   const context = await browser.newContext({ baseURL, javaScriptEnabled: false, viewport: { width: 390, height: 844 }, hasTouch: true });
   const page = await context.newPage();
@@ -355,15 +355,19 @@ test('without JavaScript on a phone: the message box sits in the page and sends,
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Where would you like to start?');
     await expect(page.getByTestId('home-purpose')).toHaveText(PURPOSE);
 
-    // The box is part of the page: not fixed, under the purpose line and above "Bring in", and it scrolls with the page.
+    // The box is part of the page, not fixed: without a script it is not docked, so it sits at the end of the page
+    // (ADR-0023 §2), after "Bring in" and the lists, and it scrolls with the page.
     const box = page.getByTestId('start-ask-poii');
     await expect(box).toHaveCSS('position', 'static');
-    const [purposeAt, boxAt, bringAt] = await Promise.all([rect(page.getByTestId('home-purpose')), rect(box), rect(page.getByTestId('start-bring'))]);
-    expect(purposeAt.bottom).toBeLessThanOrEqual(boxAt.top);
-    expect(boxAt.bottom).toBeLessThanOrEqual(bringAt.top);
+    const [purposeAt, boxAt, bringAt, decidedAt, statusAt] = await Promise.all(
+      [rect(page.getByTestId('home-purpose')), rect(box), rect(page.getByTestId('start-bring')), rect(page.getByTestId('start-decided')), rect(page.getByTestId('api-status'))],
+    );
+    expect(purposeAt.bottom).toBeLessThanOrEqual(bringAt.top);
+    expect(decidedAt.bottom).toBeLessThanOrEqual(boxAt.top);
+    expect(statusAt.bottom).toBeLessThanOrEqual(boxAt.top);
     await page.mouse.wheel(0, 300);
     await expect.poll(async () => (await rect(box)).top).toBeLessThan(boxAt.top);
-    await page.mouse.wheel(0, -2000);
+    await page.mouse.wheel(0, -20000);
 
     // Every choice is in view without a script: "Look in", how POII answers, and the ways to more.
     const form = page.getByTestId('start-ask-form');
