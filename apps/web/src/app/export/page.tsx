@@ -15,6 +15,7 @@ import { currentMe } from '@/lib/me';
 import { codeTitle, exportKindTerms, labelOf, lifecycleStatusTerms, packSourceReasonTerms, recordKindTerms, reviewStateTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { sharingHref } from '@/lib/share-links';
+import styles from './export.module.css';
 
 export const metadata: Metadata = { title: 'Export' };
 
@@ -153,7 +154,7 @@ export default async function ExportPage({ searchParams }: { searchParams: Searc
             linked={false}
           />
           <details>
-            <summary>Preview the Markdown</summary>
+            <summary className={`fold ${styles.summary}`}>Preview the Markdown</summary>
             <pre className="snapshot">{pack.markdown}</pre>
           </details>
           <TechnicalDetails

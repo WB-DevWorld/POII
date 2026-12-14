@@ -34,8 +34,8 @@ export default async function AgentInstructionsPage({ searchParams }: { searchPa
 
   return (
     <section>
-      <p className="muted">
-        <a href="/export">← Export</a>
+      <p className="crumbs">
+        <a href="/export">Export</a>
       </p>
       <h1>Export agent instructions</h1>
       <p className="lede" data-testid="page-purpose">
