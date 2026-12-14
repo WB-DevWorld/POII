@@ -56,7 +56,7 @@ test('a document reads with its marks in place; a mark opens a card that says wh
   await page.getByTestId('read-source').click();
   await expect(page).toHaveURL(new RegExp(`/sources/${source.id}/read$`));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Reading ${runId}`);
-  await expect(page.getByTestId('reader-summary')).toContainText('Document');
+  await expect(page.getByTestId('reader-lead')).toContainText('A document brought in on');
   await expect(page.getByTestId('reader-summary')).toContainText('4 marked passages');
   await expect(page.getByTestId('reading-text')).toContainText('<img src="https://example.invalid/x.png"> stays text.');
 
@@ -66,9 +66,10 @@ test('a document reads with its marks in place; a mark opens a card that says wh
   await expect(page.getByRole('link', { name: new RegExp(`^Decision, replaced: We keep one region for now\\. \\(${runId}\\)$`) })).toBeVisible();
   await expect(page.getByRole('link', { name: new RegExp(`^Requirement, awaiting review: one region`) })).toBeVisible();
   await expect(page.getByRole('link', { name: new RegExp(`^Fact, awaiting review: Costs`) })).toBeVisible();
-  // The highlighted text is exactly the quoted passage: the source text inside the mark, without its label.
+  // The highlighted text is exactly the quoted passage: the source text inside the mark; its label comes after it.
   const costsMark = page.locator(`mark[data-evidence="${costs.evidence[0].id}"]`);
-  await expect(costsMark.getByTestId('mark-tag')).toHaveText('● Fact · awaiting review');
+  await expect(costsMark.getByTestId('mark-tag')).toHaveCount(0);
+  await expect(page.locator(`[data-testid="mark-tag"][data-evidence="${costs.evidence[0].id}"]`)).toHaveText('Fact · awaiting review');
   const costsText = await costsMark.locator('[data-o]').allInnerTexts();
   expect(costsText.join('')).toBe('Costs are reviewed every month.');
 
@@ -117,8 +118,9 @@ test('an imported conversation reads as messages, and on a phone a mark opens as
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   await messages.first().locator(tag).click();
-  const card = page.getByTestId('mark-card');
-  await expect(card).toBeVisible();
+  await expect(page.getByTestId('mark-card')).toBeVisible();
+  // The panel, open at "This passage", is the sheet.
+  const card = page.getByTestId('reader-panel');
   expect(await card.evaluate(el => getComputedStyle(el).position)).toBe('fixed');
   // The sheet slides up for 120 ms; measure once it has settled.
   await card.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
@@ -142,6 +144,7 @@ test('acting from a mark: confirm, reject and set the stage, each returning to t
 
   await page.goto(`/sources/${source.id}/read?mark=${archive.evidence[0].id}`);
   const card = page.getByTestId('mark-card');
+  await card.getByTestId('mark-confirm').locator('summary', { hasText: 'Add a note' }).click();
   await card.getByTestId('mark-confirm').getByLabel('Note (optional)').fill('Agreed in the review.');
   await card.getByTestId('mark-confirm').getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`mark=${archive.evidence[0].id}.*notice=confirmed`));
@@ -360,22 +363,22 @@ test('the counts in the header filter the marks: the list narrows, other marks g
   const counts = page.getByTestId('reader-counts');
   const filter = (name: string) => counts.getByRole('link', { name, exact: true });
   await expect(counts.getByRole('link')).toHaveCount(5);
-  for (const name of ['All marks · 4', 'Decisions · 2', 'Facts · 1', 'Open questions · 1', 'Awaiting review · 3']) {
+  for (const name of ['All marks 4', 'Decisions 2', 'Facts 1', 'Open questions 1', 'Awaiting review 3']) {
     await expect(filter(name)).toBeVisible();
   }
-  await expect(filter('All marks · 4')).toHaveAttribute('aria-current', 'true');
+  await expect(filter('All marks 4')).toHaveAttribute('aria-current', 'true');
   await expect(counts.locator('[aria-current]')).toHaveCount(1);
   await expect(page.locator('[data-dimmed]')).toHaveCount(0);
 
   // Decisions only: the list narrows; the fact and the question stay in the text, quiet.
-  await filter('Decisions · 2').click();
+  await filter('Decisions 2').click();
   await expect(page).toHaveURL(/\?show=decision$/);
-  await expect(filter('Decisions · 2')).toHaveAttribute('aria-current', 'true');
+  await expect(filter('Decisions 2')).toHaveAttribute('aria-current', 'true');
   await expect(counts.locator('[aria-current]')).toHaveCount(1);
   const list = page.getByTestId('mark-list');
   await expect(list.getByRole('listitem')).toHaveCount(2);
   await expect(list).not.toContainText('Graz');
-  await expect(page.getByTestId('marks').locator('summary')).toHaveText('Decisions: 2 of 4 marked passages');
+  await expect(page.locator('#marks-list-title')).toHaveText('Decisions: 2 of 4 marked passages');
   await expect(page.getByTestId('mark-tag')).toHaveCount(4);
   await expect(page.locator('mark[data-kind="fact"]')).toHaveAttribute('data-dimmed', 'true');
   await expect(page.locator('mark[data-kind="question"]')).toHaveAttribute('data-dimmed', 'true');
@@ -400,9 +403,9 @@ test('the counts in the header filter the marks: the list narrows, other marks g
   await expect(page).toHaveURL(/\?show=decision$/);
 
   // Awaiting review: the confirmed decision goes quiet.
-  await filter('Awaiting review · 3').click();
+  await filter('Awaiting review 3').click();
   await expect(page).toHaveURL(/\?show=waiting$/);
-  await expect(filter('Awaiting review · 3')).toHaveAttribute('aria-current', 'true');
+  await expect(filter('Awaiting review 3')).toHaveAttribute('aria-current', 'true');
   await expect(list.getByRole('listitem')).toHaveCount(3);
   await expect(page.locator(`mark[data-evidence="${region.evidence[0].id}"]`)).toHaveAttribute('data-dimmed', 'true');
   await expect(page.locator('mark[data-dimmed]')).toHaveCount(1);
@@ -412,18 +415,18 @@ test('the counts in the header filter the marks: the list narrows, other marks g
   await page.getByTestId('mark-card').getByTestId('mark-confirm').getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect(page).toHaveURL(/&show=waiting&notice=confirmed#mark-/);
   await expect(page.getByTestId('mark-card').getByTestId('mark-state')).toHaveText('Confirmed');
-  await expect(filter('Awaiting review · 2')).toHaveAttribute('aria-current', 'true');
+  await expect(filter('Awaiting review 2')).toHaveAttribute('aria-current', 'true');
   await page.getByTestId('mark-close').click();
   await expect(page).toHaveURL(/\?show=waiting$/);
   await expect(list.getByRole('listitem')).toHaveCount(2);
 
   // All marks again; an unknown filter shows every mark too.
-  await filter('All marks · 4').click();
+  await filter('All marks 4').click();
   await expect(page).toHaveURL(new RegExp(`/sources/${source.id}/read$`));
   await expect(list.getByRole('listitem')).toHaveCount(4);
   await expect(page.locator('[data-dimmed]')).toHaveCount(0);
   await page.goto(`/sources/${source.id}/read?show=everything`);
-  await expect(filter('All marks · 4')).toHaveAttribute('aria-current', 'true');
+  await expect(filter('All marks 4')).toHaveAttribute('aria-current', 'true');
   await expect(page.getByTestId('mark-list').getByRole('listitem')).toHaveCount(4);
 });
 
@@ -439,9 +442,9 @@ test.describe('without JavaScript', () => {
 
     await page.goto(`/sources/${source.id}/read`);
     const counts = page.getByTestId('reader-counts');
-    await counts.getByRole('link', { name: 'Facts · 1', exact: true }).click();
+    await counts.getByRole('link', { name: 'Facts 1', exact: true }).click();
     await expect(page).toHaveURL(/\?show=fact$/);
-    await expect(counts.getByRole('link', { name: 'Facts · 1', exact: true })).toHaveAttribute('aria-current', 'true');
+    await expect(counts.getByRole('link', { name: 'Facts 1', exact: true })).toHaveAttribute('aria-current', 'true');
     const list = page.getByTestId('mark-list');
     await expect(list.getByRole('listitem')).toHaveCount(1);
     await expect(page.locator('mark[data-kind="decision"]')).toHaveAttribute('data-dimmed', 'true');
@@ -451,7 +454,7 @@ test.describe('without JavaScript', () => {
     await page.getByTestId('mark-card').getByTestId('mark-confirm').getByRole('button', { name: 'Confirm', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`mark=${backups.evidence[0].id}&show=fact&notice=confirmed#mark-`));
     await expect(page.getByTestId('mark-card').getByTestId('mark-state')).toHaveText('Confirmed');
-    await expect(counts.getByRole('link', { name: 'Facts · 1', exact: true })).toHaveAttribute('aria-current', 'true');
+    await expect(counts.getByRole('link', { name: 'Facts 1', exact: true })).toHaveAttribute('aria-current', 'true');
     await expect(page.locator('mark[data-kind="decision"]')).toHaveAttribute('data-dimmed', 'true');
   });
 });

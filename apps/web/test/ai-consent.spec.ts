@@ -373,7 +373,8 @@ test('ADR-0023 §5: from the Reader to "Check before it is sent" and "What was s
   const id = await newSource(request, `Consent new look ${runId}`);
 
   await test.step('the Reader’s link leads to Check before it is sent for the same file', async () => {
-    await page.goto(web(`/sources/${id}/read`));
+    // "Find decisions with AI" is in the panel's Details, fold "AI and this source" (open from the start).
+    await page.goto(web(`/sources/${id}/read?panel=details`));
     await page.getByTestId('reader-ai').click();
     await expect(page).toHaveURL(new RegExp(`/ai/check/${id}$`));
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Check before it is sent');

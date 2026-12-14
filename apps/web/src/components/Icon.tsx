@@ -154,6 +154,8 @@ const PATHS = {
   right: <path d="m9.5 6 6 6-6 6" />,
   down: <path d="m6 9.5 6 6 6-6" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  spark: <path d="M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9zM19 15v5M16.5 17.5h5" />,
+  panel: <path d="M4 5h16v14H4zM14 5v14" />,
   menu: <path d="M4.5 7h15M4.5 12h15M4.5 17h15" />,
   labels: (
     <>
