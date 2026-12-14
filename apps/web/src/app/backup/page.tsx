@@ -10,6 +10,7 @@ import { formatBytes, formatLabel, holdsLine } from '@/lib/backup';
 import { removeBackupFileAction, startBackupAction } from './actions';
 import { BackupJob } from './BackupJob';
 import { RestoreForm } from './RestoreForm';
+import styles from './backup.module.css';
 
 export const metadata: Metadata = { title: 'Backup' };
 export const dynamic = 'force-dynamic';
@@ -61,7 +62,7 @@ export default async function BackupPage({ searchParams }: { searchParams: Promi
           <RestoreForm />
         </div>
       </div>
-      <div className="card" id="backups">
+      <div className={`card ${styles.listCard}`} id="backups">
         <h2>Backups</h2>
         {removed === '1' ? (
           <p className="notice ok" role="status" data-testid="backup-file-removed">
