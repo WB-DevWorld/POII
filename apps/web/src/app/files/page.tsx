@@ -99,7 +99,9 @@ function ProjectNode({ project, open, here, tree, current, keep }: {
   return (
     <li>
       <a className={s.node} href={filesHref({ ...keep, project: project.id })} aria-current={here ? 'page' : undefined} data-testid="tree-project">
-        <span className={s.chev} aria-hidden="true">{open ? '▾' : '▸'}</span>
+        <span className={s.chev}>
+          <Icon name={open ? 'down' : 'right'} />
+        </span>
         <span className={s.nodeName}>{project.name}</span>
         {project.archivedAt ? <span className="tag">Archived</span> : null}
         <span className={s.nodeCount}>{project.sourceCount}</span>

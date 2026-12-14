@@ -21,9 +21,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Every crumb is a 44 px target, like any other control (ADR-0023 §3). */
 .crumbs a {
-  display: inline-block;
-  padding-block: 0.125rem;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
 }
 
 .titleRow {
@@ -165,10 +167,13 @@
   color: var(--fg-2);
 }
 
+/* The tree's chevron is a line icon (ADR-0023 §3), in the muted colour, closed or open. */
 .chev {
-  width: 1.25rem;
+  display: inline-flex;
   flex: none;
-  text-align: center;
+}
+
+.node .chev :global(.icon) {
   color: var(--muted);
 }
 
