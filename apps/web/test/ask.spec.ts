@@ -57,14 +57,32 @@ async function newSource(request: APIRequestContext, title: string): Promise<str
   return id;
 }
 
-/** Writes a question into a form and chooses how POII answers it. */
+/**
+ * Opens what is behind the message box's button (components/ai/MessageBox: the models and "How POII answers"), a native
+ * popover; nothing to open where the page draws it open. Returns whether it was opened, so it can be closed again.
+ */
+async function openMenu(form: Locator): Promise<boolean> {
+  const menu = form.getByTestId('ask-menu');
+  if (!(await menu.evaluate(el => el.hasAttribute('popover') && !el.matches(':popover-open')))) return false;
+  await form.getByTestId('ask-menu-button').click();
+  await expect.poll(() => menu.evaluate(el => el.matches(':popover-open'))).toBe(true);
+  return true;
+}
+
+/** Closes the message box's menu with its Done button. */
+async function closeMenu(form: Locator) {
+  const menu = form.getByTestId('ask-menu');
+  await menu.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect.poll(() => menu.evaluate(el => el.matches(':popover-open'))).toBe(false);
+}
+
+/** Writes a question into a form and chooses how POII answers it, behind the message box's button. */
 async function write(form: Locator, message: string, how?: 'consent' | 'approve' | 'every_request' | 'without_ai') {
   await form.getByTestId('ask-message-field').fill(message);
   if (!how) return;
-  // In a chat's message box "How POII answers" is folded under one line (ADR-0023 §2): open it to choose.
-  const fold = form.getByTestId('ask-how-fold');
-  if ((await fold.count()) && !(await fold.evaluate(el => (el as HTMLDetailsElement).open))) await fold.locator('summary').click();
+  const opened = await openMenu(form);
   await form.locator(`[data-testid="ask-how-choice"][data-how="${how}"]`).check();
+  if (opened) await closeMenu(form);
 }
 
 const send = (form: Locator) => form.getByRole('button', { name: 'Send', exact: true }).click();
@@ -149,18 +167,29 @@ test('Ask once from /ask: Ctrl+Enter sends, the chat opens at the answer with la
     await expect(page.getByTestId('ask-scope')).toHaveAttribute('data-code', 'source');
     await expect(page.getByTestId('ask-scope')).toContainText(sourceTitle);
     await expect(start.getByTestId('ask-how')).toHaveAttribute('data-checked', 'approve');
+    await expect(start.getByTestId('ask-message-field')).toHaveAttribute('maxlength', '4000');
+    await expect(start.getByTestId('ask-message-field')).toHaveAttribute('placeholder', 'What do you need back?');
+    // The box's button names the model chosen, the recommended one (the settings' provider at Ask POII's tier); the
+    // line under the box says what the way chosen does.
+    await expect(start.getByTestId('ask-menu-button')).toContainText('Recommended');
+    await expect(start.getByTestId('ask-line')).toHaveText(/^Ask once: approve for this chat: You approve once/, { useInnerText: true });
+    // Behind it: the models, only those that can be used, as radio buttons, and "How POII answers" with the approval.
+    await openMenu(start);
     await expect(start.getByRole('radio', { name: 'Ask once: approve for this chat' })).toBeChecked();
     await expect(start.getByTestId('ask-approval')).toBeVisible();
     await expect(start.getByTestId('ask-approval-material')).toContainText(sourceTitle);
-    await expect(start.getByTestId('ask-model')).toHaveValue(/^anthropic:/);
-    await expect(start.getByTestId('ask-message-field')).toHaveAttribute('maxlength', '4000');
-    // "Ask every time" hides the approval; "Find only, no AI" hides the model too. Back to Ask once.
+    await expect(start.getByTestId('ask-model').locator('input:checked')).toHaveValue(/^anthropic:/);
+    await expect(start.getByTestId('ask-model-choice').and(start.locator(':disabled'))).toHaveCount(0);
+    await expectNoSeriousAxeFindings(page, '/ask about one source, the menu open');
+    // "Ask every time" hides the approval; "Find only, no AI" hides the model too, and the button says so. Back to Ask once.
     await start.getByRole('radio', { name: 'Ask every time' }).check();
     await expect(start.getByTestId('ask-approval')).toBeHidden();
     await start.getByRole('radio', { name: 'Find only, no AI' }).check();
     await expect(start.getByTestId('ask-model')).toBeHidden();
+    await expect(start.getByTestId('ask-menu-button')).toHaveText('Find only, no AI', { useInnerText: true });
     await start.getByRole('radio', { name: 'Ask once: approve for this chat' }).check();
     await expect(start.getByTestId('ask-approval')).toBeVisible();
+    await closeMenu(start);
     await expectNoSeriousAxeFindings(page, '/ask about one source');
   });
 
@@ -227,11 +256,18 @@ test('Ask once from /ask: Ctrl+Enter sends, the chat opens at the answer with la
     await expect(cost).toContainText('$');
     await expect(cost).toContainText('This chat so far');
     await expect(page.getByTestId('ask-consent-line')).toHaveAttribute('data-mode', 'once');
+    // The approval's quiet line sits under the message box (C16), also now that the box stays at the column's foot.
+    const boxAt = await page.getByTestId('ask-message').boundingBox();
+    const lineAt = await page.getByTestId('ask-consent-line').boundingBox();
+    expect(boxAt && lineAt && lineAt.y >= boxAt.y + boxAt.height - 1, 'the approval line is under the message box').toBe(true);
     await expect(page.getByTestId('ask-message-form').getByTestId('ask-how')).toHaveAttribute('data-checked', 'consent');
-    // "How POII answers" is folded under one line that says what is chosen, here the approval (ADR-0023 §2).
-    const fold = page.getByTestId('ask-how-fold');
-    await expect(fold).not.toHaveAttribute('open', /.*/);
-    await expect(fold.locator('summary')).toHaveText(/^How POII answers\s*: Under your approval for this chat$/, { useInnerText: true });
+    // "How POII answers" is behind the box's button, which names the chat's model; the line under the box says what is
+    // chosen, here the approval (ADR-0023 §2).
+    const next = page.getByTestId('ask-message-form');
+    expect(await next.getByTestId('ask-menu').evaluate(el => el.hasAttribute('popover') && !el.matches(':popover-open'))).toBe(true);
+    await expect(next.getByTestId('ask-line')).toHaveText(/^Under your approval for this chat: POII sends without asking again/, { useInnerText: true });
+    await expect(next.getByTestId('ask-menu-button')).not.toHaveText('', { useInnerText: true });
+    await expect(next.getByTestId('ask-message-field')).toHaveAttribute('placeholder', 'Ask a follow-up');
     await expectNoSeriousAxeFindings(page, 'an answered chat');
   });
 
@@ -385,25 +421,25 @@ test('at 360 px with JavaScript: /ask, a chat, a preview and What was sent in on
     await page.goto(web(`/ask/${chatId}`));
     const box = page.locator('#ask-message');
     expect(await box.evaluate(el => getComputedStyle(el).position)).toBe('fixed');
-    const fold = box.getByTestId('ask-how-fold');
-    if (await fold.evaluate(el => (el as HTMLDetailsElement).open)) await fold.locator('summary').click();
     const docked = (await box.boundingBox())!;
     expect(Math.round(docked.y + docked.height), 'the box sits on the foot of the screen').toBe(740);
-    expect(docked.height, 'folded, the box leaves most of the screen to the chat').toBeLessThan(740 / 3);
+    expect(docked.height, 'the box leaves most of the screen to the chat').toBeLessThan(740 / 3);
     await expect(box.getByTestId('ask-message-field')).toBeVisible();
-    await expect(box.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+    await expect(box.getByRole('button', { name: 'Send', exact: true })).toBeInViewport({ ratio: 1 });
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     const footer = (await page.locator('.site-footer').boundingBox())!;
     expect(footer.y + footer.height, 'the end of the page scrolls clear of the box').toBeLessThanOrEqual(docked.y + 1);
-    // Open, "How POII answers" gives the box more room, never more than 60% of the screen; what does not fit scrolls in it.
-    await fold.locator('summary').click();
-    await expect(box.getByTestId('ask-how')).toBeVisible();
-    const open = (await box.boundingBox())!;
-    expect(Math.round(open.y + open.height)).toBe(740);
-    expect(open.height).toBeLessThanOrEqual(740 * 0.6 + 1);
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    const footerNow = (await page.locator('.site-footer').boundingBox())!;
-    expect(footerNow.y + footerNow.height, 'the end of the page still scrolls clear of the box').toBeLessThanOrEqual(open.y + 1);
+    // Its button opens "How POII answers" as a sheet from the foot of the screen, over the box, all of it on the screen.
+    const next = page.getByTestId('ask-message-form');
+    await next.getByTestId('ask-menu-button').click();
+    const sheet = next.getByTestId('ask-menu');
+    expect(await sheet.evaluate(el => el.matches(':popover-open'))).toBe(true);
+    await expect(next.getByTestId('ask-how')).toBeVisible();
+    const open = (await sheet.boundingBox())!;
+    expect(open.y).toBeGreaterThanOrEqual(0);
+    expect(Math.round(open.y + open.height)).toBeLessThanOrEqual(740);
+    await sheet.getByRole('button', { name: 'Done', exact: true }).click();
+    expect(await sheet.evaluate(el => el.matches(':popover-open'))).toBe(false);
   } finally {
     await context.close();
   }
@@ -566,7 +602,10 @@ test('without JavaScript on a 360 px phone: ask once, the answer, What was sent,
     await expectTouchTargets(page, '/ask without JavaScript');
     await expectNoSeriousAxeFindingsWithoutScript(page, browser, '/ask without JavaScript');
     const start = page.getByTestId('ask-start-form');
+    // Without a script the box's button still opens its menu (a native popover), with Ask once and its approval.
+    await openMenu(start);
     await expect(start.getByTestId('ask-approval')).toBeVisible();
+    await closeMenu(start);
     await write(start, QUESTION);
     await send(start);
     const chat = await chatOpened(page, 1);
@@ -632,13 +671,23 @@ test('the ways in: the menu, Home’s message box, Ask POII about this source an
     await expect(form.getByTestId('ask-how-choice')).toHaveCount(2);
     // With AI on, Home asks every time unless the person chooses otherwise, and offers the models /ask offers.
     await expect(form.locator('[data-testid="ask-how-choice"][data-how="every_request"]')).toBeChecked();
-    await expect(form.getByTestId('ask-model')).toHaveValue(/^anthropic:/);
+    await expect(form.getByTestId('ask-model').locator('input:checked')).toHaveValue(/^anthropic:/);
+    // Under the box: the starters and "Find only, no AI".
+    await expect(page.getByTestId('ask-chips').getByRole('button', { name: 'Find only, no AI', exact: true })).toBeVisible();
     // "Look in": the whole workspace unless one file is chosen; a file just brought in is offered.
     await expect(form.getByTestId('home-look-in')).toHaveValue('');
     await expect(form.getByTestId('home-look-in').locator(`option[value="${lookInId}"]`)).toHaveText(lookInTitle);
     await write(form, QUESTION, 'without_ai');
     await expect(form.getByTestId('ask-model')).toBeHidden();
     await send(form);
+    await chatOpened(page, 1);
+    await expect(page.locator('#turn-1')).toHaveAttribute('data-state', 'answered_without_ai');
+
+    // "Find only, no AI" under the box sends the question without AI, whatever is chosen behind the button.
+    await page.goto(web('/home'));
+    await form.getByTestId('ask-message-field').fill(QUESTION);
+    await expect(form.locator('[data-testid="ask-how-choice"][data-how="every_request"]')).toBeChecked();
+    await page.getByTestId('ask-chips').getByRole('button', { name: 'Find only, no AI', exact: true }).click();
     await chatOpened(page, 1);
     await expect(page.locator('#turn-1')).toHaveAttribute('data-state', 'answered_without_ai');
   });

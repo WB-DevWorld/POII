@@ -4,7 +4,8 @@ import type { AiConsentView, ChatCitationView, ChatTurnView, ReadingBlock } from
 import {
   announcement, answerEnd, answerHeading, answerModel, approvalBody, citedByWords, citeParam, itemCodeNames, numberedPlaces, passageContext, replyCostLine,
   shortTime, sourcesWords, withoutItemCodes, ASK_MESSAGE_MAX, askHref, beforeParam, chatHref, chatReadingHref, consentCovers, consentModelWords,
-  consentsForChat, coveringConsent, coversNewChat, failureOpening, failureWords, leftWordsAll, mayChooseTier, modelChoices, offersTopModel, sentSinceDrawn,
+  consentsForChat, coveringConsent, coversNewChat, failureOpening, failureWords, howOf, leftOutWords, leftWordsAll, mayChooseTier, modelChoices,
+  modelsLeftOut, offersTopModel, sentSinceDrawn, shortModelName,
   turnPageBefore, evidenceHref, evidenceParam, evidenceTurn,
   formKeyOf, howChoice, howChoices, labelCountWords, leftWords, lookedLines, modelValue, notFromConfirmed, parseMessage, parseModel, parseStartForm,
   pinnedOf, placeHref, placeName, previewHref, removedWords, replacedConsent, sentHref, startingHow, turnAnchor, turnParam, type HowContext,
@@ -169,6 +170,12 @@ test('the /ask form: the question, the way, the scope, a pinned passage only wit
   assert.equal(parseStartForm(form({ message: 'x', how: 'consent', model: 'anthropic:mid' })).ok, false, 'under an approval, its id');
   assert.equal(parseStartForm(form({ message: 'x', how: 'sometimes' })).ok, false);
   assert.equal(parseStartForm(form({ message: 'x', how: 'every_request', model: 'anthropic:best' })).ok, false);
+  // "Find only, no AI" under the message box: the button's own field wins over the way chosen under the model.
+  const findOnly = parseStartForm(form({ message: 'x', how: 'approve', model: 'anthropic:mid', findOnly: '1' }));
+  assert.ok(findOnly.ok);
+  assert.deepEqual(findOnly.form, { message: 'x', how: 'without_ai', scope: { kind: 'workspace' } });
+  assert.equal(howOf(form({ how: 'every_request', findOnly: '1' })), 'without_ai');
+  assert.equal(howOf(form({ how: 'every_request', findOnly: '' })), 'every_request');
 });
 
 test('a pinned passage: one revision, at most 4,000 characters', () => {
@@ -341,14 +348,34 @@ test('the most capable model: chosen only with ai_top_tier, and the refusal says
       { tier: 'top' as const, model: 'claude-opus', available: true },
     ],
   }];
-  const without = modelChoices(providers, 'mid', ['ai_execute']);
-  assert.deepEqual(without.map(o => [o.value, o.disabled]), [['anthropic:small', false], ['anthropic:mid', false], ['anthropic:top', true]]);
-  assert.match(without[2]!.label, /not in your AI allowance/);
-  assert.match(without[1]!.label, /the usual for Ask POII/);
-  assert.equal(modelChoices(providers, 'mid', ['ai_execute', 'ai_top_tier'])[2]!.disabled, false);
-  const notSetUp = modelChoices([{ provider: 'openai' as const, tiers: [{ tier: 'mid' as const, model: null, available: false }] }], 'mid', ['ai_top_tier']);
-  assert.equal(notSetUp[1]!.disabled, true);
-  assert.match(notSetUp[1]!.label, /not set up/);
+  // ADR-0024 §8: only the models that can be used are offered; the rest are counted, to say once why they are not.
+  const without = modelChoices(providers, 'mid', ['ai_execute'], 'anthropic');
+  assert.deepEqual(without.map(o => [o.value, o.name, o.hint, o.recommended]), [
+    ['anthropic:small', 'claude-haiku', 'Quick', false],
+    ['anthropic:mid', 'claude-sonnet', 'Standard', true],
+  ]);
+  assert.equal(modelsLeftOut(providers, ['ai_execute']), 1, 'the most capable model, not in the allowance');
+  assert.equal(leftOutWords(1), 'One more model is not offered here: not set up on this POII, or not in your AI allowance.');
+  assert.equal(leftOutWords(3), '3 more models are not offered here: not set up on this POII, or not in your AI allowance.');
+  assert.equal(modelChoices(providers, 'mid', ['ai_execute', 'ai_top_tier']).length, 3);
+  assert.equal(modelsLeftOut(providers, ['ai_execute', 'ai_top_tier']), 0);
+  const openai = { provider: 'openai' as const, tiers: [{ tier: 'mid' as const, model: 'gpt-6.2-sol', available: true }, { tier: 'top' as const, model: null, available: false }] };
+  assert.deepEqual(modelChoices([openai], 'mid', ['ai_top_tier']).map(o => o.value), ['openai:mid']);
+  assert.equal(modelsLeftOut([openai], ['ai_top_tier']), 2, 'a tier with no model and a tier not set up');
+  // With two providers the provider is said too, and only the settings' provider's model at Ask POII's tier is recommended.
+  const both = modelChoices([...providers, openai], 'mid', ['ai_execute'], 'anthropic');
+  assert.deepEqual(both.map(o => [o.value, o.hint, o.recommended]), [
+    ['anthropic:small', 'Anthropic · Quick', false], ['anthropic:mid', 'Anthropic · Standard', true], ['openai:mid', 'OpenAI · Standard', false],
+  ]);
+});
+
+test('a model is named short in the message box, as people say it', () => {
+  assert.equal(shortModelName('claude-sonnet-5-5'), 'Sonnet 5.5');
+  assert.equal(shortModelName('claude-haiku-4-5-20251001'), 'Haiku 4.5');
+  assert.equal(shortModelName('claude-opus-5'), 'Opus 5');
+  assert.equal(shortModelName('gpt-6.2-sol'), 'GPT-6.2 Sol');
+  assert.equal(shortModelName('gpt-5.1-mini'), 'GPT-5.1 mini');
+  assert.equal(shortModelName('mistral-large'), 'mistral-large');
 });
 
 test('"This did not help" is offered only to someone whose allowance includes the most capable model', () => {
