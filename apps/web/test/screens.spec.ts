@@ -102,7 +102,7 @@ test.describe('the layout check itself', () => {
 // session cookie, so Account and Sign out are not offered, and the connector is off, so neither is Assistants.
 const WAYS_IN = [WORDS.home, 'Waiting for review', 'The current picture', WORDS.files];
 const UNDER_THE_PERSON = ['Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'AI spending', 'Glossary', 'People', 'Shared links'];
-/** The menu's fixed items in their order; the person's projects and what came in last stand between them. */
+/** The menu's fixed items in their order; the person's projects and what they opened last stand between them. */
 const FIXED = [WORDS.newChat, ...WAYS_IN, 'All projects', WORDS.spendingToday, ...UNDER_THE_PERSON];
 
 /** The words of the menu's links in order, without the projects and the recent items (they are the person's own). */
