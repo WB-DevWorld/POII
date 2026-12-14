@@ -411,6 +411,37 @@ export function foldedHref(path: string, query: Record<string, string | string[]
   return text ? `${path}?${text}` : path;
 }
 
+/**
+ * ADR-0023 §5, "Check before it is sent" for a file: the page prepares the preview on arrival and shows it at its own
+ * address. That address keeps every name of the asked one (the mode, the part, a withdrawn approval), drops the model
+ * the person picked (`model`, `tier`: the preview names its own) and names the preview and its provider. The provider
+ * stays in the address so the page can name it after the preview is used (drawn again without JavaScript).
+ */
+export function previewAddress(sourceId: string, query: Record<string, string | string[] | undefined>, preview: { previewId: string; provider: string }): string {
+  const kept = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) {
+    if (name === 'preview' || name === 'model' || name === 'tier' || name === 'provider') continue;
+    for (const one of Array.isArray(value) ? value : [value]) if (typeof one === 'string') kept.append(name, one);
+  }
+  kept.set('preview', preview.previewId);
+  kept.set('provider', preview.provider);
+  return `/ai/check/${encodeURIComponent(sourceId)}?${kept.toString()}`;
+}
+
+/** The model the "Change" menu chose (`model=anthropic:top`), or null for anything else. */
+export function modelChoiceOf(value: string | undefined): { provider: AiProvider; tier: AiTier } | null {
+  const match = /^(anthropic|openai):(small|mid|top)$/.exec(value ?? '');
+  return match ? { provider: match[1] as AiProvider, tier: match[2] as AiTier } : null;
+}
+
+/** A passage the address names (`start` and `end`, whole numbers, the end after the start), or null. */
+export function passageOf(start: string | undefined, end: string | undefined): { start: number; end: number } | null {
+  if (!start || !end || !/^\d+$/.test(start) || !/^\d+$/.test(end)) return null;
+  const s = Number(start);
+  const e = Number(end);
+  return e > s ? { start: s, end: e } : null;
+}
+
 /** The part of a reading layout that matters here: its kind and where each message starts and ends. */
 export type LayoutLike = { kind: 'conversation' | 'document'; blocks: ReadonlyArray<{ type: string; index?: number; start: number; end: number }> };
 
@@ -473,6 +504,19 @@ export function outcomeLead(task: AiTask | null, outcome: string | null): { head
   }
   const known = Object.hasOwn(aiOutcomeTerms, outcome) ? aiOutcomeTerms[outcome as keyof typeof aiOutcomeTerms] : null;
   return { headline: `${labelOf(aiOutcomeTerms, outcome) || 'No answer'}.`, after: known?.meaning ?? '', review: null };
+}
+
+/**
+ * A model's cost against the usual one for the task, for the "Change" menu: "about 25% of the cost", "about 5 times the
+ * cost"; null when about the same or not known. From the most one request can cost at each (`perRequestMaxUsd`).
+ */
+export function costAgainstUsual(cost: number | null | undefined, usual: number | null | undefined): string | null {
+  if (cost === null || cost === undefined || usual === null || usual === undefined || !(usual > 0)) return null;
+  const ratio = cost / usual;
+  if (ratio >= 0.95 && ratio < 1.05) return null;
+  if (ratio < 0.95) return `about ${Math.max(1, Math.round(ratio * 100))}% of the cost`;
+  const times = ratio >= 10 ? Math.round(ratio) : Math.round(ratio * 10) / 10;
+  return `about ${times === 2 ? 'twice' : `${times} times`} the cost`;
 }
 
 /** What is left now with one provider: "$1.93 of $2.00 today, $18.37 of $20.00 this month, with Anthropic"; null when unknown. */

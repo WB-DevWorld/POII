@@ -1,7 +1,17 @@
 // "Check before it is sent" for finding decisions in one file (ADR-0023 §5: the fold of `/sources/[id]/ai`, which now
-// leads here with its query). It starts from the Reader ("Find decisions in this file"). In the New look (ADR-0023 §3):
-// the choice of how POII asks first, then what will be sent, then what is left today and this month with the models and
-// their prices folded, each a card. One column on every device; Send stays in the page's flow, under what it sends.
+// leads here with its query). It starts from the Reader ("Find decisions in this file").
+//
+// The New look (ADR-0023 §3 and §6; its steps 3 to 5, choice 15): one sentence under the title; then "What will be
+// sent", in rows that lead with a small name (the file, what for, to which model with "Change", which part with a
+// switch, the estimate, what stays out) and the exact text; then "How POII asks", three choices; then "What is left"
+// with the chosen provider; and Send docked at the foot of the window with what it sends, Cancel and Send. The ids,
+// the sha256 and the offsets are under "Technical details". The crumbs lead to the file in the Reader and to its
+// Details. One column on every device.
+//
+// "Ask every time" prepares the preview on arrival, for the whole file (or the passage the address names) and the
+// usual model, as the chat's "Check before it is sent" does, and shows it at its own address (logic.ts,
+// previewAddress). Making a preview sends nothing. "Change" and the part switch load the page again with the new
+// choice, which prepares a new preview; both are plain links and a plain form, so the page works without JavaScript.
 //
 // #13 AI: per-action preview page (BUILD-BASELINE §4.2). Shows exactly the text that would be sent, the
 // provider, the model, the estimated cost and what is left of the daily and the monthly limit (ADR-0015 §11).
@@ -9,26 +19,27 @@
 // chosen unless the person picks another; the preview names the task, the tier, the model, the price against the
 // task's own tier and the date of the prices.
 //
-// ADR-0019: "How POII asks", above step 1. "Ask every time" is the preview flow above. "Ask once": the page shows the
-// scope (§5) and "Approve and find decisions" gives an approval for this source and sends at once. With an approval in
-// force (a `once` for this source, or a `standing` for the workspace) the page starts with it: one line names it, with
-// "Ask every time instead" (this run only) and "Withdraw", and "Find decisions" sends under it. "Standing approval"
-// shows only while one covers the request. Every reply shows the candidates, the cost with the approval's part and
-// what was sent (AiResult). An approval is to send and to spend, never a record's approval: every draft waits for a
-// person to confirm it.
+// ADR-0019: "How POII asks". "Ask every time" is the preview flow above. "Ask once": the page shows the scope (§5)
+// right under the choice and "Approve and find decisions" gives an approval for this source and sends at once. With an
+// approval in force (a `once` for this source, or a `standing` for the workspace) the page starts with it: one line
+// names it, with "Ask every time instead" (this run only) and "Withdraw", and "Find decisions" sends under it.
+// "Standing approval" shows only while one covers the request. Every reply shows the candidates, the cost with the
+// approval's part and what was sent (AiResult). An approval is to send and to spend, never a record's approval: every
+// draft waits for a person to confirm it.
 //
 // ADR-0018 §6: a preview for exactly the request of a stored answer says when it was made and what it cost then, with
 // "Use it" (nothing sent, nothing spent) and "Run again" (AiSendForm); under an approval the form says a stored answer
 // is used when POII holds one, with "Run again instead" (AiRunForm).
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { redirect } from 'next/navigation';
 import {
   AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type AiConsentsResponse, type AiConsentView,
-  type AiPreviewResponse, type AiStatusResponse, type AiTier, type AiUsageResponse, type MeResponse, type SourceDetail,
+  type AiPreviewResponse, type AiStatusResponse, type AiTier, type AiUsageResponse, type MeResponse, type ReadingView, type SourceDetail,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
-import { AiModelsTable } from '@/components/AiModelsTable';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
 import {
   consentModelsWords, consentsCovering, consentTimeWords, consentUseWords, expiryChoices, pickConsent, startingMode, type AskMode,
 } from '@/lib/ai-consent';
@@ -38,11 +49,14 @@ import { formatTime } from '@/lib/format';
 import { aiConsentModeTerms, aiConsentRenewalTerms, aiTaskTerms, aiTierTerms, codeTitle, labelOf } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { withdrawConsentAction } from '../../../settings/ai/actions';
-import { previewAiAction } from '../../actions';
 import styles from '../../ai.module.css';
 import { AiRunForm, type TierChoice } from '../../AiRunForm';
 import { AiSendForm } from '../../AiSendForm';
-import { aiAvailability, aiPageHref, capWarning, explainAiCode, formatUsd, manualPathHref, PAGE_TASK } from '../../logic';
+import {
+  aiAvailability, aiPageHref, capitalised, capWarning, costAgainstUsual, explainAiCode, formatUsd, manualPathHref, modelChoiceOf, PAGE_TASK,
+  partWords, passageOf, previewAddress,
+} from '../../logic';
+import { ModelChange, type ModelGroup } from '../../ModelChange';
 
 export const metadata: Metadata = { title: 'Check before it is sent' };
 
@@ -54,6 +68,9 @@ const ACTION = 'Find decisions in this file';
 
 const PROVIDER_LABEL: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI' };
 
+/** The names of the address that say what the page shows, not how: a link to another part or model leaves them out. */
+const CHOICE_NAMES = new Set(['preview', 'part', 'start', 'end', 'model', 'provider', 'tier', 'withdrawn']);
+
 export default async function CheckPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const { sourceId: id } = await params;
   const sp = await searchParams;
@@ -61,7 +78,9 @@ export default async function CheckPage({ params, searchParams }: { params: Para
     apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(id)}`),
     apiTry<MeResponse>('/v1/me'),
   ]);
-  const back = `/sources/${encodeURIComponent(id)}`;
+  // The file in the Reader, and its Details (the panel "Find decisions in this file" starts from).
+  const reader = `/sources/${encodeURIComponent(id)}/read`;
+  const details = `${reader}?details=1#reader-details`;
 
   if (!detail.ok) {
     return (
@@ -79,22 +98,17 @@ export default async function CheckPage({ params, searchParams }: { params: Para
   const startParam = first(sp.start);
   const endParam = first(sp.end);
   const previewId = first(sp.preview);
+  // The passage the address names (from the Reader), and whether it is the part chosen or the whole file is.
+  const passage = passageOf(startParam, endParam);
+  const part = passage && first(sp.part) !== 'whole' ? passage : null;
 
   const header = (
     <>
       <p className="crumbs">
-        <a href="/sources">Sources</a> / <a href={back}>{source.title}</a> / <span>{ACTION}</span>
+        <a href={reader}>{source.title}</a> / <a href={details}>Details</a> / <span>{ACTION}</span>
       </p>
       <h1>{TITLE}</h1>
-      <p className="lede">
-        An AI reads the part of this file you choose and drafts facts, requirements, decisions and questions from it. With
-        &ldquo;Ask every time&rdquo; nothing leaves POII until you press Send; with an approval, POII sends within the scope you
-        approved. You see what may be sent, and what it may cost, before anything is sent, and every reply shows exactly what was sent.
-      </p>
-      <p className="hint">
-        A request carries only the text of the part you chose plus a fixed output schema, the model name and a token limit. Every
-        draft is saved awaiting review, marked &ldquo;Drafted by AI&rdquo;, and counts only once a person confirms it.
-      </p>
+      <p className="lede">An AI model finds decisions in this file for you: nothing leaves POII until you say so, and whatever it finds waits for your review.</p>
     </>
   );
 
@@ -106,11 +120,14 @@ export default async function CheckPage({ params, searchParams }: { params: Para
           <strong>AI is unavailable for this source.</strong> It is marked <em>Never send to AI</em>, so nothing from it, and no record
           quoting it, is ever sent to an AI provider. POII refuses it on the server, whatever any page offers.
           <div className="hint">
-            Only the owner can change this, on the source page (&ldquo;Allow sending to AI&rdquo;). Adding records by hand works as usual.
+            Only the owner can change this, in the file&apos;s Details (&ldquo;Allow sending to AI&rdquo;). Adding records by hand works as usual.
           </div>
         </div>
-        <p>
-          <a href={back}>Back to the source</a> to add records by hand.
+        <p className={styles.ends}>
+          <a className="button secondary" href={details}>
+            Open Details
+          </a>
+          <a href={reader}>Back to the source</a>
         </p>
       </section>
     );
@@ -121,178 +138,354 @@ export default async function CheckPage({ params, searchParams }: { params: Para
       <section className={styles.check}>
         {header}
         <div className="notice" role="status" data-testid="ai-unavailable" data-reason="off">
-          <strong>AI is off on this POII instance.</strong> Adding records by hand works without it. To switch it on, the person
-          who runs POII sets <span className="mono">POII_AI_ENABLED=true</span> and an Anthropic or OpenAI key.
+          <strong>AI is off on this POII instance.</strong> Adding records by hand works without it. The person who runs POII can switch
+          it on, with an Anthropic or OpenAI key.
         </div>
+        <TechnicalDetails rows={[['The setting that switches AI on', 'POII_AI_ENABLED=true']]} testId="ai-off-technical" />
         {!me.ok ? <ProblemNotice problem={me.problem} title="Whether AI is on could not be checked." /> : null}
         <p>
-          <a href={manualPathHref(source.id, numberOrUndefined(startParam), numberOrUndefined(endParam))}>Back to the source</a> to
-          add records by hand.
+          <a href={manualPathHref(source.id, passage?.start, passage?.end)}>Back to the source</a> to add records by hand.
         </p>
       </section>
     );
   }
 
-  const [status, usage, preview, consents] = await Promise.all([
+  const [status, usage, consents, reading, preview] = await Promise.all([
     apiTry<AiStatusResponse>('/v1/ai/status'),
     apiTry<AiUsageResponse>('/v1/ai/usage'),
-    previewId ? apiTry<AiPreviewResponse>(`/v1/ai/previews/${encodeURIComponent(previewId)}`) : Promise.resolve(null),
     apiTry<AiConsentsResponse>('/v1/ai/consents'),
+    // The reading layout says the part in messages ("messages 1 to 14"), never in character offsets (ADR-0023 §6).
+    apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(id)}/reading`),
+    previewId ? apiTry<AiPreviewResponse>(`/v1/ai/previews/${encodeURIComponent(previewId)}`) : Promise.resolve(null),
   ]);
   const providers = status.ok ? status.data.providers.filter(p => p.configured) : [];
   // ADR-0018: the task's own tier unless the person chose another; Most capable only for someone allowed it. ADR-0022:
   // that is `ai_top_tier` (the owner, or an approver whose allowance includes it); `maySpend` decides only Most capable.
   const taskTier = (status.ok ? status.data.tasks.find(t => t.task === PAGE_TASK)?.tier : undefined) ?? 'mid';
-  const shownTier = preview?.ok ? preview.data.tier : taskTier;
   const maySpend = me.ok && (me.data.allowed?.includes('ai_top_tier') ?? false);
-  const usable = (tier: string) => !status.ok || providers.some(p => p.tiers.some(t => t.tier === tier && t.available));
-  // The preview this page shows, and whether it was used: after a press without JavaScript the page is drawn again with
-  // the preview used, and the send form is still drawn in its place so the press's reply shows (AiSendForm). The part
-  // of the source and the provider then come from the address, which names them with the preview (previewAiAction).
-  const shown = preview?.ok && preview.data.sourceId === source.id ? preview.data : null;
-  const usedProblem = preview && !preview.ok && preview.problem.code === 'preview_used' ? preview.problem : null;
-  const shownStart = preview?.ok ? String(preview.data.startChar) : startParam ?? '';
-  const shownEnd = preview?.ok ? String(preview.data.endChar) : endParam ?? '';
-  const textLength = source.currentRevision.contentText.length;
+  const defaultProvider = status.ok ? status.data.defaultProvider : null;
 
   // ADR-0019 §1: the approvals of this person in force that cover this source, and the mode the page starts in.
   const actorId = me.ok ? me.data.actor.id : '';
   const covering = consents.ok ? consentsCovering(consents.data.consents, actorId, source.id) : { once: [], standing: [] };
-  const defaultProvider = status.ok ? status.data.defaultProvider : null;
   const once = pickConsent(covering.once, defaultProvider);
   const standing = pickConsent(covering.standing, defaultProvider);
   const mode: AskMode = startingMode(first(sp.mode), { once, standing }, !!previewId);
-  // "Approve again" names the approval it replaces: the page then shows the scope to approve, even while that one is in force.
-  const renewing = mode === 'once' && !!once && first(sp.replaces) === once.id;
-  const consent = mode === 'once' ? (renewing ? null : once) : mode === 'standing' ? standing : null;
-  const canGrant = consents.ok && consents.data.canGrant;
-  const span = { start: numberOrUndefined(shownStart), end: numberOrUndefined(shownEnd) };
-  const modeHref = (m: AskMode) => aiPageHref(source.id, { mode: m, ...span });
-  const modes: Array<{ mode: AskMode; meaning: string }> = [
-    { mode: 'every_request', meaning: 'POII shows exactly what it would send, and sends nothing until you press Send.' },
-    { mode: 'once', meaning: 'You approve once for this source, within a scope and a spending limit. POII then finds decisions in it without asking again until the approval ends.' },
-    ...(standing ? [{ mode: 'standing' as const, meaning: 'The standing approval for the whole workspace covers this source.' }] : []),
-  ];
+  const every = mode === 'every_request';
+  // The model asked for: by "Change" (`model`), or by an address that names the provider and the tier.
+  const asked = modelChoiceOf(first(sp.model));
+  const askedProvider = asked?.provider ?? providerParam(first(sp.provider));
+  const askedTier = asked?.tier ?? tierParam(first(sp.tier));
 
-  return (
-    <section className={styles.check} data-testid="ai-check-page">
-      {header}
+  // "Ask every time" starts with what will be sent: the preview is prepared on arrival and shown at its own address.
+  let prepared: Problem | null = null;
+  if (every && !previewId) {
+    const made = await apiTry<AiPreviewResponse>('/v1/ai/preview', {
+      method: 'POST',
+      body: {
+        sourceId: source.id,
+        task: PAGE_TASK,
+        ...(askedProvider ? { provider: askedProvider } : {}),
+        ...(askedTier ? { tier: askedTier } : {}),
+        ...(part ? { startChar: part.start, endChar: part.end } : {}),
+      },
+    });
+    if (made.ok) redirect(previewAddress(source.id, sp, made.data));
+    prepared = made.problem;
+  }
 
-      <section className={`card ${styles.part}`} aria-labelledby="ai-ask-heading" data-testid="ai-ask" data-mode={mode}>
-        <h2 id="ai-ask-heading">How POII asks</h2>
-        <ul className={styles.modes}>
-          {modes.map(m => (
-            <li key={m.mode}>
-              <a
-                className={styles.mode}
-                href={modeHref(m.mode)}
-                aria-current={m.mode === mode ? 'true' : undefined}
-                data-mode={m.mode}
-                data-testid="ai-ask-mode"
-                title={codeTitle(aiConsentModeTerms, m.mode)}
-              >
-                <span className={styles.modeName}>{labelOf(aiConsentModeTerms, m.mode)}</span>
-                <span className={styles.modeMeaning}>{m.meaning}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-        <p className="hint">
-          An approval lets POII send and spend within its scope. It confirms nothing: every draft waits for a person to confirm it.
-          Material marked never send to AI is never sent, whatever an approval says. <a href="/settings/ai#approvals">Your AI approvals</a>.
-        </p>
-        {first(sp.withdrawn) ? (
-          <p className="notice ok" role="status" data-testid="ai-withdrawn">
-            Your approval is withdrawn. POII asks again from the next request; a request already on its way finishes and is counted.
-          </p>
-        ) : null}
-        {mode === 'every_request' && (once ?? standing) ? (
-          <p className="hint" data-testid="ai-every-time-note">
-            This time POII asks every time. Your approval ({labelOf(aiConsentModeTerms, (once ?? standing)!.mode)}) stays in force:{' '}
-            <a href={modeHref((once ?? standing)!.mode)}>use it instead</a>.
-          </p>
-        ) : null}
-      </section>
+  // The preview this page shows, and whether it was used: after a press without JavaScript the page is drawn again with
+  // the preview used, and the send form is still drawn in its place so the press's reply shows (AiSendForm). The
+  // provider then comes from the address, which names it with the preview (previewAddress).
+  const shown = preview?.ok && preview.data.sourceId === source.id ? preview.data : null;
+  const usedProblem = preview && !preview.ok && preview.problem.code === 'preview_used' ? preview.problem : null;
+  const textLength = source.currentRevision.contentText.length;
+  const layout = reading.ok && reading.data.revision.isCurrent ? reading.data.layout : null;
 
-      {mode === 'every_request' ? (
-        <>
-      <section className={`card ${styles.part}`} aria-labelledby="ai-choose-heading">
-      <h2 id="ai-choose-heading">1. Choose what to send</h2>
-      <ActionForm action={previewAiAction} aria-label="Prepare AI preview" className="stack">
-        <input type="hidden" name="sourceId" value={source.id} />
-        <label htmlFor="ai-provider">AI provider</label>
-        <select id="ai-provider" name="provider" defaultValue={preview?.ok ? preview.data.provider : status.ok ? status.data.defaultProvider ?? '' : ''}>
-          {providers.map(p => (
-            <option key={p.provider} value={p.provider}>
-              {PROVIDER_LABEL[p.provider] ?? p.provider}
-            </option>
-          ))}
-        </select>
-        <label htmlFor="ai-tier">Model</label>
-        <select id="ai-tier" name="tier" defaultValue={shownTier} data-testid="ai-tier-choice">
-          {AI_TIERS.map(tier => (
-            <option key={tier} value={tier} disabled={!usable(tier) || (tier === 'top' && !maySpend)} title={codeTitle(aiTierTerms, tier)}>
-              {`${tierLabel(tier)}${tier === taskTier ? ` (the usual for ${labelOf(aiTaskTerms, PAGE_TASK).toLowerCase()})` : ''}${
-                !usable(tier) ? ' (not set up)' : tier === 'top' && !maySpend ? ' (only someone allowed Most capable)' : ''
-              }`}
-            </option>
-          ))}
-        </select>
-        <p className="hint">
-          &ldquo;Models and prices&rdquo;, under What is left, names each provider&apos;s model for each choice and its price. Most
-          capable costs more; the preview shows how much more before anything is sent.
-        </p>
-        <div className="inline-fields">
-          <div>
-            <label htmlFor="ai-start">Start position (optional)</label>
-            <input id="ai-start" name="startChar" inputMode="numeric" defaultValue={shownStart} />
-          </div>
-          <div>
-            <label htmlFor="ai-end">End position (optional)</label>
-            <input id="ai-end" name="endChar" inputMode="numeric" defaultValue={shownEnd} />
-          </div>
+  // The model on the page: the preview's, else the one asked for, else the usual.
+  const currentProvider = shown?.provider ?? askedProvider ?? defaultProvider ?? providers[0]?.provider ?? null;
+  const currentTier: AiTier = shown?.tier ?? askedTier ?? taskTier;
+  const currentModel = shown?.model ?? providers.find(p => p.provider === currentProvider)?.tiers.find(t => t.tier === currentTier)?.model ?? null;
+  const providerName = currentProvider ? PROVIDER_LABEL[currentProvider] ?? currentProvider : '';
+  const span = shown ? { start: shown.startChar, end: shown.endChar } : part ?? { start: 0, end: textLength };
+
+  // A link to the whole file or to the passage keeps the mode and the model, and the passage the Reader passed.
+  const kept: Record<string, string | undefined> = {};
+  for (const [name, value] of Object.entries(sp)) if (!CHOICE_NAMES.has(name)) kept[name] = first(value);
+  const model = { provider: currentProvider ?? undefined, tier: currentTier !== taskTier ? currentTier : undefined };
+  const wholeHref = aiPageHref(source.id, { ...kept, ...model, ...(passage ? { start: passage.start, end: passage.end, part: 'whole' } : {}) });
+  const passageHref = passage ? aiPageHref(source.id, { ...kept, ...model, start: passage.start, end: passage.end }) : null;
+  const partSwitch = (
+    <nav className={styles.switch} aria-label="Which part to send" data-testid="ai-part-switch">
+      <a href={wholeHref} aria-current={part ? undefined : 'true'} data-part="whole">
+        The whole file
+      </a>
+      {passageHref ? (
+        <a href={passageHref} aria-current={part ? 'true' : undefined} data-part="passage">
+          The picked passage
+        </a>
+      ) : null}
+    </nav>
+  );
+  const maxInput = status.ok ? status.data.maxInputChars : null;
+  // "The whole file: messages 1 to 14: 9,870 characters, of at most 100,000 for one request."
+  const partSaid = capitalised(partWords(span, textLength, layout));
+  const partCounted = partSaid.endsWith(' characters') ? partSaid : `${partSaid}: ${(span.end - span.start).toLocaleString('en-US')} characters`;
+  const partSentence = (
+    <>
+      {partCounted}
+      {maxInput ? `, of at most ${maxInput.toLocaleString('en-US')} for one request` : ''}.
+      {!passage ? (
+        <span className="hint">
+          {' '}
+          To send one passage, <a href={reader}>select it in the Reader</a> and choose Find decisions with AI.
+        </span>
+      ) : null}
+    </>
+  );
+  const partRow = (
+    <div>
+      <dt>Which part</dt>
+      <dd data-testid="ai-part">{partSentence}</dd>
+      <dd className={styles.rowAction}>{partSwitch}</dd>
+    </div>
+  );
+
+  // "Change": every model of every provider set up, the usual one marked, the others with their cost against it.
+  const groups: ModelGroup[] = providers.map(p => {
+    const usualMax = p.tiers.find(t => t.tier === taskTier)?.perRequestMaxUsd ?? null;
+    return {
+      provider: p.provider,
+      label: PROVIDER_LABEL[p.provider] ?? p.provider,
+      options: AI_TIERS.map(tier => {
+        const t = p.tiers.find(x => x.tier === tier);
+        const usable = t?.available ?? false;
+        const notAllowed = tier === 'top' && !maySpend;
+        const note = !usable
+          ? 'not set up on this POII'
+          : notAllowed
+            ? 'only someone allowed Most capable'
+            : tier === taskTier
+              ? `the usual for ${labelOf(aiTaskTerms, PAGE_TASK).toLowerCase()}`
+              : costAgainstUsual(t?.perRequestMaxUsd, usualMax) ?? '';
+        return {
+          value: `${p.provider}:${tier}`,
+          name: `${tierLabel(tier)}${t?.model ? ` · ${t.model}` : ''}`,
+          note,
+          disabled: !usable || notAllowed,
+          checked: p.provider === currentProvider && tier === currentTier,
+        };
+      }),
+    };
+  });
+
+  const whatCard = (
+    <section className={`card ${styles.part}`} aria-labelledby="ai-what-heading" data-testid="ai-preview">
+      <h2 id="ai-what-heading">What will be sent</h2>
+      <dl className={styles.rows} data-testid="ai-preview-facts">
+        <div>
+          <dt>The file</dt>
+          <dd>{source.title}</dd>
         </div>
-        <p className="hint">
-          Leave both empty to use the whole current revision ({textLength} characters
-          {status.ok ? `; at most ${status.data.maxInputChars} per action` : ''}). Selecting text on the source page and choosing this page fills the positions in.
-        </p>
-        <SubmitButton>Prepare preview</SubmitButton>
-      </ActionForm>
-      </section>
-
+        <div>
+          <dt>What for</dt>
+          <dd data-code={PAGE_TASK} title={codeTitle(aiTaskTerms, PAGE_TASK)}>
+            {labelOf(aiTaskTerms, PAGE_TASK)}: it drafts decisions, requirements, facts and open questions from the text.
+          </dd>
+        </div>
+        <div>
+          <dt>To which model</dt>
+          <dd data-testid="ai-preview-model" data-tier={currentTier}>
+            {providerName ? `${providerName} · ` : ''}
+            <span data-code={currentTier} title={codeTitle(aiTierTerms, currentTier)}>{tierLabel(currentTier)}</span>
+            {currentModel ? ` · ${currentModel}` : ''}
+            {currentTier === taskTier ? (
+              <span className="hint"> (the usual for {labelOf(aiTaskTerms, PAGE_TASK).toLowerCase()})</span>
+            ) : (
+              <span className="hint"> (chosen; the usual is {tierLabel(taskTier)})</span>
+            )}
+          </dd>
+          {groups.length ? (
+            <dd className={styles.rowAction}>
+              <ModelChange
+                id="ai-model-menu"
+                action={aiPageHref(source.id)}
+                keep={{ ...kept, ...(passage ? { start: passage.start, end: passage.end, part: part ? undefined : 'whole' } : {}) }}
+                groups={groups}
+              />
+            </dd>
+          ) : null}
+        </div>
+        {partRow}
+        {shown ? (
+          <div>
+            <dt>Estimate</dt>
+            <dd>
+              At most <strong className={styles.figure} data-testid="ai-estimate">{formatUsd(shown.estimatedCostUsd)}</strong>, for about{' '}
+              {shown.inputTokensEstimate.toLocaleString('en-US')} tokens in and at most {shown.maxOutputTokens.toLocaleString('en-US')} out;{' '}
+              {pricesAsOf(shown.priceVersion)}.
+              {comparedWords(shown.estimatedCostUsd, shown.comparedToDefault) ? (
+                <span className="hint" data-testid="ai-compared">
+                  {' '}
+                  {capitalised(comparedWords(shown.estimatedCostUsd, shown.comparedToDefault)!)}.
+                </span>
+              ) : null}
+            </dd>
+          </div>
+        ) : null}
+        <div>
+          <dt>Stays out</dt>
+          <dd>
+            Anything marked never send to AI, your other files, your records and your account. The request carries the text below, a fixed
+            answer format, the model&apos;s name and a limit on the answer&apos;s length, and nothing else.
+          </dd>
+        </div>
+      </dl>
+      {shown ? (
+        <>
+          <h3>Exactly the text that will be sent</h3>
+          {/* Its own scroll box: focusable and named, so the keyboard can scroll it too. */}
+          <pre className="source" data-testid="ai-prompt" role="region" aria-label="The text that will be sent" tabIndex={0}>
+            {shown.promptText}
+          </pre>
+          <TechnicalDetails
+            testId="ai-preview-technical"
+            rows={[
+              ['Length', `${shown.promptText.length.toLocaleString('en-US')} characters`],
+              ['SHA-256', shown.promptSha256],
+              ['Preview id', shown.previewId],
+              ['Model id', shown.model],
+              ['Characters of the file', `${shown.startChar}–${shown.endChar}`],
+              ['This preview ends', formatTime(shown.expiresAt)],
+              ['Codes', `${shown.task} · ${shown.tier}`],
+            ]}
+          />
+        </>
+      ) : null}
+      {prepared ? (
+        <>
+          <ProblemNotice problem={prepared} title="POII could not prepare what would be sent. Nothing was sent." />
+          {explainAiCode(prepared.code) ? <p className="hint">{explainAiCode(prepared.code)}</p> : null}
+        </>
+      ) : null}
       {preview && !preview.ok && !usedProblem ? (
         <>
           <ProblemNotice problem={preview.problem} title="That preview cannot be shown." />
           {explainAiCode(preview.problem.code) ? <p className="hint">{explainAiCode(preview.problem.code)}</p> : null}
+          <p>
+            <a href={aiPageHref(source.id, { ...kept, ...model, ...(passage ? { start: passage.start, end: passage.end, part: part ? undefined : 'whole' } : {}) })}>
+              Prepare a new preview
+            </a>
+          </p>
         </>
       ) : null}
-
       {preview?.ok && preview.data.sourceId !== source.id ? (
         <p className="notice danger" role="alert" data-testid="ai-preview-mismatch">
           That preview belongs to another source, so it is not shown here. <a href={aiPageHref(source.id)}>Start over</a>.
         </p>
       ) : null}
+    </section>
+  );
 
-      {shown || usedProblem ? (
-        <section className={`card ${styles.part} ${styles.sending}`} aria-label="What will be sent" data-testid="ai-preview" data-used={usedProblem ? 'true' : undefined}>
-          {shown ? <PreviewDetails preview={shown} /> : null}
-          <AiSendForm
-            previewId={shown?.previewId ?? previewId ?? ''}
-            sourceId={source.id}
-            runId={crypto.randomUUID()}
-            providerLabel={shown ? PROVIDER_LABEL[shown.provider] ?? shown.provider : providerNamed(first(sp.provider))}
-            startChar={span.start}
-            endChar={span.end}
-            blockedBy={shown ? capWarning(shown) : null}
-            resetsAt={usage.ok ? { daily: usage.data.dayResetsAt, monthly: usage.data.monthResetsAt } : null}
-            reuse={shown?.reuse ?? null}
-            estimate={shown ? formatUsd(shown.estimatedCostUsd) : null}
-            used={usedProblem}
-          />
-        </section>
+  // ADR-0019 §5: "Approve again" names the approval it replaces: the page then shows the scope to approve, even while
+  // that one is in force.
+  const renewing = mode === 'once' && !!once && first(sp.replaces) === once.id;
+  const consent = mode === 'once' ? (renewing ? null : once) : mode === 'standing' ? standing : null;
+  const canGrant = consents.ok && consents.data.canGrant;
+  const spanNumbers = { start: part?.start, end: part?.end };
+  const modeHref = (m: AskMode) => aiPageHref(source.id, { mode: m, ...spanNumbers });
+  const modes: Array<{ mode: AskMode; meaning: string }> = [
+    { mode: 'every_request', meaning: 'POII shows exactly what it would send, and sends nothing until you press Send.' },
+    { mode: 'once', meaning: 'You approve once for this file, within a spending limit and until a time. POII then finds decisions in it without asking again.' },
+    ...(standing ? [{ mode: 'standing' as const, meaning: 'The standing approval for the whole workspace covers this file.' }] : []),
+  ];
+
+  const howCard = (
+    <section className={`card ${styles.part}`} aria-labelledby="ai-ask-heading" data-testid="ai-ask" data-mode={mode}>
+      <h2 id="ai-ask-heading">How POII asks</h2>
+      <ul className={styles.modes}>
+        {modes.map(m => (
+          <li key={m.mode}>
+            <a
+              className={styles.mode}
+              href={modeHref(m.mode)}
+              aria-current={m.mode === mode ? 'true' : undefined}
+              data-mode={m.mode}
+              data-testid="ai-ask-mode"
+              title={codeTitle(aiConsentModeTerms, m.mode)}
+            >
+              <span className={styles.modeName}>{labelOf(aiConsentModeTerms, m.mode)}</span>
+              <span className={styles.modeMeaning}>{m.meaning}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p className="hint">
+        An approval lets POII send and spend within its scope. It confirms nothing: every draft waits for a person to confirm it.
+        Material marked never send to AI is never sent, whatever an approval says. <a href="/settings/ai#approvals">Your AI approvals</a>.
+      </p>
+      {first(sp.withdrawn) ? (
+        <p className="notice ok" role="status" data-testid="ai-withdrawn">
+          Your approval is withdrawn. POII asks again from the next request; a request already on its way finishes and is counted.
+        </p>
       ) : null}
-        </>
+      {every && (once ?? standing) ? (
+        <p className="hint" data-testid="ai-every-time-note">
+          This time POII asks every time. Your approval ({labelOf(aiConsentModeTerms, (once ?? standing)!.mode)}) stays in force:{' '}
+          <a href={modeHref((once ?? standing)!.mode)}>use it instead</a>.
+        </p>
+      ) : null}
+    </section>
+  );
+
+  // K7: what is left today and this month with the provider on the page; AI spending has every provider and model.
+  const leftProvider = shown?.provider ?? consent?.provider ?? currentProvider;
+  const usedWith = usage.ok && leftProvider ? usage.data.providers.find(u => u.provider === leftProvider) : undefined;
+  const daily = shown ? { left: shown.remainingDailyCapUsd, cap: shown.dailyCapUsd } : usedWith ? { left: usedWith.daily.remainingUsd, cap: usedWith.daily.capUsd } : null;
+  const monthly = shown ? { left: shown.remainingCapUsd, cap: shown.monthlyCapUsd } : usedWith ? { left: usedWith.remainingUsd, cap: usedWith.capUsd } : null;
+  const leftName = leftProvider ? PROVIDER_LABEL[leftProvider] ?? leftProvider : '';
+  const leftCard = (
+    <section className={`card ${styles.part}`} aria-labelledby="ai-usage-heading" data-testid="ai-left">
+      <h2 id="ai-usage-heading">What is left</h2>
+      {daily && monthly ? (
+        <dl className={styles.rows} data-testid="ai-left-rows" data-provider={leftProvider ?? undefined}>
+          <div>
+            <dt>Today</dt>
+            <dd data-testid="ai-remaining-daily">
+              <strong className={styles.figure}>{leftOf(daily.left, daily.cap)}</strong> with {leftName}.
+              {usage.ok ? ` Today starts again at ${formatTime(usage.data.dayResetsAt)}.` : ''}
+            </dd>
+          </div>
+          <div>
+            <dt>This month</dt>
+            <dd data-testid="ai-remaining">
+              <strong className={styles.figure}>{leftOf(monthly.left, monthly.cap)}</strong> with {leftName}.
+            </dd>
+          </div>
+        </dl>
+      ) : !usage.ok ? (
+        <ProblemNotice problem={usage.problem} title="What is left could not be loaded." />
       ) : (
+        <p className="hint">No AI provider is set up on this POII.</p>
+      )}
+      <p className={styles.ends}>
+        <a href="/settings/ai">Open AI spending: limits, models and prices</a>
+      </p>
+    </section>
+  );
+
+  // Send, docked at the foot: what it sends, to which model, the most it may cost and what is left today.
+  const summary = shown
+    ? `${part ? 'One passage' : 'The whole file'} to ${PROVIDER_LABEL[shown.provider] ?? shown.provider} · ${tierLabel(shown.tier)}, at most ` +
+      `${formatUsd(shown.estimatedCostUsd)}. Left today ${formatUsd(shown.remainingDailyCapUsd)}.`
+    : undefined;
+
+  return (
+    <section className={styles.check} data-testid="ai-check-page">
+      {header}
+      {every && !usedProblem ? whatCard : null}
+      {usedProblem ? null : howCard}
+      {!every ? (
         <ConsentModeSection
           mode={mode}
           consent={consent}
@@ -311,152 +504,51 @@ export default async function CheckPage({ params, searchParams }: { params: Para
             ceiling: first(sp.ceiling),
           }}
           myConsents={consents.ok ? consents.data.consents.filter(c => c.grantedByActorId === actorId) : []}
-          startChar={shownStart}
-          endChar={shownEnd}
+          startChar={part ? String(part.start) : ''}
+          endChar={part ? String(part.end) : ''}
+          partRow={<dl className={styles.rows}>{partRow}</dl>}
         />
-      )}
-
-      <section className={`card ${styles.part}`} aria-labelledby="ai-usage-heading" data-testid="ai-left">
-      <h2 id="ai-usage-heading">What is left (today and {usage.ok ? usage.data.month : 'this month'}, UTC)</h2>
-      {usage.ok ? (
-        // Its own scroll box on a phone, with no button in it: focusable, so the keyboard can scroll it too.
-        <div className="table-wrap" role="region" aria-labelledby="ai-usage-heading" tabIndex={0}>
-          <table data-testid="ai-usage">
-            <thead>
-              <tr>
-                <th>Provider</th>
-                <th>Left today</th>
-                <th>Left this month</th>
-                <th>Spent this month</th>
-              </tr>
-            </thead>
-            <tbody>
-              {usage.data.providers.map(u => {
-                const p = status.ok ? status.data.providers.find(s => s.provider === u.provider) : undefined;
-                return (
-                  <tr key={u.provider} data-provider={u.provider}>
-                    <td>{PROVIDER_LABEL[u.provider] ?? u.provider}{p && !p.configured ? <span className="hint"> (not configured)</span> : null}</td>
-                    <td data-period="daily">
-                      {formatUsd(u.daily.remainingUsd)} of {formatUsd(u.daily.capUsd)}
-                    </td>
-                    <td data-period="monthly">
-                      {formatUsd(u.remainingUsd)} of {formatUsd(u.capUsd)}
-                    </td>
-                    <td>{formatUsd(u.spentUsd)}{u.reservedUsd > 0 ? <span className="hint"> and {formatUsd(u.reservedUsd)} in progress</span> : null}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <ProblemNotice problem={usage.problem} title="Usage could not be loaded." />
-      )}
+      ) : null}
+      {usedProblem ? null : leftCard}
       <p className="hint">
-        Today starts again at {usage.ok ? formatTime(usage.data.dayResetsAt) : 'midnight UTC'}. <a href="/settings/ai">AI spending</a> shows every limit and what was spent.
+        Prefer to do it yourself? <a href={manualPathHref(source.id, part?.start, part?.end)}>Add records by hand</a>.
       </p>
-
-      {/* Folded: AI spending shows the same table. Open, it names each provider's model for each choice and its price. */}
-      {status.ok ? (
-        <details className={styles.fold} data-testid="ai-models-fold">
-          <summary id="ai-models-heading" className="fold">Models and prices</summary>
-          <AiModelsTable status={status.data} providers={providers} id="ai-models-heading" />
-        </details>
-      ) : (
-        <ProblemNotice problem={status.problem} title="The models and their prices could not be loaded." />
-      )}
-      </section>
-
-      <p className="hint">
-        Prefer to do it yourself? <a href={manualPathHref(source.id, numberOrUndefined(shownStart), numberOrUndefined(shownEnd))}>Add records by hand</a>.{' '}
-        <a href={aiPageHref(source.id)}>Start over</a>.
-      </p>
+      {every && (shown || usedProblem) ? (
+        <AiSendForm
+          previewId={shown?.previewId ?? previewId ?? ''}
+          sourceId={source.id}
+          runId={crypto.randomUUID()}
+          providerLabel={shown ? PROVIDER_LABEL[shown.provider] ?? shown.provider : providerNamed(first(sp.provider))}
+          startChar={part?.start}
+          endChar={part?.end}
+          blockedBy={shown ? capWarning(shown) : null}
+          resetsAt={usage.ok ? { daily: usage.data.dayResetsAt, monthly: usage.data.monthResetsAt } : null}
+          reuse={shown?.reuse ?? null}
+          estimate={shown ? formatUsd(shown.estimatedCostUsd) : null}
+          used={usedProblem}
+          summary={summary}
+          cancelHref={reader}
+        />
+      ) : null}
     </section>
   );
 }
 
-/**
- * Step 2 of "Ask every time": exactly the text that would be sent, with the task, the provider and model, the part of
- * the source, the estimate against the usual model and what is left today and this month. A fragment, so the send form
- * after it keeps its place whether or not the preview can still be shown.
- */
-function PreviewDetails({ preview }: { preview: AiPreviewResponse }) {
-  return (
-    <>
-      <h2>2. Exactly the text that will be sent</h2>
-      <p className="hint">
-        The request carries this text plus a fixed output schema, the model name and the output-token limit, and no other text.
-      </p>
-      <dl className="meta">
-        <div>
-          <dt>Task</dt>
-          <dd data-code={preview.task} title={codeTitle(aiTaskTerms, preview.task)}>
-            {labelOf(aiTaskTerms, preview.task)}
-          </dd>
-        </div>
-        <div>
-          <dt>Provider and model</dt>
-          <dd data-testid="ai-preview-model" data-tier={preview.tier}>
-            {PROVIDER_LABEL[preview.provider] ?? preview.provider} ·{' '}
-            <span data-code={preview.tier} title={codeTitle(aiTierTerms, preview.tier)}>{tierLabel(preview.tier)}</span> ·{' '}
-            <span className="mono">{preview.model}</span>
-            {preview.tier !== preview.defaultTier ? (
-              <span className="hint"> (chosen; the usual is {tierLabel(preview.defaultTier)})</span>
-            ) : null}
-          </dd>
-        </div>
-        <div>
-          <dt>Part of the source</dt>
-          <dd>
-            characters {preview.startChar}–{preview.endChar}
-          </dd>
-        </div>
-        <div>
-          <dt>Estimated cost (upper bound)</dt>
-          <dd data-testid="ai-estimate">
-            {formatUsd(preview.estimatedCostUsd)} · about {preview.inputTokensEstimate} input tokens, at most{' '}
-            {preview.maxOutputTokens} output tokens · {pricesAsOf(preview.priceVersion)}
-          </dd>
-        </div>
-        {comparedWords(preview.estimatedCostUsd, preview.comparedToDefault) ? (
-          <div>
-            <dt>Against the usual model</dt>
-            <dd data-testid="ai-compared">{comparedWords(preview.estimatedCostUsd, preview.comparedToDefault)}</dd>
-          </div>
-        ) : null}
-        <div>
-          <dt>Left today</dt>
-          <dd data-testid="ai-remaining-daily">
-            {formatUsd(preview.remainingDailyCapUsd)} of {formatUsd(preview.dailyCapUsd)}
-          </dd>
-        </div>
-        <div>
-          <dt>Left this month</dt>
-          <dd data-testid="ai-remaining">
-            {formatUsd(preview.remainingCapUsd)} of {formatUsd(preview.monthlyCapUsd)}
-          </dd>
-        </div>
-        <div>
-          <dt>Preview expires</dt>
-          <dd>{formatTime(preview.expiresAt)}</dd>
-        </div>
-      </dl>
-      <p className="hint mono break">
-        {preview.promptText.length} characters · sha256 {preview.promptSha256}
-      </p>
-      {/* Its own scroll box: focusable and named, so the keyboard can scroll it too. */}
-      <pre className="source" data-testid="ai-prompt" role="region" aria-label="The text that will be sent" tabIndex={0}>
-        {preview.promptText}
-      </pre>
-    </>
-  );
+/** A provider the address names, or undefined. */
+function providerParam(value: string | undefined): 'anthropic' | 'openai' | undefined {
+  return value === 'anthropic' || value === 'openai' ? value : undefined;
+}
+
+/** A tier the address names, or undefined. */
+function tierParam(value: string | undefined): AiTier | undefined {
+  return AI_TIERS.find(t => t === value);
 }
 
 function numberOrUndefined(value: string | undefined): number | undefined {
   return value !== undefined && /^\d+$/.test(value) ? Number(value) : undefined;
 }
 
-/** The name of a provider the address names (previewAiAction puts it there), or '' for anything else. */
+/** The name of a provider the address names (previewAddress puts it there), or '' for anything else. */
 function providerNamed(value: string | undefined): string {
   return value !== undefined && Object.hasOwn(PROVIDER_LABEL, value) ? PROVIDER_LABEL[value]! : '';
 }
@@ -540,6 +632,8 @@ function ConsentModeSection(props: {
   myConsents: AiConsentView[];
   startChar: string;
   endChar: string;
+  /** "Which part", with the switch between the whole file and the picked passage. */
+  partRow: ReactNode;
 }) {
   const { source, status, consent } = props;
   // A new key for every drawing of the form: one press sends once (ADR-0019 §5).
@@ -721,6 +815,7 @@ function ConsentModeSection(props: {
   return (
     <section className={`card ${styles.part} ${styles.sending}`} aria-label={consent ? 'Your approval' : 'What you approve'} data-testid="ai-consent-mode" data-mode={props.mode}>
       {head}
+      {props.partRow}
       {consent || form ? <h2>{consent ? 'Find decisions' : '2. Find decisions'}</h2> : null}
       {form}
     </section>
