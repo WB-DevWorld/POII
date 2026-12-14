@@ -8,7 +8,25 @@
 }
 
 .head {
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-6);
+}
+
+/* The title and its sentence on the left; the header's buttons at the right, level with the foot of the sentence
+   (the prototype's header). Where the row is too narrow they wrap under the sentence. */
+.headRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3) var(--space-5);
+}
+
+.lead {
+  flex: 1 1 26rem;
+  min-width: 0;
+}
+
+.headRow .headActions {
+  margin: 0;
 }
 
 .crumbs {
@@ -173,8 +191,21 @@
   }
 }
 
-.sectionTitle {
-  margin-top: 0;
+/* A card's heading inside a section ("Decided now", "Still open"): the section heading's serif, as the cards of the
+   Overview. The section's own name is in its tab; its h2 is there for heading navigation only. */
+.cardTitle {
+  margin: 0 0 var(--space-1);
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 400;
+  font-synthesis-weight: none;
+  line-height: 1.15;
+}
+
+@media (width >= 43.75em) {
+  .cardTitle {
+    font-size: var(--text-2xl);
+  }
 }
 
 .hint {

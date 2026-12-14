@@ -215,24 +215,29 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         <nav aria-label="Where you are" className={s.crumbs}>
           <a href="/files">All files and folders</a> <span aria-hidden="true">›</span> Projects
         </nav>
-        <div className={s.titleRow}>
-          <h1>{project.name}</h1>
-          {archived ? <span className="tag warn" data-testid="project-archived">Archived</span> : null}
-          {project.neverSendDefault ? <span className="tag warn" data-testid="project-never-send">Never sent to AI</span> : null}
+        <div className={s.headRow}>
+          <div className={s.lead}>
+            <div className={s.titleRow}>
+              <h1>{project.name}</h1>
+              {archived ? <span className="tag warn" data-testid="project-archived">Archived</span> : null}
+              {project.neverSendDefault ? <span className="tag warn" data-testid="project-never-send">Never sent to AI</span> : null}
+            </div>
+            <p className={s.purpose} data-testid="project-purpose">
+              {description || 'What was said, decided and brought in for this project, and where each part came from.'}
+            </p>
+            {project.archivedAt ? (
+              <p className={s.note}>
+                Archived on {formatDay(project.archivedAt)}. What is filed in it stays here to read; nothing new can be filed in it.
+              </p>
+            ) : null}
+          </div>
+          {project.archivedAt ? null : (
+            <p className={`${s.actions} ${s.headActions}`} data-testid="project-bring-in">
+              <a className={`button secondary ${s.bringIn}`} href="/imports/library/new">Bring in an export or files</a>
+              <a className="button" href={addHref} data-testid="project-add-source">Add a source</a>
+            </p>
+          )}
         </div>
-        <p className={s.purpose} data-testid="project-purpose">
-          {description || 'What was said, decided and brought in for this project, and where each part came from.'}
-        </p>
-        {project.archivedAt ? (
-          <p className={s.note}>
-            Archived on {formatDay(project.archivedAt)}. What is filed in it stays here to read; nothing new can be filed in it.
-          </p>
-        ) : (
-          <p className={s.actions} data-testid="project-bring-in">
-            <a className="button" href={addHref} data-testid="project-add-source">Add a source</a>
-            <a className={`button secondary ${s.bringIn}`} href="/imports/library/new">Bring in an export or files</a>
-          </p>
-        )}
       </header>
 
       <nav className={s.sections} aria-label="Project sections" data-testid="project-sections">
@@ -328,7 +333,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
 
       {section === 'chats' ? (
         <section aria-labelledby="chats-title">
-          <h2 id="chats-title" className={s.sectionTitle}>Chats</h2>
+          <h2 id="chats-title" className="visually-hidden">Chats</h2>
           <p className={s.hint}>Conversations brought in and Ask POII chats filed in this project, newest first.</p>
           <div className={`card ${s.card}`}>
             <Rows result={sources} rows={chats} empty="No chats filed here yet." title="The chats">
@@ -346,7 +351,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
 
       {section === 'files' ? (
         <section aria-labelledby="files-title">
-          <h2 id="files-title" className={s.sectionTitle}>Files and folders</h2>
+          <h2 id="files-title" className="visually-hidden">Files and folders</h2>
           <p className={s.hint}>
             Everything filed in this project, its folders included, newest first. To file, move or make folders, open it in{' '}
             <a href={filesHref({ project: project.id })} data-testid="project-organise">All files and folders</a>.
@@ -385,13 +390,13 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
 
       {section === 'records' ? (
         <section aria-labelledby="records-title">
-          <h2 id="records-title" className={s.sectionTitle}>Records</h2>
+          <h2 id="records-title" className="visually-hidden">Records</h2>
           <p className={s.hint}>
             Decisions in force and questions still open that quote a source filed in this project. What waits for review is in{' '}
             <a href="/records?reviewState=candidate">Waiting for review</a>; every record is in <a href="/records">Records</a>.
           </p>
           <section className={`card ${s.card}`} aria-labelledby="decided-title">
-            <h3 id="decided-title">Decided now</h3>
+            <h3 id="decided-title" className={s.cardTitle}>Decided now</h3>
             {decisions ? (
               <Rows result={decisions} rows={decisions.ok ? decisions.data : []} empty="Nothing decided here yet." title="The decisions">
                 {d => <DecisionRow key={d.record.id} d={d} />}
@@ -399,7 +404,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
             ) : null}
           </section>
           <section className={`card ${s.card}`} aria-labelledby="open-title">
-            <h3 id="open-title">Still open</h3>
+            <h3 id="open-title" className={s.cardTitle}>Still open</h3>
             {questions ? (
               <Rows result={questions} rows={questions.ok ? questions.data : []} empty="No open questions." title="The open questions">
                 {q => <QuestionRow key={q.id} q={q} />}
