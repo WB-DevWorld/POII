@@ -4,6 +4,7 @@ import { formatTime, lineRange } from '@/lib/format';
 import { authorityTerms, codeTitle, labelOf, stalenessTerms } from '@/lib/labels';
 import { spanHref } from '@/lib/offsets';
 import { shortQuote } from '@/lib/short-quote';
+import s from './CurrentFacts.module.css';
 
 // What a record that counts now carries on the Records list filtered to "Decided now" (ADR-0023 §5): whether it was
 // seen in practice lately, who confirmed it and with what authority, the chain it replaced and the passage it rests on.
@@ -49,8 +50,12 @@ export function CurrentFacts({ facts }: { facts: RecordCurrentFacts }) {
       )}
       {evidence ? (
         evidence.available && evidence.sourceId ? (
-          <div className="evidence" data-testid="current-evidence">
-            <blockquote data-testid="current-quote">{shortQuote(evidence.locator.excerpt)}</blockquote>
+          <div className={s.evidence} data-testid="current-evidence">
+            {/* The words, as every record card quotes them (components/RecordRow.tsx): "From the words:" and the marker. */}
+            <p className={s.words}>
+              <span className={s.lead}>From the words: </span>
+              <mark data-testid="current-quote">{shortQuote(evidence.locator.excerpt)}</mark>
+            </p>
             <p>
               <a href={spanHref(evidence.sourceId, evidence.revisionId ?? evidence.locator.revisionId, evidence.locator.startChar, evidence.locator.endChar)}>
                 Main evidence: {evidence.sourceTitle ?? 'source'}, {lineRange(evidence.locator.startLine, evidence.locator.endLine)}
