@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isChat, projectHref, sectionOf } from '../src/lib/project-page';
+import { isChat, projectHref, sectionOf, sourceRowHref } from '../src/lib/project-page';
 
 const P = '0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b';
 
@@ -26,4 +26,11 @@ test('chats are conversations brought in and Ask POII chats; the rest are files'
   assert.equal(isChat({ kind: 'chat' }), true);
   assert.equal(isChat({ kind: 'paste' }), false);
   assert.equal(isChat({ kind: 'upload' }), false);
+});
+
+test('a row opens an Ask POII chat as the chat, and every other source in the Reader', () => {
+  assert.equal(sourceRowHref({ id: P, kind: 'chat' }), `/ask/${P}`);
+  assert.equal(sourceRowHref({ id: P, kind: 'import' }), `/sources/${P}/read`, 'a conversation brought in is read, not continued');
+  assert.equal(sourceRowHref({ id: P, kind: 'paste' }), `/sources/${P}/read`);
+  assert.equal(sourceRowHref({ id: P, kind: 'upload' }), `/sources/${P}/read`);
 });
