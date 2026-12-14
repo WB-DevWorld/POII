@@ -33,8 +33,10 @@ import {
   type ChatReadRow, type ChatRow, type ChatTurnRow,
 } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
+import type { MapPart } from '../domain/reading-layout.js';
 import { unquote } from '../modules/chats/chat-text.js';
 import { spanReaderText, wrapItem } from '../modules/chats/retrieval.js';
+import { revisionPartsOf } from '../modules/sources/sources.repository.js';
 import type {
   AiAskLeftOut, AiAskSentItem, AiProviderName, AiTier, AiToolResult, AiWorkAttachmentRead, AiWorkLimits, AiWorkMessage, AiWorkRequest,
 } from '../ports/ai-execution.js';
@@ -135,13 +137,15 @@ export const workEnvelopeSha256 = (e: WorkEnvelope): string => sha256Hex(canonic
 /**
  * A file read or an attachment, as sent: the text as a reader sees it from `start` to `end` (the reading layout's slices,
  * so an imported conversation's headers and quote markers are never part of it), POII's line, the markers. The item is
- * what an answer may cite (the citation check maps a quote back to the revision's characters).
+ * what an answer may cite (the citation check maps a quote back to the revision's characters). `parts`: the map of a
+ * file that is not text (ADR-0025 §4), so its text is laid out as its Reader shows it, never read as Markdown or as a
+ * conversation; every caller that builds or rebuilds a read passes the revision's map (revisionMaps).
  */
 export function fileReadResult(input: {
   readId: string; readKey: string; kind: 'attachment' | 'read_file'; fileKey: string; sourceId: string; revisionId: string; start: number; end: number;
-  revisionText: string; origin: Record<string, unknown> | null;
+  revisionText: string; origin: Record<string, unknown> | null; parts: readonly MapPart[] | null | undefined;
 }): { text: string; item: AiAskSentItem } {
-  const reader = spanReaderText(input.revisionText, input.origin ?? {}, input.start, input.end);
+  const reader = spanReaderText(input.revisionText, input.origin ?? {}, input.start, input.end, input.parts);
   const inner = fileReadText({
     fileKey: input.fileKey, attached: input.kind === 'attachment', start: input.start, end: input.end, total: input.revisionText.length, reader: reader.text,
   });
@@ -155,6 +159,13 @@ export function fileReadResult(input: {
       },
     },
   };
+}
+
+/** ADR-0025 §4: the map of each revision that is a file that is not text (`readState` set), by revision id; none for text. */
+export async function revisionMaps(exec: Exec, workspaceId: string, revisions: ReadonlyArray<{ id: string; readState: string | null }>): Promise<Map<string, MapPart[]>> {
+  const maps = new Map<string, MapPart[]>();
+  for (const rev of revisions) if (rev.readState !== null && !maps.has(rev.id)) maps.set(rev.id, await revisionPartsOf(exec, workspaceId, rev.id));
+  return maps;
 }
 
 /**
@@ -199,10 +210,12 @@ export async function servedReadResults(exec: Exec, workspaceId: string, chatId:
   const fileKeyOf = new Map(keys.filter(k => k.kind === 'file').map(k => [k.targetId, k.key]));
   const revisionIds = [...new Set(served.flatMap(r => (r.revisionId ? [r.revisionId] : [])))];
   const revisions = revisionIds.length
-    ? await exec.select({ id: sourceRevision.id, sourceId: sourceRevision.sourceId, text: sourceRevision.contentText, origin: source.origin, kind: source.kind })
-      .from(sourceRevision).innerJoin(source, eq(source.id, sourceRevision.sourceId))
+    ? await exec.select({
+      id: sourceRevision.id, sourceId: sourceRevision.sourceId, text: sourceRevision.contentText, origin: source.origin, kind: source.kind, readState: sourceRevision.readState,
+    }).from(sourceRevision).innerJoin(source, eq(source.id, sourceRevision.sourceId))
       .where(and(inArray(sourceRevision.id, revisionIds), eq(source.workspaceId, workspaceId)))
     : [];
+  const maps = await revisionMaps(exec, workspaceId, revisions);
   const searchIds = served.filter(r => r.kind === 'search').map(r => r.id);
   const material = searchIds.length ? await exec.select().from(chatMaterial).where(inArray(chatMaterial.chatReadId, searchIds)) : [];
   const built = material.length ? await itemsFromStore(exec, workspaceId, material) : new Map<string, AiAskSentItem | null>();
@@ -215,7 +228,7 @@ export async function servedReadResults(exec: Exec, workspaceId: string, chatId:
       if (rev && rev.kind !== 'chat' && fileKey && row.endChar <= rev.text.length) {
         const r = fileReadResult({
           readId: row.id, readKey: row.readKey, kind: row.kind, fileKey, sourceId: row.sourceId, revisionId: row.revisionId, start: row.startChar,
-          end: row.endChar, revisionText: rev.text, origin: rev.origin as Record<string, unknown> | null,
+          end: row.endChar, revisionText: rev.text, origin: rev.origin as Record<string, unknown> | null, parts: maps.get(rev.id),
         });
         result = { text: r.text, items: [r.item] };
       }
@@ -353,8 +366,9 @@ export async function planAttachments(exec: Exec, input: {
   const fileKeyOf = new Map(keys.map(k => [k.targetId, k.key]));
   const sources = await exec.select({ id: source.id, aiAllowed: source.aiAllowed, kind: source.kind, origin: source.origin }).from(source)
     .where(and(inArray(source.id, attached.map(a => a.sourceId)), eq(source.workspaceId, input.workspaceId)));
-  const revisions = await exec.select({ id: sourceRevision.id, sourceId: sourceRevision.sourceId, text: sourceRevision.contentText }).from(sourceRevision)
-    .where(inArray(sourceRevision.id, attached.map(a => a.revisionId)));
+  const revisions = await exec.select({ id: sourceRevision.id, sourceId: sourceRevision.sourceId, text: sourceRevision.contentText, readState: sourceRevision.readState })
+    .from(sourceRevision).where(inArray(sourceRevision.id, attached.map(a => a.revisionId)));
+  const maps = await revisionMaps(exec, input.workspaceId, revisions);
   let budget = Math.floor(input.limits.maxInputChars / 2);
   let orderNo = existing.reduce((n, r) => Math.max(n, r.orderNo), 0);
   let keyNo = input.nextReadKeyNo;
@@ -377,7 +391,7 @@ export async function planAttachments(exec: Exec, input: {
       }
       const r = fileReadResult({
         readId: reused.id, readKey: reused.readKey, kind: 'attachment', fileKey, sourceId: a.sourceId, revisionId: rev.id, start: reused.startChar,
-        end: reused.endChar, revisionText: rev.text, origin: src.origin as Record<string, unknown> | null,
+        end: reused.endChar, revisionText: rev.text, origin: src.origin as Record<string, unknown> | null, parts: maps.get(rev.id),
       });
       if (sha256Hex(r.text) !== reused.textSha256) {
         throw conflict('preview_stale', 'A file attached to this message changed; ask again in a new message', { check: 'attachment' });
@@ -412,7 +426,7 @@ export async function planAttachments(exec: Exec, input: {
     const readKey = `R${keyNo++}`;
     const r = fileReadResult({
       readId: id, readKey, kind: 'attachment', fileKey, sourceId: a.sourceId, revisionId: rev.id, start: 0, end, revisionText: rev.text,
-      origin: src.origin as Record<string, unknown> | null,
+      origin: src.origin as Record<string, unknown> | null, parts: maps.get(rev.id),
     });
     budget -= end;
     const insert = {

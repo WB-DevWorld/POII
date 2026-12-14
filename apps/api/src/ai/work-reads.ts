@@ -22,6 +22,7 @@ import type { RequestContext } from '../common/request-context.js';
 import { newId, sha256Hex } from '../common/util.js';
 import { chatKey, chatMaterial, chatRead, chatScope, chatScopeItem, chatTurn, folder, project, source, sourceRevision, type ChatReadRow } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
+import type { MapPart } from '../domain/reading-layout.js';
 import { issueKeys, scopeFromRows, type KeyKind, type ModelScope } from '../modules/chats/chat-work.js';
 import { retrieve, searchWords, wrapItem, type FoundItem } from '../modules/chats/retrieval.js';
 import type { AiAskSentItem, AiToolCall, AiWorkLimits } from '../ports/ai-execution.js';
@@ -29,7 +30,7 @@ import { newItemRef, passageRequestText, recordRequestText } from './ask-request
 import { withheldNames } from './disclosure.js';
 import { listRowText, listText, readMarkerHex, refusalLine, searchResultText, wrapList, type WorkRefusal } from './work-prompt.js';
 import { parseWorkToolCall, type WorkReadRequest } from './work-tools.js';
-import { cutAtParagraph, fileReadResult } from './work-turn.js';
+import { cutAtParagraph, fileReadResult, revisionMaps } from './work-turn.js';
 
 /** ADR-0024 §2 (constants): the most items one search returns, and the rows of one list page. */
 export const SEARCH_ITEMS = 10;
@@ -186,7 +187,8 @@ async function keyTarget(exec: Exec, chatId: string, key: string): Promise<{ kin
 
 /** A file named by a key, checked: the key, the scope and existence, never-send. Its newest revision when it passes. */
 async function checkedFile(exec: Exec, scope: WorkScope, key: string): Promise<
-  { refused: WorkRefusal | 'wrong_kind'; sourceId: string | null } | { refused: null; sourceId: string; revisionId: string; text: string; origin: Record<string, unknown> }
+  { refused: WorkRefusal | 'wrong_kind'; sourceId: string | null }
+  | { refused: null; sourceId: string; revisionId: string; text: string; origin: Record<string, unknown>; parts: MapPart[] | undefined }
 > {
   const target = await keyTarget(exec, scope.chatId, key);
   if (!target) return { refused: 'out_of_scope', sourceId: null };
@@ -197,10 +199,12 @@ async function checkedFile(exec: Exec, scope: WorkScope, key: string): Promise<
   const inScope = await exec.execute<{ ok: boolean }>(sql`SELECT ${scopeMember(scope)(sql`${src.id}::uuid`)} AS ok`);
   if (!inScope.rows[0]?.ok) return { refused: 'out_of_scope', sourceId: src.id };
   if (!src.aiAllowed) return { refused: 'never_send', sourceId: src.id };
-  const rev = (await exec.select({ id: sourceRevision.id, text: sourceRevision.contentText }).from(sourceRevision)
+  const rev = (await exec.select({ id: sourceRevision.id, text: sourceRevision.contentText, readState: sourceRevision.readState }).from(sourceRevision)
     .where(eq(sourceRevision.sourceId, src.id)).orderBy(sql`${sourceRevision.revisionNo} DESC`).limit(1))[0];
   if (!rev) return { refused: 'gone', sourceId: src.id };
-  return { refused: null, sourceId: src.id, revisionId: rev.id, text: rev.text, origin: (src.origin ?? {}) as Record<string, unknown> };
+  // ADR-0025 §4: a file that is not text is read as its Reader shows it, laid out from its map.
+  const parts = (await revisionMaps(exec, scope.workspaceId, [rev])).get(rev.id);
+  return { refused: null, sourceId: src.id, revisionId: rev.id, text: rev.text, origin: (src.origin ?? {}) as Record<string, unknown>, parts };
 }
 
 /**
@@ -289,7 +293,7 @@ export async function serveRound(tx: Exec, input: ServeInput): Promise<ServedRou
       const readKey = `R${readKeyNo}`;
       const build = (end: number) => fileReadResult({
         readId: id, readKey, kind: 'read_file', fileKey: asked.file, sourceId: file.sourceId, revisionId: file.revisionId, start: asked.start, end,
-        revisionText: file.text, origin: file.origin,
+        revisionText: file.text, origin: file.origin, parts: file.parts,
       });
       // The longest part, cut at a paragraph, that fits every limit: characters per read, then the next request's size and money.
       const most = Math.min(input.limits.maxReadChars, file.text.length - asked.start);
