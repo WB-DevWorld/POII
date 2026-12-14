@@ -70,7 +70,7 @@ test('Home: paste, upload and an export as the ways in, where each source came f
   // The title leads; then where it is filed and when it came in; where it came from is a tag after them (ADR-0023 §6).
   const row = page.getByTestId('start-continue').getByRole('link', { name: new RegExp(`Standup notes ${runId}`) });
   await expect(row.locator('> span').first()).toHaveText(new RegExp(`^Standup notes ${runId}-\\d+$`));
-  await expect(row.getByTestId('start-row-meta')).toHaveText(/^Not in a folder yet · brought in \d{1,2} [A-Z][a-z]{2} \d{4}$/);
+  await expect(row.getByTestId('start-row-meta')).toHaveText(/^Not in a folder yet · brought in today \d\d:\d\d UTC$/);
   await expect(row.getByTestId('home-row-origin')).toHaveText('Slack');
   await expect(page.getByTestId('start-new-here').getByRole('button', { name: 'Try the two-minute sample conversation' })).toBeVisible();
   await expect(page.getByTestId('start-ask')).toBeHidden();
