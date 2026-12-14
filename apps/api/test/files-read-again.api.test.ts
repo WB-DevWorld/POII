@@ -294,22 +294,24 @@ describe('reading a file again (integration, fresh databases)', { skip: skipInte
   });
 
   test('a source that changed after the request is left as it is; refusals at the request', async () => {
-    const pdf = makePdf({ pages: [{ lines: ['An invented page that gets a text revision.'] }] });
-    const id = (await bringIn(one, 'then text.pdf', pdf)).result!.sourceId;
+    const pdf = makePdf({ pages: [{ lines: ['An invented page that gets a new version.'] }] });
+    const id = (await bringIn(one, 'then v2.pdf', pdf)).result!.sourceId;
     const readRevisionId = (await detail(one.c, id)).currentRevision.id;
+    // A file takes no text as a revision (409 source_is_a_file, ADR-0025 §5): the source changes by a new version of
+    // the file, asked for before the read-again and run before it.
+    const v2 = await uploadFile(one, 'then v2 (2).pdf', makePdf({ pages: [{ lines: ['An invented page, the second version.'] }] }));
+    const version = await one.c.post(`/v1/sources/${id}/files`, { uploadId: v2.id });
+    assert.equal(version.status, 202, JSON.stringify(version.body));
     const started = await one.c.post(`/v1/sources/${id}/read-again`, {});
     assert.equal(started.status, 202);
-    const text = await one.c.post(`/v1/sources/${id}/revisions`, { content: 'Typed out by hand instead.' });
-    assert.equal(text.status, 201, JSON.stringify(text.body));
     await one.runner.drain();
+    assert.equal(JobView.parse((await one.c.get(`/v1/jobs/${version.body.jobId}`)).body).status, 'succeeded');
     const job = JobView.parse((await one.c.get(`/v1/jobs/${started.body.jobId}`)).body);
     assert.deepEqual(FileReadAgain.parse(job.result), {
       sourceId: id, readRevisionId, outcome: 'source_changed', revisionId: null, textMadeBy: null, reading: null, code: null,
     });
-    assert.equal((await detail(one.c, id)).revisions.length, 2, 'only the text revision');
+    assert.equal((await detail(one.c, id)).revisions.length, 2, 'only the new version');
 
-    const notAFile = await one.c.post(`/v1/sources/${id}/read-again`, {});
-    assert.deepEqual([notAFile.status, notAFile.body.error], [409, 'source_not_a_file'], 'its current revision is text');
     const paste = await one.c.post('/v1/sources', { title: 'A paste', kind: 'paste', content: 'Invented words, pasted.' });
     assert.deepEqual([(await one.c.post(`/v1/sources/${paste.body.id}/read-again`, {})).body.error], ['source_not_a_file']);
     assert.equal((await one.c.post(`/v1/sources/${newId()}/read-again`, {})).status, 404);
