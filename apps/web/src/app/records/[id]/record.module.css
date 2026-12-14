@@ -135,3 +135,23 @@
   justify-content: flex-start;
   text-align: left;
 }
+
+/* A quoted passage: under its words, where they are from. */
+.evidenceFrom {
+  margin: 0.25rem 0;
+}
+
+/* "Technical details": a small heading over each part, and one block per quoted passage. */
+.techTitle {
+  margin: 1rem 0 0.25rem;
+  font-size: var(--text-md);
+}
+
+.techList {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.techList li + li {
+  margin-top: 0.5rem;
+}

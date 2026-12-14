@@ -1,15 +1,15 @@
 import type { Metadata } from 'next';
 import type { ChangeView, CurrentDecision, ProjectView, RecordSummary } from '@poii/contracts';
-import { StatusBadge } from '@/components/Badges';
+import { ChangeRow } from '@/components/ChangeRow';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { ReplacedBy } from '@/components/ReplacedBy';
+import { RecordRow } from '@/components/RecordRow';
 import { apiTry } from '@/lib/api';
-import { actorName, formatDay, formatTime, weekdayDay } from '@/lib/format';
-import { changeKindTerms, codeTitle, labelOf, markStateTerms, recordKindTerms, shapeOf, stalenessTerms } from '@/lib/labels';
+import { formatDay, formatTime, weekdayDay } from '@/lib/format';
+import { codeTitle, labelOf, stalenessTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { dayOf, endOfDay, groupDecisions, onParam, pastDayOffered, replacedByIndex, replacementIn } from '@/lib/picture';
 import { currentMe } from '@/lib/me';
-import { markStateOf } from '@/lib/reading';
+import { rowQuote } from '@/lib/rows';
 import { sharingHref } from '@/lib/share-links';
 import { recordVisit } from '@/lib/visit';
 import s from './picture.module.css';
@@ -20,6 +20,11 @@ import s from './picture.module.css';
 //
 // The sketch's view: one area (a project, `?area=`) or all of them, and today or as it was on a past day (`?on=`,
 // rebuilt from the record history by the API). Decisions are grouped by where the sources they quote are filed.
+//
+// Rows by the rules of ADR-0023 §6 (components/RecordRow.tsx, components/ChangeRow.tsx): a decision is its sentence,
+// the quote it came from and the way back to where it was said; a change is what changed, in words. A decision's
+// project is the heading of its group, so the row does not repeat it. Open questions, suggestions and changes come
+// from the API as `RecordSummary`, which carries no quote and no project, so those rows show neither.
 
 export const metadata: Metadata = { title: 'The current picture' };
 
@@ -49,12 +54,6 @@ function query(values: Record<string, string | null | undefined>): string {
   for (const [key, value] of Object.entries(values)) if (value) q.set(key, value);
   const text = q.toString();
   return text ? `?${text}` : '';
-}
-
-function readHref(e: NonNullable<CurrentDecision['primaryEvidence']>): string | null {
-  if (!e.available || !e.sourceId) return null;
-  const revision = e.revisionId ?? e.locator.revisionId;
-  return `/sources/${e.sourceId}/read?revision=${revision}&mark=${e.id}#mark-${e.id}`;
 }
 
 export default async function PicturePage({ searchParams }: { searchParams: SearchParams }) {
@@ -91,8 +90,8 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
   return (
     <section className={s.picture}>
       <h1>The current picture</h1>
-      <p className={s.lede}>
-        What is decided now, what is still open, and what waits for review. Each item leads back to where it was said.
+      <p className={s.lede} data-testid="page-purpose">
+        What is decided now, what is still open and what waits for review, each leading back to where it was said.
       </p>
 
       {/* The view (sketch): which area, and today or as it was on a day. A plain form, so it works without scripts. */}
@@ -172,11 +171,16 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
                 ? 'Nothing was confirmed as decided by then.'
                 : area
                   ? `Nothing filed in ${area.name} is confirmed as decided yet.`
-                  : 'Nothing is confirmed as decided yet. Read a source and confirm a decision in it.'}
+                  : 'Nothing is confirmed as decided yet. '}
+              {!on && !area ? (
+                <>
+                  First <a href="/sources">open a source</a>, select the words of a decision, save them for review and confirm them.
+                </>
+              ) : null}
             </p>
           )
         ) : (
-          <ProblemNotice problem={decisions.problem} title="The current decisions could not be loaded." />
+          <ProblemNotice problem={decisions.problem} title="The current decisions could not be shown." />
         )}
       </section>
 
@@ -187,20 +191,19 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
           open.length ? (
             <ul className={s.items}>
               {open.map(q => (
-                <li key={q.id}>
-                  <span className={s.question}>
-                    <span className={s.shape} aria-hidden="true">{shapeOf('question')}</span>
-                    <a href={`/records/${q.id}`} className={s.title}>{q.title}</a>
-                  </span>
-                  <span className={s.meta} data-code={markStateOf(q)}>{labelOf(markStateTerms, markStateOf(q))}</span>
-                </li>
+                // Every row here is an open question, so the kind is not repeated; its state is the tag.
+                <RecordRow key={q.id} record={q} tags={['review']} testId="picture-question" />
               ))}
             </ul>
           ) : (
-            <p className={s.empty}>{on ? 'No questions were open then.' : 'No open questions.'}</p>
+            <p className={s.empty}>
+              {on
+                ? 'No questions were open then.'
+                : 'No open questions. To keep one, select the words that ask it in a source and save them as an open question.'}
+            </p>
           )
         ) : (
-          <ProblemNotice problem={questions.problem} title="The open questions could not be loaded." />
+          <ProblemNotice problem={questions.problem} title="The open questions could not be shown." />
         )}
       </section>
 
@@ -218,18 +221,16 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
               </p>
               <ul className={s.items}>
                 {waiting.data.slice(0, 10).map(r => (
-                  <li key={r.id}>
-                    <a href={`/records/${r.id}`} className={s.title}>{r.title}</a>
-                    <span className={s.meta}>{labelOf(recordKindTerms, r.kind)} · suggested {formatTime(r.recordedAt)}</span>
-                  </li>
+                  // All of them await review, so the state is not repeated; the kind is the tag.
+                  <RecordRow key={r.id} record={r} when={{ words: 'Suggested on', at: r.recordedAt }} tags={['kind']} testId="picture-suggestion" />
                 ))}
               </ul>
             </>
           ) : (
-            <p className={s.empty}>Nothing waits for review.</p>
+            <p className={s.empty}>Nothing waits for review. Suggestions appear here when someone saves a passage of a source for review.</p>
           )
         ) : (
-          <ProblemNotice problem={waiting.problem} title="The suggestions could not be loaded." />
+          <ProblemNotice problem={waiting.problem} title="The suggestions could not be shown." />
         )}
       </section>
 
@@ -257,26 +258,17 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
           changes.data.length ? (
             <ol className={s.items}>
               {changes.data.map((c, i) => (
-                <li key={`${c.record.id}-${c.versionNo}-${i}`}>
-                  <span className={s.meta}>{formatTime(c.changedAt)}</span>
-                  <span>
-                    <strong className={s.change} data-code={c.changeKind} title={codeTitle(changeKindTerms, c.changeKind)}>
-                      {labelOf(changeKindTerms, c.changeKind)}
-                    </strong>
-                    {' · '}
-                    <ChangedRecord change={c} current={currentById} />
-                    {' · '}
-                    {actorName(c.changedByDisplayName)}
-                  </span>
-                  {c.note ? <span className={s.meta}>“{c.note}”</span> : null}
-                </li>
+                <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} replacement={replacementIn(c, currentById)} />
               ))}
             </ol>
           ) : (
-            <p className={s.empty}>Nothing changed since {since.visit ? 'your last visit' : weekdayDay(since.iso, now)}.</p>
+            <p className={s.empty}>
+              Nothing changed since {since.visit ? 'your last visit' : weekdayDay(since.iso, now)}. Choose an earlier day above to look
+              further back.
+            </p>
           )
         ) : (
-          <ProblemNotice problem={changes.problem} title="The changes could not be loaded." />
+          <ProblemNotice problem={changes.problem} title="The changes could not be shown." />
         )}
       </section>
       </div>
@@ -285,33 +277,28 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
   );
 }
 
-/** A changed record by its title, or the sketch's "“X” was replaced by “Y”" when the change confirmed a replacement. */
-function ChangedRecord({ change, current }: { change: ChangeView; current: Map<string, CurrentDecision> }) {
-  const replacement = replacementIn(change, current);
-  return replacement ? <ReplacedBy replacement={replacement} /> : <a href={`/records/${change.record.id}`}>{change.record.title}</a>;
-}
-
 /**
- * One decision in the picture: its title, stage and day; who confirmed it and when; what it replaced and, as it was on
- * a day, what has replaced it since (the sketch's notes); the way back to where it was said.
+ * One decision in the picture: its sentence, the quote it came from and the way back to where it was said; who said and
+ * who confirmed it, and when; its stage and whether it was seen working, as tags; what it replaced and, as it was on a
+ * day, what has replaced it since (the sketch's notes).
  */
 function DecisionItem({ d, replacedBy }: { d: CurrentDecision; replacedBy: CurrentDecision | null }) {
-  const read = d.primaryEvidence ? readHref(d.primaryEvidence) : null;
   const [earlier, ...before] = d.replaced;
   return (
-    <li>
-      <span className={s.decisionHead}>
-        <a href={`/records/${d.record.id}`} className={s.title}>{d.record.title}</a>
-        <StatusBadge status={d.record.lifecycleStatus} />
-        <span className={s.date}>{formatDay(d.approval.approvedAt)}</span>
-      </span>
-      <span className={s.meta}>
-        Confirmed by {d.approval.approvedByDisplayName}, {formatTime(d.approval.approvedAt)}
-        {' · '}
-        <span data-code={d.staleness.label} title={codeTitle(stalenessTerms, d.staleness.label)}>
+    <RecordRow
+      record={d.record}
+      quote={rowQuote(d.primaryEvidence)}
+      when={{ words: `Confirmed by ${d.approval.approvedByDisplayName} on`, at: d.approval.approvedAt }}
+      // Every row here is a confirmed decision: its stage says something, its kind and state would not.
+      tags={['stage']}
+      moreTags={
+        <span className="tag" data-code={d.staleness.label} data-testid="staleness" title={codeTitle(stalenessTerms, d.staleness.label)}>
           {labelOf(stalenessTerms, d.staleness.label)}
         </span>
-      </span>
+      }
+      testId="picture-decision"
+    >
+      {d.primaryEvidence ? null : <span className={s.meta}>It quotes no passage that is still available.</span>}
       {earlier ? (
         <span className={s.meta} data-testid="picture-replaced">
           Replaced “<a href={`/records/${earlier.id}`}>{earlier.title}</a>”{earlier.approvedAt ? ` (${formatDay(earlier.approvedAt)})` : ''}
@@ -323,11 +310,6 @@ function DecisionItem({ d, replacedBy }: { d: CurrentDecision; replacedBy: Curre
           Since replaced by “<a href={`/records/${replacedBy.record.id}`}>{replacedBy.record.title}</a>” ({formatDay(replacedBy.approval.approvedAt)}).
         </span>
       ) : null}
-      {read ? (
-        <a href={read} className={s.back}>Read where it was said</a>
-      ) : (
-        <span className={s.meta}>Where it was said is no longer available.</span>
-      )}
-    </li>
+    </RecordRow>
   );
 }

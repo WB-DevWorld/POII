@@ -1,0 +1,79 @@
+/* A record in a list (ADR-0023 §6): its sentence, the quote it came from, who said it with the project and the date,
+   then its kind and state as tags. The words carry the row; the tags come after them. */
+.list {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+}
+
+.list > .row {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.list > .row:first-child {
+  border-top: 0;
+}
+
+/* Every line wraps a long unbroken run (a path, markup typed into a title) instead of pushing the page sideways. */
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The sentence: the largest thing in the row, and a comfortable target. */
+.title {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 600;
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
+.said {
+  max-width: 70ch;
+}
+
+/* The quote, edged and tinted in the record's kind colour (data-kind on the box, globals.css section 6), set in the
+   reading face like the record's story. */
+.quote {
+  margin: 0;
+  padding: 0.5rem 0.875rem;
+  border-left: 3px solid var(--kind-line, var(--accent));
+  background: var(--kind-bg, var(--bg));
+  font-family: var(--font-serif);
+  line-height: var(--leading-reading);
+  overflow-wrap: anywhere;
+}
+
+/* The quieter lines. A list on a tinted panel sets --row-muted to a colour with enough contrast there. */
+.from,
+.where {
+  margin: 0;
+  color: var(--row-muted, var(--muted));
+  font-size: var(--text-sm);
+}
+
+.from a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+.where a {
+  display: inline-block;
+  padding: 0.25rem 0;
+}
+
+.tags {
+  margin: 0.125rem 0 0;
+}
+
+.tags:empty {
+  display: none;
+}

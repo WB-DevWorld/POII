@@ -156,6 +156,11 @@
   color: var(--fg-2);
 }
 
+/* The quieter lines of its rows too (components/RecordRow.module.css): the muted colour is too faint on the tint. */
+.waiting {
+  --row-muted: var(--fg-2);
+}
+
 .items {
   list-style: none;
   padding: 0;
@@ -178,71 +183,10 @@
   border-top-color: color-mix(in srgb, var(--state-suggested-line) 35%, transparent);
 }
 
-/* A decision: its title, its stage and the day it was confirmed on one line; the details under it. On a phone
-   the stage and the day move under the title, side by side while they fit, the day under the stage when they do not
-   (with the browser's text size raised, WCAG 1.4.4). */
-.decisionHead {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 0.25rem 0.75rem;
-}
-
-.decisionHead .title {
-  font-weight: 600;
-}
-
-.date {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  white-space: nowrap;
-}
-
-@media (max-width: 37.49em) {
-  .decisionHead {
-    display: flex;
-    flex-wrap: wrap;
-  }
-  .decisionHead .title {
-    flex-basis: 100%;
-  }
-}
-
-.question {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.shape {
-  color: var(--kind-question-fg);
-  flex: none;
-}
-
-.title {
-  overflow-wrap: anywhere;
-  min-height: var(--target);
-  display: inline-flex;
-  align-items: center;
-}
-
 .meta {
   color: var(--muted);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
-}
-
-.change {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.back {
-  font-size: var(--text-md);
-  min-height: var(--target);
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
 }
 
 .empty {

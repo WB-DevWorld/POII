@@ -94,7 +94,7 @@ test('first use on an empty install: try the sample, confirm its decision, mark 
   await expect(page.getByTestId('picture-open')).toContainText(question);
   await expect(page.getByTestId('picture-waiting')).toContainText(question);
   await expect(page.getByTestId('picture-changed')).toContainText('Confirmed');
-  await page.getByTestId('picture-decided').getByRole('link', { name: 'Read where it was said' }).click();
+  await page.getByTestId('picture-decided').getByRole('link', { name: 'Read it where it was said' }).click();
   await expect(page.getByTestId('mark-card').getByRole('heading', { level: 2 })).toHaveText('Run the nightly backup at 02:30 UTC');
 
   // Trying the sample again changes nothing: still one decision, no second suggestion.

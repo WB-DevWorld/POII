@@ -2,6 +2,7 @@ import type { RecordDetail, RecordSummary } from '@poii/contracts';
 import { actorName, formatTime } from '@/lib/format';
 import { changeKindTerms, labelOf, lifecycleStatusTerms, markStateTerms, recordKindTerms, statedRoleTerms } from '@/lib/labels';
 import { markStateOf } from '@/lib/reading';
+import { READ_WHERE_SAID, readWhereSaidHref } from '@/lib/rows';
 import s from './RecordStory.module.css';
 
 // A record told as a short story (ADR-0015 §3, the decision page): where it came from (the quote, with a link
@@ -66,20 +67,19 @@ export function RecordStory({ record, related }: { record: RecordDetail; related
       <h3 className={s.sub}>Where it came from</h3>
       {quotes.length ? (
         <ul className={s.quotes} data-kind={record.kind}>
-          {quotes.map(e => (
+          {quotes.map(e => {
+            const read = readWhereSaidHref(e);
+            return (
             <li key={e.id}>
               <blockquote className={s.quote}>{e.locator.excerpt}</blockquote>
               <p className={s.meta}>
                 Said by {record.statedByDisplayName ? actorName(record.statedByDisplayName) : labelOf(statedRoleTerms, record.statedRole)}
                 {e.sourceTitle ? ` in “${e.sourceTitle}”` : ''}
-                {e.available && e.sourceId ? (
+                {read ? (
                   <>
                     {' · '}
-                    <a
-                      href={`/sources/${e.sourceId}/read?revision=${e.revisionId ?? e.locator.revisionId}&mark=${e.id}#mark-${e.id}`}
-                      data-testid="story-read"
-                    >
-                      Read it where it was said
+                    <a href={read} data-testid="story-read">
+                      {READ_WHERE_SAID}
                     </a>
                   </>
                 ) : (
@@ -88,7 +88,8 @@ export function RecordStory({ record, related }: { record: RecordDetail; related
                 {e.anchorResult === 'lost' ? ' · not found in the newest version of the source' : ''}
               </p>
             </li>
-          ))}
+            );
+          })}
         </ul>
       ) : (
         <p className={s.meta}>It quotes no passage that is still available.</p>

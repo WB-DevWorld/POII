@@ -172,10 +172,10 @@ test('manual journey: source → candidates → confirm → supersede → curren
 
   // 5. Current decisions: the new one is current, the old one only appears as replaced.
   await page.goto('/decisions');
-  await expect(page.locator(`[data-testid="decision"] h2 a[href="/records/${newId}"]`)).toHaveCount(1);
-  await expect(page.locator(`[data-testid="decision"] h2 a[href="/records/${oldId}"]`)).toHaveCount(0);
-  await expect(page.locator('[data-testid="decision"] h2 a').filter({ hasText: oldTitle })).toHaveCount(0);
-  const current = page.locator('[data-testid="decision"]').filter({ has: page.locator(`h2 a[href="/records/${newId}"]`) });
+  await expect(page.locator(`[data-testid="decision"] [data-testid="record-row-title"][href="/records/${newId}"]`)).toHaveCount(1);
+  await expect(page.locator(`[data-testid="decision"] [data-testid="record-row-title"][href="/records/${oldId}"]`)).toHaveCount(0);
+  await expect(page.locator('[data-testid="decision"] [data-testid="record-row-title"]').filter({ hasText: oldTitle })).toHaveCount(0);
+  const current = page.locator('[data-testid="decision"]').filter({ has: page.locator(`[data-testid="record-row-title"][href="/records/${newId}"]`) });
   await expect(current).toContainText(oldTitle);
 
   // 6. Search, then open the original at the span.
