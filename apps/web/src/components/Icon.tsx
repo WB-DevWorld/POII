@@ -175,6 +175,22 @@ const PATHS = {
   files: <path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.5l2 2H19A1.5 1.5 0 0 1 20.5 9v9a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z" />,
   view: <path d="M4.5 5.5h15l-6 7.5v5l-3 1.5v-6.5z" />,
   chat: <path d="M4.5 6A1.5 1.5 0 0 1 6 4.5h12A1.5 1.5 0 0 1 19.5 6v8a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 4v-4H6A1.5 1.5 0 0 1 4.5 14z" />,
+  /** The message box's Send: an arrow up, on the round button. */
+  send: (
+    <>
+      <path d="M12 19V5.5" />
+      <path d="m6.5 11 5.5-5.5 5.5 5.5" />
+    </>
+  ),
+  /** A list that opens under a control ("Look in", the model). */
+  chevron: <path d="m7.5 10 4.5 4.5 4.5-4.5" />,
+  /** An AI model, beside its name in the message box. */
+  sparkle: (
+    <>
+      <path d="M12 4.5 13.6 9 18 10.5 13.6 12 12 16.5 10.4 12 6 10.5 10.4 9z" />
+      <path d="m18 15.5.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" />
+    </>
+  ),
   document: (
     <>
       <path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20V4a.5.5 0 0 1 .5-.5z" />
