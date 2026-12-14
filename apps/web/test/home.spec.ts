@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { changeKindTerms, lifecycleStatusTerms, markStateTerms, recordKindTerms, reviewStateTerms, sourceKindTerms } from '../src/lib/labels';
 import { expectNoSeriousAxeFindings, expectSoundLayout } from './screens';
 import { expect, test } from './security-guard';
+import { untracedAgent } from './untraced-agent';
 
 // Home (ADR-0023 §4), which replaced Start, against the real built API and web app (local-owner, AI off):
 // - its address: /start leads to /home with its query (a temporary redirect), /home never leads away;
@@ -604,4 +605,58 @@ test.describe('on a phone, the message box is docked at the foot of the window',
     await expect(page.getByTestId('home-ask-options-button')).toBeHidden();
     await expectSoundLayout(page, 'Home on a phone on its side');
   });
+});
+
+test('organising suggestions that wait: their own line apart from "Waiting for review", dashed and in words, leading to All suggestions', async ({ page, browser, request, baseURL }) => {
+  // An agent suggests a tag on a source (an owner token suggests, never decides): one suggestion for labels and folders.
+  const file = await source(request, 'Garden plan');
+  const tag = await post(request, '/v1/labels', { kind: 'tag', name: `home-organising-${runId}` });
+  await candidate(request, file, 'Plant the beans in April');
+  const agent = await untracedAgent(api, { name: `home agent ${runId}`, scopes: ['read', 'propose'], expiresAt: new Date(Date.now() + DAY).toISOString() });
+  const made = await agent.post('/v1/assignments', { data: { labelId: tag.id, target: { sourceId: file.id } } });
+  expect(made.status(), 'the agent’s suggestion').toBe(201);
+  // The count All suggestions shows: every suggestion waiting, whoever made it.
+  const total = ((await (await request.get(`${api}/v1/suggestions?state=suggested&limit=1`)).json()) as { total: number }).total;
+  expect(total).toBeGreaterThan(0);
+  const words = total === 1
+    ? '1 suggestion for labels and folders waits for a person to confirm or reject it.'
+    : `${total} suggestions for labels and folders wait for a person to confirm or reject them.`;
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/home');
+  const line = page.getByTestId('home-organising');
+  await expect(line).toHaveAttribute('data-count', String(total));
+  await expect(line.locator('strong')).toHaveText(words);
+  await expect(line).toContainText('Nothing is labelled or filed until a person confirms it.');
+  await expect(line).toHaveCSS('border-top-style', 'dashed');
+  // Apart from "Waiting for review" (records), which keeps its own words and count, and after it.
+  const waiting = page.getByTestId('start-waiting');
+  await expect(waiting).toContainText(/\d+\+? suggestions? (is|are) waiting for your review\./);
+  await expect(waiting).not.toContainText('labels and folders');
+  expect(await line.evaluate(el => !!el.closest('[data-testid="start-waiting"]')), 'not inside "Waiting for review"').toBe(false);
+  expect(await waiting.evaluate((w, l) => !!(w.compareDocumentPosition(l!) & Node.DOCUMENT_POSITION_FOLLOWING), await line.elementHandle())).toBe(true);
+  // Still one main action on the page.
+  expect(await page.getByTestId('home').locator('a.button:not(.secondary), button[type="submit"]:not(.secondary)').allTextContents()).toEqual(['Send']);
+  await expectSoundLayout(page, 'Home with organising suggestions waiting');
+  await expectNoSeriousAxeFindings(page, 'Home with organising suggestions waiting');
+  // It leads to All suggestions, which shows the same count.
+  await line.getByRole('link', { name: 'See all suggestions' }).click();
+  await expect(page).toHaveURL(/\/suggestions$/);
+  await expect(page.getByTestId('suggestions-list').getByRole('heading', { level: 2 })).toHaveText(`Suggested · ${total}`);
+
+  // Without JavaScript on a phone: drawn by the server, a plain link.
+  const context = await browser.newContext({ baseURL, javaScriptEnabled: false, viewport: { width: 390, height: 844 }, hasTouch: true });
+  const phone = await context.newPage();
+  try {
+    await phone.goto('/home');
+    const plain = phone.getByTestId('home-organising');
+    await expect(plain.locator('strong')).toHaveText(words);
+    const link = plain.getByRole('link', { name: 'See all suggestions' });
+    expect((await rect(link)).height, 'its link is at least 44 px high').toBeGreaterThanOrEqual(44);
+    await expectSoundLayout(phone, 'Home with organising suggestions waiting, without JavaScript on a phone');
+    await link.click();
+    await expect(phone).toHaveURL(/\/suggestions$/);
+  } finally {
+    await context.close();
+  }
 });
