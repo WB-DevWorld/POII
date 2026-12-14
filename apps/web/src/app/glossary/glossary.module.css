@@ -1,0 +1,35 @@
+/* The Glossary: each vocabulary is a card of rows, as the New look draws lists (no tables, ADR-0023 §3 and §6). A
+   row leads with the word people see, then what it means, then its code in mono, so a 412 px phone reads it without
+   scrolling sideways. Rows are divided by a soft line and have no box of their own. */
+.terms {
+  margin: var(--space-2) 0 var(--space-5);
+  padding-block: var(--space-1);
+}
+
+.term {
+  position: relative; /* holds the visually hidden "Code:", so it never widens the page */
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.term:first-child {
+  border-top: 0;
+}
+
+.term dt {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.term dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.code {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { glossary } from '@/lib/labels';
+import s from './glossary.module.css';
 
 export const metadata: Metadata = { title: 'Glossary' };
 
@@ -9,7 +10,7 @@ export default function GlossaryPage() {
     <section>
       <h1>Glossary</h1>
       {/* One sentence saying what the page is for (ADR-0023 §6). A page to look things up on: it has no action of its
-          own. The Code column stays: showing each word's code is this page's purpose. */}
+          own. Each word's code stays in its row: showing it is this page's purpose. */}
       <p className="lede" data-testid="page-purpose">
         Every word POII shows in place of a code, what it means and the code itself, so you and a program can tell that you mean
         the same thing.
@@ -50,26 +51,19 @@ export default function GlossaryPage() {
           <p className="hint">
             Field in the API: <span className="mono">{group.field}</span>
           </p>
-          <div className="table-wrap">
-            <table data-testid="glossary-table">
-              <thead>
-                <tr>
-                  <th scope="col">Shown as</th>
-                  <th scope="col">Meaning</th>
-                  <th scope="col">Code</th>
-                </tr>
-              </thead>
-              <tbody>
-                {Object.entries(group.terms).map(([code, term]) => (
-                  <tr key={code}>
-                    <td>{term.label}</td>
-                    <td>{term.meaning}</td>
-                    <td className="mono">{code}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {/* One row per word: the word, its meaning, then its code (the code is this page's purpose, ADR-0014 §1). */}
+          <dl className={`card ${s.terms}`} data-testid="glossary-terms">
+            {Object.entries(group.terms).map(([code, term]) => (
+              <div key={code} className={s.term} data-code={code}>
+                <dt>{term.label}</dt>
+                <dd>{term.meaning}</dd>
+                <dd className={`mono ${s.code}`}>
+                  <span className="visually-hidden">Code: </span>
+                  {code}
+                </dd>
+              </div>
+            ))}
+          </dl>
         </div>
       ))}
     </section>
