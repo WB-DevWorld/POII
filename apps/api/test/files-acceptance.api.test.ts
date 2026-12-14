@@ -38,13 +38,13 @@ import type { Extraction } from '../src/file-reading/extractor.js';
 import { DEFAULT_READING_LIMITS, extractLimits } from '../src/file-reading/limits.js';
 import { DOCX_EXTRACTOR, OFFICE_MEDIA_TYPES, PPTX_EXTRACTOR, XLSX_EXTRACTOR } from '../src/file-reading/office-info.js';
 import { PDF_EXTRACTOR } from '../src/file-reading/pdf-info.js';
-import { placeOf } from '../src/file-reading/places.js';
 import { EXTRACTORS } from '../src/file-reading/registry.js';
 import { JobRunner } from '../src/jobs/job-runner.js';
 import { download, makeBackup, runJob, uploadFile as uploadBackup, workspaceRows } from './backup-helpers.js';
 import { makePdf, NOT_READ, READABLE, scriptsLinksAndAttachment } from './file-reading/pdf-fixtures.js';
 import { bringIn, original, sha, uploadFile, type Install } from './files-helpers.js';
 import { client, createFreshDatabase, skipIntegration, span, startApi, type Client, type TestApi } from './helpers.js';
+import { placeIn } from './office-checks.js';
 import {
   contentTypesXml, docx, relsXml, slidesFixture, TYPES, W_NS, wordFixture, wordWithMacrosFixture, workbookFixture, xc, XML_HEAD, xlsx, xrow,
 } from './office-fixtures.js';
@@ -114,12 +114,14 @@ function holding(dir: string, bytes: Buffer): string[] {
   const pieces = [bytes, bytes.subarray(0, window), bytes.subarray(middle, middle + window), bytes.subarray(bytes.length - window)];
   return storedFiles(dir).filter(f => pieces.some(p => f.bytes.includes(p))).map(f => f.path);
 }
-/** The place src/file-reading/places.ts works out from what an extractor answered, in the contract's shape. */
+/**
+ * The place domain/place.ts (the API's one implementation of the place rules) works out from the map an extractor
+ * answered, before the API stored it (office-checks.ts placeIn).
+ */
 function placeFromExtraction(extraction: Extraction, startChar: number, endChar: number): Place | null {
-  const place = placeOf(extraction, startChar, endChar);
+  const place = placeIn(extraction, startChar, endChar);
   assert.notEqual(place, 'invalid_span');
-  if (place === null || place === 'invalid_span') return null;
-  return place.kind === 'paragraph' ? { ...place, heading: place.heading ?? null } : place;
+  return place === 'invalid_span' ? null : place;
 }
 /** The same file read in this process by its registered extractor (the API never does): what the child answers. */
 async function extractHere(extractor: string, bytes: Buffer): Promise<Extraction> {
