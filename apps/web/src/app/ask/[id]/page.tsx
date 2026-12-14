@@ -22,13 +22,15 @@
 //
 // ADR-0024 §13, a chat of "Work with a model": its scope in one line at the top ("Looks in: … · change", and "Stop
 // sharing with the model" while an approval covers it), each question's attachments, steps and reads (WorkTurn.tsx), and
-// a message box with Attach and "Your own instructions". Its approvals name the task `work`.
+// a message box with Attach and "Your own instructions". Its approvals name the task `work`. A PDF, an office file or a
+// picture attached is read by a job first (the owner's decision of 2026-12-14): the question says "Reading the file…"
+// while it is read (the job watcher; "Check again" without JavaScript), and how a reading the address names ended.
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import {
-  AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENTS_PER_MESSAGE,
-  CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_MAX_TURNS, type AiConsentsResponse, type AiConsentView, type AiSentView, type AiStatusResponse,
-  type AiUsageResponse, type ChatDetail, type ChatTurnPreviewResponse, type ChatTurnView, type CurrentDecision,
+  AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_ATTACH_FILE_JOB, CHAT_ATTACHMENT_MAX_BYTES,
+  CHAT_ATTACHMENTS_PER_MESSAGE, CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_MAX_TURNS, type AiConsentsResponse, type AiConsentView, type AiSentView,
+  type AiStatusResponse, type AiUsageResponse, type ChatDetail, type ChatTurnPreviewResponse, type ChatTurnView, type CurrentDecision, type JobView,
   type ReadingMark, type ReadingView, type SourceView,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
@@ -43,11 +45,12 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { DraftForm } from '@/app/offline/DraftForm';
 import { withdrawConsentAction } from '@/app/settings/ai/actions';
 import {
-  announcement, answerEnd, ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, CHAT_PAGE_TURNS, chatHref, chatReadingHref, citeParam, consentsForChat, coveringConsent,
-  evidenceHref, evidenceParam, evidenceTurn, failureOpening, failureWords, howChoices, isId, leftWords, mayChooseTier, modelValue,
-  numberedPlaces, offersTopModel, replacedConsent, scopeHref, shortModelName, startingHow, turnAnchor, turnParam, type HowContext,
+  announcement, answerEnd, ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, attachmentFailureCode, CHAT_PAGE_TURNS, chatHref, chatReadingHref, citeParam,
+  consentsForChat, coveringConsent, evidenceHref, evidenceParam, evidenceTurn, failureOpening, failureWords, howChoices, isId, leftWords,
+  mayChooseTier, modelValue, numberedPlaces, offersTopModel, readingParam, replacedConsent, scopeHref, shortModelName, startingHow, turnAnchor,
+  turnParam, type HowContext,
 } from '@/lib/ai-ask';
-import { GO_ON_WORDS, scopeLine, turnAttachments, WORK_DEFAULT_TIER } from '@/lib/ai-work';
+import { ATTACH_FORM_MAX_BYTES, GO_ON_WORDS, scopeLine, turnAttachments, WORK_DEFAULT_TIER } from '@/lib/ai-work';
 import { meTry } from '@/lib/me';
 import { consentModelsWords, consentTimeWords, consentUseWords, expiryChoices } from '@/lib/ai-consent';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
@@ -236,7 +239,9 @@ export default async function ChatPage({ params, searchParams }: { params: Param
     <AskHowFields idPrefix={prefix} mode={chat.mode} choices={choices} checked={checked} consent={covering} approval={approval} />
   );
   // The parts of a message box of this mode: the mode, Attach, and "Your own instructions" as they are set now.
-  const attachLimits = { perMessage: CHAT_ATTACHMENTS_PER_MESSAGE, maxMb: Math.round(CHAT_ATTACHMENT_MAX_BYTES / (1024 * 1024)) };
+  const attachLimits = {
+    perMessage: CHAT_ATTACHMENTS_PER_MESSAGE, maxMb: Math.round(CHAT_ATTACHMENT_MAX_BYTES / (1024 * 1024)), formMb: Math.round(ATTACH_FORM_MAX_BYTES / (1024 * 1024)),
+  };
   const workFields = (prefix: string, withInstructions: boolean) => isWork ? (
     <>
       <input type="hidden" name="mode" value="model" />
@@ -282,9 +287,9 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const atLimit = chat.turnCount >= CHAT_MAX_TURNS;
   const showBox = canWrite && !chat.archivedAt && !atLimit && !scopeGone && !waiting && !before;
 
-  /** Send for the newest question when it was not sent, or has no answer. */
+  /** Send for the newest question when it was not sent, or has no answer; not while a file attached to it is read. */
   const sendForm = (turn: ChatTurnView): ReactNode =>
-    canWrite && turn === newest && (turn.state === 'unsent' || turn.state === 'failed') && !chat.archivedAt && !scopeGone ? (
+    canWrite && turn === newest && (turn.state === 'unsent' || turn.state === 'failed') && !chat.archivedAt && !scopeGone && !readingFor(turn)?.pending.length ? (
       <ActionForm action={sendTurnAction} aria-label={`Send question ${turn.turnNo}`} testId="ask-send-turn-form" className={s.box}>
         <input type="hidden" name="formKey" value={crypto.randomUUID()} />
         <input type="hidden" name="chatId" value={chat.id} />
@@ -310,6 +315,21 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   // "How POII answers" is behind the message box's button, and drawn open in the page when there is something to fill
   // in or to see again: an approval to give, a send that failed, or a way the address asked for.
   const howOpen = checked === 'approve' || !!failed || !!first(sp.how);
+
+  // ADR-0024 §6 with ADR-0025 (the owner's decision of 2026-12-14): files of the newest question still being read, and
+  // how the readings the address names (`reading`, after a send that waited) ended when they attached nothing.
+  const attaching = mine ? work?.attaching ?? [] : [];
+  const readingIds = mine ? readingParam(first(sp.reading)) : [];
+  const readingEnded = (await Promise.all(readingIds.filter(id => !attaching.some(a => a.jobId === id))
+    .map(id => apiTry<JobView>(`/v1/jobs/${encodeURIComponent(id)}`))))
+    .flatMap(r => (r.ok && r.data.kind === CHAT_ATTACH_FILE_JOB && (r.data.status === 'failed' || r.data.status === 'cancelled')
+      ? [{ jobId: r.data.id, code: attachmentFailureCode(r.data.error?.code) }] : []));
+  const readingFor = (turn: ChatTurnView) => {
+    if (!mine || turn !== newest) return null;
+    const pending = attaching.filter(a => a.turnNo === turn.turnNo).map(a => a.jobId);
+    if (!pending.length && !readingEnded.length) return null;
+    return { pending, ended: readingEnded, checkHref: chatHref(chat.id, { reading: [...new Set([...pending, ...readingIds])] }, turnAnchor(turn.turnNo)) };
+  };
 
   return (
     <section className={e.chatPage} data-testid="ask-chat-page" data-chat={chat.id}>
@@ -435,6 +455,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
               mine,
               mayWrite: canWrite && !chat.archivedAt && !atLimit && !before,
               sentEvidenceHref: evidenceHref(chat.id, { before, view: 'sent', turn: turn.turnNo }),
+              reading: readingFor(turn),
             }) : null}
           />
         ))}
