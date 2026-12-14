@@ -1,6 +1,7 @@
 import type { SharedApproval, SharedEvidence, SharedItem, SharedRecord } from '@poii/contracts';
 import { AnchorBadge, Attribution, CodeTag, KindBadge, ReviewBadge, StatusBadge, TimeValue } from '@/components/Badges';
 import { LayoutPreview } from '@/components/LayoutPreview';
+import { sourceKindWords, sourceTextName } from '@/lib/file-parts';
 import { formatTime, lineRange } from '@/lib/format';
 import { authorityTerms, changeKindTerms, evidenceRoleTerms, sourceKindTerms, stalenessTerms } from '@/lib/labels';
 import s from './shared.module.css';
@@ -10,6 +11,9 @@ import s from './shared.module.css';
 // every other page. Everything is drawn as text, never as HTML.
 // ADR-0023 §6: a row leads with its words (the title, or the quoted passage), then the date; its kind and state come
 // after, as tags.
+// A shared source is named as the Reader names it: a conversation, a file by its kind ("PDF"), or a document. A file
+// that is not text is read under the headings of its pages, sheets and slides, from its map (ADR-0025 §4, §7): the
+// text layer and its places, nothing of the original.
 
 type Conversation = Extract<SharedItem, { kind: 'conversation' }>;
 type Story = Extract<SharedItem, { kind: 'story' }>;
@@ -57,12 +61,20 @@ export function SharedConversationView({ item }: { item: Conversation }) {
     <>
       <h1 data-testid="shared-title">{item.source.title}</h1>
       <p className="row tags">
+        <span data-testid="shared-what">{sourceKindWords(item.layout, item.parts ? item.source.mediaType : null)}</span>
         <CodeTag terms={sourceKindTerms} code={item.source.kind} />
         <span className="hint">
           version {item.revision.revisionNo}, saved {formatTime(item.revision.createdAt)}
         </span>
       </p>
-      <LayoutPreview text={item.revision.contentText} layout={item.layout} marks={marks} label="The conversation" testId="shared-text" />
+      <LayoutPreview
+        text={item.revision.contentText}
+        layout={item.layout}
+        parts={item.parts}
+        marks={marks}
+        label={sourceTextName(item.layout.kind, !!item.parts)}
+        testId="shared-text"
+      />
       <h2 id="marks-title">Marks ({item.marks.length})</h2>
       {item.marks.length === 0 ? (
         <p className="hint" data-testid="shared-marks-none">Nothing in it has been marked and confirmed yet.</p>
@@ -229,8 +241,12 @@ export function SharedPackView({ item }: { item: Pack }) {
   );
 }
 
-/** Says what the kind holds, for the line above every shared page. */
-export function sharedKindWords(kind: SharedItem['kind']): string {
-  return { conversation: 'a conversation', story: 'the story of a record', picture: 'the current picture', context_pack: 'a context pack' }[kind];
+/**
+ * Says what the item is, for the line above every shared page. A shared source is a conversation when it reads as one,
+ * else a document (a file that is not text too; the line under its title names its kind).
+ */
+export function sharedKindWords(item: SharedItem): string {
+  if (item.kind === 'conversation') return item.layout.kind === 'conversation' ? 'a conversation' : 'a document';
+  return { story: 'the story of a record', picture: 'the current picture', context_pack: 'a context pack' }[item.kind];
 }
 
