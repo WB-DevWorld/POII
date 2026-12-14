@@ -337,7 +337,7 @@ test('price conflict: both prices stay visible with their sources, and which one
     await expect(page.getByTestId('evidence-list').locator('blockquote')).toHaveText(needle);
     await expect(page.getByTestId('evidence-link')).toContainText(sourceTitle);
     await page.getByTestId('evidence-link').click();
-    await page.waitForURL(new RegExp(`/sources/${sourceId}\\?.*start=\\d+&end=\\d+`));
+    await page.waitForURL(new RegExp(`/sources/${sourceId}/read\\?.*start=\\d+&end=\\d+`));
     await expect(page.locator('mark#span')).toHaveText(needle);
   }
 
@@ -368,7 +368,7 @@ test('price conflict: both prices stay visible with their sources, and which one
   await expect(decision).toContainText('Replaced no earlier record.');
   for (const id of [emailId, catalogueId]) await expect(page.locator(`[data-testid="decision"] [data-testid="record-row-title"][href="/records/${id}"]`)).toHaveCount(0);
   await decision.getByRole('link', { name: /Main evidence/ }).click();
-  await page.waitForURL(new RegExp(`/sources/${sourceId}\\?.*start=\\d+&end=\\d+`));
+  await page.waitForURL(new RegExp(`/sources/${sourceId}/read\\?.*start=\\d+&end=\\d+`));
   await expect(page.locator('mark#span')).toHaveText(PRICE_MEMO);
 });
 
@@ -455,7 +455,7 @@ test('one record cites several passages: two kept at creation, more added from t
   const fromLimit = evidence.locator('li').filter({ hasText: LIMIT_LOG });
   await expect(fromLimit.getByTestId('evidence-link')).toContainText(limitTitle);
   await fromLimit.getByTestId('evidence-link').click();
-  await page.waitForURL(new RegExp(`/sources/${limitId}\\?.*start=\\d+&end=\\d+`));
+  await page.waitForURL(new RegExp(`/sources/${limitId}/read\\?.*start=\\d+&end=\\d+`));
   await expect(page.locator('mark#span')).toHaveText(LIMIT_LOG);
   // The second source now lists the record, with the way back in to cite more of it.
   const citing = page.getByTestId('citing-records');
@@ -886,7 +886,7 @@ test('restore into a clean install reproduces the source, the record, its approv
   await expect.poll(() => historyCodes(page)).toEqual(['status', 'confirm', 'create']);
   // Its evidence opens the restored original at the exact span.
   await page.getByTestId('evidence-link').click();
-  await page.waitForURL(new RegExp(`/sources/${seed.sourceId}\\?.*start=\\d+&end=\\d+`));
+  await page.waitForURL(new RegExp(`/sources/${seed.sourceId}/read\\?.*start=\\d+&end=\\d+`));
   expect(page.url().startsWith(clean)).toBeTruthy();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(seed.sourceTitle);
   await expect(page.locator('mark#span')).toHaveText(LIMIT_DESIGN);

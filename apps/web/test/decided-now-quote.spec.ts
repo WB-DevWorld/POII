@@ -30,6 +30,6 @@ test('a decided-now row quotes the passage it rests on, and its link opens that 
   await expect(row.getByTestId('record-row-quote')).toHaveText(passage);
   await expect(evidence.getByTestId('current-quote')).toHaveCount(0);
   await evidence.getByRole('link', { name: /^Main evidence: / }).click();
-  await page.waitForURL(new RegExp(`/sources/${source.id}\\?.*start=${startChar}&end=${startChar + passage.length}`));
+  await page.waitForURL(new RegExp(`/sources/${source.id}/read\\?.*start=${startChar}&end=${startChar + passage.length}`));
   await expect(page.locator('mark#span')).toHaveText(passage);
 });
