@@ -45,7 +45,7 @@ import {
 } from '@/lib/ai-consent';
 import { AI_TIERS, comparedWords, leftOf, pricesAsOf, tierLabel } from '@/lib/ai-spending';
 import { apiTry, type Problem } from '@/lib/api';
-import { formatTime } from '@/lib/format';
+import { formatDay, formatTime, modelName } from '@/lib/format';
 import { aiConsentModeTerms, aiConsentRenewalTerms, aiTaskTerms, aiTierTerms, codeTitle, labelOf } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { withdrawConsentAction } from '../../../settings/ai/actions';
@@ -270,7 +270,7 @@ export default async function CheckPage({ params, searchParams }: { params: Para
               : costAgainstUsual(t?.perRequestMaxUsd, usualMax) ?? '';
         return {
           value: `${p.provider}:${tier}`,
-          name: `${tierLabel(tier)}${t?.model ? ` · ${t.model}` : ''}`,
+          name: `${tierLabel(tier)}${t?.model ? ` · ${modelName(t.model)}` : ''}`,
           note,
           disabled: !usable || notAllowed,
           checked: p.provider === currentProvider && tier === currentTier,
@@ -298,7 +298,7 @@ export default async function CheckPage({ params, searchParams }: { params: Para
           <dd data-testid="ai-preview-model" data-tier={currentTier}>
             {providerName ? `${providerName} · ` : ''}
             <span data-code={currentTier} title={codeTitle(aiTierTerms, currentTier)}>{tierLabel(currentTier)}</span>
-            {currentModel ? ` · ${currentModel}` : ''}
+            {currentModel ? ` · ${modelName(currentModel)}` : ''}
             {currentTier === taskTier ? (
               <span className="hint"> (the usual for {labelOf(aiTaskTerms, PAGE_TASK).toLowerCase()})</span>
             ) : (
@@ -460,6 +460,7 @@ export default async function CheckPage({ params, searchParams }: { params: Para
             <dt>This month</dt>
             <dd data-testid="ai-remaining">
               <strong className={styles.figure}>{leftOf(monthly.left, monthly.cap)}</strong> with {leftName}.
+              {usage.ok ? ` The month starts again on ${formatDay(usage.data.monthResetsAt)}.` : ''}
             </dd>
           </div>
         </dl>
@@ -658,7 +659,7 @@ function ConsentModeSection(props: {
     const tiers: TierChoice[] = AI_TIERS.map(tier => {
       const inScope = named.find(t => t.tier === tier);
       const usable = offered?.tiers.find(t => t.tier === tier)?.available ?? false;
-      const note = inScope ? inScope.model : 'not in your approval: POII asks again';
+      const note = inScope ? modelName(inScope.model) : 'not in your approval: POII asks again';
       return {
         tier,
         label: `${tierLabel(tier)} (${note}${usable ? '' : ', not set up'})`,
@@ -758,11 +759,11 @@ function ConsentModeSection(props: {
             <div>
               <dt>Provider and model</dt>
               <dd data-testid="ai-once-model" data-tier={tier}>
-                {PROVIDER_LABEL[provider.provider] ?? provider.provider} · {tierLabel(tier)} · <span className="mono">{chosen.model}</span>
+                {PROVIDER_LABEL[provider.provider] ?? provider.provider} · {tierLabel(tier)} · {modelName(chosen.model)}
                 {keep.length ? (
                   <span className="hint">
                     {' '}
-                    and {keep.map(t => `${tierLabel(t)} (${provider.tiers.find(x => x.tier === t)?.model ?? ''})`).join(' and ')}
+                    and {keep.map(t => `${tierLabel(t)} (${modelName(provider.tiers.find(x => x.tier === t)?.model ?? '')})`).join(' and ')}
                   </span>
                 ) : null}
               </dd>

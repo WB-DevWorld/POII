@@ -18,7 +18,7 @@ import { explainAiCode } from '@/app/ai/logic';
 import { chatHref, isId, labelCountWords, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
 import { capWarning, formatUsd, pricesAsOf, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
-import { formatTime } from '@/lib/format';
+import { formatTime, modelName } from '@/lib/format';
 import { aiTaskTerms, aiTierTerms, chatLeftOutTerms, codeTitle, labelOf } from '@/lib/labels';
 import { sendTurnAction } from '../../../../actions';
 import c from '@/app/ai/ai.module.css';
@@ -103,7 +103,7 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
           <dt>Provider and model</dt>
           <dd data-testid="ask-preview-model" data-tier={p.tier}>
             {providerLabel(p.provider)} · <span data-code={p.tier} title={codeTitle(aiTierTerms, p.tier)}>{tierLabel(p.tier)}</span> ·{' '}
-            <span className="mono">{p.model}</span>
+            {modelName(p.model)}
             {p.tier !== p.defaultTier ? <span className="hint"> (the usual is {tierLabel(p.defaultTier)})</span> : null}
           </dd>
         </div>
