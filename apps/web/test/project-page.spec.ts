@@ -38,14 +38,24 @@ test('a project page: where it stands, its files and folders, and its records, w
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Harbour depot ${runId}`);
   await expect(page.getByTestId('project-purpose')).toHaveText(`Moving the depot to the harbour (${runId}).`);
   const sections = page.getByTestId('project-sections');
-  await expect(sections.getByRole('link')).toHaveText(['Overview', 'Chats', 'Files and folders', 'Records']);
+  await expect(sections.getByRole('link')).toHaveText(['Overview', 'Chats', /^Files and folders\s*1$/, 'Records']);
   await expect(sections.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByTestId('project-files-count')).toHaveText('1');
 
-  // Where it stands: the decision in force and the open question, each leading with its words.
-  await expect(page.locator(`[data-testid="project-decision"][data-record-id="${decision.id}"]`)).toContainText('Decided');
-  await expect(page.locator(`[data-testid="project-question"][data-record-id="${question.id}"]`)).toBeVisible();
-  await expect(page.locator(`[data-testid="project-source"][data-source="${source.id}"]`)).toHaveCount(1);
+  // Where it stands: the decision in force with the words it rests on, the open question, and the source whose
+  // question still waits for review, each leading with its state in a tag.
+  const decisionRow = page.locator(`[data-testid="project-decision"][data-record-id="${decision.id}"]`);
+  await expect(decisionRow).toContainText('Decided now');
+  await expect(decisionRow.getByTestId('project-decision-quote')).toHaveText(decided);
+  await expect(page.locator(`[data-testid="project-question"][data-record-id="${question.id}"]`)).toContainText('Open question');
+  const review = page.locator(`[data-testid="project-review"][data-source="${source.id}"]`);
+  await expect(review).toContainText(`1 record to review in “Depot planning call ${runId}”`);
+  await expect(review.getByRole('link', { name: /^Review/ })).toHaveAttribute('href', `/sources/${source.id}/read?show=waiting`);
+  const sourceRow = page.locator(`[data-testid="project-source"][data-source="${source.id}"]`);
+  await expect(sourceRow).toHaveCount(1);
+  await expect(sourceRow.getByTestId('project-source-waiting')).toHaveText('1 awaiting review');
   await expect(page.getByText('No chats filed here yet.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'All 1 files and folders' })).toHaveAttribute('href', `/projects/${project.id}?section=files`);
 
   await sections.getByRole('link', { name: 'Files and folders' }).click();
   await expect(page).toHaveURL(new RegExp(`/projects/${project.id}\\?section=files$`));
@@ -58,6 +68,30 @@ test('a project page: where it stands, its files and folders, and its records, w
   await expect(page.locator(`[data-testid="project-decision"][data-record-id="${decision.id}"]`)).toBeVisible();
   await expect(page.locator(`[data-testid="project-question"][data-record-id="${question.id}"]`)).toBeVisible();
   await context.close();
+});
+
+test('an empty project says what to do first, and a source added from it is filed in it', async ({ page, request }) => {
+  const made = await request.post(`${api}/v1/projects`, { data: { name: `Empty quay ${runId}` } });
+  expect(made.ok(), `project: ${made.status()} ${await made.text()}`).toBe(true);
+  const project = (await made.json()) as { id: string };
+
+  await page.goto(`/projects/${project.id}`);
+  const empty = page.getByTestId('project-empty');
+  await expect(empty).toContainText('Nothing is filed here yet');
+  await expect(page.getByTestId('project-files-count')).toHaveText('0');
+  await empty.getByRole('link', { name: 'Add a source' }).click();
+  await expect(page).toHaveURL(new RegExp(`/sources/new\\?project=${project.id}$`));
+  await expect(page.getByTestId('new-source-project')).toContainText(`Empty quay ${runId}`);
+  await page.getByLabel('Title').fill(`Quay notes ${runId}`);
+  await page.getByLabel('Paste text or Markdown').fill(`The quay opens at six (${runId}).`);
+  await page.getByRole('button', { name: 'Save source' }).click();
+  await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\/read\?notice=created-read$/);
+  const sourceId = /\/sources\/([0-9a-f-]{36})\//.exec(page.url())![1]!;
+
+  await page.goto(`/projects/${project.id}`);
+  await expect(page.getByTestId('project-empty')).toHaveCount(0);
+  await expect(page.locator(`[data-testid="project-source"][data-source="${sourceId}"]`)).toContainText(`Quay notes ${runId}`);
+  await expect(page.getByTestId('project-files-count')).toHaveText('1');
 });
 
 test('a project that is not there says so and leads back', async ({ page }) => {
