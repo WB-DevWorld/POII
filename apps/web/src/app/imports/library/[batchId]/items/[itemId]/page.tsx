@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ImportBatchView, ImportItemList, ImportItemPreview, ImportItemView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { apiTry } from '@/lib/api';
 import { formatDay } from '@/lib/format';
 import { codeTitle, importDecisionTerms, importItemStatusTerms, importStateTerms, labelOf } from '@/lib/labels';
@@ -10,7 +11,7 @@ import r from '@/app/sources/[id]/read/reading.module.css';
 import { decideOneAction } from '../../../actions';
 import s from '../../../library.module.css';
 import { nameOfUpload } from '../../../upload-name';
-import { ItemText } from './ItemText';
+import { ItemText, itemPreamble } from './ItemText';
 
 export const metadata: Metadata = { title: 'Not brought in yet' };
 
@@ -74,6 +75,7 @@ export default async function ItemPage({ params }: { params: Params }) {
   const where = `Item ${item.position + 1}${total ? ` of ${total}` : ''}`;
   const conversation = item.kind === 'conversation';
   const decided = item.decision !== 'undecided';
+  const { blocks, note } = itemPreamble(text, layout);
 
   return (
     <div className={r.reader} data-testid="library-item" data-import-status={item.importStatus}>
@@ -141,9 +143,18 @@ export default async function ItemPage({ params }: { params: Params }) {
             </>
           ) : null}
         </p>
+        <TechnicalDetails
+          testId="item-technical"
+          rows={[
+            ['Import item id', item.id],
+            ['Origin key', item.originKey],
+            ['File', conversation ? item.fileName : null],
+            ['Written above the messages', note],
+          ]}
+        />
       </header>
 
-      <ItemText text={text} layout={layout} label={conversation ? 'The conversation' : 'The document'} />
+      <ItemText text={text} layout={layout} blocks={blocks} label={conversation ? 'The conversation' : 'The document'} />
 
       <ActionForm action={decideOneAction} aria-label="Choose what to do with this item" className={s.actbar} testId="decide-one">
         <input type="hidden" name="batchId" value={batchId} />

@@ -43,6 +43,9 @@ test('an export is uploaded, read, chosen item by item, imported as never-send a
   // Reading happens in the background; the page shows itself again when it is done.
   await expect(page.getByTestId('batch-summary')).toContainText('2 conversations', { timeout: 60_000 });
   await expect(page.getByTestId('batch-summary')).toContainText(/(^|\D)1 document(?!s)/); // one document, said in the singular
+  // One sentence, its figures in the words; with nothing chosen yet it says what to do, and no card stands empty.
+  await expect(page.getByTestId('batch-summary')).toContainText('2 conversations and 1 document: none decided yet. Mark items');
+  await expect(page.getByRole('heading', { name: 'Import and review' })).toHaveCount(0);
   await page.getByTestId('not-read').locator('summary').click();
   await expect(page.getByTestId('not-read')).toContainText("the export's own web page (chat.html)");
   const batchUrl = page.url();
@@ -59,6 +62,11 @@ test('an export is uploaded, read, chosen item by item, imported as never-send a
   await expect(page.getByTestId('item-status').locator('.tag')).toHaveAttribute('data-code', 'not_imported');
   await expect(page.getByTestId('library-item').locator('mark, [data-testid="mark-tag"]')).toHaveCount(0);
   await expect(page.getByTestId('decide-one')).toHaveCSS('position', 'sticky');
+  // The text starts at the first message: the title is not said again, and the origin key is under Technical details.
+  await expect(page.getByTestId('item-preview')).not.toContainText('Origin key');
+  await expect(page.getByTestId('item-preview').locator('h2, h3, h4, h5, h6')).toHaveCount(0);
+  await page.getByTestId('item-technical').locator('summary').click();
+  await expect(page.getByTestId('item-technical')).toContainText('Origin key');
   await page.getByTestId('decide-one').getByRole('button', { name: /^Bring in/ }).click();
   await expect(page.getByTestId('library-item').locator('h1')).not.toHaveText(/^$/);
   await expect(page.getByTestId('item-steps')).toContainText('Item 2 of 3');
