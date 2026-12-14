@@ -5,7 +5,7 @@ import {
   CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_MESSAGE_MAX_CHARS, CHAT_PINNED_MAX_CHARS, CHAT_WORK_TURN_LIMIT_MAX_USD, ChatAttachmentSavedResponse,
   ChatCitationLabel, ChatCreatedResponse, ChatErrorCode, ChatInstructionsSavedResponse, ChatItemLabel, ChatModelScope,
   ChatProposalSavedResponse, ChatReadView, ChatRoundChoiceRequest, ChatScopeSavedResponse, ChatStatementView, ChatTurnCounts, ChatTurnLimitUsd,
-  ChatTurnReadsView, ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnState,
+  ChatTurnReadsView, ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnState, ChatTurnWorkView,
   ChatUpdatedResponse, ChatView, ChatWorkView, CreateChatRequest, CreateModelChatRequest, CreateRecordsChatRequest, SendChatTurnRequest,
   SetChatInstructionsRequest, UpdateChatRequest,
 } from '../src/index.js';
@@ -244,7 +244,12 @@ test('ADR-0024 §11 (§15 PR 6): a read in the list has its round, outcome, size
   assert.equal(ChatReadView.safeParse({ ...read, outcome: 'whole', readKey: 'R1', chars: 120, textSha256Prefix: '0123456789ab', sentInRound: 2 }).success, true);
   assert.equal(ChatReadView.safeParse({ ...read, textSha256Prefix: '0'.repeat(64) }).success, false, 'a prefix of 12 characters');
   assert.equal(ChatReadView.safeParse({ ...read, target: { ...read.target, key: 'R1' } }).success, false, 'a target is a key POII issued');
-  assert.equal(ChatTurnReadsView.safeParse({ chatId: id, turnNo: 1, previewId: null, rounds: [], reads: [read] }).success, true);
+  assert.equal(ChatTurnReadsView.safeParse({ chatId: id, turnNo: 1, previewId: null, rounds: [], reads: [read], maxRounds: 5 }).success, true);
+  // The round limit the sending runs under ("Step 2 of at most 5"): always in a turn's view; null in the reads route before a sending.
+  assert.equal(ChatTurnReadsView.safeParse({ chatId: id, turnNo: 1, previewId: null, rounds: [], reads: [], maxRounds: null }).success, true);
+  assert.equal(ChatTurnWorkView.safeParse({ rounds: [], reads: [read], maxRounds: 5 }).success, true);
+  assert.equal(ChatTurnWorkView.safeParse({ rounds: [], reads: [read] }).success, false, 'a turn view carries its round limit');
+  assert.equal(ChatTurnWorkView.safeParse({ rounds: [], reads: [read], maxRounds: 0 }).success, false);
   // ADR-0024 §7: an earlier chat read names the turns it sent; its title is null while it is never send to AI.
   const chatRead = { ...read, kind: 'read_chat', target: { kind: 'chat', key: 'C1', title: null, available: true }, outcome: 'part', readKey: 'R2', fromTurnNo: 2, toTurnNo: 4, chars: 900 };
   assert.equal(ChatReadView.safeParse(chatRead).success, true);

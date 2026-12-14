@@ -4,7 +4,7 @@ import type { ChatReadView, ChatRoundView, ChatWorkView, FolderView } from '@poi
 import {
   attachedFiles, chatsScopeWords, currentStepWords, filesScopeWords, folderPaths, GO_ON_WORDS, lookInGroups, lookInValue, modelReads, modeOf, modeParam,
   parseChatsScope, parseInstructions, parseLookIn, parseScope, parseTurnLimit, parseWorkStart, readOutcomeWords, readsWords, readTargetWords,
-  roundCheckHref, scopeLine, stepLines, stoppedWords, turnAttachments, workCoverageWords, WORK_FIELD_NAMES, type WorkLimits,
+  roundCheckHref, scopeLine, stepLines, stepNo, stoppedWords, turnAttachments, workCoverageWords, WORK_FIELD_NAMES, type WorkLimits,
 } from '../src/lib/ai-work';
 
 // ADR-0024 §3, §4, §6, §9, §11 and §13: the pure helpers of the "Work with a model" screens (src/lib/ai-work.ts).
@@ -227,12 +227,33 @@ test('the steps of a question, from its stored rounds: what each read, and the o
     'Step 3: reading “Pricing talks, March” and 1 more',
   ]);
   assert.deepEqual(lines.map(l => l.ended), ['Asked to read', 'Asked to read', null]);
-  assert.equal(currentStepWords(steps), 'Step 3: reading “Pricing talks, March” and 1 more');
-  assert.equal(currentStepWords(steps, 5), 'Step 3 of at most 5: reading “Pricing talks, March” and 1 more');
+  assert.equal(currentStepWords(steps), 'Step 3: reading “Pricing talks, March” and 1 more', 'without a round limit the steps say no more');
+  // The turn view carries the round limit its sending runs under: every step says of how many at most.
+  assert.deepEqual(stepLines({ ...steps, maxRounds: 5 }).map(l => l.words), [
+    'Step 1 of at most 5: your question, with 1 file you attached',
+    'Step 2 of at most 5: reading the list of what it may read',
+    'Step 3 of at most 5: reading “Pricing talks, March” and 1 more',
+  ]);
+  assert.equal(currentStepWords({ ...steps, maxRounds: 5 }), 'Step 3 of at most 5: reading “Pricing talks, March” and 1 more');
   assert.equal(currentStepWords({ rounds: [], reads: [] }), null);
   assert.equal(currentStepWords(null), null);
   assert.equal(modelReads(steps).length, 3, 'attachments are not the model\'s reads');
   assert.equal(roundCheckHref(CHAT, 2, 3), `/ask/${CHAT}/turns/2/rounds/3`);
+});
+
+test('a question sent again after a failure: its steps count from the first round of the newest sending, as its limit does', () => {
+  // The API numbers the rounds of a sending on (rounds 1 and 2 failed earlier): the view holds the newest sending only.
+  const again = {
+    rounds: [round(3, 'reads'), round(4, null)],
+    reads: [read({ roundNo: 0, orderNo: 1, kind: 'attachment', sentInRound: 3 }), read({ roundNo: 3, orderNo: 1, kind: 'list', target: null, sentInRound: 4 })],
+    maxRounds: 5,
+  };
+  assert.deepEqual(stepLines(again).map(l => [l.roundNo, l.words]), [
+    [3, 'Step 1 of at most 5: your question, with 1 file you attached'],
+    [4, 'Step 2 of at most 5: reading the list of what it may read'],
+  ]);
+  assert.equal(currentStepWords(again), 'Step 2 of at most 5: reading the list of what it may read');
+  assert.deepEqual([stepNo(3, 3), stepNo(4, 3), stepNo(1, 1)], [1, 2, 1]);
 });
 
 test('the coverage line of an answer: from your records, from earlier chats, from the model', () => {
