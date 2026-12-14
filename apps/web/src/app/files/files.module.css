@@ -194,17 +194,19 @@
 }
 
 /* ----- the tree ----------------------------------------------------------------------------------------- */
+/* The tree's group names ("Projects and folders", "Saved views", A19): small muted words in the body font and in
+   sentence case, as the rest of the page; h2 for their place in the outline, not for the heading's serif. */
 .paneTitle {
-  margin: var(--space-3) var(--space-2) var(--space-1);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  margin: var(--space-4) var(--space-2) var(--space-1);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.4;
   color: var(--muted);
 }
 
-.paneTitle:first-child {
-  margin-top: var(--space-1);
+.paneTitle:first-of-type {
+  margin-top: 0;
 }
 
 .branch {
@@ -541,8 +543,17 @@
   overflow-wrap: anywhere;
 }
 
+/* A row's title is the way to open it (A20): in the text colour, with a muted underline that says it is a link. */
 a.rowTitle {
-  color: var(--accent);
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--muted);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+a.rowTitle:hover {
+  text-decoration-color: currentColor;
 }
 
 .rowMeta {
@@ -787,6 +798,35 @@ a.rowTitle {
 }
 
 @media (width < 37.5em) {
+  /* A row on a phone (A21): the title and its small line beside the icon, then one second line with the row's tags
+     and "Details", the same on every row, whatever the tags. */
+  .row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "icon text text"
+      "icon tags details";
+    align-items: center;
+  }
+
+  .row > .rowIcon {
+    grid-area: icon;
+    align-self: start;
+  }
+
+  .row > .rowText {
+    grid-area: text;
+  }
+
+  .row > .rowTags {
+    grid-area: tags;
+  }
+
+  .row > .detailsLink {
+    grid-area: details;
+    justify-self: end;
+  }
+
   /* The place's chip: its name, and a chevron that says it opens. A link to the tree, so it opens without JavaScript. */
   .where {
     display: inline-flex;

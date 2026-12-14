@@ -96,6 +96,13 @@ test('a project with nested folders, and a source filed in two of them', async (
   await expect(page.getByTestId('files-place-title')).toHaveText('Everything');
   await expect(page.getByTestId('tree-everything')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('tree-everything')).toHaveText(/^Everything\s*\d+$/);
+  // The tree's group names are small words in the body font, in sentence case (A19).
+  const group = await page.getByTestId('files-tree').getByRole('heading', { name: 'Saved views' }).evaluate(el => {
+    const style = getComputedStyle(el);
+    return { transform: style.textTransform, font: style.fontFamily };
+  });
+  expect(group.transform).toBe('none');
+  expect(group.font).toMatch(/^"?Geist"?,/);
   await expect(page.getByTestId('files-views').getByRole('link')).toHaveText(
     ['Decided now', 'Waiting for me', 'Replaced decisions', 'Never sent to AI', 'Not in a folder yet'].map(t => new RegExp(`^${t}\\s*\\d*$`)),
   );
@@ -343,6 +350,17 @@ test('phone: the tree is a sheet opened from the place’s chip; the crumbs and 
   await expect(tree.getByTestId('new-project')).not.toHaveAttribute('open');
   await tree.getByTestId('files-tree-close').click();
   await expect(tree).toBeHidden();
+
+  // No row looks chosen while nothing is open (A21). Each row: the title and its small line, then one line with its
+  // tags and "Details", a pill button (A20).
+  await expect(page.locator('[data-testid="files-row"][data-selected]')).toHaveCount(0);
+  const waitingRow = page.locator(`[data-testid="files-row"][data-source="${waitingId}"]`);
+  const title = (await waitingRow.getByTestId('files-open').boundingBox())!;
+  const badge = (await waitingRow.getByTestId('files-row-badge').boundingBox())!;
+  const detailsButton = (await waitingRow.getByTestId('files-details-link').boundingBox())!;
+  expect(badge.y, 'the tags are under the title').toBeGreaterThanOrEqual(title.y + title.height - 1);
+  expect(Math.abs(badge.y + badge.height / 2 - (detailsButton.y + detailsButton.height / 2)), 'the tags and Details share a line').toBeLessThanOrEqual(4);
+  expect(detailsButton.height).toBeGreaterThanOrEqual(44);
 
   await page.locator(`[data-testid="files-row"][data-source="${waitingId}"]`).getByTestId('files-details-link').click();
   await expect(page).toHaveURL(new RegExp(`item=${waitingId}`));
