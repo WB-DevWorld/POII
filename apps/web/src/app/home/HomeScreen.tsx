@@ -145,14 +145,16 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
 
   return (
     <section className={s.home} data-testid="home">
-      {/* On a phone the title asks instead. Only one of the two is ever drawn or read out (display: none), so the
-          page always has exactly one main heading. */}
-      <h1 className={s.titleWide}>Home</h1>
-      <h1 className={s.titlePhone} data-testid="start-ask">
-        Where would you like to start?
-      </h1>
-      <PageNotice notice={sp.notice} />
-      <p className={s.lede} data-testid="home-purpose">{HOME_DESCRIPTION}</p>
+      <div className={s.head}>
+        {/* On a phone the title asks instead. Only one of the two is ever drawn or read out (display: none), so the
+            page always has exactly one main heading. */}
+        <h1 className={s.titleWide}>Home</h1>
+        <h1 className={s.titlePhone} data-testid="start-ask">
+          Where would you like to start?
+        </h1>
+        <PageNotice notice={sp.notice} />
+        <p className={s.lede} data-testid="home-purpose">{HOME_DESCRIPTION}</p>
+      </div>
 
       {canPropose ? (
         <section className={s.box} aria-labelledby="way-ask" data-testid="start-ask-poii">
@@ -415,24 +417,26 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
         </section>
       </div>
 
-      {!empty && canPropose ? (
-        // Not only for an empty workspace: the sample stays in reach at the foot of Home.
-        <ActionForm action={createSampleAction} aria-label="Try POII on a sample conversation" className={s.newHere} testId="start-new-here">
-          <span>New here?</span>
-          <SubmitButton className="secondary">Try the two-minute sample conversation</SubmitButton>
-          <span className={s.hint}>You can’t break anything: the originals never change.</span>
-        </ActionForm>
-      ) : null}
+      <div className={s.foot}>
+        {!empty && canPropose ? (
+          // Not only for an empty workspace: the sample stays in reach at the foot of Home.
+          <ActionForm action={createSampleAction} aria-label="Try POII on a sample conversation" className={s.newHere} testId="start-new-here">
+            <span>New here?</span>
+            <SubmitButton className="secondary">Try the two-minute sample conversation</SubmitButton>
+            <span className={s.hint}>You can’t break anything: the originals never change.</span>
+          </ActionForm>
+        ) : null}
 
-      <p className={s.otherWays} data-testid="start-other-ways">
-        Prefer folders? Open <a href="/files">Files and folders</a>. Both show the same records, and you choose which one POII opens on in{' '}
-        <a href="/account">your account</a>. Everything works with AI switched off.
-      </p>
+        <p className={s.otherWays} data-testid="start-other-ways">
+          Prefer folders? Open <a href="/files">Files and folders</a>. Both show the same records, and you choose which one POII opens on in{' '}
+          <a href="/account">your account</a>. Everything works with AI switched off.
+        </p>
 
-      <p className={s.status}>
-        Server: <span data-testid="api-status">{ready.ok ? `${ready.data.status} (${ready.data.version.slice(0, 12)})` : 'disconnected'}</span>
-        {' · '}AI assistance {ready.ok && ready.data.aiEnabled ? 'on' : 'off'} · <a href="/glossary">What the words mean</a>
-      </p>
+        <p className={s.status}>
+          Server: <span data-testid="api-status">{ready.ok ? `${ready.data.status} (${ready.data.version.slice(0, 12)})` : 'disconnected'}</span>
+          {' · '}AI assistance {ready.ok && ready.data.aiEnabled ? 'on' : 'off'} · <a href="/glossary">What the words mean</a>
+        </p>
+      </div>
     </section>
   );
 }

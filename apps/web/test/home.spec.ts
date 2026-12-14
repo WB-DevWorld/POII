@@ -369,7 +369,8 @@ test('without JavaScript on a phone: the message box sits in the page and sends,
     await expect(form.locator('[data-testid="ask-how-choice"][data-how="without_ai"]')).toBeChecked();
     await expect(form.getByTestId('home-ask-options-button')).toBeHidden();
     await expect(form.getByRole('button', { name: 'Done', exact: true })).toBeHidden();
-    await expect(box.getByRole('heading', { level: 2 })).toBeVisible();
+    // The box's heading names it for headings navigation; it is not drawn (the prototype's composer has none).
+    await expect(box.getByRole('heading', { level: 2, name: 'Ask POII' })).toHaveCount(1);
     for (const control of [form.getByLabel('Your question'), lookIn, form.getByRole('button', { name: 'Send', exact: true })]) {
       expect((await rect(control)).height, 'a control of the message box is at least 44 px high').toBeGreaterThanOrEqual(44);
     }
