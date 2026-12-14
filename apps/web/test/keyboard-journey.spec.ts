@@ -218,7 +218,7 @@ for (const size of SIZES) {
       await page.keyboard.press('Enter');
       await page.waitForURL(new RegExp(`/files\\?project=${ID}&notice=project-created$`));
       await expectFocus(page, '#page-notice[data-notice="project-created"]', 'the notice "Project created"');
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(project);
+      await expect(page.getByTestId('files-place-title')).toHaveText(project);
 
       // New folder sits in the place's menu, "This project": Enter opens it, and Tab goes on to New folder.
       await tabTo(page, '[data-testid="files-place-menu"] > summary');
@@ -236,7 +236,7 @@ for (const size of SIZES) {
       await page.waitForURL(new RegExp(`/files\\?project=${ID}&folder=${ID}&notice=folder-created$`));
       folderId = new URL(page.url()).searchParams.get('folder')!;
       await expectFocus(page, '#page-notice[data-notice="folder-created"]', 'the notice "Folder created"');
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(folder);
+      await expect(page.getByTestId('files-place-title')).toHaveText(folder);
     });
 
     await test.step('Files and folders: the source, not in a folder yet, filed in the folder from its details', async () => {

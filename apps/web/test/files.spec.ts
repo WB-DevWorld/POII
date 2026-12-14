@@ -76,7 +76,7 @@ async function createFolder(page: Page, name: string) {
   await box.getByRole('button', { name: 'Create folder' }).click();
   await expect(page).toHaveURL(/notice=folder-created/);
   await settle(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+  await expect(page.getByTestId('files-place-title')).toHaveText(name);
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -92,6 +92,10 @@ test('a project with nested folders, and a source filed in two of them', async (
   const { decidedId, decidedTitle } = await seed();
   await openFiles(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Files and folders');
+  // The page's heading stays; the place in view is the list's heading, and the tree starts with Everything (A18, A9).
+  await expect(page.getByTestId('files-place-title')).toHaveText('Everything');
+  await expect(page.getByTestId('tree-everything')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByTestId('tree-everything')).toHaveText(/^Everything\s*\d+$/);
   await expect(page.getByTestId('files-views').getByRole('link')).toHaveText(
     ['Decided now', 'Waiting for me', 'Replaced decisions', 'Never sent to AI', 'Not in a folder yet'].map(t => new RegExp(`^${t}\\s*\\d*$`)),
   );
@@ -103,7 +107,9 @@ test('a project with nested folders, and a source filed in two of them', async (
   await expect(page).toHaveURL(/\?project=[0-9a-f-]{36}&notice=project-created$/);
   projectId = new URL(page.url()).searchParams.get('project')!;
   await settle(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(projectName);
+  await expect(page.getByTestId('files-place-title')).toHaveText(projectName);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Files and folders');
+  await expect(page.getByTestId('tree-everything')).not.toHaveAttribute('aria-current');
   await expect(page.getByTestId('notice')).toContainText('Project created.');
   // One menu for the place's tools, closed until wanted (A4).
   await expect(page.getByTestId('files-place-menu').locator(':scope > summary')).toHaveText('This project');
@@ -159,7 +165,7 @@ test('a project with nested folders, and a source filed in two of them', async (
   // It is in both folders; each opens it in the reading view.
   await where.getByRole('link', { name: `${projectName} › Beds › Tomatoes` }).click();
   await settle(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Tomatoes');
+  await expect(page.getByTestId('files-place-title')).toHaveText('Tomatoes');
   const row = page.locator(`[data-testid="files-row"][data-source="${decidedId}"]`);
   await expect(row).toBeVisible();
   await openFiles(page, `/files?project=${projectId}&folder=${await folderIdOf(page, 'Tools')}`);
@@ -224,7 +230,7 @@ test('saved views fill themselves from the records', async ({ page }) => {
   await page.getByTestId('files-views').getByRole('link', { name: /^Waiting for me/ }).click();
   await expect(page).toHaveURL(/\/files\?view=waiting$/);
   await settle(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Waiting for me');
+  await expect(page.getByTestId('files-place-title')).toHaveText('Waiting for me');
   await expect(page.getByTestId('files-views').getByRole('link', { name: /^Waiting for me/ })).toHaveAttribute('aria-current', 'page');
   await expect(row(waitingId)).toContainText('1 waiting');
   await expect(row(decidedId)).toHaveCount(0);
@@ -235,7 +241,7 @@ test('saved views fill themselves from the records', async ({ page }) => {
 
   // Not in a folder yet: the waiting source is; the one filed above is not.
   await openFiles(page, '/files?view=unfiled');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Not in a folder yet');
+  await expect(page.getByTestId('files-place-title')).toHaveText('Not in a folder yet');
   await expect(row(waitingId)).toBeVisible();
   await expect(row(decidedId)).toHaveCount(0);
 });
@@ -277,7 +283,7 @@ test('a source filed only in a project archived since is reached by browsing: Ar
   await settle(page);
 
   // The project, marked Archived and browsed as any project; nothing can be filed or changed in it.
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(archivedName);
+  await expect(page.getByTestId('files-place-title')).toHaveText(archivedName);
   await expect(page.getByTestId('project-archived')).toHaveText('Archived');
   await expect(page.getByTestId('archived-note')).toContainText('nothing new can be filed in it');
   await expect(page.getByTestId('files-crumbs')).toHaveText('Files and folders › Archived projects');
@@ -288,7 +294,7 @@ test('a source filed only in a project archived since is reached by browsing: Ar
   await settle(page);
 
   // Its folder, and the source in it.
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Seeds');
+  await expect(page.getByTestId('files-place-title')).toHaveText('Seeds');
   await expect(page.getByTestId('files-crumbs')).toHaveText(`Files and folders › Archived projects › ${archivedName}`);
   for (const tool of ['new-folder', 'rename-folder', 'move-folder', 'remove-folder']) await expect(page.getByTestId(tool)).toHaveCount(0);
   await expect(row).toBeVisible();
@@ -314,7 +320,7 @@ test('a source filed only in a project archived since is reached by browsing: Ar
   await page.getByTestId('reader-crumbs').getByRole('link', { name: archivedName }).click();
   await expect(page).toHaveURL(new RegExp(`/files\\?project=${archivedId}$`));
   await settle(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(archivedName);
+  await expect(page.getByTestId('files-place-title')).toHaveText(archivedName);
 });
 
 test('phone: inside a project the crumbs and folder rows lead the way; chosen details open as a sheet', async ({ page }) => {
@@ -349,7 +355,7 @@ test('phone: inside a project the crumbs and folder rows lead the way; chosen de
   await expect(page.getByTestId('files-crumbs').getByRole('link', { name: 'Files and folders' })).toBeVisible();
   await page.getByTestId('files-folder-row').filter({ hasText: 'Beds' }).click();
   await settle(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Beds');
+  await expect(page.getByTestId('files-place-title')).toHaveText('Beds');
 });
 
 test('the opening screen: Files and folders or Ask POII opens POII, Home stays in the menu, and Home can be chosen again', async ({ page }) => {

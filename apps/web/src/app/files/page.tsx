@@ -172,11 +172,13 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
       : asked.project
         ? { kind: 'project', id: asked.project }
         : undefined;
-  const [projectsResult, listResult, hereResult, ...viewResults] = await Promise.all([
+  const [projectsResult, listResult, hereResult, everythingResult, ...viewResults] = await Promise.all([
     // The archived projects too, for their fold at the end of the tree.
     apiTry<ProjectView[]>('/v1/projects?archived=true'),
     apiTry<BrowseResponse>(browseQuery(asked)),
     apiTry<SuggestionsResponse>(suggestionsApiPath({ where, limit: COUNTED })),
+    // How many files there are in all, for the tree's "Everything" (A9), counted as the saved views are.
+    apiTry<BrowseResponse>(browseQuery({ archived: asked.archived }, 1)),
     ...BROWSE_VIEWS.map(view => apiTry<BrowseResponse>(browseQuery({ view, archived: asked.archived }, 1))),
   ]);
   // `?addTo=`: the page was opened from a record to choose the source of one more passage.
@@ -233,9 +235,12 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
   ]);
   const hereWaiting = where && hereResult.ok ? hereResult.data.total : 0;
 
-  const title = folder?.name ?? project?.name ?? (place.view ? labelOf(browseViewTerms, place.view) : 'Files and folders');
-  // One sentence saying what this place holds. (That a saved view fills itself, and that a source can sit in several
-  // folders, is said once, under the saved views in the tree.)
+  // The page's heading never changes (A18); the place in view is named by the list's own heading: the folder, the
+  // project, the saved view, or "Everything" at the top level (the tree's first node, A9).
+  const title = folder?.name ?? project?.name ?? (place.view ? labelOf(browseViewTerms, place.view) : 'Everything');
+  // One sentence saying what this place holds, under its heading; none at the top level, where the page's own sentence
+  // says it. (That a saved view fills itself, and that a file can sit in several folders, is said once, under the
+  // saved views in the tree.)
   const note = place.view
     ? firstSentence(browseViewTerms[place.view].meaning)
     : folder
@@ -244,7 +249,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
         ? place.scope === 'all'
           ? 'Everything filed in this project, its folders included.'
           : 'The folders of this project, and what is filed in it but in none of its folders.'
-        : 'Every conversation and document POII keeps for you, newest first, with the projects and folders you file them in.';
+        : null;
   const archivedNote = project?.archivedAt
     ? `${project.name} was archived on ${formatDay(project.archivedAt)}. What is filed in it stays here to browse; nothing new can be filed in it.`
     : null;
@@ -255,29 +260,8 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
   return (
     <section className={s.files}>
       <header className={s.head}>
-        {atRoot ? null : (
-          <nav aria-label="Where you are" className={s.crumbs} data-testid="files-crumbs">
-            <a href={filesHref(keep)}>Files and folders</a>
-            {place.view ? <span> <span aria-hidden="true">›</span> Saved views</span> : null}
-            {archivedHere ? <span> <span aria-hidden="true">›</span> Archived projects</span> : null}
-            {project && folder ? (
-              <>
-                {' '}
-                <span aria-hidden="true">›</span> <a href={filesHref({ ...keep, project: project.id })}>{project.name}</a>
-              </>
-            ) : null}
-            {line.slice(0, -1).map(f => (
-              <span key={f.id}>
-                {' '}
-                <span aria-hidden="true">›</span> <a href={filesHref({ ...keep, project: f.projectId, folder: f.id })}>{f.name}</a>
-              </span>
-            ))}
-          </nav>
-        )}
         <div className={s.titleRow}>
-          <h1>{title}</h1>
-          {archivedHere && !folder ? <span className="tag" data-testid="project-archived">Archived</span> : null}
-          {project?.neverSendDefault && !folder ? <span className="tag" data-testid="project-never-send">Never sent to AI</span> : null}
+          <h1>Files and folders</h1>
           {/* The main action is bringing something in (Home's three ways); "Add a source" is the quiet one beside it. While a
               file is being chosen for a record, neither: the person is choosing among what is already here. */}
           {picking ? null : (
@@ -290,14 +274,9 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
             </div>
           )}
         </div>
-        <p className={s.note} data-testid="page-purpose">{note}</p>
-        {project && !folder && !place.view && !picking ? (
-          <p className={s.note}>
-            <a href={`/projects/${project.id}`} data-testid="files-project-page">The project page</a>: where {project.name} stands, its chats, files and
-            records.
-          </p>
-        ) : null}
-        {archivedNote ? <p className={s.note} data-testid="archived-note">{archivedNote}</p> : null}
+        <p className={s.note} data-testid="page-purpose">
+          Every conversation and document POII keeps for you, newest first, with the projects and folders you file them in.
+        </p>
       </header>
       <PageNotice notice={sp.notice} />
       {picking ? (
@@ -310,6 +289,12 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
       <div className={s.layout}>
         <nav id="projects" className={s.tree} aria-label="Projects, folders and saved views" data-root={atRoot ? '' : undefined} data-testid="files-tree">
           <h2 className={s.paneTitle}>Projects and folders</h2>
+          {/* The top of the tree: everything POII keeps, wherever it is filed (A9). */}
+          <a className={s.node} href={filesHref(keep)} aria-current={atRoot ? 'page' : undefined} data-testid="tree-everything">
+            <Icon name="files" />
+            <span className={s.nodeName}>Everything</span>
+            <span className={s.nodeCount}>{everythingResult.ok ? everythingResult.data.total : ''}</span>
+          </a>
           {!projectsResult.ok ? <ProblemNotice problem={projectsResult.problem} title="The projects could not be loaded." /> : null}
           {projects.length ? (
             <ul className={s.branch}>
@@ -390,7 +375,45 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
           ) : null}
         </nav>
 
-        <section className={s.list} aria-label={`Items in ${title}`} data-testid="files-list">
+        <section className={s.list} aria-labelledby="files-place-title" data-testid="files-list">
+          {/* The place in view (A18): where it sits, its name as the list's heading, and what it holds. */}
+          <div className={s.placeTop}>
+            {atRoot ? null : (
+              <nav aria-label="Where you are" className={s.crumbs} data-testid="files-crumbs">
+                <a href={filesHref(keep)}>Files and folders</a>
+                {place.view ? <span> <span aria-hidden="true">›</span> Saved views</span> : null}
+                {archivedHere ? <span> <span aria-hidden="true">›</span> Archived projects</span> : null}
+                {project && folder ? (
+                  <>
+                    {' '}
+                    <span aria-hidden="true">›</span> <a href={filesHref({ ...keep, project: project.id })}>{project.name}</a>
+                  </>
+                ) : null}
+                {line.slice(0, -1).map(f => (
+                  <span key={f.id}>
+                    {' '}
+                    <span aria-hidden="true">›</span> <a href={filesHref({ ...keep, project: f.projectId, folder: f.id })}>{f.name}</a>
+                  </span>
+                ))}
+              </nav>
+            )}
+            <div className={s.titleRow}>
+              <h2 id="files-place-title" className={s.placeTitle} data-testid="files-place-title">
+                {title}
+              </h2>
+              {archivedHere && !folder ? <span className="tag" data-testid="project-archived">Archived</span> : null}
+              {project?.neverSendDefault && !folder ? <span className="tag" data-testid="project-never-send">Never sent to AI</span> : null}
+            </div>
+            {note ? <p className={s.note} data-testid="files-place-note">{note}</p> : null}
+            {project && !folder && !place.view && !picking ? (
+              <p className={s.note}>
+                <a href={`/projects/${project.id}`} data-testid="files-project-page">The project page</a>: where {project.name} stands, its chats, files
+                and records.
+              </p>
+            ) : null}
+            {archivedNote ? <p className={s.note} data-testid="archived-note">{archivedNote}</p> : null}
+          </div>
+
           {/* Above the list (A3, A4): which files (active, archived or all, as chips), the title filter, and one menu for
               the place: "This folder" (New folder, Rename, Move, Remove) or "This project" (New folder). In an archived
               project only the ways to browse it stay: no new folders, no renaming, moving or removing. */}

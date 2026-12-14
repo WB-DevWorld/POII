@@ -35,8 +35,18 @@
   gap: var(--space-2) var(--space-3);
 }
 
-.titleRow h1 {
+.titleRow h1,
+.titleRow h2 {
   margin: 0;
+}
+
+/* The place in view, at the top of the list (A18): its crumbs, its name as the list's heading, what it holds. */
+.placeTop {
+  margin-bottom: var(--space-4);
+}
+
+.placeTitle {
+  overflow-wrap: anywhere;
 }
 
 /* The page's actions at the end of the title row: "Add a source" (from the folded sources list, ADR-0023 §5), quiet,
