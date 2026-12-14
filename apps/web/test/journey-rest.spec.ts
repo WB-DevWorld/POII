@@ -21,6 +21,13 @@ const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6
 // (a competing time that names a source the record does not cite).
 const apiUrl = `http://127.0.0.1:${Number(process.env.SMOKE_API_PORT ?? 3001)}`;
 
+/**
+ * The words the Reader draws with the marker where a link points (`#span`): the passage's own text runs, without the
+ * label a record's mark carries at its start ("◆ Decision · confirmed").
+ */
+const passageAt = (page: Page) =>
+  page.locator('mark#span').evaluate(mark => [...mark.querySelectorAll('[data-o]')].map(run => run.textContent ?? '').join(''));
+
 /** A fixture with a per-run, per-test marker, so no run deduplicates into another run's (or test's) source. */
 function fixture(name: 'intent-vs-observed' | 'price-conflict', tag: string): string {
   const text = readFileSync(join(repoRoot, 'fixtures', `${name}.md`), 'utf8');
@@ -338,7 +345,7 @@ test('price conflict: both prices stay visible with their sources, and which one
     await expect(page.getByTestId('evidence-link')).toContainText(sourceTitle);
     await page.getByTestId('evidence-link').click();
     await page.waitForURL(new RegExp(`/sources/${sourceId}/read\\?.*start=\\d+&end=\\d+`));
-    await expect(page.locator('mark#span')).toHaveText(needle);
+    await expect.poll(() => passageAt(page)).toBe(needle);
   }
 
   // The source lists all three: both prices (one confirmed, one still a candidate) and the decision.
@@ -369,7 +376,7 @@ test('price conflict: both prices stay visible with their sources, and which one
   for (const id of [emailId, catalogueId]) await expect(page.locator(`[data-testid="decision"] [data-testid="record-row-title"][href="/records/${id}"]`)).toHaveCount(0);
   await decision.getByRole('link', { name: /Main evidence/ }).click();
   await page.waitForURL(new RegExp(`/sources/${sourceId}/read\\?.*start=\\d+&end=\\d+`));
-  await expect(page.locator('mark#span')).toHaveText(PRICE_MEMO);
+  await expect.poll(() => passageAt(page)).toBe(PRICE_MEMO);
 });
 
 // ----- step 2: one or more cited spans --------------------------------------------------------------
@@ -456,7 +463,7 @@ test('one record cites several passages: two kept at creation, more added from t
   await expect(fromLimit.getByTestId('evidence-link')).toContainText(limitTitle);
   await fromLimit.getByTestId('evidence-link').click();
   await page.waitForURL(new RegExp(`/sources/${limitId}/read\\?.*start=\\d+&end=\\d+`));
-  await expect(page.locator('mark#span')).toHaveText(LIMIT_LOG);
+  await expect.poll(() => passageAt(page)).toBe(LIMIT_LOG);
   // The second source now lists the record, with the way back in to cite more of it.
   const citing = page.getByTestId('citing-records');
   await expect(rowFor(citing, recordId)).toContainText(recordTitle);
@@ -889,7 +896,7 @@ test('restore into a clean install reproduces the source, the record, its approv
   await page.waitForURL(new RegExp(`/sources/${seed.sourceId}/read\\?.*start=\\d+&end=\\d+`));
   expect(page.url().startsWith(clean)).toBeTruthy();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(seed.sourceTitle);
-  await expect(page.locator('mark#span')).toHaveText(LIMIT_DESIGN);
+  await expect.poll(() => passageAt(page)).toBe(LIMIT_DESIGN);
   await expect(page.locator('#source-text')).toHaveAttribute('data-length', String(seed.content.length));
   await expect(page.locator('#source-text')).toContainText(`Journey run ${runId} (restore).`);
   // The derived views work on the restored data: current decisions and search.
