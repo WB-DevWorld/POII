@@ -84,6 +84,86 @@
   text-decoration: underline;
 }
 
+/* A quiet button that is a link: words in a pill with a 3:1 edge, 44 px tall ("N sources", "Show the evidence",
+   "Open where it was said"). */
+.ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.ghost:hover {
+  background: var(--surface-2);
+}
+
+.opener {
+  margin: var(--space-3) 0 0;
+}
+
+/* ----- under an answer: Copy, Review, "N sources", and its cost in one line ------------------------------------- */
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.iconButton,
+.iconLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--target);
+  min-width: var(--target);
+  height: var(--target);
+  min-height: var(--target);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.iconButton:hover,
+.iconLink:hover {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+.copy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.copied {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* Without scripting there is nothing to copy with: the button is not drawn (the words can be selected and copied). */
+@media (scripting: none) {
+  .copy {
+    display: none;
+  }
+}
+
+.costLine {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
 /* ----- the approval in force, one quiet line under the message box (the prototype's) ------------------------------ */
 .approval {
   display: flex;

@@ -7,9 +7,10 @@
 // An answer is shown, never recorded as a record; a proposal becomes a candidate only when a person presses; nothing
 // here confirms or approves a record. An "approval" is ADR-0019's: to send and to spend, never a record's approval.
 import type {
-  AiConsentView, AiProvider, AiTier, AiUsageResponse, ChatCitationView, ChatItemLabel, ChatScopeKind, ChatTurnCounts, ChatTurnItemView,
+  AiConsentView, AiProvider, AiReplyCost, AiTier, AiUsageResponse, ChatCitationView, ChatItemLabel, ChatScopeKind, ChatTurnCounts, ChatTurnItemView,
   ChatTurnView, ReadingBlock,
 } from '@poii/contracts';
+import { formatUsd } from './ai-spending';
 import { formatDay, modelName } from './format';
 import { expiresAtFor, expiryChoices, parseCeiling, type ExpiryHours } from './ai-consent';
 import { AI_TIERS, leftOf, providerLabel, tierLabel } from './ai-spending';
@@ -728,3 +729,8 @@ export const sourcesWords = (n: number): string => plural(n, 'source', 'sources'
 /** "Cited by statement 2", "Cited by statements 1, 3". */
 export const citedByWords = (statements: readonly number[]): string =>
   statements.length === 1 ? `Cited by statement ${statements[0]}` : `Cited by statements ${statements.join(', ')}`;
+
+/** The one line under an answer: "This reply $0.0110. Left today $1.97 of $2.00." The rest stays folded under it. */
+export function replyCostLine(cost: Pick<AiReplyCost, 'callUsd'> & { daily: Pick<AiReplyCost['daily'], 'remainingUsd' | 'capUsd'> }): string {
+  return `This reply ${formatUsd(cost.callUsd)}. Left today ${leftOf(cost.daily.remainingUsd, cost.daily.capUsd)}.`;
+}

@@ -357,6 +357,10 @@
   white-space: pre-wrap;
 }
 
+.proposalsPart {
+  scroll-margin-top: var(--space-4);
+}
+
 .more > summary {
   display: flex;
   align-items: center;

@@ -4,6 +4,11 @@
 // was sent", the proposals with "Propose as candidate", and "This did not help". Everything a source or an answer says
 // is rendered as text, never as HTML.
 //
+// ADR-0023, the New look (the prototype's chat): the question is a bubble on the right; the answer opens with the POII
+// mark and the model it was answered with; each statement is a block with its label first, its words, the words it
+// quotes and its numbered chips; under it one row: Copy the answer (with scripting only), "Review what this answer
+// suggests", "N sources" (the evidence), and the reply's cost in one line.
+//
 // Nothing here confirms or approves: an answer is shown, never recorded as a record; a proposal becomes a candidate only
 // when a person presses; a mark is confirmed in the reading view, never here.
 //
@@ -13,13 +18,14 @@
 import type { ReactNode } from 'react';
 import type { ChatLeftOut, ChatScopeKind, ChatStatementView, ChatTurnView, ReadingMark } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
-import { BrandMark } from '@/components/Icon';
+import { BrandMark, Icon } from '@/components/Icon';
 import { JobWatcher } from '@/components/JobWatcher';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import {
   answerHeading, chatHref, chatReadingHref, failureWords, itemHref, itemName, labelCountWords, lookedLines, notFromConfirmed, numberedPlaces,
-  removedWords, sentHref, turnAnchor,
+  removedWords, replyCostLine, sentHref, sourcesWords, turnAnchor,
 } from '@/lib/ai-ask';
+import { waitingNav } from '@/lib/navigation';
 import { replyCostLines } from '@/lib/ai-spending';
 import { formatTime } from '@/lib/format';
 import {
@@ -29,6 +35,8 @@ import { passageHref } from '@/lib/labelling';
 import type { MarkState } from '@/lib/reading';
 import { didNotHelpAction, proposeAction } from '../actions';
 import s from '../ask.module.css';
+import e from './chat.module.css';
+import { CopyAnswer } from './CopyAnswer';
 
 type Props = {
   chatId: string;
@@ -100,14 +108,18 @@ export function ChatTurn({
   const settled = turn.state !== 'waiting';
   const costProvider = answer?.provider ?? chatProvider;
   const cost = settled && turn.cost ? replyCostLines(turn.cost, costProvider ?? 'the AI provider') : null;
+  const costLine = settled && turn.cost ? replyCostLine(turn.cost) : null;
   const sent = settled && !!turn.previewId;
   // The answer's places, numbered as its chips are; the panel's "Sources in this answer" uses the same numbers.
   const { places, numberOf } = numberedPlaces(statements);
+  const sourceCount = withoutAi ? turn.items.length : places.length;
+  // "Review what this answer suggests": the drafts under it while none is proposed; Waiting for review once one is.
+  const reviewHref = turn.proposals.some(p => p.recordId) ? waitingNav.href : turn.proposals.length ? `#${turnAnchor(n)}-proposals` : null;
   const costAndSent = (
     <>
       {cost ? (
         <details className={s.more} data-testid="ask-cost">
-          <summary>Cost</summary>
+          <summary>Cost details</summary>
           <dl className="meta">
             {cost.map(line => (
               <div key={line.id} data-testid={`ask-cost-${line.id}`}>
@@ -263,11 +275,21 @@ export function ChatTurn({
             </>
           ) : null}
           {removed ? <p className="hint" data-testid="ask-removed">{removed}</p> : null}
-          <p>
-            <a href={evidenceHref} data-testid="ask-evidence-link" aria-current={evidenceShown ? 'true' : undefined}>
-              Show the evidence for this answer
+          {/* One row under the answer (the prototype's): copy it, review what it suggests, its sources, its cost. */}
+          <div className={e.acts} data-testid="ask-answer-actions">
+            {statements.length ? <CopyAnswer /> : null}
+            {reviewHref ? (
+              <a className={e.iconLink} href={reviewHref} title="Review what this answer suggests" data-testid="ask-review-link">
+                <Icon name="review" />
+                <span className="visually-hidden">Review what this answer suggests</span>
+              </a>
+            ) : null}
+            <a className={e.ghost} href={evidenceHref} data-testid="ask-evidence-link" aria-current={evidenceShown ? 'true' : undefined}>
+              {sourceCount ? sourcesWords(sourceCount) : 'The evidence'}
+              <span className="visually-hidden"> of the answer to question {n}</span>
             </a>
-          </p>
+            {costLine ? <span className={e.costLine} data-testid="ask-cost-line">{costLine}</span> : null}
+          </div>
 
           {answerMarks.length ? (
             <div data-testid="ask-answer-marks">
@@ -312,7 +334,7 @@ export function ChatTurn({
           {costAndSent}
 
           {turn.proposals.length ? (
-            <div data-testid="ask-proposals">
+            <div id={`${turnAnchor(n)}-proposals`} className={s.proposalsPart} data-testid="ask-proposals">
               <h4>Proposed records</h4>
               <p className="hint">
                 Drafted by AI from a passage it cited. Nothing is saved until you propose one; it then waits for a person with authority to confirm it.
