@@ -7,6 +7,7 @@ import type { AiSentView, AiSentWork } from '@poii/contracts';
 import s from '@/app/ask/ask.module.css';
 import { unavailableWords } from '@/app/ai/logic';
 import { formatUsd } from '@/lib/ai-spending';
+import { stepNo } from '@/lib/ai-work';
 import { aiCostBasisTerms, aiSentUnavailableTerms, chatRoundEndTerms, codeTitle, labelOf } from '@/lib/labels';
 import { AskWorkReads } from './AskWorkReads';
 import { AskWorkRequest } from './AskWorkRequest';
@@ -29,13 +30,15 @@ export function AskWorkSent({ work, view, idPrefix, level = 2 }: Props) {
   const H = level === 2 ? 'h2' : 'h3';
   const whole = !!(work.tools && work.instructions !== null && work.messages);
   let next = (work.messages?.length ?? 0) + 1;
+  // Steps count from the first round of this sending (a question sent again after a failure numbers its rounds on).
+  const first = work.rounds[0]?.roundNo ?? 1;
   return (
     <div data-testid="ask-work-sent">
       <H id={`${idPrefix}-steps`}>Step by step</H>
       <ol className={s.steps} aria-labelledby={`${idPrefix}-steps`} data-testid="ask-work-sent-steps">
         {work.rounds.map(round => (
           <li key={round.roundNo} data-testid="ask-work-sent-step" data-ended={round.endedAs ?? 'running'}>
-            <strong>Step {round.roundNo}</strong>
+            <strong>Step {stepNo(round.roundNo, first)}</strong>
             {round.endedAs ? (
               <>
                 {' '}
@@ -58,7 +61,7 @@ export function AskWorkSent({ work, view, idPrefix, level = 2 }: Props) {
       {work.turnLimitUsd !== null ? <p className="hint">The most this question could cost: {formatUsd(work.turnLimitUsd)}.</p> : null}
 
       <H id={`${idPrefix}-reads`}>What the model asked to read</H>
-      <AskWorkReads reads={work.reads} testId="ask-work-sent-reads" />
+      <AskWorkReads reads={work.reads} testId="ask-work-sent-reads" firstRoundNo={first} />
 
       <H id={`${idPrefix}-texts`}>The requests</H>
       {whole ? (
@@ -67,12 +70,12 @@ export function AskWorkSent({ work, view, idPrefix, level = 2 }: Props) {
             Step 1 sent this request. Each later step sent the request before it, byte for byte, with the messages shown under it.
           </p>
           <AskWorkRequest head={{ tools: work.tools!, instructions: work.instructions! }} messages={work.messages!} tense="was sent" idPrefix={`${idPrefix}-r1`} />
-          {work.rounds.filter(r => r.roundNo > 1 && r.added).map(round => {
+          {work.rounds.filter(r => r.roundNo > first && r.added).map(round => {
             const first = next;
             next += round.added!.length;
             return (
               <section key={round.roundNo} aria-labelledby={`${idPrefix}-added-${round.roundNo}`}>
-                <h3 id={`${idPrefix}-added-${round.roundNo}`}>What step {round.roundNo} added</h3>
+                <h3 id={`${idPrefix}-added-${round.roundNo}`}>What step {stepNo(round.roundNo, first)} added</h3>
                 <AskWorkRequest head={null} messages={round.added!} tense="was sent" idPrefix={`${idPrefix}-r${round.roundNo}`} firstNo={first} />
               </section>
             );
