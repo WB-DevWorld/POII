@@ -139,12 +139,11 @@
   text-underline-offset: 0.18em;
 }
 
-/* A passage leads with what was said, in the reading face and at full contrast. */
+/* A passage leads with what was said, in the body face at full contrast and the reading line height. */
 .row .said {
   margin: 0;
   color: var(--fg);
-  font-family: var(--font-serif);
-  font-size: var(--text-lg);
+  font-size: var(--text-md);
   line-height: var(--leading-reading);
 }
 
