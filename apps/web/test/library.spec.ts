@@ -48,12 +48,26 @@ test('an export is uploaded, read, chosen item by item, imported as never-send a
   const batchUrl = page.url();
 
   // Read the first item before importing it; bring it in, which moves on to the next one; skip that.
+  // It is read in the Reader's text, read-only, "Not brought in yet": the upload named in words, where it is among the
+  // items at the top, and the choices docked under the text.
   await page.getByTestId('item').first().getByRole('link').first().click();
   await expect(page.getByTestId('item-preview')).toHaveAttribute('data-kind', 'conversation');
   expect(await page.getByTestId('preview-message').count()).toBeGreaterThanOrEqual(2);
+  await expect(page.getByTestId('item-crumbs')).toContainText(/^Bring in › ChatGPT export of \d{1,2} [A-Z][a-z]{2} \d{4} › Item 1 of 3$/);
+  await expect(page.getByTestId('item-steps')).toContainText('Item 1 of 3');
+  await expect(page.getByTestId('item-status')).toContainText('This is not in POII. Until you bring it in, it cannot be marked');
+  await expect(page.getByTestId('item-status').locator('.tag')).toHaveAttribute('data-code', 'not_imported');
+  await expect(page.getByTestId('library-item').locator('mark, [data-testid="mark-tag"]')).toHaveCount(0);
+  await expect(page.getByTestId('decide-one')).toHaveCSS('position', 'sticky');
   await page.getByTestId('decide-one').getByRole('button', { name: /^Bring in/ }).click();
   await expect(page.getByTestId('library-item').locator('h1')).not.toHaveText(/^$/);
+  await expect(page.getByTestId('item-steps')).toContainText('Item 2 of 3');
   await page.getByTestId('decide-one').getByRole('button', { name: /^Skip/ }).click();
+  await expect(page.getByTestId('item-steps')).toContainText('Item 3 of 3');
+  // The choice made reads "Chosen: …" on the item.
+  await page.getByTestId('item-steps').getByRole('link', { name: 'Previous item' }).click();
+  await expect(page.getByTestId('item-decision')).toHaveText('Chosen: Skip');
+  await expect(page.getByTestId('item-decision')).toHaveAttribute('data-code', 'skip');
 
   // Back in the list: tick the document and bring it in too.
   await page.goto(`${batchUrl}?kind=document`);
