@@ -262,8 +262,16 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
           <h1>{title}</h1>
           {archivedHere && !folder ? <span className="tag" data-testid="project-archived">Archived</span> : null}
           {project?.neverSendDefault && !folder ? <span className="tag" data-testid="project-never-send">Never sent to AI</span> : null}
+          {/* The main action is bringing something in (Home's three ways); "Add a source" is the quiet one beside it. While a
+              file is being chosen for a record, neither: the person is choosing among what is already here. */}
           {picking ? null : (
-            <a className={`button ${s.addSource}`} href="/sources/new" data-testid="add-source">Add a source</a>
+            <div className={s.actions}>
+              <a className="button secondary" href="/sources/new" data-testid="add-source">Add a source</a>
+              <a className="button" href="/home#way-bring" data-testid="files-bring-in">
+                <Icon name="import" />
+                Bring in
+              </a>
+            </div>
           )}
         </div>
         <p className={s.note} data-testid="page-purpose">{note}</p>
@@ -723,12 +731,14 @@ function Details({ item, place, projects, foldersOf, archived, suggestions, name
       </p>
 
       <div className={s.open}>
-        {/* The quieter button: the page's one main action is in its header, and the title in the list opens it too. */}
-        <a className="button secondary" href={read} data-testid="details-open">
+        {/* Open to read is the main action of the details; beside the list (from 1600 px) it is quiet, so the page keeps
+            one main action. "All details" opens the Reader's Details panel, which leads on to the controls that change
+            the file ("Manage this source"). */}
+        <a className={`button ${s.openRead}`} href={read} data-testid="details-open">
           Open to read
         </a>
-        <a className="button secondary" href={`/sources/${source.id}`}>
-          Source details
+        <a className="button secondary" href={`${read}?details=1#reader-details`} data-testid="details-all">
+          All details
         </a>
       </div>
 

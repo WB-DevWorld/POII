@@ -72,6 +72,9 @@ test('All files and folders shows archived sources apart, marked in words, and o
   await expect(row(archived.id)).toHaveCount(0);
 
   await expect(page.getByTestId('add-source')).toHaveAttribute('href', '/sources/new');
+  // "Bring in" is the main action, and leads to Home's three ways to bring something in; "Add a source" is quiet (A2).
+  await expect(page.getByTestId('files-bring-in')).toHaveAttribute('href', '/home#way-bring');
+  await expect(page.getByTestId('add-source')).toHaveClass(/\bsecondary\b/);
 });
 
 test('choosing the source of one more passage for a record, from All files and folders', async ({ page, request }) => {
@@ -89,6 +92,7 @@ test('choosing the source of one more passage for a record, from All files and f
   await expect(page).toHaveURL(new RegExp(`/files\\?archived=active&addTo=${record.id}$`));
   await expect(page.getByTestId('picking-source')).toContainText(recordTitle);
   await expect(page.getByTestId('add-source')).toHaveCount(0);
+  await expect(page.getByTestId('files-bring-in')).toHaveCount(0);
   // Filtering keeps the choosing; a saved view does too.
   await page.locator('#files-q').fill(runId);
   await page.getByRole('button', { name: 'Filter' }).click();

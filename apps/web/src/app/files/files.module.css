@@ -39,9 +39,18 @@
   margin: 0;
 }
 
-/* "Add a source" (from the folded sources list, ADR-0023 §5): the page's main action, at the end of the title row. */
-.addSource {
+/* The page's actions at the end of the title row: "Add a source" (from the folded sources list, ADR-0023 §5), quiet,
+   then the main one, "Bring in". */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
   margin-left: auto;
+}
+
+.actions :global(.icon) {
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 .note {
@@ -591,6 +600,20 @@ a.rowTitle {
   flex-wrap: wrap;
   gap: var(--space-2);
   margin: var(--space-4) 0 0;
+}
+
+/* Beside the list (from 1600 px) the details are not the page's focus: "Open to read" takes the quiet look there, so
+   "Bring in" stays the one main action in sight. In a sheet it is the main action. */
+@media (width >= 100em) {
+  .open .openRead {
+    background: var(--surface);
+    color: var(--fg);
+    border-color: var(--line-strong);
+  }
+
+  .open .openRead:hover {
+    background: var(--surface-2);
+  }
 }
 
 .fileForm {

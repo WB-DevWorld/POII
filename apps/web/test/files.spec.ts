@@ -138,6 +138,10 @@ test('a project with nested folders, and a source filed in two of them', async (
   ]);
   await expect(details.getByTestId('details-marked')).toHaveText('One record is marked in it.');
   await expect(details.getByTestId('details-from')).toHaveText('Pasted in');
+  // Open to read, and "All details", which opens the Reader's Details panel (A13).
+  await expect(details.getByTestId('details-open')).toHaveAttribute('href', `/sources/${decidedId}/read`);
+  await expect(details.getByTestId('details-all')).toHaveText('All details');
+  await expect(details.getByTestId('details-all')).toHaveAttribute('href', `/sources/${decidedId}/read?details=1#reader-details`);
 
   // It is in both folders; each opens it in the reading view.
   await where.getByRole('link', { name: `${projectName} › Beds › Tomatoes` }).click();
