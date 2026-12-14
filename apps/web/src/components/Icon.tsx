@@ -182,6 +182,13 @@ const PATHS = {
       <path d="m6.5 11 5.5-5.5 5.5 5.5" />
     </>
   ),
+  /** "Carry on where I stopped", under the message box. */
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="7.5" />
+      <path d="M12 8v4.5l3 1.75" />
+    </>
+  ),
   /** A list that opens under a control ("Look in", the model). */
   chevron: <path d="m7.5 10 4.5 4.5 4.5-4.5" />,
   /** An AI model, beside its name in the message box. */
