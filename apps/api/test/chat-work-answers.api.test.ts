@@ -12,7 +12,9 @@
 //   withholds every answer that read it, and down a chain of chats that read each other; a message of a turn the read
 //   sent that matches never-send material later (a stopped turn's included) withholds the answer that read it; a chat's
 //   title is cut from its first message: never listed while that message matches never-send material, and a list that
-//   named it withholds the answer.
+//   named it withholds the answer;
+// - places (ADR-0025 §3): a file the model read names where the characters sent lie in it, and a citation of it the page
+//   it quotes, as a locator does; a text source's read and citation name none.
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
@@ -24,9 +26,12 @@ import { GatedAiExecution } from '../src/ai/execution.js';
 import { buildRegistrations, providerStatuses } from '../src/ai/factory.js';
 import { MODEL_STATEMENT_PREFIX } from '../src/ai/work-answer-check.js';
 import { NOT_AVAILABLE } from '../src/ai/work-prompt.js';
-import { auditEvent, chatRead, chatTurn, sourceRevision } from '../src/db/schema/index.js';
+import { newId, sha256Hex } from '../src/common/util.js';
+import { auditEvent, chatRead, chatTurn, source, sourceRevision, sourceRevisionPart } from '../src/db/schema/index.js';
+import { countLines } from '../src/domain/text.js';
 import { JobRunner } from '../src/jobs/job-runner.js';
 import { NOTHING_FROM_RECORDS } from '../src/modules/chats/work-answer.js';
+import { writePassages } from '../src/modules/sources/passages.js';
 import { FAKE_KEY, startAiApi } from './ai.helpers.js';
 import { client, createFreshDatabase, nonce, skipIntegration, type Client, type TestApi } from './helpers.js';
 import { mockModel, type MockModel, type MockSeen, type MockStep } from './mock-model.js';
@@ -113,6 +118,50 @@ describe('Ask POII "Work with a model", answers and earlier chats (integration, 
   const newestTextOf = async (chatId: string) => (await api.db.orm.select({ text: sourceRevision.contentText }).from(sourceRevision)
     .where(eq(sourceRevision.sourceId, chatId)).orderBy(desc(sourceRevision.revisionNo)).limit(1))[0]!.text;
   const keptFlag = async (id: string) => (await c.get(`/v1/sources/${id}`)).body.aiAllowed as boolean;
+
+  /**
+   * A PDF source, written as the bring-in job writes one (ADR-0025 PR 4), as files-place-cited.api.test.ts writes them:
+   * its pages with text one after the other, a blank line between two (null: a page with no text), its map and its
+   * passages. The bytes are invented and never read: only the text layer and the map are.
+   */
+  async function pdfSource(title: string, pages: Array<string | null>) {
+    const me = (await c.get('/v1/me')).body as { workspace: { id: string }; actor: { id: string } };
+    let text = '';
+    const parts: Array<{ number: number; startChar: number; endChar: number; state: 'read' | 'no_text' }> = [];
+    for (const [i, page] of pages.entries()) {
+      if (page === null) {
+        parts.push({ number: i + 1, startChar: text.length, endChar: text.length, state: 'no_text' });
+        continue;
+      }
+      if (text) text += '\n\n';
+      parts.push({ number: i + 1, startChar: text.length, endChar: text.length + page.length, state: 'read' });
+      text += page;
+    }
+    const sourceId = newId();
+    const revisionId = newId();
+    const bytes = Buffer.from(`invented application/pdf ${newId()}`);
+    const sha256 = sha256Hex(bytes);
+    const key = `sources/${sourceId}/originals/${sha256}`;
+    await api.ports.storage.put(key, bytes);
+    await api.db.orm.transaction(async tx => {
+      await tx.insert(source).values({
+        id: sourceId, workspaceId: me.workspace.id, title, kind: 'upload', mediaType: 'application/pdf', aiAllowed: true, createdByActorId: me.actor.id,
+      });
+      await tx.insert(sourceRevision).values({
+        id: revisionId, sourceId, revisionNo: 1, contentText: text, contentSha256: sha256Hex(text), byteLength: Buffer.byteLength(text),
+        lineCount: countLines(text), storageKey: key, createdByActorId: me.actor.id, originalSha256: sha256, originalByteLength: bytes.byteLength,
+        originalMediaType: 'application/pdf', originalFrom: { uploadSha256: sha256 }, textMadeBy: 'poii.pdf-text', textMadeByVersion: 1,
+        textMadeWith: { 'invented-lib': '1.0.0' }, readState: 'read', originalFileName: title,
+      });
+      for (const [ordinal, part] of parts.entries()) {
+        await tx.insert(sourceRevisionPart).values({
+          id: newId(), workspaceId: me.workspace.id, revisionId, ordinal, kind: 'page', createdByActorId: me.actor.id, ...part,
+        });
+      }
+      await writePassages(tx, { id: revisionId, sourceId, workspaceId: me.workspace.id, contentText: text, origin: {}, title, createdByActorId: me.actor.id });
+    });
+    return { sourceId, text };
+  }
 
   before(async () => {
     database = await createFreshDatabase();
@@ -414,5 +463,41 @@ describe('Ask POII "Work with a model", answers and earlier chats (integration, 
     assert.equal((await c.patch(`/v1/sources/${memo}`, { aiAllowed: true })).status, 200);
     assert.equal((await turnOf(b, 1)).answerAiAllowed, true, 'allowed again, the answer comes back');
     assert.equal(await keptFlag(b), true);
+  });
+
+  test('ADR-0025 §3: a file the model read names the pages the characters sent lie on, and a citation of it the page it quotes', async () => {
+    const three = `Page three: the ${word} quillon order is signed.`;
+    // Page 2 is a picture with no text: the pages named are the file's own.
+    const pdf = await pdfSource(`Harbour report ${t}`, [`Page one: the ${word} harbour report starts here.`, null, three]);
+    const started = await c.post('/v1/chats', {
+      mode: 'model', message: `Is the ${word} quillon order signed?`, scope: { files: { kind: 'named', sourceIds: [pdf.sourceId] }, chats: { kind: 'none' } },
+    });
+    assert.equal(started.status, 201, JSON.stringify(started.body));
+    const chatId = ChatCreatedResponse.parse(started.body).chatId;
+    let readKey = '';
+    const turn = await run(chatId, 1, await consentFor(chatId),
+      { reads: [readFile('F1')] },
+      seen => {
+        readKey = readKeyIn(seen.results[0]!.text);
+        return { answer: answerJson({
+          coverage: 'answered', proposals: [],
+          statements: [{ text: 'The quillon order is signed.', basis: 'records', citations: [{ item: readKey, quote: three }] }],
+        }) };
+      });
+    assert.equal(turn.state, 'answered', JSON.stringify(turn));
+    assert.deepEqual(mock.violations, []);
+    const citation = turn.answer!.statements[0]!.citations[0]!;
+    assert.deepEqual([citation.itemKey, citation.sourceId, citation.place], [readKey, pdf.sourceId, { kind: 'page', from: 3, to: 3 }]);
+    const sent = turn.items.find(i => i.key === readKey);
+    assert.ok(sent, JSON.stringify(turn.items));
+    // The whole file was sent in one read: from its first page with text to its last.
+    assert.deepEqual([sent.kind, sent.sourceId, sent.startChar, sent.endChar], ['passage', pdf.sourceId, 0, pdf.text.length]);
+    assert.deepEqual(sent.place, { kind: 'page', from: 1, to: 3 });
+
+    // A text source read and cited in the same way names no place.
+    const textChat = await answeredChat(`When does the ${word} ferry leave on weekdays?`);
+    const answered = await turnOf(textChat, 1);
+    assert.equal('place' in answered.answer!.statements[0]!.citations[0]!, false);
+    assert.ok(answered.items.length > 0 && answered.items.every(i => !('place' in i)), JSON.stringify(answered.items));
   });
 });
