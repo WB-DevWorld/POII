@@ -680,7 +680,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           </p>
         </div>
         {view.revision.reading ? <FileState sourceId={view.source.id} revision={view.revision} parts={view.parts ?? []} /> : null}
-        <OfflineMark item={`source:${view.source.id}`} notKept={sourceNotKept(view.source, text.length)} />
+        <OfflineMark item={`source:${view.source.id}`} notKept={sourceNotKept(view)} />
         {view.marks.length ? (
           // Each count is a filter: a link, so it works without JavaScript; the one in use is aria-current, drawn as the
           // pressed chip. The kinds and "Awaiting review" in words, with the count in a bubble.
