@@ -176,7 +176,12 @@ export async function turnWorkViews(
     if (!p || !input) continue;
     const attempt = await workAttempt(exec, p, input);
     out.set(turn.id, {
-      view: { rounds: roundViews(attempt.rounds), reads: await readViews(exec, workspaceId, chatId, attempt.reads, attempt.rounds, input.firstRoundNo) },
+      view: {
+        rounds: roundViews(attempt.rounds),
+        reads: await readViews(exec, workspaceId, chatId, attempt.reads, attempt.rounds, input.firstRoundNo),
+        // The limit this sending runs under, as its preview recorded it (a later change of the setting does not change it).
+        maxRounds: input.limits.maxRounds,
+      },
       items: await sentItems(exec, attempt.reads, attempt.rounds, input.firstRoundNo),
     });
   }

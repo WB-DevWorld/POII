@@ -342,6 +342,7 @@ export class ChatsService implements OnModuleInit {
     const work = (await turnWorkViews(this.db.orm, ctx.workspace.id, id, [row])).get(row.id);
     return {
       chatId: id, turnNo, previewId: work ? row.previewId : null, rounds: work?.view.rounds ?? [], reads: work?.view.reads ?? [],
+      maxRounds: work?.view.maxRounds ?? null,
     };
   }
 
