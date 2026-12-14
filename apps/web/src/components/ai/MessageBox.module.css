@@ -15,8 +15,10 @@
 }
 
 /* ----- the box itself ----------------------------------------------------------------------------------------------- */
-/* The box: one frame round the field, the controls and Send. */
+/* A size container, so that on a narrow box, or with large text, Send moves up beside the field (below) and is never
+   pushed out of a docked box. Nothing inside is fixed: the menu is outside it, and the top layer holds it when open. */
 .composer {
+  container: composer / inline-size;
   padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-box);
@@ -81,6 +83,17 @@
   width: auto;
   padding-inline: var(--space-4);
   border-radius: var(--radius-pill);
+}
+
+@container composer (width < 20em) {
+  .grid {
+    grid-template-areas:
+      "field send"
+      "controls controls";
+  }
+  .sendCell {
+    align-self: start;
+  }
 }
 
 /* ----- "Look in": a native list in a pill, its name drawn inside the pill (the New look's chip) ----------------------- */
