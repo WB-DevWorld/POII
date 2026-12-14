@@ -14,6 +14,7 @@ import { first, type SearchParams } from '@/lib/notices';
 import { filesHref } from '@/lib/files';
 import { acceptProjectsAction, decideAction, importAction } from '../actions';
 import s from '../library.module.css';
+import { uploadSummary } from '../naming';
 import { nameOfUpload } from '../upload-name';
 
 export const metadata: Metadata = { title: 'Import library' };
@@ -148,23 +149,12 @@ export default async function BatchPage({ params, searchParams }: { params: Para
 
       {b.status === 'ready' ? (
         <>
-          <div className={s.summary} data-testid="batch-summary">
-            <span>
-              <strong>{b.counts.conversations}</strong> {b.counts.conversations === 1 ? 'conversation' : 'conversations'}
-            </span>
-            <span>
-              <strong>{b.counts.documents}</strong> {b.counts.documents === 1 ? 'document' : 'documents'}
-            </span>
-            <span>
-              Decided <strong>{b.progress.total - b.progress.undecided}</strong> of {b.progress.total}
-            </span>
-            <span>
-              Imported <strong>{b.progress.imported}</strong>
-            </span>
-            <span>
-              Reviewed <strong>{b.progress.reviewed}</strong> of {b.progress.imported}
-            </span>
-          </div>
+          {/* One sentence, its figures in the words (ADR-0023 §6); with nothing chosen or imported yet it also says what to
+              do next, in place of a card that would hold only that. */}
+          <p className={s.summary} data-testid="batch-summary">
+            {uploadSummary(b.counts, b.progress)}
+            {b.progress.bringIn || b.progress.imported ? null : ' Mark items “Bring in” below; then import them here.'}
+          </p>
 
           {b.notRead.length || b.problems.length ? (
             <details className={s.panel} data-testid="not-read">
@@ -193,31 +183,33 @@ export default async function BatchPage({ params, searchParams }: { params: Para
             </details>
           ) : null}
 
-          <div className={s.panel}>
-            <h2>Import and review</h2>
-            {b.progress.bringIn > 0 ? (
-              <ActionForm action={importAction} aria-label="Import the chosen items" testId="import-form">
-                <input type="hidden" name="batchId" value={b.id} />
+          {b.progress.bringIn || b.progress.imported ? (
+            <div className={s.panel}>
+              <h2>Import and review</h2>
+              {b.progress.bringIn > 0 ? (
+                <ActionForm action={importAction} aria-label="Import the chosen items" testId="import-form">
+                  <input type="hidden" name="batchId" value={b.id} />
+                  <p>
+                    {b.progress.bringIn} {b.progress.bringIn === 1 ? 'item is' : 'items are'} marked “Bring in”. Items already imported are not
+                    imported again.
+                  </p>
+                  <label>
+                    <input type="checkbox" name="neverSendToAi" /> Never send these to AI
+                  </label>
+                  <SubmitButton>Import the chosen items</SubmitButton>
+                </ActionForm>
+              ) : (
+                <p className="hint">Mark items “Bring in” below; then import them here.</p>
+              )}
+              {b.progress.imported > 0 ? (
                 <p>
-                  {b.progress.bringIn} {b.progress.bringIn === 1 ? 'item is' : 'items are'} marked “Bring in”. Items already imported are not
-                  imported again.
+                  <a className="button secondary" href={`${here}/review`} data-testid="start-review">
+                    {b.progress.reviewed ? 'Continue reviewing' : 'Start reviewing'} ({b.progress.reviewed} of {b.progress.imported} reviewed)
+                  </a>
                 </p>
-                <label>
-                  <input type="checkbox" name="neverSendToAi" /> Never send these to AI
-                </label>
-                <SubmitButton>Import the chosen items</SubmitButton>
-              </ActionForm>
-            ) : (
-              <p className="hint">Mark items “Bring in” below; then import them here.</p>
-            )}
-            {b.progress.imported > 0 ? (
-              <p>
-                <a className="button secondary" href={`${here}/review`} data-testid="start-review">
-                  {b.progress.reviewed ? 'Continue reviewing' : 'Start reviewing'} ({b.progress.reviewed} of {b.progress.imported} reviewed)
-                </a>
-              </p>
-            ) : null}
-          </div>
+              ) : null}
+            </div>
+          ) : null}
 
           {b.projects.length ? (
             <div className={s.panel} id="export-projects" data-testid="export-projects">
