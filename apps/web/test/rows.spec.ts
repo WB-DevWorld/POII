@@ -113,8 +113,16 @@ test('the records list and the waiting list: the sentence first, then who said i
   await page.goto('/records');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Records');
   await expectOneSentence(page);
-  await expect(page.getByTestId('main-action')).toHaveText('Add a record from a source');
-  await expect(page.getByTestId('main-action')).toHaveAttribute('href', '/sources');
+  // The one main action leads to what waits (the seed leaves suggestions waiting); adding a record is the quiet way.
+  await expect(page.getByTestId('main-action')).toHaveText('Review what waits');
+  await expect(page.getByTestId('main-action')).toHaveAttribute('href', '/records?reviewState=candidate');
+  await expect(page.getByTestId('add-record')).toHaveAttribute('href', '/files');
+  await expect(page.locator('main a.button:not(.secondary), main button:not(.secondary):not(.danger)'), 'one main action').toHaveText(['Review what waits']);
+  // One row of chips with counts chooses the list; the one shown is marked.
+  const chips = page.getByRole('navigation', { name: 'Which records' }).getByRole('link');
+  await expect(chips).toHaveText([/^Waiting for review\s*\d+$/, /^Decided now\s*\d+$/, /^All\s*\d+$/]);
+  await expect(page.getByTestId('records-chip-all')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByTestId('records-review'), 'the review is a filter of All').toHaveCount(1);
 
   await expectRowsLeadWithWords(page.getByTestId('records-list').locator('> li'), 'Records', 2);
   const row = await gotoListPageWith(page, '/records', seed.decisionId);
@@ -144,21 +152,31 @@ test('the records list and the waiting list: the sentence first, then who said i
   expect((await leads(waiting))[0]!.text).toBe(`Delivery notes name the driver (${seed.runId})`);
   await expect(waiting.getByTestId('stated-by')).toHaveText(`Said by Harbor Supply orders desk, weekend shift ${seed.runId}`);
   await expect(waiting.getByTestId('review-state')).toHaveAttribute('data-code', 'candidate');
-  // The one main action of this list is on each row.
+  // The one main action of this list is on each card, with the quieter ways on beside it.
   await expect(waiting.getByTestId('row-confirm').getByRole('button', { name: 'Confirm' })).toBeVisible();
+  await expect(waiting.getByTestId('row-edit')).toHaveAttribute('href', `/records/${seed.candidateId}?edit=1#edit`);
+  await expect(waiting.getByTestId('row-open')).toHaveAttribute('href', `/records/${seed.candidateId}`);
+  await expect(waiting.getByTestId('row-add-passage')).toHaveAttribute('href', `/files?addTo=${seed.candidateId}`);
+  // A card here says its kind and that it awaits review, nothing more; the sentence is the card's heading.
+  await expect(waiting.getByTestId('record-row-tags').locator('[data-testid="lifecycle-status"], [data-testid="stated-role"], [data-testid="statement-mode"]')).toHaveCount(0);
+  await expect(waiting.getByRole('heading', { level: 2 })).toHaveText(`Delivery notes name the driver (${seed.runId})`);
+  // No main action at the head of the waiting list, no review filter, and its chip is the one marked.
+  await expect(page.getByTestId('main-action')).toHaveCount(0);
+  await expect(page.getByTestId('records-review')).toHaveCount(0);
+  await expect(page.getByTestId('records-chip-waiting')).toHaveAttribute('aria-current', 'page');
 });
 
 test('an empty list says what to do first', async ({ page }) => {
   // No record is a rejected open question that was seen in practice: the filters leave nothing.
   await page.goto('/records?kind=question&reviewState=rejected&lifecycleStatus=observed');
   const empty = page.getByTestId('records-empty');
-  await expect(empty).toContainText('No record matches these filters.');
-  await expect(empty.getByRole('link', { name: 'clear the filters' })).toHaveAttribute('href', '/records');
+  await expect(empty.getByRole('heading', { level: 2 })).toHaveText('No record matches these filters');
+  await expect(empty.getByRole('link', { name: 'Clear the filters' })).toHaveAttribute('href', '/records');
   await expect(page.getByTestId('records-list')).toHaveCount(0);
 
   await page.goto('/records?reviewState=candidate&kind=question&lifecycleStatus=observed');
-  await expect(page.getByTestId('records-empty')).toContainText('Nothing that waits for review matches these filters.');
-  await expect(page.getByTestId('records-empty').getByRole('link', { name: 'clear the filters' })).toHaveAttribute('href', '/records?reviewState=candidate');
+  await expect(page.getByTestId('records-empty').getByRole('heading', { level: 2 })).toHaveText('Nothing that waits for review matches these filters');
+  await expect(page.getByTestId('records-empty').getByRole('link', { name: 'Clear the filters' })).toHaveAttribute('href', '/records?reviewState=candidate');
 });
 
 test('the current picture: a decision is its sentence, the quote it came from and the way back; a change says what changed, in words', async ({ page }) => {

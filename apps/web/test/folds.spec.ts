@@ -8,8 +8,8 @@ test('/decisions opens Records filtered to the decisions in force, keeping its q
   await page.goto('/decisions?offset=0#decisions-list');
   await expect(page).toHaveURL(/\/records\?kind=decision&current=true&offset=0#decisions-list$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Current decisions');
-  await expect(page.getByRole('checkbox', { name: /Decided now/ })).toBeChecked();
-  await expect(page.getByLabel('Kind of record')).toHaveValue('decision');
+  await expect(page.getByTestId('records-chip-decided')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('navigation', { name: 'Kind of record' }).getByRole('link', { name: 'Decision', exact: true })).toHaveAttribute('aria-current', 'true');
   const nav = page.getByRole('navigation', { name: 'Primary' });
   await expect(nav.getByRole('link', { name: 'Current decisions' })).toHaveAttribute('aria-current', 'page');
   await expect(nav.getByRole('link', { name: 'All records' })).not.toHaveAttribute('aria-current', 'page');
@@ -20,9 +20,12 @@ test('"Decided now" is a filter of Records like the others, and works without Ja
   const page = await context.newPage();
   await page.goto('/records');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Records');
-  await page.getByRole('checkbox', { name: /Decided now/ }).check();
-  await page.getByRole('button', { name: 'Apply' }).click();
-  await expect(page).toHaveURL(/\/records\?kind=&reviewState=&lifecycleStatus=&current=true$/);
+  // The chip "Decided now" leads to the decisions in force; "Any" kind then widens it to every kind that counts now.
+  await page.getByTestId('records-chip-decided').click();
+  await expect(page).toHaveURL(/\/records\?kind=decision&current=true$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Current decisions');
+  await page.getByRole('navigation', { name: 'Kind of record' }).getByRole('link', { name: 'Any', exact: true }).click();
+  await expect(page).toHaveURL(/\/records\?current=true$/);
   // Every kind that counts now; no row is a candidate or a rejected record.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Records');
   await expect(page.getByTestId('decisions-list').locator('[data-code="candidate"], [data-code="rejected"]')).toHaveCount(0);
