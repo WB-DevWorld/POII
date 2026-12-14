@@ -500,4 +500,42 @@ describe('Ask POII "Work with a model", answers and earlier chats (integration, 
     assert.equal('place' in answered.answer!.statements[0]!.citations[0]!, false);
     assert.ok(answered.items.length > 0 && answered.items.every(i => !('place' in i)), JSON.stringify(answered.items));
   });
+
+  test('ADR-0025 §4: a file the model reads is sent as its Reader shows it, laid out from its map: a "# " line is text, also in the next turn\'s history', async () => {
+    // One line a page: read as Markdown, the first would be a heading and be sent without its "# ".
+    const line = `# Not a heading ${word}`;
+    const second = `The ${word} harbour minutes are signed.`;
+    const pdf = await pdfSource(`Harbour minutes ${t}`, [line, second]);
+    const started = await c.post('/v1/chats', {
+      mode: 'model', message: `Are the ${word} harbour minutes signed?`, scope: { files: { kind: 'named', sourceIds: [pdf.sourceId] }, chats: { kind: 'none' } },
+    });
+    assert.equal(started.status, 201, JSON.stringify(started.body));
+    const chatId = ChatCreatedResponse.parse(started.body).chatId;
+    const consentId = await consentFor(chatId);
+    let sentText = '';
+    const turn = await run(chatId, 1, consentId,
+      { reads: [readFile('F1')] },
+      seen => {
+        sentText = seen.results[0]!.text;
+        return { answer: answerJson({
+          coverage: 'answered', proposals: [],
+          statements: [{ text: 'The minutes are signed.', basis: 'records', citations: [{ item: readKeyIn(sentText), quote: line }] }],
+        }) };
+      });
+    assert.equal(turn.state, 'answered', JSON.stringify(turn));
+    assert.ok(sentText.includes(`${line}\n\n${second}`), `the read sends the line with its "# ": ${sentText}`);
+    assert.deepEqual(mock.violations, []);
+    // The quote with its "# " is what was sent, so the citation stands, on page 1.
+    const citation = turn.answer!.statements[0]!.citations[0]!;
+    assert.deepEqual([citation.quote, citation.place], [line, { kind: 'page', from: 1, to: 1 }]);
+
+    // The next turn's history sends the read again, rebuilt from the map byte for byte: nothing left out.
+    assert.equal((await c.post(`/v1/chats/${chatId}/turns`, { message: 'And who signed them?' })).status, 201);
+    const p = await preview(chatId, 2);
+    assert.deepEqual([p.leftOut, p.historyPlainTo], [[], null]);
+    const next = await run(chatId, 2, consentId, { answer: NOTHING });
+    assert.equal(next.state, 'answered', JSON.stringify(next));
+    assert.deepEqual(mock.violations, [], 'the read went back unchanged');
+    assert.ok(mock.requests.at(-1)!.raw.includes(JSON.stringify(line).slice(1, -1)), 'the history holds the line with its "# "');
+  });
 });
