@@ -143,7 +143,7 @@ test.describe('the address', () => {
 test.describe('on a computer', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  test('in order: what POII is for, the message box with "Look in", bringing in, where you stopped, since your last visit', async ({ page, request }) => {
+  test('in order: what POII is for, the message box with "Look in", where you stopped, since your last visit, then bringing in', async ({ page, request }) => {
     const hidden = await source(request, 'Salaries', { aiAllowed: false });
     const file = await source(request, 'Standup notes', { origin: { platform: 'Slack' } });
     await candidate(request, file, 'Move the standup to ten');
@@ -152,7 +152,7 @@ test.describe('on a computer', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
     await expect(page.getByTestId('home-purpose')).toHaveText(PURPOSE);
     const order = await page.evaluate(() => {
-      const ids = ['home-purpose', 'start-ask-poii', 'start-bring', 'start-waiting', 'start-continue', 'start-changed', 'start-decided', 'start-other-ways', 'api-status'];
+      const ids = ['home-purpose', 'start-ask-poii', 'start-continue', 'start-changed', 'start-bring', 'start-waiting', 'start-decided', 'start-other-ways', 'api-status'];
       const found = ids.map(id => ({ id, el: document.querySelector(`[data-testid="${id}"]`) }));
       const missing = found.filter(x => !x.el).map(x => x.id);
       const sorted = found.filter(x => x.el).sort((a, b) => (a.el!.compareDocumentPosition(b.el!) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)).map(x => x.id);
@@ -160,14 +160,16 @@ test.describe('on a computer', () => {
     });
     expect(order.missing).toEqual([]);
     expect(order.sorted, 'the order in the page, as it is read out').toEqual([
-      'home-purpose', 'start-ask-poii', 'start-bring', 'start-waiting', 'start-continue', 'start-changed', 'start-decided', 'start-other-ways', 'api-status',
+      'home-purpose', 'start-ask-poii', 'start-continue', 'start-changed', 'start-bring', 'start-waiting', 'start-decided', 'start-other-ways', 'api-status',
     ]);
     const top = (id: string) => order.tops.find(t => t.id === id)!.top;
-    // As drawn: the purpose line, then the message box, then bringing in, then the lists.
+    // As drawn: the purpose line, then the message box, then the two lists, then bringing in and what waits (the New
+    // look: on a phone, "Where you stopped" is on the first screen).
     expect(top('home-purpose')).toBeLessThan(top('start-ask-poii'));
-    expect(top('start-ask-poii')).toBeLessThan(top('start-bring'));
-    expect(top('start-bring')).toBeLessThan(top('start-continue'));
-    expect(top('start-continue')).toBeLessThanOrEqual(top('start-changed'));
+    expect(top('start-ask-poii')).toBeLessThan(top('start-continue'));
+    expect(top('start-continue')).toBeLessThan(top('start-changed'));
+    expect(top('start-changed')).toBeLessThan(top('start-bring'));
+    expect(top('start-bring')).toBeLessThan(top('start-decided'));
 
     // The message box: 26 px corners and the deeper shadow (ADR-0023 §3), in the page, not fixed.
     const box = page.getByTestId('start-ask-poii');
@@ -363,6 +365,11 @@ test('without JavaScript on a phone: the message box sits at the end of the page
       [rect(page.getByTestId('home-purpose')), rect(box), rect(page.getByTestId('start-bring')), rect(page.getByTestId('start-decided')), rect(page.getByTestId('api-status'))],
     );
     expect(purposeAt.bottom).toBeLessThanOrEqual(bringAt.top);
+    // "Where you stopped" comes right after the purpose line, on the first screen (the New look).
+    const stoppedAt = await rect(page.getByTestId('start-continue'));
+    expect(purposeAt.bottom).toBeLessThanOrEqual(stoppedAt.top);
+    expect(stoppedAt.top, '"Where you stopped" starts on the first screen').toBeLessThan(844);
+    expect(stoppedAt.bottom).toBeLessThanOrEqual(bringAt.top);
     expect(decidedAt.bottom).toBeLessThanOrEqual(boxAt.top);
     expect(statusAt.bottom).toBeLessThanOrEqual(boxAt.top);
     await page.mouse.wheel(0, 300);
@@ -444,6 +451,10 @@ test.describe('on a phone, the message box is docked at the foot of the window',
     expect(await box.evaluate(el => el.scrollHeight - el.clientHeight), 'nothing in the box needs scrolling').toBeLessThanOrEqual(1);
     // Most of the window is still the page.
     expect(at.top).toBeGreaterThan(foot.height * 0.6);
+    // On the first screen, above the box: "Where you stopped", right after the purpose line (the New look).
+    const stoppedAt = await rect(page.getByTestId('start-continue'));
+    expect(stoppedAt.top).toBeGreaterThanOrEqual((await rect(page.getByTestId('home-purpose'))).bottom);
+    expect(stoppedAt.top, '"Where you stopped" starts above the docked box').toBeLessThan(at.top);
 
     // Its controls: the question, the line that opens "Look in" and how POII answers, and Send, each at least 44 px.
     const form = page.getByTestId('start-ask-form');

@@ -145,6 +145,45 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
     })
     : null;
 
+  const actions = (
+    <div className={s.actions}>
+      <section className={s.bring} aria-labelledby="way-bring" data-testid="start-bring">
+        <h2 id="way-bring">Bring in a conversation or document</h2>
+        <ul className={s.links}>
+          <li>
+            <a className={bringFirst ? 'button' : 'button secondary'} href="/sources/new#src-content">Paste a chat</a>
+          </li>
+          <li>
+            <a className="button secondary" href="/sources/new#src-file">Upload a file</a>
+          </li>
+          <li>
+            <a className="button secondary" href="/imports">Open an export</a>
+          </li>
+        </ul>
+        <p className={s.hint}>
+          Paste a chat, or upload a text or Markdown file. &ldquo;Open an export&rdquo; takes the data export from ChatGPT or Claude: the
+          ZIP file, or the conversations.json inside it (a newer ChatGPT export splits that into conversations-000.json,
+          conversations-001.json and so on). The original is kept exactly as it was.
+        </p>
+      </section>
+
+      {waitingCount ? (
+        <div className={s.waiting} data-testid="start-waiting">
+          <Icon name="review" />
+          <p>
+            <strong>
+              {countLabel(waitingCount, LIMIT)} {waitingCount === 1 ? 'suggestion is' : 'suggestions are'} waiting for your review.
+            </strong>{' '}
+            <span className={s.hint}>Confirm what was really decided; reject the rest.</span>
+          </p>
+          <a className="button secondary" href="/records?reviewState=candidate">Start reviewing</a>
+        </div>
+      ) : null}
+
+      <OrganisingWaiting waiting={organising} />
+    </div>
+  );
+
   return (
     <section className={s.home} data-testid="home">
       <div className={s.head}>
@@ -228,43 +267,9 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
         </section>
       ) : null}
 
-      <div className={s.actions}>
-        <section className={s.bring} aria-labelledby="way-bring" data-testid="start-bring">
-          <h2 id="way-bring">Bring in a conversation or document</h2>
-          <ul className={s.links}>
-            <li>
-              <a className={bringFirst ? 'button' : 'button secondary'} href="/sources/new#src-content">Paste a chat</a>
-            </li>
-            <li>
-              <a className="button secondary" href="/sources/new#src-file">Upload a file</a>
-            </li>
-            <li>
-              <a className="button secondary" href="/imports">Open an export</a>
-            </li>
-          </ul>
-          <p className={s.hint}>
-            Paste a chat, or upload a text or Markdown file. &ldquo;Open an export&rdquo; takes the data export from ChatGPT or Claude: the
-            ZIP file, or the conversations.json inside it (a newer ChatGPT export splits that into conversations-000.json,
-            conversations-001.json and so on). The original is kept exactly as it was.
-          </p>
-        </section>
-
-        {waitingCount ? (
-          <div className={s.waiting} data-testid="start-waiting">
-            <Icon name="review" />
-            <p>
-              <strong>
-                {countLabel(waitingCount, LIMIT)} {waitingCount === 1 ? 'suggestion is' : 'suggestions are'} waiting for your review.
-              </strong>{' '}
-              <span className={s.hint}>Confirm what was really decided; reject the rest.</span>
-            </p>
-            <a className="button secondary" href="/records?reviewState=candidate">Start reviewing</a>
-          </div>
-        ) : null}
-
-        <OrganisingWaiting waiting={organising} />
-      </div>
-
+      {/* Bringing in and what waits: first while nothing is in POII yet (bringing in is then the main action), and
+          otherwise under the two lists, so that on a phone "Where you stopped" is on the first screen (the New look). */}
+      {empty ? actions : null}
       <div className={s.lists}>
         {empty ? (
           <section className={s.list} aria-labelledby="way-first" data-testid="start-first">
@@ -378,52 +383,54 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
             ) : null}
           </section>
         )}
-
-        <section className={s.list} aria-labelledby="way-decided" data-testid="start-decided">
-          <h2 id="way-decided">What&apos;s decided now</h2>
-          {decided ? (
-            decided.length ? (
-              <>
-                {decisionsChanged ? (
-                  <p className={s.hint}>
-                    {decided.length === 1 ? 'One decision' : `${countLabel(decided.length, LIMIT)} decisions`}
-                    <span data-testid="start-decided-since">
-                      {' · '}
-                      {countLabel(decisionsChanged, SINCE_CHANGES)} changed since your last visit
-                    </span>
-                  </p>
-                ) : (
-                  <p className={s.hint}>
-                    {decided.length === 1 ? 'One decision is current.' : `${countLabel(decided.length, LIMIT)} decisions are current.`}
-                  </p>
-                )}
-                <ul className={s.rows}>
-                  {decided.slice(0, 3).map(d => (
-                    <li key={d.record.id} data-testid="home-row">
-                      <a href={`/records/${d.record.id}`} className={s.row}>
-                        <span className={s.rowTitle}>{d.record.title}</span>
-                        <span className={s.rowMeta}>
-                          {d.filedIn?.[0] ? `${d.filedIn[0].projectName} · ` : ''}
-                          {shortWhen(d.approval.approvedAt)}
-                          {d.replaced.length ? ` · replaced ${d.replaced.length === 1 ? 'an earlier decision' : `${d.replaced.length} earlier decisions`}` : ''}
-                        </span>
-                        <span className={s.tags}>
-                          <span className={`${s.tag} ${s.tagConfirmed}`} data-code="confirmed">{labelOf(reviewStateTerms, 'confirmed')}</span>
-                        </span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              <p className={s.hint}>Nothing is confirmed as decided yet.</p>
-            )
-          ) : (
-            <p className={s.hint}>The current decisions could not be loaded.</p>
-          )}
-          <a className={s.more} href="/picture">See the whole picture</a>
-        </section>
       </div>
+
+      {empty ? null : actions}
+
+      <section className={s.list} aria-labelledby="way-decided" data-testid="start-decided">
+        <h2 id="way-decided">What&apos;s decided now</h2>
+        {decided ? (
+          decided.length ? (
+            <>
+              {decisionsChanged ? (
+                <p className={s.hint}>
+                  {decided.length === 1 ? 'One decision' : `${countLabel(decided.length, LIMIT)} decisions`}
+                  <span data-testid="start-decided-since">
+                    {' · '}
+                    {countLabel(decisionsChanged, SINCE_CHANGES)} changed since your last visit
+                  </span>
+                </p>
+              ) : (
+                <p className={s.hint}>
+                  {decided.length === 1 ? 'One decision is current.' : `${countLabel(decided.length, LIMIT)} decisions are current.`}
+                </p>
+              )}
+              <ul className={s.rows}>
+                {decided.slice(0, 3).map(d => (
+                  <li key={d.record.id} data-testid="home-row">
+                    <a href={`/records/${d.record.id}`} className={s.row}>
+                      <span className={s.rowTitle}>{d.record.title}</span>
+                      <span className={s.rowMeta}>
+                        {d.filedIn?.[0] ? `${d.filedIn[0].projectName} · ` : ''}
+                        {shortWhen(d.approval.approvedAt)}
+                        {d.replaced.length ? ` · replaced ${d.replaced.length === 1 ? 'an earlier decision' : `${d.replaced.length} earlier decisions`}` : ''}
+                      </span>
+                      <span className={s.tags}>
+                        <span className={`${s.tag} ${s.tagConfirmed}`} data-code="confirmed">{labelOf(reviewStateTerms, 'confirmed')}</span>
+                      </span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className={s.hint}>Nothing is confirmed as decided yet.</p>
+          )
+        ) : (
+          <p className={s.hint}>The current decisions could not be loaded.</p>
+        )}
+        <a className={s.more} href="/picture">See the whole picture</a>
+      </section>
 
       <div className={s.foot}>
         {!empty && canPropose ? (
