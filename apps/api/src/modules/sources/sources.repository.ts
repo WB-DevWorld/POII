@@ -1,8 +1,8 @@
-import type { FileReading, RevisionMeta, RevisionOriginal, SourceView, TextMadeBy } from '@poii/contracts';
+import type { FileReading, ReadingPart, RevisionMeta, RevisionOriginal, SourceView, TextMadeBy } from '@poii/contracts';
 import { and, asc, count, countDistinct, desc, eq, inArray } from 'drizzle-orm';
 import { notFound } from '../../common/errors.js';
 import { iso } from '../../common/util.js';
-import { record, recordEvidence, source, sourceRevision } from '../../db/schema/index.js';
+import { record, recordEvidence, source, sourceRevision, sourceRevisionPart } from '../../db/schema/index.js';
 import type { Exec, SourceRow } from '../../db/types.js';
 import { countsNow } from '../views/views.service.js';
 
@@ -98,6 +98,21 @@ export async function findSource(exec: Exec, workspaceId: string, id: string, lo
 
 export async function revisionsOf(exec: Exec, sourceId: string) {
   return exec.select(revisionMetaColumns).from(sourceRevision).where(eq(sourceRevision.sourceId, sourceId)).orderBy(asc(sourceRevision.revisionNo));
+}
+
+/**
+ * ADR-0025 §3: the map of a revision of a file that is not text, in order: its pages, sheets, slides, notes and headings.
+ * Empty for a file with no parts (one that was not read, a Word file without headings) and for a revision of plain text,
+ * which has none: callers ask only for a revision whose `read_state` is set. Names in it are text from the file.
+ */
+export async function revisionPartsOf(exec: Exec, workspaceId: string, revisionId: string): Promise<ReadingPart[]> {
+  return exec.select({
+    kind: sourceRevisionPart.kind, number: sourceRevisionPart.number, name: sourceRevisionPart.name, level: sourceRevisionPart.level,
+    hidden: sourceRevisionPart.hidden, startChar: sourceRevisionPart.startChar, endChar: sourceRevisionPart.endChar,
+    state: sourceRevisionPart.state, lineRuns: sourceRevisionPart.lineRuns,
+  }).from(sourceRevisionPart)
+    .where(and(eq(sourceRevisionPart.revisionId, revisionId), eq(sourceRevisionPart.workspaceId, workspaceId)))
+    .orderBy(asc(sourceRevisionPart.ordinal));
 }
 
 export async function toSourceViews(exec: Exec, rows: SourceRow[]): Promise<SourceView[]> {
