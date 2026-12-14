@@ -42,3 +42,30 @@
   .mode::before { border-color: CanvasText; }
   .mode[aria-current="true"]::before { border-color: Highlight; }
 }
+
+/* ----- The New look of "Check before it is sent" and "What was sent" (ADR-0023 §3, §6) -------------------------------
+   Rows that lead with a small name and then the words (the prototype's `kv`): one column on a phone, the name beside
+   the words from 700 px. A row may end with its action (Change, the part switch). */
+.rows { margin: var(--space-2) 0 0; padding: 0; }
+.rows > div {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) 0; border-top: 1px solid var(--line-soft);
+}
+.rows > div:first-child { border-top: 0; }
+.rows dt { flex: 1 1 100%; color: var(--muted); font-size: var(--text-sm); }
+.rows dd { flex: 1 1 14rem; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.rows dd.rowAction { flex: 0 0 auto; }
+@media (width >= 43.75em) {
+  .rows dt { flex: 0 0 8.5rem; }
+}
+.figure { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* What came back, first on "What was sent": the words, then the way on. */
+.outcome { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.outcome > p { flex: 1 1 16rem; margin: 0; }
+.outcome .after { color: var(--muted); }
+.outcome > a { flex: 0 0 auto; }
+
+/* The way on at the end of a page: a quiet button back, and a link. Each a 44 px target. */
+.ends { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-top: var(--space-4); }
+.ends > a:not(:global(.button)) { display: inline-flex; align-items: center; min-height: var(--target); }

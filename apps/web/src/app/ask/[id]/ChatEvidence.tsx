@@ -158,6 +158,7 @@ function Sent({ chatId, turn, sent }: { chatId: string; turn: ChatTurnView | und
   const view = sent.data;
   return (
     <div data-testid="ask-evidence-sent">
+      <p data-testid="ask-evidence-sent-lede">Exactly what left POII for this reply. Sources marked never send to AI stay out.</p>
       <dl className="meta">
         <div>
           <dt>When</dt>
