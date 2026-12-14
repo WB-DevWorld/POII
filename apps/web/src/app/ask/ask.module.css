@@ -134,7 +134,8 @@
   font-size: var(--text-sm);
 }
 
-/* The chat: one turn after another, each a section with its question and its answer. */
+/* The chat: one turn after another, each a section with its question and its answer, straight on the page (the
+   prototype's chat: no card around a turn). */
 .facts {
   color: var(--muted);
   font-size: var(--text-sm);
@@ -148,18 +149,8 @@
 }
 
 .turn {
-  margin: var(--space-4) 0;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-  background: var(--surface);
+  margin: var(--space-6) 0;
   scroll-margin-top: var(--space-4);
-}
-
-.turn h2 {
-  margin: 0 0 var(--space-1);
-  font-size: var(--text-lg);
 }
 
 .turn h3 {
@@ -167,22 +158,56 @@
   font-size: var(--text-md);
 }
 
-.turnNo {
-  color: var(--muted);
-  font-weight: 400;
+/* The question: a bubble on the right, on the sunken surface, 16 px (the prototype's `.me`). Its time and state in
+   small words under it. */
+.question {
+  width: fit-content;
+  max-width: min(33.75rem, 88%);
+  margin: 0 0 0 auto;
+  padding: 0.875rem 1.25rem;
+  border-radius: 1.375rem 1.375rem 0.375rem 1.375rem;
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: 1rem;
+  line-height: 1.55;
 }
 
-/* A question and the statements of an answer: sans, 16.5 px, 1.65 (ADR-0023 §3). */
-.question,
-.statements .statementText {
-  font-size: var(--text-answer);
-  line-height: var(--leading-answer);
+.asked {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-align: right;
 }
 
 .answer {
-  margin-top: var(--space-3);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+
+.answer > :is(p, div, ol, ul, details, section, form) {
+  margin-block: 0;
+}
+
+/* The answer's head: the POII mark, "POII", then with what and when it was answered, in small words. */
+.answer > .answerHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) 0.625rem;
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.answerWho {
+  font-weight: 600;
+}
+
+.answerWhen {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
 }
 
 .coverage {
@@ -190,18 +215,75 @@
   font-weight: 600;
 }
 
+/* The statements: a block each, its label first, then its words at 16.5 px and 1.65 (ADR-0023 §3), the words it
+   quotes, and its numbered chips. */
 .statements {
-  margin: var(--space-2) 0;
-  padding-left: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.statements > li {
-  margin: 0 0 var(--space-3);
+.statement {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.statement > .prose,
+.statement > .quote {
+  margin: 0;
+  max-width: 100%;
+}
+
+.prose {
+  font-size: var(--text-answer);
+  line-height: var(--leading-answer);
+  text-wrap: pretty;
 }
 
 .statementText {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* A citation: a number in an accent bubble, inside a 44 px target that is the link itself (ADR-0023 §3). Inline at
+   the end of the words, it makes its own line as tall as the target: nothing lies over it, and it over nothing. */
+.cites {
+  white-space: nowrap;
+}
+
+.cite {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--target);
+  min-height: var(--target);
+  vertical-align: middle;
+  text-decoration: none;
+}
+
+.cite > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.375rem;
+  border-radius: var(--radius-pill);
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: 0.78125rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.cite:hover > span {
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /* A label of what a statement or a citation rests on: a word in a pill, with a shape for the strongest. */
@@ -262,6 +344,17 @@
   border-left: 3px solid var(--line-strong);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The exact words a statement quotes, at the answer's size. The prototype sets them in the serif at 27 px (22 on a
+   phone); #304 kept quotes in the sans: owner decision 4 (the gap list) settles which. */
+.statement > .quote {
+  font-size: var(--text-answer);
+  line-height: var(--leading-answer);
+}
+
+.quoteText {
+  white-space: pre-wrap;
 }
 
 .more > summary {

@@ -16,7 +16,8 @@
 // at the end of the chat, as before (chat.module.css).
 //
 // The prototype's chat: the page opens with a row, not a big title: "Ask POII" › the chat's title, and "Saved in POII",
-// which opens the chat in the reading view. The approval in force is one quiet line under the message box.
+// which opens the chat in the reading view. A citation's numbered chip opens the panel at that place (`cite`). The
+// approval in force is one quiet line under the message box.
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import {
@@ -245,8 +246,10 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       </ActionForm>
     ) : null;
 
-  // The panel's links keep the page of turns; "Close" goes back to the question it showed.
-  const evidenceFor = (turn: ChatTurnView) => evidenceHref(chat.id, { before, view: evidenceView, turn: turn.turnNo });
+  // The panel's links keep the page of turns; "Close" goes back to the question it showed. An answer's "N sources" and
+  // its chips open "Where it was said".
+  const evidenceFor = (turn: ChatTurnView) => evidenceHref(chat.id, { before, view: 'where', turn: turn.turnNo });
+  const citeFor = (turn: ChatTurnView) => (cite: number) => evidenceHref(chat.id, { before, view: 'where', turn: turn.turnNo, cite });
   const closeHref = chatHref(chat.id, { before: before ?? undefined }, shownTurn ? turnAnchor(shownTurn.turnNo) : undefined);
   // "How POII answers" is folded under one line in the message box, open when there is something to fill in or to
   // see again: an approval to give, a send that failed, or a way the address asked for.
@@ -348,6 +351,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
             before={before}
             sendForm={sendForm(turn)}
             evidenceHref={evidenceFor(turn)}
+            citeHref={citeFor(turn)}
             evidenceShown={turn === shownTurn}
           />
         ))}

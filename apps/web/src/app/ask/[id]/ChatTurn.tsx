@@ -1,6 +1,6 @@
 // ADR-0020 §4, §5 and §9: one turn of an Ask POII chat, a section with its own heading: the person's question (with its
 // marks, as the reading view draws them), then the answer: its coverage, its statements with their labels, each
-// citation as a link naming the source and revision with its quote folded, "Where POII looked" and "Cost" folded, "What
+// citation as a numbered chip that opens the evidence panel at that place, "Where POII looked" and "Cost" folded, "What
 // was sent", the proposals with "Propose as candidate", and "This did not help". Everything a source or an answer says
 // is rendered as text, never as HTML.
 //
@@ -13,9 +13,11 @@
 import type { ReactNode } from 'react';
 import type { ChatLeftOut, ChatScopeKind, ChatStatementView, ChatTurnView, ReadingMark } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { BrandMark } from '@/components/Icon';
 import { JobWatcher } from '@/components/JobWatcher';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
 import {
-  answerHeading, chatHref, chatReadingHref, failureWords, itemHref, itemName, labelCountWords, lookedLines, notFromConfirmed, placeHref, placeName,
+  answerHeading, chatHref, chatReadingHref, failureWords, itemHref, itemName, labelCountWords, lookedLines, notFromConfirmed, numberedPlaces,
   removedWords, sentHref, turnAnchor,
 } from '@/lib/ai-ask';
 import { replyCostLines } from '@/lib/ai-spending';
@@ -53,12 +55,15 @@ type Props = {
   sendForm: ReactNode | null;
   /** Opens the chat's evidence panel at this answer (ADR-0023 §4): where it was said, the marks, what was sent. */
   evidenceHref: string;
+  /** The panel at "Where it was said" for this answer, at the place numbered `cite` (a citation's chip). */
+  citeHref: (cite: number) => string;
   /** The evidence panel shows this answer now. */
   evidenceShown: boolean;
 };
 
+/** What a statement or a place rests on, as a state tag (ADR-0023 §3): the word on its state's colour pair. */
 export const LabelTag = ({ code }: { code: ChatStatementView['label'] }) => (
-  <span className={s.label} data-code={code} title={codeTitle(chatItemLabelTerms, code)} data-testid="ask-label">
+  <span className="tag" data-code={code} title={codeTitle(chatItemLabelTerms, code)} data-testid="ask-label">
     {labelOf(chatItemLabelTerms, code)}
   </span>
 );
@@ -81,7 +86,7 @@ function leftOutWords(left: ChatLeftOut): string {
 
 export function ChatTurn({
   chatId, scope, turn, question, answerMarks, stateOf, leftOut, mine, canPropose, offerTop, chatProvider, topTierMissing, before, sendForm,
-  evidenceHref, evidenceShown,
+  evidenceHref, citeHref, evidenceShown,
 }: Props) {
   const n = turn.turnNo;
   const answer = turn.answer;
@@ -96,6 +101,8 @@ export function ChatTurn({
   const costProvider = answer?.provider ?? chatProvider;
   const cost = settled && turn.cost ? replyCostLines(turn.cost, costProvider ?? 'the AI provider') : null;
   const sent = settled && !!turn.previewId;
+  // The answer's places, numbered as its chips are; the panel's "Sources in this answer" uses the same numbers.
+  const { places, numberOf } = numberedPlaces(statements);
   const costAndSent = (
     <>
       {cost ? (
@@ -124,18 +131,19 @@ export function ChatTurn({
   return (
     <li className={s.turn} id={turnAnchor(n)} data-testid="ask-turn" data-turn={n} data-state={turn.state}>
       <section aria-labelledby={`${turnAnchor(n)}-q`}>
-        <h2 id={`${turnAnchor(n)}-q`}>
-          {mine ? 'Your question' : `Question from ${turn.askedByDisplayName ?? 'someone'}`} <span className={s.turnNo}>· {n}</span>
+        {/* The question as a bubble on the right; its heading keeps the page's outline, read out and not drawn. */}
+        <h2 id={`${turnAnchor(n)}-q`} className="visually-hidden">
+          {mine ? 'Your question' : `Question from ${turn.askedByDisplayName ?? 'someone'}`} · {n}
         </h2>
-        <p className={s.facts}>
+        <div className={`${s.question} ${s.statementText}`} data-testid="ask-question">
+          {question ?? turn.message.text}
+        </div>
+        <p className={s.asked}>
           {formatTime(turn.askedAt)} ·{' '}
           <span data-code={turn.state} title={codeTitle(chatTurnStateTerms, turn.state)} data-testid="ask-turn-state">
             {labelOf(chatTurnStateTerms, turn.state)}
           </span>
         </p>
-        <div className={`${s.question} ${s.statementText}`} data-testid="ask-question">
-          {question ?? turn.message.text}
-        </div>
         {leftOut ? (
           <p className="hint" data-testid="ask-left-out">
             {chatLeftOutTerms.left_out.label}: {leftOutWords(leftOut)}. {chatLeftOutTerms.left_out.meaning}
@@ -163,7 +171,10 @@ export function ChatTurn({
 
       {answer ? (
         <section className={s.answer} aria-labelledby={`${turnAnchor(n)}-a`} data-testid="ask-answer" data-coverage={answer.coverage ?? undefined}>
-          <h3 id={`${turnAnchor(n)}-a`}>{answerHeading(answer)}</h3>
+          <h3 id={`${turnAnchor(n)}-a`} className={s.answerHead} data-testid="ask-answer-head">
+            <BrandMark />
+            <span className={s.answerWho}>POII</span> <span className={s.answerWhen}>{answerHeading(answer, turn.state)}</span>
+          </h3>
           {!turn.answerAiAllowed ? (
             <p className="notice warn" data-testid="ask-withheld">
               <strong>Withheld from AI.</strong> {turn.withheldNote ?? 'Something this answer drew on is marked never send to AI now.'} People can still read it.
@@ -207,31 +218,47 @@ export function ChatTurn({
                   <strong>Not from confirmed records.</strong> This answer draws on {citedWords(statements)} instead.
                 </p>
               ) : null}
+              {/* Each statement a block: its label first, its words, the words it quotes, and a numbered chip for each
+                  place it rests on, which opens the evidence panel at that place (a 44 px target around the number). */}
               <ol className={s.statements} data-testid="ask-statements">
-                {statements.map(st => (
-                  <li key={st.statementNo} data-testid="ask-statement" data-code={st.label}>
-                    <LabelTag code={st.label} /> <span className={s.statementText}>{st.text}</span>
-                    <ul className={s.citations} aria-label={`What statement ${st.statementNo} rests on`}>
-                      {st.citations.map(c => {
-                        const href = placeHref(c);
-                        return (
-                          <li key={c.citationNo} data-testid="ask-citation" data-code={c.label}>
-                            <LabelTag code={c.label} />{' '}
-                            {href ? <a href={href} data-testid="ask-citation-link">{placeName(c)}</a> : <span>{placeName(c)}</span>}
-                            {c.quote ? (
-                              <details>
-                                <summary>The quote</summary>
-                                <blockquote className={s.quote} data-testid="ask-quote">
-                                  {c.quote}
-                                </blockquote>
-                              </details>
-                            ) : null}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </li>
-                ))}
+                {statements.map(st => {
+                  // A place once per statement: the chips of the places it quotes follow their words, the rest its own.
+                  const cited = [...new Map(st.citations.map(c => [numberOf(c), c])).values()];
+                  const chip = (c: (typeof cited)[number]) => {
+                    const no = numberOf(c);
+                    const place = places[no - 1];
+                    return (
+                      <a
+                        key={no}
+                        className={s.cite}
+                        href={citeHref(no)}
+                        aria-label={`Source ${no}: ${place?.name ?? ''}`}
+                        data-testid="ask-citation"
+                        data-code={c.label}
+                        data-cite={no}
+                      >
+                        <span aria-hidden="true">{no}</span>
+                      </a>
+                    );
+                  };
+                  const quoted = cited.filter(c => c.quote);
+                  const plain = cited.filter(c => !c.quote);
+                  return (
+                    <li key={st.statementNo} className={s.statement} data-testid="ask-statement" data-code={st.label}>
+                      <LabelTag code={st.label} />
+                      <p className={s.prose}>
+                        <span className={s.statementText} data-copy="text">{st.text}</span>
+                        {plain.length ? <span className={s.cites}> {plain.map(chip)}</span> : null}
+                      </p>
+                      {quoted.map(c => (
+                        <blockquote key={numberOf(c)} className={s.quote}>
+                          <span className={s.quoteText} data-testid="ask-quote" data-copy="quote">{c.quote}</span>
+                          <span className={s.cites}> {chip(c)}</span>
+                        </blockquote>
+                      ))}
+                    </li>
+                  );
+                })}
               </ol>
             </>
           ) : null}
@@ -332,6 +359,7 @@ export function ChatTurn({
               <span className="hint">Switches this chat to the most capable model and puts your question back in the box. Nothing is sent.</span>
             </ActionForm>
           ) : null}
+          <TechnicalDetails testId="ask-answer-technical" rows={[['Provider', answer.provider], ['Model', answer.model], ['Coverage', answer.coverage]]} />
         </section>
       ) : null}
       </section>
