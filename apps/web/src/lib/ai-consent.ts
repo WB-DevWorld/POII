@@ -211,7 +211,7 @@ export function parseGrantForm(
 export const STANDING_NEEDS_SIGNIN =
   'A standing approval needs your password entered again, and this POII runs without sign-in, so there is no password to enter. ' +
   'Approve once for a source on its “Draft records with AI” page, or ask every time, instead. Switch on POII’s own sign-in ' +
-  '(POII_IDENTITY_ADAPTER=local-signin) to give one here.';
+  'to give one here.';
 
 /**
  * The API's refusals of an approval in plain words. Nothing here ever carries the password: the API never echoes it,
