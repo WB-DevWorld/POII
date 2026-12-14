@@ -2,7 +2,7 @@
    use is marked with aria-current and drawn with the accent border; each wraps on a 320 px phone. */
 .modes { list-style: none; padding: 0; margin: var(--space-2) 0 var(--space-4); display: grid; gap: var(--space-2); }
 .mode {
-  display: block; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius);
+  display: block; min-height: var(--target); padding: var(--space-2) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-card);
   background: var(--surface); color: var(--fg); text-decoration: none; overflow-wrap: anywhere;
 }
 .mode:hover { background: var(--surface-2); }
