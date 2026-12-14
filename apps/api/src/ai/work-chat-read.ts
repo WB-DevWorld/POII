@@ -115,7 +115,7 @@ export function chatReadResult(input: {
   const add = (heading: string, span: [number, number] | null, label: 'earlier_answer' | 'earlier_message' | null, fixed?: string) => {
     out += `${heading}\n`;
     if (span) {
-      const reader = spanReaderText(text, input.origin, span[0], span[1], layout);
+      const reader = spanReaderText(text, input.origin, span[0], span[1], null, layout);
       for (const s of reader.segments) segments.push({ at: out.length - head.length + s.at, from: s.from, length: s.length });
       out += reader.text;
       blocks.push({ start: span[0], end: span[1], label });
