@@ -204,3 +204,26 @@ for (const size of SIZES.filter(size => size.name !== 'desktop')) {
     await expect(page.locator(MENU_BUTTON)).toBeFocused();
   });
 }
+
+for (const size of SIZES.filter(size => size.name !== 'desktop')) {
+  test(`Escape (${size.name}): with a mark open in the Reader, Escape closes the menu drawer first and leaves the mark open`, async ({ page }) => {
+    await page.setViewportSize(size.viewport);
+    const seed = await screenSeed();
+    const reading = `/sources/${seed.sourceId}/read?mark=${seed.decisionEvidenceId}`;
+    await openScreen(page, reading);
+    await expect(page.getByTestId('mark-close')).toBeVisible();
+    // Escape on the Reader alone closes the open mark (components/ReaderKeys.tsx): it works before the drawer is opened.
+    await page.locator(MENU_BUTTON).click();
+    const close = page.locator('#menu [data-testid="menu-close"]');
+    await expect(close).toBeVisible();
+    // The drawer is on top: Escape closes only it.
+    await page.keyboard.press('Escape');
+    await expect(close).toBeHidden();
+    await expect(page).toHaveURL(new RegExp(`\\?mark=${seed.decisionEvidenceId}`));
+    await expect(page.getByTestId('mark-close')).toBeVisible();
+    // Then, with nothing over it, Escape closes the mark.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('Escape');
+    await expect(page).not.toHaveURL(/mark=/);
+  });
+}
