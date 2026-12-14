@@ -1,8 +1,9 @@
 // ADR-0024 §13: what a question of "Work with a model" adds to its place in the chat (ChatTurn.tsx places them). Under the
 // question: the files attached to it, and a question that stopped at a limit (with "Go on") or that waits for the
-// person's check of what the model asks to read. While it runs: the step it is on and the steps so far, from the stored
-// rounds, drawn on every load ("Check again" without JavaScript; the job watcher draws the page again with it). Under
-// the answer: its coverage line, "5 reads" opening What was sent, and what the model read, step by step.
+// person's check of what the model asks to read. While it runs: the step it is on, of at most how many (the round limit
+// the turn view carries), and the steps so far, from the stored rounds, drawn on every load ("Check again" without
+// JavaScript; the job watcher draws the page again with it). Under the answer: its coverage line, "5 reads" opening
+// What was sent, and what the model read, step by step.
 //
 // Server components with no script of their own. Nothing here confirms a record.
 import type { ReactNode } from 'react';
@@ -135,7 +136,7 @@ export function workParts({ chatId, turn, attachments, mine, mayWrite, sentEvide
   const looked = turn.work ? (
     <>
       <Steps turn={turn} />
-      <AskWorkReads reads={turn.work.reads} />
+      <AskWorkReads reads={turn.work.reads} firstRoundNo={turn.work.rounds[0]?.roundNo ?? 1} />
     </>
   ) : (
     <p className="hint">Nothing was sent to a model for this question.</p>

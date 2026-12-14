@@ -2,13 +2,16 @@
 // title POII may show), how much of it was sent or why not, its size and the start of its sha256, and the step whose
 // request carried it. A list, not a table, so it reads on a phone; long titles wrap. Never the text of a read, and never
 // a title that would reveal something marked never send to AI (the API leaves it out). On the round check of "Ask every
-// time" (`ifSent`) nothing has been sent yet: each read says what "Send these" would send.
+// time" (`ifSent`) nothing has been sent yet: each read says what "Send these" would send. Steps count from the first round
+// of the question's newest sending (`firstRoundNo`), as the steps above the list do.
 import type { ChatReadView } from '@poii/contracts';
 import s from '@/app/ask/ask.module.css';
-import { readOutcomeWords, readTargetWords } from '@/lib/ai-work';
+import { readOutcomeWords, readTargetWords, stepNo } from '@/lib/ai-work';
 import { chatReadKindTerms, chatReadOutcomeTerms, chatReadRefusalTerms, codeTitle, labelOf } from '@/lib/labels';
 
-export function AskWorkReads({ reads, testId = 'ask-work-reads', ifSent = false }: { reads: readonly ChatReadView[]; testId?: string; ifSent?: boolean }) {
+type Props = { reads: readonly ChatReadView[]; testId?: string; ifSent?: boolean; firstRoundNo?: number };
+
+export function AskWorkReads({ reads, testId = 'ask-work-reads', ifSent = false, firstRoundNo = 1 }: Props) {
   if (!reads.length) return <p className="hint" data-testid={`${testId}-none`}>The model asked to read nothing.</p>;
   return (
     <ol className={s.reads} data-testid={testId}>
@@ -31,7 +34,7 @@ export function AskWorkReads({ reads, testId = 'ask-work-reads', ifSent = false 
           </span>
           {read.readKey ? <> · <span className="mono">{read.readKey}</span></> : null}
           {read.textSha256Prefix ? <> · <span className="mono">sha256 {read.textSha256Prefix}…</span></> : null}
-          {ifSent ? '' : read.roundNo === 0 ? ' · sent with your message' : read.sentInRound ? ` · sent in step ${read.sentInRound}` : read.outcome !== 'refused' ? ' · not sent yet' : ''}
+          {ifSent ? '' : read.roundNo === 0 ? ' · sent with your message' : read.sentInRound ? ` · sent in step ${stepNo(read.sentInRound, firstRoundNo)}` : read.outcome !== 'refused' ? ' · not sent yet' : ''}
         </li>
       ))}
     </ol>
