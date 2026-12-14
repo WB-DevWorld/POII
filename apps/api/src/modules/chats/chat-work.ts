@@ -4,22 +4,25 @@
 //   one asks again: `consent_out_of_scope`, reason `scope`).
 // - The keys (§2): `F` for a file, `G` for a folder or project, `C` for an earlier chat, issued once per thing and chat
 //   and kept for the life of the chat. The model can name nothing else.
-// - The text check of an attachment (§6), until ADR-0025's reading exists: only text, recognised by its content.
+// - The text check of an attachment (§6): text, recognised by its content. A PDF, an office file or a picture is read by
+//   a job first (ChatsService, FilesService.attachFile; the owner's decision of 2026-12-14); `attachingJobs` lists the
+//   jobs still reading, which Preview and Send of their turn wait for.
 // - The work view of `GET /v1/chats/:id`.
 // Nothing here sends anything, reads with AI or confirms anything. Ids, hashes and counts go to the audit log, never a
 // title or text.
 import {
-  CHAT_SCOPE_MAX_CHATS, CHAT_SCOPE_MAX_FILES, type ChatAttachmentView, type ChatModelScope, type ChatScopeItemView, type ChatWorkView,
+  CHAT_ATTACH_FILE_JOB, CHAT_SCOPE_MAX_CHATS, CHAT_SCOPE_MAX_FILES, type ChatAttachmentView, type ChatModelScope, type ChatScopeItemView,
+  type ChatWorkView, type FileReadReason, type FileReadState,
 } from '@poii/contracts';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { aiNotAllowed } from '../../ai/disclosure.js';
 import { AppError, badRequest, conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
 import { canonicalJson, iso, newId, sha256Hex } from '../../common/util.js';
 import {
-  chat, chatAttachment, chatInstruction, chatKey, chatScope, chatScopeItem, chatTurn, folder, project, source, type ChatScopeItemRow,
-  type ChatScopeRow,
+  chat, chatAttachment, chatInstruction, chatKey, chatScope, chatScopeItem, chatTurn, folder, job, project, source, sourceRevision,
+  type ChatScopeItemRow, type ChatScopeRow,
 } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
 
@@ -263,6 +266,18 @@ export function attachmentText(bytes: Uint8Array): string | null {
   return text;
 }
 
+/**
+ * The files attached to a chat that are still being read (CHAT_ATTACH_FILE_JOB queued or running, a retry waiting
+ * included), oldest first, with the turn each goes with. A job that ended (read and attached, refused, failed) is not
+ * listed: the attachment, or nothing, is what it left.
+ */
+export async function attachingJobs(exec: Exec, chatId: string): Promise<Array<{ jobId: string; turnNo: number }>> {
+  const rows = await exec.select({ id: job.id, payload: job.payload }).from(job).where(and(
+    eq(job.kind, CHAT_ATTACH_FILE_JOB), inArray(job.status, ['queued', 'running']), sql`${job.payload}->>'chatId' = ${chatId}`,
+  )).orderBy(asc(job.createdAt), asc(job.id));
+  return rows.map(r => ({ jobId: r.id, turnNo: Number(r.payload.turnNo) })).filter(r => Number.isInteger(r.turnNo) && r.turnNo >= 1);
+}
+
 // ----- the view ------------------------------------------------------------------------------------------------------
 
 /**
@@ -277,7 +292,9 @@ export async function workView(exec: Exec, chatId: string, aiContext: boolean): 
   const attachments = await exec.select({
     turnNo: chatTurn.turnNo, sourceId: chatAttachment.sourceId, revisionId: chatAttachment.revisionId,
     attachedByActorId: chatAttachment.attachedByActorId, createdAt: chatAttachment.createdAt,
+    readState: sourceRevision.readState, readReason: sourceRevision.readReason,
   }).from(chatAttachment).innerJoin(chatTurn, eq(chatTurn.id, chatAttachment.chatTurnId))
+    .leftJoin(sourceRevision, eq(sourceRevision.id, chatAttachment.revisionId))
     .where(eq(chatAttachment.chatId, chatId)).orderBy(asc(chatAttachment.createdAt), asc(chatAttachment.id));
 
   const items = scopeItems(newest.scope);
@@ -308,6 +325,10 @@ export async function workView(exec: Exec, chatId: string, aiContext: boolean): 
     return {
       turnNo: a.turnNo, sourceId: a.sourceId, revisionId: a.revisionId, key: keyOf('file', a.sourceId), title: titleOf(row), available: !!row,
       aiAllowed: row ? row.aiAllowed : null, attachedByActorId: a.attachedByActorId, attachedAt: iso(a.createdAt),
+      // A file's reading (ADR-0025); null for text. Said only while the file is there and its title may be shown.
+      reading: a.readState && titleOf(row) !== null
+        ? { state: a.readState as FileReadState, reason: (a.readReason ?? null) as FileReadReason | null }
+        : null,
     };
   });
   const instruction = await newestInstruction(exec, chatId);
@@ -320,5 +341,6 @@ export async function workView(exec: Exec, chatId: string, aiContext: boolean): 
       ? { versionNo: instruction.versionNo, text: instruction.text, textSha256: instruction.textSha256, setAt: iso(instruction.createdAt) }
       : null,
     attachments: attachmentViews,
+    attaching: await attachingJobs(exec, chatId),
   };
 }
