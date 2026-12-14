@@ -3577,10 +3577,15 @@ export const ChatRoundView = z.object({
   boundUsd: z.number().nonnegative(),
 });
 export type ChatRoundView = z.infer<typeof ChatRoundView>;
-/** ADR-0024 §11: a turn's rounds and its reads, for the newest sending of the turn (`ChatTurnView.work`, the reads route). */
+/**
+ * ADR-0024 §11: a turn's rounds and its reads, for the newest sending of the turn (`ChatTurnView.work`, the reads route).
+ * `maxRounds`: the most rounds that sending may take (§2, §4: `POII_AI_WORK_MAX_ROUNDS` as its preview recorded it), so a
+ * question can say which step it is on of how many at most (§13, "Step 2 of at most 5").
+ */
 export const ChatTurnWorkView = z.object({
   rounds: z.array(ChatRoundView),
   reads: z.array(ChatReadView),
+  maxRounds: z.number().int().positive(),
 });
 export type ChatTurnWorkView = z.infer<typeof ChatTurnWorkView>;
 /** `GET /v1/chats/:id/turns/:n/reads` (`read`): the rounds and the reads of a turn of "Work with a model". */
@@ -3589,6 +3594,8 @@ export const ChatTurnReadsView = ChatTurnWorkView.extend({
   turnNo: TurnNo,
   /** The preview of the newest sending; null before the turn was sent with AI. */
   previewId: Id.nullable(),
+  /** As in `ChatTurnWorkView`; null before the turn was sent with AI. */
+  maxRounds: z.number().int().positive().nullable(),
 });
 export type ChatTurnReadsView = z.infer<typeof ChatTurnReadsView>;
 
