@@ -210,9 +210,15 @@
   font-weight: 400;
 }
 
+/* How far an answer covers the question: small words right under its head, not a heading of its own. */
 .coverage {
   margin: 0 0 var(--space-2);
-  font-weight: 600;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.answer > .coverage {
+  margin: calc(var(--space-2) * -1) 0 0;
 }
 
 /* The statements: a block each, its label first, then its words at 16.5 px and 1.65 (ADR-0023 §3), the words it

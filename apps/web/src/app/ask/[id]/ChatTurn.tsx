@@ -188,14 +188,15 @@ export function ChatTurn({
             <BrandMark />
             <span className={s.answerWho}>POII</span> <span className={s.answerWhen}>{answerHeading(answer, turn.state)}</span>
           </h3>
-          {!turn.answerAiAllowed ? (
-            <p className="notice warn" data-testid="ask-withheld">
-              <strong>Withheld from AI.</strong> {turn.withheldNote ?? 'Something this answer drew on is marked never send to AI now.'} People can still read it.
-            </p>
-          ) : null}
+          {/* How far it answers, in the small words under the head: a statement's state is its own tag, once. */}
           {answer.coverage ? (
             <p className={s.coverage} data-testid="ask-coverage" data-code={answer.coverage} title={codeTitle(chatCoverageTerms, answer.coverage)}>
               {labelOf(chatCoverageTerms, answer.coverage)}
+            </p>
+          ) : null}
+          {!turn.answerAiAllowed ? (
+            <p className="notice warn" data-testid="ask-withheld">
+              <strong>Withheld from AI.</strong> {turn.withheldNote ?? 'Something this answer drew on is marked never send to AI now.'} People can still read it.
             </p>
           ) : null}
 
