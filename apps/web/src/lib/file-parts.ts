@@ -14,6 +14,7 @@
 import type { FilePartKind, FileReading, Place, ReadingBlock, ReadingLayout, ReadingPart, RevisionOriginal } from '@poii/contracts';
 import { formatBytes } from './backup';
 import { lineRange } from './format';
+import { plural } from './labelling';
 import { readingPages, type PagePart, type ReadingPage } from './reading';
 
 // ----- numbers and names in words ------------------------------------------------------------------------------------
@@ -65,7 +66,7 @@ export function fileKindWords(mediaType: string): string {
  * file only. The offline copy and a share link name a source with the same words.
  */
 export function sourceKindWords(layout: Pick<ReadingLayout, 'kind' | 'blocks'>, fileMediaType: string | null | undefined): string {
-  if (layout.kind === 'conversation') return `Conversation · ${layout.blocks.filter(b => b.type === 'message').length} messages`;
+  if (layout.kind === 'conversation') return `Conversation · ${plural(layout.blocks.filter(b => b.type === 'message').length, 'message', 'messages')}`;
   return fileMediaType ? fileKindWords(fileMediaType) : 'Document';
 }
 

@@ -285,6 +285,7 @@ test('a source is named as the Reader names it, on the offline copy and a share 
   const conversation = { kind: 'conversation' as const, blocks: [message(1), message(2)] };
   const document = { kind: 'document' as const, blocks: [] };
   assert.equal(sourceKindWords(conversation, null), 'Conversation · 2 messages');
+  assert.equal(sourceKindWords({ kind: 'conversation', blocks: [message(1)] }, null), 'Conversation · 1 message');
   assert.equal(sourceKindWords(document, 'application/pdf'), 'PDF');
   assert.equal(sourceKindWords(document, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'), 'Word');
   assert.equal(sourceKindWords(document, null), 'Document');
