@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { BrowseResponse, FolderView, SourceFiling } from '@poii/contracts';
+import type { BrowseResponse, FolderView, Place, SourceFiling } from '@poii/contracts';
 import {
-  browseWord, groupHits, hitHref, hitLine, jumpRows, nameHolds, nameParts, nameWords, queryOf, rowPlace, rowQuote, rowSource, shortQuote, snippetBeyondTitle,
-  summaryLine, titleParts, unique, JUMP_EACH, QUERY_MAX, ROW_QUOTE_CHARS, type Hit,
+  browseWord, groupHits, hitHref, hitLine, hitOpens, jumpRows, nameHolds, nameParts, nameWords, queryOf, rowPlace, rowQuote, rowSource, shortQuote,
+  snippetBeyondTitle, summaryLine, titleParts, unique, JUMP_EACH, QUERY_MAX, ROW_QUOTE_CHARS, type Hit,
 } from '../src/app/search/logic';
 import { headlineParts } from '../src/lib/format';
 
@@ -42,6 +42,26 @@ test('a passage opens at the first word found, else at the whole passage, else a
   assert.equal(hitLine(passage()), 3);
   assert.equal(hitLine(passage({ span: null, passage: { revisionId: REV, ordinal: 0, startChar: 0, endChar: 9, startLine: 7 } })), 7);
   assert.equal(hitLine(record()), null);
+});
+
+test('a passage of a text source opens at its line, exactly as before; one of a file names its place in the Reader\'s words', () => {
+  // A text source: the API sends no place, and the row reads as it always did.
+  assert.equal(hitOpens(passage()), 'at line 3');
+  assert.equal(hitOpens(passage({ span: null, passage: { revisionId: REV, ordinal: 0, startChar: 0, endChar: 9, startLine: 7 } })), 'at line 7');
+  assert.equal(hitOpens(passage({ span: null, passage: null })), null);
+  assert.equal(hitOpens(record()), null);
+  // ADR-0025 §3: a file names where the word found lies, never a line of the text POII read from it.
+  const inFile = (spanPlace: Place | undefined, passagePlace: Place | undefined) => passage({
+    span: { revisionId: REV, startChar: 40, endChar: 48, startLine: 3, ...(spanPlace ? { place: spanPlace } : {}) },
+    passage: { revisionId: REV, ordinal: 1, startChar: 30, endChar: 90, startLine: 3, ...(passagePlace ? { place: passagePlace } : {}) },
+  });
+  assert.equal(hitOpens(inFile({ kind: 'page', from: 4, to: 4 }, { kind: 'page', from: 4, to: 5 })), 'on page 4');
+  assert.equal(hitOpens(inFile({ kind: 'sheet', sheet: 'Prices', range: 'C3' }, { kind: 'sheet', sheet: 'Prices', range: 'B1:D9' })), 'on sheet Prices, C3');
+  assert.equal(hitOpens(inFile({ kind: 'slide', from: 7, to: 7, notes: true }, undefined)), 'on slide 7, notes');
+  assert.equal(hitOpens(inFile({ kind: 'paragraph', from: 12, to: 12, heading: 'Pricing' }, undefined)), "on paragraph 12, under 'Pricing'");
+  // The match was another form of the word: the whole passage is where it opens, and names its place.
+  assert.equal(hitOpens(passage({ span: null, passage: { revisionId: REV, ordinal: 1, startChar: 30, endChar: 90, startLine: 3, place: { kind: 'page', from: 4, to: 5 } } })), 'on pages 4 to 5');
+  assert.equal(hitOpens(inFile(undefined, { kind: 'page', from: 2, to: 2 })), 'on page 2');
 });
 
 test('results are grouped into what was said and records, each in the order the API gave', () => {
