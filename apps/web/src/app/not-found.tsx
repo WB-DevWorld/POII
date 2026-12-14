@@ -11,7 +11,7 @@ export default function NotFound() {
       <p>The address may be mistyped, or what it pointed to was deleted. Nothing you saved is affected.</p>
       <ul className="quick-links">
         <li>
-          <a className="button" href="/start">Go to Start</a>
+          <a className="button" href="/home">Go to Home</a>
         </li>
         <li>
           <a className="button secondary" href="/files">Files and folders</a>

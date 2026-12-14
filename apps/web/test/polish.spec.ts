@@ -67,12 +67,12 @@ test('on a phone the text comes first; the header leads to the list of marks aft
   await expect(toList).toBeHidden();
 });
 
-test('an unknown address says so and offers Start, Files and folders and Search', async ({ page }) => {
+test('an unknown address says so and offers Home, Files and folders and Search', async ({ page }) => {
   const response = await page.goto('/no-such-page');
   expect(response?.status()).toBe(404);
   const card = page.getByTestId('not-found');
   await expect(card.getByRole('heading', { level: 1 })).toHaveText('This page could not be found.');
-  await expect(card.getByRole('link', { name: 'Go to Start' })).toHaveAttribute('href', '/start');
+  await expect(card.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/home');
   await expect(card.getByRole('link', { name: 'Files and folders' })).toHaveAttribute('href', '/files');
   await expect(card.getByRole('link', { name: 'Search' })).toHaveAttribute('href', '/search');
   await expect(page).toHaveTitle(/^Page not found/);

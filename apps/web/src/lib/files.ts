@@ -219,7 +219,7 @@ const str = (value: unknown) => (typeof value === 'string' && value.trim() ? val
 /** Where a source came from, in plain words, from what its origin recorded. */
 export function whereFrom(source: Pick<SourceView, 'kind' | 'origin'>): string {
   const origin = (source.origin ?? {}) as Record<string, unknown>;
-  if (origin.sample === true) return 'The made-up sample conversation from Start';
+  if (origin.sample === true) return 'The made-up sample conversation from Home';
   const importedFrom = str(origin.importedFrom);
   if (importedFrom === 'chatgpt-export') return 'A ChatGPT conversation, from an export';
   if (importedFrom === 'claude-export') return 'A Claude conversation, from an export';

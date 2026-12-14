@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { expect, test } from './security-guard';
 
-// The sketch details that needed the API (2 Dec 2026), against the real built API and web app: Start's "What changed
+// The sketch details that needed the API (2 Dec 2026), against the real built API and web app: Home's "Since your last
 // since your last visit", the current picture's areas and "as it was on", and a decision's "Do your AI tools know?".
 const api = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
 const runId = Date.now().toString(36);
@@ -65,8 +65,8 @@ async function backdate(recordId: string, days: number): Promise<void> {
   });
 }
 
-test('Start: what changed since your last visit, with what came in and what to check', async ({ page, request }) => {
-  await page.goto('/start'); // a visit is under way
+test('Home: since your last visit, what changed, what came in and what to check', async ({ page, request }) => {
+  await page.goto('/home'); // a visit is under way
   const stale = await decision(request, 'Rotate the backup key every quarter', {
     lifecycleStatus: 'observed', observedAtStatus: 'known', observedAt: new Date(Date.now() - 60 * DAY).toISOString(),
   });
@@ -75,10 +75,10 @@ test('Start: what changed since your last visit, with what came in and what to c
   const replacing = await decision(request, 'Send the backups to object storage', {}, { antecedentRecordId: old.record.id, note: 'Off the server.' });
   await endVisitAgo(2 * 60 * 60 * 1000);
 
-  await page.goto('/start');
+  await page.goto('/home');
   const changed = page.getByTestId('start-changed');
   await expect(changed).toHaveAttribute('data-since', 'visit');
-  await expect(changed.getByRole('heading', { level: 2 })).toHaveText('What changed since your last visit');
+  await expect(changed.getByRole('heading', { level: 2 })).toHaveText('Since your last visit');
   // When, on the right of the heading as the sketch has it ("since Wed 26 Nov").
   await expect(changed.getByTestId('start-since')).toHaveText(/^since (\d\d:\d\d UTC today|\w{3} \d{1,2} \w{3})$/);
   await expect(changed).toContainText(fresh.record.title);
@@ -92,7 +92,7 @@ test('Start: what changed since your last visit, with what came in and what to c
   // The phone sketch: "64 decisions · 2 changed since your last visit".
   await expect(page.getByTestId('start-decided').locator('p').first()).toHaveText(/^\d+ decisions · \d+ changed since your last visit$/);
 
-  // Within the same visit, the same "since": opening Start again does not move it.
+  // Within the same visit, the same "since": opening Home again does not move it.
   const since = await changed.getByTestId('start-since').textContent();
   await page.reload();
   await expect(page.getByTestId('start-since')).toHaveText(since!);

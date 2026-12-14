@@ -5,8 +5,8 @@ import { openingScreenTerms } from '@/lib/labels';
 import { ActionForm, SubmitButton } from './ActionForm';
 import { ProblemNotice } from './ProblemNotice';
 
-// The opening screen (ADR-0015 §1 and §5): which screen "/" shows this person. Start, Files and folders, or Ask POII
-// (ADR-0020 §9). Whatever is chosen, Start stays in the menu (lib/navigation.ts).
+// The opening screen (ADR-0015 §1 and §5): which screen "/" shows this person. Home (code `start`), Files and folders, or Ask POII
+// (ADR-0020 §9). Whatever is chosen, Home stays in the menu (lib/navigation.ts).
 export function OpeningScreenForm({ settings }: { settings: Result<PersonSettings> }) {
   if (!settings.ok) {
     return (
@@ -25,7 +25,7 @@ export function OpeningScreenForm({ settings }: { settings: Result<PersonSetting
           <legend>Open POII on</legend>
           <label className="check">
             <input type="radio" name="openingScreen" value="start" defaultChecked={current === 'start'} data-code="start" />{' '}
-            {openingScreenTerms.start.label}: bring something in, continue reading, see what is decided
+            {openingScreenTerms.start.label}: ask, bring something in, carry on where you stopped
           </label>
           <label className="check">
             <input type="radio" name="openingScreen" value="files" defaultChecked={current === 'files'} data-code="files" />{' '}
@@ -39,7 +39,7 @@ export function OpeningScreenForm({ settings }: { settings: Result<PersonSetting
         <div className="row actions">
           <SubmitButton>Save</SubmitButton>
         </div>
-        <p className="hint">Whichever you choose, Start stays in the menu, and the POII mark at the top opens the screen you choose here.</p>
+        <p className="hint">Whichever you choose, Home stays in the menu, and the POII mark at the top opens the screen you choose here.</p>
       </ActionForm>
     </div>
   );

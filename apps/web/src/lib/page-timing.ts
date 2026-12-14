@@ -62,6 +62,7 @@ export const PAGE_ROUTES = [
   '/export/agent-instructions',
   '/files',
   '/glossary',
+  '/home',
   '/imports',
   '/imports/library',
   '/imports/library/[batchId]',

@@ -73,16 +73,16 @@ export const newChatNav: NavItem = { href: '/ask', label: 'New chat', short: 'Ne
 export const searchNav: NavItem = { href: '/search', label: 'Search or jump to', short: 'Search', icon: 'search', current: section('/search') };
 
 /**
- * The ways in, shown on the tablet's rail too. Home leads to /start, never to /: "/" is the person's own opening
+ * The ways in, shown on the tablet's rail too. Home leads to /home, never to /: "/" is the person's own opening
  * screen, which may be Files and folders (app/page.tsx), and Home must stay one step away whatever that setting is.
- * The brand mark in the header leads to "/", the opening screen. (The page at /start still calls itself Start until
- * Home is built, ADR-0023 §10 step 2; the menu's word is the owner's.)
+ * The brand mark in the header leads to "/", the opening screen. /start, the old address, leads to /home (a
+ * temporary redirect) and still marks Home as the current page.
  */
 /** Waiting for review: the menu item that carries the count of what waits. */
 export const waitingNav: NavItem = { href: '/records?reviewState=candidate', label: 'Waiting for review', short: 'Waiting', icon: 'review', current: waiting };
 
 export const primaryNav: NavItem[] = [
-  { href: '/start', label: 'Home', short: 'Home', icon: 'start', current: pathname => pathname === '/' || pathname === '/start' },
+  { href: '/home', label: 'Home', short: 'Home', icon: 'start', current: pathname => pathname === '/' || pathname === '/home' || pathname === '/start' },
   waitingNav,
   // What is decided now, what is open, what waits and what changed (ADR-0015 §3).
   { href: '/picture', label: 'The current picture', short: 'Picture', icon: 'picture', current: section('/picture') },

@@ -2,7 +2,8 @@ import type { APIRequestContext } from '@playwright/test';
 import { startCleanInstall, type CleanInstall } from './clean-install';
 import { expect, test } from './security-guard';
 
-// Start, the current picture and the record's story (ADR-0015 §3), against the real built API and web app.
+// Home (ADR-0023 §4; Start until then), the current picture and the record's story (ADR-0015 §3), against the real
+// built API and web app.
 const api = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
 const runId = Date.now().toString(36);
 let clean: CleanInstall | undefined;
@@ -25,10 +26,22 @@ test('first use on an empty install: try the sample, confirm its decision, mark 
   clean = await startCleanInstall(databaseUrl!, `start_${runId}`);
 
   await page.goto(`${clean.webUrl}/`);
-  await expect(page.getByRole('heading', { level: 1, name: 'Start' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   await expect(page.getByTestId('start-bring')).toBeVisible();
   await expect(page.getByTestId('start-first')).toBeVisible();
   await expect(page.getByTestId('start-decided')).toContainText('Nothing is confirmed as decided yet.');
+  // Home says what POII is for, and says honestly that this is a first visit: there is nothing to compare with.
+  await expect(page.getByTestId('home-purpose')).toHaveText(
+    'POII keeps what you said, what you decided and where it came from, so you and any AI you use can pick up where you stopped.',
+  );
+  await expect(page.getByTestId('start-changed').getByRole('heading', { level: 2 })).toHaveText('Since your last visit');
+  await expect(page.getByTestId('home-first-visit')).toHaveText(
+    'This is your first visit, so there is no earlier one to compare with. Nothing changed in the last seven days.',
+  );
+  await expect(page.getByTestId('start-since')).toHaveCount(0);
+  // With nothing in POII yet, bringing something in is the page's one main action.
+  await expect(page.getByTestId('start-bring').getByRole('link', { name: 'Paste a chat' })).toHaveClass('button');
+  await expect(page.getByTestId('start-ask-form').getByRole('button', { name: 'Send', exact: true })).toHaveClass(/secondary/);
 
   await page.getByRole('button', { name: 'Try a sample conversation' }).click();
   await expect(page).toHaveURL(/\/read\?notice=sample/);
@@ -66,7 +79,7 @@ test('first use on an empty install: try the sample, confirm its decision, mark 
   await page.getByTestId('new-mark').getByRole('button', { name: 'Save for review' }).click();
   await expect(page).toHaveURL(/notice=marked/);
 
-  // Start now says what is decided and what waits.
+  // Home now says what is decided and what waits.
   await page.goto(`${clean.webUrl}/`);
   await expect(page.getByTestId('start-continue')).toBeVisible();
   await expect(page.getByTestId('start-decided')).toContainText('One decision is current.');

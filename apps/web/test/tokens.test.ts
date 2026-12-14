@@ -248,6 +248,7 @@ test('the menu: one label and one short word per item, the current page found fr
   };
   assert.deepEqual(current('/'), ['Home']);
   assert.deepEqual(current('/start'), ['Home']);
+  assert.deepEqual(current('/home'), ['Home']);
   assert.deepEqual(current('/files'), ['All files and folders']);
   assert.deepEqual(current('/files?view=waiting'), ['All files and folders']);
   assert.deepEqual(current('/sources/abc'), ['Sources']);
@@ -326,7 +327,7 @@ test('the count of what waits for review: a figure for the eye, words for the na
 
 test('Home stays one step away whatever the opening screen: the menu leads to /start, never to "/"', () => {
   const home = primaryNav.find(i => i.label === 'Home');
-  assert.equal(home?.href, '/start');
+  assert.equal(home?.href, '/home');
   assert.ok(primaryNav.some(i => i.href === '/files' && i.short === 'Files'), 'All files and folders is a way in');
   assert.equal(openingRedirect('files'), '/files');
   assert.equal(openingRedirect('start'), null);

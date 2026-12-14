@@ -115,7 +115,7 @@ test('where a source came from, and what is marked in it, in plain words', () =>
   assert.equal(whereFrom({ kind: 'import', origin: { importedFrom: 'chatgpt-export', provider: 'chatgpt' } }), 'A ChatGPT conversation, from an export');
   assert.equal(whereFrom({ kind: 'import', origin: { importedFrom: 'claude-export' } }), 'A Claude conversation, from an export');
   assert.equal(whereFrom({ kind: 'paste', origin: { importedFrom: 'claude-code-hook', cwd: 'poii' } }), 'A Claude Code session in poii, saved by the hook');
-  assert.equal(whereFrom({ kind: 'paste', origin: { sample: true } }), 'The made-up sample conversation from Start');
+  assert.equal(whereFrom({ kind: 'paste', origin: { sample: true } }), 'The made-up sample conversation from Home');
   assert.equal(whereFrom({ kind: 'upload', origin: { fileName: 'notes.md' } }), 'An uploaded file, file “notes.md”');
   assert.equal(whereFrom({ kind: 'upload', origin: { importBatchId: 'x', fileName: 'a.md' } }), 'A document from the import library, file “a.md”');
   assert.equal(whereFrom({ kind: 'paste', origin: { platform: 'Slack' } }), 'Pasted in, from Slack');

@@ -167,7 +167,7 @@ test('nothing is sent from a page without the menu', async ({ browser, baseURL }
 });
 
 test('the route handler takes a count of one of POII\'s pages and refuses anything else, never cached', async ({ request }) => {
-  const good = { kind: 'rejection', route: '/start' };
+  const good = { kind: 'rejection', route: '/home' };
   const taken = await request.post(ENDPOINT, { data: good });
   expect(taken.status()).toBe(204);
   expect(taken.headers()['cache-control']).toContain('no-store');

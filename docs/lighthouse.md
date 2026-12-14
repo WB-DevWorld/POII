@@ -11,7 +11,7 @@ ADR-0015's page speed target is "LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1 at p
 
   | Page | Route |
   | --- | --- |
-  | Start | `/` |
+  | Home | `/` |
   | The reading view of a long source | `/sources/[id]/read` |
   | A decision | `/records/[id]` |
   | The current picture | `/picture` |
@@ -84,6 +84,6 @@ A figure at its budget is within it. The verdict uses the medians. FCP and Light
 ## How far to trust the figures
 
 - **The machine changes the figures.** The page is loaded at full speed and the simulation scales up the CPU time it observed. A busy or slow machine gives a higher TBT. Compare runs from the same kind of machine: CI with CI. Each report gives the machine's speed at its foot, as "CPU/Memory Power" (Lighthouse's `benchmarkIndex`). Under 1,000, Lighthouse adds the warning "The tested device appears to have a slower CPU than Lighthouse expects", and the summary repeats it. TBT from such a run is too high.
-- **The workspace is small.** Start, Files and folders and Search hold a few items, not a real workspace's hundreds. The page weight check (`docs/release-one-status.md`, "Page weight") covers the JavaScript every page needs, whatever the data.
+- **The workspace is small.** Home, Files and folders and Search hold a few items, not a real workspace's hundreds. The page weight check (`docs/release-one-status.md`, "Page weight") covers the JavaScript every page needs, whatever the data.
 - **The server is `next start` on the same machine.** There is no Cloudflare, no HTTP/2 and no brotli, and the server answers in milliseconds. A real phone's first byte arrives later than in this run.
 - **The figures are medians of 3 lab runs, not a p75 over visits.** The target's p75 per device class comes from the real-user half only.

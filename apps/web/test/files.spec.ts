@@ -4,7 +4,7 @@ import { expect, test } from './security-guard';
 
 // Files and folders and the opening screen (ADR-0015 §5), against the real built API and web app: a project with
 // nested folders, a source filed in two folders, the refusal to move a folder into its own folder in plain words,
-// saved views, the phone's stacked panes and details sheet, and the opening screen with Start one step away.
+// saved views, the phone's stacked panes and details sheet, and the opening screen with Home one step away.
 const apiUrl = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
 const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 const projectName = `Garden ${runId}`;
@@ -77,7 +77,7 @@ async function createFolder(page: Page, name: string) {
 test.describe.configure({ mode: 'serial' });
 
 test.afterAll(async () => {
-  // Whatever happened above, the other spec files expect "/" to open on Start.
+  // Whatever happened above, the other spec files expect "/" to open on Home.
   const api = await request.newContext({ baseURL: apiUrl });
   await api.patch('/v1/me/settings', { data: { openingScreen: 'start' } });
   await api.dispose();
@@ -323,17 +323,17 @@ test('phone: inside a project the crumbs and folder rows lead the way; chosen de
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Beds');
 });
 
-test('the opening screen: Files and folders or Ask POII opens POII, Start stays in the menu, and Start can be chosen again', async ({ page }) => {
+test('the opening screen: Files and folders or Ask POII opens POII, Home stays in the menu, and Home can be chosen again', async ({ page }) => {
   await openFiles(page, '/account');
   const card = page.getByTestId('opening-screen');
-  await expect(card.getByRole('radio', { name: /^Start/ })).toBeChecked();
+  await expect(card.getByRole('radio', { name: /^Home/ })).toBeChecked();
   await expect(card.getByRole('radio', { name: /^Ask POII/ })).toBeEnabled();
 
   await card.getByRole('radio', { name: /^Files and folders/ }).check();
   await card.getByRole('button', { name: 'Save' }).click();
   await expect(page).toHaveURL(/\/account\?notice=opening-files$/);
   await settle(page);
-  await expect(page.getByTestId('notice')).toHaveText('Saved. POII opens on Files and folders. Start stays in the menu.');
+  await expect(page.getByTestId('notice')).toHaveText('Saved. POII opens on Files and folders. Home stays in the menu.');
 
   // "/" now opens on Files and folders, and so does the POII mark in the header.
   await page.goto('/');
@@ -343,11 +343,11 @@ test('the opening screen: Files and folders or Ask POII opens POII, Start stays 
   const nav = page.getByRole('navigation', { name: 'Primary' });
   await expect(nav.getByRole('link', { name: WORDS.files, exact: true })).toHaveAttribute('aria-current', 'page');
 
-  // Start is one step away, in the menu, which calls it Home (ADR-0023 §4; the page keeps its name until Home is built).
+  // Home is one step away, in the menu.
   await nav.getByRole('link', { name: WORDS.home, exact: true }).click();
-  await expect(page).toHaveURL(/\/start$/);
+  await expect(page).toHaveURL(/\/home$/);
   await settle(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Start');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(WORDS.home);
   await expect(nav.getByRole('link', { name: WORDS.home, exact: true })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('link', { name: 'POII' }).first().click();
   await expect(page).toHaveURL(/\/files$/);
@@ -362,13 +362,13 @@ test('the opening screen: Files and folders or Ask POII opens POII, Start stays 
   await settle(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ask POII');
 
-  // Back to Start.
+  // Back to Home.
   await openFiles(page, '/account');
-  await page.getByTestId('opening-screen').getByRole('radio', { name: /^Start/ }).check();
+  await page.getByTestId('opening-screen').getByRole('radio', { name: /^Home/ }).check();
   await page.getByTestId('opening-screen').getByRole('button', { name: 'Save' }).click();
   await expect(page).toHaveURL(/notice=opening-start$/);
   await page.goto('/');
   await expect(page).toHaveURL(/\/$/);
   await settle(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Start');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
 });

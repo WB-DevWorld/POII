@@ -60,7 +60,7 @@ const context = (over: Partial<HowContext> = {}): HowContext => ({
   aiOn: true, mayUseAi: true, canGrant: true, chatMaySendAi: true, consent: null, starting: false, ...over,
 });
 
-test('the ways a person may choose: Find without AI always; AI only when it is on, they may spend, and the chat may send', () => {
+test('the ways a person may choose: Find only, no AI always; AI only when it is on, they may spend, and the chat may send', () => {
   assert.deepEqual(howChoices(context()), ['approve', 'every_request', 'without_ai']);
   assert.deepEqual(howChoices(context({ consent: { id: 'x', mode: 'once' } })), ['consent', 'approve', 'every_request', 'without_ai']);
   assert.deepEqual(howChoices(context({ canGrant: false })), ['every_request', 'without_ai']);
@@ -69,7 +69,7 @@ test('the ways a person may choose: Find without AI always; AI only when it is o
   }
 });
 
-test('the way a form starts with: an approval in force, then Ask once for a new chat (§7), then Ask every time, else Find without AI', () => {
+test('the way a form starts with: an approval in force, then Ask once for a new chat (§7), then Ask every time, else Find only, no AI', () => {
   assert.equal(startingHow(context({ consent: { id: 'x', mode: 'once' } })), 'consent');
   assert.equal(startingHow(context({ starting: true })), 'approve');
   assert.equal(startingHow(context()), 'every_request', 'a chat whose approval ended asks every time');
@@ -84,7 +84,7 @@ test('the way a form starts with: an approval in force, then Ask once for a new 
 test('each way has plain words; an approval says it sends and spends, never that it confirms', () => {
   assert.equal(howChoice('approve').label, 'Ask once: approve for this chat');
   assert.equal(howChoice('every_request').label, 'Ask every time');
-  assert.equal(howChoice('without_ai').label, 'Find without AI');
+  assert.equal(howChoice('without_ai').label, 'Find only, no AI');
   assert.match(howChoice('without_ai').meaning, /Nothing is sent to an AI provider/);
   assert.equal(howChoice('consent', 'standing').label, 'Under your standing approval');
   assert.equal(howChoice('consent', 'once').label, 'Under your approval for this chat');
