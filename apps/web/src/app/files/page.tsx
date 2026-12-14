@@ -497,9 +497,12 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                 : null}
               {items.map(({ source, filing }) => {
                 const selected = chosen?.source.id === source.id;
-                const badge = rowBadge(source);
+                const marked = rowBadge(source);
+                const badge = marked.tone === 'none' ? null : marked;
                 const suggested = waiting.get(source.id) ?? 0;
-                // After the title: the project it mainly belongs to (its home, else the first it is filed in), then the date.
+                // After the title, in small words: the project it mainly belongs to (its home, else the first it is filed in),
+                // the date and how it came in (the code stays in data-code, ADR-0014 §1). Then its state in tags: what waits
+                // (amber) or what is marked, whether it is never sent to AI, whether it is archived. Nothing marked: no tag.
                 const home = filing.projects.find(p => p.isHome) ?? filing.projects[0];
                 return (
                   <li key={source.id} className={s.row} data-selected={selected ? '' : undefined} data-testid="files-row" data-source={source.id}>
@@ -512,12 +515,10 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                       </a>
                       <span className={s.rowMeta}>
                         {home ? `${home.name} · ` : ''}
-                        {formatDay(source.createdAt)}{' '}
-                        <span className="tag" data-code={source.kind} title={codeTitle(sourceKindTerms, source.kind)} data-testid="files-kind">
+                        {formatDay(source.createdAt)} ·{' '}
+                        <span data-code={source.kind} title={codeTitle(sourceKindTerms, source.kind)} data-testid="files-kind">
                           {labelOf(sourceKindTerms, source.kind)}
                         </span>
-                        {source.aiAllowed ? null : <span className="tag">Never sent to AI</span>}
-                        {source.archivedAt ? <span className="tag" data-testid="files-row-archived">Archived</span> : null}
                       </span>
                       {suggested ? (
                         <a
@@ -530,9 +531,19 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                         </a>
                       ) : null}
                     </span>
-                    <span className={s.badge} data-tone={badge.tone}>{badge.text}</span>
+                    {badge || !source.aiAllowed || source.archivedAt ? (
+                      <span className={s.rowTags}>
+                        {badge ? (
+                          <span className={badge.tone === 'waiting' ? 'tag warn' : 'tag'} data-testid="files-row-badge">
+                            {badge.text}
+                          </span>
+                        ) : null}
+                        {source.aiAllowed ? null : <span className="tag">Never sent to AI</span>}
+                        {source.archivedAt ? <span className="tag" data-testid="files-row-archived">Archived</span> : null}
+                      </span>
+                    ) : null}
                     <a
-                      className={s.detailsLink}
+                      className={`button secondary ${s.detailsLink}`}
                       href={`${filesHref({ ...place, item: source.id })}#details`}
                       aria-current={selected ? 'true' : undefined}
                       aria-label={`Details: ${source.title}`}
@@ -545,30 +556,43 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
               })}
             </ul>
           ) : listResult.ok ? (
-            // An empty place says what to do first, with the way to do it (ADR-0023 §6).
-            <p className={s.empty} data-testid="files-empty">
-              {place.q ? (
-                <>
-                  Nothing here has “{place.q}” in its title. Try fewer words, or <a href={filesHref({ ...place, q: undefined, item: undefined, offset: undefined })}>show everything here</a>.
-                </>
-              ) : place.archived === 'archived' ? (
-                'Nothing archived here.'
-              ) : place.view ? (
-                <>
-                  Nothing in this view yet. It fills itself from what you mark and confirm: open something in{' '}
-                  <a href="/files">Files and folders</a> to read it and mark what matters.
-                </>
-              ) : atRoot ? (
-                'Nothing in POII yet. Bring in a conversation or document from Home.'
-              ) : archivedHere ? (
-                'Nothing is filed here, and nothing new can be filed in an archived project.'
-              ) : (
-                <>
-                  Nothing filed here yet. Choose a conversation or document in <a href="/files">Files and folders</a>, then use “File it
-                  in” in its details.
-                </>
-              )}
-            </p>
+            // An empty place says what to do first, with the way to do it (ADR-0023 §6): bringing something in when there
+            // is nothing yet, the active files when nothing is archived here.
+            <div className={s.empty}>
+              <p data-testid="files-empty">
+                {place.q ? (
+                  <>
+                    Nothing here has “{place.q}” in its title. Try fewer words, or <a href={filesHref({ ...place, q: undefined, item: undefined, offset: undefined })}>show everything here</a>.
+                  </>
+                ) : place.archived === 'archived' ? (
+                  'Nothing archived here.'
+                ) : place.view ? (
+                  <>
+                    Nothing in this view yet. It fills itself from what you mark and confirm: open something in{' '}
+                    <a href="/files">Files and folders</a> to read it and mark what matters.
+                  </>
+                ) : atRoot ? (
+                  'Nothing in POII yet. Bring in a conversation or document from Home.'
+                ) : archivedHere ? (
+                  'Nothing is filed here, and nothing new can be filed in an archived project.'
+                ) : (
+                  <>
+                    Nothing filed here yet. Choose a conversation or document in <a href="/files">Files and folders</a>, then use “File it
+                    in” in its details.
+                  </>
+                )}
+              </p>
+              {place.q || place.view ? null : place.archived === 'archived' ? (
+                <a className="button secondary" href={filesHref({ ...place, archived: 'active', item: undefined, offset: undefined })} data-testid="files-show-active">
+                  Show active files
+                </a>
+              ) : atRoot && !picking ? (
+                <a className="button secondary" href="/home#way-bring" data-testid="files-empty-bring-in">
+                  <Icon name="import" />
+                  Bring in
+                </a>
+              ) : null}
+            </div>
           ) : null}
 
           {list && list.total > 0 ? (

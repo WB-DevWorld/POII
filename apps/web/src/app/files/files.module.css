@@ -441,49 +441,47 @@ a.rowTitle {
   margin: 0 0 var(--space-2);
 }
 
-/* Never wider than its row: a word on the row's state that does not fit (with the browser's text size raised on a
-   phone, WCAG 1.4.4) wraps inside the badge instead of running out of the row. */
-.badge {
-  flex: none;
-  max-width: 100%;
-  padding: 0.1rem 0.65rem;
-  border-radius: var(--radius-pill);
-  background: var(--tag-source-bg);
-  color: var(--tag-source-fg);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.badge[data-tone='waiting'] {
-  background: var(--tag-waiting-bg);
-  color: var(--tag-waiting-fg);
-}
-
-.badge[data-tone='none'] {
-  background: none;
-  color: var(--muted);
-  font-weight: 400;
-}
-
-.detailsLink {
+/* The row's state in tags (ADR-0023 §3): what waits (amber) or what is marked, never sent to AI, archived. Never
+   wider than the row: a tag that does not fit (with the browser's text size raised on a phone, WCAG 1.4.4) wraps
+   inside its pill instead of running out of the row. */
+.rowTags {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+
+.rowTags :global(.tag) {
+  margin-right: 0;
+}
+
+/* "Details", a quiet button; the one whose details are open says so (aria-current) with the accent tint. */
+.detailsLink {
   flex: none;
-  min-width: var(--target);
-  min-height: var(--target);
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-pill);
 }
 
 .detailsLink[aria-current='true'] {
-  font-weight: 700;
-  color: var(--fg);
+  background: var(--accent-bg);
+  border-color: var(--accent);
 }
 
 .empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
   margin: var(--space-3) var(--space-2);
   color: var(--muted);
+}
+
+.empty p {
+  margin: 0;
+}
+
+.empty :global(.icon) {
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 .pager {

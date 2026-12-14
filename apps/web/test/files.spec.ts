@@ -154,6 +154,15 @@ test('a project with nested folders, and a source filed in two of them', async (
   await expect(page).toHaveURL(new RegExp(`/sources/${decidedId}/read$`));
   await settle(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(decidedTitle);
+
+  // Nothing archived in a folder: the empty place says so and offers the active files (A14).
+  const tools = await folderIdOf(page, 'Tools');
+  await openFiles(page, `/files?project=${projectId}&folder=${tools}&archived=archived`);
+  await expect(page.getByTestId('files-empty')).toHaveText('Nothing archived here.');
+  await page.getByTestId('files-show-active').click();
+  await expect(page).toHaveURL(new RegExp(`/files\\?project=${projectId}&folder=${tools}&archived=active$`));
+  await settle(page);
+  await expect(row).toBeVisible();
 });
 
 /** The id of one of this run's folders, from the tree. */
@@ -270,6 +279,9 @@ test('a source filed only in a project archived since is reached by browsing: Ar
   await expect(page.getByTestId('files-crumbs')).toHaveText(`Files and folders › Archived projects › ${archivedName}`);
   for (const tool of ['new-folder', 'rename-folder', 'move-folder', 'remove-folder']) await expect(page.getByTestId(tool)).toHaveCount(0);
   await expect(row).toBeVisible();
+  // Nothing is marked in it: the row says nothing about marks; the details do (A10).
+  await expect(row.getByTestId('files-row-badge')).toHaveCount(0);
+  await expect(row).not.toContainText('Nothing marked yet');
 
   // Its details mark the project Archived, and do not offer it for filing.
   await row.getByTestId('files-details-link').click();
