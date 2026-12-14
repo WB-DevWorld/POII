@@ -2,6 +2,7 @@
 // on the server and in unit tests alike. The page is the results of the menu's search field and of "Find only, no
 // AI": one address, `/search?q=`, a plain GET form.
 import type { BrowseResponse, EvidenceView, FolderView, ProjectView, SearchPageSource, SearchResponse, SourceFiling } from '@poii/contracts';
+import { placeWords } from '../../lib/file-parts';
 import { filesHref, folderChoices, pathText, readingPlace } from '../../lib/files';
 import { formatDay, type HeadlinePart } from '../../lib/format';
 import { readerPassageHref } from '../../lib/offsets';
@@ -36,6 +37,20 @@ export function hitHref(hit: Hit): string {
 /** The line a passage result opens at, when the API says. */
 export function hitLine(hit: Hit): number | null {
   return hit.span?.startLine ?? hit.passage?.startLine ?? null;
+}
+
+/**
+ * Where a passage result opens, in the words that follow "opens". ADR-0025 §3: in a file that is not text, the place
+ * of the word found (else of the whole passage), in the words the Reader, citations and packs use: "on page 4", "on
+ * sheet Prices, C3", "on slide 7, notes", "on paragraph 12, under 'Pricing'". Never a line there: lines count in the
+ * text POII read from the file, not in the file. A text source opens at its line, as before ("at line 3"). Null when
+ * the API says neither.
+ */
+export function hitOpens(hit: Hit): string | null {
+  const place = hit.span?.place ?? hit.passage?.place;
+  if (place) return `on ${placeWords(place)}`;
+  const line = hitLine(hit);
+  return line ? `at line ${line}` : null;
 }
 
 /** The two groups of the page, each in the API's order (best match first). */
