@@ -186,6 +186,10 @@ describe('Ask POII "Work with a model", the binding and "What was sent" (integra
     const title = `Harbour timetable ${t}`;
     const timetable = await paste(title, `Harbour notes ${t}\n\n${sentence}\n`);
     const chatId = await startModel([timetable]);
+    // Before it is sent with AI the turn has no rounds, no reads and no round limit yet.
+    const unsent = ChatTurnReadsView.parse((await c.get(`/v1/chats/${chatId}/turns/1/reads`)).body);
+    assert.deepEqual([unsent.previewId, unsent.rounds, unsent.reads, unsent.maxRounds], [null, [], [], null]);
+    assert.equal((await turnOf(chatId, 1)).work, null);
     const p = await preview(chatId, 1);
     let fileKey = '';
     let readKey = '';
@@ -268,7 +272,9 @@ describe('Ask POII "Work with a model", the binding and "What was sent" (integra
     assert.deepEqual(turn.work!.reads.map(r => [r.roundNo, r.kind, r.outcome, r.sentInRound]), [[1, 'list', 'whole', 2], [2, 'read_file', 'whole', 3]]);
     assert.deepEqual(turn.items.map(i => [i.key, i.kind, i.sourceId, i.title]), [[readKey, 'passage', timetable, title]]);
     const reads = ChatTurnReadsView.parse((await c.get(`/v1/chats/${chatId}/turns/1/reads`)).body);
-    assert.deepEqual([reads.previewId, reads.rounds, reads.reads], [p.previewId, turn.work!.rounds, turn.work!.reads]);
+    // The round limit the sending runs under, as its preview recorded it, so a running question says "Step 2 of at most 5".
+    assert.equal(turn.work!.maxRounds, p.limits.maxRounds);
+    assert.deepEqual([reads.previewId, reads.rounds, reads.reads, reads.maxRounds], [p.previewId, turn.work!.rounds, turn.work!.reads, p.limits.maxRounds]);
 
     // "What was sent": every round, each request's text from its rebuild, all of it.
     const view = await sentOf(p.previewId);

@@ -167,9 +167,9 @@ test('Work with a model from /ask: Look in a folder, attach a file, Ask once on 
     const looked = turn.getByTestId('ask-work-looked');
     await looked.locator('summary').click();
     await expect(looked.getByTestId('ask-work-step')).toHaveText([
-      /^Step 1: your question, with 1 file you attached · Asked to read$/,
-      /^Step 2: reading the list of what it may read · Asked to read$/,
-      new RegExp(`^Step 3: reading “${SOURCE_TITLE}” · Answered$`),
+      /^Step 1 of at most 5: your question, with 1 file you attached · Asked to read$/,
+      /^Step 2 of at most 5: reading the list of what it may read · Asked to read$/,
+      new RegExp(`^Step 3 of at most 5: reading “${SOURCE_TITLE}” · Answered$`),
     ]);
     await expect(looked.getByTestId('ask-work-read')).toHaveCount(3);
   });
