@@ -183,9 +183,15 @@ export function recordDigest(record: Pick<RecordDetail, 'versionNo' | 'title' | 
 export const quotedSources = (record: Pick<RecordDetail, 'evidence'>): string[] =>
   [...new Set(record.evidence.filter(e => e.available && e.sourceId).map(e => e.sourceId!))].sort();
 
+/**
+ * A source's or a record's copy as the server makes it. Not kept when never-send, or too long: a text over
+ * MAX_TEXT_CHARS, or more records shown (a source) or sources quoted (a record) than one check takes (MAX_CHECK_IDS),
+ * since a copy the check cannot look into is withheld at every check and would be made again each time.
+ */
 export function sourceMeta(view: ReadingView, records: readonly RecordSummary[], person: string, now: Date): CopyMeta {
   const item = itemKey({ kind: 'source', id: view.source.id });
-  const reason = sourceNotKept(view.source, view.revision.contentText.length);
+  const shown = [...new Set(keptMarks(view).map(m => m.recordId))].sort();
+  const reason = sourceNotKept(view.source, view.revision.contentText.length) ?? (shown.length > MAX_CHECK_IDS ? 'too_long' : null);
   if (reason) return { v: META_VERSION, keep: false, item, reason };
   return {
     v: META_VERSION,
@@ -196,14 +202,15 @@ export function sourceMeta(view: ReadingView, records: readonly RecordSummary[],
     what: view.layout.kind,
     savedAt: now.toISOString(),
     digest: sourceDigest(view.source, records),
-    records: [...new Set(keptMarks(view).map(m => m.recordId))].sort(),
+    records: shown,
     sources: [],
   };
 }
 
 export function recordMeta(record: RecordDetail, person: string, now: Date): CopyMeta {
   const item = itemKey({ kind: 'record', id: record.id });
-  const reason = recordNotKept(record);
+  const quoted = quotedSources(record);
+  const reason = recordNotKept(record) ?? (quoted.length > MAX_CHECK_IDS ? 'too_long' : null);
   if (reason) return { v: META_VERSION, keep: false, item, reason };
   return {
     v: META_VERSION,
@@ -215,7 +222,7 @@ export function recordMeta(record: RecordDetail, person: string, now: Date): Cop
     savedAt: now.toISOString(),
     digest: recordDigest(record),
     records: [],
-    sources: quotedSources(record),
+    sources: quoted,
   };
 }
 
