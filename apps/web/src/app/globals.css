@@ -747,6 +747,17 @@ th { font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
    scores that whole moving area against the farthest move, the tag's jump to the next line (0.2 on a record page in
    CI, fonts.spec.ts). */
 .row.tags > .hint { line-height: calc(var(--text-xs) * 1.4 + 0.25rem + 2px); }
+/* The tags under a page title, on a phone: three or more may take one line or two, depending on a few pixels of their
+   words' width (a late font is one of those pixels: in CI's browser Geist 500 is wider than its fallback, and the last
+   tag of a record moved to a second line when the font came). Two lines are kept for them, so what follows the row
+   never moves when one tag changes line. Without it the page under the row moved 27 px while the tag jumped 240 px,
+   and a layout shift scores the whole moving area against the farthest move: 0.17 of the 0.20 a record page reached
+   in CI (fonts.spec.ts); with it, 0.006. */
+@media (width < 37.5em) {
+  h1 + .row.tags:has(> :nth-child(3)) {
+    min-height: calc(2 * (var(--text-xs) * 1.4 + 0.25rem + 2px) + var(--space-1)); align-content: flex-start;
+  }
+}
 .row.actions { margin-top: var(--space-4); }
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--space-4); }
 /* A card is a self-contained panel and a size container: what is inside adapts to the card's own width. Being
