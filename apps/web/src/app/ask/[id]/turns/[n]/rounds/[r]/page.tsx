@@ -84,13 +84,16 @@ export default async function RoundCheckPage({ params, searchParams }: { params:
     </>
   );
   const left = Math.max(0, v.turnLimitUsd - v.spentUsd);
+  // The step this round is, counted as the chat counts them (from the first round of the question's newest sending): a
+  // round that waits is never the last one allowed, so the rounds left after it say which it is.
+  const step = v.limits.maxRounds - v.roundsLeft;
 
   return (
     <section className={c.check} data-testid="ask-round-page" data-found="true" data-round={v.roundNo}>
       {crumbs}
       <h1>{TITLE}</h1>
       <p className="lede">
-        Step {v.roundNo} of question {v.turnNo} ended with the model asking to read. Under Ask every time POII sends nothing until you choose.
+        Step {step} of question {v.turnNo} ended with the model asking to read. Under Ask every time POII sends nothing until you choose.
         Opening this page read nothing for the model.
       </p>
       {first(sp.stale) ? (
