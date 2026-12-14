@@ -1,5 +1,5 @@
 import { expect, test } from './security-guard';
-import { pathOf, SCREEN_PAGES, screenSeed } from './screens';
+import { pathOf, SCREEN_PAGES_AI_OFF, screenSeed } from './screens';
 
 // What a shared cache may keep (ADR-0015 §8, Cloudflare proxy): "static files are cached; private pages stay
 // no-store". Against the real built web app and API. Every page, route handler and answer of the proxy says no-store,
@@ -16,8 +16,9 @@ test('no page, route handler or proxy answer may be kept by a shared cache; buil
   test.setTimeout(120_000);
   const seed = await screenSeed();
 
-  // Every page the suite reaches, including sign-in and an unknown address.
-  for (const screen of SCREEN_PAGES) {
+  // Every page the suite reaches on its own servers, including sign-in and an unknown address (not the two of "Work with
+  // a model" that open on the install with the mocked model, work-screens.ts).
+  for (const screen of SCREEN_PAGES_AI_OFF) {
     const path = pathOf(screen, seed);
     const response = await request.get(path, { maxRedirects: 0 });
     const what = `${screen.name}: ${path} (${response.status()})`;

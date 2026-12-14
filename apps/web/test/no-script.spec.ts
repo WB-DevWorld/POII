@@ -1,7 +1,8 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { drawerOpen, menuOf, WIDTHS, WORDS } from './menu';
-import { expect, test } from './security-guard';
-import { pathOf, SCREEN_PAGES, screenSeed } from './screens';
+import { pathOf, SCREEN_PAGES_AI_OFF, SCREEN_PAGES_MOCK_MODEL, screenSeed, type ScreenPage, type ScreenSeed } from './screens';
+import { expect } from './security-guard';
+import { test } from './work-screens';
 
 // Every page with JavaScript switched off in the browser (ADR-0015: everything works without AI and without
 // JavaScript where possible). A page has to arrive whole. When a route streams its content behind a loading state
@@ -115,13 +116,23 @@ test('without JavaScript, the "Archived projects" fold opens, and an archived pr
   await expect(page.getByTestId('files-row').filter({ hasText: `Old van schedule ${seed.runId}` })).toBeVisible();
 });
 
-test('without JavaScript, every page arrives whole: its heading in the page, nothing left for a script to show', async ({ page }) => {
-  const seed = await screenSeed();
-  for (const screen of SCREEN_PAGES) {
+/** Each page answers without a server error and arrives whole. */
+async function expectEveryWhole(page: Page, screens: ScreenPage[], seed: ScreenSeed) {
+  for (const screen of screens) {
     const response = await page.goto(pathOf(screen, seed));
     expect(response?.status() ?? 0, `${screen.name}: answered without a server error`).toBeLessThan(500);
     await expectWhole(page, screen.name);
   }
+}
+
+test('without JavaScript, every page arrives whole: its heading in the page, nothing left for a script to show', async ({ page }) => {
+  await expectEveryWhole(page, SCREEN_PAGES_AI_OFF, await screenSeed());
+});
+
+// The pages of "Work with a model" that need AI on, on the install with the MOCKED model (work-screens.ts).
+test('without JavaScript, every page of Work with a model arrives whole too', async ({ page, workSeed }) => {
+  test.skip(!workSeed, 'needs DATABASE_URL (as the API under test does) for the install with the mocked model');
+  await expectEveryWhole(page, SCREEN_PAGES_MOCK_MODEL, { ...(await screenSeed()), work: workSeed });
 });
 
 // The one menu without JavaScript (ADR-0023 §2): its drawer is a native popover, so the button opens it, "Close the
