@@ -167,9 +167,10 @@ test.describe('the one menu per device class', () => {
     await expect(nav.getByRole('link', { name: 'Glossary' })).toBeHidden();
     await expect(page.getByTestId('header-search')).toBeVisible();
     await expect(page.getByTestId('header-search')).toHaveAccessibleName(WORDS.search);
-    // The top bar: the menu button, the page's title, search and New chat (ADR-0023 §2).
+    // The top bar: the menu button, the page's title, search and New chat (ADR-0023 §2). Home's title is its menu
+    // label, whatever its heading says; elsewhere the bar takes the page's own heading.
     await expect(page.getByTestId('top-title')).toBeVisible();
-    await expect(page.getByTestId('top-title')).toHaveText(await page.getByRole('heading', { level: 1 }).innerText());
+    await expect(page.getByTestId('top-title')).toHaveText(WORDS.home);
     await expect(page.getByTestId('header-new-chat')).toHaveAccessibleName(WORDS.newChat);
     await expect(page.getByTestId('header-new-chat')).toHaveAttribute('href', '/ask');
 
