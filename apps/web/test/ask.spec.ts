@@ -558,6 +558,9 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
       expect(Math.round(box.height), 'it takes 60% of the screen, as a mark\'s card does').toBe(Math.round(844 * 0.6));
       const title = (await plain.getByRole('heading', { level: 1 }).boundingBox())!;
       expect(title.y + title.height, 'it never reaches the page\'s title').toBeLessThanOrEqual(box.y);
+      // At 200% text the head row grows taller than the room above a sheet that still holds its close button and a few
+      // lines, so the sheet may lie over it there, as a mark's card and an item's details may: text-size.spec.ts allows
+      // it ("One allowance, on the phone"); the page scrolls above the sheet, and the sheet closes.
       await sheet.locator('[data-testid="ask-evidence-view"][data-view="sent"]').click(now);
       await expect(sheet).toBeVisible();
       await expect(sheet).toHaveAttribute('data-view', 'sent');
