@@ -461,22 +461,30 @@ export class OrganiseService {
         WHERE label_id = ${query.labelId} AND state = 'confirmed' AND source_id IS NOT NULL AND workspace_id = ${ctx.workspace.id})`);
     }
     if (query.q) conditions.push(ilike(source.title, `%${query.q.replace(/[\\%_]/g, c => `\\${c}`)}%`));
+    // Decision 30 (2026-12-15), "All N": the place without the archived filter, for the counts on Active, Archived, All.
+    const everyArchived = and(...conditions, ai ? eq(source.aiAllowed, true) : undefined);
     // ADR-0023 §5: Active, Archived or All. Left out is All, as before the filter existed. Part of `base`, so the
     // page, `total` and the AI context's withheld count all follow it.
     if (query.archived === 'active') conditions.push(isNull(source.archivedAt));
     else if (query.archived === 'archived') conditions.push(isNotNull(source.archivedAt));
     const base = and(...conditions);
     const where = ai ? and(base, eq(source.aiAllowed, true)) : base;
-    const [rows, total, withheld] = await Promise.all([
+    const [rows, total, withheld, split] = await Promise.all([
       this.db.orm.select().from(source).where(where).orderBy(desc(source.createdAt), desc(source.id)).limit(query.limit).offset(query.offset),
       this.db.orm.select({ n: count() }).from(source).where(where),
       ai ? this.db.orm.select({ n: count() }).from(source).where(and(base, eq(source.aiAllowed, false))) : Promise.resolve([{ n: 0 }]),
+      // One count over the place, split in the same statement: sources in use and archived ones.
+      this.db.orm.select({
+        active: sql<number>`count(*) FILTER (WHERE ${source.archivedAt} IS NULL)`,
+        archived: sql<number>`count(*) FILTER (WHERE ${source.archivedAt} IS NOT NULL)`,
+      }).from(source).where(everyArchived),
     ]);
     const views = await toSourceViews(this.db.orm, rows);
     const filing = await this.filingOf(this.db.orm, ctx.workspace.id, rows.map(r => r.id));
     return {
       items: views.map(v => ({ source: v, filing: filing.get(v.id)! })),
       total: Number(total[0]?.n ?? 0),
+      byArchived: { active: Number(split[0]?.active ?? 0), archived: Number(split[0]?.archived ?? 0) },
       withheld: Number(withheld[0]?.n ?? 0),
     };
   }

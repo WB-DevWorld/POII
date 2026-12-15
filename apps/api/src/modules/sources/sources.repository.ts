@@ -4,6 +4,7 @@ import { notFound } from '../../common/errors.js';
 import { iso } from '../../common/util.js';
 import { record, recordEvidence, source, sourceRevision } from '../../db/schema/index.js';
 import type { Exec, SourceRow } from '../../db/types.js';
+import { countsNow } from '../views/views.service.js';
 
 export const revisionMetaColumns = {
   id: sourceRevision.id,
@@ -57,10 +58,16 @@ export async function toSourceViews(exec: Exec, rows: SourceRow[]): Promise<Sour
   const waiting = await exec.select({ sourceId: recordEvidence.sourceId, n: countDistinct(recordEvidence.recordId) }).from(recordEvidence)
     .innerJoin(record, eq(record.id, recordEvidence.recordId))
     .where(and(inArray(recordEvidence.sourceId, ids), eq(record.reviewState, 'candidate'))).groupBy(recordEvidence.sourceId);
+  // Decision 30 (2026-12-15), "N decided": decisions that count now (the rule of GET /v1/decisions/current) quoting the
+  // source. One grouped query for every row, like the counts above.
+  const decided = await exec.select({ sourceId: recordEvidence.sourceId, n: countDistinct(recordEvidence.recordId) }).from(recordEvidence)
+    .innerJoin(record, eq(record.id, recordEvidence.recordId))
+    .where(and(inArray(recordEvidence.sourceId, ids), eq(record.kind, 'decision'), ...countsNow())).groupBy(recordEvidence.sourceId);
   const currentBy = new Map(current.map(r => [r.sourceId, r]));
   const countBy = new Map(counts.map(r => [r.sourceId, Number(r.n)]));
   const recordsBy = new Map(records.map(r => [r.sourceId!, Number(r.n)]));
   const waitingBy = new Map(waiting.map(r => [r.sourceId!, Number(r.n)]));
+  const decidedBy = new Map(decided.map(r => [r.sourceId!, Number(r.n)]));
   return rows.map(r => {
     const rev = currentBy.get(r.id);
     if (!rev) throw new Error(`Source ${r.id} has no revision`);
@@ -79,6 +86,7 @@ export async function toSourceViews(exec: Exec, rows: SourceRow[]): Promise<Sour
       revisionCount: countBy.get(r.id) ?? 1,
       recordCount: recordsBy.get(r.id) ?? 0,
       candidateCount: waitingBy.get(r.id) ?? 0,
+      decidedCount: decidedBy.get(r.id) ?? 0,
     };
   });
 }
