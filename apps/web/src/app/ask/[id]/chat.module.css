@@ -642,4 +642,11 @@ a.row[aria-current="true"] {
     overscroll-behavior: contain;
     background: linear-gradient(to bottom, transparent, var(--bg) var(--space-5));
   }
+
+  /* The evidence open as a sheet from the foot (its top at 40% of the screen, or 8 rem high with large text) lies over
+     the docked box: the box is not drawn and Tab skips it until the sheet closes, so no part of it shows dimmed above
+     a short sheet and no focus lands under the sheet (WCAG 2.4.11). Its room stays, so the page does not jump. */
+  .chatPage:has(.evidence.open) .dock {
+    visibility: hidden;
+  }
 }
