@@ -4,7 +4,7 @@
 // the message box (4,000 characters) with the mode line and Send. A new answer is announced in a polite live region;
 // after a send the page opens at the new turn (`#turn-<n>`).
 //
-// A server page; its only scripts are the job watcher while an answer is on its way, draft saving and Ctrl+Enter.
+// A server page; its only scripts are the job watcher while an answer is on its way, draft saving and Enter to send.
 // Without JavaScript every action is a form post and a full page load, and "Check again" reloads while it waits.
 // Nothing here confirms or approves a record: marks are confirmed in the reading view, which every mark leads to. A mark
 // shows its state as the reading view does: a confirmed decision that an approval has since replaced reads Replaced.

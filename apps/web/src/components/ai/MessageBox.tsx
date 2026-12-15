@@ -6,7 +6,7 @@
 // Every field is a plain field of the form around it, so the box works without JavaScript: the model and the ways are
 // radio buttons in a native popover, which a button opens without script (popovertarget). What the button and the
 // line show follows what is checked by the stylesheet alone (MessageBox.module.css, :has()). A server component: the
-// only scripts are the field's (Ctrl+Enter) and the form's.
+// only scripts are the field's (Enter sends, Shift+Enter starts a new line) and the form's.
 //
 // Where the page docks the box on a phone (Home, a chat), `dock` names the page, and the stylesheet draws the box
 // compact there: the line under it is not drawn, the chips scroll sideways above it, and Send stays in view.
@@ -159,7 +159,11 @@ export function MessageBox({ fieldId, maxLength, placeholder, defaultValue, look
             </span>
           );
         })}
-        At most {maxLength.toLocaleString('en-US')} characters. Send, or press Ctrl+Enter.
+        At most {maxLength.toLocaleString('en-US')} characters.
+        {/* Only where the field's script runs: without it Enter starts a new line, and Send sends. */}
+        <span className={m.lineEnter} data-testid="ask-line-enter">
+          {' '}Enter sends; Shift+Enter starts a new line.
+        </span>
       </p>
       {chips ? (
         <div className={m.chips} data-part="chips" data-testid="ask-chips">

@@ -347,6 +347,13 @@
   display: inline;
 }
 
+/* "Enter sends" holds only where the field's script runs; without it Enter starts a new line and Send sends. */
+@media (scripting: none) {
+  .lineEnter {
+    display: none;
+  }
+}
+
 /* The chips: "Find only, no AI" and the starters. */
 .chips {
   display: flex;

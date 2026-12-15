@@ -4,7 +4,7 @@
 // person's chats, newest first, with a link to every chat. `?source=` asks about one source ("Ask POII about this source", the reading
 // view); with `?revision=` and `?select=` it pins that passage ("Ask about this passage", the selection bar).
 //
-// A server page: the only scripts are the form's (draft saving and Ctrl+Enter). Without JavaScript the form posts and
+// A server page: the only scripts are the form's (draft saving, and Enter to send). Without JavaScript the form posts and
 // the chat opens with a full page load.
 import type { Metadata } from 'next';
 import {

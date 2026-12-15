@@ -10,6 +10,7 @@ import {
   formKeyOf, howChoice, howChoices, labelCountWords, leftWords, lookedLines, modelValue, notFromConfirmed, parseMessage, parseModel, parseStartForm,
   pinnedOf, placeHref, placeName, previewHref, removedWords, replacedConsent, sentHref, startingHow, turnAnchor, turnParam, type HowContext,
 } from '../src/lib/ai-ask';
+import { enterSends } from '../src/lib/ai-ask-enter';
 
 // ADR-0020 §7 and §9: the pure helpers of the Ask POII screens (src/lib/ai-ask.ts).
 
@@ -545,4 +546,15 @@ test('the evidence panel shows the question the address names when the page show
   assert.equal(evidenceTurn(turns, 9)?.turnNo, 2, 'a question this page does not show');
   assert.equal(evidenceTurn([{ turnNo: 1, answer: null }], null)?.turnNo, 1, 'with no answer yet, the newest');
   assert.equal(evidenceTurn([], 1), undefined);
+});
+
+test('owner decision 35: in the message box Enter sends, Shift+Enter starts a new line, and an input method keeps its Enter', () => {
+  const press = { key: 'Enter', shiftKey: false, altKey: false, isComposing: false, keyCode: 13 };
+  assert.equal(enterSends(press), true, 'Enter sends');
+  assert.equal(enterSends({ ...press, keyCode: undefined }), true, 'with no key code at all');
+  assert.equal(enterSends({ ...press, shiftKey: true }), false, 'Shift+Enter starts a new line');
+  assert.equal(enterSends({ ...press, altKey: true }), false, 'Alt+Enter is the browser’s');
+  assert.equal(enterSends({ ...press, isComposing: true, keyCode: 229 }), false, 'the Enter that ends a word in an input method');
+  assert.equal(enterSends({ ...press, keyCode: 229 }), false, 'the same in Safari, which says it is not composing');
+  assert.equal(enterSends({ ...press, key: 'a', keyCode: 65 }), false, 'any other key is typed');
 });

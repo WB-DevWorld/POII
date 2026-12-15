@@ -156,7 +156,7 @@ test.afterAll(async () => {
   clean = undefined;
 });
 
-test('Ask once from /ask: Ctrl+Enter sends, the chat opens at the answer with labels, citations, Cost and What was sent', async ({ page, request }) => {
+test('Ask once from /ask: Enter sends, the chat opens at the answer with labels, citations, Cost and What was sent', async ({ page, request }) => {
   sourceTitle = `Ask journey ${runId}`;
   sourceId = await newSource(request, sourceTitle);
   const start = page.getByTestId('ask-start-form');
@@ -193,10 +193,16 @@ test('Ask once from /ask: Ctrl+Enter sends, the chat opens at the answer with la
     await expectNoSeriousAxeFindings(page, '/ask about one source');
   });
 
-  await test.step('Ctrl+Enter sends; the chat opens at the first question, and the live region says the answer is here', async () => {
+  await test.step('Shift+Enter starts a new line, Enter sends; the chat opens at the first question, and the live region says the answer is here', async () => {
     const field = start.getByTestId('ask-message-field');
+    // Owner decision 35: the line under the box says so, while the field's script runs.
+    await expect(start.getByTestId('ask-line-enter')).toHaveText('Enter sends; Shift+Enter starts a new line.', { useInnerText: true });
     await field.fill(QUESTION);
-    await field.press('Control+Enter');
+    await field.press('Shift+Enter');
+    await expect(field, 'Shift+Enter starts a new line and sends nothing').toHaveValue(`${QUESTION}\n`);
+    await expect(page).toHaveURL(/\/ask\?/);
+    await field.press('Backspace');
+    await field.press('Enter');
     chatId = await chatOpened(page, 1);
     await expect(page.getByTestId('ask-live')).toHaveText(/^The answer to question 1 is here, with \d+ statements?\.$/);
   });
@@ -624,6 +630,13 @@ test('without JavaScript on a 360 px phone: ask once, the answer, What was sent,
     await openMenu(start);
     await expect(start.getByTestId('ask-approval')).toBeVisible();
     await closeMenu(start);
+    // Without the field's script Enter starts a new line, as in any text box, and the line under the box does not
+    // claim that Enter sends: Send sends.
+    await expect(start.getByTestId('ask-line-enter')).toBeHidden();
+    await start.getByTestId('ask-message-field').fill('First line');
+    await start.getByTestId('ask-message-field').press('Enter');
+    await expect(start.getByTestId('ask-message-field')).toHaveValue('First line\n');
+    await expect(page).toHaveURL(/\/ask\?/);
     await write(start, QUESTION);
     await send(start);
     const chat = await chatOpened(page, 1);
