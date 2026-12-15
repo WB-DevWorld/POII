@@ -478,11 +478,12 @@ a.row[aria-current="true"] {
 }
 
 /* A phone: a sheet from the foot of the screen, with a handle, as a mark's card is in the reading view. Its top is at
-   40% of the screen, lower when the text is large: 20 rem stay clear above it, which grow with the text size, room for
-   the header and a head row whose title wraps onto several lines at 200% text (WCAG 1.4.4). So it never reaches the
-   page's head row; the prototype's sheet takes 84%, but there the head row is in a bar the sheet does not reach. It
-   keeps 8 rem (its close button and a few lines) on a screen too short for both. The page gets room under it, so
-   whatever is behind the sheet can scroll clear of it. */
+   40% of the screen, below the page's head row; the prototype's sheet takes 84%, but there the head row is in a bar
+   the sheet does not reach. With larger text its top moves down (20 rem stay clear above it, which grow with the text
+   size), but it keeps 8 rem, its close button and a few lines. So at 200% text on a phone, where the head row runs
+   further down than that leaves room for, the sheet lies over the end of the head row, as every sheet may there
+   (text-size.spec.ts): the page gets room under the sheet, so the head row and whatever else is behind it scroll
+   clear of it, and the sheet closes. */
 @media (width < 43.75em) {
   .evidence.open {
     inset: auto 0 0 0;
