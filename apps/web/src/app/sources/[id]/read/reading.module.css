@@ -668,32 +668,23 @@
   outline-offset: 2px;
 }
 
-/* The tag after a mark: a link 44 px tall (a real min-height, as the prototype's tag button is), its block margins
-   negative so the line it sits in keeps its height; the pill inside says the kind and the state on the state's colour
-   pair. It opens the mark in the panel. While it fits the text's width it stays on one line; longer (the browser's
-   text size raised), it wraps inside its pill instead of running out of the text (WCAG 1.4.4). */
-.tagLink {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  min-height: var(--target);
-  margin: -0.5rem 0 -0.5rem 0.3em;
-  vertical-align: middle;
-  text-decoration: none;
-  color: inherit;
-}
-
+/* The tag after a mark: a link, a pill that says the kind and the state on the state's colour pair; it opens the
+   mark in the panel. While it fits the text's width it stays on one line; longer (the browser's text size raised), it
+   wraps inside its pill instead of running out of the text (WCAG 1.4.4). */
 .tag {
   display: inline-block;
   max-width: 100%;
-  padding: 0.2rem 0.6rem;
+  margin-left: 0.3em;
+  padding: 0 0.6em;
   border-radius: var(--radius-pill);
   background: var(--tag-source-bg);
   color: var(--tag-source-fg);
   font-family: var(--font-sans);
   font-size: 0.78125rem;
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 1.6;
+  text-decoration: none;
+  vertical-align: 0.1em;
   white-space: normal;
   text-indent: 0;
 }
@@ -712,15 +703,18 @@
   font-weight: 500;
 }
 
-.tagLink.dim .tag {
+.tag.dim {
   background: transparent;
   color: var(--muted);
   box-shadow: inset 0 0 0 1px var(--line);
   font-weight: 400;
 }
 
-.tagLink:hover .tag,
-.tagLink:focus-visible .tag {
+/* The tag keeps its own size in the line. A larger target around it lay over the words on the line above or below,
+   or over another mark's tag, and took their clicks; a link inside a sentence may be as small as its line (WCAG
+   2.5.8). */
+.tag:hover,
+.tag:focus-visible {
   text-decoration: underline;
 }
 
@@ -966,6 +960,7 @@
   margin-top: 0.5rem;
 }
 
+.cardNav a,
 .cardLinks a,
 .pager a {
   display: inline-flex;

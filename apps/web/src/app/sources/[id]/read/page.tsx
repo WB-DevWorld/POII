@@ -641,7 +641,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                 "Marks" is only for those: on a desktop the marks are already beside the text. */}
             <a className={`button secondary ${s.ghost}`} href={panelHref('details')} data-testid="reader-details-open" aria-current={panel.part === 'details' ? 'true' : undefined}>
               <Icon name="panel" />
-              Details
+              Details<span className="visually-hidden"> of this source</span>
             </a>
             {view.marks.length ? (
               <a className={`button secondary ${s.ghost} ${s.toList}`} href={panelHref('marks')} data-testid="reader-to-list">
@@ -904,7 +904,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                 Marks <span className={s.bubble}>{view.marks.length}</span>
               </a>
               <a href={panelHref('details')} aria-current={panel.part === 'details' ? 'true' : undefined} data-part="details">
-                Details
+                Details<span className="visually-hidden"> of this source</span>
               </a>
             </nav>
             {panel.open ? (
@@ -1285,13 +1285,13 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                       {back(selected.evidenceId)}
                       <SubmitButton className="secondary">Confirm</SubmitButton>
                       <details className={s.note}>
-                        <summary>Add a note</summary>
+                        <summary className="fold">Add a note</summary>
                         <label htmlFor="mark-confirm-note">Note (optional)</label>
                         <input id="mark-confirm-note" name="note" maxLength={2000} />
                       </details>
                     </DraftForm>
                     <details className={s.more}>
-                      <summary>Reject</summary>
+                      <summary className="fold">Reject</summary>
                     <DraftForm action={rejectRecordAction} aria-label="Reject this record" testId="mark-reject" draft={markDraft('record-reject', selected.recordId)}>
                       <input type="hidden" name="recordId" value={selected.recordId} />
                       {back(selected.evidenceId)}
@@ -1429,7 +1429,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
 
               {view.elsewhere.length ? (
                 <details className={s.fold2} data-testid="elsewhere">
-                  <summary>
+                  <summary className="fold">
                     {view.elsewhere.length} {view.elsewhere.length === 1 ? 'passage' : 'passages'} quoted from another version
                   </summary>
                   <ul className={s.markList}>
@@ -1451,7 +1451,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
 
               {view.marks.length && canPropose ? (
                 <details className={s.fold2} data-testid="marks-add-passage">
-                  <summary>Add another passage to one of these records</summary>
+                  <summary className="fold">Add another passage to one of these records</summary>
                   <p className={s.partLead}>
                     Select the words in the text and choose “Add to an existing record”: it lists the records marked here,
                     or finds one by its words. Or open a mark and choose “Add another passage to this record”.

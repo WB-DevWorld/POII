@@ -130,10 +130,11 @@ test('write a record from a selection in the text', async ({ page, request }) =>
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Visitors sign in (${runId})`);
 });
 
-test('the anchors of the old page open their folds: #labels, #suggested, #recognition, and linking opens "Links"', async ({ page, request }) => {
+test('the anchors of the old page open their folds: #labels, #recognition, and linking opens "Links"', async ({ page, request }) => {
   const source = await seedSource(request);
   const other = await seedSource(request);
-  for (const [anchor, name] of [['labels', 'details-labels-fold'], ['suggested', 'details-labels-fold'], ['recognition', 'details-recognition-fold']] as const) {
+  // (#suggested is there only while suggestions wait: organise-suggestions.spec.ts follows the Reader's link to it.)
+  for (const [anchor, name] of [['labels', 'details-labels-fold'], ['recognition', 'details-recognition-fold']] as const) {
     await page.goto(`/sources/${source.id}/read?panel=details#${anchor}`);
     await expect(fold(page, name), `#${anchor}`).toHaveAttribute('open', '');
     await expect(page.locator(`#${anchor}`)).toBeInViewport();
@@ -191,6 +192,7 @@ test.describe('without JavaScript', () => {
     await write.locator('#cand-start').fill(String(at));
     await write.locator('#cand-end').fill(String(at + 'The gate opens at six.'.length));
     await page.locator('#cand-title').fill(`Gate opens at six (${runId})`);
+    await page.locator('#cand-kind').selectOption('fact');
     await write.getByRole('button', { name: 'Save for review' }).click();
     await page.waitForURL(/\/records\/[0-9a-f-]{36}\?notice=created$/);
   });

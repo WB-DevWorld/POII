@@ -212,7 +212,7 @@ test('from 1920 px the current picture sits beside the marks, and leads to the w
   // A column of its own after the marks: the text keeps its measure, and nothing runs off the page.
   const [paneBox, railBox, textBox] = await Promise.all([
     pane.boundingBox(),
-    page.getByRole('complementary', { name: 'Marked passages' }).boundingBox(),
+    page.getByTestId('reader-panel').boundingBox(),
     page.getByTestId('reading-text').boundingBox(),
   ]);
   expect(paneBox!.x).toBeGreaterThanOrEqual(railBox!.x + railBox!.width - 1);

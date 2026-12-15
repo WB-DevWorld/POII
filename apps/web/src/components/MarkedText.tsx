@@ -154,7 +154,7 @@ export function markedText({
             <a
               key={`t${m.evidenceId}`}
               id={`mark-${m.evidenceId}`}
-              className={`${s.tagLink}${quiet ? ` ${s.dim}` : ''}`}
+              className={`${s.tag}${quiet ? ` ${s.dim}` : ''}`}
               {...(quiet ? { 'data-dimmed': 'true' } : {})}
               href={markHref(m)}
               aria-label={`${labelOf(recordKindTerms, m.record.kind)}, ${labelOf(markStateTerms, mState).toLowerCase()}: ${m.record.title}${labelSuffix}`}
@@ -163,10 +163,8 @@ export function markedText({
               data-kind={m.record.kind}
               data-state={mState}
             >
-              <span className={s.tag} data-state={mState}>
-                {labelOf(recordKindTerms, m.record.kind)}
-                <span className={s.tagState}> · {labelOf(markStateTerms, mState).toLowerCase()}</span>
-              </span>
+              {labelOf(recordKindTerms, m.record.kind)}
+              <span className={s.tagState}> · {labelOf(markStateTerms, mState).toLowerCase()}</span>
             </a>
           );
         }),

@@ -86,7 +86,7 @@ test('the Details panel shows each fact the details page shows, words first, and
   const panel = page.getByTestId('reader-details');
   await expect(panel).toBeVisible();
   await expect(panel).toBeInViewport();
-  await expect(page.getByTestId('panel-parts').locator('[aria-current="true"]')).toHaveText('Details');
+  await expect(page.getByTestId('panel-parts').locator('[aria-current="true"]')).toHaveText('Details of this source');
   await expect(panel.getByRole('heading', { level: 2, name: 'Details' })).toBeVisible();
   await expect(panel).toContainText('About this source. Nothing here changes what was said in it.');
 
@@ -194,6 +194,7 @@ test('a source with one version, not archived: the panel says so without asking 
   await expect(panel.getByTestId('details-records')).toHaveText('0');
   await expect(panel.getByTestId('details-waiting')).toHaveCount(0);
   await expect(panel.getByTestId('details-version')).toHaveCount(1);
+  await panel.getByTestId('details-versions-fold').locator('summary').first().click();
   await expect(panel.getByTestId('details-version').getByRole('link')).toHaveText('Version 1 (newest)');
   await expect(panel.getByTestId('details-origin')).toHaveCount(0);
   // With a mark open, Details keeps the mark in the address, and "This passage" shows it again.

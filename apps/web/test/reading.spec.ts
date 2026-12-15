@@ -304,12 +304,12 @@ test('a conversation folds each run of messages without marks into one control; 
   await expect(lunch).toBeHidden();
   await expect(messages.filter({ hasText: 'Understood, nightly it is.' })).toBeVisible();
 
-  // A quiet control: dashed, as wide as the messages, at least 44 px high.
+  // A quiet control: a ghost pill (the New look, steps 3 to 5), at least 44 px high, inside the column of messages.
   const box = (await summary.boundingBox())!;
   const messageBox = (await messages.first().boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(44);
-  expect(Math.abs(box.width - messageBox.width)).toBeLessThanOrEqual(1);
-  expect(await summary.evaluate(el => getComputedStyle(el).borderTopStyle)).toBe('dashed');
+  expect(box.width).toBeLessThanOrEqual(messageBox.width + 1);
+  expect(await summary.evaluate(el => getComputedStyle(el).borderTopStyle)).toBe('solid');
 
   // It opens in place, and then offers to fold them again.
   await summary.click();

@@ -180,7 +180,8 @@ test.describe('at 1920 px', () => {
     await expect(onText).toHaveAttribute('href', `${read}?select=${span(crane).param}#new-mark`);
     const waiting = page.getByTestId('reader-topics-waiting');
     await expect(waiting).toHaveText('1 suggestion waiting');
-    await expect(waiting).toHaveAttribute('href', `/sources/${d.sourceId}#labels`);
+    // The labels are in the Reader's own Details now (ADR-0023 §5), fold "Labels".
+    await expect(waiting).toHaveAttribute('href', `/sources/${d.sourceId}/read?panel=details#labels`);
     await expectNoSeriousAxeFindings(page, 'the reading view with its topic pane at 1920 px', testInfo);
 
     // Each label leads to its page; each passage to its place in the text.
@@ -316,7 +317,8 @@ test.describe('below 1920 px', () => {
     const card = page.getByTestId('new-label');
     await expect(card).toBeVisible();
     await expect(page.getByTestId('reader-topics')).toBeHidden();
-    const box = (await card.boundingBox())!;
+    // The card is in the Reader's panel, and the panel is the sheet (the New look: one panel of three parts).
+    const box = (await page.getByTestId('reader-panel').boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390.5);
     expect(Math.abs(box.y + box.height - 844)).toBeLessThanOrEqual(1.5);
