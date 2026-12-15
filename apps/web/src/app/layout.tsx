@@ -105,23 +105,29 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <body>
         <a className="skip-link" href="#main">Skip to content</a>
         <div className="app-shell">
-          {withMenu ? <Nav /> : null}
+          {withMenu ? (
+            <Nav
+              status={
+                pill ? (
+                  <p className={`status-pill${pill.on ? ' on' : ''}`} title={pill.title} data-testid="ai-pill">
+                    {pill.on ? 'AI on' : 'AI off'}
+                  </p>
+                ) : null
+              }
+            />
+          ) : null}
           <header className="site-header">
             <a className="brand" href="/">
               <BrandMark />
               <span>POII</span>
             </a>
             {pill ? (
-              <>
-                {/* On a phone and a tablet the menu's search field is in the closed drawer, so the way to it stands here too. */}
-                <a className="header-action" href={searchNav.href} data-testid="header-search">
-                  <Icon name="search" />
-                  <span className="visually-hidden">{searchNav.label}</span>
-                </a>
-                <span className={`status-pill${pill.on ? ' on' : ''}`} title={pill.title} data-testid="ai-pill">
-                  {pill.on ? 'AI on' : 'AI off'}
-                </span>
-              </>
+              // On a phone the menu's search field is in the closed drawer, so the way to it stands here too. Whether AI
+              // is on is said at the foot of the menu, beside what AI cost today (the New look has no bar over the page).
+              <a className="header-action" href={searchNav.href} data-testid="header-search">
+                <Icon name="search" />
+                <span className="visually-hidden">{searchNav.label}</span>
+              </a>
             ) : null}
           </header>
           <main className="page" id="main" tabIndex={-1}>{children}</main>

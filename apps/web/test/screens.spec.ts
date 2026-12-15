@@ -105,11 +105,11 @@ const UNDER_THE_PERSON = ['Sources', 'Current decisions', 'All records', 'Topics
 /** The menu's fixed items in their order; the person's projects and what they opened last stand between them. */
 const FIXED = [WORDS.newChat, ...WAYS_IN, 'All projects', WORDS.spendingToday, ...UNDER_THE_PERSON];
 
-/** The words of the menu's links in order, without the projects and the recent items (they are the person's own). */
+/** The words of the menu's links in order, without the mark at its head, the projects and the recent items (they are the person's own). */
 const fixedLinks = (page: Page) =>
   page.getByTestId('menu').locator('a[href]').evaluateAll(links =>
     links
-      .filter(a => !a.closest('[data-testid="menu-recent"]') && (!a.closest('[data-testid="menu-projects"]') || a.getAttribute('href') === '/files#projects'))
+      .filter(a => !a.closest('[data-testid="menu-recent"], [data-testid="menu-brand"]') && (!a.closest('[data-testid="menu-projects"]') || a.getAttribute('href') === '/files#projects'))
       .map(a => (a.querySelector('.nav-label')?.textContent ?? '').trim()),
   );
 
@@ -224,14 +224,18 @@ test.describe('the one menu per device class', () => {
       const rail = (await nav.boundingBox())!;
       expect(rail.x).toBe(0);
       expect(rail.width).toBeCloseTo(76, 0); // 76 px, its edge included
-      // Icons over a short word; each link named in full for a screen reader and for speech.
-      await expect(nav.locator('.nav-short:visible')).toHaveText(['Menu', 'New chat', 'Home', 'Waiting', 'Picture', 'Files']);
+      // Icons over a short word; each link named in full for a screen reader and for speech. The mark heads the rail and
+      // the menu button closes it (the New look), in that order for the eye and for Tab.
+      await expect(nav.locator('.nav-short:visible')).toHaveText(['New chat', 'Search', 'Home', 'Waiting', 'Picture', 'Files', 'Menu']);
+      await expect(page.getByTestId('menu-brand')).toBeVisible();
       for (const name of [WORDS.newChat, ...WAYS_IN]) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
       await expect(nav.getByRole('link', { name: WORDS.files, exact: true })).toHaveAttribute('aria-current', 'page');
-      // What the rail has no room for is not in sight, and the way to search stands in the top bar.
+      // What the rail has no room for is not in sight; the way to search is the rail's magnifier, which opens the search
+      // page, and there is no bar over the page (the New look).
       await expect(nav.getByRole('link', { name: 'Glossary' })).toBeHidden();
       await expect(nav.getByRole('searchbox')).toBeHidden();
-      await expect(page.getByTestId('header-search')).toBeVisible();
+      await expect(nav.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
+      await expect(page.getByTestId('header-search')).toBeHidden();
       await expectLargeControls(page, 'the rail');
       const button = page.getByTestId('menu-open');
       const words = countWords(await waitingInApi(page));
