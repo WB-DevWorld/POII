@@ -32,6 +32,7 @@ type Seed = {
   decisionId: string; decisionTitle: string; decisionEvidenceId: string;
   waitingId: string; waitingTitle: string; rejectedId: string; rejectedTitle: string;
   projectId: string; folderId: string; place: string; speaker: string;
+  projectName: string; shelfId: string; shelfName: string;
 };
 let seed: Seed;
 
@@ -50,6 +51,9 @@ test.beforeAll(async () => {
     const projectName = `Studio ${runId}`;
     const project = await post('/v1/projects', { name: projectName });
     const folder = await post('/v1/folders', { projectId: project.id, name: 'Firing' });
+    // Found by its name alone, under "Jump to": no passage or record holds "shelf".
+    const shelfName = `Kiln shelf ${runId}`;
+    const shelf = await post('/v1/folders', { projectId: project.id, parentFolderId: folder.id, name: shelfName });
     await post('/v1/filing', { sourceIds: [main.id], folderId: folder.id, home: true });
 
     const decisionTitle = `The kiln is fired on Fridays (${word})`;
@@ -88,6 +92,7 @@ test.beforeAll(async () => {
       decisionId: decision.id, decisionTitle, decisionEvidenceId: decision.evidence![0]!.id,
       waitingId: waiting.id, waitingTitle, rejectedId: rejected.id, rejectedTitle,
       projectId: project.id, folderId: folder.id, place: `${projectName} › Firing`, speaker,
+      projectName, shelfId: shelf.id, shelfName,
     };
   } finally {
     await context.dispose();
@@ -95,6 +100,8 @@ test.beforeAll(async () => {
 });
 
 const results = (q: string) => `/search?q=${encodeURIComponent(q)}`;
+/** A day as the rows write it: "14 Dec 2026". */
+const DAY = '\\d{1,2} [A-Z][a-z]{2} \\d{4}';
 
 /** What a row opens with: its first text with a letter or a digit, and whether that sits in a tag or a coded value. */
 function leads(rows: Locator): Promise<Array<{ text: string; inTag: boolean }>> {
@@ -263,10 +270,15 @@ test.describe('without JavaScript', () => {
     // Its first words are what was said, not its title.
     expect((await leads(row))[0]!.text).toContain('We fire the kiln on Fridays');
     const where = row.getByTestId('passage-row-where');
-    await expect(where).toHaveText(`${seed.place} · opens at line 3`);
+    // Where its source is filed, then the day of the version searched (the newest), then the line it opens at.
+    await expect(where).toHaveText(new RegExp(`^${seed.place.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} · ${DAY} · opens at line 3$`));
     await expect(where.getByTestId('passage-row-project')).toHaveAttribute('href', `/files?project=${seed.projectId}&folder=${seed.folderId}`);
+    await expect(where.getByTestId('passage-row-day')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/);
     // A source in no project says so, in words.
-    await expect(rows.filter({ hasText: seed.archivedTitle }).getByTestId('passage-row-where')).toHaveText('Not filed in a project · opens at line 1');
+    await expect(rows.filter({ hasText: seed.archivedTitle }).getByTestId('passage-row-where')).toHaveText(new RegExp(`^Not filed in a project · ${DAY} · opens at line 1$`));
+    // "Never sent to AI" on the passage of a source marked so, and on no other.
+    await expect(rows.filter({ hasText: seed.neverSendTitle }).locator('.tag[data-code="never_send_to_ai"]')).toHaveText('Never sent to AI');
+    await expect(rows.locator('.tag[data-code="never_send_to_ai"]')).toHaveCount(1);
     for (const text of await rows.allInnerTexts()) expect(text).not.toMatch(UUID);
   });
 
@@ -312,7 +324,10 @@ test.describe('without JavaScript', () => {
   test('the page says what was searched and what was left out, and each part of that is true of this search', async ({ page }) => {
     await page.goto(results(word));
     const scope = page.getByTestId('search-scope');
-    await expect(scope).toContainText('Find only, no AI. This search runs inside POII: nothing is sent to an AI provider, and it costs nothing.');
+    await expect(scope.locator('.tag[data-code="without_ai"]')).toHaveText('Find only, no AI');
+    await expect(scope).toContainText('This search runs inside POII: nothing is sent to an AI provider, and it costs nothing.');
+    // The same question can be asked in a chat instead.
+    await expect(scope.getByRole('link', { name: 'Ask this in a chat instead' })).toHaveAttribute('href', '/ask');
     await expect(page.getByTestId('search-scope-in')).toHaveText(
       'Searched: the newest version of every source, and every record. Records awaiting review and rejected records are included, and so are archived sources and sources marked “never send to AI”.',
     );
@@ -328,6 +343,47 @@ test.describe('without JavaScript', () => {
       await expect(page.getByTestId('search-none')).toBeVisible();
       await expect(page.getByTestId('source-hit')).toHaveCount(0);
     }
+  });
+
+  test('"Jump to" lists the projects, folders and files whose names hold the words, each a link to where it is', async ({ page }) => {
+    await page.goto(results(runId));
+    const jump = page.getByTestId('jump-hits');
+    // First, before what was said and the records.
+    await expect(page.locator('main h2').first()).toHaveText('Jump to (6)');
+    const project = jump.locator('[data-jump="project"]');
+    await expect(project.getByTestId('jump-hit')).toHaveText(seed.projectName);
+    await expect(project.getByTestId('jump-hit')).toHaveAttribute('href', `/projects/${seed.projectId}`);
+    await expect(project.getByTestId('jump-row-what')).toHaveText('Project');
+    const folder = jump.locator('[data-jump="folder"]');
+    await expect(folder.getByTestId('jump-hit')).toHaveText(seed.shelfName);
+    await expect(folder.getByTestId('jump-hit')).toHaveAttribute('href', `/files?project=${seed.projectId}&folder=${seed.shelfId}`);
+    await expect(folder.getByTestId('jump-row-what')).toHaveText(`Folder in ${seed.place}`);
+    // At most four files: here the four sources of this run that are not deleted.
+    const files = jump.locator('[data-jump="file"]');
+    await expect(files).toHaveCount(4);
+    const main = files.filter({ hasText: seed.mainTitle });
+    await expect(main.getByTestId('jump-hit')).toHaveAttribute('href', `/sources/${seed.mainId}/read`);
+    await expect(main.getByTestId('jump-row-what')).toHaveText(new RegExp(`^File · ${seed.place.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} · ${DAY}$`));
+    // The words are marked in each name, as in the other rows.
+    for (const text of await jump.locator('mark').allTextContents()) expect(text).toBe(runId);
+    await expect(jump.locator('mark')).toHaveCount(6);
+    await folder.getByTestId('jump-hit').click();
+    await page.waitForURL(url => url.pathname === '/files' && url.searchParams.get('folder') === seed.shelfId);
+  });
+
+  test('a name alone is found: no "Nothing found", and the line says no passage or record holds the words', async ({ page }) => {
+    const q = `shelf ${runId}`;
+    await page.goto(results(q));
+    await expect(page.getByTestId('search-none')).toHaveCount(0);
+    await expect(page.getByTestId('search-summary')).toHaveText(`No passage or record holds “${q}”, but the names below do.`);
+    await expect(page.getByTestId('jump-row')).toHaveCount(1);
+    await expect(page.getByTestId('jump-hit')).toHaveText(seed.shelfName);
+    await expect(page.getByTestId('jump-hit').locator('mark')).toHaveText(['shelf', runId]);
+    for (const id of ['source-hits', 'record-hits']) await expect(page.getByTestId(id)).toHaveCount(0);
+    // A word after a minus sign leaves out the names that hold it.
+    await page.goto(results(`${q} -kiln`));
+    await expect(page.getByTestId('jump-row')).toHaveCount(0);
+    await expect(page.getByTestId('search-none')).toBeVisible();
   });
 
   test('ids and codes are under a closed "Technical details", which opens without a script', async ({ page }) => {
@@ -412,17 +468,17 @@ const STATES: Array<{ name: string; path: () => string }> = [
   { name: 'results in both groups', path: () => results(word) },
   { name: 'nothing typed', path: () => '/search' },
   { name: 'nothing found', path: () => results(noWord) },
+  { name: 'names under Jump to', path: () => results(runId) },
 ];
 
-async function expectOrder(page: Page, what: string, width: number) {
-  if (!(await page.getByTestId('source-hits').count())) return;
+async function expectOrder(page: Page, what: string) {
+  const first = page.locator('[data-testid="jump-hits"], [data-testid="source-hits"], [data-testid="record-hits"]').first();
+  if (!(await first.count())) return;
   const scope = (await page.getByTestId('search-scope').boundingBox())!;
-  const list = (await page.getByTestId('source-hits').boundingBox())!;
-  const records = (await page.getByTestId('record-hits').boundingBox())!;
-  // 1100 px and wider: what the search covers sits beside the results. Narrower: under them, in one column, so the
-  // first result is near the top of a phone's screen.
-  if (width >= 1100) expect(scope.x, `${what}: what the search covers is beside the results`).toBeGreaterThanOrEqual(list.x + list.width);
-  else expect(scope.y, `${what}: what the search covers is under the results`).toBeGreaterThanOrEqual(records.y + records.height);
+  const list = (await first.boundingBox())!;
+  // At every width what the search covers is a box above the results, in the same column (the New look).
+  expect(scope.y + scope.height, `${what}: what the search covers is above the results`).toBeLessThanOrEqual(list.y);
+  expect(Math.abs(scope.x - list.x), `${what}: in the same column as the results`).toBeLessThanOrEqual(1);
 }
 
 for (const size of SCREEN_SIZES) {
@@ -435,7 +491,7 @@ for (const size of SCREEN_SIZES) {
         const what = `Search, ${state.name}, at ${size.name}`;
         await openScreen(page, state.path(), what);
         await expectSoundLayout(page, what);
-        await expectOrder(page, what, size.width);
+        await expectOrder(page, what);
         expect.soft((await focusFaults(page)).faults, `${what}: focus shown and not hidden (2.4.7, 2.4.11)`).toEqual([]);
         expect.soft((await targetFaults(page)).faults, `${what}: target size (2.5.8)`).toEqual([]);
         // The field and its button are full-size controls on every device (ADR-0023 §3: at least 44 px tall).
