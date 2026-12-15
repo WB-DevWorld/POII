@@ -360,7 +360,7 @@ async function expectPdfAnswered(page: Page) {
   const turn = page.locator('#turn-1');
   await expect(turn.getByTestId('ask-work-attached')).toContainText('Attached: waybill');
   await expect(turn.getByTestId('ask-work-attached-reading'), 'read whole: nothing more to say').toHaveCount(0);
-  await expect(turn.locator('[data-testid="ask-statement"][data-code="records"]')).toContainText(PDF_DECISION);
+  await expect(turn.locator('[data-testid="ask-statement"][data-code="source"]')).toContainText(PDF_DECISION);
   const looked = turn.getByTestId('ask-work-looked');
   await looked.locator('summary').click();
   await expect(looked.getByTestId('ask-work-step')).toHaveText([/^Step 1: your question, with 1 file you attached · Answered$/]);
