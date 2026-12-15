@@ -317,6 +317,11 @@
   font-weight: 600;
 }
 
+/* How far the person got ("Message 40 of 212"): a sentence of its own under the title, in the text colour. */
+.rowReached {
+  font-size: var(--text-sm);
+}
+
 .rowMeta {
   color: var(--muted);
   font-size: var(--text-sm);

@@ -59,7 +59,7 @@ const SINCE_CHANGES = 100;
 const SINCE_SOURCES = 50;
 /** Decisions not seen working for a while, named under "since your last visit" as things to check. */
 const CHECKS = 2;
-/** What the person opened last, read for "Where you stopped" (GET /v1/me/recent keeps ten). */
+/** What the person opened last, read for "Where you stopped" (GET /v1/me/recent keeps ten), with how far they got in each. */
 const OPENED_READ = 10;
 /**
  * The person's own chats read for "Where you stopped", last used first (`order=last_used`): twice the most the list
@@ -100,7 +100,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
     // "Where you stopped" (lib/home-lists): what the person opened last (this page, Home, names no item, so the visit
     // noted above changes nothing in it), their own chats by last use, and, for someone who may propose and bring
     // things in, the exports they are going through and the records they worked on.
-    apiTry<RecentResponse>(`/v1/me/recent?limit=${OPENED_READ}`),
+    apiTry<RecentResponse>(`/v1/me/recent?limit=${OPENED_READ}&extent=true`),
     apiTry<ChatView[]>(`/v1/chats?mine=1&order=last_used&limit=${CHATS_READ}`),
     asking.then(who => (who.ok && who.data.capabilities.canPropose ? apiTry<ImportBatchView[]>('/v1/import-batches') : null)),
     asking.then(who => (who.ok && who.data.capabilities.canPropose

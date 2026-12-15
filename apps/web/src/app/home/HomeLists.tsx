@@ -10,9 +10,10 @@ import {
 import s from './home.module.css';
 
 // Home's two lists (ADR-0023 §4, §9 item 2; lib/home-lists): "Where you stopped" here, and the rows "Since your last
-// visit" adds for exports. Server parts: plain links, no script. Every row leads with its words, then where it is
-// filed (or how far it has come) and when, then its kind or state as a plain-word tag with the code in `data-code`
-// (ADR-0023 §6, ADR-0014 §1). No row shows an id.
+// visit" adds for exports. Server parts: plain links, no script. Every row leads with its words, then how far the
+// person got (owner decision 24: "Message 40 of 212"), then where it is filed (or how far an export has come) and
+// when, then its kind or state as a plain-word tag with the code in `data-code` (ADR-0023 §6, ADR-0014 §1). No row
+// shows an id.
 
 const TONE: Record<StopTone, string | undefined> = {
   source: s.tagSource, waiting: s.tagWaiting, open: s.tagOpen, confirmed: s.tagConfirmed, never: s.tagNever,
@@ -128,6 +129,11 @@ function StopItem({ row }: { row: StopRow }) {
     <li data-testid="home-row" data-kind={row.kind}>
       <a href={row.href} className={s.stop}>
         <span className={s.rowTitle}>{row.title}</span>
+        {row.reached ? (
+          <span className={s.rowReached} data-testid="home-row-reached">
+            {row.reached}
+          </span>
+        ) : null}
         <span className={s.rowMeta} data-testid="start-row-meta">
           {where === undefined ? null : <>{where} · </>}
           {row.atWords} {shortWhen(row.at)}
