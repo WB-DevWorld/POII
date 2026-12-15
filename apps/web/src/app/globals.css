@@ -105,19 +105,20 @@
   --tag-source-fg: #3f4a45;
   --tag-source-bg: #e6e5dd;
 
-  /* record kinds: text, tint, line. Always shown with a word or icon, never colour alone (ADR-0014 §5). */
+  /* record kinds: text, tint, line, on the four tag pairs and nothing else (the owner's decision of 2026-12-15): a
+     decision on the blue pair, every other kind on the neutral pair. The kind is its word; the colour only repeats it. */
   --kind-decision-fg: #1b3f99;
   --kind-decision-bg: #e3e9fa;
   --kind-decision-line: #1b3f99;
-  --kind-requirement-fg: #5b2bb8;
-  --kind-requirement-bg: #eee8fb;
-  --kind-requirement-line: #5b2bb8;
-  --kind-fact-fg: #0f6b5c;
-  --kind-fact-bg: #dff0eb;
-  --kind-fact-line: #0f7a69;
-  --kind-question-fg: #9a1b58;
-  --kind-question-bg: #fbe8f0;
-  --kind-question-line: #b8306f;
+  --kind-requirement-fg: #3f4a45;
+  --kind-requirement-bg: #e6e5dd;
+  --kind-requirement-line: #767f79;
+  --kind-fact-fg: #3f4a45;
+  --kind-fact-bg: #e6e5dd;
+  --kind-fact-line: #767f79;
+  --kind-question-fg: #3f4a45;
+  --kind-question-bg: #e6e5dd;
+  --kind-question-line: #767f79;
   /* record states: suggested (awaiting review, code candidate), confirmed, replaced, rejected */
   --state-suggested-fg: #7f4500;
   --state-suggested-bg: #fae9cf;
@@ -248,15 +249,15 @@
     --kind-decision-fg: #a9c1ff;
     --kind-decision-bg: #1a2644;
     --kind-decision-line: #6f97f7;
-    --kind-requirement-fg: #c9b0ff;
-    --kind-requirement-bg: #2b2147;
-    --kind-requirement-line: #a684f2;
-    --kind-fact-fg: #74d8c3;
-    --kind-fact-bg: #12332d;
-    --kind-fact-line: #3db59b;
-    --kind-question-fg: #f5a3d3;
-    --kind-question-bg: #3b1b32;
-    --kind-question-line: #de72b5;
+    --kind-requirement-fg: #c3ccc7;
+    --kind-requirement-bg: #232e2a;
+    --kind-requirement-line: #7b8983;
+    --kind-fact-fg: #c3ccc7;
+    --kind-fact-bg: #232e2a;
+    --kind-fact-line: #7b8983;
+    --kind-question-fg: #c3ccc7;
+    --kind-question-bg: #232e2a;
+    --kind-question-line: #7b8983;
     --state-suggested-fg: #f3bc7c;
     --state-suggested-bg: #3a2a12;
     --state-suggested-line: #d9933d;
@@ -321,15 +322,15 @@
   --kind-decision-fg: #a9c1ff;
   --kind-decision-bg: #1a2644;
   --kind-decision-line: #6f97f7;
-  --kind-requirement-fg: #c9b0ff;
-  --kind-requirement-bg: #2b2147;
-  --kind-requirement-line: #a684f2;
-  --kind-fact-fg: #74d8c3;
-  --kind-fact-bg: #12332d;
-  --kind-fact-line: #3db59b;
-  --kind-question-fg: #f5a3d3;
-  --kind-question-bg: #3b1b32;
-  --kind-question-line: #de72b5;
+  --kind-requirement-fg: #c3ccc7;
+  --kind-requirement-bg: #232e2a;
+  --kind-requirement-line: #7b8983;
+  --kind-fact-fg: #c3ccc7;
+  --kind-fact-bg: #232e2a;
+  --kind-fact-line: #7b8983;
+  --kind-question-fg: #c3ccc7;
+  --kind-question-bg: #232e2a;
+  --kind-question-line: #7b8983;
   --state-suggested-fg: #f3bc7c;
   --state-suggested-bg: #3a2a12;
   --state-suggested-line: #d9933d;
@@ -697,9 +698,9 @@ table { border-collapse: collapse; width: 100%; margin: var(--space-2) 0 var(--s
 th, td { text-align: left; padding: var(--space-3) var(--space-2); border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
 
-/* A tag says a kind or a state in plain words, on one of the tag pairs: neutral (a source, or no state), .ok
-   (confirmed or held, green), .warn (waiting, amber), .danger (refused or not found, red), and blue for a decision
-   or what is open (section 6). The word is always there: the colour only repeats it. A tag is not a control.
+/* A tag says a kind or a state in plain words, on one of the four tag pairs: neutral (a source, or no state), .ok
+   (confirmed or held, green), .warn (waiting, amber), .danger (refused or not found, red), and .open, blue, for a
+   decision, what is open and what was replaced (section 6). The word is always there: the colour only repeats it. A tag is not a control.
    It keeps to one line while it fits its container. A longer one, such as "said by" with a long name, wraps inside
    its pill instead of making a phone page scroll sideways. */
 .tag {
@@ -710,6 +711,7 @@ th { font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
 }
 .tag.ok { background: var(--tag-confirmed-bg); color: var(--tag-confirmed-fg); }
 .tag.warn { background: var(--tag-waiting-bg); color: var(--tag-waiting-fg); }
+.tag.open { background: var(--tag-open-bg); color: var(--tag-open-fg); }
 .tag.danger { background: var(--danger-bg); color: var(--danger); }
 
 /* A chip is a small pill that is a control (a link, a button, a filter that is on or off): 44 px tall, with a 3:1
@@ -906,8 +908,9 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
 /* ----- 6 record kinds and states -------------------------------------------------------------------- */
 /* data-kind / data-state set three local colours (--kind-fg, --kind-bg, --kind-line and the same for state) for
    whatever shows the record: a tag, a mark in the text, a card edge. Pair them with the word, always: a kind is its
-   word, its shape (◆ decision, ■ requirement, ● fact, ▲ open question) and its colour; a state is its word, its
-   line (solid when confirmed, dashed while it waits for review) and its colour. Never the colour alone. */
+   word, as a plain tag on one of the four tag pairs (a decision blue, every other kind neutral: the owner's decision
+   of 2026-12-15, no colour or shape of its own); a state is its word and its pair, and a dashed edge while it waits
+   for review. Never the colour alone. */
 [data-kind="decision"] { --kind-fg: var(--kind-decision-fg); --kind-bg: var(--kind-decision-bg); --kind-line: var(--kind-decision-line); }
 [data-kind="requirement"] { --kind-fg: var(--kind-requirement-fg); --kind-bg: var(--kind-requirement-bg); --kind-line: var(--kind-requirement-line); }
 [data-kind="fact"] { --kind-fg: var(--kind-fact-fg); --kind-bg: var(--kind-fact-bg); --kind-line: var(--kind-fact-line); }
@@ -916,16 +919,17 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
 [data-state="confirmed"] { --state-fg: var(--state-confirmed-fg); --state-bg: var(--state-confirmed-bg); --state-line: var(--state-confirmed-line); }
 [data-state="replaced"] { --state-fg: var(--state-replaced-fg); --state-bg: var(--state-replaced-bg); --state-line: var(--state-replaced-line); }
 [data-state="rejected"] { --state-fg: var(--state-rejected-fg); --state-bg: var(--state-rejected-bg); --state-line: var(--state-rejected-line); }
-/* The existing tags already carry the word and the code: colour them from the same tokens. A decision is on the
-   blue pair; awaiting review on the amber pair, with a dashed edge; confirmed on the green pair; replaced on the
-   blue pair (ADR-0023, open point 5). */
-.tag.kind[data-code="decision"] { color: var(--kind-decision-fg); background: var(--kind-decision-bg); border-color: var(--kind-decision-line); }
-.tag.kind[data-code="requirement"] { color: var(--kind-requirement-fg); background: var(--kind-requirement-bg); border-color: var(--kind-requirement-line); }
-.tag.kind[data-code="fact"] { color: var(--kind-fact-fg); background: var(--kind-fact-bg); border-color: var(--kind-fact-line); }
-.tag.kind[data-code="question"] { color: var(--kind-question-fg); background: var(--kind-question-bg); border-color: var(--kind-question-line); }
+/* The existing tags already carry the word and the code: colour them from the same tokens, as the New look draws a
+   tag: text on fill, no edge. A decision is on the blue pair, the other kinds on the neutral pair (the .tag itself);
+   awaiting review on the amber pair, with a dashed edge; confirmed on the green pair; replaced on the blue pair
+   (ADR-0023, open point 5). */
+.tag.kind[data-code="decision"] { color: var(--kind-decision-fg); background: var(--kind-decision-bg); }
+.tag.kind[data-code="requirement"] { color: var(--kind-requirement-fg); background: var(--kind-requirement-bg); }
+.tag.kind[data-code="fact"] { color: var(--kind-fact-fg); background: var(--kind-fact-bg); }
+.tag.kind[data-code="question"] { color: var(--kind-question-fg); background: var(--kind-question-bg); }
 .tag[data-code="candidate"] { color: var(--state-suggested-fg); background: var(--state-suggested-bg); border-color: var(--state-suggested-line); border-style: dashed; }
-.tag[data-code="confirmed"] { color: var(--state-confirmed-fg); background: var(--state-confirmed-bg); border-color: var(--state-confirmed-line); }
-.tag[data-code="replaced"] { color: var(--state-replaced-fg); background: var(--state-replaced-bg); border-color: var(--state-replaced-line); }
+.tag[data-code="confirmed"] { color: var(--state-confirmed-fg); background: var(--state-confirmed-bg); }
+.tag[data-code="replaced"] { color: var(--state-replaced-fg); background: var(--state-replaced-bg); }
 .tag[data-code="rejected"] { color: var(--state-rejected-fg); background: var(--state-rejected-bg); border-color: var(--state-rejected-line); }
 
 /* ----- 7 panes ---------------------------------------------------------------------------------------- */
