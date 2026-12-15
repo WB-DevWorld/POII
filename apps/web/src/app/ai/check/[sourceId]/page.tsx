@@ -105,7 +105,11 @@ export default async function CheckPage({ params, searchParams }: { params: Para
   const header = (
     <>
       <p className="crumbs">
-        <a href={reader}>{source.title}</a> / <a href={details}>Details</a> / <span>{ACTION}</span>
+        <a href={reader}>{source.title}</a> /{' '}
+        <a href={details}>
+          Details<span className="visually-hidden"> of this file</span>
+        </a>{' '}
+        / <span>{ACTION}</span>
       </p>
       <h1>{TITLE}</h1>
       <p className="lede">An AI model finds decisions in this file for you: nothing leaves POII until you say so, and whatever it finds waits for your review.</p>
