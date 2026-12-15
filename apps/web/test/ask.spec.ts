@@ -495,7 +495,7 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
     await expect(panel.getByTestId('ask-evidence-nothing-sent')).toContainText('Nothing was sent');
   });
 
-  await test.step('a tablet: "Show the evidence" opens it over the chat from the side, over a dimmed page; Close closes it', async () => {
+  await test.step('a tablet: "Show the evidence" opens it at the side over a dimmed page, the head row clear; the dimmed page and Close close it', async () => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.goto(web(`/ask/${chatId}`));
     await expect(panel).toBeHidden();
@@ -508,7 +508,16 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
     expect(Math.round(over.height), 'it is as tall as the screen').toBe(768);
     await expect(page.getByTestId('ask-evidence-scrim')).toHaveAttribute('href', `/ask/${chatId}#turn-2`);
     await expect(panel.getByTestId('ask-evidence-close')).toHaveAccessibleName('Close the evidence');
+    // The page makes room for it: the head row (Ask POII › the title · Saved in POII) stays beside it, in view.
+    const head = (await page.getByTestId('ask-reading-link').boundingBox())!;
+    expect(head.x + head.width, 'Saved in POII stays beside the panel').toBeLessThanOrEqual(over.x + 0.5);
     await expectSoundLayout(page, 'the evidence over a tablet');
+    // A press on the dimmed page closes it, as Close does.
+    await page.getByTestId('ask-evidence-scrim').click({ ...now, position: { x: 40, y: 300 } });
+    await expect(panel).toBeHidden();
+    await expect(page).toHaveURL(new RegExp(`/ask/${chatId}#turn-2$`));
+    await page.getByTestId('ask-evidence-open').click(now);
+    await expect(panel).toBeVisible();
     await panel.getByTestId('ask-evidence-close').click(now);
     await expect(panel).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`/ask/${chatId}#turn-2$`));
@@ -527,7 +536,9 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
       const box = (await sheet.boundingBox())!;
       expect(Math.round(box.y + box.height), 'the sheet sits on the foot of the screen').toBe(844);
       expect(box.width).toBe(390);
-      expect(Math.round(box.height), 'it covers 84% of the screen').toBe(Math.round(844 * 0.84));
+      expect(Math.round(box.height), 'it takes 60% of the screen, as a mark\'s card does').toBe(Math.round(844 * 0.6));
+      const title = (await plain.getByRole('heading', { level: 1 }).boundingBox())!;
+      expect(title.y + title.height, 'it never reaches the page\'s title').toBeLessThanOrEqual(box.y);
       await sheet.locator('[data-testid="ask-evidence-view"][data-view="sent"]').click(now);
       await expect(sheet).toBeVisible();
       await expect(sheet).toHaveAttribute('data-view', 'sent');
