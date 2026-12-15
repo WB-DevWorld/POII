@@ -636,7 +636,7 @@ body:has(.menu:popover-open) > .skip-link,
   /* "Search or jump to" as the magnifier alone, in a 48 px square: it opens the search page, where the field is. */
   .menu:not(:popover-open) > .menu-search { display: flex; order: 0; width: 100%; height: 3rem; margin: 0; padding: 0; justify-content: center; }
   .menu:not(:popover-open) > .menu-search > :not(.menu-search-go) { display: none; }
-  .menu:not(:popover-open) .menu-search-go { flex-direction: column; gap: 0.125rem; width: 100%; height: auto; min-height: 3.5rem; border-radius: var(--radius-lg); font-size: var(--text-xs); font-weight: 500; }
+  .menu:not(:popover-open) .menu-search-go { display: inline-flex; flex-direction: column; gap: 0.125rem; width: 100%; height: auto; min-height: 3.5rem; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); font-size: var(--text-xs); font-weight: 500; }
   .menu:not(:popover-open) > .menu-search { height: auto; min-height: 3.5rem; }
 }
 
@@ -675,19 +675,25 @@ body:has(.menu:popover-open) > .skip-link,
 }
 .menu-new .nav-item .icon { width: 1.125rem; height: 1.125rem; stroke-width: 2; color: currentColor; }
 .menu-new .nav-short { display: none; }
-.menu-search {
-  grid-template-columns: auto minmax(0, 1fr) auto; gap: 0; margin: var(--space-2) 0 var(--space-5);
-  min-height: var(--target); padding: 0 var(--space-2) 0 0;
-  border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: transparent; color: var(--muted);
+/* "Search or jump to": one field with its own 3:1 edge (WCAG 1.4.11) and the magnifier drawn inside it as its
+   background, so nothing is drawn over the field (screens.ts); Enter sends the form, with or without script. The
+   shortcut's key is under it. The rail shows the magnifier button instead (section 4). */
+.menu-search { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); margin: var(--space-2) 0 var(--space-5); color: var(--muted); }
+.menu-search input {
+  min-height: var(--target); padding: 0 var(--space-3) 0 2.5rem;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-lg); font-size: 0.90625rem;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23767f79' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-4-4'/%3E%3C/svg%3E") no-repeat 0.75rem center / 1.125rem 1.125rem;
 }
-.menu-search:focus-within { border-color: var(--accent); }
-.menu-search input { min-height: calc(var(--target) - 2px); padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 0.90625rem; }
-.menu-search-go { color: var(--muted); width: var(--target); }
+.menu-search input:focus { border-color: var(--accent); }
+.menu-search-go { display: none; }
 .menu-search-go .icon { width: 1.125rem; height: 1.125rem; }
-.menu-hint { grid-column: auto; padding: 0; line-height: 1; }
+.menu-hint { padding: 0 var(--space-3); font-size: var(--text-xs); line-height: 1.4; }
 .menu-hint kbd {
-  display: inline-block; padding: 0.25rem 0.375rem; border: 1px solid var(--line); border-radius: var(--radius-sm);
-  background: var(--surface); color: var(--muted); font-family: var(--font-sans); font-size: var(--text-xs); line-height: 1;
+  display: inline-block; padding: 0.125rem 0.375rem; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--muted); font-family: var(--font-sans); font-size: var(--text-xs); line-height: 1.2;
+}
+@media (forced-colors: active) {
+  .menu-search input { background-image: none; }
 }
 .nav-list { display: flex; flex-direction: column; gap: 0.125rem; }
 .nav-item { gap: var(--space-3); padding: 0 var(--space-3); border-radius: var(--radius-lg); font-size: 0.90625rem; color: var(--fg); }

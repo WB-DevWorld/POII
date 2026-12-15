@@ -180,7 +180,8 @@ export function AppNav({
             <button type="submit" className="menu-search-go">
               <Icon name="search" />
               <span className="visually-hidden">{menuWords.searchGo}</span>
-              {/* The rail shows the magnifier alone in its square, with this word under it (no item is an icon alone). */}
+              {/* Shown on the rail only: the magnifier alone in its square, with this word under it (no item is an icon alone).
+                  In the side menu and the drawer, Enter in the field sends the form. */}
               <span className="nav-short" aria-hidden="true">{menuWords.searchGo}</span>
             </button>
             <label htmlFor={MENU_SEARCH_ID} className="visually-hidden">{searchNav.label}</label>
@@ -191,7 +192,7 @@ export function AppNav({
             {shortcut ? (
               <p id={SEARCH_HINT_ID} className="menu-hint" data-testid="menu-search-hint">
                 <kbd>{shortcut}</kbd>
-                <span className="visually-hidden"> {menuWords.shortcutHint}</span>
+                {' '}{menuWords.shortcutHint}
               </p>
             ) : null}
           </form>
