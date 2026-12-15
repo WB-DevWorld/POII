@@ -14,6 +14,7 @@ import { aiCostBasisTerms, aiOutcomeTerms, aiSentUnavailableTerms, aiTaskTerms, 
 import { currentMe } from '@/lib/me';
 import { first, type SearchParams } from '@/lib/notices';
 import { ApprovalCard } from '../../Approvals';
+import s from './approval.module.css';
 
 export const metadata: Metadata = { title: 'An AI approval' };
 export const dynamic = 'force-dynamic';
@@ -62,27 +63,6 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
         </p>
       ) : null}
       <ApprovalCard consent={consent} actorId={me?.actor.id ?? null} detail />
-      <details className="card" data-testid="technical-details">
-        <summary>Technical details (ids and codes used by the API and agents)</summary>
-        <dl className="pairs mono">
-          <dt>id</dt>
-          <dd>{consent.id}</dd>
-          <dt>mode</dt>
-          <dd>{consent.mode}</dd>
-          <dt>state</dt>
-          <dd>{consent.state}</dd>
-          <dt>endReason</dt>
-          <dd>{consent.endReason ?? 'null'}</dd>
-          <dt>provider</dt>
-          <dd>{consent.provider}</dd>
-          <dt>priceVersion</dt>
-          <dd>{consent.priceVersion}</dd>
-        </dl>
-        <p className="hint">
-          What each code means is in the <a href="/glossary">glossary</a>.
-        </p>
-      </details>
-
       <h2 id="uses-heading">What it was used for</h2>
       {consent.uses.length ? (
         // Its own scroll box on a phone, with no button in it: focusable, so the keyboard can scroll it too.
@@ -111,6 +91,27 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
         </p>
       )}
       {consent.uses.length >= 100 ? <p className="hint">The newest 100 uses are listed.</p> : null}
+      {/* ADR-0023 §6: the ids and codes are out of the reading flow, at the end, closed until opened. */}
+      <details className={`card ${s.details}`} data-testid="technical-details">
+        <summary className="fold">Technical details (ids and codes used by the API and agents)</summary>
+        <dl className="pairs mono">
+          <dt>id</dt>
+          <dd>{consent.id}</dd>
+          <dt>mode</dt>
+          <dd>{consent.mode}</dd>
+          <dt>state</dt>
+          <dd>{consent.state}</dd>
+          <dt>endReason</dt>
+          <dd>{consent.endReason ?? 'null'}</dd>
+          <dt>provider</dt>
+          <dd>{consent.provider}</dd>
+          <dt>priceVersion</dt>
+          <dd>{consent.priceVersion}</dd>
+        </dl>
+        <p className="hint">
+          What each code means is in the <a href="/glossary">glossary</a>.
+        </p>
+      </details>
     </section>
   );
 }

@@ -1,0 +1,4 @@
+/* One AI approval: "Technical details" closes the page, after the uses, with room above it. */
+.details {
+  margin-top: var(--space-5);
+}

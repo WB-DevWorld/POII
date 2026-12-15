@@ -5,6 +5,7 @@ import { formatTime } from '@/lib/format';
 import { shareKindTerms, shareLinkStateTerms } from '@/lib/labels';
 import { itemHref, linkName } from '@/lib/share-links';
 import { revokeShareLinkAction } from './actions';
+import s from './LinkTable.module.css';
 
 /**
  * Share links as the owner sees them: what each shows, whether it still opens, until when, and how often it was
@@ -63,12 +64,13 @@ export function LinkTable({ links, labelledBy, item }: { links: ShareLinkView[];
               </td>
               <td className="nowrap">{link.state === 'revoked' ? `turned off ${formatTime(link.revokedAt)}` : formatTime(link.expiresAt)}</td>
               <td>
-                <a href={`/sharing/${link.id}`} data-testid="share-link-views">
+                <a className={s.views} href={`/sharing/${link.id}`} data-testid="share-link-views">
                   {link.viewCount === 1 ? 'once' : `${link.viewCount} times`}
                 </a>
                 {link.lastViewedAt ? <span className="hint"> · last {formatTime(link.lastViewedAt)}</span> : null}
               </td>
-              <td>
+              {/* "Turn off" stays on one line in its pill. */}
+              <td className="nowrap">
                 {link.state === 'active' ? (
                   <ActionForm action={revokeShareLinkAction} aria-label="Turn this link off" testId="share-link-revoke">
                     <input type="hidden" name="linkId" value={link.id} />
