@@ -57,7 +57,7 @@ async function register(page: Page, name: string, callbacks: string[], secret = 
   await form.getByRole('button', { name: 'Register the assistant', exact: true }).click();
 }
 
-const clientRow = (page: Page, clientId: string) => page.getByTestId('connector-client-list').locator(`tr[data-client-id="${clientId}"]`);
+const clientRow = (page: Page, clientId: string) => page.getByTestId('connector-client-list').locator(`li[data-client-id="${clientId}"]`);
 
 /** A GET without a browser's headers, its redirect not followed. */
 function plainGet(url: string): Promise<{ status: number; location: string | undefined }> {
@@ -96,6 +96,12 @@ async function connect(page: Page, clientId: string, name: string) {
   expect(consent.pathname).toBe('/connector/authorize');
   await page.goto(`${consent.pathname}${consent.search}`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Connect ${name}?`);
+  // Built from the connections drawing (owner decision 17): what it asks for, one row per scope by its one label; no
+  // placeholder line.
+  await expect(page.getByTestId('connector-scopes').locator('li')).toHaveCount(2);
+  await expect(page.getByTestId('connector-scopes').locator('li[data-code="read"]')).toContainText('Read');
+  await expect(page.getByTestId('connector-scopes').locator('li[data-code="propose"]')).toContainText('Save and suggest');
+  await expect(page.locator('main')).not.toContainText('Placeholder');
   await page.getByTestId('connector-decision').getByRole('button', { name: 'Allow', exact: true }).click();
   await page.waitForURL(url => url.pathname === '/callback' && url.searchParams.has('code'));
   return `${name}, through the connector`;
@@ -156,6 +162,8 @@ test('assistants journey: register → shown once → connect → revoke → dis
     await expect(page.getByTestId('callback-hint')).toContainText('https://chatgpt.com/connector_platform_oauth_redirect');
     await expect(page.getByTestId('connector-clients')).toContainText('None yet.');
     await expect(page.getByTestId('connector-connections')).toContainText('None yet.');
+    // Built from the connections drawing (owner decision 17): no placeholder line.
+    await expect(page.locator('main')).not.toContainText('Placeholder');
   });
 
   await test.step('callback URLs that mix https and this computer are refused in words, and what was typed stays', async () => {
@@ -184,7 +192,7 @@ test('assistants journey: register → shown once → connect → revoke → dis
     await expect(row).toContainText(LOOPBACK_CALLBACK);
     await expect(row.locator('[data-code="owner"]')).toHaveText('Registered here');
     // ADR-0023 §6: the row leads with the name; the client ID sits under "Technical details", closed until opened.
-    expect((await row.locator('td').first().innerText()).trim().split('\n')[0]).toBe(team);
+    expect((await row.innerText()).trim().split('\n')[0]).toBe(team);
     const technical = row.getByTestId('technical-fold');
     await expect(technical.locator('summary')).toHaveText('Technical details');
     await expect(technical).not.toHaveAttribute('open', /.*/);
@@ -215,12 +223,12 @@ test('assistants journey: register → shown once → connect → revoke → dis
   await test.step('the team assistant connects: allowed on the consent page, then listed under Connections', async () => {
     const assistant = await connect(page, teamId, team);
     await page.goto('/settings/connector');
-    const row = page.getByTestId('connector-connection-list').locator('tr[data-state="active"]').filter({ hasText: assistant });
+    const row = page.getByTestId('connector-connection-list').locator('li[data-state="active"]').filter({ hasText: assistant });
     await expect(row).toHaveCount(1);
     await expect(row.locator('.tag[data-code="active"]')).toHaveText('Connected');
     await expect(row.locator('[data-code="read"]')).toHaveText('Read');
     await expect(row.locator('[data-code="propose"]')).toHaveText('Save and suggest');
-    await expect(row).toContainText('Not yet');
+    await expect(row).toContainText('last used not yet');
     await expect(clientRow(page, teamId).getByTestId('client-disable')).toContainText('its connection stops on the next request');
   });
 
@@ -235,31 +243,31 @@ test('assistants journey: register → shown once → connect → revoke → dis
   });
 
   await test.step('revoking the connection asks first, then marks it revoked', async () => {
-    const row = page.getByTestId('connector-connection-list').locator('tr[data-state="active"]').filter({ hasText: team });
+    const row = page.getByTestId('connector-connection-list').locator('li[data-state="active"]').filter({ hasText: team });
     const fold = row.getByTestId('connection-revoke');
     await expect(fold.getByRole('button', { name: 'Revoke', exact: true })).toBeHidden();
     await fold.locator('summary').click();
     await expect(fold).toContainText('stops on its next request');
     await fold.getByRole('button', { name: 'Revoke', exact: true }).click();
-    const revoked = page.getByTestId('connector-connection-list').locator('tr[data-state="revoked"]').filter({ hasText: team });
+    const revoked = page.getByTestId('connector-connection-list').locator('li[data-state="revoked"]').filter({ hasText: team });
     await expect(revoked.locator('.tag[data-code="revoked"]')).toContainText('Revoked');
-    await expect(page.getByTestId('connector-connection-list').locator('tr[data-state="active"]')).toHaveCount(0);
+    await expect(page.getByTestId('connector-connection-list').locator('li[data-state="active"]')).toHaveCount(0);
   });
 
   await test.step('disabling an assistant asks first, stops its connection with it, and offers it no more', async () => {
     await connect(page, teamId, team);
     await page.goto('/settings/connector');
-    await expect(page.getByTestId('connector-connection-list').locator('tr[data-state="active"]')).toHaveCount(1);
+    await expect(page.getByTestId('connector-connection-list').locator('li[data-state="active"]')).toHaveCount(1);
     const fold = clientRow(page, teamId).getByTestId('client-disable');
     await fold.locator('summary').click();
     await expect(fold).toContainText('This cannot be undone');
     await fold.getByRole('button', { name: `Disable ${team}`, exact: true }).click();
     await expect(clientRow(page, teamId).locator('.tag[data-code="disabled"]')).toHaveText('Disabled');
     await expect(clientRow(page, teamId).getByTestId('client-disable')).toHaveCount(0);
-    await expect(page.getByTestId('connector-connection-list').locator('tr[data-state="active"]')).toHaveCount(0);
-    await expect(page.getByTestId('connector-connection-list').locator('tr[data-state="revoked"]')).toHaveCount(2);
+    await expect(page.getByTestId('connector-connection-list').locator('li[data-state="active"]')).toHaveCount(0);
+    await expect(page.getByTestId('connector-connection-list').locator('li[data-state="revoked"]')).toHaveCount(2);
     // In use first, disabled last.
-    await expect(page.getByTestId('connector-client-list').locator('tbody tr').last()).toHaveAttribute('data-client-id', teamId);
+    await expect(page.getByTestId('connector-client-list').locator('li[data-client-id]').last()).toHaveAttribute('data-client-id', teamId);
   });
 
   await test.step('without JavaScript: a refusal keeps what was typed, a registration shows its client ID, disabling works', async () => {
