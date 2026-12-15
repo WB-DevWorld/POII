@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   ConfirmRecordRequest, CountRecordsQuery, CreateRecordRequest, EvidenceInput, ListRecordsQuery, RecordCountResponse, RecordDetail,
-  RecordListItem, RejectRecordRequest, SetStatusRequest, StatedRole, StatementMode, SupersedeRecordRequest, UpdateRecordRequest,
+  RecordListItem, RecordSummary, RejectRecordRequest, SetStatusRequest, StatedRole, StatementMode, SupersedeRecordRequest, UpdateRecordRequest,
 } from '@poii/contracts';
 import type { WithheldRecord } from '@poii/contracts';
 import { assertSourceReadableByAi, neverSendRecordIds, recordsForAi, withheldRecord } from '../../ai/disclosure.js';
@@ -21,7 +21,7 @@ import { computeLocator } from '../../domain/locator.js';
 import { DEFAULT_TIMES, mergeTimes, type TimeConflictValue, type Times } from '../../domain/times.js';
 import { auditOwnChatProposal, ownChatProposal } from '../chats/chat-proposals.js';
 import { findSource } from '../sources/sources.repository.js';
-import { countsNow, withCurrentFacts } from '../views/views.service.js';
+import { countsNow, withCurrentFacts, withQuotes } from '../views/views.service.js';
 import {
   appendVersion, changeRecord, findRecord, loadDetail, recomputeRecordAiAllowed, toSummaries,
 } from './records.repository.js';
@@ -225,11 +225,16 @@ export class RecordsService {
     const summaries = await toSummaries(this.db.orm, rows);
     // In AI context the never-send ones are cut down to title and ids first, so nothing is worked out for them.
     const shown = ai ? await recordsForAi(this.db.orm, summaries) : summaries;
-    if (query.current !== 'true') return shown;
-    const open = shown.filter((r): r is RecordListItem => !('contentWithheld' in r));
-    const openIds = new Set(open.map(r => r.id));
-    const withFacts = new Map((await withCurrentFacts(this.db.orm, ctx.workspace.id, rows.filter(r => openIds.has(r.id)), open)).map(r => [r.id, r]));
-    return shown.map(r => withFacts.get(r.id) ?? r);
+    const open = shown.filter((r): r is RecordSummary => !('contentWithheld' in r));
+    // Serious gap 10 (ADR-0023 §6): every open row quotes the passage it rests on and says where its sources are filed.
+    const { items, evidence } = await withQuotes(this.db.orm, ctx.workspace.id, open);
+    let byId = new Map(items.map(r => [r.id, r]));
+    if (query.current === 'true') {
+      const openIds = new Set(open.map(r => r.id));
+      const withFacts = await withCurrentFacts(this.db.orm, ctx.workspace.id, rows.filter(r => openIds.has(r.id)), items, evidence);
+      byId = new Map(withFacts.map(r => [r.id, r]));
+    }
+    return shown.map(r => ('contentWithheld' in r ? r : byId.get(r.id)!));
   }
 
   /**

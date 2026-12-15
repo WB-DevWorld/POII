@@ -47,12 +47,15 @@ describe('records that count now, and the count of a list (integration, fresh da
     assert.deepEqual(rows.map(r => r.id), decisions.map(d => d.record.id), 'the same decisions, in the same order');
     for (let i = 0; i < decisions.length; i++) {
       const d = decisions[i]!;
-      const { current, ...summary } = rows[i]!;
+      const { current, primaryEvidence, filedIn, ...summary } = rows[i]!;
       if ('contentWithheld' in d) {
         assert.deepEqual(rows[i], d.record, 'a withheld decision: title and ids only, as in the decisions view');
         continue;
       }
       assert.deepEqual(summary, d.record, `${d.record.title}: the record`);
+      // Serious gap 10: every row quotes the same passage as the decisions view, and says where it is filed.
+      assert.deepEqual(primaryEvidence, d.primaryEvidence, `${d.record.title}: the passage it rests on`);
+      assert.deepEqual(filedIn, d.filedIn, `${d.record.title}: where it is filed`);
       assert.deepEqual(current, { approval: d.approval, replaced: d.replaced, primaryEvidence: d.primaryEvidence, staleness: d.staleness }, `${d.record.title}: what the decisions view says about it`);
     }
     assert.equal(await count('kind=decision&current=true', headers), decisions.length, 'and the count of the filter is their number');
@@ -187,10 +190,20 @@ describe('records that count now, and the count of a list (integration, fresh da
     // Confirmed decisions include the replaced ones: the reason the filter exists.
     const confirmed = await list('kind=decision&reviewState=confirmed&limit=200');
     assert.deepEqual(new Set(confirmed.map(r => r.id)), new Set([ids.priceDecision, ids.limitAgain, ids.limit, ids.nats, ids.bull]));
-    // Rows asked for without the filter carry nothing new: exactly the fields of a RecordSummary.
-    const fields = Object.keys(RecordSummary.shape).sort();
+    // Rows asked for without the filter carry no `current`: the fields of a RecordSummary, with the passage each rests
+    // on and where it is filed (serious gap 10), on every list, the waiting one included.
+    const fields = [...Object.keys(RecordSummary.shape), 'primaryEvidence', 'filedIn'].sort();
     for (const query of ['limit=200', 'kind=decision&reviewState=confirmed', 'current=false&limit=200', 'reviewState=candidate']) {
       for (const row of await list(query)) assert.deepEqual(Object.keys(row).sort(), fields, `${query}: ${String(row.title)}`);
+    }
+    const waiting = (await list('reviewState=candidate&limit=200')).map(r => RecordListItem.parse(r));
+    assert.ok(waiting.length > 0);
+    for (const row of waiting) {
+      const detail = RecordDetail.parse(await ok(c.get(`/v1/records/${row.id}`)));
+      const main = detail.evidence.find(e => e.role === 'primary') ?? detail.evidence[0] ?? null;
+      assert.deepEqual(row.primaryEvidence, main, `${row.title}: the main passage of its evidence`);
+      assert.ok(row.primaryEvidence?.locator.excerpt, `${row.title}: its words, to quote`);
+      assert.deepEqual(row.filedIn, [], `${row.title}: its source is filed nowhere`);
     }
     assert.deepEqual(await list('current=false&limit=200'), await list('limit=200'), 'current=false is the same as leaving it out');
 
@@ -264,6 +277,12 @@ describe('records that count now, and the count of a list (integration, fresh da
     const withheld = ai.rows.find(r => r.id === ids.priceDecision)!;
     assert.deepEqual(Object.keys(withheld).sort(), ['contentWithheld', 'id', 'kind', 'reason', 'supersededByRecordId', 'supersedesRecordId', 'title']);
     assert.ok(ai.rows.filter(r => r.id !== ids.priceDecision).every(r => AiRecordListItem.parse(r) && 'current' in r));
+    // A withheld row says nothing more in a plain list either: no passage, no place.
+    const plainAi = await list('limit=200', { [AI_CONTEXT_HEADER]: '1' });
+    const withheldThere = plainAi.filter(r => 'contentWithheld' in r);
+    assert.ok(withheldThere.length > 0);
+    for (const r of withheldThere) assert.ok(!('primaryEvidence' in r) && !('filedIn' in r), String(r.title));
+    assert.ok(plainAi.filter(r => !('contentWithheld' in r)).every(r => AiRecordListItem.parse(r) && 'primaryEvidence' in r));
     // A person still sees it whole.
     await assertSameAsCurrentDecisions();
 
@@ -274,6 +293,10 @@ describe('records that count now, and the count of a list (integration, fresh da
     assert.equal(gone.available, false);
     assert.equal(gone.sourceId, null);
     assert.equal(gone.sourceTitle, null);
+    // The plain list says the same of it: its words are no longer quoted (the web shows none), and it is filed nowhere.
+    const plain = RecordListItem.parse((await list('limit=200')).find(r => r.id === ids.priceDecision)!);
+    assert.equal(plain.primaryEvidence?.available, false);
+    assert.deepEqual(plain.filedIn, []);
     assert.ok(decisions.every(d => CurrentDecision.safeParse(d).success));
   });
 });
