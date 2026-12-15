@@ -3,7 +3,7 @@ import { expect, test } from './security-guard';
 
 // The last sketch details that need no new API (2 Dec 2026), against the real built API and web app: the story's
 // "Where does it stand?" beside it, which moves the stage in one press and keeps the observed time; Home's first line;
-// and the reader's "Find decisions with AI", which only shows when AI is on (it is off in this suite).
+// and the reader's "Find decisions in this file", which only shows when AI is on (it is off in this suite).
 const api = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
 const runId = Date.now().toString(36);
 
@@ -71,7 +71,7 @@ test('Home leads with what POII is for, and greets no one (ADR-0023, open point 
   await expect(page.getByTestId('start-greeting')).toHaveCount(0);
 });
 
-test('"Find decisions with AI" is not offered while AI is switched off', async ({ page, request }) => {
+test('"Find decisions in this file" is not offered while AI is switched off', async ({ page, request }) => {
   const { sourceId } = await decision(request);
   await page.goto(`/sources/${sourceId}/read`);
   await expect(page.getByTestId('reader')).toBeVisible();

@@ -13,7 +13,7 @@ import { expect, test } from './security-guard';
 //   revision links (?revision=)                          Details, fold "Versions": "Version N", opens the Reader there
 //   ?notice= (after a change)                            the Reader's notice, the same words (lib/notices.ts)
 //   the passage of a link (?start=&end=#span)            the Reader at the passage (reading-place.spec.ts)
-//   "Draft records with AI" (ai-link)                    Details, fold "AI and this source": "Find decisions with AI"
+//   "Draft records with AI" (ai-link)                    Details, fold "AI and this source": "Find decisions in this file"
 //   ?addTo=<record>#add-evidence (AddEvidenceForm)       "This passage", and the open mark's "Add another passage…"
 //   "Write a record" (CandidateForm, #candidate)         Details, fold "Write a record"
 //   Records citing this source, "Add another passage"    the panel's "Marks", one row per mark; the mark's card

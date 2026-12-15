@@ -18,7 +18,7 @@ import d from './ReaderDetails.module.css';
 
 // The "Details" part of the Reader's panel (ADR-0023 §5: the details page /sources/[id] folds into the Reader). Every
 // function the details page had is here, as a fold of the New look (steps 3 to 5, choices 1, 4, 5 and 7): where it came
-// from; AI and this source (never send to AI, find decisions with AI); write a record (several passages, who said it,
+// from; AI and this source (never send to AI, find decisions in this file); write a record (several passages, who said it,
 // replaces an earlier record); labels; links to other sources; already in POII; versions (read one, add one, by text
 // or a file); share and archive; delete (what is lost, what stays, a reason, a check box); technical details. The
 // marks that quote it are the panel's "Marks"; a passage added to a record (`?addTo=`) is "This passage". The details
@@ -40,7 +40,7 @@ export function ReaderDetails({
   versionsProblem?: Problem;
   /** The Reader at a version, with this panel still open. */
   versionHref: (version: VersionRow) => string;
-  /** "Find decisions with AI", when this person may use it on this source; null when not. */
+  /** "Find decisions in this file" (straight to "Check before it is sent"), when this person may use it here; null when not. */
   aiHref: string | null;
   /** "Share by link", when this person may share; null when not. */
   shareHref: string | null;
@@ -125,7 +125,7 @@ export function ReaderDetails({
             <>
               <p className={d.links}>
                 <a className={`button secondary ${d.ghost}`} href={aiHref} data-testid="reader-ai">
-                  Find decisions with AI
+                  Find decisions in this file
                 </a>
               </p>
               <p className={d.lead}>Shows what would be sent and its cost first; what it finds waits for your review.</p>

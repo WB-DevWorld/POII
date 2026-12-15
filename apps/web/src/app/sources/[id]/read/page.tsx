@@ -10,6 +10,7 @@ import { DraftForm } from '@/app/offline/DraftForm';
 import { OfflineMark } from '@/app/offline/OfflineMark';
 import { labelPassageAction } from '@/app/labels/actions';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { aiPageHref } from '@/app/ai/logic';
 import { AddEvidenceForm } from '@/components/AddEvidenceForm';
 import { CodeTag } from '@/components/Badges';
 import { CandidateForm } from '@/components/CandidateForm';
@@ -922,7 +923,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               versionHref={versionHref}
               aiHref={
                 canPropose && me.ok && me.data.aiEnabled && view.source.aiAllowed
-                  ? `/sources/${encodeURIComponent(view.source.id)}/ai${placed && !placed.near ? `?start=${placed.span.start}&end=${placed.span.end}` : ''}`
+                  ? aiPageHref(view.source.id, placed && !placed.near ? { start: placed.span.start, end: placed.span.end } : {})
                   : null
               }
               shareHref={me.ok && me.data.allowed?.includes('share') ? sharingHref({ kind: 'conversation', targetId: view.source.id }) : null}
