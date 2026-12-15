@@ -1,12 +1,15 @@
 /* ADR-0023 §2 and §4: a chat beside its evidence, on the three device classes, and the message box docked on a phone.
    - Desktop (68.75em, 1100 px, and wider): the chat and its evidence side by side, the evidence a column the height of
      the window at the right edge (the prototype's pane); it stays in view while the chat scrolls, and scrolls on its own.
-   - Tablet (43.75em to 68.75em): the chat alone; "Show the evidence" opens the panel, which slides over the chat from
-     the side over a dimmed page, and its close button (or a press on the dimmed page) closes it. Links, so the panel
-     works without JavaScript.
-   - Phone (under 43.75em, 700 px): the same, the panel a sheet of 84% of the screen from its foot, with a handle. With
+   - Tablet (43.75em to 68.75em): the chat alone; "Show the evidence" opens the panel at the right edge, the page makes
+     room for it beside it and is dimmed, and its close button (or a press on the dimmed page) closes it. Links, so the
+     panel works without JavaScript.
+   - Phone (under 43.75em, 700 px): the same, the panel a sheet from the foot of the screen with a handle, its top at
+     40% of the screen at most, as a mark's card in the reading view; on a phone on its side, a side sheet. With
      scripting on, the message box is docked at the foot of the screen (AskDock keeps it above the on-screen keyboard);
      without scripting it sits at the end of the chat.
+   Open, the panel and its dimmed page never cover the page's head row, "Ask POII › title · Saved in POII": it stays in
+   view, undimmed and pressable (the layout check: an open sheet never covers the page's title).
    The page's wrappers get no containment, transform or filter (globals.css, .page): the panel and the box are fixed to
    the window on a phone and a tablet, and any of those would pin them to the wrapper instead. Media queries, not
    container queries, for the same reason.
@@ -464,15 +467,37 @@ a.row[aria-current="true"] {
   }
 }
 
-/* A phone: a sheet over 84% of the screen, with a handle, so it reads as a sheet that closes, never as a bar the page
-   must scroll clear of. */
+/* The head row stays above the dimmed page (under the panel, which comes later in the page): in view, undimmed and
+   pressable while the evidence is open over a phone or a tablet. */
+@media (width < 68.75em) {
+  .chatPage:has(.evidence.open) .head {
+    position: relative;
+    z-index: 20;
+    background: var(--bg);
+  }
+}
+
+/* A phone: a sheet from the foot of the screen, with a handle, as a mark's card is in the reading view. Its top is at
+   40% of the screen, lower when the text is large: 20 rem stay clear above it, which grow with the text size, room for
+   the header and a head row whose title wraps onto several lines at 200% text (WCAG 1.4.4). So it never reaches the
+   page's head row; the prototype's sheet takes 84%, but there the head row is in a bar the sheet does not reach. It
+   keeps 8 rem (its close button and a few lines) on a screen too short for both. The page gets room under it, so
+   whatever is behind the sheet can scroll clear of it. */
 @media (width < 43.75em) {
   .evidence.open {
     inset: auto 0 0 0;
-    height: 84dvh;
+    height: max(8rem, min(60dvh, calc(100dvh - 20rem)));
     padding: 3.25rem max(var(--space-4), env(safe-area-inset-right)) calc(var(--space-5) + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
     border-top: 1px solid var(--line);
     border-radius: var(--radius-box) var(--radius-box) 0 0;
+  }
+
+  .chatPage:has(.evidence.open) {
+    padding-bottom: 60dvh;
+  }
+
+  :global(html):has(.evidence.open) {
+    scroll-padding-bottom: calc(60dvh + 0.5rem);
   }
 
   .handle {
@@ -487,17 +512,40 @@ a.row[aria-current="true"] {
   }
 }
 
-@media (43.75em <= width < 68.75em) {
+/* A tablet, and a phone on its side (a sheet from the foot would leave only the header in view and cover the page's
+   title, as a mark's card would): a side sheet at the right edge, as tall as the screen, 25 rem or 45% of the width,
+   so the chat beside it keeps at least a phone's width. The rest of the window (header, page and footer) makes room
+   for it instead of going under it, as for a mark's card, so the head row and whatever Tab reaches stay in view. */
+@media (43.75em <= width < 68.75em), (width < 43.75em) and (height < 30em) and (orientation: landscape) {
   .evidence.open {
     inset: 0 0 0 auto;
-    width: min(25rem, 92vw);
+    width: min(25rem, 45vw);
+    height: auto;
     padding: calc(max(0.375rem, env(safe-area-inset-top)) + var(--target) + var(--space-2)) max(var(--space-5), env(safe-area-inset-right)) var(--space-5) var(--space-5);
+    border-top: 0;
     border-left: 1px solid var(--line);
+    border-radius: 0;
+  }
+
+  .handle {
+    display: none;
   }
 
   .close {
     top: max(0.375rem, env(safe-area-inset-top));
     right: max(0.625rem, env(safe-area-inset-right));
+  }
+
+  :global(.app-shell):has(.evidence.open) {
+    padding-right: min(25rem, 45vw);
+  }
+
+  .chatPage:has(.evidence.open) {
+    padding-bottom: 0;
+  }
+
+  :global(html):has(.evidence.open) {
+    scroll-padding-bottom: 0;
   }
 }
 
