@@ -75,6 +75,7 @@ test('Home: paste, upload and an export as the ways in, where each source came f
   await expect(page.getByTestId('start-new-here').getByRole('button', { name: 'Try the two-minute sample conversation' })).toBeVisible();
   // The title is what POII is for (owner decision 21), on a computer and on a phone alike: exactly one main heading,
   // and no greeting on either.
+  await expect(page).toHaveTitle(/^Home\b/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^POII keeps what you said/);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);

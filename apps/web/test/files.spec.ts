@@ -370,5 +370,7 @@ test('the opening screen: Files and folders or Ask POII opens POII, Home stays i
   await page.goto('/');
   await expect(page).toHaveURL(/\/$/);
   await settle(page);
+  // Home: its window title says so; its main heading is what POII is for (owner decision 21).
+  await expect(page).toHaveTitle(/^Home\b/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^POII keeps what you said/);
 });

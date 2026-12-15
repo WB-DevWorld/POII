@@ -103,6 +103,8 @@ test.describe('every old link still opens the right place (ADR-0023 §5)', () =>
     expect(response.ok(), `the opening screen: ${response.status()}`).toBeTruthy();
     const landed = await follow(page, '/');
     expect(['/', '/home'], 'Home, in place or at its own address').toContain(landed.pathname);
+    // Home: its window title says so; its main heading is what POII is for (owner decision 21).
+    await expect(page).toHaveTitle(/^Home\b/);
     await expect(mainHeading(page)).toHaveText(/^POII keeps what you said/);
     await expect(page.getByText('POII keeps what you said, what you decided and where it came from, so you and any AI you use can pick up where you stopped.')).toBeVisible();
   });
@@ -111,6 +113,8 @@ test.describe('every old link still opens the right place (ADR-0023 §5)', () =>
     skipUntil(HOME);
     const landed = await follow(page, '/start?notice=joined', '#where-you-stopped');
     expect(landed.pathname).toBe('/home');
+    // Home: its window title says so; its main heading is what POII is for (owner decision 21).
+    await expect(page).toHaveTitle(/^Home\b/);
     await expect(mainHeading(page)).toHaveText(/^POII keeps what you said/);
   });
 

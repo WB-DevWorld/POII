@@ -76,6 +76,8 @@ function recordIdFrom(page: Page): string {
 test('home page renders and reports a ready API', async ({ page }) => {
   await page.goto('/');
   // ADR-0023 §4: POII opens on Home, with the ways to bring something in.
+  // Home: its window title says so; its main heading is what POII is for (owner decision 21).
+  await expect(page).toHaveTitle(/^Home\b/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^POII keeps what you said/);
   await expect(page.getByTestId('start-bring')).toBeVisible();
   await expect(page.getByTestId('api-status')).toContainText('ready');

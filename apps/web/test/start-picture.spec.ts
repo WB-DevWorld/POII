@@ -26,6 +26,7 @@ test('first use on an empty install: try the sample, confirm its decision, mark 
   clean = await startCleanInstall(databaseUrl!, `start_${runId}`);
 
   await page.goto(`${clean.webUrl}/`);
+  await expect(page).toHaveTitle(/^Home\b/);
   await expect(page.getByRole('heading', { level: 1, name: /^POII keeps what you said/ })).toBeVisible();
   await expect(page.getByTestId('start-bring')).toBeVisible();
   await expect(page.getByTestId('start-first')).toBeVisible();
