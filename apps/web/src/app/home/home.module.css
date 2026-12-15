@@ -23,27 +23,12 @@
   margin-bottom: 0;
 }
 
-/* On a phone the title asks "Where would you like to start?" instead. display: none keeps the other title from being
-   drawn or read out. */
-.titlePhone {
-  display: none;
-}
-
-@media (max-width: 37.49em) {
-  .titleWide {
-    display: none;
-  }
-  .titlePhone {
-    display: block;
-  }
-}
-
-/* What POII is for (ADR-0023 §9), in one sentence: 18 px in the muted colour, under the title (the prototype's lead). */
-.lede {
-  max-width: 36em;
-  margin: var(--space-3) 0 0;
-  font-size: var(--text-lg);
-  color: var(--muted);
+/* What POII is for (ADR-0023 §9), as the page's one large title (owner decision 21): the page title's size and face
+   (globals.css, body h1), its lines kept even. */
+.title {
+  max-width: 22em;
+  margin: 0;
+  text-wrap: balance;
 }
 
 .hint {
@@ -152,8 +137,7 @@
   gap: var(--space-4);
 }
 
-.bring,
-.waiting {
+.bring {
   min-width: 0;
   padding: var(--space-4) var(--space-5);
   background: var(--surface);
@@ -191,23 +175,44 @@
   min-height: var(--target);
 }
 
-/* What waits for review: a word, a count and a line at the side; never colour alone. */
-.waiting {
+/* ----- the quiet parts (owner decision 22): bringing in once there is something to read, and what is decided now ----
+   One line each: its name in the line's own size, then its words and links, wrapping only when the room runs out. */
+.quietLine {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3) var(--space-4);
-  border-left: 4px solid var(--warn);
+  gap: 0 var(--space-3);
+  min-width: 0;
+  color: var(--fg-2);
+  font-size: var(--text-sm);
 }
 
-.waiting > svg {
-  flex: none;
-  color: var(--warn);
-}
-
-.waiting p {
-  flex: 1 1 14rem;
+.quietLine > p {
   margin: 0;
+}
+
+.quietLine a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+.quietTitle {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: inherit;
+  color: var(--fg);
+}
+
+.quietLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 /* ----- the lists: one under the other, each a heading and its rows on the page itself (the prototype's `.sec`) ---- */
@@ -466,14 +471,31 @@
   gap: var(--space-3);
 }
 
-/* "New here? Try the two-minute sample conversation", once there is something to read. */
+/* "New here? Try the two-minute sample conversation", once there is something to read: one quiet line, its button
+   drawn as a link (still a 44 px target). */
 .newHere {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
+  gap: 0 var(--space-2);
   max-width: var(--measure);
   margin: 0;
+  color: var(--fg-2);
+  font-size: var(--text-sm);
+}
+
+/* Stronger than the global button.secondary and its hover (0,1,1 and 0,2,1), so the link look holds. */
+.newHere .quietButton,
+.newHere .quietButton:hover {
+  min-height: var(--target);
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
 }
 
 /* The other way in: browse instead of read. */
@@ -501,8 +523,7 @@
   .list h2 {
     font-size: var(--text-xl);
   }
-  .bring,
-  .waiting {
+  .bring {
     padding: var(--space-4);
   }
 

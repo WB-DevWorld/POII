@@ -116,7 +116,7 @@ test('people journey: invite → join → the link is spent → remove → signe
     await p.setViewportSize({ width: 1440, height: 900 });
     // Home says what POII is for to everyone. A viewer may not ask, so there is no message box at all: not a form
     // switched off (ADR-0014 §4).
-    await expect(p.getByRole('heading', { level: 1 })).toHaveText('Home');
+    await expect(p.getByRole('heading', { level: 1 })).toHaveText(/^POII keeps what you said/);
     await expect(p.getByTestId('home-purpose')).toBeVisible();
     await expect(p.getByTestId('start-ask-poii')).toHaveCount(0);
     await expect(p.getByTestId('start-ask-form')).toHaveCount(0);

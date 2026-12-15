@@ -26,7 +26,7 @@ test('first use on an empty install: try the sample, confirm its decision, mark 
   clean = await startCleanInstall(databaseUrl!, `start_${runId}`);
 
   await page.goto(`${clean.webUrl}/`);
-  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /^POII keeps what you said/ })).toBeVisible();
   await expect(page.getByTestId('start-bring')).toBeVisible();
   await expect(page.getByTestId('start-first')).toBeVisible();
   await expect(page.getByTestId('start-decided')).toContainText('Nothing is confirmed as decided yet.');
@@ -82,8 +82,9 @@ test('first use on an empty install: try the sample, confirm its decision, mark 
   // Home now says what is decided and what waits.
   await page.goto(`${clean.webUrl}/`);
   await expect(page.getByTestId('start-continue')).toBeVisible();
+  // What is decided now is one line (owner decision 22): how many; the decision itself is under "Since your last
+  // visit" (below) and in the picture it leads to.
   await expect(page.getByTestId('start-decided')).toContainText('One decision is current.');
-  await expect(page.getByTestId('start-decided')).toContainText('Run the nightly backup at 02:30 UTC');
   await expect(page.getByTestId('start-waiting')).toContainText('1 suggestion is waiting for your review');
   await expect(page.getByTestId('start-changed')).toContainText('Run the nightly backup at 02:30 UTC');
 

@@ -250,8 +250,9 @@ test.describe('B. after saving a source', () => {
 
 test.describe('C. which files an export takes', () => {
   test('the page says which files it takes; another kind of file gets a plain answer and the way it does come in', async ({ page }, testInfo) => {
+    // Home's "Bring in" is one quiet line once there is something to read (owner decision 22): "Open an export" leads
+    // to the page that says which files it takes.
     await page.goto('/home');
-    await expect(page.getByTestId('start-bring')).toContainText('takes the data export from ChatGPT or Claude: the ZIP file, or the conversations.json inside it');
     await page.getByTestId('start-bring').getByRole('link', { name: 'Open an export' }).click();
     const takes = page.getByTestId('imports-takes');
     await expect(takes).toContainText('the ZIP file they send you, or the conversations.json inside it');

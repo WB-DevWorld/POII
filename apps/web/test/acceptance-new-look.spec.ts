@@ -103,7 +103,7 @@ test.describe('every old link still opens the right place (ADR-0023 §5)', () =>
     expect(response.ok(), `the opening screen: ${response.status()}`).toBeTruthy();
     const landed = await follow(page, '/');
     expect(['/', '/home'], 'Home, in place or at its own address').toContain(landed.pathname);
-    await expect(mainHeading(page)).toHaveText('Home');
+    await expect(mainHeading(page)).toHaveText(/^POII keeps what you said/);
     await expect(page.getByText('POII keeps what you said, what you decided and where it came from, so you and any AI you use can pick up where you stopped.')).toBeVisible();
   });
 
@@ -111,7 +111,7 @@ test.describe('every old link still opens the right place (ADR-0023 §5)', () =>
     skipUntil(HOME);
     const landed = await follow(page, '/start?notice=joined', '#where-you-stopped');
     expect(landed.pathname).toBe('/home');
-    await expect(mainHeading(page)).toHaveText('Home');
+    await expect(mainHeading(page)).toHaveText(/^POII keeps what you said/);
   });
 
   test('old link /sources opens All files and folders, with its query', async ({ page }) => {

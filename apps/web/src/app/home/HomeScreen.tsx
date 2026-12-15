@@ -8,7 +8,6 @@ import { DraftForm } from '@/app/offline/DraftForm';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskHowFields } from '@/components/ai/AskHowFields';
 import { AskMessageField } from '@/components/ai/AskMessageField';
-import { Icon } from '@/components/Icon';
 import { PageNotice } from '@/components/PageNotice';
 import { ReplacedBy } from '@/components/ReplacedBy';
 import { ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, howChoice, modelChoices, modelValue, type AskHow } from '@/lib/ai-ask';
@@ -27,12 +26,14 @@ import { HomeDock } from './HomeDock';
 import { ExportNewsRow, StoppedList } from './HomeLists';
 import s from './home.module.css';
 
-// Home (ADR-0023 §4), which replaces Start (ADR-0015 §3). In this order: one sentence saying what POII is for (§9),
-// which leads the page: Home greets no one by name (ADR-0023, open point 9: a greeting by name is the owner's call);
-// the message box, with "Look in" and how POII answers, for people who may ask; bringing something in, and what waits
-// for review, and apart from it the organising suggestions that wait (OrganisingWaiting); "Where you stopped"; "Since
-// your last visit"; what is decided now. Everything Start did is here
-// (ADR-0023 §5, "no fold loses a function"): the PR that made this page lists each function and where it went.
+// Home (ADR-0023 §4), which replaces Start (ADR-0015 §3). In this order: the sentence saying what POII is for (§9), as
+// the page's one large title (owner decision 21; the window's title stays "Home"): Home greets no one, by name or
+// otherwise; the message box, with "Look in" and how POII answers, for people who may ask; "Where you stopped"; "Since
+// your last visit", whose first row is what waits for review (owner decision 23); then, quieter and one line each
+// (owner decision 22), bringing something in, the organising suggestions that wait (OrganisingWaiting), what is decided
+// now, the sample, the way to folders and the status line. While nothing is in POII yet, bringing something in is the
+// page's main action and comes first, in full. Everything Start did is here (ADR-0023 §5, "no fold loses a function"):
+// the PR that made this page lists each function and where it went.
 //
 // Every list row leads with the title or the words, then where and when, then its kind or state as a plain-word tag
 // with the code in `data-code` (ADR-0023 §6, ADR-0014 §1). No row shows an id.
@@ -145,7 +146,23 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
     })
     : null;
 
-  const actions = (
+  // What waits for review: the first row of "Since your last visit" (owner decision 23), on a first visit too.
+  const reviewRow = waitingCount ? (
+    <li className={s.plainRow} data-testid="start-waiting">
+      <span className={s.rowTitle}>
+        {countLabel(waitingCount, LIMIT)} {waitingCount === 1 ? 'suggestion is' : 'suggestions are'} waiting for your review.
+      </span>
+      <span className={s.rowMeta}>Confirm what was really decided; reject the rest.</span>
+      <span className={s.tags}>
+        <span className={`${s.tag} ${s.tagWaiting}`} data-code="candidate" title={codeTitle(reviewStateTerms, 'candidate')}>
+          {labelOf(reviewStateTerms, 'candidate')}
+        </span>
+      </span>
+      <a className={s.action} href="/records?reviewState=candidate">Start reviewing</a>
+    </li>
+  ) : null;
+
+  const actions = empty ? (
     <div className={s.actions}>
       <section className={s.bring} aria-labelledby="way-bring" data-testid="start-bring">
         <h2 id="way-bring">Bring in a conversation or document</h2>
@@ -166,20 +183,25 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
           conversations-001.json and so on). The original is kept exactly as it was.
         </p>
       </section>
-
-      {waitingCount ? (
-        <div className={s.waiting} data-testid="start-waiting">
-          <Icon name="review" />
-          <p>
-            <strong>
-              {countLabel(waitingCount, LIMIT)} {waitingCount === 1 ? 'suggestion is' : 'suggestions are'} waiting for your review.
-            </strong>{' '}
-            <span className={s.hint}>Confirm what was really decided; reject the rest.</span>
-          </p>
-          <a className="button secondary" href="/records?reviewState=candidate">Start reviewing</a>
-        </div>
-      ) : null}
-
+      <OrganisingWaiting waiting={organising} />
+    </div>
+  ) : (
+    // Once there is something to read, a quiet line (owner decision 22): the three ways in, as links.
+    <div className={s.actions}>
+      <section className={s.quietLine} aria-labelledby="way-bring" data-testid="start-bring">
+        <h2 id="way-bring" className={s.quietTitle}>Bring in</h2>
+        <ul className={s.quietLinks}>
+          <li>
+            <a href="/sources/new#src-content">Paste a chat</a>
+          </li>
+          <li>
+            <a href="/sources/new#src-file">Upload a file</a>
+          </li>
+          <li>
+            <a href="/imports">Open an export</a>
+          </li>
+        </ul>
+      </section>
       <OrganisingWaiting waiting={organising} />
     </div>
   );
@@ -187,14 +209,9 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   return (
     <section className={s.home} data-testid="home">
       <div className={s.head}>
-        {/* On a phone the title asks instead. Only one of the two is ever drawn or read out (display: none), so the
-            page always has exactly one main heading. */}
-        <h1 className={s.titleWide}>Home</h1>
-        <h1 className={s.titlePhone} data-testid="start-ask">
-          Where would you like to start?
-        </h1>
+        {/* What POII is for, as the page's one large title on every screen (owner decision 21): no greeting, no name. */}
+        <h1 className={s.title} data-testid="home-purpose">{HOME_DESCRIPTION}</h1>
         <PageNotice notice={sp.notice} />
-        <p className={s.lede} data-testid="home-purpose">{HOME_DESCRIPTION}</p>
       </div>
 
       {canPropose ? (
@@ -310,6 +327,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
               <>
                 <p className={s.hint} data-testid="home-since-count">{sinceCount}</p>
                 <ul className={s.rows}>
+                  {reviewRow}
                   {changed.map((c, i) => (
                     <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} replacement={replacementIn(c, currentById)} project={currentById.get(c.record.id)?.filedIn?.[0]?.projectName ?? null} pictureHref="/picture?since=visit" />
                   ))}
@@ -318,11 +336,6 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
                       <span className={s.rowTitle}>
                         {broughtInWords(newSources.map(x => x.kind), SINCE_SOURCES)} brought in{broughtInFrom}{broughtInFiled}.
                       </span>
-                      {waitingCount ? (
-                        <span className={s.rowMeta}>
-                          {countLabel(waitingCount, LIMIT)} {waitingCount === 1 ? 'suggestion' : 'suggestions'} waiting
-                        </span>
-                      ) : null}
                       <span className={s.tags}>
                         <span className={`${s.tag} ${s.tagSource}`} data-code="new">New</span>
                       </span>
@@ -354,7 +367,10 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
                 </ul>
               </>
             ) : (
-              <p className={s.hint} data-testid="start-nothing-since">Nothing has changed since then.</p>
+              <>
+                <p className={s.hint} data-testid="start-nothing-since">Nothing has changed since then.</p>
+                {reviewRow ? <ul className={s.rows}>{reviewRow}</ul> : null}
+              </>
             )}
             {/* The picture's list from the same moment (?since=visit), so it shows what this one counted, no more. */}
             <a className={s.more} href="/picture?since=visit">All changes since your last visit</a>
@@ -371,14 +387,15 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
                 : 'POII could not tell when you were last here.'}
               {changed.length ? ' This changed in the last seven days:' : ' Nothing changed in the last seven days.'}
             </p>
-            {changed.length ? (
+            {changed.length || reviewRow ? (
               <>
                 <ul className={s.rows}>
+                  {reviewRow}
                   {changed.map((c, i) => (
                     <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} replacement={replacementIn(c, currentById)} project={currentById.get(c.record.id)?.filedIn?.[0]?.projectName ?? null} pictureHref="/picture" />
                   ))}
                 </ul>
-                <a className={s.more} href="/picture">All changes this week</a>
+                {changed.length ? <a className={s.more} href="/picture">All changes this week</a> : null}
               </>
             ) : null}
           </section>
@@ -387,49 +404,27 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
 
       {empty ? null : actions}
 
-      <section className={s.list} aria-labelledby="way-decided" data-testid="start-decided">
-        <h2 id="way-decided">What&apos;s decided now</h2>
-        {decided ? (
-          decided.length ? (
-            <>
-              {decisionsChanged ? (
-                <p className={s.hint}>
-                  {decided.length === 1 ? 'One decision' : `${countLabel(decided.length, LIMIT)} decisions`}
-                  <span data-testid="start-decided-since">
-                    {' · '}
-                    {countLabel(decisionsChanged, SINCE_CHANGES)} changed since your last visit
-                  </span>
-                </p>
-              ) : (
-                <p className={s.hint}>
-                  {decided.length === 1 ? 'One decision is current.' : `${countLabel(decided.length, LIMIT)} decisions are current.`}
-                </p>
-              )}
-              <ul className={s.rows}>
-                {decided.slice(0, 3).map(d => (
-                  <li key={d.record.id} data-testid="home-row">
-                    <a href={`/records/${d.record.id}`} className={s.row}>
-                      <span className={s.rowTitle}>{d.record.title}</span>
-                      <span className={s.rowMeta}>
-                        {d.filedIn?.[0] ? `${d.filedIn[0].projectName} · ` : ''}
-                        {shortWhen(d.approval.approvedAt)}
-                        {d.replaced.length ? ` · replaced ${d.replaced.length === 1 ? 'an earlier decision' : `${d.replaced.length} earlier decisions`}` : ''}
-                      </span>
-                      <span className={s.tags}>
-                        <span className={`${s.tag} ${s.tagConfirmed}`} data-code="confirmed">{labelOf(reviewStateTerms, 'confirmed')}</span>
-                      </span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <p className={s.hint}>Nothing is confirmed as decided yet.</p>
-          )
-        ) : (
-          <p className={s.hint}>The current decisions could not be loaded.</p>
-        )}
-        <a className={s.more} href="/picture">See the whole picture</a>
+      {/* What is decided now, in one quiet line (owner decision 22): how many, how many changed, and the picture. */}
+      <section className={s.quietLine} aria-labelledby="way-decided" data-testid="start-decided">
+        <h2 id="way-decided" className={s.quietTitle}>What&apos;s decided now</h2>
+        <p data-testid="start-decided-count">
+          {decided
+            ? decided.length
+              ? decisionsChanged
+                ? (
+                  <>
+                    {decided.length === 1 ? 'One decision' : `${countLabel(decided.length, LIMIT)} decisions`}
+                    <span data-testid="start-decided-since">
+                      {' · '}
+                      {countLabel(decisionsChanged, SINCE_CHANGES)} changed since your last visit
+                    </span>
+                  </>
+                )
+                : decided.length === 1 ? 'One decision is current.' : `${countLabel(decided.length, LIMIT)} decisions are current.`
+              : 'Nothing is confirmed as decided yet.'
+            : 'The current decisions could not be loaded.'}
+        </p>
+        <a href="/picture">See the whole picture</a>
       </section>
 
       <div className={s.foot}>
@@ -437,14 +432,13 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
           // Not only for an empty workspace: the sample stays in reach at the foot of Home.
           <ActionForm action={createSampleAction} aria-label="Try POII on a sample conversation" className={s.newHere} testId="start-new-here">
             <span>New here?</span>
-            <SubmitButton className="secondary">Try the two-minute sample conversation</SubmitButton>
-            <span className={s.hint}>You can’t break anything: the originals never change.</span>
+            <SubmitButton className={`secondary ${s.quietButton}`}>Try the two-minute sample conversation</SubmitButton>
+            <span>The originals never change.</span>
           </ActionForm>
         ) : null}
 
         <p className={s.otherWays} data-testid="start-other-ways">
-          Prefer folders? Open <a href="/files">All files and folders</a>. Both show the same records, and you choose which one POII opens on in{' '}
-          <a href="/account">your account</a>. Everything works with AI switched off.
+          Prefer folders? Open <a href="/files">All files and folders</a>, or choose what POII opens on in <a href="/account">your account</a>.
         </p>
 
         <p className={s.status}>
