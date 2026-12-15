@@ -478,14 +478,15 @@ a.row[aria-current="true"] {
 }
 
 /* A phone: a sheet from the foot of the screen, with a handle, as a mark's card is in the reading view. Its top is at
-   40% of the screen, lower when the text is large (16 rem stay clear above it, which grow with the text size), so it
-   never reaches the page's head row, even when the title wraps; the prototype's sheet takes 84%, but there the head
-   row is in a bar the sheet does not reach. The page gets room under it, so whatever is behind the sheet can scroll
-   clear of it. */
+   40% of the screen, lower when the text is large: 20 rem stay clear above it, which grow with the text size, room for
+   the header and a head row whose title wraps onto several lines at 200% text (WCAG 1.4.4). So it never reaches the
+   page's head row; the prototype's sheet takes 84%, but there the head row is in a bar the sheet does not reach. It
+   keeps 8 rem (its close button and a few lines) on a screen too short for both. The page gets room under it, so
+   whatever is behind the sheet can scroll clear of it. */
 @media (width < 43.75em) {
   .evidence.open {
     inset: auto 0 0 0;
-    height: max(8rem, min(60dvh, calc(100dvh - 16rem)));
+    height: max(8rem, min(60dvh, calc(100dvh - 20rem)));
     padding: 3.25rem max(var(--space-4), env(safe-area-inset-right)) calc(var(--space-5) + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
     border-top: 1px solid var(--line);
     border-radius: var(--radius-box) var(--radius-box) 0 0;
@@ -515,7 +516,7 @@ a.row[aria-current="true"] {
    title, as a mark's card would): a side sheet at the right edge, as tall as the screen, 25 rem or 45% of the width,
    so the chat beside it keeps at least a phone's width. The rest of the window (header, page and footer) makes room
    for it instead of going under it, as for a mark's card, so the head row and whatever Tab reaches stay in view. */
-@media (43.75em <= width < 68.75em), (width < 43.75em) and (height < 30em) {
+@media (43.75em <= width < 68.75em), (width < 43.75em) and (height < 30em) and (orientation: landscape) {
   .evidence.open {
     inset: 0 0 0 auto;
     width: min(25rem, 45vw);
