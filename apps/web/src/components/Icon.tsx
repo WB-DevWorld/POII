@@ -156,6 +156,10 @@ const PATHS = {
     </>
   ),
   close: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
+  /** A chevron: closed (pointing on) and open (pointing down), for a tree and a menu that opens. */
+  right: <path d="m9.5 6 6 6-6 6" />,
+  down: <path d="m6 9.5 6 6 6-6" />,
+  plus: <path d="M12 5v14M5 12h14" />,
   menu: <path d="M4.5 7h15M4.5 12h15M4.5 17h15" />,
   labels: (
     <>

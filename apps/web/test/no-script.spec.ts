@@ -99,7 +99,7 @@ test('without JavaScript, the "Archived projects" fold opens, and an archived pr
   await expect(page.getByTestId('project-archived')).toHaveText('Archived');
   await page.getByTestId('files-folder-row').filter({ hasText: 'Schedules' }).click();
   await expectWhole(page, 'a folder of an archived project');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Schedules');
+  await expect(page.getByTestId('files-place-title')).toHaveText('Schedules');
   await expect(page.getByTestId('files-row').filter({ hasText: `Old van schedule ${seed.runId}` })).toBeVisible();
 });
 
