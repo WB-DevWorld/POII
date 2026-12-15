@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { expect, test } from './security-guard';
+import { labelOf, lifecycleStatusTerms } from '../src/lib/labels';
 
 // The rest of the manual journey (BUILD-BASELINE §4.1) in a browser, against the real built API and web app, AI
 // and peers off: step 4 (lifecycle status through the record page) and step 8 (back up, restore into a clean
@@ -260,13 +261,15 @@ test('intent and observed: lifecycle status set on the record page shows on the 
   await expect(statusTag(rowFor(list, observedId))).toHaveAttribute('data-code', 'observed');
   await expect(rowFor(list, intentId).getByTestId('review-state')).toHaveAttribute('data-code', 'confirmed');
   await expect(rowFor(list, observedId).getByTestId('review-state')).toHaveAttribute('data-code', 'confirmed');
-  await page.locator('#f-status').selectOption('observed');
-  await page.getByRole('button', { name: 'Apply' }).click();
+  // The stage is a chip that opens a menu of links (a native disclosure).
+  const stage = page.getByTestId('records-stage');
+  await stage.locator('summary').click();
+  await stage.getByRole('link', { name: labelOf(lifecycleStatusTerms, 'observed'), exact: true }).click();
   await page.waitForURL(/lifecycleStatus=observed/);
   await expect(rowFor(list, observedId)).toHaveCount(1);
   await expect(rowFor(list, intentId)).toHaveCount(0);
-  await page.locator('#f-status').selectOption('decided');
-  await page.getByRole('button', { name: 'Apply' }).click();
+  await stage.locator('summary').click();
+  await stage.getByRole('link', { name: labelOf(lifecycleStatusTerms, 'decided'), exact: true }).click();
   await page.waitForURL(/lifecycleStatus=decided/);
   await expect(rowFor(list, intentId)).toHaveCount(1);
   await expect(rowFor(list, observedId)).toHaveCount(0);
