@@ -113,8 +113,16 @@ test('the records list and the waiting list: the sentence first, then who said i
   await page.goto('/records');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Records');
   await expectOneSentence(page);
-  await expect(page.getByTestId('main-action')).toHaveText('Add a record from a source');
-  await expect(page.getByTestId('main-action')).toHaveAttribute('href', '/sources');
+  // The one main action leads to what waits (the seed leaves suggestions waiting); adding a record is the quiet way.
+  await expect(page.getByTestId('main-action')).toHaveText('Review what waits');
+  await expect(page.getByTestId('main-action')).toHaveAttribute('href', '/records?reviewState=candidate');
+  await expect(page.getByTestId('add-record')).toHaveAttribute('href', '/files');
+  await expect(page.locator('main a.button:not(.secondary), main button:not(.secondary):not(.danger)'), 'one main action').toHaveText(['Review what waits']);
+  // One row of chips with counts chooses the list; the one shown is marked.
+  const chips = page.getByRole('navigation', { name: 'Which records' }).getByRole('link');
+  await expect(chips).toHaveText([/^Waiting for review\s*\d+$/, /^Decided now\s*\d+$/, /^All\s*\d+$/]);
+  await expect(page.getByTestId('records-chip-all')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByTestId('records-review'), 'the review is a filter of All').toHaveCount(1);
 
   await expectRowsLeadWithWords(page.getByTestId('records-list').locator('> li'), 'Records', 2);
   const row = await gotoListPageWith(page, '/records', seed.decisionId);
@@ -122,11 +130,13 @@ test('the records list and the waiting list: the sentence first, then who said i
   expect((await leads(row))[0]!.text).toBe(`Weekly delivery on Tuesdays (${seed.runId})`);
   await expect(row.getByTestId('record-row-title')).toHaveAttribute('href', `/records/${seed.decisionId}`);
   await expect(row.getByTestId('record-row-where')).toHaveText(/^(Said by .+|Who said it was not recorded) · Saved on \d{1,2} \w{3} \d{4}$/);
-  // Kind, state and stage keep their codes, and come after the words.
+  // Kind, state and stage keep their codes, and come after the words. Who said it is in the line above; the role and
+  // the mode are on the record's page, not in a list.
   await expect(row.getByTestId('record-kind')).toHaveAttribute('data-code', 'decision');
   await expect(row.getByTestId('review-state')).toHaveAttribute('data-code', 'confirmed');
   await expect(row.getByTestId('lifecycle-status')).toHaveAttribute('data-code', 'decided');
-  await expect(row.getByTestId('stated-role')).toHaveAttribute('data-code', 'owner');
+  await expect(row.getByTestId('stated-role')).toHaveCount(0);
+  await expect(row.getByTestId('statement-mode')).toHaveCount(0);
   expect(await row.evaluate(el => {
     const title = el.querySelector('[data-testid="record-row-title"]')!;
     return Array.from(el.querySelectorAll('.tag')).every(tag => Boolean(title.compareDocumentPosition(tag) & Node.DOCUMENT_POSITION_FOLLOWING));
@@ -144,26 +154,41 @@ test('the records list and the waiting list: the sentence first, then who said i
   expect((await leads(waiting))[0]!.text).toBe(`Delivery notes name the driver (${seed.runId})`);
   await expect(waiting.getByTestId('stated-by')).toHaveText(`Said by Harbor Supply orders desk, weekend shift ${seed.runId}`);
   await expect(waiting.getByTestId('review-state')).toHaveAttribute('data-code', 'candidate');
-  // The one main action of this list is on each row.
+  // The one main action of this list is on each card, with the quieter ways on beside it.
   await expect(waiting.getByTestId('row-confirm').getByRole('button', { name: 'Confirm' })).toBeVisible();
+  await expect(waiting.getByTestId('row-edit')).toHaveAttribute('href', `/records/${seed.candidateId}?edit=1#edit`);
+  await expect(waiting.getByTestId('row-open')).toHaveAttribute('href', `/records/${seed.candidateId}`);
+  await expect(waiting.getByTestId('row-add-passage')).toHaveAttribute('href', `/files?addTo=${seed.candidateId}`);
+  // A card here says its kind, that it awaits review and its stage, nothing more; the sentence is the card's heading.
+  await expect(waiting.getByTestId('lifecycle-status')).toHaveCount(1);
+  await expect(waiting.getByTestId('record-row-tags').locator('[data-testid="stated-role"], [data-testid="statement-mode"]')).toHaveCount(0);
+  await expect(waiting.getByRole('heading', { level: 2 })).toHaveText(`Delivery notes name the driver (${seed.runId})`);
+  // No main action at the head of the waiting list, no review filter, and its chip is the one marked.
+  await expect(page.getByTestId('main-action')).toHaveCount(0);
+  await expect(page.getByTestId('records-review')).toHaveCount(0);
+  await expect(page.getByTestId('records-chip-waiting')).toHaveAttribute('aria-current', 'page');
 });
 
 test('an empty list says what to do first', async ({ page }) => {
   // No record is a rejected open question that was seen in practice: the filters leave nothing.
   await page.goto('/records?kind=question&reviewState=rejected&lifecycleStatus=observed');
   const empty = page.getByTestId('records-empty');
-  await expect(empty).toContainText('No record matches these filters.');
-  await expect(empty.getByRole('link', { name: 'clear the filters' })).toHaveAttribute('href', '/records');
+  await expect(empty.getByRole('heading', { level: 2 })).toHaveText('No record matches these filters');
+  await expect(empty.getByRole('link', { name: 'Clear the filters' })).toHaveAttribute('href', '/records');
   await expect(page.getByTestId('records-list')).toHaveCount(0);
 
   await page.goto('/records?reviewState=candidate&kind=question&lifecycleStatus=observed');
-  await expect(page.getByTestId('records-empty')).toContainText('Nothing that waits for review matches these filters.');
-  await expect(page.getByTestId('records-empty').getByRole('link', { name: 'clear the filters' })).toHaveAttribute('href', '/records?reviewState=candidate');
+  await expect(page.getByTestId('records-empty').getByRole('heading', { level: 2 })).toHaveText('Nothing that waits for review matches these filters');
+  await expect(page.getByTestId('records-empty').getByRole('link', { name: 'Clear the filters' })).toHaveAttribute('href', '/records?reviewState=candidate');
 });
 
 test('the current picture: a decision is its sentence, the quote it came from and the way back; a change says what changed, in words', async ({ page }) => {
   await page.goto('/picture');
   await expectOneSentence(page);
+  // The one main action, in the head: to what waits, with how many.
+  await expect(page.getByTestId('main-action')).toHaveText(/^Review the (one|\d+) waiting$/);
+  await expect(page.getByTestId('main-action')).toHaveAttribute('href', '/records?reviewState=candidate');
+  await expect(page.locator('main a.button:not(.secondary), main button:not(.secondary):not(.danger)'), 'one main action').toHaveCount(1);
   const decided = page.getByTestId('picture-decided');
   await expectRowsLeadWithWords(decided.locator('li'), 'Decided now');
   const row = decided.locator(`[data-record-id="${seed.decisionId}"]`);
@@ -182,7 +207,10 @@ test('the current picture: a decision is its sentence, the quote it came from an
   await expectRowsLeadWithWords(page.getByTestId('picture-open').locator('li'), 'Still open');
   const question = page.getByTestId('picture-open').locator('li').filter({ hasText: questionTitle });
   expect((await leads(question))[0]!.text).toBe(questionTitle);
-  await expect(question.getByTestId('review-state')).toHaveAttribute('data-code', 'confirmed');
+  // A confirmed question that is still open says so on the blue pair, not as "Confirmed".
+  await expect(question.getByTestId('question-state')).toHaveAttribute('data-code', 'open');
+  await expect(question.getByTestId('question-state')).toHaveText('Open');
+  await expect(question.getByTestId('review-state')).toHaveCount(0);
 
   await expectRowsLeadWithWords(page.getByTestId('picture-waiting').locator('li'), 'Waiting for review');
   await expect(page.getByTestId('picture-waiting').locator('li').first().getByTestId('record-kind')).toHaveAttribute('data-code', /^(fact|requirement|decision|question)$/);

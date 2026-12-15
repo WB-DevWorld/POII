@@ -162,6 +162,15 @@ API field: `staleness.label`
 | Not seen lately | `stale` | Last seen in practice a while ago. Worth checking it still holds. |
 | Never checked | `unknown` | Nobody has recorded seeing it in practice. |
 
+### The current picture: still open
+
+API field: `open questions` (derived: a confirmed question that nothing answered, or one awaiting review)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Open | `open` | A confirmed question that nobody has answered or decided yet. |
+| Awaiting review | `candidate` | Saved, but nobody with authority has confirmed it yet. Agents and exports treat it as unconfirmed. |
+
 ### Do your AI tools know?
 
 API field: `state` in `GET /v1/records/:id/known-by` (files for coding agents and packs for AI)

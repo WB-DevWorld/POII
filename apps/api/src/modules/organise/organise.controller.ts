@@ -1,9 +1,9 @@
 // Files and folders (ADR-0015 §5): projects, folders, filing, browsing and a person's settings.
 import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import {
-  AI_CONTEXT_HEADER, BrowseQuery, CreateFolderRequest, CreateProjectRequest, FilingRequest, UnfilingRequest, UpdateFolderRequest,
-  UpdatePersonSettings, UpdateProjectRequest, WITHHELD_HEADER,
-  type BrowseResponse, type FolderView, type PersonSettings, type ProjectView, type SourceFiling, type VisitResponse,
+  AI_CONTEXT_HEADER, BrowseQuery, CreateFolderRequest, CreateProjectRequest, FilingRequest, RecentQuery, UnfilingRequest, UpdateFolderRequest,
+  UpdatePersonSettings, UpdateProjectRequest, VisitRequest, WITHHELD_HEADER,
+  type BrowseResponse, type FolderView, type PersonSettings, type ProjectView, type RecentResponse, type SourceFiling, type VisitResponse,
 } from '@poii/contracts';
 import { z } from 'zod';
 import { aiContextRequested } from '../../ai/disclosure.js';
@@ -113,10 +113,26 @@ export class FilingController {
     return this.organise.updateSettings(ctx, parse(UpdatePersonSettings, body));
   }
 
-  /** ADR-0015 §3: the web app notes each page it shows; the answer says when the previous visit ended. */
+  /**
+   * ADR-0015 §3: the web app notes each page it shows; the answer says when the previous visit ended. ADR-0023 §9 item 2:
+   * on a page that shows one item, `opened` names it for the person's own list.
+   */
   @Post('me/visit')
   @HttpCode(200)
-  visit(@Ctx() ctx: RequestContext): Promise<VisitResponse> {
-    return this.organise.visit(ctx);
+  visit(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<VisitResponse> {
+    return this.organise.visit(ctx, parse(VisitRequest, body));
+  }
+
+  /** ADR-0023 §9 item 2: what the person opened last, newest first; only ever their own. */
+  @Get('me/recent')
+  recent(@Ctx() ctx: RequestContext, @Query() query: unknown, @Headers(AI_CONTEXT_HEADER) aiContext: string | undefined): Promise<RecentResponse> {
+    return this.organise.recent(ctx, parse(RecentQuery, query), aiContextRequested(aiContext));
+  }
+
+  /** The person clears their own list of what they opened. */
+  @Delete('me/recent')
+  @HttpCode(204)
+  async clearRecent(@Ctx() ctx: RequestContext): Promise<void> {
+    await this.organise.clearRecent(ctx);
   }
 }

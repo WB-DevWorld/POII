@@ -1,13 +1,17 @@
+import { Fragment, type ReactNode } from 'react';
 import type { RecordDetail } from '@poii/contracts';
 import { AiBadge, KindBadge, ReviewBadge } from '@/components/Badges';
 import { actorName, formatDay, headlineParts, type HeadlinePart } from '@/lib/format';
-import { hitHref, hitLine, READ_WHERE_SAID, snippetBeyondTitle, titleParts, type Hit, type RowPlace, type RowQuote } from './logic';
+import {
+  hitHref, hitLine, nameParts, READ_WHERE_SAID, snippetBeyondTitle, titleParts, type Hit, type JumpRow, type RowPlace, type RowQuote, type RowSource,
+} from './logic';
 import s from './search.module.css';
 
-// The rows of the search results page, by the rules of ADR-0023 §6: a passage leads with the words found, then its
-// source's title and where it is filed; a record leads with its sentence, then the quote it came from and the way
-// back to where it was said, then who said it, the project and the day, then its kind and state as plain-word tags
-// that keep their codes (ADR-0014 §1). No id, hash or code in a row: those are under "Technical details" at the foot
+// The rows of the search results page, by the rules of ADR-0023 §6: a name under "Jump to" is the name, with what it is
+// and where; a passage leads with the words found, then its source's title, where it is filed and the day of the
+// version searched, and "Never sent to AI" when that applies; a record leads with its sentence, then the quote it came
+// from and the way back to where it was said, then who said it, the project and the day, then its kind and state as
+// plain-word tags that keep their codes (ADR-0014 §1). No id, hash or code in a row: those are under "Technical details" at the foot
 // of the page.
 //
 // The record row follows the markup of the shared record row that is being written for every list (the same parts
@@ -18,15 +22,55 @@ function Marked({ parts }: { parts: readonly HeadlinePart[] }) {
   return <>{parts.map((part, i) => (part.hit ? <mark key={i}>{part.text}</mark> : <span key={i}>{part.text}</span>))}</>;
 }
 
+/** "Jump to": projects, folders, files and chats whose names hold the words, each a link to where it is. */
+export function JumpGroup({ rows, words }: { rows: readonly JumpRow[]; words: readonly string[] }) {
+  return (
+    <section className={s.group} aria-labelledby="jump-title">
+      <h2 id="jump-title">Jump to ({rows.length})</h2>
+      <ul className={s.list} data-testid="jump-hits">
+        {rows.map(row => (
+          <li key={`${row.kind}-${row.id}`} className={`${s.row} ${s.jump}`} data-testid="jump-row" data-jump={row.kind}>
+            <a href={row.href} className={s.name} data-testid="jump-hit">
+              <Marked parts={nameParts(row.name, words)} />
+            </a>
+            <p className={s.where} data-testid="jump-row-what">
+              {row.what}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function PassageRow({
   hit,
   place,
+  source,
 }: {
   hit: Hit;
   /** Where its source is filed: null when it is filed nowhere, `undefined` when the API did not say, so nothing is claimed. */
   place: RowPlace | null | undefined;
+  /** The day of its source's newest version and whether it may go to AI; `undefined` when the API did not say. */
+  source: RowSource | undefined;
 }) {
   const line = hitLine(hit);
+  const parts: ReactNode[] = [];
+  if (place) {
+    parts.push(
+      <a key="place" href={place.href} data-testid="passage-row-project">
+        {place.name}
+      </a>,
+    );
+  } else if (place === null) parts.push('Not filed in a project');
+  if (source) {
+    parts.push(
+      <time key="day" dateTime={source.dayIso} data-testid="passage-row-day">
+        {source.day}
+      </time>,
+    );
+  }
+  if (line) parts.push(parts.length ? `opens at line ${line}` : `Opens at line ${line}`);
   return (
     <li className={s.row} data-testid="passage-row" data-source-id={hit.id}>
       <p className={`headline ${s.said}`}>
@@ -37,16 +81,19 @@ export function PassageRow({
           {hit.title}
         </a>
       </p>
-      {place !== undefined || line ? (
+      {parts.length ? (
         <p className={s.where} data-testid="passage-row-where">
-          {place ? (
-            <a href={place.href} data-testid="passage-row-project">
-              {place.name}
-            </a>
-          ) : place === null ? (
-            'Not filed in a project'
-          ) : null}
-          {line ? `${place !== undefined ? ' · opens' : 'Opens'} at line ${line}` : ''}
+          {parts.map((part, i) => (
+            <Fragment key={i}>
+              {i ? ' · ' : ''}
+              {part}
+            </Fragment>
+          ))}
+        </p>
+      ) : null}
+      {source && !source.aiAllowed ? (
+        <p className={`row tags ${s.tags}`} data-testid="passage-row-tags">
+          <AiBadge allowed={false} />
         </p>
       ) : null}
     </li>

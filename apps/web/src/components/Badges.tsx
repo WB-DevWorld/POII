@@ -42,7 +42,8 @@ export function ReviewBadge({ state }: { state: ReviewState }) {
 }
 
 export function StatusBadge({ status }: { status: LifecycleStatus }) {
-  return <CodeTag terms={lifecycleStatusTerms} code={status} tone={status === 'unknown' ? 'warn' : undefined} testId="lifecycle-status" />;
+  // Neutral for every stage, "Stage not known" too: amber is the colour of what waits for review.
+  return <CodeTag terms={lifecycleStatusTerms} code={status} testId="lifecycle-status" />;
 }
 
 /** A record's kind: its shape and its word, in its colour. */

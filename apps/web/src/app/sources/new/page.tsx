@@ -1,14 +1,22 @@
 import type { Metadata } from 'next';
+import type { ProjectView } from '@poii/contracts';
 import { SubmitButton } from '@/components/ActionForm';
 import { createSourceAction } from '@/app/actions';
 import { DraftForm } from '@/app/offline/DraftForm';
+import { apiTry } from '@/lib/api';
+import { idOrUndefined } from '@/lib/files';
+import { first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 
 export const metadata: Metadata = { title: 'Add a source' };
 
-export default async function NewSourcePage() {
-  const person = await offlinePerson();
+export default async function NewSourcePage({ searchParams }: { searchParams: SearchParams }) {
+  // From a project's page (`?project=<id>`, ADR-0023 open point 2): the source is filed in that project when it is
+  // saved. Only a project that is there and not archived is kept; anything else adds the source unfiled, as before.
+  const asked = idOrUndefined(first((await searchParams).project));
+  const [person, projects] = await Promise.all([offlinePerson(), asked ? apiTry<ProjectView[]>('/v1/projects') : null]);
+  const project = projects?.ok ? projects.data.find(p => p.id === asked && !p.archivedAt) : undefined;
   return (
     <section>
       <h1>Add a source</h1>
@@ -26,6 +34,12 @@ export default async function NewSourcePage() {
         testId="new-source-form"
         draft={draftSpec(person, 'source-new', [], null, false, 'neverSendToAi')}
       >
+        {project ? (
+          <p className="hint" data-testid="new-source-project">
+            <input type="hidden" name="projectId" value={project.id} />
+            It is filed in the project {project.name} when you save it.
+          </p>
+        ) : null}
         <label htmlFor="src-title">Title</label>
         <input id="src-title" name="title" maxLength={500} aria-describedby="src-title-hint" />
         <p className="hint" id="src-title-hint">Defaults to the file name for uploads.</p>

@@ -59,6 +59,19 @@ export function rowQuote(evidence: QuotedEvidence | readonly QuotedEvidence[] | 
   return text ? { text, sourceTitle: e.sourceTitle, href: readWhereSaidHref(e) } : null;
 }
 
+/**
+ * The note a change carries, when a person wrote it. POII writes its own notes on what it does by itself (an AI
+ * extraction: "AI extraction, preview <id> (<provider> <model>)"; a chat's proposal: "Ask POII proposal 2 of chat
+ * <id>, …"): those hold ids and model codes, which a row never shows (ADR-0023 §6), and the record's history keeps
+ * them. Null for those, and for no note.
+ */
+export function personNote(note: string | null | undefined): string | null {
+  const text = note?.trim();
+  if (!text) return null;
+  if (/^AI extraction, preview /.test(text) || /^Ask POII proposal \d+ of chat /.test(text)) return null;
+  return text;
+}
+
 /** Where a row says its record belongs: the project, and the folder in it when there is one. */
 export type RowProject = { name: string; href: string };
 

@@ -56,9 +56,14 @@ async function openFiles(page: Page, path = '/files') {
   await settle(page);
 }
 
-/** Opens one of the page's disclosures (New project, New folder, Move, ...) and returns it. */
+/**
+ * Opens one of the page's disclosures (New project, New folder, Move, ...) and returns it. New folder, Rename, Move
+ * and Remove sit in the place's menu ("This folder" or "This project"), which opens first.
+ */
 async function tool(page: Page, testId: string) {
   const box = page.getByTestId(testId);
+  const menu = page.getByTestId('files-place-menu').filter({ has: box });
+  if ((await menu.count()) && (await menu.getAttribute('open')) === null) await menu.locator(':scope > summary').click();
   // Every tool arrives closed ("New project" too, even with no project yet); one already open stays so.
   if ((await box.getAttribute('open')) === null) await box.locator('summary').click();
   await expect(box).toHaveAttribute('open', '');
@@ -71,7 +76,7 @@ async function createFolder(page: Page, name: string) {
   await box.getByRole('button', { name: 'Create folder' }).click();
   await expect(page).toHaveURL(/notice=folder-created/);
   await settle(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+  await expect(page.getByTestId('files-place-title')).toHaveText(name);
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -87,6 +92,17 @@ test('a project with nested folders, and a source filed in two of them', async (
   const { decidedId, decidedTitle } = await seed();
   await openFiles(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Files and folders');
+  // The page's heading stays; the place in view is the list's heading, and the tree starts with Everything (A18, A9).
+  await expect(page.getByTestId('files-place-title')).toHaveText('Everything');
+  await expect(page.getByTestId('tree-everything')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByTestId('tree-everything')).toHaveText(/^Everything\s*\d+$/);
+  // The tree's group names are small words in the body font, in sentence case (A19).
+  const group = await page.getByTestId('files-tree').getByRole('heading', { name: 'Saved views' }).evaluate(el => {
+    const style = getComputedStyle(el);
+    return { transform: style.textTransform, font: style.fontFamily };
+  });
+  expect(group.transform).toBe('none');
+  expect(group.font).toMatch(/^"?Geist"?,/);
   await expect(page.getByTestId('files-views').getByRole('link')).toHaveText(
     ['Decided now', 'Waiting for me', 'Replaced decisions', 'Never sent to AI', 'Not in a folder yet'].map(t => new RegExp(`^${t}\\s*\\d*$`)),
   );
@@ -98,12 +114,22 @@ test('a project with nested folders, and a source filed in two of them', async (
   await expect(page).toHaveURL(/\?project=[0-9a-f-]{36}&notice=project-created$/);
   projectId = new URL(page.url()).searchParams.get('project')!;
   await settle(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(projectName);
+  await expect(page.getByTestId('files-place-title')).toHaveText(projectName);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Files and folders');
+  await expect(page.getByTestId('tree-everything')).not.toHaveAttribute('aria-current');
   await expect(page.getByTestId('notice')).toContainText('Project created.');
+  // One menu for the place's tools, closed until wanted (A4).
+  await expect(page.getByTestId('files-place-menu').locator(':scope > summary')).toHaveText('This project');
+  await expect(page.getByTestId('files-place-menu')).not.toHaveAttribute('open');
+  await expect(page.getByTestId('rename-folder')).toHaveCount(0);
 
   await createFolder(page, 'Beds');
   await createFolder(page, 'Tomatoes');
   await expect(page.getByTestId('files-crumbs')).toHaveText(`Files and folders › ${projectName} › Beds`);
+  await expect(page.getByTestId('files-place-menu').locator(':scope > summary')).toHaveText('This folder');
+  for (const t of ['new-folder', 'rename-folder', 'move-folder', 'remove-folder']) {
+    await expect(page.getByTestId('files-place-menu').getByTestId(t)).toHaveCount(1);
+  }
   await page.getByTestId('files-crumbs').getByRole('link', { name: projectName }).click();
   await settle(page);
   await createFolder(page, 'Tools');
@@ -138,11 +164,15 @@ test('a project with nested folders, and a source filed in two of them', async (
   ]);
   await expect(details.getByTestId('details-marked')).toHaveText('One record is marked in it.');
   await expect(details.getByTestId('details-from')).toHaveText('Pasted in');
+  // Open to read, and "All details", which opens the Reader's Details panel (A13).
+  await expect(details.getByTestId('details-open')).toHaveAttribute('href', `/sources/${decidedId}/read`);
+  await expect(details.getByTestId('details-all')).toHaveText('All details');
+  await expect(details.getByTestId('details-all')).toHaveAttribute('href', `/sources/${decidedId}/read?details=1#reader-details`);
 
   // It is in both folders; each opens it in the reading view.
   await where.getByRole('link', { name: `${projectName} › Beds › Tomatoes` }).click();
   await settle(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Tomatoes');
+  await expect(page.getByTestId('files-place-title')).toHaveText('Tomatoes');
   const row = page.locator(`[data-testid="files-row"][data-source="${decidedId}"]`);
   await expect(row).toBeVisible();
   await openFiles(page, `/files?project=${projectId}&folder=${await folderIdOf(page, 'Tools')}`);
@@ -150,6 +180,15 @@ test('a project with nested folders, and a source filed in two of them', async (
   await expect(page).toHaveURL(new RegExp(`/sources/${decidedId}/read$`));
   await settle(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(decidedTitle);
+
+  // Nothing archived in a folder: the empty place says so and offers the active files (A14).
+  const tools = await folderIdOf(page, 'Tools');
+  await openFiles(page, `/files?project=${projectId}&folder=${tools}&archived=archived`);
+  await expect(page.getByTestId('files-empty')).toHaveText('Nothing archived here.');
+  await page.getByTestId('files-show-active').click();
+  await expect(page).toHaveURL(new RegExp(`/files\\?project=${projectId}&folder=${tools}&archived=active$`));
+  await settle(page);
+  await expect(row).toBeVisible();
 });
 
 /** The id of one of this run's folders, from the tree. */
@@ -198,7 +237,7 @@ test('saved views fill themselves from the records', async ({ page }) => {
   await page.getByTestId('files-views').getByRole('link', { name: /^Waiting for me/ }).click();
   await expect(page).toHaveURL(/\/files\?view=waiting$/);
   await settle(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Waiting for me');
+  await expect(page.getByTestId('files-place-title')).toHaveText('Waiting for me');
   await expect(page.getByTestId('files-views').getByRole('link', { name: /^Waiting for me/ })).toHaveAttribute('aria-current', 'page');
   await expect(row(waitingId)).toContainText('1 waiting');
   await expect(row(decidedId)).toHaveCount(0);
@@ -209,7 +248,7 @@ test('saved views fill themselves from the records', async ({ page }) => {
 
   // Not in a folder yet: the waiting source is; the one filed above is not.
   await openFiles(page, '/files?view=unfiled');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Not in a folder yet');
+  await expect(page.getByTestId('files-place-title')).toHaveText('Not in a folder yet');
   await expect(row(waitingId)).toBeVisible();
   await expect(row(decidedId)).toHaveCount(0);
 });
@@ -251,7 +290,7 @@ test('a source filed only in a project archived since is reached by browsing: Ar
   await settle(page);
 
   // The project, marked Archived and browsed as any project; nothing can be filed or changed in it.
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(archivedName);
+  await expect(page.getByTestId('files-place-title')).toHaveText(archivedName);
   await expect(page.getByTestId('project-archived')).toHaveText('Archived');
   await expect(page.getByTestId('archived-note')).toContainText('nothing new can be filed in it');
   await expect(page.getByTestId('files-crumbs')).toHaveText('Files and folders › Archived projects');
@@ -262,10 +301,13 @@ test('a source filed only in a project archived since is reached by browsing: Ar
   await settle(page);
 
   // Its folder, and the source in it.
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Seeds');
+  await expect(page.getByTestId('files-place-title')).toHaveText('Seeds');
   await expect(page.getByTestId('files-crumbs')).toHaveText(`Files and folders › Archived projects › ${archivedName}`);
   for (const tool of ['new-folder', 'rename-folder', 'move-folder', 'remove-folder']) await expect(page.getByTestId(tool)).toHaveCount(0);
   await expect(row).toBeVisible();
+  // Nothing is marked in it: the row says nothing about marks; the details do (A10).
+  await expect(row.getByTestId('files-row-badge')).toHaveCount(0);
+  await expect(row).not.toContainText('Nothing marked yet');
 
   // Its details mark the project Archived, and do not offer it for filing.
   await row.getByTestId('files-details-link').click();
@@ -285,16 +327,40 @@ test('a source filed only in a project archived since is reached by browsing: Ar
   await page.getByTestId('reader-crumbs').getByRole('link', { name: archivedName }).click();
   await expect(page).toHaveURL(new RegExp(`/files\\?project=${archivedId}$`));
   await settle(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(archivedName);
+  await expect(page.getByTestId('files-place-title')).toHaveText(archivedName);
 });
 
-test('phone: inside a project the crumbs and folder rows lead the way; chosen details open as a sheet', async ({ page }) => {
+test('phone: the tree is a sheet opened from the place’s chip; the crumbs and folder rows lead the way; chosen details open as a sheet', async ({ page }) => {
   const { waitingId, waitingTitle } = await seed();
   await page.setViewportSize({ width: 390, height: 844 });
   await openFiles(page);
-  await expect(page.getByTestId('files-tree')).toBeVisible();
-  // Nothing chosen yet: no details over the list.
+  // The files come first: the tree is closed, behind a chip that names the place (A8). Nothing chosen yet: no details.
+  await expect(page.getByTestId('files-tree')).toBeHidden();
   await expect(page.getByTestId('files-details')).toBeHidden();
+  const where = page.getByTestId('files-where');
+  await expect(where).toHaveText(/Everything/);
+  await where.click();
+  await expect(page).toHaveURL(/#projects$/);
+  const tree = page.getByTestId('files-tree');
+  await expect(tree).toBeVisible();
+  expect(await tree.evaluate(el => getComputedStyle(el).position)).toBe('fixed');
+  const sheetBox = (await tree.boundingBox())!;
+  expect(Math.abs(sheetBox.y + sheetBox.height - 844)).toBeLessThanOrEqual(1.5);
+  await expect(tree.getByTestId('tree-everything')).toHaveAttribute('aria-current', 'page');
+  await expect(tree.getByTestId('new-project')).not.toHaveAttribute('open');
+  await tree.getByTestId('files-tree-close').click();
+  await expect(tree).toBeHidden();
+
+  // No row looks chosen while nothing is open (A21). Each row: the title and its small line, then one line with its
+  // tags and "Details", a pill button (A20).
+  await expect(page.locator('[data-testid="files-row"][data-selected]')).toHaveCount(0);
+  const waitingRow = page.locator(`[data-testid="files-row"][data-source="${waitingId}"]`);
+  const title = (await waitingRow.getByTestId('files-open').boundingBox())!;
+  const badge = (await waitingRow.getByTestId('files-row-badge').boundingBox())!;
+  const detailsButton = (await waitingRow.getByTestId('files-details-link').boundingBox())!;
+  expect(badge.y, 'the tags are under the title').toBeGreaterThanOrEqual(title.y + title.height - 1);
+  expect(Math.abs(badge.y + badge.height / 2 - (detailsButton.y + detailsButton.height / 2)), 'the tags and Details share a line').toBeLessThanOrEqual(4);
+  expect(detailsButton.height).toBeGreaterThanOrEqual(44);
 
   await page.locator(`[data-testid="files-row"][data-source="${waitingId}"]`).getByTestId('files-details-link').click();
   await expect(page).toHaveURL(new RegExp(`item=${waitingId}`));
@@ -317,10 +383,11 @@ test('phone: inside a project the crumbs and folder rows lead the way; chosen de
 
   await openFiles(page, `/files?project=${projectId}`);
   await expect(page.getByTestId('files-tree')).toBeHidden();
+  await expect(page.getByTestId('files-where')).toHaveText(new RegExp(projectName));
   await expect(page.getByTestId('files-crumbs').getByRole('link', { name: 'Files and folders' })).toBeVisible();
   await page.getByTestId('files-folder-row').filter({ hasText: 'Beds' }).click();
   await settle(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Beds');
+  await expect(page.getByTestId('files-place-title')).toHaveText('Beds');
 });
 
 test('the opening screen: Files and folders or Ask POII opens POII, Home stays in the menu, and Home can be chosen again', async ({ page }) => {
