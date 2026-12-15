@@ -84,8 +84,10 @@ test('Home: since your last visit, what changed, what came in and what to check'
   await expect(changed).toContainText(fresh.record.title);
   // The sketch's sentence for a replacement, in plain words (the New look's rows), and the picture at the right.
   const sentence = changed.getByTestId('replaced-by').filter({ hasText: replacing.record.title });
-  await expect(changed.getByTestId('home-row').filter({ has: sentence }).getByRole('link')).toHaveText(['See the picture']);
-  await expect(changed.getByTestId('home-row').filter({ has: sentence }).getByRole('link')).toHaveAttribute('href', '/picture?since=visit');
+  // (`has` is looked for inside each row, so it starts from the page, not from the list the row is in.)
+  const replacementRow = changed.getByTestId('home-row').filter({ has: page.getByTestId('replaced-by').filter({ hasText: replacing.record.title }) });
+  await expect(replacementRow.getByRole('link')).toHaveText(['See the picture']);
+  await expect(replacementRow.getByRole('link')).toHaveAttribute('href', '/picture?since=visit');
   await expect(sentence).toHaveText(`“${old.record.title}” was replaced by “${replacing.record.title}”`);
   await expect(sentence.getByRole('link')).toHaveCount(0);
   // Any other change opens its record from the right.

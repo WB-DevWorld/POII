@@ -65,8 +65,9 @@ test('Home leads with what POII is for, and greets no one (ADR-0023, open point 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/home');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
-  // Right under the title: the sentence that says what POII is for. No greeting, by name or otherwise.
-  await expect(page.locator('[data-testid="home"] > p').first()).toHaveAttribute('data-testid', 'home-purpose');
+  // Right under the title: the sentence that says what POII is for. No greeting, by name or otherwise. The title and the
+  // sentence are one part of Home's column (one wrapper), so the first paragraph anywhere in Home must be this one.
+  await expect(page.locator('[data-testid="home"] p').first()).toHaveAttribute('data-testid', 'home-purpose');
   await expect(page.getByTestId('home-purpose')).toHaveText(/^POII keeps what you said, what you decided and where it came from/);
   await expect(page.getByTestId('start-greeting')).toHaveCount(0);
 });
