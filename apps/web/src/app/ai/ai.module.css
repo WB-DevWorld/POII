@@ -113,19 +113,38 @@
 }
 
 /* Send, docked at the foot of the window while the page scrolls (the New look's choice 15): what is sent and what it may
-   cost, Cancel and Send. On a phone the buttons share the width. */
-.bar {
-  position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3);
-  margin-top: var(--space-4); padding: var(--space-3) 0 calc(var(--space-3) + env(safe-area-inset-bottom));
-  border-top: 1px solid var(--line); background: var(--bg);
+   cost, Cancel and Send. Fixed to the window beside the menu (as the chat's docked message box is, chat.module.css), so
+   the page scrolls under it; nothing at the end of the page is covered: the shell keeps as much room under the footer
+   as the bar may take (--ai-bar-room), the bar never grows past it (what does not fit scrolls inside it), and a
+   control reached with the keyboard is scrolled clear of it. On a phone the summary has a row of its own and the
+   buttons share the width. Printed, it is part of the page. */
+:global(html):has(.bar) {
+  --ai-bar-room: 11.5rem;
+  --ai-bar-left: 0px;
+  scroll-padding-bottom: calc(var(--ai-bar-room) + env(safe-area-inset-bottom) + var(--space-2));
 }
-.bar > .summary { flex: 1 1 14rem; min-width: 0; margin: 0; color: var(--fg); font-size: var(--text-sm); }
-.bar > a, .bar > button, .bar > form { flex: 0 0 auto; }
+:global(.app-shell):has(.bar) { padding-bottom: calc(var(--ai-bar-room) + env(safe-area-inset-bottom)); }
+.bar {
+  position: fixed; z-index: 9; /* under any sheet (20) and the menu's drawer */
+  inset: auto 0 0 var(--ai-bar-left);
+  max-height: calc(var(--ai-bar-room) + env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3);
+  margin: 0; padding: var(--space-3) var(--gutter-end) calc(var(--space-3) + env(safe-area-inset-bottom)) var(--gutter-start);
+  border-top: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-sheet);
+}
+.bar > .summary { flex: 1 1 100%; min-width: 0; margin: 0; color: var(--fg); font-size: var(--text-sm); }
+.bar > a, .bar > button, .bar > form { flex: 1 1 auto; }
 .bar > form { margin: 0; }
-@media (width < 43.75em) {
-  .bar > a, .bar > button, .bar > form { flex: 1 1 auto; }
-  .bar > form > button { width: 100%; }
+.bar > form > button { width: 100%; }
+@media (width >= 43.75em) {
+  :global(html):has(.bar) { --ai-bar-room: 8rem; --ai-bar-left: calc(var(--rail-width) + env(safe-area-inset-left)); }
+  .bar > .summary { flex: 1 1 14rem; max-width: 24rem; }
+  .bar > a, .bar > button, .bar > form { flex: 0 0 auto; }
+}
+@media (width >= 68.75em) {
+  :global(html):has(.bar) { --ai-bar-left: calc(var(--side-width) + env(safe-area-inset-left)); }
 }
 @media print {
-  .bar { position: static; }
+  :global(.app-shell):has(.bar) { padding-bottom: 0; }
+  .bar { position: static; max-height: none; overflow: visible; box-shadow: none; padding-inline: 0; }
 }
