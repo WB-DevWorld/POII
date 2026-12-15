@@ -85,7 +85,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (width < 37.5em) {
+@media (width < 43.75em) {
   .facts {
     grid-template-columns: minmax(0, 1fr);
   }

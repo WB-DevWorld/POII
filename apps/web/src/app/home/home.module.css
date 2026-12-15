@@ -512,7 +512,7 @@
   font-size: var(--text-sm);
 }
 
-@media (max-width: 37.49em) {
+@media (max-width: 43.74em) {
   .home,
   .lists {
     gap: var(--space-6);
@@ -564,7 +564,7 @@
 /* ----- a phone without scripting: the message box at the end of the page (ADR-0023 §2) ----------------------------
    It is not docked (below), so it moves to the end of the column, after the lists and the foot, where the docked box
    would sit; in the markup it stays first, as it is read out and reached by Tab with scripting on. */
-@media (scripting: none) and (width < 37.5em) {
+@media (scripting: none) and (width < 43.75em) {
   .box {
     order: 1;
   }
@@ -575,17 +575,16 @@
    cannot do. With scripting off the box sits at the end of the page (above). Only on an upright phone: on
    a low window (a phone on its side) a docked box would leave too little of the page.
 
-   The width is the shell's phone class, where the menu is the bar at the foot of the window: the box sits on that bar.
-   When the menu becomes a drawer and the phone class moves to 700 px (ADR-0023 §2), this width moves with it and
-   --home-dock-foot becomes the safe area alone.
+   The width is the shell's phone class (under 700 px, ADR-0023 §2), where the menu is a drawer: nothing else sits at
+   the foot of the window, so the box sits on the safe area alone.
 
    Nothing at the end of the page is covered: the shell keeps as much room under the footer as the box may take
    (--home-dock-room), and the box never grows past it (what does not fit scrolls inside the box). A control that
    takes focus scrolls clear of the box (scroll-padding). */
-@media (scripting: enabled) and (width < 37.5em) and (height >= 30em) {
+@media (scripting: enabled) and (width < 43.75em) and (height >= 30em) {
   :global(html):has(.box) {
     --home-dock-room: 13.5rem;
-    --home-dock-foot: calc(var(--bar-height) + env(safe-area-inset-bottom));
+    --home-dock-foot: env(safe-area-inset-bottom);
     scroll-padding-bottom: calc(var(--home-dock-foot) + var(--home-dock-room) + var(--space-2));
   }
 

@@ -381,11 +381,9 @@ img, pre, table { max-width: 100%; }
 /* Headings (ADR-0023 §3). The page title is the page's h1: 42 px on a phone, 56 on a tablet, 68 on a desktop, line
    height 1, weight 400. A section heading (h2) is 24 px on a phone and 28 px from a tablet up. No font family is set
    here: headings take theirs where the fonts are declared.
-   THE TWO WIDTHS OF TYPE are the first two media queries below; nothing else in sections 2, 5, 6 and 9 depends on a
-   device class (the third query is for a small window of any class). They are the device classes this stylesheet uses today: 37.5em (phone | tablet)
-   and 56.25em (tablet | desktop). When the classes move to 700 and 1100 px (ADR-0023 §2), change them to 43.75em and
-   68.75em here; section 7 names its own one line. The title is written `body h1` on purpose: it outranks the older
-   phone size for h1 in section 8, which can then be removed. */
+   THE TWO WIDTHS OF TYPE are the first two media queries below, the device classes of ADR-0023 §2: 43.75em (700 px,
+   phone | tablet) and 68.75em (1100 px, tablet | desktop), as in sections 4, 7 and 8. The third query is for a small
+   window of any class. The title is written `body h1` on purpose: it outranks any older h1 rule. */
 body h1 {
   font-size: var(--text-title-phone); font-weight: 400; line-height: var(--leading-title); letter-spacing: var(--tracking-title);
   /* At line height 1 the letters reach above and below their line. The room above and below keeps them inside the
@@ -402,7 +400,7 @@ h3 { font-size: var(--text-md); font-weight: 600; line-height: 1.35; margin: 0 0
   body h1 { font-size: var(--text-title-tablet); }
   h2 { font-size: var(--text-2xl); }
 }
-@media (width >= 56.25em) { /* desktop */
+@media (width >= 68.75em) { /* desktop */
   body h1 { font-size: var(--text-title); }
 }
 /* A small window: narrower than 22.5em (360 px: a small phone, or any phone at 200% text size) or less than 25em
@@ -957,7 +955,7 @@ th { font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
    never moves when one tag changes line. Without it the page under the row moved 27 px while the tag jumped 240 px,
    and a layout shift scores the whole moving area against the farthest move: 0.17 of the 0.20 a record page reached
    in CI (fonts.spec.ts); with it, 0.006. */
-@media (width < 37.5em) {
+@media (width < 43.75em) {
   h1 + .row.tags:has(> :nth-child(3)) {
     min-height: calc(2 * var(--tag-height) + var(--space-1)); align-content: flex-start;
   }
@@ -1172,12 +1170,11 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
    never grows past the reading measure. Panes follow the device classes with window media queries, never
    containment (see .page): on a phone or a tablet side panes stack under the text (or a screen shows them as a
    sheet); on a desktop text and rail sit side by side; from 1920 px the extra pane is always there.
-   THE ONE WIDTH OF PANES is 56.25em below (tablet | desktop), the same line as in section 2: it becomes 68.75em when
-   the classes move to 700 and 1100 px (ADR-0023 §2). */
+   THE ONE WIDTH OF PANES is 68.75em below (1100 px, tablet | desktop), the same line as in sections 2 and 4. */
 .panes { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); align-items: start; }
 .pane-main, .pane-side, .pane-extra { min-width: 0; }
 .pane-main > * { max-width: var(--measure); margin-inline: auto; }
-@media (width >= 56.25em) { /* desktop */
+@media (width >= 68.75em) { /* desktop */
   .panes:has(> .pane-side) { grid-template-columns: minmax(0, 1fr) minmax(15rem, 20rem); }
   .panes > .pane-extra { grid-column: 1 / -1; }
 }

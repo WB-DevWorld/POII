@@ -72,7 +72,7 @@
   min-width: 0;
 }
 
-@media (width >= 56.25em) {
+@media (width >= 68.75em) {
   .layout {
     grid-template-columns: minmax(0, 3fr) minmax(16rem, 2fr);
   }
@@ -319,7 +319,7 @@
   align-items: start;
 }
 
-@media (width >= 56.25em) {
+@media (width >= 68.75em) {
   .changeGrid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
@@ -414,7 +414,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (width < 37.5em) {
+@media (width < 43.75em) {
   .facts {
     grid-template-columns: minmax(0, 1fr);
   }
