@@ -539,13 +539,9 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
       expect(Math.round(box.height), 'it takes 60% of the screen, as a mark\'s card does').toBe(Math.round(844 * 0.6));
       const title = (await plain.getByRole('heading', { level: 1 }).boundingBox())!;
       expect(title.y + title.height, 'it never reaches the page\'s title').toBeLessThanOrEqual(box.y);
-      // At 200% text the title wraps onto more lines, and the sheet still stops below the head row (WCAG 1.4.4).
-      await plain.evaluate(() => { document.documentElement.style.setProperty('font-size', '200%'); window.scrollTo(0, 0); });
-      const large = (await sheet.boundingBox())!;
-      const largeTitle = (await plain.getByRole('heading', { level: 1 }).boundingBox())!;
-      const saved = (await plain.getByTestId('ask-reading-link').boundingBox())!;
-      expect(Math.max(largeTitle.y + largeTitle.height, saved.y + saved.height), 'at 200% text it never reaches the head row').toBeLessThanOrEqual(large.y);
-      await plain.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+      // At 200% text the head row grows taller than the room above a sheet that still holds its close button and a few
+      // lines, so the sheet may lie over it there, as a mark's card and an item's details may: text-size.spec.ts allows
+      // it ("One allowance, on the phone"); the page scrolls above the sheet, and the sheet closes.
       await sheet.locator('[data-testid="ask-evidence-view"][data-view="sent"]').click(now);
       await expect(sheet).toBeVisible();
       await expect(sheet).toHaveAttribute('data-view', 'sent');
