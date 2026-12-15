@@ -378,6 +378,39 @@ test('Ask every time: a follow-up opens Check before it is sent as a short sheet
   });
 });
 
+test('Ask every time: a first question from /ask and from Home opens the new chat with the short check sheet; Cancel leaves it unsent', async ({ page, request }) => {
+  // Owner decision 34: every send in "Ask every time" opens the sheet, the first question of a new chat too.
+  const sheet = page.getByTestId('ask-check');
+  for (const [what, path, formId] of [
+    ['/ask', `/ask?source=${sourceId}`, 'ask-start-form'],
+    ['Home', '/home', 'start-ask-form'],
+  ] as const) {
+    await test.step(`${what}: Send opens the new chat at its first question with the sheet over it`, async () => {
+      await page.goto(web(path));
+      const form = page.getByTestId(formId);
+      await write(form, `${QUESTION} (${what})`, 'every_request');
+      await send(form);
+      await expect(page).toHaveURL(/\/ask\/[0-9a-f-]{36}\?check=1#turn-1$/, { timeout: 30_000 });
+      const id = CHAT_URL.exec(page.url())![1]!;
+      await expect(sheet).toBeVisible();
+      await expect(sheet, 'the sheet takes focus').toBeFocused();
+      await expect(sheet).toHaveAttribute('data-turn', '1');
+      await expect(sheet.getByTestId('ask-check-summary')).toHaveText(/^Your question\b.* to \S.*, at most \$[\d.]+\. Left today \$[\d.,]+\.$/);
+      await expect(sheet.getByTestId('ask-check-all')).toHaveAttribute('href', `/ask/${id}/turns/1/preview`);
+      await expect(page.locator('#ask-message'), 'the message box is hidden under the sheet').toBeHidden();
+      await expect(page.locator('#turn-1')).toHaveAttribute('data-state', 'unsent');
+      expect((await call(request, 'GET', `/v1/chats/${id}/turns/1`)).state, 'opening the sheet sends nothing').toBe('unsent');
+
+      await sheet.getByTestId('ask-check-cancel').click();
+      await expect(page).toHaveURL(new RegExp(`/ask/${id}#turn-1$`));
+      await expect(sheet).toHaveCount(0);
+      await expect(page.locator('#ask-message')).toBeVisible();
+      await expect(page.locator('#turn-1')).toHaveAttribute('data-state', 'unsent');
+      expect((await call(request, 'GET', `/v1/chats/${id}/turns/1`)).state, 'Cancel sends nothing').toBe('unsent');
+    });
+  }
+});
+
 test('This did not help: the chat moves to the most capable model, asks for approval again, and the question is back in the box', async ({ page, request }) => {
   await page.goto(web(`/ask/${chatId}`));
   await expect(page.locator('#turn-1').getByTestId('ask-did-not-help')).toHaveCount(0);
