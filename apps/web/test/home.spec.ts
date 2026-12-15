@@ -288,7 +288,9 @@ test.describe('on a computer', () => {
     const rows = await page.evaluate(() => {
       const lists = ['start-continue', 'start-changed', 'start-decided'].map(id => document.querySelector(`[data-testid="${id}"]`)!);
       return lists.flatMap(list => Array.from(list.querySelectorAll('ul > li'))).map(li => {
-        const inner = li.querySelector(':scope > a') ?? li;
+        // The row's own box: the link that is the whole row (a card, a decision), or else the row itself, whose words
+        // come first and whose one link ("Open the record", "Check it") follows them at the right.
+        const inner = li.querySelector(':scope > a:first-child') ?? li;
         const lead = inner.firstElementChild as HTMLElement | null;
         const tags = Array.from(inner.querySelectorAll<HTMLElement>('[data-code]'));
         return {
