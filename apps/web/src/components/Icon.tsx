@@ -179,6 +179,14 @@ const PATHS = {
   files: <path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.5l2 2H19A1.5 1.5 0 0 1 20.5 9v9a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z" />,
   view: <path d="M4.5 5.5h15l-6 7.5v5l-3 1.5v-6.5z" />,
   chat: <path d="M4.5 6A1.5 1.5 0 0 1 6 4.5h12A1.5 1.5 0 0 1 19.5 6v8a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 4v-4H6A1.5 1.5 0 0 1 4.5 14z" />,
+  // Braces: a hook, a program that runs beside a tool on the person's computer (the Claude Code hook, a project's
+  // Connections).
+  hook: (
+    <>
+      <path d="M9 4C7 4 6 5 6 7v2c0 1.5-1 3-2.5 3C5 12 6 13.5 6 15v2c0 2 1 3 3 3" />
+      <path d="M15 4c2 0 3 1 3 3v2c0 1.5 1 3 2.5 3-1.5 0-2.5 1.5-2.5 3v2c0 2-1 3-3 3" />
+    </>
+  ),
   document: (
     <>
       <path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20V4a.5.5 0 0 1 .5-.5z" />
