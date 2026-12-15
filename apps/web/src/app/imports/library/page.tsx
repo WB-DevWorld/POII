@@ -46,7 +46,7 @@ export default async function LibraryPage() {
                 </p>
                 <p className={s.tags}>
                   <span
-                    className={`tag ${b.status === 'failed' ? 'danger' : b.status === 'ready' ? 'ok' : ''}`.trim()}
+                    className={`tag ${b.status === 'ready' ? 'ok' : ''}`.trim()}
                     data-code={b.status}
                     title={codeTitle(importBatchStatusTerms, b.status)}
                   >

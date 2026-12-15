@@ -119,7 +119,8 @@
   --kind-question-fg: #3f4a45;
   --kind-question-bg: #e6e5dd;
   --kind-question-line: #767f79;
-  /* record states: suggested (awaiting review, code candidate), confirmed, replaced, rejected */
+  /* record states: suggested (awaiting review, code candidate), confirmed, replaced, rejected. Rejected is on the
+     neutral pair: red is for Delete only (the owner's decision of 2026-12-15). */
   --state-suggested-fg: #7f4500;
   --state-suggested-bg: #fae9cf;
   --state-suggested-line: #a85c00;
@@ -129,9 +130,9 @@
   --state-replaced-fg: #1b3f99;
   --state-replaced-bg: #e3e9fa;
   --state-replaced-line: #4a67b5;
-  --state-rejected-fg: #a3241a;
-  --state-rejected-bg: #fbe9e6;
-  --state-rejected-line: #c4321f;
+  --state-rejected-fg: #3f4a45;
+  --state-rejected-bg: #e6e5dd;
+  --state-rejected-line: #767f79;
 
   /* type (ADR-0023 §3): headings in Instrument Serif, everything else in Geist, raw text and code in Geist Mono;
      each then its fallback faces (section 0) and the system stack POII used before. --font-serif is that system serif. */
@@ -267,9 +268,9 @@
     --state-replaced-fg: #a9c1ff;
     --state-replaced-bg: #1a2644;
     --state-replaced-line: #6f97f7;
-    --state-rejected-fg: #ffa196;
-    --state-rejected-bg: #3e1b18;
-    --state-rejected-line: #e8695c;
+    --state-rejected-fg: #c3ccc7;
+    --state-rejected-bg: #232e2a;
+    --state-rejected-line: #7b8983;
   }
 }
 
@@ -340,9 +341,9 @@
   --state-replaced-fg: #a9c1ff;
   --state-replaced-bg: #1a2644;
   --state-replaced-line: #6f97f7;
-  --state-rejected-fg: #ffa196;
-  --state-rejected-bg: #3e1b18;
-  --state-rejected-line: #e8695c;
+  --state-rejected-fg: #c3ccc7;
+  --state-rejected-bg: #232e2a;
+  --state-rejected-line: #7b8983;
 }
 
 /* ----- 2 base ------------------------------------------------------------------------------------- */
@@ -699,8 +700,9 @@ th, td { text-align: left; padding: var(--space-3) var(--space-2); border-bottom
 th { font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
 
 /* A tag says a kind or a state in plain words, on one of the four tag pairs: neutral (a source, or no state), .ok
-   (confirmed or held, green), .warn (waiting, amber), .danger (refused or not found, red), and .open, blue, for a
-   decision, what is open and what was replaced (section 6). The word is always there: the colour only repeats it. A tag is not a control.
+   (confirmed or held, green), .warn (waiting, amber), and .open, blue, for a decision, what is open and what was
+   replaced (section 6). A tag is never red: red is for Delete only (the owner's decision of 2026-12-15), so a
+   rejected record, a never-send source or a failed step is said in words on the neutral pair. The word is always there: the colour only repeats it. A tag is not a control.
    It keeps to one line while it fits its container. A longer one, such as "said by" with a long name, wraps inside
    its pill instead of making a phone page scroll sideways. */
 .tag {
@@ -712,7 +714,6 @@ th { font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
 .tag.ok { background: var(--tag-confirmed-bg); color: var(--tag-confirmed-fg); }
 .tag.warn { background: var(--tag-waiting-bg); color: var(--tag-waiting-fg); }
 .tag.open { background: var(--tag-open-bg); color: var(--tag-open-fg); }
-.tag.danger { background: var(--danger-bg); color: var(--danger); }
 
 /* A chip is a small pill that is a control (a link, a button, a filter that is on or off): 44 px tall, with a 3:1
    edge. The one that is chosen is said by aria-current or aria-pressed, and shown by the accent tint, a stronger
@@ -734,7 +735,7 @@ th { font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
   background: var(--surface); box-shadow: var(--shadow-card);
 }
 .notice.warn { border-left-color: var(--warn); }
-.notice.danger { border-left-color: var(--danger); }
+.notice.danger { border-left-color: var(--fg-2); } /* a problem, in words and a strong neutral edge: red is for Delete only */
 .notice.ok { border-left-color: var(--ok); }
 .notice .hint { margin-top: var(--space-1); }
 .row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
@@ -930,7 +931,7 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
 .tag[data-code="candidate"] { color: var(--state-suggested-fg); background: var(--state-suggested-bg); border-color: var(--state-suggested-line); border-style: dashed; }
 .tag[data-code="confirmed"] { color: var(--state-confirmed-fg); background: var(--state-confirmed-bg); }
 .tag[data-code="replaced"] { color: var(--state-replaced-fg); background: var(--state-replaced-bg); }
-.tag[data-code="rejected"] { color: var(--state-rejected-fg); background: var(--state-rejected-bg); border-color: var(--state-rejected-line); }
+.tag[data-code="rejected"] { color: var(--state-rejected-fg); background: var(--state-rejected-bg); }
 
 /* ----- 7 panes ---------------------------------------------------------------------------------------- */
 /* A page in panes: <div class="panes"> with .pane-main (the text), .pane-side (marks rail or an open card) and
