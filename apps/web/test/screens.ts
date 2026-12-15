@@ -440,7 +440,7 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
   // field (what a closed drawer holds is not shown, so it is not measured).
   const controls = nav ? Array.from(nav.querySelectorAll('a[href], button, input')).filter(shown).map(el => ({ name: label(el) || (el.getAttribute('placeholder') ?? ''), ...box(el) })) : [];
   // The menu behind its button (ADR-0023 §2): the button, what it opens, and how many links that holds.
-  const menuButton = nav?.querySelector('button[popovertarget]') ?? null;
+  const menuButton = nav?.querySelector('button[popovertarget]:not([popovertargetaction="hide"])') ?? null;
   const opened = menuButton ? document.getElementById(menuButton.getAttribute('popovertarget') ?? '') : null;
   const menu = {
     button: menuButton && shown(menuButton) ? { name: label(menuButton), ...box(menuButton) } : null,

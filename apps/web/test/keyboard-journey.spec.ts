@@ -326,12 +326,13 @@ const SHEET_SIZES = [
   { name: 'phone turned sideways', viewport: { width: 568, height: 320 } },
   { name: 'tablet', viewport: { width: 768, height: 1024 } },
 ];
-/** The links at the top of the reading view, and the way to search in the top bar. */
+/** The links at the top of the reading view, and the way to search (the top bar or the rail). */
 const header = (sourceId: string): Record<string, string> => ({
   crumb: '[data-testid="reader-crumbs"] a',
   details: `[data-testid="reader-origin"] a[href="/sources/${sourceId}"]`,
   share: '[data-testid="share-item"]',
-  search: '[data-testid="header-search"]',
+  // In the phone's top bar; on a tablet, the rail's magnifier (there is no bar over the page there, the New look).
+  search: '[data-testid="header-search"], .menu:not(:popover-open) .menu-search-go',
   counts: '[data-testid="reader-counts"] a',
 });
 

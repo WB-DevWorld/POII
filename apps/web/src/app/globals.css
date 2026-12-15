@@ -437,15 +437,20 @@ mark { background: var(--mark); color: var(--on-mark); }
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3);
   min-height: 3.5rem;
   padding: max(var(--space-2), env(safe-area-inset-top)) var(--gutter-end) var(--space-2) var(--gutter-start);
-  border-bottom: 1px solid var(--line); background: var(--surface);
+  background: var(--bg);
 }
 /* On a phone the menu button stands before this row, in its own cell (section 4): the two read as one top bar. */
 .app-nav + .site-header { padding-left: var(--space-2); }
 .brand {
   display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--target); margin-right: auto;
-  font-weight: 700; font-size: var(--text-lg); letter-spacing: 0.04em; text-decoration: none; color: var(--fg);
+  font-weight: 600; font-size: var(--text-md); text-decoration: none; color: var(--fg);
 }
 .brand-mark { width: 1.75rem; height: 1.75rem; flex: none; }
+/* With the menu, the bar over the page is the phone's only (the New look): from the tablet's width the menu holds the
+   mark, and the bar and its line are gone. A page without the menu (signing in) keeps its bar with the mark. */
+@media (width >= 43.75em) {
+  .app-nav + .site-header { display: none; }
+}
 .brand-mark-tile { fill: var(--brand); }
 .brand-mark-line { stroke: var(--on-brand); }
 .brand-mark-dot { fill: var(--on-brand); }
@@ -456,7 +461,7 @@ mark { background: var(--mark); color: var(--on-mark); }
 .header-action[aria-current="page"] { background: var(--surface-2); }
 .icon { width: 1.5rem; height: 1.5rem; flex: none; }
 .status-pill {
-  display: inline-flex; align-items: center; min-height: 1.75rem; padding: 0.1rem 0.65rem;
+  display: inline-flex; align-items: center; align-self: flex-start; min-height: 1.75rem; margin: 0; padding: 0.1rem 0.65rem;
   font-size: var(--text-sm); border: 1px solid var(--line-strong); border-radius: var(--radius-pill); color: var(--muted);
 }
 .status-pill.on { color: var(--ok); border-color: var(--ok); }
@@ -477,7 +482,15 @@ mark { background: var(--mark); color: var(--on-mark); }
   grid-area: footer;
   display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); justify-content: space-between;
   padding: var(--space-4) var(--gutter-end) max(var(--space-4), env(safe-area-inset-bottom)) var(--gutter-start);
-  border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-sm);
+  color: var(--muted); font-size: var(--text-xs);
+}
+
+/* With no bar over the page (tablet and desktop), the page starts with the room the New look gives its column. */
+@media (width >= 43.75em) {
+  .app-nav + .site-header + .page { padding-top: var(--space-6); }
+}
+@media (width >= 68.75em) {
+  .app-nav + .site-header + .page { padding-top: 2.5rem; }
 }
 
 /* ----- 4 navigation --------------------------------------------------------------------------------- */
@@ -491,7 +504,7 @@ mark { background: var(--mark); color: var(--on-mark); }
 .app-nav {
   grid-area: nav; display: flex; align-items: center;
   padding: max(var(--space-2), env(safe-area-inset-top)) 0 var(--space-2) var(--gutter-start);
-  border-bottom: 1px solid var(--line); background: var(--surface); /* one top bar with the header beside it */
+  background: var(--bg); /* one top bar with the header beside it, on the page's own colour (the New look) */
 }
 .nav-list { list-style: none; margin: 0; padding: 0; }
 .nav-item {
@@ -598,33 +611,112 @@ body:has(.menu:popover-open) > .skip-link,
   .menu:not(:popover-open) { display: flex; position: static; gap: var(--space-1); }
   .menu:not(:popover-open) > :not(.menu-new, .nav-primary) { display: none; }
   .menu:not(:popover-open) .nav-primary { display: flex; flex-direction: column; gap: var(--space-1); }
+  /* The rail as the New look draws it: the mark at the head, then New chat, the magnifier and the ways in, each a
+     rounded square with a small muted icon, the current one raised on the surface. Each keeps its short word under
+     the icon (POII's own rule, Chameleon: no item is an icon alone, wcag-source.test.ts); the full words stay the
+     link's name. */
+  .nav-scroll { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding-inline: 0.375rem; }
+  .menu:not(:popover-open) { align-items: stretch; gap: var(--space-1); width: 100%; }
+  .menu:not(:popover-open) > .menu-head { display: flex; order: -1; justify-content: center; margin-bottom: var(--space-2); }
+  .menu:not(:popover-open) .menu-head > :not(.menu-brand), .menu:not(:popover-open) .menu-wordmark { display: none; }
+  .menu:not(:popover-open) .menu-brand { justify-content: center; min-width: var(--target); margin: 0; gap: 0; }
+  .menu:not(:popover-open) .nav-primary { display: flex; flex-direction: column; gap: var(--space-1); }
   .menu-open, .menu:not(:popover-open) .nav-item {
     flex-direction: column; justify-content: center; gap: 0.125rem; width: 100%; height: auto; min-height: 3.5rem; padding: var(--space-1) 0.125rem;
-    font-size: var(--text-xs); font-weight: 500; line-height: 1.2; text-align: center;
+    border-radius: var(--radius-lg); font-size: var(--text-xs); font-weight: 500; line-height: 1.2; text-align: center;
   }
-  .menu-open { margin-bottom: var(--space-1); }
+  .menu-open { width: 100%; }
   .menu-open .menu-count { position: absolute; top: 0; right: 0.125rem; }
   .menu-open .nav-short, .menu:not(:popover-open) .nav-short { display: block; max-width: 100%; overflow-wrap: anywhere; }
+  .menu:not(:popover-open) .menu-new .nav-short { display: block; }
   .menu:not(:popover-open) .nav-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .menu:not(:popover-open) .nav-counted { display: block; }
   .menu:not(:popover-open) .nav-counted .menu-count { display: none; }
-  .menu:not(:popover-open) .nav-item .icon { padding: 0.125rem 0.75rem; box-sizing: content-box; border-radius: var(--radius-pill); }
-  .menu:not(:popover-open) .nav-primary .nav-item[aria-current="page"] { background: none; box-shadow: none; font-weight: 700; }
-  .menu:not(:popover-open) .nav-primary .nav-item[aria-current="page"] .icon { background: var(--surface-2); box-shadow: inset 0 -3px 0 var(--accent); }
+  .menu:not(:popover-open) .nav-primary .nav-item[aria-current="page"] { font-weight: 600; }
+  /* "Search or jump to" as the magnifier alone, in a 48 px square: it opens the search page, where the field is. */
+  .menu:not(:popover-open) > .menu-search { display: flex; order: 0; width: 100%; height: 3rem; margin: 0; padding: 0; justify-content: center; }
+  .menu:not(:popover-open) > .menu-search > :not(.menu-search-go) { display: none; }
+  .menu:not(:popover-open) .menu-search-go { flex-direction: column; gap: 0.125rem; width: 100%; height: auto; min-height: 3.5rem; border-radius: var(--radius-lg); font-size: var(--text-xs); font-weight: 500; }
+  .menu:not(:popover-open) > .menu-search { height: auto; min-height: 3.5rem; }
 }
 
 /* 1100 px and wider: the side menu. The closed menu shows whole and needs no button. */
 @media (width >= 68.75em) {
   .app-nav { width: calc(var(--side-width) + env(safe-area-inset-left)); }
-  .nav-scroll { padding-inline: var(--space-3); }
+  .nav-scroll { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; padding: max(1.125rem, env(safe-area-inset-top)) 0.875rem 0.875rem; }
   .menu-open { display: none; }
-  .menu:not(:popover-open) { display: flex; position: static; }
+  .menu:not(:popover-open) { display: flex; position: static; flex: 1; }
+  .menu:not(:popover-open) > .menu-head { display: flex; margin-bottom: var(--space-5); padding: 0 var(--space-1) 0 var(--space-2); }
+  .menu:not(:popover-open) .menu-close { display: none; }
   .header-action { display: none; }
   :root { --gutter: var(--space-6); }
 }
 @media (forced-colors: active) {
   /* System colours replace backgrounds: the drawer, the count and New chat keep an edge. */
   .menu:popover-open, .menu-count, .menu-new .nav-item { border: 1px solid CanvasText; }
+}
+
+/* The New look's menu parts (the prototype's side menu, drawer and rail): the mark and the word POII at the head, New
+   chat as a square-edged button with a plus, "Search or jump to" as one field with the magnifier and its key inside,
+   the ways in with small muted icons, the current one raised on the surface, sentence-case group names, a small
+   square before each project, and at the foot what AI cost, whether AI is on and the person with their initials. */
+.menu-brand {
+  display: inline-flex; align-items: center; gap: 0.625rem; min-height: var(--target); margin-right: auto;
+  color: var(--fg); text-decoration: none;
+}
+.menu-brand .brand-mark { width: 1.875rem; height: 1.875rem; }
+.menu-wordmark { font-family: var(--font-display); font-size: 1.875rem; font-weight: 400; line-height: 1; letter-spacing: -0.01em; }
+.menu-head { gap: var(--space-2); }
+.menu-close { background: none; color: var(--muted); }
+.menu-new .nav-item {
+  justify-content: center; gap: var(--space-2); border-radius: var(--radius-lg);
+  font-size: 0.875rem; font-weight: 600;
+  box-shadow: 0 1px 2px rgb(19 28 25 / 0.18), inset 0 1px 0 rgb(255 255 255 / 0.12);
+}
+.menu-new .nav-item .icon { width: 1.125rem; height: 1.125rem; stroke-width: 2; color: currentColor; }
+.menu-new .nav-short { display: none; }
+.menu-search {
+  grid-template-columns: auto minmax(0, 1fr) auto; gap: 0; margin: var(--space-2) 0 var(--space-5);
+  min-height: var(--target); padding: 0 var(--space-2) 0 0;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: transparent; color: var(--muted);
+}
+.menu-search:focus-within { border-color: var(--accent); }
+.menu-search input { min-height: calc(var(--target) - 2px); padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 0.90625rem; }
+.menu-search-go { color: var(--muted); width: var(--target); }
+.menu-search-go .icon { width: 1.125rem; height: 1.125rem; }
+.menu-hint { grid-column: auto; padding: 0; line-height: 1; }
+.menu-hint kbd {
+  display: inline-block; padding: 0.25rem 0.375rem; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--muted); font-family: var(--font-sans); font-size: var(--text-xs); line-height: 1;
+}
+.nav-list { display: flex; flex-direction: column; gap: 0.125rem; }
+.nav-item { gap: var(--space-3); padding: 0 var(--space-3); border-radius: var(--radius-lg); font-size: 0.90625rem; color: var(--fg); }
+.nav-item .icon { width: 1.125rem; height: 1.125rem; color: var(--muted); }
+.nav-item[aria-current="page"] {
+  background: var(--surface); color: var(--fg); font-weight: 600;
+  box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(19 28 25 / 0.06);
+}
+.nav-group-title { margin: 0; padding: 0 var(--space-3) 0.375rem; font-size: var(--text-sm); font-weight: 500; letter-spacing: 0; text-transform: none; }
+.menu-group { margin-top: var(--space-5); }
+.nav-dot { flex: none; width: 0.625rem; height: 0.625rem; margin: 0 var(--space-1); border-radius: 3px; background: var(--accent); }
+.nav-dot-1 { background: var(--tag-open-fg); }
+.nav-dot-2 { background: var(--tag-waiting-fg); }
+.nav-dot-3 { background: var(--muted); }
+.nav-all { color: var(--muted); }
+.menu-foot { display: flex; flex-direction: column; gap: var(--space-3); margin-top: auto; padding: var(--space-5) var(--space-2) var(--space-1); border-top: 0; }
+.menu-spending { min-height: var(--target); padding: 0; font-size: var(--text-sm); color: var(--muted); }
+.menu-spending .icon { display: none; }
+.menu-spending .menu-figure { font-weight: 500; }
+.menu-person { display: flex; align-items: center; gap: var(--space-3); margin: 0; padding: 0; font-size: var(--text-md); font-weight: 600; }
+.menu-person[data-initials]::before {
+  content: attr(data-initials); flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 2.25rem; height: 2.25rem; border-radius: var(--radius-pill); background: var(--accent); color: var(--accent-contrast);
+  font-size: var(--text-sm); font-weight: 600; letter-spacing: 0;
+}
+.menu-foot .nav-list { margin: 0 calc(-1 * var(--space-2)); }
+@media (forced-colors: active) {
+  .nav-item[aria-current="page"] { border: 1px solid CanvasText; }
+  .menu-person[data-initials]::before { border: 1px solid CanvasText; }
 }
 
 /* ----- 5 components ------------------------------------------------------------------------------- */

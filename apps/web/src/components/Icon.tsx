@@ -13,12 +13,7 @@
 import type { ReactNode } from 'react';
 
 const PATHS = {
-  start: (
-    <>
-      <path d="M4 10.5 12 4l8 6.5" />
-      <path d="M6 9v10h4.5v-5.5h3V19H18V9" />
-    </>
-  ),
+  start: <path d="M3.5 10.5 12 3.5l8.5 7V20a.5.5 0 0 1-.5.5h-5v-6h-6v6H4a.5.5 0 0 1-.5-.5z" />,
   sources: (
     <>
       <path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z" />
@@ -29,8 +24,8 @@ const PATHS = {
   ),
   review: (
     <>
-      <path d="M4 13.5 6.5 5h11l2.5 8.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z" />
-      <path d="M4 13.5h4.5l1 2h5l1-2H20" />
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="m8 12.2 2.7 2.7L16 9.5" />
     </>
   ),
   decisions: (
@@ -41,16 +36,15 @@ const PATHS = {
   ),
   picture: (
     <>
-      <rect x="3.5" y="4" width="7" height="7" rx="1.5" />
-      <rect x="13.5" y="4" width="7" height="4.5" rx="1.5" />
-      <rect x="13.5" y="11.5" width="7" height="8.5" rx="1.5" />
-      <rect x="3.5" y="14" width="7" height="6" rx="1.5" />
+      <path d="m12 3.5 8.5 4.75L12 13 3.5 8.25z" />
+      <path d="m3.5 12.5 8.5 4.75 8.5-4.75" />
+      <path d="m3.5 16.5 8.5 4.75 8.5-4.75" />
     </>
   ),
   search: (
     <>
-      <circle cx="10.5" cy="10.5" r="6" />
-      <path d="m15 15 5 5" />
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-4-4" />
     </>
   ),
   more: (
@@ -209,13 +203,14 @@ export function Icon({ name }: { name: IconName }) {
   );
 }
 
-/** POII's mark, as in public/icon.svg, drawn in the accent colour from the stylesheet. */
+/** POII's mark, as in public/icon.svg: the New look's tile with a ring and two bars, drawn in the accent colour from the stylesheet. */
 export function BrandMark() {
   return (
-    <svg className="brand-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true" focusable="false">
-      <rect className="brand-mark-tile" width="64" height="64" rx="14" />
-      <path className="brand-mark-line" d="M20 46V18h12a9 9 0 0 1 0 18h-7v10z" fill="none" strokeWidth="5" strokeLinejoin="round" />
-      <circle className="brand-mark-dot" cx="45" cy="42" r="4.5" />
+    <svg className="brand-mark" viewBox="0 0 64 64" width="30" height="30" aria-hidden="true" focusable="false">
+      <rect className="brand-mark-tile" width="64" height="64" rx="19.2" />
+      <circle className="brand-mark-line" cx="22.4" cy="32" r="9.07" fill="none" strokeWidth="4.69" />
+      <rect className="brand-mark-dot" x="37.97" y="20.48" width="4.91" height="23.04" rx="2.45" />
+      <rect className="brand-mark-dot" x="47.57" y="20.48" width="4.91" height="23.04" rx="2.45" />
     </svg>
   );
 }
