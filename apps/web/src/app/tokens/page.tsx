@@ -2,7 +2,9 @@ import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import type { TokenView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { Icon } from '@/components/Icon';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import r from '@/components/SettingsRows.module.css';
 import { apiTry } from '@/lib/api';
 import { codeTitle, labelOf, tokenStatusTerms } from '@/lib/labels';
 import { SESSION_COOKIE } from '@/lib/session';
@@ -36,53 +38,55 @@ export default async function TokensPage() {
           ) : tokens.data.length === 0 ? (
             <p className="hint">No tokens yet. Create one above when an agent or a script should read POII.</p>
           ) : (
-            <table data-testid="token-list">
-              <thead>
-                <tr><th>Name</th><th>Allowed to</th><th>Status</th><th>Expires</th><th>Last used</th><th><span className="visually-hidden">Actions</span></th></tr>
-              </thead>
-              <tbody>
-                {tokens.data.map(token => (
-                  <tr key={token.id}>
-                    <td>
-                      {token.name}
-                      {/* ADR-0023 §6: how the secret starts and the codes, closed until opened. Never the token's id (#276). */}
-                      <details data-testid="technical-fold">
-                        <summary className="fold">Technical details</summary>
-                        <dl className="pairs mono">
-                          <dt>starts with</dt>
-                          <dd>{token.secretPrefix}…</dd>
-                          <dt>scopes</dt>
-                          <dd>{token.scopes.join(' ')}</dd>
-                          <dt>status</dt>
-                          <dd>{token.status}</dd>
-                        </dl>
-                      </details>
-                    </td>
-                    <td data-code={token.scopes.join(' ')}>{token.scopes.includes('propose') ? 'read, and add records for review' : 'read only'}</td>
-                    <td>
+            // Rows, not a table (owner decision 16): a row leads with the token's name, then what it may do and when it
+            // expires and was last used, its state as a tag at the right; "Revoke…" and "Technical details" fold under it.
+            <ul className={r.rows} data-testid="token-list">
+              {tokens.data.map(token => (
+                <li key={token.id} className={r.row} data-token-status={token.status}>
+                  <div className={r.head}>
+                    <span className={r.tile}><Icon name="tokens" /></span>
+                    <div className={r.text}>
+                      <p className={r.title} data-testid="token-name">{token.name}</p>
+                      <p className={r.meta}>
+                        <span data-code={token.scopes.join(' ')} data-testid="token-allowed">{token.scopes.includes('propose') ? 'read, and add records for review' : 'read only'}</span>
+                        {token.expiresAt ? <>{' · '}expires <span data-testid="token-expires">{when(token.expiresAt)}</span></> : null}
+                        {' · '}last used <span data-testid="token-last-used">{when(token.lastUsedAt, 'not yet')}</span>
+                      </p>
+                    </div>
+                    <p className={r.tags}>
                       <span className={`tag ${token.status === 'active' ? 'ok' : token.status === 'revoked' ? 'danger' : 'warn'}`} data-code={token.status} title={codeTitle(tokenStatusTerms, token.status)}>
                         {labelOf(tokenStatusTerms, token.status)}
                       </span>
-                    </td>
-                    <td className="nowrap">{when(token.expiresAt)}</td>
-                    <td className="nowrap">{when(token.lastUsedAt, 'Not yet')}</td>
-                    <td>
-                      {token.status === 'active' ? (
-                        // A quiet fold first, like "Remove…" on People: the red button is for the confirming step only.
-                        <details data-testid="token-revoke">
-                          <summary className="fold">Revoke…</summary>
-                          <p className="hint">The agent or script using it is stopped from its next request on.</p>
-                          <ActionForm action={revokeTokenAction} aria-label={`Revoke ${token.name}`}>
-                            <input type="hidden" name="tokenId" value={token.id} />
-                            <SubmitButton className="danger">Revoke</SubmitButton>
-                          </ActionForm>
-                        </details>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </p>
+                  </div>
+                  <div className={r.more}>
+                    {token.status === 'active' ? (
+                      // A quiet fold first, like "Remove…" on People: the red button is for the confirming step only.
+                      <details data-testid="token-revoke">
+                        <summary className="fold">Revoke…</summary>
+                        <p className="hint">The agent or script using it is stopped from its next request on.</p>
+                        <ActionForm action={revokeTokenAction} aria-label={`Revoke ${token.name}`}>
+                          <input type="hidden" name="tokenId" value={token.id} />
+                          <SubmitButton className="danger">Revoke</SubmitButton>
+                        </ActionForm>
+                      </details>
+                    ) : null}
+                    {/* ADR-0023 §6: how the secret starts and the codes, closed until opened. Never the token's id (#276). */}
+                    <details data-testid="technical-fold">
+                      <summary className="fold">Technical details</summary>
+                      <dl className="pairs mono">
+                        <dt>starts with</dt>
+                        <dd>{token.secretPrefix}…</dd>
+                        <dt>scopes</dt>
+                        <dd>{token.scopes.join(' ')}</dd>
+                        <dt>status</dt>
+                        <dd>{token.status}</dd>
+                      </dl>
+                    </details>
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
       </div>
       {signedIn ? (

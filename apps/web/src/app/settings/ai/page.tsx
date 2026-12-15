@@ -6,6 +6,7 @@ import {
 } from '@poii/contracts';
 import { AiModelsTable } from '@/components/AiModelsTable';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import r from '@/components/SettingsRows.module.css';
 import { formatLimit } from '@/lib/ai-allowance';
 import { expiryChoices } from '@/lib/ai-consent';
 import { AI_TIERS, CAP_SETTINGS, capSourceWords, formatUsd, NEEDS_SIGNIN, pricesAsOf, PROVIDER_LABEL, providerLabel, SIGNIN_SETTING, tierLabel } from '@/lib/ai-spending';
@@ -73,38 +74,25 @@ export default async function AiSpendingPage({ searchParams }: { searchParams: S
             return (
               <div className="card" key={provider} data-testid="ai-caps-provider" data-provider={provider}>
                 <h2 id={headingId}>{PROVIDER_LABEL[provider]}</h2>
-                {/* Its own scroll box on a phone, with no button in it: focusable, so the keyboard can scroll it too. */}
-                <div className="table-wrap" role="region" aria-labelledby={headingId} tabIndex={0}>
-                  <table data-testid="ai-caps-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Period</th>
-                        <th scope="col">Limit</th>
-                        <th scope="col">Spent</th>
-                        <th scope="col">In progress</th>
-                        <th scope="col">Left</th>
-                        <th scope="col">Starts again</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {PERIODS.map(period => {
-                        const cap = caps.data.caps.find(c => c.provider === provider && c.period === period);
-                        const figures: AiUsagePeriod | undefined = used ? (period === 'daily' ? used.daily : used) : undefined;
-                        return (
-                          <CapRow
-                            key={period}
-                            period={period}
-                            cap={cap}
-                            figures={figures}
-                            when={usage.ok ? (period === 'daily' ? usage.data.day : usage.data.month) : null}
-                            resetsAt={usage.ok ? (period === 'daily' ? usage.data.dayResetsAt : usage.data.monthResetsAt) : null}
-                            changedBy={cap?.changedByActorId ? nameOf.get(cap.changedByActorId) ?? null : null}
-                          />
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                {/* Rows, not a table (owner decision 16): today and this month, each with its figures side by side while
+                    they fit and one under the other on a phone. */}
+                <ul className={r.rows} aria-labelledby={headingId} data-testid="ai-caps-table">
+                  {PERIODS.map(period => {
+                    const cap = caps.data.caps.find(c => c.provider === provider && c.period === period);
+                    const figures: AiUsagePeriod | undefined = used ? (period === 'daily' ? used.daily : used) : undefined;
+                    return (
+                      <CapRow
+                        key={period}
+                        period={period}
+                        cap={cap}
+                        figures={figures}
+                        when={usage.ok ? (period === 'daily' ? usage.data.day : usage.data.month) : null}
+                        resetsAt={usage.ok ? (period === 'daily' ? usage.data.dayResetsAt : usage.data.monthResetsAt) : null}
+                        changedBy={cap?.changedByActorId ? nameOf.get(cap.changedByActorId) ?? null : null}
+                      />
+                    );
+                  })}
+                </ul>
               </div>
             );
           })
@@ -192,20 +180,39 @@ function CapRow({
 }) {
   const label = period === 'daily' ? 'Today' : 'This month';
   return (
-    <tr data-period={period}>
-      <th scope="row">
-        {label}
-        {when ? <div className="hint mono">{when}</div> : null}
-      </th>
-      <td data-testid="cap-limit">
-        {cap ? formatUsd(cap.capUsd) : '—'}
-        {cap ? <div className="hint" data-code={cap.source}>{capSourceWords(cap, changedBy)}</div> : null}
-      </td>
-      <td data-testid="cap-spent">{figures ? formatUsd(figures.spentUsd) : '—'}</td>
-      <td>{figures ? formatUsd(figures.reservedUsd) : '—'}</td>
-      <td data-testid="cap-left">{figures ? formatUsd(figures.remainingUsd) : '—'}</td>
-      <td className="nowrap">{resetsAt ? formatTime(resetsAt) : '—'}</td>
-    </tr>
+    <li className={r.row} data-period={period}>
+      <div className={r.head}>
+        <div className={r.text}>
+          <p className={r.title}>{label}</p>
+          {when ? <p className={`${r.meta} mono`}>{when}</p> : null}
+        </div>
+      </div>
+      <dl className={r.figures}>
+        <div>
+          <dt>Limit</dt>
+          <dd data-testid="cap-limit">
+            {cap ? formatUsd(cap.capUsd) : '—'}
+            {cap ? <span className="hint" data-code={cap.source}> {capSourceWords(cap, changedBy)}</span> : null}
+          </dd>
+        </div>
+        <div>
+          <dt>Spent</dt>
+          <dd data-testid="cap-spent">{figures ? formatUsd(figures.spentUsd) : '—'}</dd>
+        </div>
+        <div>
+          <dt>In progress</dt>
+          <dd>{figures ? formatUsd(figures.reservedUsd) : '—'}</dd>
+        </div>
+        <div>
+          <dt>Left</dt>
+          <dd data-testid="cap-left">{figures ? formatUsd(figures.remainingUsd) : '—'}</dd>
+        </div>
+        <div>
+          <dt>Starts again</dt>
+          <dd>{resetsAt ? formatTime(resetsAt) : '—'}</dd>
+        </div>
+      </dl>
+    </li>
   );
 }
 
@@ -222,30 +229,32 @@ function MyAllowance({ allowance }: { allowance: AiAllowanceView }) {
           : 'The owner has not allowed you to use AI, so nothing you do is sent to an AI provider. Ask them if you need it.'}
       </p>
       {on ? (
-        <div className="table-wrap" role="region" aria-labelledby="my-ai-allowance-title" tabIndex={0}>
-          <table data-testid="my-ai-allowance-table">
-            <thead>
-              <tr>
-                <th scope="col">Provider</th>
-                <th scope="col">Your daily limit</th>
-                <th scope="col">Spent today</th>
-                <th scope="col">In progress</th>
-                <th scope="col">Left today</th>
-              </tr>
-            </thead>
-            <tbody>
-              {allowance.providers.map(p => (
-                <tr key={p.provider} data-provider={p.provider}>
-                  <th scope="row">{providerLabel(p.provider)}</th>
-                  <td data-testid="my-ai-limit">{formatLimit(p.dailyCapUsd)}</td>
-                  <td>{formatUsd(p.spentUsd)}</td>
-                  <td>{formatUsd(p.reservedUsd)}</td>
-                  <td data-testid="my-ai-left">{formatUsd(p.remainingUsd)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        // Rows, not a table (owner decision 16): one row for each provider, its figures under its name.
+        <ul className={r.rows} aria-labelledby="my-ai-allowance-title" data-testid="my-ai-allowance-table">
+          {allowance.providers.map(p => (
+            <li key={p.provider} className={r.row} data-provider={p.provider}>
+              <p className={r.title}>{providerLabel(p.provider)}</p>
+              <dl className={r.figures}>
+                <div>
+                  <dt>Your daily limit</dt>
+                  <dd data-testid="my-ai-limit">{formatLimit(p.dailyCapUsd)}</dd>
+                </div>
+                <div>
+                  <dt>Spent today</dt>
+                  <dd>{formatUsd(p.spentUsd)}</dd>
+                </div>
+                <div>
+                  <dt>In progress</dt>
+                  <dd>{formatUsd(p.reservedUsd)}</dd>
+                </div>
+                <div>
+                  <dt>Left today</dt>
+                  <dd data-testid="my-ai-left">{formatUsd(p.remainingUsd)}</dd>
+                </div>
+              </dl>
+            </li>
+          ))}
+        </ul>
       ) : null}
       {on ? (
         <p className="hint">

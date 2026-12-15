@@ -20,7 +20,7 @@ const runId = Date.now().toString(36);
 const approver = { name: `Ava Allowed ${runId}`, login: `ava_${runId}`, password: randomBytes(18).toString('base64url') };
 const SIGN_IN_QUIET_MS = 10_500;
 
-const row = (page: Page) => page.getByTestId('member-list').locator('tr[data-actor-id]').filter({ hasText: approver.name });
+const row = (page: Page) => page.getByTestId('member-list').locator('li[data-actor-id]').filter({ hasText: approver.name });
 const fold = (page: Page) => row(page).getByTestId('member-ai-allowance');
 
 /** Opens the fold (a native <details>, also without JavaScript) unless it is open already. */
@@ -146,9 +146,9 @@ test('AI allowance: the owner allows an approver AI with the password, with and 
     await expect(mine).toHaveAttribute('data-code', 'on');
     await expect(mine).toContainText('AI allowed');
     await expect(mine).toContainText('Most capable is not allowed');
-    await expect(mine.locator('tr[data-provider="anthropic"]').getByTestId('my-ai-limit')).toHaveText('$2.50');
-    await expect(mine.locator('tr[data-provider="openai"]').getByTestId('my-ai-limit')).toHaveText('$0.50');
-    await expect(mine.locator('tr[data-provider="anthropic"]').getByTestId('my-ai-left')).toHaveText('$2.50');
+    await expect(mine.locator('li[data-provider="anthropic"]').getByTestId('my-ai-limit')).toHaveText('$2.50');
+    await expect(mine.locator('li[data-provider="openai"]').getByTestId('my-ai-limit')).toHaveText('$0.50');
+    await expect(mine.locator('li[data-provider="anthropic"]').getByTestId('my-ai-left')).toHaveText('$2.50');
     await expect(other.getByTestId('cap-change-form')).toHaveCount(0);
     await expect(other.locator('input[type="password"]')).toHaveCount(0);
     await expectNoSeriousAxeFindings(other, 'AI spending with the approver’s own allowance');

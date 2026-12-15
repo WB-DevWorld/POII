@@ -22,7 +22,7 @@ const SIGN_IN_QUIET_MS = 10_500;
 const ATTEMPT_WINDOW_MS = 10_500;
 
 const limitRow = (page: Page, provider: string, period: string) =>
-  page.locator(`[data-testid="ai-caps-provider"][data-provider="${provider}"] tr[data-period="${period}"]`);
+  page.locator(`[data-testid="ai-caps-provider"][data-provider="${provider}"] li[data-period="${period}"]`);
 
 /**
  * Fills the change form, sends it and waits for the answer: the password field is emptied after every answer (with
