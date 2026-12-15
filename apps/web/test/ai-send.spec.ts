@@ -116,10 +116,12 @@ for (const javaScriptEnabled of [true, false]) {
       await expect(page.getByTestId('ai-sent-link')).toBeVisible();
       if (javaScriptEnabled) {
         await expect(page.getByTestId('ai-prompt'), 'the preview stays above the reply').toBeVisible();
-        await expect(page.getByTestId('ai-sent').locator('summary')).toContainText('The same text as the preview above');
+        // The text sent is folded under the preview it repeats (its Technical details are a fold of their own, inside).
+        const fold = page.getByTestId('ai-sent').locator('details', { has: page.getByTestId('ai-sent-text') });
+        await expect(fold.locator(':scope > summary')).toContainText('The same text as the preview above');
       } else {
         await expect(page.getByTestId('ai-prompt'), 'the used preview is no longer drawn').toHaveCount(0);
-        await expect(page.getByTestId('ai-sent').locator('details'), 'so what was sent is not folded').toHaveCount(0);
+        await expect(page.getByTestId('ai-sent').locator('details', { has: page.getByTestId('ai-sent-text') }), 'so what was sent is not folded').toHaveCount(0);
         await expect(page.getByTestId('ai-sent-text')).toBeVisible();
         await expect(result, 'nothing points at a preview that is not there').not.toContainText('preview above');
       }

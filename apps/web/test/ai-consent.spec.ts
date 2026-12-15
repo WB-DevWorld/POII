@@ -381,7 +381,7 @@ test('ADR-0023 §5: from the Reader to "Check before it is sent" and "What was s
     await expect(page.locator('.crumbs')).toContainText('Find decisions in this file');
     // The crumbs lead to the file in the Reader and to its Details.
     await expect(page.locator('.crumbs').getByRole('link', { name: `Consent new look ${runId}` })).toHaveAttribute('href', `/sources/${id}/read`);
-    await expect(page.locator('.crumbs').getByRole('link', { name: 'Details' })).toHaveAttribute('href', `/sources/${id}/read?details=1#reader-details`);
+    await expect(page.locator('.crumbs').getByRole('link', { name: 'Details of this file' })).toHaveAttribute('href', `/sources/${id}/read?details=1#reader-details`);
   });
 
   await test.step('Ask every time, with the text that will be sent', async () => {
