@@ -29,7 +29,12 @@
 }
 
 /* The view (sketch): "Area: <project>" and "as of today / as it was on <day>", then what it shows; "Share by link" is
-   a quiet button among them. */
+   a quiet button among them.
+   WHERE THE CONTROLS WRAP never depends on the font: each part of the row (the area, the "when", the buttons) and each
+   part of the "when" (the switch, the day) has a basis in rem, wider than its words in either font, so a line breaks
+   at the same place whether the page is painted in a fallback font or in Geist. When the breaks followed the words, a
+   font that came a second late moved the day to the next line, and the cards under it with it (fonts.spec.ts: a layout
+   shift of 0.13 on a phone, over the budget of 0.1). */
 .view {
   display: flex;
   flex-wrap: wrap;
@@ -69,6 +74,7 @@
 }
 
 .when {
+  flex: 1 1 24rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -84,7 +90,7 @@
    The radio button itself lies over its label, unseen, so the keyboard, a click and a screen reader all work it as
    a radio button; its focus ring is drawn on the label. */
 .seg {
-  flex: none;
+  flex: 0 1 15.5rem;
   max-width: 100%;
   display: inline-flex;
   flex-wrap: wrap;
@@ -95,6 +101,7 @@
 }
 
 .seg label {
+  flex: 1 1 auto;
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -135,8 +142,20 @@
 }
 
 .when input[type='date'] {
+  flex: 1 1 11rem;
+  min-width: 0;
   min-height: var(--target);
   width: auto;
+}
+
+/* Show, and Share by link: one part of the row, with a basis of its own (see .view). */
+.go {
+  flex: 1 1 18rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
 }
 
 /* A quiet button (the New look's "Share by link"): words only, until pointed at. */

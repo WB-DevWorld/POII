@@ -135,12 +135,14 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
           <input type="date" name="on" aria-label="The day" defaultValue={offered} max={dayOf(new Date(now.getTime() - DAY))} />
         </fieldset>
         {sinceGiven ? <input type="hidden" name="since" value={sinceGiven} /> : null}
-        <button type="submit" className="secondary">Show</button>
-        {me?.allowed?.includes('share') ? (
-          <a className={`button secondary ${s.quiet}`} href={sharingHref({ kind: 'picture', projectId: area?.id ?? null })} data-testid="share-item">
-            Share {area ? 'this area’s' : 'the'} picture by link
-          </a>
-        ) : null}
+        <span className={s.go}>
+          <button type="submit" className="secondary">Show</button>
+          {me?.allowed?.includes('share') ? (
+            <a className={`button secondary ${s.quiet}`} href={sharingHref({ kind: 'picture', projectId: area?.id ?? null })} data-testid="share-item">
+              Share {area ? 'this area’s' : 'the'} picture by link
+            </a>
+          ) : null}
+        </span>
       </form>
       <p className={s.showing} data-testid="picture-when">
         {area ? (
