@@ -931,6 +931,23 @@ a.where,
   }
 }
 
+/* A row on a narrow phone with the text large (the browser's text size raised, WCAG 1.4.4; a media query's em
+   follows that setting, so 20em is 640 px at 32 px text and 320 px at the usual 16 px): the tags take the whole
+   second line and "Details" goes under them, so a tag such as "1 waiting" never runs out of the row beside it. */
+@media (width < 20em) {
+  .row {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "icon text"
+      "icon tags"
+      "icon details";
+  }
+
+  .row > .detailsLink {
+    justify-self: start;
+  }
+}
+
 @media (forced-colors: active) {
   .node[aria-current='page'],
   .row[data-selected] {
