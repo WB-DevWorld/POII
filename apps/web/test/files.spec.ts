@@ -414,7 +414,8 @@ test('the opening screen: Files and folders or Ask POII opens POII, Home stays i
   await nav.getByRole('link', { name: WORDS.home, exact: true }).click();
   await expect(page).toHaveURL(/\/home$/);
   await settle(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(WORDS.home);
+  await expect(page).toHaveTitle(/^Home\b/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^POII keeps what you said/);
   await expect(nav.getByRole('link', { name: WORDS.home, exact: true })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('link', { name: 'POII' }).first().click();
   await expect(page).toHaveURL(/\/files$/);
