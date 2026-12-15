@@ -128,6 +128,14 @@ export const moreNav: NavItem[] = [
   { href: '/glossary', label: 'Glossary', short: 'Glossary', icon: 'glossary', current: section('/glossary') },
 ];
 
+/**
+ * Settings (owner decision 18, 15 Dec 2026): one page that gathers AI spending, People, Assistants, Backup, Tokens and
+ * the theme, first under the person as the prototype draws it. Everyone gets it (the theme is everyone's); the page
+ * lists only the pages the person's role can use. Each of those pages keeps its address and its own item, with a
+ * crumb back here; Account stays apart, for the person's own sign-in.
+ */
+export const settingsNav: NavItem = { href: '/settings', label: 'Settings', short: 'Settings', icon: 'settings', current: pathname => pathname === '/settings' };
+
 /** People (ADR-0016): shown only to someone who may invite and remove people (`manage_people`, the owner). */
 export const peopleNav: NavItem = {
   href: '/settings/people',

@@ -2,6 +2,8 @@
    is told apart by a tick, a heavier edge and bold words, not by colour alone. Colours come from the tokens only,
    so the switch itself changes with the theme. */
 .form { margin: var(--space-4) 0 0; padding: var(--space-3) var(--space-3) var(--space-2); border-top: 1px solid var(--line); }
+/* On the Settings page, in a card: no rule above it and no extra room. */
+.form.onPage { margin: 0; padding: 0; border-top: 0; }
 .group { margin: 0; padding: 0; border: 0; border-radius: 0; min-width: 0; }
 .title { padding: 0; margin-bottom: var(--space-2); font-size: var(--text-sm); font-weight: 600; color: var(--muted); }
 .choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }

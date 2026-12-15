@@ -7,6 +7,7 @@ import {
 import { AiModelsTable } from '@/components/AiModelsTable';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import r from '@/components/SettingsRows.module.css';
+import { SettingsCrumb } from '@/components/SettingsCrumb';
 import { formatLimit } from '@/lib/ai-allowance';
 import { expiryChoices } from '@/lib/ai-consent';
 import { AI_TIERS, CAP_SETTINGS, capSourceWords, formatUsd, NEEDS_SIGNIN, pricesAsOf, PROVIDER_LABEL, providerLabel, SIGNIN_SETTING, tierLabel } from '@/lib/ai-spending';
@@ -53,6 +54,7 @@ export default async function AiSpendingPage({ searchParams }: { searchParams: S
 
   return (
     <section>
+      <SettingsCrumb />
       <h1>AI spending</h1>
       <p className="lede" data-testid="page-purpose">
         What AI has cost, and the limits that stop it. Each AI provider has a limit for the day and one for the month, in US

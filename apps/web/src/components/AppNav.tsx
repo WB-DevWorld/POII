@@ -13,13 +13,13 @@ import type { Capability } from '@poii/contracts';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  accountNav, connectorNav, MENU_ID, MENU_SEARCH_ID, menuButtonName, menuWords, moreNav, newChatNav, offered, peopleNav, primaryNav, searchNav, sharingNav, showsMenu,
-  spendingTodayNav, waitingFigure, waitingNav, waitingWords, type MenuLink, type NavItem,
+  accountNav, connectorNav, MENU_ID, MENU_SEARCH_ID, menuButtonName, menuWords, moreNav, newChatNav, offered, peopleNav, primaryNav, searchNav, settingsNav,
+  sharingNav, showsMenu, spendingTodayNav, waitingFigure, waitingNav, waitingWords, type MenuLink, type NavItem,
 } from '@/lib/navigation';
 import { Icon } from './Icon';
 
 const NAV_TEST_IDS = new Map<NavItem, string>([
-  [accountNav, 'nav-account'], [peopleNav, 'nav-people'], [sharingNav, 'nav-sharing'], [connectorNav, 'nav-connector'],
+  [settingsNav, 'nav-settings'], [accountNav, 'nav-account'], [peopleNav, 'nav-people'], [sharingNav, 'nav-sharing'], [connectorNav, 'nav-connector'],
 ]);
 /** Every project: the tree of projects at the top of Files and folders (its id there). */
 const ALL_PROJECTS: MenuLink = { href: '/files#projects', label: menuWords.allProjects };
@@ -130,7 +130,7 @@ export function AppNav({
   if (!shown) return null;
 
   const isCurrent = (item: NavItem) => item.current(pathname, new URLSearchParams(search.toString()));
-  const more = [...moreNav, peopleNav, sharingNav, connectorNav].filter(item => offered(item, allowed)).concat(signedIn ? [accountNav] : []);
+  const more = [settingsNav, ...moreNav, peopleNav, sharingNav, connectorNav].filter(item => offered(item, allowed)).concat(signedIn ? [accountNav] : []);
   const figure = waitingFigure(waiting);
 
   return (

@@ -231,6 +231,7 @@ const DECIDED_MENU: Array<{ name: string | RegExp; needs?: string }> = [
   { name: 'All files and folders' },
   { name: 'All projects' },
   { name: /^AI spending today/, needs: 'ai_execute' },
+  { name: 'Settings' },
   { name: 'All records' },
   { name: 'Topics and tags' },
   { name: 'Rules' },

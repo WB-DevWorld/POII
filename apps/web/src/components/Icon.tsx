@@ -131,6 +131,14 @@ const PATHS = {
       <path d="M12 16v4.5" />
     </>
   ),
+  // Two sliders: Settings (owner decision 18), the page that gathers what is set for this POII.
+  settings: (
+    <>
+      <path d="M4.5 7.5h8.5M18 7.5h1.5M4.5 16.5h1.5M11 16.5h8.5" />
+      <circle cx="15.5" cy="7.5" r="2.25" />
+      <circle cx="8.5" cy="16.5" r="2.25" />
+    </>
+  ),
   account: (
     <>
       <circle cx="12" cy="8.5" r="4" />

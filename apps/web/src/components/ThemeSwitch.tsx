@@ -1,17 +1,18 @@
 // The theme switch (ADR-0023 §3): Device, Light or Dark. A plain form with three buttons, so it works without
 // JavaScript and by keyboard; the one in use is pressed (aria-pressed) and carries a tick, never colour alone.
 // A server component: it reads the device's cookie itself, so it can be put anywhere a server component can
-// (today the foot of the menu; ADR-0023 puts it under the person in the menu and on the settings page).
+// (the foot of the menu, and the Settings page: ADR-0023 §3, owner decision 18). `onPage`: drawn in a card on a page,
+// without the menu foot's rule above it; `testId` tells the two apart when both are on one page.
 import { cookies } from 'next/headers';
 import { chooseThemeAction } from '@/app/theme-actions';
 import { codeTitle, themeChoiceTerms, themeTitle } from '@/lib/labels';
 import { THEME_COOKIE, themeChoice, themeChoices } from '@/lib/theme';
 import styles from './ThemeSwitch.module.css';
 
-export async function ThemeSwitch() {
+export async function ThemeSwitch({ onPage = false, testId = 'theme-switch' }: { onPage?: boolean; testId?: string } = {}) {
   const current = themeChoice((await cookies()).get(THEME_COOKIE)?.value);
   return (
-    <form action={chooseThemeAction} className={styles.form} data-testid="theme-switch">
+    <form action={chooseThemeAction} className={onPage ? `${styles.form} ${styles.onPage}` : styles.form} data-testid={testId}>
       <fieldset className={styles.group}>
         <legend className={styles.title}>{themeTitle}</legend>
         <div className={styles.choices}>

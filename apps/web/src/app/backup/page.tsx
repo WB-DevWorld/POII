@@ -4,6 +4,7 @@ import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import rows from '@/components/PlainRows.module.css';
+import { SettingsCrumb } from '@/components/SettingsCrumb';
 import { apiTry } from '@/lib/api';
 import { formatTime as when } from '@/lib/format';
 import { formatBytes, formatLabel, holdsLine } from '@/lib/backup';
@@ -29,6 +30,7 @@ export default async function BackupPage({ searchParams }: { searchParams: Promi
   ]);
   return (
     <section>
+      <SettingsCrumb />
       <h1>Back up and restore</h1>
       <p className="lede" data-testid="page-purpose">
         Save everything in this workspace as one file you keep somewhere else, and bring such a file back into an empty POII.

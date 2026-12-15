@@ -5,6 +5,7 @@ import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { Icon } from '@/components/Icon';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import r from '@/components/SettingsRows.module.css';
+import { SettingsCrumb } from '@/components/SettingsCrumb';
 import { apiTry } from '@/lib/api';
 import { codeTitle, labelOf, tokenStatusTerms } from '@/lib/labels';
 import { SESSION_COOKIE } from '@/lib/session';
@@ -22,6 +23,7 @@ export default async function TokensPage() {
   const signedIn = store.has(SESSION_COOKIE);
   return (
     <section>
+      <SettingsCrumb />
       <h1>Tokens</h1>
       <p className="lede" data-testid="page-purpose">
         A token is a key that lets an AI agent or a script read POII (through the API or the MCP server) and, if you allow it,

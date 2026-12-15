@@ -4,6 +4,7 @@ import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { Icon } from '@/components/Icon';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import r from '@/components/SettingsRows.module.css';
+import { SettingsCrumb } from '@/components/SettingsCrumb';
 import { allowanceFormValues, allowanceLine, formatLimit } from '@/lib/ai-allowance';
 import { apiTry } from '@/lib/api';
 import { formatDay, formatTime } from '@/lib/format';
@@ -27,6 +28,7 @@ export default async function PeoplePage() {
   if (!people.ok && people.problem.code === 'role_not_allowed') {
     return (
       <section>
+        <SettingsCrumb />
         <h1>People</h1>
         <p className="notice" role="status" data-testid="people-not-allowed">
           Only the owner invites and removes people. Ask them if someone should join or leave.
@@ -38,6 +40,7 @@ export default async function PeoplePage() {
   const nameOf = new Map(members.map(m => [m.actorId, m.displayName]));
   return (
     <section>
+      <SettingsCrumb />
       <h1>People</h1>
       <p className="lede" data-testid="page-purpose">
         Invite someone to read what is in POII, or to confirm decisions with you. Each person signs in with their own login

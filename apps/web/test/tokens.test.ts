@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-  accountNav, connectorNav, menuButtonName, moreNav, newChatNav, offered, openingRedirect, peopleNav, primaryNav, searchNav, sharingNav, showsMenu, spendingTodayNav,
+  accountNav, connectorNav, menuButtonName, moreNav, newChatNav, offered, openingRedirect, peopleNav, primaryNav, searchNav, settingsNav, sharingNav, showsMenu, spendingTodayNav,
   waitingFigure, waitingNav, waitingWords,
   DEVICE_WIDTHS, menuWords,
 } from '../src/lib/navigation';
@@ -234,7 +234,7 @@ test('every box a table scrolls in is positioned, so a hidden column label canno
 });
 
 test('the menu: one label and one short word per item, the current page found from path and query', () => {
-  const items = [newChatNav, ...primaryNav, ...moreNav, peopleNav, sharingNav, connectorNav, accountNav];
+  const items = [newChatNav, ...primaryNav, settingsNav, ...moreNav, peopleNav, sharingNav, connectorNav, accountNav];
   assert.equal(new Set(items.map(i => i.href)).size, items.length, 'no address listed twice');
   // Every label in the menu is used once: the fixed items, the search field's and the line with today's AI spending.
   const labels = [...items, searchNav, spendingTodayNav].map(i => i.label);
@@ -258,6 +258,8 @@ test('the menu: one label and one short word per item, the current page found fr
   assert.deepEqual(current('/export/agent-instructions'), ['Export']);
   assert.deepEqual(current('/account'), ['Account']);
   assert.deepEqual(current('/settings/people'), ['People']);
+  // Settings is its own page (owner decision 18); the pages it gathers keep their own items.
+  assert.deepEqual(current('/settings'), ['Settings']);
   // One page, one current item: the page's own item under the person, never also the line "AI spending today".
   assert.deepEqual(current('/settings/ai'), ['AI spending']);
   assert.deepEqual(current('/settings/connector'), ['Assistants']);
@@ -288,8 +290,8 @@ test('the menu\'s order and words are the decided ones (ADR-0023 §4); five labe
   assert.equal(spendingTodayNav.label, 'AI spending today');
   assert.equal(spendingTodayNav.href, '/settings/ai');
   assert.deepEqual(
-    [...moreNav, peopleNav, sharingNav, connectorNav, accountNav].map(i => i.label),
-    ['Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'AI spending', 'Glossary', 'People', 'Shared links', 'Assistants', 'Account'],
+    [settingsNav, ...moreNav, peopleNav, sharingNav, connectorNav, accountNav].map(i => i.label),
+    ['Settings', 'Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'AI spending', 'Glossary', 'People', 'Shared links', 'Assistants', 'Account'],
   );
   // The rail of a tablet shows New chat and the ways in under their short words: few enough to fit a short screen, each
   // a short word that is part of its label. Everything else is one press away, in the drawer the rail's button opens

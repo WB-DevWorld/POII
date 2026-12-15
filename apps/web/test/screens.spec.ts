@@ -101,7 +101,7 @@ test.describe('the layout check itself', () => {
 // button opens the same drawer on a tablet, a side menu on a desktop. Under local-owner (as here) the owner has no
 // session cookie, so Account and Sign out are not offered, and the connector is off, so neither is Assistants.
 const WAYS_IN = [WORDS.home, 'Waiting for review', 'The current picture', WORDS.files];
-const UNDER_THE_PERSON = ['Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'AI spending', 'Glossary', 'People', 'Shared links'];
+const UNDER_THE_PERSON = ['Settings', 'Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'AI spending', 'Glossary', 'People', 'Shared links'];
 /** The menu's fixed items in their order; the person's projects and what they opened last stand between them. */
 const FIXED = [WORDS.newChat, ...WAYS_IN, 'All projects', WORDS.spendingToday, ...UNDER_THE_PERSON];
 

@@ -14,6 +14,7 @@ import { formatTime } from '@/lib/format';
 import { aiCostBasisTerms, aiOutcomeTerms, aiSentUnavailableTerms, aiTaskTerms, codeTitle, labelOf } from '@/lib/labels';
 import { currentMe } from '@/lib/me';
 import { first, type SearchParams } from '@/lib/notices';
+import { SETTINGS_CRUMB } from '@/lib/settings-page';
 import { ApprovalCard } from '../../Approvals';
 import s from './approval.module.css';
 
@@ -28,7 +29,7 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
   const [detail, me] = await Promise.all([apiTry<AiConsentDetail>(`/v1/ai/consents/${encodeURIComponent(id)}`), currentMe()]);
   const crumbs = (
     <p className="crumbs">
-      <a href="/settings/ai">AI spending</a> / <a href="/settings/ai#approvals">Your AI approvals</a>
+      <a href={SETTINGS_CRUMB.href}>{SETTINGS_CRUMB.label}</a> / <a href="/settings/ai">AI spending</a> / <a href="/settings/ai#approvals">Your AI approvals</a>
     </p>
   );
   if (!detail.ok) {

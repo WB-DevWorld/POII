@@ -4,6 +4,7 @@ import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { Icon } from '@/components/Icon';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import r from '@/components/SettingsRows.module.css';
+import { SettingsCrumb } from '@/components/SettingsCrumb';
 import { apiTry } from '@/lib/api';
 import { activeConnections, listState, orderClients, orderGrants } from '@/lib/connector-clients';
 import { formatDay, formatTime } from '@/lib/format';
@@ -39,6 +40,7 @@ export default async function AssistantsPage() {
   if (refused === 'off') {
     return (
       <section>
+        <SettingsCrumb />
         <h1>Assistants</h1>
         <p className="notice" role="status" data-testid="connector-off">
           The connector is off on this POII, so no assistant can connect to it. Once the owner switches it on, an assistant such as
@@ -59,6 +61,7 @@ export default async function AssistantsPage() {
   if (refused === 'not_allowed') {
     return (
       <section>
+        <SettingsCrumb />
         <h1>Assistants</h1>
         <p className="notice" role="status" data-testid="connector-not-allowed">
           Only the owner registers assistants and allows them to connect. Ask the owner if an assistant should connect to POII.
@@ -72,6 +75,7 @@ export default async function AssistantsPage() {
   const connectedCount = grants.ok ? activeConnections(grants.data) : new Map<string, number>();
   return (
     <section>
+      <SettingsCrumb />
       <h1>Assistants</h1>
       <p className="lede" data-testid="page-purpose">
         An assistant such as claude.ai or ChatGPT can read POII and suggest records through the connector, once you register it
