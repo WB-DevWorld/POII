@@ -212,8 +212,11 @@ test('Import library: an upload and its items lead with a file name or a title, 
 
   await page.goto('/imports/library');
   await expectPurpose(page);
-  await expectRowsLeadWithWords(page.getByTestId('batch-row'), 'Import library', [`words-${runId}.zip`]);
+  await expectRowsLeadWithWords(page.getByTestId('batch-row'), 'Import library');
+  // An upload leads with its name in words, the assistant and the day; its file names follow on the small line.
   const row = page.locator(`[data-testid="batch-row"][data-batch-id="${batchId}"]`);
+  expect((await leadOf(row)).text).toMatch(/^ChatGPT export of \d{1,2} [A-Z][a-z]{2} \d{4}$/);
+  await expect(row.getByTestId('batch-files')).toContainText(`words-${runId}.zip`);
   await expectTagsKeepCodes(row, 'Import library');
   await expect(row.locator('.tag[data-code]').first()).toHaveAttribute('data-code', 'ready');
   await expect(row.getByTestId('batch-technical')).not.toHaveAttribute('open');
