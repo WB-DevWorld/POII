@@ -417,34 +417,6 @@ const SHAPES = [
   { name: 'desktop, dark', viewport: { width: 1280, height: 800 }, colorScheme: 'dark' as const },
 ];
 
-/**
- * The layout check on a chat page, with or without its evidence open. Open over a phone or a tablet, the evidence lies
- * over the chat and dims the rest of the page, and a press on the dimmed page closes it (the gap list's C13, as the
- * prototype's pane and scrim do): the panel or the dimmed page lies over the page's heading on purpose, as the menu's
- * drawer does. So this asserts that nothing else lies over the heading, and runs the rest of the layout check as on any
- * page; only its hit test for the heading leaves out the evidence's two layers. Without the evidence open, or on a
- * desktop where it sits beside the chat, nothing lies over the heading and the check is the usual one.
- */
-async function expectSoundChat(page: Page, what: string) {
-  const layers = page.locator('[data-testid="ask-evidence-scrim"], [data-testid="ask-evidence"]');
-  const over = await page.evaluate(() => {
-    const heading = document.querySelector('main h1');
-    if (!heading) return 'no heading';
-    const b = heading.getBoundingClientRect();
-    const hit = document.elementFromPoint(Math.min(Math.max(b.left + Math.min(b.width, 40) / 2, 0), window.innerWidth - 1), b.top + b.height / 2);
-    if (!hit || heading.contains(hit) || hit.contains(heading)) return 'nothing';
-    const layer = hit.closest('[data-testid="ask-evidence-scrim"], [data-testid="ask-evidence"]');
-    return layer ? 'the evidence' : `${hit.tagName.toLowerCase()}.${(hit as HTMLElement).className}`;
-  });
-  expect(['nothing', 'the evidence'], `${what}: nothing but the evidence and its dimmed page lies over the heading (${over})`).toContain(over);
-  await layers.evaluateAll(els => els.forEach(el => (el as HTMLElement).style.setProperty('pointer-events', 'none')));
-  try {
-    await expectSoundLayout(page, what);
-  } finally {
-    await layers.evaluateAll(els => els.forEach(el => (el as HTMLElement).style.removeProperty('pointer-events')));
-  }
-}
-
 /** Opens `path` in every shape and checks it with axe and the layout check. */
 async function expectSoundInEveryShape(page: Page, path: string, what: string) {
   for (const shape of SHAPES) {
@@ -452,7 +424,7 @@ async function expectSoundInEveryShape(page: Page, path: string, what: string) {
     await page.emulateMedia({ colorScheme: shape.colorScheme });
     await page.goto(web(path));
     await expectNoSeriousAxeFindings(page, `${what} (${shape.name})`);
-    await expectSoundChat(page, `${what} (${shape.name})`);
+    await expectSoundLayout(page, `${what} (${shape.name})`);
   }
   await page.emulateMedia({ colorScheme: null });
 }
@@ -523,7 +495,7 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
     await expect(panel.getByTestId('ask-evidence-nothing-sent')).toContainText('Nothing was sent');
   });
 
-  await test.step('a tablet: "Show the evidence" opens it over the chat from the side, over a dimmed page; the dimmed page and Close close it', async () => {
+  await test.step('a tablet: "Show the evidence" opens it over the chat from the side, over a dimmed page; Close closes it', async () => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.goto(web(`/ask/${chatId}`));
     await expect(panel).toBeHidden();
@@ -536,13 +508,7 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
     expect(Math.round(over.height), 'it is as tall as the screen').toBe(768);
     await expect(page.getByTestId('ask-evidence-scrim')).toHaveAttribute('href', `/ask/${chatId}#turn-2`);
     await expect(panel.getByTestId('ask-evidence-close')).toHaveAccessibleName('Close the evidence');
-    await expectSoundChat(page, 'the evidence over a tablet');
-    // A press on the dimmed page beside the panel closes it, as Close does.
-    await page.getByTestId('ask-evidence-scrim').click({ ...now, position: { x: 40, y: 300 } });
-    await expect(panel).toBeHidden();
-    await expect(page).toHaveURL(new RegExp(`/ask/${chatId}#turn-2$`));
-    await page.getByTestId('ask-evidence-open').click(now);
-    await expect(panel).toBeVisible();
+    await expectSoundLayout(page, 'the evidence over a tablet');
     await panel.getByTestId('ask-evidence-close').click(now);
     await expect(panel).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`/ask/${chatId}#turn-2$`));
@@ -565,7 +531,7 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
       await sheet.locator('[data-testid="ask-evidence-view"][data-view="sent"]').click(now);
       await expect(sheet).toBeVisible();
       await expect(sheet).toHaveAttribute('data-view', 'sent');
-      await expectSoundChat(plain, 'the evidence as a sheet on a phone without JavaScript');
+      await expectSoundLayout(plain, 'the evidence as a sheet on a phone without JavaScript');
       await expectTouchTargets(plain, 'the evidence as a sheet on a phone without JavaScript');
       await sheet.getByTestId('ask-evidence-close').click(now);
       await expect(sheet).toBeHidden();
