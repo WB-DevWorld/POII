@@ -768,8 +768,8 @@ export async function expectSoundLayout(page: Page, what: string, { menu = true 
     // Nor a way in from the header, or a word on whether AI is set up: not in the page, nor in the data it came with.
     await expect(page.getByTestId('header-search'), `${what}: no Search in the header`).toHaveCount(0);
     await expect(page.getByTestId('menu-open'), `${what}: no menu button`).toHaveCount(0);
-    await expect(page.getByTestId('ai-pill'), `${what}: no AI pill in the header`).toHaveCount(0);
-    expect(await page.content(), `${what}: the page carries no AI pill`).not.toMatch(/status-pill|AI-assisted extraction|AI assistance is off/);
+    await expect(page.getByTestId('ai-pill'), `${what}: no word on whether AI is on`).toHaveCount(0);
+    expect(await page.content(), `${what}: the page carries no word on whether AI is on`).not.toMatch(/menu-ai|AI-assisted extraction|AI assistance is off/);
     expect(layout.headings, `${what}: exactly one main heading is visible`).toHaveLength(1);
     const heading = layout.headings[0]!;
     expect(heading.left, `${what}: the heading starts inside the window`).toBeGreaterThanOrEqual(-0.5);

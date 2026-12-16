@@ -364,8 +364,8 @@ test('at 360 px with JavaScript: /ask, a chat, a preview and What was sent in on
     await expect(box.getByTestId('ask-message-field')).toBeVisible();
     await expect(box.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    const footer = (await page.locator('.site-footer').boundingBox())!;
-    expect(footer.y + footer.height, 'the end of the page scrolls clear of the box').toBeLessThanOrEqual(docked.y + 1);
+    const end = (await page.locator('#main').boundingBox())!;
+    expect(end.y + end.height, 'the end of the page scrolls clear of the box').toBeLessThanOrEqual(docked.y + 1);
     // Open, "How POII answers" gives the box more room, never more than 60% of the screen; what does not fit scrolls in it.
     await fold.locator('summary').click();
     await expect(box.getByTestId('ask-how')).toBeVisible();
@@ -373,8 +373,8 @@ test('at 360 px with JavaScript: /ask, a chat, a preview and What was sent in on
     expect(Math.round(open.y + open.height)).toBe(740);
     expect(open.height).toBeLessThanOrEqual(740 * 0.6 + 1);
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    const footerNow = (await page.locator('.site-footer').boundingBox())!;
-    expect(footerNow.y + footerNow.height, 'the end of the page still scrolls clear of the box').toBeLessThanOrEqual(open.y + 1);
+    const endNow = (await page.locator('#main').boundingBox())!;
+    expect(endNow.y + endNow.height, 'the end of the page still scrolls clear of the box').toBeLessThanOrEqual(open.y + 1);
   } finally {
     await context.close();
   }
