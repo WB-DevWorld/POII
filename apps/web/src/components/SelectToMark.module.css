@@ -71,7 +71,7 @@
 }
 
 /* On a phone, on the menu bar rather than over it: the bar's links stay in view while words are selected. */
-@media (width < 37.5em) {
+@media (width < 43.75em) {
   .bar {
     inset: auto 0 calc(var(--bar-height) + env(safe-area-inset-bottom)) 0;
     padding-bottom: 0.75rem;

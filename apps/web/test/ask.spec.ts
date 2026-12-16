@@ -832,7 +832,8 @@ test('a decision an approval replaced reads Replaced in the chat, as in the read
     await page.goto(web(`/ask/${chatId}`));
     await expect(questionTag(earlierTitle, 'replaced')).toBeVisible();
     await expect(questionTag(earlierTitle, 'replaced')).toHaveAttribute('data-state', 'replaced');
-    await expect(turn1.locator(`mark[data-evidence]:has([aria-label^="Decision, replaced: ${earlierTitle}"])`)).toHaveAttribute('data-state', 'replaced');
+    // The New look puts a mark's tag after its words, not inside the mark (ADR-0023, steps 3 to 5).
+    await expect(turn1.locator(`[data-testid="mark-tag"][aria-label^="Decision, replaced: ${earlierTitle}"]`)).toHaveAttribute('data-state', 'replaced');
     await expect(answerMark.locator('[data-code]')).toHaveAttribute('data-code', 'replaced');
     await expect(answerMark).toContainText('Decision, replaced');
     await expect(questionTag(laterTitle, 'confirmed')).toBeVisible();

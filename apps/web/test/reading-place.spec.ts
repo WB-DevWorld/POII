@@ -43,7 +43,7 @@ test('the breadcrumb names the project and folder; a source filed nowhere says s
   const crumbs = page.getByTestId('reader-crumbs');
   await expect(crumbs).toHaveText(`Files and folders › ${d.projectName} › Plans`);
   await expect(crumbs.getByRole('link', { name: 'Plans' })).toHaveAttribute('href', new RegExp(`folder=${d.folderId}`));
-  await expect(page.getByTestId('reader-origin')).toContainText('the original is kept unchanged');
+  await expect(page.getByTestId('reader-lead')).toContainText('kept exactly as it arrived');
   // The folder pane is for very wide screens only.
   await expect(page.getByTestId('reader-place')).toBeHidden();
 

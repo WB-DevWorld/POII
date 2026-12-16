@@ -464,8 +464,10 @@ test('one record cites several passages: two kept at creation, more added from t
   await fromLimit.getByTestId('evidence-link').click();
   await page.waitForURL(new RegExp(`/sources/${limitId}/read\\?.*start=\\d+&end=\\d+`));
   await expect.poll(() => passageAt(page)).toBe(LIMIT_LOG);
-  // In the Reader the passage carries the record's mark, named by the record's title.
-  await expect.poll(() => page.locator('mark#span').getByTestId('mark-tag').first().getAttribute('aria-label')).toContain(recordTitle);
+  // In the Reader the record's mark is named by its tag, which follows the quoted words (outside the marker).
+  await expect
+    .poll(() => page.getByTestId('mark-tag').evaluateAll(tags => tags.map(t => t.getAttribute('aria-label') ?? '')))
+    .toContainEqual(expect.stringContaining(recordTitle));
   // The second source's page now lists the record, with the way back in to cite more of it.
   await page.goto(`/sources/${limitId}`);
   const citing = page.getByTestId('citing-records');
