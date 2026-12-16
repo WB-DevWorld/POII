@@ -464,7 +464,10 @@ test('one record cites several passages: two kept at creation, more added from t
   await fromLimit.getByTestId('evidence-link').click();
   await page.waitForURL(new RegExp(`/sources/${limitId}/read\\?.*start=\\d+&end=\\d+`));
   await expect.poll(() => passageAt(page)).toBe(LIMIT_LOG);
-  // The second source now lists the record, with the way back in to cite more of it.
+  // In the Reader the passage carries the record's mark, named by the record's title.
+  await expect.poll(() => page.locator('mark#span').getByTestId('mark-tag').first().getAttribute('aria-label')).toContain(recordTitle);
+  // The second source's page now lists the record, with the way back in to cite more of it.
+  await page.goto(`/sources/${limitId}`);
   const citing = page.getByTestId('citing-records');
   await expect(rowFor(citing, recordId)).toContainText(recordTitle);
   await expect(rowFor(citing, recordId).getByRole('link', { name: 'Add another passage from this source' })).toHaveAttribute(
@@ -897,6 +900,9 @@ test('restore into a clean install reproduces the source, the record, its approv
   expect(page.url().startsWith(clean)).toBeTruthy();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(seed.sourceTitle);
   await expect.poll(() => passageAt(page)).toBe(LIMIT_DESIGN);
+  await expect(page.getByTestId('reading-text')).toContainText(`Journey run ${runId} (restore).`);
+  // The source's page holds the whole original, to the character.
+  await page.goto(`${clean}/sources/${seed.sourceId}`);
   await expect(page.locator('#source-text')).toHaveAttribute('data-length', String(seed.content.length));
   await expect(page.locator('#source-text')).toContainText(`Journey run ${runId} (restore).`);
   // The derived views work on the restored data: current decisions and search.
