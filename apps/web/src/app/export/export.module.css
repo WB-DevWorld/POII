@@ -1,0 +1,8 @@
+/* The Export page. A fold's summary is a flex box, so the browser's own arrow goes and the shared `fold` class draws
+   the same arrow every other fold has (as components/TechnicalDetails does). */
+.summary {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+}

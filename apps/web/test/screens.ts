@@ -74,6 +74,7 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'A project', path: s => `/projects/${s.projectId}` },
   { name: 'A project, its files and folders', path: s => `/projects/${s.projectId}?section=files` },
   { name: 'A project, its records', path: s => `/projects/${s.projectId}?section=records` },
+  { name: 'A project, its connections', path: s => `/projects/${s.projectId}?section=connections` },
   { name: 'Sources', path: '/sources' },
   { name: 'Add a source', path: '/sources/new' },
   { name: 'A source', path: s => `/sources/${s.sourceId}` },
@@ -440,7 +441,7 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
   // field (what a closed drawer holds is not shown, so it is not measured).
   const controls = nav ? Array.from(nav.querySelectorAll('a[href], button, input')).filter(shown).map(el => ({ name: label(el) || (el.getAttribute('placeholder') ?? ''), ...box(el) })) : [];
   // The menu behind its button (ADR-0023 §2): the button, what it opens, and how many links that holds.
-  const menuButton = nav?.querySelector('button[popovertarget]') ?? null;
+  const menuButton = nav?.querySelector('button[popovertarget]:not([popovertargetaction="hide"])') ?? null;
   const opened = menuButton ? document.getElementById(menuButton.getAttribute('popovertarget') ?? '') : null;
   const menu = {
     button: menuButton && shown(menuButton) ? { name: label(menuButton), ...box(menuButton) } : null,

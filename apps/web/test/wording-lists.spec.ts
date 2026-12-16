@@ -140,14 +140,16 @@ async function expectPurpose(page: Page) {
   expect(purpose.match(/[.!?](?:\s|$)/g) ?? [], `one sentence: "${purpose}"`).toHaveLength(1);
 }
 
-test('Files: a row leads with the title, then the project and the date; what it is, is a tag', async ({ page }) => {
+test('Files: a row leads with the title, then the project, the date and how it came in, in words; its state is a tag', async ({ page }) => {
   const s = await seed();
   await page.goto('/files');
   await expectPurpose(page);
   await expectRowsLeadWithWords(page.getByTestId('files-row'), 'Files', [s.openTitle, s.privateTitle]);
   const row = page.getByTestId('files-row').filter({ has: page.getByRole('link', { name: s.openTitle, exact: true }) });
-  await expectTagsKeepCodes(row, 'Files');
-  // After the title: the project it belongs to, then the day; the kind comes after both, as a tag.
+  // After the title, in small words: the project it belongs to, the day, and how it came in (New look gap A10; the
+  // owner's prototype draws a file row so). The kind keeps its code; the row's state ("1 marked") is a tag.
+  await expect(row.getByTestId('files-row-badge')).toHaveText('1 marked');
+  await expect(row.getByTestId('files-kind')).not.toHaveClass(/\btag\b/);
   const text = (await row.innerText()).replace(/\s+/g, ' ');
   const at = [s.openTitle, s.project, String(new Date().getUTCFullYear()), sourceKindTerms.paste.label].map(part => text.indexOf(part));
   expect(at.every(i => i >= 0), `the row holds its title, project, date and kind: "${text}"`).toBe(true);
@@ -212,8 +214,11 @@ test('Import library: an upload and its items lead with a file name or a title, 
 
   await page.goto('/imports/library');
   await expectPurpose(page);
-  await expectRowsLeadWithWords(page.getByTestId('batch-row'), 'Import library', [`words-${runId}.zip`]);
+  await expectRowsLeadWithWords(page.getByTestId('batch-row'), 'Import library');
+  // An upload leads with its name in words, the assistant and the day; its file names follow on the small line.
   const row = page.locator(`[data-testid="batch-row"][data-batch-id="${batchId}"]`);
+  expect((await leadOf(row)).text).toMatch(/^ChatGPT export of \d{1,2} [A-Z][a-z]{2} \d{4}$/);
+  await expect(row.getByTestId('batch-files')).toContainText(`words-${runId}.zip`);
   await expectTagsKeepCodes(row, 'Import library');
   await expect(row.locator('.tag[data-code]').first()).toHaveAttribute('data-code', 'ready');
   await expect(row.getByTestId('batch-technical')).not.toHaveAttribute('open');

@@ -8,7 +8,7 @@ import { AiModelsTable } from '@/components/AiModelsTable';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { formatLimit } from '@/lib/ai-allowance';
 import { expiryChoices } from '@/lib/ai-consent';
-import { AI_TIERS, capSourceWords, formatUsd, NEEDS_SIGNIN, pricesAsOf, PROVIDER_LABEL, providerLabel, tierLabel } from '@/lib/ai-spending';
+import { AI_TIERS, CAP_SETTINGS, capSourceWords, formatUsd, NEEDS_SIGNIN, pricesAsOf, PROVIDER_LABEL, providerLabel, SIGNIN_SETTING, tierLabel } from '@/lib/ai-spending';
 import { apiTry } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { aiAllowanceStateTerms, codeTitle, labelOf } from '@/lib/labels';
@@ -132,10 +132,20 @@ export default async function AiSpendingPage({ searchParams }: { searchParams: S
       {caps.ok && caps.data.canChange ? (
         <CapChangeForm maxCapUsd={caps.data.maxCapUsd} />
       ) : mayManage ? (
-        // `break`: the setting names are long words that must wrap on a 320 px phone.
-        <p className="notice break" role="status" data-testid="caps-need-signin">
+        // In words (ADR-0014); the server settings by name only under "Technical details". `break`: those names are long
+        // words that must wrap on a 320 px phone.
+        <div className="notice break" role="status" data-testid="caps-need-signin">
           {NEEDS_SIGNIN}
-        </p>
+          <details data-testid="caps-settings">
+            <summary className="fold">Technical details</summary>
+            <dl className="pairs mono">
+              <dt>limits</dt>
+              <dd>{CAP_SETTINGS.join(', ')}</dd>
+              <dt>sign-in</dt>
+              <dd>{SIGNIN_SETTING}</dd>
+            </dl>
+          </details>
+        </div>
       ) : (
         <p className="hint" data-testid="caps-owner-only">
           Only the owner changes the limits.

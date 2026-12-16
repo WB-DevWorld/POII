@@ -329,12 +329,18 @@ export async function hoverRevealRules(page: Page): Promise<string[]> {
   });
 }
 
-/** For 2.4.2 and 3.2.3 / 3.2.6: the page's title, its main heading and the addresses in the menu, in order. */
+/**
+ * For 2.4.2 and 3.2.3 / 3.2.6: the page's title, its main heading and the addresses in the menu, in order. The menu's
+ * Recent list is left out: it is what the person opened last, so opening a page changes it (screens.spec.ts leaves it
+ * out of the menu's fixed links for the same reason).
+ */
 export async function pageFacts(page: Page): Promise<{ title: string; heading: string; menu: string[] }> {
   return page.evaluate(() => ({
     title: document.title,
     heading: (document.querySelector('main h1')?.textContent ?? '').replace(/\s+/g, ' ').trim(),
-    menu: Array.from(document.querySelectorAll('nav[aria-label="Primary"] a[href]')).map(a => a.getAttribute('href') ?? ''),
+    menu: Array.from(document.querySelectorAll('nav[aria-label="Primary"] a[href]'))
+      .filter(a => !a.closest('[data-testid="menu-recent"]'))
+      .map(a => a.getAttribute('href') ?? ''),
   }));
 }
 

@@ -5,7 +5,8 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordRow } from '@/components/RecordRow';
 import { apiTry } from '@/lib/api';
 import { formatDay, formatTime, weekdayDay } from '@/lib/format';
-import { codeTitle, labelOf, stalenessTerms } from '@/lib/labels';
+import { codeTitle, labelOf, questionStateTerms, stalenessTerms } from '@/lib/labels';
+import { waitingCount } from '@/lib/menu';
 import { first, type SearchParams } from '@/lib/notices';
 import { dayOf, endOfDay, groupDecisions, onParam, pastDayOffered, replacedByIndex, replacementIn } from '@/lib/picture';
 import { currentMe } from '@/lib/me';
@@ -67,14 +68,19 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
   const areas = projects.ok ? projects.data : [];
   const area = areas.find(p => p.id === first(sp.area)) ?? null;
   const view = query({ asOf: on ? endOfDay(on) : null, projectId: area?.id });
-  const [decisions, questions, waiting, changes, currentNow] = await Promise.all([
+  const [decisions, questions, waiting, changes, currentNow, waitingExactly] = await Promise.all([
     apiTry<CurrentDecision[]>(`/v1/decisions/current${view}`),
     apiTry<RecordSummary[]>(`/v1/questions/open${view}`),
     apiTry<RecordSummary[]>(`/v1/records?reviewState=candidate&limit=${LIMIT}`),
     apiTry<ChangeView[]>(`/v1/changes?since=${encodeURIComponent(since.iso)}&limit=100`),
     // The whole picture as it is now, to name replacements (which may be outside the area, or after the day shown).
     on || area ? apiTry<CurrentDecision[]>('/v1/decisions/current') : null,
+    // How many wait, exactly (the count the menu shows, lib/menu.ts): the list below reads at most LIMIT of them.
+    waitingCount(),
   ]);
+  const waitingN = waitingExactly ?? (waiting.ok ? waiting.data.length : null);
+  // Not counted exactly (the API did not say): the list's own length, which stops at LIMIT, so "200+".
+  const waitingWords = waitingExactly === null && waitingN !== null && waitingN >= LIMIT ? `${LIMIT}+` : String(waitingN ?? '');
   const open = questions.ok ? questions.data : [];
   const groups = decisions.ok ? groupDecisions(decisions.data, area?.id ?? null) : null;
   const current = currentNow ? (currentNow.ok ? currentNow.data : []) : decisions.ok ? decisions.data : [];
@@ -89,12 +95,23 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
 
   return (
     <section className={s.picture}>
-      <h1>The current picture</h1>
-      <p className={s.lede} data-testid="page-purpose">
-        What is decided now, what is still open and what waits for review, each leading back to where it was said.
-      </p>
+      <div className={s.head}>
+        <div className={s.headWords}>
+          <h1>The current picture</h1>
+          <p className={s.lede} data-testid="page-purpose">
+            What is decided now, what is still open and what waits for review, each leading back to where it was said.
+          </p>
+        </div>
+        {/* The one main action (ADR-0023 §6): to what waits, with how many; none when nothing waits. */}
+        {waitingN ? (
+          <a className="button" href="/records?reviewState=candidate" data-testid="main-action">
+            {waitingN === 1 ? 'Review the one waiting' : `Review the ${waitingWords} waiting`}
+          </a>
+        ) : null}
+      </div>
 
-      {/* The view (sketch): which area, and today or as it was on a day. A plain form, so it works without scripts. */}
+      {/* The view (sketch): which area, and today or as it was on a day. A plain form, so it works without scripts: the
+          area is a list drawn as a chip, "As of today / As it was on" two radio buttons drawn as a segmented switch. */}
       <form method="get" action="/picture" className={s.view} data-testid="picture-view" aria-label="What the picture shows">
         <span className={s.field}>
           <label htmlFor="area">Area</label>
@@ -107,16 +124,25 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
         </span>
         <fieldset className={s.when}>
           <legend className="visually-hidden">When</legend>
-          <label>
-            <input type="radio" name="when" value="today" defaultChecked={!on} /> As of today
-          </label>
-          <label>
-            <input type="radio" name="when" value="past" defaultChecked={Boolean(on)} /> As it was on
-          </label>
+          <span className={s.seg}>
+            <label>
+              <input type="radio" name="when" value="today" defaultChecked={!on} /> As of today
+            </label>
+            <label>
+              <input type="radio" name="when" value="past" defaultChecked={Boolean(on)} /> As it was on
+            </label>
+          </span>
           <input type="date" name="on" aria-label="The day" defaultValue={offered} max={dayOf(new Date(now.getTime() - DAY))} />
         </fieldset>
         {sinceGiven ? <input type="hidden" name="since" value={sinceGiven} /> : null}
-        <button type="submit" className="secondary">Show</button>
+        <span className={s.go}>
+          <button type="submit" className="secondary">Show</button>
+          {me?.allowed?.includes('share') ? (
+            <a className={`button secondary ${s.quiet}`} href={sharingHref({ kind: 'picture', projectId: area?.id ?? null })} data-testid="share-item">
+              Share {area ? 'this area’s' : 'the'} picture by link
+            </a>
+          ) : null}
+        </span>
       </form>
       <p className={s.showing} data-testid="picture-when">
         {area ? (
@@ -132,19 +158,14 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
         ) : (
           <>As of today, {weekdayDay(now.toISOString(), now)}</>
         )}
-        {me?.allowed?.includes('share') ? (
-          <>
-            {' · '}
-            <a href={sharingHref({ kind: 'picture', projectId: area?.id ?? null })} data-testid="share-item">
-              Share {area ? 'this area’s' : 'the'} picture by link
-            </a>
-          </>
-        ) : null}
       </p>
 
       <div className={s.columns}>
       <section aria-labelledby="decided" className={`${s.part} ${s.main}`} data-testid="picture-decided">
-        <h2 id="decided">{on ? `Decided on ${weekdayDay(on, now)}` : 'Decided now'}</h2>
+        <h2 id="decided">
+          {on ? `Decided on ${weekdayDay(on, now)}` : 'Decided now'}
+          {decisions.ok ? <Count n={decisions.data.length} /> : null}
+        </h2>
         <p className={s.intro}>
           {on
             ? 'As it stood at the end of that day (UTC): confirmed decisions that nothing had replaced by then, with their titles and stages as they were.'
@@ -186,13 +207,29 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
 
       <div className={s.side}>
       <section aria-labelledby="open" className={s.part} data-testid="picture-open">
-        <h2 id="open">{on ? 'Open then' : 'Still open'}</h2>
+        <h2 id="open">
+          {on ? 'Open then' : 'Still open'}
+          {questions.ok ? <Count n={open.length} /> : null}
+        </h2>
         {questions.ok ? (
           open.length ? (
             <ul className={s.items}>
               {open.map(q => (
-                // Every row here is an open question, so the kind is not repeated; its state is the tag.
-                <RecordRow key={q.id} record={q} tags={['review']} testId="picture-question" />
+                // Every row here is an open question, so the kind is not repeated. Its tag says where it stands: "Open" on
+                // the blue pair once confirmed (ADR-0023 open point 5), "Awaiting review" on the amber one before that.
+                <RecordRow
+                  key={q.id}
+                  record={q}
+                  tags={q.reviewState === 'candidate' ? ['review'] : []}
+                  moreTags={
+                    q.reviewState === 'candidate' ? null : (
+                      <span className={`tag ${s.open}`} data-code="open" data-testid="question-state" title={codeTitle(questionStateTerms, 'open')}>
+                        {labelOf(questionStateTerms, 'open')}
+                      </span>
+                    )
+                  }
+                  testId="picture-question"
+                />
               ))}
             </ul>
           ) : (
@@ -207,17 +244,21 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
         )}
       </section>
 
-      <section aria-labelledby="waiting" className={`${s.part} ${waiting.ok && waiting.data.length ? s.waiting : ''}`} data-testid="picture-waiting">
-        <h2 id="waiting">{on ? 'Waiting for review now' : 'Waiting for review'}</h2>
+      <section aria-labelledby="waiting" className={s.part} data-testid="picture-waiting">
+        <h2 id="waiting">
+          {on ? 'Waiting for review now' : 'Waiting for review'}
+          {waiting.ok && waitingN !== null ? <Count n={waitingN} words={waitingWords} /> : null}
+        </h2>
         {waiting.ok ? (
           waiting.data.length ? (
             <>
               <p>
-                {waiting.data.length === 1 ? 'One suggestion waits' : `${waiting.data.length >= LIMIT ? `${LIMIT}+` : waiting.data.length} suggestions wait`}{' '}
+                {waitingN === 1 ? 'One suggestion waits' : `${waitingWords} suggestions wait`}{' '}
                 for someone with authority to confirm or reject. Until then, they are not part of this picture.
               </p>
               <p>
-                <a className="button" href="/records?reviewState=candidate">Review them</a>
+                {/* Quiet: the page's main action, "Review the N waiting", is in its head. */}
+                <a className="button secondary" href="/records?reviewState=candidate">Review them</a>
               </p>
               <ul className={s.items}>
                 {waiting.data.slice(0, 10).map(r => (
@@ -275,6 +316,11 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
       </div>
     </section>
   );
+}
+
+/** The number beside a card's heading, as a small pill (the New look's `.count`). */
+function Count({ n, words }: { n: number; words?: string }) {
+  return <span className={s.count}>{words ?? n}</span>;
 }
 
 /**

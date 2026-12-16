@@ -6,7 +6,8 @@ import { OfflineList } from './OfflineList';
 // (app/offline/OfflineFrame.tsx is its frame). It works without JavaScript like every page.
 //
 // Shown by the worker in place of the page that was asked for, the address stays that page's, so "Try again" (a link
-// to the current address) asks for it again. Opened at /offline itself, "Go to Start" is the way back in.
+// to the current address) asks for it again. Opened at /offline itself, "Go to Home" is the way back in (Home, code `start`:
+// ADR-0023 §4). Each release installs a worker of its own, which stores that release's copy of this page.
 //
 // The page never contains the address it is shown under (the worker stores one copy, fetched from /offline), and it
 // sends no referrer: that address may be a share link (/s/<secret>, ADR-0016), whose secret must not travel on.
@@ -28,7 +29,7 @@ export default function OfflinePage() {
             <a className="button" href="" data-testid="try-again">Try again</a>
           </li>
           <li>
-            <a className="button secondary" href="/start">Go to Start</a>
+            <a className="button secondary" href="/home">Go to Home</a>
           </li>
         </ul>
       </section>

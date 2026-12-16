@@ -1,10 +1,11 @@
 // The search results page (ADR-0023 §5 and §6), worked out from what the API gives. Pure: no API calls, so it runs
 // on the server and in unit tests alike. The page is the results of the menu's search field and of "Find only, no
 // AI": one address, `/search?q=`, a plain GET form.
-import type { EvidenceView, SearchResponse, SourceFiling } from '@poii/contracts';
-import { filesHref, pathText, readingPlace } from '../../lib/files';
-import type { HeadlinePart } from '../../lib/format';
+import type { BrowseResponse, EvidenceView, FolderView, ProjectView, SearchResponse, SourceFiling, SourceView } from '@poii/contracts';
+import { filesHref, folderChoices, pathText, readingPlace } from '../../lib/files';
+import { formatDay, type HeadlinePart } from '../../lib/format';
 import { spanHref } from '../../lib/offsets';
+import { isChat, projectHref } from '../../lib/project-page';
 
 export type Hit = SearchResponse['hits'][number];
 
@@ -50,6 +51,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  */
 export function summaryLine(q: string, said: number, records: number, limit = SEARCH_LIMIT): string {
   const total = said + records;
+  // Only names were found ("Jump to"): say that nothing that was said and no record holds the words.
+  if (!total) return `No passage or record holds “${q}”, but the names below do.`;
   const parts = [said ? plural(said, 'passage', 'passages') : '', records ? plural(records, 'record', 'records') : ''].filter(Boolean).join(' and ');
   if (total >= limit) return `The ${total} best results for “${q}”: ${parts}. There may be more; add a word to narrow the search.`;
   return `${plural(total, 'result', 'results')} for “${q}”: ${parts}.`;
@@ -163,4 +166,115 @@ export function rowPlace(filing: SourceFiling): RowPlace | null {
 /** Each value once, in the order first seen. */
 export function unique<T>(values: readonly T[]): T[] {
   return [...new Set(values)];
+}
+
+/** Where a passage row says its source is, and when its newest version came in, with whether it is never sent to AI. */
+export type RowSource = { day: string; dayIso: string; aiAllowed: boolean };
+
+/** What a passage row shows from its source: the day of the version searched (the newest) and whether it may go to AI. */
+export function rowSource(source: Pick<SourceView, 'aiAllowed' | 'createdAt' | 'currentRevision'>): RowSource {
+  const dayIso = source.currentRevision?.createdAt ?? source.createdAt;
+  return { day: formatDay(dayIso), dayIso, aiAllowed: source.aiAllowed };
+}
+
+// ----- "Jump to": projects, folders and files whose names hold the words ---------------------------------------
+
+/** How many of each kind of name "Jump to" lists. */
+export const JUMP_EACH = 4;
+/** The longest text the browse API takes as a title filter (`GET /v1/browse?q=`). */
+const BROWSE_Q_MAX = 200;
+
+/**
+ * The words a name must hold to be listed under "Jump to", read from the query as the search reads it: quotation
+ * marks are dropped (a phrase's words are each looked for), a word after a minus sign is one a name must not hold,
+ * and a single letter is too little to go on. Lower case; empty when there is nothing to look for.
+ */
+export function nameWords(q: string): { words: string[]; without: string[] } {
+  const words: string[] = [];
+  const without: string[] = [];
+  for (const raw of q.toLowerCase().replace(/["“”„]/g, ' ').split(/\s+/)) {
+    if (raw.startsWith('-')) {
+      if (raw.length > 2) without.push(raw.slice(1));
+    } else if (raw.length > 1) words.push(raw);
+  }
+  return { words: unique(words), without: unique(without) };
+}
+
+/** Whether a name holds every word, anywhere in it and in any case, and none of the words left out. */
+export function nameHolds(name: string, { words, without }: { words: readonly string[]; without: readonly string[] }): boolean {
+  const lower = name.toLowerCase();
+  return words.length > 0 && words.every(w => lower.includes(w)) && !without.some(w => lower.includes(w));
+}
+
+/** A name cut where the words occur in it, so they are shown marked (bold and underlined, as in the other rows). */
+export function nameParts(name: string, words: readonly string[]): HeadlinePart[] {
+  if (!words.length) return [{ text: name, hit: false }];
+  const escaped = [...words].sort((a, b) => b.length - a.length).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const found = new RegExp(escaped.join('|'), 'giu');
+  const parts: HeadlinePart[] = [];
+  let at = 0;
+  for (const match of name.matchAll(found)) {
+    if (match.index > at) parts.push({ text: name.slice(at, match.index), hit: false });
+    parts.push({ text: match[0], hit: true });
+    at = match.index + match[0].length;
+  }
+  if (at < name.length) parts.push({ text: name.slice(at), hit: false });
+  return parts.length ? parts : [{ text: name, hit: false }];
+}
+
+/** The title filter sent to the browse API: the longest word, cut to what it takes. The rest are checked here. */
+export function browseWord(words: readonly string[]): string | null {
+  const longest = [...words].sort((a, b) => b.length - a.length)[0];
+  return longest ? longest.slice(0, BROWSE_Q_MAX) : null;
+}
+
+/** One name under "Jump to": what it is called, what and where it is, and where it leads. */
+export type JumpRow = { kind: 'project' | 'folder' | 'file' | 'chat'; id: string; name: string; what: string; href: string };
+
+/**
+ * "Jump to" (the New look's search, choice 13): projects, then folders, then files and chats whose names hold the
+ * words, the first JUMP_EACH of each in the order the API gave them (by name for projects and folders, newest first
+ * for files). A project links to its page, a folder to its place in All files and folders, a file to its reading view
+ * and an Ask POII chat to the chat.
+ */
+export function jumpRows(
+  q: string,
+  projects: readonly Pick<ProjectView, 'id' | 'name' | 'archivedAt'>[],
+  foldersOf: ReadonlyMap<string, FolderView[]>,
+  items: BrowseResponse['items'],
+): JumpRow[] {
+  const want = nameWords(q);
+  if (!want.words.length) return [];
+  const projectRows: JumpRow[] = projects
+    .filter(p => nameHolds(p.name, want))
+    .slice(0, JUMP_EACH)
+    .map(p => ({ kind: 'project', id: p.id, name: p.name, what: p.archivedAt ? 'Project, archived' : 'Project', href: projectHref(p.id) }));
+  const folderRows: JumpRow[] = projects
+    .flatMap(p =>
+      folderChoices(foldersOf.get(p.id) ?? []).map(({ folder, path }) => ({
+        kind: 'folder' as const,
+        id: folder.id,
+        name: folder.name,
+        what: `Folder in ${pathText([p.name, ...path.slice(0, -1)])}`,
+        href: filesHref({ project: p.id, folder: folder.id }),
+      })),
+    )
+    .filter(row => nameHolds(row.name, want))
+    .slice(0, JUMP_EACH);
+  const fileRows: JumpRow[] = items
+    .filter(({ source }) => nameHolds(source.title, want))
+    .slice(0, JUMP_EACH)
+    .map(({ source, filing }) => {
+      const place = readingPlace(filing);
+      const where = place ? pathText(place.folder ? place.folder.path : [place.project.name]) || place.project.name : 'Not filed in a project';
+      const askChat = source.kind === 'chat';
+      return {
+        kind: isChat(source) ? 'chat' : 'file',
+        id: source.id,
+        name: source.title,
+        what: [isChat(source) ? 'Chat' : 'File', where, formatDay(source.createdAt)].join(' · '),
+        href: askChat ? `/ask/${encodeURIComponent(source.id)}` : `/sources/${encodeURIComponent(source.id)}/read`,
+      };
+    });
+  return [...projectRows, ...folderRows, ...fileRows];
 }

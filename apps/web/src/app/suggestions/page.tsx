@@ -60,10 +60,11 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
     <section className={s.page}>
       <header className={s.head}>
         <h1>All suggestions</h1>
-        <p className={s.lede}>
-          Labels, new labels and filings that an AI or an agent suggested. Each one is only a suggestion until a person with authority confirms
-          it. Who suggested it stays recorded, apart from who decided it.
+        {/* One sentence saying what the page is for (ADR-0023 §6). Its one main action is "Confirm all N shown". */}
+        <p className="lede" data-testid="page-purpose">
+          Labels, new labels and filings that an AI or an agent suggested, each only a suggestion until a person with authority confirms it.
         </p>
+        <p className={s.hint}>Who suggested it stays recorded, apart from who decided it.</p>
       </header>
       <PageNotice notice={sp.notice} />
 
@@ -131,7 +132,7 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
       {place.source || place.label || place.run ? (
         <ul className={s.chips} aria-label="Also filtered by" data-testid="suggestions-chips">
           {place.source ? (
-            <li>
+            <li className={s.chip}>
               Source:{' '}
               {sourceResult?.ok ? <a href={`/sources/${place.source}`}>{sourceResult.data.title || 'Untitled source'}</a> : 'a source that could not be loaded'}{' '}
               <a className={s.clear} href={suggestionsHref({ ...place, source: undefined, offset: undefined })}>
@@ -140,7 +141,7 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
             </li>
           ) : null}
           {place.run ? (
-            <li data-testid="suggestions-chip-run">
+            <li className={s.chip} data-testid="suggestions-chip-run">
               Run:{' '}
               {filteredRun ? runLabel(filteredRun) : 'a run that could not be loaded'}{' '}
               <a className={s.clear} href={suggestionsHref({ ...place, run: undefined, offset: undefined })}>
@@ -149,7 +150,7 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
             </li>
           ) : null}
           {place.label ? (
-            <li>
+            <li className={s.chip}>
               Label:{' '}
               {labelResult?.ok ? <a href={`/labels/${place.label}`}>{labelResult.data.name}</a> : 'a label that could not be loaded'}{' '}
               <a className={s.clear} href={suggestionsHref({ ...place, label: undefined, offset: undefined })}>
@@ -185,17 +186,33 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
               select
               allWords={n => ({ confirm: `Confirm all ${n} shown`, reject: `Reject all ${n} shown` })}
               runs={byPreview}
+              confirmAllIsMain
               testId="all-suggestions"
             />
           </>
         ) : listResult.ok ? (
-          <p className={s.empty} data-testid="suggestions-empty">
-            {state === 'suggested'
-              ? offset
-                ? 'Nothing more waits on this page.'
-                : 'Nothing waits for a decision here. An AI suggests labels and folders only when a person asks it to; an agent with a token can suggest labels.'
-              : `Nothing ${labelOf(assignmentStateTerms, state).toLowerCase()} here.`}
-          </p>
+          // An empty page says what to do first (ADR-0023 §6): with nothing waiting, the way to the sources to organise.
+          <div className={`card ${s.empty}`} data-testid="suggestions-empty">
+            <h3 className={s.emptyTitle}>
+              {state === 'suggested'
+                ? offset
+                  ? 'Nothing more waits on this page.'
+                  : 'Nothing waits for a decision here.'
+                : `Nothing ${labelOf(assignmentStateTerms, state).toLowerCase()} here.`}
+            </h3>
+            {state === 'suggested' && !offset ? (
+              <>
+                <p className={s.emptyText}>
+                  An AI suggests labels and folders only when a person asks it to organise a source; an agent with a token can suggest labels.
+                </p>
+                <p className={s.emptyText}>
+                  <a className="button secondary" href="/files" data-testid="suggestions-empty-files">
+                    Open All files and folders
+                  </a>
+                </p>
+              </>
+            ) : null}
+          </div>
         ) : null}
 
         {offset || offset + items.length < total ? (

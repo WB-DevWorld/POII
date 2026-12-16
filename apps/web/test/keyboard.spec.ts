@@ -157,7 +157,8 @@ for (const size of SIZES.filter(size => size.name !== 'desktop')) {
   test(`keyboard only (${size.name}): the menu button opens the drawer with Enter, Tab stays in it, its links take Enter, Escape closes it`, async ({ page }) => {
     await page.setViewportSize(size.viewport);
     await openScreen(page, '/');
-    await tabTo(page, MENU_BUTTON, 3);
+    // On a phone it follows the skip link; on a tablet it closes the rail, after the mark and the ways in (the New look).
+    await tabTo(page, MENU_BUTTON, 10);
     await expectVisibleFocus(page, 'the menu button');
     await expect(page.locator(MENU_BUTTON)).toHaveAttribute('aria-expanded', 'false');
     await page.keyboard.press('Enter');
@@ -187,7 +188,7 @@ for (const size of SIZES.filter(size => size.name !== 'desktop')) {
     await expect(close).toBeHidden();
 
     // Escape closes the drawer without choosing anything, and focus is back on the menu button.
-    await tabTo(page, MENU_BUTTON, 3);
+    await tabTo(page, MENU_BUTTON, 10);
     await page.keyboard.press('Enter');
     await expect(close).toBeVisible();
     await page.keyboard.press('Escape');

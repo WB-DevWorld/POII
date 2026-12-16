@@ -1,4 +1,10 @@
 /* The Backup page: progress of a backup or restore. The list of backups uses components/PlainRows.module.css. */
+/* The Backups card sits under the pair of cards above it with the gap cards keep between them; `.card + .card`
+   does not reach it, as the pair is in a grid. */
+.listCard {
+  margin-top: var(--space-4);
+}
+
 .progress {
   margin: 0.75rem 0;
 }
@@ -7,9 +13,32 @@
   margin: 0 0 0.35rem;
 }
 
+/* A progress bar is the New look's track: 4 px of the line colour with an accent fill, in both themes. */
 .progress progress {
+  display: block;
   width: 100%;
-  height: 0.9rem;
+  height: 4px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--line);
+  color: var(--accent);
+  overflow: hidden;
+  appearance: none;
+}
+
+.progress progress::-webkit-progress-bar {
+  border-radius: var(--radius-pill);
+  background: var(--line);
+}
+
+.progress progress::-webkit-progress-value {
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+}
+
+.progress progress::-moz-progress-bar {
+  border-radius: var(--radius-pill);
+  background: var(--accent);
 }
 
 /* The message of a finished restore, above its "Technical details". */
