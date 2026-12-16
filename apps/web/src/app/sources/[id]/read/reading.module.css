@@ -755,6 +755,8 @@
 
 .seg {
   flex: 1 1 auto;
+  /* May shrink below its words, so at 200% text on a phone the three parts wrap inside it instead of running out. */
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem;
