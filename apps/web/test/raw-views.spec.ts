@@ -119,8 +119,8 @@ test('a held raw export reads four ways: Read as before, Raw byte for byte as te
   await page.getByTestId('raw-technical').locator('summary').click();
   await expect(page.getByTestId('raw-sha')).toHaveText(sha(bytes));
   await expect(page.getByTestId('raw-made-by')).toHaveText('poii.conversation-import, version 1');
-  // The marks and the Details panel stay beside it.
-  await expect(page.getByRole('complementary', { name: 'Marked passages' })).toBeVisible();
+  // The Reader's panel (this passage, the marks and the details) stays beside it.
+  await expect(page.getByRole('complementary', { name: 'This source: the passage, the marks and the details' })).toBeVisible();
 
   // Structure: the fields of the conversation, as the export writes them; a part opens; a text has its escapes read.
   await viewLink(page, 'Structure').click();

@@ -233,22 +233,29 @@
   font-size: var(--text-sm);
 }
 
-/* Side by side (rawLayoutClass): the Reader's layout becomes one column; from 1100 px the readable text and Raw sit
-   side by side in it, and the marks and details follow across the page. Under 1100 px they stack, the text first.
-   The doubled class outweighs the Reader's own column rules (reading.module.css), whichever stylesheet comes last. */
+/* Side by side (rawLayoutClass on the Reader's layout, rawTextClass on its text column): the layout becomes one column,
+   so the panel with the marks and details follows across the page; from 1100 px the readable text and Raw sit side by
+   side in the text column, and the line on how to mark runs under both. Under 1100 px they stack, the text first. The
+   doubled class outweighs the Reader's own column rules (reading.module.css), whichever stylesheet comes last. */
 .sideBySide.sideBySide {
   grid-template-columns: minmax(0, 1fr);
 }
 
 @media (min-width: 68.75rem) {
-  .sideBySide.sideBySide {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
   .sideBySide > aside {
     grid-column: 1 / -1;
     position: static;
     max-height: none;
     overflow: visible;
+  }
+  .sideBySideText {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
+  .sideBySideText > p {
+    grid-column: 1 / -1;
   }
 }
 

@@ -110,6 +110,11 @@ export async function RawExportView({ views, sourceId, revision }: { views: RawV
   return <RawPanel views={views} sourceId={sourceId} revision={revision} />;
 }
 
+/** Side by side: the Reader's text column holds the readable text and Raw, side by side in it from 1100 px. */
+export function rawTextClass(views: RawViews): string {
+  return views.wide ? v.sideBySideText! : '';
+}
+
 async function RawPanel({ views, sourceId, revision }: { views: RawViews; sourceId: string; revision: Revision }) {
   const original = revision.original!;
   const { from, to } = rawPageWindow(views.rawPage, original.byteLength);

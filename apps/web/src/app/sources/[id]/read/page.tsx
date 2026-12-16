@@ -19,7 +19,7 @@ import { FileFacts, FileState, FileTechnical, FileText } from '@/components/File
 import { PageNotice } from '@/components/PageNotice';
 import { ReaderDetails } from '@/components/ReaderDetails';
 import { ReaderKeys, ReaderKeysHint } from '@/components/ReaderKeys';
-import { RawExportView, RawViewsBar, rawLayoutClass } from '@/components/RawExportViews';
+import { RawExportView, RawViewsBar, rawLayoutClass, rawTextClass } from '@/components/RawExportViews';
 import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/ReplaceChoice';
 import { ReviewBar } from '@/components/ReviewBar';
 import { SearchCutNotice } from '@/components/SearchCutNotice';
@@ -890,7 +890,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             ) : null}
           </div>
         ) : null}
-        <div className={s.textCol}>
+        <div className={[s.textCol, rawTextClass(rawViews)].filter(Boolean).join(' ')}>
           {rawViews.replacesText ? null : <article className={s.text} id="reading-text" aria-label="Source text" data-testid="reading-text" data-kind={view.layout.kind}>
             {filePageList ? (
               <FileText parts={view.parts ?? []} page={filePageList[page - 1]!} renderBlock={renderBlock} renderRange={renderRange} />
