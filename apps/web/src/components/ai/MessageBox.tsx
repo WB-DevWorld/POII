@@ -181,7 +181,7 @@ export function MessageBox({ fieldId, maxLength, placeholder, defaultValue, look
  */
 export function LookIn({ id, testId, describedBy, children }: { id: string; testId?: string; describedBy?: string; children: ReactNode }) {
   return (
-    <span className={m.lookIn}>
+    <span className={m.lookIn} data-field-frame={id}>
       <label htmlFor={id} className={m.lookInLabel}>Look in</label>
       <select id={id} name="scopeSourceId" defaultValue="" aria-describedby={describedBy} data-testid={testId} className={m.lookInSelect}>
         {children}
