@@ -3,9 +3,10 @@
 // - The session cookie (local-signin): "Account" and "Sign out" show only when the browser carries one. With
 //   local-owner there is no cookie and nothing changes.
 // - What the person may do (ADR-0016, `allowed` in GET /v1/me): the menu offers only the pages their role can use.
-// - The count of what waits for review, the projects, what came in last and what AI cost today (lib/menu): read with
-//   the page, so the menu arrives whole and works without JavaScript.
+// - The count of what waits for review, the projects, what the person opened last and what AI cost today (lib/menu):
+//   read with the page, so the menu arrives whole and works without JavaScript.
 import { cookies } from 'next/headers';
+import type { ReactNode } from 'react';
 import { signOutAction } from '@/app/signin/actions';
 import { formatUsd } from '@/lib/ai-spending';
 import { greetingName } from '@/lib/greeting';
@@ -17,7 +18,8 @@ import { AppNav } from './AppNav';
 import { Icon } from './Icon';
 import { ThemeSwitch } from './ThemeSwitch';
 
-export async function Nav() {
+/** `status`: whether AI is on, in words, from the layout (which already asked the API), shown at the foot of the menu. */
+export async function Nav({ status }: { status?: ReactNode } = {}) {
   const [store, me] = await Promise.all([cookies(), currentMe()]);
   const signedIn = store.has(SESSION_COOKIE);
   const allowed = me?.allowed ?? [];
@@ -32,6 +34,7 @@ export async function Nav() {
       recent={data.recent}
       spentToday={data.spentTodayUsd === null ? null : formatUsd(data.spentTodayUsd)}
       foot={<ThemeSwitch />}
+      status={status}
       signOut={
         signedIn ? (
           <form action={signOutAction} className="bare">

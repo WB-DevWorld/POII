@@ -10,7 +10,7 @@ import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { apiTry, type Problem, type Result } from '@/lib/api';
 import {
   BROWSE_VIEWS, FILES_PAGE, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, openHref, parsePlace, pathText, rowBadge,
-  splitProjects, whereFrom, type FilesPlace, type FolderNode,
+  splitProjects, whereFrom, type FilesArchived, type FilesPlace, type FolderNode,
 } from '@/lib/files';
 import { formatDay } from '@/lib/format';
 import { browseViewTerms, codeTitle, labelOf, sourceKindTerms } from '@/lib/labels';
@@ -36,10 +36,10 @@ import s from './files.module.css';
 // tag. The details open with the title too, and keep the ids and hashes under "Technical details".
 //
 // Everything is rendered on the server from the address (lib/files.ts), so it works without JavaScript. Device
-// classes (ADR-0015 §7), by window media queries in files.module.css: from 1280 px the three panes sit side by side;
-// from 900 px the tree sits beside the list with the details under it; under 900 px they stack. On a phone the
-// tree shows at the top level only (inside, the crumbs lead up and the folder rows lead down), and an item's
-// details open as a bottom sheet when it is chosen.
+// classes (ADR-0015 §7), by window media queries in files.module.css: from 1600 px the three panes sit side by side;
+// below that a file's details show only when chosen, as a sheet at the right edge (a bottom sheet on a phone). From
+// 900 px the tree sits beside the list; under it, above. On a phone the tree is a bottom sheet, opened from a chip
+// that names the place (a link to #projects, so it opens without JavaScript).
 //
 // Organising suggestions (ADR-0021 §10), dashed and apart from records waiting for review: each source in the list
 // says how many wait for it, a project or folder links to those waiting there, and the details list the chosen
@@ -99,9 +99,11 @@ function ProjectNode({ project, open, here, tree, current, keep }: {
   return (
     <li>
       <a className={s.node} href={filesHref({ ...keep, project: project.id })} aria-current={here ? 'page' : undefined} data-testid="tree-project">
-        <span className={s.chev} aria-hidden="true">{open ? '▾' : '▸'}</span>
+        <span className={s.chev}>
+          <Icon name={open ? 'down' : 'right'} />
+        </span>
         <span className={s.nodeName}>{project.name}</span>
-        {project.archivedAt ? <span className="tag warn">Archived</span> : null}
+        {project.archivedAt ? <span className="tag">Archived</span> : null}
         <span className={s.nodeCount}>{project.sourceCount}</span>
       </a>
       {open ? <Branch nodes={tree} project={project.id} current={current} keep={keep} /> : null}
@@ -132,15 +134,31 @@ function Branch({ nodes, project, current, keep }: { nodes: FolderNode[]; projec
   );
 }
 
-/** A small disclosure holding one form, so the list's header stays short until a tool is wanted. */
-function Tool({ label, testId, children, open = false }: { label: string; testId: string; children: ReactNode; open?: boolean }) {
+/**
+ * A small disclosure holding one form, so the list's header stays short until a tool is wanted. `quiet`: a quiet
+ * button with a plus ("New project" in the tree); otherwise a pill with a chevron that turns when it opens.
+ */
+function Tool({ label, testId, children, open = false, quiet = false }: {
+  label: string; testId: string; children: ReactNode; open?: boolean; quiet?: boolean;
+}) {
   return (
-    <details className={s.tool} data-testid={testId} open={open}>
-      <summary>{label}</summary>
+    <details className={quiet ? `${s.tool} ${s.quietTool}` : s.tool} data-testid={testId} open={open}>
+      <summary>
+        {quiet ? <Icon name="plus" /> : null}
+        {label}
+        {quiet ? null : <Icon name="right" />}
+      </summary>
       <div className={s.toolBody}>{children}</div>
     </details>
   );
 }
+
+/** Which files the list shows (`?archived=`): links styled as chips, so they work without JavaScript. Left out, both. */
+const ARCHIVED_CHOICES: { code: FilesArchived | undefined; label: string }[] = [
+  { code: 'active', label: 'Active' },
+  { code: 'archived', label: 'Archived' },
+  { code: undefined, label: 'All' },
+];
 
 export default async function FilesPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
@@ -154,11 +172,13 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
       : asked.project
         ? { kind: 'project', id: asked.project }
         : undefined;
-  const [projectsResult, listResult, hereResult, ...viewResults] = await Promise.all([
+  const [projectsResult, listResult, hereResult, everythingResult, ...viewResults] = await Promise.all([
     // The archived projects too, for their fold at the end of the tree.
     apiTry<ProjectView[]>('/v1/projects?archived=true'),
     apiTry<BrowseResponse>(browseQuery(asked)),
     apiTry<SuggestionsResponse>(suggestionsApiPath({ where, limit: COUNTED })),
+    // How many files there are in all, for the tree's "Everything" (A9), counted as the saved views are.
+    apiTry<BrowseResponse>(browseQuery({ archived: asked.archived }, 1)),
     ...BROWSE_VIEWS.map(view => apiTry<BrowseResponse>(browseQuery({ view, archived: asked.archived }, 1))),
   ]);
   // `?addTo=`: the page was opened from a record to choose the source of one more passage.
@@ -215,9 +235,12 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
   ]);
   const hereWaiting = where && hereResult.ok ? hereResult.data.total : 0;
 
-  const title = folder?.name ?? project?.name ?? (place.view ? labelOf(browseViewTerms, place.view) : 'Files and folders');
-  // One sentence saying what this place holds. (That a saved view fills itself, and that a source can sit in several
-  // folders, is said once, under the saved views in the tree.)
+  // The page's heading never changes (A18); the place in view is named by the list's own heading: the folder, the
+  // project, the saved view, or "Everything" at the top level (the tree's first node, A9).
+  const title = folder?.name ?? project?.name ?? (place.view ? labelOf(browseViewTerms, place.view) : 'Everything');
+  // One sentence saying what this place holds, under its heading; none at the top level, where the page's own sentence
+  // says it. (That a saved view fills itself, and that a file can sit in several folders, is said once, under the
+  // saved views in the tree.)
   const note = place.view
     ? firstSentence(browseViewTerms[place.view].meaning)
     : folder
@@ -226,7 +249,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
         ? place.scope === 'all'
           ? 'Everything filed in this project, its folders included.'
           : 'The folders of this project, and what is filed in it but in none of its folders.'
-        : 'Every conversation and document POII keeps for you, newest first, with the projects and folders you file them in.';
+        : null;
   const archivedNote = project?.archivedAt
     ? `${project.name} was archived on ${formatDay(project.archivedAt)}. What is filed in it stays here to browse; nothing new can be filed in it.`
     : null;
@@ -237,53 +260,46 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
   return (
     <section className={s.files}>
       <header className={s.head}>
-        {atRoot ? null : (
-          <nav aria-label="Where you are" className={s.crumbs} data-testid="files-crumbs">
-            <a href={filesHref(keep)}>Files and folders</a>
-            {place.view ? <span> <span aria-hidden="true">›</span> Saved views</span> : null}
-            {archivedHere ? <span> <span aria-hidden="true">›</span> Archived projects</span> : null}
-            {project && folder ? (
-              <>
-                {' '}
-                <span aria-hidden="true">›</span> <a href={filesHref({ ...keep, project: project.id })}>{project.name}</a>
-              </>
-            ) : null}
-            {line.slice(0, -1).map(f => (
-              <span key={f.id}>
-                {' '}
-                <span aria-hidden="true">›</span> <a href={filesHref({ ...keep, project: f.projectId, folder: f.id })}>{f.name}</a>
-              </span>
-            ))}
-          </nav>
-        )}
         <div className={s.titleRow}>
-          <h1>{title}</h1>
-          {archivedHere && !folder ? <span className="tag warn" data-testid="project-archived">Archived</span> : null}
-          {project?.neverSendDefault && !folder ? <span className="tag warn" data-testid="project-never-send">Never sent to AI</span> : null}
+          <h1>Files and folders</h1>
+          {/* The main action is bringing something in (Home's three ways); "Add a source" is the quiet one beside it. While a
+              file is being chosen for a record, neither: the person is choosing among what is already here. */}
           {picking ? null : (
-            <a className={`button ${s.addSource}`} href="/sources/new" data-testid="add-source">Add a source</a>
+            <div className={s.actions}>
+              <a className="button secondary" href="/sources/new" data-testid="add-source">Add a source</a>
+              <a className="button" href="/home#way-bring" data-testid="files-bring-in">
+                <Icon name="import" />
+                Bring in
+              </a>
+            </div>
           )}
         </div>
-        <p className={s.note} data-testid="page-purpose">{note}</p>
-        {project && !folder && !place.view && !picking ? (
-          <p className={s.note}>
-            <a href={`/projects/${project.id}`} data-testid="files-project-page">The project page</a>: where {project.name} stands, its chats, files and
-            records.
-          </p>
-        ) : null}
-        {archivedNote ? <p className={s.note} data-testid="archived-note">{archivedNote}</p> : null}
+        <p className={s.note} data-testid="page-purpose">
+          Every conversation and document POII keeps for you, newest first, with the projects and folders you file them in.
+        </p>
       </header>
       <PageNotice notice={sp.notice} />
       {picking ? (
         <p className="notice" role="status" data-testid="picking-source">
-          Choose the source that holds the passage to add to <a href={`/records/${picking.id}`}>{picking.title}</a>.{' '}
+          Choose the file that holds the passage to add to <a href={`/records/${picking.id}`}>{picking.title}</a>.{' '}
           <a href={filesHref({ ...place, addTo: undefined, item: undefined })}>Stop choosing</a>
         </p>
       ) : null}
 
       <div className={s.layout}>
-        <nav id="projects" className={s.tree} aria-label="Projects, folders and saved views" data-root={atRoot ? '' : undefined} data-testid="files-tree">
+        <nav id="projects" className={s.tree} aria-label="Projects, folders and saved views" data-testid="files-tree">
+          {/* On a phone the tree is a sheet (A8): Close leads back to the chip that opened it. */}
+          <a className={s.treeClose} href="#files-where" data-testid="files-tree-close">
+            <Icon name="close" />
+            <span>Close</span>
+          </a>
           <h2 className={s.paneTitle}>Projects and folders</h2>
+          {/* The top of the tree: everything POII keeps, wherever it is filed (A9). */}
+          <a className={s.node} href={filesHref(keep)} aria-current={atRoot ? 'page' : undefined} data-testid="tree-everything">
+            <Icon name="files" />
+            <span className={s.nodeName}>Everything</span>
+            <span className={s.nodeCount}>{everythingResult.ok ? everythingResult.data.total : ''}</span>
+          </a>
           {!projectsResult.ok ? <ProblemNotice problem={projectsResult.problem} title="The projects could not be loaded." /> : null}
           {projects.length ? (
             <ul className={s.branch}>
@@ -303,11 +319,11 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
             <p className={s.hint}>
               {archivedProjects.length
                 ? 'No projects in use. The archived ones are under “Archived projects”, at the end.'
-                : 'No projects yet. A project holds folders; a source can be filed in several.'}
+                : 'No projects yet. A project holds folders; a file can be filed in several.'}
             </p>
           ) : null}
           {/* Closed until wanted, even with no project yet: open, it pushed the files themselves off a phone's first screen. */}
-          <Tool label="New project" testId="new-project">
+          <Tool label="New project" testId="new-project" quiet>
             <ActionForm action={createProjectAction} aria-label="New project">
               <label htmlFor="new-project-name">Name</label>
               <input id="new-project-name" name="name" required maxLength={200} autoComplete="off" />
@@ -340,7 +356,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
               );
             })}
           </ul>
-          <p className={s.hint}>Saved views fill themselves from your records. A source can sit in more than one folder.</p>
+          <p className={s.hint}>Saved views fill themselves from your records. A file can sit in more than one folder.</p>
 
           {/* Last, and closed until opened (open while one of them is in view): a <details>, so it opens without JavaScript. */}
           {archivedProjects.length ? (
@@ -364,69 +380,149 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
           ) : null}
         </nav>
 
-        <section className={s.list} aria-label={`Items in ${title}`} data-testid="files-list">
-          {/* In an archived project only the way to browse it stays: no new folders, no renaming, moving or removing. */}
-          {project && !(archivedHere && folder) ? (
-            <div className={s.tools}>
-              {archivedHere ? null : (
-                <Tool label="New folder" testId="new-folder">
-                  <ActionForm action={createFolderAction} aria-label="New folder">
-                    <input type="hidden" name="projectId" value={project.id} />
-                    {folder ? <input type="hidden" name="parentFolderId" value={folder.id} /> : null}
-                    <label htmlFor="new-folder-name">Name of the new folder {folder ? `in ${folder.name}` : `in ${project.name}`}</label>
-                    <input id="new-folder-name" name="name" required maxLength={200} autoComplete="off" />
-                    <SubmitButton>Create folder</SubmitButton>
-                  </ActionForm>
-                </Tool>
-              )}
-              {folder ? (
-                <>
-                  <Tool label="Rename" testId="rename-folder">
-                    <ActionForm action={renameFolderAction} aria-label="Rename this folder">
-                      <input type="hidden" name="folderId" value={folder.id} />
-                      <label htmlFor="rename-folder-name">New name</label>
-                      <input id="rename-folder-name" name="name" required maxLength={200} defaultValue={folder.name} autoComplete="off" />
-                      <SubmitButton>Rename</SubmitButton>
-                    </ActionForm>
-                  </Tool>
-                  <Tool label="Move" testId="move-folder">
-                    <ActionForm action={moveFolderAction} aria-label="Move this folder">
-                      <input type="hidden" name="folderId" value={folder.id} />
-                      <label htmlFor="move-folder-to">Move it, with everything in it, into</label>
-                      <select id="move-folder-to" name="parentFolderId" defaultValue={folder.parentFolderId ?? ''}>
-                        <option value="">The top of {project.name}</option>
-                        {folderChoices(projectFolders)
-                          .filter(c => c.folder.id !== folder.id)
-                          .map(c => (
-                            <option key={c.folder.id} value={c.folder.id}>
-                              {pathText(c.path)}
-                            </option>
-                          ))}
-                      </select>
-                      <p className={s.hint}>A folder moves within its project. It cannot go inside itself or one of its own folders.</p>
-                      <SubmitButton>Move</SubmitButton>
-                    </ActionForm>
-                  </Tool>
-                  <Tool label="Remove" testId="remove-folder">
-                    <ActionForm action={removeFolderAction} aria-label="Remove this folder">
-                      <input type="hidden" name="folderId" value={folder.id} />
-                      <input type="hidden" name="projectId" value={project.id} />
-                      {folder.parentFolderId ? <input type="hidden" name="parentFolderId" value={folder.parentFolderId} /> : null}
-                      <label className="check">
-                        <input type="checkbox" name="confirmRemove" /> Remove this folder and the folders inside it. Their sources are kept and stay in{' '}
-                        {project.name}.
-                      </label>
-                      <SubmitButton className="danger">Remove folder</SubmitButton>
-                    </ActionForm>
-                  </Tool>
-                </>
-              ) : (
-                <a className={s.toolLink} href={filesHref({ ...keep, project: project.id, scope: place.scope === 'all' ? undefined : 'all' })}>
-                  {place.scope === 'all' ? 'Show only what is in no folder' : 'Show everything in this project'}
-                </a>
-              )}
+        <section className={s.list} aria-labelledby="files-place-title" data-testid="files-list">
+          {/* The place in view (A18): where it sits, its name as the list's heading, and what it holds. */}
+          <div className={s.placeTop}>
+            {/* On a phone: the place's name as a chip that opens the tree as a sheet (A8). */}
+            <a id="files-where" className={`chip ${s.where}`} href="#projects" data-testid="files-where">
+              <Icon name="files" />
+              <span className="visually-hidden">Projects and folders: </span>
+              <span className={s.whereName}>{title}</span>
+              <Icon name="down" />
+            </a>
+            {atRoot ? null : (
+              <nav aria-label="Where you are" className={s.crumbs} data-testid="files-crumbs">
+                <a href={filesHref(keep)}>Files and folders</a>
+                {place.view ? <span> <span aria-hidden="true">›</span> Saved views</span> : null}
+                {archivedHere ? <span> <span aria-hidden="true">›</span> Archived projects</span> : null}
+                {project && folder ? (
+                  <>
+                    {' '}
+                    <span aria-hidden="true">›</span> <a href={filesHref({ ...keep, project: project.id })}>{project.name}</a>
+                  </>
+                ) : null}
+                {line.slice(0, -1).map(f => (
+                  <span key={f.id}>
+                    {' '}
+                    <span aria-hidden="true">›</span> <a href={filesHref({ ...keep, project: f.projectId, folder: f.id })}>{f.name}</a>
+                  </span>
+                ))}
+              </nav>
+            )}
+            <div className={s.titleRow}>
+              <h2 id="files-place-title" className={s.placeTitle} data-testid="files-place-title">
+                {title}
+              </h2>
+              {archivedHere && !folder ? <span className="tag" data-testid="project-archived">Archived</span> : null}
+              {project?.neverSendDefault && !folder ? <span className="tag" data-testid="project-never-send">Never sent to AI</span> : null}
             </div>
-          ) : null}
+            {note ? <p className={s.note} data-testid="files-place-note">{note}</p> : null}
+            {project && !folder && !place.view && !picking ? (
+              <p className={s.note}>
+                <a href={`/projects/${project.id}`} data-testid="files-project-page">The project page</a>: where {project.name} stands, its chats, files
+                and records.
+              </p>
+            ) : null}
+            {archivedNote ? <p className={s.note} data-testid="archived-note">{archivedNote}</p> : null}
+          </div>
+
+          {/* Above the list (A3, A4): which files (active, archived or all, as chips), the title filter, and one menu for
+              the place: "This folder" (New folder, Rename, Move, Remove) or "This project" (New folder). In an archived
+              project only the ways to browse it stay: no new folders, no renaming, moving or removing. */}
+          <div className={s.controls}>
+            <div className={s.choices} role="group" aria-label="Which files to show" data-testid="files-archived-filter">
+              {ARCHIVED_CHOICES.map(({ code, label }) => (
+                <a
+                  key={label}
+                  className="chip"
+                  href={filesHref({ ...place, archived: code, item: undefined, offset: undefined })}
+                  aria-current={place.archived === code ? 'true' : undefined}
+                  data-code={code ?? 'all'}
+                >
+                  {label}
+                </a>
+              ))}
+            </div>
+            <form method="get" action="/files" className={s.filter} role="search" aria-label="Filter by title">
+              {place.view ? <input type="hidden" name="view" value={place.view} /> : null}
+              {project && !place.view ? <input type="hidden" name="project" value={project.id} /> : null}
+              {folder ? <input type="hidden" name="folder" value={folder.id} /> : null}
+              {place.scope ? <input type="hidden" name="scope" value={place.scope} /> : null}
+              {place.archived ? <input type="hidden" name="archived" value={place.archived} /> : null}
+              {place.addTo ? <input type="hidden" name="addTo" value={place.addTo} /> : null}
+              <label htmlFor="files-q" className="visually-hidden">
+                Filter by title
+              </label>
+              <input id="files-q" type="search" name="q" defaultValue={place.q ?? ''} placeholder="Filter by title" maxLength={200} />
+              <button type="submit" className="secondary">Filter</button>
+            </form>
+            {project && !archivedHere ? (
+              <details className={s.placeMenu} data-testid="files-place-menu">
+                <summary>
+                  {folder ? 'This folder' : 'This project'}
+                  <Icon name="down" />
+                </summary>
+                <div className={s.placeMenuBody}>
+                  <Tool label="New folder" testId="new-folder">
+                    <ActionForm action={createFolderAction} aria-label="New folder">
+                      <input type="hidden" name="projectId" value={project.id} />
+                      {folder ? <input type="hidden" name="parentFolderId" value={folder.id} /> : null}
+                      <label htmlFor="new-folder-name">Name of the new folder {folder ? `in ${folder.name}` : `in ${project.name}`}</label>
+                      <input id="new-folder-name" name="name" required maxLength={200} autoComplete="off" />
+                      <SubmitButton>Create folder</SubmitButton>
+                    </ActionForm>
+                  </Tool>
+                  {folder ? (
+                    <>
+                      <Tool label="Rename" testId="rename-folder">
+                        <ActionForm action={renameFolderAction} aria-label="Rename this folder">
+                          <input type="hidden" name="folderId" value={folder.id} />
+                          <label htmlFor="rename-folder-name">New name</label>
+                          <input id="rename-folder-name" name="name" required maxLength={200} defaultValue={folder.name} autoComplete="off" />
+                          <SubmitButton>Rename</SubmitButton>
+                        </ActionForm>
+                      </Tool>
+                      <Tool label="Move" testId="move-folder">
+                        <ActionForm action={moveFolderAction} aria-label="Move this folder">
+                          <input type="hidden" name="folderId" value={folder.id} />
+                          <label htmlFor="move-folder-to">Move it, with everything in it, into</label>
+                          <select id="move-folder-to" name="parentFolderId" defaultValue={folder.parentFolderId ?? ''}>
+                            <option value="">The top of {project.name}</option>
+                            {folderChoices(projectFolders)
+                              .filter(c => c.folder.id !== folder.id)
+                              .map(c => (
+                                <option key={c.folder.id} value={c.folder.id}>
+                                  {pathText(c.path)}
+                                </option>
+                              ))}
+                          </select>
+                          <p className={s.hint}>A folder moves within its project. It cannot go inside itself or one of its own folders.</p>
+                          <SubmitButton>Move</SubmitButton>
+                        </ActionForm>
+                      </Tool>
+                      <Tool label="Remove" testId="remove-folder">
+                        <ActionForm action={removeFolderAction} aria-label="Remove this folder">
+                          <input type="hidden" name="folderId" value={folder.id} />
+                          <input type="hidden" name="projectId" value={project.id} />
+                          {folder.parentFolderId ? <input type="hidden" name="parentFolderId" value={folder.parentFolderId} /> : null}
+                          <label className="check">
+                            <input type="checkbox" name="confirmRemove" /> Remove this folder and the folders inside it. Their files are kept and stay in{' '}
+                            {project.name}.
+                          </label>
+                          <SubmitButton className="danger">Remove folder</SubmitButton>
+                        </ActionForm>
+                      </Tool>
+                    </>
+                  ) : null}
+                </div>
+              </details>
+            ) : null}
+            {project && !folder ? (
+              <a className={s.toolLink} href={filesHref({ ...keep, project: project.id, scope: place.scope === 'all' ? undefined : 'all' })}>
+                {place.scope === 'all' ? 'Show only what is in no folder' : 'Show everything in this project'}
+              </a>
+            ) : null}
+          </div>
 
           {hereWaiting && where ? (
             <p className={s.suggestedHere}>
@@ -435,27 +531,6 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
               </a>
             </p>
           ) : null}
-
-          <form method="get" action="/files" className={s.filter} role="search" aria-label="Filter by title">
-            {place.view ? <input type="hidden" name="view" value={place.view} /> : null}
-            {project && !place.view ? <input type="hidden" name="project" value={project.id} /> : null}
-            {folder ? <input type="hidden" name="folder" value={folder.id} /> : null}
-            {place.scope ? <input type="hidden" name="scope" value={place.scope} /> : null}
-            {place.addTo ? <input type="hidden" name="addTo" value={place.addTo} /> : null}
-            <label htmlFor="files-archived" className="visually-hidden">
-              Which sources
-            </label>
-            <select id="files-archived" name="archived" defaultValue={place.archived ?? ''} data-testid="files-archived-filter">
-              <option value="">Active and archived</option>
-              <option value="active">Active only</option>
-              <option value="archived">Archived only</option>
-            </select>
-            <label htmlFor="files-q" className="visually-hidden">
-              Filter by title
-            </label>
-            <input id="files-q" type="search" name="q" defaultValue={place.q ?? ''} placeholder="Filter by title" maxLength={200} />
-            <button type="submit" className="secondary">Filter</button>
-          </form>
 
           {listGone ? (
             <p className="notice warn" role="status" data-testid="files-gone">
@@ -477,7 +552,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                         <span className={s.rowText}>
                           <span className={s.rowTitle}>{f.name}</span>
                           <span className={s.rowMeta}>
-                            Folder · {plural(f.sourceCount, 'source', 'sources')}
+                            Folder · {plural(f.sourceCount, 'file', 'files')}
                             {f.children.length ? ` · ${plural(f.children.length, 'folder', 'folders')}` : ''}
                           </span>
                         </span>
@@ -486,13 +561,26 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                   ))
                 : null}
               {items.map(({ source, filing }) => {
-                const selected = chosen?.source.id === source.id;
-                const badge = rowBadge(source);
+                // Chosen with "Details": marked at every size. The first file, whose details show beside the list from 1600 px
+                // when none is chosen, is marked only there (files.module.css, data-shown).
+                const shown = chosen?.source.id === source.id;
+                const selected = shown && explicit;
+                const marked = rowBadge(source);
+                const badge = marked.tone === 'none' ? null : marked;
                 const suggested = waiting.get(source.id) ?? 0;
-                // After the title: the project it mainly belongs to (its home, else the first it is filed in), then the date.
+                // After the title, in small words: the project it mainly belongs to (its home, else the first it is filed in),
+                // the date and how it came in (the code stays in data-code, ADR-0014 §1). Then its state in tags: what waits
+                // (amber) or what is marked, whether it is never sent to AI, whether it is archived. Nothing marked: no tag.
                 const home = filing.projects.find(p => p.isHome) ?? filing.projects[0];
                 return (
-                  <li key={source.id} className={s.row} data-selected={selected ? '' : undefined} data-testid="files-row" data-source={source.id}>
+                  <li
+                    key={source.id}
+                    className={s.row}
+                    data-selected={selected ? '' : undefined}
+                    data-shown={shown && !explicit ? '' : undefined}
+                    data-testid="files-row"
+                    data-source={source.id}
+                  >
                     <span className={s.rowIcon}>
                       <Icon name={source.kind === 'import' || source.kind === 'chat' ? 'chat' : 'document'} />
                     </span>
@@ -502,12 +590,10 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                       </a>
                       <span className={s.rowMeta}>
                         {home ? `${home.name} · ` : ''}
-                        {formatDay(source.createdAt)}{' '}
-                        <span className="tag" data-code={source.kind} title={codeTitle(sourceKindTerms, source.kind)} data-testid="files-kind">
+                        {formatDay(source.createdAt)} ·{' '}
+                        <span data-code={source.kind} title={codeTitle(sourceKindTerms, source.kind)} data-testid="files-kind">
                           {labelOf(sourceKindTerms, source.kind)}
                         </span>
-                        {source.aiAllowed ? null : <span className="tag warn">Never sent to AI</span>}
-                        {source.archivedAt ? <span className="tag warn" data-testid="files-row-archived">Archived</span> : null}
                       </span>
                       {suggested ? (
                         <a
@@ -520,9 +606,19 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                         </a>
                       ) : null}
                     </span>
-                    <span className={s.badge} data-tone={badge.tone}>{badge.text}</span>
+                    {badge || !source.aiAllowed || source.archivedAt ? (
+                      <span className={s.rowTags}>
+                        {badge ? (
+                          <span className={badge.tone === 'waiting' ? 'tag warn' : 'tag'} data-testid="files-row-badge">
+                            {badge.text}
+                          </span>
+                        ) : null}
+                        {source.aiAllowed ? null : <span className="tag">Never sent to AI</span>}
+                        {source.archivedAt ? <span className="tag" data-testid="files-row-archived">Archived</span> : null}
+                      </span>
+                    ) : null}
                     <a
-                      className={s.detailsLink}
+                      className={`button secondary ${s.detailsLink}`}
                       href={`${filesHref({ ...place, item: source.id })}#details`}
                       aria-current={selected ? 'true' : undefined}
                       aria-label={`Details: ${source.title}`}
@@ -535,30 +631,43 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
               })}
             </ul>
           ) : listResult.ok ? (
-            // An empty place says what to do first, with the way to do it (ADR-0023 §6).
-            <p className={s.empty} data-testid="files-empty">
-              {place.q ? (
-                <>
-                  Nothing here has “{place.q}” in its title. Try fewer words, or <a href={filesHref({ ...place, q: undefined, item: undefined, offset: undefined })}>show everything here</a>.
-                </>
-              ) : place.archived === 'archived' ? (
-                'Nothing archived here.'
-              ) : place.view ? (
-                <>
-                  Nothing in this view yet. It fills itself from what you mark and confirm: open something in{' '}
-                  <a href="/files">Files and folders</a> to read it and mark what matters.
-                </>
-              ) : atRoot ? (
-                'Nothing in POII yet. Bring in a conversation or document from Home.'
-              ) : archivedHere ? (
-                'Nothing is filed here, and nothing new can be filed in an archived project.'
-              ) : (
-                <>
-                  Nothing filed here yet. Choose a conversation or document in <a href="/files">Files and folders</a>, then use “File it
-                  in” in its details.
-                </>
-              )}
-            </p>
+            // An empty place says what to do first, with the way to do it (ADR-0023 §6): bringing something in when there
+            // is nothing yet, the active files when nothing is archived here.
+            <div className={s.empty}>
+              <p data-testid="files-empty">
+                {place.q ? (
+                  <>
+                    Nothing here has “{place.q}” in its title. Try fewer words, or <a href={filesHref({ ...place, q: undefined, item: undefined, offset: undefined })}>show everything here</a>.
+                  </>
+                ) : place.archived === 'archived' ? (
+                  'Nothing archived here.'
+                ) : place.view ? (
+                  <>
+                    Nothing in this view yet. It fills itself from what you mark and confirm: open something in{' '}
+                    <a href="/files">Files and folders</a> to read it and mark what matters.
+                  </>
+                ) : atRoot ? (
+                  'Nothing in POII yet. Bring in a conversation or document from Home.'
+                ) : archivedHere ? (
+                  'Nothing is filed here, and nothing new can be filed in an archived project.'
+                ) : (
+                  <>
+                    Nothing filed here yet. Choose a conversation or document in <a href="/files">Files and folders</a>, then use “File it
+                    in” in its details.
+                  </>
+                )}
+              </p>
+              {place.q || place.view ? null : place.archived === 'archived' ? (
+                <a className="button secondary" href={filesHref({ ...place, archived: 'active', item: undefined, offset: undefined })} data-testid="files-show-active">
+                  Show active files
+                </a>
+              ) : atRoot && !picking ? (
+                <a className="button secondary" href="/home#way-bring" data-testid="files-empty-bring-in">
+                  <Icon name="import" />
+                  Bring in
+                </a>
+              ) : null}
+            </div>
           ) : null}
 
           {list && list.total > 0 ? (
@@ -665,7 +774,7 @@ function Details({ item, place, projects, foldersOf, archived, suggestions, name
                   ) : null}
                   {p.filedByRule ? <span className="tag">By rule</span> : null}
                   {archived.has(p.id) ? (
-                    <span className="tag warn" data-testid="details-archived">
+                    <span className="tag" data-testid="details-archived">
                       Archived
                     </span>
                   ) : null}
@@ -721,12 +830,14 @@ function Details({ item, place, projects, foldersOf, archived, suggestions, name
       </p>
 
       <div className={s.open}>
-        {/* The quieter button: the page's one main action is in its header, and the title in the list opens it too. */}
-        <a className="button secondary" href={read} data-testid="details-open">
+        {/* Open to read is the main action of the details; beside the list (from 1600 px) it is quiet, so the page keeps
+            one main action. "All details" opens the Reader's Details panel, which leads on to the controls that change
+            the file ("Manage this source"). */}
+        <a className={`button ${s.openRead}`} href={read} data-testid="details-open">
           Open to read
         </a>
-        <a className="button secondary" href={`/sources/${source.id}`}>
-          Source details
+        <a className="button secondary" href={`${read}?details=1#reader-details`} data-testid="details-all">
+          All details
         </a>
       </div>
 
@@ -761,11 +872,11 @@ function Details({ item, place, projects, foldersOf, archived, suggestions, name
       ) : (
         <p className={s.hint}>To file it, make a project first.</p>
       )}
-      <p className={s.hint}>Filing, moving or taking out never changes the source or anything decided from it.</p>
+      <p className={s.hint}>Filing, moving or taking out never changes the file or anything decided from it.</p>
       <TechnicalDetails
         testId="details-technical"
         rows={[
-          ['Source id', source.id],
+          ['File id', source.id],
           ['Kind', source.kind],
           ['Media type', source.mediaType],
           ['Origin key', source.originKey],

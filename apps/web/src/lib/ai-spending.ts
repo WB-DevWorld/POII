@@ -227,11 +227,24 @@ export function capChangeProblem(problem: Problem, max: CapBounds, retryAfterSec
   }
 }
 
-/** Why the owner cannot change a limit here: under local-owner there is no password to enter again. */
+/**
+ * Why the owner cannot change a limit here: under local-owner there is no password to enter again. In words (ADR-0014):
+ * the setting names are for the owner and agents, under "Technical details" (CAP_SETTINGS, SIGNIN_SETTING).
+ */
 export const NEEDS_SIGNIN =
   'Changing a limit needs your password entered again, and this POII runs without sign-in, so there is no password to enter. ' +
-  'The limits are the server settings POII_AI_DAILY_CAP_USD_ANTHROPIC, POII_AI_DAILY_CAP_USD_OPENAI, POII_AI_MONTHLY_CAP_USD_ANTHROPIC ' +
-  'and POII_AI_MONTHLY_CAP_USD_OPENAI. Switch on POII’s own sign-in (POII_IDENTITY_ADAPTER=local-signin) to change them here.';
+  'The owner sets the limits in the server settings. Switch on POII’s own sign-in to change them here.';
+
+/** The server settings that hold the limits, by name: shown under "Technical details" only. */
+export const CAP_SETTINGS = [
+  'POII_AI_DAILY_CAP_USD_ANTHROPIC',
+  'POII_AI_DAILY_CAP_USD_OPENAI',
+  'POII_AI_MONTHLY_CAP_USD_ANTHROPIC',
+  'POII_AI_MONTHLY_CAP_USD_OPENAI',
+] as const;
+
+/** The server setting that switches on POII's own sign-in: shown under "Technical details" only. */
+export const SIGNIN_SETTING = 'POII_IDENTITY_ADAPTER=local-signin';
 
 /** The message after a change: "The Anthropic daily limit is now $5.00." */
 export function changedWords(caps: AiCapView[], provider: AiProvider, period: AiCapPeriod): string {

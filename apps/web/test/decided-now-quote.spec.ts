@@ -26,7 +26,9 @@ test('a decided-now row quotes the passage it rests on, and its link opens that 
   await page.goto('/records?kind=decision&current=true');
   const row = page.locator(`[data-testid="decision"][data-record-id="${record.id}"]`);
   const evidence = row.getByTestId('current-evidence');
-  await expect(evidence.getByTestId('current-quote')).toHaveText(passage);
+  // The words come right under the sentence (ADR-0023 §6); the main evidence keeps its link under the approval.
+  await expect(row.getByTestId('record-row-quote')).toHaveText(passage);
+  await expect(evidence.getByTestId('current-quote')).toHaveCount(0);
   await evidence.getByRole('link', { name: /^Main evidence: / }).click();
   await page.waitForURL(new RegExp(`/sources/${source.id}\\?.*start=${startChar}&end=${startChar + passage.length}`));
   await expect(page.locator('mark#span')).toHaveText(passage);

@@ -35,6 +35,8 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
   return (
     <section>
       <h1>Account</h1>
+      {/* ADR-0023 §6: the page opens with its one sentence; notices from a redirect come after it. */}
+      <p className="lede" data-testid="page-purpose">How you sign in to POII and sign out of it, and which screen it opens with.</p>
       <PageNotice notice={params.notice} />
       {done ? <p className="notice ok" role="status" data-testid="notice">{done}</p> : null}
       {code && !done ? (
@@ -50,7 +52,6 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
           </details>
         </div>
       ) : null}
-      <p className="lede" data-testid="page-purpose">How you sign in to POII and sign out of it, and which screen it opens with.</p>
       {!signedIn ? (
         <>
           <p data-testid="account-no-signin">This install signs everyone in as the owner automatically, so there is no sign-in to manage here.</p>
@@ -100,7 +101,8 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
                     account to you. Accounts are never matched by email.
                   </p>
                   <div className="row actions">
-                    <SubmitButton>Connect AccessLobby</SubmitButton>
+                    {/* ADR-0023 §6: one main action per page, and here it is Save under "Where POII opens". */}
+                    <SubmitButton className="secondary">Connect AccessLobby</SubmitButton>
                   </div>
                 </ActionForm>
               )}

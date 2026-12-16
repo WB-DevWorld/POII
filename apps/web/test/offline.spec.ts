@@ -121,7 +121,7 @@ test('the offline page names no one: no menu, no AI status, not the owner; share
   await expect(page.getByTestId('offline')).toContainText('Nothing was lost');
   await expect(page.getByRole('navigation', { name: 'Primary' })).toHaveCount(0);
   await expect(page.getByTestId('try-again')).toHaveAttribute('href', '');
-  await expect(page.getByRole('link', { name: 'Go to Start' })).toHaveAttribute('href', '/start');
+  await expect(page.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/home');
 });
 
 test('the worker registers; offline, every page shows the stored offline page, styled; online again, pages load', async ({ page, context, baseURL }) => {

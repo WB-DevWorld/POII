@@ -14,6 +14,8 @@ import { first, type SearchParams } from '@/lib/notices';
 import { filesHref } from '@/lib/files';
 import { acceptProjectsAction, decideAction, importAction } from '../actions';
 import s from '../library.module.css';
+import { uploadSummary } from '../naming';
+import { nameOfUpload } from '../upload-name';
 
 export const metadata: Metadata = { title: 'Import library' };
 
@@ -60,6 +62,7 @@ export default async function BatchPage({ params, searchParams }: { params: Para
     );
   }
   const b = batch.data;
+  const name = await nameOfUpload(b);
   const here = `/imports/library/${b.id}`;
   // Projects to offer as a destination, only when an export project waits to be accepted.
   const waiting = b.projects.filter(p => !p.poiiProject);
@@ -90,13 +93,13 @@ export default async function BatchPage({ params, searchParams }: { params: Para
       <p className="crumbs">
         <a href="/imports">Import</a> <span aria-hidden="true">›</span> <a href="/imports/library">Import library</a>
       </p>
-      <h1>{b.uploads.map(u => u.fileName).join(', ')}</h1>
+      <h1>{name}</h1>
       <p className={s.lede} data-testid="page-purpose">
         Everything POII found in this upload, for you to read and choose what to bring in; nothing becomes part of POII until you
         import it.
       </p>
-      <p className={s.meta}>
-        Brought in {formatTime(b.createdAt)}{' '}
+      <p className={s.meta} data-testid="batch-files">
+        {b.uploads.map(u => u.fileName).join(', ')} · brought in {formatTime(b.createdAt)}{' '}
         <span className={`tag ${b.status === 'failed' ? 'danger' : b.status === 'ready' ? 'ok' : ''}`.trim()} data-code={b.status} title={codeTitle(importBatchStatusTerms, b.status)}>
           {labelOf(importBatchStatusTerms, b.status)}
         </span>
@@ -146,23 +149,12 @@ export default async function BatchPage({ params, searchParams }: { params: Para
 
       {b.status === 'ready' ? (
         <>
-          <div className={s.summary} data-testid="batch-summary">
-            <span>
-              <strong>{b.counts.conversations}</strong> {b.counts.conversations === 1 ? 'conversation' : 'conversations'}
-            </span>
-            <span>
-              <strong>{b.counts.documents}</strong> {b.counts.documents === 1 ? 'document' : 'documents'}
-            </span>
-            <span>
-              Decided <strong>{b.progress.total - b.progress.undecided}</strong> of {b.progress.total}
-            </span>
-            <span>
-              Imported <strong>{b.progress.imported}</strong>
-            </span>
-            <span>
-              Reviewed <strong>{b.progress.reviewed}</strong> of {b.progress.imported}
-            </span>
-          </div>
+          {/* One sentence, its figures in the words (ADR-0023 §6); with nothing chosen or imported yet it also says what to
+              do next, in place of a card that would hold only that. */}
+          <p className={s.summary} data-testid="batch-summary">
+            {uploadSummary(b.counts, b.progress)}
+            {b.progress.bringIn || b.progress.imported ? null : ' Mark items “Bring in” below; then import them here.'}
+          </p>
 
           {b.notRead.length || b.problems.length ? (
             <details className={s.panel} data-testid="not-read">
@@ -191,31 +183,33 @@ export default async function BatchPage({ params, searchParams }: { params: Para
             </details>
           ) : null}
 
-          <div className={s.panel}>
-            <h2>Import and review</h2>
-            {b.progress.bringIn > 0 ? (
-              <ActionForm action={importAction} aria-label="Import the chosen items" testId="import-form">
-                <input type="hidden" name="batchId" value={b.id} />
+          {b.progress.bringIn || b.progress.imported ? (
+            <div className={s.panel}>
+              <h2>Import and review</h2>
+              {b.progress.bringIn > 0 ? (
+                <ActionForm action={importAction} aria-label="Import the chosen items" testId="import-form">
+                  <input type="hidden" name="batchId" value={b.id} />
+                  <p>
+                    {b.progress.bringIn} {b.progress.bringIn === 1 ? 'item is' : 'items are'} marked “Bring in”. Items already imported are not
+                    imported again.
+                  </p>
+                  <label>
+                    <input type="checkbox" name="neverSendToAi" /> Never send these to AI
+                  </label>
+                  <SubmitButton>Import the chosen items</SubmitButton>
+                </ActionForm>
+              ) : (
+                <p className="hint">Mark items “Bring in” below; then import them here.</p>
+              )}
+              {b.progress.imported > 0 ? (
                 <p>
-                  {b.progress.bringIn} {b.progress.bringIn === 1 ? 'item is' : 'items are'} marked “Bring in”. Items already imported are not
-                  imported again.
+                  <a className="button secondary" href={`${here}/review`} data-testid="start-review">
+                    {b.progress.reviewed ? 'Continue reviewing' : 'Start reviewing'} ({b.progress.reviewed} of {b.progress.imported} reviewed)
+                  </a>
                 </p>
-                <label>
-                  <input type="checkbox" name="neverSendToAi" /> Never send these to AI
-                </label>
-                <SubmitButton>Import the chosen items</SubmitButton>
-              </ActionForm>
-            ) : (
-              <p className="hint">Mark items “Bring in” below; then import them here.</p>
-            )}
-            {b.progress.imported > 0 ? (
-              <p>
-                <a className="button secondary" href={`${here}/review`} data-testid="start-review">
-                  {b.progress.reviewed ? 'Continue reviewing' : 'Start reviewing'} ({b.progress.reviewed} of {b.progress.imported} reviewed)
-                </a>
-              </p>
-            ) : null}
-          </div>
+              ) : null}
+            </div>
+          ) : null}
 
           {b.projects.length ? (
             <div className={s.panel} id="export-projects" data-testid="export-projects">

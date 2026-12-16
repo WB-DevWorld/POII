@@ -15,6 +15,7 @@ import { currentMe } from '@/lib/me';
 import { codeTitle, exportKindTerms, labelOf, lifecycleStatusTerms, packSourceReasonTerms, recordKindTerms, reviewStateTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { sharingHref } from '@/lib/share-links';
+import styles from './export.module.css';
 
 export const metadata: Metadata = { title: 'Export' };
 
@@ -153,7 +154,7 @@ export default async function ExportPage({ searchParams }: { searchParams: Searc
             linked={false}
           />
           <details>
-            <summary>Preview the Markdown</summary>
+            <summary className={`fold ${styles.summary}`}>Preview the Markdown</summary>
             <pre className="snapshot">{pack.markdown}</pre>
           </details>
           <TechnicalDetails
@@ -179,8 +180,9 @@ export default async function ExportPage({ searchParams }: { searchParams: Searc
       ) : null}
 
       {/* `?for=ai`: "Make an updated pack" on a record's page ("Do your AI tools know?") opens this set for an AI. */}
-      <h2 id="new-pack">New pack</h2>
+      {/* Every section is a card with its heading inside, as its first line (ADR-0023 §3). */}
       <ActionForm action={createContextPackAction} className="card stack" aria-label="Context pack" testId="export-form">
+        <h2 id="new-pack">New pack</h2>
         <p className="hint">
           The pack comes as Markdown, for people and agents, and as JSON, for programs. It lists every source it included, left out
           or could not include, with the reason.
@@ -253,68 +255,70 @@ export default async function ExportPage({ searchParams }: { searchParams: Searc
         </p>
       </div>
 
-      <h2>Previous exports</h2>
-      {!runs.ok ? (
-        <ProblemNotice problem={runs.problem} title="Previous exports could not be loaded." />
-      ) : runs.data.length === 0 ? (
-        <p className={rows.empty} data-testid="no-exports">
-          No exports yet. To make the first one, choose who it is for under <a href="#new-pack">New pack</a> and press “Generate pack”.
-        </p>
-      ) : (
-        <ul className={rows.rows} data-testid="export-runs">
-          {runs.data.map(r => {
-            const code = exportKindCode(r);
-            const title = exportRunTitle(r);
-            const whoFor = exportRunFor(r);
-            const holds = exportRunHolds(r);
-            const about = <span className="visually-hidden">: {title}, {formatTime(r.createdAt)}</span>;
-            return (
-              <li key={r.id} className={rows.row} data-testid="export-run" data-export-id={r.id}>
-                <p className={rows.title}>{title}</p>
-                <p className={rows.meta}>
-                  {formatTime(r.createdAt)}
-                  {whoFor ? ` · ${whoFor}` : ''}
-                  {holds ? ` · ${holds}` : ''}
-                </p>
-                <p className={rows.tags}>
-                  <span className="tag" data-code={code} title={codeTitle(exportKindTerms, code)}>
-                    {labelOf(exportKindTerms, code)}
-                  </span>
-                </p>
-                <p className={rows.actions}>
-                  {code === 'agent_instructions' ? ( // #19
-                    <>
-                      <a href={`/export/agent-instructions?run=${r.id}`}>Show{about}</a>
-                      <a href={agentFileHref(r.id, 'AGENTS.md')} download="AGENTS.md">AGENTS.md{about}</a>
-                      <a href={agentFileHref(r.id, 'CLAUDE.md')} download="CLAUDE.md">CLAUDE.md{about}</a>
-                    </>
-                  ) : r.kind === 'context_pack' ? (
-                    <>
-                      <a href={`/export?run=${r.id}`}>Show what is in it{about}</a>
-                      <a href={`/export/${r.id}/markdown`} download>Markdown{about}</a>
-                      <a href={`/export/${r.id}/json`} download>JSON{about}</a>
-                      {canShare ? <a href={sharingHref({ kind: 'context_pack', targetId: r.id })}>Share{about}</a> : null}
-                    </>
-                  ) : r.formatVersion >= 2 ? (
-                    // A backup in the current format is one compressed file of any size: the Backup page downloads it.
-                    <a href="/backup#backups">Download it on the Backup page{about}</a>
-                  ) : (
-                    <a href={`/export/${r.id}/json`} download>Backup JSON{about}</a>
-                  )}
-                </p>
-                <TechnicalDetails
-                  testId="export-run-technical"
-                  rows={[
-                    ['Export id', r.id],
-                    ['Kind and format version', exportKindLabel(r)],
-                    ['Content SHA-256', r.contentSha256],
-                  ]}
-                />
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <div className="card" id="previous-exports">
+        <h2>Previous exports</h2>
+        {!runs.ok ? (
+          <ProblemNotice problem={runs.problem} title="Previous exports could not be loaded." />
+        ) : runs.data.length === 0 ? (
+          <p className={rows.empty} data-testid="no-exports">
+            No exports yet. To make the first one, choose who it is for under <a href="#new-pack">New pack</a> and press “Generate pack”.
+          </p>
+        ) : (
+          <ul className={rows.rows} data-testid="export-runs">
+            {runs.data.map(r => {
+              const code = exportKindCode(r);
+              const title = exportRunTitle(r);
+              const whoFor = exportRunFor(r);
+              const holds = exportRunHolds(r);
+              const about = <span className="visually-hidden">: {title}, {formatTime(r.createdAt)}</span>;
+              return (
+                <li key={r.id} className={rows.row} data-testid="export-run" data-export-id={r.id}>
+                  <p className={rows.title}>{title}</p>
+                  <p className={rows.meta}>
+                    {formatTime(r.createdAt)}
+                    {whoFor ? ` · ${whoFor}` : ''}
+                    {holds ? ` · ${holds}` : ''}
+                  </p>
+                  <p className={rows.tags}>
+                    <span className="tag" data-code={code} title={codeTitle(exportKindTerms, code)}>
+                      {labelOf(exportKindTerms, code)}
+                    </span>
+                  </p>
+                  <p className={rows.actions}>
+                    {code === 'agent_instructions' ? ( // #19
+                      <>
+                        <a href={`/export/agent-instructions?run=${r.id}`}>Show{about}</a>
+                        <a href={agentFileHref(r.id, 'AGENTS.md')} download="AGENTS.md">AGENTS.md{about}</a>
+                        <a href={agentFileHref(r.id, 'CLAUDE.md')} download="CLAUDE.md">CLAUDE.md{about}</a>
+                      </>
+                    ) : r.kind === 'context_pack' ? (
+                      <>
+                        <a href={`/export?run=${r.id}`}>Show what is in it{about}</a>
+                        <a href={`/export/${r.id}/markdown`} download>Markdown{about}</a>
+                        <a href={`/export/${r.id}/json`} download>JSON{about}</a>
+                        {canShare ? <a href={sharingHref({ kind: 'context_pack', targetId: r.id })}>Share{about}</a> : null}
+                      </>
+                    ) : r.formatVersion >= 2 ? (
+                      // A backup in the current format is one compressed file of any size: the Backup page downloads it.
+                      <a href="/backup#backups">Download it on the Backup page{about}</a>
+                    ) : (
+                      <a href={`/export/${r.id}/json`} download>Backup JSON{about}</a>
+                    )}
+                  </p>
+                  <TechnicalDetails
+                    testId="export-run-technical"
+                    rows={[
+                      ['Export id', r.id],
+                      ['Kind and format version', exportKindLabel(r)],
+                      ['Content SHA-256', r.contentSha256],
+                    ]}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }

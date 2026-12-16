@@ -155,7 +155,8 @@ test('the current picture: one area grouped by folder, all areas by project, and
   await expect(page.getByTestId('picture-changed').getByRole('heading', { level: 2 })).toHaveText(/^Changed since /);
   await expect(page.getByTestId('picture-changed')).toContainText(filed.record.title);
   await page.getByTestId('picture-when').getByRole('link', { name: 'Back to today' }).click();
-  await expect(decided.getByRole('heading', { level: 2 })).toHaveText('Decided now');
+  // The heading carries its count, as every card of the picture does.
+  await expect(decided.getByRole('heading', { level: 2 })).toHaveText(/^Decided now\s*\d+$/);
   await expect(decided).toContainText(filed.record.title);
 });
 

@@ -64,10 +64,15 @@ export default async function PeoplePage() {
                       <td className="nowrap">{formatTime(invitation.createdAt)}</td>
                       <td className="nowrap">{formatTime(invitation.expiresAt)}</td>
                       <td>
-                        <ActionForm action={withdrawInvitationAction} aria-label={`Withdraw the ${labelOf(memberRoleTerms, invitation.role).toLowerCase()} link made ${formatTime(invitation.createdAt)}`}>
-                          <input type="hidden" name="invitationId" value={invitation.id} />
-                          <SubmitButton className="danger">Withdraw</SubmitButton>
-                        </ActionForm>
+                        {/* A quiet fold first, like "Remove…": the red button is for the confirming step only. */}
+                        <details data-testid="invitation-withdraw">
+                          <summary className="fold">Withdraw…</summary>
+                          <p className="hint">The link stops working at once. Nobody can join with it any more.</p>
+                          <ActionForm action={withdrawInvitationAction} aria-label={`Withdraw the ${labelOf(memberRoleTerms, invitation.role).toLowerCase()} link made ${formatTime(invitation.createdAt)}`}>
+                            <input type="hidden" name="invitationId" value={invitation.id} />
+                            <SubmitButton className="danger">Withdraw</SubmitButton>
+                          </ActionForm>
+                        </details>
                       </td>
                     </tr>
                   ))}
