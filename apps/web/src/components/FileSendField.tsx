@@ -86,6 +86,8 @@ export function FileSendField({
           neverSendToAi: values.get('neverSendToAi') === 'on',
           sourceId,
           note: text(values, 'note'),
+          // Added from a project's page (its form's hidden field): the job files the new source there.
+          projectId: sourceId ? undefined : text(values, 'projectId') || undefined,
         });
         if (started.ok) {
           window.location.assign(started.href);
