@@ -261,7 +261,8 @@ async function reach(page: Page, control: Locator, what: string): Promise<void> 
   if (!(await control.isVisible())) {
     // The person's lists are folded under their name until their row is opened (a <details>, with or without script).
     const person = primaryNav(page).getByTestId('menu-person');
-    const folded = await control.evaluate(el => !!el.closest('details:not([open])'));
+    // (A control found by its role is not found at all while the drawer hides it: then it is not folded, only closed.)
+    const folded = (await control.count()) > 0 && (await control.evaluate(el => !!el.closest('details:not([open])')));
     if (!(folded && (await person.locator('summary').isVisible()))) {
       const button = menuButton(page);
       await expect(button, `${what}: not in sight, so behind the menu button`).toBeVisible();
