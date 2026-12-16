@@ -200,36 +200,18 @@ test('without JavaScript, on a desktop the side menu lists every item and its li
   await expectWhole(page, 'search');
 });
 
-// A page without the menu has a small theme switch of its own at its foot (owner decision 19): the same plain form
-// post as the menu's (the next test).
-test('without JavaScript, the theme switch at the foot of a shared page and of an invitation works and keeps the address', async ({ page, context }) => {
-  const shared = `/s/poii_shr_${'S'.repeat(43)}`;
-  const invitation = `/invitations/poii_inv_${'S'.repeat(43)}`;
-  const html = page.locator('html');
-  const choice = (name: string) => page.getByTestId('page-theme').getByRole('button', { name, exact: true });
-  const themeCookie = async () => (await context.cookies()).find(c => c.name === 'poii_theme');
-  await page.emulateMedia({ colorScheme: 'light' });
+// A page without the menu has a small theme switch at its foot (owner decision 19), but a page under a secret link (a
+// shared page, an invitation) sends no referrer: a form posted from it without script reaches POII with no origin, and
+// the request proxy refuses it as from another site. So there the switch shows only while scripting is on
+// (theme.spec.ts); without script the page arrives whole, with the switch in its HTML but not shown.
+test('without JavaScript, a shared page and an invitation do not show the theme switch they could not send', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-
-  await page.goto(shared);
-  await expectWhole(page, 'a shared page');
-  await expect(html).not.toHaveAttribute('data-theme');
-  await expect(page.getByTestId('page-theme').getByText('Theme', { exact: true }), 'the switch has a label in view').toBeVisible();
-  await choice('Dark').click();
-  await expect(html).toHaveAttribute('data-theme', 'dark');
-  await expectWhole(page, 'a shared page, dark');
-  expect(new URL(page.url()).pathname, 'the shared page stays where it was').toBe(shared);
-  await expect(choice('Dark')).toHaveAttribute('aria-pressed', 'true');
-  expect((await themeCookie())?.value).toBe('dark');
-
-  await page.goto(invitation);
-  await expectWhole(page, 'an invitation');
-  await expect(html).toHaveAttribute('data-theme', 'dark');
-  await choice('Device').click();
-  await expect(html).not.toHaveAttribute('data-theme');
-  await expectWhole(page, 'an invitation, as the device is set');
-  expect(new URL(page.url()).pathname, 'the invitation stays where it was').toBe(invitation);
-  expect(await themeCookie()).toBeUndefined();
+  for (const path of [`/s/poii_shr_${'S'.repeat(43)}`, `/invitations/poii_inv_${'S'.repeat(43)}`]) {
+    await page.goto(path);
+    await expectWhole(page, path);
+    await expect(page.getByTestId('page-theme'), `${path}: in the page`).toHaveCount(1);
+    await expect(page.getByTestId('page-theme'), `${path}: not shown without script`).toBeHidden();
+  }
 });
 
 // The theme switch (ADR-0023 §3 and §11): a plain form post. With JavaScript off the choice still takes hold at once,
