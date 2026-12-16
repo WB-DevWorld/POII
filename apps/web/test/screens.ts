@@ -421,10 +421,12 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
     const r = el.getBoundingClientRect();
     return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
   };
+  // Drawn: what a closed <details> holds keeps its box when asked for one (the browser lays it out on demand) but is
+  // not drawn, which checkVisibility knows (the person's list folded under their name in the side menu).
   const shown = (el: Element) => {
     const style = getComputedStyle(el);
     const r = el.getBoundingClientRect();
-    return style.display !== 'none' && style.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+    return style.display !== 'none' && style.visibility !== 'hidden' && r.width > 0 && r.height > 0 && el.checkVisibility();
   };
   // A text field's words are typed inside its padding; an icon or a key drawn in that padding (the menu's search field)
   // is not over them, so overlap is measured against the field's content box.
