@@ -24,7 +24,7 @@ Production is registered only after AccessLobby production is verified, POII pro
 
 - Authorization Code with PKCE S256, `state` and `nonce`; scope `openid email`. POII reads only the signed `email_verified` (it must be `true`) and never reads, stores, matches or links the address.
 - ID token: RS256 from the discovery JWKS; exact `iss`; `aud` and `azp` = the client; `sub`; `nonce`; `sid`; for Connect a fresh `auth_time` (`prompt=login`, `max_age=0`).
-- Access token: RS256; `aud` includes `accesslobby-api`; `azp` = the client; the same `sub` and `sid`.
+- Access token: RS256; `aud` is the string `accesslobby-api` or a list containing it (both forms are accepted); `azp` = the client; the same `sub` and `sid`.
 - `GET /v1/me` with `x-accesslobby-session-receipt: 1` (a valid receipt is required), `GET /v1/application-entry`, `POST /v1/peer-sessions/status`, `POST /v1/session/end` or `/v1/peer-sessions/end`, and single-use refresh tokens for server-side renewal (capped at 30 days from the original sign-in).
 - Peer guide §15, rules 7 and 8: a reused `sid` with a later `auth_time` is let through; `401 invalid_peer_session` (status) and `401 session_ended` (`/v1/me`) are sign-outs that keep the account, and the next sign-in uses `prompt=login`.
 

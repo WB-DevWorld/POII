@@ -226,7 +226,11 @@ export class AccessLobbyClient {
     return { sub: payload.sub, sid, emailVerified: payload.email_verified === true, authTime };
   }
 
-  /** Access token: signature, issuer, `aud` = the AccessLobby API, `azp` = this client, same `sub` as the ID token. */
+  /**
+   * Access token: signature, issuer, `aud` = the AccessLobby API, `azp` = this client, same `sub` as the ID token.
+   * `aud` may be the plain string `accesslobby-api` (AccessLobby's upcoming release) or a list containing it (today):
+   * jose's audience check accepts exactly those two forms. There is no hand-written `aud` comparison here.
+   */
   async verifyAccessToken(accessToken: string, sub: string): Promise<VerifiedAccessToken> {
     const payload = await this.verifyJwt(accessToken, this.settings.apiAudience, 'INVALID_ACCESS_TOKEN', { requiredClaims: ['sub', 'exp'] });
     if (payload.azp !== this.settings.clientId) throw new AccessLobbyRejected('INVALID_ACCESS_TOKEN', 'azp is not this client');

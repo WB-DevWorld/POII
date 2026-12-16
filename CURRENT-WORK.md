@@ -2,6 +2,14 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## AccessLobby access token `aud`: a string or a list — 2026-12-16 UTC
+
+Gated (identity). On `claude/accesslobby-signin-rules`. MOCKED AccessLobby only.
+
+- AccessLobby's upcoming release sends the access token's `aud` as the plain string `accesslobby-api` instead of a list. POII's check is jose's `jwtVerify` `audience` option, which accepts a string equal to it or a list containing it; the only hand-written `aud` handling (the ID token's `azp` rule) already handles both forms. No code change was needed beyond a comment.
+- Tests: the mock's `accessTokenAudience` sets the form; new tests sign in, write and renew with each form, and refuse `account`, `accesslobby-api-other`, a list without it and an empty list (`INVALID_ACCESS_TOKEN`, nothing created).
+- **Run locally** (Node 22, PostgreSQL 17 in Docker): API `auth.accesslobby*.test.ts` + `settings-gated.test.ts`: 54/54; `pnpm -r typecheck` passed. Playwright was not run.
+
 ## AccessLobby peer guide §15, rules 7 and 8 (addendum to ADR-0012 Amendment 1) — 2026-12-13 UTC
 
 Gated (identity, sessions, the HTTP contract, the web sign-in redirect). On the same branch as items 4 to 6 (`claude/accesslobby-signin-rules`). MOCKED AccessLobby only.

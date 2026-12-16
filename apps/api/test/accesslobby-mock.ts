@@ -77,6 +77,11 @@ export interface MockAccessLobby {
   statusMode: 'normal' | 'error' | 'hang';
   /** Number of status calls received. */
   statusCalls: number;
+  /**
+   * The access token's `aud`: the plain string `accesslobby-api` (default, AccessLobby's upcoming release) or a list
+   * containing it (Keycloak's form until then). Anything else is a wrong audience.
+   */
+  accessTokenAudience: string | string[];
   /** Lifetime of issued access tokens, in seconds (default 300). */
   accessTokenSeconds: number;
   /** How the refresh grant answers: normally, 503, or never. */
@@ -131,7 +136,7 @@ export async function startMockAccessLobby(options: { clientId: string; redirect
   const mock: MockAccessLobby = {
     base: '', issuer: '', clientId: options.clientId, redirectUri: options.redirectUri,
     nextLogin: undefined, down: false, identityDown: false, idTokenOverrides: undefined, lastAuthorize: undefined, issuedIdTokens: [],
-    receipts: [], disconnected: new Set(), peerSessionOverrides: undefined, statusMode: 'normal', statusCalls: 0, accessTokenSeconds: 300,
+    receipts: [], disconnected: new Set(), peerSessionOverrides: undefined, statusMode: 'normal', statusCalls: 0, accessTokenAudience: MOCK_API_AUDIENCE, accessTokenSeconds: 300,
     refreshMode: 'normal', refreshCalls: 0, reusedRefreshTokens: 0, sessionEnds: [],
     async authorize(url) {
       const response = await fetch(url, { redirect: 'manual' });
@@ -210,7 +215,7 @@ export async function startMockAccessLobby(options: { clientId: string; redirect
           mock.idTokenOverrides = undefined;
           mock.issuedIdTokens.push(idToken);
           const accessToken = await sign({
-            iss: mock.issuer, aud: MOCK_API_AUDIENCE, azp: mock.clientId, sub: login.sub, iat: now, exp: now + mock.accessTokenSeconds,
+            iss: mock.issuer, aud: mock.accessTokenAudience, azp: mock.clientId, sub: login.sub, iat: now, exp: now + mock.accessTokenSeconds,
             ...(login.sid ? { sid: login.sid } : {}),
           });
           const refreshToken = randomBytes(32).toString('base64url');
@@ -248,7 +253,7 @@ export async function startMockAccessLobby(options: { clientId: string; redirect
         mock.idTokenOverrides = undefined;
         mock.issuedIdTokens.push(idToken);
         const accessToken = await sign({
-          iss: mock.issuer, aud: MOCK_API_AUDIENCE, azp: mock.clientId, sub: login.sub, iat: now, exp: now + mock.accessTokenSeconds,
+          iss: mock.issuer, aud: mock.accessTokenAudience, azp: mock.clientId, sub: login.sub, iat: now, exp: now + mock.accessTokenSeconds,
           ...(login.sid ? { sid: login.sid } : {}),
         });
         return json(res, 200, { token_type: 'Bearer', id_token: idToken, access_token: accessToken, expires_in: 300, scope: 'openid' });

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { eq } from 'drizzle-orm';
 import { accessLobbySession, auditEvent, authSession, authUser, identityLink } from '../src/db/schema/index.js';
-import { startMockAccessLobby, type MockAccessLobby, type MockLogin } from './accesslobby-mock.js';
+import { MOCK_API_AUDIENCE, startMockAccessLobby, type MockAccessLobby, type MockLogin } from './accesslobby-mock.js';
 import { session, startSigninApi, WEB_ORIGIN, type Browserish } from './auth-helpers.js';
 import { createFreshDatabase, skipIntegration, type TestApi } from './helpers.js';
 
@@ -71,6 +71,7 @@ describe('AccessLobby peer guide §15 rules 7 and 8 (integration; AccessLobby MO
 
   beforeEach(() => {
     mock.disconnected.clear();
+    mock.accessTokenAudience = 'accesslobby-api';
   });
 
   after(async () => {
@@ -123,5 +124,42 @@ describe('AccessLobby peer guide §15 rules 7 and 8 (integration; AccessLobby MO
     assert.equal(await authRow(old.sessionId), undefined, 'the session the event was about ended');
     assert.ok(await authRow(later.sessionId), 'the later sign-in with the same sid stays');
     assert.equal((await later.browser.get('/v1/me')).status, 200);
+  });
+
+  // AccessLobby's upcoming release sends the access token's `aud` as the plain string "accesslobby-api" instead of a
+  // list. POII accepts both forms (jose's audience check) and nothing else.
+  test('access token aud as the plain string "accesslobby-api": sign-in, requests and renewal work', async () => {
+    mock.accessTokenAudience = MOCK_API_AUDIENCE;
+    const { browser, sessionId } = await signedIn();
+    assert.equal((await write(browser)).status < 300, true);
+    await api.db.orm.update(accessLobbySession).set({ receiptExpiresAt: new Date(Date.now() + 60_000) }).where(eq(accessLobbySession.sessionId, sessionId));
+    const before = mock.refreshCalls;
+    assert.equal((await browser.get('/v1/me')).status, 200);
+    assert.equal(mock.refreshCalls, before + 1, 'renewed with a string-aud access token');
+  });
+
+  test('access token aud as a list containing "accesslobby-api": sign-in, requests and renewal work', async () => {
+    mock.accessTokenAudience = ['account', MOCK_API_AUDIENCE];
+    const { browser, sessionId } = await signedIn();
+    assert.equal((await write(browser)).status < 300, true);
+    await api.db.orm.update(accessLobbySession).set({ receiptExpiresAt: new Date(Date.now() + 60_000) }).where(eq(accessLobbySession.sessionId, sessionId));
+    const before = mock.refreshCalls;
+    assert.equal((await browser.get('/v1/me')).status, 200);
+    assert.equal(mock.refreshCalls, before + 1, 'renewed with a list-aud access token');
+  });
+
+  test('an access token whose aud is another string, or a list without "accesslobby-api", is refused and creates no session', async () => {
+    for (const audience of ['account', 'accesslobby-api-other', ['account', 'another-api'], []] as const) {
+      mock.accessTokenAudience = audience as string | string[];
+      const count = (await api.db.orm.select().from(authSession)).length;
+      const browser = session(api.base);
+      const started = await browser.post('/v1/auth/accesslobby/sign-in', {});
+      mock.nextLogin = OWNER;
+      const back = await mock.authorize(started.body.url);
+      const reply = await browser.post('/v1/auth/accesslobby/callback', { code: back.code, state: back.state, iss: back.iss, binding: started.body.binding });
+      assert.notEqual(reply.status, 200, JSON.stringify(audience));
+      assert.equal(reply.body.code, 'INVALID_ACCESS_TOKEN', JSON.stringify(audience));
+      assert.equal((await api.db.orm.select().from(authSession)).length, count, 'nothing was created');
+    }
   });
 });
