@@ -6,7 +6,7 @@
 // `connect-src 'self'` allows.
 //
 // What one report holds (PageTimingReport in @poii/contracts): the page's route template (`/sources/[id]/read`, from
-// PAGE_ROUTES below; a page not listed sends nothing), the device class (phone under 600 px, desktop from 600 px)
+// PAGE_ROUTES below; a page not listed sends nothing), the device class (phone under 700 px, desktop from 700 px)
 // and up to three numbers. Never the address, an id, a query, the title, the user agent, the person or any text.
 // The web app (app/api/page-timing) checks it again and passes it to the API, which adds it to histograms for
 // /metrics and keeps nothing else.
@@ -33,12 +33,12 @@ export const PAGE_TIMING_ENDPOINT = '/api/page-timing';
 export const MAX_REPORT_BYTES = 1024;
 export const REPORT_LIMITS = { lcpMs: 120_000, inpMs: 60_000, cls: 10 } as const;
 /**
- * From this width a page has the rail or the side menu; below it, the phone layout with the bottom bar (globals.css,
- * `width >= 37.5em`: 600 px at the usual 16 px). Asked of the browser in the same unit, so a larger default font
+ * From this width a page has the rail or the side menu; below it, the phone layout with the menu button (globals.css,
+ * `width >= 43.75em`: 700 px at the usual 16 px). Asked of the browser in the same unit, so a larger default font
  * size moves both alike.
  */
-export const DESKTOP_MEDIA_QUERY = '(min-width: 37.5em)';
-export const DESKTOP_MIN_WIDTH_PX = 600;
+export const DESKTOP_MEDIA_QUERY = '(min-width: 43.75em)';
+export const DESKTOP_MIN_WIDTH_PX = 700;
 /** A document sends at most this many reports, whatever happens in it. */
 export const MAX_REPORTS_PER_DOCUMENT = 50;
 
