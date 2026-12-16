@@ -15,8 +15,10 @@ import s from './home.module.css';
 // when, then its kind or state as a plain-word tag with the code in `data-code` (ADR-0023 §6, ADR-0014 §1). No row
 // shows an id.
 
+// Red is for Delete only (owner decision 8, 2026-12-15): "Never sent to AI" is said in words on the neutral pair, as
+// components/Badges says it.
 const TONE: Record<StopTone, string | undefined> = {
-  source: s.tagSource, waiting: s.tagWaiting, open: s.tagOpen, confirmed: s.tagConfirmed, never: s.tagNever,
+  source: s.tagSource, waiting: s.tagWaiting, open: s.tagOpen, confirmed: s.tagConfirmed, never: s.tagSource,
 };
 /** The picture on a card's tile, by what the row is: drawn only, never read out (the words say it). */
 const TILE: Record<StopRow['kind'], IconName> = { chat: 'chat', export: 'import', file: 'document', record: 'records' };
