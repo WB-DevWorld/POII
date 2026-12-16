@@ -1,6 +1,6 @@
 'use client';
 
-// Error boundary for every page under the root layout. The site header and footer stay; only the page body is
+// Error boundary for every page under the root layout. The site header and the menu stay; only the page body is
 // replaced. Without this file Next shows its built-in "This page couldn't load", which does not say why.
 import { useEffect } from 'react';
 import { errorPageShown } from '@/lib/error-page-signal';
