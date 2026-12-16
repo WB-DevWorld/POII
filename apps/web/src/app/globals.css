@@ -528,10 +528,11 @@ mark { background: var(--mark); color: var(--on-mark); }
 .page > section + section { margin-top: var(--space-7); }
 .page:focus { outline: none; } /* the skip link's target; focus lands on the first control after it */
 /* A page without the menu (an invitation, a shared page): the theme switch, small and centred under the page, since
-   there is no menu to hold it (owner decision 19). Its three choices keep their 44 px. */
-.page-foot {
-  grid-area: footer;
-  display: flex; justify-content: center;
+   there is no menu to hold it (owner decision 19). Its three choices keep their 44 px. Put at the end of a page
+   instead, it looks the same, a little below the page's last part. */
+.page-foot { display: flex; justify-content: center; margin-top: var(--space-6); }
+.app-shell > .page-foot {
+  grid-area: footer; margin-top: 0;
   padding: 0 var(--gutter-end) max(var(--space-5), env(safe-area-inset-bottom)) var(--gutter-start);
 }
 /* Only the offline page has a footer (OfflineFrame); the root layout has none (the New look, owner decision 11). */
