@@ -201,7 +201,9 @@ test.describe('without JavaScript', () => {
     // is the file's own page number, not the passage's order in the text POII read.
     test.setTimeout(120_000);
     const fileWord = `kilnfile${runId}`;
-    const title = `Kiln report ${runId}`;
+    // Its name holds neither the run's id nor the file's word: "Jump to" lists the newest four files whose names hold
+    // the run's id, and those are the four this file's other tests expect.
+    const title = `Kiln report ${Math.random().toString(36).slice(2, 10)}`;
     const job = await bringInFile(request, api, {
       title, fileName: 'kiln-report.pdf',
       bytes: makePdf({
