@@ -14,6 +14,10 @@
 // links. On a phone, with scripting on, the message box is docked at the foot of the screen, above the on-screen
 // keyboard (AskDock), with "How POII answers" folded under one line that says what is chosen; without scripting it sits
 // at the end of the chat, as before (chat.module.css).
+//
+// The prototype's chat: the page opens with a row, not a big title: "Ask POII" › the chat's title, and "Saved in POII",
+// which opens the chat in the reading view. A citation's numbered chip opens the panel at that place (`cite`). The
+// approval in force is one quiet line under the message box.
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import {
@@ -31,9 +35,9 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { DraftForm } from '@/app/offline/DraftForm';
 import { withdrawConsentAction } from '@/app/settings/ai/actions';
 import {
-  announcement, answerEnd, ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, CHAT_PAGE_TURNS, chatHref, chatReadingHref, consentsForChat, coveringConsent, evidenceHref,
-  evidenceParam, evidenceTurn, failureOpening, failureWords, howChoice, howChoices, isId, leftWords, mayChooseTier, modelValue, offersTopModel,
-  replacedConsent, startingHow, turnAnchor, turnParam, type HowContext,
+  announcement, answerEnd, ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, CHAT_PAGE_TURNS, chatHref, chatReadingHref, citeParam, consentsForChat, coveringConsent,
+  evidenceHref, evidenceParam, evidenceTurn, failureOpening, failureWords, howChoice, howChoices, isId, leftWords, mayChooseTier, modelValue,
+  numberedPlaces, offersTopModel, replacedConsent, startingHow, turnAnchor, turnParam, type HowContext,
 } from '@/lib/ai-ask';
 import { consentModelsWords, consentTimeWords, consentUseWords, expiryChoices } from '@/lib/ai-consent';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
@@ -133,15 +137,25 @@ export default async function ChatPage({ params, searchParams }: { params: Param
     (view?.marks ?? []).some(m => mayBeReplaced(m) && onQuestion(m, turn)) || answerMarks(turn, turns[i + 1]).some(mayBeReplaced))
     || (evidenceView === 'marks' && (view?.marks ?? []).some(mayBeReplaced));
   const readsSent = evidenceView === 'sent' && !!shownTurn?.previewId && shownTurn.state !== 'waiting';
+  // "Where it was said" opens at one place of the answer (`cite`, else its first): a passage is told with who said it,
+  // where and when, read from its source's text at the revision cited.
+  const places = shownTurn?.answer && shownTurn.state !== 'answered_without_ai' ? numberedPlaces(shownTurn.answer.statements).places : [];
+  const focus = evidenceView === 'where' ? (places[(citeParam(first(sp.cite)) ?? 1) - 1] ?? places[0]) : undefined;
+  const focusPassage = focus && focus.href && !focus.recordId && focus.sourceId && focus.revisionId ? focus : undefined;
+  const focusIsChat = !!focusPassage && view !== null && focusPassage.sourceId === chat.id && focusPassage.revisionId === view.revision.id;
 
-  const [status, consents, usage, scopeSource, current, sent] = await Promise.all([
+  const [status, consents, usage, scopeSource, current, sent, focusRead] = await Promise.all([
     ai ? apiTry<AiStatusResponse>('/v1/ai/status') : null,
     ai ? apiTry<AiConsentsResponse>('/v1/ai/consents') : null,
     ai ? apiTry<AiUsageResponse>('/v1/ai/usage') : null,
     scopeSourceId ? apiTry<SourceView>(`/v1/sources/${encodeURIComponent(scopeSourceId)}`) : null,
     asksReplaced ? apiTry<CurrentDecision[]>('/v1/decisions/current') : null,
     readsSent ? apiTry<AiSentView>(`/v1/ai/sent/${encodeURIComponent(shownTurn!.previewId!)}`) : null,
+    focusPassage && !focusIsChat
+      ? apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(focusPassage.sourceId!)}/reading${query({ revisionId: focusPassage.revisionId! })}`)
+      : null,
   ]);
+  const focusReading = focusIsChat ? view : focusRead?.ok ? focusRead.data : null;
   // A mark's state: as its record says, and Replaced too for a confirmed decision an approval replaced. When the
   // decisions in force could not be read, as its record says; the marks are shown all the same.
   const stateOf = replacedStateOf(current?.ok ? replacedBy(current.data) : new Map<string, never>());
@@ -242,8 +256,10 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       </ActionForm>
     ) : null;
 
-  // The panel's links keep the page of turns; "Close" goes back to the question it showed.
-  const evidenceFor = (turn: ChatTurnView) => evidenceHref(chat.id, { before, view: evidenceView, turn: turn.turnNo });
+  // The panel's links keep the page of turns; "Close" goes back to the question it showed. An answer's "N sources" and
+  // its chips open "Where it was said".
+  const evidenceFor = (turn: ChatTurnView) => evidenceHref(chat.id, { before, view: 'where', turn: turn.turnNo });
+  const citeFor = (turn: ChatTurnView) => (cite: number) => evidenceHref(chat.id, { before, view: 'where', turn: turn.turnNo, cite });
   const closeHref = chatHref(chat.id, { before: before ?? undefined }, shownTurn ? turnAnchor(shownTurn.turnNo) : undefined);
   // "How POII answers" is folded under one line in the message box, open when there is something to fill in or to
   // see again: an approval to give, a send that failed, or a way the address asked for.
@@ -253,10 +269,21 @@ export default async function ChatPage({ params, searchParams }: { params: Param
     <section className={e.chatPage} data-testid="ask-chat-page" data-chat={chat.id}>
       <div className={e.layout}>
       <div className={e.column}>
-      <p className="crumbs">
-        <a href="/ask">Ask POII</a>
-      </p>
-      <h1>{chat.title}</h1>
+      {/* The head as a row (the prototype's chat): the way back, the chat's title as the page's h1 at the size of the
+          words around it, and "Saved in POII", which opens the chat in the reading view. */}
+      <div className={e.head}>
+        <p className={`crumbs ${e.crumb}`}>
+          <a href="/ask">Ask POII</a>
+          <span className={e.crumbSep} aria-hidden="true">›</span>
+        </p>
+        <h1 className={e.title}>{chat.title}</h1>
+        <a className={e.saved} href={chatReadingHref(chat.id)} data-testid="ask-reading-link">
+          <span className="tag ok">
+            <span aria-hidden="true">✓ </span>Saved in POII
+          </span>
+          <span className="visually-hidden">: open it in the reading view</span>
+        </a>
+      </div>
       <p className={s.facts} data-testid="ask-chat-facts">
         <span data-code={chat.scope.kind}>
           {chat.scope.kind === 'source' && scopeSourceId && scopeSource?.ok ? (
@@ -269,11 +296,11 @@ export default async function ChatPage({ params, searchParams }: { params: Param
         </span>
         {mine ? '' : ` · started by ${chat.createdByDisplayName ?? 'someone'}`}
         {chat.provider && chat.tier ? ` · ${providerLabel(chat.provider)} · ${tierLabel(chat.tier)}` : ''}
-        {chat.aiAllowedRequested ? '' : ' · never send to AI'} · <a href={chatReadingHref(chat.id)} data-testid="ask-reading-link">Open in the reading view</a>
+        {chat.aiAllowedRequested ? '' : ' · never send to AI'}
       </p>
       {/* A phone and a tablet: the evidence opens over the chat. A desktop shows it beside the chat, always. */}
       <p className={e.opener}>
-        <a href={evidenceHref(chat.id, { before, view: evidenceView, turn: shownTurn?.turnNo })} data-testid="ask-evidence-open">
+        <a className={e.ghost} href={evidenceHref(chat.id, { before, view: evidenceView, turn: shownTurn?.turnNo })} data-testid="ask-evidence-open">
           Show the evidence: where it was said, marks, what was sent
         </a>
       </p>
@@ -334,29 +361,12 @@ export default async function ChatPage({ params, searchParams }: { params: Param
             before={before}
             sendForm={sendForm(turn)}
             evidenceHref={evidenceFor(turn)}
+            citeHref={citeFor(turn)}
             evidenceShown={turn === shownTurn}
           />
         ))}
       </ol>
       {!turns.length ? <p className="hint">This chat has no questions yet.</p> : null}
-
-      {ai && covering ? (
-        <div className="notice ok" data-testid="ask-consent-line" data-consent={covering.id} data-mode={covering.mode}>
-          <p>
-            <strong title={codeTitle(aiConsentModeTerms, covering.mode)}>Your approval: {labelOf(aiConsentModeTerms, covering.mode)}</strong> ·{' '}
-            {covering.subject.kind === 'workspace' ? 'Whole workspace' : 'This chat'} · {providerLabel(covering.provider)} · {consentModelsWords(covering.tasks)} ·{' '}
-            <span data-testid="ask-consent-spent">{consentUseWords(covering)}</span> · {consentTimeWords(covering)}.
-          </p>
-          <div className="row">
-            <ActionForm action={withdrawConsentAction} className="bare inline" aria-label="Withdraw your approval" testId="ask-withdraw-form">
-              <input type="hidden" name="consentId" value={covering.id} />
-              <input type="hidden" name="back" value={`/ask/${chat.id}`} />
-              <SubmitButton className="secondary">Withdraw</SubmitButton>
-            </ActionForm>
-            <a href={`/settings/ai/approvals/${encodeURIComponent(covering.id)}`}>What it was used for</a>
-          </div>
-        </div>
-      ) : null}
 
       {showBox ? (
         <section id="ask-message" className={`card ${s.box} ${e.dock}`} aria-labelledby="ask-message-heading" data-testid="ask-message">
@@ -405,6 +415,23 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       ) : !mine && !before ? (
         <p className="hint" data-testid="ask-not-yours">Only the person who started this chat asks in it. <a href="/ask">Start your own chat</a></p>
       ) : null}
+      {/* The approval in force, in one quiet line under the box (the prototype's): what it covers, what is spent and
+          left, its end, Withdraw and what it was used for. */}
+      {ai && covering ? (
+        <div className={e.approval} data-testid="ask-consent-line" data-consent={covering.id} data-mode={covering.mode}>
+          <p>
+            <span title={codeTitle(aiConsentModeTerms, covering.mode)}>Your approval: {labelOf(aiConsentModeTerms, covering.mode)}</span> ·{' '}
+            {covering.subject.kind === 'workspace' ? 'Whole workspace' : 'This chat'} · {providerLabel(covering.provider)} · {consentModelsWords(covering.tasks)} ·{' '}
+            <span data-testid="ask-consent-spent">{consentUseWords(covering)}</span> · {consentTimeWords(covering)}.
+          </p>
+          <ActionForm action={withdrawConsentAction} className="bare inline" aria-label="Withdraw your approval" testId="ask-withdraw-form">
+            <input type="hidden" name="consentId" value={covering.id} />
+            <input type="hidden" name="back" value={`/ask/${chat.id}`} />
+            <SubmitButton className={e.quietButton}>Withdraw</SubmitButton>
+          </ActionForm>
+          <a href={`/settings/ai/approvals/${encodeURIComponent(covering.id)}`}>What it was used for</a>
+        </div>
+      ) : null}
       </div>
 
       <ChatEvidence
@@ -414,8 +441,12 @@ export default async function ChatPage({ params, searchParams }: { params: Param
         view={evidenceView}
         open={evidenceAsked !== null}
         marks={view ? view.marks : null}
+        text={view ? view.revision.contentText : null}
         stateOf={stateOf}
         sent={sent}
+        places={places}
+        focus={focus}
+        focusReading={focusReading}
         closeHref={closeHref}
       />
       </div>

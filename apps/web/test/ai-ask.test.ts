@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AiConsentView, ChatTurnView } from '@poii/contracts';
+import type { AiConsentView, ChatCitationView, ChatTurnView, ReadingBlock } from '@poii/contracts';
 import {
-  announcement, answerEnd, answerHeading, approvalBody, ASK_MESSAGE_MAX, askHref, beforeParam, chatHref, chatReadingHref, consentCovers, consentModelWords,
+  announcement, answerEnd, answerHeading, answerModel, approvalBody, citedByWords, citeParam, itemCodeNames, numberedPlaces, passageContext, replyCostLine,
+  shortTime, sourcesWords, withoutItemCodes, ASK_MESSAGE_MAX, askHref, beforeParam, chatHref, chatReadingHref, consentCovers, consentModelWords,
   consentsForChat, coveringConsent, coversNewChat, failureOpening, failureWords, leftWordsAll, mayChooseTier, modelChoices, offersTopModel, sentSinceDrawn,
   turnPageBefore, evidenceHref, evidenceParam, evidenceTurn,
   formKeyOf, howChoice, howChoices, labelCountWords, leftWords, lookedLines, modelValue, notFromConfirmed, parseMessage, parseModel, parseStartForm,
@@ -197,10 +198,17 @@ test('the addresses: /ask, a chat at a turn, its preview and what was sent, and 
   for (const bad of ['0', '51', '', '1.5', '-1', '007', undefined]) assert.equal(turnParam(bad), null, String(bad));
 });
 
-test('an answer’s heading names the provider and model, or POII', () => {
-  assert.equal(answerHeading({ provider: 'anthropic', model: 'claude-sonnet-5-5' }), 'Answer from Anthropic claude-sonnet-5-5');
-  assert.equal(answerHeading({ provider: null, model: null }), 'Answer from POII');
-  assert.equal(answerHeading(null), 'Answer from POII');
+test('an answer’s head says with which model and when, as people say them; POII’s own answers say so', () => {
+  const at = '2026-12-04T09:02:00.000Z';
+  assert.equal(answerHeading({ provider: 'anthropic', model: 'claude-sonnet-5-5', answeredAt: at }, 'answered', NOW), 'answered with Anthropic Sonnet 5.5, 09:02 UTC');
+  assert.equal(answerHeading({ provider: 'openai', model: 'gpt-5.1-mini', answeredAt: at }, 'answered', NOW), 'answered with OpenAI GPT-5.1 mini, 09:02 UTC');
+  assert.equal(answerHeading({ provider: null, model: null, answeredAt: at }, 'answered_without_ai', NOW), 'found this without AI, 09:02 UTC');
+  assert.equal(answerHeading({ provider: null, model: null, answeredAt: at }, 'answered', NOW), 'answered, 09:02 UTC');
+  assert.equal(answerHeading({ provider: 'anthropic', model: 'claude-sonnet-5-5', answeredAt: '2026-12-01T18:30:00.000Z' }, 'answered', NOW),
+    'answered with Anthropic Sonnet 5.5, 1 Dec 2026, 18:30 UTC', 'an earlier day names the day');
+  assert.equal(answerModel('anthropic', 'claude-opus-5-5'), 'Anthropic Opus 5.5');
+  assert.equal(answerModel('anthropic', 'some-new-model'), 'Anthropic some-new-model', 'an unknown id as it is');
+  assert.equal(shortTime('not a time', NOW), 'not a time');
 });
 
 test('a citation names the source and revision, or the record and version, and opens the passage selected', () => {
@@ -424,6 +432,82 @@ test('ADR-0023 §4: the evidence panel opens by a link, at a view and a question
   assert.equal(evidenceHref(CHAT, { view: 'where' }), `/ask/${CHAT}?evidence=where#ask-evidence`);
   assert.equal(evidenceHref(CHAT, { before: 12, view: 'sent', turn: 3 }), `/ask/${CHAT}?before=12&evidence=sent&turn=3#ask-evidence`);
   assert.equal(evidenceHref(CHAT, { before: null, view: 'marks', turn: 1 }), `/ask/${CHAT}?evidence=marks&turn=1#ask-evidence`);
+  assert.equal(evidenceHref(CHAT, { view: 'where', turn: 2, cite: 3 }), `/ask/${CHAT}?evidence=where&turn=2&cite=3#ask-evidence`, 'at a numbered place');
+  assert.equal(citeParam('1'), 1);
+  assert.equal(citeParam('100'), 100);
+  for (const bad of ['0', '101', '', '1.5', '-1', 'x', '0001', undefined]) assert.equal(citeParam(bad), null, String(bad));
+});
+
+const cited = (over: Partial<ChatCitationView>): ChatCitationView => ({
+  citationNo: 1, itemKey: 'source:1', label: 'source', recordId: null, recordVersionNo: null, sourceId: SOURCE, revisionId: REVISION, revisionNo: 1,
+  startChar: 10, endChar: 20, title: 'Meeting notes', quote: 'ship on Friday', available: true, ...over,
+});
+
+test('the places an answer cites are numbered once each, in the order it first cites them, for its chips and the panel', () => {
+  const a = cited({});
+  const b = cited({ citationNo: 2, itemKey: 'record:1', label: 'confirmed', recordId: CHAT, recordVersionNo: 2, sourceId: null, revisionId: null, revisionNo: null,
+    startChar: null, endChar: null, title: 'Ship on Friday', quote: null });
+  const c = cited({ citationNo: 3, startChar: 40, endChar: 52, quote: 'not on Monday' });
+  const { places, numberOf } = numberedPlaces([
+    { statementNo: 1, citations: [b, a] },
+    { statementNo: 2, citations: [{ ...a, citationNo: 4 }, c] },
+  ]);
+  assert.deepEqual(places.map(p => [p.no, p.name, p.label, p.statements]), [
+    [1, 'Ship on Friday, version 2', 'confirmed', [1]],
+    [2, 'Meeting notes, revision 1', 'source', [1, 2]],
+    [3, 'Meeting notes, revision 1', 'source', [2]],
+  ]);
+  assert.equal(numberOf(a), 2);
+  assert.equal(numberOf({ ...a, citationNo: 9 }), 2, 'the same place, cited again');
+  assert.equal(numberOf(c), 3);
+  assert.equal(numberOf(cited({ startChar: 0, endChar: 1, quote: 'elsewhere' })), 0, 'a place the answer does not cite');
+  assert.deepEqual(numberedPlaces([]).places, []);
+  assert.equal(sourcesWords(1), '1 source');
+  assert.equal(sourcesWords(3), '3 sources');
+  assert.equal(citedByWords([2]), 'Cited by statement 2');
+  assert.equal(citedByWords([1, 3]), 'Cited by statements 1, 3');
+});
+
+test('a code POII gave the model for an item reads as the item’s name; other words stay as they are', () => {
+  const names = itemCodeNames({
+    items: [{ key: 'M2', kind: 'record', label: 'confirmed', recordId: CHAT, recordVersionNo: 3, sourceId: null, revisionId: null, startChar: null, endChar: null,
+      revisionNo: null, title: 'Ship on Friday', available: true }],
+    statements: [{ citations: [cited({ itemKey: 'M1' })] }],
+  });
+  assert.deepEqual([...names], [['M1', 'Meeting notes, revision 1'], ['M2', 'Ship on Friday, version 3']]);
+  assert.equal(withoutItemCodes('POII found this in M1: ship on Friday (see M2).', names), 'POII found this in Meeting notes, revision 1: ship on Friday (see Ship on Friday, version 3).');
+  assert.equal(withoutItemCodes('M3 and A4 are not codes of this turn; M10x is not a code.', names), 'M3 and A4 are not codes of this turn; M10x is not a code.');
+  assert.equal(withoutItemCodes('M1', new Map()), 'M1');
+});
+
+test('a reply’s cost in one line: what it cost and what is left today', () => {
+  const cost = { callUsd: 0.011, daily: { remainingUsd: 1.989, capUsd: 2, resetsAt: '2026-12-05T00:00:00.000Z' } };
+  assert.equal(replyCostLine(cost), 'This reply $0.0110. Left today $1.99 of $2.00.');
+});
+
+test('where a passage sits: the words around it in its block, and the message it is in', () => {
+  const text = 'Title line\nuser prompt: We said we would ship on Friday, not on Monday, because of the review.\nassistant: Fine.';
+  const start = text.indexOf('ship on Friday');
+  const end = start + 'ship on Friday'.length;
+  const header = 'user prompt: '.length;
+  const msgStart = text.indexOf('user prompt');
+  const msgEnd = text.indexOf('\nassistant');
+  const blocks: ReadingBlock[] = [
+    { type: 'note', start: 0, end: 10, ranges: [[0, 10]] },
+    { type: 'message', index: 1, role: 'user', speaker: 'user prompt', at: '2026-12-04T09:00:00.000Z', start: msgStart, end: msgEnd, ranges: [[msgStart + header, msgEnd]] },
+    { type: 'message', index: 2, role: 'assistant', speaker: 'assistant', at: null, start: msgEnd + 1, end: text.length, ranges: [[msgEnd + 12, text.length]] },
+  ];
+  const at = passageContext(text, blocks, start, end);
+  assert.deepEqual(at, {
+    before: 'We said we would ',
+    after: ', not on Monday, because of the review.',
+    message: { index: 1, speaker: 'user prompt', at: '2026-12-04T09:00:00.000Z' },
+  }, 'the message’s header line is left out');
+  const short = passageContext(text, blocks, start, end, 10);
+  assert.equal(short?.before, '…we would ', 'long words around it are shortened at a space');
+  assert.equal(short?.after, ', not on…');
+  assert.equal(passageContext('plain words here', [{ type: 'paragraph', start: 0, end: 16, ranges: [[0, 16]] }], 6, 11)?.message, null, 'a document has no message');
+  assert.equal(passageContext(text, [], start, end), null, 'no block holds it');
 });
 
 test('the evidence panel shows the question the address names when the page shows it, else the newest answered one', () => {

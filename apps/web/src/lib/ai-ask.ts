@@ -7,9 +7,11 @@
 // An answer is shown, never recorded as a record; a proposal becomes a candidate only when a person presses; nothing
 // here confirms or approves a record. An "approval" is ADR-0019's: to send and to spend, never a record's approval.
 import type {
-  AiConsentView, AiProvider, AiTier, AiUsageResponse, ChatCitationView, ChatItemLabel, ChatScopeKind, ChatTurnCounts, ChatTurnItemView, ChatTurnView,
-  ReadingBlock,
+  AiConsentView, AiProvider, AiReplyCost, AiTier, AiUsageResponse, ChatCitationView, ChatItemLabel, ChatScopeKind, ChatTurnCounts, ChatTurnItemView,
+  ChatTurnView, ReadingBlock,
 } from '@poii/contracts';
+import { formatUsd } from './ai-spending';
+import { formatDay, modelName } from './format';
 import { expiresAtFor, expiryChoices, parseCeiling, type ExpiryHours } from './ai-consent';
 import { AI_TIERS, leftOf, providerLabel, tierLabel } from './ai-spending';
 import { passageHref } from './labelling';
@@ -388,10 +390,22 @@ export function evidenceParam(value: string | undefined): EvidenceView | null {
 /**
  * The chat page with its evidence panel open at a view, for one question (`turn`), on the page of turns it is on
  * (`before`). A link, so the panel opens without JavaScript: beside the chat on a desktop, over it on a tablet and as
- * a bottom sheet on a phone.
+ * a bottom sheet on a phone. `cite`: the numbered place of the answer that "Where it was said" opens at (a citation's
+ * number in the answer, numberedPlaces).
  */
-export const evidenceHref = (chatId: string, params: { before?: number | null; view: EvidenceView; turn?: number }): string =>
-  withQuery(`/ask/${encodeURIComponent(chatId)}`, { before: params.before ?? undefined, evidence: params.view, turn: params.turn }, EVIDENCE_ANCHOR);
+export const evidenceHref = (chatId: string, params: { before?: number | null; view: EvidenceView; turn?: number; cite?: number }): string =>
+  withQuery(
+    `/ask/${encodeURIComponent(chatId)}`,
+    { before: params.before ?? undefined, evidence: params.view, turn: params.turn, cite: params.cite },
+    EVIDENCE_ANCHOR,
+  );
+
+/** `cite` from the address: the number of a place of an answer, 1 to 100 (20 statements of at most 5 citations). */
+export function citeParam(value: string | undefined): number | null {
+  if (!value || !/^\d{1,3}$/.test(value)) return null;
+  const n = Number(value);
+  return n >= 1 && n <= 100 ? n : null;
+}
 
 /**
  * The question whose evidence the panel shows: the one the address names when this page shows it; else the newest on
@@ -434,10 +448,20 @@ export function answerEnd(
   return turn.turnNo >= chat.turnCount ? chat.textLength : null;
 }
 
-/** ADR-0020 §9: "Answer from Anthropic claude-sonnet-5-5"; POII's own answers ("Find only, no AI", "Nothing covers this") are POII's. */
-export function answerHeading(answer: Pick<NonNullable<ChatTurnView['answer']>, 'provider' | 'model'> | null): string {
-  if (answer?.provider && answer.model) return `Answer from ${providerLabel(answer.provider)} ${answer.model}`;
-  return 'Answer from POII';
+/**
+ * ADR-0023 (the chat's answer head): what follows "POII" over an answer, "answered with Anthropic Sonnet 5.5, 15:02 UTC",
+ * the model as people say it (its id is under "Technical details"); POII's own answers ("Find only, no AI", "Nothing
+ * covers this") say so without a model. The time alone on the day it is read, with the day before that.
+ */
+export function answerHeading(
+  answer: Pick<NonNullable<ChatTurnView['answer']>, 'provider' | 'model' | 'answeredAt'>,
+  state: ChatTurnView['state'],
+  now: Date = new Date(),
+): string {
+  const at = shortTime(answer.answeredAt, now);
+  if (state === 'answered_without_ai') return `found this without AI, ${at}`;
+  if (answer.provider && answer.model) return `answered with ${answerModel(answer.provider, answer.model)}, ${at}`;
+  return `answered, ${at}`;
 }
 
 /** What a citation or an item opens: a passage at the revision used, selected; a record at its own page. Null once gone. */
@@ -632,4 +656,141 @@ export function announcement(turn: Pick<ChatTurnView, 'turnNo' | 'state' | 'answ
     default:
       return '';
   }
+}
+
+// ----- the chat beside its evidence (ADR-0023 §4, the New look) ---------------------------------------------------------
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/** "15:02 UTC" on the day it is read; "14 Dec 2026, 15:02 UTC" before. UTC, like every time on screen. */
+export function shortTime(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const time = `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())} UTC`;
+  return date.toISOString().slice(0, 10) === now.toISOString().slice(0, 10) ? time : `${formatDay(iso)}, ${time}`;
+}
+
+/** The model as people say it, after its provider: "Anthropic Sonnet 5.5", "OpenAI GPT-5.1 mini"; an unknown id as it is. */
+export function answerModel(provider: string, model: string): string {
+  const said = modelName(model);
+  return `${providerLabel(provider)} ${provider === 'anthropic' ? said.replace(/^Claude /, '') : said}`;
+}
+
+/** One place an answer cites, numbered as its citations are: the first place cited is 1, then the next new one. */
+export type NumberedPlace = {
+  no: number;
+  key: string;
+  href: string | null;
+  name: string;
+  label: ChatItemLabel;
+  quote: string | null;
+  /** The statements that cite it, by number. */
+  statements: number[];
+  /** Where it is: a passage (source, revision, characters) or a record. */
+  recordId: string | null;
+  sourceId: string | null;
+  revisionId: string | null;
+  startChar: number | null;
+  endChar: number | null;
+};
+
+type Cited = ChatCitationView;
+const placeKey = (c: Cited): string => `${placeHref(c) ?? placeName(c)}\u0000${c.quote ?? ''}`;
+
+/**
+ * The places an answer cites, each once, numbered in the order the answer first cites them, and the number of any one
+ * of its citations: the answer's numbered chips and the evidence panel's "Sources in this answer" use the same numbers.
+ */
+export function numberedPlaces(statements: ReadonlyArray<{ statementNo: number; citations: readonly Cited[] }>): {
+  places: NumberedPlace[];
+  numberOf: (citation: Cited) => number;
+} {
+  const byKey = new Map<string, NumberedPlace>();
+  for (const st of statements) {
+    for (const c of st.citations) {
+      const key = placeKey(c);
+      const known = byKey.get(key);
+      if (known) {
+        if (!known.statements.includes(st.statementNo)) known.statements.push(st.statementNo);
+        continue;
+      }
+      byKey.set(key, {
+        no: byKey.size + 1, key, href: placeHref(c), name: placeName(c), label: c.label, quote: c.quote, statements: [st.statementNo],
+        recordId: c.recordId, sourceId: c.sourceId, revisionId: c.revisionId, startChar: c.startChar, endChar: c.endChar,
+      });
+    }
+  }
+  return { places: [...byKey.values()], numberOf: c => byKey.get(placeKey(c))?.no ?? 0 };
+}
+
+/**
+ * What a turn's item codes stand for, by name: POII gives the model each item under a code ("M3"), and a model may write
+ * the code in its words ("POII found this in M1"). People read names, never codes (ADR-0014): "Depot planning, revision 1".
+ */
+export function itemCodeNames(turn: {
+  items: readonly ChatTurnItemView[];
+  statements: ReadonlyArray<{ citations: readonly ChatCitationView[] }>;
+}): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const st of turn.statements) for (const c of st.citations) if (!names.has(c.itemKey)) names.set(c.itemKey, placeName(c));
+  for (const item of turn.items) if (!names.has(item.key)) names.set(item.key, placeName(item));
+  return names;
+}
+
+/** A statement's words with each code of the turn's items written as the name of what it is; other words as they are. */
+export const withoutItemCodes = (text: string, names: ReadonlyMap<string, string>): string =>
+  names.size ? text.replace(/\b[A-Z][1-9][0-9]{0,3}\b/g, code => names.get(code) ?? code) : text;
+
+/** "1 source", "3 sources": what an answer rests on, on the button that opens its evidence. */
+export const sourcesWords = (n: number): string => plural(n, 'source', 'sources');
+
+/** "Cited by statement 2", "Cited by statements 1, 3". */
+export const citedByWords = (statements: readonly number[]): string =>
+  statements.length === 1 ? `Cited by statement ${statements[0]}` : `Cited by statements ${statements.join(', ')}`;
+
+/** The one line under an answer: "This reply $0.0110. Left today $1.97 of $2.00." The rest stays folded under it. */
+export function replyCostLine(cost: Pick<AiReplyCost, 'callUsd'> & { daily: Pick<AiReplyCost['daily'], 'remainingUsd' | 'capUsd'> }): string {
+  return `This reply ${formatUsd(cost.callUsd)}. Left today ${leftOf(cost.daily.remainingUsd, cost.daily.capUsd)}.`;
+}
+
+/** Where a passage sits in its source's text, as the evidence panel says it: who said it, in which message, and when. */
+export type PassageContext = {
+  /** The words just before the quoted ones and just after them, in the same paragraph or message, shortened with "…". */
+  before: string;
+  after: string;
+  /** The message holding it, in a conversation; null in a document. */
+  message: { index: number; speaker: string; at: string | null } | null;
+};
+
+const CONTEXT_CHARS = 160;
+
+/**
+ * The words around a passage (characters `start` to `end` of `text`) in the block that holds its start, as the Reader
+ * shows them (a block's slices, so the importer's quote markers and the message's header line are left out), and the
+ * message that block is. Null when no block holds the passage.
+ */
+export function passageContext(text: string, blocks: readonly ReadingBlock[], start: number, end: number, max = CONTEXT_CHARS): PassageContext | null {
+  const block = blocks.find(b => b.ranges.some(([a, z]) => start >= a && start < z)) ?? blocks.find(b => start >= b.start && start < b.end);
+  if (!block) return null;
+  const shown = (from: number, to: number) =>
+    block.ranges.flatMap(([a, z]) => (Math.max(a, from) < Math.min(z, to) ? [text.slice(Math.max(a, from), Math.min(z, to))] : [])).join(' ').replace(/\s+/g, ' ');
+  const lead = shown(block.start, start);
+  const rest = shown(end, block.end);
+  const cutStart = (words: string) => {
+    if (words.length <= max) return words;
+    const cut = words.slice(words.length - max);
+    const space = cut.indexOf(' ');
+    return `…${(space >= 0 && space < max / 2 ? cut.slice(space + 1) : cut).trimStart()}`;
+  };
+  const cutEnd = (words: string) => {
+    if (words.length <= max) return words;
+    const cut = words.slice(0, max);
+    const space = cut.lastIndexOf(' ');
+    return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  };
+  return {
+    before: cutStart(lead.trimStart()),
+    after: cutEnd(rest.trimEnd()),
+    message: block.type === 'message' ? { index: block.index, speaker: block.speaker, at: block.at } : null,
+  };
 }

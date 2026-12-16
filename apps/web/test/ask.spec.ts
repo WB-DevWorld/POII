@@ -27,6 +27,7 @@ let sourceTitle = '';
 let chatId = '';
 
 const web = (path: string) => `${clean!.webUrl}${path}`;
+const escaped = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 async function call(request: APIRequestContext, method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown) {
   const r = await request.fetch(`${clean!.apiUrl}${path}`, { method, ...(body === undefined ? {} : { data: body }) });
@@ -172,21 +173,48 @@ test('Ask once from /ask: Ctrl+Enter sends, the chat opens at the answer with la
   });
 
   const turn = page.locator('#turn-1');
-  await test.step('the answer: its coverage, statements with labels, citations naming the source and revision, the quote in details', async () => {
+  await test.step('the head: Ask POII › the chat’s title, and Saved in POII, which opens the chat in the reading view', async () => {
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByTestId('ask-reading-link')).toHaveAccessibleName(/^Saved in POII ?: open it in the reading view$/);
+    await expect(page.getByTestId('ask-reading-link')).toHaveAttribute('href', `/sources/${chatId}/read`);
+  });
+
+  await test.step('the answer: the question as a bubble, POII and the model, statements with labels, the words they quote, numbered chips', async () => {
     await expect(turn).toHaveAttribute('data-state', 'answered');
     await expect(turn.getByRole('heading', { level: 2 })).toContainText('Your question');
     await expect(turn.getByTestId('ask-question')).toContainText(QUESTION);
+    await expect(turn.getByTestId('ask-answer-head')).toHaveText(/^POII answered with Anthropic \S.*, (\d{1,2} \w{3} \d{4}, )?\d\d:\d\d UTC$/);
+    await expect(turn.getByTestId('ask-answer-technical')).toContainText('Technical details');
     await expect(turn.getByTestId('ask-coverage')).toHaveAttribute('data-code', 'answered');
     await expect(turn.getByTestId('ask-statement')).not.toHaveCount(0);
     await expect(turn.locator('[data-testid="ask-citation"][data-code="confirmed"]')).not.toHaveCount(0);
-    const cited = turn.getByTestId('ask-citation').filter({ has: page.getByTestId('ask-quote').filter({ hasText: DECISION }) }).first();
-    await expect(cited).toHaveAttribute('data-code', 'source');
-    await expect(cited.getByTestId('ask-citation-link')).toHaveText(`${sourceTitle}, revision 1`);
-    await expect(cited.getByTestId('ask-citation-link')).toHaveAttribute('href', new RegExp(`^/sources/${sourceId}/read\\?`));
-    await expect(cited.getByTestId('ask-quote')).toBeHidden();
-    await cited.locator('summary').click();
-    await expect(cited.getByTestId('ask-quote')).toBeVisible();
+    // The words a statement quotes are shown, with the chip of the place they are from at their end.
+    const quoted = turn.locator('blockquote').filter({ has: page.getByTestId('ask-quote').filter({ hasText: DECISION }) }).first();
+    await expect(quoted).toBeVisible();
+    const chip = quoted.getByTestId('ask-citation');
+    await expect(chip).toHaveAttribute('data-code', 'source');
+    await expect(chip).toHaveAccessibleName(new RegExp(`^Source \\d+: ${escaped(sourceTitle)}, revision 1$`));
+    await expect(chip).toHaveAttribute('href', new RegExp(`^/ask/${chatId}\\?evidence=where&turn=1&cite=\\d+#ask-evidence$`));
+    const target = (await chip.boundingBox())!;
+    expect(target.height, 'a chip is a 44 px target').toBeGreaterThanOrEqual(44);
+    expect(target.width, 'a chip is a 44 px target').toBeGreaterThanOrEqual(44);
     await expect(turn.getByTestId('ask-label').first()).not.toHaveText('');
+    // The mocked model writes the code of an item ("POII found this in M1"): people read the item's name instead.
+    await expect(turn.getByTestId('ask-statements')).toContainText(`POII found this in ${sourceTitle}, revision 1:`);
+    await expect(turn.getByTestId('ask-statements')).not.toContainText(/\bM\d+\b/);
+  });
+
+  await test.step('under the answer: Copy, Review what it suggests, its sources and its cost in one line', async () => {
+    const actions = turn.getByTestId('ask-answer-actions');
+    await expect(actions.getByTestId('ask-review-link')).toHaveAttribute('href', '#turn-1-proposals');
+    await expect(actions.getByTestId('ask-evidence-link')).toHaveText(/^\d+ sources? of the answer to question 1$/);
+    await expect(actions.getByTestId('ask-cost-line')).toHaveText(/^This reply \$[\d.]+\. Left today \$[\d.,]+ of \$[\d.,]+\.$/);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(web('/')).origin });
+    await actions.getByRole('button', { name: 'Copy the answer' }).click();
+    await expect(actions.getByTestId('ask-copied')).toHaveText('Copied');
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied, 'the answer as text: its statements, the words they quote, the places by number').toContain(DECISION);
+    expect(copied).toMatch(/\[1\] /);
   });
 
   await test.step('Where POII looked and Cost open; the approval for this chat shows under the chat', async () => {
@@ -194,6 +222,7 @@ test('Ask once from /ask: Ctrl+Enter sends, the chat opens at the answer with la
     await looked.locator('summary').click();
     await expect(looked).toContainText(/\S/);
     const cost = turn.getByTestId('ask-cost');
+    await expect(cost.locator('summary')).toHaveText('Cost details');
     await cost.locator('summary').click();
     await expect(cost).toContainText('$');
     await expect(cost).toContainText('This chat so far');
@@ -423,15 +452,24 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
     await expect(panel).toContainText('A chat can suggest records, never confirm them');
   });
 
-  await test.step('Where it was said for question 1: each place with its label, its quote, the statements citing it and a link to it', async () => {
+  await test.step('Where it was said for question 1: the place a chip names, its quoted words in the marker, a link to it, and every place by number', async () => {
     await page.locator('#turn-1').getByTestId('ask-evidence-link').click(now);
     await expect(page).toHaveURL(new RegExp(`/ask/${chatId}\\?evidence=where&turn=1#ask-evidence$`));
     await expect(panel).toHaveAttribute('data-turn', '1');
     await expect(page.locator('#turn-1').getByTestId('ask-evidence-link')).toHaveAttribute('aria-current', 'true');
-    const place = panel.getByTestId('ask-where-item').filter({ hasText: DECISION }).first();
+    await expect(panel.getByTestId('ask-where-place')).toHaveAttribute('data-cite', '1');
+    const chip = page.locator('#turn-1 blockquote').filter({ hasText: DECISION }).first().getByTestId('ask-citation');
+    const no = (await chip.getAttribute('data-cite'))!;
+    await chip.click(now);
+    await expect(page).toHaveURL(new RegExp(`/ask/${chatId}\\?evidence=where&turn=1&cite=${no}#ask-evidence$`));
+    const place = panel.getByTestId('ask-where-place');
+    await expect(place).toHaveAttribute('data-cite', no);
     await expect(place).toHaveAttribute('data-code', 'source');
-    await expect(place.getByRole('link', { name: `${sourceTitle}, revision 1` })).toHaveAttribute('href', new RegExp(`^/sources/${sourceId}/read\\?`));
+    await expect(place.getByRole('heading', { level: 3 })).toHaveText(`${sourceTitle}, revision 1`);
+    await expect(place.getByTestId('ask-where-passage').locator('mark')).toContainText(DECISION);
+    await expect(place.getByTestId('ask-where-open')).toHaveAttribute('href', new RegExp(`^/sources/${sourceId}/read\\?`));
     await expect(place).toContainText(/Cited by statements? [\d, ]+/);
+    await expect(panel.locator(`[data-testid="ask-where-item"][data-cite="${no}"] a`)).toHaveAttribute('aria-current', 'true');
     await expect(panel.locator('[data-testid="ask-where-item"][data-code="confirmed"]')).not.toHaveCount(0);
   });
 
@@ -444,7 +482,7 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
     await expect(panel.getByTestId('ask-marks-item')).toHaveCount(count);
     const proposed = panel.getByTestId('ask-marks-item').filter({ hasText: PROPOSAL_TITLE }).first();
     await expect(proposed).toContainText(/awaiting review/i);
-    await expect(proposed.getByRole('link', { name: 'Open in the reading view' })).toHaveAttribute('href', new RegExp(`^/sources/${chatId}/read\\?mark=`));
+    await expect(proposed.getByRole('link', { name: /, open in the reading view$/ })).toHaveAttribute('href', new RegExp(`^/sources/${chatId}/read\\?mark=`));
   });
 
   await test.step('What was sent for question 1: the request as its own page shows it, and the way there', async () => {
@@ -459,7 +497,7 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
     await expect(panel.getByTestId('ask-evidence-nothing-sent')).toContainText('Nothing was sent');
   });
 
-  await test.step('a tablet: "Show the evidence" opens it over the chat from the side; Close closes it', async () => {
+  await test.step('a tablet: "Show the evidence" opens it at the side over a dimmed page, the head row clear; the dimmed page and Close close it', async () => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.goto(web(`/ask/${chatId}`));
     await expect(panel).toBeHidden();
@@ -470,7 +508,18 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
     const over = (await panel.boundingBox())!;
     expect(Math.round(over.x + over.width), 'it slides over from the side').toBe(1024);
     expect(Math.round(over.height), 'it is as tall as the screen').toBe(768);
+    await expect(page.getByTestId('ask-evidence-scrim')).toHaveAttribute('href', `/ask/${chatId}#turn-2`);
+    await expect(panel.getByTestId('ask-evidence-close')).toHaveAccessibleName('Close the evidence');
+    // The page makes room for it: the head row (Ask POII › the title · Saved in POII) stays beside it, in view.
+    const head = (await page.getByTestId('ask-reading-link').boundingBox())!;
+    expect(head.x + head.width, 'Saved in POII stays beside the panel').toBeLessThanOrEqual(over.x + 0.5);
     await expectSoundLayout(page, 'the evidence over a tablet');
+    // A press on the dimmed page closes it, as Close does.
+    await page.getByTestId('ask-evidence-scrim').click({ ...now, position: { x: 40, y: 300 } });
+    await expect(panel).toBeHidden();
+    await expect(page).toHaveURL(new RegExp(`/ask/${chatId}#turn-2$`));
+    await page.getByTestId('ask-evidence-open').click(now);
+    await expect(panel).toBeVisible();
     await panel.getByTestId('ask-evidence-close').click(now);
     await expect(panel).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`/ask/${chatId}#turn-2$`));
@@ -489,6 +538,12 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
       const box = (await sheet.boundingBox())!;
       expect(Math.round(box.y + box.height), 'the sheet sits on the foot of the screen').toBe(844);
       expect(box.width).toBe(390);
+      expect(Math.round(box.height), 'it takes 60% of the screen, as a mark\'s card does').toBe(Math.round(844 * 0.6));
+      const title = (await plain.getByRole('heading', { level: 1 }).boundingBox())!;
+      expect(title.y + title.height, 'it never reaches the page\'s title').toBeLessThanOrEqual(box.y);
+      // At 200% text the head row grows taller than the room above a sheet that still holds its close button and a few
+      // lines, so the sheet may lie over it there, as a mark's card and an item's details may: text-size.spec.ts allows
+      // it ("One allowance, on the phone"); the page scrolls above the sheet, and the sheet closes.
       await sheet.locator('[data-testid="ask-evidence-view"][data-view="sent"]').click(now);
       await expect(sheet).toBeVisible();
       await expect(sheet).toHaveAttribute('data-view', 'sent');
@@ -847,7 +902,7 @@ test('a decision an approval replaced reads Replaced in the chat, as in the read
     const marks = page.getByTestId('ask-evidence').getByTestId('ask-marks-item');
     await expect(marks.filter({ hasText: earlierTitle }).first()).toContainText('Decision, replaced');
     await expect(marks.filter({ hasText: laterTitle }).first()).toContainText('Decision, confirmed');
-    await expect(marks.filter({ hasText: earlierTitle }).first().getByRole('link', { name: 'Open in the reading view' }))
+    await expect(marks.filter({ hasText: earlierTitle }).first().getByRole('link', { name: /, open in the reading view$/ }))
       .toHaveAttribute('href', new RegExp(`^/sources/${chatId}/read\\?mark=`));
     await expectNoSeriousAxeFindings(page, 'the marks of a chat with a replaced decision');
   });
