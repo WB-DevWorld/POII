@@ -78,7 +78,7 @@ function PlainLinks({ links, labelledBy, testId, last, dots = false }: { links: 
   );
 }
 
-/** Initials for the person's round badge at the foot of the menu: "Frank Chisom" gives "FC". */
+/** Initials for the person's round badge at the foot of the menu: "Sam Lee" gives "SL". */
 function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   const letters = (words.length > 1 ? [words[0], words[words.length - 1]] : words).map(word => (word ? [...word][0] : '') ?? '');
