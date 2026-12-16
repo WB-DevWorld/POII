@@ -482,12 +482,12 @@ test('the offline copy of a record names the page it quotes a PDF from, as the r
   const pdfHref = await page.getByTestId('evidence-link').filter({ hasText: `Depot plan cited ${runId}` }).getAttribute('href');
   const textHref = await page.getByTestId('evidence-link').filter({ hasText: `Depot notes ${runId}` }).getAttribute('href');
   expect(pdfHref).toMatch(new RegExp(`^/sources/${pdfId}/read\\?(.+&)?start=${start}&end=${start + onPage5.length}#span$`));
-  expect(textHref).toMatch(new RegExp(`^/sources/${textId}\\?(.+&)?start=${notes.indexOf(quote)}&end=${notes.indexOf(quote) + quote.length}#span$`));
+  expect(textHref).toMatch(new RegExp(`^/sources/${textId}/read\\?(.+&)?start=${notes.indexOf(quote)}&end=${notes.indexOf(quote) + quote.length}#span$`));
   await page.goto(`/offline/record/${recordId}`);
   await expect(page.getByTestId('offline-copy')).toHaveAttribute('data-item', `record:${recordId}`);
   await expect(whereOf(onPage5)).toHaveText('page 5');
   await expect(whereOf(quote)).toHaveText('line 3');
-  // Each passage links to itself, as on the record page: the PDF's in the Reader, the text source's on its page.
+  // Each passage links to itself in the Reader, as on the record page (the text source's too).
   await expect(linkOf(onPage5)).toHaveAttribute('href', pdfHref!);
   await expect(linkOf(quote)).toHaveAttribute('href', textHref!);
   await expectNoSeriousAxeFindings(page, 'the offline copy of a record quoting a PDF and a text source', testInfo);

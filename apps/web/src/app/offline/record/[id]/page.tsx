@@ -8,7 +8,7 @@ import { formatTime } from '@/lib/format';
 import { authorityTerms, changeKindTerms, evidenceRoleTerms, labelOf, reviewStateTerms } from '@/lib/labels';
 import { offlinePerson } from '@/lib/offline-person';
 import { itemOfPath, recordMeta } from '@/lib/offline-store';
-import { readerPassageHref, spanHref } from '@/lib/offsets';
+import { readerPassageHref } from '@/lib/offsets';
 import { CopyMetaTag, CopyNotice, NotKeptPage } from '../../CopyParts';
 import s from '../../offline.module.css';
 
@@ -23,8 +23,8 @@ import s from '../../offline.module.css';
 // ADR-0025 §3, §9: a passage of a file is cited by its place ("page 4", "sheet Prices, B2:D9"), as the record page
 // cites it; a passage of a text source by its lines, as before. The place is on the evidence's own locator, so it is
 // still named once the file is deleted.
-// A quoted passage links to that passage, as the record page links it: a file's in the Reader, under its page, sheet or
-// slide; a text source's on the source's page. Offline, the service worker matches the address's path, not its query:
+// A quoted passage links to that passage in the Reader, as the record page links it: a file's under its page, sheet or
+// slide, a text source's at its lines. Offline, the service worker matches the address's path, not its query:
 // the link opens the source's kept copy (the whole text, not the passage), or the offline page when none is kept, as a
 // link to the source itself would.
 
@@ -121,7 +121,7 @@ export default async function RecordCopyPage({ params }: { params: Promise<{ id:
                   <blockquote>{e.locator.excerpt}</blockquote>
                   <p className="row tags">
                     <a
-                      href={(e.locator.place ? readerPassageHref : spanHref)(e.sourceId, e.revisionId ?? e.locator.revisionId, e.locator.startChar, e.locator.endChar)}
+                      href={readerPassageHref(e.sourceId, e.revisionId ?? e.locator.revisionId, e.locator.startChar, e.locator.endChar)}
                       data-testid="offline-evidence-link"
                     >
                       {e.sourceTitle ?? 'A source'}
