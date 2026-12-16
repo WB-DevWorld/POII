@@ -169,6 +169,11 @@ for (const size of SIZES.filter(size => size.name !== 'desktop')) {
     // Focus is in the drawer at once, on "Close the menu", and Tab goes through the drawer's own controls.
     await expect(close).toBeFocused();
     await expectVisibleFocus(page, 'Close the menu');
+    // The glossary is in the person's list, folded under their name: Enter on their row opens it (a <details>).
+    await tabTo(page, '#menu [data-testid="menu-person"] > summary', 60);
+    await expectVisibleFocus(page, 'the person\'s row in the drawer');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('menu-person')).toHaveAttribute('open', '');
     await tabTo(page, '#menu a[href="/glossary"]', 60);
     await expectVisibleFocus(page, 'Glossary in the drawer');
     // Past the drawer's last control Tab leaves for the browser and comes back into the drawer: never to the page
