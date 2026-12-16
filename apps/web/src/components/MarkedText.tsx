@@ -12,7 +12,8 @@ import { markStateOf, piecesOf, primaryMark, type MarkState } from '@/lib/readin
 //
 // The New look (steps 3 to 5, choice 3): the yellow marker lies on the quoted words only, and after the words a tag
 // says the mark's kind and state in words ("Decision · confirmed"), in the state's colour pair (confirmed green,
-// awaiting review amber, replaced and rejected neutral). The kind is no longer told by colour, shape or underline; a
+// awaiting review amber, replaced blue, rejected neutral). The kind is a plain word, with no shape or colour of its
+// own (the owner's decision 7 of 2026-12-15), and no underline; a
 // replaced mark is still struck through and a rejected one has no marker, and the tag says so in words too.
 //
 // The text is sent twice, as HTML and again in the data React takes the page over with, and so is every element

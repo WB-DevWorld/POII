@@ -1,6 +1,6 @@
 /* The reading view (ADR-0015 §3 and §7), after the reading-first sketches. Text keeps a readable measure; extra
-   width goes to the marks rail. Kind is shown by word, shape and colour; state by word and by the line under the
-   mark; never by colour alone.
+   width goes to the marks rail. Kind and state are said in words, in tags (a kind with no shape: the owner's decision
+   7 of 2026-12-15); never by colour alone.
 
    The New look (ADR-0023 §3; steps 3 to 5): the head and the text sit on the page, without a frame; the text is the
    sans family at 17.5 px with a line height of 1.7. The yellow marker lies on the exact quoted words and on nothing
@@ -699,6 +699,12 @@
   color: var(--tag-waiting-fg);
 }
 
+/* Replaced: the blue pair, as on every other page (the owner's decision of 2026-12-15); rejected stays neutral. */
+.tag[data-state='replaced'] {
+  background: var(--tag-open-bg);
+  color: var(--tag-open-fg);
+}
+
 .tagState {
   font-weight: 500;
 }
@@ -873,7 +879,7 @@
   font-size: var(--text-sm);
 }
 
-/* The kind and the state of the open mark, as pills: the kind in its colour with its shape, the state in its own. */
+/* Pills for a kind and a state (data-kind, data-state): words on the colour pair, with no shape. */
 .pill {
   display: inline-flex;
   align-items: center;
@@ -891,10 +897,6 @@
 .pill[data-state] {
   color: var(--state-fg);
   background: var(--state-bg);
-}
-
-.shape {
-  color: var(--ink, inherit);
 }
 
 .cardTitle {

@@ -33,7 +33,7 @@ import { actorName, formatDay, formatTime, latestPerRecord, midSentence, searchC
 import { LABEL_LIMIT, choiceValue, excerpt, labelKindGroups, passageHref, plural, readerLabels, type ReaderPassage } from '@/lib/labelling';
 import {
   anchorResultTerms, assignmentMadeByTerms, browseViewTerms, changeKindTerms, codeTitle, labelKindTerms, labelOf, lifecycleStatusTerms, markStateTerms,
-  recordKindPlurals, recordKindTerms, shapeOf, statedRoleTerms, statementModeTerms,
+  recordKindPlurals, recordKindTerms, statedRoleTerms, statementModeTerms,
 } from '@/lib/labels';
 import { markdownSpans } from '@/lib/markdown';
 import { addToParam, first, type SearchParams } from '@/lib/notices';
@@ -57,8 +57,9 @@ import s from './reading.module.css';
 // it marked where the passage sits. Everything is rendered on the server from the raw revision text, so it works
 // without JavaScript, and nothing from the source is ever rendered as HTML.
 //
-// A mark shows its kind by word, shape and colour, and its state by word and by the line under it (solid when
-// confirmed, dashed when awaiting review, grey and struck through when replaced), never by colour alone.
+// A mark says its kind and its state in words, in a tag after the quoted words (components/MarkedText.tsx); a kind is
+// a plain word tag, a decision on the blue pair and every other kind on the neutral pair, with no shape (the owner's
+// decision 7 of 2026-12-15). Never by colour alone.
 //
 // After the sketch "Reading a conversation, marks in place": in a conversation, each run of messages without a
 // mark folds into one control that opens without JavaScript, and the counts in the header filter the marks
@@ -978,7 +979,9 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                         <li key={m.evidenceId}>
                           <a href={href({ mark: m.evidenceId })}>{m.record.title}</a>{' '}
                           <span className={s.rowTags}>
-                            <span className="tag">{labelOf(recordKindTerms, m.record.kind)}</span>
+                            <span className="tag kind" data-code={m.record.kind} title={codeTitle(recordKindTerms, m.record.kind)}>
+                              {labelOf(recordKindTerms, m.record.kind)}
+                            </span>
                             <span className="tag" data-state={stateOf(m)}>{labelOf(markStateTerms, stateOf(m))}</span>
                           </span>
                         </li>
@@ -1080,7 +1083,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                       <label key={r.id} className={s.choice}>
                         <input type="radio" name="recordId" value={r.id} required />{' '}
                         <span>
-                          <span aria-hidden="true">{shapeOf(r.kind)}</span> {r.title}{' '}
+                          {r.title}{' '}
                           <span className={s.cardHint}>
                             {labelOf(recordKindTerms, r.kind)} · {r.reviewState === 'confirmed' ? 'confirmed' : 'awaiting review'}
                           </span>
@@ -1163,7 +1166,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               <PageNotice notice={sp.notice} link={replaceHref} />
               {/* The kind, the state and the stage in words (steps 3 to 5): tags, the state in its colour pair. */}
               <p className={s.rowTags}>
-                <span className="tag" data-code={selected.record.kind} title={codeTitle(recordKindTerms, selected.record.kind)}>
+                <span className="tag kind" data-code={selected.record.kind} title={codeTitle(recordKindTerms, selected.record.kind)}>
                   {labelOf(recordKindTerms, selected.record.kind)}
                 </span>
                 <span
@@ -1400,7 +1403,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                           {m.record.title}
                         </a>
                         <span className={s.rowTags}>
-                          <span className="tag" data-code={m.record.kind} title={codeTitle(recordKindTerms, m.record.kind)}>
+                          <span className="tag kind" data-code={m.record.kind} title={codeTitle(recordKindTerms, m.record.kind)}>
                             {labelOf(recordKindTerms, m.record.kind)}
                           </span>
                           <span className={`tag${state === 'confirmed' ? ' ok' : state === 'candidate' ? ' warn' : ''}`} data-code={state} data-state={state}>
@@ -1502,7 +1505,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                   {picture.open.slice(0, PICTURE_SHOWN).map(q => (
                     <li key={q.id}>
                       <a href={`/records/${q.id}`}>
-                        <span aria-hidden="true">{shapeOf('question')}</span> {q.title}
+                        {q.title}
                       </a>
                     </li>
                   ))}

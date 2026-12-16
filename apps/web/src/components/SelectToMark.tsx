@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { shapeOf } from '@/lib/labels';
 import { MAX_PASSAGE } from '@/lib/reading';
 import styles from './SelectToMark.module.css';
 
@@ -296,7 +295,7 @@ export function SelectToMark({ containerId, base, kinds, ask }: Props) {
             <div className={styles.kinds}>
               {kinds.map(k => (
                 <a key={k.code} className={styles.kind} href={link(k.code)} data-kind={k.code}>
-                  <span aria-hidden="true">{shapeOf(k.code)}</span> {k.label}
+                  {k.label}
                 </a>
               ))}
               {/* Or give the passage a topic, tag or mention: the reading view's "Label this passage" card. */}
