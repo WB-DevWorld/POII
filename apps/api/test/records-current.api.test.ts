@@ -294,7 +294,7 @@ describe('records that count now, and the count of a list (integration, fresh da
     assert.equal(gone.sourceId, null);
     assert.equal(gone.sourceTitle, null);
     // The plain list says the same of it: its words are no longer quoted (the web shows none), and it is filed nowhere.
-    const plain = RecordListItem.parse((await list('limit=200')).find(r => r.id === ids.priceDecision)!);
+    const plain = RecordListItem.parse((await list('kind=decision&limit=200')).find(r => r.id === ids.priceDecision)!);
     assert.equal(plain.primaryEvidence?.available, false);
     assert.deepEqual(plain.filedIn, []);
     assert.ok(decisions.every(d => CurrentDecision.safeParse(d).success));
