@@ -16,7 +16,8 @@ import { expect, test } from './security-guard';
 //   "Draft records with AI" (ai-link)                    Details, fold "AI and this source": "Find decisions in this file"
 //   ?addTo=<record>#add-evidence (AddEvidenceForm)       "This passage", and the open mark's "Add another passage…"
 //   "Write a record" (CandidateForm, #candidate)         Details, fold "Write a record"
-//   Records citing this source, "Add another passage"    the panel's "Marks", one row per mark; the mark's card
+//   Records citing this source (citing-records),         Details, fold "Records that quote it" (citing-records), every
+//     each with "Add another passage from this source"     version's, each with the same link; also "Marks" and the card
 //   Already in POII (#recognition)                       Details, fold "Already in POII"; the head's "% already"
 //   Links (#links, #add-link, ?linkq=, ?linkTo=)         Details, fold "Links to other sources", open while linking
 //   Labels (#labels, #suggested)                         Details, fold "Labels"; the head's suggestion link
@@ -158,6 +159,31 @@ test('a mark adds another passage to its record, from "This passage"', async ({ 
   const form = page.getByTestId('panel-add-evidence');
   await expect(form.getByTestId('add-evidence-record')).toContainText(`Gate times (${runId})`);
   await selectText(page, 'The yard is closed on Sundays.');
+  await form.getByRole('button', { name: 'Use current selection' }).click();
+  await form.getByRole('button', { name: 'Add as evidence' }).click();
+  await page.waitForURL(new RegExp(`/records/${record.id}\\?notice=evidence-added`));
+  const r = await (await request.get(`${api}/v1/records/${record.id}`)).json();
+  expect(r.evidence).toHaveLength(2);
+});
+
+test('"Records that quote it" lists each record, and "Add another passage from this source" adds one to it', async ({ page, request }) => {
+  const source = await seedSource(request);
+  const at = source.content.indexOf('Visitors sign in at the desk.');
+  const record = await post(request, '/v1/records', {
+    kind: 'requirement', title: `Sign-in at the desk (${runId})`, statementMode: 'quoted', statedRole: 'owner',
+    evidence: [{ sourceId: source.id, startChar: at, endChar: at + 'Visitors sign in at the desk.'.length }],
+  });
+  await page.goto(`/sources/${source.id}/read?panel=details#reader-panel`);
+  const f = await openFold(page, 'details-citing-fold');
+  const list = f.getByTestId('citing-records');
+  await expect(list.locator('li')).toHaveCount(1);
+  await expect(list.getByRole('link', { name: `Sign-in at the desk (${runId})`, exact: true })).toHaveAttribute('href', `/records/${record.id}`);
+  await expect(list.getByTestId('record-kind')).toHaveText('Requirement');
+  await list.getByTestId('citing-add-passage').click();
+  await page.waitForURL(new RegExp(`/sources/${source.id}/read\\?addTo=${record.id}#add-evidence$`));
+  const form = page.getByTestId('panel-add-evidence');
+  await expect(form.getByTestId('add-evidence-record')).toContainText(`Sign-in at the desk (${runId})`);
+  await selectText(page, 'The gate opens at six.');
   await form.getByRole('button', { name: 'Use current selection' }).click();
   await form.getByRole('button', { name: 'Add as evidence' }).click();
   await page.waitForURL(new RegExp(`/records/${record.id}\\?notice=evidence-added`));

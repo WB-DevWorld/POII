@@ -1,14 +1,14 @@
 import type { ReactNode } from 'react';
-import type { ActorView, ReadingView, SourceDetail } from '@poii/contracts';
+import type { ActorView, ReadingView, RecordSummary, SourceDetail } from '@poii/contracts';
 import { addRevisionAction, deleteSourceAction, updateSourceAction } from '@/app/actions';
 import { DraftForm } from '@/app/offline/DraftForm';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
-import { AiBadge, CodeTag } from '@/components/Badges';
+import { AiBadge, Attribution, CodeTag, KindBadge, ReviewBadge, StatusBadge } from '@/components/Badges';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { Recognition } from '@/components/Recognition';
 import { SourceLabels } from '@/components/SourceLabels';
 import { SourceLinks } from '@/components/SourceLinks';
-import type { Problem } from '@/lib/api';
+import type { Problem, Result } from '@/lib/api';
 import { whereFrom } from '@/lib/files';
 import { formatTime } from '@/lib/format';
 import { sourceKindTerms } from '@/lib/labels';
@@ -19,7 +19,7 @@ import d from './ReaderDetails.module.css';
 // The "Details" part of the Reader's panel (ADR-0023 §5: the details page /sources/[id] folds into the Reader). Every
 // function the details page had is here, as a fold of the New look (steps 3 to 5, choices 1, 4, 5 and 7): where it came
 // from; AI and this source (never send to AI, find decisions in this file); write a record (several passages, who said it,
-// replaces an earlier record); labels; links to other sources; already in POII; versions (read one, add one, by text
+// replaces an earlier record); the records that quote it, each with "Add another passage from this source"; labels; links to other sources; already in POII; versions (read one, add one, by text
 // or a file); share and archive; delete (what is lost, what stays, a reason, a check box); technical details. The
 // marks that quote it are the panel's "Marks"; a passage added to a record (`?addTo=`) is "This passage". The details
 // page still answers at its address until every link to it is moved here; its anchors (#labels, #suggested, #links,
@@ -32,7 +32,7 @@ import d from './ReaderDetails.module.css';
 // The labels on the controls are the details page's own, unchanged (choice 22).
 
 export function ReaderDetails({
-  view, versions, versionsProblem, versionHref, aiHref, shareHref, detail, actors, searchParams, writeRecord, revisionDraft,
+  view, versions, versionsProblem, versionHref, aiHref, shareHref, detail, actors, searchParams, writeRecord, revisionDraft, citing, addPassageHref,
 }: {
   view: Pick<ReadingView, 'source' | 'revision'>;
   /** The source's versions, newest first; null when the list could not be loaded. */
@@ -52,6 +52,10 @@ export function ReaderDetails({
   /** "New record from the selected text" (components/CandidateForm.tsx), made by the Reader. */
   writeRecord: ReactNode;
   revisionDraft?: DraftSpec;
+  /** The records that quote this source, in any version (the details page's "Records citing this source"). */
+  citing: Result<RecordSummary[]> | null;
+  /** The Reader at this version, picking a passage to add to that record (`?addTo=`, "This passage"). */
+  addPassageHref: (recordId: string) => string;
 }) {
   const { source, revision } = view;
   const origin = originEntries(source.origin);
@@ -137,6 +141,40 @@ export function ReaderDetails({
       <details className={d.fold} data-testid="details-write-fold">
         <summary>Write a record</summary>
         <div className={d.body}>{writeRecord}</div>
+      </details>
+
+      {/* The records that quote this source, in any version: the marks of this version are the panel's "Marks"; this
+          list also holds the records that quote another version only. */}
+      <details className={d.fold} data-testid="details-citing-fold">
+        <summary>
+          Records that quote it <span className={d.count}>{quoted}</span>
+        </summary>
+        <div className={d.body}>
+          {!citing ? null : !citing.ok ? (
+            <ProblemNotice problem={citing.problem} title="Records could not be loaded." />
+          ) : citing.data.length === 0 ? (
+            <p className={d.lead}>No records quote this source yet.</p>
+          ) : (
+            <ul className={`record-list ${d.citing}`} data-testid="citing-records">
+              {citing.data.map(r => (
+                <li key={r.id}>
+                  <a href={`/records/${r.id}`}>{r.title}</a>
+                  <div className="row tags">
+                    <KindBadge kind={r.kind} />
+                    <ReviewBadge state={r.reviewState} />
+                    <StatusBadge status={r.lifecycleStatus} />
+                    <Attribution by={r.statedByDisplayName} role={r.statedRole} mode={r.statementMode} />
+                  </div>
+                  {r.reviewState !== 'rejected' ? (
+                    <a href={addPassageHref(r.id)} aria-label={`Add another passage from this source: ${r.title}`} data-testid="citing-add-passage">
+                      Add another passage from this source
+                    </a>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </details>
 
       <details className={d.fold} data-testid="details-labels-fold">

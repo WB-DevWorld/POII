@@ -224,3 +224,17 @@
   margin: 0;
   font-weight: 600;
 }
+
+/* "Records that quote it": each record's title and its "Add another passage from this source", 44 px targets on
+   lines of their own (WCAG 2.5.8). */
+.citing li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.citing a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}

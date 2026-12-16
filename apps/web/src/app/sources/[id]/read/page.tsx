@@ -223,7 +223,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         : pageParam(first(sp.page), pages);
   const shown = pageList[page - 1]!.parts;
   const weekAgo = new Date(Date.now() - WEEK).toISOString();
-  const [detail, me, current, filing, assignments, labelChoices, found, questions, changes, person, organising, sourceDetail, addTarget, confirmedRecords] = await Promise.all([
+  const [detail, me, current, filing, assignments, labelChoices, found, questions, changes, person, organising, sourceDetail, addTarget, confirmedRecords, quotingRecords] = await Promise.all([
     selected ? apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(selected.recordId)}`) : null,
     apiTry<MeResponse>('/v1/me'),
     // For the current-picture pane (sketch 11), for "Does it replace an earlier decision?", and for what was replaced.
@@ -243,6 +243,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     addTo ? apiTry<RecordDetail>(`/v1/records/${addTo}`) : null,
     // For "Write a record": the confirmed records it can replace.
     detailsOpen ? apiTry<RecordSummary[]>('/v1/records?reviewState=confirmed&limit=200') : null,
+    // For "Records that quote it": every record that quotes this source, in any version.
+    detailsOpen ? apiTry<RecordSummary[]>(`/v1/sources/${encodeURIComponent(view.source.id)}/records`) : null,
   ]);
   // The decisions in force: what a decision awaiting review can replace, and what the approvals of those in force
   // named as replaced (lib/replacing.ts).
@@ -933,6 +935,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               searchParams={sp}
               writeRecord={writeRecord}
               revisionDraft={draftSpec(person, 'source-revision', [view.source.id], `source:${view.source.id}`, neverSendSource)}
+              citing={quotingRecords}
+              addPassageHref={recordId => `${base}?${view.revision.isCurrent ? '' : `revision=${encodeURIComponent(view.revision.id)}&`}addTo=${recordId}#add-evidence`}
             />
           ) : null}
           {panel.part === 'passage' && addTo ? (
