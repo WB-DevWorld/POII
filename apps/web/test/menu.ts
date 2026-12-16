@@ -42,7 +42,7 @@ export async function openMenu(page: Page): Promise<Locator> {
 }
 
 /**
- * The person's row at the foot of the menu, folded open: their lists and setup pages, the theme and Sign out (a
+ * The person's row at the foot of the menu, folded open: their lists and setup pages and Sign out (a
  * <details>, open by itself on a page it holds). Opens the drawer first where the menu is behind its button.
  */
 export async function openPersonMenu(page: Page): Promise<Locator> {

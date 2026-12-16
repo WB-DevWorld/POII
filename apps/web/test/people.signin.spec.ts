@@ -127,8 +127,9 @@ test('people journey: invite → join → the link is spent → remove → signe
     await expect(p.locator('main :disabled')).toHaveCount(0);
     await expect(p.getByRole('navigation', { name: 'Primary' })).toBeVisible();
     await expect(p.getByTestId('ai-pill')).toBeVisible();
-    // A viewer's menu has the reading pages only: no Import, Backup, Tokens or People.
-    const nav = p.getByRole('navigation', { name: 'Primary' });
+    // A viewer's menu has the reading pages only: no Import, Backup, Tokens or People. They are listed under the
+    // person's name, folded until their row is opened.
+    const nav = await openPersonMenu(p);
     for (const name of ['Sources', 'Current decisions', 'Export', 'Glossary']) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
     for (const name of ['Import', 'Backup', 'Tokens', 'People']) await expect(nav.getByRole('link', { name, exact: true })).toHaveCount(0);
     await expect(p.getByTestId('nav-people')).toHaveCount(0);
