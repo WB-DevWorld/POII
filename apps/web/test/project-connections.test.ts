@@ -12,7 +12,7 @@ function source(kind: SourceView['kind'], origin: Record<string, unknown>, creat
   return {
     id: id(), title: 'A source', kind, mediaType: 'text/plain', origin, originKey: null, aiAllowed: true, archivedAt: null, createdAt,
     createdByActorId, currentRevision: {
-      id: id(), revisionNo: 1, contentSha256: 'x', byteLength: 1, lineCount: 1, note: null, createdAt, createdByActorId,
+      id: id(), revisionNo: 1, contentSha256: 'x', byteLength: 1, lineCount: 1, note: null, createdAt, createdByActorId, original: null, textMadeBy: null,
     },
     revisionCount: 1, recordCount: 0, candidateCount: 0, decidedCount: 0,
   };
