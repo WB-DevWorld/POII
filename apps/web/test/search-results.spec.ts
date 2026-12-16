@@ -219,9 +219,9 @@ test.describe('without JavaScript', () => {
     await expect(row).toHaveCount(1);
     await expect(row.getByTestId('passage-row-where')).toHaveText(/(^|· )[Oo]pens on page 3$/);
     await expect(row.getByTestId('passage-row-where')).not.toContainText('line');
-    // It opens the file at the word found, as a passage of a text source does.
+    // It opens the file in the Reader at the word found, as a passage of a text source does.
     const link = row.getByTestId('source-hit');
-    expect(await link.getAttribute('href')).toMatch(new RegExp(`^/sources/${fileId}\\?revision=[0-9a-f-]{36}&start=\\d+&end=\\d+#span$`));
+    expect(await link.getAttribute('href')).toMatch(new RegExp(`^/sources/${fileId}/read\\?revision=[0-9a-f-]{36}&start=\\d+&end=\\d+#span$`));
   });
 
   test('kept: a record links to its page by title and shows its kind and review state as words that keep their codes', async ({ page }) => {
