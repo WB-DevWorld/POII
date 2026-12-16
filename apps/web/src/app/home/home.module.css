@@ -520,6 +520,15 @@
   .home {
     padding-top: 0;
   }
+  /* "Where you stopped" runs edge to edge (below). Each box around it spans the page's gutters too and keeps them as
+     its own padding, so its words stay in the column and the row of cards never runs out of a box around it (a
+     1280 px window with the text at 200% is a phone: text-size.spec). */
+  .home,
+  .lists,
+  .list:has(> .stops) {
+    margin-inline: calc(-1 * var(--gutter-start)) calc(-1 * var(--gutter-end));
+    padding-inline: var(--gutter-start) var(--gutter-end);
+  }
   .list h2 {
     font-size: var(--text-xl);
   }
