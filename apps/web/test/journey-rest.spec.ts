@@ -501,7 +501,9 @@ test('conflicting dates: a value without a date, and the source each value comes
     needle: PRICE_CATALOGUE, title: recordTitle, kind: 'fact', effective: { conflicting: '2026-07-08 supplier e-mail [1]\nno date catalogue page' },
   });
   const effective = page.getByTestId('time-effective');
-  await expect(effective.locator('.tag.danger')).toHaveAttribute('data-code', 'conflicting');
+  // Competing times are said in words on the neutral pair: red is for Delete only.
+  await expect(effective.getByTestId('time-status')).toHaveAttribute('data-code', 'conflicting');
+  await expect(effective.getByTestId('time-status')).not.toHaveClass(/\bdanger\b/);
   await expect(effective.locator('li')).toHaveText([`2026-07-08 00:00 UTC (supplier e-mail) · source: ${sourceTitle}`, 'no date (catalogue page)']);
   await expect(effective.getByTestId('conflict-source')).toHaveAttribute('href', `/sources/${sourceId}`);
   expect((await storedRecord()).timeConflicts).toEqual([

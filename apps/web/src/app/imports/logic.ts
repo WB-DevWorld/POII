@@ -80,12 +80,12 @@ export function orderedSelection(conversations: ReadonlyArray<Pick<ConversationS
  * The colour a state's tag takes on this page. The word comes from lib/labels (importStateTerms), one label per code
  * (ADR-0014 §1), so the tag reads the same here as in the import library.
  */
-export const STATE_TONE: Record<ConversationImportState, '' | 'ok' | 'warn' | 'danger'> = {
+export const STATE_TONE: Record<ConversationImportState, '' | 'ok' | 'warn'> = {
   new: '',
   unchanged: 'ok',
   changed: 'warn',
   older: 'warn',
-  deleted: 'danger',
+  deleted: '', // red is for Delete only: a conversation gone from the export is said in words
 };
 
 /** Whether an import's outcome added something to POII: a new source or a new version of one (importOutcomeTerms has the words). */

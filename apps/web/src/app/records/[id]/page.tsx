@@ -156,7 +156,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
         <ReviewBadge state={record.reviewState} />
         <StatusBadge status={record.lifecycleStatus} />
         {record.supersededBy.some(s => s.reviewState === 'confirmed') || replacedNow ? (
-          <span className="tag warn" data-code="superseded" title="A confirmed record replaced this one">replaced</span>
+          <span className="tag open" data-code="superseded" title="A confirmed record replaced this one">replaced</span>
         ) : record.supersededBy.length ? (
           <span className="tag" data-code="replacement_pending" title="A replacement is awaiting review">replacement awaiting review</span>
         ) : null}
@@ -392,7 +392,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
             <div className="row tags">
               <CodeTag terms={evidenceRoleTerms} code={e.role} testId="evidence-role" />
               <AnchorBadge result={e.anchorResult} />
-              {e.available ? null : <span className="tag danger" data-code="unavailable">source deleted</span>}
+              {e.available ? null : <span className="tag" data-code="unavailable">source deleted</span>}
               {e.sourceAiAllowed === false ? <AiBadge allowed={false} /> : null}
             </div>
             {canChangeEvidence && record.evidence.length > 1 ? (
