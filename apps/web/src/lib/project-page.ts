@@ -1,9 +1,10 @@
-// A project's page (ADR-0023 §4): Overview, Chats, Files and folders, Records. Timeline and Connections come when they
-// exist. Plain functions, shared by the page and its unit tests. The page keeps its state in the address: the section
-// (`?section=`) and, in Files and folders, the page of the list (`?offset=`). Only known words and numbers are read.
+// A project's page (ADR-0023 §4): Overview, Chats, Files and folders, Records, Connections. Timeline comes after
+// launch (the owner's decision of 2026-12-15). Plain functions, shared by the page and its unit tests. The page keeps
+// its state in the address: the section (`?section=`) and, in Files and folders, the page of the list (`?offset=`).
+// Only known words and numbers are read.
 import type { SourceView } from '@poii/contracts';
 
-export const PROJECT_SECTIONS = ['overview', 'chats', 'files', 'records'] as const;
+export const PROJECT_SECTIONS = ['overview', 'chats', 'files', 'records', 'connections'] as const;
 export type ProjectSection = (typeof PROJECT_SECTIONS)[number];
 
 export const PROJECT_SECTION_LABELS: Record<ProjectSection, string> = {
@@ -11,6 +12,7 @@ export const PROJECT_SECTION_LABELS: Record<ProjectSection, string> = {
   chats: 'Chats',
   files: 'Files and folders',
   records: 'Records',
+  connections: 'Connections',
 };
 
 /** How many sources the project's lists read at once. */

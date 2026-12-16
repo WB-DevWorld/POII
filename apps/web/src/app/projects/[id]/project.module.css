@@ -327,6 +327,49 @@
   margin-right: 0;
 }
 
+/* Connections. A way in ("Where it comes from"): the row of a chat or file, its tile and two lines, but not a link:
+   it names where things came from, it does not open anything. */
+.origin {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-height: var(--target);
+  padding: var(--space-3) 0;
+}
+
+/* A typed link: "A, the kind in a tag, B", each end a link of its own on its own line where the card is narrow; then
+   who made it and when, and for a suggestion the way to review it on its source's page. */
+.linkRow {
+  padding: var(--space-2) 0;
+}
+
+.linkSentence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin: 0;
+}
+
+.linkSentence :global(.tag) {
+  margin-right: 0;
+}
+
+.linkEnd {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  max-width: 100%;
+  color: var(--fg);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.linkRow .rowMeta {
+  display: block;
+  margin: 0;
+}
+
 /* A row of "Where this project stands": the state in a tag, the sentence (and the quoted words a decision rests on),
    then the date or the way on. In a narrow card the tag and the date share the first line and the sentence takes
    the next; in a wider card the three sit side by side, the tags in one column. */
