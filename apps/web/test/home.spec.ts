@@ -431,6 +431,7 @@ test('without JavaScript on a phone: the message box sits at the end of the page
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Import conversations');
 
     // A starter under the box is a plain link: Home opens with its question in the box.
+    await page.goto('/home');
     await form.getByTestId('ask-chips').getByRole('link', { name: 'What is decided in POII?' }).click();
     await expect(page).toHaveURL(/\/home\?q=What%20is%20decided%20in%20POII%3F#start-ask-message$/);
     await expect(form.getByLabel('Your question')).toHaveValue('What is decided in POII?');
