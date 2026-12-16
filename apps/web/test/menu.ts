@@ -41,9 +41,27 @@ export async function openMenu(page: Page): Promise<Locator> {
   return menuOf(page);
 }
 
-/** A link of the menu by its exact words, with the drawer opened first where the menu is behind its button. */
+/**
+ * The person's row at the foot of the menu, folded open: their lists and setup pages, the theme and Sign out (a
+ * <details>, open by itself on a page it holds). Opens the drawer first where the menu is behind its button.
+ */
+export async function openPersonMenu(page: Page): Promise<Locator> {
+  const nav = await openMenu(page);
+  const person = page.getByTestId('menu-person');
+  if (!(await person.evaluate(el => (el as HTMLDetailsElement).open))) await person.locator('summary').click();
+  await expect(person, 'the person\'s list is open').toHaveAttribute('open', '');
+  return nav;
+}
+
+/**
+ * A link of the menu by its exact words, with the drawer opened first where the menu is behind its button, and the
+ * person's list folded open when the link is one of theirs.
+ */
 export async function menuLink(page: Page, name: string): Promise<Locator> {
-  return (await openMenu(page)).getByRole('link', { name, exact: true });
+  const nav = await openMenu(page);
+  const link = nav.getByRole('link', { name, exact: true });
+  if (await link.evaluate(el => !!el.closest('details:not([open])')).catch(() => false)) await openPersonMenu(page);
+  return link;
 }
 
 /** How many records wait for review, as the API counts them: exactly, whatever the number. */

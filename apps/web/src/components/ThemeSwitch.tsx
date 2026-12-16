@@ -1,7 +1,8 @@
 // The theme switch (ADR-0023 §3): Device, Light or Dark. A plain form with three buttons, so it works without
 // JavaScript and by keyboard; the one in use is pressed (aria-pressed) and carries a tick, never colour alone.
+// Drawn as the shared segmented control (.seg in globals.css): the choice in use is raised, with an edge.
 // A server component: it reads the device's cookie itself, so it can be put anywhere a server component can
-// (today the foot of the menu; ADR-0023 puts it under the person in the menu and on the settings page).
+// (today under the person in the menu, before Sign out; ADR-0023 also puts it on the settings page).
 import { cookies } from 'next/headers';
 import { chooseThemeAction } from '@/app/theme-actions';
 import { codeTitle, themeChoiceTerms, themeTitle } from '@/lib/labels';
@@ -14,7 +15,7 @@ export async function ThemeSwitch() {
     <form action={chooseThemeAction} className={styles.form} data-testid="theme-switch">
       <fieldset className={styles.group}>
         <legend className={styles.title}>{themeTitle}</legend>
-        <div className={styles.choices}>
+        <div className="seg">
           {themeChoices.map(choice => (
             <button
               key={choice}

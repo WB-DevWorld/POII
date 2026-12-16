@@ -41,7 +41,7 @@ test('a standing approval: the owner gives one with the password; a wrong one is
     await page.locator('#signin-login').fill(login);
     await page.locator('#signin-password').fill(password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(page.getByTestId('sign-out')).toBeVisible();
+    await expect(page.getByTestId('sign-out')).toBeAttached(); // under the person's name in the menu
     await page.goto(web('/sources/new'));
     await page.locator('#src-title').fill(title);
     await page.locator('#src-content').fill(`${title}.\n${DECISION}\nThe rest is small talk.\n`);

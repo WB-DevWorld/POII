@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { expectNoSeriousAxeFindings } from './screens';
+import { openPersonMenu } from './menu';
 import { expect, test } from './security-guard';
 
 // People and invitations in a browser (ADR-0016 slice 1), under local-signin with the real built API and web app.
@@ -51,8 +52,8 @@ test('people journey: invite → join → the link is spent → remove → signe
     await page.locator('#signin-login').fill(login);
     await page.locator('#signin-password').fill(password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(page.getByTestId('sign-out')).toBeVisible();
-    await page.getByRole('navigation', { name: 'Primary' }).getByTestId('nav-people').click();
+    await expect(page.getByTestId('sign-out')).toBeAttached(); // under the person's name in the menu
+    await (await openPersonMenu(page)).getByTestId('nav-people').click();
     await expect(page).toHaveURL(/\/settings\/people$/);
     await expect(page.getByTestId('member-list').locator('td[data-code="owner"]')).toHaveCount(1);
     // The owner's menu has the owner's pages.
