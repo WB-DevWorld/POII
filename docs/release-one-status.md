@@ -173,7 +173,7 @@ ADR-0023 §5's table, one row per old address. Each test opens the old address a
 ### Not open
 
 - Local sign-in and owner tokens (#14): merged, in CI, and used on staging by the owner since 2026-11-24. The defect found on 2026-11-25 (the sign-in form stayed after a correct password until a reload) is fixed by #82, and a browser test of sign-in runs in CI.
-- Staging with continuous deployment (#15): every merge to `main` deploys to staging: those pressed by a person since 2026-11-24, those by auto-merge since #86; 194 release manifests are recorded under `infra/releases/`, one per staging deploy up to `7e51662` (#345, 2026-12-15); `LIVE-ENVIRONMENT-FACTS.md` says how each batch was recorded.
+- Staging with continuous deployment (#15): every merge to `main` deploys to staging: those pressed by a person since 2026-11-24, those by auto-merge since #86; 201 release manifests are recorded under `infra/releases/`, one per staging deploy up to `760fee1` (#362, 2026-12-16); `LIVE-ENVIRONMENT-FACTS.md` says how each batch was recorded.
 - The page hang seen on staging on 2026-11-25 was the HTTP/3 offer of the server's Traefik, not POII. The staging smoke fails if the offer comes back (#80).
 - Routine changes deploy by themselves: after an auto-merge the catch-up starts CI, the image publish and the staging deploy (#86). Proven on GitHub on 2026-11-25 with #89, about nine minutes from merge to staging (`LIVE-ENVIRONMENT-FACTS.md`, "The first automatic chain after an auto-merge").
 - Several cited passages on one record in the browser, a conflicting time with a value that has no date (#96), and the source of each competing value, entered and shown (#98). Both are steps of `BUILD-BASELINE.md` §4.1 that worked only through the API until then.
