@@ -2,6 +2,14 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## AccessLobby staging: pre-sign-in checks from a cloud session — 2026-12-16 UTC
+
+Not the staging test plan: no real person signed in, and POII staging still runs main without the receipts code (#316 open), with no AccessLobby settings yet.
+
+- Discovery at `https://stagingiam.accesslobby.com/realms/accesslobby-first-party`: issuer matches exactly; authorization, token, JWKS and end-session endpoints present; back-channel logout with sessions supported; S256 offered; `iss` on the authorization response supported.
+- Authorization request for client `poii-staging` with redirect `https://poii-staging.cetechbpa.com/signin/accesslobby/callback`, scope `openid email` and S256: 200, AccessLobby's login page titled "Sign in to POII (staging)". The same request with a different redirect path: 400. No sign-in was made.
+- Not checked from here: Dokploy settings, the POII API's `/accesslobby/status` (reachable only from the web server), and every real-person step of the brief's section 4.
+
 ## AccessLobby access token `aud`: a string or a list — 2026-12-16 UTC
 
 Gated (identity). On `claude/accesslobby-signin-rules`. MOCKED AccessLobby only.
