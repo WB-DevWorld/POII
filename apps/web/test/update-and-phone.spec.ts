@@ -40,27 +40,36 @@ test('a form sent to a newer release explains the update and offers a reload', a
   await expect(page.getByText(`Text for the update check ${runId}`)).toHaveCount(0);
 });
 
-test('on a phone, table columns keep their width and the table scrolls sideways', async ({ page }) => {
-  // AI spending's tables always have rows, AI on or off. The flat sources table this used folded into Files and folders
-  // (ADR-0023 §5), which lists rows, not a table.
+test('on a phone, settings list their items as rows and the page never scrolls sideways', async ({ page }) => {
+  // The owner's decision 16 (2026-12-15): AI spending, People, Tokens, Shared links and Assistants list rows, not tables.
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/settings/ai');
-  const table = page.locator('main table').first();
+  await expect(page.locator('main h1')).toBeVisible();
+  await expect(page.locator('main table')).toHaveCount(0);
+  const overflows = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  expect(overflows).toBe(false);
+});
+
+test('on a phone, a table that stays keeps its column widths and scrolls in its own box', async ({ page }) => {
+  // The glossary is one of the few tables left; it always has rows.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/glossary');
+  const table = page.getByTestId('glossary-table');
   await expect(table).toBeVisible();
 
   const widths = await table.locator('thead th').evaluateAll((cells) => cells.map((c) => c.getBoundingClientRect().width));
   expect(widths.length).toBeGreaterThan(2);
   for (const width of widths) expect(width).toBeGreaterThanOrEqual(7 * 16 - 1);
 
-  // The table is wider than the phone and its box scrolls; the page itself does not.
+  // The table's box scrolls sideways when the table is wider; the page itself never does.
   const layout = await page.evaluate(() => {
-    const t = document.querySelector('main table') as HTMLElement;
+    const t = document.querySelector('[data-testid="glossary-table"]') as HTMLElement;
     const scroller = (t.closest('.table-wrap') as HTMLElement | null) ?? t;
     return {
-      scrollerScrolls: scroller.scrollWidth > scroller.clientWidth,
+      boxScrolls: getComputedStyle(scroller).overflowX === 'auto' || getComputedStyle(scroller).overflowX === 'scroll',
       pageOverflows: document.documentElement.scrollWidth > window.innerWidth + 1,
     };
   });
-  expect(layout.scrollerScrolls).toBe(true);
+  expect(layout.boxScrolls).toBe(true);
   expect(layout.pageOverflows).toBe(false);
 });
