@@ -788,8 +788,10 @@ body:has(.menu:popover-open) > .skip-link,
   font-size: var(--text-sm); font-weight: 600; letter-spacing: 0;
 }
 .menu-foot .nav-list { margin: 0 calc(-1 * var(--space-2)); }
-/* The person's row folds open their lists and setup pages, the theme and Sign out (ADR-0023 "Open points" 2, under
-   the person). A <details>, so it works without script; open on a page it holds. One arrow, at the row's end. */
+/* The person's row folds open their lists and setup pages and Sign out (ADR-0023 "Open points" 2, under the person).
+   A <details>, so it works without script; open on a page it holds. One arrow, at the row's end. The theme switch
+   follows the fold, always in sight: a choice loads the page again without script, and the fold would come back
+   closed over it. */
 .menu-person-fold > summary { list-style: none; }
 .menu-person-fold > summary::-webkit-details-marker { display: none; }
 .menu-person-fold > summary::after {

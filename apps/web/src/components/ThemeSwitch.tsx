@@ -2,7 +2,8 @@
 // JavaScript and by keyboard; the one in use is pressed (aria-pressed) and carries a tick, never colour alone.
 // Drawn as the shared segmented control (.seg in globals.css): the choice in use is raised, with an edge.
 // A server component: it reads the device's cookie itself, so it can be put anywhere a server component can
-// (today under the person in the menu, before Sign out; ADR-0023 also puts it on the settings page).
+// (today at the foot of the menu, after the person's fold, so it stays in sight; ADR-0023 also puts it on the
+// settings page).
 import { cookies } from 'next/headers';
 import { chooseThemeAction } from '@/app/theme-actions';
 import { codeTitle, themeChoiceTerms, themeTitle } from '@/lib/labels';

@@ -5,8 +5,8 @@
 // - tablet (700 to 1099 px): an icon rail under the mark, with New chat, search and the ways in, whose button opens
 //   the same drawer;
 // - desktop (1100 px and wider): a side menu headed by the mark, with every item listed.
-// At its foot, AI spending today and the person: one row with their initials and name that folds open the lists and
-// setup pages, the theme and Sign out (a <details>, open on a page it holds).
+// At its foot, AI spending today, the person (one row with their initials and name that folds open the lists and
+// setup pages and Sign out: a <details>, open on a page it holds), and the theme switch, always in sight.
 // The menu is one native popover: the button opens it and "Close the menu", Escape or a tap beside it close it, all
 // without script, and the stylesheet shows the same element as the rail or the side menu. While it is open as a drawer
 // the page behind takes no focus and no clicks (the stylesheet's `interactivity: inert`). Nothing here needs hover or
@@ -109,7 +109,10 @@ export function AppNav({
   /** What AI cost today, as words ("USD 0.03 of 2.00") with the figures for its track; null when not offered or not known. */
   spentToday: { figure: string; spent: number; cap: number | null } | null;
   signOut: ReactNode;
-  /** What sits under the person, after their lists and before Sign out: the theme switch (ADR-0023 §3). */
+  /**
+   * What sits at the very foot, after the person's fold: the theme switch (ADR-0023 §3). Outside the fold, so it is in
+   * sight whether the fold is open or not, and stays so after a choice, which loads the page again without script.
+   */
   foot?: ReactNode;
   /** Whether AI is on, said in words beside what AI cost today (the honest status, ADR-0023 "Chameleon"). */
   status?: ReactNode;
@@ -245,9 +248,9 @@ export function AppNav({
               </a>
             ) : null}
             {status}
-            {/* The person: one row with their initials and name that folds open their lists and setup pages, the theme and
-                Sign out (a <details>, so it works without script; open on a page it holds). The round badge with the
-                initials is drawn by the stylesheet from data-initials, so the name reads once. */}
+            {/* The person: one row with their initials and name that folds open their lists and setup pages and Sign out
+                (a <details>, so it works without script; open on a page it holds). The round badge with the initials is
+                drawn by the stylesheet from data-initials, so the name reads once. */}
             <details className="menu-person-fold" open={more.some(isCurrent)} data-testid="menu-person">
               <summary className="nav-item menu-person" data-initials={person ? initials(person) : undefined}>
                 <span id={PERSON_ID} className="nav-label">{person ?? menuWords.noName}</span>
@@ -259,9 +262,9 @@ export function AppNav({
                   </li>
                 ))}
               </ul>
-              {foot}
               {signOut}
             </details>
+            {foot}
           </div>
         </div>
         {/* After the menu, so that on the rail it comes after the ways in, where the stylesheet draws it, in the same order
