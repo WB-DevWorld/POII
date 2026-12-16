@@ -176,6 +176,7 @@ for (const size of SIZES) {
       // one replaces one of them (components/ReplaceChoice.tsx), and the plain Confirm after it answers "it replaces
       // nothing"; the notice then asks once more, with "Choose which" (confirmed-others).
       const asked = (await page.getByTestId('mark-replace').count()) > 0;
+      const confirm = '[data-testid="mark-confirm"] button[type="submit"]';
       await page.keyboard.press('Tab');
       if (asked) {
         await expectFocus(
@@ -183,9 +184,8 @@ for (const size of SIZES) {
           '[data-testid="mark-replace"] :is(input[type="search"], input[type="radio"])',
           'the first choice of "Does it replace an earlier decision?"',
         );
+        await tabTo(page, confirm, { max: 40 });
       }
-      const confirm = '[data-testid="mark-confirm"] button[type="submit"]';
-      await tabTo(page, confirm, { max: 40 });
       await expectFocus(page, confirm, 'Confirm');
       // The note is folded under Confirm ("Add a note"): Enter opens it, then back to Confirm.
       await page.keyboard.press('Tab');

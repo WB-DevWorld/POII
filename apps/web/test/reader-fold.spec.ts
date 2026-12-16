@@ -194,6 +194,9 @@ test.describe('without JavaScript', () => {
     await page.locator('#cand-title').fill(`Gate opens at six (${runId})`);
     await page.locator('#cand-kind').selectOption('fact');
     await write.getByRole('button', { name: 'Save for review' }).click();
-    await page.waitForURL(/\/records\/[0-9a-f-]{36}\?notice=created$/);
+    // Without JavaScript the browser follows the action's redirect itself: the record's page, with its notice.
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Gate opens at six (${runId})`);
+    await expect(page).toHaveURL(/\/records\/[0-9a-f-]{36}/);
+    await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
   });
 });

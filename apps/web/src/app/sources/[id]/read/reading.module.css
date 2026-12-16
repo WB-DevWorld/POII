@@ -1324,6 +1324,11 @@
   .reader:has(.rail[data-open='true']) {
     padding-bottom: 60dvh;
   }
+  /* The bar for marking selected words (components/SelectToMark) lies over the foot of the screen: room under the
+     text, so the words chosen can scroll clear of it. */
+  .reader:has([data-testid='select-to-mark']) {
+    padding-bottom: 50dvh;
+  }
   :global(html):has(.rail[data-open='true']) {
     scroll-padding-bottom: calc(60dvh + 0.5rem);
   }

@@ -196,7 +196,7 @@ test.describe('at 1920 px', () => {
     await expect(page.getByTestId('new-mark').locator('blockquote')).toHaveText(crane);
     await page.goto(read);
     await waiting.click();
-    await expect(page).toHaveURL(new RegExp(`/sources/${d.sourceId}#labels$`));
+    await expect(page).toHaveURL(new RegExp(`/sources/${d.sourceId}/read\\?panel=details#labels$`));
     await expect(page.getByTestId('source-labels').getByTestId('label-suggestion')).toHaveCount(1);
   });
 
