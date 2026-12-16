@@ -194,7 +194,9 @@ test.describe('on a computer', () => {
     // How POII answers: AI is off in this run, so the one way is the no-AI one; the box's button says so, and behind it
     // the page says why. "Find only, no AI" is then no chip of its own: Send already finds only.
     const button = form.getByTestId('ask-menu-button');
-    await expect(button).toHaveText('Find only, no AI', { useInnerText: true });
+    // What the button shows, and what a screen reader hears: its words for what it opens, then what is chosen.
+    await expect(button.locator('[data-how="without_ai"]')).toBeVisible();
+    await expect(button.locator('[data-model]').filter({ visible: true }), 'no model is shown').toHaveCount(0);
     await expect(button).toHaveAccessibleName('How POII answers and the model: Find only, no AI');
     await expect(form.getByTestId('ask-line')).toHaveText(/^Find only, no AI: POII lists what it finds/, { useInnerText: true });
     await expect(form.getByTestId('ask-how-choice')).toHaveCount(1);
