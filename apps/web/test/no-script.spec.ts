@@ -214,6 +214,25 @@ test('without JavaScript, a shared page and an invitation do not show the theme 
   }
 });
 
+// Sign-in ends with its own small switch (owner decision 19): with JavaScript off it keeps the address and its next.
+test('without JavaScript, the theme switch at the end of the sign-in page works and keeps the address and its next', async ({ page, context }) => {
+  const html = page.locator('html');
+  const choice = (name: string) => page.getByTestId('page-theme').getByRole('button', { name, exact: true });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/signin?next=%2Fglossary');
+  await expectWhole(page, 'Sign in');
+  await choice('Dark').click();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await expectWhole(page, 'Sign in, dark');
+  await expect(page).toHaveURL(/\/signin\?next=%2Fglossary$/);
+  await expect(page.locator('input[name="next"]')).toHaveValue('/glossary');
+  expect((await context.cookies()).find(c => c.name === 'poii_theme')?.value).toBe('dark');
+  await choice('Device').click();
+  await expect(html).not.toHaveAttribute('data-theme');
+  expect((await context.cookies()).find(c => c.name === 'poii_theme')).toBeUndefined();
+});
+
 // The theme switch (ADR-0023 §3 and §11): a plain form post. With JavaScript off the choice still takes hold at once,
 // because the server reads the device's cookie and writes the theme into the page's first HTML.
 test('without JavaScript, the theme switch changes the colours at once, keeps the page and its query, and is kept on this device', async ({ page, context }) => {
