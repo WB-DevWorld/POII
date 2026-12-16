@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { expect, test } from './security-guard';
+import { labelOf, lifecycleStatusTerms } from '../src/lib/labels';
 
 // The rest of the manual journey (BUILD-BASELINE §4.1) in a browser, against the real built API and web app, AI
 // and peers off: step 4 (lifecycle status through the record page) and step 8 (back up, restore into a clean
@@ -19,6 +20,13 @@ const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6
 // The API of the install under test: to read back what a form stored, and for the one case a page does not set up
 // (a competing time that names a source the record does not cite).
 const apiUrl = `http://127.0.0.1:${Number(process.env.SMOKE_API_PORT ?? 3001)}`;
+
+/**
+ * The words the Reader draws with the marker where a link points (`#span`): the passage's own text runs, without the
+ * label a record's mark carries at its start ("◆ Decision · confirmed").
+ */
+const passageAt = (page: Page) =>
+  page.locator('mark#span').evaluate(mark => [...mark.querySelectorAll('[data-o]')].map(run => run.textContent ?? '').join(''));
 
 /** A fixture with a per-run, per-test marker, so no run deduplicates into another run's (or test's) source. */
 function fixture(name: 'intent-vs-observed' | 'price-conflict', tag: string): string {
@@ -260,13 +268,15 @@ test('intent and observed: lifecycle status set on the record page shows on the 
   await expect(statusTag(rowFor(list, observedId))).toHaveAttribute('data-code', 'observed');
   await expect(rowFor(list, intentId).getByTestId('review-state')).toHaveAttribute('data-code', 'confirmed');
   await expect(rowFor(list, observedId).getByTestId('review-state')).toHaveAttribute('data-code', 'confirmed');
-  await page.locator('#f-status').selectOption('observed');
-  await page.getByRole('button', { name: 'Apply' }).click();
+  // The stage is a chip that opens a menu of links (a native disclosure).
+  const stage = page.getByTestId('records-stage');
+  await stage.locator('summary').click();
+  await stage.getByRole('link', { name: labelOf(lifecycleStatusTerms, 'observed'), exact: true }).click();
   await page.waitForURL(/lifecycleStatus=observed/);
   await expect(rowFor(list, observedId)).toHaveCount(1);
   await expect(rowFor(list, intentId)).toHaveCount(0);
-  await page.locator('#f-status').selectOption('decided');
-  await page.getByRole('button', { name: 'Apply' }).click();
+  await stage.locator('summary').click();
+  await stage.getByRole('link', { name: labelOf(lifecycleStatusTerms, 'decided'), exact: true }).click();
   await page.waitForURL(/lifecycleStatus=decided/);
   await expect(rowFor(list, intentId)).toHaveCount(1);
   await expect(rowFor(list, observedId)).toHaveCount(0);
@@ -334,8 +344,8 @@ test('price conflict: both prices stay visible with their sources, and which one
     await expect(page.getByTestId('evidence-list').locator('blockquote')).toHaveText(needle);
     await expect(page.getByTestId('evidence-link')).toContainText(sourceTitle);
     await page.getByTestId('evidence-link').click();
-    await page.waitForURL(new RegExp(`/sources/${sourceId}\\?.*start=\\d+&end=\\d+`));
-    await expect(page.locator('mark#span')).toHaveText(needle);
+    await page.waitForURL(new RegExp(`/sources/${sourceId}/read\\?.*start=\\d+&end=\\d+`));
+    await expect.poll(() => passageAt(page)).toBe(needle);
   }
 
   // The source lists all three: both prices (one confirmed, one still a candidate) and the decision.
@@ -365,8 +375,8 @@ test('price conflict: both prices stay visible with their sources, and which one
   await expect(decision).toContainText('Replaced no earlier record.');
   for (const id of [emailId, catalogueId]) await expect(page.locator(`[data-testid="decision"] [data-testid="record-row-title"][href="/records/${id}"]`)).toHaveCount(0);
   await decision.getByRole('link', { name: /Main evidence/ }).click();
-  await page.waitForURL(new RegExp(`/sources/${sourceId}\\?.*start=\\d+&end=\\d+`));
-  await expect(page.locator('mark#span')).toHaveText(PRICE_MEMO);
+  await page.waitForURL(new RegExp(`/sources/${sourceId}/read\\?.*start=\\d+&end=\\d+`));
+  await expect.poll(() => passageAt(page)).toBe(PRICE_MEMO);
 });
 
 // ----- step 2: one or more cited spans --------------------------------------------------------------
@@ -452,9 +462,12 @@ test('one record cites several passages: two kept at creation, more added from t
   const fromLimit = evidence.locator('li').filter({ hasText: LIMIT_LOG });
   await expect(fromLimit.getByTestId('evidence-link')).toContainText(limitTitle);
   await fromLimit.getByTestId('evidence-link').click();
-  await page.waitForURL(new RegExp(`/sources/${limitId}\\?.*start=\\d+&end=\\d+`));
-  await expect(page.locator('mark#span')).toHaveText(LIMIT_LOG);
-  // The second source now lists the record, with the way back in to cite more of it.
+  await page.waitForURL(new RegExp(`/sources/${limitId}/read\\?.*start=\\d+&end=\\d+`));
+  await expect.poll(() => passageAt(page)).toBe(LIMIT_LOG);
+  // In the Reader the passage carries the record's mark, named by the record's title.
+  await expect.poll(() => page.locator('mark#span').getByTestId('mark-tag').first().getAttribute('aria-label')).toContain(recordTitle);
+  // The second source's page now lists the record, with the way back in to cite more of it.
+  await page.goto(`/sources/${limitId}`);
   const citing = page.getByTestId('citing-records');
   await expect(rowFor(citing, recordId)).toContainText(recordTitle);
   await expect(rowFor(citing, recordId).getByRole('link', { name: 'Add another passage from this source' })).toHaveAttribute(
@@ -498,7 +511,9 @@ test('conflicting dates: a value without a date, and the source each value comes
     needle: PRICE_CATALOGUE, title: recordTitle, kind: 'fact', effective: { conflicting: '2026-07-08 supplier e-mail [1]\nno date catalogue page' },
   });
   const effective = page.getByTestId('time-effective');
-  await expect(effective.locator('.tag.danger')).toHaveAttribute('data-code', 'conflicting');
+  // Competing times are said in words on the neutral pair: red is for Delete only.
+  await expect(effective.getByTestId('time-status')).toHaveAttribute('data-code', 'conflicting');
+  await expect(effective.getByTestId('time-status')).not.toHaveClass(/\bdanger\b/);
   await expect(effective.locator('li')).toHaveText([`2026-07-08 00:00 UTC (supplier e-mail) · source: ${sourceTitle}`, 'no date (catalogue page)']);
   await expect(effective.getByTestId('conflict-source')).toHaveAttribute('href', `/sources/${sourceId}`);
   expect((await storedRecord()).timeConflicts).toEqual([
@@ -881,10 +896,13 @@ test('restore into a clean install reproduces the source, the record, its approv
   await expect.poll(() => historyCodes(page)).toEqual(['status', 'confirm', 'create']);
   // Its evidence opens the restored original at the exact span.
   await page.getByTestId('evidence-link').click();
-  await page.waitForURL(new RegExp(`/sources/${seed.sourceId}\\?.*start=\\d+&end=\\d+`));
+  await page.waitForURL(new RegExp(`/sources/${seed.sourceId}/read\\?.*start=\\d+&end=\\d+`));
   expect(page.url().startsWith(clean)).toBeTruthy();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(seed.sourceTitle);
-  await expect(page.locator('mark#span')).toHaveText(LIMIT_DESIGN);
+  await expect.poll(() => passageAt(page)).toBe(LIMIT_DESIGN);
+  await expect(page.getByTestId('reading-text')).toContainText(`Journey run ${runId} (restore).`);
+  // The source's page holds the whole original, to the character.
+  await page.goto(`${clean}/sources/${seed.sourceId}`);
   await expect(page.locator('#source-text')).toHaveAttribute('data-length', String(seed.content.length));
   await expect(page.locator('#source-text')).toContainText(`Journey run ${runId} (restore).`);
   // The derived views work on the restored data: current decisions and search.

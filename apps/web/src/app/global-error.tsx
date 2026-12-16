@@ -7,6 +7,9 @@ import { errorPageShown } from '@/lib/error-page-signal';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { pageErrorText } from '@/lib/update-error';
 import './globals.css';
+// POII's own fonts, as the root layout imports them: this page replaces that layout, so without them it showed in the
+// system fonts (ADR-0023 §3).
+import './fonts';
 
 export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
   const text = pageErrorText(error);

@@ -5,7 +5,7 @@ import {
   assignmentMadeByTerms, changeKindTerms, evidenceRoleTerms, labelKindTerms, lifecycleStatusTerms, markStateTerms, recordKindTerms, reviewStateTerms,
   sourceKindTerms, statedRoleTerms, statementModeTerms,
 } from '../src/lib/labels';
-import { READ_WHERE_SAID, ROW_QUOTE_CHARS, changeWords, leadsWithCode, readWhereSaidHref, rowProject, rowQuote, shortQuote } from '../src/lib/rows';
+import { READ_WHERE_SAID, ROW_QUOTE_CHARS, changeWords, leadsWithCode, personNote, readWhereSaidHref, rowProject, rowQuote, shortQuote } from '../src/lib/rows';
 
 // Rows that lead with the words (ADR-0023 §6): the helpers behind components/RecordRow.tsx and ChangeRow.tsx.
 
@@ -81,4 +81,14 @@ test('what may not open a row: an id, a hash, a code, or a word for a kind or a 
   for (const good of ['We run the nightly backup at 02:30 UTC', 'Confirmed by the board on Friday', 'Decision: ship on Friday', 'Decided on Friday', 'Hosting chat', '2030']) {
     assert.equal(leadsWithCode(good, taken), false, good);
   }
+});
+
+test('a change shows only a note a person wrote: never the ids and model codes of the notes POII writes itself', () => {
+  assert.equal(personNote('AI extraction, preview 3beff77d-9bd3-4a5e-8f00-000000000001 (anthropic claude-sonnet-5-5)'), null);
+  assert.equal(personNote('Ask POII proposal 2 of chat 0195f3a0-0000-7000-8000-000000000009, turn 3, preview p1 (openai gpt-5)'), null);
+  assert.equal(personNote(null), null);
+  assert.equal(personNote('   '), null);
+  assert.equal(personNote('Agreed with the depot on the phone'), 'Agreed with the depot on the phone');
+  // A person's note that only mentions AI is theirs, and is shown.
+  assert.equal(personNote('AI extraction was right this time'), 'AI extraction was right this time');
 });

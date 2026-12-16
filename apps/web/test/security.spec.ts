@@ -209,12 +209,13 @@ test('imported text is shown as plain text: markup, Markdown images and entities
   await expect(page.locator('.headline *:not(mark):not(span)')).toHaveCount(0);
   await expectNothingRan(page);
 
-  // 4. The hit opens the source at the passage; the text is still literal.
+  // 4. The hit opens the Reader at the passage; the text is still literal there too.
   await sourceHit.getByTestId('source-hit').click();
   await page.waitForURL(/start=\d+&end=\d+/);
-  expect(page.url().startsWith(`${sourceUrl}?`)).toBe(true);
+  expect(page.url().startsWith(`${sourceUrl}/read?`)).toBe(true);
   await expect(page.locator('mark#span')).toContainText(marker);
-  for (const line of [SCRIPT, IMG, MARKDOWN_IMG, ENTITIES]) await expect(text).toContainText(line);
+  const reading = page.getByTestId('reading-text');
+  for (const line of [SCRIPT, IMG, MARKDOWN_IMG, ENTITIES]) await expect(reading).toContainText(line);
   await expectNothingRan(page);
 
   expect(remote, 'requests to the host named inside the source').toEqual([]);

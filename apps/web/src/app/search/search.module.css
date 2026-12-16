@@ -1,6 +1,6 @@
-/* The search results page (ADR-0023 §4 to §6). Phone first: one column, the field, the results, then what the search
-   covers, so the first result is on the first screen. From 43.75em (700 px) a row gets more room; from 68.75em
-   (1100 px) what the search covers sits beside the results. Lines of text stay near 70 characters at every width. */
+/* The search results page (ADR-0023 §4 to §6). One column at every width: the field, what the search covers (a quiet
+   box, as the New look draws it), then the results. From 43.75em (700 px) a row gets more room. Lines of text stay
+   near 70 characters at every width. */
 .page {
   max-width: 68rem;
 }
@@ -34,15 +34,16 @@
   margin: 0 0 var(--space-4);
 }
 
-.layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
+.results {
+  min-width: 0;
   margin-top: var(--space-4);
 }
 
-/* What the search covers: a quiet box, said in three short lines. */
+/* What the search covers: a quiet box above the results. A "Find only, no AI" tag, what was searched and what was
+   left out, then the way to ask the same in a chat. */
 .scope {
+  max-width: 44rem;
+  margin-top: var(--space-4);
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -60,8 +61,15 @@
   margin-top: var(--space-2);
 }
 
-.results {
-  min-width: 0;
+.scope .ask {
+  margin-top: var(--space-1);
+}
+
+/* A link in a line of small text: a full-size target around the words. */
+.scope .ask a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
 }
 
 .total {
@@ -139,12 +147,11 @@
   text-underline-offset: 0.18em;
 }
 
-/* A passage leads with what was said, in the reading face and at full contrast. */
+/* A passage leads with what was said, in the body face at full contrast and the reading line height. */
 .row .said {
   margin: 0;
   color: var(--fg);
-  font-family: var(--font-serif);
-  font-size: var(--text-lg);
+  font-size: var(--text-md);
   line-height: var(--leading-reading);
 }
 
@@ -155,6 +162,20 @@
   padding: 0.5625rem 0;
   font-weight: 600;
   font-size: var(--text-lg);
+}
+
+/* A name under "Jump to": a link with a full-size target, what it is and where under it. */
+.name {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  font-weight: 600;
+}
+
+.row.jump {
+  gap: 0;
+  padding: var(--space-2) 0;
 }
 
 /* Where else in the record the words were found. */
@@ -257,10 +278,6 @@
 
 /* Tablet (700 px and wider): more air around a row. */
 @media (width >= 43.75em) {
-  .layout {
-    gap: var(--space-5);
-  }
-
   .row {
     padding: var(--space-4) 0;
   }
@@ -275,15 +292,6 @@
 
   .technical .pairs dd {
     margin-bottom: 0;
-  }
-}
-
-/* Desktop (1100 px and wider): what the search covers sits beside the results, which keep their own reading width. */
-@media (width >= 68.75em) {
-  .layout {
-    grid-template-columns: minmax(0, 1fr) minmax(14rem, 18rem);
-    align-items: start;
-    gap: var(--space-6);
   }
 }
 

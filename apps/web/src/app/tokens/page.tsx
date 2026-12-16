@@ -68,10 +68,15 @@ export default async function TokensPage() {
                     <td className="nowrap">{when(token.lastUsedAt, 'Not yet')}</td>
                     <td>
                       {token.status === 'active' ? (
-                        <ActionForm action={revokeTokenAction} aria-label={`Revoke ${token.name}`}>
-                          <input type="hidden" name="tokenId" value={token.id} />
-                          <SubmitButton className="danger">Revoke</SubmitButton>
-                        </ActionForm>
+                        // A quiet fold first, like "Remove…" on People: the red button is for the confirming step only.
+                        <details data-testid="token-revoke">
+                          <summary className="fold">Revoke…</summary>
+                          <p className="hint">The agent or script using it is stopped from its next request on.</p>
+                          <ActionForm action={revokeTokenAction} aria-label={`Revoke ${token.name}`}>
+                            <input type="hidden" name="tokenId" value={token.id} />
+                            <SubmitButton className="danger">Revoke</SubmitButton>
+                          </ActionForm>
+                        </details>
                       ) : null}
                     </td>
                   </tr>
@@ -82,10 +87,11 @@ export default async function TokensPage() {
       </div>
       {signedIn ? (
         <div className="card danger-zone">
-          <h2>Sessions</h2>
-          <p className="hint">Signs you out in every browser and device at once. Tokens are not affected; revoke them above.</p>
-          <ActionForm action={signOutEverywhereAction} aria-label="Sign out everywhere">
-            <SubmitButton className="danger">Sign out everywhere</SubmitButton>
+          {/* ADR-0014: one name for one action. The same words as under "Sign out" on Account. */}
+          <h2>Sign out</h2>
+          <p className="hint">Every device: ends all your POII sessions, in every browser and on every device at once. Tokens are not affected; revoke them above.</p>
+          <ActionForm action={signOutEverywhereAction} aria-label="Sign out on every device">
+            <SubmitButton className="danger">Every device</SubmitButton>
           </ActionForm>
         </div>
       ) : null}

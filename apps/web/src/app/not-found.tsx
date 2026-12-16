@@ -18,10 +18,10 @@ export default function NotFound() {
           <a className="button" href="/home">Go to Home</a>
         </li>
         <li>
-          <a className="button secondary" href="/files">Files and folders</a>
+          <a className="button secondary" href="/files">All files and folders</a>
         </li>
         <li>
-          <a className="button secondary" href="/search">Search</a>
+          <a className="button secondary" href="/search">Search or jump to</a>
         </li>
       </ul>
       <TechnicalDetails testId="not-found-details" rows={[['Status', '404 (not found)']]} />

@@ -58,6 +58,8 @@ type Props = {
   compact?: boolean;
   /** "Confirm all N" and "Reject all N" (with two or more waiting); off where the page has its own (the review bar). */
   bulk?: boolean;
+  /** "Confirm all N" is the page's one main action, the accent button (All suggestions, ADR-0023 §6); quiet elsewhere. */
+  confirmAllIsMain?: boolean;
   testId?: string;
   itemTestId?: string;
 };
@@ -219,7 +221,7 @@ function Row({ v, props, picking }: { v: SuggestionView; props: Props; picking: 
  * when asked for) show who decided them and when, and have no buttons.
  */
 export function SuggestionList(props: Props) {
-  const { groups, canConfirm, back, hash, label, select = false, allWords = defaultAllWords, compact = false, bulk = true, testId } = props;
+  const { groups, canConfirm, back, hash, label, select = false, allWords = defaultAllWords, compact = false, bulk = true, confirmAllIsMain = false, testId } = props;
   const all = groups.flatMap(g => g.items);
   const waiting = all.filter(v => v.state === 'suggested');
   const several = bulk && waiting.length >= 2;
@@ -274,7 +276,7 @@ export function SuggestionList(props: Props) {
                 </SubmitButton>
               </>
             ) : null}
-            <SubmitButton className="secondary" name="do" value="confirmed|shown">
+            <SubmitButton className={confirmAllIsMain ? undefined : 'secondary'} name="do" value="confirmed|shown">
               {words.confirm}
             </SubmitButton>
             <SubmitButton className="secondary" name="do" value="rejected|shown">

@@ -64,13 +64,14 @@ test('parts: controls are 44 px tall; buttons and chips are pills; the main butt
   assert.match(button, /min-height\s*:\s*var\(--control-height\)/);
   assert.match(button, /border-radius\s*:\s*var\(--radius-pill\)/);
   assert.match(button, /background\s*:\s*var\(--accent\)\s*;\s*color\s*:\s*var\(--accent-contrast\)/);
-  // The quiet button keeps an edge of 3:1 (tokens.test.ts checks --line-strong): the line colour alone is not enough.
-  assert.match(rule('button.secondary, .button.secondary'), /border-color\s*:\s*var\(--line-strong\)/);
+  // Buttons and chips have the soft line, as the New look draws them; only a text field keeps the 3:1 edge
+  // (--line-strong, checked in tokens.test.ts), for WCAG 1.4.11 (the owner's decision of 2026-12-15).
+  assert.match(rule('button.secondary, .button.secondary'), /border-color\s*:\s*var\(--line\)/);
   assert.doesNotMatch(rule('button.compact'), /min-height/, 'a compact button is still 44 px tall');
   const chip = rule('.chip');
   assert.match(chip, /min-height\s*:\s*var\(--target\)/);
   assert.match(chip, /border-radius\s*:\s*var\(--radius-pill\)/);
-  assert.match(chip, /border\s*:\s*1px solid var\(--line-strong\)/);
+  assert.match(chip, /border\s*:\s*1px solid var\(--line\)/);
   assert.match(rule('input:not([type="checkbox"], [type="radio"], [type="file"]), select'), /min-height\s*:\s*var\(--control-height\)/);
   assert.match(rule('input, textarea, select'), /border\s*:\s*1px solid var\(--line-strong\)/, 'a field has a 3:1 edge');
   for (const selector of ['details > summary', 'label.check']) {

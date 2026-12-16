@@ -7,16 +7,18 @@ import { formatBytes } from '@/lib/backup';
 import { formatTime } from '@/lib/format';
 import { codeTitle, importBatchStatusTerms, labelOf } from '@/lib/labels';
 import s from './library.module.css';
+import { nameOfUpload } from './upload-name';
 
 export const metadata: Metadata = { title: 'Import library' };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 // ADR-0015 §4: every upload brought in, with how far its review has come. Not a registry (ADR-0023 §6): the page opens
-// with one sentence and one main action; each upload leads with its file names, then when it came in and what it
-// holds; where its reading stands is a plain-word tag; its ids and hashes sit under "Technical details".
+// with one sentence and one main action; each upload leads with its name in words ("ChatGPT export of 2 Dec 2026"),
+// then its file names, when it came in and what it holds; where its reading stands is a plain-word tag; its ids and hashes sit under "Technical details".
 export default async function LibraryPage() {
   const batches = await apiTry<ImportBatchView[]>('/v1/import-batches');
+  const names = batches.ok ? await Promise.all(batches.data.map(nameOfUpload)) : [];
   return (
     <section className={s.library}>
       <p className="crumbs">
@@ -33,18 +35,18 @@ export default async function LibraryPage() {
       {batches.ok ? (
         batches.data.length ? (
           <ul className={s.batches} data-testid="batches">
-            {batches.data.map(b => (
+            {batches.data.map((b, i) => (
               <li key={b.id} className={s.batch} data-testid="batch-row" data-batch-id={b.id}>
-                <a href={`/imports/library/${b.id}`}>{b.uploads.map(u => u.fileName).join(', ')}</a>
-                <p className={s.meta}>
-                  {formatTime(b.createdAt)}
+                <a href={`/imports/library/${b.id}`}>{names[i]}</a>
+                <p className={s.meta} data-testid="batch-files">
+                  {b.uploads.map(u => u.fileName).join(', ')} · {formatTime(b.createdAt)}
                   {b.status === 'ready'
                     ? ` · ${plural(b.counts.conversations, 'conversation', 'conversations')}, ${plural(b.counts.documents, 'document', 'documents')} · decided ${b.progress.total - b.progress.undecided} of ${b.progress.total} · imported ${b.progress.imported} · reviewed ${b.progress.reviewed}`
                     : ''}
                 </p>
                 <p className={s.tags}>
                   <span
-                    className={`tag ${b.status === 'failed' ? 'danger' : b.status === 'ready' ? 'ok' : ''}`.trim()}
+                    className={`tag ${b.status === 'ready' ? 'ok' : ''}`.trim()}
                     data-code={b.status}
                     title={codeTitle(importBatchStatusTerms, b.status)}
                   >

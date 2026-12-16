@@ -58,9 +58,14 @@
   gap: var(--space-1) var(--space-3);
 }
 
+/* A rule's name is an h2 for the outline, drawn as the New look's smaller heading: the sans face at 600, not the
+   serif shrunk to 18 px, which is none of the New look's sizes (ADR-0023 §3). */
 .ruleName {
   margin: 0;
+  font-family: var(--font-sans);
   font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: var(--leading-tight);
   overflow-wrap: anywhere;
 }
 
@@ -116,8 +121,8 @@
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--danger);
   border-left-width: 4px;
-  border-radius: var(--radius);
-  background: var(--bg);
+  border-radius: var(--radius-lg); /* a well inside the rule's card, as the New look draws one */
+  background: var(--surface-2);
   scroll-margin-top: var(--space-4);
 }
 

@@ -7,7 +7,7 @@
 .choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .choice {
   flex: 1 1 auto; min-width: var(--target); min-height: var(--target); padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: transparent; color: var(--fg);
+  border: 1px solid var(--line); border-radius: var(--radius-pill); background: transparent; color: var(--fg);
   font-size: var(--text-md); font-weight: 400;
 }
 .choice[aria-pressed="true"] { border: 2px solid var(--accent); background: var(--accent-bg); font-weight: 600; }
