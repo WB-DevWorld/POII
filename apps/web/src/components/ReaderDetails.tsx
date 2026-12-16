@@ -4,11 +4,13 @@ import { addRevisionAction, deleteSourceAction, updateSourceAction } from '@/app
 import { DraftForm } from '@/app/offline/DraftForm';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AiBadge, Attribution, CodeTag, KindBadge, ReviewBadge, StatusBadge } from '@/components/Badges';
+import { FileSendField } from '@/components/FileSendField';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { Recognition } from '@/components/Recognition';
 import { SourceLabels } from '@/components/SourceLabels';
 import { SourceLinks } from '@/components/SourceLinks';
 import type { Problem, Result } from '@/lib/api';
+import { FILE_ONLY_ACCEPT } from '@/lib/file-parts';
 import { whereFrom } from '@/lib/files';
 import { formatTime } from '@/lib/format';
 import { sourceKindTerms } from '@/lib/labels';
@@ -237,23 +239,41 @@ export function ReaderDetails({
         )}
         <details className={d.fold} data-testid="details-add-version">
           <summary>Add a version</summary>
-          <DraftForm action={addRevisionAction} aria-label="Add revision" draft={revisionDraft}>
-            <input type="hidden" name="sourceId" value={source.id} />
-            {/* Back to the Reader at the new version, this part open. */}
-            <input type="hidden" name="readSource" value={source.id} />
-            <input type="hidden" name="readPanel" value="details" />
-            <label htmlFor="rev-content">New content</label>
-            <textarea id="rev-content" name="content" className="short raw" spellCheck={false} />
-            <label htmlFor="rev-file">…or upload a file</label>
-            <input id="rev-file" name="file" type="file" accept=".md,.markdown,.txt,.json,text/plain,text/markdown" />
-            <label htmlFor="rev-note">Note</label>
-            <input id="rev-note" name="note" maxLength={2000} />
-            <p className="hint">
-              Identical content changes nothing. POII looks for every quoted passage in the new version and marks each one
-              unchanged, moved or not found.
-            </p>
-            <SubmitButton className="secondary">Add revision</SubmitButton>
-          </DraftForm>
+          {revision.reading ? (
+            // ADR-0025 §5: a source that is a file takes a new version of the file (other bytes), read as the first was.
+            // The form goes to the reading job's page, as on the source's details page.
+            <DraftForm action={addRevisionAction} aria-label="Add revision" draft={revisionDraft}>
+              <input type="hidden" name="sourceId" value={source.id} />
+              <input type="hidden" name="fileSource" value="1" />
+              <label htmlFor="rev-file">New version of the file</label>
+              <FileSendField id="rev-file" name="file" accept={FILE_ONLY_ACCEPT} sourceId={source.id} describedBy="rev-file-hint" />
+              <label htmlFor="rev-note">Note</label>
+              <input id="rev-note" name="note" maxLength={2000} />
+              <p className="hint" id="rev-file-hint">
+                The same file again changes nothing. POII keeps the new file unchanged, reads it, and looks for every quoted
+                passage in its text, marking each one unchanged, moved or not found.
+              </p>
+              <SubmitButton className="secondary">Add revision</SubmitButton>
+            </DraftForm>
+          ) : (
+            <DraftForm action={addRevisionAction} aria-label="Add revision" draft={revisionDraft}>
+              <input type="hidden" name="sourceId" value={source.id} />
+              {/* Back to the Reader at the new version, this part open. */}
+              <input type="hidden" name="readSource" value={source.id} />
+              <input type="hidden" name="readPanel" value="details" />
+              <label htmlFor="rev-content">New content</label>
+              <textarea id="rev-content" name="content" className="short raw" spellCheck={false} />
+              <label htmlFor="rev-file">…or upload a file</label>
+              <input id="rev-file" name="file" type="file" accept=".md,.markdown,.txt,.json,text/plain,text/markdown" />
+              <label htmlFor="rev-note">Note</label>
+              <input id="rev-note" name="note" maxLength={2000} />
+              <p className="hint">
+                Identical content changes nothing. POII looks for every quoted passage in the new version and marks each one
+                unchanged, moved or not found.
+              </p>
+              <SubmitButton className="secondary">Add revision</SubmitButton>
+            </DraftForm>
+          )}
         </details>
       </details>
 
