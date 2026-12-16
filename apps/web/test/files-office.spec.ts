@@ -218,7 +218,8 @@ test('the Readers of a workbook, a Word file and a presentation hold at 320 px: 
     expect({ region: widths.region, table: widths.table }, 'what scrolls sideways is the box that takes focus, not the table inside it').toEqual({ region: true, table: false });
     await region.focus();
     await page.keyboard.press('ArrowRight');
-    expect(await region.evaluate(el => el.scrollLeft), 'the keys scroll it').toBeGreaterThan(0);
+    // The browser scrolls a box smoothly for a key, over a few frames: wait for it rather than read it at once.
+    await expect.poll(() => region.evaluate(el => el.scrollLeft), { message: 'the keys scroll it' }).toBeGreaterThan(0);
     await expectNoSeriousAxeFindings(page, 'a workbook in the Reader at 320 px');
   } finally {
     await context.close();
