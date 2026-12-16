@@ -195,10 +195,11 @@
   height: 1.125rem;
 }
 
-/* The name wraps rather than being cut where the button is narrower than it (large text on a phone). */
+/* In the page the name wraps rather than being cut where the button is narrower than it (large text on a phone).
+   Docked, the box keeps to one row: there the name is shortened with an ellipsis, its whole in the button's name. */
 .nowName {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .recommended {
@@ -436,6 +437,11 @@
   .box[data-dock="home"] .lookInSelect {
     padding-inline-start: 1.125em;
   }
+  .box[data-dock="home"] .nowName {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 @media (scripting: enabled) and (width < 43.75em) and (height >= 30em) {
@@ -450,6 +456,11 @@
   }
   .box[data-dock="chat"] .controls {
     flex-wrap: nowrap;
+  }
+  .box[data-dock="chat"] .nowName {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .box[data-dock="chat"] .line,
   .box[data-dock="chat"] .recommended {
