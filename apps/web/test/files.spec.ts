@@ -240,10 +240,15 @@ test('saved views fill themselves from the records', async ({ page }) => {
   await expect(page.getByTestId('files-place-title')).toHaveText('Waiting for me');
   await expect(page.getByTestId('files-views').getByRole('link', { name: /^Waiting for me/ })).toHaveAttribute('aria-current', 'page');
   await expect(row(waitingId)).toContainText('1 waiting');
+  // A suggestion waiting is no decision in force: no "decided" on its row (the owner's decision 30).
+  await expect(row(waitingId).getByTestId('files-row-decided')).toHaveCount(0);
   await expect(row(decidedId)).toHaveCount(0);
 
   await openFiles(page, '/files?view=decided_now');
   await expect(row(decidedId)).toBeVisible();
+  // Its row says how many decisions in force rest on it, in a green tag (the owner's decision 30).
+  await expect(row(decidedId).getByTestId('files-row-decided')).toHaveText('1 decided');
+  await expect(row(decidedId).getByTestId('files-row-decided')).toHaveClass('tag ok');
   await expect(row(waitingId)).toHaveCount(0);
 
   // Not in a folder yet: the waiting source is; the one filed above is not.
