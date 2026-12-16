@@ -54,7 +54,7 @@ test('on a phone, a table that stays keeps its column widths and scrolls in its 
   // The glossary is one of the few tables left; it always has rows.
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/glossary');
-  const table = page.getByTestId('glossary-table');
+  const table = page.getByTestId('glossary-table').first(); // one table per group of words
   await expect(table).toBeVisible();
 
   const widths = await table.locator('thead th').evaluateAll((cells) => cells.map((c) => c.getBoundingClientRect().width));
