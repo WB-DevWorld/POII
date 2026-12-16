@@ -35,3 +35,12 @@ export function projectHref(projectId: string, section: ProjectSection = 'overvi
 export function isChat(source: Pick<SourceView, 'kind'>): boolean {
   return source.kind === 'import' || source.kind === 'chat';
 }
+
+/**
+ * Where a row of the page opens: an Ask POII chat opens as the chat, where it can be read and continued; every other
+ * source, a conversation brought in included, opens in the Reader.
+ */
+export function sourceRowHref(source: Pick<SourceView, 'id' | 'kind'>): string {
+  const id = encodeURIComponent(source.id);
+  return source.kind === 'chat' ? `/ask/${id}` : `/sources/${id}/read`;
+}
