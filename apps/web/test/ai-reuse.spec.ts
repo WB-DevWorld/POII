@@ -47,7 +47,7 @@ async function providerCalls(request: APIRequestContext): Promise<number> {
 
 /** Step 1 of "Ask every time" for the whole source: Prepare preview, then the preview's own address. */
 async function preparePreview(page: Page, id = sourceId): Promise<string> {
-  await page.goto(web(`/sources/${id}/ai?mode=every_request`));
+  await page.goto(web(`/ai/check/${id}?mode=every_request`));
   await page.getByRole('button', { name: 'Prepare preview', exact: true }).click();
   await expect(page).toHaveURL(/[?&]preview=[0-9a-f-]{36}/, { timeout: 30_000 });
   await expect(page.getByTestId('ai-prompt')).toContainText(FIRST);
@@ -136,10 +136,10 @@ test('Ask every time, the same text twice: the offer says when and what it cost 
 
   await test.step('What was sent: the request that made the stored answer, on its own page', async () => {
     const link = page.getByTestId('ai-sent-link');
-    await expect(link).toHaveAttribute('href', `/sources/${sourceId}/ai/sent/${firstPreviewId}`);
+    await expect(link).toHaveAttribute('href', `/ai/sent/${firstPreviewId}`);
     await link.click();
-    await expect(page).toHaveURL(new RegExp(`/sources/${sourceId}/ai/sent/${firstPreviewId}$`));
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('What was sent to AI');
+    await expect(page).toHaveURL(new RegExp(`/ai/sent/${firstPreviewId}$`));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('What was sent');
     await expect(page.getByTestId('ai-sent-text')).toContainText(FIRST);
     await expect(page.getByTestId('ai-sent-mode')).toHaveAttribute('data-code', 'every_request');
   });
@@ -214,7 +214,7 @@ test('under Ask once a stored answer is used by default, said before the press; 
   };
 
   await test.step('before approving: a stored answer is used when POII holds one, at no cost; or approve and run again', async () => {
-    await page.goto(web(`/sources/${sourceId}/ai?mode=once`));
+    await page.goto(web(`/ai/check/${sourceId}?mode=once`));
     const form = page.getByTestId('ai-run-form');
     await expect(form).toHaveAttribute('data-intent', 'approve');
     await expect(page.getByTestId('ai-run-reuse-note')).toContainText(
@@ -259,7 +259,7 @@ test('under Ask once a stored answer is used by default, said before the press; 
   });
 
   await test.step('with the approval in force: the same said before the press, and Run again instead straight away', async () => {
-    await page.goto(web(`/sources/${sourceId}/ai`));
+    await page.goto(web(`/ai/check/${sourceId}`));
     const form = page.getByTestId('ai-run-form');
     await expect(form).toHaveAttribute('data-intent', 'consent');
     await expect(page.getByTestId('ai-run-reuse-note')).toContainText('Find decisions uses it: nothing is sent and it costs nothing, not even against your approval’s limit.');
@@ -306,7 +306,7 @@ test('without JavaScript, on a 360 px phone: the offer, Use it, Run again, the s
     });
 
     await test.step('under the approval: a stored answer used, then Run again instead from the reply', async () => {
-      await page.goto(web(`/sources/${sourceId}/ai`));
+      await page.goto(web(`/ai/check/${sourceId}`));
       await expect(page.getByTestId('ai-run-form')).toHaveAttribute('data-intent', 'consent');
       await expect(page.getByTestId('ai-run-reuse-note')).toBeVisible();
       await expectSoundLayout(page, 'Find decisions under an approval on a phone');

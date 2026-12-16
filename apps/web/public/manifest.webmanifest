@@ -2,7 +2,7 @@
   "id": "/",
   "name": "POII",
   "short_name": "POII",
-  "description": "Keep what was decided, who decided it and where it was said, quoted from your own conversations and documents.",
+  "description": "POII keeps what you said, what you decided and where it came from, so you and any AI you use can pick up where you stopped.",
   "lang": "en",
   "start_url": "/",
   "scope": "/",

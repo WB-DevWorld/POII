@@ -2,6 +2,108 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## The New look lands on main: #299 to #344, the staging records, and the crosscheck fixes — 2026-12-13 to 2026-12-15 UTC
+
+Docs only: this entry, and dated corrections to eight older lines below. The facts come from GitHub: PR state, merge commits, approving reviews, timelines, workflow runs. Every number of tests is the PR's own report and is not repeated here. The only things run to write it are the Drizzle checks under "Database schema".
+
+It covers every pull request merged to `main` after #294 (2026-12-13 17:43 UTC) up to #344 (2026-12-14 22:46 UTC), and the crosscheck fixes from #345 on, of which #345, #347, #349 and #350 were merged by 08:54 UTC on 2026-12-15. #298 has its own entry below; it is listed here for its merge.
+
+Skipped numbers: #308 and #312 were closed without merging at 19:25 UTC on 2026-12-13. Their closing comments say ADR-0023 step 4 lands through #314 instead, and keep both branches. #309, #310, #315 to #318, #331 and #337 to #339 were open when this was written. Every other number from #299 to #344 is a merged pull request.
+
+### Gated
+
+Each was merged by the agent as the bot after the owner's approving review on GitHub. The time in brackets is that review, UTC. "By label" means no file is on a gated path and the PR was labelled gated for what it decides.
+
+- [#305](https://github.com/WB-DevWorld/POII/pull/305) `ae10826`, merged 12-13 18:29 (approval 18:05). By label; docs only. ADR-0026: chats from tools the person connected are saved as they happen, one tool at a time, design only.
+- [#306](https://github.com/WB-DevWorld/POII/pull/306) `a13b6aa`, merged 12-13 18:32 (approval 18:05). By label; one line of ADR-0024. The default of OpenAI's `prompt_cache_options.mode` (implicit) is now verified, with its source.
+- [#307](https://github.com/WB-DevWorld/POII/pull/307) `5e3375c`, merged 12-13 18:42 (approval 18:14). Release policy. The 42 staging manifests from 2026-12-06 to 2026-12-13 and four of 2026-11-26, and the first staging backups and restore drill in `LIVE-ENVIRONMENT-FACTS.md`.
+- [#298](https://github.com/WB-DevWorld/POII/pull/298) `0f2aeea`, merged 12-13 19:09 (approval 17:13). By label (identity); docs only. ADR-0012 Amendment 1, the entry below.
+- [#278](https://github.com/WB-DevWorld/POII/pull/278) `c66214a`, merged 12-13 19:14 (approval 15:34). AI spend, data model. Organising runs: the `ai.organise_run` job, `POST /v1/ai/organise/runs`, the run's approval and its stops (ADR-0021 slice 4).
+- [#313](https://github.com/WB-DevWorld/POII/pull/313) `58a8789`, merged 12-13 19:26 (approval 19:24). Identity; docs only. The MCP README names the remote connector, off until the owner switches it on.
+- [#320](https://github.com/WB-DevWorld/POII/pull/320) `814053b`, merged 12-13 20:40 (approval 19:41). Identity, information policy, AI spend; wording and markup only. The pages under gated paths lead with words, with ids and codes under "Technical details" (ADR-0023 §6).
+- [#326](https://github.com/WB-DevWorld/POII/pull/326) `0d5fa1c`, merged 12-13 23:12 (approval 21:40). AI spend. "Draft records with AI" folds into "Check before it is sent" and "What was sent" (ADR-0023 step 5, part 1).
+- [#327](https://github.com/WB-DevWorld/POII/pull/327) `5164ec2`, merged 12-13 23:51 (approval 21:40). AI spend. An Ask POII chat sits beside its evidence, with the message box docked on a phone (step 5, part 2).
+- [#304](https://github.com/WB-DevWorld/POII/pull/304) `7426790`, merged 12-14 19:01 (approval 18:43). AI spend; look only. Ask POII and a source's AI page take the New look.
+- [#324](https://github.com/WB-DevWorld/POII/pull/324) `b7236e3`, merged 12-14 20:12 (approval 18:44). AI spend. Home replaces Start: what POII is for, the message box with "Look in", bringing in, where you stopped, since your last visit (ADR-0023 §4, step 2).
+- [#330](https://github.com/WB-DevWorld/POII/pull/330) `782e5b9`, merged 12-14 20:52 (approval 20:39). By label (information policy). Home's "Where you stopped" and "Since your last visit" from what POII already keeps.
+- [#325](https://github.com/WB-DevWorld/POII/pull/325) `718b311`, merged 12-14 20:57 (approval 18:57). AI spend, for one commit; the rest routine. Rows lead with words, pages open with one sentence, and a problem says what to do next (ADR-0023 §6, part A).
+- [#332](https://github.com/WB-DevWorld/POII/pull/332) `ff14cbd`, merged 12-14 22:03 (approval 12-13 21:38). Data model (the contract), information policy. POII notes what a person opened last: the visit call names the item, `GET` and `DELETE /v1/me/recent`. No migration.
+
+### Routine
+
+Merged by the agent as the bot, except #293, which GitHub's automatic merging merged 19 seconds after the owner's approving review.
+
+The New look (ADR-0023):
+
+- [#299](https://github.com/WB-DevWorld/POII/pull/299) `af671a1`, 12-13 17:48: the shared parts (type, pills, cards, tags, fields, the icon stroke) take the New look; no route, label or test id changes.
+- [#314](https://github.com/WB-DevWorld/POII/pull/314) `cc91d7b`, 12-13 19:48: Current decisions and the flat sources list fold into Records and All files and folders, and a project gets its own page (step 4). **Merged as the cloud thread opened it** (the thread that owns step 4, as the closing comments of #308 and #312 say). Its branch `claude/project-thread-54kmn3` holds three commits, the last a merge of `main`, all committed before the PR was opened at 19:03 (the last at 18:07). The timeline shows no push, force-push or new commit after that: nothing was pushed, rebased or amended after it was opened.
+- [#319](https://github.com/WB-DevWorld/POII/pull/319) `0ba5a8f`, 12-13 20:38: the search results page: what was said, then records, each row leading with words; a plain GET form, so it works without JavaScript.
+- [#329](https://github.com/WB-DevWorld/POII/pull/329) `98a6c20`, 12-13 21:09: each "Decided now" row quotes the words its decision rests on (follows #314). **Merged as the cloud thread opened it.** Its branch `claude/decided-now-quotes` holds one commit, committed at 20:19, before the PR was opened at 20:42. The timeline shows no later push or force-push: nothing was pushed, rebased or amended after it was opened.
+- [#321](https://github.com/WB-DevWorld/POII/pull/321) `421e121`, 12-13 21:23: one menu for every device: a drawer on a phone, an icon rail on a tablet, a side menu on a desktop; the bottom bar goes, and five menu words change as ADR-0023's open point 1 has them.
+- [#323](https://github.com/WB-DevWorld/POII/pull/323) `c6e24cf`, 12-13 21:31: POII's description and the bring-in, export and housekeeping pages read as sentences (step 6, part B).
+- [#322](https://github.com/WB-DevWorld/POII/pull/322) `37f670c`, 12-13 21:57: the Reader opens at a passage given by characters and has a read-only Details panel (groundwork for step 3).
+- [#303](https://github.com/WB-DevWorld/POII/pull/303) `945d5bf`, 12-13 22:43: page styles: sans reading text, the marker on quoted words, cards, pills and 44 px targets (step 1).
+- [#301](https://github.com/WB-DevWorld/POII/pull/301) `89a7e55`, 12-13 23:04: POII serves its own fonts (Geist, Instrument Serif, Geist Mono); no request goes to a font host and the Content-Security-Policy is unchanged.
+- [#334](https://github.com/WB-DevWorld/POII/pull/334) `8e6cd93`, 12-13 23:07: the New look's acceptance claims, one browser test per claim (step 8).
+- [#335](https://github.com/WB-DevWorld/POII/pull/335) `1608640`, 12-13 23:08: `docs/release-one-status.md` maps each acceptance claim to its proof and its state; it declares nothing accepted.
+- [#343](https://github.com/WB-DevWorld/POII/pull/343) `db6818a`, 12-14 20:51: Home counts the organising suggestions that wait, apart from "Waiting for review".
+- [#344](https://github.com/WB-DevWorld/POII/pull/344) `635bac6`, 12-14 22:46: the menu's Recent lists what the person opened last, each leading back to where they were (needs #332).
+
+Organising (ADR-0021):
+
+- [#336](https://github.com/WB-DevWorld/POII/pull/336) `bdf7fb6`, 12-13 23:09: All suggestions can be filtered by organising run, and each suggestion names its run.
+
+Fixes, tests and docs:
+
+- [#293](https://github.com/WB-DevWorld/POII/pull/293) `53d86ae`, 12-13 17:56: monitoring for production prepared; its uptime monitors are created paused and resumed on launch day.
+- [#300](https://github.com/WB-DevWorld/POII/pull/300) `fd13246`, 12-13 18:43: the second theme is checked on the open page, so both themes cost about a tenth more than one in the accessibility tests.
+- [#311](https://github.com/WB-DevWorld/POII/pull/311) `ff72b20`, 12-13 19:08: the compatibility matrix matches `main` (the connector, propose tools, model tiers, hook tests).
+- [#328](https://github.com/WB-DevWorld/POII/pull/328) `34fd035`, 12-13 21:08: the offline row wraps at 200 % text, reduced motion takes transitions away, and the keyboard Tab limit follows the page.
+- [#302](https://github.com/WB-DevWorld/POII/pull/302) `1590118`, 12-13 23:06: the backup drill test checks the last restore phase, not one a quick restore can pass between two polls.
+- [#333](https://github.com/WB-DevWorld/POII/pull/333) `457e86f`, 12-13 23:06: the error-tracking canaries are not hexadecimal, so a random id can never contain them. Main's CI run 49148631697 for `fd13246` (#300) had failed on exactly that.
+- [#340](https://github.com/WB-DevWorld/POII/pull/340) `7bcc4aa`, 12-14 01:02: a source's text scrolls in its own box that a keyboard can reach (WCAG 2.1.1).
+- [#341](https://github.com/WB-DevWorld/POII/pull/341) `f216a67`, 12-14 01:03: a test comment corrected: the screen seed is made once per worker, not once per spec file.
+- [#342](https://github.com/WB-DevWorld/POII/pull/342) `a246686`, 12-14 18:59: a one-message conversation says "1 message" in the Reader and the import library.
+
+### Staging
+
+- **Recorded on the branch `records/staging-2026-12-14`** (a gated PR, `infra/releases/**`): the 22 manifests of every successful staging deploy after `892a8f4`, from `0e2be96` (#292, 2026-12-13 18:20 UTC, run 49146020242) to `7e51662` (#345, 2026-12-15 08:50 UTC, run 49501202411), copied unchanged from each run's artifact, and a 2026-12-15 section of `LIVE-ENVIRONMENT-FACTS.md`. Each manifest's digests match the digests its publish run pushed and scanned. With that PR merged, `infra/releases/` holds a manifest for every successful staging deploy through `7e51662`.
+- In the same period 17 deploy runs were skipped and none failed. Eighteen main commits were never deployed on their own, because their CI run on `main` was cancelled while it waited behind another (a later merge's run took its place), failed (`fd13246`), or does not exist (`53d86ae`); staging got each with a later deploy.
+- Staging serves `7e51662` (#345) since 2026-12-15 08:50 UTC, as its deploy run observed it; read from GitHub only, at 08:53 UTC. Deploys after that (`0f37eec` was in CI then) are not in that branch.
+
+### Database schema
+
+No snapshot debt on `main`. Checked on `635bac6` on 2026-12-15 (no file under `apps/api` or `packages/contracts` changed after it up to `d5f93fb`, the head of `main` at 08:54 UTC):
+
+- `infra/scripts/migration-snapshot-check.sh`: "Snapshots match the schema: drizzle-kit generate has nothing to migrate".
+- `drizzle-kit check`: "Everything's fine".
+- Migrations against push: the 23 migrations applied to one fresh PostgreSQL 17 database, `drizzle-kit push` of the schema into a second. The two catalogs list the same 65 tables, 814 columns, 348 constraints, 204 indexes and 33 enums. The only differences are the trigger `ai_result_input_gone` and its function (written in SQL in migration 0019, outside the schema) and the migrations table. `push` needs the SQL function `poii_revision_tsvector` of migration 0011 first; it was created from that migration's text. The throwaway database was removed.
+
+### The New look crosscheck
+
+The crosscheck of 2026-12-14 compared `main` at `718b311` with the owner's prototype and decisions, as the fix PRs say, and found 298 gaps (the merging session's count). The gap lists are working files, not in the repository; each fix PR names the rows it closes. The fix PRs from #345 on, as GitHub showed them at 08:54 UTC on 2026-12-15 (class by label):
+
+- [#345](https://github.com/WB-DevWorld/POII/pull/345), routine, merged `7e51662` 12-15 08:18: a library item is read in the Reader, and uploads are named in words (New look).
+- [#346](https://github.com/WB-DevWorld/POII/pull/346), routine, open: Records, Waiting for review and the current picture take the New look.
+- [#347](https://github.com/WB-DevWorld/POII/pull/347), routine, merged `0f37eec` 12-15 08:25: backup, export, topics, rules, suggestions and error pages take the New look.
+- [#348](https://github.com/WB-DevWorld/POII/pull/348), gated, open: account, tokens, people, sharing, AI spending, offline and assistants take the New look (look only).
+- [#349](https://github.com/WB-DevWorld/POII/pull/349), routine, merged `2412658` 12-15 08:51: All files and folders takes the New look: Bring in first, chips above the list, one menu per place, details as a sheet, the tree as a sheet on a phone (New look gaps A2-A5, A7-A16, A18-A21).
+- [#350](https://github.com/WB-DevWorld/POII/pull/350), routine, merged `d5f93fb` 12-15 08:53: search results take the New look, with a Jump to group.
+- [#351](https://github.com/WB-DevWorld/POII/pull/351), routine, open: a project's page takes the New look, and a source added from it is filed there.
+- [#352](https://github.com/WB-DevWorld/POII/pull/352), routine, open: the Reader's panel (This passage, Marks, Details) holds what the old details page did.
+- [#353](https://github.com/WB-DevWorld/POII/pull/353), gated, open: a chat and its evidence as the New look draws them (/ask/[id], gap rows C1, C3-C8, C13-C20).
+- [#354](https://github.com/WB-DevWorld/POII/pull/354), gated, open: New look: Check before it is sent and What was sent (K2-K12, W1-W7).
+- [#355](https://github.com/WB-DevWorld/POII/pull/355), routine, open: Home as the New look lays it out: one column, cards, plain rows, short dates.
+
+### Corrections to older entries
+
+Eight lines below were out of date. Each now ends with a dated correction:
+
+- the Drizzle snapshots, two lines of the entries of 2026-11-25 (evening and night): repaired by #92 on 2026-11-26 and checked again above;
+- the staging manifests said to be unrecorded, six lines of the entries of 2026-11-25, 2026-11-26 (twice), 2026-11-30 to 2026-12-01, 2026-12-02 and 2026-12-04 to 2026-12-06: each is recorded, by the PR the correction names.
+
+**Not done:** no ledger entry for #292 (merged 17:42, before #294). No owner decision is recorded here beyond what GitHub shows.
+
 ## AccessLobby staging: pre-sign-in checks from a cloud session — 2026-12-16 UTC
 
 Not the staging test plan: no real person signed in, and POII staging still runs main without the receipts code (#316 open), with no AccessLobby settings yet.
@@ -305,7 +407,7 @@ Open when this was written:
 
 - PRs: #241 (the labels tests' owner token kept out of traces and reports), #243 (WCAG 2.2 AA beyond axe), gated #253 (organising slice 3: the organising request), #254 (organising suggestions on screen), gated #257 (Ask POII step 7: the screens), #258 and #259 (tests type-checked), #260 (a failed job keeps only its error's class and code), #261 (release-one status: the outside check, memory and CPU alerts) and #262 (a CodeQL fix to how passage locators count lines).
 - The owner's side: loading `poii-targets.yml` on the monitoring server; staging runs of search speed, the big import and the backup drill; the first-use test with people; switching the connector on and routing it; and turning Lighthouse into a gate after 2026-12-18.
-- Staging release manifests after 136edc8 are not yet recorded.
+- Staging release manifests after 136edc8 are not yet recorded. (Corrected 2026-12-15: recorded since by #267 and #307, and those after `892a8f4` on the branch `records/staging-2026-12-14`; see the entry of 2026-12-15.)
 
 ## Step 6 consent modes and two release-policy fixes — 2026-12-04 UTC
 
@@ -611,7 +713,7 @@ Found, not changed:
   - **The pull request lists.** The list pages missed #162 and #163 for a while.
 - **One uptime monitor** pointed at a path that doesn't exist. The owner pointed it at `/health/disk` at about 20:20 UTC, which answers 200 on staging.
 - **Follow-up from #158:** AI execution should become a background job (ADR-0017).
-- **The release manifests** of these deploys are not recorded under `infra/releases/` (a gated path).
+- **The release manifests** of these deploys are not recorded under `infra/releases/` (a gated path). (Corrected 2026-12-15: recorded since by #165 and #201.)
 
 Observed on staging. These deploy runs succeeded, each with its smoke checks; the commit each installed:
 
@@ -831,7 +933,7 @@ Observed on staging (also in `LIVE-ENVIRONMENT-FACTS.md`, 2026-12-01):
 - `bf0b2b4` (#118) went through the catch-up chain (run 46544630265); `/health/disk` answered 200 `ok`.
 - `91dca6d` (#117) deployed at 00:31 UTC (run 46545768470), the database restarting on the pinned image. The smoke passed: live, ready, web root to `/signin`, unknown route, no HTTP/3 offer. Checked again at 09:11 UTC: ready on `91dca6d`, `/health/disk` ok, `/signin` 200.
 - Not observed: the arrivals backfill and the never-send notice (they need the owner's sign-in); the PostgreSQL version, the containers' user and limits on the server (they need the server or Dokploy); an external header grade.
-- The release manifests of these three deploys are not in `infra/releases/` (a gated path); they go in with the next gated change.
+- The release manifests of these three deploys are not in `infra/releases/` (a gated path); they go in with the next gated change. (Corrected 2026-12-15: recorded since by #165.)
 
 Next: step 1, the reading-first screens, starting with the contracts the reading view needs. The owner sets up the uptime monitor with `docs/runbooks/uptime-and-disk-alert.md`.
 
@@ -897,7 +999,7 @@ What was run: the new step's script, taken out of the YAML, on the development m
 
 Not run: the step on GitHub. `publish.yml` runs only for `main`, so the run after #97 merges is the first. A scan that fails inside the step was not provoked; the script's own failures are covered by its 16 tests.
 
-After #97 the deploy of #97 itself is the one manifest not in the repository.
+After #97 the deploy of #97 itself is the one manifest not in the repository. (Corrected 2026-12-15: recorded since by #307, with three more deploys of 2026-11-26 that were missing too.)
 
 ## Several passages on one record, and a conflicting time without a date, in the browser — 2026-11-26 UTC (later)
 
@@ -923,7 +1025,7 @@ Not run: the API suite (no API file changed) and the sign-in browser run, both l
 
 No helper session was used for #96.
 
-Two staging manifests are still not in the repository: the deploys of `1dd0eef` and `e0861c7`. They go in with the next change that needs the owner's approval, as `infra/releases/**` is a gated path.
+Two staging manifests are still not in the repository: the deploys of `1dd0eef` and `e0861c7`. They go in with the next change that needs the owner's approval, as `infra/releases/**` is a gated path. (Corrected 2026-12-15: recorded since by #97.)
 
 ## Snapshots repaired, images and reports scanned, the journey in a browser — 2026-11-26 UTC
 
@@ -972,7 +1074,7 @@ What was run: on #86, 121 script tests locally and the script's real behaviour o
 
 Not run: the catch-up's last step, the start of the production promotion, beyond "production deploys are switched off"; a chain that breaks in the middle on GitHub (the repair path is tested against the stand-in only).
 
-Still open from the entry below: the Drizzle snapshots, what a deletion leaves behind, the class of deploy records, the production setup. All nine staging deploys so far have their manifest under `infra/releases/`.
+Still open from the entry below: the Drizzle snapshots, what a deletion leaves behind, the class of deploy records, the production setup. All nine staging deploys so far have their manifest under `infra/releases/`. (Corrected 2026-12-15: the Drizzle snapshots were repaired by #92 on 2026-11-26; checked again on `main` in the entry of 2026-12-15.)
 
 ## Sign-in defect, acceptance tests, the production path written, two holes after an auto-merge — 2026-11-25 UTC (evening)
 
@@ -997,7 +1099,7 @@ Found and not yet fixed when this was written:
 
 - After an auto-merge the catch-up gives the commit CI but no images and no deploy (`LIVE-ENVIRONMENT-FACTS.md`, "What happened after the first auto-merge"). [#86](https://github.com/WB-DevWorld/POII/pull/86), open, makes it walk the whole release path.
 - `pnpm audit` on `main` reported 7 moderate and 1 low advisory, none high, none reachable in POII. [#87](https://github.com/WB-DevWorld/POII/pull/87), open, clears them.
-- `drizzle-kit generate` on `main` would write a migration that recreates ten tables: `apps/api/drizzle/meta` holds snapshots only for migrations 0000 and 0001. Nothing at run time uses the generator.
+- `drizzle-kit generate` on `main` would write a migration that recreates ten tables: `apps/api/drizzle/meta` holds snapshots only for migrations 0000 and 0001. Nothing at run time uses the generator. (Corrected 2026-12-15: repaired by #92 on 2026-11-26; checked again on `main` in the entry of 2026-12-15.)
 - What a deletion leaves behind on the instance (a pack exported earlier, stored idempotency replies, the title in earlier pack manifests): listed in #83 for the owner's decision.
 
 Delegation, for the record: three of these changes were built by helper sessions of the agent from written briefs (the sign-in test, which found the defect and stopped as briefed; the acceptance tests; the production workflow). The agent read each result, reran the tests and wrote the fix for the sign-in defect itself.
@@ -1024,7 +1126,7 @@ Closed without merging on 2026-11-24, by the bot with a comment each, on the own
 
 What is true now, with the place where it is recorded:
 
-- Staging runs at `https://poii-staging.cetechbpa.com` since 2026-11-24 and every merge to `main` deploys to it. It serves `3f3e68f` since 2026-11-25 15:39 UTC; that deploy's manifest is not in the repository yet (`LIVE-ENVIRONMENT-FACTS.md`, 2026-11-24 and 2026-11-25).
+- Staging runs at `https://poii-staging.cetechbpa.com` since 2026-11-24 and every merge to `main` deploys to it. It serves `3f3e68f` since 2026-11-25 15:39 UTC; that deploy's manifest is not in the repository yet (`LIVE-ENVIRONMENT-FACTS.md`, 2026-11-24 and 2026-11-25). (Corrected 2026-12-15: recorded since by #88.)
 - The owner signed in on staging and ran the first steps of the manual journey there. The first real provider call from a POII instance succeeded: Anthropic `claude-opus-5-5`, 5 candidates, USD 0.0624, equal to the list price for the reported tokens (`docs/compatibility-matrix.md`).
 - Two pages kept loading in that session. The cause was the HTTP/3 offer of the server's Traefik, not POII; the owner switched it off on the server and the pages load (`LIVE-ENVIRONMENT-FACTS.md`, 2026-11-25). The time limits of #77 were built while the cause was still unknown. They did not cure it and are kept, because a stuck call inside POII now ends in an error.
 

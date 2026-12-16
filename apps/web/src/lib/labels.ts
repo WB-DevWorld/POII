@@ -35,8 +35,10 @@ import type {
   ConnectorScope,
   ConversationImportOutcome,
   ConversationImportState,
+  ImportBatchView,
   ImportDecision,
   ImportItemStatus,
+  ImportItemView,
   ActorKind,
   AnchorResult,
   Authority,
@@ -51,6 +53,8 @@ import type {
   MemberRole,
   MentionType,
   OpeningScreen,
+  OrganiseRunSourceOutcome,
+  OrganiseRunStop,
   RecordKind,
   ReviewState,
   RuleAction,
@@ -230,6 +234,15 @@ export const stalenessTerms: Record<'observed' | 'stale' | 'unknown', Term> = {
 };
 
 /**
+ * Where a question in "Still open" on the current picture stands (`/v1/questions/open`). Derived, not a contract field:
+ * `open` is a confirmed question that nothing has answered; one not yet confirmed shows the review word instead.
+ */
+export const questionStateTerms: Record<'open' | 'candidate', Term> = {
+  open: { label: 'Open', meaning: 'A confirmed question that nobody has answered or decided yet.' },
+  candidate: reviewStateTerms.candidate,
+};
+
+/**
  * How a marked passage shows its record in the reading view (ADR-0015 §3). Derived, not a contract field:
  * `replaced` is a confirmed record with a confirmed successor (lib/reading.ts markStateOf); the others are its
  * `reviewState`. The words for `candidate`, `confirmed` and `rejected` are the review words.
@@ -276,6 +289,48 @@ export const importOutcomeTerms: Vocabulary<ConversationImportOutcome> = {
   duplicate_content: { label: 'Same text already in POII', meaning: 'POII already held the same text in another source; nothing new was stored.' },
 };
 
+/** Import library: how far POII has read an upload (`ImportBatchView.status`). */
+export const importBatchStatusTerms: Vocabulary<ImportBatchView['status']> = {
+  reading: { label: 'Being read', meaning: 'POII is still listing what is in the upload. Nothing is imported meanwhile.' },
+  ready: { label: 'Read', meaning: 'POII has listed the conversations and documents in the upload; you choose what to bring in.' },
+  failed: { label: 'Could not be read', meaning: 'POII could not read the upload. The file is kept as it arrived, and the reason is shown with it.' },
+};
+
+/** Import library: what an item of an upload is (`ImportItemView.kind`). */
+export const importItemKindTerms: Vocabulary<ImportItemView['kind']> = {
+  conversation: { label: 'Conversation', meaning: 'A chat from a ChatGPT or Claude export.' },
+  document: { label: 'Document', meaning: 'A Markdown or text file that was uploaded.' },
+};
+
+/**
+ * What an export is (the Export page). `context_pack` and `backup` are the `kind` of an export run; `agent_instructions`
+ * is derived: a `context_pack` run whose manifest format is `poii.agent-instructions`.
+ */
+export const exportKindTerms: Record<'context_pack' | 'agent_instructions' | 'backup', Term> = {
+  context_pack: { label: 'Context pack', meaning: 'Records with the passages they quote, as Markdown and JSON, for a colleague or an AI to read.' },
+  agent_instructions: {
+    label: 'Agent instructions',
+    meaning: 'The current decisions and requirements as AGENTS.md and CLAUDE.md, for a coding agent in another repository.',
+  },
+  backup: { label: 'Backup', meaning: 'A backup of the whole workspace, listed with the other exports. It is made, downloaded and restored on the Backup page.' },
+};
+
+/**
+ * Why a context pack lists a source as included, left out or not possible to include (`reason` in the pack's manifest).
+ * A plain string in the contract, so listed here with the API's values.
+ */
+export const packSourceReasonTerms: Record<string, Term> = {
+  cited: { label: 'Quoted by a record', meaning: 'A record in the pack quotes this source.' },
+  archived: { label: 'Archived', meaning: 'The source is archived, so the pack leaves it out.' },
+  filtered: { label: 'Not chosen', meaning: 'The pack was asked for chosen sources only, and this one was not among them.' },
+  never_send_to_ai: {
+    label: 'Never sent to AI',
+    meaning: 'The pack is for an AI and the source is marked "Never send to AI", so it and the records quoting it are left out. Its title is withheld too.',
+  },
+  deleted: { label: 'Deleted', meaning: 'The source was deleted. POII kept a note that it existed, not its text.' },
+  not_found: { label: 'No longer in POII', meaning: 'POII holds no source with this id any more.' },
+};
+
 /** How a source came into POII (`SourceView.kind`). */
 export const sourceKindTerms: Vocabulary<SourceView['kind']> = {
   paste: { label: 'Pasted', meaning: 'Text pasted into POII.' },
@@ -298,7 +353,8 @@ export const browseViewTerms: Vocabulary<BrowseView> = {
 
 /** Where POII opens for a person (`PersonSettings.openingScreen`, ADR-0015 §1 and §5). */
 export const openingScreenTerms: Vocabulary<OpeningScreen> = {
-  start: { label: 'Start', meaning: 'Opens on Start: bring something in, continue reading, see what is decided.' },
+  // The code stays `start` (codes are never renamed for wording, ADR-0014 §1); Home replaced Start (ADR-0023 §4).
+  start: { label: 'Home', meaning: 'Opens on Home: ask, bring something in, carry on where you stopped, see what changed.' },
   files: { label: 'Files and folders', meaning: 'Opens on Files and folders: projects, folders and saved views.' },
   ask: { label: 'Ask POII', meaning: 'Opens on Ask POII: ask a question, answered from confirmed records first.' },
 };
@@ -466,9 +522,10 @@ export const aiConsentModeTerms: Vocabulary<AiConsentMode> = {
 
 /** ADR-0019 §2: what an AI approval covers (`subject.kind`). */
 export const aiConsentSubjectTerms: Vocabulary<AiConsentSubjectKind> = {
-  source: { label: 'This source', meaning: 'The approval covers finding decisions in one source, with context records that quote it.' },
+  source: { label: 'This source', meaning: 'The approval covers the tasks it names in one source: finding decisions, with context records that quote it, or organising it.' },
   chat: { label: 'This chat', meaning: 'The approval covers one Ask POII chat: each question of it, within its limit and until it ends.' },
   workspace: { label: 'Whole workspace', meaning: 'A standing approval covers every source in the workspace. Material marked never send to AI is never sent, whatever an approval says.' },
+  run: { label: 'This run', meaning: 'The approval covers one organising run: the requests of that run only, for the sources on its list, fixed when it was approved. It ends when the run finishes or is cancelled.' },
 };
 
 /** ADR-0019 §9: whether an AI approval is in force (`state`). */
@@ -484,6 +541,7 @@ export const aiConsentEndReasonTerms: Vocabulary<AiConsentEndReason> = {
   replaced: { label: 'Replaced', meaning: 'A new approval for the same provider and subject took its place.' },
   never_send: { label: 'Ended: never send to AI', meaning: 'Its source was marked never send to AI. Allowing the source again does not bring the approval back.' },
   subject_deleted: { label: 'Ended: deleted', meaning: 'Its source was deleted. The approval stays as history.' },
+  run_finished: { label: 'Ended: run finished', meaning: 'Its organising run finished, or stopped. A new run asks again.' },
 };
 
 /** ADR-0019 §6: why "What was sent" shows no text (`unavailableReason`). */
@@ -641,6 +699,29 @@ export const connectorRegisteredByTerms: Vocabulary<ConnectorClientView['registe
   open_registration: { label: 'Registered itself', meaning: 'It registered itself while open registration was switched on (POII_CONNECTOR_OPEN_REGISTRATION).' },
 };
 
+/** ADR-0021 §9: what became of each source of an organising run (`sources[].outcome` in the job's result). */
+export const organiseRunOutcomeTerms: Vocabulary<OrganiseRunSourceOutcome> = {
+  sent: { label: 'Organised', meaning: 'POII sent its new passages and stored what the AI suggested. Every suggestion waits for a person to confirm it.' },
+  reused: { label: 'Used an earlier answer', meaning: 'An earlier answer for exactly the same text was used. Nothing was sent and nothing was spent.' },
+  nothing_new: { label: 'Nothing new', meaning: 'Every passage of the source was organised before, so nothing was sent.' },
+  never_send: { label: 'Skipped: never send to AI', meaning: 'The source was marked never send to AI after the run started, so it was skipped and nothing of it was sent.' },
+  failed: { label: 'Not organised', meaning: 'The provider answered with an error, or its answer could not be read whole, or the source could not be read. Nothing was stored from that request, and its passages stay new.' },
+  not_sent: { label: 'Not reached', meaning: 'The run has not reached this source yet, or it stopped first. Nothing of it was sent.' },
+};
+
+/** ADR-0021 §9: why an organising run ended (`stop` in the job's result). */
+export const organiseRunStopTerms: Vocabulary<OrganiseRunStop> = {
+  finished: { label: 'Finished', meaning: 'The run went through its whole list.' },
+  cap_reached: { label: 'Stopped: limit reached', meaning: 'The daily or monthly AI spending limit was reached. Sources not reached were not sent.' },
+  ceiling: { label: 'Stopped: approval limit reached', meaning: 'The run reached the spending limit of its approval. Sources not reached were not sent.' },
+  withdrawn: { label: 'Stopped: approval withdrawn', meaning: 'The approval the run used was withdrawn or replaced. Nothing more was sent.' },
+  expired: { label: 'Stopped: approval expired', meaning: 'The approval the run used reached its end. Nothing more was sent.' },
+  out_of_credit: { label: 'Stopped: no credit left', meaning: 'The provider account has no credit left. Nothing more was sent.' },
+  cancelled: { label: 'Cancelled', meaning: 'A person cancelled the run. Its approval ended with it, and nothing more was sent.' },
+  out_of_scope: { label: 'Stopped: approval does not cover it', meaning: 'The approval no longer covers the run, for example because the model or the prices changed. Approve again to go on.' },
+  unavailable: { label: 'Stopped: AI not available', meaning: 'AI, the provider or the tier could no longer be used, or the person who started the run may no longer use AI. Nothing more was sent.' },
+};
+
 /** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */
 export function labelOf(terms: Record<string, Term>, code: string | null | undefined): string {
   if (!code) return '';
@@ -666,12 +747,17 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Quoted passage after a source changes', field: 'anchorResult', terms: anchorResultTerms },
   { heading: 'History', field: 'changeKind', terms: changeKindTerms },
   { heading: 'Current decisions: last seen', field: 'staleness.label', terms: stalenessTerms },
+  { heading: 'The current picture: still open', field: 'open questions', terms: questionStateTerms },
   { heading: 'Do your AI tools know?', field: 'state (known by)', terms: knownByStateTerms },
   { heading: 'Marks in the reading view', field: 'review state, or replaced', terms: markStateTerms },
   { heading: 'Import library: compared with POII', field: 'existingState', terms: importStateTerms },
   { heading: 'Import library: your choice', field: 'decision', terms: importDecisionTerms },
   { heading: 'Import library: imported', field: 'importStatus', terms: importItemStatusTerms },
   { heading: 'What an import did', field: 'importOutcome', terms: importOutcomeTerms },
+  { heading: 'Import library: an upload', field: 'status (import batches)', terms: importBatchStatusTerms },
+  { heading: 'Import library: what an item is', field: 'kind (import items)', terms: importItemKindTerms },
+  { heading: 'Exports: what they are', field: 'kind (exports)', terms: exportKindTerms },
+  { heading: 'Context packs: why a source is in or out', field: 'reason (pack manifest)', terms: packSourceReasonTerms },
   { heading: 'People and programs', field: 'actor kind', terms: actorKindTerms },
   { heading: 'Authority to confirm', field: 'authority', terms: authorityTerms },
   { heading: 'People: roles', field: 'role', terms: memberRoleTerms },
@@ -717,4 +803,6 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Assistants: connections', field: 'state (connector connections)', terms: connectorGrantStateTerms },
   { heading: 'Assistants: how they were registered', field: 'registeredBy (connector)', terms: connectorRegisteredByTerms },
   { heading: 'AI organising: why a suggestion was left out', field: 'dropped (AI organising)', terms: suggestionLeftOutReasonTerms },
+  { heading: 'Organising runs: each source', field: 'sources[].outcome (organising run)', terms: organiseRunOutcomeTerms },
+  { heading: 'Organising runs: why they ended', field: 'stop (organising run)', terms: organiseRunStopTerms },
 ];

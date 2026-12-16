@@ -1,0 +1,39 @@
+/* Home's line for the organising suggestions that wait (ADR-0021 §10): a card like "Waiting for review" beside it, but
+   dashed in the suggestion colours, as every suggestion is. The words say what it is; the dash only adds. */
+.organising {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  min-width: 0;
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface);
+  border: 1px dashed var(--state-suggested-line);
+  border-radius: var(--radius-card);
+}
+
+.organising p {
+  flex: 1 1 14rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.organising strong {
+  color: var(--state-suggested-fg);
+}
+
+.hint {
+  color: var(--muted);
+}
+
+@media (max-width: 37.49em) {
+  .organising {
+    padding: var(--space-4);
+  }
+}
+
+@media (forced-colors: active) {
+  .organising {
+    border-color: CanvasText;
+  }
+}

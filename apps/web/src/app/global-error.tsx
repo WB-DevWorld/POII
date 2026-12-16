@@ -4,8 +4,12 @@
 // own html and body; the stylesheet keeps it looking like POII.
 import { useEffect } from 'react';
 import { errorPageShown } from '@/lib/error-page-signal';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { pageErrorText } from '@/lib/update-error';
 import './globals.css';
+// POII's own fonts, as the root layout imports them: this page replaces that layout, so without them it showed in the
+// system fonts (ADR-0023 §3).
+import './fonts';
 
 export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
   const text = pageErrorText(error);
@@ -26,7 +30,8 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
                 Go back
               </button>
             </div>
-            {error.digest ? <p className="hint mono">Reference {error.digest}</p> : null}
+            {/* The reference finds this failure in the server's log; quoted when reporting it, not read by people. */}
+            <TechnicalDetails testId="page-error-details" rows={[['Reference', error.digest]]} />
           </section>
         </main>
       </body>

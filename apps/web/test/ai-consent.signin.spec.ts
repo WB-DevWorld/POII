@@ -52,7 +52,7 @@ test('a standing approval: the owner gives one with the password; a wrong one is
   });
 
   await test.step('the AI page offers no standing approval yet', async () => {
-    await page.goto(web(`${sourcePath}/ai`));
+    await page.goto(web(sourcePath.replace(/^\/sources\//, '/ai/check/')));
     await expect(page.getByTestId('ai-ask')).toHaveAttribute('data-mode', 'every_request');
     await expect(page.locator('[data-testid="ai-ask-mode"][data-mode="standing"]')).toHaveCount(0);
   });
@@ -96,7 +96,7 @@ test('a standing approval: the owner gives one with the password; a wrong one is
   });
 
   await test.step('the AI page starts in Standing approval and sends under it without asking', async () => {
-    await page.goto(web(`${sourcePath}/ai`));
+    await page.goto(web(sourcePath.replace(/^\/sources\//, '/ai/check/')));
     await expect(page.getByTestId('ai-ask')).toHaveAttribute('data-mode', 'standing');
     await expect(page.locator('[data-testid="ai-ask-mode"][data-mode="standing"]')).toHaveAttribute('aria-current', 'true');
     await expect(page.getByTestId('ai-consent-line')).toHaveAttribute('data-mode', 'standing');

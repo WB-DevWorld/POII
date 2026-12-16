@@ -2,10 +2,12 @@ import type { ReactNode } from 'react';
 import type { SuggestionView } from '@poii/contracts';
 import { decideSuggestionsAction } from '@/app/suggestions/actions';
 import { filesHref } from '@/lib/files';
+import { midSentence } from '@/lib/format';
 import { excerpt, passageHref, plural } from '@/lib/labelling';
 import { codeTitle, labelKindTerms, labelOf, mentionTypeTerms, suggestionKindTerms } from '@/lib/labels';
 import {
-  confirmWords, decidedWords, decisionRef, estimateWords, modelWords, newLabelWords, plainWhat, suggestedByWords, type NewLabelGroup,
+  confirmWords, decidedWords, decisionRef, estimateWords, modelWords, newLabelWords, plainWhat, suggestedByWords, suggestionsHref,
+  type NewLabelGroup, type RunName,
 } from '@/lib/suggestions';
 import { ActionForm, SubmitButton } from './ActionForm';
 import s from './Suggestions.module.css';
@@ -43,6 +45,11 @@ type Props = {
   source?: { id: string; revisionId?: string; text?: string };
   /** Titles of records an agent's label suggestion is on. */
   recordTitles?: ReadonlyMap<string, string>;
+  /**
+   * The organising runs the page knows, by preview id (lib/suggestions.ts runsByPreview): a suggestion names its run,
+   * linking to every suggestion of that run.
+   */
+  runs?: ReadonlyMap<string, RunName>;
   /** Checkboxes and "Confirm selected", "Reject selected" (with two or more waiting). */
   select?: boolean;
   /** The words of the buttons that decide every one shown, for N of them. */
@@ -51,6 +58,8 @@ type Props = {
   compact?: boolean;
   /** "Confirm all N" and "Reject all N" (with two or more waiting); off where the page has its own (the review bar). */
   bulk?: boolean;
+  /** "Confirm all N" is the page's one main action, the accent button (All suggestions, ADR-0023 §6); quiet elsewhere. */
+  confirmAllIsMain?: boolean;
   testId?: string;
   itemTestId?: string;
 };
@@ -139,7 +148,7 @@ function Where({ v, source, recordTitles }: { v: SuggestionView; source?: Props[
 }
 
 function Row({ v, props, picking }: { v: SuggestionView; props: Props; picking: boolean }) {
-  const { names, canConfirm, source, recordTitles, itemTestId = 'suggestion' } = props;
+  const { names, canConfirm, source, recordTitles, runs, itemTestId = 'suggestion' } = props;
   const waiting = v.state === 'suggested';
   const ref = decisionRef(v);
   const what = plainWhat(v);
@@ -147,6 +156,7 @@ function Row({ v, props, picking }: { v: SuggestionView; props: Props; picking: 
   const asked = v.requestedByActorId ? names.get(v.requestedByActorId) : undefined;
   const decided = decidedWords(v, v.decidedByActorId ? names.get(v.decidedByActorId) : undefined);
   const evidence = v.evidence && v.source ? v.evidence : null;
+  const run = v.ai?.previewId ? runs?.get(v.ai.previewId) : undefined;
   return (
     <li className={s.item} data-testid={itemTestId} data-kind={v.kind} data-state={v.state} data-made-by={v.madeBy} data-ref={ref}>
       {picking && waiting ? (
@@ -167,6 +177,11 @@ function Row({ v, props, picking }: { v: SuggestionView; props: Props; picking: 
           {v.confidence !== null ? <span data-testid="suggestion-estimate"> · {estimateWords(v.confidence)}</span> : null}
           {asked ? <span data-testid="suggestion-asked"> · asked for by {asked}</span> : null}
         </p>
+        {run ? (
+          <p className={s.run} data-testid="suggestion-run" data-run={run.id}>
+            From the <a href={suggestionsHref({ run: run.id })}>{midSentence(run.label)}</a>
+          </p>
+        ) : null}
         {evidence ? (
           <p className={s.why} data-testid="suggestion-why">
             <span className={s.whyWord}>Why:</span>{' '}
@@ -206,7 +221,7 @@ function Row({ v, props, picking }: { v: SuggestionView; props: Props; picking: 
  * when asked for) show who decided them and when, and have no buttons.
  */
 export function SuggestionList(props: Props) {
-  const { groups, canConfirm, back, hash, label, select = false, allWords = defaultAllWords, compact = false, bulk = true, testId } = props;
+  const { groups, canConfirm, back, hash, label, select = false, allWords = defaultAllWords, compact = false, bulk = true, confirmAllIsMain = false, testId } = props;
   const all = groups.flatMap(g => g.items);
   const waiting = all.filter(v => v.state === 'suggested');
   const several = bulk && waiting.length >= 2;
@@ -261,7 +276,7 @@ export function SuggestionList(props: Props) {
                 </SubmitButton>
               </>
             ) : null}
-            <SubmitButton className="secondary" name="do" value="confirmed|shown">
+            <SubmitButton className={confirmAllIsMain ? undefined : 'secondary'} name="do" value="confirmed|shown">
               {words.confirm}
             </SubmitButton>
             <SubmitButton className="secondary" name="do" value="rejected|shown">

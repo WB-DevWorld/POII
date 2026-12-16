@@ -117,7 +117,7 @@ async function viewer(page: Page, browser: Browser): Promise<Page> {
   await p.locator('#join-again').fill(secret);
   lastSignInAt = Date.now();
   await p.getByRole('button', { name: 'Join POII', exact: true }).click();
-  await expect(p).toHaveURL(/\/start\?notice=joined$/);
+  await expect(p).toHaveURL(/\/home\?notice=joined$/);
   await p.setViewportSize({ width: 1440, height: 900 });
   return p;
 }
@@ -183,6 +183,17 @@ test('assistants journey: register → shown once → connect → revoke → dis
     await expect(row).toContainText('No client secret');
     await expect(row).toContainText(LOOPBACK_CALLBACK);
     await expect(row.locator('[data-code="owner"]')).toHaveText('Registered here');
+    // ADR-0023 §6: the row leads with the name; the client ID sits under "Technical details", closed until opened.
+    expect((await row.locator('td').first().innerText()).trim().split('\n')[0]).toBe(team);
+    const technical = row.getByTestId('technical-fold');
+    await expect(technical.locator('summary')).toHaveText('Technical details');
+    await expect(technical).not.toHaveAttribute('open', /.*/);
+    await expect(technical.locator('dd').first()).toBeHidden();
+    await expect(technical.locator('dd').first()).toHaveText(teamId);
+    expect(await row.innerText(), 'the client ID is not in the row’s words').not.toContain(teamId);
+    await technical.locator('summary').click();
+    await expect(technical.locator('dd').first()).toBeVisible();
+    await technical.locator('summary').click();
   });
 
   await test.step('a client with a secret: shown this once, never again after a reload', async () => {

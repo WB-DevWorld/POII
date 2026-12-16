@@ -6,10 +6,14 @@
 // time (.next/diagnostics/route-bundle-stats.json), each compressed with gzip, prints a table and fails when a page
 // is over 170 KB (or a known overrun grew). test/page-weight.spec.ts checks in a browser that a cold load fetches
 // no script that list leaves out. The rules and the arithmetic are in scripts/page-weight.ts.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+//
+// Then the fonts (ADR-0023 §11): every font file of the build and the ones a page preloads, against the font budget.
+// test/fonts.spec.ts checks in a browser that a cold load fetches and preloads no more than that.
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import {
-  BUNDLE_STATS_FILE, JS_BUDGET_BYTES, compressedSizes, formatTable, judge, kb, parseBundleStats, routeOfPage, routeWeights, type Sizes,
+  BUNDLE_STATS_FILE, FONT_BUDGET_BYTES, FONT_MANIFEST_FILE, FONT_PRELOAD_BUDGET_BYTES, JS_BUDGET_BYTES, MEDIA_DIR, compressedSizes, fontWeights,
+  formatTable, isFontFile, judge, kb, parseBundleStats, parseFontManifest, routeOfPage, routeWeights, type Sizes,
 } from './page-weight';
 
 const webDir = join(__dirname, '..');
@@ -74,6 +78,28 @@ function main(): number {
 
   for (const { v } of verdicts) if (v.status === 'known-over') console.log(`\nKnown: ${v.message}`);
   for (const { v } of verdicts) if (!v.ok) problems.push(v.message);
+
+  // The fonts: every font file among the build's media files, as stored (woff2 is sent as it is), and what a page preloads.
+  const fontManifest = join(webDir, FONT_MANIFEST_FILE);
+  if (!existsSync(fontManifest)) {
+    problems.push(`${FONT_MANIFEST_FILE} is missing: Next.js may have changed where it lists the preloaded fonts; adapt scripts/page-weight.ts`);
+  } else {
+    const mediaDir = join(webDir, MEDIA_DIR);
+    const fontFiles = (existsSync(mediaDir) ? readdirSync(mediaDir) : []).filter(isFontFile).map(name => ({ path: `${MEDIA_DIR}/${name}`, bytes: statSync(join(mediaDir, name)).size }));
+    const preloads = parseFontManifest(JSON.parse(readFileSync(fontManifest, 'utf8')));
+    const fonts = fontWeights(fontFiles, preloads);
+    console.log(`\nFont files of the build (ADR-0023 §11; KB as sent: woff2 is compressed already), and how many of the ${preloads.length} pages preload each:\n`);
+    console.log(formatTable(['File', 'KB', 'Preloaded by'], fonts.files.map(f => [f.path, kb(f.bytes), String(f.preloadedBy)])));
+    const fontVerdicts = [
+      judge('fonts, all files', fonts.total, FONT_BUDGET_BYTES),
+      judge('fonts, preloaded by a page', fonts.preload, FONT_PRELOAD_BUDGET_BYTES),
+    ];
+    console.log(`\n${fontVerdicts.map(v => v.message).join('\n')}`);
+    for (const v of fontVerdicts) if (!v.ok) problems.push(v.message);
+    for (const f of fonts.files) if (!/\.woff2$/i.test(f.path)) problems.push(`${f.path} is not woff2: POII ships its fonts as woff2 only (ADR-0023 §3)`);
+    if (fonts.files.length === 0) problems.push(`no font file in ${MEDIA_DIR}: POII serves its own fonts (ADR-0023 §3, src/app/fonts.ts)`);
+    else if (fonts.preload === 0) problems.push('no page preloads a font: the first screen needs Geist and Instrument Serif (src/app/fonts.ts)');
+  }
   if (problems.length) {
     console.error(`\nPage weight check failed:\n${problems.map(p => `- ${p}`).join('\n')}`);
     return 1;
@@ -84,6 +110,7 @@ function main(): number {
       ? `\n${weights.length - knownOver} of ${weights.length} pages are within ${kb(JS_BUDGET_BYTES)} KB of JavaScript (gzip); ${knownOver} are over it, known and not grown (above).`
       : `\nAll ${weights.length} pages are within ${kb(JS_BUDGET_BYTES)} KB of JavaScript (gzip).`,
   );
+  console.log(`The fonts are within ${kb(FONT_BUDGET_BYTES)} KB in all and ${kb(FONT_PRELOAD_BUDGET_BYTES)} KB preloaded.`);
   return 0;
 }
 

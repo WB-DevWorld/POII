@@ -28,8 +28,11 @@ export function pageErrorText(error: unknown): PageErrorText {
   }
   return {
     title: 'This page could not load',
+    // A failure of POII, not of what was entered (ADR-0014 §3): saved work stands; a change being made may or may not
+    // have gone through, so the text never says it did not.
     body:
-      'Something went wrong while showing this page. Reload to try again. If it keeps happening, note the time ' +
-      'and the page address and report it.',
+      'Something went wrong in POII while showing this page; it is not something you entered. What you had saved ' +
+      'before was not changed. If you were making a change, check whether it went through before you do it again. ' +
+      'Reload to try again. If it keeps happening, report it with the time and the page address.',
   };
 }

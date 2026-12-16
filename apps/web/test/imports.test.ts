@@ -5,6 +5,7 @@ import {
   checkExportFile, formatSpan, isSelectable, MAX_EXPORT_FILE_BYTES, MAX_SELECTED, NOT_AN_EXPORT_TEXT, notAnExport, orderedSelection, parseExportText,
   toggleSelection,
 } from '../src/app/imports/logic';
+import { uploadName, uploadProvider, uploadSummary } from '../src/app/imports/library/naming';
 
 const rows = [
   { id: 'a', importState: 'new' as const },
@@ -49,7 +50,7 @@ test('file checks: missing, empty, too large, not JSON', () => {
 test('date span in UTC: range, single day, unknown', () => {
   assert.equal(formatSpan('2026-03-02T09:14:00.000Z', '2026-03-04T23:59:00.000Z'), '2 Mar 2026 – 4 Mar 2026');
   assert.equal(formatSpan('2026-03-02T09:14:00.000Z', '2026-03-02T23:00:00.000Z'), '2 Mar 2026');
-  assert.equal(formatSpan(null, null), 'unknown');
+  assert.equal(formatSpan(null, null), 'dates not known');
 });
 
 test('a file that is not an export is named plainly, with where it does come in', () => {
@@ -62,4 +63,30 @@ test('a file that is not an export is named plainly, with where it does come in'
   assert.match(NOT_AN_EXPORT_TEXT.zip, /import library/);
   assert.match(NOT_AN_EXPORT_TEXT.other, /not a ChatGPT or Claude export/);
   assert.match(NOT_AN_EXPORT_TEXT.other, /pasting or uploading/);
+});
+
+// An upload of the import library named in words (New look): the assistant and the day, the file names elsewhere.
+test('an upload is named by its assistant and its day when known', () => {
+  const at = '2026-12-02T10:00:00.000Z';
+  const batch = (conversations: number, documents: number, providers: string[] = []) => ({
+    createdAt: at, counts: { conversations, documents }, projects: providers.map(provider => ({ provider })),
+  });
+  assert.equal(uploadName(batch(2, 0), 'chatgpt'), 'ChatGPT export of 2 Dec 2026');
+  assert.equal(uploadName(batch(2, 1), 'claude'), 'Claude export of 2 Dec 2026');
+  assert.equal(uploadName(batch(2, 0), null), 'Export of 2 Dec 2026');
+  assert.equal(uploadName(batch(2, 0), 'someone_else'), 'Export of 2 Dec 2026');
+  assert.equal(uploadName(batch(0, 3), null), 'Files of 2 Dec 2026');
+  assert.equal(uploadName(batch(0, 0), null), 'Upload of 2 Dec 2026');
+  // The export's projects say which assistant before the first conversation does.
+  assert.equal(uploadProvider(batch(2, 0, ['claude']), 'chatgpt'), 'claude');
+  assert.equal(uploadProvider(batch(2, 0), 'chatgpt'), 'chatgpt');
+  assert.equal(uploadProvider(batch(2, 0)), null);
+});
+
+test('what an upload holds and how far it has come is one sentence', () => {
+  const progress = (total: number, undecided: number, imported = 0, reviewed = 0) => ({ total, undecided, imported, reviewed });
+  assert.equal(uploadSummary({ conversations: 2, documents: 1 }, progress(3, 3)), '2 conversations and 1 document: none decided yet.');
+  assert.equal(uploadSummary({ conversations: 1, documents: 0 }, progress(1, 0, 1, 0)), '1 conversation: 1 of 1 decided, 1 imported, 0 of 1 reviewed.');
+  assert.equal(uploadSummary({ conversations: 0, documents: 2 }, progress(2, 1)), '2 documents: 1 of 2 decided.');
+  assert.equal(uploadSummary({ conversations: 0, documents: 0 }, progress(0, 0)), '0 conversations: nothing to decide.');
 });

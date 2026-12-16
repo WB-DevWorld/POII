@@ -1,4 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test';
+import { drawerOpen, menuOf, WIDTHS, WORDS } from './menu';
 import { expect, test } from './security-guard';
 import { pathOf, SCREEN_PAGES, screenSeed } from './screens';
 
@@ -98,7 +99,7 @@ test('without JavaScript, the "Archived projects" fold opens, and an archived pr
   await expect(page.getByTestId('project-archived')).toHaveText('Archived');
   await page.getByTestId('files-folder-row').filter({ hasText: 'Schedules' }).click();
   await expectWhole(page, 'a folder of an archived project');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Schedules');
+  await expect(page.getByTestId('files-place-title')).toHaveText('Schedules');
   await expect(page.getByTestId('files-row').filter({ hasText: `Old van schedule ${seed.runId}` })).toBeVisible();
 });
 
@@ -109,6 +110,94 @@ test('without JavaScript, every page arrives whole: its heading in the page, not
     expect(response?.status() ?? 0, `${screen.name}: answered without a server error`).toBeLessThan(500);
     await expectWhole(page, screen.name);
   }
+});
+
+// The one menu without JavaScript (ADR-0023 §2): its drawer is a native popover, so the button opens it, "Close the
+// menu" and Escape close it, and its links and its search form are plain HTML. The page behind takes no focus and no
+// click while it is open, by the stylesheet alone.
+for (const size of [
+  { name: 'a phone', width: 390, height: 844 },
+  { name: 'a tablet', width: WIDTHS.tablet + 100, height: 1024 },
+]) {
+  test(`without JavaScript, on ${size.name} the menu button opens the drawer, the page behind is out of reach, and a link and the search form work`, async ({ page }) => {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await page.goto('/records');
+    await expectWhole(page, 'the records list');
+    const nav = menuOf(page);
+    const button = page.getByTestId('menu-open');
+    const close = page.getByTestId('menu-close');
+    const underThePerson = nav.getByRole('link', { name: 'Glossary', exact: true });
+    await expect(button, 'the menu button').toBeVisible();
+    await expect(button).toHaveAccessibleName(/^Open the menu/);
+    await expect(close, 'the drawer starts closed').toBeHidden();
+    await expect(underThePerson, 'the full list is behind the button').toBeHidden();
+
+    // Open with the keyboard: focus goes into the drawer, and stays in it however far Tab is pressed.
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(close, 'the drawer opened without a script').toBeVisible();
+    expect(await drawerOpen(page)).toBe(true);
+    await expect(close, 'focus moved into the drawer').toBeFocused();
+    await expect(underThePerson).toBeVisible();
+    const behind = await page.evaluate(() => {
+      const out = (el: Element | null) => (el ? getComputedStyle(el).getPropertyValue('interactivity') : 'missing');
+      return { main: out(document.querySelector('main')), header: out(document.querySelector('.site-header')), button: out(document.querySelector('.menu-open')) };
+    });
+    expect(behind, 'the page behind the drawer, and the button under it, take no focus and no click').toEqual({ main: 'inert', header: 'inert', button: 'inert' });
+    for (let i = 0; i < 60; i += 1) {
+      await page.keyboard.press('Tab');
+      const where = await page.evaluate(() => {
+        const el = document.activeElement;
+        return !el || el === document.body || el === document.documentElement ? 'the browser' : el.closest('#menu') ? 'the drawer' : 'the page behind';
+      });
+      expect(where, `Tab ${i + 1} with the drawer open`).not.toBe('the page behind');
+    }
+
+    // Escape closes it and gives focus back to the button; "Close the menu" closes it too.
+    await page.keyboard.press('Escape');
+    await expect(close).toBeHidden();
+    await expect(button, 'focus is back on the menu button').toBeFocused();
+    await button.click();
+    await expect(close).toBeVisible();
+    await close.click();
+    await expect(close).toBeHidden();
+    await expect(underThePerson).toBeHidden();
+
+    // A link of the drawer.
+    await button.click();
+    await underThePerson.click();
+    await expect(page).toHaveURL(/\/glossary$/);
+    await expectWhole(page, 'the glossary');
+    await expect(close, 'the drawer is closed on the next page').toBeHidden();
+
+    // "Search or jump to" is a plain form to the search page.
+    await page.getByTestId('menu-open').click();
+    const field = nav.getByRole('searchbox', { name: WORDS.search });
+    await field.fill(`menu ${runId}`);
+    await field.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`/search\\?q=menu(\\+|%20)${runId}$`));
+    await expectWhole(page, 'search');
+  });
+}
+
+test('without JavaScript, on a desktop the side menu lists every item and its links and search form work', async ({ page }) => {
+  await page.setViewportSize({ width: WIDTHS.desktop + 180, height: 800 });
+  await page.goto('/records');
+  await expectWhole(page, 'the records list');
+  const nav = menuOf(page);
+  await expect(page.getByTestId('menu-open'), 'no menu button on a desktop').toBeHidden();
+  for (const name of [WORDS.home, 'Waiting for review', 'The current picture', WORDS.files, 'All projects', 'All records', 'Glossary']) {
+    await expect(nav.getByRole('link', { name, exact: true }), name).toBeVisible();
+  }
+  await nav.getByRole('link', { name: WORDS.files, exact: true }).click();
+  await expect(page).toHaveURL(/\/files$/);
+  await expectWhole(page, 'Files and folders');
+  const field = nav.getByRole('searchbox', { name: WORDS.search });
+  await field.fill(`menu ${runId}`);
+  // The side menu draws the magnifier inside the field (the New look); Enter sends the form, with no script.
+  await field.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`/search\\?q=menu(\\+|%20)${runId}$`));
+  await expectWhole(page, 'search');
 });
 
 // The theme switch (ADR-0023 §3 and §11): a plain form post. With JavaScript off the choice still takes hold at once,
@@ -157,11 +246,12 @@ test('without JavaScript, the theme switch changes the colours at once, keeps th
   await expect(html).toHaveAttribute('data-theme', 'dark');
   await expect(body).toHaveCSS('background-color', DARK_PAGE);
 
-  // On a phone the switch is at the foot of "More", which opens without a script. Light, chosen on a dark device.
+  // On a phone the switch is at the foot of the menu's drawer, which opens without a script. Light, chosen on a dark
+  // device.
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/glossary');
-  await page.getByTestId('nav-more').click();
+  await page.getByTestId('menu-open').click();
   await expect(choice('Light')).toBeVisible();
   await choice('Light').click();
   await expect(page).toHaveURL(/\/glossary$/);
@@ -171,7 +261,7 @@ test('without JavaScript, the theme switch changes the colours at once, keeps th
   expect((await themeCookie())?.value).toBe('light');
 
   // Device: the choice is forgotten (no cookie) and the page follows the device again, which is dark here.
-  await page.getByTestId('nav-more').click();
+  await page.getByTestId('menu-open').click();
   await choice('Device').click();
   await expect(html).not.toHaveAttribute('data-theme');
   await expect(body).toHaveCSS('background-color', DARK_PAGE);

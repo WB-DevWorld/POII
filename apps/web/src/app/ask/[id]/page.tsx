@@ -8,14 +8,21 @@
 // Without JavaScript every action is a form post and a full page load, and "Check again" reloads while it waits.
 // Nothing here confirms or approves a record: marks are confirmed in the reading view, which every mark leads to. A mark
 // shows its state as the reading view does: a confirmed decision that an approval has since replaced reads Replaced.
+//
+// ADR-0023 §2 and §4, the New look: the chat sits beside its evidence (ChatEvidence.tsx: where it was said, the marks,
+// what was sent), beside it on a desktop, over it from the side on a tablet, a sheet from the foot on a phone, opened by
+// links. On a phone, with scripting on, the message box is docked at the foot of the screen, above the on-screen
+// keyboard (AskDock), with "How POII answers" folded under one line that says what is chosen; without scripting it sits
+// at the end of the chat, as before (chat.module.css).
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import {
   AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_MAX_TURNS, type AiConsentsResponse, type AiConsentView,
-  type AiStatusResponse, type AiUsageResponse, type ChatDetail, type ChatTurnView, type CurrentDecision, type MeResponse, type ReadingMark,
-  type ReadingView, type SourceView,
+  type AiSentView, type AiStatusResponse, type AiUsageResponse, type ChatDetail, type ChatTurnView, type CurrentDecision, type MeResponse,
+  type ReadingMark, type ReadingView, type SourceView,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { AskDock } from '@/components/ai/AskDock';
 import { AskHowFields, type ApprovalFacts } from '@/components/ai/AskHowFields';
 import { AskMessageField } from '@/components/ai/AskMessageField';
 import { markedText } from '@/components/MarkedText';
@@ -24,8 +31,9 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { DraftForm } from '@/app/offline/DraftForm';
 import { withdrawConsentAction } from '@/app/settings/ai/actions';
 import {
-  announcement, answerEnd, ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, CHAT_PAGE_TURNS, chatHref, chatReadingHref, consentsForChat, coveringConsent, failureOpening,
-  failureWords, howChoices, isId, leftWords, mayChooseTier, modelValue, offersTopModel, replacedConsent, startingHow, turnParam, type HowContext,
+  announcement, answerEnd, ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, CHAT_PAGE_TURNS, chatHref, chatReadingHref, consentsForChat, coveringConsent, evidenceHref,
+  evidenceParam, evidenceTurn, failureOpening, failureWords, howChoice, howChoices, isId, leftWords, mayChooseTier, modelValue, offersTopModel,
+  replacedConsent, startingHow, turnAnchor, turnParam, type HowContext,
 } from '@/lib/ai-ask';
 import { consentModelsWords, consentTimeWords, consentUseWords, expiryChoices } from '@/lib/ai-consent';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
@@ -38,6 +46,8 @@ import { offlinePerson } from '@/lib/offline-person';
 import { mayBeReplaced, replacedBy, replacedStateOf } from '@/lib/replacing';
 import { sendMessageAction, sendTurnAction } from '../actions';
 import s from '../ask.module.css';
+import e from './chat.module.css';
+import { ChatEvidence } from './ChatEvidence';
 import { ChatTurn } from './ChatTurn';
 
 export const metadata: Metadata = { title: 'Ask POII chat' };
@@ -114,15 +124,23 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   };
   // Whether an approval replaced a confirmed decision is known from the decisions in force (lib/replacing.ts), as in
   // the reading view: asked for only when this page shows a confirmed decision, with the page's other reads.
+  // The evidence panel (ChatEvidence.tsx): the view and the question the address names. It lists every mark of the
+  // chat, so a confirmed decision among them may read Replaced too.
+  const evidenceAsked = evidenceParam(first(sp.evidence));
+  const evidenceView = evidenceAsked ?? 'where';
+  const shownTurn = evidenceTurn(turns, turnParam(first(sp.turn)));
   const asksReplaced = turns.some((turn, i) =>
-    (view?.marks ?? []).some(m => mayBeReplaced(m) && onQuestion(m, turn)) || answerMarks(turn, turns[i + 1]).some(mayBeReplaced));
+    (view?.marks ?? []).some(m => mayBeReplaced(m) && onQuestion(m, turn)) || answerMarks(turn, turns[i + 1]).some(mayBeReplaced))
+    || (evidenceView === 'marks' && (view?.marks ?? []).some(mayBeReplaced));
+  const readsSent = evidenceView === 'sent' && !!shownTurn?.previewId && shownTurn.state !== 'waiting';
 
-  const [status, consents, usage, scopeSource, current] = await Promise.all([
+  const [status, consents, usage, scopeSource, current, sent] = await Promise.all([
     ai ? apiTry<AiStatusResponse>('/v1/ai/status') : null,
     ai ? apiTry<AiConsentsResponse>('/v1/ai/consents') : null,
     ai ? apiTry<AiUsageResponse>('/v1/ai/usage') : null,
     scopeSourceId ? apiTry<SourceView>(`/v1/sources/${encodeURIComponent(scopeSourceId)}`) : null,
     asksReplaced ? apiTry<CurrentDecision[]>('/v1/decisions/current') : null,
+    readsSent ? apiTry<AiSentView>(`/v1/ai/sent/${encodeURIComponent(shownTurn!.previewId!)}`) : null,
   ]);
   // A mark's state: as its record says, and Replaced too for a confirmed decision an approval replaced. When the
   // decisions in force could not be read, as its record says; the marks are shown all the same.
@@ -224,8 +242,17 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       </ActionForm>
     ) : null;
 
+  // The panel's links keep the page of turns; "Close" goes back to the question it showed.
+  const evidenceFor = (turn: ChatTurnView) => evidenceHref(chat.id, { before, view: evidenceView, turn: turn.turnNo });
+  const closeHref = chatHref(chat.id, { before: before ?? undefined }, shownTurn ? turnAnchor(shownTurn.turnNo) : undefined);
+  // "How POII answers" is folded under one line in the message box, open when there is something to fill in or to
+  // see again: an approval to give, a send that failed, or a way the address asked for.
+  const howOpen = checked === 'approve' || !!failed || !!first(sp.how);
+
   return (
-    <section className={s.page} data-testid="ask-chat-page" data-chat={chat.id}>
+    <section className={e.chatPage} data-testid="ask-chat-page" data-chat={chat.id}>
+      <div className={e.layout}>
+      <div className={e.column}>
       <p className="crumbs">
         <a href="/ask">Ask POII</a>
       </p>
@@ -243,6 +270,12 @@ export default async function ChatPage({ params, searchParams }: { params: Param
         {mine ? '' : ` · started by ${chat.createdByDisplayName ?? 'someone'}`}
         {chat.provider && chat.tier ? ` · ${providerLabel(chat.provider)} · ${tierLabel(chat.tier)}` : ''}
         {chat.aiAllowedRequested ? '' : ' · never send to AI'} · <a href={chatReadingHref(chat.id)} data-testid="ask-reading-link">Open in the reading view</a>
+      </p>
+      {/* A phone and a tablet: the evidence opens over the chat. A desktop shows it beside the chat, always. */}
+      <p className={e.opener}>
+        <a href={evidenceHref(chat.id, { before, view: evidenceView, turn: shownTurn?.turnNo })} data-testid="ask-evidence-open">
+          Show the evidence: where it was said, marks, what was sent
+        </a>
       </p>
 
       <PageNotice notice={sp.notice} />
@@ -300,6 +333,8 @@ export default async function ChatPage({ params, searchParams }: { params: Param
             topTierMissing={topTierMissing}
             before={before}
             sendForm={sendForm(turn)}
+            evidenceHref={evidenceFor(turn)}
+            evidenceShown={turn === shownTurn}
           />
         ))}
       </ol>
@@ -324,8 +359,8 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       ) : null}
 
       {showBox ? (
-        <section id="ask-message" className={`card ${s.box}`} aria-labelledby="ask-message-heading" data-testid="ask-message">
-          <h2 id="ask-message-heading">{againTurn ? 'Ask again' : 'Ask a follow-up question'}</h2>
+        <section id="ask-message" className={`card ${s.box} ${e.dock}`} aria-labelledby="ask-message-heading" data-testid="ask-message">
+          <h2 id="ask-message-heading" className={e.dockTitle}>{againTurn ? 'Ask again' : 'Ask a follow-up question'}</h2>
           <DraftForm
             action={sendMessageAction}
             aria-label="Ask POII a follow-up question"
@@ -340,17 +375,28 @@ export default async function ChatPage({ params, searchParams }: { params: Param
               id="ask-message-field"
               maxLength={ASK_MESSAGE_MAX}
               describedBy="ask-message-hint"
-              className={s.messageField}
+              className={`${s.messageField} ${e.dockField}`}
               defaultValue={againTurn?.message.text}
             />
-            <p className="hint" id="ask-message-hint">
+            <p className={`hint ${e.dockHint}`} id="ask-message-hint">
               At most {ASK_MESSAGE_MAX.toLocaleString('en-US')} characters. Send, or press Ctrl+Enter.
             </p>
-            {howFields('ask-next')}
+            <details className={e.howFold} open={howOpen} data-testid="ask-how-fold">
+              <summary className="fold">
+                How POII answers
+                {choices.map(how => (
+                  <span key={how} className={e.howNow} data-how={how}>
+                    : {howChoice(how, covering?.mode).label}
+                  </span>
+                ))}
+              </summary>
+              {howFields('ask-next')}
+            </details>
             <div className={s.send}>
               <SubmitButton>Send</SubmitButton>
             </div>
           </DraftForm>
+          <AskDock />
         </section>
       ) : canWrite && atLimit ? (
         <p className="notice" role="status" data-testid="ask-limit">
@@ -359,6 +405,20 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       ) : !mine && !before ? (
         <p className="hint" data-testid="ask-not-yours">Only the person who started this chat asks in it. <a href="/ask">Start your own chat</a></p>
       ) : null}
+      </div>
+
+      <ChatEvidence
+        chatId={chat.id}
+        before={before}
+        turn={shownTurn}
+        view={evidenceView}
+        open={evidenceAsked !== null}
+        marks={view ? view.marks : null}
+        stateOf={stateOf}
+        sent={sent}
+        closeHref={closeHref}
+      />
+      </div>
     </section>
   );
 }

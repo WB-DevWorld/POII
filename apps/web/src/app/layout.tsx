@@ -8,7 +8,7 @@ import { Nav } from '@/components/Nav';
 import { ErrorCounts } from '@/components/ErrorCounts';
 import { PageTiming } from '@/components/PageTiming';
 import { apiTry, type Result } from '@/lib/api';
-import { showsMenu } from '@/lib/navigation';
+import { searchNav, showsMenu } from '@/lib/navigation';
 import { isOfflinePage } from '@/lib/offline';
 import { offlinePerson } from '@/lib/offline-person';
 import { PATH_HEADER } from '@/lib/session';
@@ -17,10 +17,12 @@ import { recordVisit } from '@/lib/visit';
 import { OfflineFrame } from './offline/OfflineFrame';
 import { ServiceWorkerRegistration } from './offline/ServiceWorkerRegistration';
 import './globals.css';
+// POII's own font files, for every page (fonts.ts says what is preloaded and why). Imported for what it builds.
+import './fonts';
 
 export const metadata: Metadata = {
   title: { default: 'POII', template: '%s · POII' },
-  description: 'Keep what was decided, who decided it and where it was said, quoted from your own conversations and documents.',
+  description: 'POII keeps what you said, what you decided and where it came from, so you and any AI you use can pick up where you stopped.',
   manifest: '/manifest.webmanifest',
   applicationName: 'POII',
   // The installable app (ADR-0015 §10). scripts/make-icons.ts renders the PNG icons from icon.svg. Files under
@@ -96,32 +98,38 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // The theme: no attribute means "as the device is set" (the stylesheet's media query); a choice made with the
   // theme switch arrives in the first HTML, so the page never shows in the wrong colours first, script or no script.
   const theme = themeAttribute(await chosenTheme());
-  // The application shell (ADR-0015 §7): the same order at every screen size (skip link, header, navigation,
-  // page, footer), laid out by globals.css as a bottom bar, an icon rail or a side menu.
+  // The application shell (ADR-0023 §2): the same order at every screen size (skip link, the menu, header, page,
+  // footer), laid out by globals.css as a menu button with a drawer, an icon rail or a side menu.
   return (
     <html lang="en" data-theme={theme}>
       <body>
         <a className="skip-link" href="#main">Skip to content</a>
         <div className="app-shell">
+          {withMenu ? (
+            <Nav
+              status={
+                pill ? (
+                  <p className={`status-pill${pill.on ? ' on' : ''}`} title={pill.title} data-testid="ai-pill">
+                    {pill.on ? 'AI on' : 'AI off'}
+                  </p>
+                ) : null
+              }
+            />
+          ) : null}
           <header className="site-header">
             <a className="brand" href="/">
               <BrandMark />
               <span>POII</span>
             </a>
             {pill ? (
-              <>
-                {/* On a phone, Search sits here (the bottom bar keeps four ways in and More); from 600 px it is in the menu. */}
-                <a className="header-action" href="/search" data-testid="header-search">
-                  <Icon name="search" />
-                  <span className="visually-hidden">Search</span>
-                </a>
-                <span className={`status-pill${pill.on ? ' on' : ''}`} title={pill.title} data-testid="ai-pill">
-                  {pill.on ? 'AI on' : 'AI off'}
-                </span>
-              </>
+              // On a phone the menu's search field is in the closed drawer, so the way to it stands here too. Whether AI
+              // is on is said at the foot of the menu, beside what AI cost today (the New look has no bar over the page).
+              <a className="header-action" href={searchNav.href} data-testid="header-search">
+                <Icon name="search" />
+                <span className="visually-hidden">{searchNav.label}</span>
+              </a>
             ) : null}
           </header>
-          {withMenu ? <Nav /> : null}
           <main className="page" id="main" tabIndex={-1}>{children}</main>
           <footer className="site-footer">
             <span>Version {process.env.GIT_SHA?.slice(0, 12) ?? 'dev'}</span>

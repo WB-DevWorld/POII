@@ -143,7 +143,7 @@ async function refusedBeforeStart(form: { how: string; provider?: AiProvider; ti
     return { ok: false, problem: toProblem(error) };
   }
   if (form.tier && !mayChooseTier(me.allowed, form.tier)) {
-    return invalid('Your AI allowance does not include the most capable model. Choose another model, or Find without AI.');
+    return invalid('Your AI allowance does not include the most capable model. Choose another model, or “Find only, no AI”.');
   }
   if (consents && !coversNewChat(consents.consents, me.actor.id, form.consentId ?? '', form.provider ?? null, form.tier ?? null)) {
     return invalid('Your standing approval does not cover the provider and model chosen, or it waits to be renewed. Choose the model it covers, Ask once, or Ask every time.');

@@ -162,6 +162,15 @@ API field: `staleness.label`
 | Not seen lately | `stale` | Last seen in practice a while ago. Worth checking it still holds. |
 | Never checked | `unknown` | Nobody has recorded seeing it in practice. |
 
+### The current picture: still open
+
+API field: `open questions` (derived: a confirmed question that nothing answered, or one awaiting review)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Open | `open` | A confirmed question that nobody has answered or decided yet. |
+| Awaiting review | `candidate` | Saved, but nobody with authority has confirmed it yet. Agents and exports treat it as unconfirmed. |
+
 ### Do your AI tools know?
 
 API field: `state` in `GET /v1/records/:id/known-by` (files for coding agents and packs for AI)
@@ -230,6 +239,48 @@ API field: `importOutcome`
 | Older copy, no change | `older_revision` | POII holds a later version; nothing changed. |
 | Skipped: deleted in POII | `deleted_skipped` | It was deleted in POII, so it was not brought back. |
 | Same text already in POII | `duplicate_content` | POII already held the same text in another source; nothing new was stored. |
+
+### Import library: an upload
+
+API field: `status` (`GET /v1/import-batches`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Being read | `reading` | POII is still listing what is in the upload. Nothing is imported meanwhile. |
+| Read | `ready` | POII has listed the conversations and documents in the upload; you choose what to bring in. |
+| Could not be read | `failed` | POII could not read the upload. The file is kept as it arrived, and the reason is shown with it. |
+
+### Import library: what an item is
+
+API field: `kind` (`GET /v1/import-batches/:id/items`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Conversation | `conversation` | A chat from a ChatGPT or Claude export. |
+| Document | `document` | A Markdown or text file that was uploaded. |
+
+### Exports: what they are
+
+API field: `kind` (`GET /v1/exports`). `agent_instructions` is not a stored kind: it is a `context_pack` run whose manifest format is `poii.agent-instructions`.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Context pack | `context_pack` | Records with the passages they quote, as Markdown and JSON, for a colleague or an AI to read. |
+| Agent instructions | `agent_instructions` | The current decisions and requirements as AGENTS.md and CLAUDE.md, for a coding agent in another repository. |
+| Backup | `backup` | A backup of the whole workspace, listed with the other exports. It is made, downloaded and restored on the Backup page. |
+
+### Context packs: why a source is in or out
+
+API field: `reason` in a pack's manifest (`included`, `excluded`, `unavailable`). A plain string in the contract; these are the values the API writes.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Quoted by a record | `cited` | A record in the pack quotes this source. |
+| Archived | `archived` | The source is archived, so the pack leaves it out. |
+| Not chosen | `filtered` | The pack was asked for chosen sources only, and this one was not among them. |
+| Never sent to AI | `never_send_to_ai` | The pack is for an AI and the source is marked "Never send to AI", so it and the records quoting it are left out. Its title is withheld too. |
+| Deleted | `deleted` | The source was deleted. POII kept a note that it existed, not its text. |
+| No longer in POII | `not_found` | POII holds no source with this id any more. |
 
 ### People and programs
 
@@ -332,7 +383,7 @@ API field: `openingScreen` (`GET /v1/me/settings`)
 
 | Shown as | Code | Meaning |
 | --- | --- | --- |
-| Start | `start` | Opens on Start: bring something in, continue reading, see what is decided. |
+| Home | `start` | Opens on Home: ask, bring something in, carry on where you stopped, see what changed. |
 | Files and folders | `files` | Opens on Files and folders: projects, folders and saved views. |
 | Ask POII | `ask` | Opens on Ask POII: ask a question, answered from confirmed records first. |
 
@@ -508,13 +559,14 @@ API field: `consentMode` (`POST /v1/ai/execute`, `POST /v1/ai/run`, `GET /v1/ai/
 
 ### AI approvals: what they cover
 
-API field: `subject.kind` (`GET /v1/ai/consents`, `POST /v1/ai/consents`; ADR-0019)
+API field: `subject.kind` (`GET /v1/ai/consents`, `POST /v1/ai/consents`; ADR-0019; `run`: `POST /v1/ai/organise/runs`, ADR-0021)
 
 | Shown as | Code | Meaning |
 | --- | --- | --- |
-| This source | `source` | The approval covers finding decisions in one source, with context records that quote it. |
+| This source | `source` | The approval covers the tasks it names in one source: finding decisions, with context records that quote it, or organising it. |
 | This chat | `chat` | The approval covers one Ask POII chat: each question of it, within its limit and until it ends. |
 | Whole workspace | `workspace` | A standing approval covers every source in the workspace. Material marked never send to AI is never sent, whatever an approval says. |
+| This run | `run` | The approval covers one organising run: the requests of that run only, for the sources on its list, fixed when it was approved. It ends when the run finishes or is cancelled. |
 
 ### AI approvals: in force or not
 
@@ -536,6 +588,7 @@ API field: `endReason` (`GET /v1/ai/consents`; ADR-0019)
 | Replaced | `replaced` | A new approval for the same provider and subject took its place. |
 | Ended: never send to AI | `never_send` | Its source was marked never send to AI. Allowing the source again does not bring the approval back. |
 | Ended: deleted | `subject_deleted` | Its source was deleted. The approval stays as history. |
+| Ended: run finished | `run_finished` | Its organising run finished, or stopped. A new run asks again. |
 
 ### What was sent: why it is not shown
 
@@ -722,3 +775,32 @@ API field: `dropped` (the reply of an organising request; ADR-0021 §6). Nothing
 | Rejected before | `rejected_before` | A person rejected the same suggestion there before, so it does not come back. |
 | Duplicate | `duplicate` | The answer suggested the same thing twice; the one with the higher estimate was kept. |
 | Over the limit | `over_limit` | One answer keeps at most 100 suggestions; the rest were left out. |
+
+### Organising runs: each source
+
+API field: `sources[].outcome` (the `result` of an `ai.organise_run` job, `GET /v1/jobs/:id`; ADR-0021 §9)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Organised | `sent` | POII sent its new passages and stored what the AI suggested. Every suggestion waits for a person to confirm it. |
+| Used an earlier answer | `reused` | An earlier answer for exactly the same text was used. Nothing was sent and nothing was spent. |
+| Nothing new | `nothing_new` | Every passage of the source was organised before, so nothing was sent. |
+| Skipped: never send to AI | `never_send` | The source was marked never send to AI after the run started, so it was skipped and nothing of it was sent. |
+| Not organised | `failed` | The provider answered with an error, or its answer could not be read whole, or the source could not be read. Nothing was stored from that request, and its passages stay new. |
+| Not reached | `not_sent` | The run has not reached this source yet, or it stopped first. Nothing of it was sent. |
+
+### Organising runs: why they ended
+
+API field: `stop` (the `result` of an `ai.organise_run` job, `GET /v1/jobs/:id`; ADR-0021 §9)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Finished | `finished` | The run went through its whole list. |
+| Stopped: limit reached | `cap_reached` | The daily or monthly AI spending limit was reached. Sources not reached were not sent. |
+| Stopped: approval limit reached | `ceiling` | The run reached the spending limit of its approval. Sources not reached were not sent. |
+| Stopped: approval withdrawn | `withdrawn` | The approval the run used was withdrawn or replaced. Nothing more was sent. |
+| Stopped: approval expired | `expired` | The approval the run used reached its end. Nothing more was sent. |
+| Stopped: no credit left | `out_of_credit` | The provider account has no credit left. Nothing more was sent. |
+| Cancelled | `cancelled` | A person cancelled the run. Its approval ended with it, and nothing more was sent. |
+| Stopped: approval does not cover it | `out_of_scope` | The approval no longer covers the run, for example because the model or the prices changed. Approve again to go on. |
+| Stopped: AI not available | `unavailable` | AI, the provider or the tier could no longer be used, or the person who started the run may no longer use AI. Nothing more was sent. |

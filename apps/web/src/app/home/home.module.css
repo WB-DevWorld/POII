@@ -1,0 +1,709 @@
+/* Home (ADR-0023 §4), which replaces Start: the purpose line, the message box, bringing in and what waits, then
+   "Where you stopped", "Since your last visit" and what is decided now. One centred column on every screen, as the
+   prototype's `.col`: at most 800 px wide, 48 px between its parts (32 on a phone). Every row leads with its title;
+   kinds and states are words in a tag (ADR-0023 §6).
+
+   The page's wrappers get no containment, transform or filter (globals.css, .page): on a phone the message box is
+   fixed to the foot of the window, and any of those would pin it to the wrapper instead.
+
+   No class name here holds the word for a door opener: the image scan reads the built CSS. */
+.home {
+  /* 800 px. When the shell's shared page widths land (look/shell-match), this becomes the column width there. */
+  --home-column: 50rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+  max-width: var(--home-column);
+  margin-inline: auto;
+  padding-top: var(--space-6); /* with the page's own 24 px, the prototype's 56 above the title */
+}
+
+/* The title and the sentence under it: one part of the column. */
+.head > :last-child {
+  margin-bottom: 0;
+}
+
+/* What POII is for (ADR-0023 §9), as the page's one large title (owner decision 21): the page title's size and face
+   (globals.css, body h1), its lines kept even. */
+.title {
+  max-width: 22em;
+  margin: 0;
+  text-wrap: balance;
+}
+
+.hint {
+  color: var(--muted);
+}
+
+/* ----- the message box (ADR-0023 §3: 26 px corners and the deeper shadow) --------------------------------------- */
+.box {
+  margin: 0;
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-box);
+  box-shadow: var(--shadow-box);
+}
+
+/* The box has no visible heading (the prototype's composer); "Ask POII" stays for headings navigation and names the
+   region. */
+.boxTitle {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.boxLede {
+  margin: var(--space-1) 0 var(--space-3);
+}
+
+.box .message {
+  width: 100%;
+  min-height: 5.5rem;
+}
+
+.box .messageHint {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+}
+
+/* "Look in" and "How POII answers". In the markup this is a popover, so that a phone can open it as a sheet without
+   script; everywhere else it is drawn in place, open or not, as part of the box. */
+.options {
+  position: static;
+  inset: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: var(--space-3) var(--space-5);
+  align-items: start;
+  width: auto;
+  height: auto;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+.lookIn label {
+  display: block;
+  font-weight: 600;
+}
+
+.lookIn select {
+  width: 100%;
+}
+
+.lookIn .hint,
+.options > .hint {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+}
+
+.options > .hint,
+.options > .moreWays {
+  grid-column: 1 / -1;
+}
+
+.moreWays {
+  margin: 0;
+}
+
+.moreWays a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+/* Drawn only while the box is docked (below). */
+.optionsButton,
+.optionsDone {
+  display: none;
+}
+
+.box .send {
+  margin-top: var(--space-3);
+}
+
+/* ----- bringing in, and what waits: one under the other ----------------------------------------------------------- */
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.bring {
+  min-width: 0;
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.bring h2 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-lg);
+}
+
+.bring p {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+}
+
+.links,
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+/* ----- the quiet parts (owner decision 22): bringing in once there is something to read, and what is decided now ----
+   One line each: its name in the line's own size, then its words and links, wrapping only when the room runs out. */
+.quietLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-width: 0;
+  color: var(--fg-2);
+  font-size: var(--text-sm);
+}
+
+.quietLine > p {
+  margin: 0;
+}
+
+.quietLine a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+.quietTitle {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: inherit;
+  color: var(--fg);
+}
+
+.quietLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ----- the lists: one under the other, each a heading and its rows on the page itself (the prototype's `.sec`) ---- */
+.lists {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.list h2 {
+  margin: 0;
+  font-size: var(--text-2xl);
+  line-height: var(--leading-tight);
+}
+
+.list > p {
+  margin: var(--space-2) 0 0;
+}
+
+/* A heading with what it covers at the right, over a line (the prototype's `hr`). */
+.listHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+
+/* "since Wed 26 Nov", beside "Since your last visit" (under it when the line is too short). */
+.since {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.rows {
+  margin-top: var(--space-3);
+}
+
+.rows li {
+  border-top: 1px solid var(--line-soft);
+  overflow-wrap: anywhere;
+}
+
+/* A row: the title or the words, then where and when, then its tags. A whole row is one link where it leads to one
+   place; a row that names two records (one replaced by another) keeps its links in the sentence. */
+.row,
+.plainRow {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.125rem;
+  min-height: var(--target);
+  padding: var(--space-2) 0;
+}
+
+.row {
+  color: var(--fg);
+  text-decoration: none;
+}
+
+/* A row of "Since your last visit" (the prototype's `.row`): its words, where and when, and its tags on the left, and
+   where it leads on at the right, when it leads somewhere its words do not ("See the picture", "Open Garden"). On a
+   phone the link comes under the tags. */
+.plainRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-4);
+  padding-block: var(--space-3);
+}
+
+.plainRow > :not(.action) {
+  grid-column: 1;
+}
+
+/* A link that stands on its own, the prototype's `.link` (look/shell-match brings a shared one). */
+.action {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  min-height: var(--target);
+  font-weight: 500;
+  text-underline-offset: 3px;
+}
+
+.row:hover .rowTitle,
+.row:focus-visible .rowTitle {
+  text-decoration: underline;
+}
+
+.rowTitle {
+  font-weight: 600;
+}
+
+.rowMeta {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: 0.125rem;
+}
+
+/* A kind or a state, as a word in a pill (ADR-0023 §3, the state tags): 12.5 px words in 600, line height 1, 5 px
+   above and below and 10 at the sides (4 and 9 inside the 1 px border, which shows in forced colours, where the fill
+   is replaced). The size is the shell's tag size once look/shell-match brings it (--text-tag); the same until then. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.5625rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-tag, 0.78125rem);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.tagSource {
+  color: var(--tag-source-fg);
+  background: var(--tag-source-bg);
+}
+
+.tagWaiting {
+  color: var(--tag-waiting-fg);
+  background: var(--tag-waiting-bg);
+}
+
+.tagConfirmed {
+  color: var(--tag-confirmed-fg);
+  background: var(--tag-confirmed-bg);
+}
+
+.tagOpen {
+  color: var(--tag-open-fg);
+  background: var(--tag-open-bg);
+}
+
+.more {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: var(--target);
+  margin-top: var(--space-2);
+  font-weight: 600;
+}
+
+/* "Where you stopped" as cards (the prototype's `.cards` and `.card.stop`): side by side as the room allows, each at
+   least 300 px; on a phone one row that scrolls sideways, a card and a part of the next in view (below). A card is one
+   link: the tile and its words at the top, where and when under them, the tags at its foot. In the markup the words
+   come first and the tile last (it is a picture only), so the grid places the tile. */
+.stops {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18.75rem), 1fr));
+  gap: var(--space-4);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stops > li {
+  display: flex;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.stop {
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "tile title"
+    "meta meta"
+    "tags tags";
+  grid-template-rows: auto auto 1fr;
+  align-items: center;
+  gap: var(--space-3) var(--space-3);
+  min-height: var(--target);
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.stop:hover {
+  border-color: var(--accent);
+}
+
+.stop:hover .rowTitle,
+.stop:focus-visible .rowTitle {
+  text-decoration: underline;
+}
+
+.stop > .rowTitle {
+  grid-area: title;
+  font-size: 1.0625rem; /* 17 px, the prototype's card title */
+  line-height: var(--leading-tight);
+}
+
+.stop > .rowMeta {
+  grid-area: meta;
+}
+
+.stop > .tags {
+  grid-area: tags;
+  align-self: end;
+  margin: 0;
+}
+
+/* A 40 px tile in the accent's tint, with the picture of what the card is. */
+.tile {
+  grid-area: tile;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.75rem;
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.tile :global(.icon) {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.steps {
+  margin: var(--space-3) 0;
+  padding-left: 1.25rem;
+}
+
+.steps li {
+  margin-bottom: 0.35rem;
+}
+
+/* ----- the foot of the page ---------------------------------------------------------------------------------------- */
+.foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* "New here? Try the two-minute sample conversation", once there is something to read: one quiet line, its button
+   drawn as a link (still a 44 px target). */
+.newHere {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  max-width: var(--measure);
+  margin: 0;
+  color: var(--fg-2);
+  font-size: var(--text-sm);
+}
+
+/* Stronger than the global button.secondary and its hover (0,1,1 and 0,2,1), so the link look holds. */
+.newHere .quietButton,
+.newHere .quietButton:hover {
+  min-height: var(--target);
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+/* The other way in: browse instead of read. */
+.otherWays {
+  max-width: var(--measure);
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--fg-2);
+}
+
+.status {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 37.49em) {
+  .home,
+  .lists {
+    gap: var(--space-6);
+  }
+  .home {
+    padding-top: 0;
+  }
+  .list h2 {
+    font-size: var(--text-xl);
+  }
+  .bring {
+    padding: var(--space-4);
+  }
+
+  .plainRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .action {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+  }
+
+  /* "Where you stopped" on a phone: one row of cards that scrolls sideways, edge to edge, a card at a time (the
+     prototype's phone `.cards`). Each card is 82% of the width, so the next one shows that there is more. */
+  .stops {
+    display: flex;
+    gap: var(--space-3);
+    margin-inline: calc(-1 * var(--gutter-start)) calc(-1 * var(--gutter-end));
+    padding: 0 var(--gutter-end) var(--space-1) var(--gutter-start);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: var(--gutter-start) var(--gutter-end);
+    scrollbar-width: none;
+  }
+
+  .stops > li {
+    flex: 0 0 82%;
+    scroll-snap-align: center;
+  }
+
+  .stop {
+    padding: var(--space-4);
+  }
+}
+
+/* ----- a phone without scripting: the message box at the end of the page (ADR-0023 §2) ----------------------------
+   It is not docked (below), so it moves to the end of the column, after the lists and the foot, where the docked box
+   would sit; in the markup it stays first, as it is read out and reached by Tab with scripting on. */
+@media (scripting: none) and (width < 37.5em) {
+  .box {
+    order: 1;
+  }
+}
+
+/* ----- a phone: the message box docked at the foot of the screen (ADR-0023 §2) ----------------------------------
+   Only while scripting is on: the script (HomeDock) keeps the box above the on-screen keyboard, which a stylesheet
+   cannot do. With scripting off the box sits at the end of the page (above). Only on an upright phone: on
+   a low window (a phone on its side) a docked box would leave too little of the page.
+
+   The width is the shell's phone class, where the menu is the bar at the foot of the window: the box sits on that bar.
+   When the menu becomes a drawer and the phone class moves to 700 px (ADR-0023 §2), this width moves with it and
+   --home-dock-foot becomes the safe area alone.
+
+   Nothing at the end of the page is covered: the shell keeps as much room under the footer as the box may take
+   (--home-dock-room), and the box never grows past it (what does not fit scrolls inside the box). A control that
+   takes focus scrolls clear of the box (scroll-padding). */
+@media (scripting: enabled) and (width < 37.5em) and (height >= 30em) {
+  :global(html):has(.box) {
+    --home-dock-room: 13.5rem;
+    --home-dock-foot: calc(var(--bar-height) + env(safe-area-inset-bottom));
+    scroll-padding-bottom: calc(var(--home-dock-foot) + var(--home-dock-room) + var(--space-2));
+  }
+
+  :global(.app-shell):has(.box) {
+    padding-bottom: calc(var(--home-dock-foot) + var(--home-dock-room));
+  }
+
+  .box {
+    position: fixed;
+    z-index: 9; /* under the menu's bar (10) and any sheet (20) */
+    inset: auto 0 max(var(--home-dock-foot), var(--home-keyboard, 0px)) 0;
+    max-height: min(var(--home-dock-room), calc(100dvh - var(--home-keyboard, 0px) - var(--space-7)));
+    margin: 0;
+    padding: var(--space-3) var(--gutter-end) var(--space-3) var(--gutter-start);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-width: 1px 0 0;
+    border-radius: var(--radius-box) var(--radius-box) 0 0;
+    box-shadow: var(--shadow-sheet);
+  }
+
+  /* Said by the label and the button; still read out, not drawn. */
+  .boxLede,
+  .box .messageHint {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* The label sits right at the top of the box: the room is for the page. */
+  .box form > label {
+    margin-top: 0;
+  }
+
+  .box .message {
+    min-height: 0;
+    height: 3.5rem;
+    resize: none;
+  }
+
+  .box .send {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+  }
+
+  /* The line that says where POII looks and how it answers, and opens both. */
+  .optionsButton {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: var(--target);
+    padding-block: var(--space-1);
+    font-size: var(--text-sm);
+    line-height: 1.3;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .options:not(:popover-open) {
+    display: none;
+  }
+
+  /* Open: a sheet from the foot of the window, in the top layer, so nothing of the page is over it. */
+  .options:popover-open {
+    position: fixed;
+    inset: auto 0 0 0;
+    display: block;
+    width: 100%;
+    max-width: none;
+    max-height: min(85dvh, 36rem);
+    margin: 0;
+    padding: var(--space-4) max(var(--space-4), env(safe-area-inset-right)) calc(var(--space-4) + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-top: 1px solid var(--line);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    background: var(--surface);
+    color: var(--fg);
+    box-shadow: var(--shadow-sheet);
+  }
+
+  .options::backdrop {
+    background: var(--scrim);
+  }
+
+  .options:popover-open > * + * {
+    margin-top: var(--space-3);
+  }
+
+  .optionsDone {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--target);
+  }
+}
+
+@media (forced-colors: active) {
+  .box,
+  .options:popover-open {
+    border: 1px solid CanvasText;
+  }
+  .tag {
+    border-color: CanvasText;
+  }
+}
+
+@media print {
+  .box {
+    position: static;
+    max-height: none;
+    box-shadow: none;
+  }
+}

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { expect, test } from './security-guard';
+import { labelOf, lifecycleStatusTerms } from '../src/lib/labels';
 
 // The rest of the manual journey (BUILD-BASELINE §4.1) in a browser, against the real built API and web app, AI
 // and peers off: step 4 (lifecycle status through the record page) and step 8 (back up, restore into a clean
@@ -19,6 +20,13 @@ const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6
 // The API of the install under test: to read back what a form stored, and for the one case a page does not set up
 // (a competing time that names a source the record does not cite).
 const apiUrl = `http://127.0.0.1:${Number(process.env.SMOKE_API_PORT ?? 3001)}`;
+
+/**
+ * The words the Reader draws with the marker where a link points (`#span`): the passage's own text runs, without the
+ * label a record's mark carries at its start ("◆ Decision · confirmed").
+ */
+const passageAt = (page: Page) =>
+  page.locator('mark#span').evaluate(mark => [...mark.querySelectorAll('[data-o]')].map(run => run.textContent ?? '').join(''));
 
 /** A fixture with a per-run, per-test marker, so no run deduplicates into another run's (or test's) source. */
 function fixture(name: 'intent-vs-observed' | 'price-conflict', tag: string): string {
@@ -260,13 +268,15 @@ test('intent and observed: lifecycle status set on the record page shows on the 
   await expect(statusTag(rowFor(list, observedId))).toHaveAttribute('data-code', 'observed');
   await expect(rowFor(list, intentId).getByTestId('review-state')).toHaveAttribute('data-code', 'confirmed');
   await expect(rowFor(list, observedId).getByTestId('review-state')).toHaveAttribute('data-code', 'confirmed');
-  await page.locator('#f-status').selectOption('observed');
-  await page.getByRole('button', { name: 'Apply' }).click();
+  // The stage is a chip that opens a menu of links (a native disclosure).
+  const stage = page.getByTestId('records-stage');
+  await stage.locator('summary').click();
+  await stage.getByRole('link', { name: labelOf(lifecycleStatusTerms, 'observed'), exact: true }).click();
   await page.waitForURL(/lifecycleStatus=observed/);
   await expect(rowFor(list, observedId)).toHaveCount(1);
   await expect(rowFor(list, intentId)).toHaveCount(0);
-  await page.locator('#f-status').selectOption('decided');
-  await page.getByRole('button', { name: 'Apply' }).click();
+  await stage.locator('summary').click();
+  await stage.getByRole('link', { name: labelOf(lifecycleStatusTerms, 'decided'), exact: true }).click();
   await page.waitForURL(/lifecycleStatus=decided/);
   await expect(rowFor(list, intentId)).toHaveCount(1);
   await expect(rowFor(list, observedId)).toHaveCount(0);
@@ -284,12 +294,12 @@ test('intent and observed: lifecycle status set on the record page shows on the 
 
   // Current decisions: the design is decided and was never observed; the observed fact is not a decision.
   await page.goto('/decisions');
-  const decision = page.getByTestId('decision').filter({ has: page.locator(`h2 a[href="/records/${intentId}"]`) });
+  const decision = page.getByTestId('decision').filter({ has: page.locator(`[data-testid="record-row-title"][href="/records/${intentId}"]`) });
   await expect(decision).toHaveCount(1);
   await expect(statusTag(decision)).toHaveAttribute('data-code', 'decided');
   await expect(decision.getByTestId('staleness')).toHaveAttribute('data-code', 'unknown');
   await expect(decision).toContainText('never recorded as seen in practice');
-  await expect(page.locator(`[data-testid="decision"] h2 a[href="/records/${observedId}"]`)).toHaveCount(0);
+  await expect(page.locator(`[data-testid="decision"] [data-testid="record-row-title"][href="/records/${observedId}"]`)).toHaveCount(0);
 });
 
 // ----- price-conflict -----------------------------------------------------------------------------
@@ -334,8 +344,8 @@ test('price conflict: both prices stay visible with their sources, and which one
     await expect(page.getByTestId('evidence-list').locator('blockquote')).toHaveText(needle);
     await expect(page.getByTestId('evidence-link')).toContainText(sourceTitle);
     await page.getByTestId('evidence-link').click();
-    await page.waitForURL(new RegExp(`/sources/${sourceId}\\?.*start=\\d+&end=\\d+`));
-    await expect(page.locator('mark#span')).toHaveText(needle);
+    await page.waitForURL(new RegExp(`/sources/${sourceId}/read\\?.*start=\\d+&end=\\d+`));
+    await expect.poll(() => passageAt(page)).toBe(needle);
   }
 
   // The source lists all three: both prices (one confirmed, one still a candidate) and the decision.
@@ -359,14 +369,14 @@ test('price conflict: both prices stay visible with their sources, and which one
 
   // Current decisions: the approved price, who approved it, and its evidence in the memo. The prices are facts.
   await page.goto('/decisions');
-  const decision = page.getByTestId('decision').filter({ has: page.locator(`h2 a[href="/records/${decisionId}"]`) });
+  const decision = page.getByTestId('decision').filter({ has: page.locator(`[data-testid="record-row-title"][href="/records/${decisionId}"]`) });
   await expect(decision).toHaveCount(1);
   await expect(decision).toContainText(/Confirmed by .+ \(\s*owner authority\)/);
   await expect(decision).toContainText('Replaced no earlier record.');
-  for (const id of [emailId, catalogueId]) await expect(page.locator(`[data-testid="decision"] h2 a[href="/records/${id}"]`)).toHaveCount(0);
+  for (const id of [emailId, catalogueId]) await expect(page.locator(`[data-testid="decision"] [data-testid="record-row-title"][href="/records/${id}"]`)).toHaveCount(0);
   await decision.getByRole('link', { name: /Main evidence/ }).click();
-  await page.waitForURL(new RegExp(`/sources/${sourceId}\\?.*start=\\d+&end=\\d+`));
-  await expect(page.locator('mark#span')).toHaveText(PRICE_MEMO);
+  await page.waitForURL(new RegExp(`/sources/${sourceId}/read\\?.*start=\\d+&end=\\d+`));
+  await expect.poll(() => passageAt(page)).toBe(PRICE_MEMO);
 });
 
 // ----- step 2: one or more cited spans --------------------------------------------------------------
@@ -432,9 +442,10 @@ test('one record cites several passages: two kept at creation, more added from t
 
   // A fourth, from another source, chosen in the sources list. Without a passage the form asks for one.
   await page.getByTestId('cite-another').getByRole('link', { name: 'Another source…' }).click();
-  await page.waitForURL(new RegExp(`/sources\\?addTo=${recordId}`));
+  // The flat sources list folded into All files and folders (ADR-0023 §5), which keeps the picking mode.
+  await page.waitForURL(new RegExp(`/files\\?addTo=${recordId}`));
   await expect(page.getByTestId('picking-source')).toContainText(recordTitle);
-  await page.getByTestId('sources-table').getByRole('link', { name: limitTitle }).click();
+  await page.getByTestId('files-list').getByRole('link', { name: limitTitle, exact: true }).click();
   await page.waitForURL(new RegExp(`/sources/${limitId}\\?addTo=${recordId}`));
   await expect(page.getByTestId('add-evidence-record')).toContainText(recordTitle);
   await expect(addForm.getByRole('button', { name: 'Use current selection' })).toBeVisible();
@@ -451,9 +462,12 @@ test('one record cites several passages: two kept at creation, more added from t
   const fromLimit = evidence.locator('li').filter({ hasText: LIMIT_LOG });
   await expect(fromLimit.getByTestId('evidence-link')).toContainText(limitTitle);
   await fromLimit.getByTestId('evidence-link').click();
-  await page.waitForURL(new RegExp(`/sources/${limitId}\\?.*start=\\d+&end=\\d+`));
-  await expect(page.locator('mark#span')).toHaveText(LIMIT_LOG);
-  // The second source now lists the record, with the way back in to cite more of it.
+  await page.waitForURL(new RegExp(`/sources/${limitId}/read\\?.*start=\\d+&end=\\d+`));
+  await expect.poll(() => passageAt(page)).toBe(LIMIT_LOG);
+  // In the Reader the passage carries the record's mark, named by the record's title.
+  await expect.poll(() => page.locator('mark#span').getByTestId('mark-tag').first().getAttribute('aria-label')).toContain(recordTitle);
+  // The second source's page now lists the record, with the way back in to cite more of it.
+  await page.goto(`/sources/${limitId}`);
   const citing = page.getByTestId('citing-records');
   await expect(rowFor(citing, recordId)).toContainText(recordTitle);
   await expect(rowFor(citing, recordId).getByRole('link', { name: 'Add another passage from this source' })).toHaveAttribute(
@@ -497,7 +511,9 @@ test('conflicting dates: a value without a date, and the source each value comes
     needle: PRICE_CATALOGUE, title: recordTitle, kind: 'fact', effective: { conflicting: '2026-07-08 supplier e-mail [1]\nno date catalogue page' },
   });
   const effective = page.getByTestId('time-effective');
-  await expect(effective.locator('.tag.danger')).toHaveAttribute('data-code', 'conflicting');
+  // Competing times are said in words on the neutral pair: red is for Delete only.
+  await expect(effective.getByTestId('time-status')).toHaveAttribute('data-code', 'conflicting');
+  await expect(effective.getByTestId('time-status')).not.toHaveClass(/\bdanger\b/);
   await expect(effective.locator('li')).toHaveText([`2026-07-08 00:00 UTC (supplier e-mail) · source: ${sourceTitle}`, 'no date (catalogue page)']);
   await expect(effective.getByTestId('conflict-source')).toHaveAttribute('href', `/sources/${sourceId}`);
   expect((await storedRecord()).timeConflicts).toEqual([
@@ -631,9 +647,9 @@ async function downloadBackup(page: Page, testInfo: TestInfo, base = ''): Promis
   await expect(job).toHaveAttribute('data-status', 'succeeded', { timeout: 60_000 });
   await expect(job).toContainText('The backup is ready');
   const backupId = await job.getAttribute('data-backup-id');
-  const row = page.locator(`[data-testid="backup-list"] tr[data-backup-id="${backupId}"]`);
+  const row = page.locator(`[data-testid="backup-list"] [data-testid="backup-row"][data-backup-id="${backupId}"]`);
   await expect(row).toBeVisible();
-  await expect(page.locator('[data-testid="backup-list"] tbody tr').first()).toHaveAttribute('data-backup-id', backupId!);
+  await expect(page.locator('[data-testid="backup-list"] [data-testid="backup-row"]').first()).toHaveAttribute('data-backup-id', backupId!);
   await expect(row).toContainText('current format (.ndjson.gz)');
   const [download] = await Promise.all([page.waitForEvent('download'), row.getByTestId('download-backup').click()]);
   expect(download.suggestedFilename()).toMatch(/^poii-backup-[0-9a-f-]{36}-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.ndjson\.gz$/);
@@ -845,22 +861,33 @@ test('restore into a clean install reproduces the source, the record, its approv
   // The clean install is up and empty.
   await page.goto(`${clean}/`);
   await expect(page.getByTestId('api-status')).toContainText('ready');
+  // The flat sources list folded into All files and folders (ADR-0023 §5).
   await page.goto(`${clean}/sources`);
-  await expect(page.getByText('No sources here yet.')).toBeVisible();
+  await expect(page.getByTestId('files-empty')).toHaveText('Nothing in POII yet. Bring in a conversation or document from Home.');
   await page.goto(`${clean}/records/${seed.recordId}`);
   await expect(page.getByText('This record does not exist or was deleted.')).toBeVisible();
 
   // Restore through the Backup page: the file is sent in parts, then restored in the background while the page shows
-  // how far it got; the result names the workspace and counts what the file holds.
+  // how far it got; the result counts what the file holds in plain words, and keeps the workspace's id and the API's
+  // own names for the counts under "Technical details" (ADR-0023 §6), out of the message.
   await page.goto(`${clean}/backup`);
   await expect(page.getByTestId('no-backups')).toBeVisible();
   const restoreForm = await restore(page, path);
   const message = restoreForm.getByTestId('action-message');
-  await expect(message).toContainText(`Restore finished into workspace ${doc.workspace.id}`, { timeout: 60_000 });
+  await expect(message).toContainText('Restore finished into this workspace:', { timeout: 60_000 });
   await expect(restoreForm.getByTestId('problem')).toHaveCount(0);
-  for (const [key, rows] of [['sources', doc.sources], ['revisions', doc.revisions], ['records', doc.records], ['approvals', doc.approvals], ['versions', doc.versions]] as const) {
-    await expect(message).toContainText(new RegExp(`\\b${rows.length} ${key}\\b`));
+  const said = message.locator('p').first();
+  const technical = message.getByTestId('restore-technical');
+  for (const [key, one, many, rows] of [
+    ['sources', 'source', 'sources', doc.sources], ['revisions', 'source version', 'source versions', doc.revisions], ['records', 'record', 'records', doc.records],
+    ['approvals', 'confirmation', 'confirmations', doc.approvals], ['versions', 'record version', 'record versions', doc.versions],
+  ] as const) {
+    await expect(said).toContainText(new RegExp(`[:,] ${rows.length} ${rows.length === 1 ? one : many}[,.]`));
+    await expect(technical).toContainText(new RegExp(`\\b${key}: ${rows.length}\\b`));
   }
+  await expect(said).not.toContainText(doc.workspace.id);
+  await expect(technical).not.toHaveAttribute('open');
+  await expect(technical).toContainText(doc.workspace.id);
 
   // The record is the same record: identical page, with its approval and every version's snapshot.
   expect(await recordPageFacts(page, `${clean}/records/${seed.recordId}`)).toEqual(before);
@@ -869,23 +896,28 @@ test('restore into a clean install reproduces the source, the record, its approv
   await expect.poll(() => historyCodes(page)).toEqual(['status', 'confirm', 'create']);
   // Its evidence opens the restored original at the exact span.
   await page.getByTestId('evidence-link').click();
-  await page.waitForURL(new RegExp(`/sources/${seed.sourceId}\\?.*start=\\d+&end=\\d+`));
+  await page.waitForURL(new RegExp(`/sources/${seed.sourceId}/read\\?.*start=\\d+&end=\\d+`));
   expect(page.url().startsWith(clean)).toBeTruthy();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(seed.sourceTitle);
-  await expect(page.locator('mark#span')).toHaveText(LIMIT_DESIGN);
+  await expect.poll(() => passageAt(page)).toBe(LIMIT_DESIGN);
+  await expect(page.getByTestId('reading-text')).toContainText(`Journey run ${runId} (restore).`);
+  // The source's page holds the whole original, to the character.
+  await page.goto(`${clean}/sources/${seed.sourceId}`);
   await expect(page.locator('#source-text')).toHaveAttribute('data-length', String(seed.content.length));
   await expect(page.locator('#source-text')).toContainText(`Journey run ${runId} (restore).`);
   // The derived views work on the restored data: current decisions and search.
   await page.goto(`${clean}/decisions`);
-  await expect(page.locator(`[data-testid="decision"] h2 a[href="/records/${seed.recordId}"]`)).toHaveText(seed.recordTitle);
+  await expect(page.locator(`[data-testid="decision"] [data-testid="record-row-title"][href="/records/${seed.recordId}"]`)).toHaveText(seed.recordTitle);
   await page.goto(`${clean}/search?q=gateway`);
   await expect(page.getByTestId('source-hit').filter({ hasText: seed.sourceTitle })).toHaveCount(1);
 
   // Restoring the same backup again changes nothing.
   await page.goto(`${clean}/backup`);
   await restore(page, path);
-  await expect(message).toContainText(`This backup was already restored into workspace ${doc.workspace.id}; nothing changed`, { timeout: 60_000 });
-  for (const key of ['sources', 'revisions', 'records', 'approvals', 'versions']) await expect(message).toContainText(new RegExp(`\\b0 ${key}\\b`));
+  await expect(message).toContainText('This backup was already restored into this workspace; nothing changed:', { timeout: 60_000 });
+  for (const many of ['sources', 'source versions', 'records', 'confirmations', 'record versions']) await expect(said).toContainText(new RegExp(`[:,] 0 ${many}[,.]`));
+  for (const key of ['sources', 'revisions', 'records', 'approvals', 'versions']) await expect(technical).toContainText(new RegExp(`\\b${key}: 0\\b`));
+  await expect(technical).toContainText(doc.workspace.id);
   expect(await recordPageFacts(page, `${clean}/records/${seed.recordId}`)).toEqual(before);
 
   // The restored install keeps working: its owner can change the record, and its own backup has the record too.

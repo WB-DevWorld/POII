@@ -71,6 +71,8 @@ test('people journey: invite → join → the link is spent → remove → signe
   await test.step('an approver link, withdrawn, stops working', async () => {
     withdrawnLink = await makeLink(page, 'Approver');
     const row = page.getByTestId('invitation-list').locator('tr').filter({ has: page.locator('td[data-code="approver"]') });
+    // A quiet fold first; the red button is the confirming step.
+    await row.getByText('Withdraw…', { exact: true }).click();
     await row.getByRole('button', { name: 'Withdraw', exact: true }).click();
     await expect(page.getByTestId('invitation-list').locator('td[data-code="approver"]')).toHaveCount(0);
     // The link shown when it was made goes with it.
@@ -105,15 +107,23 @@ test('people journey: invite → join → the link is spent → remove → signe
     expect(await hasSession(joined!.context)).toBe(false);
   });
 
-  await test.step('they join, land on Start signed in, and see no People page', async () => {
+  await test.step('they join, land on Home signed in, and see no People page', async () => {
     const p = joined!.page;
     await p.locator('#join-password').fill(joiner.password);
     await p.locator('#join-again').fill(joiner.password);
     await p.getByRole('button', { name: 'Join POII', exact: true }).click();
-    await expect(p).toHaveURL(/\/start\?notice=joined$/);
+    await expect(p).toHaveURL(/\/home\?notice=joined$/);
     await expect(p.locator('[data-testid="notice"][data-notice="joined"]')).toContainText('You have joined POII');
     expect(await hasSession(joined!.context)).toBe(true);
     await p.setViewportSize({ width: 1440, height: 900 });
+    // Home says what POII is for to everyone. A viewer may not ask, so there is no message box at all: not a form
+    // switched off (ADR-0014 §4).
+    await expect(p).toHaveTitle(/^Home\b/);
+    await expect(p.getByRole('heading', { level: 1 })).toHaveText(/^POII keeps what you said/);
+    await expect(p.getByTestId('home-purpose')).toBeVisible();
+    await expect(p.getByTestId('start-ask-poii')).toHaveCount(0);
+    await expect(p.getByTestId('start-ask-form')).toHaveCount(0);
+    await expect(p.locator('main :disabled')).toHaveCount(0);
     await expect(p.getByRole('navigation', { name: 'Primary' })).toBeVisible();
     await expect(p.getByTestId('ai-pill')).toBeVisible();
     // A viewer's menu has the reading pages only: no Import, Backup, Tokens or People.

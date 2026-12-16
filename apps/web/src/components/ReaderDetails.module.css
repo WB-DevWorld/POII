@@ -1,0 +1,162 @@
+/* The Reader's "Details" panel (components/ReaderDetails.tsx; ADR-0023 §5 and §6). A box in the Reader's rail: the
+   rail is a column beside the text on a wide screen and comes after the text on a phone or a tablet, so the panel is a
+   side panel there and a section here, with no rule of its own for the width. Facts are stacked, name over value, so
+   nothing is squeezed in a narrow rail or at 200% zoom. Every link and summary is a 44 px target. */
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 0.875rem 1rem;
+  margin-bottom: 1rem;
+  font-family: var(--font-sans);
+  overflow-wrap: anywhere;
+  /* Where "Show details" leads (#reader-details): clear of the top edge. */
+  scroll-margin-top: 1rem;
+}
+
+.title {
+  margin: 0 0 0.25rem;
+  font-size: var(--text-lg);
+}
+
+.subtitle {
+  margin: 1rem 0 0.25rem;
+  font-size: var(--text-md);
+}
+
+.lead {
+  margin: 0 0 0.5rem;
+  color: var(--fg-2);
+  font-size: var(--text-sm);
+}
+
+.tags {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.facts {
+  margin: 0.5rem 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.facts dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.facts dd {
+  margin: 0.1rem 0 0;
+}
+
+/* Ids, hashes and codes, under "Technical details" only: the code font, and broken anywhere so a hash never widens
+   the panel. */
+.code {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.versions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.versions li {
+  display: flex;
+  flex-direction: column;
+  padding: 0 0 0.5rem;
+}
+
+.versions li + li {
+  border-top: 1px solid var(--line);
+}
+
+.versions a,
+.links a {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: 2.75rem;
+  font-weight: 600;
+}
+
+/* The version being read: said in words beside it, and underlined twice here; never by colour alone. */
+.versions a[aria-current='true'] {
+  text-decoration: underline double;
+}
+
+.when,
+.note {
+  color: var(--fg-2);
+  font-size: var(--text-sm);
+}
+
+.technical {
+  margin: 0.75rem 0 0.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.technical > summary,
+.long > summary {
+  min-height: 2.75rem;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-weight: 600;
+}
+
+/* A summary laid out with flex loses the browser's own arrow: draw one, turned when open. Decoration only. */
+.technical > summary::before,
+.long > summary::before {
+  content: '';
+  flex: none;
+  width: 0.45em;
+  height: 0.45em;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.technical[open] > summary::before,
+.long[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.long > summary {
+  font-weight: 400;
+}
+
+.long span {
+  white-space: pre-wrap;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+  margin: 0.5rem 0 0;
+}
+
+/* The link that opens the panel, in the Reader's header: a target of its own height. */
+.open {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  gap: 0.3em;
+  font-weight: 600;
+}
+
+.toPanel {
+  margin: 0.25rem 0 0;
+}
+
+/* "Show details" while the panel is closed: at the top of the rail, where the panel opens. */
+.toPanelRail {
+  margin: 0 0 0.5rem;
+}

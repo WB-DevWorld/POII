@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
+import { DEVICE_WIDTHS } from '../src/lib/navigation';
 
 const SRC = join(__dirname, '..', 'src');
 
@@ -82,7 +83,10 @@ test('2.1.4: the only single-character keys are the reading view\'s, and they ca
   // SelectToMark reads the arrow keys, Home, End, Tab and Escape, on the text only: none is a character key.
   // page-timing only listens (INP). ReaderKeys: J, K, [, ] and ?, with a switch to turn them off. AskMessageField:
   // Ctrl+Enter (Cmd+Enter) sends the message, as Send does: it needs a modifier, so it is not a character key.
+  // AppNav: Ctrl K (Cmd K) moves to "Search or jump to" in the menu: it needs a modifier too, and it is switched off
+  // with the reading view's keys all the same (ADR-0023 §4).
   assert.deepEqual(where(/['"]keydown['"]|onKeyDown|['"]keypress['"]|onKeyPress|['"]keyup['"]|onKeyUp/), [
+    'components/AppNav.tsx',
     'components/ReaderKeys.tsx',
     'components/SelectToMark.tsx',
     'components/ai/AskMessageField.tsx',
@@ -91,6 +95,33 @@ test('2.1.4: the only single-character keys are the reading view\'s, and they ca
   const keys = sources.find(s => s.file === 'components/ReaderKeys.tsx')!.text;
   assert.match(keys, /!singleKeysOn\(\)\) return;/, 'the single keys check the switch first');
   assert.match(keys, /data-testid="reader-single-keys"/, 'the list of keys has the switch');
+  const menu = sources.find(s => s.file === 'components/AppNav.tsx')!.text;
+  assert.match(menu, /if \(!\(event\.ctrlKey \|\| event\.metaKey\) \|\| event\.key\.toLowerCase\(\) !== 'k' \|\| !shortcutsOn\(\)\) return;/, 'Ctrl K needs Ctrl or Cmd, and checks the switch');
+  // The same switch as the reading view's: one setting turns every shortcut off.
+  const setting = /const KEYS_SETTING = '([^']+)'/.exec(keys)?.[1];
+  assert.ok(setting, 'the reading view names its setting');
+  assert.match(menu, new RegExp(`const SHORTCUTS_SETTING = '${setting}'`), "the menu reads the reading view's setting");
+});
+
+test("2.5.1, 2.5.7 and 1.4.13: the menu opens by a button and closes by a button, never by a swipe or on hover; the rail's icons carry words", () => {
+  // The drawer is a native popover (ADR-0023 §2): its button opens it, "Close the menu", Escape and a tap beside it
+  // close it, with no script. No drag, touch or pointer listener anywhere in src/ (the tests above), so no swipe.
+  const menu = sources.find(s => s.file === 'components/AppNav.tsx')!.text;
+  assert.match(menu, /<button[^>]*popoverTarget=\{MENU_ID\}[^>]*data-testid="menu-open"/, 'the menu button opens the menu by itself');
+  assert.match(menu, /<div[^>]*id=\{MENU_ID\} popover="auto"/, 'the menu is a native popover');
+  assert.match(menu, /<button[^>]*popoverTarget=\{MENU_ID\} popoverTargetAction="hide"[^>]*>\s*<Icon name="close" \/>\s*<span className="visually-hidden">\{menuWords\.close\}<\/span>/, 'the drawer has its own button to close it');
+  // Script never opens the drawer on its own: only on Ctrl K, a press the person makes.
+  assert.equal(menu.match(/showPopover\(\)/g)?.length, 1, 'the one scripted opening is Ctrl K');
+  // Every link shows its words: the full label, or on the rail a short word under the icon, with the full label as
+  // the link's name. No item is an icon alone, and nothing shows a name only on hover.
+  assert.match(menu, /<span className="nav-label">\{item\.label\}<\/span>\s*\{short \? <span className="nav-short" aria-hidden="true">\{item\.short\}<\/span> : null\}/, 'a menu link carries its label and its short word');
+  const css = sources.find(s => s.file === 'app/globals.css')!.text;
+  const [tablet, desktop] = [DEVICE_WIDTHS.tablet / 16, DEVICE_WIDTHS.desktop / 16];
+  const railStart = css.indexOf(`@media (${tablet}em <= width < ${desktop}em)`);
+  assert.notEqual(railStart, -1, 'the rail has its media query, at the widths of lib/navigation');
+  const rail = css.slice(railStart, css.indexOf(`@media (width >= ${desktop}em)`, railStart));
+  assert.match(rail, /\.menu-open \.nav-short, \.menu:not\(:popover-open\) \.nav-short \{ display: block;/, 'the rail shows the short word under each icon');
+  assert.doesNotMatch(css.slice(css.indexOf('----- 4 navigation'), css.indexOf('----- 5 components')), /:hover/, 'nothing in the menu depends on hover');
 });
 
 test('3.2.1 and 3.2.2: no change of context on focus or on input; only on a press the person makes', () => {

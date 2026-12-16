@@ -398,8 +398,8 @@ Steps 1 to 12 run on the throwaway install with setup A. They follow the keyboar
 **Do.** Open a source's reading view and follow "Find decisions with AI" (shown only when AI is on and the source may be sent). Press H through the page and Tab through its forms. On staging, press nothing. With the mocked provider, also press "Prepare preview" and read the preview.
 
 **Hear.**
-- "Draft records with AI · POII"; heading level 1 "Draft records with AI".
-- Level 2 headings in order, such as "Spending limits (…)", "Models and prices", "How POII asks", then numbered steps ("1. Choose what to send", "2. Exactly the text that will be sent", or "1. What you approve").
+- "Check before it is sent · POII"; heading level 1 "Check before it is sent". (The old address, `/sources/<id>/ai`, leads here.)
+- Level 2 headings in order: "How POII asks", then numbered steps ("1. Choose what to send", "2. Exactly the text that will be sent", or "1. What you approve"), then "What is left (…)". "Models and prices" is a fold under it, read as collapsed until opened.
 - Tables with column headers. Every field with its label: "AI provider", "Model", "Start position (optional)", "End position (optional)".
 - After a preview: a region "The text that will be sent".
 - With AI off: a message that says so, and nothing to press.

@@ -38,7 +38,11 @@ test('AI spending: the owner finds it in the menu, reads the limits and the ledg
 
   // The owner may manage the limits, but under local-owner there is no password to enter again: no form, the reason.
   await expect(page.getByTestId('caps-need-signin')).toContainText('runs without sign-in');
-  await expect(page.getByTestId('caps-need-signin')).toContainText('POII_AI_DAILY_CAP_USD_ANTHROPIC');
+  // In words; the setting names only under Technical details, closed (ADR-0014).
+  const settings = page.getByTestId('caps-need-signin').getByTestId('caps-settings');
+  await expect(settings).not.toHaveAttribute('open', /.*/);
+  await expect(settings.locator('dd').first()).toContainText('POII_AI_DAILY_CAP_USD_ANTHROPIC');
+  expect(await page.getByTestId('caps-need-signin').innerText(), 'no setting name in the words').not.toContain('POII_');
   await expect(page.getByTestId('cap-change-form')).toHaveCount(0);
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
 

@@ -65,7 +65,7 @@ test('Ask once: the page starts in Ask every time; the once form shows the scope
   sourceId = await newSource(request, `Consent journey ${runId}`);
 
   await test.step('the page starts in Ask every time, with no standing approval offered', async () => {
-    await page.goto(web(`/sources/${sourceId}/ai`));
+    await page.goto(web(`/ai/check/${sourceId}`));
     await expect(page.getByTestId('ai-ask')).toHaveAttribute('data-mode', 'every_request');
     await expect(page.getByTestId('ai-ask-mode')).toHaveCount(2);
     await expect(modeLink(page, 'every_request')).toHaveAttribute('aria-current', 'true');
@@ -127,8 +127,8 @@ test('Ask once: the page starts in Ask every time; the once form shows the scope
 
   await test.step('"What was sent" on its own page', async () => {
     await page.getByTestId('ai-sent-link').click();
-    await expect(page).toHaveURL(new RegExp(`/sources/${sourceId}/ai/sent/[0-9a-f-]{36}$`));
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('What was sent to AI');
+    await expect(page).toHaveURL(new RegExp(`/ai/sent/[0-9a-f-]{36}$`));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('What was sent');
     await expect(page.getByTestId('ai-sent-model')).toContainText('Anthropic');
     await expect(page.getByTestId('ai-sent-mode')).toHaveAttribute('data-code', 'once');
     await expect(page.getByTestId('ai-sent-mode')).toContainText('Ask once');
@@ -139,7 +139,7 @@ test('Ask once: the page starts in Ask every time; the once form shows the scope
 });
 
 test('with an approval in force the page starts in Ask once: its line, Find decisions under it, Ask every time instead, and Withdraw', async ({ page }) => {
-  await page.goto(web(`/sources/${sourceId}/ai`));
+  await page.goto(web(`/ai/check/${sourceId}`));
   await expect(page.getByTestId('ai-ask')).toHaveAttribute('data-mode', 'once');
   const line = page.getByTestId('ai-consent-line');
   await expect(line).toContainText('Ask once');
@@ -165,9 +165,9 @@ test('with an approval in force the page starts in Ask once: its line, Find deci
   });
 
   await test.step('Withdraw ends it at once: the page asks every time again', async () => {
-    await page.goto(web(`/sources/${sourceId}/ai`));
+    await page.goto(web(`/ai/check/${sourceId}`));
     await page.getByTestId('ai-withdraw-form').getByRole('button', { name: 'Withdraw', exact: true }).click();
-    await expect(page).toHaveURL(/[?&]withdrawn=/);
+    await expect(page, 'back on "Check before it is sent" for the same file').toHaveURL(new RegExp(`/ai/check/${sourceId}\\?withdrawn=`));
     await expect(page.getByTestId('ai-withdrawn')).toContainText('Your approval is withdrawn');
     await expect(page.getByTestId('ai-ask')).toHaveAttribute('data-mode', 'every_request');
     await expect(page.getByTestId('ai-consent-line')).toHaveCount(0);
@@ -175,7 +175,7 @@ test('with an approval in force the page starts in Ask once: its line, Find deci
 });
 
 test('a refusal in plain words: a limit too low sends nothing; approving again fills in a higher limit and replaces the approval', async ({ page }) => {
-  await page.goto(web(`/sources/${sourceId}/ai?mode=once`));
+  await page.goto(web(`/ai/check/${sourceId}?mode=once`));
   await page.locator('#ai-ceiling').fill('0.01');
   // A stored answer would be used at no cost, and no limit would be passed: ask the provider.
   await approveOnce(page, 'Approve and run again');
@@ -211,6 +211,9 @@ test('Your AI approvals on AI spending: the one in force, the ended ones and why
   await expect(inForce).toHaveCount(1);
   await expect(inForce).toHaveAttribute('data-mode', 'once');
   await expect(inForce).toContainText(`Consent journey ${runId}`);
+  // ADR-0023 §6: a card leads with what the approval covers; its kind comes after.
+  await expect(inForce.locator('p').first().locator(':scope > :first-child')).toContainText(`Consent journey ${runId}`);
+  await expect(inForce.locator('[data-code="once"]')).toHaveText('Ask once');
   const ended = page.getByTestId('ai-approvals-ended').getByTestId('ai-approval-end');
   await expect(ended.filter({ hasText: 'Withdrawn' })).toHaveCount(1);
   await expect(ended.filter({ hasText: 'Replaced' })).toHaveCount(1);
@@ -227,6 +230,22 @@ test('Your AI approvals on AI spending: the one in force, the ended ones and why
     await expect(uses).toHaveCount(1);
     await expect(uses).toContainText('Finding decisions');
     await expect(uses).toContainText('Answered');
+    // ADR-0023 §6: the approval's id and codes, and each use's model name, positions and id, sit under "Technical
+    // details", closed until opened, and are not in the words of the page.
+    const consentId = page.url().split('/').pop()!;
+    await expect(page.getByTestId('page-purpose')).toContainText('What this approval lets POII send and spend');
+    const technical = page.getByTestId('technical-details');
+    await expect(technical.locator('summary')).toContainText('Technical details');
+    await expect(technical).not.toHaveAttribute('open', /.*/);
+    await expect(technical.locator('dd').first()).toBeHidden();
+    await expect(technical.locator('dd').first()).toHaveText(consentId);
+    const useFold = uses.getByTestId('technical-fold');
+    await expect(useFold).not.toHaveAttribute('open', /.*/);
+    await expect(useFold.locator('dd').first()).toBeHidden();
+    await expect(useFold.locator('dd').last()).toHaveText(/^[0-9a-f-]{36}$/);
+    const words = await page.locator('main').innerText();
+    expect(words, 'no id in the words of the page').not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+    expect(words, 'no position in the source in the words of the page').not.toMatch(/characters \d/);
     await expectNoSeriousAxeFindings(page, 'An AI approval');
     await uses.getByTestId('ai-approval-use-sent').click();
     await expect(page.getByTestId('ai-sent-text')).toContainText(DECISION);
@@ -234,7 +253,7 @@ test('Your AI approvals on AI spending: the one in force, the ended ones and why
 
   await test.step('Withdraw on AI spending, with no password; a page still open under it then sends nothing and says why', async () => {
     const other = await page.context().newPage();
-    await other.goto(web(`/sources/${sourceId}/ai`));
+    await other.goto(web(`/ai/check/${sourceId}`));
     await expect(other.getByTestId('ai-run-form')).toHaveAttribute('data-intent', 'consent');
 
     await page.goto(web('/settings/ai'));
@@ -257,7 +276,7 @@ test('Your AI approvals on AI spending: the one in force, the ended ones and why
 
 test('never send to AI after approving: the refusal says so, the approval ends, and What was sent no longer shows the text', async ({ page, request }) => {
   const id = await newSource(request, `Consent never send ${runId}`);
-  await page.goto(web(`/sources/${id}/ai?mode=once`));
+  await page.goto(web(`/ai/check/${id}?mode=once`));
   await approveOnce(page);
   await expect(page.getByTestId('ai-result')).toHaveAttribute('data-outcome', 'ok', { timeout: 30_000 });
   await page.getByTestId('ai-sent-link').click();
@@ -265,7 +284,7 @@ test('never send to AI after approving: the refusal says so, the approval ends, 
   await expect(page.getByTestId('ai-sent-text')).toContainText(DECISION);
 
   // The page is open under the approval when the source is marked never send to AI: the next press sends nothing.
-  await page.goto(web(`/sources/${id}/ai`));
+  await page.goto(web(`/ai/check/${id}`));
   await expect(page.getByTestId('ai-run-form')).toHaveAttribute('data-intent', 'consent');
   const marked = await request.patch(`${clean!.apiUrl}/v1/sources/${id}`, { data: { aiAllowed: false } });
   expect(marked.ok(), await marked.text()).toBeTruthy();
@@ -300,7 +319,7 @@ test('without JavaScript, on a 360 px phone: approve and find decisions, the app
   const context = await phoneWithoutScript(browser);
   const page = await context.newPage();
   try {
-    await page.goto(web(`/sources/${id}/ai?mode=once`));
+    await page.goto(web(`/ai/check/${id}?mode=once`));
     await expectSoundLayout(page, 'Ask once on a phone');
     await approveOnce(page);
     await expect(page.getByTestId('ai-result')).toHaveAttribute('data-outcome', 'ok', { timeout: 30_000 });
@@ -308,7 +327,7 @@ test('without JavaScript, on a 360 px phone: approve and find decisions, the app
     await expect(page.getByTestId('ai-sent-text')).toContainText(DECISION);
     await expectSoundLayout(page, 'the reply under an approval on a phone');
 
-    await page.goto(web(`/sources/${id}/ai`));
+    await page.goto(web(`/ai/check/${id}`));
     await expect(page.getByTestId('ai-consent-line')).toBeVisible();
     await expectSoundLayout(page, 'the approval’s line on a phone');
 
@@ -319,14 +338,75 @@ test('without JavaScript, on a 360 px phone: approve and find decisions, the app
     await expect(page.getByTestId('ai-approval-use')).toHaveCount(1);
     await expectSoundLayout(page, 'An AI approval on a phone');
     await page.getByTestId('ai-approval-use-sent').click();
+    // The use's link still names the old address (AI spending is not part of this change): it leads to the new one.
+    await expect(page).toHaveURL(/\/ai\/sent\/[0-9a-f-]{36}$/);
     await expect(page.getByTestId('ai-sent-text')).toContainText(DECISION);
     await expectSoundLayout(page, 'What was sent on a phone');
 
-    await page.goto(web(`/sources/${id}/ai`));
+    await page.goto(web(`/ai/check/${id}`));
     await page.getByTestId('ai-withdraw-form').getByRole('button', { name: 'Withdraw', exact: true }).click();
     await expect(page.getByTestId('ai-withdrawn')).toBeVisible();
     await expect(page.getByTestId('ai-ask')).toHaveAttribute('data-mode', 'every_request');
   } finally {
     await context.close();
   }
+});
+
+/** The shapes ADR-0023 §11 checks every new screen in: a phone and a desktop, each in the light and the dark theme. */
+const SHAPES = [
+  { name: 'phone, light', viewport: { width: 390, height: 844 }, colorScheme: 'light' as const },
+  { name: 'phone, dark', viewport: { width: 390, height: 844 }, colorScheme: 'dark' as const },
+  { name: 'desktop, light', viewport: { width: 1280, height: 800 }, colorScheme: 'light' as const },
+  { name: 'desktop, dark', viewport: { width: 1280, height: 800 }, colorScheme: 'dark' as const },
+];
+
+async function expectSoundInEveryShape(page: Page, what: string) {
+  for (const shape of SHAPES) {
+    await page.setViewportSize(shape.viewport);
+    await page.emulateMedia({ colorScheme: shape.colorScheme });
+    await expectNoSeriousAxeFindings(page, `${what} (${shape.name})`);
+    await expectSoundLayout(page, `${what} (${shape.name})`);
+  }
+}
+
+test('ADR-0023 §5: from the Reader to "Check before it is sent" and "What was sent", sound in both themes on a phone and a desktop', async ({ page, request }) => {
+  const id = await newSource(request, `Consent new look ${runId}`);
+
+  await test.step('the Reader’s link leads to Check before it is sent for the same file', async () => {
+    await page.goto(web(`/sources/${id}/read`));
+    await page.getByTestId('reader-ai').click();
+    await expect(page).toHaveURL(new RegExp(`/ai/check/${id}$`));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Check before it is sent');
+    await expect(page.locator('.crumbs')).toContainText('Find decisions in this file');
+  });
+
+  await test.step('Ask every time, with the text that will be sent', async () => {
+    await modeLink(page, 'every_request').click();
+    await page.getByRole('button', { name: 'Prepare preview' }).click();
+    await expect(page.getByTestId('ai-prompt')).toContainText(DECISION, { timeout: 30_000 });
+    // What is left, with the models and their prices folded under it.
+    await expect(page.getByTestId('ai-usage')).toBeVisible();
+    await expect(page.getByTestId('ai-models')).toBeHidden();
+    await page.getByTestId('ai-models-fold').locator('summary').click();
+    await expect(page.getByTestId('ai-models')).toBeVisible();
+    await expectSoundInEveryShape(page, 'Check before it is sent, Ask every time');
+  });
+
+  await test.step('Ask once, with the scope to approve', async () => {
+    await page.goto(web(`/ai/check/${id}?mode=once`));
+    await expect(page.getByTestId('ai-once-scope')).toBeVisible();
+    await expect(modeLink(page, 'once')).toHaveAttribute('aria-current', 'true');
+    await expectSoundInEveryShape(page, 'Check before it is sent, Ask once');
+  });
+
+  await test.step('What was sent, after approving', async () => {
+    await approveOnce(page);
+    await expect(page.getByTestId('ai-result')).toHaveAttribute('data-outcome', 'ok', { timeout: 30_000 });
+    await page.getByTestId('ai-sent-link').click();
+    await expect(page).toHaveURL(/\/ai\/sent\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('What was sent');
+    await expect(page.getByRole('link', { name: 'Find decisions in this file' }).first()).toHaveAttribute('href', `/ai/check/${id}`);
+    await expect(page.getByTestId('ai-sent-text')).toContainText(DECISION);
+    await expectSoundInEveryShape(page, 'What was sent');
+  });
 });
