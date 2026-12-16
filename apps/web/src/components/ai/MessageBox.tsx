@@ -144,7 +144,8 @@ export function MessageBox({ fieldId, maxLength, placeholder, defaultValue, look
         </div>
       ) : (
         <div id={menuId} popover="auto" className={m.menu} role="group" aria-label="How POII answers and the model" data-testid="ask-menu">
-          {panel}
+          {/* What the menu holds scrolls on its own, so Done stays at its foot, in the window, however much it holds. */}
+          <div className={m.menuBody}>{panel}</div>
           <button type="button" className={`secondary ${m.done}`} popoverTarget={menuId} popoverTargetAction="hide">
             Done
           </button>
