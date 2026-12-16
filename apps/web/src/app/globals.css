@@ -1188,12 +1188,10 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
   :root { --control-height: var(--target); }
 }
 /* A phone (under 700 px, ADR-0023 §2): the menu is a button in the top bar, so nothing covers the foot of the page
-   and it needs no room kept there. The top bar (the menu button's cell and the header beside it) stays at the top as
-   the page scrolls, on the page's own colour, so the menu and its count are always one tap away; a control that takes
-   focus scrolls clear of it. */
+   and it needs no room kept there. The top bar scrolls with the page, as the header always has: kept at the top, it
+   covered the page's own controls as they scrolled under it (a button half hidden is too small a target, WCAG 2.5.8,
+   and words ran over the menu button; screens.spec.ts, a11y.spec.ts). */
 @media (width < 43.75em) {
-  .app-nav, .site-header { position: sticky; top: 0; z-index: 10; }
-  html { scroll-padding-top: 4rem; }
   .page { padding-top: var(--space-3); padding-bottom: var(--space-6); }
   .lede { font-size: 1rem; }
   .card { padding: 1.125rem var(--space-4) var(--space-4); }
@@ -1217,7 +1215,6 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
 @media (width < 17em) {
   .app-shell { grid-template-rows: auto auto 1fr auto; grid-template-areas: "nav nav" "header header" "main main" "footer footer"; }
   .app-nav { padding-bottom: 0; }
-  .app-nav, .site-header { position: static; } /* two rows: they scroll with the page rather than stack at the top */
   .app-nav + .site-header { padding-left: var(--gutter-start); }
 }
 @media (max-width: 40rem) {
