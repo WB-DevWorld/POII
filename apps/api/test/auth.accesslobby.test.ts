@@ -16,6 +16,9 @@ const CLIENT_ID = 'poii-test';
 const REDIRECT_URI = `${WEB_ORIGIN}/signin/accesslobby/callback`;
 const SIGNED_OUT_URI = `${WEB_ORIGIN}/signin/accesslobby/signed-out`;
 
+/** 32 bytes in canonical base64, as POII_ACCESSLOBBY_ENCRYPTION_KEY requires (a fixed test value, never a real key). */
+export const TEST_ENCRYPTION_KEY = Buffer.alloc(32, 1).toString('base64');
+
 const LOGIN_A: MockLogin = { sub: 'subject-a', personId: '0b0e5a51-0000-4000-8000-00000000000a', sid: 'issuer-session-1' };
 
 /** What AccessLobby posts to the backchannel endpoint: a form body, no cookie, no Origin, no CSRF header. */
@@ -54,6 +57,7 @@ describe('AccessLobby OIDC with explicit linking (integration; AccessLobby MOCKE
     mock = await startMockAccessLobby({ clientId: CLIENT_ID, redirectUri: REDIRECT_URI });
     api = await startSigninApi(database.url, {
       POII_ACCESSLOBBY_ISSUER: mock.issuer, POII_ACCESSLOBBY_CLIENT_ID: CLIENT_ID, POII_ACCESSLOBBY_API_URL: mock.base,
+      POII_ACCESSLOBBY_ENCRYPTION_KEY: TEST_ENCRYPTION_KEY,
     });
   });
 
@@ -98,7 +102,7 @@ describe('AccessLobby OIDC with explicit linking (integration; AccessLobby MOCKE
 
   test('no email-based auto-link: an AccessLobby identity with the owner user\'s email but another sub is refused', async () => {
     const owner = await ownerUser();
-    const sameEmail: MockLogin = { sub: 'subject-email', personId: '0b0e5a51-0000-4000-8000-0000000000e1', email: owner.email };
+    const sameEmail: MockLogin = { sub: 'subject-email', personId: '0b0e5a51-0000-4000-8000-0000000000e1', email: owner.email, sid: 'issuer-session-e' };
     const reply = await flow(session(api.base), 'sign-in', sameEmail);
     assert.equal(reply.status, 403);
     assert.equal(reply.body.code, 'NOT_LINKED');
@@ -382,7 +386,7 @@ describe('AccessLobby OIDC with explicit linking (integration; AccessLobby MOCKE
 describe('AccessLobby configuration', () => {
   const base = { DATABASE_URL: 'postgres://unused', WEB_BASE_URL: 'http://localhost:3000' };
   const signin = { ...base, POII_IDENTITY_ADAPTER: 'local-signin', POII_SESSION_SECRET: 's'.repeat(32) };
-  const accesslobby = { POII_ACCESSLOBBY_ISSUER: 'https://lobby.example.test/realms/first-party', POII_ACCESSLOBBY_CLIENT_ID: 'poii', POII_ACCESSLOBBY_API_URL: 'https://api.lobby.example.test' };
+  const accesslobby = { POII_ACCESSLOBBY_ISSUER: 'https://lobby.example.test/realms/first-party', POII_ACCESSLOBBY_CLIENT_ID: 'poii', POII_ACCESSLOBBY_API_URL: 'https://api.lobby.example.test', POII_ACCESSLOBBY_ENCRYPTION_KEY: Buffer.alloc(32, 2).toString('base64') };
 
   test('off by default; on with issuer, client ID and API URL; derived web-origin URIs; public client unless a secret is set', () => {
     assert.equal(config(signin).accesslobby, null);
@@ -401,6 +405,11 @@ describe('AccessLobby configuration', () => {
     assert.throws(() => config({ ...signin, ...accesslobby, POII_ACCESSLOBBY_API_URL: '' }), /API_URL/);
     assert.throws(() => config({ ...signin, ...accesslobby, POII_ACCESSLOBBY_ISSUER: 'http://lobby.example.test/realms/x' }), /https/);
     assert.throws(() => config({ ...signin, POII_ACCESSLOBBY_CLIENT_ID: 'poii' }), /ISSUER/);
+    // ADR-0012 Amendment 1, item 7: the key that seals receipts and tokens is required, and must be 32 canonical base64 bytes.
+    assert.throws(() => config({ ...signin, ...accesslobby, POII_ACCESSLOBBY_ENCRYPTION_KEY: '' }), /ENCRYPTION_KEY/);
+    assert.throws(() => config({ ...signin, ...accesslobby, POII_ACCESSLOBBY_ENCRYPTION_KEY: Buffer.alloc(16, 1).toString('base64') }), /ENCRYPTION_KEY/);
+    assert.throws(() => config({ ...signin, ...accesslobby, POII_ACCESSLOBBY_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64url') }), /ENCRYPTION_KEY/);
+    assert.throws(() => config({ ...signin, POII_ACCESSLOBBY_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64') }), /ISSUER/);
   });
 });
 

@@ -459,7 +459,8 @@ test('the reading view: the topic pane lists them from 1920 px, the header leads
   await page.goto(read);
   const link = page.getByTestId('reader-suggested');
   await expect(link).toHaveText('5 suggestions for labels and folders waiting');
-  await expect(link).toHaveAttribute('href', `/sources/${d.sourceId}#suggested`);
+  // The suggestions are in the Reader's own Details now (ADR-0023 §5), fold "Labels".
+  await expect(link).toHaveAttribute('href', `/sources/${d.sourceId}/read?panel=details#suggested`);
   await expect(page.getByTestId('reader-suggestions')).toBeHidden();
 
   await page.setViewportSize({ width: 1920, height: 1080 });

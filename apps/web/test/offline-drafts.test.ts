@@ -90,6 +90,8 @@ test('a form with drafts is used only on the pages chosen, never on sign-in, acc
     'app/sources/[id]/read/page.tsx',
     'app/sources/new/page.tsx',
     'components/CandidateForm.tsx',
+    // The Reader's "Details" (ADR-0023 §5): "Add a version", the details page's form, folded into the Reader.
+    'components/ReaderDetails.tsx',
     // "Does it replace an earlier decision?" (first-use findings): the reading view's and the record page's own forms.
     'components/ReplaceChoice.tsx',
   ]);

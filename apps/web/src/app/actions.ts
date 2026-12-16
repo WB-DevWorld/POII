@@ -250,7 +250,8 @@ export async function addRevisionAction(_state: ActionState, fd: FormData): Prom
   } catch (error) {
     return failure(error);
   }
-  redirect(`/sources/${id}?notice=revision`);
+  // From the Reader's "Details" (readPanel): back there, at the new version; else the details page.
+  redirect(readingReturn(fd, 'revision') ?? `/sources/${id}?notice=revision`);
 }
 
 export async function updateSourceAction(_state: ActionState, fd: FormData): Promise<ActionState> {
@@ -264,7 +265,7 @@ export async function updateSourceAction(_state: ActionState, fd: FormData): Pro
   } catch (error) {
     return failure(error);
   }
-  redirect(`/sources/${id}?notice=updated`);
+  redirect(readingReturn(fd, 'updated') ?? `/sources/${id}?notice=updated`);
 }
 
 export async function deleteSourceAction(_state: ActionState, fd: FormData): Promise<ActionState> {
