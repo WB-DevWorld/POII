@@ -6,7 +6,7 @@ import { expect, test } from './security-guard';
 
 test('People: from the menu, the owner listed, invitations explained as needing sign-in', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/start');
+  await page.goto('/home');
   const nav = page.getByRole('navigation', { name: 'Primary' });
   await nav.getByTestId('nav-people').click();
   await expect(page).toHaveURL(/\/settings\/people$/);

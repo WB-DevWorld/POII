@@ -125,7 +125,7 @@ test('AI spending: the owner changes a limit with the password; refusals in plai
     await other.locator('#join-password').fill(approver.password);
     await other.locator('#join-again').fill(approver.password);
     await other.getByRole('button', { name: 'Join POII', exact: true }).click();
-    await expect(other).toHaveURL(/\/start\?notice=joined$/);
+    await expect(other).toHaveURL(/\/home\?notice=joined$/);
     await expect(other.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'AI spending', exact: true })).toHaveCount(0);
     await other.goto(new URL('/settings/ai', link).href);
     await expect(other.getByRole('heading', { level: 1 })).toHaveText('AI spending');

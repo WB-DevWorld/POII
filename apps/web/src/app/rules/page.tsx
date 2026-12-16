@@ -18,6 +18,10 @@ import s from './rules.module.css';
 // make one, with pickers for the project or folder and the label; run again, turn off or on, undo and delete. Undo and
 // delete ask first (`?undo=<id>`, `?remove=<id>`), saying exactly what is taken out and what stays. Rendered on the
 // server from the address; works without JavaScript.
+//
+// By the rules of ADR-0023 §6: one sentence says what the page is for; the one main action is "New rule", which leads to
+// the form; each rule leads with its name, then what it does in words, its state as a tag after; an empty page says
+// what to do first.
 
 export const metadata: Metadata = { title: 'Rules' };
 
@@ -68,10 +72,16 @@ export default async function RulesPage({ searchParams }: { searchParams: Search
     <section className={s.page}>
       <header className={s.head}>
         <h1>Rules</h1>
-        <p className={s.lede}>
-          A rule files sources and labels them for you. It applies at once to every source it matches, and then to every new source. What a
-          rule did is marked “by rule”, and undoing it takes out exactly that. A rule never changes a source or its records.
+        <p className={s.lede} data-testid="page-purpose">
+          A rule files sources and labels them for you: at once for every source it matches, and then for every new one.
         </p>
+        {canConfirm ? (
+          <p>
+            <a className="button" href="#new-rule" data-testid="main-action">
+              New rule
+            </a>
+          </p>
+        ) : null}
         {!canConfirm ? (
           <p className="notice warn" role="status">
             Rules are the owner’s: only a person with authority creates, changes, runs or undoes one.
@@ -79,7 +89,7 @@ export default async function RulesPage({ searchParams }: { searchParams: Search
         ) : null}
       </header>
       <PageNotice notice={sp.notice} />
-      {!rulesResult.ok ? <ProblemNotice problem={rulesResult.problem} title="The rules could not be loaded." /> : null}
+      {!rulesResult.ok ? <ProblemNotice problem={rulesResult.problem} title="The rules could not be shown." /> : null}
 
       {rules.length ? (
         <ol className={s.rules} data-testid="rules">
@@ -89,18 +99,21 @@ export default async function RulesPage({ searchParams }: { searchParams: Search
         </ol>
       ) : rulesResult.ok ? (
         <p className={s.empty} data-testid="rules-empty">
-          No rules yet. Make one below: for example, file every conversation with “invoice” in its title in your Bills project and add the tag
-          “bills”.
+          No rules yet. {canConfirm ? 'Make one below' : 'A person with authority can make one'}: for example, file every conversation with
+          “invoice” in its title in your Bills project and add the tag “bills”.
         </p>
       ) : null}
+      <p className={s.hint}>
+        What a rule did is marked “by rule”, and undoing a rule takes out exactly that. A rule never changes a source or its records.
+      </p>
 
       {canConfirm ? (
-        <section className={s.create} aria-labelledby="new-rule-title" data-testid="new-rule">
+        <section className={s.create} id="new-rule" aria-labelledby="new-rule-title" data-testid="new-rule">
           <h2 id="new-rule-title" className={s.createTitle}>
             New rule
           </h2>
-          {!projectsResult.ok ? <ProblemNotice problem={projectsResult.problem} title="The projects could not be loaded." /> : null}
-          {!labelsResult.ok ? <ProblemNotice problem={labelsResult.problem} title="The labels could not be loaded." /> : null}
+          {!projectsResult.ok ? <ProblemNotice problem={projectsResult.problem} title="The projects could not be shown." /> : null}
+          {!labelsResult.ok ? <ProblemNotice problem={labelsResult.problem} title="The labels could not be shown." /> : null}
           <ActionForm action={createRuleAction} aria-label="New rule" className={s.form}>
             <label htmlFor="rule-name">Name</label>
             <input id="rule-name" name="name" required maxLength={200} autoComplete="off" placeholder="Invoices to Bills" />

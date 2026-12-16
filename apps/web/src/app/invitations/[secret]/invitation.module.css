@@ -1,0 +1,5 @@
+/* The page an invitation link opens: a few fields, so a narrow column (the New look's sheet, at most 560 px), not the
+   full width of the page. On a phone the column is the screen's width. */
+.column {
+  max-width: 35rem;
+}

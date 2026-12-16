@@ -4,8 +4,8 @@ import type { SuggestionView } from '@poii/contracts';
 import { noticeText, warningNotices } from '../src/lib/notices';
 import {
   actorNames, chunks, confirmWords, countBySource, decidedWords, decisionNotice, decisionRef, estimateWords, modelWords, newLabelGroups,
-  newLabelWords, notPossibleWords, parseDecisionRef, parsePress, parseSuggestionsPlace, plainWhat, safeHash, suggestedByWords,
-  suggestionsApiPath, suggestionsHref, suggestionsReturn, summarise, uniqueRefs, withNotice,
+  newLabelWords, notPossibleWords, parseDecisionRef, parsePress, parseSuggestionsPlace, plainWhat, runLabel, runsByPreview, safeHash,
+  suggestedByWords, suggestionsApiPath, suggestionsHref, suggestionsReturn, summarise, uniqueRefs, withNotice,
 } from '../src/lib/suggestions';
 
 const A = '0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b';
@@ -147,6 +147,33 @@ test('All suggestions: its filters read only ids and known codes, and the API is
     suggestionsApiPath({ source: S, label: L, kind: 'label', state: 'confirmed', offset: 100, limit: 50 }),
     `/v1/suggestions?sourceId=${S}&labelId=${L}&kind=label&state=confirmed&limit=50&offset=100`,
   );
+});
+
+test('All suggestions by organising run: the run by id in the address, its job for the API, and a decision comes back to it', () => {
+  const place = parseSuggestionsPlace({ run: R, state: 'confirmed' });
+  assert.deepEqual(place, { run: R, state: 'confirmed' });
+  assert.deepEqual(parseSuggestionsPlace({ run: 'latest' }), {});
+  assert.equal(suggestionsHref({ run: R }), `/suggestions?run=${R}`);
+  assert.equal(suggestionsApiPath({ run: R, limit: 50 }), `/v1/suggestions?jobId=${R}&state=suggested&limit=50`);
+  assert.equal(suggestionsReturn(`/suggestions?run=${R}&where=project:${B}`), `/suggestions?run=${R}&where=project%3A${B}`);
+});
+
+test('a run as people read it, and the run each suggestion came from, through the preview of its request', () => {
+  const P1 = '71000000-0000-7000-8000-000000000001';
+  const P2 = '71000000-0000-7000-8000-000000000002';
+  const request = (previewId: string) => ({ previewId });
+  const finished = {
+    id: R, createdAt: '2026-12-04T14:05:00.000Z', status: 'succeeded' as const,
+    result: { v: 1, stop: 'finished', sources: [{ sourceId: S, requests: [request(P1), request(P2)] }, { sourceId: T, requests: [] }] },
+  };
+  assert.equal(runLabel(finished), 'Organising run of 2026-12-04 14:05 UTC, 2 sources, finished');
+  assert.equal(runLabel({ ...finished, result: { ...finished.result, stop: 'cap_reached' } }), 'Organising run of 2026-12-04 14:05 UTC, 2 sources, stopped: limit reached');
+  assert.equal(runLabel({ id: A, createdAt: finished.createdAt, status: 'queued', result: null }), 'Organising run of 2026-12-04 14:05 UTC, waiting to start');
+  assert.equal(runLabel({ id: A, createdAt: finished.createdAt, status: 'running', result: { ...finished.result, stop: null } }), 'Organising run of 2026-12-04 14:05 UTC, 2 sources, still going');
+  assert.equal(runLabel({ id: A, createdAt: finished.createdAt, status: 'cancelled', result: null }), 'Organising run of 2026-12-04 14:05 UTC, cancelled');
+  const byPreview = runsByPreview([finished, { id: A, createdAt: finished.createdAt, status: 'queued', result: null }]);
+  assert.deepEqual([...byPreview.keys()], [P1, P2]);
+  assert.deepEqual(byPreview.get(P2), { id: R, label: runLabel(finished) });
 });
 
 test('a decision goes back only to a POII page it can rebuild, with a fixed notice and a safe #part', () => {

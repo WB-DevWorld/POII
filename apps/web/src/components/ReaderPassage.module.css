@@ -1,0 +1,74 @@
+/* The Reader at a passage a link points to (`?start=&end=`, lib/reader-passage.ts; ADR-0023 §5).
+
+   The marker (`--mark`) is only for the exact words a source is quoted on (ADR-0023 §3), so it is used here and
+   nowhere around it. It is never the only sign: the passage is a `<mark>` element, it has an edge, and the notice in
+   the header says in words what is shown. A record's mark inside the passage keeps its label and the line under it,
+   which say its kind and state; only its tint gives way to the marker. */
+mark.passage[data-passage] {
+  background: var(--mark);
+  color: var(--on-mark, var(--fg));
+  outline: 1px solid color-mix(in srgb, var(--warn) 60%, transparent);
+  padding: 0.05em 0.1em;
+  border-radius: 0.2em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  /* Clear of the top of the window when the address scrolls to it (#span), with some of the text before it in view. */
+  scroll-margin-top: 30vh;
+}
+
+/* Nothing of the passage is shown as text (it is a line naming the speaker, or blank space): the nearest text carries
+   this flag, which is where the address scrolls to. Not the marker: no words are quoted here. */
+.near {
+  display: inline-block;
+  margin-right: 0.35em;
+  padding: 0 0.55em;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.6;
+  vertical-align: 0.1em;
+  white-space: nowrap;
+  text-indent: 0;
+  user-select: none;
+  scroll-margin-top: 30vh;
+}
+
+/* What the header says about the passage: the words, where they are, and what could not be shown. */
+.notice {
+  overflow-wrap: anywhere;
+}
+
+.notice p {
+  margin: 0.35rem 0 0;
+}
+
+.words {
+  font-family: var(--font-serif);
+}
+
+/* The links in the notice are targets of their own height (44 px), side by side, wrapping on a phone. */
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+  margin: 0.25rem 0 0;
+}
+
+.links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+@media (forced-colors: active) {
+  mark.passage[data-passage] {
+    background: Mark;
+    color: MarkText;
+    outline: 1px solid Highlight;
+    forced-color-adjust: none;
+  }
+}

@@ -42,18 +42,40 @@ test('an export is uploaded, read, chosen item by item, imported as never-send a
 
   // Reading happens in the background; the page shows itself again when it is done.
   await expect(page.getByTestId('batch-summary')).toContainText('2 conversations', { timeout: 60_000 });
-  await expect(page.getByTestId('batch-summary')).toContainText('1 documents');
+  await expect(page.getByTestId('batch-summary')).toContainText(/(^|\D)1 document(?!s)/); // one document, said in the singular
+  // One sentence, its figures in the words; with nothing chosen yet it says what to do, and no card stands empty.
+  await expect(page.getByTestId('batch-summary')).toContainText('2 conversations and 1 document: none decided yet. Mark items');
+  await expect(page.getByRole('heading', { name: 'Import and review' })).toHaveCount(0);
   await page.getByTestId('not-read').locator('summary').click();
   await expect(page.getByTestId('not-read')).toContainText("the export's own web page (chat.html)");
   const batchUrl = page.url();
 
   // Read the first item before importing it; bring it in, which moves on to the next one; skip that.
+  // It is read in the Reader's text, read-only, "Not brought in yet": the upload named in words, where it is among the
+  // items at the top, and the choices docked under the text.
   await page.getByTestId('item').first().getByRole('link').first().click();
   await expect(page.getByTestId('item-preview')).toHaveAttribute('data-kind', 'conversation');
   expect(await page.getByTestId('preview-message').count()).toBeGreaterThanOrEqual(2);
+  await expect(page.getByTestId('item-crumbs')).toContainText(/^Bring in › ChatGPT export of \d{1,2} [A-Z][a-z]{2} \d{4} › Item 1 of 3$/);
+  await expect(page.getByTestId('item-steps')).toContainText('Item 1 of 3');
+  await expect(page.getByTestId('item-status')).toContainText('This is not in POII. Until you bring it in, it cannot be marked');
+  await expect(page.getByTestId('item-status').locator('.tag')).toHaveAttribute('data-code', 'not_imported');
+  await expect(page.getByTestId('library-item').locator('mark, [data-testid="mark-tag"]')).toHaveCount(0);
+  await expect(page.getByTestId('decide-one')).toHaveCSS('position', 'sticky');
+  // The text starts at the first message: the title is not said again, and the origin key is under Technical details.
+  await expect(page.getByTestId('item-preview')).not.toContainText('Origin key');
+  await expect(page.getByTestId('item-preview').locator('h2, h3, h4, h5, h6')).toHaveCount(0);
+  await page.getByTestId('item-technical').locator('summary').click();
+  await expect(page.getByTestId('item-technical')).toContainText('Origin key');
   await page.getByTestId('decide-one').getByRole('button', { name: /^Bring in/ }).click();
   await expect(page.getByTestId('library-item').locator('h1')).not.toHaveText(/^$/);
+  await expect(page.getByTestId('item-steps')).toContainText('Item 2 of 3');
   await page.getByTestId('decide-one').getByRole('button', { name: /^Skip/ }).click();
+  await expect(page.getByTestId('item-steps')).toContainText('Item 3 of 3');
+  // The choice made reads "Chosen: …" on the item.
+  await page.getByTestId('item-steps').getByRole('link', { name: 'Previous item' }).click();
+  await expect(page.getByTestId('item-decision')).toHaveText('Chosen: Skip');
+  await expect(page.getByTestId('item-decision')).toHaveAttribute('data-code', 'skip');
 
   // Back in the list: tick the document and bring it in too.
   await page.goto(`${batchUrl}?kind=document`);
@@ -79,5 +101,5 @@ test('an export is uploaded, read, chosen item by item, imported as never-send a
   await expect(page.getByTestId('review-bar')).toContainText('1 of 2 done');
   await page.getByTestId('review-bar').getByRole('button', { name: 'Done reviewing' }).click();
   await expect(page).toHaveURL(/reviewed=all/);
-  await expect(page.getByText('You reviewed every imported item of this batch.')).toBeVisible();
+  await expect(page.getByText('You reviewed every imported item of this upload.')).toBeVisible();
 });

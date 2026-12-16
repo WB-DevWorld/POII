@@ -1,6 +1,10 @@
 /* The reading view (ADR-0015 §3 and §7), after the reading-first sketches. Text keeps a readable measure; extra
    width goes to the marks rail. Kind is shown by word, shape and colour; state by word and by the line under the
-   mark; never by colour alone. */
+   mark; never by colour alone.
+
+   The New look (ADR-0023 §3): the text is the sans family at 17.5 px with a line height of 1.7. The yellow marker
+   lies on the exact quoted words and on nothing else, so a mark's kind is told by its label (a shape and a word)
+   and by the colour of the line under it, its state by the label's words and the line's style. */
 
 .reader {
   /* No container-type here or on any ancestor: layout containment would make the reader the containing block of
@@ -12,7 +16,8 @@
 .head {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   padding: 1rem 1.25rem;
   margin-bottom: 1rem;
 }
@@ -125,9 +130,9 @@
   display: inline-flex;
   align-items: center;
   min-height: 2.75rem;
-  padding: 0 0.9rem;
+  padding: 0 1.1rem;
   border: 1px dashed var(--line-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--fg);
   font-weight: 600;
@@ -242,7 +247,8 @@
   .topics {
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
     padding: 1rem;
     font-family: var(--font-sans);
   }
@@ -270,7 +276,8 @@
     overflow: auto;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
     padding: 1rem;
     font-family: var(--font-sans);
   }
@@ -435,15 +442,17 @@
 }
 
 
+/* Long reading: sans, 17.5 px, 1.7 (ADR-0023 §3). */
 .text {
   container-type: inline-size;
   max-width: var(--read-measure);
-  font-family: var(--font-serif);
-  font-size: 1.0625rem;
+  font-family: var(--font-sans);
+  font-size: var(--text-reading);
   line-height: var(--leading-reading);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   padding: 0.5rem 1.5rem 1.25rem;
 }
 
@@ -454,7 +463,8 @@
 }
 
 /* Markdown, styled but kept as written (lib/markdown.ts): bold and italic as such, code in the code font, and the
-   markers themselves (**, `, ``` lines) in the muted colour, still readable and still part of what is quoted. */
+   markers themselves (**, `, ``` lines) in the muted colour, still readable and still part of what is quoted.
+   Code is the mono family at 13 px wherever it stands. */
 .md_strong {
   font-weight: 700;
 }
@@ -465,7 +475,7 @@
 
 .md_code {
   font-family: var(--font-mono);
-  font-size: 0.875em;
+  font-size: var(--text-sm);
   background: color-mix(in srgb, var(--fg) 6%, transparent);
   border-radius: 0.2em;
   padding: 0.05em 0.15em;
@@ -476,7 +486,7 @@
 .md_syntax {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 0.875em;
+  font-size: var(--text-sm);
 }
 
 /* A message or a paragraph longer than a page is shown in parts, one a page (lib/reading.ts readingPages); each
@@ -485,11 +495,11 @@
   margin: 0.4rem 0;
   color: var(--muted);
   font-family: var(--font-sans);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
+/* A heading of the source's own: its family comes from the shell's heading rule, like every other heading. */
 .heading {
-  font-family: var(--font-sans);
   margin: 1.5rem 0 0.75rem;
   line-height: 1.3;
   overflow-wrap: anywhere;
@@ -498,7 +508,7 @@
 .note {
   color: var(--muted);
   font-family: var(--font-sans);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
 .paragraph {
@@ -528,7 +538,7 @@
   gap: 0.25rem 0.75rem;
   margin-bottom: 0.4rem;
   font-family: var(--font-sans);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
 .speaker {
@@ -543,7 +553,8 @@
   margin: 0;
 }
 
-/* A run of messages without marks, folded into one quiet control: dashed, full width, at least 44 px high. A
+/* A run of messages without marks, folded into one quiet control: dashed, full width, at least 44 px high, a pill
+   on one line and a rounded box when its words wrap. A
    <details>, so it opens without JavaScript; the messages stay in the page with their offsets, so a selection in
    an opened fold still marks. "Show" turns into "Hide" once it is open. */
 .fold {
@@ -557,9 +568,9 @@
   box-sizing: border-box;
   width: 100%;
   min-height: 2.75rem;
-  padding: 0.4rem 0.75rem;
+  padding: 0.4rem 1.25rem;
   border: 1px dashed var(--line-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-box);
   color: var(--muted);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
@@ -587,16 +598,17 @@
   border-bottom: 1px solid var(--line);
 }
 
-/* Marks: tint and line by kind; the line's style by state. Confirmed: solid. Awaiting review: dashed, on a
-   lighter tint. Replaced: grey and struck through. Rejected: dotted, no tint. */
+/* Marks: the marker on the quoted words, and under it a line in the kind's colour, its style by state. Confirmed:
+   solid. Awaiting review: dashed, on a lighter marker. Replaced: its own quiet tint, struck through. Rejected:
+   dotted, no marker. The kind and the state are also words, in the label before the mark. */
 .kind_decision { --tint: var(--kind-decision-bg); --edge: var(--kind-decision-line); --ink: var(--kind-decision-fg); }
 .kind_requirement { --tint: var(--kind-requirement-bg); --edge: var(--kind-requirement-line); --ink: var(--kind-requirement-fg); }
 .kind_fact { --tint: var(--kind-fact-bg); --edge: var(--kind-fact-line); --ink: var(--kind-fact-fg); }
 .kind_question { --tint: var(--kind-question-bg); --edge: var(--kind-question-line); --ink: var(--kind-question-fg); }
 
 .mark {
-  color: inherit;
-  background: var(--tint, var(--accent-bg));
+  color: var(--on-mark);
+  background: var(--mark);
   border-bottom: 2px solid var(--edge, var(--accent));
   padding: 0.05em 0.1em;
   border-radius: 0.2em;
@@ -604,9 +616,14 @@
   -webkit-box-decoration-break: clone;
 }
 
+/* Markdown's own markers inside a mark take the marker's text colour: the muted colour is too faint on it. */
+.mark .md_syntax {
+  color: inherit;
+}
+
 .state_candidate {
   border-bottom-style: dashed;
-  background: color-mix(in srgb, var(--tint, var(--accent-bg)) 55%, var(--surface));
+  background: color-mix(in srgb, var(--mark) 55%, var(--surface));
 }
 
 .state_confirmed {
@@ -638,6 +655,10 @@
   background: transparent;
   border-bottom-color: var(--line-strong);
   border-bottom-width: 1px;
+}
+
+.mark.dim:not(.state_replaced, .state_rejected) {
+  color: inherit;
 }
 
 .mark.dim.overlap:not(.selected) {
@@ -687,6 +708,9 @@
   font-weight: 400;
 }
 
+/* The label keeps its own size in the line. An invisible larger target around it lay over the words, or over
+   another mark's label, on the line above or below, and took their clicks; a link inside a sentence may be as
+   small as its line (WCAG 2.5.8). */
 .tag:hover,
 .tag:focus-visible {
   text-decoration: underline;
@@ -710,7 +734,8 @@
 .card {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   padding: 1rem;
   margin-bottom: 1rem;
 }
@@ -720,7 +745,7 @@
   flex-wrap: wrap;
   gap: 0.4rem;
   margin: 0;
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
 /* The kind and the state of the open mark, as pills: the kind in its colour with its shape, the state in its own. */
@@ -760,7 +785,6 @@
   background: var(--bg);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-family: var(--font-serif);
   max-height: 12rem;
   overflow: auto;
 }
@@ -790,10 +814,13 @@
   margin: 0.5rem 0;
 }
 
+/* Previous mark, Close, Next mark: one row, and more rows when the words do not fit beside each other (a phone with
+   the browser's text size doubled, WCAG 1.4.4), rather than running out of the sheet. */
 .cardNav {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0 0.5rem;
 }
 
 .cardNav a,
@@ -866,7 +893,7 @@
 
 .listQuote {
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
@@ -875,7 +902,8 @@
 .howTo {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   padding: 0.875rem 1rem;
   margin-bottom: 1rem;
 }
@@ -1047,7 +1075,7 @@
 .cardHint {
   display: block;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
 /* Last, so it wins over the card's own rules above. */
@@ -1071,7 +1099,7 @@
   .card {
     inset: auto 0 calc(var(--bar-height) + env(safe-area-inset-bottom)) 0;
     max-height: calc(60dvh - var(--bar-height) - env(safe-area-inset-bottom));
-    border-radius: 1.125rem 1.125rem 0 0;
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
     padding: 0.625rem 1.25rem 1.25rem;
   }
   .reader:has(.rail .card) {
@@ -1132,6 +1160,7 @@
     border: 0;
     border-radius: 0;
     background: none;
+    box-shadow: none;
   }
   :global(.app-shell):has(.rail .card) {
     padding-right: 45vw;

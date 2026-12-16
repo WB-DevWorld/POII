@@ -58,10 +58,11 @@ export function consentModelsWords(tasks: AiConsentView['tasks']): string {
     .join('; ');
 }
 
-/** What an approval covers: "This source" with its title, a source no longer held, or "Whole workspace". */
+/** What an approval covers: "This source" with its title, a source no longer held, "Whole workspace" or one organising run. */
 export function consentSubjectWords(subject: AiConsentView['subject']): string {
   if (subject.kind === 'workspace') return 'Whole workspace';
   if (subject.kind === 'chat') return 'One chat';
+  if (subject.kind === 'run') return 'One organising run';
   return subject.title ? `The source “${subject.title}”` : 'A source no longer held';
 }
 
@@ -210,7 +211,7 @@ export function parseGrantForm(
 export const STANDING_NEEDS_SIGNIN =
   'A standing approval needs your password entered again, and this POII runs without sign-in, so there is no password to enter. ' +
   'Approve once for a source on its “Draft records with AI” page, or ask every time, instead. Switch on POII’s own sign-in ' +
-  '(POII_IDENTITY_ADAPTER=local-signin) to give one here.';
+  'to give one here.';
 
 /**
  * The API's refusals of an approval in plain words. Nothing here ever carries the password: the API never echoes it,
@@ -258,9 +259,13 @@ export function grantedWords(consent: Pick<AiConsentView, 'provider' | 'tasks' |
   return `Standing approval given for ${providerLabel(consent.provider)}: ${consentModelsWords(consent.tasks)}, with ${limit}, until ${formatTime(consent.expiresAt)}.`;
 }
 
-/** The pages a withdrawal may return to: AI spending, one approval, a source's AI page, or an Ask POII chat (ADR-0020 §9). */
+/**
+ * The pages a withdrawal may return to: AI spending, one approval, "Check before it is sent" for a source (ADR-0023 §5;
+ * also at its old address, which leads there), or an Ask POII chat (ADR-0020 §9).
+ */
 export function withdrawReturnPath(value: string): string {
-  return /^\/settings\/ai(?:\/approvals\/[0-9a-f-]{36})?$/.test(value) || /^\/sources\/[0-9a-f-]{36}\/ai$/.test(value) || /^\/ask\/[0-9a-f-]{36}$/.test(value)
+  return /^\/settings\/ai(?:\/approvals\/[0-9a-f-]{36})?$/.test(value) || /^\/ai\/check\/[0-9a-f-]{36}$/.test(value)
+    || /^\/sources\/[0-9a-f-]{36}\/ai$/.test(value) || /^\/ask\/[0-9a-f-]{36}$/.test(value)
     ? value
     : '/settings/ai';
 }

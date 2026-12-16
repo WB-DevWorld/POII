@@ -1,4 +1,5 @@
-/* The import library (ADR-0015 §4): batches, the item list with its choices, an item read before import. */
+/* The import library (ADR-0015 §4): batches, the item list with its choices, an item read before import (in the
+   Reader's text, ADR-0023 §5: its own classes come from the reading view). */
 .library {
   max-width: 72rem;
 }
@@ -8,28 +9,28 @@
   color: var(--muted);
 }
 
-.summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.5rem;
-  margin: 0.5rem 0 1rem;
+/* Help text under its own headings, after a page's action. */
+.help {
+  max-width: 70ch;
 }
 
-.summary strong {
-  font-size: 1.25rem;
+.summary {
+  max-width: 70ch;
+  margin: 0.5rem 0 1rem;
 }
 
 .panel {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   padding: 1rem 1.25rem;
   margin: 1rem 0;
 }
 
 .panel h2 {
   margin-top: 0;
-  font-size: 1.125rem;
+  font-size: var(--text-lg);
 }
 
 .filters {
@@ -42,13 +43,13 @@
 .filters label {
   display: grid;
   gap: 0.25rem;
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
 .filters input,
 .filters select,
 .filters button {
-  min-height: 2.75rem;
+  min-height: var(--target);
   width: 100%;
 }
 
@@ -61,7 +62,7 @@
 }
 
 .bulk button {
-  min-height: 2.75rem;
+  min-height: var(--target);
 }
 
 .items {
@@ -78,7 +79,8 @@
   gap: 0.25rem 0.75rem;
   padding: 0.75rem;
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
 }
 
@@ -91,21 +93,21 @@
 .itemTitle {
   font-weight: 600;
   overflow-wrap: anywhere;
-  min-height: 2.75rem;
+  min-height: var(--target);
   display: inline-flex;
   align-items: center;
 }
 
 .meta {
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
 .preview {
   grid-column: 2;
   color: var(--fg);
-  font-size: 0.9375rem;
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
   margin: 0;
 }
@@ -125,20 +127,9 @@
 }
 
 .pager a {
-  min-height: 2.75rem;
+  min-height: var(--target);
   display: inline-flex;
   align-items: center;
-}
-
-.decide {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 0.75rem 0;
-}
-
-.decide button {
-  min-height: 2.75rem;
 }
 
 .batches {
@@ -152,7 +143,8 @@
 .batch {
   padding: 1rem;
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
 }
 
@@ -166,18 +158,78 @@
   padding-left: 1.25rem;
 }
 
-.nav {
+/* "Not brought in yet" (New look): the status well under the item's lead says, with its tag, that the item is not in
+   POII and what that means. */
+.well {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin: 1rem 0;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  min-height: var(--target);
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  font-size: var(--text-sm);
 }
 
-.nav a {
-  min-height: 2.75rem;
+.wellWords {
+  flex: 1 1 15rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Previous item · Item N of M · Next item, at the top. */
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin: 0.5rem 0;
+}
+
+.steps a {
+  min-height: var(--target);
   display: inline-flex;
   align-items: center;
+}
+
+.stepsHere {
+  font-weight: 600;
+}
+
+/* Bring in, Skip and Later, with All items, docked at the bottom of the window while the item is read (New look,
+   choice 17). It comes after the text in the page, so the reading order is the same on every device, and it stays in
+   view at the bottom while the text scrolls; at the end of the page it rests under the text. */
+.actbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  padding: 0.75rem 0 calc(0.75rem + env(safe-area-inset-bottom));
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+
+.actbar button {
+  min-height: var(--target);
+}
+
+.allItems {
+  margin-left: auto;
+  min-height: var(--target);
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Nothing that takes focus is left under the docked bar (WCAG 2.4.11): a focused link in the text scrolls clear of it. */
+:global(html):has(.actbar) {
+  scroll-padding-bottom: 8rem;
 }
 
 /* Projects in this export (ADR-0015 §5): one row per export project, with where it goes. */
@@ -209,5 +261,5 @@
 
 .into select {
   max-width: 100%;
-  min-height: 2.75rem;
+  min-height: var(--target);
 }

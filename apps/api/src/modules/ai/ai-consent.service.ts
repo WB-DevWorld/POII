@@ -299,10 +299,13 @@ export class AiConsentService {
       const spent = t.settledMicro + t.reservedMicro;
       const provider = row.provider as AiProviderName;
       const models = this.settings.ai[provider].models as Record<AiTier, string>;
+      // Each task at its own model and its own largest request (ADR-0021: organising's carry a vocabulary too).
       const maxima = consentTasks(row).map(task => {
         const price = priceOf(provider, task.model, now);
         // ADR-0020 §7: an Ask POII request may write to the provider's cache, so it is priced at the write price.
-        return price ? perRequestMaxMicro(price, this.settings.ai, task.task === 'ask' ? ASK_MAY_WRITE_CACHE : ONE_SHOT_WRITES_CACHE[provider]) : null;
+        return price
+          ? perRequestMaxMicro(price, this.settings.ai, task.task === 'ask' ? ASK_MAY_WRITE_CACHE : ONE_SHOT_WRITES_CACHE[provider], task.task)
+          : null;
       });
       const priced = maxima.filter((m): m is number => m !== null);
       return {

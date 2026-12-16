@@ -17,7 +17,9 @@ const TOKEN = `metrics-${randomUUID()}-${randomUUID()}`;
 const BASE_ENV = { DATABASE_URL: 'postgres://x', GIT_SHA: 'abc' };
 const SERVER = { side: 'server', kind: 'page', route: '/sources/[id]/read' } as const;
 const BROWSER = { side: 'browser', kind: 'rejection', route: '/start' } as const;
-const CANARY = 'CANARY-5d1e source text';
+// The middle part is not hexadecimal on purpose: request, event and trace ids are hex, and a hex canary turns up in
+// them by chance (one failed CI on 2026-12-13), which would fail the test with nothing leaked. As in #295.
+const CANARY = 'CANARY-5w1x source text';
 
 function sample(text: string, series: string): number | undefined {
   const line = text.split('\n').find(l => l.startsWith(`${series} `));
@@ -178,7 +180,7 @@ describe('POST /v1/web-errors', { skip: skipIntegration }, () => {
     for (const series of ['poii_web_error_reports_total{side="server",outcome="recorded"}', 'poii_web_error_reports_total{side="browser",outcome="recorded"}']) {
       assert.equal(sample(text, series), sample(before, series), series);
     }
-    for (const part of ['CANARY', '5d1e', 'source text']) assert.ok(!text.includes(part), part);
+    for (const part of ['CANARY', '5w1x', 'source text']) assert.ok(!text.includes(part), part);
   });
 
   test('without POII_METRICS_TOKEN a count is still checked, then dropped', async () => {

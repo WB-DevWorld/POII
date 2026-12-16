@@ -35,8 +35,11 @@ import {
   connectorRegisteredByTerms,
   connectorScopeTerms,
   evidenceRoleTerms,
+  exportKindTerms,
   glossary,
   identifierKindTerms,
+  importBatchStatusTerms,
+  importItemKindTerms,
   knownByStateTerms,
   labelKindTerms,
   labelOf,
@@ -46,6 +49,9 @@ import {
   linkMadeByTerms,
   mentionTypeTerms,
   openingScreenTerms,
+  organiseRunOutcomeTerms,
+  organiseRunStopTerms,
+  packSourceReasonTerms,
   recordKindTerms,
   reviewStateTerms,
   shareKindTerms,
@@ -196,6 +202,29 @@ const connectorRegisteredBy = (() => {
   assert.ok(match?.[1], 'ConnectorClientView.registeredBy not found in api.ts');
   return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1] ?? '');
 })();
+// Organising runs (ADR-0021 §9): each source's outcome and why a run ended.
+const organiseRunOutcomes = enumCodes('OrganiseRunSourceOutcome');
+const organiseRunStops = enumCodes('OrganiseRunStop');
+
+// The import library (ADR-0015 §4): what an item is (a zod enum) and how far an upload was read (the inline `status`
+// enum of ImportBatchView).
+const importItemKinds = enumCodes('ImportItemKind');
+const importBatchStatuses = (() => {
+  const match = /status: z\.enum\(\[([^\]]*)\]\)/.exec(objectBody('ImportBatchView'));
+  assert.ok(match?.[1], 'ImportBatchView.status not found in api.ts');
+  return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1] ?? '');
+})();
+// Why a context pack lists a source as in or out: a plain string in the contract, so the values are read from where
+// the API writes them (classifySource in apps/api/src/domain/context-pack.ts).
+const packSourceReasons = (() => {
+  const source = readFileSync(new URL('../../api/src/domain/context-pack.ts', import.meta.url), 'utf8');
+  const start = source.indexOf('function classifySource(');
+  assert.ok(start >= 0, 'classifySource not found in context-pack.ts');
+  const body = source.slice(start, source.indexOf('\nexport function ', start));
+  // `reason: 'cited'`, and `reason: tombstone ? 'deleted' : 'not_found'`.
+  const found = [...body.matchAll(/reason: (?:\w+ \? )?'([a-z_]+)'(?: : '([a-z_]+)')?/g)].flatMap(m => [m[1] ?? '', m[2] ?? '']).filter(Boolean);
+  return [...new Set(found)];
+})();
 
 // ADR-0014: every contract code has exactly one label, and no two codes of a field share a label.
 const pairs: [readonly string[], Record<string, Term>, string][] = [
@@ -251,7 +280,21 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [connectorRegisteredBy, connectorRegisteredByTerms, 'connector registeredBy'],
   [suggestionKinds, suggestionKindTerms, 'suggestion kind'],
   [suggestionDropReasons, suggestionLeftOutReasonTerms, 'suggestion drop reason'],
+  [organiseRunOutcomes, organiseRunOutcomeTerms, 'organising run outcome'],
+  [organiseRunStops, organiseRunStopTerms, 'organising run stop'],
+  [importItemKinds, importItemKindTerms, 'import item kind'],
+  [importBatchStatuses, importBatchStatusTerms, 'import batch status'],
+  [packSourceReasons, packSourceReasonTerms, 'pack source reason'],
 ];
+
+test('the contract readers find the import library and export codes', () => {
+  assert.deepEqual(importItemKinds, ['conversation', 'document']);
+  assert.deepEqual(importBatchStatuses, ['reading', 'ready', 'failed']);
+  assert.deepEqual([...packSourceReasons].sort(), ['archived', 'cited', 'deleted', 'filtered', 'never_send_to_ai', 'not_found']);
+  // What an export is: the two stored kinds, and agent instructions, told apart by the manifest's format.
+  assert.deepEqual(Object.keys(exportKindTerms).sort(), ['agent_instructions', 'backup', 'context_pack']);
+  assert.match(api, /export const ExportRunView = z\.object\(\{[^}]*kind: z\.enum\(\['context_pack', 'backup'\]\)/, 'ExportRunView.kind in api.ts');
+});
 
 test('the contract readers find the label, assignment, rule and AI codes', () => {
   assert.deepEqual(labelKinds, ['topic', 'tag', 'mention']);
@@ -261,9 +304,9 @@ test('the contract readers find the label, assignment, rule and AI codes', () =>
   assert.deepEqual(aiTiers, ['small', 'mid', 'top']);
   assert.deepEqual(aiTasks, ['find_decisions', 'ask', 'organise']);
   assert.deepEqual(aiConsentModes, ['every_request', 'once', 'standing']);
-  assert.deepEqual(aiConsentSubjects, ['source', 'chat', 'workspace']);
+  assert.deepEqual(aiConsentSubjects, ['source', 'chat', 'workspace', 'run']);
   assert.deepEqual(aiConsentStates, ['in_force', 'expired', 'ended']);
-  assert.deepEqual(aiConsentEndReasons, ['withdrawn', 'replaced', 'never_send', 'subject_deleted']);
+  assert.deepEqual(aiConsentEndReasons, ['withdrawn', 'replaced', 'never_send', 'subject_deleted', 'run_finished']);
   assert.deepEqual(aiSentUnavailableReasons, ['never_send', 'not_held', 'changed']);
   assert.deepEqual(aiConsentRequiredReasons, ['unknown', 'ended', 'expired']);
   assert.deepEqual(aiConsentScopeReasons, ['task', 'provider', 'tier', 'model', 'price_version', 'subject', 'ceiling']);
@@ -280,6 +323,8 @@ test('the contract readers find the label, assignment, rule and AI codes', () =>
   assert.deepEqual(suggestionDropReasons, [
     'unknown_ref', 'bad_new_label', 'not_allowed_here', 'quote_not_found', 'already_there', 'rejected_before', 'duplicate', 'over_limit',
   ]);
+  assert.deepEqual(organiseRunOutcomes, ['sent', 'reused', 'nothing_new', 'never_send', 'failed', 'not_sent']);
+  assert.deepEqual(organiseRunStops, ['finished', 'cap_reached', 'ceiling', 'withdrawn', 'expired', 'out_of_credit', 'cancelled', 'out_of_scope', 'unavailable']);
 });
 
 test('ADR-0018 §6: a stored answer’s cost then has the words of a reply’s cost basis; Use it and Run again are its two choices', () => {

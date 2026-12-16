@@ -18,7 +18,8 @@
   gap: 0.25rem 0.75rem;
   padding: 0.75rem;
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
 }
 
@@ -40,7 +41,7 @@
 .state {
   grid-column: 1 / -1;
   color: var(--muted);
-  font-size: 0.9375rem;
+  font-size: var(--text-md);
 }
 
 .actions {
@@ -50,7 +51,7 @@
 }
 
 .actions button {
-  min-height: 2.75rem;
+  min-height: var(--target);
 }
 
 .status {

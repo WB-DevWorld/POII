@@ -51,9 +51,13 @@ type Props = {
   before: number | null;
   /** The form that sends this question (not sent yet, or no answer), from the page. */
   sendForm: ReactNode | null;
+  /** Opens the chat's evidence panel at this answer (ADR-0023 §4): where it was said, the marks, what was sent. */
+  evidenceHref: string;
+  /** The evidence panel shows this answer now. */
+  evidenceShown: boolean;
 };
 
-const LabelTag = ({ code }: { code: ChatStatementView['label'] }) => (
+export const LabelTag = ({ code }: { code: ChatStatementView['label'] }) => (
   <span className={s.label} data-code={code} title={codeTitle(chatItemLabelTerms, code)} data-testid="ask-label">
     {labelOf(chatItemLabelTerms, code)}
   </span>
@@ -77,6 +81,7 @@ function leftOutWords(left: ChatLeftOut): string {
 
 export function ChatTurn({
   chatId, scope, turn, question, answerMarks, stateOf, leftOut, mine, canPropose, offerTop, chatProvider, topTierMissing, before, sendForm,
+  evidenceHref, evidenceShown,
 }: Props) {
   const n = turn.turnNo;
   const answer = turn.answer;
@@ -231,6 +236,11 @@ export function ChatTurn({
             </>
           ) : null}
           {removed ? <p className="hint" data-testid="ask-removed">{removed}</p> : null}
+          <p>
+            <a href={evidenceHref} data-testid="ask-evidence-link" aria-current={evidenceShown ? 'true' : undefined}>
+              Show the evidence for this answer
+            </a>
+          </p>
 
           {answerMarks.length ? (
             <div data-testid="ask-answer-marks">

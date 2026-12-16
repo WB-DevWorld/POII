@@ -1,15 +1,16 @@
 import type { Metadata } from 'next';
 import type { ChangeView, CurrentDecision, ProjectView, RecordSummary } from '@poii/contracts';
-import { StatusBadge } from '@/components/Badges';
+import { ChangeRow } from '@/components/ChangeRow';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { ReplacedBy } from '@/components/ReplacedBy';
+import { RecordRow } from '@/components/RecordRow';
 import { apiTry } from '@/lib/api';
-import { actorName, formatDay, formatTime, weekdayDay } from '@/lib/format';
-import { changeKindTerms, codeTitle, labelOf, markStateTerms, recordKindTerms, shapeOf, stalenessTerms } from '@/lib/labels';
+import { formatDay, formatTime, weekdayDay } from '@/lib/format';
+import { codeTitle, labelOf, questionStateTerms, stalenessTerms } from '@/lib/labels';
+import { waitingCount } from '@/lib/menu';
 import { first, type SearchParams } from '@/lib/notices';
 import { dayOf, endOfDay, groupDecisions, onParam, pastDayOffered, replacedByIndex, replacementIn } from '@/lib/picture';
 import { currentMe } from '@/lib/me';
-import { markStateOf } from '@/lib/reading';
+import { rowQuote } from '@/lib/rows';
 import { sharingHref } from '@/lib/share-links';
 import { recordVisit } from '@/lib/visit';
 import s from './picture.module.css';
@@ -20,6 +21,11 @@ import s from './picture.module.css';
 //
 // The sketch's view: one area (a project, `?area=`) or all of them, and today or as it was on a past day (`?on=`,
 // rebuilt from the record history by the API). Decisions are grouped by where the sources they quote are filed.
+//
+// Rows by the rules of ADR-0023 §6 (components/RecordRow.tsx, components/ChangeRow.tsx): a decision is its sentence,
+// the quote it came from and the way back to where it was said; a change is what changed, in words. A decision's
+// project is the heading of its group, so the row does not repeat it. Open questions, suggestions and changes come
+// from the API as `RecordSummary`, which carries no quote and no project, so those rows show neither.
 
 export const metadata: Metadata = { title: 'The current picture' };
 
@@ -51,12 +57,6 @@ function query(values: Record<string, string | null | undefined>): string {
   return text ? `?${text}` : '';
 }
 
-function readHref(e: NonNullable<CurrentDecision['primaryEvidence']>): string | null {
-  if (!e.available || !e.sourceId) return null;
-  const revision = e.revisionId ?? e.locator.revisionId;
-  return `/sources/${e.sourceId}/read?revision=${revision}&mark=${e.id}#mark-${e.id}`;
-}
-
 export default async function PicturePage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
   const now = new Date();
@@ -68,14 +68,19 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
   const areas = projects.ok ? projects.data : [];
   const area = areas.find(p => p.id === first(sp.area)) ?? null;
   const view = query({ asOf: on ? endOfDay(on) : null, projectId: area?.id });
-  const [decisions, questions, waiting, changes, currentNow] = await Promise.all([
+  const [decisions, questions, waiting, changes, currentNow, waitingExactly] = await Promise.all([
     apiTry<CurrentDecision[]>(`/v1/decisions/current${view}`),
     apiTry<RecordSummary[]>(`/v1/questions/open${view}`),
     apiTry<RecordSummary[]>(`/v1/records?reviewState=candidate&limit=${LIMIT}`),
     apiTry<ChangeView[]>(`/v1/changes?since=${encodeURIComponent(since.iso)}&limit=100`),
     // The whole picture as it is now, to name replacements (which may be outside the area, or after the day shown).
     on || area ? apiTry<CurrentDecision[]>('/v1/decisions/current') : null,
+    // How many wait, exactly (the count the menu shows, lib/menu.ts): the list below reads at most LIMIT of them.
+    waitingCount(),
   ]);
+  const waitingN = waitingExactly ?? (waiting.ok ? waiting.data.length : null);
+  // Not counted exactly (the API did not say): the list's own length, which stops at LIMIT, so "200+".
+  const waitingWords = waitingExactly === null && waitingN !== null && waitingN >= LIMIT ? `${LIMIT}+` : String(waitingN ?? '');
   const open = questions.ok ? questions.data : [];
   const groups = decisions.ok ? groupDecisions(decisions.data, area?.id ?? null) : null;
   const current = currentNow ? (currentNow.ok ? currentNow.data : []) : decisions.ok ? decisions.data : [];
@@ -90,12 +95,23 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
 
   return (
     <section className={s.picture}>
-      <h1>The current picture</h1>
-      <p className={s.lede}>
-        What is decided now, what is still open, and what waits for review. Each item leads back to where it was said.
-      </p>
+      <div className={s.head}>
+        <div className={s.headWords}>
+          <h1>The current picture</h1>
+          <p className={s.lede} data-testid="page-purpose">
+            What is decided now, what is still open and what waits for review, each leading back to where it was said.
+          </p>
+        </div>
+        {/* The one main action (ADR-0023 §6): to what waits, with how many; none when nothing waits. */}
+        {waitingN ? (
+          <a className="button" href="/records?reviewState=candidate" data-testid="main-action">
+            {waitingN === 1 ? 'Review the one waiting' : `Review the ${waitingWords} waiting`}
+          </a>
+        ) : null}
+      </div>
 
-      {/* The view (sketch): which area, and today or as it was on a day. A plain form, so it works without scripts. */}
+      {/* The view (sketch): which area, and today or as it was on a day. A plain form, so it works without scripts: the
+          area is a list drawn as a chip, "As of today / As it was on" two radio buttons drawn as a segmented switch. */}
       <form method="get" action="/picture" className={s.view} data-testid="picture-view" aria-label="What the picture shows">
         <span className={s.field}>
           <label htmlFor="area">Area</label>
@@ -108,16 +124,25 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
         </span>
         <fieldset className={s.when}>
           <legend className="visually-hidden">When</legend>
-          <label>
-            <input type="radio" name="when" value="today" defaultChecked={!on} /> As of today
-          </label>
-          <label>
-            <input type="radio" name="when" value="past" defaultChecked={Boolean(on)} /> As it was on
-          </label>
+          <span className={s.seg}>
+            <label>
+              <input type="radio" name="when" value="today" defaultChecked={!on} /> As of today
+            </label>
+            <label>
+              <input type="radio" name="when" value="past" defaultChecked={Boolean(on)} /> As it was on
+            </label>
+          </span>
           <input type="date" name="on" aria-label="The day" defaultValue={offered} max={dayOf(new Date(now.getTime() - DAY))} />
         </fieldset>
         {sinceGiven ? <input type="hidden" name="since" value={sinceGiven} /> : null}
-        <button type="submit" className="secondary">Show</button>
+        <span className={s.go}>
+          <button type="submit" className="secondary">Show</button>
+          {me?.allowed?.includes('share') ? (
+            <a className={`button secondary ${s.quiet}`} href={sharingHref({ kind: 'picture', projectId: area?.id ?? null })} data-testid="share-item">
+              Share {area ? 'this area’s' : 'the'} picture by link
+            </a>
+          ) : null}
+        </span>
       </form>
       <p className={s.showing} data-testid="picture-when">
         {area ? (
@@ -133,19 +158,14 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
         ) : (
           <>As of today, {weekdayDay(now.toISOString(), now)}</>
         )}
-        {me?.allowed?.includes('share') ? (
-          <>
-            {' · '}
-            <a href={sharingHref({ kind: 'picture', projectId: area?.id ?? null })} data-testid="share-item">
-              Share {area ? 'this area’s' : 'the'} picture by link
-            </a>
-          </>
-        ) : null}
       </p>
 
       <div className={s.columns}>
       <section aria-labelledby="decided" className={`${s.part} ${s.main}`} data-testid="picture-decided">
-        <h2 id="decided">{on ? `Decided on ${weekdayDay(on, now)}` : 'Decided now'}</h2>
+        <h2 id="decided">
+          {on ? `Decided on ${weekdayDay(on, now)}` : 'Decided now'}
+          {decisions.ok ? <Count n={decisions.data.length} /> : null}
+        </h2>
         <p className={s.intro}>
           {on
             ? 'As it stood at the end of that day (UTC): confirmed decisions that nothing had replaced by then, with their titles and stages as they were.'
@@ -172,64 +192,86 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
                 ? 'Nothing was confirmed as decided by then.'
                 : area
                   ? `Nothing filed in ${area.name} is confirmed as decided yet.`
-                  : 'Nothing is confirmed as decided yet. Read a source and confirm a decision in it.'}
+                  : 'Nothing is confirmed as decided yet. '}
+              {!on && !area ? (
+                <>
+                  First <a href="/sources">open a source</a>, select the words of a decision, save them for review and confirm them.
+                </>
+              ) : null}
             </p>
           )
         ) : (
-          <ProblemNotice problem={decisions.problem} title="The current decisions could not be loaded." />
+          <ProblemNotice problem={decisions.problem} title="The current decisions could not be shown." />
         )}
       </section>
 
       <div className={s.side}>
       <section aria-labelledby="open" className={s.part} data-testid="picture-open">
-        <h2 id="open">{on ? 'Open then' : 'Still open'}</h2>
+        <h2 id="open">
+          {on ? 'Open then' : 'Still open'}
+          {questions.ok ? <Count n={open.length} /> : null}
+        </h2>
         {questions.ok ? (
           open.length ? (
             <ul className={s.items}>
               {open.map(q => (
-                <li key={q.id}>
-                  <span className={s.question}>
-                    <span className={s.shape} aria-hidden="true">{shapeOf('question')}</span>
-                    <a href={`/records/${q.id}`} className={s.title}>{q.title}</a>
-                  </span>
-                  <span className={s.meta} data-code={markStateOf(q)}>{labelOf(markStateTerms, markStateOf(q))}</span>
-                </li>
+                // Every row here is an open question, so the kind is not repeated. Its tag says where it stands: "Open" on
+                // the blue pair once confirmed (ADR-0023 open point 5), "Awaiting review" on the amber one before that.
+                <RecordRow
+                  key={q.id}
+                  record={q}
+                  tags={q.reviewState === 'candidate' ? ['review'] : []}
+                  moreTags={
+                    q.reviewState === 'candidate' ? null : (
+                      <span className={`tag ${s.open}`} data-code="open" data-testid="question-state" title={codeTitle(questionStateTerms, 'open')}>
+                        {labelOf(questionStateTerms, 'open')}
+                      </span>
+                    )
+                  }
+                  testId="picture-question"
+                />
               ))}
             </ul>
           ) : (
-            <p className={s.empty}>{on ? 'No questions were open then.' : 'No open questions.'}</p>
+            <p className={s.empty}>
+              {on
+                ? 'No questions were open then.'
+                : 'No open questions. To keep one, select the words that ask it in a source and save them as an open question.'}
+            </p>
           )
         ) : (
-          <ProblemNotice problem={questions.problem} title="The open questions could not be loaded." />
+          <ProblemNotice problem={questions.problem} title="The open questions could not be shown." />
         )}
       </section>
 
-      <section aria-labelledby="waiting" className={`${s.part} ${waiting.ok && waiting.data.length ? s.waiting : ''}`} data-testid="picture-waiting">
-        <h2 id="waiting">{on ? 'Waiting for review now' : 'Waiting for review'}</h2>
+      <section aria-labelledby="waiting" className={s.part} data-testid="picture-waiting">
+        <h2 id="waiting">
+          {on ? 'Waiting for review now' : 'Waiting for review'}
+          {waiting.ok && waitingN !== null ? <Count n={waitingN} words={waitingWords} /> : null}
+        </h2>
         {waiting.ok ? (
           waiting.data.length ? (
             <>
               <p>
-                {waiting.data.length === 1 ? 'One suggestion waits' : `${waiting.data.length >= LIMIT ? `${LIMIT}+` : waiting.data.length} suggestions wait`}{' '}
+                {waitingN === 1 ? 'One suggestion waits' : `${waitingWords} suggestions wait`}{' '}
                 for someone with authority to confirm or reject. Until then, they are not part of this picture.
               </p>
               <p>
-                <a className="button" href="/records?reviewState=candidate">Review them</a>
+                {/* Quiet: the page's main action, "Review the N waiting", is in its head. */}
+                <a className="button secondary" href="/records?reviewState=candidate">Review them</a>
               </p>
               <ul className={s.items}>
                 {waiting.data.slice(0, 10).map(r => (
-                  <li key={r.id}>
-                    <a href={`/records/${r.id}`} className={s.title}>{r.title}</a>
-                    <span className={s.meta}>{labelOf(recordKindTerms, r.kind)} · suggested {formatTime(r.recordedAt)}</span>
-                  </li>
+                  // All of them await review, so the state is not repeated; the kind is the tag.
+                  <RecordRow key={r.id} record={r} when={{ words: 'Suggested on', at: r.recordedAt }} tags={['kind']} testId="picture-suggestion" />
                 ))}
               </ul>
             </>
           ) : (
-            <p className={s.empty}>Nothing waits for review.</p>
+            <p className={s.empty}>Nothing waits for review. Suggestions appear here when someone saves a passage of a source for review.</p>
           )
         ) : (
-          <ProblemNotice problem={waiting.problem} title="The suggestions could not be loaded." />
+          <ProblemNotice problem={waiting.problem} title="The suggestions could not be shown." />
         )}
       </section>
 
@@ -257,26 +299,17 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
           changes.data.length ? (
             <ol className={s.items}>
               {changes.data.map((c, i) => (
-                <li key={`${c.record.id}-${c.versionNo}-${i}`}>
-                  <span className={s.meta}>{formatTime(c.changedAt)}</span>
-                  <span>
-                    <strong className={s.change} data-code={c.changeKind} title={codeTitle(changeKindTerms, c.changeKind)}>
-                      {labelOf(changeKindTerms, c.changeKind)}
-                    </strong>
-                    {' · '}
-                    <ChangedRecord change={c} current={currentById} />
-                    {' · '}
-                    {actorName(c.changedByDisplayName)}
-                  </span>
-                  {c.note ? <span className={s.meta}>“{c.note}”</span> : null}
-                </li>
+                <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} replacement={replacementIn(c, currentById)} />
               ))}
             </ol>
           ) : (
-            <p className={s.empty}>Nothing changed since {since.visit ? 'your last visit' : weekdayDay(since.iso, now)}.</p>
+            <p className={s.empty}>
+              Nothing changed since {since.visit ? 'your last visit' : weekdayDay(since.iso, now)}. Choose an earlier day above to look
+              further back.
+            </p>
           )
         ) : (
-          <ProblemNotice problem={changes.problem} title="The changes could not be loaded." />
+          <ProblemNotice problem={changes.problem} title="The changes could not be shown." />
         )}
       </section>
       </div>
@@ -285,33 +318,33 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
   );
 }
 
-/** A changed record by its title, or the sketch's "“X” was replaced by “Y”" when the change confirmed a replacement. */
-function ChangedRecord({ change, current }: { change: ChangeView; current: Map<string, CurrentDecision> }) {
-  const replacement = replacementIn(change, current);
-  return replacement ? <ReplacedBy replacement={replacement} /> : <a href={`/records/${change.record.id}`}>{change.record.title}</a>;
+/** The number beside a card's heading, as a small pill (the New look's `.count`). */
+function Count({ n, words }: { n: number; words?: string }) {
+  return <span className={s.count}>{words ?? n}</span>;
 }
 
 /**
- * One decision in the picture: its title, stage and day; who confirmed it and when; what it replaced and, as it was on
- * a day, what has replaced it since (the sketch's notes); the way back to where it was said.
+ * One decision in the picture: its sentence, the quote it came from and the way back to where it was said; who said and
+ * who confirmed it, and when; its stage and whether it was seen working, as tags; what it replaced and, as it was on a
+ * day, what has replaced it since (the sketch's notes).
  */
 function DecisionItem({ d, replacedBy }: { d: CurrentDecision; replacedBy: CurrentDecision | null }) {
-  const read = d.primaryEvidence ? readHref(d.primaryEvidence) : null;
   const [earlier, ...before] = d.replaced;
   return (
-    <li>
-      <span className={s.decisionHead}>
-        <a href={`/records/${d.record.id}`} className={s.title}>{d.record.title}</a>
-        <StatusBadge status={d.record.lifecycleStatus} />
-        <span className={s.date}>{formatDay(d.approval.approvedAt)}</span>
-      </span>
-      <span className={s.meta}>
-        Confirmed by {d.approval.approvedByDisplayName}, {formatTime(d.approval.approvedAt)}
-        {' · '}
-        <span data-code={d.staleness.label} title={codeTitle(stalenessTerms, d.staleness.label)}>
+    <RecordRow
+      record={d.record}
+      quote={rowQuote(d.primaryEvidence)}
+      when={{ words: `Confirmed by ${d.approval.approvedByDisplayName} on`, at: d.approval.approvedAt }}
+      // Every row here is a confirmed decision: its stage says something, its kind and state would not.
+      tags={['stage']}
+      moreTags={
+        <span className="tag" data-code={d.staleness.label} data-testid="staleness" title={codeTitle(stalenessTerms, d.staleness.label)}>
           {labelOf(stalenessTerms, d.staleness.label)}
         </span>
-      </span>
+      }
+      testId="picture-decision"
+    >
+      {d.primaryEvidence ? null : <span className={s.meta}>It quotes no passage that is still available.</span>}
       {earlier ? (
         <span className={s.meta} data-testid="picture-replaced">
           Replaced “<a href={`/records/${earlier.id}`}>{earlier.title}</a>”{earlier.approvedAt ? ` (${formatDay(earlier.approvedAt)})` : ''}
@@ -323,11 +356,6 @@ function DecisionItem({ d, replacedBy }: { d: CurrentDecision; replacedBy: Curre
           Since replaced by “<a href={`/records/${replacedBy.record.id}`}>{replacedBy.record.title}</a>” ({formatDay(replacedBy.approval.approvedAt)}).
         </span>
       ) : null}
-      {read ? (
-        <a href={read} className={s.back}>Read where it was said</a>
-      ) : (
-        <span className={s.meta}>Where it was said is no longer available.</span>
-      )}
-    </li>
+    </RecordRow>
   );
 }

@@ -1,6 +1,7 @@
 // ADR-0019 §9: one AI approval and what it was used for. Its scope, what it has spent, its own limit and its end (or why
 // it ended), "Withdraw" while it is in force, and each use, newest first (at most 100): when, the task and model, the
-// source and the part of it, the cost and how it was found, the answer, and "What was sent" for it (§6). The person's
+// source and the part of it, the cost and how it was found, the answer, and "What was sent" for it (§6). ADR-0023 §6:
+// the model's own name, the positions in the source and the ids sit under "Technical details", closed. The person's
 // own approval, or anyone's for the owner (the API answers 403 otherwise). A page of its own rather than a fold-out on
 // AI spending, so it needs no JavaScript and the list there stays short.
 import type { Metadata } from 'next';
@@ -13,6 +14,7 @@ import { aiCostBasisTerms, aiOutcomeTerms, aiSentUnavailableTerms, aiTaskTerms, 
 import { currentMe } from '@/lib/me';
 import { first, type SearchParams } from '@/lib/notices';
 import { ApprovalCard } from '../../Approvals';
+import s from './approval.module.css';
 
 export const metadata: Metadata = { title: 'An AI approval' };
 export const dynamic = 'force-dynamic';
@@ -51,7 +53,7 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
     <section data-testid="ai-approval-page">
       {crumbs}
       <h1>An AI approval</h1>
-      <p className="lede">
+      <p className="lede" data-testid="page-purpose">
         What this approval lets POII send and spend, and every request sent under it. It is to send and to spend, never to confirm a
         record: whatever came back is a draft until a person confirms it.
       </p>
@@ -61,7 +63,6 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
         </p>
       ) : null}
       <ApprovalCard consent={consent} actorId={me?.actor.id ?? null} detail />
-
       <h2 id="uses-heading">What it was used for</h2>
       {consent.uses.length ? (
         // Its own scroll box on a phone, with no button in it: focusable, so the keyboard can scroll it too.
@@ -90,24 +91,62 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
         </p>
       )}
       {consent.uses.length >= 100 ? <p className="hint">The newest 100 uses are listed.</p> : null}
+      {/* ADR-0023 §6: the ids and codes are out of the reading flow, at the end, closed until opened. */}
+      <details className={`card ${s.details}`} data-testid="technical-details">
+        <summary className="fold">Technical details (ids and codes used by the API and agents)</summary>
+        <dl className="pairs mono">
+          <dt>id</dt>
+          <dd>{consent.id}</dd>
+          <dt>mode</dt>
+          <dd>{consent.mode}</dd>
+          <dt>state</dt>
+          <dd>{consent.state}</dd>
+          <dt>endReason</dt>
+          <dd>{consent.endReason ?? 'null'}</dd>
+          <dt>provider</dt>
+          <dd>{consent.provider}</dd>
+          <dt>priceVersion</dt>
+          <dd>{consent.priceVersion}</dd>
+        </dl>
+        <p className="hint">
+          What each code means is in the <a href="/glossary">glossary</a>.
+        </p>
+      </details>
     </section>
   );
 }
 
 function UseRow({ use }: { use: AiConsentUse }) {
   const sentHref = use.sourceId ? `/sources/${encodeURIComponent(use.sourceId)}/ai/sent/${encodeURIComponent(use.previewId)}` : null;
+  const part = use.startChar !== null && use.endChar !== null;
   return (
     <tr data-testid="ai-approval-use" data-preview={use.previewId}>
       <td className="nowrap">{formatTime(use.at)}</td>
       <td>
         {use.task ? <span data-code={use.task} title={codeTitle(aiTaskTerms, use.task)}>{labelOf(aiTaskTerms, use.task)}</span> : 'AI request'}
         {use.tier ? ` · ${tierLabel(use.tier)}` : ''}
-        <div className="hint mono break">{use.model}</div>
+        <details data-testid="technical-fold">
+          <summary className="fold">Technical details</summary>
+          <dl className="pairs mono">
+            <dt>model</dt>
+            <dd>{use.model}</dd>
+            {part ? (
+              <>
+                <dt>startChar–endChar</dt>
+                <dd>
+                  {use.startChar}–{use.endChar}
+                </dd>
+              </>
+            ) : null}
+            <dt>previewId</dt>
+            <dd>{use.previewId}</dd>
+          </dl>
+        </details>
       </td>
       <td>
         {use.sourceId ? (
           <a href={`/sources/${encodeURIComponent(use.sourceId)}`}>
-            {use.startChar !== null && use.endChar !== null ? `characters ${use.startChar}–${use.endChar}` : 'the source'}
+            {part ? 'A part of the source' : 'The source'}
           </a>
         ) : (
           <span title={codeTitle(aiSentUnavailableTerms, 'not_held')}>{labelOf(aiSentUnavailableTerms, 'not_held')}</span>

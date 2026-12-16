@@ -2,7 +2,10 @@ import type { Metadata } from 'next';
 import type { BackupView, JobView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
+import rows from '@/components/PlainRows.module.css';
 import { apiTry } from '@/lib/api';
+import { formatTime as when } from '@/lib/format';
 import { formatBytes, formatLabel, holdsLine } from '@/lib/backup';
 import { removeBackupFileAction, startBackupAction } from './actions';
 import { BackupJob } from './BackupJob';
@@ -13,7 +16,6 @@ export const metadata: Metadata = { title: 'Backup' };
 export const dynamic = 'force-dynamic';
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const when = (iso: string) => `${new Date(iso).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
 type Search = { job?: string | string[]; remove?: string | string[]; removed?: string | string[] };
 
@@ -28,16 +30,18 @@ export default async function BackupPage({ searchParams }: { searchParams: Promi
   return (
     <section>
       <h1>Back up and restore</h1>
-      <p className="lede">
-        A backup is the complete workspace in one compressed file: sources with their original bytes, revisions, records and
-        their history, evidence, confirmations, arrivals, the audit log and a note of everything deleted, all with their
-        original ids. Backups of any size are made and restored in the background, so you can leave this page while they run.
-        A restore only works into an empty workspace.
+      <p className="lede" data-testid="page-purpose">
+        Save everything in this workspace as one file you keep somewhere else, and bring such a file back into an empty POII.
       </p>
       <div className="grid-2">
         <div className="card">
           <h2>Make a backup</h2>
-          <p className="hint">The file contains everything in the workspace, including private evidence. Store it somewhere you trust.</p>
+          <p className="hint">
+            The file holds everything in the workspace: every source as it arrived and each later version, the records with their
+            history and the passages they quote, who confirmed what, the log of changes and a note of what was deleted. That
+            includes private material, so store it somewhere you trust.
+          </p>
+          <p className="hint">A backup of any size is made in the background; you can leave this page while it runs.</p>
           {job && !job.ok ? <ProblemNotice problem={job.problem} title="This backup cannot be followed here." /> : null}
           {job?.ok && job.data.kind === 'backup.create' ? <BackupJob key={job.data.id} initial={job.data} /> : null}
           <ActionForm action={startBackupAction} aria-label="Make a backup" testId="backup-form">
@@ -58,7 +62,7 @@ export default async function BackupPage({ searchParams }: { searchParams: Promi
           <RestoreForm />
         </div>
       </div>
-      <div className="card" id="backups">
+      <div className={`card ${styles.listCard}`} id="backups">
         <h2>Backups</h2>
         {removed === '1' ? (
           <p className="notice ok" role="status" data-testid="backup-file-removed">
@@ -77,51 +81,61 @@ export default async function BackupPage({ searchParams }: { searchParams: Promi
               </p>
               <ActionForm action={removeBackupFileAction} aria-label="Remove the backup file" testId="remove-backup-form">
                 <input type="hidden" name="backupId" value={target.id} />
-                <SubmitButton>Remove the file</SubmitButton> <a href="/backup#backups">Keep it</a>
+                {/* An irreversible delete is the danger button; "Keep it" is the quiet way out, a 44 px target too. */}
+                <p className="row">
+                  <SubmitButton className="danger">Remove the file</SubmitButton>
+                  <a className="button secondary" href="/backup#backups">
+                    Keep it
+                  </a>
+                </p>
               </ActionForm>
             </div>
           ) : null;
         })()}
         {!backups.ok ? (
-          <ProblemNotice problem={backups.problem} />
+          <ProblemNotice problem={backups.problem} title="The backups could not be listed." />
         ) : backups.data.length === 0 ? (
-          <p className="hint" data-testid="no-backups">No backups yet. Make one above.</p>
+          <p className="hint" data-testid="no-backups">No backups yet. Press “Make a backup” above to make the first one.</p>
         ) : (
-          <div className={styles.tableWrap}>
-            <table data-testid="backup-list" className={styles.list}>
-              <thead>
-                <tr><th>Made</th><th>Holds</th><th>Size</th><th>Format</th><th><span className="visually-hidden">Download</span></th></tr>
-              </thead>
-              <tbody>
-                {backups.data.map(backup => (
-                  <tr key={backup.id} data-backup-id={backup.id} data-format-version={backup.formatVersion}>
-                    <td className="nowrap">{when(backup.createdAt)}</td>
-                    <td>{holdsLine(backup.counts)}</td>
-                    <td className="nowrap">{backup.byteLength === null ? '—' : formatBytes(backup.byteLength)}</td>
-                    <td>{formatLabel(backup)}</td>
-                    <td>
-                      {backup.available ? (
-                        <span className={styles.rowActions}>
-                          <a href={`/backup/files/${backup.id}`} download={backup.fileName} data-testid="download-backup">
-                            Download<span className="visually-hidden"> the backup made {when(backup.createdAt)}</span>
-                          </a>
-                          <a href={`/backup?remove=${backup.id}#backups`} data-testid="remove-backup">
-                            Remove the file<span className="visually-hidden"> of the backup made {when(backup.createdAt)}</span>
-                          </a>
-                        </span>
-                      ) : backup.fileRemovedAt ? (
-                        <span className="hint" data-testid="backup-file-gone">File removed {when(backup.fileRemovedAt)}</span>
-                      ) : (
-                        <span className="hint" title={backup.destination ? `${backup.destination.target}: ${backup.destination.objectKey ?? ''}` : undefined}>
-                          {backup.destination ? 'Written by the scheduled backup, not kept here' : 'Not kept on this server'}
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          // Not a registry (ADR-0023 §6): each backup leads with when it was made, which is what a person knows it by, then
+          // what it holds; its id, file name and hashes sit under "Technical details". One column, readable on a phone.
+          <ul data-testid="backup-list" className={rows.rows}>
+            {backups.data.map(backup => (
+              <li key={backup.id} className={rows.row} data-testid="backup-row" data-backup-id={backup.id} data-format-version={backup.formatVersion}>
+                <p className={rows.title}>Backup made {when(backup.createdAt)}</p>
+                <p className={rows.meta}>
+                  {holdsLine(backup.counts)}
+                  {backup.byteLength === null ? '' : ` · ${formatBytes(backup.byteLength)}`} · {formatLabel(backup)}
+                </p>
+                {backup.available ? (
+                  <p className={rows.actions}>
+                    <a href={`/backup/files/${backup.id}`} download={backup.fileName} data-testid="download-backup">
+                      Download<span className="visually-hidden"> the backup made {when(backup.createdAt)}</span>
+                    </a>
+                    <a href={`/backup?remove=${backup.id}#backups`} data-testid="remove-backup">
+                      Remove the file<span className="visually-hidden"> of the backup made {when(backup.createdAt)}</span>
+                    </a>
+                  </p>
+                ) : backup.fileRemovedAt ? (
+                  <p className="hint" data-testid="backup-file-gone">File removed {when(backup.fileRemovedAt)}</p>
+                ) : (
+                  <p className="hint">{backup.destination ? 'Written by the scheduled backup, not kept here' : 'Not kept on this server'}</p>
+                )}
+                <TechnicalDetails
+                  testId="backup-technical"
+                  rows={[
+                    ['Backup id', backup.id],
+                    ['File name', backup.fileName],
+                    ['Format version', String(backup.formatVersion)],
+                    ['SHA-256 of the file', backup.sha256],
+                    ['SHA-256 of the content', backup.contentSha256],
+                    ['Made through', backup.via],
+                    ['Written to', backup.destination ? `${backup.destination.target}${backup.destination.objectKey ? `: ${backup.destination.objectKey}` : ''}` : null],
+                  ]}
+                />
+              </li>
+            ))}
+          </ul>
         )}
       </div>
     </section>

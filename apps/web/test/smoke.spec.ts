@@ -75,8 +75,8 @@ function recordIdFrom(page: Page): string {
 
 test('home page renders and reports a ready API', async ({ page }) => {
   await page.goto('/');
-  // ADR-0015 §3: the home page is Start, with three ways in.
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Start');
+  // ADR-0023 §4: POII opens on Home, with the ways to bring something in.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
   await expect(page.getByTestId('start-bring')).toBeVisible();
   await expect(page.getByTestId('api-status')).toContainText('ready');
   await expect(page.getByTestId('ai-pill')).toHaveText('AI off');
@@ -172,16 +172,17 @@ test('manual journey: source → candidates → confirm → supersede → curren
 
   // 5. Current decisions: the new one is current, the old one only appears as replaced.
   await page.goto('/decisions');
-  await expect(page.locator(`[data-testid="decision"] h2 a[href="/records/${newId}"]`)).toHaveCount(1);
-  await expect(page.locator(`[data-testid="decision"] h2 a[href="/records/${oldId}"]`)).toHaveCount(0);
-  await expect(page.locator('[data-testid="decision"] h2 a').filter({ hasText: oldTitle })).toHaveCount(0);
-  const current = page.locator('[data-testid="decision"]').filter({ has: page.locator(`h2 a[href="/records/${newId}"]`) });
+  await expect(page.locator(`[data-testid="decision"] [data-testid="record-row-title"][href="/records/${newId}"]`)).toHaveCount(1);
+  await expect(page.locator(`[data-testid="decision"] [data-testid="record-row-title"][href="/records/${oldId}"]`)).toHaveCount(0);
+  await expect(page.locator('[data-testid="decision"] [data-testid="record-row-title"]').filter({ hasText: oldTitle })).toHaveCount(0);
+  const current = page.locator('[data-testid="decision"]').filter({ has: page.locator(`[data-testid="record-row-title"][href="/records/${newId}"]`) });
   await expect(current).toContainText(oldTitle);
 
   // 6. Search, then open the original at the span.
   await page.goto('/search');
   await page.locator('#q').fill('JetStream');
-  await page.getByRole('button', { name: 'Search' }).click();
+  // The page's own button: the menu's "Search or jump to" has a button by the same name.
+  await page.getByRole('main').getByRole('button', { name: 'Search', exact: true }).click();
   await page.waitForURL(/\/search\?q=JetStream/);
   await expect(page.getByTestId('record-hit').filter({ hasText: runId }).first()).toBeVisible();
   const hit = page.getByTestId('source-hit').filter({ hasText: sourceTitle });

@@ -96,7 +96,13 @@ describe('backup drill at size, tiny (synthetic workspace with originals, runner
     for (const step of ['decrypted and checked against the pointer', 'file checked on its own', 'uploaded', 'restore job finished']) {
       assert.ok(verified.stdout.includes(`"step":"${step}"`), `verify prints the step "${step}"`);
     }
-    assert.match(verified.stdout, /"phase":"Indexing the restored texts for search"/);
+    // The drill prints a job's phase when a poll (every 250 ms) sees it, and a job keeps only its latest progress, so
+    // at this tiny size the "Indexing the restored texts for search" phase can start and end between two polls (main
+    // CI run 49134347397). The last phase is always printed, because the poll that finds the job finished reads it:
+    // "Indexed N texts for search", which only the indexing writes. At size the indexing runs for minutes and is seen.
+    const phases = verified.stdout.split('\n').filter(l => l.includes('"event":"drill.job"') && l.includes('"kind":"backup.restore"'))
+      .map(l => (JSON.parse(l) as { phase: string }).phase);
+    assert.equal(phases.at(-1), 'Indexed', `the restore's last phase printed is the end of the indexing: ${phases.join(' | ')}`);
     // The longest part of a restore at size says how far it got, and ends with every text indexed.
     const progress = (await api!.db.pool.query<{ progress: unknown }>("SELECT progress FROM job WHERE kind = 'backup.restore'")).rows[0]!.progress;
     assert.deepEqual(progress, { done: filled.revisions, total: filled.revisions, message: `Indexed ${filled.revisions} texts for search` });

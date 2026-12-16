@@ -3,12 +3,13 @@
 // everyone's (the API's answer: everyone's with `manage_caps`) and may withdraw any; only a person's own requests ever
 // use their approval. "Give a standing approval" for the owner only (`canGrantStanding`), with the password. An
 // approval is to send and to spend, never a record's approval (that reads "Confirmed by").
+// ADR-0023 §6: a card leads with what the approval covers; its kind and its state come after.
 import type { ReactNode } from 'react';
 import type { AiConsentsResponse, AiConsentView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { consentModelsWords, consentSubjectWords, consentTimeWords, consentUseWords, STANDING_NEEDS_SIGNIN } from '@/lib/ai-consent';
-import { pricesAsOf, providerLabel } from '@/lib/ai-spending';
+import { pricesAsOf, providerLabel, SIGNIN_SETTING } from '@/lib/ai-spending';
 import type { Problem } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import {
@@ -67,10 +68,24 @@ export function Approvals({ consents, actorId, mayManage, aiEnabled, standingFor
       {consents.ok && consents.data.canGrantStanding ? (
         standingForm
       ) : mayManage ? (
-        // `break`: the setting names are long words that must wrap on a 320 px phone.
-        <p className="notice break" role="status" data-testid="standing-not-here" id="standing">
-          {aiEnabled ? STANDING_NEEDS_SIGNIN : 'AI is off on this POII, so no approval can be given. A standing approval can be given here once AI is on.'}
-        </p>
+        // In words (ADR-0014); the server setting by name only under "Technical details". `break`: it is a long word that
+        // must wrap on a 320 px phone.
+        <div className="notice break" role="status" data-testid="standing-not-here" id="standing">
+          {aiEnabled ? (
+            <>
+              {STANDING_NEEDS_SIGNIN}
+              <details data-testid="standing-settings">
+                <summary className="fold">Technical details</summary>
+                <dl className="pairs mono">
+                  <dt>sign-in</dt>
+                  <dd>{SIGNIN_SETTING}</dd>
+                </dl>
+              </details>
+            </>
+          ) : (
+            'AI is off on this POII, so no approval can be given. A standing approval can be given here once AI is on.'
+          )}
+        </div>
       ) : null}
 
       {ended.length ? (
@@ -103,8 +118,9 @@ export function ApprovalCard({ consent, actorId, detail = false }: { consent: Ai
   return (
     <Wrapper className="card" data-testid="ai-approval" data-consent={consent.id} data-state={consent.state} data-mode={consent.mode}>
       <p>
-        <strong data-code={consent.mode} title={codeTitle(aiConsentModeTerms, consent.mode)}>{labelOf(aiConsentModeTerms, consent.mode)}</strong> ·{' '}
-        {sourceHref ? <a href={`${sourceHref}/ai`}>{subject}</a> : subject} · {providerLabel(consent.provider)}
+        <strong>{sourceHref ? <a href={`${sourceHref}/ai`}>{subject}</a> : subject}</strong> ·{' '}
+        <span data-code={consent.mode} title={codeTitle(aiConsentModeTerms, consent.mode)}>{labelOf(aiConsentModeTerms, consent.mode)}</span> ·{' '}
+        {providerLabel(consent.provider)}
         {consent.grantedByActorId !== actorId ? (
           <span data-testid="ai-approval-given-by"> · given by {consent.grantedByDisplayName ?? 'another person'}</span>
         ) : null}

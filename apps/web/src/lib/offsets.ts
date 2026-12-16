@@ -87,6 +87,19 @@ export function spanHref(sourceId: string, revisionId: string | null | undefined
   return `/sources/${sourceId}?${params.toString()}#span`;
 }
 
+/**
+ * The same passage, opened in the Reader (ADR-0023 §5: the details page folds into the Reader). The same `revision`,
+ * `start` and `end` and the same `#span` as `spanHref`, so a redirect from the old address that keeps the query and
+ * the part after `#` lands here. No link uses it yet: the fold's own pull request switches them.
+ */
+export function readerPassageHref(sourceId: string, revisionId: string | null | undefined, start: number, end: number): string {
+  const params = new URLSearchParams();
+  if (revisionId) params.set('revision', revisionId);
+  params.set('start', String(start));
+  params.set('end', String(end));
+  return `/sources/${encodeURIComponent(sourceId)}/read?${params.toString()}#span`;
+}
+
 /** Prefill for a candidate title: the selected text, whitespace collapsed, cut to the API's 500-char limit. */
 export function titleFromExcerpt(excerpt: string, max = 500): string {
   const text = excerpt.replace(/\s+/g, ' ').trim();

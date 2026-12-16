@@ -1,10 +1,173 @@
-/* The records list: on a suggestion, Confirm and Reject right in the row (the review sketch's quick actions). */
-.review {
+/* Records (the New look's Records and Waiting for review): the title and its sentence with the one main action beside
+   them, then the chips that choose the list, the kind and the stage, then a card per record. */
+.head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 0.5rem 1rem;
-  margin-top: 0.5rem;
+  align-items: flex-end;
+  gap: var(--space-4) var(--space-5);
+}
+
+.headWords {
+  flex: 1 1 24rem;
+  min-width: 0;
+}
+
+.headWords :global(.lede) {
+  margin-bottom: 0;
+}
+
+.headActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.note {
+  color: var(--muted);
+  max-width: 70ch;
+}
+
+/* The chips: which list (with its count), the kind, and the menus for the stage and the review. */
+.filters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  margin: var(--space-5) 0 var(--space-4);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.chipsName {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  margin-right: var(--space-1);
+}
+
+/* The number on a chip: a small pill of its own, so the count never reads as part of the words. */
+.count {
+  padding: 0.125rem var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--fg-2);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A chip that opens a short list of choices: a native disclosure, open without scripts. Open, it takes a line of its
+   own, with the choices under the chip, so nothing lies over the cards and nothing runs out at the side. */
+.menu[open] {
+  flex-basis: 100%;
+}
+
+.menu > summary {
+  list-style: none;
+}
+
+.menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.menu > summary::after {
+  content: "▾";
+  color: var(--muted);
+}
+
+.menu[open] > summary::after {
+  content: "▴";
+}
+
+.menuName {
+  color: var(--muted);
+}
+
+.menuList {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: var(--space-1);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  max-width: 40rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.menuList a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.menuList a:hover {
+  background: var(--surface-2);
+}
+
+.menuList a[aria-current="true"] {
+  background: var(--accent-bg);
+  font-weight: 600;
+}
+
+/* "Clear the filters": the quiet button of the New look, words only. */
+.clear:global(.button) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.clear:global(.button):hover {
+  background: var(--surface-2);
+}
+
+/* An empty list: a card in the middle with what to do first (the New look's `.card.empty`). */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+  padding: 2.5rem var(--space-5);
+  text-align: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.empty h2 {
+  margin: 0;
+}
+
+.empty p {
+  margin: 0;
+  max-width: 34em;
+  color: var(--muted);
+}
+
+/* A suggestion's card: Confirm and the quieter ways on, then Reject with a reason (the review sketch's quick actions). */
+.review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .confirm {
@@ -12,14 +175,13 @@
 }
 
 .reject {
-  flex: 1 1 18rem;
   min-width: 0;
 }
 
 .reject summary {
   display: inline-flex;
   align-items: center;
-  min-height: 2.75rem;
+  min-height: var(--target);
   margin: 0;
   color: var(--accent);
 }

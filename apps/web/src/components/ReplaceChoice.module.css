@@ -27,7 +27,7 @@
 .hint {
   margin: 0;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
 .replace form {
@@ -56,7 +56,7 @@
   display: flex;
   gap: 0.5rem;
   align-items: flex-start;
-  min-height: 2.75rem;
+  min-height: var(--target);
   margin: 0;
   padding: 0.25rem 0;
   font-weight: 400;
@@ -73,7 +73,7 @@
 .when {
   display: block;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
 /* "If it replaces nothing": the plain Confirm after the question. */

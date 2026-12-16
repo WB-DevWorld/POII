@@ -4,7 +4,7 @@ import type { AiConsentView, ChatTurnView } from '@poii/contracts';
 import {
   announcement, answerEnd, answerHeading, approvalBody, ASK_MESSAGE_MAX, askHref, beforeParam, chatHref, chatReadingHref, consentCovers, consentModelWords,
   consentsForChat, coveringConsent, coversNewChat, failureOpening, failureWords, leftWordsAll, mayChooseTier, modelChoices, offersTopModel, sentSinceDrawn,
-  turnPageBefore,
+  turnPageBefore, evidenceHref, evidenceParam, evidenceTurn,
   formKeyOf, howChoice, howChoices, labelCountWords, leftWords, lookedLines, modelValue, notFromConfirmed, parseMessage, parseModel, parseStartForm,
   pinnedOf, placeHref, placeName, previewHref, removedWords, replacedConsent, sentHref, startingHow, turnAnchor, turnParam, type HowContext,
 } from '../src/lib/ai-ask';
@@ -60,7 +60,7 @@ const context = (over: Partial<HowContext> = {}): HowContext => ({
   aiOn: true, mayUseAi: true, canGrant: true, chatMaySendAi: true, consent: null, starting: false, ...over,
 });
 
-test('the ways a person may choose: Find without AI always; AI only when it is on, they may spend, and the chat may send', () => {
+test('the ways a person may choose: Find only, no AI always; AI only when it is on, they may spend, and the chat may send', () => {
   assert.deepEqual(howChoices(context()), ['approve', 'every_request', 'without_ai']);
   assert.deepEqual(howChoices(context({ consent: { id: 'x', mode: 'once' } })), ['consent', 'approve', 'every_request', 'without_ai']);
   assert.deepEqual(howChoices(context({ canGrant: false })), ['every_request', 'without_ai']);
@@ -69,7 +69,7 @@ test('the ways a person may choose: Find without AI always; AI only when it is o
   }
 });
 
-test('the way a form starts with: an approval in force, then Ask once for a new chat (§7), then Ask every time, else Find without AI', () => {
+test('the way a form starts with: an approval in force, then Ask once for a new chat (§7), then Ask every time, else Find only, no AI', () => {
   assert.equal(startingHow(context({ consent: { id: 'x', mode: 'once' } })), 'consent');
   assert.equal(startingHow(context({ starting: true })), 'approve');
   assert.equal(startingHow(context()), 'every_request', 'a chat whose approval ended asks every time');
@@ -84,7 +84,7 @@ test('the way a form starts with: an approval in force, then Ask once for a new 
 test('each way has plain words; an approval says it sends and spends, never that it confirms', () => {
   assert.equal(howChoice('approve').label, 'Ask once: approve for this chat');
   assert.equal(howChoice('every_request').label, 'Ask every time');
-  assert.equal(howChoice('without_ai').label, 'Find without AI');
+  assert.equal(howChoice('without_ai').label, 'Find only, no AI');
   assert.match(howChoice('without_ai').meaning, /Nothing is sent to an AI provider/);
   assert.equal(howChoice('consent', 'standing').label, 'Under your standing approval');
   assert.equal(howChoice('consent', 'once').label, 'Under your approval for this chat');
@@ -414,4 +414,24 @@ test('a second press of an Ask once form after the first one sent only opens the
   assert.equal(sentSinceDrawn({ state: 'failed', jobId: job }, ''), true, 'the first press sent it, and it failed');
   assert.equal(sentSinceDrawn({ state: 'failed', jobId: job }, job), false, 'the failure the form was drawn under: Send again');
   assert.equal(sentSinceDrawn({ state: 'failed', jobId: null }, ''), false);
+});
+
+test('ADR-0023 §4: the evidence panel opens by a link, at a view and a question, on the page of turns it is on', () => {
+  assert.equal(evidenceParam('where'), 'where');
+  assert.equal(evidenceParam('marks'), 'marks');
+  assert.equal(evidenceParam('sent'), 'sent');
+  for (const bad of [undefined, '', 'all', 'WHERE', 'sent ']) assert.equal(evidenceParam(bad), null, String(bad));
+  assert.equal(evidenceHref(CHAT, { view: 'where' }), `/ask/${CHAT}?evidence=where#ask-evidence`);
+  assert.equal(evidenceHref(CHAT, { before: 12, view: 'sent', turn: 3 }), `/ask/${CHAT}?before=12&evidence=sent&turn=3#ask-evidence`);
+  assert.equal(evidenceHref(CHAT, { before: null, view: 'marks', turn: 1 }), `/ask/${CHAT}?evidence=marks&turn=1#ask-evidence`);
+});
+
+test('the evidence panel shows the question the address names when the page shows it, else the newest answered one', () => {
+  const turns = [{ turnNo: 1, answer: {} }, { turnNo: 2, answer: {} }, { turnNo: 3, answer: null }];
+  assert.equal(evidenceTurn(turns, 1)?.turnNo, 1);
+  assert.equal(evidenceTurn(turns, 3)?.turnNo, 3, 'a question without an answer, when named');
+  assert.equal(evidenceTurn(turns, null)?.turnNo, 2, 'the newest with an answer');
+  assert.equal(evidenceTurn(turns, 9)?.turnNo, 2, 'a question this page does not show');
+  assert.equal(evidenceTurn([{ turnNo: 1, answer: null }], null)?.turnNo, 1, 'with no answer yet, the newest');
+  assert.equal(evidenceTurn([], 1), undefined);
 });

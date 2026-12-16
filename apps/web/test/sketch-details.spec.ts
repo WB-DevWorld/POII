@@ -2,7 +2,7 @@ import type { APIRequestContext } from '@playwright/test';
 import { expect, test } from './security-guard';
 
 // The last sketch details that need no new API (2 Dec 2026), against the real built API and web app: the story's
-// "Where does it stand?" beside it, which moves the stage in one press and keeps the observed time; Start's greeting;
+// "Where does it stand?" beside it, which moves the stage in one press and keeps the observed time; Home's first line;
 // and the reader's "Find decisions with AI", which only shows when AI is on (it is off in this suite).
 const api = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
 const runId = Date.now().toString(36);
@@ -61,9 +61,14 @@ test('on a phone the panel follows the story', async ({ page, request }) => {
   expect(sideBox!.y).toBeGreaterThan(storyBox!.y + storyBox!.height - 1);
 });
 
-test('Start greets by the time of day, and leaves out the default name "Owner"', async ({ page }) => {
-  await page.goto('/start');
-  await expect(page.getByTestId('start-greeting')).toHaveText(/^Good (morning|afternoon|evening)\.$/);
+test('Home leads with what POII is for, and greets no one (ADR-0023, open point 9)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/home');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
+  // Right under the title: the sentence that says what POII is for. No greeting, by name or otherwise.
+  await expect(page.locator('[data-testid="home"] > p').first()).toHaveAttribute('data-testid', 'home-purpose');
+  await expect(page.getByTestId('home-purpose')).toHaveText(/^POII keeps what you said, what you decided and where it came from/);
+  await expect(page.getByTestId('start-greeting')).toHaveCount(0);
 });
 
 test('"Find decisions with AI" is not offered while AI is switched off', async ({ page, request }) => {

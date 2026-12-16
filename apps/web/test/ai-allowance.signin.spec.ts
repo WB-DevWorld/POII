@@ -71,7 +71,7 @@ test('AI allowance: the owner allows an approver AI with the password, with and 
     await other.locator('#join-password').fill(approver.password);
     await other.locator('#join-again').fill(approver.password);
     await other.getByRole('button', { name: 'Join POII', exact: true }).click();
-    await expect(other).toHaveURL(/\/start\?notice=joined$/);
+    await expect(other).toHaveURL(/\/home\?notice=joined$/);
     await expect(other.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'AI spending', exact: true })).toHaveCount(0);
     await context.storageState({ path: test.info().outputPath('approver.json') });
     await context.close();
@@ -97,6 +97,12 @@ test('AI allowance: the owner allows an approver AI with the password, with and 
     const problem = fold(page).getByTestId('problem');
     await expect(problem).toHaveAttribute('data-code', 'wrong_password');
     await expect(problem).toContainText('That is not your password, so nothing was changed.');
+    // ADR-0023 §6: the code is not in the sentence; it sits under "Technical details", closed until opened.
+    const technical = problem.getByTestId('problem-details');
+    await expect(technical.locator('summary')).toHaveText('Technical details');
+    await expect(technical).not.toHaveAttribute('open', /.*/);
+    await expect(technical.locator('dd').first()).toBeHidden();
+    await expect(technical.locator('dd').first()).toHaveText('wrong_password');
     await expect(fold(page).getByLabel('Daily limit with Anthropic, in US dollars')).toHaveValue('2.50');
     await expect(row(page).getByTestId('member-ai')).toHaveText('No AI');
     expect(await page.content()).not.toContain(wrong);
@@ -133,7 +139,7 @@ test('AI allowance: the owner allows an approver AI with the password, with and 
     const context = await browser.newContext({ storageState: test.info().outputPath('approver.json') });
     const other = await context.newPage();
     await other.setViewportSize({ width: 1440, height: 900 });
-    await other.goto(new URL('/start', page.url()).href);
+    await other.goto(new URL('/home', page.url()).href);
     await other.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'AI spending', exact: true }).click();
     await expect(other).toHaveURL(/\/settings\/ai$/);
     const mine = other.getByTestId('my-ai-allowance');

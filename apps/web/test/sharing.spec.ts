@@ -1,4 +1,4 @@
-import type { APIRequestContext, Browser, Page } from '@playwright/test';
+import type { APIRequestContext, Browser, Locator, Page } from '@playwright/test';
 import { expectNoSeriousAxeFindings } from './screens';
 import { expect, test } from './security-guard';
 
@@ -90,6 +90,9 @@ test('a record’s story, shared by link: read by a guest, counted, turned off',
   const row = page.getByTestId('share-links-item').locator('tbody tr');
   await expect(row).toHaveCount(1);
   await expect(row.getByTestId('share-link-state')).toHaveText('Open');
+  // ADR-0023 §6: on the item's own page a row leads with when the link was made; whether it opens comes after, as a tag.
+  await expect(row.locator('td').first()).toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
+  await expect(row.locator('td').first().locator('[data-code]')).toHaveCount(0);
   // Shown once: after a reload the link is gone, and only its row stays.
   await page.reload();
   await expect(page.getByTestId('share-link')).toHaveCount(0);
@@ -132,6 +135,23 @@ test('a record’s story, shared by link: read by a guest, counted, turned off',
   await expect(page.getByTestId('share-link-title')).toHaveText(`Shared link: ${title}`);
   await expect(page.getByTestId('share-link-kind')).toHaveAttribute('data-code', 'story');
   await expect(page.getByTestId('share-link-count')).toHaveText('2 times');
+  // ADR-0023 §6: one sentence says what the page is for; the link's id and codes sit under "Technical details", closed
+  // until opened, and nowhere else on the page.
+  await expect(page.getByTestId('page-purpose')).toContainText('What this link shows');
+  const linkId = page.url().split('/').pop()!;
+  const technical = page.getByTestId('technical-details');
+  await expect(technical.locator('summary')).toContainText('Technical details');
+  await expect(technical).not.toHaveAttribute('open', /.*/);
+  await expect(technical.locator('dd').first()).toBeHidden();
+  await expect(technical.locator('dd').first()).toHaveText(linkId);
+  expect(await page.locator('main').evaluate((main, id) => {
+    const outside = main.cloneNode(true) as HTMLElement;
+    outside.querySelector('[data-testid="technical-details"]')?.remove();
+    return (outside.textContent ?? '').includes(id);
+  }, linkId), 'the id is shown only under Technical details').toBe(false);
+  await technical.locator('summary').click();
+  await expect(technical.locator('dd').first()).toBeVisible();
+  await technical.locator('summary').click();
   // Newest first; only when and what kind of browser, from the words the shared page passed on.
   const clients = page.getByTestId('share-view-list').getByTestId('share-view-client');
   await expect(clients).toHaveCount(2);
@@ -151,6 +171,14 @@ test('a record’s story, shared by link: read by a guest, counted, turned off',
   });
 });
 
+/** ADR-0023 §6: inside `row`, the title (its first bold words that are not a number) comes before the kind tag. */
+const wordsBeforeKind = (row: Locator) =>
+  row.evaluate(element => {
+    const title = [...element.querySelectorAll('strong')].find(strong => !/^\d+\.$/.test(strong.textContent ?? ''));
+    const kind = element.querySelector('[data-testid="record-kind"]');
+    return !!title && !!kind && (title.compareDocumentPosition(kind) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  });
+
 test('a conversation, the current picture and a context pack, shared by link', async ({ page, request, browser, baseURL }, testInfo) => {
   const { sourceId, title } = await seed(request, `Keep the backups for ninety days ${runId}`);
 
@@ -168,6 +196,8 @@ test('a conversation, the current picture and a context pack, shared by link', a
     await expect(guest).toHaveURL(/#mark-1$/);
     await expect(guest.getByTestId('shared-mark')).toHaveCount(1);
     await expect(guest.locator('#mark-1')).toContainText(title);
+    // ADR-0023 §6: a mark leads with its words; its kind comes after, as a tag.
+    expect(await wordsBeforeKind(guest.locator('#mark-1')), 'the mark leads with its title').toBe(true);
     await expectNoSeriousAxeFindings(guest, 'a shared conversation', testInfo);
   });
 
@@ -182,6 +212,9 @@ test('a conversation, the current picture and a context pack, shared by link', a
     await expect(guest.getByTestId('shared-page')).toHaveAttribute('data-kind', 'picture');
     await expect(guest.getByTestId('shared-decisions')).toContainText(title);
     await expect(guest.getByTestId('shared-decisions')).toContainText(later.title);
+    for (const decision of await guest.getByTestId('shared-decision').all()) {
+      expect(await wordsBeforeKind(decision), 'a decision leads with its title').toBe(true);
+    }
     await expectNoSeriousAxeFindings(guest, 'a shared picture', testInfo);
   });
 
@@ -205,6 +238,12 @@ test('a conversation, the current picture and a context pack, shared by link', a
   await expect(open.locator(`a[data-code="conversation"][href="/sources/${sourceId}/read"]`)).toHaveText(`Planning call ${title}`);
   await expect(open.locator(`a[data-code="context_pack"][href="/export?run=${pack.exportRunId}"]`)).toHaveText(/^Context pack made \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
   await expect(open.locator('a[data-code="picture"][href="/picture"]').first()).toHaveText('The current picture, every project');
+  // ADR-0023 §6: in the list of every link a row leads with the item's name, then when the link was made, then the tag.
+  const firstRow = open.locator('tbody tr').first();
+  await expect(firstRow.locator('td').nth(0).getByTestId('share-link-name')).toBeVisible();
+  await expect(firstRow.locator('td').nth(1)).toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
+  await expect(firstRow.locator('td').nth(2).getByTestId('share-link-state')).toBeVisible();
+  await expect(page.getByTestId('page-purpose')).toContainText('A shared link lets someone read one item without an account');
 
   // A record deleted after it was shared: its link is named by its kind only, said to be gone, and offers no new link.
   const doomed = await linkByApi({ kind: 'story', targetId: later.recordId });

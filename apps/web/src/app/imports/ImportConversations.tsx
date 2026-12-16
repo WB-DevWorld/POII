@@ -5,10 +5,13 @@
 import { useState, useTransition, type ChangeEvent } from 'react';
 import type { ConversationImportResponse, ConversationPreviewResponse } from '@poii/contracts';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
 import type { Problem } from '@/lib/api';
+import { codeTitle, importOutcomeTerms, importStateTerms, labelOf } from '@/lib/labels';
 import { importConversationsAction, previewConversationsAction } from './actions';
+import s from './imports.module.css';
 import {
-  checkExportFile, formatSpan, isSelectable, MAX_SELECTED, NOT_AN_EXPORT_TEXT, notAnExport, OUTCOME_LABEL, parseExportText, STATE_LABEL, toggleSelection,
+  addedSomething, checkExportFile, formatSpan, isSelectable, MAX_SELECTED, NOT_AN_EXPORT_TEXT, notAnExport, parseExportText, STATE_TONE, toggleSelection,
   type NotAnExport,
 } from './logic';
 
@@ -110,62 +113,66 @@ export function ImportConversations() {
           <h2>
             {preview.conversationCount} conversation{preview.conversationCount === 1 ? '' : 's'} in this {PROVIDER[preview.provider] ?? preview.provider} export
           </h2>
-          <p className="hint">
-            Select the conversations to import (at most {MAX_SELECTED} at a time). Each becomes one source. Re-importing an unchanged
-            conversation does nothing; a changed one becomes a new revision.
-          </p>
-          <div className="table-wrap">
-            <table data-testid="import-table">
-              <thead>
-                <tr>
-                  <th scope="col"><span className="visually-hidden">Select</span></th>
-                  <th scope="col">Title</th>
-                  <th scope="col">Messages</th>
-                  <th scope="col">Dates</th>
-                  <th scope="col">In POII</th>
-                </tr>
-              </thead>
-              <tbody>
-                {conversations.map(conversation => {
-                  const checked = selected.includes(conversation.id);
-                  const selectable = isSelectable(conversation);
-                  const state = STATE_LABEL[conversation.importState];
-                  const notes = [
-                    conversation.unknownTimeCount ? `${conversation.unknownTimeCount} without a time` : '',
-                    conversation.otherBranchMessageCount ? `${conversation.otherBranchMessageCount} on other branches (not imported)` : '',
-                    conversation.skippedMessageCount ? `${conversation.skippedMessageCount} system, tool or empty (not imported)` : '',
-                  ].filter(Boolean);
-                  return (
-                    <tr key={conversation.id}>
-                      <td>
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${conversation.title}`}
-                          checked={checked}
-                          disabled={pending || !selectable || (!checked && full)}
-                          onChange={e => setSelected(toggleSelection(conversations, selected, conversation.id, e.target.checked))}
-                          className="fit"
-                        />
-                      </td>
-                      <td>
-                        {conversation.title}
-                        <div className="hint mono">{conversation.originKey}</div>
-                      </td>
-                      <td>
-                        {conversation.messageCount}
-                        {notes.length ? <div className="hint">{notes.join('; ')}</div> : null}
-                      </td>
-                      <td className="nowrap">{formatSpan(conversation.firstMessageAt, conversation.lastMessageAt)}</td>
-                      <td>
-                        <span className={`tag ${state.tone}`.trim()}>{state.label}</span>
-                        {conversation.sourceId ? <a href={`/sources/${conversation.sourceId}`}>source</a> : null}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          {conversations.length ? (
+            <p className="hint">
+              Tick the conversations to import (at most {MAX_SELECTED} at a time). Each becomes one source. Importing a conversation
+              POII already holds unchanged does nothing; a changed one is added as a new version.
+            </p>
+          ) : (
+            <p className="notice warn" role="status" data-testid="import-empty">
+              POII found no conversations in this file. Check that it is the <span className="mono">conversations.json</span> of the
+              export, then choose it again.
+            </p>
+          )}
+          {/* Not a registry (ADR-0023 §6): each conversation leads with its title, then when it took place; how it compares
+              with what POII holds is a plain-word tag; the export's own key for it sits under "Technical details". */}
+          <ul className={s.conversations} data-testid="import-list">
+            {conversations.map((conversation, i) => {
+              const checked = selected.includes(conversation.id);
+              const selectable = isSelectable(conversation);
+              const notes = [
+                conversation.unknownTimeCount ? `${conversation.unknownTimeCount} without a time` : '',
+                conversation.otherBranchMessageCount ? `${conversation.otherBranchMessageCount} on other branches (not imported)` : '',
+                conversation.skippedMessageCount ? `${conversation.skippedMessageCount} system, tool or empty (not imported)` : '',
+              ].filter(Boolean);
+              return (
+                <li key={conversation.id} className={s.conversation} data-testid="import-conversation">
+                  <input
+                    id={`import-pick-${i}`}
+                    type="checkbox"
+                    aria-label={`Select ${conversation.title}`}
+                    checked={checked}
+                    disabled={pending || !selectable || (!checked && full)}
+                    onChange={e => setSelected(toggleSelection(conversations, selected, conversation.id, e.target.checked))}
+                  />
+                  <div className={s.words}>
+                    <label className={s.title} htmlFor={`import-pick-${i}`}>
+                      {conversation.title}
+                    </label>
+                    <p className={s.meta}>
+                      {formatSpan(conversation.firstMessageAt, conversation.lastMessageAt)} · {conversation.messageCount}{' '}
+                      {conversation.messageCount === 1 ? 'message' : 'messages'}
+                      {notes.length ? ` · ${notes.join('; ')}` : ''}
+                    </p>
+                    <p className={s.tags}>
+                      <span
+                        className={`tag ${STATE_TONE[conversation.importState]}`.trim()}
+                        data-code={conversation.importState}
+                        title={codeTitle(importStateTerms, conversation.importState)}
+                      >
+                        {labelOf(importStateTerms, conversation.importState)}
+                      </span>
+                      {conversation.sourceId ? <a href={`/sources/${conversation.sourceId}/read`}>Read it in POII</a> : null}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <TechnicalDetails
+            testId="import-technical"
+            rows={conversations.map((conversation, i) => [`${i + 1}. ${conversation.title}`, conversation.originKey])}
+          />
           <label className="check">
             <input type="checkbox" checked={neverSendToAi} onChange={e => setNeverSendToAi(e.target.checked)} /> Never send to AI
           </label>
@@ -181,18 +188,26 @@ export function ImportConversations() {
         <section className="card" aria-live="polite" data-testid="import-results">
           <h2>Imported</h2>
           <p className="hint">
-            Assistant messages are attributed to “{result.assistantActor.displayName}”, never to you. No records were created; cite spans of
-            these sources to propose candidates.
+            What the assistant said is kept as said by “{result.assistantActor.displayName}”, never by you. No records were made from
+            these conversations: open one to read it and mark what matters.
           </p>
-          <ul>
+          <ul className={s.conversations}>
             {result.results.map(item => (
-              <li key={item.originKey}>
-                {item.sourceId ? <a href={`/sources/${item.sourceId}`}>{item.title}</a> : item.title}{' '}
-                <span className={`tag ${item.outcome === 'created' || item.outcome === 'revised' ? 'ok' : ''}`.trim()}>{OUTCOME_LABEL[item.outcome]}</span>
-                {item.revisionNo && item.revisionNo > 1 ? <span className="tag">revision {item.revisionNo}</span> : null}
+              <li key={item.originKey} className={s.outcome} data-testid="import-outcome">
+                <span className={s.title}>{item.sourceId ? <a href={`/sources/${item.sourceId}/read`}>{item.title}</a> : item.title}</span>
+                <span className={s.tags}>
+                  <span className={`tag ${addedSomething(item.outcome) ? 'ok' : ''}`.trim()} data-code={item.outcome} title={codeTitle(importOutcomeTerms, item.outcome)}>
+                    {labelOf(importOutcomeTerms, item.outcome)}
+                  </span>
+                  {item.revisionNo && item.revisionNo > 1 ? <span className="tag">Version {item.revisionNo}</span> : null}
+                </span>
               </li>
             ))}
           </ul>
+          <TechnicalDetails
+            testId="import-results-technical"
+            rows={result.results.map((item, i) => [`${i + 1}. ${item.title}`, `${item.originKey}${item.sourceId ? ` → source ${item.sourceId}` : ''}`])}
+          />
         </section>
       ) : null}
     </div>

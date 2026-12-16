@@ -99,7 +99,7 @@ test.describe('the theme switch', () => {
     await expect(choice('Device').locator('span[aria-hidden="true"]')).toBeVisible();
     await expect(choice('Dark').locator('span[aria-hidden="true"]')).toBeHidden();
 
-    // Tab from the last menu item before it reaches the three choices in order.
+    // Tab from an item near the foot of the menu reaches the three choices in order.
     await page.getByTestId('primary-nav').getByRole('link', { name: 'Glossary', exact: true }).focus();
     const reached: string[] = [];
     for (let i = 0; i < 12 && reached.length < 3; i++) {
@@ -166,14 +166,14 @@ test.describe('the theme switch', () => {
 test.describe('the theme switch on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
 
-  test('at the foot of "More": Light on a dark phone, then back to the device', async ({ page }) => {
+  test('at the foot of the menu\'s drawer: Light on a dark phone, then back to the device', async ({ page }) => {
     await openScreen(page, '/glossary');
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(14, 21, 19)');
-    await page.getByTestId('nav-more').click();
+    await page.getByTestId('menu-open').click();
     const themeSwitch = page.getByTestId('theme-switch');
     await expect(themeSwitch).toBeVisible();
-    // The foot of the sheet: after the last item of the list.
-    const lastItem = (await page.locator('#nav-more .nav-secondary > li').last().boundingBox())!;
+    // The foot of the drawer: after the last item of the list.
+    const lastItem = (await page.locator('#menu .nav-secondary > li').last().boundingBox())!;
     const box = (await themeSwitch.boundingBox())!;
     expect(box.y, 'the switch is below the last menu item').toBeGreaterThanOrEqual(lastItem.y + lastItem.height - 1);
     expect(box.x + box.width, 'inside the phone').toBeLessThanOrEqual(390);
@@ -184,7 +184,7 @@ test.describe('the theme switch on a phone', () => {
     await themeSwitch.getByRole('button', { name: 'Light', exact: true }).tap();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(244, 243, 238)');
-    if (!(await themeSwitch.isVisible())) await page.getByTestId('nav-more').click();
+    if (!(await themeSwitch.isVisible())) await page.getByTestId('menu-open').click();
     await themeSwitch.getByRole('button', { name: 'Device', exact: true }).tap();
     await expect(page.locator('html')).not.toHaveAttribute('data-theme');
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(14, 21, 19)');
