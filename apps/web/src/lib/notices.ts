@@ -3,6 +3,8 @@ const notices: Record<string, string> = {
   created: 'Saved.',
   // After "Save source" (paste or upload) the source opens in the reading view, where the next step happens.
   'created-read': 'Saved. Select a passage to mark a decision.',
+  // Added from a project's page, but the filing in that project failed: the source itself is kept.
+  'created-not-filed': 'Saved, but it could not be filed in the project. File it from All files and folders.',
   deduplicated:
     'This content was already imported, so POII returned the existing source instead of creating a duplicate. Nothing new was stored.',
   'deduplicated-never-send':
@@ -85,7 +87,7 @@ const notices: Record<string, string> = {
 
 /** Notices that ask the reader to notice a consequence: shown as a warning, not a plain confirmation. */
 export const warningNotices = new Set([
-  'deduplicated', 'deduplicated-never-send', 'filed-never-send', 'confirmed-others',
+  'deduplicated', 'deduplicated-never-send', 'filed-never-send', 'confirmed-others', 'created-not-filed',
   'suggestion-filed-never-send', 'suggestions-partly', 'suggestions-never-send',
 ]);
 

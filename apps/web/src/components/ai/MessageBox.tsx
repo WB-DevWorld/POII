@@ -148,7 +148,8 @@ export function MessageBox({ fieldId, maxLength, placeholder, defaultValue, look
         </div>
       ) : (
         <div id={menuId} popover="auto" className={m.menu} role="group" aria-label="How POII answers and the model" data-testid="ask-menu">
-          {panel}
+          {/* What the menu holds scrolls on its own, so Done stays at its foot, in the window, however much it holds. */}
+          <div className={m.menuBody}>{panel}</div>
           <button type="button" className={`secondary ${m.done}`} popoverTarget={menuId} popoverTargetAction="hide">
             Done
           </button>
@@ -184,7 +185,7 @@ export function MessageBox({ fieldId, maxLength, placeholder, defaultValue, look
  */
 export function LookIn({ id, testId, describedBy, children }: { id: string; testId?: string; describedBy?: string; children: ReactNode }) {
   return (
-    <span className={m.lookIn}>
+    <span className={m.lookIn} data-field-frame={id}>
       <label htmlFor={id} className={m.lookInLabel}>Look in</label>
       <select id={id} name="scopeSourceId" defaultValue="" aria-describedby={describedBy} data-testid={testId} className={m.lookInSelect}>
         {children}

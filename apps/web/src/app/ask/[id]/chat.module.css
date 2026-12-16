@@ -591,8 +591,9 @@ a.row[aria-current="true"] {
 /* ----- the message box (components/ai/MessageBox) at the foot of the chat ----------------------------------------------
    On a tablet and a desktop it stays at the foot of the chat's column while the chat scrolls (sticky, no script), over
    a fade of the page; a control that takes focus scrolls clear of it. Drawn open ("How POII answers" in the page), it
-   is part of the page instead. */
-@media (width >= 43.75em) {
+   is part of the page instead. On a low window (a phone on its side) it is part of the page too, as on an upright
+   phone too low to dock it: held at the foot, it would leave too little of the chat. */
+@media (width >= 43.75em) and (height >= 30em) {
   :global(html):has(.dock) {
     scroll-padding-bottom: 12rem;
   }

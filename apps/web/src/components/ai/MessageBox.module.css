@@ -96,13 +96,19 @@
   }
 }
 
-/* ----- "Look in": a native list in a pill, its name drawn inside the pill (the New look's chip) ----------------------- */
+/* ----- "Look in": a native list in a pill, its name inside the pill (the New look's chip) ------------------------------
+   The pill is drawn around the name and the list together, the name before the list's own box rather than over it:
+   pressing the name moves focus to the list, as a label does, and the list draws its own focus ring. */
 .lookIn {
   position: relative;
   display: inline-flex;
   align-items: center;
   min-width: 0;
-  max-width: 100%;
+  max-width: min(22rem, 100%);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--fg);
   font-size: var(--text-sm);
 }
 
@@ -113,22 +119,25 @@
 }
 
 .lookInLabel {
-  position: absolute;
-  inset-inline-start: 1.125em;
+  flex: none;
   margin: 0;
+  padding-inline-start: 1.125em;
   color: var(--muted);
   font-weight: 400;
-  pointer-events: none;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 .lookInSelect {
   appearance: none;
+  flex: 1 1 auto;
   width: auto;
   min-width: 0;
-  max-width: min(22rem, 100%);
   min-height: var(--target);
-  padding: 0 2.25em 0 5em;
+  padding: 0 2.25em 0 0.5em;
+  border: 0;
   border-radius: var(--radius-pill);
+  background: transparent;
   font: inherit;
   font-weight: 500;
   white-space: nowrap;
@@ -155,6 +164,7 @@
   min-height: var(--target);
   margin-inline-start: auto;
   padding: 0 var(--space-3);
+  text-align: start;
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
   background: transparent;
@@ -185,10 +195,11 @@
   height: 1.125rem;
 }
 
+/* In the page the name wraps rather than being cut where the button is narrower than it (large text on a phone).
+   Docked, the box keeps to one row: there the name is shortened with an ellipsis, its whole in the button's name. */
 .nowName {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .recommended {
@@ -213,17 +224,20 @@
 
 /* ----- the menu: the models, then "How POII answers" -----------------------------------------------------------------
    A native popover: a sheet from the foot of the window on a phone; beside the button on a larger screen where the
-   browser can anchor it, else in the middle of the window. */
+   browser can anchor it, else in the middle of the window. It always fits the window it opens in: never taller than
+   the room it has there, what it holds scrolls inside it (menuBody), and Done stays at its foot, in view, at any text
+   size (an approval's fields once made it taller than a 1280×720 window, with Done out of reach). */
 .menu:popover-open {
   position: fixed;
   inset: auto 0 0 0;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   max-width: none;
   max-height: min(85dvh, 40rem);
   margin: 0;
   padding: var(--space-4) max(var(--space-4), env(safe-area-inset-right)) calc(var(--space-4) + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
   border: 0;
   border-top: 1px solid var(--line);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
@@ -257,14 +271,17 @@
       anchor-name: --poii-answer-with;
     }
 
+    /* Below the button, or above it where there is more room; never taller than that room (100% is the room on that
+       side, which position-area makes its containing block). */
     .menu:popover-open {
       position-anchor: --poii-answer-with;
       position-area: block-end span-inline-start;
       position-try-fallbacks: flip-block;
+      position-try-order: most-block-size;
       inset: auto;
       translate: none;
       margin: var(--space-2) 0;
-      max-height: min(70dvh, 40rem);
+      max-height: min(70dvh, 40rem, calc(100% - 2 * var(--space-2)));
     }
   }
 }
@@ -323,7 +340,20 @@
   display: none;
 }
 
+/* What the menu holds, scrolling inside it. The few pixels it reaches past its edges into the menu's padding keep the
+   focus ring of a choice at its edge in view. */
+.menuBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: calc(-1 * var(--space-2));
+  padding: var(--space-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .done {
+  flex: none;
+  align-self: flex-start;
   margin-top: var(--space-3);
 }
 
@@ -407,6 +437,11 @@
   .box[data-dock="home"] .lookInSelect {
     padding-inline-start: 1.125em;
   }
+  .box[data-dock="home"] .nowName {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 @media (scripting: enabled) and (width < 43.75em) and (height >= 30em) {
@@ -421,6 +456,11 @@
   }
   .box[data-dock="chat"] .controls {
     flex-wrap: nowrap;
+  }
+  .box[data-dock="chat"] .nowName {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .box[data-dock="chat"] .line,
   .box[data-dock="chat"] .recommended {

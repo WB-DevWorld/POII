@@ -14,12 +14,6 @@
   margin-bottom: var(--space-2);
 }
 
-.lede {
-  margin: 0 0 var(--space-3);
-  color: var(--muted);
-  max-width: 48rem;
-}
-
 .filter {
   display: flex;
   flex-wrap: wrap;
@@ -52,16 +46,37 @@
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-2);
   overflow-wrap: anywhere;
+}
+
+/* An active filter is a chip (the New look's `.chip`, chosen): a 44 px pill in the accent tint with what it filters
+   by, and its own link that takes it off, a 44 px target too. When its words wrap on a phone it is a soft box. */
+.chip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-1);
+  max-width: 100%;
+  min-height: var(--target);
+  padding: 0 var(--space-1) 0 var(--space-4);
+  border: 1px solid var(--accent);
+  border-radius: 1.375rem; /* half of 44 px: a pill on one line, a soft box when it wraps */
+  background: var(--accent-bg);
+  font-size: var(--text-sm);
 }
 
 .clear {
   display: inline-flex;
   align-items: center;
   min-height: var(--target);
-  margin-left: var(--space-2);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
   font-size: var(--text-sm);
+}
+
+.clear:hover {
+  background: var(--surface);
 }
 
 .listPanel {
@@ -81,8 +96,22 @@
   font-size: var(--text-sm);
 }
 
+/* Nothing to show: the New look's empty card, centred, with one quiet way on. */
 .empty {
   margin: var(--space-4) 0;
+  text-align: center;
+}
+
+.emptyTitle {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 400;
+  line-height: 1.15;
+}
+
+.emptyText {
+  margin: var(--space-2) auto 0;
   color: var(--muted);
 }
 

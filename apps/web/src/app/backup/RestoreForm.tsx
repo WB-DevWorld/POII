@@ -103,6 +103,14 @@ export function RestoreForm() {
           <TechnicalDetails rows={phase.technical} testId="restore-technical" />
         </div>
       ) : null}
+      {/* Without JavaScript the form cannot send the file in parts, and pressing Restore would only reload the page. */}
+      <noscript>
+        <p className="notice warn" data-testid="restore-needs-script">
+          Restoring needs JavaScript in this browser: the file is sent in parts, so a large backup survives a dropped
+          connection. Turn JavaScript on to restore here, or follow “Restore the workspace from a backup” in the runbook
+          docs/runbooks/rollback-and-restore.md.
+        </p>
+      </noscript>
       <label htmlFor="restore-file">Backup file (.ndjson.gz, or an older .json)</label>
       <input id="restore-file" name="backup" type="file" accept=".gz,.json,application/gzip,application/json" ref={input} required disabled={busy} />
       {/* The page's one main action is "Make a backup" (ADR-0023 §6); Restore is the quieter button. */}

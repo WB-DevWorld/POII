@@ -186,11 +186,47 @@ test('Ask once from /ask: Enter sends, the chat opens at the answer with labels,
     await expect(start.getByTestId('ask-approval')).toBeHidden();
     await start.getByRole('radio', { name: 'Find only, no AI' }).check();
     await expect(start.getByTestId('ask-model')).toBeHidden();
-    await expect(start.getByTestId('ask-menu-button')).toHaveText('Find only, no AI', { useInnerText: true });
+    // What the button shows, and what a screen reader hears: its words for what it opens, then what is chosen.
+    const button = start.getByTestId('ask-menu-button');
+    await expect(button.locator('[data-how="without_ai"]')).toBeVisible();
+    await expect(button.locator('[data-model]').filter({ visible: true }), 'no model is shown').toHaveCount(0);
+    await expect(button).toHaveAccessibleName('How POII answers and the model: Find only, no AI');
     await start.getByRole('radio', { name: 'Ask once: approve for this chat' }).check();
     await expect(start.getByTestId('ask-approval')).toBeVisible();
     await closeMenu(start);
     await expectNoSeriousAxeFindings(page, '/ask about one source');
+  });
+
+  await test.step('the box’s menu fits the window it opens in, Done in view, on a desktop, a tablet, a phone and at 200% text', async () => {
+    const menu = start.getByTestId('ask-menu');
+    const done = menu.getByRole('button', { name: 'Done', exact: true });
+    for (const shape of [
+      { name: 'a 1280×720 desktop', width: 1280, height: 720, text: '' },
+      { name: 'a 768×1024 tablet', width: 768, height: 1024, text: '' },
+      { name: 'a 390×844 phone', width: 390, height: 844, text: '' },
+      { name: 'a 1280×720 desktop at 200% text', width: 1280, height: 720, text: '200%' },
+      { name: 'a 390×844 phone at 200% text', width: 390, height: 844, text: '200%' },
+    ]) {
+      await page.setViewportSize({ width: shape.width, height: shape.height });
+      await page.goto(web(`/ask?source=${sourceId}`));
+      if (shape.text) await page.evaluate(size => document.documentElement.style.setProperty('font-size', size), shape.text);
+      await openMenu(start);
+      // Ask once is chosen: the menu at its tallest, with the approval's fields under the ways.
+      await expect(start.getByTestId('ask-approval')).toBeVisible();
+      const box = (await menu.boundingBox())!;
+      expect(box.y, `${shape.name}: the menu starts inside the window`).toBeGreaterThanOrEqual(-0.5);
+      expect(box.y + box.height, `${shape.name}: the menu ends inside the window`).toBeLessThanOrEqual(shape.height + 0.5);
+      await expect(done, `${shape.name}: Done is in view`).toBeInViewport({ ratio: 1 });
+      // What does not fit scrolls inside the menu, clear of Done: its last control can be scrolled to, above Done.
+      const last = menu.locator(':scope > div').locator('input, select, textarea, a[href], button').filter({ visible: true }).last();
+      await last.scrollIntoViewIfNeeded();
+      const at = (await last.boundingBox())!;
+      expect(at.y, `${shape.name}: the last control scrolls into the menu`).toBeGreaterThanOrEqual(box.y - 0.5);
+      expect(at.y + at.height, `${shape.name}: the last control scrolls clear of Done`).toBeLessThanOrEqual((await done.boundingBox())!.y + 0.5);
+      await closeMenu(start);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(web(`/ask?source=${sourceId}`));
   });
 
   await test.step('Shift+Enter starts a new line, Enter sends; the chat opens at the first question, and the live region says the answer is here', async () => {

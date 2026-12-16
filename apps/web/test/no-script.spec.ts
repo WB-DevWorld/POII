@@ -99,7 +99,7 @@ test('without JavaScript, the "Archived projects" fold opens, and an archived pr
   await expect(page.getByTestId('project-archived')).toHaveText('Archived');
   await page.getByTestId('files-folder-row').filter({ hasText: 'Schedules' }).click();
   await expectWhole(page, 'a folder of an archived project');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Schedules');
+  await expect(page.getByTestId('files-place-title')).toHaveText('Schedules');
   await expect(page.getByTestId('files-row').filter({ hasText: `Old van schedule ${seed.runId}` })).toBeVisible();
 });
 
@@ -194,7 +194,8 @@ test('without JavaScript, on a desktop the side menu lists every item and its li
   await expectWhole(page, 'Files and folders');
   const field = nav.getByRole('searchbox', { name: WORDS.search });
   await field.fill(`menu ${runId}`);
-  await nav.getByRole('button', { name: 'Search', exact: true }).click();
+  // The side menu draws the magnifier inside the field (the New look); Enter sends the form, with no script.
+  await field.press('Enter');
   await expect(page).toHaveURL(new RegExp(`/search\\?q=menu(\\+|%20)${runId}$`));
   await expectWhole(page, 'search');
 });

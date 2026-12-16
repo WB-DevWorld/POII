@@ -1,0 +1,28 @@
+/* The words a record that counts now rests on, as the record cards quote them (RecordRow.module.css): "From the
+   words:" in the quieter colour, then the words under the yellow marker, in the body face at 15 px and 1.7. The
+   record's own page keeps the sunken block for its longer evidence. */
+.evidence {
+  max-width: 70ch;
+}
+
+.words {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: var(--leading-reading);
+  overflow-wrap: anywhere;
+}
+
+.words mark {
+  border-radius: 0.25rem;
+  padding: 0.125rem 0.1875rem;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.lead {
+  color: var(--muted);
+}
+
+.evidence > p + p {
+  margin-top: var(--space-1);
+}

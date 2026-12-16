@@ -16,7 +16,7 @@ import {
   accountNav, connectorNav, MENU_ID, MENU_SEARCH_ID, menuButtonName, menuWords, moreNav, newChatNav, offered, peopleNav, primaryNav, searchNav, sharingNav, showsMenu,
   spendingTodayNav, waitingFigure, waitingNav, waitingWords, type MenuLink, type NavItem,
 } from '@/lib/navigation';
-import { Icon } from './Icon';
+import { BrandMark, Icon, type IconName } from './Icon';
 
 const NAV_TEST_IDS = new Map<NavItem, string>([
   [accountNav, 'nav-account'], [peopleNav, 'nav-people'], [sharingNav, 'nav-sharing'], [connectorNav, 'nav-connector'],
@@ -36,28 +36,48 @@ function shortcutsOn(): boolean {
   }
 }
 
-function NavLink({ item, current, testId, short = false, describedBy }: { item: NavItem; current: boolean; testId?: string; short?: boolean; describedBy?: string }) {
+function NavLink({ item, current, testId, short = false, describedBy, icon }: { item: NavItem; current: boolean; testId?: string; short?: boolean; describedBy?: string; icon?: IconName }) {
   return (
     <a href={item.href} className="nav-item" aria-current={current ? 'page' : undefined} aria-describedby={describedBy} data-testid={testId}>
-      <Icon name={item.icon} />
+      <Icon name={icon ?? item.icon} />
       <span className="nav-label">{item.label}</span>
       {short ? <span className="nav-short" aria-hidden="true">{item.short}</span> : null}
     </a>
   );
 }
 
-function PlainLinks({ links, labelledBy, testId, last }: { links: MenuLink[]; labelledBy: string; testId: string; last?: MenuLink }) {
+/**
+ * A list of plain links: the projects (each after a small square in one of four colours, as the New look draws them,
+ * only to tell them apart at a glance; the name says which project it is) and what the person opened last.
+ */
+function PlainLinks({ links, labelledBy, testId, last, dots = false }: { links: MenuLink[]; labelledBy: string; testId: string; last?: MenuLink; dots?: boolean }) {
   return (
-    <ul className="nav-list nav-sub" aria-labelledby={labelledBy} data-testid={testId}>
-      {[...links, ...(last ? [last] : [])].map(link => (
+    <ul className={`nav-list nav-sub${dots ? ' nav-dotted' : ''}`} aria-labelledby={labelledBy} data-testid={testId}>
+      {links.map((link, index) => (
         <li key={link.href}>
           <a href={link.href} className="nav-item">
+            {dots ? <span className={`nav-dot nav-dot-${index % 4}`} aria-hidden="true" /> : null}
             <span className="nav-label">{link.label}</span>
           </a>
         </li>
       ))}
+      {last ? (
+        <li key={last.href}>
+          <a href={last.href} className="nav-item nav-all">
+            <Icon name="right" />
+            <span className="nav-label">{last.label}</span>
+          </a>
+        </li>
+      ) : null}
     </ul>
   );
+}
+
+/** Initials for the person's round badge at the foot of the menu: "Frank Chisom" gives "FC". */
+function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters = (words.length > 1 ? [words[0], words[words.length - 1]] : words).map(word => (word ? [...word][0] : '') ?? '');
+  return letters.join('').toLocaleUpperCase();
 }
 
 export function AppNav({
@@ -70,6 +90,7 @@ export function AppNav({
   spentToday,
   signOut,
   foot,
+  status,
 }: {
   signedIn: boolean;
   /** What this person may do (GET /v1/me): the menu offers only the pages their role can use. */
@@ -85,6 +106,8 @@ export function AppNav({
   signOut: ReactNode;
   /** What sits at the foot of the menu, after its last item: the theme switch (ADR-0023 §3). */
   foot?: ReactNode;
+  /** Whether AI is on, said in words beside what AI cost today (the honest status, ADR-0023 "Chameleon"). */
+  status?: ReactNode;
 }) {
   const pathname = usePathname() ?? '/';
   const search = useSearchParams() ?? new URLSearchParams();
@@ -136,15 +159,13 @@ export function AppNav({
   return (
     <nav aria-label="Primary" className="app-nav" data-testid="primary-nav">
       <div className="nav-scroll">
-        <button ref={opener} type="button" className="nav-item menu-open" popoverTarget={MENU_ID} data-testid="menu-open">
-          <Icon name="menu" />
-          <span className="nav-label">{menuButtonName(waiting)}</span>
-          <span className="nav-short" aria-hidden="true">{menuWords.title}</span>
-          {figure ? <span className="menu-count" aria-hidden="true">{figure}</span> : null}
-        </button>
         <div ref={menu} id={MENU_ID} popover="auto" className="menu" data-testid="menu">
           <div className="menu-head">
-            <p className="menu-title">{menuWords.title}</p>
+            <a href="/" className="menu-brand" data-testid="menu-brand" aria-label="POII home">
+              <BrandMark />
+              <span className="menu-wordmark">POII</span>
+            </a>
+            <p className="menu-title visually-hidden">{menuWords.title}</p>
             <button type="button" className="menu-close" popoverTarget={MENU_ID} popoverTargetAction="hide" autoFocus data-testid="menu-close">
               <Icon name="close" />
               <span className="visually-hidden">{menuWords.close}</span>
@@ -152,20 +173,28 @@ export function AppNav({
           </div>
           {offered(newChatNav, allowed) ? (
             <div className="menu-new">
-              <NavLink item={newChatNav} current={isCurrent(newChatNav)} short />
+              <NavLink item={newChatNav} current={isCurrent(newChatNav)} short icon="plus" />
             </div>
           ) : null}
           <form method="get" action={searchNav.href} role="search" aria-label={searchNav.label} className="menu-search" data-testid="menu-search">
+            <button type="submit" className="menu-search-go">
+              <Icon name="search" />
+              <span className="visually-hidden">{menuWords.searchGo}</span>
+              {/* Shown on the rail only: the magnifier alone in its square, with this word under it (no item is an icon alone).
+                  In the side menu and the drawer, Enter in the field sends the form. */}
+              <span className="nav-short" aria-hidden="true">{menuWords.searchGo}</span>
+            </button>
             <label htmlFor={MENU_SEARCH_ID} className="visually-hidden">{searchNav.label}</label>
             <input
               id={MENU_SEARCH_ID} name="q" type="search" placeholder={searchNav.label} maxLength={500} autoComplete="off" enterKeyHint="search"
               aria-describedby={shortcut ? SEARCH_HINT_ID : undefined}
             />
-            <button type="submit" className="menu-search-go">
-              <Icon name="search" />
-              <span className="visually-hidden">{menuWords.searchGo}</span>
-            </button>
-            {shortcut ? <p id={SEARCH_HINT_ID} className="menu-hint" data-testid="menu-search-hint">{shortcut} {menuWords.shortcutHint}</p> : null}
+            {shortcut ? (
+              <p id={SEARCH_HINT_ID} className="menu-hint" data-testid="menu-search-hint">
+                <kbd>{shortcut}</kbd>
+                {' '}{menuWords.shortcutHint}
+              </p>
+            ) : null}
           </form>
           <ul className="nav-list nav-primary">
             {primaryNav.map(item => {
@@ -185,7 +214,7 @@ export function AppNav({
           </ul>
           <div className="menu-group">
             <p id="menu-projects" className="nav-group-title">{menuWords.projects}</p>
-            <PlainLinks links={projects} labelledBy="menu-projects" testId="menu-projects" last={ALL_PROJECTS} />
+            <PlainLinks links={projects} labelledBy="menu-projects" testId="menu-projects" last={ALL_PROJECTS} dots />
           </div>
           {recent.length ? (
             <div className="menu-group">
@@ -201,7 +230,11 @@ export function AppNav({
                 {spentToday ? <span className="menu-figure">{spentToday}</span> : null}
               </a>
             ) : null}
-            <p id="menu-person" className="nav-group-title menu-person" data-testid="menu-person">{person ?? menuWords.noName}</p>
+            {status}
+            {/* The round badge with the person's initials is drawn by the stylesheet from data-initials, so the name reads once. */}
+            <p id="menu-person" className="nav-group-title menu-person" data-testid="menu-person" data-initials={person ? initials(person) : undefined}>
+              {person ?? menuWords.noName}
+            </p>
             <ul className="nav-list nav-secondary" aria-labelledby="menu-person">
               {more.map(item => (
                 <li key={item.href}>
@@ -213,6 +246,14 @@ export function AppNav({
             {foot}
           </div>
         </div>
+        {/* After the menu, so that on the rail it comes after the ways in, where the stylesheet draws it, in the same order
+            for the eye and for Tab (WCAG 2.4.3). On a phone it is the top bar's only part of the menu. */}
+        <button ref={opener} type="button" className="nav-item menu-open" popoverTarget={MENU_ID} data-testid="menu-open">
+          <Icon name="menu" />
+          <span className="nav-label">{menuButtonName(waiting)}</span>
+          <span className="nav-short" aria-hidden="true">{menuWords.title}</span>
+          {figure ? <span className="menu-count" aria-hidden="true">{figure}</span> : null}
+        </button>
       </div>
     </nav>
   );

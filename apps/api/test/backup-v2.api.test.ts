@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { after, before, describe, test } from 'node:test';
-import { BackupView, JobView, RestoreJobResult } from '@poii/contracts';
+import { BackupView, JobView, RecentResponse, RestoreJobResult } from '@poii/contracts';
 import { eq, sql } from 'drizzle-orm';
 import { newId } from '../src/common/util.js';
 import {
@@ -31,6 +31,8 @@ describe('poii.backup v2: backup and restore as jobs (integration, fresh databas
   let backupId: string;
   let file: Buffer<ArrayBuffer>;
   const records: Record<string, string> = {};
+  /** What the owner opened last (ADR-0023 §9 item 2), newest first, and the source deleted after it was opened. */
+  const opened = { chain: '', gone: '' };
 
   async function install(): Promise<{ api: TestApi; c: Client }> {
     const db = await createFreshDatabase();
@@ -86,6 +88,12 @@ describe('poii.backup v2: backup and restore as jobs (integration, fresh databas
     })).body as { id: string };
     assert.equal((await c1.post(`/v1/records/${nats.id}/confirm`, {})).status, 200);
     Object.assign(records, { bull: bull.id, question: question.id, limit: limit.id, nats: nats.id });
+    // What the owner opened last, the source deleted next among them: a person_setting row like any other.
+    for (const item of [{ kind: 'source', id: gone.id }, { kind: 'record', id: bull.id }, { kind: 'source', id: chain.id, position: { startChar: 0, endChar: 8 } }]) {
+      const noted = await c1.post('/v1/me/visit', { opened: item });
+      assert.equal(noted.status, 200, JSON.stringify(noted.body));
+    }
+    Object.assign(opened, { chain: chain.id, gone: gone.id });
     assert.equal((await c1.del(`/v1/sources/${gone.id}`, { reason: 'test tombstone' })).status, 204);
     // Files and folders (ADR-0015 §5): a project, nested folders (a parent link restored last), filing with a home
     // project and in two folders, and a person's own setting.
@@ -284,6 +292,15 @@ describe('poii.backup v2: backup and restore as jobs (integration, fresh databas
     assert.equal(me.workspace.id, workspaceId, 'the empty workspace was replaced by the restored one');
     const original = (await c1.get('/v1/me')).body;
     assert.equal(me.actor.id, original.actor.id, 'the restored owner is the same actor');
+    // What the owner opened last is carried with their other personal settings and reads the same; the source deleted
+    // before the backup stays left out, never listed with its old title.
+    const recent1 = RecentResponse.parse((await c1.get('/v1/me/recent')).body);
+    const recent2 = RecentResponse.parse((await c2.get('/v1/me/recent')).body);
+    assert.deepEqual(recent1.items.map(i => i.id), [opened.chain, records.bull]);
+    assert.deepEqual(recent1.items[0]!.position, { startChar: 0, endChar: 8 });
+    assert.equal(recent1.leftOut, 1);
+    assert.deepEqual(recent2, recent1, 'the restored list is the same');
+    assert.ok(!JSON.stringify(recent2).includes('to be deleted') && !JSON.stringify(recent2).includes(opened.gone));
 
     // Every row of every backed-up table, compared with the original install (minus what the backup itself added).
     const rows1 = await workspaceRows(api1, workspaceId);

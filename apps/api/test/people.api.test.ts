@@ -223,13 +223,14 @@ describe('people and invitations under local-signin (integration)', { skip: skip
       const r = await viewer.get(path);
       assert.equal(r.status, 200, `${path}: ${JSON.stringify(r.body)}`);
     }
-    // Writes that are the viewer's own, not the workspace's: their display settings and "since your last visit".
+    // Writes that are the viewer's own, not the workspace's: their display settings, "since your last visit" and clearing
+    // their own list of what they opened (ADR-0023 §9 item 2).
     // Read-class POSTs: a context pack, the agent-instructions export and a conversation-import preview only read
     // (docs/api.md, capability table). Page timing is the viewer's own browser reporting how fast pages were, and error
     // counts the web app reporting what failed for the viewer: both add to counts on /metrics and change nothing in the
     // workspace (ADR-0015 Targets).
     const ownOrReadOnly = new Set([
-      'PATCH /v1/me/settings', 'POST /v1/me/visit', 'POST /v1/exports/context-pack', 'POST /v1/exports/agent-instructions',
+      'PATCH /v1/me/settings', 'POST /v1/me/visit', 'DELETE /v1/me/recent', 'POST /v1/exports/context-pack', 'POST /v1/exports/agent-instructions',
       'POST /v1/imports/conversations/preview', 'POST /v1/page-timing', 'POST /v1/web-errors',
     ]);
     const writes = declaredRoutes(api).filter(r => r.method !== 'GET' && !r.template.startsWith(PUBLIC_INVITATION_PREFIX));

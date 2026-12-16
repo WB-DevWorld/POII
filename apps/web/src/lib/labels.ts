@@ -234,6 +234,15 @@ export const stalenessTerms: Record<'observed' | 'stale' | 'unknown', Term> = {
 };
 
 /**
+ * Where a question in "Still open" on the current picture stands (`/v1/questions/open`). Derived, not a contract field:
+ * `open` is a confirmed question that nothing has answered; one not yet confirmed shows the review word instead.
+ */
+export const questionStateTerms: Record<'open' | 'candidate', Term> = {
+  open: { label: 'Open', meaning: 'A confirmed question that nobody has answered or decided yet.' },
+  candidate: reviewStateTerms.candidate,
+};
+
+/**
  * How a marked passage shows its record in the reading view (ADR-0015 §3). Derived, not a contract field:
  * `replaced` is a confirmed record with a confirmed successor (lib/reading.ts markStateOf); the others are its
  * `reviewState`. The words for `candidate`, `confirmed` and `rejected` are the review words.
@@ -738,6 +747,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Quoted passage after a source changes', field: 'anchorResult', terms: anchorResultTerms },
   { heading: 'History', field: 'changeKind', terms: changeKindTerms },
   { heading: 'Current decisions: last seen', field: 'staleness.label', terms: stalenessTerms },
+  { heading: 'The current picture: still open', field: 'open questions', terms: questionStateTerms },
   { heading: 'Do your AI tools know?', field: 'state (known by)', terms: knownByStateTerms },
   { heading: 'Marks in the reading view', field: 'review state, or replaced', terms: markStateTerms },
   { heading: 'Import library: compared with POII', field: 'existingState', terms: importStateTerms },

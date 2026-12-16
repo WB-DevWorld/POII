@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { SourceFiling } from '@poii/contracts';
+import type { BrowseResponse, FolderView, SourceFiling } from '@poii/contracts';
 import {
-  groupHits, hitHref, hitLine, queryOf, rowPlace, rowQuote, shortQuote, snippetBeyondTitle, summaryLine, titleParts, unique, QUERY_MAX, ROW_QUOTE_CHARS, type Hit,
+  browseWord, groupHits, hitHref, hitLine, jumpRows, nameHolds, nameParts, nameWords, queryOf, rowPlace, rowQuote, rowSource, shortQuote, snippetBeyondTitle,
+  summaryLine, titleParts, unique, JUMP_EACH, QUERY_MAX, ROW_QUOTE_CHARS, type Hit,
 } from '../src/app/search/logic';
 import { headlineParts } from '../src/lib/format';
 
@@ -56,6 +57,8 @@ test('the summary counts both groups in plain words, and never gives a total it 
   assert.equal(summaryLine('kiln', 2, 1), '3 results for “kiln”: 2 passages and 1 record.');
   assert.equal(summaryLine('kiln', 0, 4), '4 results for “kiln”: 4 records.');
   assert.equal(summaryLine('kiln', 30, 20), 'The 50 best results for “kiln”: 30 passages and 20 records. There may be more; add a word to narrow the search.');
+  // Only names were found, under "Jump to".
+  assert.equal(summaryLine('kiln', 0, 0), 'No passage or record holds “kiln”, but the names below do.');
 });
 
 test('the words the search marked are marked in a record’s title as whole words, in any case, and nothing else is', () => {
@@ -132,4 +135,65 @@ test('a row names the home project of a source and its folder there, or says not
 
 test('unique keeps each value once, in the order first seen', () => {
   assert.deepEqual(unique(['b', 'a', 'b', 'c', 'a']), ['b', 'a', 'c']);
+});
+
+test('a passage row gives the day of its source’s newest version and whether it is never sent to AI', () => {
+  const at = (createdAt: string) => ({ id: REV, revisionNo: 2, contentSha256: '', byteLength: 1, lineCount: 1, note: null, createdAt, createdByActorId: E });
+  assert.deepEqual(rowSource({ aiAllowed: false, createdAt: '2026-03-01T10:00:00Z', currentRevision: at('2026-03-12T10:00:00Z') }), {
+    day: '12 Mar 2026', dayIso: '2026-03-12T10:00:00Z', aiAllowed: false,
+  });
+  assert.equal(rowSource({ aiAllowed: true, createdAt: '2026-03-01T10:00:00Z', currentRevision: at('2026-03-01T10:00:00Z') }).aiAllowed, true);
+});
+
+test('"Jump to" reads the words a name must hold from the query: a phrase’s words each, a minus word left out, no single letters', () => {
+  assert.deepEqual(nameWords('Kiln  "Evening classes" -old a'), { words: ['kiln', 'evening', 'classes'], without: ['old'] });
+  assert.deepEqual(nameWords('“price list”'), { words: ['price', 'list'], without: [] });
+  assert.deepEqual(nameWords('- a -'), { words: [], without: [] });
+  assert.equal(nameHolds('Evening classes 2026', nameWords('classes evening')), true);
+  assert.equal(nameHolds('Evening classes, old', nameWords('classes -old')), false);
+  assert.equal(nameHolds('Evening', nameWords('evening classes')), false);
+  assert.equal(nameHolds('Anything', nameWords('-old')), false);
+  assert.deepEqual(nameParts('Kiln Street Studio', ['street', 'kiln']), [
+    { text: 'Kiln', hit: true }, { text: ' ', hit: false }, { text: 'Street', hit: true }, { text: ' Studio', hit: false },
+  ]);
+  assert.deepEqual(nameParts('Prices (2026)', ['(2026)']), [{ text: 'Prices ', hit: false }, { text: '(2026)', hit: true }]);
+  // The browse API takes one title filter of at most 200 characters: the longest word, the rest checked by the page.
+  assert.equal(browseWord(['kiln', 'evening']), 'evening');
+  assert.equal(browseWord(['x'.repeat(300)])!.length, 200);
+  assert.equal(browseWord([]), null);
+});
+
+test('"Jump to" lists projects, folders, then files and chats whose names hold the words, the first four of each', () => {
+  const P1 = '55555555-5555-7555-8555-555555555555';
+  const P2 = '66666666-6666-7666-8666-666666666666';
+  const projects = [
+    { id: P1, name: 'Kiln Street Studio', archivedAt: null },
+    { id: P2, name: 'Old kiln', archivedAt: '2026-01-01T00:00:00Z' },
+    { id: E, name: 'Shop', archivedAt: null },
+  ];
+  const folder = (id: string, name: string, parentFolderId: string | null = null): FolderView => ({ id, projectId: P1, parentFolderId, name, sourceCount: 0, createdAt: '2026-01-01T00:00:00Z' });
+  const folders = new Map([[P1, [folder('f-1', 'Plans'), folder('f-2', 'Kiln repairs', 'f-1')]]]);
+  const source = (id: string, title: string, kind: 'paste' | 'chat' | 'import', filing: Partial<SourceFiling> = {}): BrowseResponse['items'][number] => ({
+    source: { id, title, kind, createdAt: '2026-03-12T10:00:00Z' } as BrowseResponse['items'][number]['source'],
+    filing: { sourceId: id, projects: [], folders: [], ...filing },
+  });
+  const items = [
+    source('s-1', 'Kiln notes', 'paste', { projects: [{ id: P1, name: 'Kiln Street Studio', isHome: true, filedByRule: false }] }),
+    source('s-2', 'Talking about the kiln', 'chat'),
+    source('s-3', 'Kiln export', 'import'),
+    source('s-4', 'Notes', 'paste'),
+  ];
+  const rows = jumpRows('kiln', projects, folders, items);
+  assert.deepEqual(rows.map(r => [r.kind, r.name, r.what, r.href]), [
+    ['project', 'Kiln Street Studio', 'Project', `/projects/${P1}`],
+    ['project', 'Old kiln', 'Project, archived', `/projects/${P2}`],
+    ['folder', 'Kiln repairs', 'Folder in Kiln Street Studio › Plans', `/files?project=${P1}&folder=f-2`],
+    ['file', 'Kiln notes', 'File · Kiln Street Studio · 12 Mar 2026', '/sources/s-1/read'],
+    ['chat', 'Talking about the kiln', 'Chat · Not filed in a project · 12 Mar 2026', '/ask/s-2'],
+    ['chat', 'Kiln export', 'Chat · Not filed in a project · 12 Mar 2026', '/sources/s-3/read'],
+  ]);
+  const many = Array.from({ length: 6 }, (_, i) => source(`m-${i}`, `Kiln ${i}`, 'paste'));
+  assert.equal(jumpRows('kiln', [], new Map(), many).length, JUMP_EACH);
+  assert.deepEqual(jumpRows('-kiln', projects, folders, items), []);
+  assert.deepEqual(jumpRows('studio -street', projects, folders, items), []);
 });

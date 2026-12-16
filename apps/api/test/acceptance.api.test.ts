@@ -188,6 +188,7 @@ describe('release-one acceptance: sharing (integration, local-signin, fresh data
       'POST /v1/folders': 'propose', 'PATCH /v1/folders/:id': 'propose', 'DELETE /v1/folders/:id': 'navigation only: its sources stay',
       'POST /v1/filing': 'propose', 'POST /v1/filing/remove': 'navigation only: the sources stay',
       'PATCH /v1/me/settings': 'their own opening screen', 'POST /v1/me/visit': 'their own visit',
+      'DELETE /v1/me/recent': 'their own list of what they opened, nobody else\'s',
       'POST /v1/labels': 'propose', 'PATCH /v1/labels/:id': 'propose: a name or description; archiving is refused above',
       'POST /v1/assignments': 'propose', 'PATCH /v1/assignments/:id': 'confirm a suggestion', 'DELETE /v1/assignments/:id': 'confirm: takes a label off',
       'POST /v1/links': 'propose', 'PATCH /v1/links/:id': 'confirm a suggestion', 'DELETE /v1/links/:id': 'confirm: takes a link away, never a source',
