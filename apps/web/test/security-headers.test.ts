@@ -234,11 +234,16 @@ test('an invitation opens without a session, but joining keeps the cross-site re
   assert.equal(opened.headers.get('x-middleware-next'), '1');
   assert.equal(opened.headers.get('location'), null);
   assert.ok(opened.headers.get('content-security-policy'));
-  // Joining is a POST: from another site it is refused like any other change; from POII itself it goes through.
+  // The secret is in the address: only POII's origin goes on as a referrer, from the first byte (a header, not only
+  // the page's meta tag, which comes after its stylesheets).
+  assert.equal(opened.headers.get('referrer-policy'), 'strict-origin');
+  // Joining is a POST: from another site it is refused like any other change; from POII itself it goes through, and
+  // the page it may answer with (a refusal in words) has the same policy.
   const elsewhere = await proxied(link, { method: 'POST', headers: { origin: 'https://elsewhere.example', 'sec-fetch-site': 'cross-site' } }, base, 401);
   assert.equal(elsewhere.status, 403);
   const own = await proxied(link, { method: 'POST', headers: { origin: base, host: '127.0.0.1:3000', 'sec-fetch-site': 'same-origin' } }, base, 401);
   assert.equal(own.headers.get('x-middleware-next'), '1');
+  assert.equal(own.headers.get('referrer-policy'), 'strict-origin');
   // Only /invitations/<something>: the rest of the app still sends a signed-out visitor to sign in.
   const other = await proxied(`${base}/settings/people`, {}, base, 401);
   assert.equal(other.status, 307);
@@ -254,10 +259,18 @@ test('a shared page opens without a session, is never indexed and sends no refer
   assert.equal(opened.headers.get('location'), null);
   assert.ok(opened.headers.get('content-security-policy'));
   assert.equal(opened.headers.get('x-robots-tag'), SHARED_PAGE_HEADERS['x-robots-tag']);
-  assert.equal(opened.headers.get('referrer-policy'), 'no-referrer');
-  // A shared page takes no changes: a POST from another site is refused like any other.
+  assert.equal(opened.headers.get('referrer-policy'), 'strict-origin');
+  // A shared page takes no changes: a POST from another site is refused like any other. One from POII itself (the
+  // theme switch) goes on to the page, and whatever it answers carries the same headers.
   const elsewhere = await proxied(link, { method: 'POST', headers: { origin: 'https://elsewhere.example', 'sec-fetch-site': 'cross-site' } }, base, 401);
   assert.equal(elsewhere.status, 403);
+  const own = await proxied(link, { method: 'POST', headers: { origin: base, host: '127.0.0.1:3000', 'sec-fetch-site': 'same-origin' } }, base, 401);
+  assert.equal(own.headers.get('x-middleware-next'), '1');
+  assert.equal(own.headers.get('referrer-policy'), 'strict-origin');
+  assert.equal(own.headers.get('x-robots-tag'), SHARED_PAGE_HEADERS['x-robots-tag']);
+  // Any other page keeps the shared policy of next.config.ts: the proxy adds none of its own.
+  const page = await proxied(`${base}/records`, { method: 'POST', headers: { origin: base, host: '127.0.0.1:3000', 'sec-fetch-site': 'same-origin' } }, base);
+  assert.equal(page.headers.get('referrer-policy'), null);
   // Only /s/<something>: the owner's Shared links pages, and every page that merely starts with "s", still need a session.
   for (const path of ['/sharing', '/sources', '/search', '/s']) {
     const other = await proxied(`${base}${path}`, {}, base, 401);
