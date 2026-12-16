@@ -194,7 +194,8 @@ test('without JavaScript, on a desktop the side menu lists every item and its li
   await expectWhole(page, 'Files and folders');
   const field = nav.getByRole('searchbox', { name: WORDS.search });
   await field.fill(`menu ${runId}`);
-  await nav.getByRole('button', { name: 'Search', exact: true }).click();
+  // The side menu draws the magnifier inside the field (the New look); Enter sends the form, with no script.
+  await field.press('Enter');
   await expect(page).toHaveURL(new RegExp(`/search\\?q=menu(\\+|%20)${runId}$`));
   await expectWhole(page, 'search');
 });

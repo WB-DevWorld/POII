@@ -1,7 +1,7 @@
 import { expect, test } from './security-guard';
 
-// A project's own page (ADR-0023 §4, step 4): Overview, Chats, Files and folders, Records, each its own address, read
-// on the server so that every section works without JavaScript.
+// A project's own page (ADR-0023 §4, step 4): Overview, Chats, Files and folders, Records, Connections, each its own
+// address, read on the server so that every section works without JavaScript.
 
 const api = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
 const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -38,7 +38,7 @@ test('a project page: where it stands, its files and folders, and its records, w
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Harbour depot ${runId}`);
   await expect(page.getByTestId('project-purpose')).toHaveText(`Moving the depot to the harbour (${runId}).`);
   const sections = page.getByTestId('project-sections');
-  await expect(sections.getByRole('link')).toHaveText(['Overview', 'Chats', /^Files and folders\s*1$/, 'Records']);
+  await expect(sections.getByRole('link')).toHaveText(['Overview', 'Chats', /^Files and folders\s*1$/, 'Records', 'Connections']);
   await expect(sections.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('project-files-count')).toHaveText('1');
 
@@ -68,6 +68,62 @@ test('a project page: where it stands, its files and folders, and its records, w
   await expect(page.locator(`[data-testid="project-decision"][data-record-id="${decision.id}"]`)).toBeVisible();
   await expect(page.locator(`[data-testid="project-question"][data-record-id="${question.id}"]`)).toBeVisible();
   await context.close();
+});
+
+test('Connections: where a project comes from, and the typed links between its items, without JavaScript', async ({ browser, request }) => {
+  const post = async <T>(path: string, data: unknown): Promise<T> => {
+    const r = await request.post(`${api}${path}`, { data });
+    expect(r.ok(), `${path}: ${r.status()} ${await r.text()}`).toBe(true);
+    return (await r.json()) as T;
+  };
+  const project = await post<{ id: string }>('/v1/projects', { name: `Ferry timetable ${runId}` });
+  // A session the Claude Code hook saved (its origin as scripts/poii-hook.mjs writes it), and a note pasted here.
+  const session = await post<{ id: string }>('/v1/sources', {
+    title: `Claude Code session ${runId}`, kind: 'paste', content: `--- 1 · user prompt · now ---\nDraft the winter timetable (${runId}).\n`,
+    origin: { importedFrom: 'claude-code-hook', cwd: `ferry-${runId}` }, originKey: `claude-code:${runId}`,
+  });
+  const note = await post<{ id: string }>('/v1/sources', { title: `Timetable note ${runId}`, kind: 'paste', content: `Winter boats leave at nine (${runId}).\n` });
+  const outside = await post<{ id: string }>('/v1/sources', { title: `Harbour notice ${runId}`, kind: 'paste', content: `The harbour closes at ten (${runId}).\n` });
+  await post('/v1/filing', { sourceIds: [session.id, note.id], projectId: project.id });
+  const between = await post<{ id: string }>('/v1/links', { kind: 'supports', fromSourceId: note.id, toSourceId: session.id });
+  const away = await post<{ id: string }>('/v1/links', { kind: 'mentions', fromSourceId: note.id, toSourceId: outside.id });
+
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto(`/projects/${project.id}`);
+  const sections = page.getByTestId('project-sections');
+  await sections.getByRole('link', { name: 'Connections' }).click();
+  await expect(page).toHaveURL(new RegExp(`/projects/${project.id}\\?section=connections$`));
+  await expect(sections.getByRole('link', { name: 'Connections' })).toHaveAttribute('aria-current', 'page');
+
+  const origins = page.getByTestId('project-origins');
+  await expect(origins.getByRole('heading', { name: 'Where it comes from' })).toBeVisible();
+  const hook = origins.locator('[data-testid="project-origin"][data-way="hook"]');
+  await expect(hook).toContainText('Claude Code');
+  await expect(hook).toContainText(`1 session`);
+  await expect(hook).toContainText(`folder “ferry-${runId}”`);
+  await expect(origins.getByTestId('project-origins-others')).toHaveText('One more was added in POII itself: pasted, uploaded or asked in Ask POII.');
+
+  const links = page.getByTestId('project-links');
+  const supports = links.locator(`[data-testid="project-link"][data-link="${between.id}"]`);
+  await expect(supports.getByTestId('project-link-kind')).toHaveText('Supports');
+  await expect(supports.getByRole('link', { name: `Timetable note ${runId}` })).toHaveAttribute('href', `/sources/${note.id}/read`);
+  await expect(supports.getByRole('link', { name: `Claude Code session ${runId}` })).toHaveAttribute('href', `/sources/${session.id}/read`);
+  await expect(supports).toContainText('Linked by a person');
+  await expect(supports.getByTestId('project-link-elsewhere')).toHaveCount(0);
+  const mentions = links.locator(`[data-testid="project-link"][data-link="${away.id}"]`);
+  await expect(mentions.getByTestId('project-link-kind')).toHaveText('Mentions');
+  await expect(mentions.getByTestId('project-link-elsewhere')).toContainText(`“Harbour notice ${runId}” is not filed in this project`);
+  await context.close();
+});
+
+test('Connections of a project with nothing linked and nothing from outside say what would appear', async ({ page, request }) => {
+  const made = await request.post(`${api}/v1/projects`, { data: { name: `Quiet slipway ${runId}` } });
+  expect(made.ok(), `project: ${made.status()} ${await made.text()}`).toBe(true);
+  const project = (await made.json()) as { id: string };
+  await page.goto(`/projects/${project.id}?section=connections`);
+  await expect(page.getByTestId('project-origins')).toContainText('Nothing filed here came from an export, a connected assistant or the Claude Code hook yet');
+  await expect(page.getByTestId('project-links')).toContainText('No chats or files here are linked yet');
 });
 
 test('an empty project says what to do first, and a source added from it is filed in it', async ({ page, request }) => {
