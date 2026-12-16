@@ -145,7 +145,7 @@ test('Ask every time: the preview of one part, Send, the suggestions waiting for
     await expect(result).toContainText('Nothing is labelled, created or filed until a person confirms a suggestion');
     await expect(page.getByTestId('organise-cost-call')).toContainText('This reply');
     await expect(page.getByTestId('organise-cost-day')).toContainText('Left today with Anthropic');
-    await expect(page.getByTestId('organise-sent').getByTestId('ai-sent-proof')).toContainText('sha256');
+    await expect(page.getByTestId('organise-sent').getByTestId('ai-sent-proof')).toHaveText(/^[0-9a-f]{64}$/);
     await expect(page.getByTestId('organise-sent-link')).toHaveAttribute('href', /\/ai\/sent\//);
     await expect(page.getByTestId('organise-result-decide')).toHaveAttribute('href', `/suggestions?source=${sourceId}`);
     await axeEveryShape(page, 'organising, the reply', testInfo);
