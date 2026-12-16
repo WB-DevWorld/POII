@@ -67,6 +67,17 @@ test('without JavaScript, a source, its reading view and the records list show t
   await expect(page.getByTestId('message')).toHaveCount(4);
   await expect(page.getByTestId('mark-tag')).toHaveCount(1);
 
+  // The panel's three parts are links: "Details", then "This passage" with the mark open, then "Marks".
+  await page.getByTestId('reader-details-open').click();
+  await expect(page).toHaveURL(new RegExp(`/sources/${source.id}/read\\?panel=details#reader-panel$`));
+  await expect(page.getByTestId('reader-details')).toBeVisible();
+  await page.getByTestId('mark-tag').click();
+  await expect(page.getByTestId('mark-card')).toBeVisible();
+  await expect(page.getByTestId('panel-parts').locator('[aria-current="true"]')).toHaveText('This passage');
+  await page.getByTestId('panel-parts').getByRole('link', { name: /^Marks/ }).click();
+  await expect(page.getByTestId('mark-list').getByRole('listitem')).toHaveCount(1);
+  await page.goto(`/sources/${source.id}/read`);
+
   // Messages 2 to 4 have no marks and fold into one control; it opens without JavaScript.
   const fold = page.getByTestId('fold');
   await expect(fold).toHaveCount(1);

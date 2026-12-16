@@ -5,6 +5,7 @@ import {
   aiAvailability, aiPageHref, aiSentHref, approveAgainHref, explainAiCode, foldedHref, formatUsd, leftOutWords, manualPathHref, mayBeOnItsWay, NEVER_SEND_AFTER_APPROVAL,
   NEVER_SEND_RECORD, nextPress, parsePreviewForm, parseRunForm, refusalOf, requestNote, REUSE_NO_ANSWER, reuseBody, reuseChoiceOf, reuseCostWords,
   reuseOfferWords, runKeyOf, sentPreviewId, unavailableWords, wouldExceedCap,
+  capitalised, contextWords, costAgainstUsual, leftNowWords, messagesIn, modelChoiceOf, outcomeLead, partWords, passageOf, previewAddress,
 } from '../src/app/ai/logic';
 
 const form = (entries: Record<string, string>) => {
@@ -273,4 +274,81 @@ test('ADR-0023 §5: an old address folds into its new one with its whole query, 
   assert.equal(foldedHref('/ai/check/abc', { mode: 'once', start: '3', end: '9', provider: undefined }), '/ai/check/abc?mode=once&start=3&end=9');
   assert.equal(foldedHref('/ai/sent/p1', { a: ['1', '2'], b: '' }), '/ai/sent/p1?a=1&a=2&b=');
   assert.equal(foldedHref('/ai/check/abc', { ceiling: '1.50', replaces: 'x y' }), '/ai/check/abc?ceiling=1.50&replaces=x+y');
+});
+
+test('New look: the preview prepared on arrival is shown at its own address, which keeps the mode, the part and a withdrawn approval', () => {
+  const preview = { previewId: 'p-1', provider: 'anthropic' };
+  assert.equal(previewAddress('abc', {}, preview), '/ai/check/abc?preview=p-1&provider=anthropic');
+  assert.equal(
+    previewAddress('abc', { withdrawn: 'c1', mode: 'every_request', start: '3', end: '9', part: 'whole', model: 'openai:top', tier: 'top', provider: 'openai' }, preview),
+    '/ai/check/abc?withdrawn=c1&mode=every_request&start=3&end=9&part=whole&preview=p-1&provider=anthropic',
+  );
+  // An old preview in the address is replaced, never kept beside the new one.
+  assert.equal(previewAddress('a b', { preview: 'old', x: ['1', '2'] }, preview), '/ai/check/a%20b?x=1&x=2&preview=p-1&provider=anthropic');
+});
+
+test('New look: the model "Change" chose, and the passage the address names', () => {
+  assert.deepEqual(modelChoiceOf('anthropic:top'), { provider: 'anthropic', tier: 'top' });
+  assert.deepEqual(modelChoiceOf('openai:small'), { provider: 'openai', tier: 'small' });
+  for (const bad of [undefined, '', 'anthropic', 'anthropic:huge', 'other:mid', ' anthropic:mid']) assert.equal(modelChoiceOf(bad), null);
+  assert.deepEqual(passageOf('3', '9'), { start: 3, end: 9 });
+  for (const [s, e] of [['9', '3'], ['3', '3'], ['', '9'], ['3', undefined], ['-1', '9'], ['3.5', '9']] as const) assert.equal(passageOf(s, e), null);
+});
+
+test('New look: which part, in the words of the reading layout, never in offsets', () => {
+  const conversation = {
+    kind: 'conversation' as const,
+    blocks: [
+      { type: 'note', start: 0, end: 10 },
+      { type: 'message', index: 1, start: 10, end: 50 },
+      { type: 'message', index: 2, start: 50, end: 90 },
+      { type: 'message', index: 3, start: 90, end: 120 },
+    ],
+  };
+  assert.deepEqual(messagesIn(conversation, 0, 120), [1, 3]);
+  assert.deepEqual(messagesIn(conversation, 55, 60), [2, 2]);
+  assert.deepEqual(messagesIn(conversation, 49, 51), [1, 2]);
+  assert.equal(messagesIn(conversation, 0, 10), null);
+  assert.equal(messagesIn({ kind: 'document', blocks: conversation.blocks }, 0, 120), null);
+  assert.equal(messagesIn(null, 0, 120), null);
+
+  assert.equal(partWords({ start: 0, end: 120 }, 120, conversation), 'the whole file: messages 1 to 3');
+  assert.equal(partWords({ start: 50, end: 120 }, 120, conversation), 'messages 2 to 3');
+  assert.equal(partWords({ start: 55, end: 60 }, 120, conversation), 'message 2 only');
+  assert.equal(partWords({ start: 0, end: 120 }, 120, null), 'the whole file');
+  assert.equal(partWords({ start: 0, end: 1500 }, 1500, { kind: 'document', blocks: [] }), 'the whole file');
+  assert.equal(partWords({ start: 10, end: 1244 }, 1500, null), 'a passage of 1,234 characters');
+  assert.equal(capitalised('the whole file'), 'The whole file');
+  assert.equal(capitalised(''), '');
+  assert.equal(contextWords(0), '');
+  assert.equal(contextWords(1), ', with 1 record as context');
+  assert.equal(contextWords(2), ', with 2 records as context');
+});
+
+test('New look: What was sent opens with what came back and the way to review it', () => {
+  const found = outcomeLead('find_decisions', 'ok');
+  assert.equal(found.headline, 'The model answered.');
+  assert.match(found.after, /none of it is a record until you confirm it/);
+  assert.deepEqual(found.review, { href: '/records?reviewState=candidate', words: 'Review them' });
+  assert.deepEqual(outcomeLead('organise', 'ok').review, { href: '/suggestions', words: 'Review them' });
+  assert.equal(outcomeLead('ask', 'ok').review, null, 'a chat\'s answer is read in the chat');
+  const refused = outcomeLead('find_decisions', 'refused');
+  assert.equal(refused.headline, 'Declined.');
+  assert.match(refused.after, /no records were drafted/);
+  assert.equal(refused.review, null);
+  assert.equal(outcomeLead('find_decisions', null).headline, 'No answer has come back yet.');
+  assert.equal(outcomeLead(null, 'something_new').headline, 'something new.');
+});
+
+test('New look: a model\'s cost against the usual one, and what is left now with one provider', () => {
+  assert.equal(costAgainstUsual(0.01, 0.04), 'about 25% of the cost');
+  assert.equal(costAgainstUsual(0.2, 0.04), 'about 5 times the cost');
+  assert.equal(costAgainstUsual(0.08, 0.04), 'about twice the cost');
+  assert.equal(costAgainstUsual(0.04, 0.04), null);
+  assert.equal(costAgainstUsual(null, 0.04), null);
+  assert.equal(costAgainstUsual(0.04, 0), null);
+  const usage = { providers: [{ provider: 'anthropic', remainingUsd: 18.37, capUsd: 20, daily: { remainingUsd: 1.93, capUsd: 2 } }] };
+  assert.equal(leftNowWords(usage, 'anthropic'), '$1.93 of $2.00 today, $18.37 of $20.00 this month, with Anthropic');
+  assert.equal(leftNowWords(usage, 'openai'), null);
+  assert.equal(leftNowWords(null, 'anthropic'), null);
 });

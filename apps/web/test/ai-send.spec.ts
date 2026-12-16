@@ -8,9 +8,10 @@ import { expect, test } from './security-guard';
 // mock-ai-provider.mjs): fake keys, and no request ever reaches a real AI provider. Whether a press called the provider
 // is read from the ledger (`GET /v1/ai/usage`, its `calls`).
 //
-// Without JavaScript the form posts and the page is drawn again at the preview's address, by which time the preview is
-// used (`preview_used`): the reply (the drafts, the cost, what was sent) must still show, as it does with JavaScript,
-// with the same positions and part-of-source links. The preview itself is no longer drawn then, so the reply shows what
+// The page prepares the preview on arrival, for the passage the address names, and shows it at its own address. Without
+// JavaScript the form posts and the page is drawn again at the preview's address, by which time the preview is used
+// (`preview_used`): the reply (the drafts, the cost, what was sent) must still show, as it does with JavaScript, with
+// the same part of the file in its links. The preview itself is no longer drawn then, so the reply shows what
 // was sent in full instead of pointing at a preview above. The used preview is never sent twice: its address shows that
 // it was used, with nothing to press. axe runs at the phone's width on every screen.
 test.describe.configure({ mode: 'serial' });
@@ -22,11 +23,13 @@ const web = (path: string) => `${clean!.webUrl}${path}`;
 /** One connection per API call: a kept-alive socket the API closed while the browser worked would be reset on reuse. */
 const ONE_CALL = { connection: 'close' };
 
-async function newSource(request: APIRequestContext, title: string, decision: string): Promise<string> {
+/** A source, and the passage of it that holds the decision (its start and end), as the Reader passes it. */
+async function newSource(request: APIRequestContext, title: string, decision: string): Promise<{ id: string; start: number; end: number }> {
   const content = `${title}.\nThe team met on Tuesday.\n${decision}\nThat was all.\n`;
   const r = await request.post(`${clean!.apiUrl}/v1/sources`, { data: { title, kind: 'paste', content }, headers: ONE_CALL });
   expect(r.status(), await r.text()).toBe(201);
-  return ((await r.json()) as { id: string }).id;
+  const start = content.indexOf(decision);
+  return { id: ((await r.json()) as { id: string }).id, start, end: start + decision.length };
 }
 
 /** Calls counted in the ledger this month with Anthropic: a press that reached the provider adds one. */
@@ -82,20 +85,20 @@ for (const javaScriptEnabled of [true, false]) {
   const how = javaScriptEnabled ? 'with JavaScript' : 'without JavaScript';
   test(`Send ${how}, on a 360 px phone: the reply shows the drafts, the cost and what was sent; the used preview is never sent again`, async ({ browser, request }) => {
     const decision = `Decision: show the reply after Send ${how} (${runId}).`;
-    const id = await newSource(request, `Send ${how} ${runId}`, decision);
+    const { id, start, end } = await newSource(request, `Send ${how} ${runId}`, decision);
     const context = await browser.newContext({ javaScriptEnabled, viewport: { width: 360, height: 740 } });
     const page = await context.newPage();
     try {
-      await page.goto(web(`/ai/check/${id}?mode=every_request`));
-      await page.getByRole('button', { name: 'Prepare preview', exact: true }).click();
+      // The passage the Reader passes: the page prepares its preview on arrival and shows it at the preview's address.
+      await page.goto(web(`/ai/check/${id}?mode=every_request&start=${start}&end=${end}`));
       await expect(page).toHaveURL(/[?&]preview=[0-9a-f-]{36}/, { timeout: 30_000 });
       const previewUrl = page.url();
       await expect(page.getByTestId('ai-prompt')).toContainText(decision);
       await expect(page.getByTestId('ai-reuse-offer')).toHaveCount(0);
-      const start = await page.locator('#ai-start').inputValue();
-      const end = await page.locator('#ai-end').inputValue();
-      expect(start, 'the preview names its part of the source').toMatch(/^\d+$/);
-      expect(end).toMatch(/^\d+$/);
+      await expect(page.getByTestId('ai-part-switch').locator('[data-part="passage"]'), 'the preview is of the picked passage').toHaveAttribute('aria-current', 'true');
+      await expect(page.getByTestId('ai-part')).toContainText(`A passage of ${end - start} characters`);
+      await expect(page.getByTestId('ai-preview-technical'), 'its offsets are under Technical details').toContainText(`${start}–${end}`);
+      await expect(page.getByTestId('ai-send-summary')).toContainText(/^One passage to Claude [A-Za-z]+ [\d.]+, at most \$/);
       await expectNoSeriousAxeFindingsAsDrawn(browser, page, javaScriptEnabled, `the preview ${how} on a phone`);
 
       const before = await providerCalls(request);
@@ -113,16 +116,16 @@ for (const javaScriptEnabled of [true, false]) {
       await expect(page.getByTestId('ai-sent-link')).toBeVisible();
       if (javaScriptEnabled) {
         await expect(page.getByTestId('ai-prompt'), 'the preview stays above the reply').toBeVisible();
-        await expect(page.getByTestId('ai-sent').locator('summary')).toContainText('The same text as the preview above');
+        // The text sent is folded under the preview it repeats (its Technical details are a fold of their own, inside).
+        const fold = page.getByTestId('ai-sent').locator('details', { has: page.getByTestId('ai-sent-text') });
+        await expect(fold.locator(':scope > summary')).toContainText('The same text as the preview above');
       } else {
         await expect(page.getByTestId('ai-prompt'), 'the used preview is no longer drawn').toHaveCount(0);
-        await expect(page.getByTestId('ai-sent').locator('details'), 'so what was sent is not folded').toHaveCount(0);
+        await expect(page.getByTestId('ai-sent').locator('details', { has: page.getByTestId('ai-sent-text') }), 'so what was sent is not folded').toHaveCount(0);
         await expect(page.getByTestId('ai-sent-text')).toBeVisible();
         await expect(result, 'nothing points at a preview that is not there').not.toContainText('preview above');
       }
-      // The same part of the source as before the press, in the fields and the links.
-      await expect(page.locator('#ai-start')).toHaveValue(start);
-      await expect(page.locator('#ai-end')).toHaveValue(end);
+      // The same part of the source as before the press, in the links.
       await expect(result.getByRole('link', { name: 'Find decisions again', exact: true })).toHaveAttribute('href', `/ai/check/${id}?start=${start}&end=${end}`);
       await expect(page.getByRole('link', { name: 'Add records by hand', exact: true })).toHaveAttribute('href', `/sources/${id}?start=${start}&end=${end}#span`);
       await expectNoSeriousAxeFindingsAsDrawn(browser, page, javaScriptEnabled, `the reply after Send ${how} on a phone`);

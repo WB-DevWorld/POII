@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { shapeOf } from '@/lib/labels';
 import { MAX_PASSAGE } from '@/lib/reading';
 import styles from './SelectToMark.module.css';
 
@@ -244,6 +243,18 @@ export function SelectToMark({ containerId, base, kinds, ask }: Props) {
     // Set up again for another page of the text (`base`), in case the page brought a new text element.
   }, [containerId, base]);
 
+  // The bar lies over the foot of the screen: words chosen under it scroll up clear of it, as far as their start stays
+  // in view (on a phone the page gets room under the text while the bar is there, reading.module.css).
+  useEffect(() => {
+    if (!span || !bar.current) return;
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0) return;
+    const words = selection.getRangeAt(0).getBoundingClientRect();
+    const top = bar.current.getBoundingClientRect().top;
+    if (!words.height || words.bottom <= top - 8) return;
+    window.scrollBy(0, Math.min(words.bottom - top + 16, words.top - 8));
+  }, [span]);
+
   /** Escape, or Shift+Tab from the bar's first choice, goes back to the text, still selected. */
   const onBarKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const back = event.key === 'Escape' || (event.key === 'Tab' && event.shiftKey && event.target === bar.current?.querySelector('a'));
@@ -284,7 +295,7 @@ export function SelectToMark({ containerId, base, kinds, ask }: Props) {
             <div className={styles.kinds}>
               {kinds.map(k => (
                 <a key={k.code} className={styles.kind} href={link(k.code)} data-kind={k.code}>
-                  <span aria-hidden="true">{shapeOf(k.code)}</span> {k.label}
+                  {k.label}
                 </a>
               ))}
               {/* Or give the passage a topic, tag or mention: the reading view's "Label this passage" card. */}
