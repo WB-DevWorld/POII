@@ -100,7 +100,7 @@ export default async function BatchPage({ params, searchParams }: { params: Para
       </p>
       <p className={s.meta} data-testid="batch-files">
         {b.uploads.map(u => u.fileName).join(', ')} · brought in {formatTime(b.createdAt)}{' '}
-        <span className={`tag ${b.status === 'failed' ? 'danger' : b.status === 'ready' ? 'ok' : ''}`.trim()} data-code={b.status} title={codeTitle(importBatchStatusTerms, b.status)}>
+        <span className={`tag ${b.status === 'ready' ? 'ok' : ''}`.trim()} data-code={b.status} title={codeTitle(importBatchStatusTerms, b.status)}>
           {labelOf(importBatchStatusTerms, b.status)}
         </span>
       </p>

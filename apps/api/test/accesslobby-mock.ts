@@ -4,6 +4,8 @@
 // (code + PKCE S256, state, nonce, exact redirect URI), the token endpoint (verifies the PKCE verifier), an
 // end-session endpoint, and `GET /v1/me` (verifies the access token, answers person.id). It also signs logout
 // tokens for the back-channel logout tests. Everything lives in memory and listens on 127.0.0.1 only.
+// ADR-0012 Amendment 1 adds AccessLobby's December peer contract: a peer-session receipt on `/v1/me` when asked
+// (`x-accesslobby-session-receipt: 1`), `POST /v1/peer-sessions/status`, and `GET /v1/application-entry`.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -20,6 +22,16 @@ export interface MockLogin {
   sid?: string;
   /** `/v1/me` answers 403 (suspended) for this person. */
   suspended?: boolean;
+  /** `/v1/application-entry` answers 403 application_entry_denied for this person. */
+  entryDenied?: boolean;
+}
+
+export interface MockReceipt {
+  receipt: string;
+  sub: string;
+  /** Seconds since the epoch. */
+  expiresAt: number;
+  active: boolean;
 }
 
 interface PendingCode {
@@ -47,6 +59,21 @@ export interface MockAccessLobby {
   lastAuthorize: URLSearchParams | undefined;
   /** ID tokens issued, newest last. */
   issuedIdTokens: string[];
+  /** Receipts issued by `/v1/me`, newest last. Set `active: false` to end one (signed out elsewhere, disconnected). */
+  receipts: MockReceipt[];
+  /** Replaces fields of the next issued `peerSession` (`null` issues none). */
+  peerSessionOverrides: Record<string, unknown> | null | undefined;
+  /** How `POST /v1/peer-sessions/status` answers: normally, 503, or never (the connection hangs). */
+  statusMode: 'normal' | 'error' | 'hang';
+  /** Number of status calls received. */
+  statusCalls: number;
+  /** Lifetime of issued access tokens, in seconds (default 300). */
+  accessTokenSeconds: number;
+  /** How the refresh grant answers: normally, 503, or never. */
+  refreshMode: 'normal' | 'error' | 'hang' | 'invalid_grant';
+  /** Refresh grants received, and the refresh tokens presented a second time (refused with invalid_grant). */
+  refreshCalls: number;
+  reusedRefreshTokens: number;
   /** Follows a POII authorization URL like a browser that signs in at once; returns the callback parameters. */
   authorize(url: string): Promise<{ code: string; state: string; iss: string }>;
   /** A logout token signed with the mock's key (or another key), with claim overrides; `undefined` removes a claim. */
@@ -67,7 +94,7 @@ function json(res: ServerResponse, status: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
-export async function startMockAccessLobby(options: { clientId: string; redirectUri: string }): Promise<MockAccessLobby> {
+export async function startMockAccessLobby(options: { clientId: string; redirectUri: string; clientSecret?: string }): Promise<MockAccessLobby> {
   const { publicKey, privateKey } = await generateKeyPair('RS256', { extractable: true });
   const foreign = await generateKeyPair('RS256', { extractable: true });
   const kid = randomUUID();
@@ -75,6 +102,9 @@ export async function startMockAccessLobby(options: { clientId: string; redirect
   const codes = new Map<string, PendingCode>();
   /** The latest login per subject, for `/v1/me`. */
   const logins = new Map<string, MockLogin>();
+  /** Refresh tokens: each works once (AccessLobby's "Revoke Refresh Token", reuse 0); a reuse ends the whole chain. */
+  const refreshTokens = new Map<string, { login: MockLogin; used: boolean; chain: string }>();
+  const deadChains = new Set<string>();
   let server: Server;
 
   const sign = (claims: JWTPayload, key: CryptoKey = privateKey, keyId = kid) =>
@@ -83,6 +113,8 @@ export async function startMockAccessLobby(options: { clientId: string; redirect
   const mock: MockAccessLobby = {
     base: '', issuer: '', clientId: options.clientId, redirectUri: options.redirectUri,
     nextLogin: undefined, down: false, identityDown: false, idTokenOverrides: undefined, lastAuthorize: undefined, issuedIdTokens: [],
+    receipts: [], peerSessionOverrides: undefined, statusMode: 'normal', statusCalls: 0, accessTokenSeconds: 300,
+    refreshMode: 'normal', refreshCalls: 0, reusedRefreshTokens: 0,
     async authorize(url) {
       const response = await fetch(url, { redirect: 'manual' });
       if (response.status !== 302) throw new Error(`mock authorize answered ${response.status}: ${await response.text()}`);
@@ -144,14 +176,52 @@ export async function startMockAccessLobby(options: { clientId: string; redirect
       }
       if (req.method === 'POST' && url.pathname === `${realm}/protocol/openid-connect/token`) {
         const form = new URLSearchParams(await readBody(req));
+        // Client authentication: client_secret_basic when the mock has a secret, else a public client (client_id only).
+        const basic = /^Basic (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+        const [basicId, basicSecret] = basic ? Buffer.from(basic, 'base64').toString('utf8').split(':').map(decodeURIComponent) : [];
+        const clientId = basicId ?? form.get('client_id');
+        if (options.clientSecret && (basicId !== mock.clientId || basicSecret !== options.clientSecret)) return json(res, 401, { error: 'invalid_client' });
+        if (clientId !== mock.clientId) return json(res, 401, { error: 'invalid_client' });
+        const now = Math.floor(Date.now() / 1000);
+        const issue = async (login: MockLogin, chain: string, nonce: string | undefined) => {
+          const idToken = await sign({
+            iss: mock.issuer, aud: mock.clientId, azp: mock.clientId, sub: login.sub, iat: now, exp: now + 300,
+            ...(nonce ? { nonce } : {}), ...(login.sid ? { sid: login.sid } : {}),
+            ...(login.email ? { email: login.email, email_verified: true } : {}), ...(mock.idTokenOverrides ?? {}),
+          });
+          mock.idTokenOverrides = undefined;
+          mock.issuedIdTokens.push(idToken);
+          const accessToken = await sign({
+            iss: mock.issuer, aud: MOCK_API_AUDIENCE, azp: mock.clientId, sub: login.sub, iat: now, exp: now + mock.accessTokenSeconds,
+            ...(login.sid ? { sid: login.sid } : {}),
+          });
+          const refreshToken = randomBytes(32).toString('base64url');
+          refreshTokens.set(refreshToken, { login, used: false, chain });
+          return { token_type: 'Bearer', id_token: idToken, access_token: accessToken, refresh_token: refreshToken, expires_in: mock.accessTokenSeconds, scope: 'openid' };
+        };
+        if (form.get('grant_type') === 'refresh_token') {
+          mock.refreshCalls++;
+          if (mock.refreshMode === 'hang') return;
+          if (mock.refreshMode === 'error') return json(res, 503, { error: 'temporarily_unavailable' });
+          if (mock.refreshMode === 'invalid_grant') return json(res, 400, { error: 'invalid_grant' });
+          const found = refreshTokens.get(form.get('refresh_token') ?? '');
+          if (!found || deadChains.has(found.chain)) return json(res, 400, { error: 'invalid_grant' });
+          if (found.used) {
+            mock.reusedRefreshTokens++;
+            deadChains.add(found.chain);
+            return json(res, 400, { error: 'invalid_grant', error_description: 'Maximum allowed refresh token reuse exceeded' });
+          }
+          found.used = true;
+          return json(res, 200, await issue(found.login, found.chain, undefined));
+        }
         const pending = codes.get(form.get('code') ?? '');
         codes.delete(form.get('code') ?? '');
-        if (!pending || form.get('grant_type') !== 'authorization_code' || form.get('client_id') !== pending.clientId
+        if (!pending || form.get('grant_type') !== 'authorization_code'
           || form.get('redirect_uri') !== pending.redirectUri || s256(form.get('code_verifier') ?? '') !== pending.challenge) {
           return json(res, 400, { error: 'invalid_grant' });
         }
-        const now = Math.floor(Date.now() / 1000);
         const { login } = pending;
+        if (options.clientSecret) return json(res, 200, await issue(login, randomUUID(), pending.nonce));
         const idToken = await sign({
           iss: mock.issuer, aud: mock.clientId, azp: mock.clientId, sub: login.sub, nonce: pending.nonce, iat: now, exp: now + 300,
           ...(login.sid ? { sid: login.sid } : {}), ...(login.email ? { email: login.email, email_verified: true } : {}),
@@ -159,24 +229,57 @@ export async function startMockAccessLobby(options: { clientId: string; redirect
         });
         mock.idTokenOverrides = undefined;
         mock.issuedIdTokens.push(idToken);
-        const accessToken = await sign({ iss: mock.issuer, aud: MOCK_API_AUDIENCE, azp: mock.clientId, sub: login.sub, iat: now, exp: now + 300 });
+        const accessToken = await sign({
+          iss: mock.issuer, aud: MOCK_API_AUDIENCE, azp: mock.clientId, sub: login.sub, iat: now, exp: now + mock.accessTokenSeconds,
+          ...(login.sid ? { sid: login.sid } : {}),
+        });
         return json(res, 200, { token_type: 'Bearer', id_token: idToken, access_token: accessToken, expires_in: 300, scope: 'openid' });
       }
-      if (req.method === 'GET' && url.pathname === '/v1/me') {
+      if (req.method === 'POST' && url.pathname === '/v1/peer-sessions/status') {
+        mock.statusCalls++;
+        if (mock.statusMode === 'hang') return; // never answers: the caller's timeout decides
+        if (mock.statusMode === 'error') return json(res, 503, { error: 'unavailable' });
+        const receipt = /^PeerSession (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+        const found = mock.receipts.find(r => r.receipt === receipt);
+        if (!found || req.headers['x-accesslobby-client-id'] !== mock.clientId) return json(res, 401, { error: 'invalid_peer_session' });
+        const now = Math.floor(Date.now() / 1000);
+        if (!found.active || found.expiresAt <= now) return json(res, 200, { contract: 'accesslobby.peer-session.v0.1', active: false, requestId: randomUUID() });
+        return json(res, 200, {
+          contract: 'accesslobby.peer-session.v0.1', active: true, expiresAt: found.expiresAt, checkAfterSeconds: 30, requestId: randomUUID(),
+        });
+      }
+      if (req.method === 'GET' && (url.pathname === '/v1/me' || url.pathname === '/v1/application-entry')) {
         if (mock.identityDown) return json(res, 503, { error: 'unavailable' });
         const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
         if (!token) return json(res, 401, { error: 'unauthenticated' });
-        let sub: string;
+        let payload: JWTPayload;
         try {
-          const { payload } = await jwtVerify(token, publicKey, { issuer: mock.issuer, audience: MOCK_API_AUDIENCE });
-          sub = String(payload.sub);
+          ({ payload } = await jwtVerify(token, publicKey, { issuer: mock.issuer, audience: MOCK_API_AUDIENCE }));
         } catch {
           return json(res, 401, { error: 'unauthenticated' });
         }
+        const sub = String(payload.sub);
         const login = logins.get(sub);
         if (!login) return json(res, 401, { error: 'unauthenticated' });
-        if (login.suspended) return json(res, 403, { error: 'suspended' });
-        return json(res, 200, { contract: 'accesslobby.identity.v0.1', person: { id: login.personId, status: 'active' }, requestId: randomUUID() });
+        if (login.suspended) return json(res, 403, { error: 'identity_suspended' });
+        if (url.pathname === '/v1/application-entry') {
+          if (login.entryDenied) return json(res, 403, { error: 'application_entry_denied', requestId: randomUUID() });
+          return json(res, 200, { contract: 'accesslobby.app-entry.v0.1', applicationId: randomUUID(), clientId: payload.azp, admitted: true, requestId: randomUUID() });
+        }
+        const body: Record<string, unknown> = { contract: 'accesslobby.identity.v0.1', person: { id: login.personId, status: 'active' }, requestId: randomUUID() };
+        if (req.headers['x-accesslobby-session-receipt'] === '1' && mock.peerSessionOverrides !== null) {
+          // The real API admits the person first; without entry it answers 401 invalid_peer_session.
+          if (login.entryDenied) return json(res, 401, { error: 'invalid_peer_session', requestId: randomUUID() });
+          const now = Math.floor(Date.now() / 1000);
+          const receipt = { receipt: randomBytes(32).toString('base64url'), sub, expiresAt: Math.min(now + 3600, Number(payload.exp)), active: true };
+          mock.receipts.push(receipt);
+          body.peerSession = {
+            contract: 'accesslobby.peer-session.v0.1', receipt: receipt.receipt, expiresAt: receipt.expiresAt,
+            checkAfterSeconds: 30, offlineGraceSeconds: 90, ...(mock.peerSessionOverrides ?? {}),
+          };
+        }
+        mock.peerSessionOverrides = undefined;
+        return json(res, 200, body);
       }
       return json(res, 404, { error: 'not_found' });
     } catch (error) {

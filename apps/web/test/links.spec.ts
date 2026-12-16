@@ -175,7 +175,8 @@ test('the share already in POII shows for a source that shares paragraphs with a
   const summary = page.getByTestId('reader-links');
   await expect(summary).toHaveText('75% already in POII');
   await summary.click();
-  await expect(page).toHaveURL(new RegExp(`/sources/${plan.id}#recognition$`));
+  // It leads to the panel's Details, whose fold "Already in POII" the browser opens for the anchor.
+  await expect(page).toHaveURL(new RegExp(`/sources/${plan.id}/read\\?panel=details#recognition$`));
   await expect(page.getByTestId('overlap-share')).toContainText('75%');
 });
 

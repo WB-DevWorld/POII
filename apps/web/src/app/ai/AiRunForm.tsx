@@ -234,20 +234,9 @@ export function AiRunForm(props: Props) {
         </>
       ) : null}
 
-      <div className="inline-fields">
-        <div>
-          <label htmlFor="ai-run-start">Start position (optional)</label>
-          <input id="ai-run-start" name="startChar" inputMode="numeric" defaultValue={props.startChar} />
-        </div>
-        <div>
-          <label htmlFor="ai-run-end">End position (optional)</label>
-          <input id="ai-run-end" name="endChar" inputMode="numeric" defaultValue={props.endChar} />
-        </div>
-      </div>
-      <p className="hint">
-        Leave both empty to use the whole current revision ({props.textLength} characters
-        {props.maxInputChars ? `; at most ${props.maxInputChars} per request` : ''}).
-      </p>
+      {/* The part of the file: the page's "Which part" chooses it (empty for the whole file); the offsets stay out of view. */}
+      <input type="hidden" name="startChar" value={props.startChar} />
+      <input type="hidden" name="endChar" value={props.endChar} />
       {choices.length > 1 ? (
         <p className="hint" id="ai-run-reuse-note" data-testid="ai-run-reuse-note">
           If POII already holds an answer for exactly this text and model, {labels.default} uses it: nothing is sent and it costs

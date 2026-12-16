@@ -179,16 +179,17 @@ test('a record’s mark inside the passage keeps its label; the passage takes th
   const mark = page.locator(`mark[data-evidence="${record.evidence[0].id}"]`);
   await expect(mark).toHaveAttribute('data-passage', '');
   await expect(mark).toHaveAttribute('data-kind', 'requirement');
-  await expect(mark.getByTestId('mark-tag')).toHaveText('■ Requirement · awaiting review');
-  // The marker is the passage's colour, also over the record's mark; the mark keeps the line under it.
+  const tag = page.locator(`[data-testid="mark-tag"][data-evidence="${record.evidence[0].id}"]`);
+  await expect(tag).toHaveText('Requirement · awaiting review');
+  // The marker is the passage's colour, also over the record's mark; the mark is told by its tag after the words
+  // (the New look: no line under a mark).
   const colours = await page.locator('[data-testid="reading-text"] [data-passage]').evaluateAll(els => els.map(el => getComputedStyle(el).backgroundColor));
   expect(new Set(colours).size, 'one marker colour').toBe(1);
   const plain = await page.locator('[data-testid="reading-text"]').evaluate(el => getComputedStyle(el).backgroundColor);
   expect(colours[0]).not.toBe(plain);
-  expect(await mark.evaluate(el => getComputedStyle(el).borderBottomStyle)).toBe('dashed');
 
   // Opening the mark leaves the passage: the card is what the person is doing now.
-  await mark.getByTestId('mark-tag').click();
+  await tag.click();
   await expect(page.getByTestId('mark-card')).toBeVisible();
   await expect(page.locator('[data-passage]')).toHaveCount(0);
 });

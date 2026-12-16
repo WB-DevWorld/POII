@@ -11,7 +11,7 @@ import { browseViewTerms, codeTitle, labelOf, recordKindTerms, reviewStateTerms,
 import { first, type SearchParams } from '@/lib/notices';
 import { ORIGINS_READ } from '@/lib/project-connections';
 import {
-  PROJECT_LIST, PROJECT_SECTIONS, PROJECT_SECTION_LABELS, isChat, projectHref, sectionOf, type ProjectSection,
+  PROJECT_LIST, PROJECT_SECTIONS, PROJECT_SECTION_LABELS, isChat, projectHref, sectionOf, sourceRowHref, type ProjectSection,
 } from '@/lib/project-page';
 import { shortQuote } from '@/lib/short-quote';
 import { suggestionsApiPath, suggestionsHref } from '@/lib/suggestions';
@@ -55,7 +55,7 @@ function SourceRow({ source }: { source: SourceView }) {
   const chat = isChat(source);
   return (
     <li data-testid="project-source" data-source={source.id}>
-      <a className={s.row} href={`/sources/${source.id}/read`}>
+      <a className={s.row} href={sourceRowHref(source)}>
         <span className={`${s.tile} ${chat ? s.tileChat : ''}`}>
           <Icon name={chat ? 'chat' : 'document'} />
         </span>

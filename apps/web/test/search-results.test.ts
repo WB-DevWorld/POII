@@ -32,12 +32,12 @@ test('the words to search for are trimmed and cut to what the API takes; nothing
 });
 
 test('a passage opens at the first word found, else at the whole passage, else at its source; a record opens its page', () => {
-  assert.equal(hitHref(passage()), `/sources/${S}?revision=${REV}&start=40&end=48#span`);
+  assert.equal(hitHref(passage()), `/sources/${S}/read?revision=${REV}&start=40&end=48#span`);
   // The match was another form of the word: no word is found literally, so the whole passage is the place.
-  assert.equal(hitHref(passage({ span: null })), `/sources/${S}?revision=${REV}&start=30&end=90#span`);
+  assert.equal(hitHref(passage({ span: null })), `/sources/${S}/read?revision=${REV}&start=30&end=90#span`);
   // An API older than passage search.
-  assert.equal(hitHref(passage({ span: null, passage: undefined })), `/sources/${S}`);
-  assert.equal(hitHref(passage({ span: null, passage: null })), `/sources/${S}`);
+  assert.equal(hitHref(passage({ span: null, passage: undefined })), `/sources/${S}/read`);
+  assert.equal(hitHref(passage({ span: null, passage: null })), `/sources/${S}/read`);
   assert.equal(hitHref(record()), `/records/${R}`);
   assert.equal(hitLine(passage()), 3);
   assert.equal(hitLine(passage({ span: null, passage: { revisionId: REV, ordinal: 0, startChar: 0, endChar: 9, startLine: 7 } })), 7);

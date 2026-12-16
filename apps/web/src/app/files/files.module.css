@@ -335,7 +335,7 @@
   min-height: var(--control-height);
   margin: 0;
   padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--fg);
@@ -393,7 +393,7 @@
   min-height: var(--control-height);
   margin: 0;
   padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--fg);
@@ -768,7 +768,7 @@ a.detailsLink[aria-current='true'] {
   .open .openRead {
     background: var(--surface);
     color: var(--fg);
-    border-color: var(--line-strong);
+    border-color: var(--line);
   }
 
   .open .openRead:hover {

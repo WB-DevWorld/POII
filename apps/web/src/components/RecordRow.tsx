@@ -118,7 +118,7 @@ export function ReplacementTags({ record }: { record: Pick<RecordSummary, 'super
   return (
     <>
       {record.supersededByReviewState === 'confirmed' ? (
-        <span className="tag warn" data-code="superseded" title="A confirmed record replaced this one (supersededByRecordId)">
+        <span className="tag open" data-code="superseded" title="A confirmed record replaced this one (supersededByRecordId)">
           replaced
         </span>
       ) : null}

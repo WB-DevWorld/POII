@@ -181,16 +181,16 @@ test.describe('without JavaScript', () => {
     await expect(page.getByTestId('search-none')).toBeVisible();
   });
 
-  test('kept: a passage links to its source by title, says the line it opens at, and opens the source at the words found', async ({ page }) => {
+  test('kept: a passage links to its source by title, says the line it opens at, and opens the Reader at the words found', async ({ page }) => {
     await page.goto(results(word));
     const row = page.getByTestId('source-hits').locator('> li').filter({ hasText: seed.mainTitle });
     await expect(row).toHaveCount(1);
     const link = row.getByTestId('source-hit');
     await expect(link).toHaveText(seed.mainTitle);
-    expect(await link.getAttribute('href')).toMatch(new RegExp(`^/sources/${seed.mainId}\\?revision=${seed.revisionId}&start=\\d+&end=\\d+#span$`));
+    expect(await link.getAttribute('href')).toMatch(new RegExp(`^/sources/${seed.mainId}/read\\?revision=${seed.revisionId}&start=\\d+&end=\\d+#span$`));
     await expect(row.getByTestId('passage-row-where')).toContainText('opens at line 3');
     await link.click();
-    await page.waitForURL(/start=\d+&end=\d+/);
+    await page.waitForURL(url => url.pathname === `/sources/${seed.mainId}/read` && url.searchParams.has('start'));
     await expect(page.locator('mark#span')).toHaveText(word);
   });
 
