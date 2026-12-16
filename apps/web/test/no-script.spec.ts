@@ -200,6 +200,38 @@ test('without JavaScript, on a desktop the side menu lists every item and its li
   await expectWhole(page, 'search');
 });
 
+// A page without the menu has a small theme switch of its own at its foot (owner decision 19): the same plain form
+// post as the menu's (the next test).
+test('without JavaScript, the theme switch at the foot of a shared page and of an invitation works and keeps the address', async ({ page, context }) => {
+  const shared = `/s/poii_shr_${'S'.repeat(43)}`;
+  const invitation = `/invitations/poii_inv_${'S'.repeat(43)}`;
+  const html = page.locator('html');
+  const choice = (name: string) => page.getByTestId('page-theme').getByRole('button', { name, exact: true });
+  const themeCookie = async () => (await context.cookies()).find(c => c.name === 'poii_theme');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  await page.goto(shared);
+  await expectWhole(page, 'a shared page');
+  await expect(html).not.toHaveAttribute('data-theme');
+  await expect(page.getByTestId('page-theme').getByText('Theme', { exact: true }), 'the switch has a label in view').toBeVisible();
+  await choice('Dark').click();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await expectWhole(page, 'a shared page, dark');
+  expect(new URL(page.url()).pathname, 'the shared page stays where it was').toBe(shared);
+  await expect(choice('Dark')).toHaveAttribute('aria-pressed', 'true');
+  expect((await themeCookie())?.value).toBe('dark');
+
+  await page.goto(invitation);
+  await expectWhole(page, 'an invitation');
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await choice('Device').click();
+  await expect(html).not.toHaveAttribute('data-theme');
+  await expectWhole(page, 'an invitation, as the device is set');
+  expect(new URL(page.url()).pathname, 'the invitation stays where it was').toBe(invitation);
+  expect(await themeCookie()).toBeUndefined();
+});
+
 // The theme switch (ADR-0023 §3 and §11): a plain form post. With JavaScript off the choice still takes hold at once,
 // because the server reads the device's cookie and writes the theme into the page's first HTML.
 test('without JavaScript, the theme switch changes the colours at once, keeps the page and its query, and is kept on this device', async ({ page, context }) => {
@@ -269,35 +301,4 @@ test('without JavaScript, the theme switch changes the colours at once, keeps th
   await expect(body).toHaveCSS('background-color', DARK_PAGE);
   expect(await themeCookie()).toBeUndefined();
   await expect(page.locator('meta[name="theme-color"]')).toHaveCount(2);
-});
-
-// A page without the menu has a small switch of its own at its foot (owner decision 19): the same plain form post.
-test('without JavaScript, the theme switch at the foot of a shared page and of an invitation works and keeps the address', async ({ page, context }) => {
-  const shared = `/s/poii_shr_${'S'.repeat(43)}`;
-  const invitation = `/invitations/poii_inv_${'S'.repeat(43)}`;
-  const html = page.locator('html');
-  const choice = (name: string) => page.getByTestId('page-theme').getByRole('button', { name, exact: true });
-  const themeCookie = async () => (await context.cookies()).find(c => c.name === 'poii_theme');
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.setViewportSize({ width: 390, height: 844 });
-
-  await page.goto(shared);
-  await expectWhole(page, 'a shared page');
-  await expect(html).not.toHaveAttribute('data-theme');
-  await expect(page.getByTestId('page-theme').getByText('Theme', { exact: true }), 'the switch has a label in view').toBeVisible();
-  await choice('Dark').click();
-  await expect(html).toHaveAttribute('data-theme', 'dark');
-  await expectWhole(page, 'a shared page, dark');
-  expect(new URL(page.url()).pathname, 'the shared page stays where it was').toBe(shared);
-  await expect(choice('Dark')).toHaveAttribute('aria-pressed', 'true');
-  expect((await themeCookie())?.value).toBe('dark');
-
-  await page.goto(invitation);
-  await expectWhole(page, 'an invitation');
-  await expect(html).toHaveAttribute('data-theme', 'dark');
-  await choice('Device').click();
-  await expect(html).not.toHaveAttribute('data-theme');
-  await expectWhole(page, 'an invitation, as the device is set');
-  expect(new URL(page.url()).pathname, 'the invitation stays where it was').toBe(invitation);
-  expect(await themeCookie()).toBeUndefined();
 });
