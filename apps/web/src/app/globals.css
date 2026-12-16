@@ -535,6 +535,10 @@ mark { background: var(--mark); color: var(--on-mark); }
   grid-area: footer; margin-top: 0;
   padding: 0 var(--gutter-end) max(var(--space-5), env(safe-area-inset-bottom)) var(--gutter-start);
 }
+/* Under a secret link the switch works only with scripting on (layout.tsx says why): without it, it is not shown. */
+@media (scripting: none) {
+  .page-foot.with-script { display: none; }
+}
 /* Only the offline page has a footer (OfflineFrame); the root layout has none (the New look, owner decision 11). */
 .site-footer {
   grid-area: footer;
