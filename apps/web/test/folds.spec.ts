@@ -44,7 +44,8 @@ test('/sources opens All files and folders on the active sources, and its other 
   await page.goto('/sources?archived=true');
   await expect(page).toHaveURL(/\/files\?archived=archived$/);
   await page.goto('/sources?archived=all&offset=50');
-  await expect(page).toHaveURL(/\/files$/);
+  await expect(page).toHaveURL(/\/files\?archived=all$/);
+  await expect(page.getByTestId('files-archived-filter').locator('[aria-current]')).toHaveText('All');
 });
 
 test('All files and folders shows archived sources apart, marked in words, and offers "Add a source"', async ({ page, request }) => {
@@ -58,16 +59,22 @@ test('All files and folders shows archived sources apart, marked in words, and o
   expect((await request.patch(`${api}/v1/sources/${archived.id}`, { data: { archived: true } })).ok()).toBe(true);
   const row = (id: string) => page.locator(`[data-testid="files-row"][data-source="${id}"]`);
 
+  // Left out, the list shows the active sources (the owner's decision 28): Active is the current chip.
   await page.goto(`/files?q=${runId}`);
+  await expect(row(active.id)).toBeVisible();
+  await expect(row(archived.id)).toHaveCount(0);
+  const choices = page.getByTestId('files-archived-filter');
+  await expect(choices.getByRole('link')).toHaveText(['Active', 'Archived', 'All']);
+  await expect(choices.getByRole('link', { name: 'Active', exact: true })).toHaveAttribute('aria-current', 'true');
+
+  // The choice is three links as chips (A3): it works without JavaScript, and keeps the words filtered by. All shows
+  // both, each archived source marked in words.
+  await choices.getByRole('link', { name: 'All', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/files\\?q=${runId}&archived=all$`));
+  await expect(choices.getByRole('link', { name: 'All', exact: true })).toHaveAttribute('aria-current', 'true');
   await expect(row(active.id)).toBeVisible();
   await expect(row(archived.id).getByTestId('files-row-archived')).toHaveText('Archived');
   await expect(row(active.id).getByTestId('files-row-archived')).toHaveCount(0);
-
-  // The choice is three links as chips (A3): it works without JavaScript, and keeps the words filtered by. Left out,
-  // the list shows both, as before ("All").
-  const choices = page.getByTestId('files-archived-filter');
-  await expect(choices.getByRole('link')).toHaveText(['Active', 'Archived', 'All']);
-  await expect(choices.getByRole('link', { name: 'All', exact: true })).toHaveAttribute('aria-current', 'true');
   await choices.getByRole('link', { name: 'Archived', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/files\\?q=${runId}&archived=archived$`));
   await expect(choices.getByRole('link', { name: 'Archived', exact: true })).toHaveAttribute('aria-current', 'true');
@@ -77,7 +84,14 @@ test('All files and folders shows archived sources apart, marked in words, and o
   await expect(page).toHaveURL(new RegExp(`/files\\?q=${runId}&archived=active$`));
   await expect(row(active.id)).toBeVisible();
   await expect(row(archived.id)).toHaveCount(0);
+  // A place with nothing active says how many archived files it holds, and leads to All, the words kept.
+  await page.goto(`/files?q=${encodeURIComponent(`Put away ${runId}`)}`);
+  await expect(page.getByTestId('files-empty')).toHaveText(`No active file here has “Put away ${runId}” in its title. 1 archived file is not shown.`);
+  await page.getByTestId('files-show-all').click();
+  await expect(page).toHaveURL(/[?&]archived=all$/);
+  await expect(row(archived.id)).toBeVisible();
   // The title filter keeps the choice.
+  await choices.getByRole('link', { name: 'Active', exact: true }).click();
   await page.locator('#files-q').fill(`Kept in use ${runId}`);
   await page.getByRole('button', { name: 'Filter' }).click();
   await expect(page).toHaveURL(/archived=active/);

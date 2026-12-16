@@ -2,7 +2,7 @@
 // the page, the server actions and the unit tests all use the same ones.
 //
 // The page keeps its whole state in the address: `?project=`, `?folder=`, `?view=`, `?item=` (the item whose details
-// show), `?q=`, `?scope=`, `?archived=` (active or archived sources only), `?addTo=` (a record a source is being
+// show), `?q=`, `?scope=`, `?archived=` (active, archived or all sources), `?addTo=` (a record a source is being
 // chosen for) and `?offset=`. Only ids and known codes are ever read from it, so a link built here can
 // only lead back to /files.
 import type { BrowseView, FolderView, SourceFiling, SourceView } from '@poii/contracts';
@@ -25,7 +25,10 @@ export type FilesPlace = {
   q?: string;
   /** With a project: `all` shows everything in it, folders included; the default shows what is in none of its folders. */
   scope?: 'all';
-  /** Which sources: `active` (not archived) or `archived` only; left out, both, as GET /v1/browse gives them. */
+  /**
+   * Which sources: `active` (not archived), `archived` only, or `all`. Left out, the list shows the active ones (the
+   * owner's decision 28, 15 Dec 2026: shownArchived). GET /v1/browse itself, left without it, gives both.
+   */
   archived?: FilesArchived;
   /**
    * A record a source is being chosen for, to add a passage from it as evidence (ADR-0023 §5: the picking mode of the
@@ -35,8 +38,11 @@ export type FilesPlace = {
   offset?: number;
 };
 
-export type FilesArchived = 'active' | 'archived';
-export const FILES_ARCHIVED: readonly FilesArchived[] = ['active', 'archived'];
+export type FilesArchived = 'active' | 'archived' | 'all';
+export const FILES_ARCHIVED: readonly FilesArchived[] = ['active', 'archived', 'all'];
+
+/** Which sources All files and folders shows: the ones asked for, or else the active ones (the owner's decision 28). */
+export const shownArchived = (place: Pick<FilesPlace, 'archived'>): FilesArchived => place.archived ?? 'active';
 
 type Raw = Record<string, string | string[] | undefined> | FormData;
 

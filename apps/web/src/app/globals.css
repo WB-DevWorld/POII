@@ -105,20 +105,22 @@
   --tag-source-fg: #3f4a45;
   --tag-source-bg: #e6e5dd;
 
-  /* record kinds: text, tint, line. Always shown with a word or icon, never colour alone (ADR-0014 §5). */
+  /* record kinds: text, tint, line, on the four tag pairs and nothing else (the owner's decision of 2026-12-15): a
+     decision on the blue pair, every other kind on the neutral pair. The kind is its word; the colour only repeats it. */
   --kind-decision-fg: #1b3f99;
   --kind-decision-bg: #e3e9fa;
   --kind-decision-line: #1b3f99;
-  --kind-requirement-fg: #5b2bb8;
-  --kind-requirement-bg: #eee8fb;
-  --kind-requirement-line: #5b2bb8;
-  --kind-fact-fg: #0f6b5c;
-  --kind-fact-bg: #dff0eb;
-  --kind-fact-line: #0f7a69;
-  --kind-question-fg: #9a1b58;
-  --kind-question-bg: #fbe8f0;
-  --kind-question-line: #b8306f;
-  /* record states: suggested (awaiting review, code candidate), confirmed, replaced, rejected */
+  --kind-requirement-fg: #3f4a45;
+  --kind-requirement-bg: #e6e5dd;
+  --kind-requirement-line: #767f79;
+  --kind-fact-fg: #3f4a45;
+  --kind-fact-bg: #e6e5dd;
+  --kind-fact-line: #767f79;
+  --kind-question-fg: #3f4a45;
+  --kind-question-bg: #e6e5dd;
+  --kind-question-line: #767f79;
+  /* record states: suggested (awaiting review, code candidate), confirmed, replaced, rejected. Rejected is on the
+     neutral pair: red is for Delete only (the owner's decision of 2026-12-15). */
   --state-suggested-fg: #7f4500;
   --state-suggested-bg: #fae9cf;
   --state-suggested-line: #a85c00;
@@ -128,9 +130,9 @@
   --state-replaced-fg: #1b3f99;
   --state-replaced-bg: #e3e9fa;
   --state-replaced-line: #4a67b5;
-  --state-rejected-fg: #a3241a;
-  --state-rejected-bg: #fbe9e6;
-  --state-rejected-line: #c4321f;
+  --state-rejected-fg: #3f4a45;
+  --state-rejected-bg: #e6e5dd;
+  --state-rejected-line: #767f79;
 
   /* type (ADR-0023 §3): headings in Instrument Serif, everything else in Geist, raw text and code in Geist Mono;
      each then its fallback faces (section 0) and the system stack POII used before. --font-serif is that system serif. */
@@ -248,15 +250,15 @@
     --kind-decision-fg: #a9c1ff;
     --kind-decision-bg: #1a2644;
     --kind-decision-line: #6f97f7;
-    --kind-requirement-fg: #c9b0ff;
-    --kind-requirement-bg: #2b2147;
-    --kind-requirement-line: #a684f2;
-    --kind-fact-fg: #74d8c3;
-    --kind-fact-bg: #12332d;
-    --kind-fact-line: #3db59b;
-    --kind-question-fg: #f5a3d3;
-    --kind-question-bg: #3b1b32;
-    --kind-question-line: #de72b5;
+    --kind-requirement-fg: #c3ccc7;
+    --kind-requirement-bg: #232e2a;
+    --kind-requirement-line: #7b8983;
+    --kind-fact-fg: #c3ccc7;
+    --kind-fact-bg: #232e2a;
+    --kind-fact-line: #7b8983;
+    --kind-question-fg: #c3ccc7;
+    --kind-question-bg: #232e2a;
+    --kind-question-line: #7b8983;
     --state-suggested-fg: #f3bc7c;
     --state-suggested-bg: #3a2a12;
     --state-suggested-line: #d9933d;
@@ -266,9 +268,9 @@
     --state-replaced-fg: #a9c1ff;
     --state-replaced-bg: #1a2644;
     --state-replaced-line: #6f97f7;
-    --state-rejected-fg: #ffa196;
-    --state-rejected-bg: #3e1b18;
-    --state-rejected-line: #e8695c;
+    --state-rejected-fg: #c3ccc7;
+    --state-rejected-bg: #232e2a;
+    --state-rejected-line: #7b8983;
   }
 }
 
@@ -321,15 +323,15 @@
   --kind-decision-fg: #a9c1ff;
   --kind-decision-bg: #1a2644;
   --kind-decision-line: #6f97f7;
-  --kind-requirement-fg: #c9b0ff;
-  --kind-requirement-bg: #2b2147;
-  --kind-requirement-line: #a684f2;
-  --kind-fact-fg: #74d8c3;
-  --kind-fact-bg: #12332d;
-  --kind-fact-line: #3db59b;
-  --kind-question-fg: #f5a3d3;
-  --kind-question-bg: #3b1b32;
-  --kind-question-line: #de72b5;
+  --kind-requirement-fg: #c3ccc7;
+  --kind-requirement-bg: #232e2a;
+  --kind-requirement-line: #7b8983;
+  --kind-fact-fg: #c3ccc7;
+  --kind-fact-bg: #232e2a;
+  --kind-fact-line: #7b8983;
+  --kind-question-fg: #c3ccc7;
+  --kind-question-bg: #232e2a;
+  --kind-question-line: #7b8983;
   --state-suggested-fg: #f3bc7c;
   --state-suggested-bg: #3a2a12;
   --state-suggested-line: #d9933d;
@@ -339,9 +341,9 @@
   --state-replaced-fg: #a9c1ff;
   --state-replaced-bg: #1a2644;
   --state-replaced-line: #6f97f7;
-  --state-rejected-fg: #ffa196;
-  --state-rejected-bg: #3e1b18;
-  --state-rejected-line: #e8695c;
+  --state-rejected-fg: #c3ccc7;
+  --state-rejected-bg: #232e2a;
+  --state-rejected-line: #7b8983;
 }
 
 /* ----- 2 base ------------------------------------------------------------------------------------- */
@@ -727,16 +729,17 @@ body:has(.menu:popover-open) > .skip-link,
 
 /* ----- 5 components ------------------------------------------------------------------------------- */
 /* The shared parts of the New look (ADR-0023 §3). Every control is at least 44 px tall (--control-height and
-   --target, in rem); buttons and chips are pills; the main button is the accent; a quiet button and a field have an
-   edge of 3:1 (--line-strong), because the line colour alone (about 1.3:1) never shows that something is a control;
-   a card is a surface with a 1 px line, an 18 px radius and a faint shadow. */
+   --target, in rem); buttons and chips are pills; the main button is the accent; a quiet button and a chip have the
+   soft line (--line), as the New look draws them: their words say what they are, and each shows the focus ring. A
+   text field keeps an edge of 3:1 (--line-strong, WCAG 1.4.11): an empty field has no words of its own to show it
+   (the owner's decision of 2026-12-15). A card is a surface with a 1 px line, an 18 px radius and a faint shadow. */
 .lede { color: var(--muted); font-size: var(--text-answer); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); margin: var(--space-4) 0; padding: 0; }
 .facts div { border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-3) var(--space-4); background: var(--surface); box-shadow: var(--shadow-card); }
 .facts dt { font-size: var(--text-sm); color: var(--muted); }
 .facts dd { margin: var(--space-1) 0 0; font-weight: 600; }
 
-/* buttons: pills. The main one is the accent; .secondary is the quiet one, with a 3:1 edge; .danger deletes. */
+/* buttons: pills. The main one is the accent; .secondary is the quiet one, with the soft line; .danger deletes. */
 button, .button {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
   min-height: var(--control-height); padding: var(--space-2) 1.125rem;
@@ -746,7 +749,7 @@ button, .button {
 /* :where keeps the hover as weak as the button itself, so a control that is a button with a class of its own (a menu
    item) never takes the accent when the pointer is over it. */
 button:where(:hover), .button:where(:hover) { background: color-mix(in srgb, var(--accent) 86%, var(--fg)); }
-button.secondary, .button.secondary { background: var(--surface); color: var(--fg); border-color: var(--line-strong); }
+button.secondary, .button.secondary { background: var(--surface); color: var(--fg); border-color: var(--line); }
 button.secondary:hover, .button.secondary:hover { background: var(--surface-2); }
 button.danger, .button.danger { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
 /* Smaller words and less room at the sides, for a button in a table row; still 44 px tall. */
@@ -772,7 +775,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 input[type="file"] { padding: var(--space-1); border-radius: var(--radius-box); color: var(--muted); cursor: pointer; }
 input[type="file"]::file-selector-button {
   min-height: var(--control-height); margin-right: var(--space-3); padding: var(--space-2) 1.125rem;
-  border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--surface); color: var(--fg);
+  border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface); color: var(--fg);
   font: inherit; font-weight: 600; cursor: pointer;
 }
 input[type="file"]:hover::file-selector-button { background: var(--surface-2); }
@@ -795,9 +798,10 @@ table { border-collapse: collapse; width: 100%; margin: var(--space-2) 0 var(--s
 th, td { text-align: left; padding: var(--space-3) var(--space-2); border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
 
-/* A tag says a kind or a state in plain words, on one of the tag pairs: neutral (a source, or no state), .ok
-   (confirmed or held, green), .warn (waiting, amber), .danger (refused or not found, red), and blue for a decision
-   or what is open (section 6). The word is always there: the colour only repeats it. A tag is not a control.
+/* A tag says a kind or a state in plain words, on one of the four tag pairs: neutral (a source, or no state), .ok
+   (confirmed or held, green), .warn (waiting, amber), and .open, blue, for a decision, what is open and what was
+   replaced (section 6). A tag is never red: red is for Delete only (the owner's decision of 2026-12-15), so a
+   rejected record, a never-send source or a failed step is said in words on the neutral pair. The word is always there: the colour only repeats it. A tag is not a control.
    It keeps to one line while it fits its container. A longer one, such as "said by" with a long name, wraps inside
    its pill instead of making a phone page scroll sideways. */
 .tag {
@@ -808,15 +812,15 @@ th { font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
 }
 .tag.ok { background: var(--tag-confirmed-bg); color: var(--tag-confirmed-fg); }
 .tag.warn { background: var(--tag-waiting-bg); color: var(--tag-waiting-fg); }
-.tag.danger { background: var(--danger-bg); color: var(--danger); }
+.tag.open { background: var(--tag-open-bg); color: var(--tag-open-fg); }
 
-/* A chip is a small pill that is a control (a link, a button, a filter that is on or off): 44 px tall, with a 3:1
-   edge. The one that is chosen is said by aria-current or aria-pressed, and shown by the accent tint, a stronger
+/* A chip is a small pill that is a control (a link, a button, a filter that is on or off): 44 px tall, with the
+   soft line. The one that is chosen is said by aria-current or aria-pressed, and shown by the accent tint, an accent
    edge and heavier words, never by colour alone. */
 .chip {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
   min-height: var(--target); max-width: 100%; padding: var(--space-1) var(--space-4);
-  border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--surface); color: var(--fg);
+  border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface); color: var(--fg);
   font: inherit; font-size: var(--text-sm); font-weight: 500; line-height: 1.25; text-decoration: none; cursor: pointer;
 }
 .chip:hover { background: var(--surface-2); }
@@ -830,7 +834,7 @@ th { font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
   background: var(--surface); box-shadow: var(--shadow-card);
 }
 .notice.warn { border-left-color: var(--warn); }
-.notice.danger { border-left-color: var(--danger); }
+.notice.danger { border-left-color: var(--fg-2); } /* a problem, in words and a strong neutral edge: red is for Delete only */
 .notice.ok { border-left-color: var(--ok); }
 .notice .hint { margin-top: var(--space-1); }
 .row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
@@ -1004,8 +1008,9 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
 /* ----- 6 record kinds and states -------------------------------------------------------------------- */
 /* data-kind / data-state set three local colours (--kind-fg, --kind-bg, --kind-line and the same for state) for
    whatever shows the record: a tag, a mark in the text, a card edge. Pair them with the word, always: a kind is its
-   word, its shape (◆ decision, ■ requirement, ● fact, ▲ open question) and its colour; a state is its word, its
-   line (solid when confirmed, dashed while it waits for review) and its colour. Never the colour alone. */
+   word, as a plain tag on one of the four tag pairs (a decision blue, every other kind neutral: the owner's decision
+   of 2026-12-15, no colour or shape of its own); a state is its word and its pair, and a dashed edge while it waits
+   for review. Never the colour alone. */
 [data-kind="decision"] { --kind-fg: var(--kind-decision-fg); --kind-bg: var(--kind-decision-bg); --kind-line: var(--kind-decision-line); }
 [data-kind="requirement"] { --kind-fg: var(--kind-requirement-fg); --kind-bg: var(--kind-requirement-bg); --kind-line: var(--kind-requirement-line); }
 [data-kind="fact"] { --kind-fg: var(--kind-fact-fg); --kind-bg: var(--kind-fact-bg); --kind-line: var(--kind-fact-line); }
@@ -1014,17 +1019,18 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
 [data-state="confirmed"] { --state-fg: var(--state-confirmed-fg); --state-bg: var(--state-confirmed-bg); --state-line: var(--state-confirmed-line); }
 [data-state="replaced"] { --state-fg: var(--state-replaced-fg); --state-bg: var(--state-replaced-bg); --state-line: var(--state-replaced-line); }
 [data-state="rejected"] { --state-fg: var(--state-rejected-fg); --state-bg: var(--state-rejected-bg); --state-line: var(--state-rejected-line); }
-/* The existing tags already carry the word and the code: colour them from the same tokens. A decision is on the
-   blue pair; awaiting review on the amber pair, with a dashed edge; confirmed on the green pair; replaced on the
-   blue pair (ADR-0023, open point 5). */
-.tag.kind[data-code="decision"] { color: var(--kind-decision-fg); background: var(--kind-decision-bg); border-color: var(--kind-decision-line); }
-.tag.kind[data-code="requirement"] { color: var(--kind-requirement-fg); background: var(--kind-requirement-bg); border-color: var(--kind-requirement-line); }
-.tag.kind[data-code="fact"] { color: var(--kind-fact-fg); background: var(--kind-fact-bg); border-color: var(--kind-fact-line); }
-.tag.kind[data-code="question"] { color: var(--kind-question-fg); background: var(--kind-question-bg); border-color: var(--kind-question-line); }
+/* The existing tags already carry the word and the code: colour them from the same tokens, as the New look draws a
+   tag: text on fill, no edge. A decision is on the blue pair, the other kinds on the neutral pair (the .tag itself);
+   awaiting review on the amber pair, with a dashed edge; confirmed on the green pair; replaced on the blue pair
+   (ADR-0023, open point 5). */
+.tag.kind[data-code="decision"] { color: var(--kind-decision-fg); background: var(--kind-decision-bg); }
+.tag.kind[data-code="requirement"] { color: var(--kind-requirement-fg); background: var(--kind-requirement-bg); }
+.tag.kind[data-code="fact"] { color: var(--kind-fact-fg); background: var(--kind-fact-bg); }
+.tag.kind[data-code="question"] { color: var(--kind-question-fg); background: var(--kind-question-bg); }
 .tag[data-code="candidate"] { color: var(--state-suggested-fg); background: var(--state-suggested-bg); border-color: var(--state-suggested-line); border-style: dashed; }
-.tag[data-code="confirmed"] { color: var(--state-confirmed-fg); background: var(--state-confirmed-bg); border-color: var(--state-confirmed-line); }
-.tag[data-code="replaced"] { color: var(--state-replaced-fg); background: var(--state-replaced-bg); border-color: var(--state-replaced-line); }
-.tag[data-code="rejected"] { color: var(--state-rejected-fg); background: var(--state-rejected-bg); border-color: var(--state-rejected-line); }
+.tag[data-code="confirmed"] { color: var(--state-confirmed-fg); background: var(--state-confirmed-bg); }
+.tag[data-code="replaced"] { color: var(--state-replaced-fg); background: var(--state-replaced-bg); }
+.tag[data-code="rejected"] { color: var(--state-rejected-fg); background: var(--state-rejected-bg); }
 
 /* ----- 7 panes ---------------------------------------------------------------------------------------- */
 /* A page in panes: <div class="panes"> with .pane-main (the text), .pane-side (marks rail or an open card) and

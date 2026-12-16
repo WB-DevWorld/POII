@@ -13,10 +13,10 @@ import s from './CurrentFacts.module.css';
 // (ADR-0023 §6: a record is shown with the quote it came from); the record's page and the source show all of it.
 
 export function Staleness({ label, last }: { label: RecordCurrentFacts['staleness']['label']; last: string | null }) {
-  const tone = label === 'observed' ? 'ok' : label === 'stale' ? 'warn' : 'danger';
+  const tone = label === 'observed' ? 'ok' : label === 'stale' ? 'warn' : '';
   return (
     <span>
-      <span className={`tag ${tone}`} data-testid="staleness" data-code={label} title={codeTitle(stalenessTerms, label)}>
+      <span className={`tag ${tone}`.trim()} data-testid="staleness" data-code={label} title={codeTitle(stalenessTerms, label)}>
         {labelOf(stalenessTerms, label)}
       </span>
       <span className="hint">{last ? ` last seen in practice ${formatTime(last)}` : ' never recorded as seen in practice'}</span>
@@ -71,7 +71,7 @@ export function CurrentFacts({ facts, quoted = false }: { facts: RecordCurrentFa
           </div>
         ) : (
           <p>
-            <span className="tag danger" data-code="unavailable">evidence unavailable</span> the quoted source was deleted.
+            <span className="tag" data-code="unavailable">evidence unavailable</span> the quoted source was deleted.
           </p>
         )
       ) : (

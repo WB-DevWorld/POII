@@ -166,7 +166,7 @@ export function RecordRow({
         {hit.kind ? <KindBadge kind={hit.kind} /> : null}
         {hit.reviewState ? <ReviewBadge state={hit.reviewState} /> : null}
         {detail?.supersededByReviewState === 'confirmed' ? (
-          <span className="tag warn" data-code="superseded" title="A confirmed record replaced this one (supersededByRecordId)">
+          <span className="tag open" data-code="superseded" title="A confirmed record replaced this one (supersededByRecordId)">
             replaced
           </span>
         ) : null}
