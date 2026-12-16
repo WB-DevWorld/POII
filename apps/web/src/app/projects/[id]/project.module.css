@@ -374,8 +374,9 @@
 /* A row of "Where this project stands": the state in a tag, the sentence (and the quoted words a decision rests on),
    then the date or the way on. In a narrow card the tag and the date share the first line and the sentence takes
    the next; in a wider card the three sit side by side, the tags in one column. */
-/* The end (a date, "Review") keeps the room its words need; where the row is narrow the tag takes a second line
-   instead of pushing the end's words back over it (a 390 px phone at 200% text). */
+/* The end (a date, "Review") keeps the room its longest word needs; where the row is narrow the tag and the date take
+   a second line instead of pushing the end's words back over the tag or out of the row (a 390 px phone at 200%
+   text). */
 .stand {
   display: grid;
   grid-template-columns: auto minmax(min-content, 1fr);
@@ -426,7 +427,7 @@
   justify-content: flex-end;
   color: var(--muted);
   font-size: var(--text-sm);
-  white-space: nowrap;
+  text-align: end;
 }
 
 .standTitle {
