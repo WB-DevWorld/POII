@@ -435,7 +435,8 @@ mark { background: var(--mark); color: var(--on-mark); }
    order never change with the layout. On a phone the menu is only its button, in a cell of its own at the start of the
    header's row, as wide as the button and its count need; from the tablet's width it is a column of its own beside the
    header, the page and the foot (section 4). A page without the menu (sign-in) leaves that cell empty. The foot holds
-   nothing on a page with the menu (there is no footer, owner decision 11), and the offline page's footer. */
+   nothing on a page with the menu (there is no footer, owner decision 11), the small theme switch on a page without
+   it (owner decision 19), and the offline page's footer. */
 :root {
   /* The one menu's sizes (ADR-0023 §2), set here because this change leaves section 1 alone: the rail 76 px, the side
      menu 272 px, the drawer 304 px or 86% of a narrow screen. There is no bottom bar any more, so its height is
@@ -526,6 +527,13 @@ mark { background: var(--mark); color: var(--on-mark); }
 /* 48 px between the sections of a page. */
 .page > section + section { margin-top: var(--space-7); }
 .page:focus { outline: none; } /* the skip link's target; focus lands on the first control after it */
+/* A page without the menu (an invitation, a shared page): the theme switch, small and centred under the page, since
+   there is no menu to hold it (owner decision 19). Its three choices keep their 44 px. */
+.page-foot {
+  grid-area: footer;
+  display: flex; justify-content: center;
+  padding: 0 var(--gutter-end) max(var(--space-5), env(safe-area-inset-bottom)) var(--gutter-start);
+}
 /* Only the offline page has a footer (OfflineFrame); the root layout has none (the New look, owner decision 11). */
 .site-footer {
   grid-area: footer;

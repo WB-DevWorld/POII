@@ -7,6 +7,7 @@ import { BrandMark, Icon } from '@/components/Icon';
 import { Nav } from '@/components/Nav';
 import { ErrorCounts } from '@/components/ErrorCounts';
 import { PageTiming } from '@/components/PageTiming';
+import { ThemeSwitch } from '@/components/ThemeSwitch';
 import { TopTitle } from '@/components/TopTitle';
 import { apiTry, type Result } from '@/lib/api';
 import { currentMe } from '@/lib/me';
@@ -93,7 +94,12 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // lead to signing in, and no word on AI, which would tell a stranger whether AI is set up here. Nor does the frame ask
   // the API anything for it: no AI state, no menu, and no visit (a guest has none, and the owner opening one of their
   // own links is not a visit to POII).
-  const withMenu = showsMenu(pathOf(path));
+  const pathname = pathOf(path);
+  const withMenu = showsMenu(pathname);
+  // Without the menu, nothing would hold the theme switch, so a small one sits at the foot of the page (owner decision
+  // 19): an invitation, a shared page, and "page not found" or an error at such an address. It names no one and asks
+  // the API nothing. The sign-in page is left to its own files (app/signin); the offline page has its own frame, above.
+  const themeAtFoot = !withMenu && pathname !== '/signin' && !pathname.startsWith('/signin/');
   // Each page with the menu is part of the person's visit, so Start can say what changed since the last one (lib/visit).
   const [ready, , me] = withMenu ? await Promise.all([apiTry<HealthReady>('/health/ready'), recordVisit(), currentMe()]) : [null, null, null];
   const ai = ready ? aiState(ready) : null;
@@ -150,6 +156,11 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             ) : null}
           </header>
           <main className="page" id="main" tabIndex={-1}>{children}</main>
+          {themeAtFoot ? (
+            <div className="page-foot">
+              <ThemeSwitch onPage testId="page-theme" />
+            </div>
+          ) : null}
         </div>
         {/* Who is signed in, for offline reading: the worker keeps one person's copies at a time (lib/offline-person).
             A page without the menu tells it no one, and asks the API nothing for it. */}
