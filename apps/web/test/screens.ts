@@ -606,7 +606,10 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
       ruler ??= document.createElement('canvas').getContext('2d');
       if (!ruler) return;
       ruler.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
-      const room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+      // The box the words are typed in: the field's width less its edges and padding. (Not clientWidth: for a field,
+      // Chromium may give the width inside the padding already, and taking the padding off again left the menu's
+      // search field 41 px of room where it has 141.)
+      const room = inner(el).width;
       const needs = ruler.measureText(el.placeholder).width;
       if (needs > room + 1) faults.push(`${name}: its placeholder is cut (${Math.round(needs)} px of words in ${Math.round(room)} px)`);
       return;
