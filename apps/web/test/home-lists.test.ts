@@ -269,8 +269,8 @@ test('"brought in, filed in …" only when everything brought in is filed in one
   assert.equal(filedInWords([item(1), item(2)]), '');
   assert.equal(filedInWords([]), '');
   // The project to open from the row: only when every one of them is in it.
-  assert.deepEqual(filedInProject([item(1, {}, garden), item(2, {}, garden)]), { id: P, name: 'Garden' });
-  assert.equal(filedInProject([item(1, {}, garden), item(2)]), null);
+  assert.deepEqual(filedInProject([item(1, {}, GARDEN), item(2, {}, GARDEN)]), { id: P, name: 'Garden' });
+  assert.equal(filedInProject([item(1, {}, GARDEN), item(2)]), null);
   assert.equal(filedInProject([]), null);
 });
 

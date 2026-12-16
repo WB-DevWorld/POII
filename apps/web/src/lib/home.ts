@@ -1,6 +1,6 @@
 // Home (ADR-0023 §4): pure helpers for the page that replaces Start, unit-tested in test/home.test.ts. Only types come
 // from @poii/contracts. Nothing here asks the API: the page hands in what it read.
-import type { BrowseResponse } from '@poii/contracts';
+import type { BrowseResponse, SourceView } from '@poii/contracts';
 import { countLabel, sourceOrigin } from './format';
 import { browseViewTerms } from './labels';
 
