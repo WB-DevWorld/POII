@@ -39,7 +39,7 @@ import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived, recordNotKept } from '@/lib/offline-store';
 import { replaceChoices, replacedBy } from '@/lib/replacing';
-import { spanHref } from '@/lib/offsets';
+import { readerPassageHref } from '@/lib/offsets';
 import s from './record.module.css';
 
 /** The stages the story's side panel offers in one press (sketch 4); "Change stage" below offers every one. */
@@ -382,7 +382,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
             {e.available && e.sourceId ? (
               <p className={s.evidenceFrom}>
                 In{' '}
-                <a href={spanHref(e.sourceId, e.revisionId ?? e.locator.revisionId, e.locator.startChar, e.locator.endChar)} data-testid="evidence-link">
+                <a href={readerPassageHref(e.sourceId, e.revisionId ?? e.locator.revisionId, e.locator.startChar, e.locator.endChar)} data-testid="evidence-link">
                   {e.sourceTitle ?? 'Source'}, {lineRange(e.locator.startLine, e.locator.endLine)}
                 </a>
               </p>

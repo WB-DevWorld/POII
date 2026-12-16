@@ -64,10 +64,12 @@ test('on a phone the panel follows the story', async ({ page, request }) => {
 test('Home leads with what POII is for, and greets no one (ADR-0023, open point 9)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/home');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
-  // Right under the title: the sentence that says what POII is for. No greeting, by name or otherwise.
-  await expect(page.locator('[data-testid="home"] > p').first()).toHaveAttribute('data-testid', 'home-purpose');
+  // The sentence that says what POII is for is the page's one large title (owner decision 21), and the page starts with
+  // it. No greeting, by name or otherwise; the window's title stays "Home".
+  await expect(page.getByRole('heading', { level: 1 })).toHaveAttribute('data-testid', 'home-purpose');
   await expect(page.getByTestId('home-purpose')).toHaveText(/^POII keeps what you said, what you decided and where it came from/);
+  await expect(page.locator('[data-testid="home"] :is(h1, h2, p)').first()).toHaveAttribute('data-testid', 'home-purpose');
+  await expect(page).toHaveTitle(/^Home\b/);
   await expect(page.getByTestId('start-greeting')).toHaveCount(0);
 });
 
