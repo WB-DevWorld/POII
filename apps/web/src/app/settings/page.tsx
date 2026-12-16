@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { Icon } from '@/components/Icon';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
 import r from '@/components/SettingsRows.module.css';
 import { ThemeSwitch } from '@/components/ThemeSwitch';
 import { currentMe } from '@/lib/me';
@@ -13,7 +14,8 @@ import s from './settings.module.css';
 // the theme. Each of those pages keeps its address and its own menu item, with a crumb back here; this page lists the
 // ones the person's role can use (the same rule as the menu, lib/settings-page.ts) and carries the theme switch
 // (ADR-0023 §3: under the person in the menu and on the settings page). Account stays apart, for the person's own
-// sign-in, sign-out and opening screen. Plain links and a plain form: it works without JavaScript.
+// sign-in, sign-out and opening screen. Plain links and a plain form: it works without JavaScript. The version of POII
+// that is running sits under "Technical details" at the end (owner decision 11: the pages have no footer to show it).
 
 export const metadata: Metadata = { title: settingsNav.label };
 export const dynamic = 'force-dynamic';
@@ -54,6 +56,7 @@ export default async function SettingsPage() {
           Your own sign-in, signing out and the screen POII opens with are under <a href={accountNav.href}>{accountNav.label}</a>.
         </p>
       ) : null}
+      <TechnicalDetails testId="settings-version" rows={[['Version', process.env.GIT_SHA?.slice(0, 12) ?? 'dev']]} />
     </section>
   );
 }
