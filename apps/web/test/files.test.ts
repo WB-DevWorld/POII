@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FolderView } from '@poii/contracts';
 import {
-  BROWSE_VIEWS, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, openHref, parsePlace, pathText, readingPlace, rowBadge, shownArchived,
+  BROWSE_VIEWS, archivedCounts, browseQuery, decidedTag, filesHref, folderChoices, folderLine, folderTree, markedText, openHref, parsePlace, pathText, readingPlace, rowBadge, shownArchived,
   splitProjects, whereFrom,
 } from '../src/lib/files';
 import { noticeText } from '../src/lib/notices';
@@ -129,6 +129,14 @@ test('where a source came from, and what is marked in it, in plain words', () =>
   assert.deepEqual(rowBadge({ recordCount: 3, candidateCount: 2 }), { text: '2 waiting', tone: 'waiting' });
   assert.deepEqual(rowBadge({ recordCount: 3, candidateCount: 0 }), { text: '3 marked', tone: 'marked' });
   assert.deepEqual(rowBadge({ recordCount: 0, candidateCount: 0 }), { text: 'Nothing marked yet', tone: 'none' });
+});
+
+test('the owner\'s decision 30: "N decided" on a row only when a decision in force rests on it; the counts on the chips', () => {
+  assert.equal(decidedTag({ decidedCount: 0 }), null, 'nothing decided: no tag');
+  assert.equal(decidedTag({ decidedCount: 1 }), '1 decided');
+  assert.equal(decidedTag({ decidedCount: 12 }), '12 decided');
+  assert.deepEqual(archivedCounts({ active: 7, archived: 2 }), { active: 7, archived: 2, all: 9 }, 'All is active and archived together');
+  assert.deepEqual(archivedCounts({ active: 0, archived: 0 }), { active: 0, archived: 0, all: 0 });
 });
 
 test('every refusal of the folders API is explained in plain words', () => {
