@@ -475,12 +475,17 @@ mark { background: var(--mark); color: var(--on-mark); }
 }
 /* On a phone the menu button stands before this row, in its own cell (section 4): the two read as one top bar. */
 .app-nav + .site-header { padding-left: var(--space-2); }
-/* The page's title in the phone's top bar, whole: a long one, or one spaced out by the reader (WCAG 1.4.12) or at 200%
-   text (1.4.4), takes a second line rather than losing its end; a word too long for the room breaks. */
+/* The page's title in the phone's top bar: whole, on up to two lines (a word too long for the room breaks), which fit
+   in the height the bar's 44 px buttons give it, so the bar never changes height for its title (a late font moved a
+   record page by 0.29: fonts.spec.ts). A title that needs more lines, at the reader's text size or spacing (WCAG
+   1.4.4, 1.4.12) or as the font arrives, is not shown rather than cut (components/TopTitle.tsx marks it data-long):
+   the page's own heading, just below, has it whole. */
 .top-title {
-  flex: 1 1 0; min-width: 0; margin: 0; overflow-wrap: anywhere; text-align: center; text-wrap: balance;
-  font-size: var(--text-md); font-weight: 600; line-height: 1.3;
+  flex: 1 1 0; min-width: 0; max-height: 2lh; margin: 0; overflow: hidden; overflow-wrap: anywhere; text-align: center;
+  text-wrap: balance; font-size: var(--text-md); font-weight: 600; line-height: 1.3;
 }
+.top-title-words { display: block; }
+.top-title[data-long] { visibility: hidden; }
 .brand {
   display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--target); margin-right: auto;
   font-weight: 600; font-size: var(--text-md); text-decoration: none; color: var(--fg);

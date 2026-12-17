@@ -35,14 +35,17 @@ async function tabToMenuLink(page: Page, href: string, what: string) {
   const person = 'nav[aria-label="Primary"] [data-testid="menu-person"] > summary';
   if (!(await page.locator(link).isVisible())) {
     const folded = await page.locator(link).evaluate(el => !!el.closest('details:not([open])'));
-    if (!(folded && (await page.locator(person).isVisible()))) {
+    // In the side menu the person's row is laid out: Tab reaches it from the page as it would the link, through the
+    // rest of the page and the whole side menu (300 presses, as for any link in sight). In the drawer it is near.
+    const inDrawer = !(folded && (await page.locator(person).isVisible()));
+    if (inDrawer) {
       await tabTo(page, '[data-testid="menu-open"]');
       await expectFocus(page, '[data-testid="menu-open"]', 'the menu button');
       await page.keyboard.press('Enter');
       await expectFocus(page, '[data-testid="menu-close"]', 'Close the menu, in the open drawer');
     }
     if (folded) {
-      await tabTo(page, person, { max: 60 });
+      await tabTo(page, person, inDrawer ? { max: 60 } : {});
       await expectFocus(page, person, 'the person\'s row');
       await page.keyboard.press('Enter');
       await expect(page.getByTestId('menu-person')).toHaveAttribute('open', '');
