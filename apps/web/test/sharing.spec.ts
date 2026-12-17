@@ -77,13 +77,21 @@ function requestsOf(page: Page): Request[] {
 async function referersHolding(seen: Request[], path: string): Promise<{ sent: number; holding: number }> {
   let sent = 0;
   let holding = 0;
-  for (const request of seen) {
-    const referer = (await request.allHeaders()).referer;
-    if (!referer) continue;
+  for (const headers of await Promise.all(seen.map(headersOf))) {
+    if (!headers.referer) continue;
     sent += 1;
-    if (referer.includes(path)) holding += 1;
+    if (headers.referer.includes(path)) holding += 1;
   }
   return { sent, holding };
+}
+
+/**
+ * A request's headers as sent. The raw headers can stay unknown for a request the browser redirected or served from
+ * its cache, so after a moment it takes those the browser reported when it sent the request (Referer and Origin are
+ * among them).
+ */
+function headersOf(request: Request): Promise<Record<string, string>> {
+  return Promise.race([request.allHeaders(), new Promise<Record<string, string>>(done => setTimeout(() => done(request.headers()), 2000))]);
 }
 
 /** A guest: another browser, with nothing of the owner's. */

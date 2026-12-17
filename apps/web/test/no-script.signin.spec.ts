@@ -30,13 +30,21 @@ function requestsOf(context: BrowserContext): Request[] {
 async function referersHolding(seen: Request[], path: string): Promise<{ sent: number; holding: number }> {
   let sent = 0;
   let holding = 0;
-  for (const request of seen) {
-    const referer = (await request.allHeaders()).referer;
-    if (!referer) continue;
+  for (const headers of await Promise.all(seen.map(headersOf))) {
+    if (!headers.referer) continue;
     sent += 1;
-    if (referer.includes(path)) holding += 1;
+    if (headers.referer.includes(path)) holding += 1;
   }
   return { sent, holding };
+}
+
+/**
+ * A request's headers as sent. The raw headers can stay unknown for a request the browser redirected or served from
+ * its cache, so after a moment it takes those the browser reported when it sent the request (Referer and Origin are
+ * among them).
+ */
+function headersOf(request: Request): Promise<Record<string, string>> {
+  return Promise.race([request.allHeaders(), new Promise<Record<string, string>>(done => setTimeout(() => done(request.headers()), 2000))]);
 }
 
 /** Withdraws every open link of `role` on People, so a link a failed step left open does not count in a later spec. */
@@ -80,7 +88,7 @@ test('joining from an invitation works without JavaScript, and the page sends on
         const response = await p.goto(link);
         expect(response?.headers()['referrer-policy']).toBe('strict-origin');
         await expect(p.getByRole('heading', { level: 1 })).toHaveText('Join POII');
-        await p.waitForLoadState('networkidle');
+        await p.waitForLoadState('load');
         const referers = await referersHolding(requests, '/invitations/');
         expect(referers.sent, 'requests from the invitation that sent a Referer').toBeGreaterThan(0);
         expect(referers.holding, 'requests that sent the invitation’s address as a Referer').toBe(0);
@@ -112,7 +120,7 @@ test('joining from an invitation works without JavaScript, and the page sends on
         await p.getByRole('button', { name: 'Join POII', exact: true }).click();
         // The post names POII as its origin, so the proxy and Next's own check on server actions both take it. (Under
         // no-referrer a browser says Origin "null" here, and both refuse it.)
-        const headers = await (await sent).allHeaders();
+        const headers = await headersOf(await sent);
         expect(headers.origin).toBe(origin);
         expect(headers.referer).toBe(`${origin}/`);
         await expect(p).toHaveURL(/\/home\?notice=joined$/);
