@@ -453,10 +453,9 @@ export default async function ChatPage({ params, searchParams }: { params: Param
             <input type="hidden" name="formKey" value={crypto.randomUUID()} />
             <input type="hidden" name="chatId" value={chat.id} />
             {modelField}
-            {/* A chat of "Work with a model": Attach and "Your own instructions", above the box. */}
-            {workFields('ask-next', true)}
             {/* The message box Home and /ask have (MessageBox): the chat keeps its model, so its button names it and opens
-                "How POII answers" only; open in the page when there is something to fill in or to see again. */}
+                "How POII answers" only (in a chat of "Work with a model", Attach and "Your own instructions" first); open
+                in the page when there is something to fill in or to see again. */}
             <MessageBox
               fieldId="ask-message-field"
               maxLength={ASK_MESSAGE_MAX}
@@ -476,6 +475,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
                       model; for another, start a new chat.
                     </p>
                   ) : null}
+                  {workFields('ask-next', true)}
                   {howFields('ask-next')}
                 </>
               }
