@@ -42,6 +42,13 @@ const RENEW_WAIT_MS = 6_000;
 export const sealContext = (sessionId: string, column: 'receipt' | 'access_token' | 'refresh_token') => `accesslobby_session:${sessionId}:${column}`;
 
 const ended = () => new AppError(401, 'unauthenticated', 'Your AccessLobby sign-in has ended. Sign in again.');
+/**
+ * Peer guide §15, rule 8: AccessLobby itself ended the sign-in (Disconnect at /apps/connected, "Sign out other devices",
+ * an ended session). It is a sign-out, nothing more: the account and its link stay. The distinct code lets the web app
+ * offer the next AccessLobby sign-in with prompt=login.
+ */
+const endedByAccessLobby = () => new AppError(401, 'accesslobby_session_ended',
+  'AccessLobby ended this sign-in. Sign in with AccessLobby again.');
 const unavailable = () => new AppError(503, 'accesslobby_unavailable',
   'AccessLobby cannot be reached, so POII cannot confirm your sign-in right now. Try again in a moment, or sign in with your password.');
 
@@ -78,6 +85,25 @@ export class AccessLobbySessions {
 
   private get key(): Buffer {
     return this.client.settings.encryptionKey;
+  }
+
+  /**
+   * What can end this session's AccessLobby sign-in ("All connected apps", item 6): the stored access token while it is
+   * valid, else the receipt while it is, else nothing. Read before the session row goes.
+   */
+  async endCredential(sessionId: string): Promise<{ accessToken: string } | { receipt: string } | null> {
+    const row = await this.row(sessionId);
+    if (!row) return null;
+    const now = this.now();
+    if (row.accessTokenCiphertext && row.accessTokenExpiresAt && row.accessTokenExpiresAt.getTime() > now.getTime() + 5_000) {
+      const accessToken = openSecret(this.key, row.accessTokenCiphertext, sealContext(sessionId, 'access_token'));
+      if (accessToken) return { accessToken };
+    }
+    if (row.receiptCiphertext && row.receiptExpiresAt && row.receiptExpiresAt > now) {
+      const receipt = openSecret(this.key, row.receiptCiphertext, sealContext(sessionId, 'receipt'));
+      if (receipt) return { receipt };
+    }
+    return null;
   }
 
   /** Renewal needs the client secret (confidential client) and a stored refresh token. */
@@ -202,7 +228,7 @@ export class AccessLobbySessions {
       if (write || !this.withinGrace(row)) throw unavailable();
       return;
     }
-    if (!status.active) return this.end(sessionId, userId, 'inactive');
+    if (!status.active) return this.end(sessionId, userId, 'inactive', true);
     // A reply may shorten the receipt's life, never extend it.
     const replyExpiry = status.expiresAt !== undefined ? new Date(status.expiresAt * 1000) : row.receiptExpiresAt!;
     const receiptExpiresAt = earlier(row.receiptExpiresAt!, replyExpiry);
@@ -259,7 +285,7 @@ export class AccessLobbySessions {
       }
       if (error instanceof AccessLobbyRejected) {
         this.deps.log({ event: 'identity.accesslobby_rejected', step: 'renewal', code: error.code, reason: error.reason });
-        return this.end(sessionId, userId, `renewal_refused:${error.code.toLowerCase()}`);
+        return this.end(sessionId, userId, `renewal_refused:${error.code.toLowerCase()}`, true);
       }
       throw error;
     }
@@ -299,9 +325,9 @@ export class AccessLobbySessions {
   }
 
   /** Ends exactly this POII session (its accesslobby_session row goes with it) and refuses the request. */
-  private async end(sessionId: string, userId: string, reason: string): Promise<never> {
+  private async end(sessionId: string, userId: string, reason: string, byAccessLobby = false): Promise<never> {
     const removed = await this.db.orm.delete(authSession).where(eq(authSession.id, sessionId)).returning({ id: authSession.id });
     if (removed.length) await this.deps.audit('identity.accesslobby_session_ended', { reason }, userId);
-    throw ended();
+    throw byAccessLobby ? endedByAccessLobby() : ended();
   }
 }

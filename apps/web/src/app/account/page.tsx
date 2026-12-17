@@ -19,7 +19,7 @@ const when = (iso: string | null, none = '—') => (iso ? new Date(iso).toISOStr
 
 const DONE: Record<string, string> = {
   connected: 'AccessLobby is connected. You can now also sign in with AccessLobby.',
-  disconnected: 'AccessLobby is disconnected. Sign in with your password from now on.',
+  disconnected: 'AccessLobby is unlinked. Sign in with your password from now on.',
 };
 
 export default async function AccountPage({ searchParams }: { searchParams: SearchParams }) {
@@ -85,11 +85,11 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
                       <dd>{status.link.personId}</dd>
                     </dl>
                   </details>
-                  <ActionForm action={disconnectAccessLobbyAction} className="stack" aria-label="Disconnect AccessLobby" testId="accesslobby-disconnect">
+                  <ActionForm action={disconnectAccessLobbyAction} className="stack" aria-label="Unlink AccessLobby" testId="accesslobby-disconnect">
                     <label htmlFor="disconnect-password">Your POII password</label>
                     <input id="disconnect-password" name="password" type="password" autoComplete="current-password" required maxLength={128} />
                     <div className="row actions">
-                      <SubmitButton className="danger">Disconnect</SubmitButton>
+                      <SubmitButton className="danger">Unlink AccessLobby</SubmitButton>
                     </div>
                     <p className="hint">Ends any POII session that came from AccessLobby. Your password sign-in stays as it is.</p>
                   </ActionForm>

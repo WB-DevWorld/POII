@@ -19,7 +19,7 @@ import { deleteSessionCookie, setSessionCookie } from 'better-auth/cookies';
 import {
   AccessLobbyBackchannelLogoutRequest, AccessLobbyCallbackRequest, AccessLobbySignInRequest, AccessLobbyUnlinkRequest,
 } from '@poii/contracts';
-import { and, eq, inArray, like, lt, ne } from 'drizzle-orm';
+import { and, eq, inArray, like, lt, lte, ne } from 'drizzle-orm';
 import * as z from 'zod';
 import { newId } from '../common/util.js';
 import type { Db } from '../db/client.js';
@@ -49,6 +49,8 @@ export const ACCESSLOBBY_AUTH_PATHS = [
 ] as const;
 
 /** A started flow lives this long (Better Auth verification row, consumed once). */
+/** Peer guide §15, rule 7: a logout event covers sessions started up to this long after its iat (whole seconds, clock skew). */
+const LOGOUT_CLOCK_SLACK_MS = 5_000;
 const FLOW_TTL_MS = 10 * 60_000;
 /** Seen logout-token jti values are kept longer than a logout token may be old. */
 const LOGOUT_JTI_TTL_MS = 15 * 60_000;
@@ -57,6 +59,8 @@ const random = (bytes = 32) => randomBytes(bytes).toString('base64url');
 
 interface Flow {
   intent: 'signin' | 'link';
+  /** When the flow started (ms since the epoch): a Connect's `auth_time` must fall after it (Amendment 1, item 5). */
+  startedAt?: number;
   codeVerifier: string;
   nonce: string;
   bindingSha256: string;
@@ -79,6 +83,9 @@ const MESSAGES: Record<string, string> = {
   PERSON_SUSPENDED: 'This AccessLobby person is suspended.',
   NO_ACCESS: "You don't have access to POII through AccessLobby yet. Ask the owner, or check that your AccessLobby account is active. Nothing was created.",
   ACCESSLOBBY_SETUP: "POII's AccessLobby sign-in setup needs attention. Nothing was changed; sign in with your password.",
+  EMAIL_NOT_VERIFIED: 'Verify your AccessLobby email to continue. Nothing was created or changed.',
+  SESSION_ENDED: 'Your AccessLobby sign-in session ended. Sign in again.',
+  STALE_AUTHENTICATION: 'AccessLobby did not ask you to sign in again, so the connection was not made. Start again.',
   IDENTITY_CONFLICT: 'AccessLobby now reports a different person for this account. The link needs a manual review; nothing was changed.',
   LINK_SESSION_MISMATCH: 'Your POII session ended or changed while connecting AccessLobby. Sign in with your password and connect again.',
   ALREADY_LINKED: 'An AccessLobby account is already connected. Disconnect it first.',
@@ -126,19 +133,24 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
     throw error;
   };
 
-  async function startFlow(flow: Omit<Flow, 'codeVerifier' | 'nonce' | 'bindingSha256'>, ctx: { context: { internalAdapter: any } }) {
+  async function startFlow(flow: Omit<Flow, 'codeVerifier' | 'nonce' | 'bindingSha256' | 'startedAt'>, ctx: { context: { internalAdapter: any } }, fresh = false) {
     const state = random();
     const binding = random();
     const codeVerifier = random(64);
     const nonce = random();
     let url: string;
     try {
-      url = await client.authorizationUrl({ state, codeVerifier, nonce, ...(flow.intent === 'link' ? { prompt: 'login' as const } : {}) });
+      // Connect proves a fresh AccessLobby sign-in (prompt=login, max_age=0); a sign-in asks for one only after
+      // AccessLobby said the previous one had ended (peer guide §9).
+      url = await client.authorizationUrl({
+        state, codeVerifier, nonce,
+        ...(flow.intent === 'link' ? { prompt: 'login' as const, maxAge: 0 as const } : fresh ? { prompt: 'login' as const } : {}),
+      });
     } catch (error) {
       rethrow(error, 'start');
     }
     await purgeExpired();
-    const value: Flow = { ...flow, codeVerifier, nonce, bindingSha256: sha256(binding) };
+    const value: Flow = { ...flow, codeVerifier, nonce, bindingSha256: sha256(binding), startedAt: Date.now() };
     await ctx.context.internalAdapter.createVerificationValue({
       identifier: flowKey(state), value: JSON.stringify(value), expiresAt: new Date(Date.now() + FLOW_TTL_MS),
     });
@@ -162,7 +174,8 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
     endpoints: {
       accessLobbyStatus: createAuthEndpoint('/accesslobby/status', { method: 'GET' }, async ctx => {
         const session = await getSessionFromCtx(ctx);
-        if (!session) return ctx.json({ enabled: true, signedIn: false, link: null, sessionVia: null });
+        const verifyEmailUrl = client.settings.webUrl ? `${client.settings.webUrl}/verify-email` : null;
+        if (!session) return ctx.json({ enabled: true, signedIn: false, link: null, sessionVia: null, verifyEmailUrl });
         const link = await linkOf(session.user.id);
         const fromAccessLobby = (await db.orm.select({ id: accessLobbySession.sessionId }).from(accessLobbySession)
           .where(eq(accessLobbySession.sessionId, session.session.id)).limit(1)).length > 0;
@@ -174,6 +187,7 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
             lastSignInAt: link.lastSignInAt?.toISOString() ?? null,
           } : null,
           sessionVia: fromAccessLobby ? 'accesslobby' : 'password',
+          verifyEmailUrl,
         });
       }),
 
@@ -182,7 +196,7 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
         body: AccessLobbySignInRequest,
       }, async ctx => {
         const next = safeNext(ctx.body.next);
-        return ctx.json(await startFlow({ intent: 'signin', ...(next ? { next } : {}) }, ctx));
+        return ctx.json(await startFlow({ intent: 'signin', ...(next ? { next } : {}) }, ctx, ctx.body.fresh === true));
       }),
 
       accessLobbyLink: createAuthEndpoint('/accesslobby/link', {
@@ -225,6 +239,16 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
         try {
           const tokens = await client.exchangeCode(code, flow.codeVerifier);
           const verified = await client.verifyIdToken(tokens.idToken, flow.nonce);
+          // Amendment 1, item 4: a signed email_verified, exactly true. The address itself is never read.
+          if (!verified.emailVerified) throw new AccessLobbyRejected('EMAIL_NOT_VERIFIED', 'email_verified is not true', 403);
+          // Amendment 1, item 5: Connect needs an AccessLobby sign-in made inside this flow.
+          if (flow.intent === 'link') {
+            const startedS = Math.floor((flow.startedAt ?? 0) / 1000);
+            const nowS = Math.floor(Date.now() / 1000);
+            if (verified.authTime === undefined || verified.authTime < startedS - 5 || verified.authTime > nowS + 5) {
+              throw new AccessLobbyRejected('STALE_AUTHENTICATION', 'auth_time is missing or before the flow started');
+            }
+          }
           const access = await client.verifyAccessToken(tokens.accessToken, verified.sub);
           // Contract: complete only after `/v1/me` resolved the durable person ID; a failure fails closed.
           if (flow.intent === 'signin') {
@@ -244,8 +268,8 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
           accessTokenExp = access.exp;
           refreshToken = tokens.refreshToken;
         } catch (caught) {
-          if (caught instanceof AccessLobbyRejected && caught.code === 'NO_ACCESS') {
-            await audit('identity.accesslobby_signin_refused', { issuer, reason: 'no_access', intent: flow.intent });
+          if (caught instanceof AccessLobbyRejected && (caught.code === 'NO_ACCESS' || caught.code === 'EMAIL_NOT_VERIFIED')) {
+            await audit('identity.accesslobby_signin_refused', { issuer, reason: caught.code.toLowerCase(), intent: flow.intent });
           }
           return rethrow(caught, 'callback');
         }
@@ -298,6 +322,15 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
         }
         const user = await ctx.context.internalAdapter.findUserById(link.authUserId);
         if (!user) throw failure('FORBIDDEN', 'NOT_LINKED');
+        // Amendment 1, item 6 (peer guide §13): whatever session this browser held ends completely before the new one
+        // starts, so nothing carries across from another person (or from an older sign-in of the same one).
+        const previous = await getSessionFromCtx(ctx);
+        if (previous) {
+          await db.orm.delete(authSession).where(eq(authSession.id, previous.session.id));
+          if (previous.user.id !== user.id) {
+            await audit('identity.accesslobby_other_person_signed_out', { issuer }, previous.user.id);
+          }
+        }
         const session = await ctx.context.internalAdapter.createSession(user.id);
         try {
           await sessions.record({
@@ -344,17 +377,21 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
         const { session, user } = ctx.context.session;
         const idToken = (await db.orm.select({ idToken: accessLobbySession.idToken }).from(accessLobbySession)
           .where(eq(accessLobbySession.sessionId, session.id)).limit(1))[0]?.idToken;
+        const credential = await sessions.endCredential(session.id);
         // POII first, so this never depends on AccessLobby being reachable.
         await ctx.context.internalAdapter.deleteUserSessions(user.id);
         deleteSessionCookie(ctx);
+        // Amendment 1, item 6: then AccessLobby records the ending of this browser's sign-in, before the redirect.
+        const accessLobbyEnded = credential ? await client.endBrowserSession(credential) : false;
+        if (credential && !accessLobbyEnded) log({ event: 'identity.accesslobby_unavailable', step: 'session_end', reason: 'not confirmed' });
         let endSessionUrl: string | null = null;
         try {
           endSessionUrl = await client.endSessionUrl(idToken);
         } catch (error) {
           log({ event: 'identity.accesslobby_unavailable', step: 'end_session', reason: error instanceof AccessLobbyUnavailable ? error.reason : String(error) });
         }
-        await audit('auth.signed_out_all_apps', { accesslobbyReachable: endSessionUrl !== null }, user.id);
-        return ctx.json({ endSessionUrl });
+        await audit('auth.signed_out_all_apps', { accesslobbyReachable: endSessionUrl !== null, accessLobbyEnded }, user.id);
+        return ctx.json({ endSessionUrl, accessLobbyEnded });
       }),
 
       accessLobbyBackchannelLogout: createAuthEndpoint('/accesslobby/backchannel-logout', {
@@ -380,6 +417,11 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
           log({ event: 'identity.accesslobby_logout_token_refused', reason: 'replayed jti' });
           throw failure('BAD_REQUEST', 'INVALID_LOGOUT_TOKEN');
         }
+        // Peer guide §15, rule 7: AccessLobby can reuse a sid when the person signs in again (with a later auth_time),
+        // so a logout event never ends a POII session that started after AccessLobby issued it, and nothing keeps a
+        // list of ended sids: a later sign-in with the same sid always gets through.
+        // iat counts whole seconds, and the two clocks may differ a little: allow LOGOUT_CLOCK_SLACK_MS after it.
+        const issuedAt = new Date(token.iat * 1000 + LOGOUT_CLOCK_SLACK_MS);
         let userId: string | undefined;
         if (token.sub) {
           userId = (await db.orm.select({ userId: identityLink.authUserId }).from(identityLink)
@@ -387,12 +429,14 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
         } else if (token.sid) {
           userId = (await db.orm.select({ userId: authSession.userId }).from(accessLobbySession)
             .innerJoin(authSession, eq(authSession.id, accessLobbySession.sessionId))
-            .where(and(eq(accessLobbySession.issuer, issuer), eq(accessLobbySession.sid, token.sid))).limit(1))[0]?.userId;
+            .where(and(eq(accessLobbySession.issuer, issuer), eq(accessLobbySession.sid, token.sid), lte(authSession.createdAt, issuedAt)))
+            .limit(1))[0]?.userId;
         }
         // Unknown subjects get the same 200 as known ones: the answer never says which subjects exist.
         if (userId) {
           // Every POII session of the linked user ends (ADR-0012: owner-only, a password session is not tied to a sid).
-          const ended = await db.orm.delete(authSession).where(eq(authSession.userId, userId)).returning({ id: authSession.id });
+          const ended = await db.orm.delete(authSession).where(and(eq(authSession.userId, userId), lte(authSession.createdAt, issuedAt)))
+            .returning({ id: authSession.id });
           await audit('identity.accesslobby_backchannel_logout', { issuer, endedSessions: ended.length, bySid: !token.sub }, userId);
         }
         return ctx.json({});

@@ -22,12 +22,12 @@ export async function accessLobbyStatus(): Promise<AccessLobbyStatus | null> {
  * Starts a flow at the API and remembers its binding in this browser. Returns AccessLobby's authorization URL
  * (the caller redirects there) or an error code.
  */
-export async function startFlow(intent: FlowIntent, next?: string): Promise<{ url: string } | { code: string }> {
+export async function startFlow(intent: FlowIntent, next?: string, fresh = false): Promise<{ url: string } | { code: string }> {
   let response: Response;
   try {
     response = await apiRaw(intent === 'link' ? '/v1/auth/accesslobby/link' : '/v1/auth/accesslobby/sign-in', {
       method: 'POST',
-      body: intent === 'signin' && next ? { next } : {},
+      body: intent === 'signin' ? { ...(next ? { next } : {}), ...(fresh ? { fresh: true } : {}) } : {},
     });
   } catch {
     return { code: 'api_unreachable' };
