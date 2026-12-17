@@ -13,7 +13,8 @@
 // The New look (ADR-0023 §6, its choice 16): the page opens with what came back and the way to review it; then the
 // request in rows, the part of the file in the words of its reading layout and what is left now; then the text. The
 // sha256, the length, the request id, the model id, the offsets and the codes are under "Technical details". The
-// crumbs lead to the file in the Reader and to "Find decisions in this file"; "Back to the file" ends the page.
+// crumbs lead to the file in the Reader and to the page the request was made from ("Find decisions in this file",
+// or "Organise with AI" for organising); "Back to the file" ends the page.
 import type { Metadata } from 'next';
 import type { AiSentView, AiUsageResponse, ReadingView, SourceDetail } from '@poii/contracts';
 import { AskRequest } from '@/components/ai/AskRequest';
@@ -25,6 +26,7 @@ import { formatTime, modelName } from '@/lib/format';
 import { aiConsentModeTerms, aiCostBasisTerms, aiOutcomeTerms, aiTaskTerms, aiTierTerms, codeTitle, labelOf } from '@/lib/labels';
 import styles from '../../ai.module.css';
 import { aiPageHref, capitalised, contextWords, leftNowWords, outcomeLead, partWords, requestNote } from '../../logic';
+import { organiseHref } from '../../organise/logic';
 import { SentText, sentTechnicalRows } from '../../SentText';
 
 export const metadata: Metadata = { title: 'What was sent' };
@@ -71,11 +73,17 @@ export default async function SentPage({ params }: { params: Params }) {
   const title = reading?.ok ? reading.data.source.title : detail?.ok ? detail.data.title : null;
   const reader = file ? `/sources/${encodeURIComponent(file)}/read` : null;
   const chatHref = view.sourceId && chat ? `/ask/${encodeURIComponent(view.sourceId)}` : null;
+  // The page a file's request was made from follows its task: organising (ADR-0021) or finding decisions.
+  const from = file
+    ? view.task === 'organise'
+      ? { href: organiseHref({ source: file }), words: 'Organise with AI' }
+      : { href: aiPageHref(file), words: 'Find decisions in this file' }
+    : null;
   const crumbs = (
     <p className="crumbs">
       {file ? (
         <>
-          {title && reader ? <a href={reader}>{title}</a> : <span>A file</span>} / <a href={aiPageHref(file)}>Find decisions in this file</a> /{' '}
+          {title && reader ? <a href={reader}>{title}</a> : <span>A file</span>} / <a href={from?.href} data-testid="ai-sent-task-crumb">{from?.words}</a> /{' '}
           <span>What was sent</span>
         </>
       ) : chatHref ? (

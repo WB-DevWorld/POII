@@ -35,6 +35,10 @@ export interface Discovery {
 export interface VerifiedIdToken {
   sub: string;
   sid: string | undefined;
+  /** The signed `email_verified` claim is exactly true (ADR-0012 Amendment 1, item 4). The address is never read. */
+  emailVerified: boolean;
+  /** `auth_time`, seconds since the epoch, when present. */
+  authTime: number | undefined;
 }
 
 export interface VerifiedAccessToken {
@@ -59,6 +63,8 @@ export interface VerifiedLogoutToken {
   sub: string | undefined;
   sid: string | undefined;
   jti: string;
+  /** Seconds since the epoch: when AccessLobby issued the event. */
+  iat: number;
 }
 
 /** OpenID Connect Back-Channel Logout 1.0 event name. */
@@ -135,7 +141,7 @@ export class AccessLobbyClient {
   }
 
   /** Authorization Code + PKCE S256 with state and nonce, to the registered redirect URI. */
-  async authorizationUrl(input: { state: string; codeVerifier: string; nonce: string; prompt?: 'login' }): Promise<string> {
+  async authorizationUrl(input: { state: string; codeVerifier: string; nonce: string; prompt?: 'login'; maxAge?: 0 }): Promise<string> {
     const doc = await this.discover(true);
     const url = await createAuthorizationURL({
       id: 'accesslobby',
@@ -148,6 +154,8 @@ export class AccessLobbyClient {
       scopes: this.settings.scopes,
       ...(input.prompt ? { prompt: input.prompt } : {}),
     });
+    // Connect (Amendment 1, item 5): `max_age=0` makes AccessLobby authenticate again and report `auth_time`.
+    if (input.maxAge !== undefined) url.searchParams.set('max_age', String(input.maxAge));
     return url.toString();
   }
 
@@ -214,10 +222,15 @@ export class AccessLobbyClient {
     if (!isNonEmptyString(payload.sub, 255)) throw new AccessLobbyRejected('INVALID_ID_TOKEN', 'sub missing');
     const sid = payload.sid === undefined ? undefined : isNonEmptyString(payload.sid, 255) ? payload.sid : null;
     if (sid === null) throw new AccessLobbyRejected('INVALID_ID_TOKEN', 'sid is not a string');
-    return { sub: payload.sub, sid };
+    const authTime = Number.isInteger(payload.auth_time) ? payload.auth_time as number : undefined;
+    return { sub: payload.sub, sid, emailVerified: payload.email_verified === true, authTime };
   }
 
-  /** Access token: signature, issuer, `aud` = the AccessLobby API, `azp` = this client, same `sub` as the ID token. */
+  /**
+   * Access token: signature, issuer, `aud` = the AccessLobby API, `azp` = this client, same `sub` as the ID token.
+   * `aud` may be the plain string `accesslobby-api` (AccessLobby's upcoming release) or a list containing it (today):
+   * jose's audience check accepts exactly those two forms. There is no hand-written `aud` comparison here.
+   */
   async verifyAccessToken(accessToken: string, sub: string): Promise<VerifiedAccessToken> {
     const payload = await this.verifyJwt(accessToken, this.settings.apiAudience, 'INVALID_ACCESS_TOKEN', { requiredClaims: ['sub', 'exp'] });
     if (payload.azp !== this.settings.clientId) throw new AccessLobbyRejected('INVALID_ACCESS_TOKEN', 'azp is not this client');
@@ -314,6 +327,28 @@ export class AccessLobbyClient {
     return { active: true, expiresAt: body.expiresAt as number | undefined };
   }
 
+  /**
+   * "All connected apps" (Amendment 1, item 6): records the ending of this browser's AccessLobby sign-in before the
+   * redirect to the end-session endpoint, with the access token (`POST /v1/session/end`) or, without a usable one, the
+   * receipt (`POST /v1/peer-sessions/end`). True when AccessLobby confirmed it; false otherwise (never throws).
+   */
+  async endBrowserSession(credential: { accessToken: string } | { receipt: string }): Promise<boolean> {
+    try {
+      const response = 'accessToken' in credential
+        ? await this.fetch(`${this.settings.apiUrl}/v1/session/end`, {
+          method: 'POST', headers: { accept: 'application/json', authorization: `Bearer ${credential.accessToken}` },
+        }, 'session end')
+        : await this.fetch(`${this.settings.apiUrl}/v1/peer-sessions/end`, {
+          method: 'POST',
+          headers: { accept: 'application/json', authorization: `PeerSession ${credential.receipt}`, 'x-accesslobby-client-id': this.settings.clientId },
+        }, 'peer-session end', STATUS_TIMEOUT_MS);
+      const body = (await response.json().catch(() => null)) as { ended?: unknown } | null;
+      return response.ok && body?.ended === true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Maps a non-2xx answer from the AccessLobby API to the peer guide §9 classes. Never returns. */
   private async refuse(response: Response, what: string): Promise<never> {
     const body = (await response.json().catch(() => null)) as { error?: unknown } | null;
@@ -323,6 +358,7 @@ export class AccessLobbyClient {
     if (error === 'identity_suspended') throw new AccessLobbyRejected('PERSON_SUSPENDED', reason, 403);
     if (NO_ACCESS_ERRORS.has(error)) throw new AccessLobbyRejected('NO_ACCESS', reason, 403);
     if (error === 'session_receipt_unavailable') throw new AccessLobbyRejected('ACCESSLOBBY_SETUP', reason);
+    if (error === 'session_ended' || error === 'missing_session') throw new AccessLobbyRejected('SESSION_ENDED', reason);
     if (response.status === 401) throw new AccessLobbyRejected('ACCESSLOBBY_TOKEN_REJECTED', reason);
     if (response.status === 403) throw new AccessLobbyRejected('PERSON_SUSPENDED', reason, 403);
     throw new AccessLobbyRejected('ACCESSLOBBY_SETUP', reason);
@@ -345,7 +381,7 @@ export class AccessLobbyClient {
     const sub = payload.sub === undefined ? undefined : isNonEmptyString(payload.sub, 255) ? payload.sub : null;
     const sid = payload.sid === undefined ? undefined : isNonEmptyString(payload.sid, 255) ? payload.sid : null;
     if (sub === null || sid === null || (!sub && !sid)) throw fail('sub and sid missing or malformed');
-    return { sub, sid, jti: payload.jti };
+    return { sub, sid, jti: payload.jti, iat: payload.iat };
   }
 
   /** RP-initiated logout at AccessLobby: id_token_hint (when POII has one), client_id and the registered post-logout URI. */

@@ -92,7 +92,7 @@ describe('AccessLobby receipts and application entry (integration; AccessLobby M
 
   test('sign-in asks for a receipt, keeps it and the access token sealed, and caps the session at the receipt', async () => {
     const { browser, sessionId } = await signedIn();
-    assert.equal(mock.lastAuthorize?.get('scope'), 'openid');
+    assert.equal(mock.lastAuthorize?.get('scope'), 'openid email');
     const receipt = mock.receipts.at(-1)!;
     const recorded = (await row(sessionId))!;
     assert.ok(recorded.receiptCiphertext && !recorded.receiptCiphertext.includes(receipt.receipt), 'the receipt is sealed');

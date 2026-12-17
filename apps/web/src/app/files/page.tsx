@@ -40,7 +40,7 @@ import s from './files.module.css';
 // Everything is rendered on the server from the address (lib/files.ts), so it works without JavaScript. Device
 // classes (ADR-0015 §7), by window media queries in files.module.css: from 1600 px the three panes sit side by side;
 // below that a file's details show only when chosen, as a sheet at the right edge (a bottom sheet on a phone). From
-// 900 px the tree sits beside the list; under it, above. On a phone the tree is a bottom sheet, opened from a chip
+// 1100 px the tree sits beside the list; under it, above. On a phone the tree is a bottom sheet, opened from a chip
 // that names the place (a link to #projects, so it opens without JavaScript).
 //
 // Organising suggestions (ADR-0021 §10), dashed and apart from records waiting for review: each source in the list

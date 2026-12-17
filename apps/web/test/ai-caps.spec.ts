@@ -1,5 +1,6 @@
 import type { AiCapsResponse, AiUsageResponse } from '@poii/contracts';
 import { formatUsd } from '../src/lib/ai-spending';
+import { openPersonMenu } from './menu';
 import { expect, test } from './security-guard';
 
 // AI spending (ADR-0015 §11) under local-owner, as in CI's main browser run (AI off): the owner reads every limit, what
@@ -14,7 +15,7 @@ test('AI spending: the owner finds it in the menu, reads the limits and the ledg
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/glossary');
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'AI spending', exact: true }).click();
+  await (await openPersonMenu(page)).getByRole('link', { name: 'AI spending', exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/ai$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('AI spending');
   await expect(page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'AI spending', exact: true })).toHaveAttribute('aria-current', 'page');
