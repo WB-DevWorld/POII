@@ -1,0 +1,46 @@
+{
+  "_mocked": "MOCKED: hand-written, not captured from a live provider. A reply that asks POII to read, in the shape of OpenAI's function calling guide and Responses API reference read on 2026-12-13: a reasoning item with encrypted_content (stateless, store false) and an empty summary, then two function_call items in one reply, arguments as JSON strings. encrypted_content is a placeholder, not real encrypted content.",
+  "status": 200,
+  "body": {
+    "id": "resp_recorded_work_01",
+    "object": "response",
+    "created_at": 1797000000,
+    "status": "completed",
+    "error": null,
+    "incomplete_details": null,
+    "model": "gpt-6.2-sol",
+    "output": [
+      {
+        "id": "rs_recorded_01",
+        "type": "reasoning",
+        "summary": [],
+        "encrypted_content": "MOCKED-encrypted-recorded-01"
+      },
+      {
+        "id": "fc_recorded_01",
+        "type": "function_call",
+        "status": "completed",
+        "call_id": "call_recorded_01",
+        "name": "poii_read_file",
+        "arguments": "{\"file\":\"F1\",\"start\":0}"
+      },
+      {
+        "id": "fc_recorded_02",
+        "type": "function_call",
+        "status": "completed",
+        "call_id": "call_recorded_02",
+        "name": "poii_read_chat",
+        "arguments": "{\"chat\":\"C1\",\"from_turn\":1}"
+      }
+    ],
+    "store": false,
+    "usage": {
+      "input_tokens": 2400,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 2400
+      },
+      "output_tokens": 160
+    }
+  }
+}
