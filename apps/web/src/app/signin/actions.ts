@@ -92,7 +92,7 @@ export async function signOutEverywhereAction(_state: ActionState, _fd: FormData
 
 /** "Sign in with AccessLobby": starts the flow and sends the browser to AccessLobby. No fallback on failure. */
 export async function accessLobbySignInAction(_state: ActionState, fd: FormData): Promise<ActionState> {
-  const started = await startFlow('signin', safeNextPath(text(fd, 'next')));
+  const started = await startFlow('signin', safeNextPath(text(fd, 'next')), text(fd, 'fresh') === '1');
   if ('code' in started) {
     return { ok: false, problem: { code: started.code, message: accessLobbyMessage(started.code) ?? 'AccessLobby sign-in could not start.' } };
   }

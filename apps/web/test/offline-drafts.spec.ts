@@ -1,5 +1,6 @@
 import type { APIRequestContext, BrowserContext, Page, Request } from '@playwright/test';
 import { DRAFTS_DB, DRAFTS_STORE } from '../src/lib/offline-drafts';
+import { openPersonMenu } from './menu';
 import { expect, test } from './security-guard';
 
 // Typed drafts (ADR-0015 §10: "typed drafts stay on the device until they can be sent"), against the real built web
@@ -282,6 +283,7 @@ test('after signing out no draft stays on the device', async ({ page, context, b
   await context.setOffline(false);
   expect(await databases(page)).toContain(DRAFTS_DB);
 
+  await openPersonMenu(page); // Sign out is under the person's name
   await page.getByTestId('sign-out').click();
   await expect(page).toHaveURL(/\/signin\?signedOut=1$/);
   await expect.poll(() => databases(page), WAIT).toEqual([]);

@@ -600,13 +600,20 @@ export interface OrganiseSourceSize {
 /**
  * ADR-0021 §8, §9: the requests a run over these sources would make now, each with its input estimate, planned exactly as
  * planOrganise plans each part (the same vocabulary, the same cut), so that the run's upper estimate is the sum of the
- * reservations its requests would make. The vocabulary is chosen once; sources are read one at a time.
+ * reservations its requests would make. The vocabulary is chosen once; sources are read one at a time. With it, the
+ * vocabulary's counts (the same for every source: sent, left out by the limits, withheld as never send), for the run's
+ * approval form (ADR-0021 §10).
  */
 export async function organiseSizes(exec: Exec, request: {
   workspaceId: string; sources: SourceRow[]; scope: OrganiseScope; maxInputChars: number; longPromptTokens: number | null;
-}): Promise<OrganiseSourceSize[]> {
+}): Promise<{ sizes: OrganiseSourceSize[]; vocabulary: OrganisePreviewInfo['vocabulary'] }> {
   const { workspaceId } = request;
   const vocabulary = await chooseVocabulary(exec, workspaceId, await withheldNames(exec, workspaceId));
+  const counts: OrganisePreviewInfo['vocabulary'] = {
+    sent: { labels: vocabulary.labels.length, projects: vocabulary.projects.length, folders: vocabulary.folders.length },
+    leftOut: vocabulary.leftOut,
+    withheld: vocabulary.withheld,
+  };
   const names = { labels: vocabulary.labels, projects: vocabulary.projects, folders: vocabulary.folders };
   const { lines } = await vocabularyLines(exec, workspaceId, { ...names, already: { labels: [], projects: [], folders: [] } });
   const out: OrganiseSourceSize[] = [];
@@ -631,7 +638,7 @@ export async function organiseSizes(exec: Exec, request: {
       partTokens: parts.map(part => estimateInputTokensOfBytes(fixedBytes + part.reduce((n, b) => n + b.bytes, 0))),
     });
   }
-  return out;
+  return { sizes: out, vocabulary: counts };
 }
 
 /** A UTF-16 code unit that takes three UTF-8 bytes: the most any code unit takes, so the largest estimate. */

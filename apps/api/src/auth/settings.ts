@@ -136,8 +136,13 @@ export interface AccessLobbySettings {
   redirectUri: string;
   /** Registered post-logout redirect on the web origin ("all connected apps" sign-out). */
   postLogoutRedirectUri: string;
-  /** Requested scopes. POII uses only `sub` and the access token; email is never read (no email merge). */
+  /**
+   * Requested scopes: `openid email` (ADR-0012 Amendment 1, item 4). POII reads only `email_verified` from the email
+   * scope; the address itself is never read, stored, matched or linked.
+   */
   scopes: string[];
+  /** AccessLobby's web origin (POII_ACCESSLOBBY_WEB_URL), for its `/verify-email` page; null when unset. */
+  webUrl: string | null;
   /** Timeout for every server-side call to AccessLobby (discovery, token, JWKS, /v1/me). */
   httpTimeoutMs: number;
   /**
@@ -204,7 +209,8 @@ export function accessLobbySettings(env: NodeJS.ProcessEnv, identityAdapter: str
       'POII_ACCESSLOBBY_POST_LOGOUT_REDIRECT_URI',
       env.POII_ACCESSLOBBY_POST_LOGOUT_REDIRECT_URI?.trim() || `${web}${ACCESSLOBBY_WEB_PATHS.signedOut}`,
     ),
-    scopes: ['openid'],
+    scopes: ['openid', 'email'],
+    webUrl: env.POII_ACCESSLOBBY_WEB_URL?.trim() ? new URL(exactUrl('POII_ACCESSLOBBY_WEB_URL', env.POII_ACCESSLOBBY_WEB_URL.trim())).origin : null,
     httpTimeoutMs: numberEnv(env, 'POII_ACCESSLOBBY_TIMEOUT_MS', 5_000, 500, 60_000),
     encryptionKey: encryptionKeySetting('POII_ACCESSLOBBY_ENCRYPTION_KEY', env.POII_ACCESSLOBBY_ENCRYPTION_KEY),
   };
