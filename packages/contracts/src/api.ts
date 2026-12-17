@@ -2304,11 +2304,37 @@ export type OpenedItem = z.infer<typeof OpenedItem>;
 export const VisitRequest = z.strictObject({ opened: OpenedItem.optional() });
 export type VisitRequest = z.infer<typeof VisitRequest>;
 
-/** `GET /v1/me/recent` query: how many items to answer with, at most RECENT_ITEMS_KEPT (the default). Nothing else. */
+/**
+ * `GET /v1/me/recent` query: how many items to answer with, at most RECENT_ITEMS_KEPT (the default), and whether to
+ * work out how far the person got in each (`extent=true`, for Home's "Where you stopped"; the menu's Recent does not
+ * ask, so the call on every page reads no text). Nothing else.
+ */
 export const RecentQuery = z.strictObject({
   limit: z.coerce.number().int().min(1).max(RECENT_ITEMS_KEPT).default(RECENT_ITEMS_KEPT),
+  extent: z.enum(['true', 'false']).default('false'),
 });
 export type RecentQuery = z.infer<typeof RecentQuery>;
+/** What a person counts in an item they opened: the Reader's pages, a text's passages, a conversation's messages, a chat's questions. */
+export const RecentExtentUnit = z.enum(['page', 'passage', 'message', 'turn']);
+export type RecentExtentUnit = z.infer<typeof RecentExtentUnit>;
+/**
+ * How far through an item the person got (owner decision 24, 2026-12-15: Home says it in a sentence, such as "Message
+ * 40 of 212"). Worked out when the list is read, from the item as it is now; nothing more is kept. A source's position
+ * (the open mark, else the passage, else the Reader's page) falls in one of its messages when the Reader shows it as a
+ * conversation, else in one of its passages (ADR-0015 §6: a paragraph, heading or note, at most 2,000 characters); a
+ * Reader page is that page; a chat is at its newest question. Two numbers and a unit, never any of the item's text.
+ */
+export const RecentExtent = z.object({
+  unit: RecentExtentUnit,
+  /** Where the person was, counted from 1: the page, the passage or message holding the position, the chat's newest question. */
+  at: z.number().int().min(1),
+  /**
+   * How many the item holds in all, `at` among them; null for a page: the Reader cuts a text into pages by size as it
+   * shows it (with its marks and styling), so only the Reader counts them.
+   */
+  of: z.number().int().min(1).nullable(),
+}).refine(e => e.of === null || e.at <= e.of, { message: 'at is past the end', path: ['at'] });
+export type RecentExtent = z.infer<typeof RecentExtent>;
 /** One item a person opened, as it is now. */
 export const RecentItem = z.object({
   kind: OpenedKind,
@@ -2326,6 +2352,12 @@ export const RecentItem = z.object({
   aiAllowed: z.boolean(),
   /** A source or chat that was archived, and since when; null when in use, and always for a record. */
   archivedAt: IsoTime.nullable(),
+  /**
+   * Only with `extent=true`: how far the person got. Null for a record, for a source opened at the top (no position),
+   * for a position that no longer falls in the text (a mark since moved to another version, a text not cut into
+   * passages yet) and for a chat with no question yet.
+   */
+  extent: RecentExtent.nullable().optional(),
 });
 export type RecentItem = z.infer<typeof RecentItem>;
 /**
