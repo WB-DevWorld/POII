@@ -22,6 +22,8 @@ export type MenuData = {
   recent: MenuLink[];
   /** What AI cost today (UTC), over every provider; null when not asked for or not known. */
   spentTodayUsd: number | null;
+  /** Today's limits (UTC) of every provider added up; null when not asked for or not known. */
+  capTodayUsd: number | null;
 };
 
 async function quietly<T>(path: string): Promise<T | null> {
@@ -60,5 +62,6 @@ export const menuData = cache(async (withSpending: boolean): Promise<MenuData> =
     projects: inUse.slice(0, MENU_PROJECTS).map(p => ({ href: projectHref(p.id), label: p.name })),
     recent: (recent?.items ?? []).slice(0, MENU_RECENT).map(item => ({ href: recentHref(item), label: item.title })),
     spentTodayUsd: usage ? usage.providers.reduce((sum, p) => sum + p.daily.spentUsd, 0) : null,
+    capTodayUsd: usage ? usage.providers.reduce((sum, p) => sum + p.daily.capUsd, 0) : null,
   };
 });

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { request } from 'node:http';
 import type { Browser, Page } from '@playwright/test';
 import { expectNoSeriousAxeFindings, expectSoundLayout, saveScreenshot } from './screens';
+import { openPersonMenu } from './menu';
 import { expect, test } from './security-guard';
 
 // Assistants (/settings/connector, ADR-0015 §13) in a browser, under local-signin with the real built API and web app.
@@ -45,7 +46,7 @@ async function signIn(page: Page) {
   await page.locator('#signin-password').fill(password);
   lastSignInAt = Date.now();
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByTestId('sign-out')).toBeVisible();
+  await expect(page.getByTestId('sign-out')).toBeAttached(); // under the person's name in the menu
 }
 
 /** Fills the registration form and sends it. */
@@ -147,7 +148,7 @@ test('assistants journey: register → shown once → connect → revoke → dis
 
   await test.step('the owner signs in and opens Assistants from the menu: nothing registered, nothing connected', async () => {
     await signIn(page);
-    await page.getByRole('navigation', { name: 'Primary' }).getByTestId('nav-connector').click();
+    await (await openPersonMenu(page)).getByTestId('nav-connector').click();
     await expect(page).toHaveURL(/\/settings\/connector$/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Assistants');
     await expect(page.getByTestId('nav-connector')).toHaveAttribute('aria-current', 'page');

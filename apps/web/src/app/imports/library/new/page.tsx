@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { ExportUploader } from '@/components/ExportUploader';
 import s from '../library.module.css';
+import { Crumbs } from '@/components/Crumbs';
 
 export const metadata: Metadata = { title: 'Bring in an export or files' };
 
@@ -10,9 +11,7 @@ export const metadata: Metadata = { title: 'Bring in an export or files' };
 export default function NewBatchPage() {
   return (
     <section className={s.library}>
-      <p className="crumbs">
-        <a href="/imports">Import</a> <span aria-hidden="true">›</span> <a href="/imports/library">Import library</a>
-      </p>
+      <Crumbs trail={[{ href: '/imports', label: 'Import' }, { href: '/imports/library', label: 'Import library' }]} />
       <h1>Bring in an export or files</h1>
       <p className={s.lede} data-testid="page-purpose">
         Upload a ChatGPT or Claude data export, or Markdown and text files, and POII lists every conversation and document in it for

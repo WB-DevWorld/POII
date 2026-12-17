@@ -1,8 +1,9 @@
 /* The current picture, after the reading-first sketches: what is decided in a wide card; still open, waiting for
    review and what changed in a column beside it from 64em (1024 px), under it before that. Rows keep a reading
    width of their own, so a wide window adds room around them, never longer lines. */
-.picture {
-  max-width: 75rem;
+/* A page of two columns: the shell's wide page (globals.css, 1100 px). */
+:global(.page):has(.picture) {
+  max-width: var(--page-broad);
 }
 
 .lede {

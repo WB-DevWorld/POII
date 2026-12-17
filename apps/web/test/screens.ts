@@ -387,9 +387,10 @@ type Layout = {
   scrollWidth: number;
   nav: Box | null;
   headings: Array<Box & { clipped: boolean; coveredBy: string | null }>;
-  controls: Array<Box & { name: string }>;
+  /** `area` is what counts for overlap: for a text field, the box the words are typed in (inside its padding). */
+  controls: Array<Box & { name: string; area: Box }>;
   /** The menu behind its button: the button when it shows, whether it opens the menu without script, and the links. */
-  menu: { button: (Box & { name: string }) | null; opensInNav: boolean; links: number; shownLinks: number; deviceClass: 'phone' | 'tablet' | 'desktop' };
+  menu: { button: (Box & { name: string }) | null; opensInNav: boolean; links: number; shownLinks: number; foldedLinks: number; deviceClass: 'phone' | 'tablet' | 'desktop' };
   header: Array<Box & { name: string }>;
   /** What a person would see as broken anywhere on the page: a control or heading cut or off the window, overlaps. */
   faults: string[];
@@ -423,10 +424,26 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
     const r = el.getBoundingClientRect();
     return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
   };
+  // Drawn: what a closed <details> holds keeps its box when asked for one (the browser lays it out on demand) but is
+  // not drawn, which checkVisibility knows (the person's list folded under their name in the side menu).
   const shown = (el: Element) => {
     const style = getComputedStyle(el);
     const r = el.getBoundingClientRect();
-    return style.display !== 'none' && style.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+    return style.display !== 'none' && style.visibility !== 'hidden' && r.width > 0 && r.height > 0 && el.checkVisibility();
+  };
+  // A text field's words are typed inside its padding; an icon or a key drawn in that padding (the menu's search field)
+  // is not over them, so overlap is measured against the field's content box.
+  const typedIn = (el: Element) =>
+    el.matches('input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"], [type="range"], [type="color"], [type="submit"], [type="button"], [type="reset"], [type="image"]), textarea');
+  const inner = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    const n = (v: string) => parseFloat(v) || 0;
+    const left = r.left + n(s.borderLeftWidth) + n(s.paddingLeft);
+    const right = r.right - n(s.borderRightWidth) - n(s.paddingRight);
+    const top = r.top + n(s.borderTopWidth) + n(s.paddingTop);
+    const bottom = r.bottom - n(s.borderBottomWidth) - n(s.paddingBottom);
+    return { left, top, right, bottom, width: right - left, height: bottom - top };
   };
   const nav = document.querySelector('nav[aria-label="Primary"]');
   const label = (el: Element) => (el.getAttribute('aria-label') ?? el.textContent ?? '').replace(/\s+/g, ' ').trim();
@@ -442,7 +459,9 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
   });
   // The menu's own controls as they are laid out: the menu button, the rail's or the side menu's links, the search
   // field (what a closed drawer holds is not shown, so it is not measured).
-  const controls = nav ? Array.from(nav.querySelectorAll('a[href], button, input')).filter(shown).map(el => ({ name: label(el) || (el.getAttribute('placeholder') ?? ''), ...box(el) })) : [];
+  const controls = nav
+    ? Array.from(nav.querySelectorAll('a[href], button, input')).filter(shown).map(el => ({ name: label(el) || (el.getAttribute('placeholder') ?? ''), ...box(el), area: typedIn(el) ? inner(el) : box(el) }))
+    : [];
   // The menu behind its button (ADR-0023 §2): the button, what it opens, and how many links that holds.
   const menuButton = nav?.querySelector('button[popovertarget]:not([popovertargetaction="hide"])') ?? null;
   const opened = menuButton ? document.getElementById(menuButton.getAttribute('popovertarget') ?? '') : null;
@@ -452,6 +471,8 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
     opensInNav: !!opened && !!nav?.contains(opened) && opened.hasAttribute('popover'),
     links: nav ? nav.querySelectorAll('a[href]').length : 0,
     shownLinks: nav ? Array.from(nav.querySelectorAll('a[href]')).filter(shown).length : 0,
+    /** Links folded away in a closed <details> (the person's list in the side menu): shown on a click, no script. */
+    foldedLinks: nav ? nav.querySelectorAll('details:not([open]) a[href]').length : 0,
     deviceClass: matchMedia(`(width >= ${classes.desktop / 16}em)`).matches ? ('desktop' as const) : matchMedia(`(width >= ${classes.tablet / 16}em)`).matches ? ('tablet' as const) : ('phone' as const),
   };
   const header = Array.from(document.querySelectorAll('.site-header > *')).filter(shown).map(el => ({ name: label(el), ...box(el) }));
@@ -588,7 +609,10 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
       ruler ??= document.createElement('canvas').getContext('2d');
       if (!ruler) return;
       ruler.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
-      const room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+      // The box the words are typed in: the field's width less its edges and padding. (Not clientWidth: for a field,
+      // Chromium may give the width inside the padding already, and taking the padding off again left the menu's
+      // search field 41 px of room where it has 141.)
+      const room = inner(el).width;
       const needs = ruler.measureText(el.placeholder).width;
       if (needs > room + 1) faults.push(`${name}: its placeholder is cut (${Math.round(needs)} px of words in ${Math.round(room)} px)`);
       return;
@@ -618,7 +642,7 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
     else if (!at.scrollsX && (r.left < -1 || r.right > width + 1)) faults.push(`${name} runs off the window sideways (${Math.round(r.left)} to ${Math.round(r.right)} px of ${width})`);
     ownWords(el, name);
     if (!el.matches(CONTROL)) continue;
-    const parts = Array.from(el.getClientRects()).map(p => meet(p, at.view)).filter(p => !empty(p));
+    const parts = (typedIn(el) ? [inner(el)] : Array.from(el.getClientRects())).map(p => meet(p, at.view)).filter(p => !empty(p));
     if (parts.length) items.push({ el, name, layer, box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, parts, around: at });
   }
 
@@ -778,7 +802,7 @@ export async function expectSoundLayout(page: Page, what: string, { menu = true 
   expect(inMenu.links, `${what}: the menu holds its items`).toBeGreaterThanOrEqual(12);
   if (inMenu.deviceClass === 'desktop') {
     expect(inMenu.button, `${what}: a desktop shows the side menu, not a menu button`).toBeNull();
-    expect(inMenu.shownLinks, `${what}: the side menu shows every item`).toBe(inMenu.links);
+    expect(inMenu.shownLinks, `${what}: the side menu shows every item, but for the person's list folded under their name`).toBe(inMenu.links - inMenu.foldedLinks);
   } else {
     expect(inMenu.button, `${what}: the menu button is in sight`).not.toBeNull();
     expect(inMenu.button!.name, `${what}: the menu button says what it does`).toMatch(/^Open the menu/);
@@ -800,7 +824,7 @@ export async function expectSoundLayout(page: Page, what: string, { menu = true 
     if (control.left < -0.5) controlFaults.push(`"${control.name}" starts outside the window (${control.left})`);
     if (control.right > width + 0.5) controlFaults.push(`"${control.name}" ends outside the window (${control.right} of ${width})`);
     for (const other of layout.controls.slice(i + 1)) {
-      if (overlap(control, other) > 0.5) controlFaults.push(`"${control.name}" and "${other.name}" overlap`);
+      if (overlap(control.area, other.area) > 0.5) controlFaults.push(`"${control.name}" and "${other.name}" overlap`);
     }
   }
   expect(controlFaults, `${what}: the menu's controls are 44 px or more each way, inside the window, and none overlaps another`).toEqual([]);

@@ -12,14 +12,14 @@ export default function PageError({ error }: { error: Error & { digest?: string 
   // The errors target (ADR-0015): counted in a signed-in person's browser when the server did not see it.
   useEffect(() => errorPageShown(error), [error]);
   return (
-    <section className="card" role="alert" data-testid="page-error">
+    <section className="card empty" role="alert" data-testid="page-error">
       <h1>{text.title}</h1>
       <p>{text.body}</p>
       <div className="row actions">
         <button type="button" onClick={() => window.location.reload()}>
           Reload the page
         </button>
-        <button type="button" className="secondary" onClick={() => window.history.back()}>
+        <button type="button" className="quiet" onClick={() => window.history.back()}>
           Go back
         </button>
       </div>

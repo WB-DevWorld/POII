@@ -18,6 +18,7 @@ import { first, type SearchParams } from '@/lib/notices';
 import { rowQuote } from '@/lib/rows';
 import { SOURCE_SUGGESTIONS, actorNames, suggestionsApiPath, suggestionsHref } from '@/lib/suggestions';
 import s from '../labels.module.css';
+import { Crumbs } from '@/components/Crumbs';
 
 // One label (ADR-0015 §6): what it is and where it sits, what it is on (sources, passages as a short excerpt that
 // opens the reading view at the passage, records), the suggestions waiting for a decision, and the sources that carry
@@ -46,9 +47,7 @@ export default async function LabelPage({ params, searchParams }: { params: Para
     const gone = !id || result?.ok === false && result.problem.status === 404;
     return (
       <section className={s.page}>
-        <p className="crumbs">
-          <a href="/labels">Topics and tags</a>
-        </p>
+        <Crumbs trail={[{ href: '/labels', label: 'Topics and tags' }]} />
         <h1>Label</h1>
         {gone ? (
           <p className="notice warn" role="status" data-testid="label-gone">
@@ -389,9 +388,7 @@ async function MergedLabel({ label, notice }: { label: LabelView; notice: string
   }
   return (
     <section className={s.page}>
-      <p className="crumbs">
-        <a href="/labels">Topics and tags</a>
-      </p>
+      <Crumbs trail={[{ href: '/labels', label: 'Topics and tags' }]} />
       <h1 className={s.labelTitle}>{label.name}</h1>
       <p className="row tags">
         <CodeTag terms={labelKindTerms} code={label.kind} />
