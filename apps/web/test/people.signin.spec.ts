@@ -93,7 +93,7 @@ test('people journey: invite → join → the link is spent → remove → signe
     await expect(p.getByRole('navigation', { name: 'Primary' })).toHaveCount(0);
     await expect(p.getByTestId('header-search')).toHaveCount(0);
     await expect(p.getByTestId('ai-pill')).toHaveCount(0);
-    await expect(p.locator('meta[name="referrer"]')).toHaveAttribute('content', 'no-referrer');
+    await expect(p.locator('meta[name="referrer"]')).toHaveAttribute('content', 'strict-origin');
     await expectNoSeriousAxeFindings(p, 'Join POII');
   });
 

@@ -127,7 +127,8 @@ test('refusals are plain words, never codes', () => {
 });
 
 test('a shared page is never indexed and never sends its address as a referrer', () => {
-  assert.equal(SHARED_PAGE_HEADERS['referrer-policy'], 'no-referrer');
+  // Only POII's origin (not no-referrer: a form the page sends without JavaScript must still say it comes from POII).
+  assert.equal(SHARED_PAGE_HEADERS['referrer-policy'], 'strict-origin');
   assert.match(SHARED_PAGE_HEADERS['x-robots-tag'], /noindex/);
   assert.match(SHARED_PAGE_HEADERS['x-robots-tag'], /nofollow/);
 });
