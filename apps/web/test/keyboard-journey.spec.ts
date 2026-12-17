@@ -185,11 +185,12 @@ for (const size of SIZES) {
       expect(recordId).toMatch(new RegExp(`^${ID}$`));
     });
 
-    await test.step('Tab past "Does it replace an earlier decision?" to the note and "Confirm", Enter confirms it, still in the card', async () => {
+    await test.step('Tab past "Does it replace an earlier decision?" to "Confirm" and its note, Enter confirms it, still in the card', async () => {
       // The browser suite shares one database. When other decisions count as decided, the card first asks whether this
       // one replaces one of them (components/ReplaceChoice.tsx), and the plain Confirm after it answers "it replaces
       // nothing"; the notice then asks once more, with "Choose which" (confirmed-others).
       const asked = (await page.getByTestId('mark-replace').count()) > 0;
+      const confirm = '[data-testid="mark-confirm"] button[type="submit"]';
       await page.keyboard.press('Tab');
       if (asked) {
         await expectFocus(
@@ -197,12 +198,19 @@ for (const size of SIZES) {
           '[data-testid="mark-replace"] :is(input[type="search"], input[type="radio"])',
           'the first choice of "Does it replace an earlier decision?"',
         );
-        await tabTo(page, '#mark-confirm-note', { max: 40 });
+        await tabTo(page, confirm, { max: 40 });
       }
+      await expectFocus(page, confirm, 'Confirm');
+      // The note is folded under Confirm ("Add a note"): Enter opens it, then back to Confirm.
+      await page.keyboard.press('Tab');
+      await expectFocus(page, '[data-testid="mark-confirm"] summary', 'Add a note');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Tab');
       await expectFocus(page, '#mark-confirm-note', 'the note');
       await page.keyboard.type('Checked by keyboard.');
-      await page.keyboard.press('Tab');
-      await expectFocus(page, '[data-testid="mark-confirm"] button[type="submit"]', 'Confirm');
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Shift+Tab');
+      await expectFocus(page, confirm, 'Confirm');
       await page.keyboard.press('Enter');
       const notice = asked ? 'confirmed-others' : 'confirmed';
       await page.waitForURL(new RegExp(`/sources/${sourceId}/read\\?mark=${ID}&notice=${notice}#mark-${ID}$`));
@@ -334,8 +342,8 @@ for (const size of SIZES) {
 
 // WCAG 2.4.11 where the reading view's card for a mark is a side sheet: on a tablet, and on a phone turned sideways.
 // With a mark open, Tab from the top of the page to the card, then Shift+Tab back to the top: at every stop on the
-// way (the breadcrumb, "Details of this source", "Share by link", Search and the counts among them) focus shows a
-// ring and is not under the sheet. The sheet takes its own room beside the text instead of lying over the page.
+// way (the breadcrumb, "Details", Search and the counts among them) focus shows a ring and is not under the sheet.
+// The sheet takes its own room beside the text instead of lying over the page.
 const SHEET_SIZES = [
   { name: 'phone turned sideways', viewport: { width: 568, height: 320 } },
   { name: 'tablet', viewport: { width: 768, height: 1024 } },
@@ -343,8 +351,7 @@ const SHEET_SIZES = [
 /** The links at the top of the reading view, and the way to search (the top bar or the rail). */
 const header = (sourceId: string): Record<string, string> => ({
   crumb: '[data-testid="reader-crumbs"] a',
-  details: `[data-testid="reader-origin"] a[href="/sources/${sourceId}"]`,
-  share: '[data-testid="share-item"]',
+  details: `[data-testid="reader-details-open"][href^="/sources/${sourceId}/read?"]`,
   // In the phone's top bar; on a tablet, the rail's magnifier (there is no bar over the page there, the New look).
   search: '[data-testid="header-search"], .menu:not(:popover-open) .menu-search-go',
   counts: '[data-testid="reader-counts"] a',

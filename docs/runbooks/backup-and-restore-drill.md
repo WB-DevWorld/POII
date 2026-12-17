@@ -181,10 +181,13 @@ Measured with encryption on, on 2026-12-02 on a developer machine (`apps/api/tes
 
 ## 8. What still needs the owner
 
-- Steps 1 to 4 of §7: the key pair (kept offline), the B2 bucket with versioning and a lifecycle rule, the application key without `deleteFiles`, and the variables in Dokploy. Nothing has been sent to a real bucket yet; the S3 client is proven only against AWS's published signing examples and a local fake (mocked).
-- Creating the Dokploy schedule (§4), and the first observed run recorded in `LIVE-ENVIRONMENT-FACTS.md`.
-- The first real drill with your own key (§7, step 5), and the pre-activation drill against a real staging backup (`rollback-and-restore.md` §3).
 - Confirming the builder's resolution that the encrypted v2 file replaces a separate `pg_dump` (§1).
+
+Done on staging (the facts are in `LIVE-ENVIRONMENT-FACTS.md`, "Backups on staging, and the first restore drill"):
+
+- Steps 1 to 4 of §7: the key pair, kept offline, the B2 bucket, the application key and the variables in Dokploy. Backups reach the real bucket: the first ran by hand on 2026-12-12 at 19:43 UTC.
+- The Dokploy schedule (§4). It first ran by itself on 2026-12-13 at 03:15 UTC. On 2026-12-17 at 13:06 UTC staging's `/health/version` said `lastRunAt` `2026-12-17T03:15:01.884Z`, `lastTarget` `s3`, `lastStatus` `succeeded`.
+- The first real drill with your own key, against a real staging backup (§7, step 5, and `rollback-and-restore.md` §3): it passed on 2026-12-12. `LIVE-ENVIRONMENT-FACTS.md` says when it is run again.
 
 ## 9. Drill at real size
 

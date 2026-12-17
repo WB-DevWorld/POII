@@ -150,7 +150,6 @@ ADR-0023 §5's table, one row per old address. Each test opens the old address a
 | Item | What it unblocks | Where the steps are |
 | --- | --- | --- |
 | The first real OpenAI call, made by the owner in the staging web app. The API credit and the key are on staging since 2026-11-27 (the owner's report) | The last "Waiting for staging" row of `docs/compatibility-matrix.md` (#13, #22) | `docs/runbooks/owner-setup.md` §4 |
-| A backup target (bucket and credentials in Dokploy) | The first scheduled backup on staging and the restore drill there (#16), both required before production activation | `docs/runbooks/backup-and-restore-drill.md` |
 | Production setup and the first activation | A Dokploy production service, the `production` GitHub environment, secrets in both production environments, then the phrase, a dry run and the switch | `docs/runbooks/production-deploy.md` |
 | What deletion leaves behind | A context pack exported before a deletion is still served with the deleted excerpts; stored replies for the `Idempotency-Key` header keep deleted text with no expiry; the deleted title stays in the manifests of earlier packs. Purge, expire or keep? | #83 |
 | How records of deploys are classed | `infra/releases/**` is gated, so each pull request that records a manifest makes the next production promotion wait for the owner. Batch the records, or give record-only changes their own class? | ADR-0013 |
@@ -173,6 +172,7 @@ ADR-0023 §5's table, one row per old address. Each test opens the old address a
 ### Not open
 
 - Local sign-in and owner tokens (#14): merged, in CI, and used on staging by the owner since 2026-11-24. The defect found on 2026-11-25 (the sign-in form stayed after a correct password until a reload) is fixed by #82, and a browser test of sign-in runs in CI.
+- Backups off the server (#16): the backup target is set up in Dokploy and backups reach the bucket. The first ran by hand on 2026-12-12 at 19:43 UTC, and the schedule has run every night at 03:15 UTC since 2026-12-13: on 2026-12-17 at 13:06 UTC staging's `/health/version` said `lastRunAt` `2026-12-17T03:15:01.884Z`, `lastTarget` `s3`, `lastStatus` `succeeded`. The restore drill against a real staging backup passed on 2026-12-12 (`LIVE-ENVIRONMENT-FACTS.md`, "Backups on staging, and the first restore drill"). #16 was closed through #307.
 - Staging with continuous deployment (#15): every merge to `main` deploys to staging: those pressed by a person since 2026-11-24, those by auto-merge since #86; 172 release manifests are recorded under `infra/releases/`, one per staging deploy up to `892a8f4` (#296, 2026-12-13); `LIVE-ENVIRONMENT-FACTS.md` says how each batch was recorded.
 - The page hang seen on staging on 2026-11-25 was the HTTP/3 offer of the server's Traefik, not POII. The staging smoke fails if the offer comes back (#80).
 - Routine changes deploy by themselves: after an auto-merge the catch-up starts CI, the image publish and the staging deploy (#86). Proven on GitHub on 2026-11-25 with #89, about nine minutes from merge to staging (`LIVE-ENVIRONMENT-FACTS.md`, "The first automatic chain after an auto-merge").

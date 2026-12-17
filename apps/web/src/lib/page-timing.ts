@@ -50,6 +50,7 @@ export const PAGE_ROUTES = [
   '/',
   '/account',
   '/ai/check/[sourceId]',
+  '/ai/organise',
   '/ai/sent/[previewId]',
   '/ask',
   '/ask/[id]',

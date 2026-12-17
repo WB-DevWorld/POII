@@ -57,7 +57,7 @@ export function CandidateForm({ action, sourceId, sourceTitle, revisionId, conte
       <h2 id="candidate">New record from the selected text</h2>
       <p className="hint">
         {enhanced
-          ? 'Select the passage in the source above, then press "Use current selection". The quote and a title fill in here. The record is saved awaiting review.'
+          ? 'Select the passage in the text, then press "Use current selection". The quote and a title fill in here. The record is saved awaiting review.'
           : 'Enter the start and end positions of the passage, in characters (the start and end values of a link to it).'}
       </p>
       <input type="hidden" name="sourceId" value={sourceId} />

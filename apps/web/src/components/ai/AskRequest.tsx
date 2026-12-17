@@ -17,7 +17,7 @@ export function AskRequest({ system, messages, tense }: Props) {
   return (
     <div className={s.request} data-testid="ask-request">
       <details className={s.more}>
-        <summary>The instructions POII sends first ({system.length.toLocaleString('en-US')} characters)</summary>
+        <summary className="fold">The instructions POII sends first ({system.length.toLocaleString('en-US')} characters)</summary>
         <pre className="source" role="region" aria-label="The instructions that are sent first" tabIndex={0} data-testid="ask-request-system">
           {system}
         </pre>

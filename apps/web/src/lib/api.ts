@@ -68,7 +68,7 @@ export class ApiTimeoutError extends Error {
 export type JsonInit = Omit<RequestInit, 'body'> & { body?: unknown; idempotencyKey?: string; timeoutMs?: number; anonymous?: boolean };
 
 /** `/signin`, with `next` set to the page being rendered when the proxy told us which one it is. */
-export async function signInPath(): Promise<string> {
+export async function signInPath(options: { accessLobbyEnded?: boolean } = {}): Promise<string> {
   let next = '/';
   try {
     const { headers } = await import('next/headers');
@@ -77,7 +77,12 @@ export async function signInPath(): Promise<string> {
     const { unstable_rethrow } = await import('next/navigation');
     unstable_rethrow(error);
   }
-  return next === '/' ? '/signin' : `/signin?next=${encodeURIComponent(next)}`;
+  const search = new URLSearchParams();
+  // Peer guide §15, rule 8: AccessLobby ended the sign-in, so the next one is offered with prompt=login.
+  if (options.accessLobbyEnded) search.set('accesslobby', 'session_ended');
+  if (next !== '/') search.set('next', next);
+  const query = search.toString();
+  return query ? `/signin?${query}` : '/signin';
 }
 
 /** The browser's session cookie, when called inside a request (pages, actions, route handlers); else undefined. */
@@ -206,7 +211,7 @@ export async function apiTry<T>(path: string, init: JsonInit = {}): Promise<Resu
   }
   if (!result.ok && result.problem.status === 401) {
     const { redirect } = await import('next/navigation');
-    redirect(await signInPath());
+    redirect(await signInPath({ accessLobbyEnded: result.problem.code === 'accesslobby_session_ended' }));
   }
   return result;
 }

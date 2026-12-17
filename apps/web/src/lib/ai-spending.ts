@@ -1,7 +1,7 @@
 // ADR-0015 §11: the words and figures for AI spending, shared by the AI page (the cost of every reply and the warning
 // before sending) and the AI spending page (/settings/ai: the limits, what was spent, and changing a limit). Pure and
 // unit-tested (test/ai-spending.test.ts). "Cap" is the API's word; people read "limit" (ADR-0014).
-import type { AiCapPeriod, AiCapView, AiConsentCost, AiProvider, AiReplyCost, AiTier } from '@poii/contracts';
+import type { AiCapPeriod, AiCapView, AiConsentCost, AiOrganiseCost, AiProvider, AiReplyCost, AiTier } from '@poii/contracts';
 import type { Problem } from './api';
 import { formatDay, formatTime } from './format';
 import { aiTierTerms, labelOf } from './labels';
@@ -129,6 +129,25 @@ export function replyCostLines(
     { id: 'day', label: `Left today with ${name}`, value: `${leftOf(cost.daily.remainingUsd, cost.daily.capUsd)}; starts again ${formatTime(cost.daily.resetsAt)}` },
     { id: 'month', label: `Left this month with ${name}`, value: `${leftOf(cost.monthly.remainingUsd, cost.monthly.capUsd)}; starts again ${formatTime(cost.monthly.resetsAt)}` },
   ];
+}
+
+/**
+ * ADR-0021 §8 (ADR-0015's AI cost target): the cost of organising per 100 conversations over a period, and what it rests
+ * on: "$0.18" and "2 conversations organised over 3 AI calls, $0.0036 in all, of which $0.0010 is an estimate". Calls
+ * for conversations deleted since cannot be put to one, so they are named apart and left out of the figure.
+ */
+export function organiseCostWords(cost: AiOrganiseCost): { per100: string; basis: string; apart: string | null } {
+  const apart = cost.deletedSources.requests > 0
+    ? `Not in the figure: ${calls(cost.deletedSources.requests)} for conversations deleted since, ${formatUsd(cost.deletedSources.costUsd)}.`
+    : null;
+  if (cost.per100Usd === null) return { per100: 'Not known yet', basis: 'No conversation was sent for organising in this period.', apart };
+  const estimate = cost.estimatedUsd > 0 ? `, of which ${formatUsd(cost.estimatedUsd)} is an estimate` : '';
+  const conversations = `${cost.sources} conversation${cost.sources === 1 ? '' : 's'}`;
+  return {
+    per100: formatUsd(cost.per100Usd),
+    basis: `${conversations} organised over ${calls(cost.requests)}, ${formatUsd(cost.costUsd)} in all${estimate}.`,
+    apart,
+  };
 }
 
 /** True when an estimate does not fit what is left (at the limit nothing more is sent). */

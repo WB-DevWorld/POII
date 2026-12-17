@@ -6,18 +6,16 @@
 // pressed button says whether to use a stored answer ("Use it") or to ask the provider ("Run again"); a reply that used
 // one shows what was sent when the answer was made.
 import { revalidatePath } from 'next/cache';
-import { redirect } from 'next/navigation';
 import {
-  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type AiConsentView, type AiExecuteResponse, type AiPreviewResponse, type AiSentView,
+  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type AiConsentView, type AiExecuteResponse, type AiSentView,
 } from '@poii/contracts';
-import type { ActionState } from '@/lib/action-state';
 import { capScopeOf } from '@/lib/ai-allowance';
 import { grantProblem, parseGrantForm } from '@/lib/ai-consent';
 import { retryAfterOf } from '@/lib/ai-spending';
 import { ApiError, apiJson, toProblem, type Problem } from '@/lib/api';
 import { API_LONG_TIMEOUT_MS } from '@/lib/timeouts';
 import {
-  aiPageHref, approveAgainHref, mayBeOnItsWay, nextPress, parsePreviewForm, parseRunForm, refusalOf, reuseBody, reuseChoiceOf, runKeyOf,
+  aiPageHref, approveAgainHref, mayBeOnItsWay, nextPress, parseRunForm, refusalOf, reuseBody, reuseChoiceOf, runKeyOf,
   sentPreviewId, type AiRefusal, type ReuseChoice,
 } from './logic';
 
@@ -56,25 +54,6 @@ export type AiSendState =
       scope?: ReturnType<typeof capScopeOf>;
     }
   | null;
-
-/**
- * Creates a preview (nothing is sent) and shows it. Its address names the part of the source and the provider too: a
- * sent preview can no longer be read, and without JavaScript the page is drawn again from this address after Send, so
- * the positions, the part-of-source links and the provider's name stay as they are with JavaScript.
- */
-export async function previewAiAction(_state: ActionState, fd: FormData): Promise<ActionState> {
-  const parsed = parsePreviewForm(fd);
-  if (!parsed.ok) return { ok: false, problem: { code: 'invalid_input', message: parsed.message } };
-  let preview: AiPreviewResponse;
-  try {
-    preview = await apiJson<AiPreviewResponse>('/v1/ai/preview', { method: 'POST', body: parsed.body });
-  } catch (error) {
-    return { ok: false, problem: toProblem(error) };
-  }
-  redirect(aiPageHref(parsed.body.sourceId, {
-    preview: preview.previewId, provider: preview.provider, start: preview.startChar, end: preview.endChar,
-  }));
-}
 
 /** ADR-0019 §6: what was sent with a reply, rebuilt by the API and shown only when its sha256 matches. */
 async function sentOf(previewId: string): Promise<SentResult> {

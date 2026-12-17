@@ -1,9 +1,12 @@
 'use client';
 
-// ADR-0020 §9: the message box of Ask POII. A plain textarea that a form posts as it is, so it works without JavaScript;
-// with it, Ctrl+Enter (Cmd+Enter on a Mac) sends the form as the Send button does. That is an addition, never the only
-// way: the Send button stays, and the hint under the box says so. Its label is the page's, in the server markup.
+// ADR-0020 §9: the message box of Ask POII. A plain textarea that a form posts as it is, so it works without JavaScript
+// (there Enter starts a new line and Send sends); with it, Enter sends the form as the Send button does and Shift+Enter
+// starts a new line (owner decision 35, lib/ai-ask-enter.ts), never while an input method is composing. That is an
+// addition, never the only way: the Send button stays, and the line under the box says so. Its label is the page's, in
+// the server markup (the message box draws it for screen readers only, with a placeholder that says what to write).
 import type { KeyboardEvent } from 'react';
+import { enterSends } from '@/lib/ai-ask-enter';
 
 type Props = {
   id: string;
@@ -13,11 +16,13 @@ type Props = {
   describedBy?: string;
   className?: string;
   rows?: number;
+  placeholder?: string;
 };
 
-export function AskMessageField({ id, maxLength, defaultValue, describedBy, className, rows = 4 }: Props) {
+export function AskMessageField({ id, maxLength, defaultValue, describedBy, className, rows = 4, placeholder }: Props) {
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+    const { key, shiftKey, altKey, isComposing, keyCode } = event.nativeEvent;
+    if (!enterSends({ key, shiftKey, altKey, isComposing, keyCode })) return;
     event.preventDefault();
     // requestSubmit runs the form's own checks (an empty box is refused) and its submit handler, as Send does.
     event.currentTarget.form?.requestSubmit();
@@ -29,6 +34,7 @@ export function AskMessageField({ id, maxLength, defaultValue, describedBy, clas
       required
       maxLength={maxLength}
       rows={rows}
+      placeholder={placeholder}
       defaultValue={defaultValue}
       aria-describedby={describedBy}
       className={className}

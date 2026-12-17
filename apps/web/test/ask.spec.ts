@@ -27,6 +27,7 @@ let sourceTitle = '';
 let chatId = '';
 
 const web = (path: string) => `${clean!.webUrl}${path}`;
+const escaped = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 async function call(request: APIRequestContext, method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown) {
   const r = await request.fetch(`${clean!.apiUrl}${path}`, { method, ...(body === undefined ? {} : { data: body }) });
@@ -56,14 +57,32 @@ async function newSource(request: APIRequestContext, title: string): Promise<str
   return id;
 }
 
-/** Writes a question into a form and chooses how POII answers it. */
+/**
+ * Opens what is behind the message box's button (components/ai/MessageBox: the models and "How POII answers"), a native
+ * popover; nothing to open where the page draws it open. Returns whether it was opened, so it can be closed again.
+ */
+async function openMenu(form: Locator): Promise<boolean> {
+  const menu = form.getByTestId('ask-menu');
+  if (!(await menu.evaluate(el => el.hasAttribute('popover') && !el.matches(':popover-open')))) return false;
+  await form.getByTestId('ask-menu-button').click();
+  await expect.poll(() => menu.evaluate(el => el.matches(':popover-open'))).toBe(true);
+  return true;
+}
+
+/** Closes the message box's menu with its Done button. */
+async function closeMenu(form: Locator) {
+  const menu = form.getByTestId('ask-menu');
+  await menu.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect.poll(() => menu.evaluate(el => el.matches(':popover-open'))).toBe(false);
+}
+
+/** Writes a question into a form and chooses how POII answers it, behind the message box's button. */
 async function write(form: Locator, message: string, how?: 'consent' | 'approve' | 'every_request' | 'without_ai') {
   await form.getByTestId('ask-message-field').fill(message);
   if (!how) return;
-  // In a chat's message box "How POII answers" is folded under one line (ADR-0023 §2): open it to choose.
-  const fold = form.getByTestId('ask-how-fold');
-  if ((await fold.count()) && !(await fold.evaluate(el => (el as HTMLDetailsElement).open))) await fold.locator('summary').click();
+  const opened = await openMenu(form);
   await form.locator(`[data-testid="ask-how-choice"][data-how="${how}"]`).check();
+  if (opened) await closeMenu(form);
 }
 
 const send = (form: Locator) => form.getByRole('button', { name: 'Send', exact: true }).click();
@@ -137,7 +156,7 @@ test.afterAll(async () => {
   clean = undefined;
 });
 
-test('Ask once from /ask: Ctrl+Enter sends, the chat opens at the answer with labels, citations, Cost and What was sent', async ({ page, request }) => {
+test('Ask once from /ask: Enter sends, the chat opens at the answer with labels, citations, Cost and What was sent', async ({ page, request }) => {
   sourceTitle = `Ask journey ${runId}`;
   sourceId = await newSource(request, sourceTitle);
   const start = page.getByTestId('ask-start-form');
@@ -148,45 +167,125 @@ test('Ask once from /ask: Ctrl+Enter sends, the chat opens at the answer with la
     await expect(page.getByTestId('ask-scope')).toHaveAttribute('data-code', 'source');
     await expect(page.getByTestId('ask-scope')).toContainText(sourceTitle);
     await expect(start.getByTestId('ask-how')).toHaveAttribute('data-checked', 'approve');
+    await expect(start.getByTestId('ask-message-field')).toHaveAttribute('maxlength', '4000');
+    await expect(start.getByTestId('ask-message-field')).toHaveAttribute('placeholder', 'What do you need back?');
+    // The box's button names the model chosen, the recommended one (the settings' provider at Ask POII's tier); the
+    // line under the box says what the way chosen does.
+    await expect(start.getByTestId('ask-menu-button')).toContainText('Recommended');
+    await expect(start.getByTestId('ask-line')).toHaveText(/^Ask once: approve for this chat: You approve once/, { useInnerText: true });
+    // Behind it: the models, only those that can be used, as radio buttons, and "How POII answers" with the approval.
+    await openMenu(start);
     await expect(start.getByRole('radio', { name: 'Ask once: approve for this chat' })).toBeChecked();
     await expect(start.getByTestId('ask-approval')).toBeVisible();
     await expect(start.getByTestId('ask-approval-material')).toContainText(sourceTitle);
-    await expect(start.getByTestId('ask-model')).toHaveValue(/^anthropic:/);
-    await expect(start.getByTestId('ask-message-field')).toHaveAttribute('maxlength', '4000');
-    // "Ask every time" hides the approval; "Find only, no AI" hides the model too. Back to Ask once.
+    await expect(start.getByTestId('ask-model').locator('input:checked')).toHaveValue(/^anthropic:/);
+    await expect(start.getByTestId('ask-model-choice').and(start.locator(':disabled'))).toHaveCount(0);
+    await expectNoSeriousAxeFindings(page, '/ask about one source, the menu open');
+    // "Ask every time" hides the approval; "Find only, no AI" hides the model too, and the button says so. Back to Ask once.
     await start.getByRole('radio', { name: 'Ask every time' }).check();
     await expect(start.getByTestId('ask-approval')).toBeHidden();
     await start.getByRole('radio', { name: 'Find only, no AI' }).check();
     await expect(start.getByTestId('ask-model')).toBeHidden();
+    // What the button shows, and what a screen reader hears: its words for what it opens, then what is chosen.
+    const button = start.getByTestId('ask-menu-button');
+    await expect(button.locator('[data-how="without_ai"]')).toBeVisible();
+    await expect(button.locator('[data-model]').filter({ visible: true }), 'no model is shown').toHaveCount(0);
+    await expect(button).toHaveAccessibleName('How POII answers and the model: Find only, no AI');
     await start.getByRole('radio', { name: 'Ask once: approve for this chat' }).check();
     await expect(start.getByTestId('ask-approval')).toBeVisible();
+    await closeMenu(start);
     await expectNoSeriousAxeFindings(page, '/ask about one source');
   });
 
-  await test.step('Ctrl+Enter sends; the chat opens at the first question, and the live region says the answer is here', async () => {
+  await test.step('the box’s menu fits the window it opens in, Done in view, on a desktop, a tablet, a phone and at 200% text', async () => {
+    const menu = start.getByTestId('ask-menu');
+    const done = menu.getByRole('button', { name: 'Done', exact: true });
+    for (const shape of [
+      { name: 'a 1280×720 desktop', width: 1280, height: 720, text: '' },
+      { name: 'a 768×1024 tablet', width: 768, height: 1024, text: '' },
+      { name: 'a 390×844 phone', width: 390, height: 844, text: '' },
+      { name: 'a 1280×720 desktop at 200% text', width: 1280, height: 720, text: '200%' },
+      { name: 'a 390×844 phone at 200% text', width: 390, height: 844, text: '200%' },
+    ]) {
+      await page.setViewportSize({ width: shape.width, height: shape.height });
+      await page.goto(web(`/ask?source=${sourceId}`));
+      if (shape.text) await page.evaluate(size => document.documentElement.style.setProperty('font-size', size), shape.text);
+      await openMenu(start);
+      // Ask once is chosen: the menu at its tallest, with the approval's fields under the ways.
+      await expect(start.getByTestId('ask-approval')).toBeVisible();
+      const box = (await menu.boundingBox())!;
+      expect(box.y, `${shape.name}: the menu starts inside the window`).toBeGreaterThanOrEqual(-0.5);
+      expect(box.y + box.height, `${shape.name}: the menu ends inside the window`).toBeLessThanOrEqual(shape.height + 0.5);
+      await expect(done, `${shape.name}: Done is in view`).toBeInViewport({ ratio: 1 });
+      // What does not fit scrolls inside the menu, clear of Done: its last control can be scrolled to, above Done.
+      const last = menu.locator(':scope > div').locator('input, select, textarea, a[href], button').filter({ visible: true }).last();
+      await last.scrollIntoViewIfNeeded();
+      const at = (await last.boundingBox())!;
+      expect(at.y, `${shape.name}: the last control scrolls into the menu`).toBeGreaterThanOrEqual(box.y - 0.5);
+      expect(at.y + at.height, `${shape.name}: the last control scrolls clear of Done`).toBeLessThanOrEqual((await done.boundingBox())!.y + 0.5);
+      await closeMenu(start);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(web(`/ask?source=${sourceId}`));
+  });
+
+  await test.step('Shift+Enter starts a new line, Enter sends; the chat opens at the first question, and the live region says the answer is here', async () => {
     const field = start.getByTestId('ask-message-field');
+    // Owner decision 35: the line under the box says so, while the field's script runs.
+    await expect(start.getByTestId('ask-line-enter')).toHaveText('Enter sends; Shift+Enter starts a new line.', { useInnerText: true });
     await field.fill(QUESTION);
-    await field.press('Control+Enter');
+    await field.press('Shift+Enter');
+    await expect(field, 'Shift+Enter starts a new line and sends nothing').toHaveValue(`${QUESTION}\n`);
+    await expect(page).toHaveURL(/\/ask\?/);
+    await field.press('Backspace');
+    await field.press('Enter');
     chatId = await chatOpened(page, 1);
     await expect(page.getByTestId('ask-live')).toHaveText(/^The answer to question 1 is here, with \d+ statements?\.$/);
   });
 
   const turn = page.locator('#turn-1');
-  await test.step('the answer: its coverage, statements with labels, citations naming the source and revision, the quote in details', async () => {
+  await test.step('the head: Ask POII › the chat’s title, and Saved in POII, which opens the chat in the reading view', async () => {
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByTestId('ask-reading-link')).toHaveAccessibleName(/^Saved in POII ?: open it in the reading view$/);
+    await expect(page.getByTestId('ask-reading-link')).toHaveAttribute('href', `/sources/${chatId}/read`);
+  });
+
+  await test.step('the answer: the question as a bubble, POII and the model, statements with labels, the words they quote, numbered chips', async () => {
     await expect(turn).toHaveAttribute('data-state', 'answered');
     await expect(turn.getByRole('heading', { level: 2 })).toContainText('Your question');
     await expect(turn.getByTestId('ask-question')).toContainText(QUESTION);
+    await expect(turn.getByTestId('ask-answer-head')).toHaveText(/^POII answered with Anthropic \S.*, (\d{1,2} \w{3} \d{4}, )?\d\d:\d\d UTC$/);
+    await expect(turn.getByTestId('ask-answer-technical')).toContainText('Technical details');
     await expect(turn.getByTestId('ask-coverage')).toHaveAttribute('data-code', 'answered');
     await expect(turn.getByTestId('ask-statement')).not.toHaveCount(0);
     await expect(turn.locator('[data-testid="ask-citation"][data-code="confirmed"]')).not.toHaveCount(0);
-    const cited = turn.getByTestId('ask-citation').filter({ has: page.getByTestId('ask-quote').filter({ hasText: DECISION }) }).first();
-    await expect(cited).toHaveAttribute('data-code', 'source');
-    await expect(cited.getByTestId('ask-citation-link')).toHaveText(`${sourceTitle}, revision 1`);
-    await expect(cited.getByTestId('ask-citation-link')).toHaveAttribute('href', new RegExp(`^/sources/${sourceId}/read\\?`));
-    await expect(cited.getByTestId('ask-quote')).toBeHidden();
-    await cited.locator('summary').click();
-    await expect(cited.getByTestId('ask-quote')).toBeVisible();
+    // The words a statement quotes are shown, with the chip of the place they are from at their end.
+    const quoted = turn.locator('blockquote').filter({ has: page.getByTestId('ask-quote').filter({ hasText: DECISION }) }).first();
+    await expect(quoted).toBeVisible();
+    const chip = quoted.getByTestId('ask-citation');
+    await expect(chip).toHaveAttribute('data-code', 'source');
+    await expect(chip).toHaveAccessibleName(new RegExp(`^Source \\d+: ${escaped(sourceTitle)}, revision 1$`));
+    await expect(chip).toHaveAttribute('href', new RegExp(`^/ask/${chatId}\\?evidence=where&turn=1&cite=\\d+#ask-evidence$`));
+    const target = (await chip.boundingBox())!;
+    expect(target.height, 'a chip is a 44 px target').toBeGreaterThanOrEqual(44);
+    expect(target.width, 'a chip is a 44 px target').toBeGreaterThanOrEqual(44);
     await expect(turn.getByTestId('ask-label').first()).not.toHaveText('');
+    // The mocked model writes the code of an item ("POII found this in M1"): people read the item's name instead.
+    await expect(turn.getByTestId('ask-statements')).toContainText(`POII found this in ${sourceTitle}, revision 1:`);
+    await expect(turn.getByTestId('ask-statements')).not.toContainText(/\bM\d+\b/);
+  });
+
+  await test.step('under the answer: Copy, Review what it suggests, its sources and its cost in one line', async () => {
+    const actions = turn.getByTestId('ask-answer-actions');
+    await expect(actions.getByTestId('ask-review-link')).toHaveAttribute('href', '#turn-1-proposals');
+    await expect(actions.getByTestId('ask-evidence-link')).toHaveText(/^\d+ sources? of the answer to question 1$/);
+    await expect(actions.getByTestId('ask-cost-line')).toHaveText(/^This reply \$[\d.]+\. Left today \$[\d.,]+ of \$[\d.,]+\.$/);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(web('/')).origin });
+    await actions.getByRole('button', { name: 'Copy the answer' }).click();
+    await expect(actions.getByTestId('ask-copied')).toHaveText('Copied');
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied, 'the answer as text: its statements, the words they quote, the places by number').toContain(DECISION);
+    expect(copied).toMatch(/\[1\] /);
   });
 
   await test.step('Where POII looked and Cost open; the approval for this chat shows under the chat', async () => {
@@ -194,15 +293,23 @@ test('Ask once from /ask: Ctrl+Enter sends, the chat opens at the answer with la
     await looked.locator('summary').click();
     await expect(looked).toContainText(/\S/);
     const cost = turn.getByTestId('ask-cost');
+    await expect(cost.locator('summary')).toHaveText('Cost details');
     await cost.locator('summary').click();
     await expect(cost).toContainText('$');
     await expect(cost).toContainText('This chat so far');
     await expect(page.getByTestId('ask-consent-line')).toHaveAttribute('data-mode', 'once');
+    // The approval's quiet line sits under the message box (C16), also now that the box stays at the column's foot.
+    const boxAt = await page.getByTestId('ask-message').boundingBox();
+    const lineAt = await page.getByTestId('ask-consent-line').boundingBox();
+    expect(boxAt && lineAt && lineAt.y >= boxAt.y + boxAt.height - 1, 'the approval line is under the message box').toBe(true);
     await expect(page.getByTestId('ask-message-form').getByTestId('ask-how')).toHaveAttribute('data-checked', 'consent');
-    // "How POII answers" is folded under one line that says what is chosen, here the approval (ADR-0023 §2).
-    const fold = page.getByTestId('ask-how-fold');
-    await expect(fold).not.toHaveAttribute('open', /.*/);
-    await expect(fold.locator('summary')).toHaveText(/^How POII answers\s*: Under your approval for this chat$/, { useInnerText: true });
+    // "How POII answers" is behind the box's button, which names the chat's model; the line under the box says what is
+    // chosen, here the approval (ADR-0023 §2).
+    const next = page.getByTestId('ask-message-form');
+    expect(await next.getByTestId('ask-menu').evaluate(el => el.hasAttribute('popover') && !el.matches(':popover-open'))).toBe(true);
+    await expect(next.getByTestId('ask-line')).toHaveText(/^Under your approval for this chat: POII sends without asking again/, { useInnerText: true });
+    await expect(next.getByTestId('ask-menu-button')).not.toHaveText('', { useInnerText: true });
+    await expect(next.getByTestId('ask-message-field')).toHaveAttribute('placeholder', 'Ask a follow-up');
     await expectNoSeriousAxeFindings(page, 'an answered chat');
   });
 
@@ -212,7 +319,7 @@ test('Ask once from /ask: Ctrl+Enter sends, the chat opens at the answer with la
     await expect(page.getByRole('heading', { level: 1, name: 'What was sent' })).toBeVisible();
     await expect(page.getByTestId('ask-sent-mode')).toHaveAttribute('data-code', 'once');
     await expect(page.getByTestId('ask-sent-model')).toContainText('Anthropic');
-    await expect(page.getByTestId('ask-sent-proof')).toContainText('sha256');
+    await expect(page.getByTestId('ask-sent-proof'), 'the sha256, under Technical details').toHaveText(/^[0-9a-f]{64}$/);
     await expect(page.getByTestId('ask-request-system')).toHaveCount(1);
     await expect(page.getByTestId('ask-request-message').last()).toContainText(QUESTION);
     await expect(page.getByTestId('ask-request-message').last()).toContainText(DECISION);
@@ -246,6 +353,8 @@ test('Ask every time: a follow-up opens its preview, which sends nothing until S
   await expect(page.getByRole('heading', { level: 1, name: 'Check before it is sent' })).toBeVisible();
   await expect(page.getByTestId('ask-preview-estimate')).toContainText('$');
   await expect(page.getByTestId('ask-preview-model')).toContainText('Anthropic');
+  // Send is docked at the foot with what it sends: the question, the model by name, the most it may cost.
+  await expect(page.getByTestId('ask-preview-summary')).toContainText(/^Question 2 to Claude [A-Za-z]+ [\d.]+, at most \$/);
   await expect(page.getByTestId('ask-request-message').last()).toContainText(FOLLOW_UP);
   // The question's earlier answer goes with it: the history is part of the request.
   await expect(page.getByTestId('ask-request-message')).not.toHaveCount(1);
@@ -356,25 +465,25 @@ test('at 360 px with JavaScript: /ask, a chat, a preview and What was sent in on
     await page.goto(web(`/ask/${chatId}`));
     const box = page.locator('#ask-message');
     expect(await box.evaluate(el => getComputedStyle(el).position)).toBe('fixed');
-    const fold = box.getByTestId('ask-how-fold');
-    if (await fold.evaluate(el => (el as HTMLDetailsElement).open)) await fold.locator('summary').click();
     const docked = (await box.boundingBox())!;
     expect(Math.round(docked.y + docked.height), 'the box sits on the foot of the screen').toBe(740);
-    expect(docked.height, 'folded, the box leaves most of the screen to the chat').toBeLessThan(740 / 3);
+    expect(docked.height, 'the box leaves most of the screen to the chat').toBeLessThan(740 / 3);
     await expect(box.getByTestId('ask-message-field')).toBeVisible();
-    await expect(box.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+    await expect(box.getByRole('button', { name: 'Send', exact: true })).toBeInViewport({ ratio: 1 });
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     const end = (await page.locator('#main').boundingBox())!;
     expect(end.y + end.height, 'the end of the page scrolls clear of the box').toBeLessThanOrEqual(docked.y + 1);
-    // Open, "How POII answers" gives the box more room, never more than 60% of the screen; what does not fit scrolls in it.
-    await fold.locator('summary').click();
-    await expect(box.getByTestId('ask-how')).toBeVisible();
-    const open = (await box.boundingBox())!;
-    expect(Math.round(open.y + open.height)).toBe(740);
-    expect(open.height).toBeLessThanOrEqual(740 * 0.6 + 1);
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    const endNow = (await page.locator('#main').boundingBox())!;
-    expect(endNow.y + endNow.height, 'the end of the page still scrolls clear of the box').toBeLessThanOrEqual(open.y + 1);
+    // Its button opens "How POII answers" as a sheet from the foot of the screen, over the box, all of it on the screen.
+    const next = page.getByTestId('ask-message-form');
+    await next.getByTestId('ask-menu-button').click();
+    const sheet = next.getByTestId('ask-menu');
+    expect(await sheet.evaluate(el => el.matches(':popover-open'))).toBe(true);
+    await expect(next.getByTestId('ask-how')).toBeVisible();
+    const open = (await sheet.boundingBox())!;
+    expect(open.y).toBeGreaterThanOrEqual(0);
+    expect(Math.round(open.y + open.height)).toBeLessThanOrEqual(740);
+    await sheet.getByRole('button', { name: 'Done', exact: true }).click();
+    expect(await sheet.evaluate(el => el.matches(':popover-open'))).toBe(false);
   } finally {
     await context.close();
   }
@@ -421,15 +530,24 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
     await expect(panel).toContainText('A chat can suggest records, never confirm them');
   });
 
-  await test.step('Where it was said for question 1: each place with its label, its quote, the statements citing it and a link to it', async () => {
+  await test.step('Where it was said for question 1: the place a chip names, its quoted words in the marker, a link to it, and every place by number', async () => {
     await page.locator('#turn-1').getByTestId('ask-evidence-link').click(now);
     await expect(page).toHaveURL(new RegExp(`/ask/${chatId}\\?evidence=where&turn=1#ask-evidence$`));
     await expect(panel).toHaveAttribute('data-turn', '1');
     await expect(page.locator('#turn-1').getByTestId('ask-evidence-link')).toHaveAttribute('aria-current', 'true');
-    const place = panel.getByTestId('ask-where-item').filter({ hasText: DECISION }).first();
+    await expect(panel.getByTestId('ask-where-place')).toHaveAttribute('data-cite', '1');
+    const chip = page.locator('#turn-1 blockquote').filter({ hasText: DECISION }).first().getByTestId('ask-citation');
+    const no = (await chip.getAttribute('data-cite'))!;
+    await chip.click(now);
+    await expect(page).toHaveURL(new RegExp(`/ask/${chatId}\\?evidence=where&turn=1&cite=${no}#ask-evidence$`));
+    const place = panel.getByTestId('ask-where-place');
+    await expect(place).toHaveAttribute('data-cite', no);
     await expect(place).toHaveAttribute('data-code', 'source');
-    await expect(place.getByRole('link', { name: `${sourceTitle}, revision 1` })).toHaveAttribute('href', new RegExp(`^/sources/${sourceId}/read\\?`));
+    await expect(place.getByRole('heading', { level: 3 })).toHaveText(`${sourceTitle}, revision 1`);
+    await expect(place.getByTestId('ask-where-passage').locator('mark')).toContainText(DECISION);
+    await expect(place.getByTestId('ask-where-open')).toHaveAttribute('href', new RegExp(`^/sources/${sourceId}/read\\?`));
     await expect(place).toContainText(/Cited by statements? [\d, ]+/);
+    await expect(panel.locator(`[data-testid="ask-where-item"][data-cite="${no}"] a`)).toHaveAttribute('aria-current', 'true');
     await expect(panel.locator('[data-testid="ask-where-item"][data-code="confirmed"]')).not.toHaveCount(0);
   });
 
@@ -442,7 +560,7 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
     await expect(panel.getByTestId('ask-marks-item')).toHaveCount(count);
     const proposed = panel.getByTestId('ask-marks-item').filter({ hasText: PROPOSAL_TITLE }).first();
     await expect(proposed).toContainText(/awaiting review/i);
-    await expect(proposed.getByRole('link', { name: 'Open in the reading view' })).toHaveAttribute('href', new RegExp(`^/sources/${chatId}/read\\?mark=`));
+    await expect(proposed.getByRole('link', { name: /, open in the reading view$/ })).toHaveAttribute('href', new RegExp(`^/sources/${chatId}/read\\?mark=`));
   });
 
   await test.step('What was sent for question 1: the request as its own page shows it, and the way there', async () => {
@@ -457,7 +575,7 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
     await expect(panel.getByTestId('ask-evidence-nothing-sent')).toContainText('Nothing was sent');
   });
 
-  await test.step('a tablet: "Show the evidence" opens it over the chat from the side; Close closes it', async () => {
+  await test.step('a tablet: "Show the evidence" opens it at the side over a dimmed page, the head row clear; the dimmed page and Close close it', async () => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.goto(web(`/ask/${chatId}`));
     await expect(panel).toBeHidden();
@@ -468,7 +586,18 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
     const over = (await panel.boundingBox())!;
     expect(Math.round(over.x + over.width), 'it slides over from the side').toBe(1024);
     expect(Math.round(over.height), 'it is as tall as the screen').toBe(768);
+    await expect(page.getByTestId('ask-evidence-scrim')).toHaveAttribute('href', `/ask/${chatId}#turn-2`);
+    await expect(panel.getByTestId('ask-evidence-close')).toHaveAccessibleName('Close the evidence');
+    // The page makes room for it: the head row (Ask POII › the title · Saved in POII) stays beside it, in view.
+    const head = (await page.getByTestId('ask-reading-link').boundingBox())!;
+    expect(head.x + head.width, 'Saved in POII stays beside the panel').toBeLessThanOrEqual(over.x + 0.5);
     await expectSoundLayout(page, 'the evidence over a tablet');
+    // A press on the dimmed page closes it, as Close does.
+    await page.getByTestId('ask-evidence-scrim').click({ ...now, position: { x: 40, y: 300 } });
+    await expect(panel).toBeHidden();
+    await expect(page).toHaveURL(new RegExp(`/ask/${chatId}#turn-2$`));
+    await page.getByTestId('ask-evidence-open').click(now);
+    await expect(panel).toBeVisible();
     await panel.getByTestId('ask-evidence-close').click(now);
     await expect(panel).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`/ask/${chatId}#turn-2$`));
@@ -487,6 +616,12 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
       const box = (await sheet.boundingBox())!;
       expect(Math.round(box.y + box.height), 'the sheet sits on the foot of the screen').toBe(844);
       expect(box.width).toBe(390);
+      expect(Math.round(box.height), 'it takes 60% of the screen, as a mark\'s card does').toBe(Math.round(844 * 0.6));
+      const title = (await plain.getByRole('heading', { level: 1 }).boundingBox())!;
+      expect(title.y + title.height, 'it never reaches the page\'s title').toBeLessThanOrEqual(box.y);
+      // At 200% text the head row grows taller than the room above a sheet that still holds its close button and a few
+      // lines, so the sheet may lie over it there, as a mark's card and an item's details may: text-size.spec.ts allows
+      // it ("One allowance, on the phone"); the page scrolls above the sheet, and the sheet closes.
       await sheet.locator('[data-testid="ask-evidence-view"][data-view="sent"]').click(now);
       await expect(sheet).toBeVisible();
       await expect(sheet).toHaveAttribute('data-view', 'sent');
@@ -525,7 +660,17 @@ test('without JavaScript on a 360 px phone: ask once, the answer, What was sent,
     await expectTouchTargets(page, '/ask without JavaScript');
     await expectNoSeriousAxeFindingsWithoutScript(page, browser, '/ask without JavaScript');
     const start = page.getByTestId('ask-start-form');
+    // Without a script the box's button still opens its menu (a native popover), with Ask once and its approval.
+    await openMenu(start);
     await expect(start.getByTestId('ask-approval')).toBeVisible();
+    await closeMenu(start);
+    // Without the field's script Enter starts a new line, as in any text box, and the line under the box does not
+    // claim that Enter sends: Send sends.
+    await expect(start.getByTestId('ask-line-enter')).toBeHidden();
+    await start.getByTestId('ask-message-field').fill('First line');
+    await start.getByTestId('ask-message-field').press('Enter');
+    await expect(start.getByTestId('ask-message-field')).toHaveValue('First line\n');
+    await expect(page).toHaveURL(/\/ask\?/);
     await write(start, QUESTION);
     await send(start);
     const chat = await chatOpened(page, 1);
@@ -591,13 +736,23 @@ test('the ways in: the menu, Home’s message box, Ask POII about this source an
     await expect(form.getByTestId('ask-how-choice')).toHaveCount(2);
     // With AI on, Home asks every time unless the person chooses otherwise, and offers the models /ask offers.
     await expect(form.locator('[data-testid="ask-how-choice"][data-how="every_request"]')).toBeChecked();
-    await expect(form.getByTestId('ask-model')).toHaveValue(/^anthropic:/);
+    await expect(form.getByTestId('ask-model').locator('input:checked')).toHaveValue(/^anthropic:/);
+    // Under the box: the starters and "Find only, no AI".
+    await expect(page.getByTestId('ask-chips').getByRole('button', { name: 'Find only, no AI', exact: true })).toBeVisible();
     // "Look in": the whole workspace unless one file is chosen; a file just brought in is offered.
     await expect(form.getByTestId('home-look-in')).toHaveValue('');
     await expect(form.getByTestId('home-look-in').locator(`option[value="${lookInId}"]`)).toHaveText(lookInTitle);
     await write(form, QUESTION, 'without_ai');
     await expect(form.getByTestId('ask-model')).toBeHidden();
     await send(form);
+    await chatOpened(page, 1);
+    await expect(page.locator('#turn-1')).toHaveAttribute('data-state', 'answered_without_ai');
+
+    // "Find only, no AI" under the box sends the question without AI, whatever is chosen behind the button.
+    await page.goto(web('/home'));
+    await form.getByTestId('ask-message-field').fill(QUESTION);
+    await expect(form.locator('[data-testid="ask-how-choice"][data-how="every_request"]')).toBeChecked();
+    await page.getByTestId('ask-chips').getByRole('button', { name: 'Find only, no AI', exact: true }).click();
     await chatOpened(page, 1);
     await expect(page.locator('#turn-1')).toHaveAttribute('data-state', 'answered_without_ai');
   });
@@ -832,7 +987,8 @@ test('a decision an approval replaced reads Replaced in the chat, as in the read
     await page.goto(web(`/ask/${chatId}`));
     await expect(questionTag(earlierTitle, 'replaced')).toBeVisible();
     await expect(questionTag(earlierTitle, 'replaced')).toHaveAttribute('data-state', 'replaced');
-    await expect(turn1.locator(`mark[data-evidence]:has([aria-label^="Decision, replaced: ${earlierTitle}"])`)).toHaveAttribute('data-state', 'replaced');
+    // The New look puts a mark's tag after its words, not inside the mark (ADR-0023, steps 3 to 5).
+    await expect(turn1.locator(`[data-testid="mark-tag"][aria-label^="Decision, replaced: ${earlierTitle}"]`)).toHaveAttribute('data-state', 'replaced');
     await expect(answerMark.locator('[data-code]')).toHaveAttribute('data-code', 'replaced');
     await expect(answerMark).toContainText('Decision, replaced');
     await expect(questionTag(laterTitle, 'confirmed')).toBeVisible();
@@ -844,7 +1000,7 @@ test('a decision an approval replaced reads Replaced in the chat, as in the read
     const marks = page.getByTestId('ask-evidence').getByTestId('ask-marks-item');
     await expect(marks.filter({ hasText: earlierTitle }).first()).toContainText('Decision, replaced');
     await expect(marks.filter({ hasText: laterTitle }).first()).toContainText('Decision, confirmed');
-    await expect(marks.filter({ hasText: earlierTitle }).first().getByRole('link', { name: 'Open in the reading view' }))
+    await expect(marks.filter({ hasText: earlierTitle }).first().getByRole('link', { name: /, open in the reading view$/ }))
       .toHaveAttribute('href', new RegExp(`^/sources/${chatId}/read\\?mark=`));
     await expectNoSeriousAxeFindings(page, 'the marks of a chat with a replaced decision');
   });
