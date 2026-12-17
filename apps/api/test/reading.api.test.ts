@@ -7,7 +7,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { AI_CONTEXT_HEADER, ChangeView, ConversationImportResponse, ReadingView, RecordDetail, SourceView, WITHHELD_HEADER } from '@poii/contracts';
+import {
+  AI_CONTEXT_HEADER, ChangeView, ConversationImportResponse, CreatedTokenResponse, ReadingView, RecordDetail, SourceView, WITHHELD_HEADER,
+} from '@poii/contracts';
 import { client, createFreshDatabase, skipIntegration, span, startApi, type Client, type TestApi } from './helpers.js';
 
 const exportsDir = fileURLToPath(new URL('../../../fixtures/exports/', import.meta.url));
@@ -149,5 +151,75 @@ describe('reading view and changes (integration, fresh database)', { skip: skipI
     const future = await c.get(`/v1/changes?since=${encodeURIComponent(new Date(Date.now() + 60_000).toISOString())}`);
     assert.deepEqual(future.body, []);
     assert.equal((await c.get('/v1/changes')).status, 400, 'since is required');
+  });
+
+  test('mine=1 lists only the changes the caller made (a token\'s own for a token), each with where it is filed; without it the answer is as before', async () => {
+    const since = new Date().toISOString();
+    const content = 'Mine probe\nThe build runs nightly.\nThe office opens at nine.\n';
+    const source = SourceView.parse((await c.post('/v1/sources', { title: 'Mine probe', kind: 'paste', content })).body);
+    const project = (await c.post('/v1/projects', { name: 'Mine probe project' })).body as { id: string };
+    assert.equal((await c.post('/v1/filing', { sourceIds: [source.id], projectId: project.id, home: true })).status, 200);
+    const owned = await candidate(source.id, content, 'The build runs nightly.');
+    assert.equal((await c.post(`/v1/records/${owned.id}/confirm`, {})).status, 200);
+
+    // A token acts as its own actor: what it proposes is its change, not the owner's.
+    const minted = await c.post('/v1/tokens', { name: 'mine probe', scopes: ['read', 'propose'], expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+    assert.equal(minted.status, 201, JSON.stringify(minted.body));
+    const asToken = { authorization: `Bearer ${CreatedTokenResponse.parse(minted.body).secret}` };
+    const proposed = await c.post('/v1/records', {
+      kind: 'fact', title: 'The office opens at nine.', statementMode: 'quoted', statedRole: 'owner',
+      evidence: [{ sourceId: source.id, ...span(content, 'The office opens at nine.') }],
+    }, asToken);
+    assert.equal(proposed.status, 201, JSON.stringify(proposed.body));
+    const byToken = RecordDetail.parse(proposed.body);
+
+    const q = `/v1/changes?since=${encodeURIComponent(since)}`;
+    const list = async (path: string, headers: Record<string, string> = {}) => {
+      const r = await c.get(path, headers);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      return { raw: r.body as Array<Record<string, unknown>>, rows: (r.body as unknown[]).map(x => ChangeView.parse(x)) };
+    };
+    const kinds = (rows: ChangeView[]) => rows.map(x => `${x.record.id === owned.id ? 'owned' : x.record.id === byToken.id ? 'byToken' : x.record.id}:${x.changeKind}`);
+
+    // Without mine (and with mine=0): everyone's changes, each row exactly as before (the same fields in the same
+    // order, no filedIn), and the same bytes either way.
+    const all = await list(q);
+    assert.deepEqual(kinds(all.rows), ['byToken:create', 'owned:confirm', 'owned:create']);
+    for (const row of all.raw) assert.deepEqual(Object.keys(row), ['changeKind', 'versionNo', 'changedAt', 'changedByDisplayName', 'note', 'record']);
+    const bytes = async (path: string) => (await fetch(`${api!.base}${path}`, { headers: { accept: 'application/json' } })).text();
+    assert.equal(await bytes(`${q}&mine=0`), await bytes(q));
+    assert.equal(await bytes(`${q}&mine=0&limit=2`), await bytes(`${q}&limit=2`));
+
+    // mine=1: only the owner's own, each with the project its source is filed in.
+    const place = { projectId: project.id, projectName: 'Mine probe project', home: true, folderId: null, folderPath: null };
+    const ownerMine = await list(`${q}&mine=1`);
+    assert.deepEqual(kinds(ownerMine.rows), ['owned:confirm', 'owned:create']);
+    assert.ok(ownerMine.rows.every(x => x.changedByDisplayName === all.rows[1]!.changedByDisplayName));
+    assert.ok(ownerMine.rows.every(x => JSON.stringify(x.filedIn) === JSON.stringify([place])), JSON.stringify(ownerMine.raw));
+    // For the token, its own actor's: what it proposed, filed where its source is.
+    const tokenMine = await list(`${q}&mine=1`, asToken);
+    assert.deepEqual(kinds(tokenMine.rows), ['byToken:create']);
+    assert.equal(tokenMine.rows[0]!.changedByDisplayName, 'Token: mine probe');
+    assert.deepEqual(tokenMine.rows[0]!.filedIn, [place]);
+
+    // The owner confirms what the token proposed: that confirmation is the owner's; the token's list is unchanged.
+    assert.equal((await c.post(`/v1/records/${byToken.id}/confirm`, {})).status, 200);
+    assert.deepEqual(kinds((await list(`${q}&mine=1`)).rows), ['byToken:confirm', 'owned:confirm', 'owned:create']);
+    assert.deepEqual(kinds((await list(`${q}&mine=1&limit=1`)).rows), ['byToken:confirm'], 'newest first, limit as before');
+    assert.deepEqual(kinds((await list(`${q}&mine=1`, asToken)).rows), ['byToken:create']);
+
+    // Filed nowhere: an empty list. In AI context a record that may not go to AI is left out, as without mine.
+    const secret = 'Mine secret\nThe vendor list is internal.\n';
+    const never = SourceView.parse((await c.post('/v1/sources', { title: 'Mine secret', kind: 'paste', content: secret, aiAllowed: false })).body);
+    const hidden = await candidate(never.id, secret, 'The vendor list is internal.', 'fact');
+    const withHidden = await list(`${q}&mine=1`);
+    assert.deepEqual(withHidden.rows.find(x => x.record.id === hidden.id)?.filedIn, []);
+    const forAi = await list(`${q}&mine=1`, { [AI_CONTEXT_HEADER]: '1' });
+    assert.ok(!forAi.rows.some(x => x.record.id === hidden.id));
+    assert.deepEqual(kinds(forAi.rows), ['byToken:confirm', 'owned:confirm', 'owned:create']);
+
+    // Nothing was written by asking.
+    assert.deepEqual(kinds((await list(q)).rows), [`${hidden.id}:create`, 'byToken:confirm', 'byToken:create', 'owned:confirm', 'owned:create']);
+    for (const bad of ['2', 'yes', 'true']) assert.equal((await c.get(`${q}&mine=${bad}`)).status, 400, `mine=${bad}`);
   });
 });
