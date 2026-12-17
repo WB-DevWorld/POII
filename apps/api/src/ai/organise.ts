@@ -20,7 +20,6 @@ import {
 } from '../db/schema/index.js';
 import type { Exec, SourceRow } from '../db/types.js';
 import { readingLayout, type MapPart } from '../domain/reading-layout.js';
-import { revisionPartsOf } from '../modules/sources/sources.repository.js';
 import type {
   AiAnswerFormat, OrganiseAnswer, OrganiseItem, OrganiseNameCounts, OrganisePreviewInfo, OrganiseScope, ParsedAnswer, RawOrganiseSuggestion,
 } from '../ports/ai-execution.js';
@@ -207,6 +206,9 @@ function passageHeaders(revisionText: string, origin: Record<string, unknown>, p
 
 /** The headers of a revision's passages (passageHeaders), with its map when it is a file that is not text. */
 async function headersOf(exec: Exec, workspaceId: string, src: SourceRow, revision: { id: string; text: string; readState: string | null }) {
+  // Loaded when first needed, not with this module: sources.repository.ts leads (through views.service.ts) to
+  // result-cache.ts, which reads this module's ORGANISE_JSON_SCHEMA as it loads, so a static import is a cycle.
+  const { revisionPartsOf } = await import('../modules/sources/sources.repository.js');
   const parts = revision.readState === null ? undefined : await revisionPartsOf(exec, workspaceId, revision.id);
   return passageHeaders(revision.text, (src.origin ?? {}) as Record<string, unknown>, parts);
 }
