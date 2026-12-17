@@ -7,6 +7,7 @@ import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { SuggestionList } from '@/components/Suggestions';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
+import { foldersByProject } from '@/lib/folders';
 import { apiTry, type Problem, type Result } from '@/lib/api';
 import {
   BROWSE_VIEWS, FILES_PAGE, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, openHref, parsePlace, pathText, rowBadge,
@@ -175,9 +176,11 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
       : asked.project
         ? { kind: 'project', id: asked.project }
         : undefined;
-  const [projectsResult, listResult, hereResult, everythingResult, ...viewResults] = await Promise.all([
+  const [projectsResult, foldersResult, listResult, hereResult, everythingResult, ...viewResults] = await Promise.all([
     // The archived projects too, for their fold at the end of the tree.
     apiTry<ProjectView[]>('/v1/projects?archived=true'),
+    // Every folder in one call (an archived project's are used only while it is in view).
+    foldersByProject(true),
     apiTry<BrowseResponse>(browseQuery({ ...asked, archived: shown })),
     apiTry<SuggestionsResponse>(suggestionsApiPath({ where, limit: COUNTED })),
     // How many files there are in all, for the tree's "Everything" (A9), counted as the saved views are.
@@ -195,11 +198,8 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
   const { inUse: projects, archived: archivedProjects } = splitProjects(projectsResult.ok ? projectsResult.data : []);
   // The folders of every project in use (for the tree and for filing), and of an archived one only while it is in view.
   const withFolders = [...projects, ...archivedProjects.filter(p => p.id === asked.project)];
-  const folderResults = await Promise.all(withFolders.map(p => apiTry<FolderView[]>(`/v1/projects/${p.id}/folders`)));
-  const foldersOf = new Map<string, FolderView[]>(withFolders.map((p, i) => {
-    const r = folderResults[i];
-    return [p.id, r?.ok ? r.data : []];
-  }));
+  const allFolders = foldersResult.ok ? foldersResult.data : new Map<string, FolderView[]>();
+  const foldersOf = new Map<string, FolderView[]>(withFolders.map(p => [p.id, allFolders.get(p.id) ?? []]));
 
   // The place as it really is: a folder names its project, whatever the address said.
   const folder = asked.folder ? [...foldersOf.values()].flat().find(f => f.id === asked.folder) : undefined;

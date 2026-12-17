@@ -4,6 +4,7 @@ import { ORGANISE_RUN_JOB_KIND, SuggestionKind } from '@poii/contracts';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { SuggestionList } from '@/components/Suggestions';
+import { foldersByProject } from '@/lib/folders';
 import { apiTry } from '@/lib/api';
 import { folderChoices, pathText } from '@/lib/files';
 import { plural } from '@/lib/labelling';
@@ -29,11 +30,13 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
   const place = parseSuggestionsPlace(sp);
   const offset = place.offset ?? 0;
 
-  const [listResult, meResult, actorsResult, projectsResult, sourceResult, labelResult, runsResult] = await Promise.all([
+  const [listResult, meResult, actorsResult, projectsResult, foldersResult, sourceResult, labelResult, runsResult] = await Promise.all([
     apiTry<SuggestionsResponse>(suggestionsApiPath({ ...place, limit: SUGGESTIONS_PAGE })),
     apiTry<MeResponse>('/v1/me'),
     apiTry<ActorView[]>('/v1/actors'),
     apiTry<ProjectView[]>('/v1/projects'),
+    // Every folder of the projects in use, in one call (project API rules: no call per project).
+    foldersByProject(),
     place.source ? apiTry<SourceView>(`/v1/sources/${place.source}`) : null,
     place.label ? apiTry<LabelView>(`/v1/labels/${place.label}`) : null,
     apiTry<JobView[]>(RUNS_API_PATH),
@@ -46,7 +49,7 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
   const runChoices = older ? [...runs, older] : runs;
   const byPreview = runsByPreview(runChoices);
   const projects = projectsResult.ok ? projectsResult.data : [];
-  const folderResults = await Promise.all(projects.map(p => apiTry<FolderView[]>(`/v1/projects/${p.id}/folders`)));
+  const foldersOf = foldersResult.ok ? foldersResult.data : new Map<string, FolderView[]>();
   const canConfirm = meResult.ok ? meResult.data.capabilities.canConfirm : true;
   const names = actorNames(actorsResult.ok ? actorsResult.data : []);
   const list = listResult.ok ? listResult.data : null;
@@ -94,8 +97,8 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
           <label htmlFor="suggestions-where">Where</label>
           <select id="suggestions-where" name="where" defaultValue={whereValue}>
             <option value="">Everywhere</option>
-            {projects.map((p, i) => {
-              const folders = folderResults[i]?.ok ? folderResults[i].data : [];
+            {projects.map(p => {
+              const folders = foldersOf.get(p.id) ?? [];
               return (
                 <optgroup key={p.id} label={p.name}>
                   <option value={`project:${p.id}`}>{p.name}</option>
