@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import type { MeResponse, RecordCountResponse, RecordListItem } from '@poii/contracts';
+import type { RecordCountResponse, RecordListItem } from '@poii/contracts';
 import { lifecycleStatuses, recordKinds, reviewStates } from '@poii/contracts';
 import { confirmRecordAction, rejectRecordAction } from '@/app/actions';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
@@ -7,6 +7,7 @@ import { CurrentFacts, Staleness } from '@/components/CurrentFacts';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordList, RecordRow, ReplacementTags } from '@/components/RecordRow';
+import { meTry } from '@/lib/me';
 import { apiTry, query } from '@/lib/api';
 import { labelOf, lifecycleStatusTerms, recordKindTerms, reviewStateTerms } from '@/lib/labels';
 import { waitingCount } from '@/lib/menu';
@@ -66,7 +67,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
   const filters = { kind, reviewState, lifecycleStatus, current };
   const [result, me, waiting, decided, everything] = await Promise.all([
     apiTry<RecordListItem[]>(`/v1/records${query({ ...filters, limit: PAGE, offset })}`),
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     // The count the menu shows beside "Waiting for review" (lib/menu.ts), read once per request.
     waitingCount(),
     counted('/v1/records/count?kind=decision&current=true'),

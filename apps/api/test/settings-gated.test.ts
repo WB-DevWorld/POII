@@ -126,7 +126,8 @@ test('config() takes the gated settings as those files return them', () => {
       POII_IDENTITY_ADAPTER: 'local-signin', POII_SESSION_SECRET: 'x'.repeat(32), POII_SESSION_TTL_HOURS: '12', POII_OWNER_LOGIN: 'owner.b',
       POII_OWNER_DISPLAY_NAME: 'Owner B', POII_ALLOW_LOCAL_OWNER_REMOTE: 'true', POII_TRUST_PROXY: 'true', POII_CLIENT_IP_HEADER: 'cf-connecting-ip',
       POII_API_BASE_URL: 'https://api.poii.test', WEB_BASE_URL: 'https://poii.test', POII_ACCESSLOBBY_ISSUER: 'https://lobby.test',
-      POII_ACCESSLOBBY_CLIENT_ID: 'poii', POII_ACCESSLOBBY_API_URL: 'https://lobby.test/api', POII_CONNECTOR_ENABLED: 'true',
+      POII_ACCESSLOBBY_CLIENT_ID: 'poii', POII_ACCESSLOBBY_API_URL: 'https://lobby.test/api',
+      POII_ACCESSLOBBY_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'), POII_CONNECTOR_ENABLED: 'true',
       POII_CONNECTOR_ACCESS_TOKEN_MINUTES: '5', POII_METRICS_TOKEN: 'm'.repeat(40),
     },
   ];

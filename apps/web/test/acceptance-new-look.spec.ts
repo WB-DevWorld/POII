@@ -103,7 +103,9 @@ test.describe('every old link still opens the right place (ADR-0023 §5)', () =>
     expect(response.ok(), `the opening screen: ${response.status()}`).toBeTruthy();
     const landed = await follow(page, '/');
     expect(['/', '/home'], 'Home, in place or at its own address').toContain(landed.pathname);
-    await expect(mainHeading(page)).toHaveText('Home');
+    // Home: its window title says so; its main heading is what POII is for (owner decision 21).
+    await expect(page).toHaveTitle(/^Home\b/);
+    await expect(mainHeading(page)).toHaveText(/^POII keeps what you said/);
     await expect(page.getByText('POII keeps what you said, what you decided and where it came from, so you and any AI you use can pick up where you stopped.')).toBeVisible();
   });
 
@@ -111,7 +113,9 @@ test.describe('every old link still opens the right place (ADR-0023 §5)', () =>
     skipUntil(HOME);
     const landed = await follow(page, '/start?notice=joined', '#where-you-stopped');
     expect(landed.pathname).toBe('/home');
-    await expect(mainHeading(page)).toHaveText('Home');
+    // Home: its window title says so; its main heading is what POII is for (owner decision 21).
+    await expect(page).toHaveTitle(/^Home\b/);
+    await expect(mainHeading(page)).toHaveText(/^POII keeps what you said/);
   });
 
   test('old link /sources opens All files and folders, with its query', async ({ page }) => {
@@ -256,9 +260,19 @@ const menuButton = (page: Page) => primaryNav(page).getByRole('button', { name: 
  */
 async function reach(page: Page, control: Locator, what: string): Promise<void> {
   if (!(await control.isVisible())) {
-    const button = menuButton(page);
-    await expect(button, `${what}: not in sight, so behind the menu button`).toBeVisible();
-    await button.click();
+    // The person's lists are folded under their name until their row is opened (a <details>, with or without script).
+    const person = primaryNav(page).getByTestId('menu-person');
+    // (A control found by its role is not found at all while the drawer hides it: then it is not folded, only closed.)
+    const folded = (await control.count()) > 0 && (await control.evaluate(el => !!el.closest('details:not([open])')));
+    if (!(folded && (await person.locator('summary').isVisible()))) {
+      const button = menuButton(page);
+      await expect(button, `${what}: not in sight, so behind the menu button`).toBeVisible();
+      await button.click();
+    }
+    if (folded) {
+      await person.locator('summary').click();
+      await expect(person, `${what}: under the person's name, folded open`).toHaveAttribute('open', '');
+    }
   }
   await control.scrollIntoViewIfNeeded();
   await expect(control, `${what}: shown`).toBeVisible();

@@ -10,7 +10,7 @@ import type { ReactNode } from 'react';
 import type { AiExecuteResponse } from '@poii/contracts';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { pricesAsOf, providerLabel, replyCostLines, tierLabel } from '@/lib/ai-spending';
-import { formatDay, formatTime } from '@/lib/format';
+import { formatDay, formatTime, modelName } from '@/lib/format';
 import { aiConsentModeTerms, codeTitle, labelOf } from '@/lib/labels';
 import type { SentResult } from './actions';
 import { aiPageHref, aiSentHref, formatUsd, leftOutWords, manualPathHref, reuseCostWords, sentPreviewId } from './logic';
@@ -51,7 +51,7 @@ export function AiResult({ result, sent, sourceId, startChar, endChar, runAgain,
     >
       <h2>Result</h2>
       <p className="hint" data-testid="ai-result-model" data-tier={result.tier}>
-        Answered by {providerLabel(result.provider)} · {tierLabel(result.tier)} · <span className="mono">{result.model}</span>
+        Answered by {providerLabel(result.provider)} · {tierLabel(result.tier)} · {modelName(result.model)}
         {reuse ? <> on <time dateTime={reuse.madeAt} title={formatTime(reuse.madeAt)}>{formatDay(reuse.madeAt)}</time>, a stored answer</> : null} ·{' '}
         <span data-code={result.consentMode} title={codeTitle(aiConsentModeTerms, result.consentMode)}>
           {labelOf(aiConsentModeTerms, result.consentMode)}
@@ -143,9 +143,9 @@ export function AiResult({ result, sent, sourceId, startChar, endChar, runAgain,
         <p className="hint" data-testid="ai-cost">
           Cost {formatUsd(result.usage.costUsd)}
           {result.usage.reconciled
-            ? ` from the provider's reported usage (${result.usage.inputTokens ?? '?'} input${
-              result.usage.cacheReadTokens ? `, ${result.usage.cacheReadTokens} of them read from the cache` : ''
-            }, ${result.usage.outputTokens ?? '?'} output tokens).`
+            ? ` from the provider's reported usage (${result.usage.inputTokens?.toLocaleString('en-US') ?? '?'} input${
+              result.usage.cacheReadTokens ? `, ${result.usage.cacheReadTokens.toLocaleString('en-US')} of them read from the cache` : ''
+            }, ${result.usage.outputTokens?.toLocaleString('en-US') ?? '?'} output tokens).`
             : ` (no usage reported; ${result.usage.costUsd > 0 ? 'the reserved estimate is counted' : 'nothing was billed'}).`}{' '}
           The totals could not be read just now: <a href="/settings/ai">AI spending</a> shows them.
         </p>
@@ -164,7 +164,7 @@ export function AiResult({ result, sent, sourceId, startChar, endChar, runAgain,
           ) : (
             <details>
               <summary>
-                The same text as the preview above: {sent.view.promptText.length} characters
+                The same text as the preview above: {sent.view.promptText.length.toLocaleString('en-US')} characters
               </summary>
               <SentText view={sent.view} />
             </details>

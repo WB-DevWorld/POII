@@ -143,16 +143,18 @@ test.describe('the address', () => {
 test.describe('on a computer', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  test('in order: what POII is for, the message box with "Look in", bringing in, where you stopped, since your last visit', async ({ page, request }) => {
+  test('in order: what POII is for, the message box with "Look in", where you stopped, since your last visit, then bringing in', async ({ page, request }) => {
     const hidden = await source(request, 'Salaries', { aiAllowed: false });
     const file = await source(request, 'Standup notes', { origin: { platform: 'Slack' } });
     await candidate(request, file, 'Move the standup to ten');
     await page.goto('/home');
 
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
+    // What POII is for is the page's one large title (owner decision 21); the window's title stays "Home".
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(PURPOSE);
     await expect(page.getByTestId('home-purpose')).toHaveText(PURPOSE);
+    await expect(page).toHaveTitle(/^Home\b/);
     const order = await page.evaluate(() => {
-      const ids = ['home-purpose', 'start-ask-poii', 'start-bring', 'start-waiting', 'start-continue', 'start-changed', 'start-decided', 'start-other-ways', 'api-status'];
+      const ids = ['home-purpose', 'start-ask-poii', 'start-continue', 'start-changed', 'start-waiting', 'start-bring', 'start-decided', 'start-other-ways', 'api-status'];
       const found = ids.map(id => ({ id, el: document.querySelector(`[data-testid="${id}"]`) }));
       const missing = found.filter(x => !x.el).map(x => x.id);
       const sorted = found.filter(x => x.el).sort((a, b) => (a.el!.compareDocumentPosition(b.el!) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)).map(x => x.id);
@@ -160,21 +162,26 @@ test.describe('on a computer', () => {
     });
     expect(order.missing).toEqual([]);
     expect(order.sorted, 'the order in the page, as it is read out').toEqual([
-      'home-purpose', 'start-ask-poii', 'start-bring', 'start-waiting', 'start-continue', 'start-changed', 'start-decided', 'start-other-ways', 'api-status',
+      'home-purpose', 'start-ask-poii', 'start-continue', 'start-changed', 'start-waiting', 'start-bring', 'start-decided', 'start-other-ways', 'api-status',
     ]);
     const top = (id: string) => order.tops.find(t => t.id === id)!.top;
-    // As drawn: the purpose line, then the message box, then bringing in, then the lists.
+    // As drawn: the purpose line, then the message box, then the two lists, then bringing in and what waits (the New
+    // look: on a phone, "Where you stopped" is on the first screen).
     expect(top('home-purpose')).toBeLessThan(top('start-ask-poii'));
-    expect(top('start-ask-poii')).toBeLessThan(top('start-bring'));
-    expect(top('start-bring')).toBeLessThan(top('start-continue'));
-    expect(top('start-continue')).toBeLessThanOrEqual(top('start-changed'));
+    expect(top('start-ask-poii')).toBeLessThan(top('start-continue'));
+    expect(top('start-continue')).toBeLessThan(top('start-changed'));
+    expect(top('start-changed')).toBeLessThan(top('start-bring'));
+    expect(top('start-bring')).toBeLessThan(top('start-decided'));
 
-    // The message box: 26 px corners and the deeper shadow (ADR-0023 §3), in the page, not fixed.
+    // The message box (components/ai/MessageBox): 26 px corners and the deeper shadow (ADR-0023 §3), in the page, not
+    // fixed; a placeholder that says what to write, its label for screen readers only.
     const box = page.getByTestId('start-ask-poii');
-    await expect(box).toHaveCSS('border-top-left-radius', '26px');
+    const frame = box.locator('[data-part="composer"]');
+    await expect(frame).toHaveCSS('border-top-left-radius', '26px');
     await expect(box).toHaveCSS('position', 'static');
-    expect(await box.evaluate(el => getComputedStyle(el).boxShadow)).not.toBe('none');
+    expect(await frame.evaluate(el => getComputedStyle(el).boxShadow)).not.toBe('none');
     await expect(box.getByRole('heading', { level: 2 })).toHaveText('Ask POII');
+    await expect(box.getByLabel('Your question')).toHaveAttribute('placeholder', 'What do you need back?');
 
     // "Look in": all of the workspace, or one file. A file marked never send to AI is not offered; a project cannot be chosen yet.
     const form = page.getByTestId('start-ask-form');
@@ -186,44 +193,73 @@ test.describe('on a computer', () => {
     await expect(lookIn.locator(`option[value="${hidden.id}"]`)).toHaveCount(0);
     await expect(form.getByTestId('home-look-in-hint')).toContainText('A project or a folder cannot be chosen yet.');
     await expect(form.getByTestId('home-look-in-hint')).toContainText('Nothing marked never send to AI is ever sent.');
-    // How POII answers: AI is off in this run, so the one way is the no-AI one, and the page says why.
+    // How POII answers: AI is off in this run, so the one way is the no-AI one; the box's button says so, and behind it
+    // the page says why. "Find only, no AI" is then no chip of its own: Send already finds only.
+    const button = form.getByTestId('ask-menu-button');
+    // What the button shows, and what a screen reader hears: its words for what it opens, then what is chosen.
+    await expect(button.locator('[data-how="without_ai"]')).toBeVisible();
+    await expect(button.locator('[data-model]').filter({ visible: true }), 'no model is shown').toHaveCount(0);
+    await expect(button).toHaveAccessibleName('How POII answers and the model: Find only, no AI');
+    await expect(form.getByTestId('ask-line')).toHaveText(/^Find only, no AI: POII lists what it finds/, { useInnerText: true });
     await expect(form.getByTestId('ask-how-choice')).toHaveCount(1);
     await expect(form.locator('[data-testid="ask-how-choice"][data-how="without_ai"]')).toBeChecked();
+    const menu = form.getByTestId('ask-menu');
+    await expect(form.getByTestId('home-ai-off')).toBeHidden();
+    await button.click();
+    expect(await menu.evaluate(el => el.matches(':popover-open'))).toBe(true);
     await expect(form.getByTestId('home-ai-off')).toBeVisible();
     await expect(form.getByRole('link', { name: 'More ways to ask, and your chats' })).toHaveAttribute('href', '/ask');
-    // Both are in view as part of the box; the button that opens them on a phone is not drawn.
-    await expect(form.getByTestId('home-ask-options-button')).toBeHidden();
-    await expect(form.getByRole('button', { name: 'Done', exact: true })).toBeHidden();
+    await expectNoSeriousAxeFindings(page, 'Home, the message box menu open');
+    await menu.getByRole('button', { name: 'Done', exact: true }).click();
+    expect(await menu.evaluate(el => el.matches(':popover-open'))).toBe(false);
+    // Under the box: the starters (plain links), and no "Find only, no AI" with AI off.
+    const chips = form.getByTestId('ask-chips');
+    await expect(chips.getByRole('link', { name: 'What is decided in POII?' })).toHaveAttribute('href', '/home?q=What%20is%20decided%20in%20POII%3F#start-ask-message');
+    await expect(chips.getByRole('link', { name: 'Carry on where I stopped' })).toHaveAttribute('href', /^\/(sources|ask|imports)\//);
+    await expect(chips.getByRole('button', { name: 'Find only, no AI' })).toHaveCount(0);
 
-    // Bringing in: one clear action, three ways.
+    // Bringing in, once there is something to read: one quiet line, its name and the three ways (owner decision 22).
     const bring = page.getByTestId('start-bring');
-    await expect(bring.getByRole('heading', { level: 2 })).toHaveText('Bring in a conversation or document');
+    await expect(bring.getByRole('heading', { level: 2 })).toHaveText('Bring in');
     await expect(bring.getByRole('link')).toHaveText(['Paste a chat', 'Upload a file', 'Open an export']);
+    expect((await rect(bring)).height, 'one line').toBeLessThanOrEqual(50);
+    // What is decided now: one quiet line too, with the way to the picture.
+    const decidedLine = page.getByTestId('start-decided');
+    await expect(decidedLine.getByRole('heading', { level: 2 })).toHaveText("What's decided now");
+    await expect(decidedLine.getByRole('link', { name: 'See the whole picture' })).toHaveAttribute('href', '/picture');
+    expect((await rect(decidedLine)).height, 'one line').toBeLessThanOrEqual(50);
     // One main action on the page: sending the question. Bringing in is beside it, not competing.
     expect(await page.getByTestId('home').locator('a.button:not(.secondary), button[type="submit"]:not(.secondary)').allTextContents()).toEqual(['Send']);
 
-    // What waits, with the way to it.
+    // What waits, with the way to it: the first row of "Since your last visit" (owner decision 23), not a card of its own.
     const waiting = page.getByTestId('start-waiting');
+    await expect(page.getByTestId('start-changed').locator('ul > li').first()).toHaveAttribute('data-testid', 'start-waiting');
+    await expect(waiting.locator('[data-code="candidate"]')).toHaveText('Awaiting review');
     await expect(waiting).toContainText(/\d+\+? suggestions? (is|are) waiting for your review\./);
     await expect(waiting.getByRole('link', { name: 'Start reviewing' })).toHaveAttribute('href', '/records?reviewState=candidate');
 
-    // "Where you stopped": the title first, then where and when, then how many wait.
+    // "Where you stopped": each row a card, the title first, then where and when, then how many wait; the tile with
+    // the picture of its kind is drawn, not read out.
     const stopped = page.getByTestId('start-continue');
     await expect(stopped.getByRole('heading', { level: 2 })).toHaveText('Where you stopped');
     const row = stopped.getByRole('link', { name: new RegExp(file.title) });
     await expect(row).toHaveAttribute('href', `/sources/${file.id}/read`);
     await expect(row.locator('> span').first()).toHaveText(file.title);
-    await expect(row.getByTestId('start-row-meta')).toHaveText(/^Not in a folder yet · brought in \d{1,2} [A-Z][a-z]{2} \d{4}$/);
+    await expect(row.getByTestId('start-row-meta')).toHaveText(/^Not in a folder yet · brought in today \d\d:\d\d UTC$/);
     await expect(row.getByTestId('home-row-origin')).toHaveText('Slack');
     await expect(row.getByTestId('home-row-waiting')).toHaveText('1 awaiting review');
     await expect(row.getByTestId('home-row-waiting')).toHaveAttribute('data-code', 'candidate');
-    await expect(stopped.getByRole('link', { name: 'All sources' })).toHaveAttribute('href', '/sources');
+    await expect(row).toHaveCSS('border-top-left-radius', '18px');
+    await expect(row.locator('[aria-hidden="true"] svg')).toHaveCount(1);
+    // The menu's words for every file and folder, one label for one place (ADR-0014).
+    await expect(stopped.getByRole('link', { name: 'All files and folders' })).toHaveAttribute('href', '/files');
 
-    // What Start had at its foot stays: the sample, the way to folders, the status line.
+    // What Start had at its foot stays, one quiet line each: the sample, the way to folders, the status line.
     await expect(page.getByTestId('start-new-here').getByRole('button', { name: 'Try the two-minute sample conversation' })).toBeVisible();
+    for (const id of ['start-new-here', 'start-other-ways']) expect((await rect(page.getByTestId(id))).height, `${id} is one line`).toBeLessThanOrEqual(50);
     const other = page.getByTestId('start-other-ways');
     await expect(other).toContainText('Prefer folders?');
-    await expect(other.getByRole('link', { name: 'Files and folders' })).toHaveAttribute('href', '/files');
+    await expect(other.getByRole('link', { name: 'All files and folders' })).toHaveAttribute('href', '/files');
     await expect(other.getByRole('link', { name: 'your account' })).toHaveAttribute('href', '/account');
     await expect(page.getByTestId('api-status')).toContainText('ready');
     await expect(page.getByTestId('home').getByText(/AI assistance (on|off)/)).toBeVisible();
@@ -280,9 +316,12 @@ test.describe('on a computer', () => {
       .flatMap(terms => Object.entries(terms).flatMap(([code, term]) => [code, term.label]))
       .concat(['New', 'Check', 'ChatGPT', 'Claude', 'Slack', 'Sample', 'awaiting review']);
     const rows = await page.evaluate(() => {
-      const lists = ['start-continue', 'start-changed', 'start-decided'].map(id => document.querySelector(`[data-testid="${id}"]`)!);
+      // "What's decided now" is one line with no rows (owner decision 22): the rows are in these two lists.
+      const lists = ['start-continue', 'start-changed'].map(id => document.querySelector(`[data-testid="${id}"]`)!);
       return lists.flatMap(list => Array.from(list.querySelectorAll('ul > li'))).map(li => {
-        const inner = li.querySelector(':scope > a') ?? li;
+        // The row's own box: the link that is the whole row (a card, a decision), or else the row itself, whose words
+        // come first and whose one link ("Open the record", "Check it") follows them at the right.
+        const inner = li.querySelector(':scope > a:first-child') ?? li;
         const lead = inner.firstElementChild as HTMLElement | null;
         const tags = Array.from(inner.querySelectorAll<HTMLElement>('[data-code]'));
         return {
@@ -298,7 +337,7 @@ test.describe('on a computer', () => {
       });
     });
     expect(rows.length, 'rows in the three lists').toBeGreaterThanOrEqual(8);
-    expect(new Set(rows.map(r => r.list))).toEqual(new Set(['start-continue', 'start-changed', 'start-decided']));
+    expect(new Set(rows.map(r => r.list))).toEqual(new Set(['start-continue', 'start-changed']));
     const faults: string[] = [];
     for (const r of rows) {
       const say = (what: string) => faults.push(`${r.list}: "${r.text.slice(0, 80)}" ${what}`);
@@ -342,34 +381,47 @@ async function expectNoSeriousAxeFindingsWithoutScript(page: Page, browser: Brow
   }
 }
 
-test('without JavaScript on a phone: the message box sits in the page and sends, and "Bring in" leads to its three ways', async ({ browser, request, baseURL }) => {
+test('without JavaScript on a phone: the message box sits at the end of the page and sends, and "Bring in" leads to its three ways', async ({ browser, request, baseURL }) => {
   const file = await source(request, 'Rota notes');
   const context = await browser.newContext({ baseURL, javaScriptEnabled: false, viewport: { width: 390, height: 844 }, hasTouch: true });
   const page = await context.newPage();
   try {
     await page.goto('/home');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Where would you like to start?');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(PURPOSE);
     await expect(page.getByTestId('home-purpose')).toHaveText(PURPOSE);
 
-    // The box is part of the page: not fixed, under the purpose line and above "Bring in", and it scrolls with the page.
+    // The box is part of the page, not fixed: without a script it is not docked, so it sits at the end of the page
+    // (ADR-0023 §2), after "Bring in" and the lists, and it scrolls with the page.
     const box = page.getByTestId('start-ask-poii');
     await expect(box).toHaveCSS('position', 'static');
-    const [purposeAt, boxAt, bringAt] = await Promise.all([rect(page.getByTestId('home-purpose')), rect(box), rect(page.getByTestId('start-bring'))]);
-    expect(purposeAt.bottom).toBeLessThanOrEqual(boxAt.top);
-    expect(boxAt.bottom).toBeLessThanOrEqual(bringAt.top);
+    const [purposeAt, boxAt, bringAt, decidedAt, statusAt] = await Promise.all(
+      [rect(page.getByTestId('home-purpose')), rect(box), rect(page.getByTestId('start-bring')), rect(page.getByTestId('start-decided')), rect(page.getByTestId('api-status'))],
+    );
+    expect(purposeAt.bottom).toBeLessThanOrEqual(bringAt.top);
+    // "Where you stopped" comes right after the purpose line, on the first screen (the New look).
+    const stoppedAt = await rect(page.getByTestId('start-continue'));
+    expect(purposeAt.bottom).toBeLessThanOrEqual(stoppedAt.top);
+    expect(stoppedAt.top, '"Where you stopped" starts on the first screen').toBeLessThan(844);
+    expect(stoppedAt.bottom).toBeLessThanOrEqual(bringAt.top);
+    expect(decidedAt.bottom).toBeLessThanOrEqual(boxAt.top);
+    expect(statusAt.bottom).toBeLessThanOrEqual(boxAt.top);
     await page.mouse.wheel(0, 300);
     await expect.poll(async () => (await rect(box)).top).toBeLessThan(boxAt.top);
-    await page.mouse.wheel(0, -2000);
+    await page.mouse.wheel(0, -20000);
 
-    // Every choice is in view without a script: "Look in", how POII answers, and the ways to more.
+    // Without a script: "Look in" is in the box, and its button opens how POII answers (a native popover, no script).
     const form = page.getByTestId('start-ask-form');
     const lookIn = form.getByLabel('Look in', { exact: true });
     await expect(lookIn).toBeVisible();
+    const menu = form.getByTestId('ask-menu');
+    await form.getByTestId('ask-menu-button').click();
+    expect(await menu.evaluate(el => el.matches(':popover-open'))).toBe(true);
     await expect(form.locator('[data-testid="ask-how-choice"][data-how="without_ai"]')).toBeVisible();
     await expect(form.locator('[data-testid="ask-how-choice"][data-how="without_ai"]')).toBeChecked();
-    await expect(form.getByTestId('home-ask-options-button')).toBeHidden();
-    await expect(form.getByRole('button', { name: 'Done', exact: true })).toBeHidden();
-    await expect(box.getByRole('heading', { level: 2 })).toBeVisible();
+    await menu.getByRole('button', { name: 'Done', exact: true }).click();
+    expect(await menu.evaluate(el => el.matches(':popover-open'))).toBe(false);
+    // The box's heading names it for headings navigation; it is not drawn (the prototype's composer has none).
+    await expect(box.getByRole('heading', { level: 2, name: 'Ask POII' })).toHaveCount(1);
     for (const control of [form.getByLabel('Your question'), lookIn, form.getByRole('button', { name: 'Send', exact: true })]) {
       expect((await rect(control)).height, 'a control of the message box is at least 44 px high').toBeGreaterThanOrEqual(44);
     }
@@ -389,6 +441,12 @@ test('without JavaScript on a phone: the message box sits in the page and sends,
     await bring.getByRole('link', { name: 'Open an export' }).click();
     await expect(page).toHaveURL(/\/imports$/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Import conversations');
+
+    // A starter under the box is a plain link: Home opens with its question in the box.
+    await page.goto('/home');
+    await form.getByTestId('ask-chips').getByRole('link', { name: 'What is decided in POII?' }).click();
+    await expect(page).toHaveURL(/\/home\?q=What%20is%20decided%20in%20POII%3F#start-ask-message$/);
+    await expect(form.getByLabel('Your question')).toHaveValue('What is decided in POII?');
 
     // The box sends as a plain form: a question about one file opens the chat, answered without AI.
     await page.goto('/home');
@@ -421,7 +479,7 @@ test.describe('on a phone, the message box is docked at the foot of the window',
   test('it sits above the menu, covers nothing at the end of the page, and no control stays under it', async ({ page, request }) => {
     await source(request, 'A long title for a phone, to see that a row wraps and the docked box still leaves the page readable');
     await page.goto('/home');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Where would you like to start?');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(PURPOSE);
     const box = page.getByTestId('start-ask-poii');
     await expect(box).toHaveCSS('position', 'fixed');
 
@@ -435,20 +493,29 @@ test.describe('on a phone, the message box is docked at the foot of the window',
     expect(await box.evaluate(el => el.scrollHeight - el.clientHeight), 'nothing in the box needs scrolling').toBeLessThanOrEqual(1);
     // Most of the window is still the page.
     expect(at.top).toBeGreaterThan(foot.height * 0.6);
+    // On the first screen, above the box: "Where you stopped", right after the purpose line (the New look).
+    const stoppedAt = await rect(page.getByTestId('start-continue'));
+    expect(stoppedAt.top).toBeGreaterThanOrEqual((await rect(page.getByTestId('home-purpose'))).bottom);
+    expect(stoppedAt.top, '"Where you stopped" starts above the docked box').toBeLessThan(at.top);
 
-    // Its controls: the question, the line that opens "Look in" and how POII answers, and Send, each at least 44 px.
+    // Its controls: the question, "Look in", the button with the model, and Send, each at least 44 px; the chips above.
     const form = page.getByTestId('start-ask-form');
     const question = form.getByLabel('Your question');
-    const options = form.getByTestId('home-ask-options-button');
+    const lookIn = form.getByLabel('Look in', { exact: true });
+    const options = form.getByTestId('ask-menu-button');
     const sendButton = form.getByRole('button', { name: 'Send', exact: true });
-    for (const control of [question, options, sendButton]) {
+    for (const control of [question, lookIn, options, sendButton]) {
       await expect(control).toBeVisible();
       const c = await rect(control);
       expect(c.height).toBeGreaterThanOrEqual(44);
       expect(c.top).toBeGreaterThanOrEqual(at.top);
       expect(c.bottom).toBeLessThanOrEqual(at.bottom + 0.5);
     }
-    await expect(options).toHaveText(/^Look in: All of my workspace · \S/);
+    // "Look in" keeps its name for a screen reader, though on the docked box only what is chosen is drawn.
+    await expect(lookIn).toHaveValue('');
+    const chipsAt = await rect(form.getByTestId('ask-chips'));
+    expect(chipsAt.bottom, 'the chips sit above the box').toBeLessThanOrEqual((await rect(form.locator('[data-part="composer"]'))).top + 0.5);
+    expect((await rect(form.getByTestId('ask-line'))).height, 'the line under the box is read out with the field, not drawn, when docked').toBeLessThanOrEqual(1);
     // The box still has its name for a screen reader, though the heading is not drawn.
     await expect(page.getByRole('region', { name: 'Ask POII' })).toBeVisible();
 
@@ -482,52 +549,41 @@ test.describe('on a phone, the message box is docked at the foot of the window',
     await expectNoSeriousAxeFindings(page, 'Home on a phone, the box docked');
   });
 
-  test('"Look in" and how POII answers open as a sheet from the box, and the question is sent from it', async ({ page, request }) => {
+  test('"Look in" is chosen in the box, how POII answers opens as a sheet from it, and the question is sent from it', async ({ page, request }) => {
     const file = await source(request, 'Depot rota');
-    const long = await source(request, 'A title much too long for the button of the docked box to hold on a phone');
+    const long = await source(request, 'A title much too long for the docked box to hold on one line of a phone');
     await page.goto('/home');
     const form = page.getByTestId('start-ask-form');
-    const options = form.getByTestId('home-ask-options-button');
-    const sheet = page.getByTestId('home-ask-options');
+    const options = form.getByTestId('ask-menu-button');
+    const sheet = page.getByTestId('ask-menu');
     const lookIn = form.getByLabel('Look in', { exact: true });
-    await expect(lookIn).toBeHidden();
+    await expect(lookIn).toBeVisible();
     expect(await sheet.evaluate(el => el.matches(':popover-open'))).toBe(false);
+
+    // A long title is cut short in the box (the whole of it is in the list), so the box never has to scroll.
+    await lookIn.selectOption(long.id);
+    expect(await page.getByTestId('start-ask-poii').evaluate(el => el.scrollHeight - el.clientHeight), 'nothing in the box needs scrolling').toBeLessThanOrEqual(1);
+    await expect(form.getByRole('button', { name: 'Send', exact: true })).toBeInViewport({ ratio: 1 });
+    await lookIn.selectOption(file.id);
 
     await options.tap();
     expect(await sheet.evaluate(el => el.matches(':popover-open'))).toBe(true);
-    await expect(page.getByRole('group', { name: 'Where POII looks and how it answers' })).toBeVisible();
-    await expect(lookIn).toBeVisible();
-    // The words "Look in" stay on a phone (ADR-0023, open point 7), and so does what it cannot do yet.
-    await expect(sheet.getByText('Look in', { exact: true })).toBeVisible();
-    await expect(sheet.getByTestId('home-look-in-hint')).toContainText('A project or a folder cannot be chosen yet.');
+    await expect(page.getByRole('group', { name: 'How POII answers and the model' })).toBeVisible();
     await expect(sheet.locator('[data-testid="ask-how-choice"][data-how="without_ai"]')).toBeChecked();
     const sheetAt = await rect(sheet);
     const foot = await page.evaluate(() => window.innerHeight);
     expect(sheetAt.top).toBeGreaterThanOrEqual(0);
     expect(sheetAt.bottom).toBeLessThanOrEqual(foot + 0.5);
-    await expectNoSeriousAxeFindings(page, 'Home on a phone, the options sheet open');
-
-    await lookIn.selectOption(file.id);
+    await expectNoSeriousAxeFindings(page, 'Home on a phone, the menu open');
     const done = sheet.getByRole('button', { name: 'Done', exact: true });
     expect((await rect(done)).height).toBeGreaterThanOrEqual(44);
     await done.tap();
     expect(await sheet.evaluate(el => el.matches(':popover-open'))).toBe(false);
-    // The line on the button now says what was chosen.
-    await expect(options).toContainText(`Look in: ${file.title}`);
-
-    // A long title is cut short on the button (the whole of it is in the list), so the box never has to scroll.
+    // Escape closes it too, and what was chosen stays chosen.
     await options.tap();
-    await lookIn.selectOption(long.id);
-    // Escape closes the sheet too, and what was chosen stays chosen.
     await page.keyboard.press('Escape');
     expect(await sheet.evaluate(el => el.matches(':popover-open'))).toBe(false);
-    await expect(options).toHaveText(/^Look in: A title much too long for the b…/);
-    await expect(lookIn).toHaveValue(long.id);
-    expect(await page.getByTestId('start-ask-poii').evaluate(el => el.scrollHeight - el.clientHeight), 'nothing in the box needs scrolling').toBeLessThanOrEqual(1);
-    await options.tap();
-    await lookIn.selectOption(file.id);
-    await page.keyboard.press('Escape');
-    await expect(options).toContainText(`Look in: ${file.title}`);
+    await expect(lookIn).toHaveValue(file.id);
 
     await form.getByLabel('Your question').fill(QUESTION);
     await send(form);
@@ -560,7 +616,7 @@ test.describe('on a phone, the message box is docked at the foot of the window',
     const at = await rect(box);
     expect(Math.abs(at.bottom - visible), 'the box ends where the keyboard begins').toBeLessThanOrEqual(1);
     expect(at.top, 'the whole box is on the screen').toBeGreaterThanOrEqual(0);
-    for (const control of [form.getByLabel('Your question'), form.getByTestId('home-ask-options-button'), form.getByRole('button', { name: 'Send', exact: true })]) {
+    for (const control of [form.getByLabel('Your question'), form.getByTestId('ask-menu-button'), form.getByRole('button', { name: 'Send', exact: true })]) {
       const c = await rect(control);
       expect(c.top).toBeGreaterThanOrEqual(0);
       expect(c.bottom, 'no control of the box is under the keyboard').toBeLessThanOrEqual(visible + 0.5);
@@ -605,7 +661,8 @@ test.describe('on a phone, the message box is docked at the foot of the window',
     await page.setViewportSize({ width: 568, height: 320 });
     await expect(box).toHaveCSS('position', 'static');
     await expect(page.getByTestId('start-ask-form').getByLabel('Look in', { exact: true })).toBeVisible();
-    await expect(page.getByTestId('home-ask-options-button')).toBeHidden();
+    await expect(page.getByTestId('ask-menu-button')).toBeVisible();
+    await expect(page.getByTestId('ask-line')).toBeVisible();
     await expectSoundLayout(page, 'Home on a phone on its side');
   });
 });

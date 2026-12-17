@@ -3,14 +3,19 @@
    container-type, transform or filter on anything here, so the phone's details sheet stays fixed to the screen.
 
    The New look (A5, A7, A8): the tree and the list sit on the page itself, with no card; the details are a pane with
-   an edge on its left. Under 900 px the tree sits above the list; from 900 px beside it. From 1600 px the details are a
+   an edge on its left. Under 1100 px the tree sits above the list; from 1100 px beside it. From 1600 px the details are a
    third column beside the list (the first file's until one is chosen). Below that they show only when chosen, with
-   "Details": from 600 px as a sheet at the right edge (the rest of the window makes room for it, as the Reader's
+   "Details": from 700 px as a sheet at the right edge (the rest of the window makes room for it, as the Reader's
    sheet does, so nothing Tab reaches is under it), on a phone as a bottom sheet. On a phone the tree is a bottom
    sheet too, opened from a chip that names the place. */
 
 .files {
   min-width: 0;
+}
+
+/* A page of two columns: the shell's wide page (globals.css, 1100 px). */
+:global(.page):has(.files) {
+  max-width: var(--page-broad);
 }
 
 .head {
@@ -99,7 +104,7 @@
   scroll-margin-top: var(--space-4);
 }
 
-@media (width >= 56.25em) {
+@media (width >= 68.75em) {
   .layout {
     grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
   }
@@ -137,7 +142,7 @@
    header, page and footer) makes room for it instead of going under it, so whatever Tab reaches outside the sheet
    stays in view (WCAG 2.4.11), as with the Reader's sheet. While it is open the list takes the page's width: the
    tree steps aside (the crumbs, the folder rows and Close lead on), so the list never shrinks to a sliver. */
-@media (37.5em <= width < 100em) {
+@media (43.75em <= width < 100em) {
   .details[data-chosen] {
     position: fixed;
     inset: 0 0 0 auto;
@@ -163,7 +168,7 @@
   }
 }
 
-@media (37.5em <= width < 100em) and (prefers-reduced-motion: no-preference) {
+@media (43.75em <= width < 100em) and (prefers-reduced-motion: no-preference) {
   .details[data-chosen] {
     animation: slide-in 0.2s ease-out;
   }
@@ -335,7 +340,7 @@
   min-height: var(--control-height);
   margin: 0;
   padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--fg);
@@ -393,7 +398,7 @@
   min-height: var(--control-height);
   margin: 0;
   padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--fg);
@@ -768,7 +773,7 @@ a.detailsLink[aria-current='true'] {
   .open .openRead {
     background: var(--surface);
     color: var(--fg);
-    border-color: var(--line-strong);
+    border-color: var(--line);
   }
 
   .open .openRead:hover {
@@ -801,7 +806,7 @@ a.where,
   display: none;
 }
 
-@media (width < 37.5em) {
+@media (width < 43.75em) {
   /* A row on a phone (A21): the title and its small line beside the icon, then one second line with the row's tags
      and "Details", the same on every row, whatever the tags. */
   .row {

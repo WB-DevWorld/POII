@@ -8,6 +8,7 @@ import { formatTime } from '@/lib/format';
 import { codeTitle, importBatchStatusTerms, labelOf } from '@/lib/labels';
 import s from './library.module.css';
 import { nameOfUpload } from './upload-name';
+import { Crumbs } from '@/components/Crumbs';
 
 export const metadata: Metadata = { title: 'Import library' };
 
@@ -21,9 +22,7 @@ export default async function LibraryPage() {
   const names = batches.ok ? await Promise.all(batches.data.map(nameOfUpload)) : [];
   return (
     <section className={s.library}>
-      <p className="crumbs">
-        <a href="/imports">Import</a>
-      </p>
+      <Crumbs trail={[{ href: '/imports', label: 'Import' }]} />
       <h1>Import library</h1>
       <p className={s.lede} data-testid="page-purpose">
         Every export or set of files you uploaded, with the conversations and documents POII found in it, so you can read them first
@@ -46,7 +45,7 @@ export default async function LibraryPage() {
                 </p>
                 <p className={s.tags}>
                   <span
-                    className={`tag ${b.status === 'failed' ? 'danger' : b.status === 'ready' ? 'ok' : ''}`.trim()}
+                    className={`tag ${b.status === 'ready' ? 'ok' : ''}`.trim()}
                     data-code={b.status}
                     title={codeTitle(importBatchStatusTerms, b.status)}
                   >

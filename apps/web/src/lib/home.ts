@@ -91,6 +91,24 @@ export function lookInFiles(items: readonly BrowseItem[], limit: number): LookIn
     .map(({ source }) => ({ value: source.id, label: sourceOrigin(source, '').title }));
 }
 
+/** What a kind of source is called where Home says what was brought in: pasted and imported chats are conversations. */
+const BROUGHT_IN_AS: Record<SourceView['kind'], 'conversation' | 'file'> = { paste: 'conversation', import: 'conversation', chat: 'conversation', upload: 'file' };
+
+/**
+ * What was brought in, by kind, as "Since your last visit" says it (the New look's "3 conversations brought in"):
+ * "3 conversations", "1 file", "2 conversations and 1 file". When the count reached the most the page reads, the
+ * split is not known: "50+ conversations and files".
+ */
+export function broughtInWords(kinds: readonly SourceView['kind'][], limit: number): string {
+  if (kinds.length >= limit) return `${countLabel(kinds.length, limit)} conversations and files`;
+  const conversations = kinds.filter(k => BROUGHT_IN_AS[k] === 'conversation').length;
+  const files = kinds.length - conversations;
+  return [
+    conversations ? `${conversations} ${conversations === 1 ? 'conversation' : 'conversations'}` : '',
+    files ? `${files} ${files === 1 ? 'file' : 'files'}` : '',
+  ].filter(Boolean).join(' and ');
+}
+
 /**
  * The count line of "Since your last visit", from what was counted: records that changed, sources brought in, exports
  * read (or that could not be read), and decisions to check. "100+" when a count reached the most the page reads, never

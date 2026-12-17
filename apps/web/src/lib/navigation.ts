@@ -63,7 +63,7 @@ const decided = (pathname: string, search: URLSearchParams) =>
  * It opens /ask, where a chat starts; the page keeps its name. Asking needs `propose`; asking with AI also
  * `ai_execute`, which the page itself decides (ADR-0020 §9).
  */
-export const newChatNav: NavItem = { href: '/ask', label: 'New chat', short: 'New chat', icon: 'chat', current: section('/ask'), needs: 'propose' };
+export const newChatNav: NavItem = { href: '/ask', label: 'New chat', short: 'New chat', icon: 'plus', current: section('/ask'), needs: 'propose' };
 
 /**
  * "Search or jump to" (the owner's wording for what the menu called "Search"): in the menu a plain form that loads the
@@ -243,3 +243,14 @@ export function waitingWords(count: number | null): string | null {
   if (!count || count < 0) return null;
   return `${count} waiting`;
 }
+
+/**
+ * Today's AI spending as the menu's foot shows it (ADR-0023 §4): "USD 0.03 of 2.00", what was spent today over every
+ * provider against the day's limits added up, in whole cents; "USD 0.03" when there is no limit to name.
+ */
+export function spendingFigure(spentUsd: number, capUsd: number | null): string {
+  const usd = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (!Number.isFinite(spentUsd)) return '';
+  return capUsd && capUsd > 0 && Number.isFinite(capUsd) ? `USD ${usd(spentUsd)} of ${usd(capUsd)}` : `USD ${usd(spentUsd)}`;
+}
+

@@ -1,0 +1,39 @@
+/* ADR-0021 §10: the organising page, in the New look (ADR-0023 §3): the shared tokens only, no colour of its own.
+   "How POII asks" is plain links, so the choice works without JavaScript: the one in use is marked with aria-current,
+   drawn with the accent border and said in words by its name; each wraps on a 320 px phone. Every link and button is
+   at least var(--target) (44 px) high. */
+.modes { list-style: none; padding: 0; margin: var(--space-2) 0 var(--space-4); display: grid; gap: var(--space-2); }
+.mode {
+  display: block; min-height: var(--target); padding: var(--space-2) var(--space-3); border: 1px solid var(--line);
+  border-radius: var(--radius-card); background: var(--surface); box-shadow: var(--shadow-card); color: var(--fg);
+  text-decoration: none; overflow-wrap: anywhere;
+}
+.mode:hover { background: var(--surface-2); }
+.mode[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent), var(--shadow-card); background: var(--accent-bg); }
+.mode[aria-current="true"] .modeName { color: var(--fg); }
+.modeName { display: block; font-weight: 600; }
+.modeMeaning { display: block; color: var(--muted); font-size: var(--text-sm); }
+.choose { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: flex-end; }
+.choose > div { flex: 1 1 11rem; min-width: 0; }
+.choose label { margin-top: 0; }
+/* A run's sources: one card each, its title first, then its outcome as a word in a state tag (ADR-0023 §3, §6), then
+   its requests. The tag's colour is never the only sign: the word says it. */
+.sources { list-style: none; padding: 0; margin: var(--space-2) 0; display: grid; gap: var(--space-2); }
+.sources > li {
+  border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); box-shadow: var(--shadow-card);
+  padding: var(--space-2) var(--space-3); overflow-wrap: anywhere;
+}
+.sourceTitle { display: inline-flex; align-items: center; min-height: var(--target); font-weight: 600; }
+.outcome { border-color: transparent; }
+.outcome[data-tone="held"] { color: var(--tag-confirmed-fg); background: var(--tag-confirmed-bg); }
+.outcome[data-tone="waiting"] { color: var(--tag-waiting-fg); background: var(--tag-waiting-bg); }
+.outcome[data-tone="plain"] { color: var(--tag-source-fg); background: var(--tag-source-bg); }
+.requests { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
+.requests a { display: inline-block; min-height: var(--target); line-height: var(--target); }
+/* Ids, hashes and codes (ADR-0023 §6), folded; the summary is a 44 px target. */
+.technical { margin: var(--space-4) 0; }
+.technical > summary { min-height: var(--target); display: flex; align-items: center; cursor: pointer; color: var(--muted); }
+@media (forced-colors: active) {
+  .mode[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .outcome { border-color: CanvasText; }
+}

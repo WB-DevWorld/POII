@@ -32,7 +32,7 @@ function statusWords(item: ImportItemView): string {
   }
 }
 
-const STATUS_TONE: Record<ImportItemView['importStatus'], string> = { not_imported: 'warn', queued: 'warn', imported: 'ok', failed: 'danger' };
+const STATUS_TONE: Record<ImportItemView['importStatus'], string> = { not_imported: 'warn', queued: 'warn', imported: 'ok', failed: '' };
 
 // ADR-0015 §4, folded into the one Reader by ADR-0023 §5: one conversation or document of an upload, read in the
 // Reader's own text (the reading view's layout and type, components/MarkedText.tsx) before anything is imported. It is
@@ -91,7 +91,7 @@ export default async function ItemPage({ params }: { params: Params }) {
             : 'One document from an upload, to read before you decide whether it comes into POII.'}
         </p>
         <div className={s.well} role="status" data-testid="item-status">
-          <span className={`tag ${STATUS_TONE[item.importStatus]}`} data-code={item.importStatus} title={codeTitle(importItemStatusTerms, item.importStatus)}>
+          <span className={`tag ${STATUS_TONE[item.importStatus]}`.trim()} data-code={item.importStatus} title={codeTitle(importItemStatusTerms, item.importStatus)}>
             {labelOf(importItemStatusTerms, item.importStatus)}
           </span>
           <span className={s.wellWords}>

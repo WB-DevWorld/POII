@@ -13,12 +13,7 @@
 import type { ReactNode } from 'react';
 
 const PATHS = {
-  start: (
-    <>
-      <path d="M4 10.5 12 4l8 6.5" />
-      <path d="M6 9v10h4.5v-5.5h3V19H18V9" />
-    </>
-  ),
+  start: <path d="M3.5 10.5 12 3.5l8.5 7V20a.5.5 0 0 1-.5.5h-5v-6h-6v6H4a.5.5 0 0 1-.5-.5z" />,
   sources: (
     <>
       <path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z" />
@@ -29,8 +24,8 @@ const PATHS = {
   ),
   review: (
     <>
-      <path d="M4 13.5 6.5 5h11l2.5 8.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z" />
-      <path d="M4 13.5h4.5l1 2h5l1-2H20" />
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="m8 12.2 2.7 2.7L16 9.5" />
     </>
   ),
   decisions: (
@@ -41,16 +36,15 @@ const PATHS = {
   ),
   picture: (
     <>
-      <rect x="3.5" y="4" width="7" height="7" rx="1.5" />
-      <rect x="13.5" y="4" width="7" height="4.5" rx="1.5" />
-      <rect x="13.5" y="11.5" width="7" height="8.5" rx="1.5" />
-      <rect x="3.5" y="14" width="7" height="6" rx="1.5" />
+      <path d="m12 3.5 8.5 4.75L12 13 3.5 8.25z" />
+      <path d="m3.5 12.5 8.5 4.75 8.5-4.75" />
+      <path d="m3.5 16.5 8.5 4.75 8.5-4.75" />
     </>
   ),
   search: (
     <>
-      <circle cx="10.5" cy="10.5" r="6" />
-      <path d="m15 15 5 5" />
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-4-4" />
     </>
   ),
   more: (
@@ -168,6 +162,8 @@ const PATHS = {
   right: <path d="m9.5 6 6 6-6 6" />,
   down: <path d="m6 9.5 6 6 6-6" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  spark: <path d="M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9zM19 15v5M16.5 17.5h5" />,
+  panel: <path d="M4 5h16v14H4zM14 5v14" />,
   menu: <path d="M4.5 7h15M4.5 12h15M4.5 17h15" />,
   labels: (
     <>
@@ -187,6 +183,37 @@ const PATHS = {
   files: <path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.5l2 2H19A1.5 1.5 0 0 1 20.5 9v9a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z" />,
   view: <path d="M4.5 5.5h15l-6 7.5v5l-3 1.5v-6.5z" />,
   chat: <path d="M4.5 6A1.5 1.5 0 0 1 6 4.5h12A1.5 1.5 0 0 1 19.5 6v8a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 4v-4H6A1.5 1.5 0 0 1 4.5 14z" />,
+  /** The message box's Send: an arrow up, on the round button. */
+  send: (
+    <>
+      <path d="M12 19V5.5" />
+      <path d="m6.5 11 5.5-5.5 5.5 5.5" />
+    </>
+  ),
+  /** "Carry on where I stopped", under the message box. */
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="7.5" />
+      <path d="M12 8v4.5l3 1.75" />
+    </>
+  ),
+  /** A list that opens under a control ("Look in", the model). */
+  chevron: <path d="m7.5 10 4.5 4.5 4.5-4.5" />,
+  /** An AI model, beside its name in the message box. */
+  sparkle: (
+    <>
+      <path d="M12 4.5 13.6 9 18 10.5 13.6 12 12 16.5 10.4 12 6 10.5 10.4 9z" />
+      <path d="m18 15.5.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" />
+    </>
+  ),
+  // Braces: a hook, a program that runs beside a tool on the person's computer (the Claude Code hook, a project's
+  // Connections).
+  hook: (
+    <>
+      <path d="M9 4C7 4 6 5 6 7v2c0 1.5-1 3-2.5 3C5 12 6 13.5 6 15v2c0 2 1 3 3 3" />
+      <path d="M15 4c2 0 3 1 3 3v2c0 1.5 1 3 2.5 3-1.5 0-2.5 1.5-2.5 3v2c0 2-1 3-3 3" />
+    </>
+  ),
   document: (
     <>
       <path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20V4a.5.5 0 0 1 .5-.5z" />
@@ -217,13 +244,14 @@ export function Icon({ name }: { name: IconName }) {
   );
 }
 
-/** POII's mark, as in public/icon.svg, drawn in the accent colour from the stylesheet. */
+/** POII's mark, as in public/icon.svg: the New look's tile with a ring and two bars, drawn in the accent colour from the stylesheet. */
 export function BrandMark() {
   return (
-    <svg className="brand-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true" focusable="false">
-      <rect className="brand-mark-tile" width="64" height="64" rx="14" />
-      <path className="brand-mark-line" d="M20 46V18h12a9 9 0 0 1 0 18h-7v10z" fill="none" strokeWidth="5" strokeLinejoin="round" />
-      <circle className="brand-mark-dot" cx="45" cy="42" r="4.5" />
+    <svg className="brand-mark" viewBox="0 0 64 64" width="30" height="30" aria-hidden="true" focusable="false">
+      <rect className="brand-mark-tile" width="64" height="64" rx="19.2" />
+      <circle className="brand-mark-line" cx="22.4" cy="32" r="9.07" fill="none" strokeWidth="4.69" />
+      <rect className="brand-mark-dot" x="37.97" y="20.48" width="4.91" height="23.04" rx="2.45" />
+      <rect className="brand-mark-dot" x="47.57" y="20.48" width="4.91" height="23.04" rx="2.45" />
     </svg>
   );
 }

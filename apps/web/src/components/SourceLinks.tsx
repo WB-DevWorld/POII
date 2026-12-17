@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import type { LinkView, MeResponse, RecognitionView, SearchResponse, SourceDetail, SourceView } from '@poii/contracts';
+import type { LinkView, RecognitionView, SearchResponse, SourceDetail, SourceView } from '@poii/contracts';
 import { addLinkAction, decideLinkAction, removeLinkAction } from '@/app/sources/[id]/link-actions';
+import { meTry } from '@/lib/me';
 import { apiTry, query, type Problem } from '@/lib/api';
 import { formatDay, headlineParts, searchCutAt } from '@/lib/format';
 import { codeTitle, labelOf, linkKindTerms, linkMadeByTerms } from '@/lib/labels';
@@ -107,13 +108,14 @@ function LinkItem({ link, sourceId, testId, children }: { link: LinkView; source
   );
 }
 
-export async function SourceLinks({ sourceId, searchParams }: { sourceId: string; searchParams: Params }) {
+/** `folded`: inside a fold of the Reader's details, whose summary names it; the heading is then for assistive tech only. */
+export async function SourceLinks({ sourceId, searchParams, folded = false }: { sourceId: string; searchParams: Params; folded?: boolean }) {
   const place = placeOf(searchParams);
   const q = (first(searchParams.linkq) ?? '').trim().slice(0, 200);
   const linkTo = linkIdParam(searchParams.linkTo);
   const [links, me, found, chosen] = await Promise.all([
     apiTry<LinkView[]>(`/v1/sources/${encodeURIComponent(sourceId)}/links`),
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     q && !linkTo ? findSources(q) : null,
     linkTo ? apiTry<SourceDetail>(`/v1/sources/${linkTo}`) : null,
   ]);
@@ -132,7 +134,7 @@ export async function SourceLinks({ sourceId, searchParams }: { sourceId: string
 
   return (
     <section id="links" className={s.section} aria-labelledby="links-heading" data-testid="source-links">
-      <h2 id="links-heading">Links to other sources</h2>
+      <h2 id="links-heading" className={folded ? 'visually-hidden' : undefined}>Links to other sources</h2>
       {notice ? (
         <p className="notice ok" role="status" data-testid="links-notice" data-notice={String(searchParams.linked)}>
           {notice}
@@ -315,9 +317,12 @@ export async function SourceLinks({ sourceId, searchParams }: { sourceId: string
 
 /**
  * The reading view's short line about this source's links and what POII already holds of the revision being read,
- * such as " · 3 links · 82% already in POII", leading to the links on the source page. Nothing when there is neither.
+ * such as " · 3 links · 82% already in POII", leading to the links (`hrefOf`: in the Reader, its panel's Details;
+ * else the source page). Nothing when there is neither.
  */
-export async function LinksSummary({ sourceId, revisionId }: { sourceId: string; revisionId?: string }) {
+export async function LinksSummary({
+  sourceId, revisionId, hrefOf,
+}: { sourceId: string; revisionId?: string; hrefOf?: (anchor: 'links' | 'recognition') => string }) {
   const [links, recognition] = await Promise.all([
     apiTry<LinkView[]>(`/v1/sources/${encodeURIComponent(sourceId)}/links`),
     apiTry<RecognitionView>(`/v1/sources/${encodeURIComponent(sourceId)}/recognition${revisionId ? `?revisionId=${encodeURIComponent(revisionId)}` : ''}`),
@@ -332,7 +337,7 @@ export async function LinksSummary({ sourceId, revisionId }: { sourceId: string;
   return (
     <>
       {' · '}
-      <a href={sourceLinksHref(sourceId, { revision: revisionId }, anchor)} data-testid="reader-links">
+      <a href={hrefOf ? hrefOf(anchor) : sourceLinksHref(sourceId, { revision: revisionId }, anchor)} data-testid="reader-links">
         {text}
       </a>
     </>

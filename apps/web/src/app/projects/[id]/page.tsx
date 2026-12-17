@@ -9,20 +9,23 @@ import { formatDay, sourceOrigin } from '@/lib/format';
 import { waitingTag } from '@/lib/home';
 import { browseViewTerms, codeTitle, labelOf, recordKindTerms, reviewStateTerms, sourceKindTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
+import { ORIGINS_READ } from '@/lib/project-connections';
 import {
-  PROJECT_LIST, PROJECT_SECTIONS, PROJECT_SECTION_LABELS, isChat, projectHref, sectionOf, type ProjectSection,
+  PROJECT_LIST, PROJECT_SECTIONS, PROJECT_SECTION_LABELS, isChat, projectHref, sectionOf, sourceRowHref, type ProjectSection,
 } from '@/lib/project-page';
 import { shortQuote } from '@/lib/short-quote';
 import { suggestionsApiPath, suggestionsHref } from '@/lib/suggestions';
+import { ProjectConnections } from './ProjectConnections';
 import s from './project.module.css';
 
-// A project's own page (ADR-0023 §4, step 4): what it is, where it stands, and its chats, files and records, in four
-// sections: Overview, Chats, Files and folders, Records. Timeline and Connections join when they exist. The sections
-// are links, each its own address, so the page works without JavaScript and a section can be linked to. Filing,
-// folders and the rest of organising stay in All files and folders, which every section links to. Each part is a
-// card; a row leads with its words (§6): a stands row with its state in a tag, then the sentence, then the date; a
-// chat or file with its title, then where it came from and when, then what waits in it. Adding a source from here
-// files it in this project. Nothing else here is written; it only reads.
+// A project's own page (ADR-0023 §4, step 4): what it is, where it stands, its chats, files and records, and where they
+// come from, in five sections: Overview, Chats, Files and folders, Records, Connections (ProjectConnections.tsx).
+// Timeline comes after launch (the owner's decision of 2026-12-15). The sections are links, each its own address, so
+// the page works without JavaScript and a section can be linked to. Filing, folders and the rest of organising stay in
+// All files and folders, which every section links to. Each part is a card; a row leads with its words (§6): a stands
+// row with its state in a tag, then the sentence, then the date; a chat or file with its title, then where it came
+// from and when, then what waits in it. Adding a source from here files it in this project. Nothing else here is
+// written; it only reads.
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -52,7 +55,7 @@ function SourceRow({ source }: { source: SourceView }) {
   const chat = isChat(source);
   return (
     <li data-testid="project-source" data-source={source.id}>
-      <a className={s.row} href={`/sources/${source.id}/read`}>
+      <a className={s.row} href={sourceRowHref(source)}>
         <span className={`${s.tile} ${chat ? s.tileChat : ''}`}>
           <Icon name={chat ? 'chat' : 'document'} />
         </span>
@@ -182,7 +185,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
 
   const inProject = `projectId=${project.id}`;
   // Every section reads the sources, for the count on "Files and folders"; Records reads only that count.
-  const read = section === 'chats' ? CHATS_READ : section === 'records' ? 1 : PROJECT_LIST;
+  const read = section === 'chats' ? CHATS_READ : section === 'connections' ? ORIGINS_READ : section === 'records' ? 1 : PROJECT_LIST;
   const [decisions, questions, sources, folders, waiting] = await Promise.all([
     section === 'overview' || section === 'records' ? apiTry<CurrentDecision[]>(`/v1/decisions/current?${inProject}`) : null,
     section === 'overview' || section === 'records' ? apiTry<RecordSummary[]>(`/v1/questions/open?${inProject}`) : null,
@@ -190,7 +193,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     section === 'files' ? apiTry<FolderView[]>(`/v1/projects/${project.id}/folders`) : null,
     section === 'overview' ? apiTry<SuggestionsResponse>(suggestionsApiPath({ where: { kind: 'project', id: project.id }, limit: 1 })) : null,
   ]);
-  const items = sources.ok && section !== 'records' ? sources.data.items.map(i => i.source) : [];
+  const items = sources.ok && section !== 'records' && section !== 'connections' ? sources.data.items.map(i => i.source) : [];
   const total = sources.ok ? sources.data.total : 0;
   const chats = items.filter(isChat);
   const files = items.filter(source => !isChat(source));
@@ -413,6 +416,8 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           </section>
         </section>
       ) : null}
+
+      {section === 'connections' ? <ProjectConnections projectId={project.id} sources={sources} /> : null}
     </section>
   );
 }

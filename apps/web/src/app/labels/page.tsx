@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { MentionType, type LabelView, type MeResponse, type RuleView, type SuggestionsResponse } from '@poii/contracts';
+import { MentionType, type LabelView, type RuleView, type SuggestionsResponse } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { NewLabelGroups } from '@/components/Suggestions';
+import { meTry } from '@/lib/me';
 import { apiTry, query } from '@/lib/api';
 import {
   LABEL_LIMIT, andList, broaderLine, labelsHref, narrowerIds, parseLabelsPlace, plural, topicChoices, topicTree, type LabelsPlace, type TopicNode,
@@ -106,7 +107,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
   const [allResult, matchResult, meResult, newResult] = await Promise.all([
     apiTry<LabelView[]>(`/v1/labels${query({ limit: LABEL_LIMIT, archived: place.archived ? 'true' : undefined })}`),
     place.q ? apiTry<LabelView[]>(`/v1/labels${query({ q: place.q, limit: LABEL_LIMIT })}`) : null,
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     apiTry<SuggestionsResponse>(suggestionsApiPath({ kind: 'new_label', limit: NEW_LABELS_SHOWN })),
   ]);
   const all = allResult.ok ? allResult.data : [];

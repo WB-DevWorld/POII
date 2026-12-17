@@ -7,8 +7,10 @@ import { BrandMark, Icon } from '@/components/Icon';
 import { Nav } from '@/components/Nav';
 import { ErrorCounts } from '@/components/ErrorCounts';
 import { PageTiming } from '@/components/PageTiming';
+import { TopTitle } from '@/components/TopTitle';
 import { apiTry, type Result } from '@/lib/api';
-import { searchNav, showsMenu } from '@/lib/navigation';
+import { currentMe } from '@/lib/me';
+import { newChatNav, offered, searchNav, showsMenu } from '@/lib/navigation';
 import { isOfflinePage } from '@/lib/offline';
 import { offlinePerson } from '@/lib/offline-person';
 import { PATH_HEADER } from '@/lib/session';
@@ -93,34 +95,56 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // own links is not a visit to POII).
   const withMenu = showsMenu(pathOf(path));
   // Each page with the menu is part of the person's visit, so Start can say what changed since the last one (lib/visit).
-  const [ready] = withMenu ? await Promise.all([apiTry<HealthReady>('/health/ready'), recordVisit()]) : [null];
+  const [ready, , me] = withMenu ? await Promise.all([apiTry<HealthReady>('/health/ready'), recordVisit(), currentMe()]) : [null, null, null];
   const pill = ready ? aiPill(ready) : null;
+  // New chat in the phone's top bar, for whoever the menu offers it to (asking needs `propose`).
+  const newChat = withMenu && offered(newChatNav, me?.allowed ?? []);
   // The theme: no attribute means "as the device is set" (the stylesheet's media query); a choice made with the
   // theme switch arrives in the first HTML, so the page never shows in the wrong colours first, script or no script.
   const theme = themeAttribute(await chosenTheme());
   // The application shell (ADR-0023 §2): the same order at every screen size (skip link, the menu, header, page,
-  // footer), laid out by globals.css as a menu button with a drawer, an icon rail or a side menu.
+  // footer), laid out by globals.css as a menu button with a drawer, an icon rail or a side menu. With the menu, the
+  // mark is the menu's own; the header is the phone's top bar (the page's title, search, New chat), and from the
+  // tablet's width it is gone. Without the menu, the header shows the mark and the word.
   return (
     <html lang="en" data-theme={theme}>
       <body>
         <a className="skip-link" href="#main">Skip to content</a>
         <div className="app-shell">
-          {withMenu ? <Nav /> : null}
+          {withMenu ? (
+            <Nav
+              status={
+                pill ? (
+                  <p className={`status-pill${pill.on ? ' on' : ''}`} title={pill.title} data-testid="ai-pill">
+                    {pill.on ? 'AI on' : 'AI off'}
+                  </p>
+                ) : null
+              }
+            />
+          ) : null}
           <header className="site-header">
-            <a className="brand" href="/">
-              <BrandMark />
-              <span>POII</span>
-            </a>
+            {withMenu ? (
+              <TopTitle />
+            ) : (
+              <a className="brand" href="/">
+                <BrandMark />
+                <span>POII</span>
+              </a>
+            )}
             {pill ? (
               <>
-                {/* On a phone and a tablet the menu's search field is in the closed drawer, so the way to it stands here too. */}
-                <a className="header-action" href={searchNav.href} data-testid="header-search">
+                {/* On a phone the menu's search field is in the closed drawer, so the way to it stands here too. Whether AI
+                    is on is said at the foot of the menu, beside what AI cost today (the New look has no bar over the page). */}
+                <a className="icon-button" href={searchNav.href} data-testid="header-search">
                   <Icon name="search" />
                   <span className="visually-hidden">{searchNav.label}</span>
                 </a>
-                <span className={`status-pill${pill.on ? ' on' : ''}`} title={pill.title} data-testid="ai-pill">
-                  {pill.on ? 'AI on' : 'AI off'}
-                </span>
+                {newChat ? (
+                  <a className="icon-button" href={newChatNav.href} data-testid="header-new-chat">
+                    <Icon name={newChatNav.icon} />
+                    <span className="visually-hidden">{newChatNav.label}</span>
+                  </a>
+                ) : null}
               </>
             ) : null}
           </header>

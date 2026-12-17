@@ -1,10 +1,11 @@
 /* The reading view (ADR-0015 §3 and §7), after the reading-first sketches. Text keeps a readable measure; extra
-   width goes to the marks rail. Kind is shown by word, shape and colour; state by word and by the line under the
-   mark; never by colour alone.
+   width goes to the marks rail. Kind and state are said in words, in tags (a kind with no shape: the owner's decision
+   7 of 2026-12-15); never by colour alone.
 
-   The New look (ADR-0023 §3): the text is the sans family at 17.5 px with a line height of 1.7. The yellow marker
-   lies on the exact quoted words and on nothing else, so a mark's kind is told by its label (a shape and a word)
-   and by the colour of the line under it, its state by the label's words and the line's style. */
+   The New look (ADR-0023 §3; steps 3 to 5): the head and the text sit on the page, without a frame; the text is the
+   sans family at 17.5 px with a line height of 1.7. The yellow marker lies on the exact quoted words and on nothing
+   else; a tag after them says the kind and the state in words. Beside the text on a desktop is one panel with three
+   parts; on a tablet it is a sheet at the right edge, on a phone a sheet at the bottom (the rules at the end). */
 
 .reader {
   /* No container-type here or on any ancestor: layout containment would make the reader the containing block of
@@ -14,12 +15,7 @@
 }
 
 .head {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-  padding: 1rem 1.25rem;
-  margin-bottom: 1rem;
+  margin-bottom: 1.5rem;
 }
 
 .head h1 {
@@ -42,14 +38,76 @@
   margin: 0.25rem 0;
 }
 
-/* How many marks of each kind, and how many wait for review. Each count is a filter (?show=); the one in use is
-   filled and drawn with a heavier edge, and says so to assistive tech with aria-current. */
+/* The head's title, lead and line of tags and counts, and beside them (or under them, when there is no room) "Details"
+   and "Ask POII about this source" (steps 3 to 5). */
+.headRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 1rem 1.5rem;
+}
+
+.headText {
+  flex: 1 1 24rem;
+  min-width: 0;
+}
+
+.lead {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: var(--text-answer);
+  max-width: 36em;
+}
+
+.headTags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-right: 0.5rem;
+  vertical-align: middle;
+}
+
+.headTags :global(.tag) {
+  margin: 0;
+}
+
+.headActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+/* The quiet button (the New look's ghost): the shell's secondary button, a little lighter. */
+.ghost {
+  font-weight: 500;
+}
+
+.ghost :global(.icon),
+.headActions :global(.icon) {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+/* A count in a bubble: in the filter chips, the panel's "Marks" and the head's "Marks". */
+.bubble {
+  padding: 0.1rem 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* The filter (?show=): one row of chips, "All marks", the kinds and "Awaiting review", each with its count in a
+   bubble; the one in use is the pressed chip (the shell's .chip, aria-current). No shape and no kind colour. */
 .counts {
   list-style: none;
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin: 0.75rem 0 0;
+  margin: 1rem 0 0;
   padding: 0;
 }
 
@@ -57,50 +115,16 @@
   display: flex;
 }
 
-.count a {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3em;
-  min-height: 2.75rem;
-  padding: 0 0.85rem;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-pill);
-  color: inherit;
-  font-size: var(--text-sm);
-  text-decoration: none;
+.count :global(.chip) {
+  background: transparent;
 }
 
-.count a:hover {
-  text-decoration: underline;
+.count :global(.chip)[aria-current='true'] {
+  background: var(--accent-bg);
 }
 
-.count[data-kind] a > span {
-  color: var(--kind-fg);
-}
-
-.count[data-state] a {
-  color: var(--state-fg);
-  background: var(--state-bg);
-  border-color: var(--state-line);
-  font-weight: 600;
-}
-
-.count a[aria-current='true'] {
-  background: var(--kind-bg, var(--accent-bg));
-  border: 2px solid var(--kind-fg, var(--accent));
-  padding-inline: calc(0.85rem - 1px);
-  font-weight: 700;
-}
-
-.count[data-state] a[aria-current='true'] {
-  background: var(--state-bg);
-  border-color: var(--state-fg);
-}
-
-.tip {
-  margin: 0.6rem 0 0;
-  color: var(--muted);
-  font-size: var(--text-sm);
+.count :global(.chip)[aria-current='true'] .bubble {
+  background: var(--surface);
 }
 
 /* "To mark a decision, select its words and choose Decision", while nothing is marked yet (first-use findings,
@@ -115,38 +139,6 @@
   background: var(--surface);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
-}
-
-/* "Find decisions with AI" (sketch 2): a dashed button, as AI suggestions are dashed everywhere in the reader. */
-.aiFind {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.75rem;
-  margin: 0.75rem 0 0;
-}
-
-.aiFind a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
-  padding: 0 1.1rem;
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  color: var(--fg);
-  font-weight: 600;
-  font-size: var(--text-sm);
-  text-decoration: none;
-}
-
-.aiFind a:hover {
-  background: var(--surface-2);
-}
-
-.aiFindHint {
-  color: var(--muted);
-  font-size: var(--text-sm);
 }
 
 /* "3 suggestions for labels and folders waiting" (ADR-0021 §10): dashed in the colours of a suggestion, leading to
@@ -179,20 +171,8 @@
   margin-top: 0.75rem;
 }
 
-/* The way to the list of marks when it comes after the text (under 1200 px). */
-.toList {
-  margin: 0.5rem 0 0;
-}
-
-.toList a {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3em;
-  min-height: 2.75rem;
-  font-weight: 600;
-}
-
-@media (min-width: 75rem) {
+/* "Marks" in the head leads to the panel's marks on a phone or a tablet; on a desktop they are beside the text. */
+@media (min-width: 68.75em) {
   .toList {
     display: none;
   }
@@ -205,15 +185,9 @@
   align-items: start;
 }
 
-@media (min-width: 75rem) {
+@media (min-width: 68.75em) {
   .layout {
-    grid-template-columns: minmax(0, var(--read-measure)) minmax(16rem, 1fr);
-  }
-  .rail {
-    position: sticky;
-    top: 1rem;
-    max-height: calc(100dvh - 2rem);
-    overflow: auto;
+    grid-template-columns: minmax(0, 1fr) 24.5rem;
   }
 }
 
@@ -231,7 +205,7 @@
     max-width: var(--page-wide);
   }
   .layout:has(> .side) {
-    grid-template-columns: minmax(14rem, 18rem) minmax(0, var(--read-measure)) minmax(16rem, 1fr);
+    grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr) 24.5rem;
   }
   .side {
     display: flex;
@@ -262,10 +236,10 @@
 
 @media (min-width: 120em) {
   .layout:has(> .picture) {
-    grid-template-columns: minmax(0, var(--read-measure)) minmax(16rem, 1fr) minmax(15rem, 18rem);
+    grid-template-columns: minmax(0, 1fr) 24.5rem minmax(15rem, 18rem);
   }
   .layout:has(> .side):has(> .picture) {
-    grid-template-columns: minmax(14rem, 18rem) minmax(0, var(--read-measure)) minmax(16rem, 1fr) minmax(15rem, 18rem);
+    grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr) 24.5rem minmax(15rem, 18rem);
   }
   .picture {
     display: block;
@@ -443,17 +417,25 @@
 
 
 /* Long reading: sans, 17.5 px, 1.7 (ADR-0023 §3). */
+.textCol {
+  min-width: 0;
+}
+
+/* The text straight on the page, at most 40em of its own size (steps 3 to 5). */
 .text {
   container-type: inline-size;
-  max-width: var(--read-measure);
+  max-width: min(var(--read-measure), 40em);
   font-family: var(--font-sans);
   font-size: var(--text-reading);
   line-height: var(--leading-reading);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-  padding: 0.5rem 1.5rem 1.25rem;
+}
+
+/* How marking works, under the text once something is marked. */
+.howTo {
+  max-width: 40em;
+  margin: 1.5rem 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 .flow {
@@ -515,34 +497,52 @@
   margin-bottom: 1rem;
 }
 
-/* A conversation reads as one column of messages divided by lines; the speaker line says who wrote each one. */
+/* A conversation reads as one column of messages; the line over each says who wrote it and when. */
 .message {
   margin: 0;
-  padding: 1rem 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.message:last-of-type {
-  border-bottom: 0;
-}
-
-@container (max-width: 30rem) {
-  .text {
-    padding-inline: 1rem;
-  }
+  padding: 0.75rem 0;
 }
 
 .messageHead {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.25rem 0.75rem;
-  margin-bottom: 0.4rem;
+  margin-bottom: 0.6rem;
   font-family: var(--font-sans);
   font-size: var(--text-sm);
 }
 
+/* Who wrote a message: initials on the accent for a person, a spark on a quiet tile for an assistant. Decoration: the
+   name beside it says it in words. */
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.avatar[data-assistant] {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+.avatar :global(.icon) {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
 .speaker {
   font-weight: 600;
+  font-size: var(--text-md);
 }
 
 .when {
@@ -553,30 +553,43 @@
   margin: 0;
 }
 
-/* A run of messages without marks, folded into one quiet control: dashed, full width, at least 44 px high, a pill
-   on one line and a rounded box when its words wrap. A
-   <details>, so it opens without JavaScript; the messages stay in the page with their offsets, so a selection in
-   an opened fold still marks. "Show" turns into "Hide" once it is open. */
+/* A run of messages without marks, folded into one quiet pill (the New look's ghost button): at least 44 px high, as
+   wide as its words. A <details>, so it opens without JavaScript; the messages stay in the page with their offsets, so
+   a selection in an opened fold still marks. "Show" turns into "Hide" once it is open. */
 .fold {
   margin: 0.75rem 0;
 }
 
 .foldSummary {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0.4rem 1.25rem;
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius-box);
-  color: var(--muted);
+  gap: 0.5rem;
+  max-width: 100%;
+  min-height: var(--target);
+  padding: 0.4rem 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--fg);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
-  text-align: center;
+  font-weight: 500;
   list-style: none;
   cursor: pointer;
+}
+
+.foldSummary::before {
+  content: '';
+  flex: none;
+  width: 0.4em;
+  height: 0.4em;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-0.1em) rotate(45deg);
+}
+
+.fold[open] > .foldSummary::before {
+  transform: translateY(0.1em) rotate(-135deg);
 }
 
 .foldSummary::-webkit-details-marker {
@@ -584,8 +597,7 @@
 }
 
 .foldSummary:hover {
-  color: var(--fg);
-  border-color: var(--fg);
+  background: var(--surface-2);
 }
 
 .fold[open] .foldShow,
@@ -593,14 +605,10 @@
   display: none;
 }
 
-/* Opened, the folded messages keep the line between messages, also after the last one. */
-.fold:not(:last-child) .message:last-of-type {
-  border-bottom: 1px solid var(--line);
-}
-
-/* Marks: the marker on the quoted words, and under it a line in the kind's colour, its style by state. Confirmed:
-   solid. Awaiting review: dashed, on a lighter marker. Replaced: its own quiet tint, struck through. Rejected:
-   dotted, no marker. The kind and the state are also words, in the label before the mark. */
+/* Marks (the New look, steps 3 to 5, choice 3): the marker on the quoted words and on nothing else, and after them a
+   tag that says the kind and the state in words. The kind is not told by colour, shape or underline. The state shows in
+   the tag's words and colour pair, and also in the marker: lighter while awaiting review, its own quiet tint and struck
+   through when replaced, none when rejected. The kind classes stay for the list of marks and the open mark's pill. */
 .kind_decision { --tint: var(--kind-decision-bg); --edge: var(--kind-decision-line); --ink: var(--kind-decision-fg); }
 .kind_requirement { --tint: var(--kind-requirement-bg); --edge: var(--kind-requirement-line); --ink: var(--kind-requirement-fg); }
 .kind_fact { --tint: var(--kind-fact-bg); --edge: var(--kind-fact-line); --ink: var(--kind-fact-fg); }
@@ -609,7 +617,6 @@
 .mark {
   color: var(--on-mark);
   background: var(--mark);
-  border-bottom: 2px solid var(--edge, var(--accent));
   padding: 0.05em 0.1em;
   border-radius: 0.2em;
   box-decoration-break: clone;
@@ -622,39 +629,30 @@
 }
 
 .state_candidate {
-  border-bottom-style: dashed;
   background: color-mix(in srgb, var(--mark) 55%, var(--surface));
-}
-
-.state_confirmed {
-  border-bottom-style: solid;
 }
 
 .state_replaced {
   background: var(--state-replaced-bg);
-  border-bottom-color: var(--state-replaced-line);
   color: var(--muted);
   text-decoration: line-through;
   text-decoration-thickness: 1px;
 }
 
 .state_rejected {
-  border-bottom-style: dotted;
   background: transparent;
   color: var(--muted);
 }
 
 .overlap {
-  outline: 1px dashed var(--edge, var(--accent));
+  outline: 1px dashed var(--line-strong);
   outline-offset: 1px;
 }
 
-/* Marks the filter leaves out (?show=): no tint and a grey line, the line's style still telling the state. The text
-   keeps its colour: a filter quiets marks, it never hides or fades what was said. */
+/* Marks the filter leaves out (?show=): no marker. The text keeps its colour: a filter quiets marks, it never hides or
+   fades what was said. */
 .mark.dim {
   background: transparent;
-  border-bottom-color: var(--line-strong);
-  border-bottom-width: 1px;
 }
 
 .mark.dim:not(.state_replaced, .state_rejected) {
@@ -670,20 +668,19 @@
   outline-offset: 2px;
 }
 
-/* The label on a mark: a pill with the kind's shape, word and colour, and the state in words. It opens the card. On
-   one line while it fits the text's width; longer than that (with the browser's text size raised), it wraps inside
-   its pill instead of running out of the text (WCAG 1.4.4). */
+/* The tag after a mark: a link, a pill that says the kind and the state on the state's colour pair; it opens the
+   mark in the panel. While it fits the text's width it stays on one line; longer (the browser's text size raised), it
+   wraps inside its pill instead of running out of the text (WCAG 1.4.4). */
 .tag {
   display: inline-block;
   max-width: 100%;
-  margin-right: 0.35em;
-  padding: 0 0.55em;
-  border: 1px solid var(--edge, var(--accent));
+  margin-left: 0.3em;
+  padding: 0 0.6em;
   border-radius: var(--radius-pill);
-  background: var(--surface);
-  color: var(--ink, var(--fg));
+  background: var(--tag-source-bg);
+  color: var(--tag-source-fg);
   font-family: var(--font-sans);
-  font-size: 0.75rem;
+  font-size: 0.78125rem;
   font-weight: 600;
   line-height: 1.6;
   text-decoration: none;
@@ -692,25 +689,36 @@
   text-indent: 0;
 }
 
-.tag[data-state='replaced'],
-.tag[data-state='rejected'] {
-  color: var(--muted);
-  border-color: var(--state-replaced-line);
+.tag[data-state='confirmed'] {
+  background: var(--tag-confirmed-bg);
+  color: var(--tag-confirmed-fg);
+}
+
+.tag[data-state='candidate'] {
+  background: var(--tag-waiting-bg);
+  color: var(--tag-waiting-fg);
+}
+
+/* Replaced: the blue pair, as on every other page (the owner's decision of 2026-12-15); rejected stays neutral. */
+.tag[data-state='replaced'] {
+  background: var(--tag-open-bg);
+  color: var(--tag-open-fg);
 }
 
 .tagState {
-  font-weight: 400;
+  font-weight: 500;
 }
 
 .tag.dim {
+  background: transparent;
   color: var(--muted);
-  border-color: var(--line);
+  box-shadow: inset 0 0 0 1px var(--line);
   font-weight: 400;
 }
 
-/* The label keeps its own size in the line. An invisible larger target around it lay over the words, or over
-   another mark's label, on the line above or below, and took their clicks; a link inside a sentence may be as
-   small as its line (WCAG 2.5.8). */
+/* The tag keeps its own size in the line. A larger target around it lay over the words on the line above or below,
+   or over another mark's tag, and took their clicks; a link inside a sentence may be as small as its line (WCAG
+   2.5.8). */
 .tag:hover,
 .tag:focus-visible {
   text-decoration: underline;
@@ -725,19 +733,144 @@
   font-family: var(--font-sans);
 }
 
-/* The rail: the open mark's card, the list of marks, passages quoted from other versions. */
+/* The panel (steps 3 to 5, choice 1): beside the text on a desktop, its parts switched by a row of links drawn as a
+   segmented control (the part shown is aria-current). On a phone or a tablet it is a sheet, at the end of this file. */
 .rail {
   font-family: var(--font-sans);
   min-width: 0;
-}
-
-.card {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem 1.25rem 1.5rem;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-  padding: 1rem;
-  margin-bottom: 1rem;
+}
+
+.panelTop {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.seg {
+  flex: 1 1 auto;
+  /* May shrink below its words, so at 200% text on a phone the three parts wrap inside it instead of running out. */
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 1.6rem;
+  background: var(--surface-2);
+}
+
+.seg a {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: var(--target);
+  padding: 0 0.6rem;
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  font-size: 0.84375rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.seg a:hover {
+  color: var(--fg);
+}
+
+.seg a[aria-current='true'] {
+  background: var(--surface);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+/* Close the panel: only where the panel is a sheet (a phone or a tablet). */
+.close {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--target);
+  height: var(--target);
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+}
+
+.close:hover {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+.partTitle {
+  margin: 0;
+  font-size: 1.375rem;
+}
+
+.partLead {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.passageEmpty {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* "From the words:" and the quoted words under the marker, as in the text. */
+.from {
+  margin: 0;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 14rem;
+  overflow: auto;
+}
+
+.fromLead {
+  color: var(--muted);
+}
+
+.fromQuote {
+  display: inline;
+  margin: 0;
+}
+
+.fromWords {
+  color: var(--on-mark);
+  background: var(--mark);
+  border-radius: 0.2em;
+  padding: 0.05em 0.15em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.rowTags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.rowTags :global(.tag) {
+  margin: 0;
+}
+
+/* A part of the panel: the open mark, a passage being marked, labelled or added to a record. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  scroll-margin-top: 1rem;
 }
 
 .cardKind {
@@ -748,7 +881,7 @@
   font-size: var(--text-sm);
 }
 
-/* The kind and the state of the open mark, as pills: the kind in its colour with its shape, the state in its own. */
+/* Pills for a kind and a state (data-kind, data-state): words on the colour pair, with no shape. */
 .pill {
   display: inline-flex;
   align-items: center;
@@ -768,13 +901,17 @@
   background: var(--state-bg);
 }
 
-.shape {
-  color: var(--ink, inherit);
-}
-
 .cardTitle {
   margin: 0.25rem 0 0.5rem;
-  font-size: 1.125rem;
+  font-size: 1.375rem;
+  overflow-wrap: anywhere;
+}
+
+/* The open mark's record, in its own words (steps 3 to 5): the display family at 26 px. */
+.passageTitle {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 1.625rem;
+  line-height: 1.15;
   overflow-wrap: anywhere;
 }
 
@@ -811,21 +948,24 @@
 }
 
 .cardLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
   margin: 0.5rem 0;
 }
 
-/* Previous mark, Close, Next mark: one row, and more rows when the words do not fit beside each other (a phone with
-   the browser's text size doubled, WCAG 1.4.4), rather than running out of the sheet. */
+/* Previous mark, Close, Next mark: quiet buttons in one row, and more rows when the words do not fit beside each other
+   (a phone with the browser's text size doubled, WCAG 1.4.4), rather than running out of the sheet. */
 .cardNav {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0 0.5rem;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
 }
 
 .cardNav a,
 .cardLinks a,
-.markList a,
 .pager a {
   display: inline-flex;
   align-items: center;
@@ -833,17 +973,12 @@
 }
 
 .marks {
-  margin-bottom: 1rem;
-}
-
-.marks summary {
-  cursor: pointer;
-  min-height: 2.75rem;
   display: flex;
-  align-items: center;
-  font-weight: 600;
+  flex-direction: column;
+  gap: 0.5rem;
 }
 
+/* A row: the record's words as the link, then its kind and state as tags (ADR-0023 §6: no row leads with a kind). */
 .markList {
   list-style: none;
   padding: 0;
@@ -851,18 +986,42 @@
 }
 
 .markList li {
-  border-left: 4px solid var(--edge, var(--line));
-  padding-left: 0.6rem;
-  margin: 0 0 0.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
 }
 
-.markList a {
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  text-decoration: none;
+.markList li:first-child {
+  border-top: 0;
+}
+
+.markList .listTitle {
+  flex: 1 1 11rem;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
   color: inherit;
-  padding: 0.25rem 0;
+  text-decoration-color: var(--muted);
+}
+
+/* A fold in the panel ("quoted from another version", "Add another passage"): a 48 px summary over a line. */
+.fold2 {
+  border-top: 1px solid var(--line);
+}
+
+.fold2 > summary {
+  display: flex;
+  align-items: center;
+  min-height: 3rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fold2[open] {
+  padding-bottom: 0.5rem;
 }
 
 /* The marks on the other pages of a long source, a link to each page (the list pages with the text). */
@@ -878,8 +1037,8 @@
   min-height: 2.75rem;
 }
 
-.markList a[aria-current='true'] .listTitle {
-  text-decoration: underline;
+.markList .listTitle[aria-current='true'] {
+  font-weight: 600;
 }
 
 .listKind {
@@ -892,31 +1051,21 @@
 }
 
 .listQuote {
+  flex-basis: 100%;
   color: var(--muted);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
-/* "In this document" and "How marking works" (sketch 3): small boxes at the end of the rail. */
-.outline,
-.howTo {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-  padding: 0.875rem 1rem;
-  margin-bottom: 1rem;
+/* "In this document" (sketch 3), at the end of the marks. */
+.outline {
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
 }
 
 .boxTitle {
   margin: 0 0 0.35rem;
   font-size: var(--text-md);
-}
-
-.howTo p {
-  margin: 0;
-  color: var(--fg-2);
-  font-size: var(--text-sm);
 }
 
 .outlineList {
@@ -989,7 +1138,7 @@
     color: MarkText;
   }
   .tag {
-    border-color: CanvasText;
+    border: 1px solid CanvasText;
   }
   .mark.dim {
     background: Canvas;
@@ -998,8 +1147,9 @@
   .selected {
     outline-color: Highlight;
   }
-  .count a[aria-current='true'] {
-    border-color: Highlight;
+  .count :global(.chip)[aria-current='true'],
+  .seg a[aria-current='true'] {
+    outline: 2px solid Highlight;
   }
 }
 
@@ -1018,11 +1168,62 @@
   gap: 0.35rem;
 }
 
-.more summary {
-  cursor: pointer;
-  min-height: 2.75rem;
+/* Confirm and Reject side by side (steps 3 to 5): Confirm a quiet button with its note folded under it, Reject a
+   quiet button that opens the reason it needs. Under each other when there is no room. */
+.decide {
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.decide > form {
+  flex: 1 1 8rem;
+  justify-items: start;
+}
+
+.decide > .more {
+  flex: 1 1 8rem;
+}
+
+.note > summary,
+.more > summary {
+  display: inline-flex;
   align-items: center;
+  min-height: var(--target);
+  cursor: pointer;
+  list-style: none;
+}
+
+.note > summary::-webkit-details-marker,
+.more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.note > summary {
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Reject: drawn as the quiet button it is beside. */
+.more > summary {
+  justify-content: center;
+  padding: 0 1.125rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.more > summary:hover {
+  background: var(--surface-2);
+}
+
+.more[open] > summary {
+  margin-bottom: 0.5rem;
 }
 
 .find {
@@ -1078,108 +1279,122 @@
   font-size: var(--text-sm);
 }
 
-/* Last, so it wins over the card's own rules above. */
-/* Phones, tablets and narrow windows: the text comes first and the list of marks after it (the header's "Go to the
-   list of marks" leads there), as the phone and tablet sketches have it. An open mark is a sheet: at the bottom on a
-   phone (with a handle, as the sketches draw it), at the right edge on a tablet or a narrow window. */
-@media (max-width: 74.99rem) {
-  .card {
+/* Last, so it wins over the panel's own rules above. */
+/* A phone or a tablet (under 1100 px, ADR-0023 §2): the panel is not beside the text. Closed, it is not shown; the
+   head's "Details" and "Marks" open it, and so do opening a mark and picking a passage. Open, it is a sheet: at the
+   bottom on a phone, with a handle, at the right edge on a tablet; its close link and Escape close it. The rest of the
+   window makes room for it instead of going under it (WCAG 2.4.11), so whatever Tab reaches outside the sheet stays in
+   view: there is no scrim over the page, which would hide what Tab reaches behind it. */
+@media (max-width: 68.74em) {
+  .rail[data-open='false'] {
+    display: none;
+  }
+  .rail[data-open='true'] {
     position: fixed;
-    margin: 0;
     z-index: 20;
+    margin: 0;
     overflow: auto;
+    overscroll-behavior: contain;
+    border-radius: 0;
     box-shadow: var(--shadow-sheet);
+  }
+  .close {
+    display: inline-flex;
   }
 }
 
-/* On a phone a sheet sits on the menu bar, not over it: with a keyboard, Tab reaches the bar's links while a mark is
-   open, and they must not be hidden behind the sheet (WCAG 2.4.11). Its top stays where it was, at 40% of the
-   screen. The page gets room under it, so whatever Tab reaches behind the sheet can scroll clear of it. */
-@media (max-width: 37.49em) {
-  .card {
+/* A phone: a sheet at the bottom that sits on the menu bar, not over it (with a keyboard, Tab reaches the bar's links
+   while the sheet is open, and they must not be hidden behind it, WCAG 2.4.11). Its top is at 40% of the screen, so
+   the page's title stays in view; the page gets room under it, so whatever Tab reaches behind the sheet can scroll
+   clear of it. */
+@media (max-width: 43.74em) {
+  .rail[data-open='true'] {
     inset: auto 0 calc(var(--bar-height) + env(safe-area-inset-bottom)) 0;
     max-height: calc(60dvh - var(--bar-height) - env(safe-area-inset-bottom));
+    border-width: 1px 0 0;
     border-radius: var(--radius-card) var(--radius-card) 0 0;
-    padding: 0.625rem 1.25rem 1.25rem;
+    padding: 0.625rem 1rem 1.25rem;
   }
-  .reader:has(.rail .card) {
-    padding-bottom: 60dvh;
-  }
-  :global(html):has(.rail .card) {
-    scroll-padding-bottom: calc(60dvh + 0.5rem);
-  }
-  .card::before {
+  .rail[data-open='true']::before {
     content: '';
     display: block;
+    flex: none;
     width: 2.5rem;
     height: 0.25rem;
-    margin: 0 auto 0.75rem;
+    margin: 0 auto 0.25rem;
     border-radius: 0.25rem;
     background: var(--line-strong);
   }
+  .reader:has(.rail[data-open='true']) {
+    padding-bottom: 60dvh;
+  }
+  /* The bar for marking selected words (components/SelectToMark) lies over the foot of the screen: room under the
+     text, so the words chosen can scroll clear of it. */
+  .reader:has([data-testid='select-to-mark']) {
+    padding-bottom: 50dvh;
+  }
+  :global(html):has(.rail[data-open='true']) {
+    scroll-padding-bottom: calc(60dvh + 0.5rem);
+  }
 }
 
-/* A tablet or a narrow window: a sheet at the right edge, and the rest of the window (header, page and footer) makes
-   room for it instead of going under it, so whatever Tab reaches outside the sheet stays in view (WCAG 2.4.11): the
-   breadcrumb, the counts, the links in the header and every mark in the text. The sheet takes at most 45% of the
-   width, so the text beside it keeps at least a phone's. */
-@media (min-width: 37.5em) and (max-width: 74.99rem) {
-  .card {
+/* A tablet: a sheet at the right edge, and the rest of the window (header, page and footer) makes room for it. The
+   sheet takes at most 45% of the width, so the text beside it keeps at least a phone's. */
+@media (min-width: 43.75em) and (max-width: 68.74em) {
+  .rail[data-open='true'] {
     inset: 0 0 0 auto;
-    width: min(24rem, 45vw);
-    max-height: none;
-    border-radius: 0;
+    width: min(25rem, 45vw);
     border-width: 0 0 0 1px;
-    padding: 1.25rem 1.375rem calc(1.25rem + env(safe-area-inset-bottom));
+    padding: 1rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom));
   }
-  :global(.app-shell):has(.rail .card) {
-    padding-right: min(24rem, 45vw);
+  :global(.app-shell):has(.rail[data-open='true']) {
+    padding-right: min(25rem, 45vw);
   }
 }
 
-/* A phone on its side (short and wide, under 600 px wide): a bottom sheet of 60% would leave only the header in view
-   and cover the page's title. There the open mark is a side sheet too, on 45% of the width as on a tablet, and the
-   rest of the window makes room for it (WCAG 2.4.11). The column beside it is narrow, and only about 200 px tall
-   between the header and the menu bar, so the reading view's header drops its frame there: the breadcrumb and the
-   title get the column's whole width, wrap onto fewer lines, and the title stays above the menu bar. After the phone
-   rule above, so it wins. */
-@media (max-width: 37.49em) and (max-height: 30em) and (orientation: landscape) {
-  .card {
+/* A phone on its side (short and wide): a bottom sheet of 60% would leave only the header in view and cover the
+   page's title. There the panel is a side sheet too, on 45% of the width, and the rest of the window makes room for it
+   (WCAG 2.4.11). After the phone rule above, so it wins. */
+@media (max-width: 43.74em) and (max-height: 30em) and (orientation: landscape) {
+  .rail[data-open='true'] {
     inset: 0 0 calc(var(--bar-height) + env(safe-area-inset-bottom)) auto;
     width: 45vw;
     max-height: none;
-    border-radius: 0;
     border-width: 0 0 0 1px;
-    padding: 1rem 1.125rem;
+    border-radius: 0;
+    padding: 0.75rem 1rem;
   }
-  .reader:has(.rail .card) {
+  .rail[data-open='true']::before {
+    display: none;
+  }
+  .reader:has(.rail[data-open='true']) {
     padding-bottom: 0;
   }
-  .reader:has(.rail .card) .head {
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: none;
-    box-shadow: none;
-  }
-  :global(.app-shell):has(.rail .card) {
+  :global(.app-shell):has(.rail[data-open='true']) {
     padding-right: 45vw;
   }
-  :global(html):has(.rail .card) {
+  :global(html):has(.rail[data-open='true']) {
     scroll-padding-bottom: calc(var(--bar-height) + env(safe-area-inset-bottom) + 0.5rem);
-  }
-  .card::before {
-    display: none;
   }
 }
 
-@media (min-width: 37.5em) and (max-width: 74.99rem) and (prefers-reduced-motion: no-preference) {
-  .card {
-    animation-name: slide-in;
+@media (min-width: 43.75em) and (max-width: 68.74em) and (prefers-reduced-motion: no-preference) {
+  .rail[data-open='true'] {
+    animation: slide-in 160ms ease-out;
   }
 }
 
 @keyframes slide-in {
   from { transform: translateX(1.5rem); opacity: 0.6; }
   to { transform: none; opacity: 1; }
+}
+
+/* A desktop: the panel beside the text, sticky, scrolling on its own. */
+@media (min-width: 68.75em) {
+  .rail {
+    position: sticky;
+    top: 1rem;
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+  }
 }
