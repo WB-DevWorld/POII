@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { ClearOfflineStore } from '@/app/offline/ClearOfflineStore';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
-import { ThemeSwitch } from '@/components/ThemeSwitch';
 import { first, type SearchParams } from '@/lib/notices';
 import { safeNextPath } from '@/lib/session';
 import { accessLobbySignInAction, signInAction } from './actions';
@@ -89,11 +88,6 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
         On first start the API creates the owner from <span className="mono">POII_OWNER_LOGIN</span> and{' '}
         <span className="mono">POII_OWNER_BOOTSTRAP_PASSWORD</span> while no sign-in user exists. Remove the password setting afterwards.
       </details>
-      {/* No menu here to hold the theme switch, so a small one ends the page (owner decision 19), as under the other
-          pages without the menu (the root layout). A plain form post that keeps this address and its `next`. */}
-      <div className="page-foot">
-        <ThemeSwitch onPage testId="page-theme" />
-      </div>
     </section>
   );
 }

@@ -97,9 +97,12 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const pathname = pathOf(path);
   const withMenu = showsMenu(pathname);
   // Without the menu, nothing would hold the theme switch, so a small one sits at the foot of the page (owner decision
-  // 19): an invitation, a shared page, and "page not found" or an error at such an address. It names no one and asks
-  // the API nothing. The sign-in page is left to its own files (app/signin); the offline page has its own frame, above.
-  const themeAtFoot = !withMenu && pathname !== '/signin' && !pathname.startsWith('/signin/');
+  // 19): signing in, an invitation, a shared page, and "page not found" or an error at such an address. It names no one
+  // and asks the API nothing; a choice goes back to the page, the sign-in page with its next (lib/theme
+  // themeReturnPath). It is drawn here, not by the pages: a page that imports ThemeSwitch itself changes how the build
+  // splits and orders the app's style sheets, and a page's own rules can then lose to globals.css (the Reader's "Marks"
+  // link showed on a desktop). The offline page has its own frame, above.
+  const themeAtFoot = !withMenu;
   // A page under a secret link (an invitation, a shared page) sends no referrer, so a form posted from it without
   // script reaches POII with no origin, and the request proxy refuses it as from another site. There the switch shows
   // only while scripting is on (its post is then a fetch, which names POII as its origin).
