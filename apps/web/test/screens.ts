@@ -417,6 +417,10 @@ type Layout = {
  * until focused, closed off-canvas sheets), and whatever a scroll box holds (a table that scrolls sideways): it can
  * be scrolled to, and its overflow is clipped before anything is compared. A fixed layer (the bar for marking a
  * selection, a sheet over the page) is compared only with what is in the same layer: the page scrolls under it by design.
+ * So is a box made sticky to the foot of the window while it is stuck there, above its place in the page (the message
+ * box at the foot of a chat on a tablet and a desktop): the page scrolls under it, and it goes back to its place,
+ * after everything it covered, when the page scrolls there. Stuck to the top (a side column), a box stays part of the
+ * page and is compared with it.
  */
 function measureInBrowser(classes: { tablet: number; desktop: number }): Layout {
   const started = performance.now();
@@ -571,11 +575,28 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
     inside.set(el, result);
     return result;
   };
+  /**
+   * Boxes sticky to the foot of the window and stuck there, above their place in the page: found by laying each out
+   * where it would sit unstuck for a moment (a sticky box keeps its room in the page, so nothing else moves) and
+   * putting it back before anything else is measured.
+   */
+  const stuck = new Set<Element>();
+  for (const el of Array.from(document.body.querySelectorAll('*'))) {
+    if (css(el).position !== 'sticky' || css(el).bottom === 'auto') continue;
+    const at = el.getBoundingClientRect();
+    const style = (el as HTMLElement).style;
+    const was = { value: style.getPropertyValue('position'), priority: style.getPropertyPriority('position') };
+    style.setProperty('position', 'static', 'important');
+    const home = el.getBoundingClientRect();
+    if (was.value) style.setProperty('position', was.value, was.priority);
+    else style.removeProperty('position');
+    if (at.top < home.top - 1) stuck.add(el);
+  }
   const layers = new Map<Element, Element | null>();
-  /** The fixed or top-layer element el is drawn in (null: the page itself). */
+  /** The fixed, top-layer or stuck sticky element el is drawn in (null: the page itself). */
   const layerOf = (el: Element): Element | null => {
     if (layers.has(el)) return layers.get(el)!;
-    const layer = css(el).position === 'fixed' || topLayer(el) ? el : el.parentElement && el.parentElement !== root ? layerOf(el.parentElement) : null;
+    const layer = css(el).position === 'fixed' || topLayer(el) || stuck.has(el) ? el : el.parentElement && el.parentElement !== root ? layerOf(el.parentElement) : null;
     layers.set(el, layer);
     return layer;
   };
@@ -697,10 +718,10 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
 
   // A bar fixed to the bottom (or top) of the window, across it, such as the bar for marking a selection: every control of the
   // page itself must be able to scroll clear of it. Sheets (taller than a third of the window) cover the page on
-  // purpose and close.
+  // purpose and close. A stuck sticky box is no such bar: it goes back to its place in the page, after what it covered.
   let clearTop = 0, clearBottom = height;
   for (const layer of new Set(items.map(item => item.layer))) {
-    if (!layer) continue;
+    if (!layer || stuck.has(layer)) continue;
     const r = layer.getBoundingClientRect();
     if (r.width < width * 0.9 || r.height > height / 3) continue;
     if (Math.abs(r.bottom - height) <= 1) clearBottom = Math.min(clearBottom, r.top);
