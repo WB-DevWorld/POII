@@ -1,9 +1,9 @@
 // Files and folders (ADR-0015 §5): projects, folders, filing, browsing and a person's settings.
 import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import {
-  AI_CONTEXT_HEADER, BrowseQuery, CreateFolderRequest, CreateProjectRequest, FilingRequest, RecentQuery, UnfilingRequest, UpdateFolderRequest,
+  AI_CONTEXT_HEADER, BrowseQuery, CreateFolderRequest, ListFoldersQuery, CreateProjectRequest, FilingRequest, RecentQuery, UnfilingRequest, UpdateFolderRequest,
   UpdatePersonSettings, UpdateProjectRequest, VisitRequest, WITHHELD_HEADER,
-  type BrowseResponse, type FolderView, type PersonSettings, type ProjectView, type RecentResponse, type SourceFiling, type VisitResponse,
+  type BrowseResponse, type FolderListResponse, type FolderView, type PersonSettings, type ProjectView, type RecentResponse, type SourceFiling, type VisitResponse,
 } from '@poii/contracts';
 import { z } from 'zod';
 import { aiContextRequested } from '../../ai/disclosure.js';
@@ -46,6 +46,15 @@ export class ProjectsController {
 @Controller('v1/folders')
 export class FoldersController {
   constructor(@Inject(OrganiseService) private readonly organise: OrganiseService) {}
+
+  /**
+   * Every folder of the workspace in one paged call (project API rules: no call per project), by project and name.
+   * Folders of projects in use only, unless `archived=true`.
+   */
+  @Get()
+  list(@Ctx() ctx: RequestContext, @Query() query: unknown): Promise<FolderListResponse> {
+    return this.organise.listAllFolders(ctx, parse(ListFoldersQuery, query));
+  }
 
   @Post()
   create(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<FolderView> {

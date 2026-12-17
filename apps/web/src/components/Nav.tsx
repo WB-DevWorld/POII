@@ -8,11 +8,10 @@
 import { cookies } from 'next/headers';
 import type { ReactNode } from 'react';
 import { signOutAction } from '@/app/signin/actions';
-import { formatUsd } from '@/lib/ai-spending';
 import { greetingName } from '@/lib/greeting';
 import { currentMe } from '@/lib/me';
 import { menuData } from '@/lib/menu';
-import { offered, spendingTodayNav } from '@/lib/navigation';
+import { offered, spendingFigure, spendingTodayNav } from '@/lib/navigation';
 import { SESSION_COOKIE } from '@/lib/session';
 import { AppNav } from './AppNav';
 import { Icon } from './Icon';
@@ -24,6 +23,7 @@ export async function Nav({ status }: { status?: ReactNode } = {}) {
   const signedIn = store.has(SESSION_COOKIE);
   const allowed = me?.allowed ?? [];
   const data = await menuData(offered(spendingTodayNav, allowed));
+  const spent = data.spentTodayUsd;
   return (
     <AppNav
       signedIn={signedIn}
@@ -32,7 +32,7 @@ export async function Nav({ status }: { status?: ReactNode } = {}) {
       waiting={data.waiting}
       projects={data.projects}
       recent={data.recent}
-      spentToday={data.spentTodayUsd === null ? null : formatUsd(data.spentTodayUsd)}
+      spentToday={spent === null ? null : { figure: spendingFigure(spent, data.capTodayUsd), spent, cap: data.capTodayUsd }}
       foot={<ThemeSwitch />}
       status={status}
       signOut={

@@ -122,3 +122,10 @@ AccessLobby's brief asks the owner seven questions, each with a recommended defa
 2. Receipts, entry check, encryption and the migration (items 1, 2 and 7). Migration `0023_accesslobby_receipts`.
 3. Renewal with the confidential client (item 3).
 4. Verified email, fresh Connect, sign-out, a different person, refusal pages and the "Unlink" wording (items 4 to 6), plus the rewritten registration runbook and `.env.example`.
+
+### Addendum — peer guide §15, rules 7 and 8 (2026-12-13)
+
+AccessLobby added two rules after this amendment was accepted, and corrected the answer about Disconnect.
+
+- **Rule 7: never block a sign-in by `sid` alone.** Keycloak can reuse a `sid` when the person signs in again, with a later `auth_time`. POII keeps no list of ended sids, so a later sign-in with the same `sid` always gets through. A back-channel logout matched by `sid` (and one by `sub`) ends only POII sessions created before the token's `iat`, plus 5 seconds for whole seconds and clock skew, so a late event about an old sign-in never ends a newer one.
+- **Rule 8: Disconnect and "Sign out other devices" are sign-outs.** After Disconnect at `/apps/connected` or "Sign out other devices", the status check answers `401 invalid_peer_session` (not `active: false`), and `/v1/me` answers `401 session_ended` for renewed tokens. POII treats both as the end of that one session (item 1 and item 3 already did). The account and its link stay. The request gets `401 accesslobby_session_ended`, and the web app sends the browser to `/signin?accesslobby=session_ended`, whose AccessLobby button asks for `prompt=login`. Other endings (the 30-day deadline, an expired receipt without renewal) stay plain `401 unauthenticated`, with no new login forced.

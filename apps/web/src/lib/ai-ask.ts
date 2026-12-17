@@ -14,7 +14,7 @@ import { formatUsd } from './ai-spending';
 import { formatDay, modelName } from './format';
 import { expiresAtFor, expiryChoices, parseCeiling, type ExpiryHours } from './ai-consent';
 import { AI_TIERS, leftOf, providerLabel, tierLabel } from './ai-spending';
-import { passageHref } from './labelling';
+import { readerPassageHref } from './offsets';
 
 /** ADR-0020 §1 (default, owner to confirm): the longest message. The contract's CHAT_MESSAGE_MAX_CHARS, repeated here so the client field needs no schema. */
 export const ASK_MESSAGE_MAX = 4000;
@@ -93,7 +93,7 @@ export function howChoice(how: AskHow, consentMode?: 'once' | 'standing'): HowCh
       return {
         how,
         label: 'Ask once: approve for this chat',
-        meaning: 'You approve once for this chat, within the limit below. POII then sends each question without asking again until the approval ends.',
+        meaning: 'You approve once for this chat, within its own spending limit. POII then sends each question without asking again until the approval ends.',
       };
     case 'every_request':
       return { how, label: 'Ask every time', meaning: 'POII shows exactly what it would send, and its cost, and sends nothing until you press Send.' };
@@ -149,29 +149,58 @@ export function mayChooseTier(allowed: readonly string[] | undefined, tier: AiTi
   return tier !== 'top' || (allowed ?? []).includes('ai_top_tier');
 }
 
-export type ModelChoice = { value: string; label: string; disabled: boolean };
+/**
+ * One model the message box offers (the New look's "Answer with"): its value for the form ("anthropic:mid"), its
+ * short name ("Sonnet 5.5"), the words beside it (the provider when more than one is offered, and the tier's label),
+ * and whether it is the one POII recommends for Ask POII: the settings' provider at Ask POII's own tier.
+ */
+export type ModelChoice = { value: string; name: string; hint: string; recommended: boolean };
+
+type ProviderModels = ReadonlyArray<{ provider: AiProvider; tiers: ReadonlyArray<{ tier: AiTier; model: string | null; available: boolean }> }>;
 
 /**
- * /ask's provider and model select: every tier of every configured provider, the usual one for Ask POII said so; a tier
- * not set up, or the most capable one for someone not allowed it, is listed but cannot be chosen.
+ * A model id as the message box names it, short: "claude-sonnet-5-5" → "Sonnet 5.5", "gpt-6.2-sol" → "GPT-6.2 Sol"
+ * (lib/format's modelName without "Claude", and an OpenAI model's own name). Any other id as it is.
  */
-export function modelChoices(
-  providers: ReadonlyArray<{ provider: AiProvider; tiers: ReadonlyArray<{ tier: AiTier; model: string | null; available: boolean }> }>,
-  askTier: AiTier,
-  allowed: readonly string[] | undefined,
-): ModelChoice[] {
-  return providers.flatMap(p =>
-    AI_TIERS.map(tier => {
+export function shortModelName(id: string): string {
+  const named = modelName(id);
+  if (named !== id) return named.replace(/^Claude /, '');
+  const gpt = /^gpt-(\d+(?:\.\d+)?)-([a-z]+)$/i.exec(id);
+  return gpt ? `GPT-${gpt[1]} ${gpt[2]![0]!.toUpperCase()}${gpt[2]!.slice(1).toLowerCase()}` : id;
+}
+
+/**
+ * The models the message box offers (ADR-0024 §8: only those that can be used, at most six): every tier of every
+ * configured provider that is set up, the most capable one only for someone whose allowance includes it (ADR-0022).
+ * `recommendedProvider` is the settings' provider: its model at Ask POII's tier is the recommended one.
+ */
+export function modelChoices(providers: ProviderModels, askTier: AiTier, allowed: readonly string[] | undefined, recommendedProvider?: AiProvider | null): ModelChoice[] {
+  const usable = providers.flatMap(p =>
+    AI_TIERS.flatMap(tier => {
       const t = p.tiers.find(x => x.tier === tier);
-      const usual = tier === askTier ? ' (the usual for Ask POII)' : '';
-      const allowedHere = mayChooseTier(allowed, tier);
-      const note = !t?.available ? ' (not set up)' : allowedHere ? '' : ' (not in your AI allowance)';
-      return {
-        value: modelValue(p.provider, tier),
-        label: `${providerLabel(p.provider)} · ${tierLabel(tier)} · ${t?.model ?? 'not set up'}${usual}${note}`,
-        disabled: !t?.available || !allowedHere,
-      };
+      return t?.available && t.model && mayChooseTier(allowed, tier) ? [{ provider: p.provider, tier, model: t.model }] : [];
     }));
+  const several = new Set(usable.map(u => u.provider)).size > 1;
+  const recommended = recommendedProvider ?? usable[0]?.provider ?? null;
+  return usable.map(u => ({
+    value: modelValue(u.provider, u.tier),
+    name: shortModelName(u.model),
+    hint: several ? `${providerLabel(u.provider)} · ${tierLabel(u.tier)}` : tierLabel(u.tier),
+    recommended: u.provider === recommended && u.tier === askTier,
+  }));
+}
+
+/** The one line under the models that says why the others are not offered (ADR-0024 §8). */
+export function leftOutWords(count: number): string {
+  return `${count === 1 ? 'One more model is' : `${count} more models are`} not offered here: not set up on this POII, or not in your AI allowance.`;
+}
+
+/** How many models of the configured providers the box leaves out: not set up, or not in the person's AI allowance. */
+export function modelsLeftOut(providers: ProviderModels, allowed: readonly string[] | undefined): number {
+  return providers.reduce((n, p) => n + AI_TIERS.filter(tier => {
+    const t = p.tiers.find(x => x.tier === tier);
+    return !(t?.available && t.model && mayChooseTier(allowed, tier));
+  }).length, 0);
 }
 
 /** The chat's own approval to ask once that no longer covers its model (after "This did not help"): approving again replaces it. */
@@ -273,8 +302,12 @@ export type StartForm = {
   consentId?: string;
 };
 
-/** The way the form says, if it is one of ASK_HOWS. */
+/**
+ * The way the form says, if it is one of ASK_HOWS. "Find only, no AI" under the message box sends the form with
+ * `findOnly`, whatever is chosen under the model.
+ */
 export function howOf(fd: FormData): AskHow | null {
+  if (field(fd, 'findOnly') === '1') return 'without_ai';
   const how = field(fd, 'how');
   return (ASK_HOWS as readonly string[]).includes(how) ? (how as AskHow) : null;
 }
@@ -464,11 +497,14 @@ export function answerHeading(
   return `answered, ${at}`;
 }
 
-/** What a citation or an item opens: a passage at the revision used, selected; a record at its own page. Null once gone. */
+/**
+ * What a citation or an item opens: the Reader at the passage, in the revision used, drawn with the marker ("Open where
+ * it was said"), not the form to mark it; a record at its own page. Null once gone.
+ */
 export function placeHref(p: Pick<ChatCitationView, 'recordId' | 'sourceId' | 'revisionId' | 'startChar' | 'endChar' | 'available'>): string | null {
   if (!p.available) return null;
   if (p.recordId) return `/records/${encodeURIComponent(p.recordId)}`;
-  if (p.sourceId && p.revisionId && p.startChar !== null && p.endChar !== null) return passageHref(p.sourceId, p.revisionId, p.startChar, p.endChar);
+  if (p.sourceId && p.revisionId && p.startChar !== null && p.endChar !== null) return readerPassageHref(p.sourceId, p.revisionId, p.startChar, p.endChar);
   return null;
 }
 

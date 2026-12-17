@@ -211,6 +211,20 @@ test('without JavaScript, on a desktop the side menu lists every item and its li
   await expectWhole(page, 'search');
 });
 
+// A page without the menu has a small theme switch at its foot (owner decision 19), but a page under a secret link (a
+// shared page, an invitation) sends no referrer: a form posted from it without script reaches POII with no origin, and
+// the request proxy refuses it as from another site. So there the switch shows only while scripting is on
+// (theme.spec.ts); without script the page arrives whole, with the switch in its HTML but not shown.
+test('without JavaScript, a shared page and an invitation do not show the theme switch they could not send', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of [`/s/poii_shr_${'S'.repeat(43)}`, `/invitations/poii_inv_${'S'.repeat(43)}`]) {
+    await page.goto(path);
+    await expectWhole(page, path);
+    await expect(page.getByTestId('page-theme'), `${path}: in the page`).toHaveCount(1);
+    await expect(page.getByTestId('page-theme'), `${path}: not shown without script`).toBeHidden();
+  }
+});
+
 // The theme switch (ADR-0023 §3 and §11): a plain form post. With JavaScript off the choice still takes hold at once,
 // because the server reads the device's cookie and writes the theme into the page's first HTML.
 test('without JavaScript, the theme switch changes the colours at once, keeps the page and its query, and is kept on this device', async ({ page, context }) => {
@@ -226,6 +240,8 @@ test('without JavaScript, the theme switch changes the colours at once, keeps th
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/records?reviewState=candidate');
   await expectWhole(page, 'Waiting for review');
+  // The switch follows the person's fold at the foot of the menu, in sight whether the fold is open or not.
+  await expect(page.getByTestId('menu-person')).not.toHaveAttribute('open', '');
   await expect(html).not.toHaveAttribute('data-theme');
   await expect(body).toHaveCSS('background-color', LIGHT_PAGE);
   await expect(page.getByTestId('theme-switch').getByText('Theme', { exact: true }), 'the switch has a label in view').toBeVisible();
