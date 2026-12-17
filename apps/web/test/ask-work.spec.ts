@@ -1,4 +1,4 @@
-import type { APIRequestContext, Browser, Page } from '@playwright/test';
+import type { APIRequestContext, Browser, Locator, Page } from '@playwright/test';
 import { startCleanInstall, type CleanInstall } from './clean-install';
 import { expectNoSeriousAxeFindings } from './screens';
 import { expect, test } from './security-guard';
@@ -105,20 +105,21 @@ test('Work with a model from /ask: Look in a folder, attach a file, Ask once on 
     await expect(mode).toContainText('The model asks to read from what you allow');
     await expect(mode).toContainText('POII picks what is read; every statement is cited');
     await expect(start.getByTestId('ask-work-part')).toBeVisible();
-    await expect(start.getByTestId('ask-how')).toBeHidden();
+    // The message box's own Look in, model and ways are those of "From my records" (behind its button).
+    await expect(start.getByTestId('ask-menu-button')).toBeHidden();
     await mode.getByRole('radio', { name: 'From my records' }).check();
     await expect(start.getByTestId('ask-work-part')).toBeHidden();
-    await expect(start.getByTestId('ask-how')).toBeVisible();
+    await expect(start.getByTestId('ask-menu-button')).toBeVisible();
     await mode.getByRole('radio', { name: 'Work with a model' }).check();
     await expect(start.getByTestId('ask-work-part')).toBeVisible();
-    await expect(start.getByTestId('ask-look-in')).toHaveValue('named');
+    await expect(start.getByTestId('ask-work-part').getByTestId('ask-look-in')).toHaveValue('named');
     await expect(start.getByTestId('ask-work-model')).toHaveValue(/^anthropic:mid$/);
     await expectNoSeriousAxeFindings(page, '/ask, Work with a model');
     await expectTouchTargets(page, '/ask, Work with a model');
   });
 
   await test.step('Look in a folder, attach a text file, set instructions of your own, choose Ask once, and send', async () => {
-    await start.getByTestId('ask-look-in').selectOption({ label: `${PROJECT} › ${FOLDER}` });
+    await start.getByTestId('ask-work-part').getByTestId('ask-look-in').selectOption({ label: `${PROJECT} › ${FOLDER}` });
     await start.getByTestId('ask-attach').setInputFiles({ name: 'delivery-notes.txt', mimeType: 'text/plain', buffer: Buffer.from(ATTACHED) });
     await start.getByTestId('ask-own-fold').locator('summary').click();
     await start.getByTestId('ask-own-instructions').fill('Answer in one sentence.');
@@ -192,13 +193,27 @@ test('Work with a model from /ask: Look in a folder, attach a file, Ask once on 
   });
 });
 
+/**
+ * Chooses how POII answers in a chat's message box: behind the box's button (components/ai/MessageBox), a native
+ * popover, opened and closed again as ask.spec.ts does; nothing to open where the page draws it open.
+ */
+async function chooseHow(form: Locator, how: 'every_request' | 'approve' | 'consent' | 'without_ai') {
+  const menu = form.getByTestId('ask-menu');
+  const closed = await menu.evaluate(el => el.hasAttribute('popover') && !el.matches(':popover-open'));
+  if (closed) {
+    await form.getByTestId('ask-menu-button').click();
+    await expect.poll(() => menu.evaluate(el => el.matches(':popover-open'))).toBe(true);
+  }
+  await form.locator(`[data-testid="ask-how-choice"][data-how="${how}"]`).check();
+  if (closed) await menu.getByRole('button', { name: 'Done', exact: true }).click();
+}
+
 test('Ask every time: the question waits after each step that asks to read; Send these, then Answer without them', async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto(web(`/ask/${chatId}`));
   const form = page.getByTestId('ask-message-form');
   await form.getByTestId('ask-message-field').fill('Which month does the price list change in?');
-  await form.getByTestId('ask-how-fold').locator('summary').click();
-  await form.locator('[data-testid="ask-how-choice"][data-how="every_request"]').check();
+  await chooseHow(form, 'every_request');
   await form.getByRole('button', { name: 'Send', exact: true }).click();
 
   await test.step('Check before it is sent, under Ask every time: Send', async () => {
