@@ -560,6 +560,12 @@ export const RECOGNITION_MAX_SOURCES = 100;
 export const ChangesQuery = z.object({
   since: IsoTime,
   limit: z.coerce.number().int().min(1).max(200).default(100),
+  /**
+   * `1`: only the changes the caller made (`record_version.changed_by_actor_id` is the caller's actor: for a person,
+   * the person; for a token or a connected assistant, its own actor, never the person behind it), each with `filedIn`.
+   * For Home's "Where you stopped" (ADR-0023 §9 item 2). `0`, the default: everyone's changes, answered as before.
+   */
+  mine: z.enum(['0', '1']).default('0'),
 });
 /** One change to a record since a moment, newest first. `record` is the record as it is now. */
 export const ChangeView = z.object({
@@ -569,6 +575,11 @@ export const ChangeView = z.object({
   changedByDisplayName: z.string(),
   note: z.string().nullable(),
   record: RecordSummary,
+  /**
+   * Only with `mine=1`: where the sources the record quotes are filed, worked out as `CurrentDecision.filedIn` (home
+   * projects first; archived projects left out); empty when they are filed nowhere. Absent without `mine=1`.
+   */
+  filedIn: z.array(RecordPlace).optional(),
 });
 export type ChangeView = z.infer<typeof ChangeView>;
 
