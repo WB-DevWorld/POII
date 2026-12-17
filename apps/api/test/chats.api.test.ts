@@ -546,6 +546,58 @@ describe('Ask POII chats without AI (integration, fresh database)', { skip: skip
     assert.equal(Number((await api.db.orm.select({ n: count() }).from(chatTurn).where(eq(chatTurn.chatId, chatId)))[0]!.n), 0);
   });
 
+  test('order=last_used lists chats last used first, with lastUsedAt; a rename does not move it; without it the answer is as before', async () => {
+    const a = await start('Order probe: which region holds the backups?');
+    const b = await start('Order probe: who reviews the costs?');
+    const z = await start('Order probe: when does the office open?');
+    // The oldest is continued: its first turn answered (without AI), then a second message.
+    assert.equal((await sendWithoutAi(a.chatId, 1)).status, 200);
+    assert.equal((await call('post', `/v1/chats/${a.chatId}/turns`, { message: 'Order probe: and for how long?' })).status, 201);
+    // Renaming the newest moves its updatedAt, not when it was last used.
+    assert.equal((await call('patch', `/v1/chats/${z.chatId}`, { title: 'Order probe renamed' })).status, 200);
+
+    const ids = [a.chatId, b.chatId, z.chatId];
+    const listed = async (query: string, headers?: Record<string, string>) => {
+      const reply = await call('get', `/v1/chats?limit=200${query}`, undefined, headers);
+      assert.equal(reply.status, 200, JSON.stringify(reply.body));
+      const rows = (reply.body as Array<Record<string, unknown>>).filter(v => ids.includes(v.id as string));
+      return { rows, views: ChatView.array().parse(rows), withheld: reply.headers.get(WITHHELD_HEADER.toLowerCase()) };
+    };
+
+    // The default, and order=started: newest started first, no lastUsedAt, byte for byte the same answer.
+    const started = await listed('');
+    assert.deepEqual(started.views.map(v => v.id), [z.chatId, b.chatId, a.chatId]);
+    assert.ok(started.rows.every(v => !('lastUsedAt' in v)));
+    const bytes = async (query: string) => (await fetch(`${api.base}/v1/chats${query}`, { headers: { accept: 'application/json' } })).text();
+    assert.equal(await bytes('?order=started'), await bytes(''));
+    assert.equal(await bytes('?order=started&mine=1&limit=2&offset=1'), await bytes('?mine=1&limit=2&offset=1'));
+
+    // order=last_used: the chat continued last comes first, then by last use; the renamed one does not jump ahead.
+    const used = await listed('&order=last_used');
+    assert.deepEqual(used.views.map(v => v.id), [a.chatId, z.chatId, b.chatId]);
+    const askedAt = async (chatId: string, turnNo: number) => (await turnOf(chatId, turnNo)).askedAt;
+    assert.equal(used.views[0]!.lastUsedAt, await askedAt(a.chatId, 2));
+    assert.equal(used.views[1]!.lastUsedAt, await askedAt(z.chatId, 1));
+    assert.equal(used.views[2]!.lastUsedAt, await askedAt(b.chatId, 1));
+    assert.ok(used.views[1]!.updatedAt > used.views[1]!.lastUsedAt!, 'the rename moved updatedAt only');
+    // Otherwise each row is the row of the default order.
+    for (const row of used.rows) {
+      const rest = { ...row };
+      delete rest.lastUsedAt;
+      assert.deepEqual(rest, started.rows.find(s => s.id === row.id));
+    }
+    // Paging and filters work in the new order; nothing before this test was used later.
+    const page = async (query: string) => ChatView.array().parse((await call('get', `/v1/chats?order=last_used&mine=1${query}`)).body).map(v => v.id);
+    assert.deepEqual(await page('&limit=1'), [a.chatId]);
+    assert.deepEqual(await page('&limit=2&offset=1'), [z.chatId, b.chatId]);
+    // In AI context the same chats are left out and counted, whichever the order.
+    const aiStarted = await listed('', AI);
+    const aiUsed = await listed('&order=last_used', AI);
+    assert.equal(aiUsed.withheld, aiStarted.withheld);
+    assert.deepEqual(aiUsed.views.map(v => v.id).sort(), aiStarted.views.map(v => v.id).sort());
+    assert.equal((await call('get', '/v1/chats?order=updated')).status, 400);
+  });
+
   test('never-send: neither the title nor the text of a never-send source reaches a chat\'s text, replies or views', async () => {
     const texts = await api.db.orm.select({ t: sourceRevision.contentText }).from(sourceRevision)
       .innerJoin(chat, eq(chat.sourceId, sourceRevision.sourceId));

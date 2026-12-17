@@ -1980,6 +1980,13 @@ export const ImportBatchView = z.object({
   error: z.string().nullable(),
   createdAt: IsoTime,
   readAt: IsoTime.nullable(),
+  /**
+   * When an item of the batch was last marked bring in, skip or later: the newest `decided_at` of its items, whoever
+   * marked it (the person who opened the batch, or someone who oversees the work). Marking an item undecided again
+   * clears its time, so only items that still hold a decision count; null while none does. For Home's "Where you
+   * stopped" (ADR-0023 §9 item 2). Absent from APIs older than it.
+   */
+  lastDecidedAt: IsoTime.nullable().optional(),
 });
 export type ImportBatchView = z.infer<typeof ImportBatchView>;
 
@@ -3656,14 +3663,25 @@ export const ChatView = z.object({
   turnCount: z.number().int().nonnegative().max(CHAT_MAX_TURNS),
   createdAt: IsoTime,
   updatedAt: IsoTime,
+  /**
+   * Only in `GET /v1/chats?order=last_used`: when the chat was last used, the newest moment one of its turns was asked
+   * or answered (when it has no turn, when it was started). Unlike `updatedAt`, renaming the chat, choosing its model or
+   * a change of its never-send flag (which a rule or another person can make) does not move it. Absent otherwise.
+   */
+  lastUsedAt: IsoTime.optional(),
 });
 export type ChatView = z.infer<typeof ChatView>;
-/** `GET /v1/chats` (`read`): `mine=1` for the caller's own chats. */
+/**
+ * `GET /v1/chats` (`read`): `mine=1` for the caller's own chats. `order`: `started` (the default), newest started first,
+ * as before; `last_used`, last used first (`lastUsedAt`), so a chat started long ago and continued today comes first
+ * (Home's "Where you stopped", ADR-0023 §9 item 2).
+ */
 export const ListChatsQuery = z.object({
   mine: z.enum(['0', '1']).default('0'),
   archived: z.enum(['true', 'false', 'all']).default('false'),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
+  order: z.enum(['started', 'last_used']).default('started'),
 });
 export type ListChatsQuery = z.infer<typeof ListChatsQuery>;
 /** `GET /v1/chats/:id` (`read`): its turns newest first, in pages; `before` asks for the turns before that one. */
