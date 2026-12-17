@@ -7,13 +7,15 @@ import { expect, test } from './security-guard';
 // either: no-script.spec.ts. Joining with JavaScript: people.signin.spec.ts.
 //
 // One sign-in (the owner's) on purpose: the API allows three sign-in attempts from one address until 10 s pass
-// without one, and joining signs the new person in without one.
+// without one, and joining signs the new person in without one. The other sign-in specs make three together, so this
+// test ends at least 10.5 s after its own sign-in.
 const login = process.env.POII_OWNER_LOGIN ?? 'owner';
 // Generated for this run and handed in by the environment; never written to a file or printed.
 const password = process.env.POII_OWNER_BOOTSTRAP_PASSWORD ?? '';
 const runId = Date.now().toString(36);
 const joiner = { name: `Nico Noscript ${runId}`, login: `nico_${runId}`, password: randomBytes(18).toString('base64url') };
 const SESSION_COOKIE = 'poii_session';
+const SIGN_IN_QUIET_MS = 10_500;
 const LINK = /^http:\/\/127\.0\.0\.1:\d+\/invitations\/poii_inv_[A-Za-z0-9_-]{43}$/;
 
 /** Every request the context makes from now on, to read afterwards what each sent as its Referer. */
@@ -63,6 +65,7 @@ test('joining from an invitation works without JavaScript, and the page sends on
   expect(password.length, 'POII_OWNER_BOOTSTRAP_PASSWORD is set for this run').toBeGreaterThanOrEqual(12);
   let link = '';
   let joined = false;
+  let signedInAt = 0;
 
   await test.step('the owner makes a viewer link on People', async () => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -71,6 +74,7 @@ test('joining from an invitation works without JavaScript, and the page sends on
     await page.locator('#signin-password').fill(password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page.getByTestId('sign-out')).toBeAttached();
+    signedInAt = Date.now();
     await page.goto('/settings/people');
     await page.getByTestId('invite-form').getByRole('radio', { name: /^Viewer/ }).check();
     await page.getByRole('button', { name: 'Make an invitation link', exact: true }).click();
@@ -114,6 +118,10 @@ test('joining from an invitation works without JavaScript, and the page sends on
         await expect(p.getByTestId('problem')).toContainText('The two passwords are not the same.');
         expect((await context.cookies()).some(c => c.name === SESSION_COOKIE)).toBe(false);
 
+        // Without JavaScript the refusal is a new page, so every field is empty again (ActionForm keeps them only
+        // with JavaScript); name and login are required, so the browser sends nothing until they are filled.
+        await p.locator('#join-name').fill(joiner.name);
+        await p.locator('#join-login').fill(joiner.login);
         await p.locator('#join-password').fill(joiner.password);
         await p.locator('#join-again').fill(joiner.password);
         const sent = p.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname.startsWith('/invitations/'));
@@ -138,5 +146,8 @@ test('joining from an invitation works without JavaScript, and the page sends on
   } finally {
     // A link a failed step left open would count as one more in people.signin.spec.ts, which runs next.
     if (!joined) await withdrawOpen(page, 'viewer');
+    // Leave the sign-in limiter quiet for the next spec (see the top of this file).
+    const quiet = signedInAt + SIGN_IN_QUIET_MS - Date.now();
+    if (quiet > 0) await page.waitForTimeout(quiet);
   }
 });
