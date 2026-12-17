@@ -651,3 +651,143 @@ a.row[aria-current="true"] {
     visibility: hidden;
   }
 }
+
+/* ----- "Check before it is sent" as a short sheet (ChatCheck.tsx; owner decision 34) ---------------------------------
+   With scripting on, Send in "Ask every time" opens the check as a short sheet over the chat, drawn as the evidence is
+   over a phone: fixed to the foot of the window over a dimmed page, over the message box and under the menu's drawer,
+   with a handle on a phone. It is as tall as what it holds, and its top is never above 40% of the screen, lower when
+   the text is large: 20 rem stay clear above it, as for the evidence, so it never reaches the page's head row, which
+   stays above the dimmed page, undimmed and pressable (the layout check: an open sheet never covers the page's title).
+   On a screen too short for both it keeps 8 rem, and what does not fit scrolls inside it. While it is open the message box is not drawn and Tab skips it
+   (WCAG 2.4.11); its room stays, so the page does not jump. The window keeps as much room under the page as the sheet
+   may take, so whatever is behind it can scroll clear of it. On a tablet and a desktop it lies over the chat's column,
+   no wider than 40 rem; on a phone on its side, a side sheet, as the evidence is. */
+:global(html):has(.checkSheet) {
+  --ask-check-room: max(8rem, min(60dvh, calc(100dvh - 20rem)));
+  scroll-padding-bottom: calc(var(--ask-check-room) + env(safe-area-inset-bottom) + var(--space-2));
+}
+
+:global(.app-shell):has(.checkSheet) {
+  padding-bottom: calc(var(--ask-check-room) + env(safe-area-inset-bottom));
+}
+
+.checkScrim {
+  position: fixed;
+  z-index: 19;
+  inset: 0;
+  display: block;
+  background: var(--scrim);
+}
+
+.chatPage:has(.checkSheet) .head {
+  position: relative;
+  z-index: 20;
+  background: var(--bg);
+}
+
+.chatPage:has(.checkSheet) .dock {
+  visibility: hidden;
+}
+
+.checkSheet {
+  position: fixed;
+  z-index: 20;
+  inset: auto 0 0 0;
+  max-height: calc(var(--ask-check-room) + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-6) max(var(--space-4), env(safe-area-inset-right)) calc(var(--space-4) + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
+  border-top: 1px solid var(--line);
+  border-radius: var(--radius-box) var(--radius-box) 0 0;
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-sheet);
+}
+
+.checkSheet h2 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-lg);
+}
+
+.checkSummary {
+  margin: 0 0 var(--space-1);
+}
+
+.checkAll {
+  margin: 0 0 var(--space-3);
+}
+
+.checkAll a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+.checkActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.checkActions > * {
+  flex: 1 1 8rem;
+  margin: 0;
+}
+
+.checkActions button {
+  width: 100%;
+}
+
+@media (width >= 43.75em) {
+  .checkSheet {
+    left: calc(var(--rail-width) + env(safe-area-inset-left));
+    width: min(40rem, calc(100% - var(--rail-width) - 2 * var(--space-5)));
+    margin-inline: auto;
+    padding: var(--space-5) var(--space-5) calc(var(--space-5) + env(safe-area-inset-bottom));
+    border: 1px solid var(--line);
+    border-bottom: 0;
+  }
+
+  .checkActions > * {
+    flex: 0 0 auto;
+  }
+}
+
+/* A desktop: over the chat's column, beside the evidence column (24.5 rem), which is dimmed with the rest. */
+@media (width >= 68.75em) {
+  .checkSheet {
+    left: calc(var(--side-width) + env(safe-area-inset-left));
+    right: 24.5rem;
+    width: min(40rem, calc(100% - var(--side-width) - 24.5rem - 2 * var(--space-5)));
+  }
+}
+
+/* A phone on its side: a sheet from the foot would leave only the header in view, so a side sheet at the right edge,
+   as tall as the screen, and the rest of the window makes room for it, as for the evidence. */
+@media (width < 43.75em) and (height < 30em) and (orientation: landscape) {
+  :global(html):has(.checkSheet) {
+    scroll-padding-bottom: 0;
+  }
+
+  :global(.app-shell):has(.checkSheet) {
+    padding-right: min(25rem, 45vw);
+    padding-bottom: 0;
+  }
+
+  .checkSheet {
+    inset: 0 0 0 auto;
+    width: min(25rem, 45vw);
+    max-height: none;
+    padding: max(var(--space-4), env(safe-area-inset-top)) max(var(--space-5), env(safe-area-inset-right)) var(--space-5) var(--space-5);
+    border-top: 0;
+    border-left: 1px solid var(--line);
+    border-radius: 0;
+  }
+}
+
+@media print {
+  .checkScrim,
+  .checkSheet {
+    display: none;
+  }
+}
