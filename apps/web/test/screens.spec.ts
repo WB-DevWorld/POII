@@ -305,6 +305,13 @@ test.describe('the one menu per device class', () => {
     // AI spending today is the menu's own line, with a figure; the page keeps its name and its own item.
     await expect(page.getByTestId('menu-spending')).toHaveAttribute('href', '/settings/ai');
     await expect(page.getByTestId('menu-spending')).toContainText(new RegExp(`${WORDS.spendingToday}\\s*USD \\d+\\.\\d\\d`));
+    // Whether AI is on: one quiet line under it, in words, not a pill; and no footer under the page (owner decision 11).
+    const ai = page.getByTestId('ai-pill');
+    await expect(ai).toHaveText('AI off');
+    expect(await ai.evaluate(el => ({ tag: el.tagName, inFoot: !!el.closest('.menu-foot'), edge: getComputedStyle(el).borderTopStyle }))).toEqual({ tag: 'P', inFoot: true, edge: 'none' });
+    const spending = (await page.getByTestId('menu-spending').boundingBox())!;
+    expect((await ai.boundingBox())!.y, 'the AI line is under what AI cost today').toBeGreaterThanOrEqual(spending.y + spending.height - 1);
+    await expect(page.locator('footer')).toHaveCount(0);
     await expectLargeControls(page, 'the side menu');
     await page.goto('/records');
     // On a page it holds, the person's list arrives open.

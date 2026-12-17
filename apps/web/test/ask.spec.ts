@@ -471,8 +471,8 @@ test('at 360 px with JavaScript: /ask, a chat, a preview and What was sent in on
     await expect(box.getByTestId('ask-message-field')).toBeVisible();
     await expect(box.getByRole('button', { name: 'Send', exact: true })).toBeInViewport({ ratio: 1 });
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    const footer = (await page.locator('.site-footer').boundingBox())!;
-    expect(footer.y + footer.height, 'the end of the page scrolls clear of the box').toBeLessThanOrEqual(docked.y + 1);
+    const end = (await page.locator('#main').boundingBox())!;
+    expect(end.y + end.height, 'the end of the page scrolls clear of the box').toBeLessThanOrEqual(docked.y + 1);
     // Its button opens "How POII answers" as a sheet from the foot of the screen, over the box, all of it on the screen.
     const next = page.getByTestId('ask-message-form');
     await next.getByTestId('ask-menu-button').click();
