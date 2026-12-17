@@ -2387,7 +2387,26 @@ export const ListAssignmentsQuery = z.object({
   recordId: Id.optional(),
   state: AssignmentState.optional(),
   limit: z.coerce.number().int().min(1).max(500).default(200),
+  /**
+   * `targets`: each assignment also says what it is on (`on`), read with batched queries, so a label's page needs no
+   * call per source, passage or record (project API rules, 14 Dec 2026).
+   */
+  include: z.enum(['targets']).optional(),
 });
+/**
+ * What an assignment is on, given with `GET /v1/assignments?include=targets`: the source's title (for a source or a
+ * passage), the passage's own words as a short excerpt (at most 160 characters, spaces folded, cut at a word), and for
+ * a record its summary with the passage it rests on (the first evidence marked primary, else the first). A part is
+ * null when what it names is gone, or past the number looked up (100 passages' revisions, 100 records).
+ */
+export const AssignmentTargetView = z.object({
+  sourceTitle: z.string().nullable(),
+  excerpt: z.string().nullable(),
+  record: RecordSummary.extend({ primaryEvidence: EvidenceView.nullable() }).nullable(),
+});
+export type AssignmentTargetView = z.infer<typeof AssignmentTargetView>;
+export const AssignmentWithTarget = AssignmentView.extend({ on: AssignmentTargetView });
+export type AssignmentWithTarget = z.infer<typeof AssignmentWithTarget>;
 
 export const RuleCondition = z.object({
   /** Conversations from this export project (as their source's origin records it). */

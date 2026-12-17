@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
-import type { ActorView, FolderView, JobView, LabelView, MeResponse, ProjectView, SourceView, SuggestionsResponse } from '@poii/contracts';
+import type { ActorView, FolderView, JobView, LabelView, ProjectView, SourceView, SuggestionsResponse } from '@poii/contracts';
 import { ORGANISE_RUN_JOB_KIND, SuggestionKind } from '@poii/contracts';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { SuggestionList } from '@/components/Suggestions';
+import { meTry } from '@/lib/me';
 import { foldersByProject } from '@/lib/folders';
 import { apiTry } from '@/lib/api';
 import { folderChoices, pathText } from '@/lib/files';
@@ -32,7 +33,7 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
 
   const [listResult, meResult, actorsResult, projectsResult, foldersResult, sourceResult, labelResult, runsResult] = await Promise.all([
     apiTry<SuggestionsResponse>(suggestionsApiPath({ ...place, limit: SUGGESTIONS_PAGE })),
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     apiTry<ActorView[]>('/v1/actors'),
     apiTry<ProjectView[]>('/v1/projects'),
     // Every folder of the projects in use, in one call (project API rules: no call per project).

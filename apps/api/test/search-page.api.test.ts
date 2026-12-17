@@ -3,12 +3,13 @@
 // source's day and never-send flag, a record's author, day, replacement and quoted passage, and where every named
 // source is filed) in one answer that agrees with the per-item reads it replaces; in AI context it leaves never-send
 // material out and gives no filings. `GET /v1/folders` gives every folder of the workspace in one paged call that
-// agrees with `GET /v1/projects/:id/folders`, archived projects' folders only when asked. Nothing is mocked.
+// agrees with `GET /v1/projects/:id/folders`, archived projects' folders only when asked. `GET /v1/assignments
+// ?include=targets` says what each assignment is on, as the per-item reads a label's page made. Nothing is mocked.
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import {
-  AI_CONTEXT_HEADER, FolderListResponse, FolderView, ProjectView, RecordDetail, SearchPageResponse, SearchResponse, SourceFiling, SourceView,
+  AI_CONTEXT_HEADER, AssignmentView, AssignmentWithTarget, FolderListResponse, LabelView, FolderView, ProjectView, RecordDetail, SearchPageResponse, SearchResponse, SourceFiling, SourceView,
 } from '@poii/contracts';
 import { client, createFreshDatabase, nonce, skipIntegration, span, startApi, type Client, type TestApi } from './helpers.js';
 
@@ -126,5 +127,36 @@ describe('the search page in one answer, and every folder in one call (integrati
     assert.deepEqual([...first.items, ...second.items], all.items.slice(0, 4));
     assert.equal(first.total, all.total);
     assert.equal((await c.get('/v1/folders?limit=1001')).status, 400, 'capped at 1,000 a page');
+  });
+
+  test('GET /v1/assignments?include=targets: each assignment with what it is on, as the per-item reads give it', async () => {
+    const tag = nonce().slice(0, 6);
+    const text = `Kiln log ${tag}\nThe   second firing\n reaches 1,240 degrees and holds.\n`;
+    const src = await newSource(`Kiln log ${tag}`, text);
+    const rec = RecordDetail.parse(await ok(c.post('/v1/records', {
+      kind: 'decision', title: `Fire at 1,240 degrees ${tag}`, statementMode: 'quoted', statedRole: 'owner',
+      evidence: [{ sourceId: src.id, ...span(text, 'reaches 1,240 degrees'), role: 'primary' }],
+    }), 201));
+    const labelId = LabelView.parse(await ok(c.post('/v1/labels', { kind: 'tag', name: `kiln ${tag}` }), 201)).id;
+    await ok(c.post('/v1/assignments', { labelId, target: { sourceId: src.id } }), 201);
+    await ok(c.post('/v1/assignments', { labelId, target: { sourceId: src.id, revisionId: src.currentRevision!.id, ...span(text, 'The   second firing\n reaches') } }), 201);
+    await ok(c.post('/v1/assignments', { labelId, target: { recordId: rec.id } }), 201);
+
+    const plain = AssignmentView.array().parse(await ok(c.get(`/v1/assignments?labelId=${labelId}`)));
+    const withTargets = AssignmentWithTarget.array().parse(await ok(c.get(`/v1/assignments?labelId=${labelId}&include=targets`)));
+    assert.deepEqual(withTargets.map(({ on: _, ...a }) => a), plain, 'the same assignments, in the same order');
+    assert.ok(plain.every(a => !('on' in a)), 'without include, no `on`');
+
+    const onSource = withTargets.find(a => a.target === 'source')!;
+    assert.deepEqual(onSource.on, { sourceTitle: `Kiln log ${tag}`, excerpt: null, record: null });
+    const onPassage = withTargets.find(a => a.target === 'passage')!;
+    assert.equal(onPassage.on.sourceTitle, `Kiln log ${tag}`);
+    assert.equal(onPassage.on.excerpt, 'The second firing reaches', 'spaces folded, as the label page showed it');
+    const onRecord = withTargets.find(a => a.target === 'record')!;
+    const detail = RecordDetail.parse(await ok(c.get(`/v1/records/${rec.id}`)));
+    assert.equal(onRecord.on.record?.title, detail.title);
+    assert.equal(onRecord.on.record?.reviewState, detail.reviewState);
+    assert.deepEqual(onRecord.on.record?.primaryEvidence, detail.evidence[0]);
+    assert.equal((await c.get(`/v1/assignments?labelId=${labelId}&include=everything`)).status, 400);
   });
 });

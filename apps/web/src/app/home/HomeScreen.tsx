@@ -1,5 +1,5 @@
 import type {
-  AiStatusResponse, BrowseResponse, ChangeView, ChatView, CurrentDecision, HealthReady, ImportBatchView, MeResponse, RecordSummary,
+  AiStatusResponse, BrowseResponse, ChangeView, ChatView, CurrentDecision, HealthReady, ImportBatchView, RecordSummary,
 } from '@poii/contracts';
 import { createSampleAction } from '@/app/actions';
 import { startChatAction } from '@/app/ask/actions';
@@ -10,6 +10,7 @@ import { AskHowFields } from '@/components/ai/AskHowFields';
 import { AskMessageField } from '@/components/ai/AskMessageField';
 import { PageNotice } from '@/components/PageNotice';
 import { ReplacedBy } from '@/components/ReplacedBy';
+import { meTry } from '@/lib/me';
 import { ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, howChoice, modelChoices, modelValue, type AskHow } from '@/lib/ai-ask';
 import { apiTry } from '@/lib/api';
 import { actorName, countLabel, fullDayWords, latestPerRecord, shortWhen, sourceOrigin } from '@/lib/format';
@@ -73,7 +74,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   const visit = await recordVisit();
   const since = visit?.previousVisitAt ?? null;
   const organising = readOrganisingWaiting();
-  const asking = apiTry<MeResponse>('/v1/me');
+  const asking = meTry();
   const [ready, browse, waiting, decisions, changes, me, person, status, chats, batches] = await Promise.all([
     apiTry<HealthReady>('/health/ready'),
     // Files and folders' own list (newest first), because it says where each item is filed.

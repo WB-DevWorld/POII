@@ -1,8 +1,9 @@
 import type { Metadata } from 'next';
-import type { FolderView, ImportBatchView, LabelView, MeResponse, ProjectView, RuleView } from '@poii/contracts';
+import type { FolderView, ImportBatchView, LabelView, ProjectView, RuleView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { meTry } from '@/lib/me';
 import { foldersByProject } from '@/lib/folders';
 import { apiTry, query } from '@/lib/api';
 import { folderChoices, idOrUndefined, pathText } from '@/lib/files';
@@ -53,7 +54,7 @@ export default async function RulesPage({ searchParams }: { searchParams: Search
     // Every folder of the projects in use, in one call (project API rules: no call per project).
     foldersByProject(),
     apiTry<LabelView[]>(`/v1/labels${query({ limit: LABEL_LIMIT })}`),
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     apiTry<ImportBatchView[]>('/v1/import-batches'),
   ]);
   const rules = rulesResult.ok ? rulesResult.data : [];

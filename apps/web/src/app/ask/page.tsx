@@ -8,7 +8,7 @@
 import type { Metadata } from 'next';
 import {
   AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type AiConsentsResponse, type AiStatusResponse,
-  type AiUsageResponse, type ChatView, type MeResponse, type SourceDetail, type SourceSpanView,
+  type AiUsageResponse, type ChatView, type SourceDetail, type SourceSpanView,
 } from '@poii/contracts';
 import { SubmitButton } from '@/components/ActionForm';
 import { AskHowFields } from '@/components/ai/AskHowFields';
@@ -20,6 +20,7 @@ import {
   ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, askHref, chatHref, consentModelWords, consentsForChat, coveringConsent, howChoices, leftWordsAll, modelChoices,
   modelValue, parseModel, pinnedOf, startingHow,
 } from '@/lib/ai-ask';
+import { meTry } from '@/lib/me';
 import { expiryChoices } from '@/lib/ai-consent';
 import { formatUsd } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
@@ -40,7 +41,7 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
   const sourceParam = first(sp.source);
   const pinnedParam = pinnedOf(sourceParam, first(sp.revision), first(sp.select));
   const [me, person, chats, source] = await Promise.all([
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     offlinePerson(),
     apiTry<ChatView[]>(`/v1/chats${query({ mine: all ? undefined : '1', limit: 50 })}`),
     sourceParam && /^[0-9a-f-]{36}$/i.test(sourceParam) ? apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(sourceParam)}`) : null,

@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import type { ActorView, BrowseResponse, FolderView, MeResponse, ProjectView, RecordDetail, SourceFiling, SourceView, SuggestionsResponse } from '@poii/contracts';
+import type { ActorView, BrowseResponse, FolderView, ProjectView, RecordDetail, SourceFiling, SourceView, SuggestionsResponse } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { Icon } from '@/components/Icon';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { SuggestionList } from '@/components/Suggestions';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
+import { meTry } from '@/lib/me';
 import { foldersByProject } from '@/lib/folders';
 import { apiTry, type Problem, type Result } from '@/lib/api';
 import {
@@ -239,7 +240,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
     waitingCounts(items.map(i => i.source.id), hereResult),
     chosen ? apiTry<SuggestionsResponse>(suggestionsApiPath({ source: chosen.source.id, limit: SOURCE_SUGGESTIONS })) : null,
     chosen ? apiTry<ActorView[]>('/v1/actors') : null,
-    chosen ? apiTry<MeResponse>('/v1/me') : null,
+    chosen ? meTry() : null,
   ]);
   const hereWaiting = where && hereResult.ok ? hereResult.data.total : 0;
 
