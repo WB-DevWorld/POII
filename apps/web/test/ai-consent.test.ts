@@ -82,6 +82,13 @@ test('only my approvals in force cover a request: a once for this source, a stan
   // The owner's list holds everyone's, but another person's approval never covers the owner's request, nor the reverse.
   assert.deepEqual(consentsCovering(list, SOMEONE, OTHER).once, []);
   assert.deepEqual(consentsCovering(list, SOMEONE, SOURCE).once.map(c => c.id), ['someone-else']);
+  // ADR-0019 §2: an approval covers only the tasks it names; organising asks for its own (ADR-0021).
+  assert.deepEqual(consentsCovering(list, ME, SOURCE, 'organise'), { once: [], standing: [] });
+  const organising = consent({
+    id: 's2', mode: 'standing', subject: { kind: 'workspace', id: null, title: null }, tasks: [{ task: 'organise', tier: 'small', model: 'claude-haiku-5-5' }],
+  });
+  assert.deepEqual(consentsCovering([...list, organising], ME, SOURCE, 'organise').standing.map(c => c.id), ['s2']);
+  assert.deepEqual(consentsCovering([...list, organising], ME, SOURCE).standing.map(c => c.id), ['s1']);
   const openai = consent({ id: 'o1', provider: 'openai' });
   assert.equal(pickConsent([mine, openai], 'openai')?.id, 'o1', 'the default provider first');
   assert.equal(pickConsent([mine, openai], null)?.id, mine.id, 'else the newest');

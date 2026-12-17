@@ -2593,6 +2593,49 @@ export const OrganiseRunStarted = z.object({
 export type OrganiseRunStarted = z.infer<typeof OrganiseRunStarted>;
 
 /**
+ * `POST /v1/ai/organise/estimate` (`ai_execute`, AI on), the same body as starting a run: what that run would fix and
+ * reserve now, without starting anything (no job, no approval, no preview, nothing sent). A run's approval form shows it
+ * (ADR-0021 §8, §10): the list and what is left out, the requests and their upper estimate, the vocabulary's counts (the
+ * same for every source of the workspace: sent, left out by the limits, withheld as never send), and the ceiling and end
+ * the run's own approval would get by default (the estimate rounded up to the cent, 24 hours), or those of the consent
+ * named. The same refusals as starting the run.
+ */
+export const OrganiseRunEstimate = OrganiseRunStarted.omit({ jobId: true, consentId: true, runApproval: true }).extend({
+  vocabulary: AiOrganisePreview.shape.vocabulary,
+});
+export type OrganiseRunEstimate = z.infer<typeof OrganiseRunEstimate>;
+
+/** What organising cost over a period, from the ledger (ADR-0021 §8). */
+export const AiOrganiseCost = z.object({
+  /** The sources sent for organising, each counted once, among those still held. */
+  sources: z.number().int().nonnegative(),
+  /** Their organising calls. */
+  requests: z.number().int().nonnegative(),
+  /** What those calls cost: settled from reported usage, else (in progress, or no usage reported) their upper estimate. */
+  costUsd: z.number().nonnegative(),
+  /** The part of `costUsd` that is an estimate. */
+  estimatedUsd: z.number().nonnegative(),
+  /** `costUsd` per 100 sources organised; null without one. */
+  per100Usd: z.number().nonnegative().nullable(),
+  /** Calls for sources deleted since: they cannot be counted per source, so they are left out of the figures above. */
+  deletedSources: z.object({ requests: z.number().int().nonnegative(), costUsd: z.number().nonnegative() }),
+});
+export type AiOrganiseCost = z.infer<typeof AiOrganiseCost>;
+
+/**
+ * `GET /v1/ai/organise/cost` (`read`; answers with AI off too): ADR-0015's AI cost target, the cost of organising per 100
+ * conversations organised, from the ledger (`ai_usage` with the task `organise`), counted per source sent, for the last
+ * 30 days (from `last30Days.from` until `asOf`) and since the start. An earlier answer used again costs nothing and adds
+ * no ledger row, so it is not counted.
+ */
+export const AiOrganiseCostResponse = z.object({
+  asOf: IsoTime,
+  last30Days: AiOrganiseCost.extend({ from: IsoTime }),
+  sinceStart: AiOrganiseCost,
+});
+export type AiOrganiseCostResponse = z.infer<typeof AiOrganiseCostResponse>;
+
+/**
  * ADR-0021 §9, a source in a run: `sent`; `reused` (every request used an earlier answer and cost nothing); `nothing_new`;
  * `never_send` (marked never send to AI since the run started: skipped, never sent); `failed` (a provider error, or a
  * malformed or truncated answer, for at least one request: that request created nothing and its passages stay new);
