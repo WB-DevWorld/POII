@@ -9,7 +9,10 @@
 // Three layouts:
 // - conversation_import: the stored rendering of the conversation importer (#20, domain/conversation-import/
 //   render.ts): "### Message N · role · speaker · time" headers, every message line quoted with "> ".
-// - claude_code_hook: the Claude Code hook capture (#21, scripts/poii-hook.mjs): "--- N · user prompt · time ---".
+//   The Claude Code hook writes this layout too, since its text format 2 (docs/claude-code-hook.md).
+// - claude_code_hook: the Claude Code hook's text format 1 (#21, scripts/poii-hook.mjs): "--- N · user prompt · time
+//   ---", message lines not quoted. Kept as it is for chats saved in it; a line inside the last message shaped like
+//   the next header can still split that message, which is why the hook no longer writes it for a new chat.
 // - plain: everything else, as paragraphs (separated by blank lines) and Markdown-style "# " headings.
 // A conversation layout is used only when its headers number the messages 1, 2, 3 … without a gap; otherwise the
 // text is read as a document, so text that merely looks like a header cannot reshape a conversation.
