@@ -229,7 +229,7 @@ test('without JavaScript, the theme switch changes the colours at once, keeps th
   await expect(html).not.toHaveAttribute('data-theme');
   await expect(body).toHaveCSS('background-color', LIGHT_PAGE);
   await expect(page.getByTestId('theme-switch').getByText('Theme', { exact: true }), 'the switch has a label in view').toBeVisible();
-  await expect(choice('Device')).toHaveAttribute('aria-pressed', 'true');
+  await expect(choice('As the device')).toHaveAttribute('aria-pressed', 'true');
   await expect(choice('Dark')).toHaveAttribute('aria-pressed', 'false');
   expect(await themeCookie()).toBeUndefined();
 
@@ -240,7 +240,7 @@ test('without JavaScript, the theme switch changes the colours at once, keeps th
   await expect(html).toHaveAttribute('data-theme', 'dark');
   await expect(body).toHaveCSS('background-color', DARK_PAGE);
   await expect(choice('Dark')).toHaveAttribute('aria-pressed', 'true');
-  await expect(choice('Device')).toHaveAttribute('aria-pressed', 'false');
+  await expect(choice('As the device')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('meta[name="theme-color"]')).toHaveCount(1);
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#18362d');
   await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'dark');
@@ -271,9 +271,9 @@ test('without JavaScript, the theme switch changes the colours at once, keeps th
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#0d4a41');
   expect((await themeCookie())?.value).toBe('light');
 
-  // Device: the choice is forgotten (no cookie) and the page follows the device again, which is dark here.
+  // "As the device": the choice is forgotten (no cookie) and the page follows the device again, which is dark here.
   await page.getByTestId('menu-open').click();
-  await choice('Device').click();
+  await choice('As the device').click();
   await expect(html).not.toHaveAttribute('data-theme');
   await expect(body).toHaveCSS('background-color', DARK_PAGE);
   expect(await themeCookie()).toBeUndefined();

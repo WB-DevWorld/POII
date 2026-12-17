@@ -343,7 +343,7 @@ test.describe('the one menu per device class', () => {
     await page.keyboard.type(seed.word);
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(new RegExp(`/search\\?q=${seed.word}$`));
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Search');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Search results');
     await expect(page.getByTestId('source-hits')).toContainText(seed.sourceTitle);
 
     // On a phone the field is in the closed drawer: Ctrl K opens it and moves there.

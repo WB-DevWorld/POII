@@ -366,7 +366,7 @@ export const openingScreenTerms: Vocabulary<OpeningScreen> = {
  */
 export const themeTitle = 'Theme';
 export const themeChoiceTerms: Vocabulary<ThemeChoice> = {
-  device: { label: 'Device', meaning: 'Light or dark, as this phone or computer is set.' },
+  device: { label: 'As the device', meaning: 'Light or dark, as this phone or computer is set.' },
   light: { label: 'Light', meaning: 'Light colours, however the device is set.' },
   dark: { label: 'Dark', meaning: 'Dark colours, however the device is set.' },
 };

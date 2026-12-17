@@ -4,9 +4,9 @@ import { expect, test } from './security-guard';
 import { expectNoSeriousColourFindings } from './other-theme';
 import { openScreen } from './screens';
 
-// The theme (ADR-0023 §3): POII follows the device's setting, and the person can choose Device, Light or Dark with
-// the theme switch at the foot of the menu. The choice is a cookie on the device; the server writes it into the
-// page's first HTML. Here, with JavaScript on: the switch by keyboard, its size and label, the colours the browser
+// The theme (ADR-0023 §3): POII follows the device's setting, and the person can choose "As the device", Light or
+// Dark with the theme switch at the foot of the menu. The choice is a cookie on the device; the server writes it into
+// the page's first HTML. Here, with JavaScript on: the switch by keyboard, its size and label, the colours the browser
 // really computes for every combination of device and choice (with axe's colour rules where the choice goes against
 // the device), forced colours and reduced motion. Without JavaScript: no-script.spec.ts. The token values and their
 // contrast: tokens.test.ts. axe in both themes on every page: a11y.spec.ts.
@@ -66,7 +66,7 @@ test('the colours follow the device unless the person chose; a chosen dark theme
   await context.addCookies([{ name: THEME_COOKIE, value: 'sepia', url: baseURL! }]);
   await openScreen(page, '/glossary');
   await expect(page.locator('html')).not.toHaveAttribute('data-theme');
-  await expect(page.getByTestId('theme-switch').getByRole('button', { name: 'Device', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('theme-switch').getByRole('button', { name: 'As the device', exact: true })).toHaveAttribute('aria-pressed', 'true');
   // One light theme and one dark theme, however they were reached.
   const light = seen.get('light/device')!;
   const dark = seen.get('dark/device')!;
@@ -87,16 +87,16 @@ test.describe('the theme switch', () => {
     // A label in view, and a group by that name for a screen reader.
     await expect(themeSwitch.getByRole('group', { name: 'Theme' })).toBeVisible();
     await expect(themeSwitch.getByText('Theme', { exact: true })).toBeVisible();
-    for (const name of ['Device', 'Light', 'Dark']) {
+    for (const name of ['As the device', 'Light', 'Dark']) {
       const box = (await choice(name).boundingBox())!;
       expect(box.height, `${name}: at least 44 px tall`).toBeGreaterThanOrEqual(44);
       expect(box.width, `${name}: at least 44 px wide`).toBeGreaterThanOrEqual(44);
     }
-    await expect(choice('Device')).toHaveAttribute('aria-pressed', 'true');
+    await expect(choice('As the device')).toHaveAttribute('aria-pressed', 'true');
     // The pressed choice is told apart by more than its colour: a tick and a heavier edge.
     const edge = (name: string) => choice(name).evaluate(el => parseFloat(getComputedStyle(el).borderTopWidth));
-    expect(await edge('Device')).toBeGreaterThan(await edge('Dark'));
-    await expect(choice('Device').locator('span[aria-hidden="true"]')).toBeVisible();
+    expect(await edge('As the device')).toBeGreaterThan(await edge('Dark'));
+    await expect(choice('As the device').locator('span[aria-hidden="true"]')).toBeVisible();
     await expect(choice('Dark').locator('span[aria-hidden="true"]')).toBeHidden();
 
     // Tab from an item near the foot of the menu reaches the three choices in order.
@@ -107,7 +107,7 @@ test.describe('the theme switch', () => {
       const code = await page.evaluate(() => (document.activeElement?.closest('[data-testid="theme-switch"]') ? document.activeElement?.getAttribute('data-code') : null));
       if (code) reached.push(code);
     }
-    expect(reached, 'Tab reaches Device, Light and Dark').toEqual(['device', 'light', 'dark']);
+    expect(reached, 'Tab reaches As the device, Light and Dark').toEqual(['device', 'light', 'dark']);
 
     // Enter on Dark (focus is on it): no new document is loaded, the address and the history stay as they were.
     await expect(choice('Dark')).toBeFocused();
@@ -122,13 +122,13 @@ test.describe('the theme switch', () => {
     expect(await page.evaluate(() => history.length), 'Back still leaves the page in one step').toBe(entries);
     expect((await context.cookies()).find(c => c.name === THEME_COOKIE)).toMatchObject({ value: 'dark', httpOnly: true, sameSite: 'Lax', path: '/' });
 
-    // The next page arrives dark; Device forgets the choice.
+    // The next page arrives dark; "As the device" forgets the choice.
     await openScreen(page, '/glossary');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await choice('Device').click();
+    await choice('As the device').click();
     await expect(page.locator('html')).not.toHaveAttribute('data-theme');
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(244, 243, 238)');
-    await expect(choice('Device')).toHaveAttribute('aria-pressed', 'true');
+    await expect(choice('As the device')).toHaveAttribute('aria-pressed', 'true');
     expect((await context.cookies()).find(c => c.name === THEME_COOKIE)).toBeUndefined();
   });
 
@@ -158,7 +158,7 @@ test.describe('the theme switch', () => {
     await other.click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     expect(await page.evaluate(() => document.getAnimations().length), 'nothing is animating after the change').toBe(0);
-    await themeSwitch.getByRole('button', { name: 'Device', exact: true }).click();
+    await themeSwitch.getByRole('button', { name: 'As the device', exact: true }).click();
     await expect(page.locator('html')).not.toHaveAttribute('data-theme');
   });
 });
@@ -177,7 +177,7 @@ test.describe('the theme switch on a phone', () => {
     const box = (await themeSwitch.boundingBox())!;
     expect(box.y, 'the switch is below the last menu item').toBeGreaterThanOrEqual(lastItem.y + lastItem.height - 1);
     expect(box.x + box.width, 'inside the phone').toBeLessThanOrEqual(390);
-    for (const name of ['Device', 'Light', 'Dark']) {
+    for (const name of ['As the device', 'Light', 'Dark']) {
       const target = (await themeSwitch.getByRole('button', { name, exact: true }).boundingBox())!;
       expect(target.height, `${name}: at least 44 px tall`).toBeGreaterThanOrEqual(44);
     }
@@ -185,7 +185,7 @@ test.describe('the theme switch on a phone', () => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(244, 243, 238)');
     if (!(await themeSwitch.isVisible())) await page.getByTestId('menu-open').click();
-    await themeSwitch.getByRole('button', { name: 'Device', exact: true }).tap();
+    await themeSwitch.getByRole('button', { name: 'As the device', exact: true }).tap();
     await expect(page.locator('html')).not.toHaveAttribute('data-theme');
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(14, 21, 19)');
   });

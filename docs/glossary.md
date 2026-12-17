@@ -393,7 +393,7 @@ Not an API field: the choice is kept on the device, in the `poii_theme` cookie, 
 
 | Shown as | Code | Meaning |
 | --- | --- | --- |
-| Device | `device` | Light or dark, as this phone or computer is set. |
+| As the device | `device` | Light or dark, as this phone or computer is set. |
 | Light | `light` | Light colours, however the device is set. |
 | Dark | `dark` | Dark colours, however the device is set. |
 
