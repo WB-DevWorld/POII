@@ -2,6 +2,13 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## AccessLobby settings reach the API on Dokploy — 2026-12-17 UTC
+
+Gated (release: `compose.dokploy.yaml`). Found on staging at `1c2da19`: the owner set the AccessLobby values in Dokploy and redeployed, but `compose.dokploy.yaml` lists the API's environment explicitly and had no `POII_ACCESSLOBBY_*` entries, so the API never saw them (the API's callback answered 404, the sign-in page had no AccessLobby button).
+
+- The API now receives `POII_ACCESSLOBBY_ISSUER`, `CLIENT_ID`, `API_URL`, `WEB_URL`, `CLIENT_SECRET` and `ENCRYPTION_KEY`, each empty by default (AccessLobby stays off until an environment sets the issuer). `infra/scripts/check_compose.py` now requires them on the API with no default and refuses them on every other service.
+- **Run locally:** `docker compose -f compose.dokploy.yaml config` with CI's placeholders, then `check_compose.py`: passed; with `POII_ACCESSLOBBY_ISSUER` defaulted it fails as intended; `check-compose.test.mjs`: 14/14. Not deployed; the staging check (the AccessLobby button appears) comes after the merge and a redeploy.
+
 ## The New look lands on main: #299 to #344, the staging records, and the crosscheck fixes — 2026-12-13 to 2026-12-15 UTC
 
 Docs only: this entry, and dated corrections to eight older lines below. The facts come from GitHub: PR state, merge commits, approving reviews, timelines, workflow runs. Every number of tests is the PR's own report and is not repeated here. The only things run to write it are the Drizzle checks under "Database schema".
