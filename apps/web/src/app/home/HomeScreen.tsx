@@ -14,7 +14,9 @@ import { ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, leftOutWords, modelChoices, modelsLe
 import { apiTry } from '@/lib/api';
 import { actorName, countLabel, fullDayWords, latestPerRecord, shortWhen, sourceOrigin } from '@/lib/format';
 import { broughtInWords, HOME_DESCRIPTION, LOOK_IN_ALL, lookInFiles, sinceCountWords } from '@/lib/home';
-import { chatStops, exportsSince, exportStops, filedInProject, filedInWords, fileStops, knownFrom, whereYouStopped } from '@/lib/home-lists';
+import {
+  chatStops, exportsSince, exportStops, filedInProject, filedInWords, knownFrom, knownRecords, openedStops, recordStops, whereYouStopped,
+} from '@/lib/home-lists';
 import { changeKindTerms, codeTitle, labelOf, reviewStateTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
@@ -135,12 +137,16 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   const lookIn = lookInFiles(items, LOOK_IN_FILES);
   // One main action on the page: sending a question, or, where nothing is in POII yet or the person may not ask, bringing something in.
   const bringFirst = empty || !canPropose;
-  // "Carry on where I stopped": the newest row of "Where you stopped" (lib/home-lists), until POII keeps what a person
-  // last opened. "What is decided in POII?" fills in the box (?q=, kept to the longest question).
+  // "Carry on where I stopped": the newest row of "Where you stopped" (lib/home-lists), from the same lists as the list
+  // itself (StoppedList): what the person opened last, their chats, the records they worked on and their exports. "What
+  // is decided in POII?" fills in the box (?q=, kept to the longest question).
+  const stopSources = knownFrom(items);
+  const stopRecords = knownRecords({ work: work?.ok ? work.data : [], decided: decided ?? [], waiting: waiting.ok ? waiting.data : [] });
   const carryOn = whereYouStopped({
-    chats: chats.ok ? chatStops(chats.data, knownFrom(items)) : [],
+    opened: opened.ok ? openedStops(opened.data.items, { sources: stopSources, records: stopRecords }) : [],
+    chats: chats.ok ? chatStops(chats.data, stopSources) : [],
+    records: work?.ok ? recordStops(work.data) : [],
     exports: batches?.ok ? exportStops(batches.data) : [],
-    files: me.ok ? fileStops(items, me.data.actor.id) : [],
   })[0]?.href ?? null;
   const starter = (first(sp.q) ?? '').slice(0, ASK_MESSAGE_MAX) || undefined;
 
