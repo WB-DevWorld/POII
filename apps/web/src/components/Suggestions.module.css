@@ -28,12 +28,11 @@
   margin-top: var(--space-4);
 }
 
+/* A group's label: 13 px, 500, muted, in sentence case (ADR-0023 §3 "lbl"). */
 .groupTitle {
   margin: 0 0 var(--space-2);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: var(--text-sm);
+  font-weight: 500;
   color: var(--muted);
 }
 

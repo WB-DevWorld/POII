@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { ImportConversations } from './ImportConversations';
+import { Crumbs } from '@/components/Crumbs';
 
 export const metadata: Metadata = { title: 'Import conversations' };
 
@@ -9,7 +10,7 @@ export const metadata: Metadata = { title: 'Import conversations' };
 export default function ImportsPage() {
   return (
     <section>
-      <div className="crumbs"><a href="/sources">Sources</a></div>
+      <Crumbs trail={[{ href: '/home#way-bring', label: 'Bring in' }]} />
       <h1>Import conversations</h1>
       <p className="lede" data-testid="page-purpose">
         Choose a few conversations from a ChatGPT or Claude data export and bring them into POII, each kept unchanged as a source you

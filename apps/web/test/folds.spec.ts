@@ -8,8 +8,8 @@ test('/decisions opens Records filtered to the decisions in force, keeping its q
   await page.goto('/decisions?offset=0#decisions-list');
   await expect(page).toHaveURL(/\/records\?kind=decision&current=true&offset=0#decisions-list$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Current decisions');
-  await expect(page.getByRole('checkbox', { name: /Decided now/ })).toBeChecked();
-  await expect(page.getByLabel('Kind of record')).toHaveValue('decision');
+  await expect(page.getByTestId('records-chip-decided')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('navigation', { name: 'Kind of record' }).getByRole('link', { name: 'Decision', exact: true })).toHaveAttribute('aria-current', 'true');
   const nav = page.getByRole('navigation', { name: 'Primary' });
   await expect(nav.getByRole('link', { name: 'Current decisions' })).toHaveAttribute('aria-current', 'page');
   await expect(nav.getByRole('link', { name: 'All records' })).not.toHaveAttribute('aria-current', 'page');
@@ -20,9 +20,12 @@ test('"Decided now" is a filter of Records like the others, and works without Ja
   const page = await context.newPage();
   await page.goto('/records');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Records');
-  await page.getByRole('checkbox', { name: /Decided now/ }).check();
-  await page.getByRole('button', { name: 'Apply' }).click();
-  await expect(page).toHaveURL(/\/records\?kind=&reviewState=&lifecycleStatus=&current=true$/);
+  // The chip "Decided now" leads to the decisions in force; "Any" kind then widens it to every kind that counts now.
+  await page.getByTestId('records-chip-decided').click();
+  await expect(page).toHaveURL(/\/records\?kind=decision&current=true$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Current decisions');
+  await page.getByRole('navigation', { name: 'Kind of record' }).getByRole('link', { name: 'Any', exact: true }).click();
+  await expect(page).toHaveURL(/\/records\?current=true$/);
   // Every kind that counts now; no row is a candidate or a rejected record.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Records');
   await expect(page.getByTestId('decisions-list').locator('[data-code="candidate"], [data-code="rejected"]')).toHaveCount(0);
@@ -36,12 +39,13 @@ test('/sources opens All files and folders on the active sources, and its other 
   await page.goto('/sources?notice=deleted#files-list');
   await expect(page).toHaveURL(/\/files\?archived=active&notice=deleted#files-list$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Files and folders');
-  await expect(page.getByTestId('files-archived-filter')).toHaveValue('active');
+  await expect(page.getByTestId('files-archived-filter').locator('[aria-current]')).toHaveText('Active');
   await expect(page.getByTestId('notice')).toHaveText('Deleted.');
   await page.goto('/sources?archived=true');
   await expect(page).toHaveURL(/\/files\?archived=archived$/);
   await page.goto('/sources?archived=all&offset=50');
-  await expect(page).toHaveURL(/\/files$/);
+  await expect(page).toHaveURL(/\/files\?archived=all$/);
+  await expect(page.getByTestId('files-archived-filter').locator('[aria-current]')).toHaveText('All');
 });
 
 test('All files and folders shows archived sources apart, marked in words, and offers "Add a source"', async ({ page, request }) => {
@@ -55,23 +59,48 @@ test('All files and folders shows archived sources apart, marked in words, and o
   expect((await request.patch(`${api}/v1/sources/${archived.id}`, { data: { archived: true } })).ok()).toBe(true);
   const row = (id: string) => page.locator(`[data-testid="files-row"][data-source="${id}"]`);
 
+  // Left out, the list shows the active sources (the owner's decision 28): Active is the current chip.
   await page.goto(`/files?q=${runId}`);
+  await expect(row(active.id)).toBeVisible();
+  await expect(row(archived.id)).toHaveCount(0);
+  const choices = page.getByTestId('files-archived-filter');
+  await expect(choices.getByRole('link')).toHaveText(['Active', 'Archived', 'All']);
+  await expect(choices.getByRole('link', { name: 'Active', exact: true })).toHaveAttribute('aria-current', 'true');
+
+  // The choice is three links as chips (A3): it works without JavaScript, and keeps the words filtered by. All shows
+  // both, each archived source marked in words.
+  await choices.getByRole('link', { name: 'All', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/files\\?q=${runId}&archived=all$`));
+  await expect(choices.getByRole('link', { name: 'All', exact: true })).toHaveAttribute('aria-current', 'true');
   await expect(row(active.id)).toBeVisible();
   await expect(row(archived.id).getByTestId('files-row-archived')).toHaveText('Archived');
   await expect(row(active.id).getByTestId('files-row-archived')).toHaveCount(0);
-
-  // The choice is a plain form: it works without JavaScript, and keeps the words filtered by.
-  await page.getByTestId('files-archived-filter').selectOption('archived');
-  await page.getByRole('button', { name: 'Filter' }).click();
-  await expect(page).toHaveURL(new RegExp(`/files\\?archived=archived&q=${runId}$`));
+  await choices.getByRole('link', { name: 'Archived', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/files\\?q=${runId}&archived=archived$`));
+  await expect(choices.getByRole('link', { name: 'Archived', exact: true })).toHaveAttribute('aria-current', 'true');
   await expect(row(archived.id)).toBeVisible();
   await expect(row(active.id)).toHaveCount(0);
-  await page.getByTestId('files-archived-filter').selectOption('active');
-  await page.getByRole('button', { name: 'Filter' }).click();
+  await choices.getByRole('link', { name: 'Active', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/files\\?q=${runId}&archived=active$`));
   await expect(row(active.id)).toBeVisible();
   await expect(row(archived.id)).toHaveCount(0);
+  // A place with nothing active says how many archived files it holds, and leads to All, the words kept.
+  await page.goto(`/files?q=${encodeURIComponent(`Put away ${runId}`)}`);
+  await expect(page.getByTestId('files-empty')).toHaveText(`No active file here has “Put away ${runId}” in its title. 1 archived file is not shown.`);
+  await page.getByTestId('files-show-all').click();
+  await expect(page).toHaveURL(/[?&]archived=all$/);
+  await expect(row(archived.id)).toBeVisible();
+  // The title filter keeps the choice.
+  await choices.getByRole('link', { name: 'Active', exact: true }).click();
+  await page.locator('#files-q').fill(`Kept in use ${runId}`);
+  await page.getByRole('button', { name: 'Filter' }).click();
+  await expect(page).toHaveURL(/archived=active/);
+  await expect(row(active.id)).toBeVisible();
 
   await expect(page.getByTestId('add-source')).toHaveAttribute('href', '/sources/new');
+  // "Bring in" is the main action, and leads to Home's three ways to bring something in; "Add a source" is quiet (A2).
+  await expect(page.getByTestId('files-bring-in')).toHaveAttribute('href', '/home#way-bring');
+  await expect(page.getByTestId('add-source')).toHaveClass(/\bsecondary\b/);
 });
 
 test('choosing the source of one more passage for a record, from All files and folders', async ({ page, request }) => {
@@ -89,6 +118,7 @@ test('choosing the source of one more passage for a record, from All files and f
   await expect(page).toHaveURL(new RegExp(`/files\\?archived=active&addTo=${record.id}$`));
   await expect(page.getByTestId('picking-source')).toContainText(recordTitle);
   await expect(page.getByTestId('add-source')).toHaveCount(0);
+  await expect(page.getByTestId('files-bring-in')).toHaveCount(0);
   // Filtering keeps the choosing; a saved view does too.
   await page.locator('#files-q').fill(runId);
   await page.getByRole('button', { name: 'Filter' }).click();

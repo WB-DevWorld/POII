@@ -15,15 +15,20 @@
 // Without JavaScript the page is drawn again after a press, and by then the preview is used: the page still draws this
 // form, in the same place, with `used`, so the reply (or the problem) of the press is shown. The preview itself is no
 // longer drawn above it, so the reply then shows what was sent in full rather than folded; the part of the source comes
-// from the page's address (previewAiAction names it there).
+// from the page's address (logic.ts, previewAddress, names it there).
+//
+// The New look (its choice 15): the form is docked at the foot of the window while the page scrolls, with what it sends
+// (`summary`), Cancel and Send; what a press needs said first (a problem, a stored answer, a limit) stands just above it.
+// The reply takes its place and is brought into view.
 import type { AiCapPeriod, AiReuseOffer } from '@poii/contracts';
-import { startTransition, useActionState, useState, type FormEvent } from 'react';
+import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { explainOwnLimit } from '@/lib/ai-allowance';
 import type { Problem } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { aiReuseChoiceTerms, codeTitle, labelOf } from '@/lib/labels';
 import { executeAiAction, type AiSendState } from './actions';
+import styles from './ai.module.css';
 import { AiResult } from './AiResult';
 import { aiPageHref, explainAiCode, manualPathHref, REUSE_NO_ANSWER, reuseChoiceOf, reuseOfferWords, submittedFormData, type ReuseChoice } from './logic';
 
@@ -45,6 +50,10 @@ type Props = {
   estimate: string | null;
   /** Set when the page could not show the preview because it was used (sent, or its stored answer used). */
   used?: Problem | null;
+  /** What Send sends, in one line for the docked bar: "The whole file to Anthropic · Standard, at most $0.04. …". */
+  summary?: string;
+  /** Where Cancel leads: the file in the Reader. */
+  cancelHref?: string;
 };
 
 /**
@@ -73,10 +82,19 @@ export function AiSendForm(props: Props) {
     startTransition(() => formAction(data));
   };
   const manual = manualPathHref(sourceId, startChar, endChar);
+  // The reply takes the place of the docked form, at the end of the page: bring it into view.
+  const reply = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (state?.ok) reply.current?.scrollIntoView({ block: 'start' });
+  }, [state]);
 
   if (state?.ok) {
     // Without the preview above, the reply shows what was sent in full instead of folded.
-    return <AiResult result={state.result} sent={state.sent} sourceId={sourceId} startChar={startChar} endChar={endChar} textAbove={textAbove} />;
+    return (
+      <div ref={reply}>
+        <AiResult result={state.result} sent={state.sent} sourceId={sourceId} startChar={startChar} endChar={endChar} textAbove={textAbove} />
+      </div>
+    );
   }
 
   const failed = state && !state.ok ? state : null;
@@ -112,7 +130,7 @@ export function AiSendForm(props: Props) {
       : (explainOwnLimit(problem.code, failed?.scope ?? null) ?? explainAiCode(problem.code))
     : null;
   return (
-    <form action={formAction} onSubmit={onSubmit} aria-label="Send to AI" data-testid="ai-send-form" aria-busy={pending}>
+    <>
       {problem ? (
         <div data-testid="ai-send-problem" data-code={problem.code}>
           <ProblemNotice
@@ -128,8 +146,6 @@ export function AiSendForm(props: Props) {
           {['preview_expired', 'preview_used', 'preview_stale'].includes(problem.code) ? newPreview : null}
         </div>
       ) : null}
-      <input type="hidden" name="previewId" value={previewId} />
-      <input type="hidden" name="runKey" value={key} />
       {offer && choices.includes('use') ? (
         <div className="notice ok" data-testid="ai-reuse-offer" data-result={offer.resultId}>
           <p>
@@ -150,8 +166,27 @@ export function AiSendForm(props: Props) {
           <a href={manual}>Add records by hand</a> instead.
         </p>
       ) : null}
+      {choices.includes('again') ? (
+        <p className="hint" id="ai-run-again-hint" data-testid="ai-run-again-estimate">
+          Run again sends {textAbove ? 'exactly the text above' : 'the same text'} to {providerLabel}
+          {estimate ? `, at most ${estimate} (the estimate above)` : ', at the usual price'}
+          {offer ? ', and its answer replaces the stored one.' : '.'}
+        </p>
+      ) : null}
       {choices.length ? (
-        <div className="row actions">
+        <form action={formAction} onSubmit={onSubmit} className={styles.bar} aria-label="Send to AI" data-testid="ai-send-form" aria-busy={pending}>
+          <input type="hidden" name="previewId" value={previewId} />
+          <input type="hidden" name="runKey" value={key} />
+          {props.summary ? (
+            <p className={styles.summary} data-testid="ai-send-summary">
+              {props.summary}
+            </p>
+          ) : null}
+          {props.cancelHref ? (
+            <a className="button secondary" href={props.cancelHref}>
+              Cancel
+            </a>
+          ) : null}
           {choices.map((choice, index) => {
             const button = choiceButton(choice, providerLabel, textAbove);
             return (
@@ -171,20 +206,10 @@ export function AiSendForm(props: Props) {
               </button>
             );
           })}
-        </div>
+        </form>
       ) : (
         newPreview
       )}
-      {choices.includes('again') ? (
-        <p className="hint" id="ai-run-again-hint" data-testid="ai-run-again-estimate">
-          Run again sends {textAbove ? 'exactly the text above' : 'the same text'} to {providerLabel}
-          {estimate ? `, at most ${estimate} (the estimate above)` : ', at the usual price'}
-          {offer ? ', and its answer replaces the stored one.' : '.'}
-        </p>
-      ) : null}
-      {choices.includes('default') || choices.includes('again') ? (
-        <p className="hint">Sent together with fixed instructions on the answer format, the model name and a limit on the answer length; no other text.</p>
-      ) : null}
-    </form>
+    </>
   );
 }

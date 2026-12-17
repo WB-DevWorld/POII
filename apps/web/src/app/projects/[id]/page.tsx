@@ -1,24 +1,31 @@
 import type { Metadata } from 'next';
 import type { BrowseResponse, CurrentDecision, FolderView, ProjectView, RecordSummary, SourceView, SuggestionsResponse } from '@poii/contracts';
-import { KindBadge, ReviewBadge } from '@/components/Badges';
+import { ReviewBadge } from '@/components/Badges';
 import { Icon } from '@/components/Icon';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry, type Result } from '@/lib/api';
 import { filesHref } from '@/lib/files';
-import { formatDay } from '@/lib/format';
-import { labelOf, sourceKindTerms } from '@/lib/labels';
+import { formatDay, sourceOrigin } from '@/lib/format';
+import { waitingTag } from '@/lib/home';
+import { browseViewTerms, codeTitle, labelOf, recordKindTerms, reviewStateTerms, sourceKindTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
+import { ORIGINS_READ } from '@/lib/project-connections';
 import {
-  PROJECT_LIST, PROJECT_SECTIONS, PROJECT_SECTION_LABELS, isChat, projectHref, sectionOf, type ProjectSection,
+  PROJECT_LIST, PROJECT_SECTIONS, PROJECT_SECTION_LABELS, isChat, projectHref, sectionOf, sourceRowHref, type ProjectSection,
 } from '@/lib/project-page';
+import { shortQuote } from '@/lib/short-quote';
 import { suggestionsApiPath, suggestionsHref } from '@/lib/suggestions';
+import { ProjectConnections } from './ProjectConnections';
 import s from './project.module.css';
 
-// A project's own page (ADR-0023 §4, step 4): what it is, where it stands, and its chats, files and records, in four
-// sections: Overview, Chats, Files and folders, Records. Timeline and Connections join when they exist. The sections
-// are links, each its own address, so the page works without JavaScript and a section can be linked to. Filing,
-// folders and the rest of organising stay in All files and folders, which every section links to. Rows lead with the
-// words (a title), then the kind in a tag and the date (§6). Nothing here is written; it only reads.
+// A project's own page (ADR-0023 §4, step 4): what it is, where it stands, its chats, files and records, and where they
+// come from, in five sections: Overview, Chats, Files and folders, Records, Connections (ProjectConnections.tsx).
+// Timeline comes after launch (the owner's decision of 2026-12-15). The sections are links, each its own address, so
+// the page works without JavaScript and a section can be linked to. Filing, folders and the rest of organising stay in
+// All files and folders, which every section links to. Each part is a card; a row leads with its words (§6): a stands
+// row with its state in a tag, then the sentence, then the date; a chat or file with its title, then where it came
+// from and when, then what waits in it. Adding a source from here files it in this project. Nothing else here is
+// written; it only reads.
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -33,52 +40,106 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: (projects.ok ? projects.data.find(p => p.id === id)?.name : undefined) ?? 'Project' };
 }
 
-function SourceRow({ source }: { source: SourceView }) {
+/** "Chat import from ChatGPT": the kind in its one label, and the app it came from when the source names one. */
+function SourceFrom({ source }: { source: SourceView }) {
+  const from = sourceOrigin(source, '').label;
   return (
-    <li className={s.row} data-testid="project-source" data-source={source.id}>
-      <span className={s.rowIcon}>
-        <Icon name={isChat(source) ? 'chat' : 'document'} />
-      </span>
-      <span className={s.rowText}>
-        <a className={s.rowTitle} href={`/sources/${source.id}/read`}>{source.title}</a>
-        <span className={s.rowMeta}>
-          <span data-code={source.kind}>{labelOf(sourceKindTerms, source.kind)}</span> · {formatDay(source.createdAt)}
-          {source.candidateCount ? ` · ${plural(source.candidateCount, 'suggestion', 'suggestions')} waiting for review` : ''}
-          {source.archivedAt ? (
-            <>
-              {' · '}
-              <span className="tag warn">Archived</span>
-            </>
-          ) : null}
+    <>
+      <span data-code={source.kind} title={codeTitle(sourceKindTerms, source.kind)}>{labelOf(sourceKindTerms, source.kind)}</span>
+      {from ? ` from ${from}` : ''}
+    </>
+  );
+}
+
+function SourceRow({ source }: { source: SourceView }) {
+  const chat = isChat(source);
+  return (
+    <li data-testid="project-source" data-source={source.id}>
+      <a className={s.row} href={sourceRowHref(source)}>
+        <span className={`${s.tile} ${chat ? s.tileChat : ''}`}>
+          <Icon name={chat ? 'chat' : 'document'} />
         </span>
-      </span>
+        <span className={s.rowText}>
+          <span className={s.rowTitle}>{sourceOrigin(source, '').title}</span>
+          <span className={s.rowMeta}>
+            <SourceFrom source={source} /> · {formatDay(source.createdAt)}
+          </span>
+        </span>
+        {source.candidateCount || source.archivedAt ? (
+          <span className={s.rowTags}>
+            {source.candidateCount ? (
+              <span className="tag warn" data-code="candidate" data-testid="project-source-waiting">{waitingTag(source.candidateCount)}</span>
+            ) : null}
+            {source.archivedAt ? <span className="tag warn">Archived</span> : null}
+          </span>
+        ) : null}
+      </a>
+    </li>
+  );
+}
+
+/** A row of "Where this project stands": its state in a tag, the sentence, then the date or the way on (proto l.219). */
+function StandRow({ tag, children, end, ...data }: { tag: React.ReactNode; children: React.ReactNode; end: React.ReactNode } & Record<`data-${string}`, string>) {
+  return (
+    <li className={s.stand} {...data}>
+      <span className={s.standTag}>{tag}</span>
+      <span className={s.standText}>{children}</span>
+      <span className={s.standEnd}>{end}</span>
     </li>
   );
 }
 
 function DecisionRow({ d }: { d: CurrentDecision }) {
+  const evidence = d.primaryEvidence;
   return (
-    <li className={s.row} data-testid="project-decision" data-record-id={d.record.id}>
-      <span className={s.rowText}>
-        <a className={s.rowTitle} href={`/records/${d.record.id}`}>{d.record.title}</a>
-        <span className={s.rowMeta}>
-          <span className="tag ok" data-code="decided_now">Decided</span> confirmed {formatDay(d.approval.approvedAt)} by {d.approval.approvedByDisplayName}
-        </span>
-      </span>
-    </li>
+    <StandRow
+      data-testid="project-decision"
+      data-record-id={d.record.id}
+      tag={<span className="tag ok" data-code="decided_now" title={codeTitle(browseViewTerms, 'decided_now')}>{labelOf(browseViewTerms, 'decided_now')}</span>}
+      end={formatDay(d.approval.approvedAt)}
+    >
+      <a className={s.standTitle} href={`/records/${d.record.id}`}>{d.record.title}</a>
+      {evidence?.available && evidence.locator.excerpt ? (
+        <blockquote className={s.quote} data-testid="project-decision-quote">{shortQuote(evidence.locator.excerpt)}</blockquote>
+      ) : null}
+    </StandRow>
   );
 }
 
 function QuestionRow({ q }: { q: RecordSummary }) {
   return (
-    <li className={s.row} data-testid="project-question" data-record-id={q.id}>
-      <span className={s.rowText}>
-        <a className={s.rowTitle} href={`/records/${q.id}`}>{q.title}</a>
-        <span className={s.rowMeta}>
-          <KindBadge kind={q.kind} /> {q.reviewState === 'confirmed' ? null : <ReviewBadge state={q.reviewState} />} saved {formatDay(q.recordedAt)}
+    <StandRow
+      data-testid="project-question"
+      data-record-id={q.id}
+      tag={<span className={`tag ${s.open}`} data-code={q.kind} title={codeTitle(recordKindTerms, q.kind)}>{labelOf(recordKindTerms, q.kind)}</span>}
+      end={formatDay(q.recordedAt)}
+    >
+      <a className={s.standTitle} href={`/records/${q.id}`}>{q.title}</a>
+      {q.reviewState === 'confirmed' ? null : (
+        <span className={s.standMeta}>
+          <ReviewBadge state={q.reviewState} />
         </span>
-      </span>
-    </li>
+      )}
+    </StandRow>
+  );
+}
+
+/** A source of this project with records awaiting review, and the way to review them where they were said. */
+function ReviewRow({ source }: { source: SourceView }) {
+  const title = sourceOrigin(source, '').title;
+  return (
+    <StandRow
+      data-testid="project-review"
+      data-source={source.id}
+      tag={<span className="tag warn" data-code="candidate" title={codeTitle(reviewStateTerms, 'candidate')}>{labelOf(reviewStateTerms, 'candidate')}</span>}
+      end={
+        <a className={s.link} href={`/sources/${source.id}/read?show=waiting`}>
+          Review<span className="visually-hidden"> {title}</span>
+        </a>
+      }
+    >
+      {plural(source.candidateCount, 'record', 'records')} to review in “{title}”
+    </StandRow>
   );
 }
 
@@ -88,6 +149,16 @@ function Rows<T>({ result, rows, empty, title, children }: {
   if (!result.ok) return <ProblemNotice problem={result.problem} title={`${title} could not be loaded.`} />;
   if (!rows.length) return <p className={s.empty}>{empty}</p>;
   return <ul className={s.rows}>{rows.map(children)}</ul>;
+}
+
+/** A card's heading with the way to all of it at the right ("All 183", proto l.223). */
+function CardHead({ id, title, href, link }: { id: string; title: string; href: string; link: React.ReactNode }) {
+  return (
+    <div className={s.cardHead}>
+      <h2 id={id}>{title}</h2>
+      <a className={s.link} href={href}>{link}</a>
+    </div>
+  );
 }
 
 export default async function ProjectPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SearchParams }) {
@@ -113,24 +184,33 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   }
 
   const inProject = `projectId=${project.id}`;
+  // Every section reads the sources, for the count on "Files and folders"; Records reads only that count.
+  const read = section === 'chats' ? CHATS_READ : section === 'connections' ? ORIGINS_READ : section === 'records' ? 1 : PROJECT_LIST;
   const [decisions, questions, sources, folders, waiting] = await Promise.all([
     section === 'overview' || section === 'records' ? apiTry<CurrentDecision[]>(`/v1/decisions/current?${inProject}`) : null,
     section === 'overview' || section === 'records' ? apiTry<RecordSummary[]>(`/v1/questions/open?${inProject}`) : null,
-    section === 'records'
-      ? null
-      : apiTry<BrowseResponse>(
-          `/v1/browse?${inProject}&scope=all&limit=${section === 'chats' ? CHATS_READ : PROJECT_LIST}&offset=${section === 'files' ? offset : 0}`,
-        ),
+    apiTry<BrowseResponse>(`/v1/browse?${inProject}&scope=all&limit=${read}&offset=${section === 'files' ? offset : 0}`),
     section === 'files' ? apiTry<FolderView[]>(`/v1/projects/${project.id}/folders`) : null,
     section === 'overview' ? apiTry<SuggestionsResponse>(suggestionsApiPath({ where: { kind: 'project', id: project.id }, limit: 1 })) : null,
   ]);
-  const items = sources?.ok ? sources.data.items.map(i => i.source) : [];
-  const total = sources?.ok ? sources.data.total : 0;
+  const items = sources.ok && section !== 'records' && section !== 'connections' ? sources.data.items.map(i => i.source) : [];
+  const total = sources.ok ? sources.data.total : 0;
   const chats = items.filter(isChat);
   const files = items.filter(source => !isChat(source));
+  const toReview = items.filter(source => source.candidateCount > 0 && !source.archivedAt).slice(0, OVERVIEW_ROWS);
   const topFolders = folders?.ok ? folders.data.filter(f => !f.parentFolderId) : [];
   const waitingHere = waiting?.ok ? waiting.data.total : 0;
   const description = project.description.trim();
+  const archived = !!project.archivedAt;
+  // Adding a source from here files it in this project (sources/new reads `?project=`).
+  const addHref = `/sources/new?project=${project.id}`;
+  const nothingYet =
+    section === 'overview' && !!decisions?.ok && !decisions.data.length && !!questions?.ok && !questions.data.length && sources.ok && total === 0;
+  const standRows = [
+    ...(decisions?.ok ? decisions.data.slice(0, OVERVIEW_ROWS).map(d => <DecisionRow key={d.record.id} d={d} />) : []),
+    ...(questions?.ok ? questions.data.slice(0, OVERVIEW_ROWS).map(q => <QuestionRow key={q.id} q={q} />) : []),
+    ...toReview.map(source => <ReviewRow key={source.id} source={source} />),
+  ];
 
   return (
     <section className={s.project}>
@@ -138,24 +218,29 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         <nav aria-label="Where you are" className={s.crumbs}>
           <a href="/files">All files and folders</a> <span aria-hidden="true">›</span> Projects
         </nav>
-        <div className={s.titleRow}>
-          <h1>{project.name}</h1>
-          {project.archivedAt ? <span className="tag warn" data-testid="project-archived">Archived</span> : null}
-          {project.neverSendDefault ? <span className="tag warn" data-testid="project-never-send">Never sent to AI</span> : null}
+        <div className={s.headRow}>
+          <div className={s.lead}>
+            <div className={s.titleRow}>
+              <h1>{project.name}</h1>
+              {archived ? <span className="tag warn" data-testid="project-archived">Archived</span> : null}
+              {project.neverSendDefault ? <span className="tag warn" data-testid="project-never-send">Never sent to AI</span> : null}
+            </div>
+            <p className={s.purpose} data-testid="project-purpose">
+              {description || 'What was said, decided and brought in for this project, and where each part came from.'}
+            </p>
+            {project.archivedAt ? (
+              <p className={s.note}>
+                Archived on {formatDay(project.archivedAt)}. What is filed in it stays here to read; nothing new can be filed in it.
+              </p>
+            ) : null}
+          </div>
+          {project.archivedAt ? null : (
+            <p className={`${s.actions} ${s.headActions}`} data-testid="project-bring-in">
+              <a className={`button secondary ${s.bringIn}`} href="/imports/library/new">Bring in an export or files</a>
+              <a className="button" href={addHref} data-testid="project-add-source">Add a source</a>
+            </p>
+          )}
         </div>
-        <p className={s.purpose} data-testid="project-purpose">
-          {description || 'What was said, decided and brought in for this project, and where each part came from.'}
-        </p>
-        {project.archivedAt ? (
-          <p className={s.note}>
-            Archived on {formatDay(project.archivedAt)}. What is filed in it stays here to read; nothing new can be filed in it.
-          </p>
-        ) : (
-          <p className={s.actions} data-testid="project-bring-in">
-            <a className="button" href="/sources/new">Add a source</a>
-            <a className="button secondary" href="/imports/library/new">Bring in an export or files</a>
-          </p>
-        )}
       </header>
 
       <nav className={s.sections} aria-label="Project sections" data-testid="project-sections">
@@ -164,26 +249,49 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
             <li key={key}>
               <a href={projectHref(project.id, key)} aria-current={key === section ? 'page' : undefined} data-code={key}>
                 {PROJECT_SECTION_LABELS[key]}
+                {key === 'files' && sources.ok ? (
+                  <>
+                    {' '}
+                    <span className={s.count} data-testid="project-files-count">{total}</span>
+                  </>
+                ) : null}
               </a>
             </li>
           ))}
         </ul>
       </nav>
 
-      {section === 'overview' ? (
+      {nothingYet ? (
+        <section className={`card ${s.card} ${s.nothing}`} aria-labelledby="nothing-yet" data-testid="project-empty">
+          <h2 id="nothing-yet">Nothing is filed here yet</h2>
+          {archived ? (
+            <p>This project was archived before anything was filed in it.</p>
+          ) : (
+            <>
+              <p>
+                Bring in a conversation or a file here, or file one you already have from All files and folders. What is decided in
+                it then shows here.
+              </p>
+              <p className={s.actions}>
+                <a className="button" href={addHref}>Add a source</a>
+                <a className="button secondary" href={filesHref({ project: project.id })}>All files and folders</a>
+              </p>
+            </>
+          )}
+        </section>
+      ) : null}
+
+      {section === 'overview' && !nothingYet ? (
         <div className={s.overview}>
-          <section aria-labelledby="stands">
+          <section className={`card ${s.card} ${s.stands}`} aria-labelledby="stands">
             <h2 id="stands">Where this project stands</h2>
-            <p className={s.hint}>Decisions in force and questions still open, from the sources filed in this project.</p>
-            {decisions ? (
-              <Rows result={decisions} rows={decisions.ok ? decisions.data.slice(0, OVERVIEW_ROWS) : []} empty="Nothing decided here yet." title="The decisions">
-                {d => <DecisionRow key={d.record.id} d={d} />}
-              </Rows>
-            ) : null}
-            {questions ? (
-              <Rows result={questions} rows={questions.ok ? questions.data.slice(0, OVERVIEW_ROWS) : []} empty="No open questions." title="The open questions">
-                {q => <QuestionRow key={q.id} q={q} />}
-              </Rows>
+            <p className={s.hint}>Decisions in force, questions still open and what waits for review, from the sources filed here.</p>
+            {decisions && !decisions.ok ? <ProblemNotice problem={decisions.problem} title="The decisions could not be loaded." /> : null}
+            {questions && !questions.ok ? <ProblemNotice problem={questions.problem} title="The open questions could not be loaded." /> : null}
+            {standRows.length ? (
+              <ul className={s.rows}>{standRows}</ul>
+            ) : decisions?.ok && questions?.ok ? (
+              <p className={s.empty}>Nothing decided here yet, and no open questions.</p>
             ) : null}
             {waitingHere ? (
               <p className={s.more}>
@@ -196,38 +304,45 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
               <a href={projectHref(project.id, 'records')}>All records of this project</a>
             </p>
           </section>
-          <section aria-labelledby="latest-chats">
-            <h2 id="latest-chats">Latest chats</h2>
-            {sources ? (
-              <Rows result={sources} rows={chats.slice(0, OVERVIEW_ROWS)} empty="No chats filed here yet." title="The chats">
-                {source => <SourceRow key={source.id} source={source} />}
-              </Rows>
-            ) : null}
-            <p className={s.more}>
-              <a href={projectHref(project.id, 'chats')}>All chats</a>
-            </p>
+          <div className={s.stack}>
+          <section className={`card ${s.card}`} aria-labelledby="latest-chats">
+            <CardHead id="latest-chats" title="Latest chats" href={projectHref(project.id, 'chats')} link="All chats" />
+            <Rows result={sources} rows={chats.slice(0, OVERVIEW_ROWS)} empty="No chats filed here yet." title="The chats">
+              {source => <SourceRow key={source.id} source={source} />}
+            </Rows>
           </section>
-          <section aria-labelledby="latest-files">
-            <h2 id="latest-files">Files</h2>
-            {sources ? (
-              <Rows result={sources} rows={files.slice(0, OVERVIEW_ROWS)} empty="No files filed here yet." title="The files">
-                {source => <SourceRow key={source.id} source={source} />}
-              </Rows>
-            ) : null}
-            <p className={s.more}>
-              <a href={projectHref(project.id, 'files')}>All files and folders</a>
-            </p>
+          <section className={`card ${s.card}`} aria-labelledby="latest-files">
+            <CardHead
+              id="latest-files"
+              title="Files"
+              href={projectHref(project.id, 'files')}
+              link={
+                sources.ok ? (
+                  <>
+                    All {total}<span className="visually-hidden"> files and folders</span>
+                  </>
+                ) : (
+                  'All files and folders'
+                )
+              }
+            />
+            <Rows result={sources} rows={files.slice(0, OVERVIEW_ROWS)} empty="No files filed here yet." title="The files">
+              {source => <SourceRow key={source.id} source={source} />}
+            </Rows>
           </section>
+          </div>
         </div>
       ) : null}
 
-      {section === 'chats' && sources ? (
+      {section === 'chats' ? (
         <section aria-labelledby="chats-title">
-          <h2 id="chats-title">Chats</h2>
+          <h2 id="chats-title" className="visually-hidden">Chats</h2>
           <p className={s.hint}>Conversations brought in and Ask POII chats filed in this project, newest first.</p>
-          <Rows result={sources} rows={chats} empty="No chats filed here yet." title="The chats">
-            {source => <SourceRow key={source.id} source={source} />}
-          </Rows>
+          <div className={`card ${s.card}`}>
+            <Rows result={sources} rows={chats} empty="No chats filed here yet." title="The chats">
+              {source => <SourceRow key={source.id} source={source} />}
+            </Rows>
+          </div>
           {total > CHATS_READ ? (
             <p className={s.hint} data-testid="project-chats-cut">
               These are the chats among the newest {CHATS_READ} of its {total} sources.{' '}
@@ -237,31 +352,35 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         </section>
       ) : null}
 
-      {section === 'files' && sources ? (
+      {section === 'files' ? (
         <section aria-labelledby="files-title">
-          <h2 id="files-title">Files and folders</h2>
+          <h2 id="files-title" className="visually-hidden">Files and folders</h2>
           <p className={s.hint}>
             Everything filed in this project, its folders included, newest first. To file, move or make folders, open it in{' '}
             <a href={filesHref({ project: project.id })} data-testid="project-organise">All files and folders</a>.
           </p>
-          {topFolders.length && !offset ? (
-            <ul className={s.rows} data-testid="project-folders">
-              {topFolders.map(f => (
-                <li key={f.id} className={s.row}>
-                  <span className={s.rowIcon}>
-                    <Icon name="files" />
-                  </span>
-                  <span className={s.rowText}>
-                    <a className={s.rowTitle} href={filesHref({ project: project.id, folder: f.id })}>{f.name}</a>
-                    <span className={s.rowMeta}>Folder · {plural(f.sourceCount, 'source', 'sources')}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <Rows result={sources} rows={items} empty="Nothing filed here yet." title="The files">
-            {source => <SourceRow key={source.id} source={source} />}
-          </Rows>
+          <div className={`card ${s.card}`}>
+            {topFolders.length && !offset ? (
+              <ul className={s.rows} data-testid="project-folders">
+                {topFolders.map(f => (
+                  <li key={f.id}>
+                    <a className={s.row} href={filesHref({ project: project.id, folder: f.id })}>
+                      <span className={s.tile}>
+                        <Icon name="files" />
+                      </span>
+                      <span className={s.rowText}>
+                        <span className={s.rowTitle}>{f.name}</span>
+                        <span className={s.rowMeta}>Folder · {plural(f.sourceCount, 'source', 'sources')}</span>
+                      </span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <Rows result={sources} rows={items} empty="Nothing filed here yet." title="The files">
+              {source => <SourceRow key={source.id} source={source} />}
+            </Rows>
+          </div>
           {total > 0 ? (
             <nav className={s.pager} aria-label="Pages of this list">
               <span>{items.length === total ? `Showing all ${total}` : `Showing ${offset + 1}–${offset + items.length} of ${total}`}</span>
@@ -274,25 +393,31 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
 
       {section === 'records' ? (
         <section aria-labelledby="records-title">
-          <h2 id="records-title">Records</h2>
+          <h2 id="records-title" className="visually-hidden">Records</h2>
           <p className={s.hint}>
             Decisions in force and questions still open that quote a source filed in this project. What waits for review is in{' '}
             <a href="/records?reviewState=candidate">Waiting for review</a>; every record is in <a href="/records">Records</a>.
           </p>
-          <h3>Decided now</h3>
-          {decisions ? (
-            <Rows result={decisions} rows={decisions.ok ? decisions.data : []} empty="Nothing decided here yet." title="The decisions">
-              {d => <DecisionRow key={d.record.id} d={d} />}
-            </Rows>
-          ) : null}
-          <h3>Still open</h3>
-          {questions ? (
-            <Rows result={questions} rows={questions.ok ? questions.data : []} empty="No open questions." title="The open questions">
-              {q => <QuestionRow key={q.id} q={q} />}
-            </Rows>
-          ) : null}
+          <section className={`card ${s.card}`} aria-labelledby="decided-title">
+            <h3 id="decided-title" className={s.cardTitle}>Decided now</h3>
+            {decisions ? (
+              <Rows result={decisions} rows={decisions.ok ? decisions.data : []} empty="Nothing decided here yet." title="The decisions">
+                {d => <DecisionRow key={d.record.id} d={d} />}
+              </Rows>
+            ) : null}
+          </section>
+          <section className={`card ${s.card}`} aria-labelledby="open-title">
+            <h3 id="open-title" className={s.cardTitle}>Still open</h3>
+            {questions ? (
+              <Rows result={questions} rows={questions.ok ? questions.data : []} empty="No open questions." title="The open questions">
+                {q => <QuestionRow key={q.id} q={q} />}
+              </Rows>
+            ) : null}
+          </section>
         </section>
       ) : null}
+
+      {section === 'connections' ? <ProjectConnections projectId={project.id} sources={sources} /> : null}
     </section>
   );
 }

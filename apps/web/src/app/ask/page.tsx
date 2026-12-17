@@ -1,30 +1,31 @@
-// ADR-0020 §9: /ask, "Ask POII". The question box with the mode line and, under "Ask once", the approval's scope (§7:
-// this chat, the task, the provider and model, the material, its spending limit and its end), then the person's chats,
-// newest first, with a link to every chat. `?source=` asks about one source ("Ask POII about this source", the reading
+// ADR-0020 §9: /ask, "Ask POII". The message box Home has (components/ai/MessageBox: "Look in", the model and "How
+// POII answers" behind the box's button, with, under "Ask once", the approval's scope (§7: this chat, the task, the
+// provider and model, the material, its spending limit and its end), and "Find only, no AI" under it), then the
+// person's chats, newest first, with a link to every chat. `?source=` asks about one source ("Ask POII about this source", the reading
 // view); with `?revision=` and `?select=` it pins that passage ("Ask about this passage", the selection bar).
 //
-// A server page: the only scripts are the form's (draft saving and Ctrl+Enter). Without JavaScript the form posts and
+// A server page: the only scripts are the form's (draft saving, and Enter to send). Without JavaScript the form posts and
 // the chat opens with a full page load.
 import type { Metadata } from 'next';
 import {
   AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type AiConsentsResponse, type AiStatusResponse,
-  type AiUsageResponse, type ChatView, type MeResponse, type SourceDetail, type SourceSpanView,
+  type AiUsageResponse, type BrowseResponse, type ChatView, type MeResponse, type SourceDetail, type SourceSpanView,
 } from '@poii/contracts';
-import { SubmitButton } from '@/components/ActionForm';
 import { AskHowFields } from '@/components/ai/AskHowFields';
-import { AskMessageField } from '@/components/ai/AskMessageField';
+import { FindOnlyChip, LookIn, MessageBox } from '@/components/ai/MessageBox';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { DraftForm } from '@/app/offline/DraftForm';
 import {
-  ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, askHref, chatHref, consentModelWords, consentsForChat, coveringConsent, howChoices, leftWordsAll, modelChoices,
-  modelValue, parseModel, pinnedOf, startingHow,
+  ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, askHref, chatHref, consentModelWords, consentsForChat, coveringConsent, howChoices, leftOutWords, leftWordsAll,
+  modelChoices, modelsLeftOut, parseModel, pinnedOf, startingHow,
 } from '@/lib/ai-ask';
 import { expiryChoices } from '@/lib/ai-consent';
 import { formatUsd } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
 import { filesHref } from '@/lib/files';
 import { formatDay } from '@/lib/format';
+import { LOOK_IN_ALL, lookInFiles } from '@/lib/home';
 import { chatScopeTerms, labelOf } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
@@ -33,6 +34,10 @@ import { startChatAction } from './actions';
 import s from './ask.module.css';
 
 export const metadata: Metadata = { title: 'Ask POII' };
+
+/** Items read for the files "Look in" offers, and how many it offers beside the whole workspace (as Home). */
+const LOOK_IN_READ = 24;
+const LOOK_IN_FILES = 12;
 
 export default async function AskPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
@@ -49,7 +54,7 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
   const mayUseAi = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);
   const aiOn = me.ok && me.data.aiEnabled;
   const ai = canAsk && aiOn && mayUseAi;
-  const [status, consents, usage, span] = await Promise.all([
+  const [status, consents, usage, span, browse] = await Promise.all([
     ai ? apiTry<AiStatusResponse>('/v1/ai/status') : null,
     ai ? apiTry<AiConsentsResponse>('/v1/ai/consents') : null,
     ai ? apiTry<AiUsageResponse>('/v1/ai/usage') : null,
@@ -60,6 +65,8 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
         })}`,
       )
       : null,
+    // The files "Look in" offers, as on Home, where the address names no source.
+    canAsk && !sourceParam ? apiTry<BrowseResponse>(`/v1/browse?limit=${LOOK_IN_READ}`) : null,
   ]);
 
   // The one source a chat may be about: not a chat, and not marked never send to AI (the API refuses both).
@@ -70,11 +77,12 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
   // The most capable model only for someone whose allowance includes it (ADR-0022).
   const providers = status?.ok ? status.data.providers.filter(p => p.configured) : [];
   const askTier = (status?.ok ? status.data.tasks.find(t => t.task === 'ask')?.tier : undefined) ?? ASK_DEFAULT_TIER;
-  const options = modelChoices(providers, askTier, me.ok ? me.data.allowed : undefined);
   const defaultProvider = status?.ok ? status.data.defaultProvider ?? providers[0]?.provider ?? null : null;
-  const selected = options.find(o => !o.disabled && o.value === (defaultProvider ? modelValue(defaultProvider, askTier) : ''))?.value
-    ?? options.find(o => !o.disabled)?.value ?? '';
-  const selectedModel = parseModel(selected);
+  const options = modelChoices(providers, askTier, me.ok ? me.data.allowed : undefined, defaultProvider);
+  const leftOut = modelsLeftOut(providers, me.ok ? me.data.allowed : undefined);
+  // The model the box starts with (MessageBox checks the recommended one, else the first).
+  const selectedModel = parseModel((options.find(o => o.recommended) ?? options[0])?.value ?? '');
+  const lookIn = browse?.ok ? lookInFiles(browse.data.items.filter(item => !item.source.archivedAt), LOOK_IN_FILES) : [];
 
   // ADR-0019 §2: a standing approval covers a new chat when it names Ask POII at the provider and model the form starts
   // with and waits for no renewal (as on a chat page); an approval to ask once covers one chat. Another model chosen in
@@ -84,7 +92,7 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
     ? coveringConsent(consentsForChat(consents.data.consents, actorId, ''), selectedModel?.provider ?? null, selectedModel?.tier ?? null)
     : null;
   const context = {
-    aiOn: aiOn && options.some(o => !o.disabled),
+    aiOn: aiOn && options.length > 0,
     mayUseAi,
     canGrant: consents?.ok ? consents.data.canGrant : false,
     chatMaySendAi: true,
@@ -115,18 +123,14 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
       ) : null}
 
       {canAsk ? (
-        <section className={`card ${s.box}`} aria-labelledby="ask-new-heading" data-testid="ask-new">
-          <h2 id="ask-new-heading">Ask a question</h2>
+        <section className={s.box} aria-labelledby="ask-new-heading" data-testid="ask-new">
+          <h2 id="ask-new-heading" className="visually-hidden">Ask a question</h2>
           {scoped ? (
             <p data-testid="ask-scope" data-code="source">
               <strong>{labelOf(chatScopeTerms, 'source')}:</strong> <a href={`/sources/${encodeURIComponent(scoped.id)}/read`}>{scoped.title}</a>. POII
               draws only on it and the records that quote it. <a href={askHref()}>Ask about the whole workspace instead</a>
             </p>
-          ) : (
-            <p className="hint" data-testid="ask-scope" data-code="workspace">
-              {labelOf(chatScopeTerms, 'workspace')}: POII draws on every source and record, except what is marked never send to AI.
-            </p>
-          )}
+          ) : null}
           {pinned ? (
             <>
               <p>The passage you selected, from revision {pinned.revisionNo}, goes with your question:</p>
@@ -150,41 +154,71 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
                 <input type="hidden" name="pinned" value={`${pinned.startChar}-${pinned.endChar}`} />
               </>
             ) : null}
-            <label htmlFor="ask-new-message">Your question</label>
-            <AskMessageField id="ask-new-message" maxLength={ASK_MESSAGE_MAX} describedBy="ask-new-message-hint" className={s.messageField} />
-            <p className="hint" id="ask-new-message-hint">
-              At most {ASK_MESSAGE_MAX.toLocaleString('en-US')} characters. Send, or press Ctrl+Enter.
-            </p>
-            <AskHowFields
-              idPrefix="ask-new"
-              choices={choices}
-              checked={checked}
-              consent={standing}
-              consentCovers={standing ? consentModelWords(standing) : null}
-              models={choices.some(how => how !== 'without_ai') && options.length ? { options, selected } : null}
-              approval={{
-                chat: 'The chat this question starts',
-                material,
-                model: null,
-                perRequestMax: null,
-                left: leftWordsAll(usage?.ok ? usage.data : null, providers.map(p => p.provider)),
-                ceilingDefault: (AI_CONSENT_DEFAULT_CEILING_USD.once ?? 1).toFixed(2),
-                maxCeiling: formatUsd(AI_CONSENT_MAX_CEILING_USD),
-                expiry: expiryChoices('once', AI_CONSENT_EXPIRY_HOURS),
-              }}
+            <MessageBox
+              fieldId="ask-new-message"
+              maxLength={ASK_MESSAGE_MAX}
+              placeholder="What do you need back?"
+              lookIn={
+                scoped ? null : (
+                  <LookIn id="ask-look-in" testId="ask-look-in" describedBy="ask-look-in-hint">
+                    <option value="" data-code="workspace">{LOOK_IN_ALL}</option>
+                    {lookIn.length ? (
+                      <optgroup label="One file" data-code="source">
+                        {lookIn.map(file => (
+                          <option key={file.value} value={file.value}>
+                            {file.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null}
+                  </LookIn>
+                )
+              }
+              ways={choices}
+              consentMode={standing?.mode}
+              models={{ choices: choices.some(how => how !== 'without_ai') ? options : [] }}
+              menu={
+                <>
+                  {leftOut && choices.some(how => how !== 'without_ai') ? (
+                    <p className="hint" data-testid="ask-models-left-out">{leftOutWords(leftOut)}</p>
+                  ) : null}
+                  <AskHowFields
+                    idPrefix="ask-new"
+                    choices={choices}
+                    checked={checked}
+                    consent={standing}
+                    consentCovers={standing ? consentModelWords(standing) : null}
+                    approval={{
+                      chat: 'The chat this question starts',
+                      material,
+                      model: null,
+                      perRequestMax: null,
+                      left: leftWordsAll(usage?.ok ? usage.data : null, providers.map(p => p.provider)),
+                      ceilingDefault: (AI_CONSENT_DEFAULT_CEILING_USD.once ?? 1).toFixed(2),
+                      maxCeiling: formatUsd(AI_CONSENT_MAX_CEILING_USD),
+                      expiry: expiryChoices('once', AI_CONSENT_EXPIRY_HOURS),
+                    }}
+                  />
+                  {!aiOn ? (
+                    <p className="hint" data-testid="ask-ai-off">
+                      AI is off on this POII, so POII answers with what it finds, labelled, at no cost.
+                    </p>
+                  ) : !mayUseAi ? (
+                    <p className="hint" data-testid="ask-no-spend">
+                      Only someone who may spend on AI asks with AI. POII answers you with what it finds, labelled, at no cost.
+                    </p>
+                  ) : null}
+                </>
+              }
+              chips={choices.some(how => how !== 'without_ai') ? <FindOnlyChip /> : null}
             />
-            {!aiOn ? (
-              <p className="hint" data-testid="ask-ai-off">
-                AI is off on this POII, so POII answers with what it finds, labelled, at no cost.
+            {scoped ? null : (
+              // Where "Look in" looks, read out with the list.
+              <p className="visually-hidden" id="ask-look-in-hint" data-testid="ask-scope" data-code="workspace">
+                {labelOf(chatScopeTerms, 'workspace')}: POII draws on every source and record, except what is marked never send to AI. Or one of
+                the files you brought in lately; for another file, open it and choose &ldquo;Ask POII about this source&rdquo;.
               </p>
-            ) : !mayUseAi ? (
-              <p className="hint" data-testid="ask-no-spend">
-                Only someone who may spend on AI asks with AI. POII answers you with what it finds, labelled, at no cost.
-              </p>
-            ) : null}
-            <div className={s.send}>
-              <SubmitButton>Send</SubmitButton>
-            </div>
+            )}
           </DraftForm>
         </section>
       ) : (

@@ -7,7 +7,6 @@ import {
   lifecycleStatusTerms,
   recordKindTerms,
   reviewStateTerms,
-  shapeOf,
   statedRoleTerms,
   statementModeTerms,
   timeStatusTerms,
@@ -36,21 +35,22 @@ export function CodeTag({
   );
 }
 
+// Red is for Delete only (the owner's decision of 2026-12-15): a rejected record, a never-send source, a passage not
+// found and competing times are said in words on the neutral pair.
 export function ReviewBadge({ state }: { state: ReviewState }) {
-  const tone = state === 'confirmed' ? 'ok' : state === 'rejected' ? 'danger' : 'warn';
+  const tone = state === 'confirmed' ? 'ok' : state === 'rejected' ? undefined : 'warn';
   return <CodeTag terms={reviewStateTerms} code={state} tone={tone} testId="review-state" />;
 }
 
 export function StatusBadge({ status }: { status: LifecycleStatus }) {
-  return <CodeTag terms={lifecycleStatusTerms} code={status} tone={status === 'unknown' ? 'warn' : undefined} testId="lifecycle-status" />;
+  // Neutral for every stage, "Stage not known" too: amber is the colour of what waits for review.
+  return <CodeTag terms={lifecycleStatusTerms} code={status} testId="lifecycle-status" />;
 }
 
-/** A record's kind: its shape and its word, in its colour. */
+/** A record's kind: its word, as a plain tag on its tag pair (a decision blue, the others neutral). No shape. */
 export function KindBadge({ kind }: { kind: string }) {
-  const shape = shapeOf(kind);
   return (
     <span className="tag kind" data-code={kind} data-testid="record-kind" title={codeTitle(recordKindTerms, kind)}>
-      {shape ? <span aria-hidden="true">{shape} </span> : null}
       {labelOf(recordKindTerms, kind)}
     </span>
   );
@@ -62,14 +62,14 @@ export function AiBadge({ allowed }: { allowed: boolean }) {
       May be sent to AI
     </span>
   ) : (
-    <span className="tag danger" data-code="never_send_to_ai" title="Never sent to any AI provider (aiAllowed: false)">
+    <span className="tag" data-code="never_send_to_ai" title="Never sent to any AI provider (aiAllowed: false)">
       Never sent to AI
     </span>
   );
 }
 
 export function AnchorBadge({ result }: { result: AnchorResult }) {
-  const tone = result === 'exact' ? 'ok' : result === 'moved' ? 'warn' : 'danger';
+  const tone = result === 'exact' ? 'ok' : result === 'moved' ? 'warn' : undefined;
   return <CodeTag terms={anchorResultTerms} code={result} tone={tone} testId="anchor-result" />;
 }
 
@@ -110,7 +110,7 @@ export function TimeValue({
   if (shown.tone === 'conflicting') {
     return (
       <span>
-        <CodeTag terms={timeStatusTerms} code="conflicting" tone="danger" testId="time-status" />
+        <CodeTag terms={timeStatusTerms} code="conflicting" testId="time-status" />
         {shown.conflicts.length ? (
           <ul className="compact">
             {shown.conflicts.map((c, i) => {

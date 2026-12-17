@@ -1,16 +1,18 @@
 import type { Metadata } from 'next';
 import {
   AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type ActorView, type AiAllowanceView, type AiCapPeriod, type AiCapsResponse,
-  type AiCapView, type AiConsentsResponse, type AiProvider, type AiStatusResponse, type AiUsagePeriod, type AiUsageResponse,
-  type MyAiAllowanceResponse,
+  type AiCapView, type AiConsentsResponse, type AiOrganiseCostResponse, type AiProvider, type AiStatusResponse, type AiUsagePeriod,
+  type AiUsageResponse, type MyAiAllowanceResponse,
 } from '@poii/contracts';
 import { AiModelsTable } from '@/components/AiModelsTable';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { formatLimit } from '@/lib/ai-allowance';
 import { expiryChoices } from '@/lib/ai-consent';
-import { AI_TIERS, capSourceWords, formatUsd, NEEDS_SIGNIN, pricesAsOf, PROVIDER_LABEL, providerLabel, tierLabel } from '@/lib/ai-spending';
-import { apiTry } from '@/lib/api';
-import { formatTime } from '@/lib/format';
+import {
+  AI_TIERS, CAP_SETTINGS, capSourceWords, formatUsd, NEEDS_SIGNIN, organiseCostWords, pricesAsOf, PROVIDER_LABEL, providerLabel, SIGNIN_SETTING, tierLabel,
+} from '@/lib/ai-spending';
+import { apiTry, type Problem } from '@/lib/api';
+import { formatDay, formatTime } from '@/lib/format';
 import { aiAllowanceStateTerms, codeTitle, labelOf } from '@/lib/labels';
 import { currentMe } from '@/lib/me';
 import { first, type SearchParams } from '@/lib/notices';
@@ -25,6 +27,7 @@ import { StandingForm } from './StandingForm';
 // with "Withdraw" on each one in force, the ended ones below, and the owner's "Give a standing approval" (Approvals).
 // ADR-0022: for an approver, "Your AI allowance": whether the owner allows them AI, their own daily limit per provider,
 // what they spent and have left today, and whether they may choose Most capable. Offered in the menu by `ai_execute`.
+// ADR-0021 §8: what organising cost per 100 conversations, over the last 30 days and since the start, from the ledger.
 
 export const metadata: Metadata = { title: 'AI spending' };
 export const dynamic = 'force-dynamic';
@@ -33,7 +36,7 @@ const PERIODS: AiCapPeriod[] = ['daily', 'monthly'];
 
 export default async function AiSpendingPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
-  const [caps, usage, me, status, consents] = await Promise.all([
+  const [caps, usage, me, status, consents, organiseCost] = await Promise.all([
     apiTry<AiCapsResponse>('/v1/ai/caps'),
     apiTry<AiUsageResponse>('/v1/ai/usage'),
     currentMe(),
@@ -41,6 +44,8 @@ export default async function AiSpendingPage({ searchParams }: { searchParams: S
     apiTry<AiStatusResponse>('/v1/ai/status'),
     // ADR-0019: answers with AI off too; everyone's for the owner.
     apiTry<AiConsentsResponse>('/v1/ai/consents'),
+    // ADR-0021 §8: answers with AI off too (all zero until something is organised).
+    apiTry<AiOrganiseCostResponse>('/v1/ai/organise/cost'),
   ]);
   // Who set a stored limit: only asked for when there is one.
   const actors = caps.ok && caps.data.caps.some(c => c.source === 'stored') ? await apiTry<ActorView[]>('/v1/actors') : null;
@@ -132,15 +137,27 @@ export default async function AiSpendingPage({ searchParams }: { searchParams: S
       {caps.ok && caps.data.canChange ? (
         <CapChangeForm maxCapUsd={caps.data.maxCapUsd} />
       ) : mayManage ? (
-        // `break`: the setting names are long words that must wrap on a 320 px phone.
-        <p className="notice break" role="status" data-testid="caps-need-signin">
+        // In words (ADR-0014); the server settings by name only under "Technical details". `break`: those names are long
+        // words that must wrap on a 320 px phone.
+        <div className="notice break" role="status" data-testid="caps-need-signin">
           {NEEDS_SIGNIN}
-        </p>
+          <details data-testid="caps-settings">
+            <summary className="fold">Technical details</summary>
+            <dl className="pairs mono">
+              <dt>limits</dt>
+              <dd>{CAP_SETTINGS.join(', ')}</dd>
+              <dt>sign-in</dt>
+              <dd>{SIGNIN_SETTING}</dd>
+            </dl>
+          </details>
+        </div>
       ) : (
         <p className="hint" data-testid="caps-owner-only">
           Only the owner changes the limits.
         </p>
       )}
+
+      <OrganiseCost cost={organiseCost.ok ? organiseCost.data : null} problem={organiseCost.ok ? null : organiseCost.problem} />
 
       <Approvals
         consents={consents}
@@ -244,5 +261,47 @@ function MyAllowance({ allowance }: { allowance: AiAllowanceView }) {
         </p>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * ADR-0021 §8 (the AI cost target of ADR-0015): what organising cost for each 100 conversations sent, from the ledger:
+ * every organising call, settled at the provider's reported usage or counted at its upper estimate, divided by the
+ * conversations it was for, each counted once. A reused answer costs nothing; calls for a conversation deleted since are
+ * named apart.
+ */
+function OrganiseCost({ cost, problem }: { cost: AiOrganiseCostResponse | null; problem: Problem | null }) {
+  const periods = cost
+    ? [
+        { id: 'last30Days', label: `Last 30 days (since ${formatDay(cost.last30Days.from)})`, figures: cost.last30Days },
+        { id: 'sinceStart', label: 'Since the start', figures: cost.sinceStart },
+      ]
+    : [];
+  return (
+    <section data-testid="ai-organise-cost" aria-labelledby="organise-cost-heading">
+      <h2 id="organise-cost-heading">Organising: cost per 100 conversations</h2>
+      <p>
+        What organising with AI cost for every 100 conversations it was sent, as a guide to what organising more will cost. Only
+        sending costs: a run that used an earlier answer, and labelling or filing by hand, cost nothing.
+      </p>
+      {problem ? <ProblemNotice problem={problem} title="What organising cost could not be loaded." /> : null}
+      {periods.length ? (
+        <dl className="meta">
+          {periods.map(p => {
+            const words = organiseCostWords(p.figures);
+            return (
+              <div key={p.id} data-testid="ai-organise-cost-period" data-period={p.id} data-per100={p.figures.per100Usd ?? ''}>
+                <dt>{p.label}</dt>
+                <dd>
+                  <strong>{words.per100}</strong>
+                  {p.figures.per100Usd !== null ? ' per 100 conversations' : ''}. {words.basis}
+                  {words.apart ? <span className="hint"> {words.apart}</span> : null}
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
+      ) : null}
+    </section>
   );
 }

@@ -187,6 +187,17 @@ export function exportsSince(batches: readonly ImportBatchView[], since: string)
     .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
 
+/**
+ * The project everything brought in since the last visit is filed in, when it is one project (in one folder of it or
+ * several), so "Since your last visit" can open it; null when any of it is filed nowhere or elsewhere.
+ */
+export function filedInProject(items: readonly BrowseItem[]): { id: string; name: string } | null {
+  const places = items.map(({ filing }) => readingPlace(filing));
+  if (!places.length || places.some(place => !place)) return null;
+  const projects = new Set(places.map(place => place!.project.id));
+  return projects.size === 1 ? places[0]!.project : null;
+}
+
 /** "filed in Garden" when everything brought in since the last visit is filed in one place; empty otherwise. */
 export function filedInWords(items: readonly BrowseItem[]): string {
   const places = new Set(items.map(({ filing }) => placeWords(filing)));

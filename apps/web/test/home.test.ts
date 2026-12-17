@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BrowseResponse } from '@poii/contracts';
 import {
-  foldedHref, HOME_DESCRIPTION, HOME_PATH, LOOK_IN_ALL, lookInFiles, sinceCountWords, stoppedRows, UNFILED_WORDS, waitingTag,
+  broughtInWords, foldedHref, HOME_DESCRIPTION, HOME_PATH, LOOK_IN_ALL, lookInFiles, sinceCountWords, stoppedRows, UNFILED_WORDS, waitingTag,
 } from '../src/lib/home';
 import { KEYBOARD_MIN_PX, keyboardInset } from '../src/lib/home-dock';
 import { browseViewTerms, reviewStateTerms, sourceKindTerms } from '../src/lib/labels';
@@ -116,6 +116,14 @@ test('"Since your last visit" counts what it read, says "+" at a limit, and is s
   assert.equal(sinceCountWords({ ...none, changed: 3, broughtIn: 2 }), '3 records changed and 2 sources were brought in.');
   assert.equal(sinceCountWords({ changed: 100, changedLimit: 100, broughtIn: 50, broughtInLimit: 50, checks: 2 }),
     '100+ records changed, 50+ sources were brought in and 2 decisions are worth a check.');
+});
+
+test('what was brought in is named by kind: conversations and files', () => {
+  assert.equal(broughtInWords(['import', 'import', 'chat'], 50), '3 conversations');
+  assert.equal(broughtInWords(['upload'], 50), '1 file');
+  assert.equal(broughtInWords(['paste', 'import', 'upload'], 50), '2 conversations and 1 file');
+  assert.equal(broughtInWords(['paste'], 50), '1 conversation');
+  assert.equal(broughtInWords(Array.from({ length: 50 }, () => 'upload' as const), 50), '50+ conversations and files');
 });
 
 test('the on-screen keyboard\'s height comes from the visual viewport, and only a keyboard counts', () => {

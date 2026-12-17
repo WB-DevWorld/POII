@@ -1,5 +1,6 @@
 import type { AiCapsResponse, AiUsageResponse } from '@poii/contracts';
 import { formatUsd } from '../src/lib/ai-spending';
+import { openPersonMenu } from './menu';
 import { expect, test } from './security-guard';
 
 // AI spending (ADR-0015 §11) under local-owner, as in CI's main browser run (AI off): the owner reads every limit, what
@@ -14,7 +15,7 @@ test('AI spending: the owner finds it in the menu, reads the limits and the ledg
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/glossary');
-  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'AI spending', exact: true }).click();
+  await (await openPersonMenu(page)).getByRole('link', { name: 'AI spending', exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/ai$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('AI spending');
   await expect(page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'AI spending', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -38,7 +39,11 @@ test('AI spending: the owner finds it in the menu, reads the limits and the ledg
 
   // The owner may manage the limits, but under local-owner there is no password to enter again: no form, the reason.
   await expect(page.getByTestId('caps-need-signin')).toContainText('runs without sign-in');
-  await expect(page.getByTestId('caps-need-signin')).toContainText('POII_AI_DAILY_CAP_USD_ANTHROPIC');
+  // In words; the setting names only under Technical details, closed (ADR-0014).
+  const settings = page.getByTestId('caps-need-signin').getByTestId('caps-settings');
+  await expect(settings).not.toHaveAttribute('open', /.*/);
+  await expect(settings.locator('dd').first()).toContainText('POII_AI_DAILY_CAP_USD_ANTHROPIC');
+  expect(await page.getByTestId('caps-need-signin').innerText(), 'no setting name in the words').not.toContain('POII_');
   await expect(page.getByTestId('cap-change-form')).toHaveCount(0);
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
 

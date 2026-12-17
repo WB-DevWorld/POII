@@ -19,7 +19,7 @@ const when = (iso: string | null, none = '—') => (iso ? new Date(iso).toISOStr
 
 const DONE: Record<string, string> = {
   connected: 'AccessLobby is connected. You can now also sign in with AccessLobby.',
-  disconnected: 'AccessLobby is disconnected. Sign in with your password from now on.',
+  disconnected: 'AccessLobby is unlinked. Sign in with your password from now on.',
 };
 
 export default async function AccountPage({ searchParams }: { searchParams: SearchParams }) {
@@ -35,6 +35,8 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
   return (
     <section>
       <h1>Account</h1>
+      {/* ADR-0023 §6: the page opens with its one sentence; notices from a redirect come after it. */}
+      <p className="lede" data-testid="page-purpose">How you sign in to POII and sign out of it, and which screen it opens with.</p>
       <PageNotice notice={params.notice} />
       {done ? <p className="notice ok" role="status" data-testid="notice">{done}</p> : null}
       {code && !done ? (
@@ -50,7 +52,6 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
           </details>
         </div>
       ) : null}
-      <p className="lede" data-testid="page-purpose">How you sign in to POII and sign out of it, and which screen it opens with.</p>
       {!signedIn ? (
         <>
           <p data-testid="account-no-signin">This install signs everyone in as the owner automatically, so there is no sign-in to manage here.</p>
@@ -84,11 +85,11 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
                       <dd>{status.link.personId}</dd>
                     </dl>
                   </details>
-                  <ActionForm action={disconnectAccessLobbyAction} className="stack" aria-label="Disconnect AccessLobby" testId="accesslobby-disconnect">
+                  <ActionForm action={disconnectAccessLobbyAction} className="stack" aria-label="Unlink AccessLobby" testId="accesslobby-disconnect">
                     <label htmlFor="disconnect-password">Your POII password</label>
                     <input id="disconnect-password" name="password" type="password" autoComplete="current-password" required maxLength={128} />
                     <div className="row actions">
-                      <SubmitButton className="danger">Disconnect</SubmitButton>
+                      <SubmitButton className="danger">Unlink AccessLobby</SubmitButton>
                     </div>
                     <p className="hint">Ends any POII session that came from AccessLobby. Your password sign-in stays as it is.</p>
                   </ActionForm>
@@ -100,7 +101,8 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
                     account to you. Accounts are never matched by email.
                   </p>
                   <div className="row actions">
-                    <SubmitButton>Connect AccessLobby</SubmitButton>
+                    {/* ADR-0023 §6: one main action per page, and here it is Save under "Where POII opens". */}
+                    <SubmitButton className="secondary">Connect AccessLobby</SubmitButton>
                   </div>
                 </ActionForm>
               )}

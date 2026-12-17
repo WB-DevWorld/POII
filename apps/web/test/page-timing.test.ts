@@ -61,12 +61,12 @@ test('an address becomes its page\'s route template, never anything of the addre
   }
 });
 
-test('the device class is the layout\'s: phone below 37.5em (600 px), desktop from it', () => {
+test('the device class is the layout\'s: phone below 43.75em (700 px), desktop from it', () => {
   assert.equal(deviceClassOf(320), 'phone');
-  assert.equal(deviceClassOf(599), 'phone');
-  assert.equal(deviceClassOf(600), 'desktop');
+  assert.equal(deviceClassOf(699), 'phone');
+  assert.equal(deviceClassOf(700), 'desktop');
   assert.equal(deviceClassOf(2560), 'desktop');
-  assert.equal(DESKTOP_MEDIA_QUERY, '(min-width: 37.5em)');
+  assert.equal(DESKTOP_MEDIA_QUERY, '(min-width: 43.75em)');
   assert.equal(deviceClassNow({ innerWidth: 1000, matchMedia: () => ({ matches: false }) }), 'phone', 'the media query decides');
   assert.equal(deviceClassNow({ innerWidth: 390 }), 'phone');
   assert.equal(deviceClassNow({ innerWidth: 390, matchMedia: () => { throw new Error('no'); } }), 'phone');
