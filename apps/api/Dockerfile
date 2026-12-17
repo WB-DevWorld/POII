@@ -10,7 +10,11 @@ RUN pnpm install --frozen-lockfile
 COPY packages/contracts packages/contracts
 COPY packages/mcp-tools packages/mcp-tools
 COPY apps/api apps/api
-RUN pnpm --filter @poii/contracts build && pnpm --filter @poii/mcp-tools build && pnpm --filter @poii/api build
+# The reading child's launcher (apps/api/src/file-reading/limit-data.sh, ADR-0025 §8) is the one file in the API's
+# dist/ that tsc does not write: its build copies it. Without it every file reading on Linux is POII's own failure, so
+# an image whose build lost it stops here.
+RUN pnpm --filter @poii/contracts build && pnpm --filter @poii/mcp-tools build && pnpm --filter @poii/api build \
+  && test -f apps/api/dist/file-reading/limit-data.sh
 
 # What the image runs with: the production dependencies of @poii/api and of the workspace packages it imports, from
 # the same lockfile, and nothing of the web app, the test tools or the TypeScript toolchain.
