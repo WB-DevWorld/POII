@@ -20,7 +20,7 @@ import type { Metadata } from 'next';
 import {
   AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, ORGANISE_RUN_JOB_KIND, type AiConsentsResponse, type AiConsentView, type AiOrganiseScope,
   type AiPreviewResponse, type AiStatusResponse, type AiTier, type AiUsageResponse, type JobView, type MyAiAllowanceResponse,
-  type OrganiseRunEstimate, type OrganiseRunResult, type SourceDetail, type SuggestionsResponse,
+  type OrganiseRunEstimate, type OrganiseRunResult, type SourceDetail, type SourceView, type SuggestionsResponse,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { JobWatcher } from '@/components/JobWatcher';
@@ -28,7 +28,7 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { allowanceLine } from '@/lib/ai-allowance';
 import { consentModelsWords, consentsCovering, consentTimeWords, consentUseWords, expiryChoices, pickConsent, startingMode, type AskMode } from '@/lib/ai-consent';
 import { AI_TIERS, capWarning, comparedWords, formatUsd, leftOf, pricesAsOf, providerLabel, tierLabel } from '@/lib/ai-spending';
-import { apiTry, type Problem } from '@/lib/api';
+import { apiTry, query, type Problem } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { meTry } from '@/lib/me';
 import { aiConsentModeTerms, aiOrganiseScopeTerms, aiTaskTerms, aiTierTerms, codeTitle, labelOf, organiseRunOutcomeTerms } from '@/lib/labels';
@@ -742,10 +742,11 @@ async function RunPage({ runId, sourceParam, stopped }: { runId: string; sourceP
   const phase = runPhase(view);
   const listed = result?.sources.slice(0, RUN_TITLES_READ) ?? [];
   const [titles, suggestions] = await Promise.all([
-    Promise.all(listed.map(s => apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(s.sourceId)}`))),
+    // Every listed source's title in one call (project API rules: no call per source).
+    listed.length ? apiTry<SourceView[]>(`/v1/sources${query({ ids: listed.map(s => s.sourceId).join(','), archived: 'all' })}`) : null,
     apiTry<SuggestionsResponse>(`/v1/suggestions?jobId=${encodeURIComponent(view.id)}&limit=1`),
   ]);
-  const titleOf = new Map(titles.flatMap((t, i) => (t.ok ? [[listed[i]!.sourceId, t.data.title] as const] : [])));
+  const titleOf = new Map(titles?.ok ? titles.data.map(t => [t.id, t.title] as const) : []);
   const crumbTitle = sourceId ? titleOf.get(sourceId) : undefined;
   const stop = result ? stopWords(result) : null;
   const stored = result?.sources.reduce((n, s) => n + s.requests.reduce((m, r) => m + r.suggestions, 0), 0) ?? 0;

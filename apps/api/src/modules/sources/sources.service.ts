@@ -242,8 +242,8 @@ export class SourcesService {
     requireCapability(ctx.actor, 'read');
     const archived = query.archived === 'true' ? isNotNull(source.archivedAt) : query.archived === 'false' ? isNull(source.archivedAt) : undefined;
     const rows = await this.db.orm.select().from(source)
-      .where(and(eq(source.workspaceId, ctx.workspace.id), archived, ai ? eq(source.aiAllowed, true) : undefined))
-      .orderBy(desc(source.createdAt), desc(source.id)).limit(query.limit).offset(query.offset);
+      .where(and(eq(source.workspaceId, ctx.workspace.id), archived, ai ? eq(source.aiAllowed, true) : undefined, query.ids ? inArray(source.id, query.ids) : undefined))
+      .orderBy(desc(source.createdAt), desc(source.id)).limit(query.ids ? query.ids.length : query.limit).offset(query.ids ? 0 : query.offset);
     return toSourceViews(this.db.orm, rows);
   }
 
@@ -252,7 +252,7 @@ export class SourcesService {
     requireCapability(ctx.actor, 'read');
     const archived = query.archived === 'true' ? isNotNull(source.archivedAt) : query.archived === 'false' ? isNull(source.archivedAt) : undefined;
     const row = (await this.db.orm.select({ n: count() }).from(source)
-      .where(and(eq(source.workspaceId, ctx.workspace.id), archived, eq(source.aiAllowed, false))))[0];
+      .where(and(eq(source.workspaceId, ctx.workspace.id), archived, eq(source.aiAllowed, false), query.ids ? inArray(source.id, query.ids) : undefined)))[0];
     return Number(row?.n ?? 0);
   }
 
