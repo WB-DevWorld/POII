@@ -183,7 +183,9 @@ test('a conversation, the current picture and a context pack, shared by link', a
   const { sourceId, title } = await seed(request, `Keep the backups for ninety days ${runId}`);
 
   // A conversation, from the reading view: its text with the confirmed mark drawn and numbered.
-  await page.goto(`/sources/${sourceId}/read`);
+  // "Share by link" is in the panel's Details, fold "Share and archive".
+  await page.goto(`/sources/${sourceId}/read?panel=details`);
+  await page.getByTestId('details-share-fold').locator('summary').click();
   await page.getByTestId('share-item').click();
   await expect(page).toHaveURL(new RegExp(`/sharing\\?kind=conversation&target=${sourceId}$`));
   const conversation = await makeLink(page);

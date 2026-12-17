@@ -35,14 +35,10 @@
   color: var(--muted);
 }
 
-/* ----- the message box (ADR-0023 §3: 26 px corners and the deeper shadow) --------------------------------------- */
+/* ----- the message box (components/ai/MessageBox: the box, its controls, the line and the chips) ------------------
+   Here only where Home puts it: in the column, and docked at the foot of a phone (below). */
 .box {
   margin: 0;
-  padding: var(--space-4) var(--space-5) var(--space-5);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-box);
-  box-shadow: var(--shadow-box);
 }
 
 /* The box has no visible heading (the prototype's composer); "Ask POII" stays for headings navigation and names the
@@ -57,77 +53,15 @@
   white-space: nowrap;
 }
 
-.boxLede {
-  margin: var(--space-1) 0 var(--space-3);
-}
-
-.box .message {
-  width: 100%;
-  min-height: 5.5rem;
-}
-
-.box .messageHint {
-  margin: var(--space-1) 0 0;
-  font-size: var(--text-sm);
-}
-
-/* "Look in" and "How POII answers". In the markup this is a popover, so that a phone can open it as a sheet without
-   script; everywhere else it is drawn in place, open or not, as part of the box. */
-.options {
-  position: static;
-  inset: auto;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  gap: var(--space-3) var(--space-5);
-  align-items: start;
-  width: auto;
-  height: auto;
-  margin: var(--space-3) 0 0;
-  padding: 0;
-  overflow: visible;
-  border: 0;
-  background: none;
-  color: inherit;
-}
-
-.lookIn label {
-  display: block;
-  font-weight: 600;
-}
-
-.lookIn select {
-  width: 100%;
-}
-
-.lookIn .hint,
-.options > .hint {
-  margin: var(--space-1) 0 0;
-  font-size: var(--text-sm);
-}
-
-.options > .hint,
-.options > .moreWays {
-  grid-column: 1 / -1;
-}
-
+/* "More ways to ask, and your chats", at the foot of the box's menu. */
 .moreWays {
-  margin: 0;
+  margin: var(--space-3) 0 0;
 }
 
 .moreWays a {
   display: inline-flex;
   align-items: center;
   min-height: var(--target);
-}
-
-/* Drawn only while the box is docked (below). */
-.optionsButton,
-.optionsDone {
-  display: none;
-}
-
-.box .send {
-  margin-top: var(--space-3);
 }
 
 /* ----- bringing in, and what waits: one under the other ----------------------------------------------------------- */
@@ -601,108 +535,21 @@
     padding-bottom: calc(var(--home-dock-foot) + var(--home-dock-room));
   }
 
+  /* The chips and the box over the foot of the page, which fades out under them (the New look's phone). */
   .box {
     position: fixed;
     z-index: 9; /* under the menu's bar (10) and any sheet (20) */
     inset: auto 0 max(var(--home-dock-foot), var(--home-keyboard, 0px)) 0;
     max-height: min(var(--home-dock-room), calc(100dvh - var(--home-keyboard, 0px) - var(--space-7)));
     margin: 0;
-    padding: var(--space-3) var(--gutter-end) var(--space-3) var(--gutter-start);
+    padding: var(--space-5) var(--gutter-end) var(--space-2) var(--gutter-start);
     overflow-y: auto;
     overscroll-behavior: contain;
-    border-width: 1px 0 0;
-    border-radius: var(--radius-box) var(--radius-box) 0 0;
-    box-shadow: var(--shadow-sheet);
-  }
-
-  /* Said by the label and the button; still read out, not drawn. */
-  .boxLede,
-  .box .messageHint {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  /* The label sits right at the top of the box: the room is for the page. */
-  .box form > label {
-    margin-top: 0;
-  }
-
-  .box .message {
-    min-height: 0;
-    height: 3.5rem;
-    resize: none;
-  }
-
-  .box .send {
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: stretch;
-    gap: var(--space-2);
-    margin-top: var(--space-2);
-  }
-
-  /* The line that says where POII looks and how it answers, and opens both. */
-  .optionsButton {
-    display: block;
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: var(--target);
-    padding-block: var(--space-1);
-    font-size: var(--text-sm);
-    line-height: 1.3;
-    text-align: left;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .options:not(:popover-open) {
-    display: none;
-  }
-
-  /* Open: a sheet from the foot of the window, in the top layer, so nothing of the page is over it. */
-  .options:popover-open {
-    position: fixed;
-    inset: auto 0 0 0;
-    display: block;
-    width: 100%;
-    max-width: none;
-    max-height: min(85dvh, 36rem);
-    margin: 0;
-    padding: var(--space-4) max(var(--space-4), env(safe-area-inset-right)) calc(var(--space-4) + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    border-top: 1px solid var(--line);
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    background: var(--surface);
-    color: var(--fg);
-    box-shadow: var(--shadow-sheet);
-  }
-
-  .options::backdrop {
-    background: var(--scrim);
-  }
-
-  .options:popover-open > * + * {
-    margin-top: var(--space-3);
-  }
-
-  .optionsDone {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--target);
+    background: linear-gradient(to bottom, transparent, var(--bg) var(--space-5));
   }
 }
 
 @media (forced-colors: active) {
-  .box,
-  .options:popover-open {
-    border: 1px solid CanvasText;
-  }
   .tag {
     border-color: CanvasText;
   }

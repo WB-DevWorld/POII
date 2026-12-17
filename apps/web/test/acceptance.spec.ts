@@ -136,6 +136,7 @@ test('the reading view: actions in place keep history', async ({ page, request }
 
   // Confirm with a note, then set the stage: two steps on one record.
   await page.goto(`/sources/${source.id}/read?mark=${tagged.evidence[0]!.id}`);
+  await card.getByTestId('mark-confirm').locator('summary', { hasText: 'Add a note' }).click();
   await card.getByTestId('mark-confirm').getByLabel('Note (optional)').fill('Agreed in the review.');
   await card.getByTestId('mark-confirm').getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect(page).toHaveURL(/notice=confirmed/);

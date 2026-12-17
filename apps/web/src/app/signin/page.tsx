@@ -43,7 +43,13 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
       ) : null}
       {accessLobbyCode ? (
         <div className="notice danger" role="alert" data-testid="accesslobby-problem" data-code={accessLobbyCode}>
-          <strong>AccessLobby sign-in did not work.</strong> {accessLobbyMessage(accessLobbyCode) ?? 'Start again.'}
+          <strong>{accessLobbyCode === 'session_ended' ? 'AccessLobby signed you out.' : 'AccessLobby sign-in did not work.'}</strong> {accessLobbyMessage(accessLobbyCode) ?? 'Start again.'}
+          {accessLobbyCode === 'email_not_verified' && accessLobby?.verifyEmailUrl ? (
+            <>
+              {' '}
+              <a href={accessLobby.verifyEmailUrl} data-testid="accesslobby-verify-email">Verify your email at AccessLobby</a>, then sign in again below.
+            </>
+          ) : null}
           {/* ADR-0023 §6: the code stays reachable for support and agents, closed until opened. */}
           <details data-testid="problem-details">
             <summary className="fold">Technical details</summary>
@@ -68,11 +74,13 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
       {accessLobby?.enabled ? (
         <ActionForm action={accessLobbySignInAction} className="card stack" aria-label="Sign in with AccessLobby" testId="accesslobby-signin-form">
           <input type="hidden" name="next" value={next} />
+          {/* After "session ended" or an unverified email, AccessLobby is asked for a new login (peer guide §9). */}
+          {accessLobbyCode === 'session_ended' || accessLobbyCode === 'email_not_verified' ? <input type="hidden" name="fresh" value="1" /> : null}
           <p className="hint">
             Works once your AccessLobby account is connected to this POII (Account page, after a password sign-in). If AccessLobby cannot be reached, this button says so; password sign-in above is unaffected.
           </p>
           <div className="row actions">
-            <SubmitButton className="secondary">Sign in with AccessLobby</SubmitButton>
+            <SubmitButton className="secondary">{accessLobbyCode === 'session_ended' || accessLobbyCode === 'email_not_verified' ? 'Sign in with AccessLobby again' : 'Sign in with AccessLobby'}</SubmitButton>
           </div>
         </ActionForm>
       ) : null}

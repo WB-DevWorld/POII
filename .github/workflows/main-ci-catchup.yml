@@ -39,8 +39,10 @@ jobs:
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
-    # CI, the image publish and the staging deploy are awaited one after the other.
-    timeout-minutes: 120
+    # CI, the image publish and the staging deploy are awaited one after the other: at most 60, 30 and 45
+    # minutes, each after up to 10 minutes for the started run to show, plus 3 for the auto-merge and 1
+    # before the first look (169). A CI run still going after its 60 minutes hands the wait to a new run.
+    timeout-minutes: 180
     steps:
       # workflow_run, schedule and workflow_dispatch all run in the context of the default branch, so this
       # checks out main: the script is the reviewed one, never code from a pull request.

@@ -37,13 +37,19 @@ const MESSAGES: Record<string, string> = {
   person_suspended: 'This AccessLobby person is suspended.',
   identity_conflict: 'AccessLobby now reports a different person for the connected account. The link needs a manual review; nothing was changed.',
   link_session_mismatch: 'Your POII session ended or changed while connecting AccessLobby. Sign in with your password and connect again.',
-  already_linked: 'An AccessLobby account is already connected. Disconnect it first.',
+  already_linked: 'An AccessLobby account is already connected. Unlink it first.',
   identity_already_linked: 'This AccessLobby account is already connected to a POII user.',
   person_already_linked: 'This AccessLobby person is already connected to a POII user.',
   no_link: 'No AccessLobby account is connected.',
   invalid_password: 'The password is wrong. Nothing was changed.',
   too_many_attempts: 'Too many attempts; try again in a few seconds.',
   api_unreachable: 'The POII API is not reachable right now. Nothing was changed.',
+  // ADR-0012 Amendment 1, following AccessLobby's peer guide §9: each refusal says what it means.
+  no_access: "You don't have access to POII through AccessLobby yet. Ask the POII owner, or check that your AccessLobby account is active. Nothing was created.",
+  accesslobby_setup: "POII's AccessLobby sign-in setup needs attention. This is not something you did. Sign in with your password for now.",
+  email_not_verified: 'Verify your AccessLobby email to continue. Nothing was created or changed.',
+  session_ended: 'Your AccessLobby sign-in session ended. Sign in again.',
+  stale_authentication: 'AccessLobby did not ask you to sign in again, so AccessLobby was not linked. Start again.',
 };
 
 export const accessLobbyMessage = (code: string | undefined): string | null => (code ? MESSAGES[code] ?? null : null);

@@ -1,6 +1,6 @@
 'use server';
 
-// Account actions (ADR-0012): connect and disconnect AccessLobby, and the two sign-out choices' "all connected
+// Account actions (ADR-0012): connect and unlink AccessLobby, and the two sign-out choices' "all connected
 // apps" half ("this app only" is signOutAction in ../signin/actions). Every call goes through the API with the
 // browser's session; nothing here decides anything on its own.
 import { cookies } from 'next/headers';
@@ -20,7 +20,10 @@ export async function connectAccessLobbyAction(_state: ActionState, _fd: FormDat
   redirect(started.url);
 }
 
-/** "Disconnect": deliberate, with the local password, so the owner always keeps a way in. */
+/**
+ * "Unlink AccessLobby" (called "Disconnect" before ADR-0012 Amendment 1: AccessLobby's own "Disconnect" is another action):
+ * deliberate, with the local password, so the owner always keeps a way in.
+ */
 export async function disconnectAccessLobbyAction(_state: ActionState, fd: FormData): Promise<ActionState> {
   const password = fd.get('password');
   if (typeof password !== 'string' || !password) return problem('invalid_input', 'Enter your POII password to disconnect.');
@@ -30,7 +33,7 @@ export async function disconnectAccessLobbyAction(_state: ActionState, fd: FormD
   } catch {
     return problem('api_unreachable', 'The POII API is not reachable right now.');
   }
-  if (!response.ok) return problem(await errorCode(response), 'Disconnecting did not work.');
+  if (!response.ok) return problem(await errorCode(response), 'Unlinking AccessLobby did not work.');
   redirect('/account?accesslobby=disconnected');
 }
 

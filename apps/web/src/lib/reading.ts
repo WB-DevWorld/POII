@@ -416,8 +416,9 @@ export function coveringMark<M extends MarkLike>(marks: readonly M[], start: num
 /**
  * ADR-0015 §3: an action taken in the reading view goes back there, to the same mark, with its notice. The form
  * names the source (`readSource`) and optionally the revision, the mark, the import review batch (`readReview`) and
- * the marks filter in use (`readShow`). Only ids and known filters are taken, so the redirect can only ever lead to
- * a reading page. Null when the form did not come from the reading view.
+ * the marks filter in use (`readShow`), and the panel's "Details" when the form is in it (`readPanel`, then the page
+ * opens at the panel). Only ids and known values are taken, so the redirect can only ever lead to a reading page.
+ * Null when the form did not come from the reading view.
  */
 export function readingReturn(fd: Pick<FormData, 'get'>, notice: string, mark?: string | null): string | null {
   const field = (name: string) => {
@@ -435,6 +436,8 @@ export function readingReturn(fd: Pick<FormData, 'get'>, notice: string, mark?: 
   if (review && ID.test(review)) query.set('review', review);
   const show = filterParam(field('readShow')); // the marks filter in use (?show=), only a known one
   if (show) query.set('show', show);
+  const details = field('readPanel') === 'details'; // a form in the panel's "Details" (components/ReaderDetails.tsx)
+  if (details) query.set('panel', 'details');
   query.set('notice', notice);
-  return `/sources/${source}/read?${query.toString()}${target && ID.test(target) ? `#mark-${target}` : ''}`;
+  return `/sources/${source}/read?${query.toString()}${target && ID.test(target) ? `#mark-${target}` : details ? '#reader-panel' : ''}`;
 }
