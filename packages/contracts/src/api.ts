@@ -382,8 +382,20 @@ export type CurrentDecision = z.infer<typeof CurrentDecision>;
  */
 export const RecordCurrentFacts = CurrentDecision.pick({ approval: true, replaced: true, primaryEvidence: true, staleness: true });
 export type RecordCurrentFacts = z.infer<typeof RecordCurrentFacts>;
-/** A row of `GET /v1/records`. `current` is there only when the list was asked for with `current=true`. */
-export const RecordListItem = RecordSummary.extend({ current: RecordCurrentFacts.optional() });
+/**
+ * A row of `GET /v1/records`. `current` is there only when the list was asked for with `current=true`.
+ * Serious gap 10 of the New look (ADR-0023 §6: a record is shown as its sentence, with the quote it came from and a link
+ * to where it was said), on every row: `primaryEvidence`, the passage it rests on, picked as for the current decisions
+ * (the first evidence marked primary, else the first): the source's id and title, the revision, the locator with its
+ * excerpt, characters and lines, and the anchor state; `available: false` when the source was deleted; null when the
+ * record quotes nothing. `filedIn`: where the sources it quotes are filed, home projects first, as `CurrentDecision`
+ * gives it; empty when none is filed anywhere.
+ */
+export const RecordListItem = RecordSummary.extend({
+  current: RecordCurrentFacts.optional(),
+  primaryEvidence: EvidenceView.nullable(),
+  filedIn: z.array(RecordPlace),
+});
 export type RecordListItem = z.infer<typeof RecordListItem>;
 
 /**
