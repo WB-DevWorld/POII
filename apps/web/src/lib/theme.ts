@@ -7,6 +7,8 @@
 // - `light`, `dark`: the cookie holds the word, <html> carries data-theme, and globals.css (section 1) forces the
 //   values whatever the device says.
 
+import { safeNextPath } from './session';
+
 /** The cookie that remembers a chosen theme on this device. Absent means "follow the device". */
 export const THEME_COOKIE = 'poii_theme';
 export const THEME_COOKIE_MAX_AGE_SECONDS = 365 * 24 * 60 * 60;
@@ -23,6 +25,31 @@ export function themeChoice(value: unknown): ThemeChoice {
 /** What <html data-theme> carries for a choice: nothing for `device`, so the media query decides. */
 export function themeAttribute(choice: ThemeChoice): 'light' | 'dark' | undefined {
   return choice === 'device' ? undefined : choice;
+}
+
+const SIGNIN_PAGE = /^\/signin(?:[/?]|$)/;
+
+/**
+ * Where a choice goes back to: the page it was made on, query included, from the address the proxy passes on
+ * (lib/session PATH_HEADER). Any page but sign-in takes safeNextPath's checks. Sign-in ends with a switch of its own
+ * (no menu there) and is a page like any other here: back to it, with its `next` and its notice. safeNextPath refuses
+ * it only so that signing in never leads back to sign-in. Anything odd goes to the sign-in page itself.
+ */
+export function themeReturnPath(path: string | null | undefined): string {
+  if (!path || !SIGNIN_PAGE.test(path)) return safeNextPath(path);
+  for (let i = 0; i < path.length; i++) {
+    const c = path.charCodeAt(i);
+    if (c < 0x21 || c === 0x7f) return '/signin';
+  }
+  const base = 'http://poii.invalid';
+  let url: URL;
+  try {
+    url = new URL(path, base);
+  } catch {
+    return '/signin';
+  }
+  if (url.origin !== base || !SIGNIN_PAGE.test(url.pathname)) return '/signin';
+  return `${url.pathname}${url.search}`;
 }
 
 /**

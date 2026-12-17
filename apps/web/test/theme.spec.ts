@@ -241,4 +241,35 @@ test.describe('the theme switch on a page without the menu', () => {
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(244, 243, 238)');
     expect((await context.cookies()).find(c => c.name === THEME_COOKIE)).toBeUndefined();
   });
+
+  test('sign-in ends with its own: centred under the forms, each choice 44 px, and it keeps the address and its next', async ({ page, context }) => {
+    const path = '/signin?next=%2Fglossary';
+    await openScreen(page, path, 'Sign in');
+    const themeSwitch = page.getByTestId('page-theme');
+    await expect(themeSwitch, 'one switch').toHaveCount(1);
+    await expect(themeSwitch.getByRole('group', { name: 'Theme' })).toBeVisible();
+    // The page's last part: after the forms and the note for the person who set up POII, inside the page's column.
+    const before = (await page.locator('main section > details').last().boundingBox())!;
+    const column = (await page.locator('main section').boundingBox())!;
+    const box = (await themeSwitch.boundingBox())!;
+    expect(box.y, 'after the page\'s last part').toBeGreaterThanOrEqual(before.y + before.height);
+    expect(box.x, 'inside the column').toBeGreaterThanOrEqual(column.x - 0.5);
+    expect(box.x + box.width, 'inside the column').toBeLessThanOrEqual(column.x + column.width + 0.5);
+    expect(Math.abs(box.x + box.width / 2 - (column.x + column.width / 2)), 'centred').toBeLessThanOrEqual(2);
+    for (const name of ['Device', 'Light', 'Dark']) {
+      const target = (await themeSwitch.getByRole('button', { name, exact: true }).boundingBox())!;
+      expect(target.height, `${name}: at least 44 px tall`).toBeGreaterThanOrEqual(44);
+      expect(target.width, `${name}: at least 44 px wide`).toBeGreaterThanOrEqual(44);
+    }
+    const choice = (name: string) => themeSwitch.getByRole('button', { name, exact: true });
+    await choice('Dark').tap();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(choice('Dark')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveURL(/\/signin\?next=%2Fglossary$/);
+    await expect(page.locator('input[name="next"]')).toHaveValue('/glossary');
+    expect((await context.cookies()).find(c => c.name === THEME_COOKIE)?.value).toBe('dark');
+    await choice('Device').tap();
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme');
+    expect((await context.cookies()).find(c => c.name === THEME_COOKIE)).toBeUndefined();
+  });
 });
