@@ -352,10 +352,15 @@ test('ADR-0025 §3: an answer from a PDF the model read names the page it quotes
   const named = `${title}, revision 1, page 2`;
 
   await page.goto(web(`/ask/${chat.chatId}`));
-  const turn = page.locator('#turn-1');
-  await expect(turn.getByTestId('ask-citation-link')).toHaveText([named]);
-  await expect(turn.getByTestId('ask-citation-link')).toHaveAttribute('href', new RegExp(`^/sources/${pdfId}/read\\?`));
+  // The answer's one numbered chip is named for the place it quotes; it opens the evidence panel there (the New look).
+  const chip = page.locator('#turn-1').getByTestId('ask-citation');
+  await expect(chip).toHaveCount(1);
+  await expect(chip).toHaveAccessibleName(`Source 1: ${named}`);
   await page.goto(web(`/ask/${chat.chatId}?evidence=where&turn=1#ask-evidence`));
-  await expect(page.getByTestId('ask-evidence').getByTestId('ask-where-item').getByRole('link', { name: named, exact: true })).toBeVisible();
+  const panel = page.getByTestId('ask-evidence');
+  const place = panel.getByTestId('ask-where-place');
+  await expect(place.getByRole('heading', { level: 3 })).toHaveText(named);
+  await expect(place.getByTestId('ask-where-open')).toHaveAttribute('href', new RegExp(`^/sources/${pdfId}/read\\?`));
+  await expect(panel.getByTestId('ask-where-item').getByText(named, { exact: true })).toBeVisible();
   await expectNoSeriousAxeFindings(page, 'an answer of Work with a model citing a PDF');
 });
