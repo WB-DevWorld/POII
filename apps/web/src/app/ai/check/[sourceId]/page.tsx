@@ -35,7 +35,7 @@ import type { ReactNode } from 'react';
 import { redirect } from 'next/navigation';
 import {
   AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type AiConsentsResponse, type AiConsentView,
-  type AiPreviewResponse, type AiStatusResponse, type AiTier, type AiUsageResponse, type MeResponse, type ReadingView, type SourceDetail,
+  type AiPreviewResponse, type AiStatusResponse, type AiTier, type AiUsageResponse, type ReadingView, type SourceDetail,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { ProblemNotice } from '@/components/ProblemNotice';
@@ -43,6 +43,7 @@ import { TechnicalDetails } from '@/components/TechnicalDetails';
 import {
   consentModelsWords, consentsCovering, consentTimeWords, consentUseWords, expiryChoices, pickConsent, startingMode, type AskMode,
 } from '@/lib/ai-consent';
+import { meTry } from '@/lib/me';
 import { AI_TIERS, comparedWords, leftOf, pricesAsOf, tierLabel } from '@/lib/ai-spending';
 import { apiTry, type Problem } from '@/lib/api';
 import { formatDay, formatTime, modelName } from '@/lib/format';
@@ -76,7 +77,7 @@ export default async function CheckPage({ params, searchParams }: { params: Para
   const sp = await searchParams;
   const [detail, me] = await Promise.all([
     apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(id)}`),
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
   ]);
   // The file in the Reader, and its Details (the panel "Find decisions in this file" starts from).
   const reader = `/sources/${encodeURIComponent(id)}/read`;

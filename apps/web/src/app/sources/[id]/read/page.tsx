@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Fragment } from 'react';
 import {
-  recordKinds, type ActorView, type AssignmentView, type BrowseResponse, type ChangeView, type CurrentDecision, type LabelView, type MeResponse,
+  recordKinds, type ActorView, type AssignmentView, type BrowseResponse, type ChangeView, type CurrentDecision, type LabelView,
   type ReadingBlock, type ReadingMark, type ReadingView, type RecordDetail, type RecordSummary, type SearchResponse, type SourceDetail,
   type SourceFiling, type SuggestionsResponse,
 } from '@poii/contracts';
@@ -24,6 +24,7 @@ import { SearchCutNotice } from '@/components/SearchCutNotice';
 import { SelectToMark } from '@/components/SelectToMark';
 import { LinksSummary } from '@/components/SourceLinks';
 import { markedText } from '@/components/MarkedText';
+import { meTry } from '@/lib/me';
 import { ASK_PINNED_MAX, askHref } from '@/lib/ai-ask';
 import { SuggestionList } from '@/components/Suggestions';
 import { ProblemNotice } from '@/components/ProblemNotice';
@@ -225,7 +226,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const weekAgo = new Date(Date.now() - WEEK).toISOString();
   const [detail, me, current, filing, assignments, labelChoices, found, questions, changes, person, organising, sourceDetail, addTarget, confirmedRecords, quotingRecords] = await Promise.all([
     selected ? apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(selected.recordId)}`) : null,
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     // For the current-picture pane (sketch 11), for "Does it replace an earlier decision?", and for what was replaced.
     apiTry<CurrentDecision[]>('/v1/decisions/current'),
     apiTry<SourceFiling>(`/v1/sources/${encodeURIComponent(view.source.id)}/filing`),

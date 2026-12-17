@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import type { LinkView, MeResponse, RecognitionView, SearchResponse, SourceDetail, SourceView } from '@poii/contracts';
+import type { LinkView, RecognitionView, SearchResponse, SourceDetail, SourceView } from '@poii/contracts';
 import { addLinkAction, decideLinkAction, removeLinkAction } from '@/app/sources/[id]/link-actions';
+import { meTry } from '@/lib/me';
 import { apiTry, query, type Problem } from '@/lib/api';
 import { formatDay, headlineParts, searchCutAt } from '@/lib/format';
 import { codeTitle, labelOf, linkKindTerms, linkMadeByTerms } from '@/lib/labels';
@@ -114,7 +115,7 @@ export async function SourceLinks({ sourceId, searchParams, folded = false }: { 
   const linkTo = linkIdParam(searchParams.linkTo);
   const [links, me, found, chosen] = await Promise.all([
     apiTry<LinkView[]>(`/v1/sources/${encodeURIComponent(sourceId)}/links`),
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     q && !linkTo ? findSources(q) : null,
     linkTo ? apiTry<SourceDetail>(`/v1/sources/${linkTo}`) : null,
   ]);

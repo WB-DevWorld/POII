@@ -24,7 +24,7 @@ import type { ReactNode } from 'react';
 import {
   AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_MAX_TURNS, type AiConsentsResponse, type AiConsentView,
   type AiSentView, type AiStatusResponse, type AiUsageResponse, type ChatDetail, type ChatTurnPreviewResponse, type ChatTurnView, type CurrentDecision,
-  type MeResponse, type ReadingMark, type ReadingView, type SourceView,
+  type ReadingMark, type ReadingView, type SourceView,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskCheckField } from '@/components/ai/AskCheckField';
@@ -41,6 +41,7 @@ import {
   evidenceHref, evidenceParam, evidenceTurn, failureOpening, failureWords, howChoices, isId, leftWords, mayChooseTier, modelValue,
   numberedPlaces, offersTopModel, replacedConsent, shortModelName, startingHow, turnAnchor, turnParam, type HowContext,
 } from '@/lib/ai-ask';
+import { meTry } from '@/lib/me';
 import { consentModelsWords, consentTimeWords, consentUseWords, expiryChoices } from '@/lib/ai-consent';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
@@ -89,7 +90,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const [detail, reading, me, person] = await Promise.all([
     apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ before: before ?? undefined, limit: CHAT_PAGE_TURNS })}`),
     apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(id)}/reading`),
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     offlinePerson(),
   ]);
 

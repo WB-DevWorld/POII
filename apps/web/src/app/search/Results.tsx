@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import type { RecordDetail } from '@poii/contracts';
+import type { SearchPageRecord } from '@poii/contracts';
 import { AiBadge, KindBadge, ReviewBadge } from '@/components/Badges';
 import { actorName, formatDay, headlineParts, type HeadlinePart } from '@/lib/format';
 import {
@@ -107,8 +107,8 @@ export function RecordRow({
   place,
 }: {
   hit: Hit;
-  /** The record itself; null when the API did not give it, and the row shows what the search answer holds. */
-  detail: RecordDetail | null;
+  /** What the search page answer says of the record; null when it did not give it, and the row shows what the hit holds. */
+  detail: SearchPageRecord | null;
   quote: RowQuote | null;
   /** Where the source it quotes is filed; left out when that is not known or it is filed nowhere. */
   place: RowPlace | undefined;
