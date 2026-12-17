@@ -25,15 +25,16 @@ test('Tokens: a row leads with the name; how the secret starts and the codes sit
 
   await page.goto('/tokens');
   await expect(page.getByTestId('page-purpose')).toContainText('A token is a key');
-  const row = page.getByTestId('token-list').locator('tbody tr').filter({ hasText: name });
+  // Rows, not a table (owner decision 16): the name first, then what it may do, when it expires and was last used.
+  const row = page.getByTestId('token-list').locator('li').filter({ hasText: name });
   await expect(row).toHaveCount(1);
-  const first = row.locator('td').first();
-  expect((await first.innerText()).trim().split('\n')[0], 'the row leads with the name').toBe(name);
+  expect((await row.innerText()).trim().split('\n')[0], 'the row leads with the name').toBe(name);
+  await expect(row.getByTestId('token-name')).toHaveText(name);
   await expect(row.locator('[data-code="read"]')).toHaveText('read only');
   await expect(row.locator('[data-code="active"]')).toHaveText('Active');
-  await expect(row.locator('td').nth(4), 'never used: said, not left empty').toHaveText('Not yet');
+  await expect(row.getByTestId('token-last-used'), 'never used: said, not left empty').toHaveText('not yet');
 
-  const fold = first.getByTestId('technical-fold');
+  const fold = row.getByTestId('technical-fold');
   await closedFold(fold);
   await expect(fold.locator('dd').nth(0)).toHaveText(/^poii_\S+…$/);
   await expect(fold.locator('dd').nth(1)).toHaveText('read');

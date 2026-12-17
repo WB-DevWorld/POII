@@ -7,12 +7,14 @@
 import type { Metadata } from 'next';
 import type { AiConsentDetail, AiConsentUse } from '@poii/contracts';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import r from '@/components/SettingsRows.module.css';
 import { formatUsd, tierLabel } from '@/lib/ai-spending';
 import { apiTry } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { aiCostBasisTerms, aiOutcomeTerms, aiSentUnavailableTerms, aiTaskTerms, codeTitle, labelOf } from '@/lib/labels';
 import { currentMe } from '@/lib/me';
 import { first, type SearchParams } from '@/lib/notices';
+import { SETTINGS_CRUMB } from '@/lib/settings-page';
 import { ApprovalCard } from '../../Approvals';
 import s from './approval.module.css';
 
@@ -27,7 +29,7 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
   const [detail, me] = await Promise.all([apiTry<AiConsentDetail>(`/v1/ai/consents/${encodeURIComponent(id)}`), currentMe()]);
   const crumbs = (
     <p className="crumbs">
-      <a href="/settings/ai">AI spending</a> / <a href="/settings/ai#approvals">Your AI approvals</a>
+      <a href={SETTINGS_CRUMB.href}>{SETTINGS_CRUMB.label}</a> / <a href="/settings/ai">AI spending</a> / <a href="/settings/ai#approvals">Your AI approvals</a>
     </p>
   );
   if (!detail.ok) {
@@ -65,26 +67,13 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
       <ApprovalCard consent={consent} actorId={me?.actor.id ?? null} detail />
       <h2 id="uses-heading">What it was used for</h2>
       {consent.uses.length ? (
-        // Its own scroll box on a phone, with no button in it: focusable, so the keyboard can scroll it too.
-        <div className="table-wrap" role="region" aria-labelledby="uses-heading" tabIndex={0}>
-          <table data-testid="ai-approval-uses-table">
-            <thead>
-              <tr>
-                <th scope="col">When</th>
-                <th scope="col">Task and model</th>
-                <th scope="col">Part of the source</th>
-                <th scope="col">Cost</th>
-                <th scope="col">Answer</th>
-                <th scope="col">Sent</th>
-              </tr>
-            </thead>
-            <tbody>
-              {consent.uses.map(use => (
-                <UseRow key={use.previewId} use={use} />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        // Rows, not a table (owner decision 16): each use leads with when it was, then the task, the model's tier and the
+        // part of the source; the cost and the answer under it; "What was sent" and "Technical details" at the end.
+        <ul className={r.rows} aria-labelledby="uses-heading" data-testid="ai-approval-uses-table">
+          {consent.uses.map(use => (
+            <UseRow key={use.previewId} use={use} />
+          ))}
+        </ul>
       ) : (
         <p className="hint" data-testid="ai-approval-unused">
           Nothing was sent under this approval yet.
@@ -120,11 +109,45 @@ function UseRow({ use }: { use: AiConsentUse }) {
   const sentHref = use.sourceId ? `/sources/${encodeURIComponent(use.sourceId)}/ai/sent/${encodeURIComponent(use.previewId)}` : null;
   const part = use.startChar !== null && use.endChar !== null;
   return (
-    <tr data-testid="ai-approval-use" data-preview={use.previewId}>
-      <td className="nowrap">{formatTime(use.at)}</td>
-      <td>
-        {use.task ? <span data-code={use.task} title={codeTitle(aiTaskTerms, use.task)}>{labelOf(aiTaskTerms, use.task)}</span> : 'AI request'}
-        {use.tier ? ` · ${tierLabel(use.tier)}` : ''}
+    <li className={r.row} data-testid="ai-approval-use" data-preview={use.previewId}>
+      <div className={r.head}>
+        <div className={r.text}>
+          <p className={r.title}>{formatTime(use.at)}</p>
+          <p className={r.meta}>
+            {use.task ? <span data-code={use.task} title={codeTitle(aiTaskTerms, use.task)}>{labelOf(aiTaskTerms, use.task)}</span> : 'AI request'}
+            {use.tier ? ` · ${tierLabel(use.tier)}` : ''}
+            {' · '}
+            {use.sourceId ? (
+              <a href={`/sources/${encodeURIComponent(use.sourceId)}`}>{part ? 'A part of the source' : 'The source'}</a>
+            ) : (
+              <span title={codeTitle(aiSentUnavailableTerms, 'not_held')}>{labelOf(aiSentUnavailableTerms, 'not_held')}</span>
+            )}
+          </p>
+        </div>
+      </div>
+      <dl className={r.figures}>
+        <div>
+          <dt>Cost</dt>
+          <dd>
+            {formatUsd(use.costUsd)}{' '}
+            <span className="hint" data-code={use.basis} title={codeTitle(aiCostBasisTerms, use.basis)}>{labelOf(aiCostBasisTerms, use.basis)}</span>
+          </dd>
+        </div>
+        <div>
+          <dt>Answer</dt>
+          <dd>{use.outcome ? <span data-code={use.outcome} title={codeTitle(aiOutcomeTerms, use.outcome)}>{labelOf(aiOutcomeTerms, use.outcome)}</span> : '—'}</dd>
+        </div>
+      </dl>
+      <div className={r.more}>
+        <p className={r.actions}>
+          {sentHref ? (
+            <a href={sentHref} data-testid="ai-approval-use-sent">
+              What was sent
+            </a>
+          ) : (
+            <span title={codeTitle(aiSentUnavailableTerms, 'not_held')}>{labelOf(aiSentUnavailableTerms, 'not_held')}</span>
+          )}
+        </p>
         <details data-testid="technical-fold">
           <summary className="fold">Technical details</summary>
           <dl className="pairs mono">
@@ -142,30 +165,7 @@ function UseRow({ use }: { use: AiConsentUse }) {
             <dd>{use.previewId}</dd>
           </dl>
         </details>
-      </td>
-      <td>
-        {use.sourceId ? (
-          <a href={`/sources/${encodeURIComponent(use.sourceId)}`}>
-            {part ? 'A part of the source' : 'The source'}
-          </a>
-        ) : (
-          <span title={codeTitle(aiSentUnavailableTerms, 'not_held')}>{labelOf(aiSentUnavailableTerms, 'not_held')}</span>
-        )}
-      </td>
-      <td>
-        {formatUsd(use.costUsd)}
-        <div className="hint" data-code={use.basis} title={codeTitle(aiCostBasisTerms, use.basis)}>{labelOf(aiCostBasisTerms, use.basis)}</div>
-      </td>
-      <td>{use.outcome ? <span data-code={use.outcome} title={codeTitle(aiOutcomeTerms, use.outcome)}>{labelOf(aiOutcomeTerms, use.outcome)}</span> : '—'}</td>
-      <td>
-        {sentHref ? (
-          <a href={sentHref} data-testid="ai-approval-use-sent">
-            What was sent
-          </a>
-        ) : (
-          <span title={codeTitle(aiSentUnavailableTerms, 'not_held')}>{labelOf(aiSentUnavailableTerms, 'not_held')}</span>
-        )}
-      </td>
-    </tr>
+      </div>
+    </li>
   );
 }

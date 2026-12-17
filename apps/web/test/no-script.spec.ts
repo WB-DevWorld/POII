@@ -281,3 +281,31 @@ test('without JavaScript, the theme switch changes the colours at once, keeps th
   expect(await themeCookie()).toBeUndefined();
   await expect(page.locator('meta[name="theme-color"]')).toHaveCount(2);
 });
+
+// Settings (owner decision 18): one page that gathers the owner's setup pages and the theme. Without JavaScript its
+// rows are plain links, each gathered page leads back with a crumb, and its theme switch is a plain form that comes
+// back to Settings. Under local-owner the connector is off, so Assistants is not offered, as in the menu.
+test('Settings without JavaScript: the pages it gathers, a crumb back from each, and the theme switch', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/settings');
+  await expectWhole(page, 'Settings');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings');
+  const nav = page.getByRole('navigation', { name: 'Primary' });
+  await expect(nav.getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
+  const links = page.getByTestId('settings-page-link');
+  const hrefs = await links.evaluateAll(as => as.map(a => a.getAttribute('href')));
+  for (const href of ['/settings/people', '/backup', '/tokens']) expect(hrefs, `Settings leads to ${href}`).toContain(href);
+  expect(hrefs, 'the connector is off: no Assistants').not.toContain('/settings/connector');
+  for (const href of ['/settings/people', '/backup', '/tokens']) {
+    await page.goto(href);
+    await expectWhole(page, href);
+    await expect(page.getByTestId('settings-crumb').getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('href', '/settings');
+  }
+  await page.goto('/settings');
+  const dark = page.getByTestId('settings-theme').getByRole('button', { name: 'Dark', exact: true });
+  await expect(dark).toHaveAttribute('aria-pressed', 'false');
+  await dark.click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.getByTestId('settings-theme').getByRole('button', { name: 'Dark', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});

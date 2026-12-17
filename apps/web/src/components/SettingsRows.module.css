@@ -1,0 +1,159 @@
+/* Rows inside a card, as the New look draws a list on the settings pages (the prototype's connections drawing,
+   ADR-0023 §6): no table, so a phone never scrolls sideways (owner decision 16, 15 Dec 2026). A row leads with its
+   words: a 40 px tile or a 36 px round avatar, a name in 600 and a small line under it, its state tags at the right;
+   then whatever can be done with it, and its folds ("Remove…", "Revoke…", "Technical details") under the row at full
+   width, never squeezed into a cell. A soft 1 px line divides the rows. */
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rows > li + li {
+  border-top: 1px solid var(--line-soft);
+}
+
+.row {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-3) 0;
+}
+
+/* The tile, the words and the tags on one line while they fit; the tags go under the words on a narrow phone. */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) 0.875rem;
+  min-height: var(--target);
+}
+
+.tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: none;
+  border-radius: 0.75rem;
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.tile :global(.icon) {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* A person: their initials in a round 36 px mark. The initials come from data-initials, drawn by the stylesheet: the
+   mark is decoration (aria-hidden), and a row still leads with the person's name in its text. */
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.avatar::before {
+  content: attr(data-initials);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+/* The name wraps rather than ending in "…": with large text (WCAG 1.4.4, 1.4.12) a cut name hides what tells rows apart. */
+.title {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+.tags :global(.tag) {
+  margin-right: 0;
+}
+
+/* What can be done with the row and its folds: under the words, at full width. */
+.more {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.more > details > :global(form),
+.more > details > p {
+  margin-top: var(--space-1);
+}
+
+/* A link that stands on its own in a row is a 44 px target. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+  margin: 0;
+}
+
+.actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+/* Figures as label and value, side by side while they fit and one under the other on a phone: "Limit $5.00". */
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  margin: 0;
+}
+
+.figures > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.figures dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.figures dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Long words (an address, a model's name) wrap inside the row. */
+.code {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
