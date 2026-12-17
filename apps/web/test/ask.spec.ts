@@ -191,6 +191,9 @@ test('Ask once from /ask: Ctrl+Enter sends, the chat opens at the answer with la
     // The words a statement quotes are shown, with the chip of the place they are from at their end.
     const quoted = turn.locator('blockquote').filter({ has: page.getByTestId('ask-quote').filter({ hasText: DECISION }) }).first();
     await expect(quoted).toBeVisible();
+    // In the serif, as the New look draws quoted words (owner decision 12): 27 px, with no rule beside them; the chip
+    // at their end keeps the sans.
+    expect(await quoteStyle(quoted), 'quoted words are in the serif at 27 px').toEqual({ family: 'Instrument Serif', size: '27px', rule: 'none', chip: 'Geist' });
     const chip = quoted.getByTestId('ask-citation');
     await expect(chip).toHaveAttribute('data-code', 'source');
     await expect(chip).toHaveAccessibleName(new RegExp(`^Source \\d+: ${escaped(sourceTitle)}, revision 1$`));
@@ -253,6 +256,11 @@ test('Propose as candidate: the proposal becomes one candidate awaiting review, 
   await page.goto(web(`/ask/${chatId}`));
   const proposal = page.locator('#turn-1').getByTestId('ask-proposal').filter({ hasText: PROPOSAL_TITLE });
   await expect(proposal).toHaveCount(1);
+  // Its kind is the app's one kind tag (owner decision 7: a plain word tag, as everywhere else).
+  const kind = proposal.getByTestId('record-kind');
+  await expect(kind).toHaveClass('tag kind');
+  await expect(kind).toHaveAttribute('data-code', 'decision');
+  await expect(kind).toContainText('Decision');
   await proposal.getByRole('button', { name: 'Propose as candidate', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/ask/${chatId}\\?notice=ask-proposed#proposal-1-\\d$`));
   const proposed = page.locator('#turn-1').getByTestId('ask-proposal').filter({ hasText: PROPOSAL_TITLE }).getByTestId('ask-proposed');
@@ -378,6 +386,9 @@ test('at 360 px with JavaScript: /ask, a chat, a preview and What was sent in on
       await expectSoundLayout(page, `${what} at 360 px`);
       await expectTouchTargets(page, `${what} at 360 px`);
       await expectNoSeriousAxeFindings(page, `${what} at 360 px`);
+      if (path === `/ask/${chatId}`) {
+        expect(await quoteStyle(page.locator('#turn-1 blockquote').first()), 'quoted words on a phone: the serif at 22 px').toEqual({ family: 'Instrument Serif', size: '22px', rule: 'none', chip: 'Geist' });
+      }
     }
     // /ask's question box is in the page's flow. A chat's message box is docked at the foot of the screen (ADR-0023 §2,
     // amending ADR-0020 §9), and nothing at the end of the page stays under it: the page keeps room for it.
@@ -412,6 +423,14 @@ test('at 360 px with JavaScript: /ask, a chat, a preview and What was sent in on
 });
 
 /** The shapes ADR-0023 §11 checks every new screen in: a phone and a desktop, each in the light and the dark theme. */
+/** A quote's first font, size and left rule, and its chip's first font, as the browser draws them. */
+const quoteStyle = (quote: Locator) =>
+  quote.evaluate(el => {
+    const first = (node: Element | null) => (node ? getComputedStyle(node).fontFamily.split(',')[0]!.trim().replace(/^["']|["']$/g, '') : null);
+    const cs = getComputedStyle(el);
+    return { family: first(el), size: cs.fontSize, rule: cs.borderLeftStyle, chip: first(el.querySelector('[data-testid="ask-citation"] > span')) };
+  });
+
 const SHAPES = [
   { name: 'phone, light', viewport: { width: 390, height: 844 }, colorScheme: 'light' as const },
   { name: 'phone, dark', viewport: { width: 390, height: 844 }, colorScheme: 'dark' as const },

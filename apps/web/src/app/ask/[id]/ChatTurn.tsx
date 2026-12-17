@@ -18,6 +18,7 @@
 import type { ReactNode } from 'react';
 import type { ChatLeftOut, ChatScopeKind, ChatStatementView, ChatTurnView, ReadingMark } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { KindBadge } from '@/components/Badges';
 import { BrandMark, Icon } from '@/components/Icon';
 import { JobWatcher } from '@/components/JobWatcher';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
@@ -29,7 +30,7 @@ import { waitingNav } from '@/lib/navigation';
 import { replyCostLines } from '@/lib/ai-spending';
 import { formatTime } from '@/lib/format';
 import {
-  chatCoverageTerms, chatItemLabelTerms, chatLeftOutTerms, chatTurnStateTerms, codeTitle, labelOf, markStateTerms, recordKindTerms, shapeOf,
+  chatCoverageTerms, chatItemLabelTerms, chatLeftOutTerms, chatTurnStateTerms, codeTitle, labelOf,
 } from '@/lib/labels';
 import { readerPassageHref } from '@/lib/offsets';
 import type { MarkState } from '@/lib/reading';
@@ -338,9 +339,7 @@ export function ChatTurn({
                 {turn.proposals.map(p => (
                   <li key={p.proposalNo} id={`proposal-${n}-${p.proposalNo}`} className={s.proposal} data-testid="ask-proposal" data-kind={p.kind}>
                     <p>
-                      <span className={s.label} data-code={p.kind}>
-                        <span aria-hidden="true">{shapeOf(p.kind)}</span> {labelOf(recordKindTerms, p.kind)}
-                      </span>{' '}
+                      <KindBadge kind={p.kind} />{' '}
                       <strong>{p.title}</strong>
                     </p>
                     {p.body ? <p className={s.proposalBody}>{p.body}</p> : null}
