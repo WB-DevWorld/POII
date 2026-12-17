@@ -351,32 +351,110 @@ test('Propose as candidate: the proposal becomes one candidate awaiting review, 
   await expectNoSeriousAxeFindings(page, 'a proposal proposed');
 });
 
-test('Ask every time: a follow-up opens its preview, which sends nothing until Send; Send answers it at #turn-2', async ({ page, request }) => {
+test('Ask every time: a follow-up opens Check before it is sent as a short sheet over the chat, the full page one link away; it sends nothing until Send, which answers it at #turn-2', async ({ page, request }) => {
   await page.goto(web(`/ask/${chatId}`));
   const box = page.getByTestId('ask-message-form');
+  const sheet = page.getByTestId('ask-check');
   await expect(page.getByRole('heading', { level: 2, name: 'Ask a follow-up question' })).toBeVisible();
   await write(box, FOLLOW_UP, 'every_request');
   await send(box);
-  await expect(page).toHaveURL(new RegExp(`/ask/${chatId}/turns/2/preview$`), { timeout: 30_000 });
-  await expect(page.getByRole('heading', { level: 1, name: 'Check before it is sent' })).toBeVisible();
-  await expect(page.getByTestId('ask-preview-estimate')).toContainText('$');
-  await expect(page.getByTestId('ask-preview-model')).toContainText('Anthropic');
-  // Send is docked at the foot with what it sends: the question, the model by name, the most it may cost.
-  await expect(page.getByTestId('ask-preview-summary')).toContainText(/^Question 2 to Claude [A-Za-z]+ [\d.]+, at most \$/);
-  await expect(page.getByTestId('ask-request-message').last()).toContainText(FOLLOW_UP);
-  // The question's earlier answer goes with it: the history is part of the request.
-  await expect(page.getByTestId('ask-request-message')).not.toHaveCount(1);
-  const unsent = await call(request, 'GET', `/v1/chats/${chatId}/turns/2`);
-  expect(unsent.state, 'opening the preview sends nothing').toBe('unsent');
-  await expectNoSeriousAxeFindings(page, 'a question’s preview');
 
-  await page.getByTestId('ask-preview-send').getByRole('button', { name: 'Send', exact: true }).click();
-  expect(await chatOpened(page, 2)).toBe(chatId);
-  await expect(page.locator('#turn-2')).toHaveAttribute('data-state', 'answered');
-  await expect(page.getByTestId('ask-live')).toHaveText(/^The answer to question 2 is here/);
-  await page.locator('#turn-2').getByTestId('ask-sent-link').click();
-  await expect(page.getByTestId('ask-sent-mode')).toHaveAttribute('data-code', 'every_request');
-  await expect(page.getByTestId('ask-request-message').last()).toContainText(FOLLOW_UP);
+  await test.step('owner decision 34: with JavaScript, Send opens the check as a short sheet over the chat, at the question', async () => {
+    await expect(page).toHaveURL(new RegExp(`/ask/${chatId}\\?check=2#turn-2$`), { timeout: 30_000 });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole('heading', { level: 2 })).toHaveText('Check before it is sent');
+    await expect(sheet, 'the sheet takes focus: the next Tab reaches Send').toBeFocused();
+    // One line: what goes (the question and the chat before it), to which model, at most what it costs, what is left today.
+    await expect(sheet.getByTestId('ask-check-summary')).toHaveText(/^Your question(,| and) the chat so far\b.* to \S.*, at most \$[\d.]+\. Left today \$[\d.,]+\.$/);
+    await expect(sheet.getByTestId('ask-check-all')).toHaveAttribute('href', `/ask/${chatId}/turns/2/preview`);
+    await expect(sheet.getByTestId('ask-check-send').getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+    await expect(sheet.getByTestId('ask-check-cancel')).toHaveAttribute('href', `/ask/${chatId}#turn-2`);
+    // The message box under it is hidden until the sheet closes, and the question is in the chat, not sent.
+    await expect(page.locator('#ask-message')).toBeHidden();
+    await expect(page.locator('#turn-2')).toHaveAttribute('data-state', 'unsent');
+    const unsent = await call(request, 'GET', `/v1/chats/${chatId}/turns/2`);
+    expect(unsent.state, 'opening the sheet sends nothing').toBe('unsent');
+    await expectNoSeriousAxeFindings(page, 'Check before it is sent as a sheet over the chat');
+  });
+
+  await test.step('See everything that will be sent: the full page, every word of the request', async () => {
+    await sheet.getByTestId('ask-check-all').click();
+    await expect(page).toHaveURL(new RegExp(`/ask/${chatId}/turns/2/preview$`), { timeout: 30_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Check before it is sent' })).toBeVisible();
+    await expect(page.getByTestId('ask-preview-estimate')).toContainText('$');
+    await expect(page.getByTestId('ask-preview-model')).toContainText('Anthropic');
+    // Send is docked at the foot with what it sends: the question, the model by name, the most it may cost.
+    await expect(page.getByTestId('ask-preview-summary')).toContainText(/^Question 2 to Claude [A-Za-z]+ [\d.]+, at most \$/);
+    await expect(page.getByTestId('ask-request-message').last()).toContainText(FOLLOW_UP);
+    // The question's earlier answer goes with it: the history is part of the request.
+    await expect(page.getByTestId('ask-request-message')).not.toHaveCount(1);
+    const unsent = await call(request, 'GET', `/v1/chats/${chatId}/turns/2`);
+    expect(unsent.state, 'opening the preview sends nothing').toBe('unsent');
+    await expectNoSeriousAxeFindings(page, 'a question’s preview');
+  });
+
+  await test.step('Cancel: the question stays in the chat, not sent, and the message box is back', async () => {
+    // The sheet's own address opens it again, with a preview of its own.
+    await page.goto(web(`/ask/${chatId}?check=2#turn-2`));
+    await expect(sheet).toBeVisible();
+    await sheet.getByTestId('ask-check-cancel').click();
+    await expect(page).toHaveURL(new RegExp(`/ask/${chatId}#turn-2$`));
+    await expect(sheet).toHaveCount(0);
+    await expect(page.locator('#ask-message')).toBeVisible();
+    await expect(page.locator('#turn-2')).toHaveAttribute('data-state', 'unsent');
+  });
+
+  await test.step('the question’s own Send opens the sheet again; its Send sends the preview the sheet showed and answers at #turn-2', async () => {
+    const own = page.locator('#turn-2').getByTestId('ask-send-turn-form');
+    await own.locator('[data-testid="ask-how-choice"][data-how="every_request"]').check();
+    await own.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/ask/${chatId}\\?check=2#turn-2$`), { timeout: 30_000 });
+    const previewId = await sheet.getAttribute('data-preview');
+    expect(previewId).toMatch(/^[0-9a-f-]{36}$/);
+    await sheet.getByTestId('ask-check-send').getByRole('button', { name: 'Send', exact: true }).click();
+    expect(await chatOpened(page, 2)).toBe(chatId);
+    await expect(sheet).toHaveCount(0);
+    await expect(page.locator('#turn-2')).toHaveAttribute('data-state', 'answered');
+    await expect(page.getByTestId('ask-live')).toHaveText(/^The answer to question 2 is here/);
+    const answered = await call(request, 'GET', `/v1/chats/${chatId}/turns/2`);
+    expect(answered.previewId, 'Send sends the preview the sheet showed').toBe(previewId);
+    await page.locator('#turn-2').getByTestId('ask-sent-link').click();
+    await expect(page.getByTestId('ask-sent-mode')).toHaveAttribute('data-code', 'every_request');
+    await expect(page.getByTestId('ask-request-message').last()).toContainText(FOLLOW_UP);
+  });
+});
+
+test('Ask every time: a first question from /ask and from Home opens the new chat with the short check sheet; Cancel leaves it unsent', async ({ page, request }) => {
+  // Owner decision 34: every send in "Ask every time" opens the sheet, the first question of a new chat too.
+  const sheet = page.getByTestId('ask-check');
+  for (const [what, path, formId] of [
+    ['/ask', `/ask?source=${sourceId}`, 'ask-start-form'],
+    ['Home', '/home', 'start-ask-form'],
+  ] as const) {
+    await test.step(`${what}: Send opens the new chat at its first question with the sheet over it`, async () => {
+      await page.goto(web(path));
+      const form = page.getByTestId(formId);
+      await write(form, `${QUESTION} (${what})`, 'every_request');
+      await send(form);
+      await expect(page).toHaveURL(/\/ask\/[0-9a-f-]{36}\?check=1#turn-1$/, { timeout: 30_000 });
+      const id = CHAT_URL.exec(page.url())![1]!;
+      await expect(sheet).toBeVisible();
+      await expect(sheet, 'the sheet takes focus').toBeFocused();
+      await expect(sheet).toHaveAttribute('data-turn', '1');
+      await expect(sheet.getByTestId('ask-check-summary')).toHaveText(/^Your question\b.* to \S.*, at most \$[\d.]+\. Left today \$[\d.,]+\.$/);
+      await expect(sheet.getByTestId('ask-check-all')).toHaveAttribute('href', `/ask/${id}/turns/1/preview`);
+      await expect(page.locator('#ask-message'), 'the message box is hidden under the sheet').toBeHidden();
+      await expect(page.locator('#turn-1')).toHaveAttribute('data-state', 'unsent');
+      expect((await call(request, 'GET', `/v1/chats/${id}/turns/1`)).state, 'opening the sheet sends nothing').toBe('unsent');
+
+      await sheet.getByTestId('ask-check-cancel').click();
+      await expect(page).toHaveURL(new RegExp(`/ask/${id}#turn-1$`));
+      await expect(sheet).toHaveCount(0);
+      await expect(page.locator('#ask-message')).toBeVisible();
+      await expect(page.locator('#turn-1')).toHaveAttribute('data-state', 'unsent');
+      expect((await call(request, 'GET', `/v1/chats/${id}/turns/1`)).state, 'Cancel sends nothing').toBe('unsent');
+    });
+  }
 });
 
 test('This did not help: the chat moves to the most capable model, asks for approval again, and the question is back in the box', async ({ page, request }) => {
@@ -458,6 +536,7 @@ test('at 360 px with JavaScript: /ask, a chat, a preview and What was sent in on
       ['/ask', `/ask?source=${sourceId}`],
       ['a chat', `/ask/${chatId}`],
       ['a question’s preview', `/ask/${chatId}/turns/3/preview`],
+      ['a question’s preview as a sheet over the chat', `/ask/${chatId}?check=3#turn-3`],
       ['What was sent', `/ask/${chatId}/turns/1/sent`],
     ] as const) {
       await page.goto(web(path));
@@ -662,6 +741,7 @@ test('ADR-0023 §11: the chat, each evidence view, and a question’s Check befo
     [`/ask/${chatId}?evidence=marks&turn=1#ask-evidence`, 'Marks'],
     [`/ask/${chatId}?evidence=sent&turn=1#ask-evidence`, 'What was sent in the evidence'],
     [`/ask/${chatId}/turns/3/preview`, 'Check before it is sent for a question'],
+    [`/ask/${chatId}?check=3#turn-3`, 'Check before it is sent as a sheet over the chat'],
     [`/ask/${chatId}/turns/1/sent`, 'What was sent for a question'],
   ] as const) {
     await test.step(what, () => expectSoundInEveryShape(page, path, what));
