@@ -1,5 +1,6 @@
-import type { ActorView, AssignmentView, LabelView, MeResponse, SourceDetail, SourceFiling, SuggestionsResponse } from '@poii/contracts';
+import type { ActorView, AssignmentView, LabelView, SourceDetail, SourceFiling, SuggestionsResponse } from '@poii/contracts';
 import { addSourceLabelAction, removeAssignmentAction } from '@/app/labels/actions';
+import { meTry } from '@/lib/me';
 import { apiTry, query } from '@/lib/api';
 import { filesHref, pathText } from '@/lib/files';
 import { LABEL_LIMIT, choiceValue, excerpt, passageHref } from '@/lib/labelling';
@@ -83,7 +84,7 @@ export async function SourceLabels({ source, actors, folded = false }: { source:
   const [assignmentsResult, labelsResult, meResult, suggestionsResult, actorsResult] = await Promise.all([
     apiTry<AssignmentView[]>(`/v1/assignments${query({ sourceId: source.id, limit: 500 })}`),
     apiTry<LabelView[]>(`/v1/labels${query({ limit: LABEL_LIMIT })}`),
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     apiTry<SuggestionsResponse>(suggestionsApiPath({ source: source.id, limit: SOURCE_SUGGESTIONS })),
     actors ? null : apiTry<ActorView[]>('/v1/actors'),
   ]);

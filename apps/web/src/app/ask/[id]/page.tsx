@@ -4,16 +4,17 @@
 // the message box (4,000 characters) with the mode line and Send. A new answer is announced in a polite live region;
 // after a send the page opens at the new turn (`#turn-<n>`).
 //
-// A server page; its only scripts are the job watcher while an answer is on its way, draft saving and Ctrl+Enter.
+// A server page; its only scripts are the job watcher while an answer is on its way, draft saving and Enter to send.
 // Without JavaScript every action is a form post and a full page load, and "Check again" reloads while it waits.
 // Nothing here confirms or approves a record: marks are confirmed in the reading view, which every mark leads to. A mark
 // shows its state as the reading view does: a confirmed decision that an approval has since replaced reads Replaced.
 //
 // ADR-0023 §2 and §4, the New look: the chat sits beside its evidence (ChatEvidence.tsx: where it was said, the marks,
 // what was sent), beside it on a desktop, over it from the side on a tablet, a sheet from the foot on a phone, opened by
-// links. On a phone, with scripting on, the message box is docked at the foot of the screen, above the on-screen
-// keyboard (AskDock), with "How POII answers" folded under one line that says what is chosen; without scripting it sits
-// at the end of the chat, as before (chat.module.css).
+// links. The message box is Home's (components/ai/MessageBox): its button names the chat's model and opens "How POII
+// answers". On a phone, with scripting on, it is docked at the foot of the screen, above the on-screen keyboard
+// (AskDock); without scripting it sits at the end of the chat. On a tablet and a desktop it stays at the foot of the
+// chat's column as the chat scrolls (chat.module.css, no script).
 //
 // The prototype's chat: the page opens with a row, not a big title: "Ask POII" › the chat's title, and "Saved in POII",
 // which opens the chat in the reading view. A citation's numbered chip opens the panel at that place (`cite`). The
@@ -22,13 +23,13 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import {
   AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_MAX_TURNS, type AiConsentsResponse, type AiConsentView,
-  type AiSentView, type AiStatusResponse, type AiUsageResponse, type ChatDetail, type ChatTurnView, type CurrentDecision, type MeResponse,
+  type AiSentView, type AiStatusResponse, type AiUsageResponse, type ChatDetail, type ChatTurnView, type CurrentDecision,
   type ReadingMark, type ReadingView, type SourceView,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskDock } from '@/components/ai/AskDock';
 import { AskHowFields, type ApprovalFacts } from '@/components/ai/AskHowFields';
-import { AskMessageField } from '@/components/ai/AskMessageField';
+import { MessageBox } from '@/components/ai/MessageBox';
 import { markedText } from '@/components/MarkedText';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
@@ -36,9 +37,10 @@ import { DraftForm } from '@/app/offline/DraftForm';
 import { withdrawConsentAction } from '@/app/settings/ai/actions';
 import {
   announcement, answerEnd, ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, CHAT_PAGE_TURNS, chatHref, chatReadingHref, citeParam, consentsForChat, coveringConsent,
-  evidenceHref, evidenceParam, evidenceTurn, failureOpening, failureWords, howChoice, howChoices, isId, leftWords, mayChooseTier, modelValue,
-  numberedPlaces, offersTopModel, replacedConsent, startingHow, turnAnchor, turnParam, type HowContext,
+  evidenceHref, evidenceParam, evidenceTurn, failureOpening, failureWords, howChoices, isId, leftWords, mayChooseTier, modelValue,
+  numberedPlaces, offersTopModel, replacedConsent, shortModelName, startingHow, turnAnchor, turnParam, type HowContext,
 } from '@/lib/ai-ask';
+import { meTry } from '@/lib/me';
 import { consentModelsWords, consentTimeWords, consentUseWords, expiryChoices } from '@/lib/ai-consent';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
@@ -86,7 +88,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const [detail, reading, me, person] = await Promise.all([
     apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ before: before ?? undefined, limit: CHAT_PAGE_TURNS })}`),
     apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(id)}/reading`),
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     offlinePerson(),
   ]);
 
@@ -206,7 +208,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
     : null;
   const modelField = provider ? <input type="hidden" name="model" value={modelValue(provider, tier)} /> : null;
   const howFields = (prefix: string) => (
-    <AskHowFields idPrefix={prefix} choices={choices} checked={checked} consent={covering} models={null} approval={approval} />
+    <AskHowFields idPrefix={prefix} choices={choices} checked={checked} consent={covering} approval={approval} />
   );
 
   // The question of each turn is drawn from the chat's text, with its marks.
@@ -261,8 +263,8 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const evidenceFor = (turn: ChatTurnView) => evidenceHref(chat.id, { before, view: 'where', turn: turn.turnNo });
   const citeFor = (turn: ChatTurnView) => (cite: number) => evidenceHref(chat.id, { before, view: 'where', turn: turn.turnNo, cite });
   const closeHref = chatHref(chat.id, { before: before ?? undefined }, shownTurn ? turnAnchor(shownTurn.turnNo) : undefined);
-  // "How POII answers" is folded under one line in the message box, open when there is something to fill in or to
-  // see again: an approval to give, a send that failed, or a way the address asked for.
+  // "How POII answers" is behind the message box's button, and drawn open in the page when there is something to fill
+  // in or to see again: an approval to give, a send that failed, or a way the address asked for.
   const howOpen = checked === 'approve' || !!failed || !!first(sp.how);
 
   return (
@@ -369,8 +371,8 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       {!turns.length ? <p className="hint">This chat has no questions yet.</p> : null}
 
       {showBox ? (
-        <section id="ask-message" className={`card ${s.box} ${e.dock}`} aria-labelledby="ask-message-heading" data-testid="ask-message">
-          <h2 id="ask-message-heading" className={e.dockTitle}>{againTurn ? 'Ask again' : 'Ask a follow-up question'}</h2>
+        <section id="ask-message" className={`${s.box} ${e.dock}`} aria-labelledby="ask-message-heading" data-testid="ask-message">
+          <h2 id="ask-message-heading" className="visually-hidden">{againTurn ? 'Ask again' : 'Ask a follow-up question'}</h2>
           <DraftForm
             action={sendMessageAction}
             aria-label="Ask POII a follow-up question"
@@ -380,31 +382,30 @@ export default async function ChatPage({ params, searchParams }: { params: Param
             <input type="hidden" name="formKey" value={crypto.randomUUID()} />
             <input type="hidden" name="chatId" value={chat.id} />
             {modelField}
-            <label htmlFor="ask-message-field">Your question</label>
-            <AskMessageField
-              id="ask-message-field"
+            {/* The message box Home and /ask have (MessageBox): the chat keeps its model, so its button names it and opens
+                "How POII answers" only; open in the page when there is something to fill in or to see again. */}
+            <MessageBox
+              fieldId="ask-message-field"
               maxLength={ASK_MESSAGE_MAX}
-              describedBy="ask-message-hint"
-              className={`${s.messageField} ${e.dockField}`}
+              placeholder="Ask a follow-up"
               defaultValue={againTurn?.message.text}
+              dock="chat"
+              ways={choices}
+              consentMode={covering?.mode}
+              models={{ fixed: modelInfo?.model ? shortModelName(modelInfo.model) : null }}
+              menuOpen={howOpen}
+              menu={
+                <>
+                  {provider && modelInfo?.model ? (
+                    <p className="hint" data-testid="ask-chat-model">
+                      This chat answers with {shortModelName(modelInfo.model)} ({providerLabel(provider)} · {tierLabel(tier)}). A chat keeps its
+                      model; for another, start a new chat.
+                    </p>
+                  ) : null}
+                  {howFields('ask-next')}
+                </>
+              }
             />
-            <p className={`hint ${e.dockHint}`} id="ask-message-hint">
-              At most {ASK_MESSAGE_MAX.toLocaleString('en-US')} characters. Send, or press Ctrl+Enter.
-            </p>
-            <details className={e.howFold} open={howOpen} data-testid="ask-how-fold">
-              <summary className="fold">
-                How POII answers
-                {choices.map(how => (
-                  <span key={how} className={e.howNow} data-how={how}>
-                    : {howChoice(how, covering?.mode).label}
-                  </span>
-                ))}
-              </summary>
-              {howFields('ask-next')}
-            </details>
-            <div className={s.send}>
-              <SubmitButton>Send</SubmitButton>
-            </div>
           </DraftForm>
           <AskDock />
         </section>

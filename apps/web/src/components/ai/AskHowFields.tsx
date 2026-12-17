@@ -2,14 +2,13 @@
 // choose (lib/ai-ask.ts howChoices), each with its meaning; under "Ask once" the scope of the approval it gives (this
 // chat, the task, the provider and model, the material, its own spending limit, USD 1.00 unless changed, and its end, 24
 // hours unless changed). Plain fields of the form around it, so it works without JavaScript; the stylesheet shows the
-// approval's fields only while "Ask once" is chosen. A server component: no script of its own.
+// approval's fields only while "Ask once" is chosen. A server component: no script of its own. In the message box
+// (MessageBox.tsx) it sits under the models, behind the model button; "Find only, no AI" is its last choice.
 //
 // An approval is ADR-0019's: to send and to spend within its scope. It confirms nothing: no record is approved here.
 import s from '@/app/ask/ask.module.css';
 import type { ExpiryChoice } from '@/lib/ai-consent';
 import { howChoice, type AskHow } from '@/lib/ai-ask';
-
-export type ModelOption = { value: string; label: string; disabled: boolean };
 
 /** What "Ask once" approves, in words, and the defaults of its limit and its end. */
 export type ApprovalFacts = {
@@ -17,7 +16,7 @@ export type ApprovalFacts = {
   chat: string;
   /** "Whole workspace", or "One source: <title>". */
   material: string;
-  /** The provider and model in words on a chat page; null where the form's select chooses them. */
+  /** The provider and model in words on a chat page; null where the form's models choose them. */
   model: string | null;
   perRequestMax: string | null;
   left: string | null;
@@ -35,14 +34,12 @@ type Props = {
   checked: AskHow;
   /** The approval in force that covers the chat (`consent`). */
   consent: { id: string; mode: 'once' | 'standing' } | null;
-  /** On /ask, where the select may choose another model: what that approval covers, in words ("Anthropic · Standard"). */
+  /** On /ask, where another model may be chosen: what that approval covers, in words ("Anthropic · Standard"). */
   consentCovers?: string | null;
-  /** The provider and model select of a new chat; null on a chat page, where they are the chat's. */
-  models: { options: ModelOption[]; selected: string } | null;
   approval: ApprovalFacts | null;
 };
 
-export function AskHowFields({ idPrefix, choices, checked, consent, consentCovers, models, approval }: Props) {
+export function AskHowFields({ idPrefix, choices, checked, consent, consentCovers, approval }: Props) {
   const id = (name: string) => `${idPrefix}-${name}`;
   return (
     <fieldset className={s.how} data-testid="ask-how" data-checked={checked}>
@@ -72,22 +69,6 @@ export function AskHowFields({ idPrefix, choices, checked, consent, consentCover
         );
       })}
       {consent && choices.includes('consent') ? <input type="hidden" name="consentId" value={consent.id} /> : null}
-
-      {models && choices.some(how => how !== 'without_ai') ? (
-        <div className={s.model}>
-          <label htmlFor={id('model')}>Provider and model</label>
-          <select id={id('model')} name="model" defaultValue={models.selected} data-testid="ask-model" aria-describedby={id('model-hint')}>
-            {models.options.map(option => (
-              <option key={option.value} value={option.value} disabled={option.disabled}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <p className="hint" id={id('model-hint')}>
-            The chat keeps this provider and model for every question; a different one asks for approval again.
-          </p>
-        </div>
-      ) : null}
 
       {approval && choices.includes('approve') ? (
         <div className={s.approval} data-testid="ask-approval">

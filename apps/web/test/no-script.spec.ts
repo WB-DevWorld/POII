@@ -226,6 +226,8 @@ test('without JavaScript, the theme switch changes the colours at once, keeps th
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/records?reviewState=candidate');
   await expectWhole(page, 'Waiting for review');
+  // The switch follows the person's fold at the foot of the menu, in sight whether the fold is open or not.
+  await expect(page.getByTestId('menu-person')).not.toHaveAttribute('open', '');
   await expect(html).not.toHaveAttribute('data-theme');
   await expect(body).toHaveCSS('background-color', LIGHT_PAGE);
   await expect(page.getByTestId('theme-switch').getByText('Theme', { exact: true }), 'the switch has a label in view').toBeVisible();

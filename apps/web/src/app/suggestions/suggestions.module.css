@@ -85,9 +85,9 @@
   scroll-margin-top: var(--space-4);
 }
 
+/* The list's heading is a section heading at its full size (globals.css h2). */
 .listTitle {
   margin: 0 0 var(--space-2);
-  font-size: var(--text-lg);
 }
 
 .hint {

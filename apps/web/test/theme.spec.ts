@@ -2,10 +2,11 @@ import type { Page } from '@playwright/test';
 import { THEME_COOKIE } from '../src/lib/theme';
 import { expect, test } from './security-guard';
 import { expectNoSeriousColourFindings } from './other-theme';
+import { openPersonMenu } from './menu';
 import { openScreen } from './screens';
 
 // The theme (ADR-0023 §3): POII follows the device's setting, and the person can choose Device, Light or Dark with
-// the theme switch at the foot of the menu. The choice is a cookie on the device; the server writes it into the
+// the theme switch at the foot of the menu, after the person's fold. The choice is a cookie on the device; the server writes it into the
 // page's first HTML. Here, with JavaScript on: the switch by keyboard, its size and label, the colours the browser
 // really computes for every combination of device and choice (with axe's colour rules where the choice goes against
 // the device), forced colours and reduced motion. Without JavaScript: no-script.spec.ts. The token values and their
@@ -82,6 +83,9 @@ test.describe('the theme switch', () => {
 
   test('by keyboard: Tab reaches it, Enter chooses, the page stays where it was and changes without loading again', async ({ page, context }) => {
     await openScreen(page, '/records?reviewState=candidate');
+    // The switch is in sight at the foot of the menu, after the person's fold; the fold is opened here only for the
+    // Glossary link Tab starts from below (on a page of theirs, such as the glossary, it arrives open).
+    await openPersonMenu(page);
     const themeSwitch = page.getByTestId('theme-switch');
     const choice = (name: string) => themeSwitch.getByRole('button', { name, exact: true });
     // A label in view, and a group by that name for a screen reader.

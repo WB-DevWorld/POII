@@ -27,15 +27,29 @@ const SIZES = [
 /**
  * By keyboard to the menu's link to `href`, with focus on it at the end. Where the link is laid out (the side menu,
  * the rail) Tab reaches it; where it is in the closed drawer, Tab goes to the menu button, Enter opens the drawer,
- * focus moves into it, and Tab goes on to the link.
+ * focus moves into it, and Tab goes on to the link. A link of the person's list is folded under their name until Enter
+ * on their row opens it (a <details>).
  */
 async function tabToMenuLink(page: Page, href: string, what: string) {
   const link = `nav[aria-label="Primary"] a[href="${href}"]`;
+  const person = 'nav[aria-label="Primary"] [data-testid="menu-person"] > summary';
   if (!(await page.locator(link).isVisible())) {
-    await tabTo(page, '[data-testid="menu-open"]');
-    await expectFocus(page, '[data-testid="menu-open"]', 'the menu button');
-    await page.keyboard.press('Enter');
-    await expectFocus(page, '[data-testid="menu-close"]', 'Close the menu, in the open drawer');
+    const folded = await page.locator(link).evaluate(el => !!el.closest('details:not([open])'));
+    // In the side menu the person's row is laid out: Tab reaches it from the page as it would the link, through the
+    // rest of the page and the whole side menu (300 presses, as for any link in sight). In the drawer it is near.
+    const inDrawer = !(folded && (await page.locator(person).isVisible()));
+    if (inDrawer) {
+      await tabTo(page, '[data-testid="menu-open"]');
+      await expectFocus(page, '[data-testid="menu-open"]', 'the menu button');
+      await page.keyboard.press('Enter');
+      await expectFocus(page, '[data-testid="menu-close"]', 'Close the menu, in the open drawer');
+    }
+    if (folded) {
+      await tabTo(page, person, inDrawer ? { max: 60 } : {});
+      await expectFocus(page, person, 'the person\'s row');
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('menu-person')).toHaveAttribute('open', '');
+    }
     await tabTo(page, link, { max: 60 });
   } else {
     await tabTo(page, link);

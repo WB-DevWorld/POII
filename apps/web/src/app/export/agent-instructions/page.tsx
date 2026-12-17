@@ -10,6 +10,7 @@ import { formatTime } from '@/lib/format';
 import { codeTitle, labelOf, packSourceReasonTerms, recordKindTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { createAgentInstructionsAction } from './actions';
+import { Crumbs } from '@/components/Crumbs';
 
 export const metadata: Metadata = { title: 'Export agent instructions' };
 
@@ -34,9 +35,7 @@ export default async function AgentInstructionsPage({ searchParams }: { searchPa
 
   return (
     <section>
-      <p className="crumbs">
-        <a href="/export">Export</a>
-      </p>
+      <Crumbs trail={[{ href: '/export', label: 'Export' }]} />
       <h1>Export agent instructions</h1>
       <p className="lede" data-testid="page-purpose">
         Write your current decisions and requirements as <span className="mono">AGENTS.md</span> and{' '}

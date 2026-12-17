@@ -2110,6 +2110,57 @@ export const SourceFiling = z.object({
 });
 export type SourceFiling = z.infer<typeof SourceFiling>;
 
+/**
+ * `GET /v1/folders`: every folder of the workspace in one call, for pages that show or name the folders of several
+ * projects (Files and folders, Rules, All suggestions, Search's "Jump to"), in place of one
+ * `GET /v1/projects/:id/folders` per project. Folders of projects in use only by default; `archived=true` adds those
+ * of archived projects. Paged: at most `limit` (1 to 1,000, default 1,000) by project, then name.
+ */
+export const ListFoldersQuery = z.object({
+  archived: z.enum(['true', 'false']).default('false'),
+  limit: z.coerce.number().int().min(1).max(1000).default(1000),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export const FolderListResponse = z.object({
+  items: z.array(FolderView),
+  /** How many folders there are in all under the same filter; more than `offset + items.length` means another page. */
+  total: z.number().int().nonnegative(),
+  limit: z.number().int().positive(),
+  offset: z.number().int().nonnegative(),
+});
+export type FolderListResponse = z.infer<typeof FolderListResponse>;
+
+/** What a passage row of the search page shows of its source, beyond the hit itself. */
+export const SearchPageSource = z.object({
+  id: Id,
+  aiAllowed: z.boolean(),
+  createdAt: IsoTime,
+  /** When the newest revision (the one searched) came in; null when the source has none. */
+  revisionCreatedAt: IsoTime.nullable(),
+});
+export type SearchPageSource = z.infer<typeof SearchPageSource>;
+/** What a record row of the search page shows of the record, beyond the hit itself. */
+export const SearchPageRecord = RecordSummary.pick({
+  id: true, statedByDisplayName: true, recordedAt: true, aiAllowed: true, supersededByReviewState: true,
+}).extend({
+  /** The passage it rests on: the first evidence marked primary, else the first; null when it quotes nothing. */
+  primaryEvidence: EvidenceView.nullable(),
+});
+export type SearchPageRecord = z.infer<typeof SearchPageRecord>;
+/**
+ * `GET /v1/search/page`: the search page in one answer (project API rules, 14 Dec 2026). `search` is exactly what
+ * `GET /v1/search` answers; `sources` and `records` say what each row shows beyond its hit, one entry per hit;
+ * `filings` says where each source is filed, for the passage hits and for the sources the record hits quote. Read with
+ * batched queries, whatever the number of hits.
+ */
+export const SearchPageResponse = z.object({
+  search: SearchResponse,
+  sources: z.array(SearchPageSource),
+  records: z.array(SearchPageRecord),
+  filings: z.array(SourceFiling),
+});
+export type SearchPageResponse = z.infer<typeof SearchPageResponse>;
+
 /** Saved views that fill themselves. */
 export const BrowseView = z.enum(['decided_now', 'waiting', 'replaced', 'never_sent', 'unfiled']);
 export type BrowseView = z.infer<typeof BrowseView>;
@@ -2348,7 +2399,26 @@ export const ListAssignmentsQuery = z.object({
   recordId: Id.optional(),
   state: AssignmentState.optional(),
   limit: z.coerce.number().int().min(1).max(500).default(200),
+  /**
+   * `targets`: each assignment also says what it is on (`on`), read with batched queries, so a label's page needs no
+   * call per source, passage or record (project API rules, 14 Dec 2026).
+   */
+  include: z.enum(['targets']).optional(),
 });
+/**
+ * What an assignment is on, given with `GET /v1/assignments?include=targets`: the source's title (for a source or a
+ * passage), the passage's own words as a short excerpt (at most 160 characters, spaces folded, cut at a word), and for
+ * a record its summary with the passage it rests on (the first evidence marked primary, else the first). A part is
+ * null when what it names is gone, or past the number looked up (100 passages' revisions, 100 records).
+ */
+export const AssignmentTargetView = z.object({
+  sourceTitle: z.string().nullable(),
+  excerpt: z.string().nullable(),
+  record: RecordSummary.extend({ primaryEvidence: EvidenceView.nullable() }).nullable(),
+});
+export type AssignmentTargetView = z.infer<typeof AssignmentTargetView>;
+export const AssignmentWithTarget = AssignmentView.extend({ on: AssignmentTargetView });
+export type AssignmentWithTarget = z.infer<typeof AssignmentWithTarget>;
 
 export const RuleCondition = z.object({
   /** Conversations from this export project (as their source's origin records it). */

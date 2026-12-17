@@ -588,46 +588,43 @@ a.row[aria-current="true"] {
   }
 }
 
-/* ----- "How POII answers", folded in the message box ----------------------------------------------------------------
-   One line says what is chosen: the words of the checked choice, by the stylesheet alone, so they follow a change with
-   or without JavaScript. Open, the fieldset shows every choice. */
-.howFold {
-  margin-top: var(--space-3);
+/* ----- the message box (components/ai/MessageBox) at the foot of the chat ----------------------------------------------
+   On a tablet and a desktop it stays at the foot of the chat's column while the chat scrolls (sticky, no script), over
+   a fade of the page; a control that takes focus scrolls clear of it. Drawn open ("How POII answers" in the page), it
+   is part of the page instead. On a low window (a phone on its side) it is part of the page too, as on an upright
+   phone too low to dock it: held at the foot, it would leave too little of the chat. */
+@media (width >= 43.75em) and (height >= 30em) {
+  :global(html):has(.dock) {
+    scroll-padding-bottom: 12rem;
+  }
+
+  .dock {
+    position: sticky;
+    z-index: 5; /* under the evidence sheet and the menu's drawer */
+    bottom: 0;
+    margin: 0;
+    padding: var(--space-5) 0 var(--space-3);
+    background: linear-gradient(to bottom, transparent, var(--bg) var(--space-5));
+  }
+
+  .dock:has([data-testid="ask-menu"]:not([popover])) {
+    position: static;
+  }
 }
 
-.howFold > summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  min-height: var(--target);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.howNow {
-  display: none;
-  font-weight: 400;
-}
-
-.howFold:has(input[value="consent"]:checked) .howNow[data-how="consent"],
-.howFold:has(input[value="approve"]:checked) .howNow[data-how="approve"],
-.howFold:has(input[value="every_request"]:checked) .howNow[data-how="every_request"],
-.howFold:has(input[value="without_ai"]:checked) .howNow[data-how="without_ai"] {
-  display: inline;
-}
-
-/* ----- the message box docked on a phone (ADR-0023 §2) ---------------------------------------------------------------
+/* ----- docked on a phone (ADR-0023 §2) -------------------------------------------------------------------------------
    Only while scripting is on (AskDock keeps the box above the on-screen keyboard, which a stylesheet cannot do), and
    only on an upright phone: on a low window a docked box would leave too little of the chat. Nothing at the end of the
    page is covered: the shell keeps as much room under the footer as the box may take (--ask-dock-room), and the box
-   never grows past it (what does not fit scrolls inside the box). Opening "How POII answers" gives it more room. */
+   never grows past it (what does not fit scrolls inside the box; Send stays in its first rows, MessageBox.module.css).
+   Drawn open, "How POII answers" gives it more room. */
 @media (scripting: enabled) and (width < 43.75em) and (height >= 30em) {
   :global(html):has(.dock) {
     --ask-dock-room: 13.5rem;
     scroll-padding-bottom: calc(var(--ask-dock-room) + env(safe-area-inset-bottom) + var(--space-2));
   }
 
-  :global(html):has(.dock .howFold[open]) {
+  :global(html):has(.dock [data-testid="ask-menu"]:not([popover])) {
     --ask-dock-room: min(30rem, 60dvh);
   }
 
@@ -641,37 +638,16 @@ a.row[aria-current="true"] {
     inset: auto 0 var(--ask-keyboard, 0px) 0;
     max-height: min(calc(var(--ask-dock-room) + env(safe-area-inset-bottom)), calc(100dvh - var(--ask-keyboard, 0px) - var(--space-7)));
     margin: 0;
-    padding: var(--space-3) var(--gutter-end) calc(var(--space-3) + env(safe-area-inset-bottom)) var(--gutter-start);
+    padding: var(--space-5) var(--gutter-end) calc(var(--space-2) + env(safe-area-inset-bottom)) var(--gutter-start);
     overflow-y: auto;
     overscroll-behavior: contain;
-    border-width: 1px 0 0;
-    border-radius: var(--radius-box) var(--radius-box) 0 0;
-    box-shadow: var(--shadow-sheet);
+    background: linear-gradient(to bottom, transparent, var(--bg) var(--space-5));
   }
 
-  /* Said by the field's label and the button; still read out, not drawn. */
-  .dockTitle,
-  .dockHint {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  .dock form > label {
-    margin-top: 0;
-  }
-
-  .dockField {
-    min-height: 0;
-    height: 3.5rem;
-    resize: none;
-  }
-
-  .dock .howFold {
-    margin-top: var(--space-2);
+  /* The evidence open as a sheet from the foot (its top at 40% of the screen, or 8 rem high with large text) lies over
+     the docked box: the box is not drawn and Tab skips it until the sheet closes, so no part of it shows dimmed above
+     a short sheet and no focus lands under the sheet (WCAG 2.4.11). Its room stays, so the page does not jump. */
+  .chatPage:has(.evidence.open) .dock {
+    visibility: hidden;
   }
 }
