@@ -1154,11 +1154,12 @@ test('ADR-0025 §3: an answer from a PDF names the page of each passage it cites
   await expect(turn).toHaveAttribute('data-state', 'answered');
 
   await test.step('each citation names its source, its revision and its page', async () => {
-    // In the order search ranked them; one citation of each page's passage.
-    const links = turn.getByTestId('ask-citation-link');
-    await expect(links).toHaveCount(2);
-    expect((await links.allTextContents()).sort()).toEqual([named(1), named(3)]);
-    await expect(links.filter({ hasText: named(3) })).toHaveAttribute('href', new RegExp(`^/sources/${pdfId}/read\\?`));
+    // In the order search ranked them; one numbered chip for each page's passage, named for the place it opens in the
+    // evidence panel (the New look), where the link to the Reader is (the last step).
+    const chips = turn.getByTestId('ask-citation');
+    await expect(chips).toHaveCount(2);
+    const names = await chips.evaluateAll(els => els.map(el => (el.getAttribute('aria-label') ?? '').replace(/^Source \d+: /, '')));
+    expect(names.sort()).toEqual([named(1), named(3)]);
   });
 
   await test.step('Where POII looked lists the passages sent with the same names', async () => {
@@ -1168,11 +1169,15 @@ test('ADR-0025 §3: an answer from a PDF names the page of each passage it cites
     await expect(looked.getByRole('link', { name: named(3), exact: true })).toBeVisible();
   });
 
-  await test.step('Where it was said, in the evidence panel, names each page too', async () => {
+  await test.step('Where it was said, in the evidence panel, names each page too and opens the Reader at the passage', async () => {
     await page.goto(web(`/ask/${pdfChat}?evidence=where&turn=1#ask-evidence`));
-    const where = page.getByTestId('ask-evidence').getByTestId('ask-where-item');
-    await expect(where.getByRole('link', { name: named(1), exact: true })).toBeVisible();
-    await expect(where.getByRole('link', { name: named(3), exact: true })).toBeVisible();
+    const panel = page.getByTestId('ask-evidence');
+    const rows = panel.getByTestId('ask-where-item');
+    await expect(rows.getByText(named(1), { exact: true })).toBeVisible();
+    await expect(rows.getByText(named(3), { exact: true })).toBeVisible();
+    const place = panel.getByTestId('ask-where-place');
+    await expect(place.getByRole('heading', { level: 3 })).toHaveText(new RegExp(`^${escaped(title)}, revision 1, page [13]$`));
+    await expect(place.getByTestId('ask-where-open')).toHaveAttribute('href', new RegExp(`^/sources/${pdfId}/read\\?`));
     await expectNoSeriousAxeFindings(page, 'an answer citing a PDF');
   });
 });
