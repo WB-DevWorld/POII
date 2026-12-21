@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AiConsentView, ChatTurnView } from '@poii/contracts';
+import type { AiConsentView, ChatCitationView, ChatTurnView, ReadingBlock } from '@poii/contracts';
 import {
-  announcement, answerEnd, answerHeading, approvalBody, ASK_MESSAGE_MAX, askHref, beforeParam, chatHref, chatReadingHref, consentCovers, consentModelWords,
-  consentsForChat, coveringConsent, coversNewChat, failureOpening, failureWords, leftWordsAll, mayChooseTier, modelChoices, offersTopModel, sentSinceDrawn,
+  announcement, answerEnd, answerHeading, answerModel, approvalBody, carriedWords, checkSheetHref, checkSummary, citedByWords, citeParam, itemCodeNames,
+  numberedPlaces, passageContext, replyCostLine,
+  shortTime, sourcesWords, withoutItemCodes, ASK_MESSAGE_MAX, askHref, beforeParam, chatHref, chatReadingHref, consentCovers, consentModelWords,
+  consentsForChat, coveringConsent, coversNewChat, failureOpening, failureWords, howOf, leftOutWords, leftWordsAll, mayChooseTier, modelChoices,
+  modelsLeftOut, offersTopModel, sentSinceDrawn, shortModelName,
   turnPageBefore, evidenceHref, evidenceParam, evidenceTurn,
   formKeyOf, howChoice, howChoices, labelCountWords, leftWords, lookedLines, modelValue, notFromConfirmed, parseMessage, parseModel, parseStartForm,
   pinnedOf, placeHref, placeName, previewHref, removedWords, replacedConsent, sentHref, startingHow, turnAnchor, turnParam, type HowContext,
 } from '../src/lib/ai-ask';
+import { enterSends } from '../src/lib/ai-ask-enter';
 
 // ADR-0020 §7 and §9: the pure helpers of the Ask POII screens (src/lib/ai-ask.ts).
 
@@ -168,6 +172,12 @@ test('the /ask form: the question, the way, the scope, a pinned passage only wit
   assert.equal(parseStartForm(form({ message: 'x', how: 'consent', model: 'anthropic:mid' })).ok, false, 'under an approval, its id');
   assert.equal(parseStartForm(form({ message: 'x', how: 'sometimes' })).ok, false);
   assert.equal(parseStartForm(form({ message: 'x', how: 'every_request', model: 'anthropic:best' })).ok, false);
+  // "Find only, no AI" under the message box: the button's own field wins over the way chosen under the model.
+  const findOnly = parseStartForm(form({ message: 'x', how: 'approve', model: 'anthropic:mid', findOnly: '1' }));
+  assert.ok(findOnly.ok);
+  assert.deepEqual(findOnly.form, { message: 'x', how: 'without_ai', scope: { kind: 'workspace' } });
+  assert.equal(howOf(form({ how: 'every_request', findOnly: '1' })), 'without_ai');
+  assert.equal(howOf(form({ how: 'every_request', findOnly: '' })), 'every_request');
 });
 
 test('a pinned passage: one revision, at most 4,000 characters', () => {
@@ -189,6 +199,8 @@ test('the addresses: /ask, a chat at a turn, its preview and what was sent, and 
   assert.equal(chatHref(CHAT, { failed: 'cap_reached' }), `/ask/${CHAT}?failed=cap_reached`);
   assert.equal(chatHref(CHAT, { failed: 'Your message contains…', notice: '<b>' }), `/ask/${CHAT}`);
   assert.equal(previewHref(CHAT, 4), `/ask/${CHAT}/turns/4/preview`);
+  // Owner decision 34: with JavaScript, "Ask every time" opens the check as a sheet over the chat.
+  assert.equal(checkSheetHref(CHAT, 4), `/ask/${CHAT}?check=4#turn-4`);
   assert.equal(sentHref(CHAT, 4), `/ask/${CHAT}/turns/4/sent`);
   assert.equal(chatReadingHref(CHAT), `/sources/${CHAT}/read`);
   assert.equal(chatReadingHref(CHAT, SOURCE), `/sources/${CHAT}/read?mark=${SOURCE}#mark-${SOURCE}`);
@@ -197,18 +209,25 @@ test('the addresses: /ask, a chat at a turn, its preview and what was sent, and 
   for (const bad of ['0', '51', '', '1.5', '-1', '007', undefined]) assert.equal(turnParam(bad), null, String(bad));
 });
 
-test('an answer’s heading names the provider and model, or POII', () => {
-  assert.equal(answerHeading({ provider: 'anthropic', model: 'claude-sonnet-5-5' }), 'Answer from Anthropic claude-sonnet-5-5');
-  assert.equal(answerHeading({ provider: null, model: null }), 'Answer from POII');
-  assert.equal(answerHeading(null), 'Answer from POII');
+test('an answer’s head says with which model and when, as people say them; POII’s own answers say so', () => {
+  const at = '2026-12-04T09:02:00.000Z';
+  assert.equal(answerHeading({ provider: 'anthropic', model: 'claude-sonnet-5-5', answeredAt: at }, 'answered', NOW), 'answered with Anthropic Sonnet 5.5, 09:02 UTC');
+  assert.equal(answerHeading({ provider: 'openai', model: 'gpt-5.1-mini', answeredAt: at }, 'answered', NOW), 'answered with OpenAI GPT-5.1 mini, 09:02 UTC');
+  assert.equal(answerHeading({ provider: null, model: null, answeredAt: at }, 'answered_without_ai', NOW), 'found this without AI, 09:02 UTC');
+  assert.equal(answerHeading({ provider: null, model: null, answeredAt: at }, 'answered', NOW), 'answered, 09:02 UTC');
+  assert.equal(answerHeading({ provider: 'anthropic', model: 'claude-sonnet-5-5', answeredAt: '2026-12-01T18:30:00.000Z' }, 'answered', NOW),
+    'answered with Anthropic Sonnet 5.5, 1 Dec 2026, 18:30 UTC', 'an earlier day names the day');
+  assert.equal(answerModel('anthropic', 'claude-opus-5-5'), 'Anthropic Opus 5.5');
+  assert.equal(answerModel('anthropic', 'some-new-model'), 'Anthropic some-new-model', 'an unknown id as it is');
+  assert.equal(shortTime('not a time', NOW), 'not a time');
 });
 
-test('a citation names the source and revision, or the record and version, and opens the passage selected', () => {
+test('a citation names the source and revision, or the record and version, and opens the Reader at the passage', () => {
   const passage = {
     recordId: null, recordVersionNo: null, sourceId: SOURCE, revisionId: REVISION, revisionNo: 2, startChar: 5, endChar: 30, title: 'Meeting notes', available: true,
   };
   assert.equal(placeName(passage), 'Meeting notes, revision 2');
-  assert.equal(placeHref(passage), `/sources/${SOURCE}/read?revision=${REVISION}&select=5-30#new-mark`);
+  assert.equal(placeHref(passage), `/sources/${SOURCE}/read?revision=${REVISION}&start=5&end=30#span`);
   const record = { ...passage, recordId: CHAT, recordVersionNo: 3, sourceId: null, revisionId: null, revisionNo: null, startChar: null, endChar: null, title: 'Ship on Friday' };
   assert.equal(placeName(record), 'Ship on Friday, version 3');
   assert.equal(placeHref(record), `/records/${CHAT}`);
@@ -333,14 +352,34 @@ test('the most capable model: chosen only with ai_top_tier, and the refusal says
       { tier: 'top' as const, model: 'claude-opus', available: true },
     ],
   }];
-  const without = modelChoices(providers, 'mid', ['ai_execute']);
-  assert.deepEqual(without.map(o => [o.value, o.disabled]), [['anthropic:small', false], ['anthropic:mid', false], ['anthropic:top', true]]);
-  assert.match(without[2]!.label, /not in your AI allowance/);
-  assert.match(without[1]!.label, /the usual for Ask POII/);
-  assert.equal(modelChoices(providers, 'mid', ['ai_execute', 'ai_top_tier'])[2]!.disabled, false);
-  const notSetUp = modelChoices([{ provider: 'openai' as const, tiers: [{ tier: 'mid' as const, model: null, available: false }] }], 'mid', ['ai_top_tier']);
-  assert.equal(notSetUp[1]!.disabled, true);
-  assert.match(notSetUp[1]!.label, /not set up/);
+  // ADR-0024 §8: only the models that can be used are offered; the rest are counted, to say once why they are not.
+  const without = modelChoices(providers, 'mid', ['ai_execute'], 'anthropic');
+  assert.deepEqual(without.map(o => [o.value, o.name, o.hint, o.recommended]), [
+    ['anthropic:small', 'claude-haiku', 'Quick', false],
+    ['anthropic:mid', 'claude-sonnet', 'Standard', true],
+  ]);
+  assert.equal(modelsLeftOut(providers, ['ai_execute']), 1, 'the most capable model, not in the allowance');
+  assert.equal(leftOutWords(1), 'One more model is not offered here: not set up on this POII, or not in your AI allowance.');
+  assert.equal(leftOutWords(3), '3 more models are not offered here: not set up on this POII, or not in your AI allowance.');
+  assert.equal(modelChoices(providers, 'mid', ['ai_execute', 'ai_top_tier']).length, 3);
+  assert.equal(modelsLeftOut(providers, ['ai_execute', 'ai_top_tier']), 0);
+  const openai = { provider: 'openai' as const, tiers: [{ tier: 'mid' as const, model: 'gpt-6.2-sol', available: true }, { tier: 'top' as const, model: null, available: false }] };
+  assert.deepEqual(modelChoices([openai], 'mid', ['ai_top_tier']).map(o => o.value), ['openai:mid']);
+  assert.equal(modelsLeftOut([openai], ['ai_top_tier']), 2, 'a tier with no model and a tier not set up');
+  // With two providers the provider is said too, and only the settings' provider's model at Ask POII's tier is recommended.
+  const both = modelChoices([...providers, openai], 'mid', ['ai_execute'], 'anthropic');
+  assert.deepEqual(both.map(o => [o.value, o.hint, o.recommended]), [
+    ['anthropic:small', 'Anthropic · Quick', false], ['anthropic:mid', 'Anthropic · Standard', true], ['openai:mid', 'OpenAI · Standard', false],
+  ]);
+});
+
+test('a model is named short in the message box, as people say it', () => {
+  assert.equal(shortModelName('claude-sonnet-5-5'), 'Sonnet 5.5');
+  assert.equal(shortModelName('claude-haiku-4-5-20251001'), 'Haiku 4.5');
+  assert.equal(shortModelName('claude-opus-5'), 'Opus 5');
+  assert.equal(shortModelName('gpt-6.2-sol'), 'GPT-6.2 Sol');
+  assert.equal(shortModelName('gpt-5.1-mini'), 'GPT-5.1 mini');
+  assert.equal(shortModelName('mistral-large'), 'mistral-large');
 });
 
 test('"This did not help" is offered only to someone whose allowance includes the most capable model', () => {
@@ -424,6 +463,82 @@ test('ADR-0023 §4: the evidence panel opens by a link, at a view and a question
   assert.equal(evidenceHref(CHAT, { view: 'where' }), `/ask/${CHAT}?evidence=where#ask-evidence`);
   assert.equal(evidenceHref(CHAT, { before: 12, view: 'sent', turn: 3 }), `/ask/${CHAT}?before=12&evidence=sent&turn=3#ask-evidence`);
   assert.equal(evidenceHref(CHAT, { before: null, view: 'marks', turn: 1 }), `/ask/${CHAT}?evidence=marks&turn=1#ask-evidence`);
+  assert.equal(evidenceHref(CHAT, { view: 'where', turn: 2, cite: 3 }), `/ask/${CHAT}?evidence=where&turn=2&cite=3#ask-evidence`, 'at a numbered place');
+  assert.equal(citeParam('1'), 1);
+  assert.equal(citeParam('100'), 100);
+  for (const bad of ['0', '101', '', '1.5', '-1', 'x', '0001', undefined]) assert.equal(citeParam(bad), null, String(bad));
+});
+
+const cited = (over: Partial<ChatCitationView>): ChatCitationView => ({
+  citationNo: 1, itemKey: 'source:1', label: 'source', recordId: null, recordVersionNo: null, sourceId: SOURCE, revisionId: REVISION, revisionNo: 1,
+  startChar: 10, endChar: 20, title: 'Meeting notes', quote: 'ship on Friday', available: true, ...over,
+});
+
+test('the places an answer cites are numbered once each, in the order it first cites them, for its chips and the panel', () => {
+  const a = cited({});
+  const b = cited({ citationNo: 2, itemKey: 'record:1', label: 'confirmed', recordId: CHAT, recordVersionNo: 2, sourceId: null, revisionId: null, revisionNo: null,
+    startChar: null, endChar: null, title: 'Ship on Friday', quote: null });
+  const c = cited({ citationNo: 3, startChar: 40, endChar: 52, quote: 'not on Monday' });
+  const { places, numberOf } = numberedPlaces([
+    { statementNo: 1, citations: [b, a] },
+    { statementNo: 2, citations: [{ ...a, citationNo: 4 }, c] },
+  ]);
+  assert.deepEqual(places.map(p => [p.no, p.name, p.label, p.statements]), [
+    [1, 'Ship on Friday, version 2', 'confirmed', [1]],
+    [2, 'Meeting notes, revision 1', 'source', [1, 2]],
+    [3, 'Meeting notes, revision 1', 'source', [2]],
+  ]);
+  assert.equal(numberOf(a), 2);
+  assert.equal(numberOf({ ...a, citationNo: 9 }), 2, 'the same place, cited again');
+  assert.equal(numberOf(c), 3);
+  assert.equal(numberOf(cited({ startChar: 0, endChar: 1, quote: 'elsewhere' })), 0, 'a place the answer does not cite');
+  assert.deepEqual(numberedPlaces([]).places, []);
+  assert.equal(sourcesWords(1), '1 source');
+  assert.equal(sourcesWords(3), '3 sources');
+  assert.equal(citedByWords([2]), 'Cited by statement 2');
+  assert.equal(citedByWords([1, 3]), 'Cited by statements 1, 3');
+});
+
+test('a code POII gave the model for an item reads as the item’s name; other words stay as they are', () => {
+  const names = itemCodeNames({
+    items: [{ key: 'M2', kind: 'record', label: 'confirmed', recordId: CHAT, recordVersionNo: 3, sourceId: null, revisionId: null, startChar: null, endChar: null,
+      revisionNo: null, title: 'Ship on Friday', available: true }],
+    statements: [{ citations: [cited({ itemKey: 'M1' })] }],
+  });
+  assert.deepEqual([...names], [['M1', 'Meeting notes, revision 1'], ['M2', 'Ship on Friday, version 3']]);
+  assert.equal(withoutItemCodes('POII found this in M1: ship on Friday (see M2).', names), 'POII found this in Meeting notes, revision 1: ship on Friday (see Ship on Friday, version 3).');
+  assert.equal(withoutItemCodes('M3 and A4 are not codes of this turn; M10x is not a code.', names), 'M3 and A4 are not codes of this turn; M10x is not a code.');
+  assert.equal(withoutItemCodes('M1', new Map()), 'M1');
+});
+
+test('a reply’s cost in one line: what it cost and what is left today', () => {
+  const cost = { callUsd: 0.011, daily: { remainingUsd: 1.989, capUsd: 2, resetsAt: '2026-12-05T00:00:00.000Z' } };
+  assert.equal(replyCostLine(cost), 'This reply $0.0110. Left today $1.99 of $2.00.');
+});
+
+test('where a passage sits: the words around it in its block, and the message it is in', () => {
+  const text = 'Title line\nuser prompt: We said we would ship on Friday, not on Monday, because of the review.\nassistant: Fine.';
+  const start = text.indexOf('ship on Friday');
+  const end = start + 'ship on Friday'.length;
+  const header = 'user prompt: '.length;
+  const msgStart = text.indexOf('user prompt');
+  const msgEnd = text.indexOf('\nassistant');
+  const blocks: ReadingBlock[] = [
+    { type: 'note', start: 0, end: 10, ranges: [[0, 10]] },
+    { type: 'message', index: 1, role: 'user', speaker: 'user prompt', at: '2026-12-04T09:00:00.000Z', start: msgStart, end: msgEnd, ranges: [[msgStart + header, msgEnd]] },
+    { type: 'message', index: 2, role: 'assistant', speaker: 'assistant', at: null, start: msgEnd + 1, end: text.length, ranges: [[msgEnd + 12, text.length]] },
+  ];
+  const at = passageContext(text, blocks, start, end);
+  assert.deepEqual(at, {
+    before: 'We said we would ',
+    after: ', not on Monday, because of the review.',
+    message: { index: 1, speaker: 'user prompt', at: '2026-12-04T09:00:00.000Z' },
+  }, 'the message’s header line is left out');
+  const short = passageContext(text, blocks, start, end, 10);
+  assert.equal(short?.before, '…we would ', 'long words around it are shortened at a space');
+  assert.equal(short?.after, ', not on…');
+  assert.equal(passageContext('plain words here', [{ type: 'paragraph', start: 0, end: 16, ranges: [[0, 16]] }], 6, 11)?.message, null, 'a document has no message');
+  assert.equal(passageContext(text, [], start, end), null, 'no block holds it');
 });
 
 test('the evidence panel shows the question the address names when the page shows it, else the newest answered one', () => {
@@ -434,4 +549,33 @@ test('the evidence panel shows the question the address names when the page show
   assert.equal(evidenceTurn(turns, 9)?.turnNo, 2, 'a question this page does not show');
   assert.equal(evidenceTurn([{ turnNo: 1, answer: null }], null)?.turnNo, 1, 'with no answer yet, the newest');
   assert.equal(evidenceTurn([], 1), undefined);
+});
+
+test('owner decision 35: in the message box Enter sends, Shift+Enter starts a new line, and an input method keeps its Enter', () => {
+  const press = { key: 'Enter', shiftKey: false, altKey: false, isComposing: false, keyCode: 13 };
+  assert.equal(enterSends(press), true, 'Enter sends');
+  assert.equal(enterSends({ ...press, keyCode: undefined }), true, 'with no key code at all');
+  assert.equal(enterSends({ ...press, shiftKey: true }), false, 'Shift+Enter starts a new line');
+  assert.equal(enterSends({ ...press, altKey: true }), false, 'Alt+Enter is the browser’s');
+  assert.equal(enterSends({ ...press, isComposing: true, keyCode: 229 }), false, 'the Enter that ends a word in an input method');
+  assert.equal(enterSends({ ...press, keyCode: 229 }), false, 'the same in Safari, which says it is not composing');
+  assert.equal(enterSends({ ...press, key: 'a', keyCode: 65 }), false, 'any other key is typed');
+});
+
+test('owner decision 34: the short sheet of Check before it is sent says what goes, to which model, at most what and what is left today', () => {
+  const FILE_A = '01900000-0000-7000-8000-0000000000a1';
+  const FILE_B = '01900000-0000-7000-8000-0000000000b2';
+  const passage = (sourceId: string) => ({ kind: 'passage' as const, sourceId });
+  const record = { kind: 'record' as const, sourceId: null };
+  const first = { turnNo: 1, historyFrom: 1, items: [] };
+  assert.equal(carriedWords(first), 'Your question');
+  assert.equal(carriedWords({ ...first, items: [passage(FILE_A)] }), 'Your question and 1 passage from 1 file');
+  assert.equal(carriedWords({ turnNo: 3, historyFrom: 1, items: [passage(FILE_A), passage(FILE_B), passage(FILE_A)] }), 'Your question, the chat so far and 3 passages from 2 files');
+  assert.equal(carriedWords({ turnNo: 3, historyFrom: 1, items: [record, record, passage(FILE_A)] }), 'Your question, the chat so far, 2 records and 1 passage from 1 file');
+  assert.equal(carriedWords({ turnNo: 9, historyFrom: 4, items: [record] }), 'Your question, the chat from question 4 on and 1 record', 'the history trimmed');
+  assert.equal(carriedWords({ turnNo: 2, historyFrom: 2, items: [] }), 'Your question', 'no history goes with it');
+  assert.equal(
+    checkSummary({ turnNo: 2, historyFrom: 1, items: [passage(FILE_A), passage(FILE_B)], model: 'claude-sonnet-5-5', estimatedCostUsd: 0.0412, remainingDailyCapUsd: 1.2 }),
+    'Your question, the chat so far and 2 passages from 2 files to Claude Sonnet 5.5, at most $0.0412. Left today $1.20.',
+  );
 });

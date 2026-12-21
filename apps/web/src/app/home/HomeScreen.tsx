@@ -1,22 +1,22 @@
 import type {
-  AiStatusResponse, BrowseResponse, ChangeView, ChatView, CurrentDecision, HealthReady, ImportBatchView, MeResponse, RecentResponse, RecordSummary,
+  AiStatusResponse, BrowseResponse, ChangeView, ChatView, CurrentDecision, HealthReady, ImportBatchView, RecentResponse, RecordSummary,
 } from '@poii/contracts';
 import { createSampleAction } from '@/app/actions';
 import { startChatAction } from '@/app/ask/actions';
-import a from '@/app/ask/ask.module.css';
 import { DraftForm } from '@/app/offline/DraftForm';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskHowFields } from '@/components/ai/AskHowFields';
-import { AskMessageField } from '@/components/ai/AskMessageField';
+import { FindOnlyChip, LookIn, MessageBox, StarterChip } from '@/components/ai/MessageBox';
 import { PageNotice } from '@/components/PageNotice';
 import { ReplacedBy } from '@/components/ReplacedBy';
-import { ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, howChoice, modelChoices, modelValue, type AskHow } from '@/lib/ai-ask';
+import { meTry } from '@/lib/me';
+import { ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, leftOutWords, modelChoices, modelsLeftOut, type AskHow } from '@/lib/ai-ask';
 import { apiTry } from '@/lib/api';
 import { actorName, countLabel, fullDayWords, latestPerRecord, shortWhen, sourceOrigin } from '@/lib/format';
 import { broughtInWords, HOME_DESCRIPTION, LOOK_IN_ALL, lookInFiles, sinceCountWords } from '@/lib/home';
-import { exportsSince, filedInProject, filedInWords } from '@/lib/home-lists';
+import { chatStops, exportsSince, exportStops, filedInProject, filedInWords, fileStops, knownFrom, whereYouStopped } from '@/lib/home-lists';
 import { changeKindTerms, codeTitle, labelOf, reviewStateTerms } from '@/lib/labels';
-import { type SearchParams } from '@/lib/notices';
+import { first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { type Replacement, replacementIn } from '@/lib/picture';
@@ -72,7 +72,10 @@ const WORK_READ = 20;
 /** Exports "Since your last visit" names at most. */
 const EXPORT_NEWS = 3;
 const DAY = 24 * 60 * 60 * 1000;
-const OPTIONS_ID = 'home-ask-options';
+/** The starter under the message box that fills in a question (the New look's chip). */
+const DECIDED_STARTER = 'What is decided in POII?';
+/** Home with a question filled in, at the box: a plain link, so a starter works without JavaScript. */
+const starterHref = (question: string) => `/home?q=${encodeURIComponent(question)}#start-ask-message`;
 
 export async function HomeScreen({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
@@ -82,7 +85,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   const visit = await recordVisit();
   const since = visit?.previousVisitAt ?? null;
   const organising = readOrganisingWaiting();
-  const asking = apiTry<MeResponse>('/v1/me');
+  const asking = meTry();
   const [ready, browse, waiting, decisions, changes, me, person, status, opened, chats, batches, work] = await Promise.all([
     apiTry<HealthReady>('/health/ready'),
     // Files and folders' own list (newest first), because it says where each item is filed.
@@ -115,23 +118,31 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   const changed = perRecord.slice(0, CHANGES);
   const canPropose = me.ok && me.data.capabilities.canPropose;
 
-  // The message box (ADR-0020 §9, ADR-0023 §4), for people who may ask (`propose`). With AI on and `ai_execute`, "Ask
-  // every time" opens the question's preview first and sends nothing until Send; /ask offers every way, the approval
-  // included. The models are /ask's: every tier of every provider that is set up, the usual one chosen.
+  // The message box (MessageBox, ADR-0020 §9, ADR-0023 §4), for people who may ask (`propose`). With AI on and
+  // `ai_execute`, "Ask every time" opens the question's preview first and sends nothing until Send; /ask offers every
+  // way, the approval included. The models are /ask's: those that can be used, the settings' one at Ask POII's tier
+  // recommended and chosen.
   const aiOn = me.ok && me.data.aiEnabled;
   const mayUseAi = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);
   const providers = status?.ok ? status.data.providers.filter(p => p.configured) : [];
   const askTier = (status?.ok ? status.data.tasks.find(t => t.task === 'ask')?.tier : undefined) ?? ASK_DEFAULT_TIER;
-  const options = modelChoices(providers, askTier, me.ok ? me.data.allowed : undefined);
   const defaultProvider = status?.ok ? status.data.defaultProvider ?? providers[0]?.provider ?? null : null;
-  const selected = options.find(o => !o.disabled && o.value === (defaultProvider ? modelValue(defaultProvider, askTier) : ''))?.value
-    ?? options.find(o => !o.disabled)?.value ?? '';
+  const options = modelChoices(providers, askTier, me.ok ? me.data.allowed : undefined, defaultProvider);
+  const leftOut = modelsLeftOut(providers, me.ok ? me.data.allowed : undefined);
   // Could the models not be read, the box still asks every time, with the model POII's settings name (as Start did).
-  const askWithAi = aiOn && mayUseAi && (status?.ok ? options.some(o => !o.disabled) : true);
+  const askWithAi = aiOn && mayUseAi && (status?.ok ? options.length > 0 : true);
   const askChoices: AskHow[] = askWithAi ? ['every_request', 'without_ai'] : ['without_ai'];
   const lookIn = lookInFiles(items, LOOK_IN_FILES);
   // One main action on the page: sending a question, or, where nothing is in POII yet or the person may not ask, bringing something in.
   const bringFirst = empty || !canPropose;
+  // "Carry on where I stopped": the newest row of "Where you stopped" (lib/home-lists), until POII keeps what a person
+  // last opened. "What is decided in POII?" fills in the box (?q=, kept to the longest question).
+  const carryOn = whereYouStopped({
+    chats: chats.ok ? chatStops(chats.data, knownFrom(items)) : [],
+    exports: batches?.ok ? exportStops(batches.data) : [],
+    files: me.ok ? fileStops(items, me.data.actor.id) : [],
+  })[0]?.href ?? null;
+  const starter = (first(sp.q) ?? '').slice(0, ASK_MESSAGE_MAX) || undefined;
 
   // Since the last visit: what changed, what was brought in, the exports read, and decisions to check.
   const newItems = since ? items.filter(x => x.source.createdAt >= since) : [];
@@ -231,20 +242,20 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
       {canPropose ? (
         <section className={s.box} aria-labelledby="way-ask" data-testid="start-ask-poii">
           <h2 id="way-ask" className={s.boxTitle}>Ask POII</h2>
-          <p className={`${s.hint} ${s.boxLede}`}>
+          <p className="visually-hidden">
             Ask about what you decided. POII answers from confirmed records first and shows what each statement rests on.
           </p>
           <DraftForm action={startChatAction} aria-label="Ask POII a question" testId="start-ask-form" draft={draftSpec(person, 'ask-message', [], null, false)}>
             <input type="hidden" name="formKey" value={crypto.randomUUID()} />
-            <label htmlFor="start-ask-message">Your question</label>
-            <AskMessageField id="start-ask-message" maxLength={ASK_MESSAGE_MAX} describedBy="start-ask-message-hint" className={`${a.messageField} ${s.message}`} rows={3} />
-            <p className={`${s.hint} ${s.messageHint}`} id="start-ask-message-hint">
-              At most {ASK_MESSAGE_MAX.toLocaleString('en-US')} characters. Send, or press Ctrl+Enter.
-            </p>
-            <div id={OPTIONS_ID} popover="auto" role="group" aria-label="Where POII looks and how it answers" className={s.options} data-testid="home-ask-options">
-              <div className={s.lookIn}>
-                <label htmlFor="home-look-in">Look in</label>
-                <select id="home-look-in" name="scopeSourceId" defaultValue="" aria-describedby="home-look-in-hint" data-testid="home-look-in">
+            <MessageBox
+              fieldId="start-ask-message"
+              maxLength={ASK_MESSAGE_MAX}
+              placeholder="What do you need back?"
+              defaultValue={starter}
+              dock="home"
+              sendQuiet={bringFirst}
+              lookIn={
+                <LookIn id="home-look-in" testId="home-look-in" describedBy="home-look-in-hint">
                   <option value="" data-code="workspace">{LOOK_IN_ALL}</option>
                   {lookIn.length ? (
                     <optgroup label="One file" data-code="source">
@@ -255,46 +266,43 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
                       ))}
                     </optgroup>
                   ) : null}
-                </select>
-                <p className={s.hint} id="home-look-in-hint" data-testid="home-look-in-hint">
-                  The whole workspace, or one of the files you brought in lately. For another file, open it and choose &ldquo;Ask POII about this
-                  source&rdquo;. A project or a folder cannot be chosen yet. Nothing marked never send to AI is ever sent.
-                </p>
-              </div>
-              <AskHowFields
-                idPrefix="start-ask"
-                choices={askChoices}
-                checked={askChoices[0]!}
-                consent={null}
-                models={askWithAi && options.length ? { options, selected } : null}
-                approval={null}
-              />
-              {!aiOn ? (
-                <p className={s.hint} data-testid="home-ai-off">AI is off on this POII, so POII answers with what it finds, labelled, at no cost.</p>
-              ) : !mayUseAi ? (
-                <p className={s.hint} data-testid="home-no-spend">
-                  Only someone who may spend on AI asks with AI. POII answers you with what it finds, labelled, at no cost.
-                </p>
-              ) : null}
-              <p className={s.moreWays}>
-                <a href="/ask">More ways to ask, and your chats</a>
-              </p>
-              <button type="button" className={`secondary ${s.optionsDone}`} popoverTarget={OPTIONS_ID} popoverTargetAction="hide">
-                Done
-              </button>
-            </div>
-            <div className={`${a.send} ${s.send}`}>
-              {/* Only drawn while the box is docked on a phone: there "Look in" and "How POII answers" open as a sheet (a
-                  native popover, no script). Everywhere else, and without JavaScript, both are in view under the box. */}
-              <button type="button" className={`secondary ${s.optionsButton}`} popoverTarget={OPTIONS_ID} data-testid="home-ask-options-button">
-                Look in: <span data-summary="scope">{LOOK_IN_ALL}</span>
-                {' · '}
-                <span data-summary="how">{howChoice(askChoices[0]!).label}</span>
-              </button>
-              <SubmitButton className={bringFirst ? 'secondary' : undefined}>Send</SubmitButton>
-            </div>
+                </LookIn>
+              }
+              ways={askChoices}
+              models={{ choices: askWithAi ? options : [] }}
+              menu={
+                <>
+                  {leftOut && askWithAi ? <p className={s.hint} data-testid="ask-models-left-out">{leftOutWords(leftOut)}</p> : null}
+                  <AskHowFields idPrefix="start-ask" choices={askChoices} checked={askChoices[0]!} consent={null} approval={null} />
+                  {!aiOn ? (
+                    <p className={s.hint} data-testid="home-ai-off">AI is off on this POII, so POII answers with what it finds, labelled, at no cost.</p>
+                  ) : !mayUseAi ? (
+                    <p className={s.hint} data-testid="home-no-spend">
+                      Only someone who may spend on AI asks with AI. POII answers you with what it finds, labelled, at no cost.
+                    </p>
+                  ) : null}
+                  <p className={s.moreWays}>
+                    <a href="/ask">More ways to ask, and your chats</a>
+                  </p>
+                </>
+              }
+              chips={
+                <>
+                  {carryOn ? (
+                    <StarterChip href={carryOn} icon="clock">Carry on where I stopped</StarterChip>
+                  ) : null}
+                  <StarterChip href={starterHref(DECIDED_STARTER)} icon="decisions">{DECIDED_STARTER}</StarterChip>
+                  {askWithAi ? <FindOnlyChip /> : null}
+                </>
+              }
+            />
+            {/* Where "Look in" looks, said with the list (its name and this line are read out with it). */}
+            <p className="visually-hidden" id="home-look-in-hint" data-testid="home-look-in-hint">
+              The whole workspace, or one of the files you brought in lately. For another file, open it and choose &ldquo;Ask POII about this
+              source&rdquo;. A project or a folder cannot be chosen yet. Nothing marked never send to AI is ever sent.
+            </p>
           </DraftForm>
-          <HomeDock optionsId={OPTIONS_ID} />
+          <HomeDock />
         </section>
       ) : null}
 

@@ -67,6 +67,17 @@ test('without JavaScript, a source, its reading view and the records list show t
   await expect(page.getByTestId('message')).toHaveCount(4);
   await expect(page.getByTestId('mark-tag')).toHaveCount(1);
 
+  // The panel's three parts are links: "Details", then "This passage" with the mark open, then "Marks".
+  await page.getByTestId('reader-details-open').click();
+  await expect(page).toHaveURL(new RegExp(`/sources/${source.id}/read\\?panel=details#reader-panel$`));
+  await expect(page.getByTestId('reader-details')).toBeVisible();
+  await page.getByTestId('mark-tag').click();
+  await expect(page.getByTestId('mark-card')).toBeVisible();
+  await expect(page.getByTestId('panel-parts').locator('[aria-current="true"]')).toHaveText('This passage');
+  await page.getByTestId('panel-parts').getByRole('link', { name: /^Marks/ }).click();
+  await expect(page.getByTestId('mark-list').getByRole('listitem')).toHaveCount(1);
+  await page.goto(`/sources/${source.id}/read`);
+
   // Messages 2 to 4 have no marks and fold into one control; it opens without JavaScript.
   const fold = page.getByTestId('fold');
   await expect(fold).toHaveCount(1);
@@ -200,6 +211,39 @@ test('without JavaScript, on a desktop the side menu lists every item and its li
   await expectWhole(page, 'search');
 });
 
+// A page without the menu has a small theme switch at its foot (owner decision 19), but a page under a secret link (a
+// shared page, an invitation) sends no referrer: a form posted from it without script reaches POII with no origin, and
+// the request proxy refuses it as from another site. So there the switch shows only while scripting is on
+// (theme.spec.ts); without script the page arrives whole, with the switch in its HTML but not shown.
+test('without JavaScript, a shared page and an invitation do not show the theme switch they could not send', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of [`/s/poii_shr_${'S'.repeat(43)}`, `/invitations/poii_inv_${'S'.repeat(43)}`]) {
+    await page.goto(path);
+    await expectWhole(page, path);
+    await expect(page.getByTestId('page-theme'), `${path}: in the page`).toHaveCount(1);
+    await expect(page.getByTestId('page-theme'), `${path}: not shown without script`).toBeHidden();
+  }
+});
+
+// Sign-in ends with its own small switch (owner decision 19): with JavaScript off it keeps the address and its next.
+test('without JavaScript, the theme switch at the end of the sign-in page works and keeps the address and its next', async ({ page, context }) => {
+  const html = page.locator('html');
+  const choice = (name: string) => page.getByTestId('page-theme').getByRole('button', { name, exact: true });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/signin?next=%2Fglossary');
+  await expectWhole(page, 'Sign in');
+  await choice('Dark').click();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await expectWhole(page, 'Sign in, dark');
+  await expect(page).toHaveURL(/\/signin\?next=%2Fglossary$/);
+  await expect(page.locator('input[name="next"]')).toHaveValue('/glossary');
+  expect((await context.cookies()).find(c => c.name === 'poii_theme')?.value).toBe('dark');
+  await choice('Device').click();
+  await expect(html).not.toHaveAttribute('data-theme');
+  expect((await context.cookies()).find(c => c.name === 'poii_theme')).toBeUndefined();
+});
+
 // The theme switch (ADR-0023 §3 and §11): a plain form post. With JavaScript off the choice still takes hold at once,
 // because the server reads the device's cookie and writes the theme into the page's first HTML.
 test('without JavaScript, the theme switch changes the colours at once, keeps the page and its query, and is kept on this device', async ({ page, context }) => {
@@ -215,6 +259,8 @@ test('without JavaScript, the theme switch changes the colours at once, keeps th
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/records?reviewState=candidate');
   await expectWhole(page, 'Waiting for review');
+  // The switch follows the person's fold at the foot of the menu, in sight whether the fold is open or not.
+  await expect(page.getByTestId('menu-person')).not.toHaveAttribute('open', '');
   await expect(html).not.toHaveAttribute('data-theme');
   await expect(body).toHaveCSS('background-color', LIGHT_PAGE);
   await expect(page.getByTestId('theme-switch').getByText('Theme', { exact: true }), 'the switch has a label in view').toBeVisible();

@@ -12,6 +12,7 @@ import {
   aiConsentScopeTerms,
   aiConsentStateTerms,
   aiConsentSubjectTerms,
+  aiOrganiseScopeTerms,
   aiCostBasisTerms,
   aiOutcomeTerms,
   aiReuseChoiceTerms,
@@ -208,6 +209,8 @@ const connectorRegisteredBy = (() => {
 // Organising runs (ADR-0021 §9): each source's outcome and why a run ended.
 const organiseRunOutcomes = enumCodes('OrganiseRunSourceOutcome');
 const organiseRunStops = enumCodes('OrganiseRunStop');
+// Organising (ADR-0021 §3): which passages a request sends.
+const aiOrganiseScopes = enumCodes('AiOrganiseScope');
 
 // The import library (ADR-0015 §4): what an item is (a zod enum) and how far an upload was read (the inline `status`
 // enum of ImportBatchView).
@@ -289,6 +292,7 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [importItemKinds, importItemKindTerms, 'import item kind'],
   [importBatchStatuses, importBatchStatusTerms, 'import batch status'],
   [packSourceReasons, packSourceReasonTerms, 'pack source reason'],
+  [aiOrganiseScopes, aiOrganiseScopeTerms, 'AI organising scope'],
 ];
 
 test('the contract readers find the import library and export codes', () => {
@@ -328,6 +332,7 @@ test('the contract readers find the label, assignment, rule and AI codes', () =>
     'unknown_ref', 'bad_new_label', 'not_allowed_here', 'quote_not_found', 'already_there', 'rejected_before', 'duplicate', 'over_limit',
   ]);
   assert.deepEqual(organiseRunOutcomes, ['sent', 'reused', 'nothing_new', 'never_send', 'failed', 'not_sent']);
+  assert.deepEqual(aiOrganiseScopes, ['new', 'all']);
   assert.deepEqual(organiseRunStops, ['finished', 'cap_reached', 'ceiling', 'withdrawn', 'expired', 'out_of_credit', 'cancelled', 'out_of_scope', 'unavailable']);
 });
 

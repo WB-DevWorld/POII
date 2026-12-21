@@ -20,8 +20,9 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import {
   AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, ORGANISE_RUN_JOB_KIND, ORGANISE_RUN_MAX_LISTED, ORGANISE_RUN_MAX_SOURCES,
-  OrganiseRunRequest, type OrganiseRunFrom, type OrganiseRunRequestResult, type OrganiseRunResult, type OrganiseRunSource,
-  type OrganiseRunSourceOutcome, type OrganiseRunStarted, type OrganiseRunStop,
+  OrganiseRunRequest, type AiOrganiseCost, type AiOrganiseCostResponse, type OrganiseRunEstimate, type OrganiseRunFrom,
+  type OrganiseRunRequestResult, type OrganiseRunResult, type OrganiseRunSource, type OrganiseRunSourceOutcome, type OrganiseRunStarted,
+  type OrganiseRunStop,
 } from '@poii/contracts';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -32,7 +33,7 @@ import { derivedId, organiseRunPreviewId } from '../../ai/execution.js';
 import { ONE_SHOT_WRITES_CACHE } from '../../ai/factory.js';
 import { organiseSizes } from '../../ai/organise.js';
 import { microToUsd, PRICE_VERSION, priceOf, reservationMicroUsd, usdToMicro, type ModelPrice } from '../../ai/pricing.js';
-import { can } from '../../authorization/authorization.js';
+import { can, requireCapability } from '../../authorization/authorization.js';
 import { audit } from '../../common/audit.js';
 import { AppError, badRequest, conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
@@ -174,6 +175,77 @@ export class OrganiseRunService implements OnModuleInit {
     }
     const now = new Date();
     const workspaceId = ctx.workspace.id;
+    const { consent, provider, tier, model, chosen, neverSend, nothingNew, remaining, estimate, ceilingMicro, expiresAt } = await this.plan(ctx, input, now);
+
+    const jobId = derivedId(`poii.ai.organise_run:${workspaceId}:${ctx.actor.id}:${idempotencyKey}`);
+    const consentId = consent?.id ?? newId();
+    const payload: RunPayload = {
+      v: 1, sourceIds: chosen, provider, tier, model, scope: input.scope, consentId, runApproval: !consent, neverSend: neverSend.length,
+      estimatedCostUsd: microToUsd(estimate.micro),
+    };
+    await this.db.orm.transaction(async tx => {
+      // The provider's lock: a grant and a withdrawal take it too, and two requests with the same key wait for each other.
+      await lockProvider(tx, provider);
+      if ((await tx.select({ id: job.id }).from(job).where(eq(job.id, jobId))).length) {
+        throw conflict('conflict', 'A run with this Idempotency-Key was already started; it is never started twice', { jobId });
+      }
+      if (consent) {
+        await consentInForce(tx, ctx, consent.id, now);
+      } else {
+        const tasks = [{ task: 'organise', tier, model }];
+        await tx.insert(aiConsent).values({
+          id: consentId, workspaceId, grantedByActorId: ctx.actor.id, mode: 'once', subjectKind: 'run', subjectId: jobId, provider, tasks,
+          priceVersion: PRICE_VERSION, ceilingMicroUsd: ceilingMicro, createdAt: now, expiresAt,
+        });
+        await audit(tx, ctx, 'ai.consent_granted', 'ai_consent', consentId, {
+          mode: 'once', subject: { kind: 'run', id: jobId }, provider, tasks, priceVersion: PRICE_VERSION,
+          ceilingUsd: ceilingMicro === null ? null : microToUsd(ceilingMicro), expiresAt: expiresAt.toISOString(), replacesConsentId: null,
+          sources: chosen.length,
+        });
+      }
+      await tx.insert(job).values({
+        id: jobId, workspaceId, createdByActorId: ctx.actor.id, kind: ORGANISE_RUN_JOB_KIND, payload, maxAttempts: 3,
+      });
+      await audit(tx, ctx, 'ai.organise_run_started', 'job', jobId, {
+        consentId, runApproval: !consent, provider, tier, model, scope: input.scope, sourceIds: chosen, neverSend: neverSend.length,
+        nothingNew, remaining, requests: estimate.requests, estimatedCostUsd: microToUsd(estimate.micro),
+        ceilingUsd: ceilingMicro === null ? null : microToUsd(ceilingMicro), ...(input.from ? { from: input.from } : {}),
+      });
+    }, { isolationLevel: 'read committed' });
+
+    return {
+      jobId, consentId, runApproval: !consent, provider, tier, model, scope: input.scope, sourceIds: chosen,
+      neverSend: neverSend.length, neverSendSourceIds: neverSend.slice(0, ORGANISE_RUN_MAX_LISTED), nothingNew, remaining,
+      requests: estimate.requests, estimatedCostUsd: microToUsd(estimate.micro),
+      ceilingUsd: ceilingMicro === null ? null : microToUsd(ceilingMicro), expiresAt: iso(expiresAt)!,
+    };
+  }
+
+  /**
+   * `POST /v1/ai/organise/estimate`: what starting this run would fix and reserve now, for its approval form (ADR-0021 §8,
+   * §10). The same checks and refusals as starting it, with nothing created, sent or audited: `ai_execute` before the body
+   * is read, as for starting it.
+   */
+  async estimateRun(ctx: RequestContext, body: unknown): Promise<OrganiseRunEstimate> {
+    requireAiExecute(ctx.actor);
+    const input = parse(OrganiseRunRequest, body);
+    if (!this.ai.enabled) throw aiDisabled();
+    const { provider, tier, model, chosen, neverSend, nothingNew, remaining, estimate, ceilingMicro, expiresAt } = await this.plan(ctx, input, new Date());
+    return {
+      provider, tier, model, scope: input.scope, sourceIds: chosen,
+      neverSend: neverSend.length, neverSendSourceIds: neverSend.slice(0, ORGANISE_RUN_MAX_LISTED), nothingNew, remaining,
+      requests: estimate.requests, estimatedCostUsd: microToUsd(estimate.micro), vocabulary: estimate.vocabulary,
+      ceilingUsd: ceilingMicro === null ? null : microToUsd(ceilingMicro), expiresAt: iso(expiresAt)!,
+    };
+  }
+
+  /**
+   * What a run of `input` holds now (ADR-0021 §8, §9): the consent named, the provider and model, the list fixed (never-send
+   * sources left out and listed; under `new`, those with nothing new left out), the upper estimate, and the ceiling and end
+   * of its approval. Starting a run and its estimate both read it, so the form shows what starting it would fix.
+   */
+  private async plan(ctx: RequestContext, input: StartInput, now: Date) {
+    const workspaceId = ctx.workspace.id;
 
     // A consent named: the caller's own, in force; a standing one, or a `once` one of the run's one source.
     let consent: ConsentRow | null = null;
@@ -236,49 +308,7 @@ export class OrganiseRunService implements OnModuleInit {
         : Math.min(usdToMicro(AI_CONSENT_MAX_CEILING_USD), Math.max(CENT_MICRO, Math.ceil(estimate.micro / CENT_MICRO) * CENT_MICRO));
       expiresAt = this.expiry(input.expiresAt, now);
     }
-
-    const jobId = derivedId(`poii.ai.organise_run:${workspaceId}:${ctx.actor.id}:${idempotencyKey}`);
-    const consentId = consent?.id ?? newId();
-    const payload: RunPayload = {
-      v: 1, sourceIds: chosen, provider, tier, model, scope: input.scope, consentId, runApproval: !consent, neverSend: neverSend.length,
-      estimatedCostUsd: microToUsd(estimate.micro),
-    };
-    await this.db.orm.transaction(async tx => {
-      // The provider's lock: a grant and a withdrawal take it too, and two requests with the same key wait for each other.
-      await lockProvider(tx, provider);
-      if ((await tx.select({ id: job.id }).from(job).where(eq(job.id, jobId))).length) {
-        throw conflict('conflict', 'A run with this Idempotency-Key was already started; it is never started twice', { jobId });
-      }
-      if (consent) {
-        await consentInForce(tx, ctx, consent.id, now);
-      } else {
-        const tasks = [{ task: 'organise', tier, model }];
-        await tx.insert(aiConsent).values({
-          id: consentId, workspaceId, grantedByActorId: ctx.actor.id, mode: 'once', subjectKind: 'run', subjectId: jobId, provider, tasks,
-          priceVersion: PRICE_VERSION, ceilingMicroUsd: ceilingMicro, createdAt: now, expiresAt,
-        });
-        await audit(tx, ctx, 'ai.consent_granted', 'ai_consent', consentId, {
-          mode: 'once', subject: { kind: 'run', id: jobId }, provider, tasks, priceVersion: PRICE_VERSION,
-          ceilingUsd: ceilingMicro === null ? null : microToUsd(ceilingMicro), expiresAt: expiresAt.toISOString(), replacesConsentId: null,
-          sources: chosen.length,
-        });
-      }
-      await tx.insert(job).values({
-        id: jobId, workspaceId, createdByActorId: ctx.actor.id, kind: ORGANISE_RUN_JOB_KIND, payload, maxAttempts: 3,
-      });
-      await audit(tx, ctx, 'ai.organise_run_started', 'job', jobId, {
-        consentId, runApproval: !consent, provider, tier, model, scope: input.scope, sourceIds: chosen, neverSend: neverSend.length,
-        nothingNew, remaining, requests: estimate.requests, estimatedCostUsd: microToUsd(estimate.micro),
-        ceilingUsd: ceilingMicro === null ? null : microToUsd(ceilingMicro), ...(input.from ? { from: input.from } : {}),
-      });
-    }, { isolationLevel: 'read committed' });
-
-    return {
-      jobId, consentId, runApproval: !consent, provider, tier, model, scope: input.scope, sourceIds: chosen,
-      neverSend: neverSend.length, neverSendSourceIds: neverSend.slice(0, ORGANISE_RUN_MAX_LISTED), nothingNew, remaining,
-      requests: estimate.requests, estimatedCostUsd: microToUsd(estimate.micro),
-      ceilingUsd: ceilingMicro === null ? null : microToUsd(ceilingMicro), expiresAt: iso(expiresAt)!,
-    };
+    return { consent, provider, tier, model, chosen, neverSend, nothingNew, remaining, estimate, ceilingMicro, expiresAt };
   }
 
   /** The provider's tier, when it can be used now (configured, priced, not retired); never another tier or model. */
@@ -321,7 +351,7 @@ export class OrganiseRunService implements OnModuleInit {
     const rows = await this.db.orm.select().from(source).where(and(eq(source.workspaceId, workspaceId), inArray(source.id, ids)));
     const byId = new Map(rows.map(r => [r.id, r]));
     const longPromptTokens = price.longContext?.overInputTokens ?? null;
-    const sizes = await organiseSizes(this.db.orm, {
+    const { sizes, vocabulary } = await organiseSizes(this.db.orm, {
       workspaceId, sources: ids.map(id => byId.get(id)!).filter(Boolean), scope, maxInputChars: this.settings.ai.maxInputChars, longPromptTokens,
     });
     const writes = ONE_SHOT_WRITES_CACHE[provider];
@@ -338,7 +368,48 @@ export class OrganiseRunService implements OnModuleInit {
         requests++;
       }
     }
-    return { micro, requests };
+    return { micro, requests, vocabulary };
+  }
+
+  // ----- the cost per 100 conversations ---------------------------------------------------------------------------------------
+
+  /**
+   * `GET /v1/ai/organise/cost` (ADR-0021 §8; ADR-0015's AI cost target): what organising cost per 100 sources sent for it,
+   * from the ledger, for the last 30 days and since the start. Read with AI off too, as the usage is.
+   */
+  async cost(ctx: RequestContext): Promise<AiOrganiseCostResponse> {
+    requireCapability(ctx.actor, 'read');
+    const now = new Date();
+    const from = new Date(now.getTime() - 30 * 24 * HOUR_MS);
+    const [last30Days, sinceStart] = await Promise.all([this.costSince(ctx.workspace.id, from), this.costSince(ctx.workspace.id, null)]);
+    return { asOf: iso(now)!, last30Days: { ...last30Days, from: iso(from)! }, sinceStart };
+  }
+
+  /**
+   * The ledger's organising calls since `from` (all of them for null), each at the cost a reply shows (caps.ts usageCost):
+   * settled from reported usage, else its reserved upper estimate. A call's source is its preview's; previews go with
+   * their source, so calls for sources deleted since are counted apart and never divide the cost per source.
+   */
+  private async costSince(workspaceId: string, from: Date | null): Promise<AiOrganiseCost> {
+    const rows = (await this.db.orm.execute<{ held: boolean; requests: number; sources: number; micro: string; estimated: string }>(sql`
+      SELECT (p.id IS NOT NULL) AS held, count(*)::int AS requests, count(DISTINCT p.source_id)::int AS sources,
+        coalesce(sum(CASE WHEN u.state = 'settled' AND u.actual_micro_usd IS NOT NULL THEN u.actual_micro_usd ELSE u.reserved_micro_usd END), 0)::text AS micro,
+        coalesce(sum(CASE
+          WHEN u.state <> 'settled' OR u.actual_micro_usd IS NULL THEN u.reserved_micro_usd
+          WHEN u.input_tokens IS NULL THEN u.actual_micro_usd
+          ELSE 0 END), 0)::text AS estimated
+      FROM ai_usage u LEFT JOIN ai_preview p ON p.id = u.preview_id
+      WHERE u.workspace_id = ${workspaceId} AND u.task = 'organise' ${from ? sql`AND u.created_at >= ${from}` : sql``}
+      GROUP BY 1`)).rows;
+    const held = rows.find(r => r.held);
+    const gone = rows.find(r => !r.held);
+    const micro = Number(held?.micro ?? 0);
+    const sources = held?.sources ?? 0;
+    return {
+      sources, requests: held?.requests ?? 0, costUsd: microToUsd(micro), estimatedUsd: microToUsd(Number(held?.estimated ?? 0)),
+      per100Usd: sources ? microToUsd((micro * 100) / sources) : null,
+      deletedSources: { requests: gone?.requests ?? 0, costUsd: microToUsd(Number(gone?.micro ?? 0)) },
+    };
   }
 
   /**

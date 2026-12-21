@@ -18,6 +18,7 @@ import type {
   AiConsentScopeReason,
   AiConsentState,
   AiConsentSubjectKind,
+  AiOrganiseScope,
   AiOutcome,
   AiReplyCost,
   AiSentUnavailableReason,
@@ -524,6 +525,12 @@ export const aiTaskTerms: Vocabulary<AiTask> = {
   organise: { label: 'Organising', meaning: 'Suggests projects, folders, topics, tags and mentions for the new passages of one source. It only suggests; a person confirms or rejects each one.' },
 };
 
+/** ADR-0021 §3: which passages of a source an organising request sends (`scope`). */
+export const aiOrganiseScopeTerms: Vocabulary<AiOrganiseScope> = {
+  new: { label: 'Only what is new', meaning: 'Only the passages no earlier organising request of this source covered, such as messages added since. The usual choice.' },
+  all: { label: 'Everything again', meaning: 'Every passage of the source’s current text, organised before or not, for example after many new labels.' },
+};
+
 /** ADR-0019 §1: how POII asks before it sends (`consentMode`). An approval is to send and to spend, never to confirm a record. */
 export const aiConsentModeTerms: Vocabulary<AiConsentMode> = {
   every_request: { label: 'Ask every time', meaning: 'POII shows exactly what it would send, and sends nothing until you press Send.' },
@@ -793,6 +800,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Rules: then', field: 'action (rules)', terms: ruleActionTerms },
   { heading: 'AI models', field: 'tier (AI)', terms: aiTierTerms },
   { heading: 'AI tasks', field: 'task (AI)', terms: aiTaskTerms },
+  { heading: 'AI organising: what is sent', field: 'scope (AI organising)', terms: aiOrganiseScopeTerms },
   { heading: 'AI: how POII asks', field: 'consentMode', terms: aiConsentModeTerms },
   { heading: 'AI approvals: what they cover', field: 'subject.kind (AI approvals)', terms: aiConsentSubjectTerms },
   { heading: 'AI approvals: in force or not', field: 'state (AI approvals)', terms: aiConsentStateTerms },

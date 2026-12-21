@@ -7,8 +7,8 @@
 import { cookies, headers } from 'next/headers';
 import { redirect, RedirectType } from 'next/navigation';
 import { isHttpsBaseUrl } from '@/lib/security-headers';
-import { PATH_HEADER, safeNextPath } from '@/lib/session';
-import { THEME_COOKIE, THEME_COOKIE_MAX_AGE_SECONDS, themeChoice } from '@/lib/theme';
+import { PATH_HEADER } from '@/lib/session';
+import { THEME_COOKIE, THEME_COOKIE_MAX_AGE_SECONDS, themeChoice, themeReturnPath } from '@/lib/theme';
 
 export async function chooseThemeAction(fd: FormData): Promise<void> {
   const choice = themeChoice(fd.get('theme'));
@@ -25,7 +25,7 @@ export async function chooseThemeAction(fd: FormData): Promise<void> {
     });
   }
   // Back to the page the person was on, query included (a form action posts to the page's own address, and the
-  // proxy passes that address on). A redirect, so reloading the page never sends the form again; it replaces the
-  // history entry, so Back still leaves the page in one step.
-  redirect(safeNextPath((await headers()).get(PATH_HEADER)), RedirectType.replace);
+  // proxy passes that address on; the sign-in page too, with its next). A redirect, so reloading the page never sends
+  // the form again; it replaces the history entry, so Back still leaves the page in one step.
+  redirect(themeReturnPath((await headers()).get(PATH_HEADER)), RedirectType.replace);
 }

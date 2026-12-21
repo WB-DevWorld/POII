@@ -21,8 +21,8 @@ import {
 } from '@poii/contracts';
 import type { ActionState } from '@/lib/action-state';
 import {
-  approvalBody, ASK_POLL_MS, ASK_WAIT_MS, beforeParam, chatHref, coversNewChat, formKeyOf, howOf, isId, mayChooseTier, parseMessage, parseModel,
-  parseStartForm, previewHref, sentSinceDrawn, turnAnchor, turnParam, type ApprovalBody,
+  approvalBody, ASK_POLL_MS, ASK_WAIT_MS, beforeParam, chatHref, checkSheetHref, coversNewChat, formKeyOf, howOf, isId, mayChooseTier, parseMessage,
+  parseModel, parseStartForm, previewHref, sentSinceDrawn, turnAnchor, turnParam, type ApprovalBody,
 } from '@/lib/ai-ask';
 import { apiJson, toProblem } from '@/lib/api';
 
@@ -89,7 +89,9 @@ async function approve(body: ApprovalBody): Promise<{ ok: true; consent: AiConse
 
 /**
  * Sends a saved turn the way the person chose. `approve` gives the approval first, at the chat's provider and model;
- * `every_request` opens the turn's preview, which sends nothing until Send.
+ * `every_request` opens the turn's preview, which sends nothing until Send: with JavaScript, as a short sheet over the
+ * chat (the form carries `checkIn=sheet`, components/ai/AskCheckField.tsx; owner decision 34), and without it, the
+ * full page.
  */
 async function answerTurn(
   fd: FormData, chatId: string, turnNo: number, how: ReturnType<typeof howOf>, model: { provider: AiProvider; tier: AiTier } | null, key: string,
@@ -119,7 +121,7 @@ async function answerTurn(
       return sendAndWait(chatId, turnNo, { consentId: given.consent.id }, `${key}-${given.consent.id}`);
     }
     default:
-      return previewHref(chatId, turnNo);
+      return field(fd, 'checkIn') === 'sheet' ? checkSheetHref(chatId, turnNo) : previewHref(chatId, turnNo);
   }
 }
 

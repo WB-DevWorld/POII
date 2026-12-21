@@ -72,7 +72,9 @@ test('Ask once: the page starts in Ask every time; the once form shows the scope
     await expect(modeLink(page, 'every_request')).toContainText('Ask every time');
     await expect(modeLink(page, 'once')).toContainText('Ask once');
     await expect(modeLink(page, 'standing')).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: '1. Choose what to send' })).toBeVisible();
+    // What will be sent comes first, prepared on arrival.
+    await expect(page.getByRole('heading', { name: 'What will be sent' })).toBeVisible();
+    await expect(page.getByTestId('ai-prompt')).toContainText(DECISION);
   });
 
   await test.step('Ask once shows the whole scope, the limit filled in and the end', async () => {
@@ -111,7 +113,7 @@ test('Ask once: the page starts in Ask every time; the once form shows the scope
     const sent = page.getByTestId('ai-sent');
     await expect(sent.getByTestId('ai-sent-text')).toBeVisible();
     await expect(sent.getByTestId('ai-sent-text')).toContainText(DECISION);
-    await expect(sent.getByTestId('ai-sent-proof')).toContainText('sha256');
+    await expect(sent.getByTestId('ai-sent-proof'), 'the sha256, under Technical details').toHaveText(/^[0-9a-f]{64}$/);
     await expect(sent).toContainText('no other text');
     // The page is drawn again with the new approval's line above the reply.
     await expect(page.getByTestId('ai-consent-line')).toHaveAttribute('data-mode', 'once');
@@ -158,9 +160,8 @@ test('with an approval in force the page starts in Ask once: its line, Find deci
     await page.getByTestId('ai-ask-every-time').click();
     await expect(page).toHaveURL(/[?&]mode=every_request/);
     await expect(page.getByTestId('ai-ask')).toHaveAttribute('data-mode', 'every_request');
-    await expect(page.getByRole('heading', { name: '1. Choose what to send' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'What will be sent' })).toBeVisible();
     await expect(page.getByTestId('ai-every-time-note')).toContainText('stays in force');
-    await page.getByRole('button', { name: 'Prepare preview' }).click();
     await expect(page.getByTestId('ai-prompt')).toContainText(DECISION);
   });
 
@@ -373,23 +374,40 @@ test('ADR-0023 §5: from the Reader to "Check before it is sent" and "What was s
   const id = await newSource(request, `Consent new look ${runId}`);
 
   await test.step('the Reader’s link leads to Check before it is sent for the same file', async () => {
-    await page.goto(web(`/sources/${id}/read`));
+    // "Find decisions in this file" is in the panel's Details, fold "AI and this source" (open from the start).
+    await page.goto(web(`/sources/${id}/read?panel=details`));
     await page.getByTestId('reader-ai').click();
-    await expect(page).toHaveURL(new RegExp(`/ai/check/${id}$`));
+    await expect(page).toHaveURL(new RegExp(`/ai/check/${id}(\\?|$)`));
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Check before it is sent');
     await expect(page.locator('.crumbs')).toContainText('Find decisions in this file');
+    // The crumbs lead to the file in the Reader and to its Details.
+    await expect(page.locator('.crumbs').getByRole('link', { name: `Consent new look ${runId}` })).toHaveAttribute('href', `/sources/${id}/read`);
+    await expect(page.locator('.crumbs').getByRole('link', { name: 'Details of this file' })).toHaveAttribute('href', `/sources/${id}/read?details=1#reader-details`);
   });
 
   await test.step('Ask every time, with the text that will be sent', async () => {
     await modeLink(page, 'every_request').click();
-    await page.getByRole('button', { name: 'Prepare preview' }).click();
     await expect(page.getByTestId('ai-prompt')).toContainText(DECISION, { timeout: 30_000 });
-    // What is left, with the models and their prices folded under it.
-    await expect(page.getByTestId('ai-usage')).toBeVisible();
-    await expect(page.getByTestId('ai-models')).toBeHidden();
-    await page.getByTestId('ai-models-fold').locator('summary').click();
-    await expect(page.getByTestId('ai-models')).toBeVisible();
+    // What is left with the chosen provider only; AI spending has every limit, model and price.
+    await expect(page.getByTestId('ai-left-rows')).toHaveAttribute('data-provider', 'anthropic');
+    await expect(page.getByTestId('ai-remaining-daily')).toContainText('with Anthropic');
+    await expect(page.getByRole('link', { name: 'Open AI spending: limits, models and prices' })).toHaveAttribute('href', '/settings/ai');
+    await expect(page.getByTestId('ai-send-summary')).toContainText(/^The whole file to Claude [A-Za-z]+ [\d.]+, at most \$/);
     await expectSoundInEveryShape(page, 'Check before it is sent, Ask every time');
+  });
+
+  await test.step('Change: a menu of the models; Use this model prepares a new preview for the one chosen', async () => {
+    const before = new URL(page.url()).searchParams.get('preview');
+    await page.getByTestId('ai-model-change').click();
+    const menu = page.getByTestId('ai-model-menu');
+    await expect(menu).toBeVisible();
+    await expect(menu.locator('input[name="model"][value="anthropic:mid"]')).toBeChecked();
+    await expectNoSeriousAxeFindings(page, 'Check before it is sent, the model menu open');
+    await menu.getByRole('button', { name: 'Use this model', exact: true }).click();
+    await expect(page).toHaveURL(/[?&]preview=[0-9a-f-]{36}/, { timeout: 30_000 });
+    expect(new URL(page.url()).searchParams.get('preview'), 'a new preview').not.toBe(before);
+    await expect(page.getByTestId('ai-preview-model')).toHaveAttribute('data-tier', 'mid');
+    await expect(page.getByTestId('ai-prompt')).toContainText(DECISION);
   });
 
   await test.step('Ask once, with the scope to approve', async () => {

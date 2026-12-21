@@ -3,8 +3,9 @@
    view): cards with an 18 px radius, rows divided by a soft line, 40 px tiles, tabs with a count. The device classes
    are ADR-0023 §2's: a phone under 43.75em (700 px), a desktop from 68.75em (1100 px). */
 
-.project {
-  max-width: 70rem;
+/* A page of two columns: the shell's wide page (globals.css, 1100 px). */
+:global(.page):has(.project) {
+  max-width: var(--page-broad);
 }
 
 .head {
@@ -373,9 +374,12 @@
 /* A row of "Where this project stands": the state in a tag, the sentence (and the quoted words a decision rests on),
    then the date or the way on. In a narrow card the tag and the date share the first line and the sentence takes
    the next; in a wider card the three sit side by side, the tags in one column. */
+/* The end (a date, "Review") keeps the room its longest word needs; where the row is narrow the tag and the date take
+   a second line instead of pushing the end's words back over the tag or out of the row (a 390 px phone at 200%
+   text). */
 .stand {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(min-content, 1fr);
   grid-template-areas: 'tag end' 'text text';
   gap: 0 0.875rem;
   align-items: start;
@@ -423,7 +427,7 @@
   justify-content: flex-end;
   color: var(--muted);
   font-size: var(--text-sm);
-  white-space: nowrap;
+  text-align: end;
 }
 
 .standTitle {

@@ -25,6 +25,7 @@ import { IdentityService } from './modules/identity/identity.service.js';
 import { RecordsController } from './modules/records/records.controller.js';
 import { RecordsService } from './modules/records/records.service.js';
 import { SearchController } from './modules/search/search.controller.js';
+import { SearchPageService } from './modules/search/search-page.service.js';
 import { SearchService } from './modules/search/search.service.js';
 import { SourcesController } from './modules/sources/sources.controller.js';
 import { SourcesService } from './modules/sources/sources.service.js';
@@ -159,7 +160,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       // ADR-0015 §8: first, so the route template is known even when the context interceptor refuses the request.
       { provide: APP_INTERCEPTOR, useClass: RouteTemplateInterceptor },
       { provide: APP_INTERCEPTOR, useClass: ContextInterceptor },
-      IdentityService, SourcesService, RecordsService, ViewsService, SearchService, ExportsService, BackupService,
+      IdentityService, SourcesService, RecordsService, ViewsService, SearchService, SearchPageService, ExportsService, BackupService,
       RecognitionService, PassageIndexer, // ADR-0015 §6 and §8
       LinksService, // ADR-0015 §6 level 7
       AiService, AiCapsService, AiConsentService, // #13 AI; ADR-0015 §11 caps; ADR-0019 consents

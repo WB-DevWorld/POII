@@ -1,5 +1,6 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { READING_CACHE, STATE_KEY } from '../src/lib/offline-store';
+import { openPersonMenu } from './menu';
 import { expect, test } from './security-guard';
 import { screenSeed } from './screens';
 
@@ -435,6 +436,7 @@ test('after signing out nothing stays on the device: no copy, no reading store, 
   );
   expect(await deviceStores(page)).toEqual({ reading: [READING_CACHE], databases: ['poii-drafts-check'] });
 
+  await openPersonMenu(page); // Sign out is under the person's name
   await page.getByTestId('sign-out').click();
   await expect(page).toHaveURL(/\/signin\?signedOut=1$/);
   await expect(page.getByTestId('notice')).toHaveText('Signed out.');

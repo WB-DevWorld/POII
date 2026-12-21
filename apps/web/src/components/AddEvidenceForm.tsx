@@ -14,14 +14,16 @@ type Props = {
   revisionId: string;
   content: string;
   initialSpan: Span | null;
+  /** The element holding the text whose selection picks the passage (the Reader's is `reading-text`). */
+  preId?: string;
 };
 
 /**
  * "Cite this passage for an existing record": the same span picker as the candidate form, but the span is added
  * to a record that already exists. This is how a record comes to cite a second passage, in this source or another.
  */
-export function AddEvidenceForm({ action, record, sourceId, revisionId, content, initialSpan }: Props) {
-  const selection = useSpanSelection({ content, initialSpan });
+export function AddEvidenceForm({ action, record, sourceId, revisionId, content, initialSpan, preId }: Props) {
+  const selection = useSpanSelection({ content, initialSpan, preId });
   return (
     <ActionForm action={action} className="card candidate-form" aria-label="Add selection as evidence" testId="add-evidence-form">
       <h2 id="add-evidence">Add a passage to an existing record</h2>
@@ -31,7 +33,7 @@ export function AddEvidenceForm({ action, record, sourceId, revisionId, content,
       </p>
       <p className="hint">
         {selection.enhanced
-          ? 'Select the passage in the source above, then press "Use current selection". The record keeps the passages it already quotes.'
+          ? 'Select the passage in the text, then press "Use current selection". The record keeps the passages it already quotes.'
           : 'Enter the start and end positions of the passage, in characters (the start and end values of a link to it).'}
       </p>
       <input type="hidden" name="recordId" value={record.id} />

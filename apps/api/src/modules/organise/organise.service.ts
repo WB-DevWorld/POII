@@ -4,7 +4,7 @@
 // nothing here ever loosens one. Everything is per workspace; settings are per person too (ADR-0016 §1).
 import { Inject, Injectable } from '@nestjs/common';
 import type {
-  BrowseQuery, BrowseResponse, CreateFolderRequest, CreateProjectRequest, FilingRequest, FolderView, OpenedItem, PersonSettings, ProjectView,
+  BrowseQuery, BrowseResponse, CreateFolderRequest, CreateProjectRequest, FilingRequest, FolderListResponse, FolderView, ListFoldersQuery, OpenedItem, PersonSettings, ProjectView,
   RecentItem, RecentQuery, RecentResponse, SourceFiling, UnfilingRequest, UpdateFolderRequest, UpdatePersonSettings, UpdateProjectRequest,
   VisitRequest, VisitResponse,
 } from '@poii/contracts';
@@ -217,6 +217,25 @@ export class OrganiseService {
     await this.findProject(this.db.orm, ctx, projectId);
     const rows = await this.db.orm.select().from(folder).where(eq(folder.projectId, projectId)).orderBy(asc(sql`lower(${folder.name})`));
     return this.folderViews(this.db.orm, rows);
+  }
+
+  /**
+   * Every folder of the workspace, a page at a time, by project name and then folder name (`GET /v1/folders`): one call
+   * for pages that need the folders of several projects. Folders of archived projects only with `archived`.
+   */
+  async listAllFolders(ctx: RequestContext, query: z.output<typeof ListFoldersQuery>): Promise<FolderListResponse> {
+    requireCapability(ctx.actor, 'read');
+    const where = and(
+      eq(folder.workspaceId, ctx.workspace.id),
+      query.archived === 'true' ? undefined : sql`${folder.projectId} IN (SELECT id FROM project WHERE workspace_id = ${ctx.workspace.id} AND archived_at IS NULL)`,
+    );
+    const [rows, total] = await Promise.all([
+      this.db.orm.select({ f: folder }).from(folder).innerJoin(project, eq(project.id, folder.projectId)).where(where)
+        .orderBy(asc(sql`lower(${project.name})`), asc(project.id), asc(sql`lower(${folder.name})`), asc(folder.id))
+        .limit(query.limit).offset(query.offset),
+      this.db.orm.select({ n: count() }).from(folder).where(where),
+    ]);
+    return { items: await this.folderViews(this.db.orm, rows.map(r => r.f)), total: Number(total[0]?.n ?? 0), limit: query.limit, offset: query.offset };
   }
 
   async createFolder(ctx: RequestContext, input: z.output<typeof CreateFolderRequest>): Promise<FolderView> {

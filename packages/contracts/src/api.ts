@@ -1807,11 +1807,19 @@ export const AccessLobbyStatus = z.object({
     lastSignInAt: IsoTime.nullable(),
   }).nullable(),
   sessionVia: z.enum(['accesslobby', 'password']).nullable(),
+  /**
+   * ADR-0012 Amendment 1, item 4: AccessLobby's own page where a person verifies their email (`<AccessLobby web>/verify-email`,
+   * no parameters), or null when POII_ACCESSLOBBY_WEB_URL is not set.
+   */
+  verifyEmailUrl: z.url().nullable(),
 });
 export type AccessLobbyStatus = z.infer<typeof AccessLobbyStatus>;
 
-/** `POST /v1/auth/accesslobby/sign-in`; `next` is a same-site path to return to. `/link` takes `{}`. */
-export const AccessLobbySignInRequest = z.object({ next: z.string().max(512).optional() });
+/**
+ * `POST /v1/auth/accesslobby/sign-in`; `next` is a same-site path to return to. `fresh` asks AccessLobby for a new login
+ * (`prompt=login`), after AccessLobby said the previous sign-in had ended (peer guide §9). `/link` takes `{}`.
+ */
+export const AccessLobbySignInRequest = z.object({ next: z.string().max(512).optional(), fresh: z.boolean().optional() });
 export type AccessLobbySignInRequest = z.infer<typeof AccessLobbySignInRequest>;
 
 /** Reply of `/sign-in` and `/link`: AccessLobby's authorization URL and the browser binding (keep it in an HttpOnly cookie). */
@@ -1839,8 +1847,12 @@ export type AccessLobbyCallbackResponse = z.infer<typeof AccessLobbyCallbackResp
 export const AccessLobbyUnlinkRequest = z.object({ password: z.string().min(1).max(128) });
 export type AccessLobbyUnlinkRequest = z.infer<typeof AccessLobbyUnlinkRequest>;
 
-/** `POST /v1/auth/accesslobby/sign-out-all`: every POII session ended; null when AccessLobby could not be reached. */
-export const AccessLobbySignOutAllResponse = z.object({ endSessionUrl: z.url().nullable() });
+/**
+ * `POST /v1/auth/accesslobby/sign-out-all`: every POII session ended. `endSessionUrl` is null when AccessLobby could not be
+ * reached. `accessLobbyEnded` says whether AccessLobby confirmed ending this browser's sign-in (`POST /v1/session/end` or
+ * `/v1/peer-sessions/end`, ADR-0012 Amendment 1, item 6); false for a password session.
+ */
+export const AccessLobbySignOutAllResponse = z.object({ endSessionUrl: z.url().nullable(), accessLobbyEnded: z.boolean() });
 export type AccessLobbySignOutAllResponse = z.infer<typeof AccessLobbySignOutAllResponse>;
 
 /** `POST /v1/auth/accesslobby/backchannel-logout` (form or JSON): 200 `{}` or 400 INVALID_LOGOUT_TOKEN. */
@@ -2116,6 +2128,57 @@ export const SourceFiling = z.object({
 });
 export type SourceFiling = z.infer<typeof SourceFiling>;
 
+/**
+ * `GET /v1/folders`: every folder of the workspace in one call, for pages that show or name the folders of several
+ * projects (Files and folders, Rules, All suggestions, Search's "Jump to"), in place of one
+ * `GET /v1/projects/:id/folders` per project. Folders of projects in use only by default; `archived=true` adds those
+ * of archived projects. Paged: at most `limit` (1 to 1,000, default 1,000) by project, then name.
+ */
+export const ListFoldersQuery = z.object({
+  archived: z.enum(['true', 'false']).default('false'),
+  limit: z.coerce.number().int().min(1).max(1000).default(1000),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export const FolderListResponse = z.object({
+  items: z.array(FolderView),
+  /** How many folders there are in all under the same filter; more than `offset + items.length` means another page. */
+  total: z.number().int().nonnegative(),
+  limit: z.number().int().positive(),
+  offset: z.number().int().nonnegative(),
+});
+export type FolderListResponse = z.infer<typeof FolderListResponse>;
+
+/** What a passage row of the search page shows of its source, beyond the hit itself. */
+export const SearchPageSource = z.object({
+  id: Id,
+  aiAllowed: z.boolean(),
+  createdAt: IsoTime,
+  /** When the newest revision (the one searched) came in; null when the source has none. */
+  revisionCreatedAt: IsoTime.nullable(),
+});
+export type SearchPageSource = z.infer<typeof SearchPageSource>;
+/** What a record row of the search page shows of the record, beyond the hit itself. */
+export const SearchPageRecord = RecordSummary.pick({
+  id: true, statedByDisplayName: true, recordedAt: true, aiAllowed: true, supersededByReviewState: true,
+}).extend({
+  /** The passage it rests on: the first evidence marked primary, else the first; null when it quotes nothing. */
+  primaryEvidence: EvidenceView.nullable(),
+});
+export type SearchPageRecord = z.infer<typeof SearchPageRecord>;
+/**
+ * `GET /v1/search/page`: the search page in one answer (project API rules, 14 Dec 2026). `search` is exactly what
+ * `GET /v1/search` answers; `sources` and `records` say what each row shows beyond its hit, one entry per hit;
+ * `filings` says where each source is filed, for the passage hits and for the sources the record hits quote. Read with
+ * batched queries, whatever the number of hits.
+ */
+export const SearchPageResponse = z.object({
+  search: SearchResponse,
+  sources: z.array(SearchPageSource),
+  records: z.array(SearchPageRecord),
+  filings: z.array(SourceFiling),
+});
+export type SearchPageResponse = z.infer<typeof SearchPageResponse>;
+
 /** Saved views that fill themselves. */
 export const BrowseView = z.enum(['decided_now', 'waiting', 'replaced', 'never_sent', 'unfiled']);
 export type BrowseView = z.infer<typeof BrowseView>;
@@ -2386,7 +2449,26 @@ export const ListAssignmentsQuery = z.object({
   recordId: Id.optional(),
   state: AssignmentState.optional(),
   limit: z.coerce.number().int().min(1).max(500).default(200),
+  /**
+   * `targets`: each assignment also says what it is on (`on`), read with batched queries, so a label's page needs no
+   * call per source, passage or record (project API rules, 14 Dec 2026).
+   */
+  include: z.enum(['targets']).optional(),
 });
+/**
+ * What an assignment is on, given with `GET /v1/assignments?include=targets`: the source's title (for a source or a
+ * passage), the passage's own words as a short excerpt (at most 160 characters, spaces folded, cut at a word), and for
+ * a record its summary with the passage it rests on (the first evidence marked primary, else the first). A part is
+ * null when what it names is gone, or past the number looked up (100 passages' revisions, 100 records).
+ */
+export const AssignmentTargetView = z.object({
+  sourceTitle: z.string().nullable(),
+  excerpt: z.string().nullable(),
+  record: RecordSummary.extend({ primaryEvidence: EvidenceView.nullable() }).nullable(),
+});
+export type AssignmentTargetView = z.infer<typeof AssignmentTargetView>;
+export const AssignmentWithTarget = AssignmentView.extend({ on: AssignmentTargetView });
+export type AssignmentWithTarget = z.infer<typeof AssignmentWithTarget>;
 
 export const RuleCondition = z.object({
   /** Conversations from this export project (as their source's origin records it). */
@@ -2629,6 +2711,49 @@ export const OrganiseRunStarted = z.object({
   expiresAt: IsoTime,
 });
 export type OrganiseRunStarted = z.infer<typeof OrganiseRunStarted>;
+
+/**
+ * `POST /v1/ai/organise/estimate` (`ai_execute`, AI on), the same body as starting a run: what that run would fix and
+ * reserve now, without starting anything (no job, no approval, no preview, nothing sent). A run's approval form shows it
+ * (ADR-0021 §8, §10): the list and what is left out, the requests and their upper estimate, the vocabulary's counts (the
+ * same for every source of the workspace: sent, left out by the limits, withheld as never send), and the ceiling and end
+ * the run's own approval would get by default (the estimate rounded up to the cent, 24 hours), or those of the consent
+ * named. The same refusals as starting the run.
+ */
+export const OrganiseRunEstimate = OrganiseRunStarted.omit({ jobId: true, consentId: true, runApproval: true }).extend({
+  vocabulary: AiOrganisePreview.shape.vocabulary,
+});
+export type OrganiseRunEstimate = z.infer<typeof OrganiseRunEstimate>;
+
+/** What organising cost over a period, from the ledger (ADR-0021 §8). */
+export const AiOrganiseCost = z.object({
+  /** The sources sent for organising, each counted once, among those still held. */
+  sources: z.number().int().nonnegative(),
+  /** Their organising calls. */
+  requests: z.number().int().nonnegative(),
+  /** What those calls cost: settled from reported usage, else (in progress, or no usage reported) their upper estimate. */
+  costUsd: z.number().nonnegative(),
+  /** The part of `costUsd` that is an estimate. */
+  estimatedUsd: z.number().nonnegative(),
+  /** `costUsd` per 100 sources organised; null without one. */
+  per100Usd: z.number().nonnegative().nullable(),
+  /** Calls for sources deleted since: they cannot be counted per source, so they are left out of the figures above. */
+  deletedSources: z.object({ requests: z.number().int().nonnegative(), costUsd: z.number().nonnegative() }),
+});
+export type AiOrganiseCost = z.infer<typeof AiOrganiseCost>;
+
+/**
+ * `GET /v1/ai/organise/cost` (`read`; answers with AI off too): ADR-0015's AI cost target, the cost of organising per 100
+ * conversations organised, from the ledger (`ai_usage` with the task `organise`), counted per source sent, for the last
+ * 30 days (from `last30Days.from` until `asOf`) and since the start. An earlier answer used again costs nothing and adds
+ * no ledger row, so it is not counted.
+ */
+export const AiOrganiseCostResponse = z.object({
+  asOf: IsoTime,
+  last30Days: AiOrganiseCost.extend({ from: IsoTime }),
+  sinceStart: AiOrganiseCost,
+});
+export type AiOrganiseCostResponse = z.infer<typeof AiOrganiseCostResponse>;
 
 /**
  * ADR-0021 §9, a source in a run: `sent`; `reused` (every request used an earlier answer and cost nothing); `nothing_new`;
