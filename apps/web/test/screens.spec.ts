@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { countWords, menuLink, menuOf, waitingInApi, WIDTHS, WORDS } from './menu';
+import { countWords, menuLink, menuOf, openPersonMenu, waitingInApi, WIDTHS, WORDS } from './menu';
 import { expect, test } from './security-guard';
 import { expectSoundLayout, layoutFaults, openScreen, pathOf, saveScreenshot, SCREEN_PAGES, SCREEN_SIZES, screenSeed, sizeOptions } from './screens';
 import { focusFaults, targetFaults } from './wcag';
@@ -68,6 +68,12 @@ test.describe('the layout check itself', () => {
       const worded = add('div', main, { position: 'relative', marginTop: '24px' });
       add('button', worded, {}, 'Worded probe');
       add('span', worded, { position: 'absolute', top: '4px', left: '8px' }, 'Loose words');
+      // Words straight inside a closed fold, with a control laid where they would be if it were open.
+      const foldedWords = add('div', main, { position: 'relative', width: '150px', height: '200px' });
+      const fold = add('details', foldedWords, {});
+      add('summary', fold, {}, 'Note');
+      fold.append('Folded words that a closed fold does not draw, long enough to wrap onto several lines here');
+      add('button', foldedWords, { position: 'absolute', top: '56px', left: '0', width: '150px', height: '120px' }, 'Folded words probe');
       const shortened = { width: '60px', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' };
       add('div', main, shortened, 'Shortened probe whose words are nowhere else');
       add('div', main, shortened, 'Titled probe with its words in a title').title = 'Titled probe with its words in a title';
@@ -92,7 +98,7 @@ test.describe('the layout check itself', () => {
     ]) {
       expect(faults.some(found => found.startsWith(fault)), `finds: ${fault}\nfound:\n${faults.join('\n')}`).toBe(true);
     }
-    expect(faults.filter(found => /"(Hidden|Folded|Scrolled|Titled|Value) probe/.test(found)), 'leaves what is hidden or scrolls on purpose').toEqual([]);
+    expect(faults.filter(found => /"(Hidden|Folded|Scrolled|Titled|Value) probe|"Folded words/.test(found)), 'leaves what is hidden or scrolls on purpose').toEqual([]);
     expect(truncated).toEqual(['div "Titled probe with its words in a title" is shortened with an ellipsis; the full words are in its title']);
   });
 });
@@ -167,6 +173,12 @@ test.describe('the one menu per device class', () => {
     await expect(nav.getByRole('link', { name: 'Glossary' })).toBeHidden();
     await expect(page.getByTestId('header-search')).toBeVisible();
     await expect(page.getByTestId('header-search')).toHaveAccessibleName(WORDS.search);
+    // The top bar: the menu button, the page's title, search and New chat (ADR-0023 §2). Home's title is its menu
+    // label, whatever its heading says; elsewhere the bar takes the page's own heading.
+    await expect(page.getByTestId('top-title')).toBeVisible();
+    await expect(page.getByTestId('top-title')).toHaveText(WORDS.home);
+    await expect(page.getByTestId('header-new-chat')).toHaveAccessibleName(WORDS.newChat);
+    await expect(page.getByTestId('header-new-chat')).toHaveAttribute('href', '/ask');
 
     await button.click();
     await expect(menu).toBeVisible();
@@ -179,9 +191,14 @@ test.describe('the one menu per device class', () => {
     // Focus goes into the drawer, to "Close the menu"; the button says the menu is open.
     await expect(page.getByRole('button', { name: 'Close the menu' })).toBeFocused();
     await expect(button).toHaveAttribute('aria-expanded', 'true');
-    // Everything, in the decided order, each named in full.
+    // Everything, in the decided order, each named in full; the drawer is headed by the mark.
     expect(await fixedLinks(page)).toEqual(FIXED);
+    await expect(page.getByTestId('menu-brand')).toBeVisible();
     await expect(nav.getByRole('searchbox', { name: WORDS.search })).toBeVisible();
+    // The person's lists are folded under their name until asked for.
+    await expect(nav.getByRole('link', { name: 'Glossary', exact: true })).toBeHidden();
+    await openPersonMenu(page);
+    await expect(nav.getByRole('link', { name: 'Glossary', exact: true })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Waiting for review', exact: true })).toHaveAccessibleDescription(words.item!);
     await expect(page.getByTestId('menu-waiting-count')).toContainText(words.figure!);
     await expect(nav.getByRole('link', { name: 'The current picture', exact: true })).toHaveAttribute('href', '/picture');
@@ -236,6 +253,7 @@ test.describe('the one menu per device class', () => {
       await expect(nav.getByRole('searchbox')).toBeHidden();
       await expect(nav.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
       await expect(page.getByTestId('header-search')).toBeHidden();
+      await expect(page.getByTestId('top-title')).toBeHidden();
       await expectLargeControls(page, 'the rail');
       const button = page.getByTestId('menu-open');
       const words = countWords(await waitingInApi(page));
@@ -252,6 +270,7 @@ test.describe('the one menu per device class', () => {
       await expect(page.getByRole('button', { name: 'Close the menu' })).toBeFocused();
       expect(await fixedLinks(page)).toEqual(FIXED);
       await expect(nav.getByRole('searchbox', { name: WORDS.search })).toBeVisible();
+      await openPersonMenu(page);
       await expect(nav.getByRole('link', { name: 'Backup', exact: true })).toBeVisible();
       await expectLargeControls(page, 'the tablet drawer');
       expect([...(await tabWalk(page, 60))].sort(), 'Tab never reaches the page behind the drawer').not.toContain('page');
@@ -275,8 +294,14 @@ test.describe('the one menu per device class', () => {
     await expect(page.getByTestId('menu-open')).toBeHidden();
     await expect(page.getByRole('button', { name: 'Close the menu' })).toBeHidden();
     await expect(page.getByTestId('header-search')).toBeHidden();
+    await expect(page.getByTestId('menu-brand')).toBeVisible();
     expect(await fixedLinks(page)).toEqual(FIXED);
+    // The person's lists are folded under their initials and name, and open on a click (a <details>, no script).
+    await expect(nav.getByRole('link', { name: 'Glossary', exact: true })).toBeHidden();
+    await openPersonMenu(page);
     for (const name of FIXED) await expect(nav.getByRole('link', { name, exact: name !== WORDS.spendingToday })).toBeVisible();
+    // A window of 900 px: the side menu scrolls with the page, never in a box of its own.
+    expect(await page.locator('.nav-scroll').evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
     await expect(nav.getByRole('searchbox', { name: WORDS.search })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Waiting for review', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(nav.getByRole('link', { name: 'All records', exact: true })).not.toHaveAttribute('aria-current', 'page');
@@ -285,9 +310,18 @@ test.describe('the one menu per device class', () => {
     await expect(page.getByTestId('menu-waiting-count')).toContainText(words.figure!);
     // AI spending today is the menu's own line, with a figure; the page keeps its name and its own item.
     await expect(page.getByTestId('menu-spending')).toHaveAttribute('href', '/settings/ai');
-    await expect(page.getByTestId('menu-spending')).toContainText(new RegExp(`${WORDS.spendingToday}\\s*\\$\\d`));
+    await expect(page.getByTestId('menu-spending')).toContainText(new RegExp(`${WORDS.spendingToday}\\s*USD \\d+\\.\\d\\d`));
+    // Whether AI is on: one quiet line under it, in words, not a pill; and no footer under the page (owner decision 11).
+    const ai = page.getByTestId('ai-pill');
+    await expect(ai).toHaveText('AI off');
+    expect(await ai.evaluate(el => ({ tag: el.tagName, inFoot: !!el.closest('.menu-foot'), edge: getComputedStyle(el).borderTopStyle }))).toEqual({ tag: 'P', inFoot: true, edge: 'none' });
+    const spending = (await page.getByTestId('menu-spending').boundingBox())!;
+    expect((await ai.boundingBox())!.y, 'the AI line is under what AI cost today').toBeGreaterThanOrEqual(spending.y + spending.height - 1);
+    await expect(page.locator('footer')).toHaveCount(0);
     await expectLargeControls(page, 'the side menu');
     await page.goto('/records');
+    // On a page it holds, the person's list arrives open.
+    await expect(page.getByTestId('menu-person')).toHaveAttribute('open', '');
     await expect(nav.getByRole('link', { name: 'All records', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(nav.getByRole('link', { name: 'Waiting for review', exact: true })).not.toHaveAttribute('aria-current', 'page');
     // One page, one current item: on AI spending, the item under the person, not the line with the figure.

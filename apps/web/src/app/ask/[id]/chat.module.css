@@ -478,11 +478,12 @@ a.row[aria-current="true"] {
 }
 
 /* A phone: a sheet from the foot of the screen, with a handle, as a mark's card is in the reading view. Its top is at
-   40% of the screen, lower when the text is large: 20 rem stay clear above it, which grow with the text size, room for
-   the header and a head row whose title wraps onto several lines at 200% text (WCAG 1.4.4). So it never reaches the
-   page's head row; the prototype's sheet takes 84%, but there the head row is in a bar the sheet does not reach. It
-   keeps 8 rem (its close button and a few lines) on a screen too short for both. The page gets room under it, so
-   whatever is behind the sheet can scroll clear of it. */
+   40% of the screen, below the page's head row; the prototype's sheet takes 84%, but there the head row is in a bar
+   the sheet does not reach. With larger text its top moves down (20 rem stay clear above it, which grow with the text
+   size), but it keeps 8 rem, its close button and a few lines. So at 200% text on a phone, where the head row runs
+   further down than that leaves room for, the sheet lies over the end of the head row, as every sheet may there
+   (text-size.spec.ts): the page gets room under the sheet, so the head row and whatever else is behind it scroll
+   clear of it, and the sheet closes. */
 @media (width < 43.75em) {
   .evidence.open {
     inset: auto 0 0 0;
@@ -588,46 +589,43 @@ a.row[aria-current="true"] {
   }
 }
 
-/* ----- "How POII answers", folded in the message box ----------------------------------------------------------------
-   One line says what is chosen: the words of the checked choice, by the stylesheet alone, so they follow a change with
-   or without JavaScript. Open, the fieldset shows every choice. */
-.howFold {
-  margin-top: var(--space-3);
+/* ----- the message box (components/ai/MessageBox) at the foot of the chat ----------------------------------------------
+   On a tablet and a desktop it stays at the foot of the chat's column while the chat scrolls (sticky, no script), over
+   a fade of the page; a control that takes focus scrolls clear of it. Drawn open ("How POII answers" in the page), it
+   is part of the page instead. On a low window (a phone on its side) it is part of the page too, as on an upright
+   phone too low to dock it: held at the foot, it would leave too little of the chat. */
+@media (width >= 43.75em) and (height >= 30em) {
+  :global(html):has(.dock) {
+    scroll-padding-bottom: 12rem;
+  }
+
+  .dock {
+    position: sticky;
+    z-index: 5; /* under the evidence sheet and the menu's drawer */
+    bottom: 0;
+    margin: 0;
+    padding: var(--space-5) 0 var(--space-3);
+    background: linear-gradient(to bottom, transparent, var(--bg) var(--space-5));
+  }
+
+  .dock:has([data-testid="ask-menu"]:not([popover])) {
+    position: static;
+  }
 }
 
-.howFold > summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  min-height: var(--target);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.howNow {
-  display: none;
-  font-weight: 400;
-}
-
-.howFold:has(input[value="consent"]:checked) .howNow[data-how="consent"],
-.howFold:has(input[value="approve"]:checked) .howNow[data-how="approve"],
-.howFold:has(input[value="every_request"]:checked) .howNow[data-how="every_request"],
-.howFold:has(input[value="without_ai"]:checked) .howNow[data-how="without_ai"] {
-  display: inline;
-}
-
-/* ----- the message box docked on a phone (ADR-0023 §2) ---------------------------------------------------------------
+/* ----- docked on a phone (ADR-0023 §2) -------------------------------------------------------------------------------
    Only while scripting is on (AskDock keeps the box above the on-screen keyboard, which a stylesheet cannot do), and
    only on an upright phone: on a low window a docked box would leave too little of the chat. Nothing at the end of the
    page is covered: the shell keeps as much room under the footer as the box may take (--ask-dock-room), and the box
-   never grows past it (what does not fit scrolls inside the box). Opening "How POII answers" gives it more room. */
+   never grows past it (what does not fit scrolls inside the box; Send stays in its first rows, MessageBox.module.css).
+   Drawn open, "How POII answers" gives it more room. */
 @media (scripting: enabled) and (width < 43.75em) and (height >= 30em) {
   :global(html):has(.dock) {
     --ask-dock-room: 13.5rem;
     scroll-padding-bottom: calc(var(--ask-dock-room) + env(safe-area-inset-bottom) + var(--space-2));
   }
 
-  :global(html):has(.dock .howFold[open]) {
+  :global(html):has(.dock [data-testid="ask-menu"]:not([popover])) {
     --ask-dock-room: min(30rem, 60dvh);
   }
 
@@ -641,37 +639,156 @@ a.row[aria-current="true"] {
     inset: auto 0 var(--ask-keyboard, 0px) 0;
     max-height: min(calc(var(--ask-dock-room) + env(safe-area-inset-bottom)), calc(100dvh - var(--ask-keyboard, 0px) - var(--space-7)));
     margin: 0;
-    padding: var(--space-3) var(--gutter-end) calc(var(--space-3) + env(safe-area-inset-bottom)) var(--gutter-start);
+    padding: var(--space-5) var(--gutter-end) calc(var(--space-2) + env(safe-area-inset-bottom)) var(--gutter-start);
     overflow-y: auto;
     overscroll-behavior: contain;
-    border-width: 1px 0 0;
-    border-radius: var(--radius-box) var(--radius-box) 0 0;
-    box-shadow: var(--shadow-sheet);
+    background: linear-gradient(to bottom, transparent, var(--bg) var(--space-5));
   }
 
-  /* Said by the field's label and the button; still read out, not drawn. */
-  .dockTitle,
-  .dockHint {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+  /* The evidence open as a sheet from the foot (its top at 40% of the screen, or 8 rem high with large text) lies over
+     the docked box: the box is not drawn and Tab skips it until the sheet closes, so no part of it shows dimmed above
+     a short sheet and no focus lands under the sheet (WCAG 2.4.11). Its room stays, so the page does not jump. */
+  .chatPage:has(.evidence.open) .dock {
+    visibility: hidden;
+  }
+}
+
+/* ----- "Check before it is sent" as a short sheet (ChatCheck.tsx; owner decision 34) ---------------------------------
+   With scripting on, Send in "Ask every time" opens the check as a short sheet over the chat, drawn as the evidence is
+   over a phone: fixed to the foot of the window over a dimmed page, over the message box and under the menu's drawer,
+   with a handle on a phone. It is as tall as what it holds, and its top is never above 40% of the screen, lower when
+   the text is large: 20 rem stay clear above it, as for the evidence, so it never reaches the page's head row, which
+   stays above the dimmed page, undimmed and pressable (the layout check: an open sheet never covers the page's title).
+   On a screen too short for both it keeps 8 rem, and what does not fit scrolls inside it. While it is open the message box is not drawn and Tab skips it
+   (WCAG 2.4.11); its room stays, so the page does not jump. The window keeps as much room under the page as the sheet
+   may take, so whatever is behind it can scroll clear of it. On a tablet and a desktop it lies over the chat's column,
+   no wider than 40 rem; on a phone on its side, a side sheet, as the evidence is. */
+:global(html):has(.checkSheet) {
+  --ask-check-room: max(8rem, min(60dvh, calc(100dvh - 20rem)));
+  scroll-padding-bottom: calc(var(--ask-check-room) + env(safe-area-inset-bottom) + var(--space-2));
+}
+
+:global(.app-shell):has(.checkSheet) {
+  padding-bottom: calc(var(--ask-check-room) + env(safe-area-inset-bottom));
+}
+
+.checkScrim {
+  position: fixed;
+  z-index: 19;
+  inset: 0;
+  display: block;
+  background: var(--scrim);
+}
+
+.chatPage:has(.checkSheet) .head {
+  position: relative;
+  z-index: 20;
+  background: var(--bg);
+}
+
+.chatPage:has(.checkSheet) .dock {
+  visibility: hidden;
+}
+
+.checkSheet {
+  position: fixed;
+  z-index: 20;
+  inset: auto 0 0 0;
+  max-height: calc(var(--ask-check-room) + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-6) max(var(--space-4), env(safe-area-inset-right)) calc(var(--space-4) + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
+  border-top: 1px solid var(--line);
+  border-radius: var(--radius-box) var(--radius-box) 0 0;
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-sheet);
+}
+
+.checkSheet h2 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-lg);
+}
+
+.checkSummary {
+  margin: 0 0 var(--space-1);
+}
+
+.checkAll {
+  margin: 0 0 var(--space-3);
+}
+
+.checkAll a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+.checkActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.checkActions > * {
+  flex: 1 1 8rem;
+  margin: 0;
+}
+
+.checkActions button {
+  width: 100%;
+}
+
+@media (width >= 43.75em) {
+  .checkSheet {
+    left: calc(var(--rail-width) + env(safe-area-inset-left));
+    width: min(40rem, calc(100% - var(--rail-width) - 2 * var(--space-5)));
+    margin-inline: auto;
+    padding: var(--space-5) var(--space-5) calc(var(--space-5) + env(safe-area-inset-bottom));
+    border: 1px solid var(--line);
+    border-bottom: 0;
   }
 
-  .dock form > label {
-    margin-top: 0;
+  .checkActions > * {
+    flex: 0 0 auto;
+  }
+}
+
+/* A desktop: over the chat's column, beside the evidence column (24.5 rem), which is dimmed with the rest. */
+@media (width >= 68.75em) {
+  .checkSheet {
+    left: calc(var(--side-width) + env(safe-area-inset-left));
+    right: 24.5rem;
+    width: min(40rem, calc(100% - var(--side-width) - 24.5rem - 2 * var(--space-5)));
+  }
+}
+
+/* A phone on its side: a sheet from the foot would leave only the header in view, so a side sheet at the right edge,
+   as tall as the screen, and the rest of the window makes room for it, as for the evidence. */
+@media (width < 43.75em) and (height < 30em) and (orientation: landscape) {
+  :global(html):has(.checkSheet) {
+    scroll-padding-bottom: 0;
   }
 
-  .dockField {
-    min-height: 0;
-    height: 3.5rem;
-    resize: none;
+  :global(.app-shell):has(.checkSheet) {
+    padding-right: min(25rem, 45vw);
+    padding-bottom: 0;
   }
 
-  .dock .howFold {
-    margin-top: var(--space-2);
+  .checkSheet {
+    inset: 0 0 0 auto;
+    width: min(25rem, 45vw);
+    max-height: none;
+    padding: max(var(--space-4), env(safe-area-inset-top)) max(var(--space-5), env(safe-area-inset-right)) var(--space-5) var(--space-5);
+    border-top: 0;
+    border-left: 1px solid var(--line);
+    border-radius: 0;
+  }
+}
+
+@media print {
+  .checkScrim,
+  .checkSheet {
+    display: none;
   }
 }

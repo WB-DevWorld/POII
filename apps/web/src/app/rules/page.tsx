@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
-import type { FolderView, ImportBatchView, LabelView, MeResponse, ProjectView, RuleView } from '@poii/contracts';
+import type { FolderView, ImportBatchView, LabelView, ProjectView, RuleView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { meTry } from '@/lib/me';
+import { foldersByProject } from '@/lib/folders';
 import { apiTry, query } from '@/lib/api';
 import { folderChoices, idOrUndefined, pathText } from '@/lib/files';
 import { formatDay } from '@/lib/format';
@@ -46,22 +48,21 @@ export default async function RulesPage({ searchParams }: { searchParams: Search
   const undoId = idOrUndefined(first(sp.undo));
   const removeId = idOrUndefined(first(sp.remove));
 
-  const [rulesResult, projectsResult, labelsResult, meResult, batchesResult] = await Promise.all([
+  const [rulesResult, projectsResult, foldersResult, labelsResult, meResult, batchesResult] = await Promise.all([
     apiTry<RuleView[]>('/v1/rules'),
     apiTry<ProjectView[]>('/v1/projects'),
+    // Every folder of the projects in use, in one call (project API rules: no call per project).
+    foldersByProject(),
     apiTry<LabelView[]>(`/v1/labels${query({ limit: LABEL_LIMIT })}`),
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     apiTry<ImportBatchView[]>('/v1/import-batches'),
   ]);
   const rules = rulesResult.ok ? rulesResult.data : [];
   const projects = projectsResult.ok ? projectsResult.data : [];
   const labels = labelsResult.ok ? labelsResult.data : [];
   const canConfirm = meResult.ok ? meResult.data.capabilities.canConfirm : true;
-  const folderResults = await Promise.all(projects.map(p => apiTry<FolderView[]>(`/v1/projects/${p.id}/folders`)));
-  const foldersOf = new Map<string, FolderView[]>(projects.map((p, i) => {
-    const r = folderResults[i];
-    return [p.id, r?.ok ? r.data : []];
-  }));
+  const allFolders = foldersResult.ok ? foldersResult.data : new Map<string, FolderView[]>();
+  const foldersOf = new Map<string, FolderView[]>(projects.map(p => [p.id, allFolders.get(p.id) ?? []]));
   // Rules may name a label that is archived or merged now, or a project that is archived: look those up by id.
   const missingLabels = [...new Set(rules.map(r => r.action.labelId).filter((v): v is string => !!v && !labels.some(l => l.id === v)))];
   const extraLabels = (await Promise.all(missingLabels.map(lid => apiTry<LabelView>(`/v1/labels/${lid}`)))).flatMap(r => (r.ok ? [r.data] : []));

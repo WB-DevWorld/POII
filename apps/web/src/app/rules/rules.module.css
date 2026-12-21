@@ -58,14 +58,14 @@
   gap: var(--space-1) var(--space-3);
 }
 
-/* A rule's name is an h2 for the outline, drawn as the New look's smaller heading: the sans face at 600, not the
-   serif shrunk to 18 px, which is none of the New look's sizes (ADR-0023 §3). */
+/* A rule's name heads its card as a sub-heading: the body's family, 15 px, 600 (ADR-0023 §3 "h3"). */
 .ruleName {
   margin: 0;
   font-family: var(--font-sans);
-  font-size: var(--text-lg);
+  font-size: var(--text-md);
   font-weight: 600;
-  line-height: var(--leading-tight);
+  line-height: 1.35;
+  letter-spacing: 0;
   overflow-wrap: anywhere;
 }
 
@@ -85,7 +85,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (width < 37.5em) {
+@media (width < 43.75em) {
   .facts {
     grid-template-columns: minmax(0, 1fr);
   }

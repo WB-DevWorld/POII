@@ -7,7 +7,8 @@ import { JobRunner } from './jobs/job-runner.js';
 import { AiResultExpiry } from './modules/ai/ai-result-expiry.service.js';
 import { PassageIndexer } from './modules/sources/passage-indexer.service.js';
 
-const settings = config();
+// A wrong AccessLobby setting turns AccessLobby off instead of keeping POII from starting (config.ts, ConfigOptions).
+const settings = config(process.env, { accessLobby: 'off-when-refused' });
 const { module: AppModule, ports, shutdown } = createApp(settings);
 // Body parsers are registered by configureHttpApp, after Better Auth's handler (local-signin).
 const app = await NestFactory.create(AppModule, { logger: ['error', 'warn', 'log'], bodyParser: false });

@@ -9,12 +9,13 @@
 // card, then Send docked at the foot of the window with "Find only, no AI" and the way back (the New look's choice 15).
 // ADR-0023 §6: the request's length and sha256 are under "Technical details".
 import type { Metadata } from 'next';
-import type { AiUsageResponse, ChatDetail, ChatTurnPreviewResponse, MeResponse } from '@poii/contracts';
+import type { AiUsageResponse, ChatDetail, ChatTurnPreviewResponse } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskRequest } from '@/components/ai/AskRequest';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { explainAiCode } from '@/app/ai/logic';
+import { meTry } from '@/lib/me';
 import { chatHref, isId, labelCountWords, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
 import { capWarning, formatUsd, pricesAsOf, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
@@ -35,7 +36,7 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
   const valid = isId(id) && turnNo !== null;
   const [chat, me] = await Promise.all([
     valid ? apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ limit: 1 })}`) : null,
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
   ]);
   // Back to the page that shows this turn: an earlier one keeps its `before` ("Earlier questions").
   const back = valid ? chatHref(id, { before: chat?.ok ? turnPageBefore(turnNo, chat.data.turnCount) : undefined }, turnAnchor(turnNo)) : '/ask';

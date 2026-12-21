@@ -3,7 +3,7 @@
 // approval's scope and spend, offers the choices of the approval forms and reads them. Pure and unit-tested
 // (test/ai-consent.test.ts). Only types come from @poii/contracts, so the client components that use it never load the
 // contracts' schemas; the limits (AI_CONSENT_*) are handed in by the pages and actions, which read them from there.
-import type { AiConsentView, AiProvider, AiTier } from '@poii/contracts';
+import type { AiConsentView, AiProvider, AiTask, AiTier } from '@poii/contracts';
 import type { Problem } from './api';
 import { AI_TIERS, formatUsd, providerLabel, tierLabel } from './ai-spending';
 import { formatTime } from './format';
@@ -14,16 +14,17 @@ export type ConsentMode = 'once' | 'standing';
 /** How the finding-decisions page asks (ADR-0019 §1). */
 export type AskMode = 'every_request' | ConsentMode;
 
-/** The approvals of one person in force that cover finding decisions in one source, newest first (the API's order). */
+/** The approvals of one person in force that cover a task in one source, newest first (the API's order). */
 export type Covering = { once: AiConsentView[]; standing: AiConsentView[] };
 
 /**
  * ADR-0019 §1 and §2: the approvals `actorId` gave that are in force and cover `sourceId`: a `once` for this source, and
- * a `standing` for the whole workspace. Another person's approval never covers anyone else's request, the owner's
+ * a `standing` for the whole workspace, each naming `task` (finding decisions unless another is given; ADR-0019 §2: an
+ * approval covers only the tasks it names). Another person's approval never covers anyone else's request, the owner's
  * included, even though the owner's list shows everyone's.
  */
-export function consentsCovering(consents: AiConsentView[], actorId: string, sourceId: string): Covering {
-  const mine = consents.filter(c => c.state === 'in_force' && c.grantedByActorId === actorId && c.tasks.some(t => t.task === 'find_decisions'));
+export function consentsCovering(consents: AiConsentView[], actorId: string, sourceId: string, task: AiTask = 'find_decisions'): Covering {
+  const mine = consents.filter(c => c.state === 'in_force' && c.grantedByActorId === actorId && c.tasks.some(t => t.task === task));
   return {
     once: mine.filter(c => c.mode === 'once' && c.subject.kind === 'source' && c.subject.id === sourceId),
     standing: mine.filter(c => c.mode === 'standing' && c.subject.kind === 'workspace'),

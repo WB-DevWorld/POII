@@ -104,6 +104,9 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'An Ask POII chat', path: s => `/ask/${s.chatId}` },
   { name: 'A chat question, before sending', path: s => `/ask/${s.chatId}/turns/1/preview` },
   { name: 'A chat question, what was sent', path: s => `/ask/${s.chatId}/turns/1/sent` },
+  // ADR-0021 §10: with AI off (as here) the page says so; organise-page.spec.ts opens every state with AI on (mocked).
+  { name: 'Organising with AI', path: s => `/ai/organise?source=${s.sourceId}` },
+  { name: 'An organising run', path: s => `/ai/organise?source=${s.sourceId}&run=${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
   { name: 'Waiting for review', path: '/records?reviewState=candidate' },
   { name: 'All records', path: '/records' },
   { name: 'A confirmed record', path: s => `/records/${s.decisionId}` },
@@ -384,9 +387,10 @@ type Layout = {
   scrollWidth: number;
   nav: Box | null;
   headings: Array<Box & { clipped: boolean; coveredBy: string | null }>;
-  controls: Array<Box & { name: string }>;
+  /** `area` is what counts for overlap: for a text field, the box the words are typed in (inside its padding). */
+  controls: Array<Box & { name: string; area: Box }>;
   /** The menu behind its button: the button when it shows, whether it opens the menu without script, and the links. */
-  menu: { button: (Box & { name: string }) | null; opensInNav: boolean; links: number; shownLinks: number; deviceClass: 'phone' | 'tablet' | 'desktop' };
+  menu: { button: (Box & { name: string }) | null; opensInNav: boolean; links: number; shownLinks: number; foldedLinks: number; deviceClass: 'phone' | 'tablet' | 'desktop' };
   header: Array<Box & { name: string }>;
   /** What a person would see as broken anywhere on the page: a control or heading cut or off the window, overlaps. */
   faults: string[];
@@ -413,6 +417,10 @@ type Layout = {
  * until focused, closed off-canvas sheets), and whatever a scroll box holds (a table that scrolls sideways): it can
  * be scrolled to, and its overflow is clipped before anything is compared. A fixed layer (the bar for marking a
  * selection, a sheet over the page) is compared only with what is in the same layer: the page scrolls under it by design.
+ * So is a box made sticky to the foot of the window while it is stuck there, above its place in the page (the message
+ * box at the foot of a chat on a tablet and a desktop): the page scrolls under it, and it goes back to its place,
+ * after everything it covered, when the page scrolls there. Stuck to the top (a side column), a box stays part of the
+ * page and is compared with it.
  */
 function measureInBrowser(classes: { tablet: number; desktop: number }): Layout {
   const started = performance.now();
@@ -420,10 +428,26 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
     const r = el.getBoundingClientRect();
     return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
   };
+  // Drawn: what a closed <details> holds keeps its box when asked for one (the browser lays it out on demand) but is
+  // not drawn, which checkVisibility knows (the person's list folded under their name in the side menu).
   const shown = (el: Element) => {
     const style = getComputedStyle(el);
     const r = el.getBoundingClientRect();
-    return style.display !== 'none' && style.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+    return style.display !== 'none' && style.visibility !== 'hidden' && r.width > 0 && r.height > 0 && el.checkVisibility();
+  };
+  // A text field's words are typed inside its padding; an icon or a key drawn in that padding (the menu's search field)
+  // is not over them, so overlap is measured against the field's content box.
+  const typedIn = (el: Element) =>
+    el.matches('input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"], [type="range"], [type="color"], [type="submit"], [type="button"], [type="reset"], [type="image"]), textarea');
+  const inner = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    const n = (v: string) => parseFloat(v) || 0;
+    const left = r.left + n(s.borderLeftWidth) + n(s.paddingLeft);
+    const right = r.right - n(s.borderRightWidth) - n(s.paddingRight);
+    const top = r.top + n(s.borderTopWidth) + n(s.paddingTop);
+    const bottom = r.bottom - n(s.borderBottomWidth) - n(s.paddingBottom);
+    return { left, top, right, bottom, width: right - left, height: bottom - top };
   };
   const nav = document.querySelector('nav[aria-label="Primary"]');
   const label = (el: Element) => (el.getAttribute('aria-label') ?? el.textContent ?? '').replace(/\s+/g, ' ').trim();
@@ -439,7 +463,9 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
   });
   // The menu's own controls as they are laid out: the menu button, the rail's or the side menu's links, the search
   // field (what a closed drawer holds is not shown, so it is not measured).
-  const controls = nav ? Array.from(nav.querySelectorAll('a[href], button, input')).filter(shown).map(el => ({ name: label(el) || (el.getAttribute('placeholder') ?? ''), ...box(el) })) : [];
+  const controls = nav
+    ? Array.from(nav.querySelectorAll('a[href], button, input')).filter(shown).map(el => ({ name: label(el) || (el.getAttribute('placeholder') ?? ''), ...box(el), area: typedIn(el) ? inner(el) : box(el) }))
+    : [];
   // The menu behind its button (ADR-0023 §2): the button, what it opens, and how many links that holds.
   const menuButton = nav?.querySelector('button[popovertarget]:not([popovertargetaction="hide"])') ?? null;
   const opened = menuButton ? document.getElementById(menuButton.getAttribute('popovertarget') ?? '') : null;
@@ -449,6 +475,8 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
     opensInNav: !!opened && !!nav?.contains(opened) && opened.hasAttribute('popover'),
     links: nav ? nav.querySelectorAll('a[href]').length : 0,
     shownLinks: nav ? Array.from(nav.querySelectorAll('a[href]')).filter(shown).length : 0,
+    /** Links folded away in a closed <details> (the person's list in the side menu): shown on a click, no script. */
+    foldedLinks: nav ? nav.querySelectorAll('details:not([open]) a[href]').length : 0,
     deviceClass: matchMedia(`(width >= ${classes.desktop / 16}em)`).matches ? ('desktop' as const) : matchMedia(`(width >= ${classes.tablet / 16}em)`).matches ? ('tablet' as const) : ('phone' as const),
   };
   const header = Array.from(document.querySelectorAll('.site-header > *')).filter(shown).map(el => ({ name: label(el), ...box(el) }));
@@ -547,11 +575,28 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
     inside.set(el, result);
     return result;
   };
+  /**
+   * Boxes sticky to the foot of the window and stuck there, above their place in the page: found by laying each out
+   * where it would sit unstuck for a moment (a sticky box keeps its room in the page, so nothing else moves) and
+   * putting it back before anything else is measured.
+   */
+  const stuck = new Set<Element>();
+  for (const el of Array.from(document.body.querySelectorAll('*'))) {
+    if (css(el).position !== 'sticky' || css(el).bottom === 'auto') continue;
+    const at = el.getBoundingClientRect();
+    const style = (el as HTMLElement).style;
+    const was = { value: style.getPropertyValue('position'), priority: style.getPropertyPriority('position') };
+    style.setProperty('position', 'static', 'important');
+    const home = el.getBoundingClientRect();
+    if (was.value) style.setProperty('position', was.value, was.priority);
+    else style.removeProperty('position');
+    if (at.top < home.top - 1) stuck.add(el);
+  }
   const layers = new Map<Element, Element | null>();
-  /** The fixed or top-layer element el is drawn in (null: the page itself). */
+  /** The fixed, top-layer or stuck sticky element el is drawn in (null: the page itself). */
   const layerOf = (el: Element): Element | null => {
     if (layers.has(el)) return layers.get(el)!;
-    const layer = css(el).position === 'fixed' || topLayer(el) ? el : el.parentElement && el.parentElement !== root ? layerOf(el.parentElement) : null;
+    const layer = css(el).position === 'fixed' || topLayer(el) || stuck.has(el) ? el : el.parentElement && el.parentElement !== root ? layerOf(el.parentElement) : null;
     layers.set(el, layer);
     return layer;
   };
@@ -585,7 +630,10 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
       ruler ??= document.createElement('canvas').getContext('2d');
       if (!ruler) return;
       ruler.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
-      const room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+      // The box the words are typed in: the field's width less its edges and padding. (Not clientWidth: for a field,
+      // Chromium may give the width inside the padding already, and taking the padding off again left the menu's
+      // search field 41 px of room where it has 141.)
+      const room = inner(el).width;
       const needs = ruler.measureText(el.placeholder).width;
       if (needs > room + 1) faults.push(`${name}: its placeholder is cut (${Math.round(needs)} px of words in ${Math.round(room)} px)`);
       return;
@@ -615,7 +663,7 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
     else if (!at.scrollsX && (r.left < -1 || r.right > width + 1)) faults.push(`${name} runs off the window sideways (${Math.round(r.left)} to ${Math.round(r.right)} px of ${width})`);
     ownWords(el, name);
     if (!el.matches(CONTROL)) continue;
-    const parts = Array.from(el.getClientRects()).map(p => meet(p, at.view)).filter(p => !empty(p));
+    const parts = (typedIn(el) ? [inner(el)] : Array.from(el.getClientRects())).map(p => meet(p, at.view)).filter(p => !empty(p));
     if (parts.length) items.push({ el, name, layer, box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, parts, around: at });
   }
 
@@ -649,7 +697,10 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
     const parent = node.parentElement;
     if (!parent) continue;
     let drawn = visibleParent.get(parent);
-    if (drawn === undefined) visibleParent.set(parent, (drawn = visible(parent) && !within(parent).hidden));
+    // Words straight inside a closed fold (outside its summary) are not drawn, though the fold itself is visible and
+    // the browser still gives their lines a place (the sign-in page's note for the person who set up POII).
+    const folded = parent instanceof HTMLDetailsElement && !parent.open;
+    if (drawn === undefined) visibleParent.set(parent, (drawn = !folded && visible(parent) && !within(parent).hidden));
     if (!drawn) continue;
     const layer = layerOf(parent);
     const view = within(parent).view;
@@ -670,10 +721,10 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
 
   // A bar fixed to the bottom (or top) of the window, across it, such as the bar for marking a selection: every control of the
   // page itself must be able to scroll clear of it. Sheets (taller than a third of the window) cover the page on
-  // purpose and close.
+  // purpose and close. A stuck sticky box is no such bar: it goes back to its place in the page, after what it covered.
   let clearTop = 0, clearBottom = height;
   for (const layer of new Set(items.map(item => item.layer))) {
-    if (!layer) continue;
+    if (!layer || stuck.has(layer)) continue;
     const r = layer.getBoundingClientRect();
     if (r.width < width * 0.9 || r.height > height / 3) continue;
     if (Math.abs(r.bottom - height) <= 1) clearBottom = Math.min(clearBottom, r.top);
@@ -744,8 +795,8 @@ export async function expectSoundLayout(page: Page, what: string, { menu = true 
     // Nor a way in from the header, or a word on whether AI is set up: not in the page, nor in the data it came with.
     await expect(page.getByTestId('header-search'), `${what}: no Search in the header`).toHaveCount(0);
     await expect(page.getByTestId('menu-open'), `${what}: no menu button`).toHaveCount(0);
-    await expect(page.getByTestId('ai-pill'), `${what}: no AI pill in the header`).toHaveCount(0);
-    expect(await page.content(), `${what}: the page carries no AI pill`).not.toMatch(/status-pill|AI-assisted extraction|AI assistance is off/);
+    await expect(page.getByTestId('ai-pill'), `${what}: no word on whether AI is on`).toHaveCount(0);
+    expect(await page.content(), `${what}: the page carries no word on whether AI is on`).not.toMatch(/menu-ai|AI-assisted extraction|AI assistance is off/);
     expect(layout.headings, `${what}: exactly one main heading is visible`).toHaveLength(1);
     const heading = layout.headings[0]!;
     expect(heading.left, `${what}: the heading starts inside the window`).toBeGreaterThanOrEqual(-0.5);
@@ -775,7 +826,7 @@ export async function expectSoundLayout(page: Page, what: string, { menu = true 
   expect(inMenu.links, `${what}: the menu holds its items`).toBeGreaterThanOrEqual(12);
   if (inMenu.deviceClass === 'desktop') {
     expect(inMenu.button, `${what}: a desktop shows the side menu, not a menu button`).toBeNull();
-    expect(inMenu.shownLinks, `${what}: the side menu shows every item`).toBe(inMenu.links);
+    expect(inMenu.shownLinks, `${what}: the side menu shows every item, but for the person's list folded under their name`).toBe(inMenu.links - inMenu.foldedLinks);
   } else {
     expect(inMenu.button, `${what}: the menu button is in sight`).not.toBeNull();
     expect(inMenu.button!.name, `${what}: the menu button says what it does`).toMatch(/^Open the menu/);
@@ -797,7 +848,7 @@ export async function expectSoundLayout(page: Page, what: string, { menu = true 
     if (control.left < -0.5) controlFaults.push(`"${control.name}" starts outside the window (${control.left})`);
     if (control.right > width + 0.5) controlFaults.push(`"${control.name}" ends outside the window (${control.right} of ${width})`);
     for (const other of layout.controls.slice(i + 1)) {
-      if (overlap(control, other) > 0.5) controlFaults.push(`"${control.name}" and "${other.name}" overlap`);
+      if (overlap(control.area, other.area) > 0.5) controlFaults.push(`"${control.name}" and "${other.name}" overlap`);
     }
   }
   expect(controlFaults, `${what}: the menu's controls are 44 px or more each way, inside the window, and none overlaps another`).toEqual([]);

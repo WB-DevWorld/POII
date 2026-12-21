@@ -8,7 +8,7 @@
 // here confirms or approves a record. An "approval" is ADR-0019's: to send and to spend, never a record's approval.
 import type {
   AiConsentView, AiProvider, AiReplyCost, AiTier, AiUsageResponse, ChatCitationView, ChatItemLabel, ChatScopeKind, ChatTurnCounts, ChatTurnItemView,
-  ChatTurnView, ReadingBlock,
+  ChatTurnPreviewResponse, ChatTurnView, ReadingBlock,
 } from '@poii/contracts';
 import { formatUsd } from './ai-spending';
 import { formatDay, modelName } from './format';
@@ -93,7 +93,7 @@ export function howChoice(how: AskHow, consentMode?: 'once' | 'standing'): HowCh
       return {
         how,
         label: 'Ask once: approve for this chat',
-        meaning: 'You approve once for this chat, within the limit below. POII then sends each question without asking again until the approval ends.',
+        meaning: 'You approve once for this chat, within its own spending limit. POII then sends each question without asking again until the approval ends.',
       };
     case 'every_request':
       return { how, label: 'Ask every time', meaning: 'POII shows exactly what it would send, and its cost, and sends nothing until you press Send.' };
@@ -149,29 +149,58 @@ export function mayChooseTier(allowed: readonly string[] | undefined, tier: AiTi
   return tier !== 'top' || (allowed ?? []).includes('ai_top_tier');
 }
 
-export type ModelChoice = { value: string; label: string; disabled: boolean };
+/**
+ * One model the message box offers (the New look's "Answer with"): its value for the form ("anthropic:mid"), its
+ * short name ("Sonnet 5.5"), the words beside it (the provider when more than one is offered, and the tier's label),
+ * and whether it is the one POII recommends for Ask POII: the settings' provider at Ask POII's own tier.
+ */
+export type ModelChoice = { value: string; name: string; hint: string; recommended: boolean };
+
+type ProviderModels = ReadonlyArray<{ provider: AiProvider; tiers: ReadonlyArray<{ tier: AiTier; model: string | null; available: boolean }> }>;
 
 /**
- * /ask's provider and model select: every tier of every configured provider, the usual one for Ask POII said so; a tier
- * not set up, or the most capable one for someone not allowed it, is listed but cannot be chosen.
+ * A model id as the message box names it, short: "claude-sonnet-5-5" → "Sonnet 5.5", "gpt-6.2-sol" → "GPT-6.2 Sol"
+ * (lib/format's modelName without "Claude", and an OpenAI model's own name). Any other id as it is.
  */
-export function modelChoices(
-  providers: ReadonlyArray<{ provider: AiProvider; tiers: ReadonlyArray<{ tier: AiTier; model: string | null; available: boolean }> }>,
-  askTier: AiTier,
-  allowed: readonly string[] | undefined,
-): ModelChoice[] {
-  return providers.flatMap(p =>
-    AI_TIERS.map(tier => {
+export function shortModelName(id: string): string {
+  const named = modelName(id);
+  if (named !== id) return named.replace(/^Claude /, '');
+  const gpt = /^gpt-(\d+(?:\.\d+)?)-([a-z]+)$/i.exec(id);
+  return gpt ? `GPT-${gpt[1]} ${gpt[2]![0]!.toUpperCase()}${gpt[2]!.slice(1).toLowerCase()}` : id;
+}
+
+/**
+ * The models the message box offers (ADR-0024 §8: only those that can be used, at most six): every tier of every
+ * configured provider that is set up, the most capable one only for someone whose allowance includes it (ADR-0022).
+ * `recommendedProvider` is the settings' provider: its model at Ask POII's tier is the recommended one.
+ */
+export function modelChoices(providers: ProviderModels, askTier: AiTier, allowed: readonly string[] | undefined, recommendedProvider?: AiProvider | null): ModelChoice[] {
+  const usable = providers.flatMap(p =>
+    AI_TIERS.flatMap(tier => {
       const t = p.tiers.find(x => x.tier === tier);
-      const usual = tier === askTier ? ' (the usual for Ask POII)' : '';
-      const allowedHere = mayChooseTier(allowed, tier);
-      const note = !t?.available ? ' (not set up)' : allowedHere ? '' : ' (not in your AI allowance)';
-      return {
-        value: modelValue(p.provider, tier),
-        label: `${providerLabel(p.provider)} · ${tierLabel(tier)} · ${t?.model ?? 'not set up'}${usual}${note}`,
-        disabled: !t?.available || !allowedHere,
-      };
+      return t?.available && t.model && mayChooseTier(allowed, tier) ? [{ provider: p.provider, tier, model: t.model }] : [];
     }));
+  const several = new Set(usable.map(u => u.provider)).size > 1;
+  const recommended = recommendedProvider ?? usable[0]?.provider ?? null;
+  return usable.map(u => ({
+    value: modelValue(u.provider, u.tier),
+    name: shortModelName(u.model),
+    hint: several ? `${providerLabel(u.provider)} · ${tierLabel(u.tier)}` : tierLabel(u.tier),
+    recommended: u.provider === recommended && u.tier === askTier,
+  }));
+}
+
+/** The one line under the models that says why the others are not offered (ADR-0024 §8). */
+export function leftOutWords(count: number): string {
+  return `${count === 1 ? 'One more model is' : `${count} more models are`} not offered here: not set up on this POII, or not in your AI allowance.`;
+}
+
+/** How many models of the configured providers the box leaves out: not set up, or not in the person's AI allowance. */
+export function modelsLeftOut(providers: ProviderModels, allowed: readonly string[] | undefined): number {
+  return providers.reduce((n, p) => n + AI_TIERS.filter(tier => {
+    const t = p.tiers.find(x => x.tier === tier);
+    return !(t?.available && t.model && mayChooseTier(allowed, tier));
+  }).length, 0);
 }
 
 /** The chat's own approval to ask once that no longer covers its model (after "This did not help"): approving again replaces it. */
@@ -273,8 +302,12 @@ export type StartForm = {
   consentId?: string;
 };
 
-/** The way the form says, if it is one of ASK_HOWS. */
+/**
+ * The way the form says, if it is one of ASK_HOWS. "Find only, no AI" under the message box sends the form with
+ * `findOnly`, whatever is chosen under the model.
+ */
 export function howOf(fd: FormData): AskHow | null {
+  if (field(fd, 'findOnly') === '1') return 'without_ai';
   const how = field(fd, 'how');
   return (ASK_HOWS as readonly string[]).includes(how) ? (how as AskHow) : null;
 }
@@ -416,6 +449,15 @@ export function evidenceTurn<T extends { turnNo: number; answer: unknown }>(turn
 }
 
 export const previewHref = (chatId: string, turnNo: number): string => `/ask/${encodeURIComponent(chatId)}/turns/${turnNo}/preview`;
+/** The id of "Check before it is sent" drawn as a short sheet over the chat (app/ask/[id]/ChatCheck.tsx). */
+export const CHECK_SHEET_ID = 'ask-check';
+/**
+ * Owner decision 34: the chat with "Check before it is sent" open as a short sheet for question
+ * `turnNo`, at that question. Where Send goes in "Ask every time" for a form sent with JavaScript; the full page
+ * (previewHref) is one link away from the sheet, and is where Send goes without JavaScript.
+ */
+export const checkSheetHref = (chatId: string, turnNo: number): string =>
+  withQuery(`/ask/${encodeURIComponent(chatId)}`, { check: turnNo }, turnAnchor(turnNo));
 export const sentHref = (chatId: string, turnNo: number): string => `/ask/${encodeURIComponent(chatId)}/turns/${turnNo}/sent`;
 /** The chat in the reading view, where it is marked and confirmed like any source. */
 export const chatReadingHref = (chatId: string, evidenceId?: string): string =>
@@ -498,6 +540,40 @@ export function labelCountWords(counts: ChatTurnCounts['found']): string {
   ].filter(Boolean);
   if (!parts.length) return 'nothing';
   return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+/**
+ * What a question's request carries, in a few words, for the short sheet of "Check before it is sent" (owner decision
+ * 34): the question; the chat before it, when it goes too (from where the history starts); and the
+ * records and passages found for this question, the passages with the number of files they come from. "Your question,
+ * the chat so far and 6 passages from 3 files". The full page shows each of them.
+ */
+export function carriedWords(p: {
+  turnNo: number;
+  historyFrom: number;
+  items: readonly Pick<ChatTurnPreviewResponse['items'][number], 'kind' | 'sourceId'>[];
+}): string {
+  const records = p.items.filter(item => item.kind === 'record').length;
+  const passages = p.items.filter(item => item.kind === 'passage');
+  const files = new Set(passages.map(item => item.sourceId).filter((id): id is string => !!id)).size;
+  const parts = [
+    'Your question',
+    p.historyFrom >= p.turnNo ? '' : p.historyFrom > 1 ? `the chat from question ${p.historyFrom} on` : 'the chat so far',
+    records ? plural(records, 'record', 'records') : '',
+    passages.length ? `${plural(passages.length, 'passage', 'passages')}${files ? ` from ${plural(files, 'file', 'files')}` : ''}` : '',
+  ].filter(Boolean);
+  return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+/**
+ * The short sheet's line, in the words of the full page's docked bar: what goes, to which model, at most what it
+ * costs, and what is left today. "Your question and 6 passages from 3 files to Claude Sonnet 5.5, at most $0.0412.
+ * Left today $1.20."
+ */
+export function checkSummary(
+  p: Parameters<typeof carriedWords>[0] & Pick<ChatTurnPreviewResponse, 'model' | 'estimatedCostUsd' | 'remainingDailyCapUsd'>,
+): string {
+  return `${carriedWords(p)} to ${modelName(p.model)}, at most ${formatUsd(p.estimatedCostUsd)}. Left today ${formatUsd(p.remainingDailyCapUsd)}.`;
 }
 
 /**

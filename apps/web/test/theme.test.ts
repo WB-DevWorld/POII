@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { themeChoiceTerms, themeTitle } from '../src/lib/labels';
-import { colorSchemeOf, THEME_COOKIE, THEME_COOKIE_MAX_AGE_SECONDS, themeAttribute, themeChoice, themeChoices } from '../src/lib/theme';
+import { colorSchemeOf, THEME_COOKIE, THEME_COOKIE_MAX_AGE_SECONDS, themeAttribute, themeChoice, themeChoices, themeReturnPath } from '../src/lib/theme';
 
 const webDir = join(__dirname, '..');
 const read = (...path: string[]) => readFileSync(join(webDir, ...path), 'utf8');
@@ -66,6 +66,22 @@ test('the choice is a cookie of this device, read by the server: the layout writ
   assert.doesNotMatch(action, /@\/lib\/api|fetch\(/, 'the theme is not an account setting: nothing goes to the API');
   // The request proxy is not part of it (a change there is gated): the cookie is read in the layout only.
   assert.doesNotMatch(read('src', 'proxy.ts'), /theme/i);
+});
+
+test('a choice goes back to the page it was made on, the sign-in page with its next and notice included', () => {
+  // Any page: the same checks as a sign-in's next (lib/session safeNextPath).
+  assert.equal(themeReturnPath('/records?kind=decision'), '/records?kind=decision');
+  assert.equal(themeReturnPath('/s/poii_shr_abc'), '/s/poii_shr_abc');
+  for (const odd of [null, undefined, '', 'https://elsewhere.example/', '//elsewhere.example', '/\\elsewhere.example', '/a b']) {
+    assert.equal(themeReturnPath(odd), '/', String(odd));
+  }
+  // The sign-in page ends with a switch of its own: back to it, query kept (safeNextPath would send it to /).
+  assert.equal(themeReturnPath('/signin'), '/signin');
+  assert.equal(themeReturnPath('/signin?next=%2Fglossary'), '/signin?next=%2Fglossary');
+  assert.equal(themeReturnPath('/signin?signedOut=1'), '/signin?signedOut=1');
+  assert.equal(themeReturnPath('/signin/accesslobby'), '/signin/accesslobby');
+  // Odd ones on the way there stay on POII's own sign-in page.
+  for (const odd of ['/signin?next=a\tb', '/signin/\u007f', '/signin/../../elsewhere']) assert.equal(themeReturnPath(odd), '/signin', odd);
 });
 
 test('the switch has no inline style and its class names hold no "key" (the CSP and the image scan)', () => {

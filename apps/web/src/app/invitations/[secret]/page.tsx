@@ -14,11 +14,12 @@ import s from './invitation.module.css';
 
 // The page an invitation link opens (ADR-0016 slice 1): what the link gives and until when, then the person chooses a
 // name, a login and a password and joins. Nobody is signed in here yet, so the proxy lets it through without a
-// session and the menu is not drawn. The link's secret is in the address: the page sends no referrer anywhere.
+// session and the menu is not drawn. The link's secret is in the address: the page never sends it on as a referrer,
+// only POII's origin (strict-origin, also the proxy's header), so joining without JavaScript still says it comes from POII.
 
 export const metadata: Metadata = {
   title: 'Join POII',
-  referrer: 'no-referrer',
+  referrer: 'strict-origin',
   robots: { index: false, follow: false },
 };
 export const dynamic = 'force-dynamic';

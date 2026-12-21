@@ -292,32 +292,6 @@
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-/* A label of what a statement or a citation rests on: a word in a pill, with a shape for the strongest. */
-.label {
-  display: inline-block;
-  margin-right: var(--space-1);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  max-width: 100%;
-}
-
-.label[data-code="confirmed"] {
-  border-color: var(--ok);
-  border-width: 2px;
-}
-
-.label[data-code="source"],
-.label[data-code="candidate"] {
-  border-style: dashed;
-}
-
-.label[data-code="replaced"] {
-  text-decoration: line-through;
-}
-
 .citations {
   list-style: none;
   padding: 0;
@@ -344,19 +318,31 @@
   margin: 0;
 }
 
+/* The exact words a statement quotes, in the serif as the New look draws them (owner decision 12, 15 December 2026;
+   #304 had kept them in the sans): 27 px, 22 px on a phone, with no rule beside them. In rem, so they grow with the
+   text size; a long word wraps anywhere rather than running out of the column. The chip at their end keeps the sans. */
 .quote {
   margin: 0 0 var(--space-2);
-  padding: var(--space-1) var(--space-3);
-  border-left: 3px solid var(--line-strong);
+  font-family: var(--font-display);
+  font-size: 1.6875rem;
+  font-weight: 400;
+  font-synthesis-weight: none;
+  line-height: 1.32;
+  letter-spacing: -0.005em;
+  text-wrap: pretty;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-/* The exact words a statement quotes, at the answer's size. The prototype sets them in the serif at 27 px (22 on a
-   phone); #304 kept quotes in the sans: owner decision 4 (the gap list) settles which. */
-.statement > .quote {
-  font-size: var(--text-answer);
-  line-height: var(--leading-answer);
+.quote .cites {
+  font-family: var(--font-sans);
+  letter-spacing: normal;
+}
+
+@media (width < 43.75em) {
+  .quote {
+    font-size: 1.375rem;
+  }
 }
 
 .quoteText {
@@ -426,10 +412,4 @@
 .request h3 {
   margin: var(--space-3) 0 var(--space-1);
   font-size: var(--text-md);
-}
-
-@media (forced-colors: active) {
-  .label[data-code="confirmed"] {
-    outline: 2px solid CanvasText;
-  }
 }

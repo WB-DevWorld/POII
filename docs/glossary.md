@@ -547,6 +547,15 @@ API field: `task` (`POST /v1/ai/preview`)
 | Ask POII | `ask` | Answers a question from confirmed records first, citing each statement. It never confirms anything. |
 | Organising | `organise` | Suggests projects, folders, topics, tags and mentions for the new passages of one source. It only suggests; a person confirms or rejects each one. |
 
+### AI organising: what is sent
+
+API field: `scope` (`POST /v1/ai/preview` with the task `organise`, `POST /v1/ai/organise/runs`; ADR-0021 §3)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Only what is new | `new` | Only the passages no earlier organising request of this source covered, such as messages added since. The usual choice. |
+| Everything again | `all` | Every passage of the source’s current text, organised before or not, for example after many new labels. |
+
 ### AI: how POII asks
 
 API field: `consentMode` (`POST /v1/ai/execute`, `POST /v1/ai/run`, `GET /v1/ai/sent/:previewId`; ADR-0019). On screen an AI consent is "an approval": it is to send and to spend, never to confirm a record.

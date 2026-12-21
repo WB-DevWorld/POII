@@ -1,7 +1,8 @@
 /* The import library (ADR-0015 §4): batches, the item list with its choices, an item read before import (in the
    Reader's text, ADR-0023 §5: its own classes come from the reading view). */
-.library {
-  max-width: 72rem;
+/* A page of two columns: the shell's wide page (globals.css, 1100 px). */
+:global(.page):has(.library) {
+  max-width: var(--page-broad);
 }
 
 .lede {
@@ -28,9 +29,14 @@
   margin: 1rem 0;
 }
 
+/* A panel is a card: its heading is a card's title, the body's family at 17 px, 600 (globals.css .card-title). */
 .panel h2 {
   margin-top: 0;
-  font-size: var(--text-lg);
+  font-family: var(--font-sans);
+  font-size: var(--text-card);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0;
 }
 
 .filters {
