@@ -124,6 +124,30 @@ export class LinksService implements OnModuleInit {
     return { items: await this.views(this.db.orm, kept), withheld: rows.length - kept.length };
   }
 
+  /**
+   * The links of several sources, each link once, newest first (`GET /v1/links?sourceIds=`): one query for a page that
+   * shows the links of many sources. Ids not in the workspace are left out. `ai` (#18): never-send sources are left out,
+   * and so are links to never-send sources, counted.
+   */
+  async forSources(ctx: RequestContext, sourceIds: string[], query: { state?: 'suggested' | 'confirmed' | 'rejected' }, ai = false): Promise<{ items: LinkView[]; withheld: number }> {
+    requireCapability(ctx.actor, 'read');
+    const known = await this.db.orm.select({ id: source.id, aiAllowed: source.aiAllowed }).from(source)
+      .where(and(eq(source.workspaceId, ctx.workspace.id), inArray(source.id, sourceIds)));
+    const ids = known.filter(k => !ai || k.aiAllowed).map(k => k.id);
+    if (!ids.length) return { items: [], withheld: 0 };
+    const rows = await this.db.orm.select().from(sourceLink).where(and(
+      eq(sourceLink.workspaceId, ctx.workspace.id), or(inArray(sourceLink.fromSourceId, ids), inArray(sourceLink.toSourceId, ids)),
+      query.state ? eq(sourceLink.state, query.state) : undefined,
+    )).orderBy(sql`${sourceLink.createdAt} DESC`, sql`${sourceLink.id} DESC`);
+    if (!ai) return { items: await this.views(this.db.orm, rows), withheld: 0 };
+    const ends = [...new Set(rows.flatMap(r => [r.fromSourceId, r.toSourceId]))];
+    const allowed = new Set(ends.length
+      ? (await this.db.orm.select({ id: source.id }).from(source).where(and(inArray(source.id, ends), eq(source.aiAllowed, true)))).map(s => s.id)
+      : []);
+    const kept = rows.filter(r => allowed.has(r.fromSourceId) && allowed.has(r.toSourceId));
+    return { items: await this.views(this.db.orm, kept), withheld: rows.length - kept.length };
+  }
+
   /** Recognition on arrival: "same as" suggestions for the same normalised text (level 2) or the same identifiers (level 5). */
   private async suggestOnArrival(ctx: RequestContext, sourceId: string): Promise<void> {
     const matches = await this.recognition.sameAs(this.db.orm, ctx.workspace.id, sourceId);

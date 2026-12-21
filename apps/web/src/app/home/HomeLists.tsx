@@ -1,5 +1,5 @@
 import type { BrowseResponse, ChatView, ImportBatchView, SourceFiling } from '@poii/contracts';
-import { apiTry, type Result } from '@/lib/api';
+import { apiTry, query, type Result } from '@/lib/api';
 import { Icon, type IconName } from '@/components/Icon';
 import { shortWhen } from '@/lib/format';
 import { UNFILED_WORDS, waitingTag } from '@/lib/home';
@@ -47,11 +47,12 @@ export async function StoppedList({ actorId, items, browseOk, chats, batches, ca
   // A chat older than the items read for the page: ask where it is filed, so its row never claims "filed nowhere".
   const unknown = rows.filter(r => r.kind === 'chat' && r.place === undefined);
   if (unknown.length) {
-    const filings = await Promise.all(unknown.map(r => apiTry<SourceFiling>(`/v1/sources/${encodeURIComponent(r.id)}/filing`)));
-    const found = new Map(unknown.map((r, i) => [r.id, filings[i]!]));
+    // One call for all of them (project API rules: no call per row).
+    const filings = await apiTry<SourceFiling[]>(`/v1/filings${query({ sourceIds: unknown.map(r => r.id).join(',') })}`);
+    const found = new Map(filings.ok ? filings.data.map(f => [f.sourceId, f] as const) : []);
     rows = rows.map(r => {
       const filing = found.get(r.id);
-      return filing?.ok ? { ...r, place: placeWords(filing.data) } : r;
+      return filing ? { ...r, place: placeWords(filing) } : r;
     });
   }
   const failed = [
