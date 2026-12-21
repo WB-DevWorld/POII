@@ -11,7 +11,7 @@ import { meTry } from '@/lib/me';
 import { ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, leftOutWords, modelChoices, modelsLeftOut, type AskHow } from '@/lib/ai-ask';
 import { apiTry, query, type Result } from '@/lib/api';
 import { waitingCount as readWaitingCount } from '@/lib/menu';
-import { actorName, countLabel, fullDayWords, latestPerRecord, shortWhen, sourceOrigin } from '@/lib/format';
+import { actorName, countLabel, fullDayWords, shortWhen, sourceOrigin } from '@/lib/format';
 import { broughtInWords, HOME_DESCRIPTION, LOOK_IN_ALL, lookInFiles, sinceCountWords } from '@/lib/home';
 import { chatStops, exportsSince, exportStops, filedInProject, filedInWords, fileStops, knownFrom, whereYouStopped } from '@/lib/home-lists';
 import { changeKindTerms, codeTitle, labelOf, reviewStateTerms } from '@/lib/labels';
@@ -85,8 +85,6 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   const since = home.ok ? home.data.previousVisitAt : null;
   // Files and folders' own list (newest first), because it says where each item is filed.
   const browse = part(h => h.browse);
-  // Enough to fill the list with different records: several changes to one record show once.
-  const changes = part(h => h.changes);
   // "Where you stopped" (lib/home-lists): the person's own chats, and the exports they are going through, which only
   // someone who may bring things in has.
   const chats = part(h => h.chats);
@@ -96,8 +94,9 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   const items = browse.ok ? browse.data.items.filter(item => !item.source.archivedAt) : [];
   const empty = browse.ok && browse.data.total === 0;
   const decided = home.ok ? home.data.decisions : null;
-  const perRecord = changes.ok ? latestPerRecord(changes.data) : [];
-  const changed = perRecord.slice(0, CHANGES);
+  // What changed, by record (the API reads enough changes to count them, and sends the newest of the first few).
+  const changed = home.ok ? home.data.changed.latest : [];
+  const changedRecords = home.ok ? home.data.changed.records : 0;
   const canPropose = me.ok && me.data.capabilities.canPropose;
 
   // The message box (MessageBox, ADR-0020 §9, ADR-0023 §4), for people who may ask (`propose`). With AI on and
@@ -144,11 +143,11 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   const broughtInProject = allNewRead ? filedInProject(newItems) : null;
   const exportNews = since && batches?.ok ? exportsSince(batches.data, since) : [];
   const checks = since && decided ? decided.stale.slice(0, CHECKS) : [];
-  const decisionsChanged = since ? perRecord.filter(c => c.record.kind === 'decision').length : 0;
+  const decisionsChanged = since && home.ok ? home.data.changed.decisions : 0;
   const currentById = new Map<string, CurrentDecision>((decided?.forChanges ?? []).map(d => [d.record.id, d]));
   const sinceCount = since
     ? sinceCountWords({
-      changed: perRecord.length, changedLimit: SINCE_CHANGES, broughtIn, broughtInLimit: SINCE_SOURCES, checks: checks.length,
+      changed: changedRecords, changedLimit: SINCE_CHANGES, broughtIn, broughtInLimit: SINCE_SOURCES, checks: checks.length,
       exportsRead: exportNews.filter(n => n.tag.code === 'ready').length, exportsFailed: exportNews.filter(n => n.tag.code === 'failed').length,
     })
     : null;

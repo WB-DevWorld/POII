@@ -56,8 +56,11 @@ export class HomeController {
       this.suggestions.list(ctx, parse(ListSuggestionsQuery, { limit: 1 }), false),
     ]);
     const { withheld: _withheld, ...browse } = browsed;
-    // The first `changedShown` different records among the changes, newest first, as Home lists them.
-    const shown = [...new Set(changes.map(c => c.record.id))].slice(0, q.changedShown);
+    // The newest change of each record, newest first, as Home lists them; the first `changedShown` are shown.
+    const seen = new Set<string>();
+    const perRecord = changes.filter(c => (seen.has(c.record.id) ? false : (seen.add(c.record.id), true)));
+    const latest = perRecord.slice(0, q.changedShown);
+    const shown = latest.map(c => c.record.id);
     const byId = new Map(decisions.map(d => [d.record.id, d]));
     const listed = new Set(browse.items.map(i => i.source.id));
     const unknown = chats.map(c => c.id).filter(id => !listed.has(id));
@@ -66,7 +69,7 @@ export class HomeController {
       version: this.settings.version,
       previousVisitAt,
       browse,
-      changes,
+      changed: { records: perRecord.length, decisions: perRecord.filter(c => c.record.kind === 'decision').length, latest },
       decisions: {
         total: decisions.length,
         stale: decisions.filter(d => d.staleness.label === 'stale').slice(0, q.staleLimit),

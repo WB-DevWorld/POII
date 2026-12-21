@@ -59,7 +59,11 @@ describe('Home in one call (integration, fresh database)', { skip: skipIntegrati
     assert.deepEqual(got.browse, (await owner.get('/v1/browse?limit=2')).body);
     const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
     const changes = ChangeView.array().parse((await owner.get(`/v1/changes?since=${encodeURIComponent(weekAgo)}&limit=10`)).body);
-    assert.deepEqual(got.changes.map(c => [c.record.id, c.versionNo]), changes.map(c => [c.record.id, c.versionNo]));
+    const seen = new Set<string>();
+    const perRecord = changes.filter(c => (seen.has(c.record.id) ? false : (seen.add(c.record.id), true)));
+    assert.deepEqual(got.changed.latest.map(c => [c.record.id, c.versionNo]), perRecord.slice(0, 1).map(c => [c.record.id, c.versionNo]));
+    assert.equal(got.changed.records, perRecord.length);
+    assert.equal(got.changed.decisions, perRecord.filter(c => c.record.kind === 'decision').length);
     assert.deepEqual(got.chats, ChatView.array().parse((await owner.get('/v1/chats?mine=1&limit=5')).body));
     assert.deepEqual(got.importBatches, (await owner.get('/v1/import-batches')).body);
     assert.equal(got.aiStatus, null, 'AI is off here');
@@ -69,7 +73,7 @@ describe('Home in one call (integration, fresh database)', { skip: skipIntegrati
     assert.equal(got.decisions.total, current.length);
     assert.ok(got.decisions.stale.length <= 1);
     assert.ok(got.decisions.forChanges.length <= 1);
-    const firstChanged = got.changes[0]?.record.id;
+    const firstChanged = got.changed.latest[0]?.record.id;
     assert.deepEqual(got.decisions.forChanges, current.filter(d => d.record.id === firstChanged));
     // A chat whose source is not among the two files listed: where it is filed comes with it.
     const listed = new Set(got.browse.items.map(i => i.source.id));

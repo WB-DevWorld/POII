@@ -3703,7 +3703,15 @@ export const HomeResponse = z.object({
    */
   previousVisitAt: IsoTime.nullable(),
   browse: BrowseResponse,
-  changes: z.array(ChangeView),
+  /**
+   * What changed (`GET /v1/changes`, at most the limit asked for, newest first), counted by record: how many different
+   * records and how many different decisions changed, and the newest change of each of the first `changedShown`.
+   */
+  changed: z.object({
+    records: z.number().int().nonnegative(),
+    decisions: z.number().int().nonnegative(),
+    latest: z.array(ChangeView),
+  }),
   decisions: z.object({
     total: z.number().int().nonnegative(),
     stale: z.array(CurrentDecision),
