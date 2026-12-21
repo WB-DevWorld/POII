@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { BrowseResponse, ChatView, ImportBatchView } from '@poii/contracts';
 import { sinceCountWords } from '../src/lib/home';
 import {
-  chatStops, exportsSince, exportStep, exportStops, exportTitle, fileStops, filedInWords, knownFrom, placeWords, STOP_CAPS, STOP_ROWS,
+  chatStops, exportsSince, exportStep, exportStops, exportTitle, fileStops, filedInProject, filedInWords, knownFrom, placeWords, STOP_CAPS, STOP_ROWS,
   whereYouStopped, type StopRow,
 } from '../src/lib/home-lists';
 import { importBatchStatusTerms, importDecisionTerms, importItemStatusTerms, sourceKindTerms } from '../src/lib/labels';
@@ -174,6 +174,10 @@ test('"brought in, filed in …" only when everything brought in is filed in one
   assert.equal(filedInWords([item(1, {}, garden), item(2)]), '');
   assert.equal(filedInWords([item(1), item(2)]), '');
   assert.equal(filedInWords([]), '');
+  // The project to open from the row: only when every one of them is in it.
+  assert.deepEqual(filedInProject([item(1, {}, garden), item(2, {}, garden)]), { id: P, name: 'Garden' });
+  assert.equal(filedInProject([item(1, {}, garden), item(2)]), null);
+  assert.equal(filedInProject([]), null);
 });
 
 test('the count line names the exports read and those that could not be read', () => {

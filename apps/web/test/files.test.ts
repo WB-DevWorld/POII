@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { FolderView } from '@poii/contracts';
 import {
-  BROWSE_VIEWS, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, openHref, parsePlace, pathText, readingPlace, rowBadge,
+  BROWSE_VIEWS, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, openHref, parsePlace, pathText, readingPlace, rowBadge, shownArchived,
   splitProjects, whereFrom,
 } from '../src/lib/files';
 import { noticeText } from '../src/lib/notices';
@@ -144,10 +144,19 @@ test('the folded sources list (ADR-0023 §5): which sources, and the record a so
   const R = '0b7a6c1e-2f3d-4a5b-8c9d-0e1f2a3b4c5d';
   assert.deepEqual(parsePlace({ archived: 'active', addTo: R.toUpperCase() }), { archived: 'active', addTo: R });
   assert.deepEqual(parsePlace({ archived: 'archived' }), { archived: 'archived' });
-  assert.deepEqual(parsePlace({ archived: 'true', addTo: '../x' }), {}, 'only the two known values and an id are read');
+  assert.deepEqual(parsePlace({ archived: 'all' }), { archived: 'all' });
+  assert.deepEqual(parsePlace({ archived: 'true', addTo: '../x' }), {}, 'only the three known values and an id are read');
   assert.equal(filesHref({ archived: 'archived', addTo: R, offset: 50 }), `/files?archived=archived&addTo=${R}&offset=50`);
   assert.equal(browseQuery({ archived: 'active' }), '/v1/browse?archived=active&limit=50');
   assert.equal(browseQuery({ view: 'waiting', archived: 'archived', addTo: R }, 1), '/v1/browse?view=waiting&archived=archived&limit=1');
+  // The owner's decision 28: left out, the page shows the active sources; All is asked for by name and kept in links.
+  assert.equal(shownArchived({}), 'active');
+  assert.equal(shownArchived(parsePlace({})), 'active');
+  assert.equal(shownArchived(parsePlace({ archived: 'all' })), 'all');
+  assert.equal(shownArchived(parsePlace({ archived: 'archived' })), 'archived');
+  assert.equal(filesHref({ q: 'x', archived: 'all' }), '/files?q=x&archived=all');
+  assert.equal(browseQuery({ archived: shownArchived({}) }), '/v1/browse?archived=active&limit=50');
+  assert.equal(browseQuery({ archived: 'all' }), '/v1/browse?archived=all&limit=50');
   assert.equal(openHref(R, {}), `/sources/${R}/read`);
   assert.equal(openHref(R, { addTo: R }), `/sources/${R}?addTo=${R}#add-evidence`);
 });

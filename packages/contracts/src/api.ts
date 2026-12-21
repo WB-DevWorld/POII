@@ -1796,11 +1796,19 @@ export const AccessLobbyStatus = z.object({
     lastSignInAt: IsoTime.nullable(),
   }).nullable(),
   sessionVia: z.enum(['accesslobby', 'password']).nullable(),
+  /**
+   * ADR-0012 Amendment 1, item 4: AccessLobby's own page where a person verifies their email (`<AccessLobby web>/verify-email`,
+   * no parameters), or null when POII_ACCESSLOBBY_WEB_URL is not set.
+   */
+  verifyEmailUrl: z.url().nullable(),
 });
 export type AccessLobbyStatus = z.infer<typeof AccessLobbyStatus>;
 
-/** `POST /v1/auth/accesslobby/sign-in`; `next` is a same-site path to return to. `/link` takes `{}`. */
-export const AccessLobbySignInRequest = z.object({ next: z.string().max(512).optional() });
+/**
+ * `POST /v1/auth/accesslobby/sign-in`; `next` is a same-site path to return to. `fresh` asks AccessLobby for a new login
+ * (`prompt=login`), after AccessLobby said the previous sign-in had ended (peer guide §9). `/link` takes `{}`.
+ */
+export const AccessLobbySignInRequest = z.object({ next: z.string().max(512).optional(), fresh: z.boolean().optional() });
 export type AccessLobbySignInRequest = z.infer<typeof AccessLobbySignInRequest>;
 
 /** Reply of `/sign-in` and `/link`: AccessLobby's authorization URL and the browser binding (keep it in an HttpOnly cookie). */
@@ -1828,8 +1836,12 @@ export type AccessLobbyCallbackResponse = z.infer<typeof AccessLobbyCallbackResp
 export const AccessLobbyUnlinkRequest = z.object({ password: z.string().min(1).max(128) });
 export type AccessLobbyUnlinkRequest = z.infer<typeof AccessLobbyUnlinkRequest>;
 
-/** `POST /v1/auth/accesslobby/sign-out-all`: every POII session ended; null when AccessLobby could not be reached. */
-export const AccessLobbySignOutAllResponse = z.object({ endSessionUrl: z.url().nullable() });
+/**
+ * `POST /v1/auth/accesslobby/sign-out-all`: every POII session ended. `endSessionUrl` is null when AccessLobby could not be
+ * reached. `accessLobbyEnded` says whether AccessLobby confirmed ending this browser's sign-in (`POST /v1/session/end` or
+ * `/v1/peer-sessions/end`, ADR-0012 Amendment 1, item 6); false for a password session.
+ */
+export const AccessLobbySignOutAllResponse = z.object({ endSessionUrl: z.url().nullable(), accessLobbyEnded: z.boolean() });
 export type AccessLobbySignOutAllResponse = z.infer<typeof AccessLobbySignOutAllResponse>;
 
 /** `POST /v1/auth/accesslobby/backchannel-logout` (form or JSON): 200 `{}` or 400 INVALID_LOGOUT_TOKEN. */
@@ -2579,6 +2591,49 @@ export const OrganiseRunStarted = z.object({
   expiresAt: IsoTime,
 });
 export type OrganiseRunStarted = z.infer<typeof OrganiseRunStarted>;
+
+/**
+ * `POST /v1/ai/organise/estimate` (`ai_execute`, AI on), the same body as starting a run: what that run would fix and
+ * reserve now, without starting anything (no job, no approval, no preview, nothing sent). A run's approval form shows it
+ * (ADR-0021 §8, §10): the list and what is left out, the requests and their upper estimate, the vocabulary's counts (the
+ * same for every source of the workspace: sent, left out by the limits, withheld as never send), and the ceiling and end
+ * the run's own approval would get by default (the estimate rounded up to the cent, 24 hours), or those of the consent
+ * named. The same refusals as starting the run.
+ */
+export const OrganiseRunEstimate = OrganiseRunStarted.omit({ jobId: true, consentId: true, runApproval: true }).extend({
+  vocabulary: AiOrganisePreview.shape.vocabulary,
+});
+export type OrganiseRunEstimate = z.infer<typeof OrganiseRunEstimate>;
+
+/** What organising cost over a period, from the ledger (ADR-0021 §8). */
+export const AiOrganiseCost = z.object({
+  /** The sources sent for organising, each counted once, among those still held. */
+  sources: z.number().int().nonnegative(),
+  /** Their organising calls. */
+  requests: z.number().int().nonnegative(),
+  /** What those calls cost: settled from reported usage, else (in progress, or no usage reported) their upper estimate. */
+  costUsd: z.number().nonnegative(),
+  /** The part of `costUsd` that is an estimate. */
+  estimatedUsd: z.number().nonnegative(),
+  /** `costUsd` per 100 sources organised; null without one. */
+  per100Usd: z.number().nonnegative().nullable(),
+  /** Calls for sources deleted since: they cannot be counted per source, so they are left out of the figures above. */
+  deletedSources: z.object({ requests: z.number().int().nonnegative(), costUsd: z.number().nonnegative() }),
+});
+export type AiOrganiseCost = z.infer<typeof AiOrganiseCost>;
+
+/**
+ * `GET /v1/ai/organise/cost` (`read`; answers with AI off too): ADR-0015's AI cost target, the cost of organising per 100
+ * conversations organised, from the ledger (`ai_usage` with the task `organise`), counted per source sent, for the last
+ * 30 days (from `last30Days.from` until `asOf`) and since the start. An earlier answer used again costs nothing and adds
+ * no ledger row, so it is not counted.
+ */
+export const AiOrganiseCostResponse = z.object({
+  asOf: IsoTime,
+  last30Days: AiOrganiseCost.extend({ from: IsoTime }),
+  sinceStart: AiOrganiseCost,
+});
+export type AiOrganiseCostResponse = z.infer<typeof AiOrganiseCostResponse>;
 
 /**
  * ADR-0021 §9, a source in a run: `sent`; `reused` (every request used an earlier answer and cost nothing); `nothing_new`;

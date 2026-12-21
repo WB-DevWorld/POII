@@ -18,6 +18,7 @@ import type {
   AiConsentScopeReason,
   AiConsentState,
   AiConsentSubjectKind,
+  AiOrganiseScope,
   AiOutcome,
   AiReplyCost,
   AiSentUnavailableReason,
@@ -231,6 +232,15 @@ export const stalenessTerms: Record<'observed' | 'stale' | 'unknown', Term> = {
   observed: { label: 'Recently seen', meaning: 'Someone saw it in practice recently.' },
   stale: { label: 'Not seen lately', meaning: 'Last seen in practice a while ago. Worth checking it still holds.' },
   unknown: { label: 'Never checked', meaning: 'Nobody has recorded seeing it in practice.' },
+};
+
+/**
+ * Where a question in "Still open" on the current picture stands (`/v1/questions/open`). Derived, not a contract field:
+ * `open` is a confirmed question that nothing has answered; one not yet confirmed shows the review word instead.
+ */
+export const questionStateTerms: Record<'open' | 'candidate', Term> = {
+  open: { label: 'Open', meaning: 'A confirmed question that nobody has answered or decided yet.' },
+  candidate: reviewStateTerms.candidate,
 };
 
 /**
@@ -504,6 +514,12 @@ export const aiTaskTerms: Vocabulary<AiTask> = {
   organise: { label: 'Organising', meaning: 'Suggests projects, folders, topics, tags and mentions for the new passages of one source. It only suggests; a person confirms or rejects each one.' },
 };
 
+/** ADR-0021 §3: which passages of a source an organising request sends (`scope`). */
+export const aiOrganiseScopeTerms: Vocabulary<AiOrganiseScope> = {
+  new: { label: 'Only what is new', meaning: 'Only the passages no earlier organising request of this source covered, such as messages added since. The usual choice.' },
+  all: { label: 'Everything again', meaning: 'Every passage of the source’s current text, organised before or not, for example after many new labels.' },
+};
+
 /** ADR-0019 §1: how POII asks before it sends (`consentMode`). An approval is to send and to spend, never to confirm a record. */
 export const aiConsentModeTerms: Vocabulary<AiConsentMode> = {
   every_request: { label: 'Ask every time', meaning: 'POII shows exactly what it would send, and sends nothing until you press Send.' },
@@ -738,6 +754,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Quoted passage after a source changes', field: 'anchorResult', terms: anchorResultTerms },
   { heading: 'History', field: 'changeKind', terms: changeKindTerms },
   { heading: 'Current decisions: last seen', field: 'staleness.label', terms: stalenessTerms },
+  { heading: 'The current picture: still open', field: 'open questions', terms: questionStateTerms },
   { heading: 'Do your AI tools know?', field: 'state (known by)', terms: knownByStateTerms },
   { heading: 'Marks in the reading view', field: 'review state, or replaced', terms: markStateTerms },
   { heading: 'Import library: compared with POII', field: 'existingState', terms: importStateTerms },
@@ -771,6 +788,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Rules: then', field: 'action (rules)', terms: ruleActionTerms },
   { heading: 'AI models', field: 'tier (AI)', terms: aiTierTerms },
   { heading: 'AI tasks', field: 'task (AI)', terms: aiTaskTerms },
+  { heading: 'AI organising: what is sent', field: 'scope (AI organising)', terms: aiOrganiseScopeTerms },
   { heading: 'AI: how POII asks', field: 'consentMode', terms: aiConsentModeTerms },
   { heading: 'AI approvals: what they cover', field: 'subject.kind (AI approvals)', terms: aiConsentSubjectTerms },
   { heading: 'AI approvals: in force or not', field: 'state (AI approvals)', terms: aiConsentStateTerms },

@@ -64,7 +64,7 @@ test('sign-in journey: redirect → wrong password → sign in → write → sig
     await expect(page).toHaveURL(/\/records\?kind=decision&current=true$/);
     // The page itself, not only the address: the redirect must render the requested page, signed in.
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Current decisions');
-    await expect(page.getByTestId('sign-out')).toBeVisible();
+    await expect(page.getByTestId('sign-out')).toBeAttached(); // under the person's name in the menu
     // The header comes back with the menu: the sign-in page showed only the POII mark.
     await expect(page.getByTestId('ai-pill')).toBeVisible();
   });
@@ -86,6 +86,10 @@ test('sign-in journey: redirect → wrong password → sign in → write → sig
   });
 
   await test.step('sign-out, by keyboard, returns to /signin and protected pages redirect again', async () => {
+    // Sign out is under the person's name: Enter on it folds the list open.
+    await tabTo(page, '[data-testid="menu-person"] > summary');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('menu-person')).toHaveAttribute('open', '');
     await tabTo(page, '[data-testid="sign-out"]');
     await expectFocus(page, '[data-testid="sign-out"]', 'Sign out');
     await page.keyboard.press('Enter');

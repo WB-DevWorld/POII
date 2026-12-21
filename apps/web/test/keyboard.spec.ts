@@ -140,13 +140,16 @@ for (const size of SIZES) {
     await arrived(page, new RegExp(`/sources/${seed.sourceId}/read$`));
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(seed.sourceTitle);
     // (On a desktop Tab goes through the whole side menu first, some 35 stops; the skip link of step 1 is the short way.)
-    await tabTo(page, `main a[href="/sources/${seed.sourceId}"]`, 80);
+    // The details of the source are the Reader's own panel, its part "Details" (ADR-0023 §5).
+    await tabTo(page, 'main [data-testid="reader-details-open"]', 80);
     await expectVisibleFocus(page, 'the details of this source');
     await page.keyboard.press('Enter');
-    await arrived(page, new RegExp(`/sources/${seed.sourceId}$`));
+    await arrived(page, new RegExp(`/sources/${seed.sourceId}/read\\?panel=details#reader-panel$`));
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(seed.sourceTitle);
 
-    // 4. Tab to the page's main action: saving a passage for review.
+    // 4. Open "Write a record" and Tab to its main action: saving a passage for review.
+    await tabTo(page, 'main [data-testid="details-write-fold"] > summary', 250);
+    await page.keyboard.press('Enter');
     await tabTo(page, 'main button[type="submit"]', 250, 'Save for review');
     await expect(page.getByRole('button', { name: 'Save for review', exact: true })).toBeFocused();
     await expectVisibleFocus(page, 'Save for review');
@@ -157,7 +160,8 @@ for (const size of SIZES.filter(size => size.name !== 'desktop')) {
   test(`keyboard only (${size.name}): the menu button opens the drawer with Enter, Tab stays in it, its links take Enter, Escape closes it`, async ({ page }) => {
     await page.setViewportSize(size.viewport);
     await openScreen(page, '/');
-    await tabTo(page, MENU_BUTTON, 3);
+    // On a phone it follows the skip link; on a tablet it closes the rail, after the mark and the ways in (the New look).
+    await tabTo(page, MENU_BUTTON, 10);
     await expectVisibleFocus(page, 'the menu button');
     await expect(page.locator(MENU_BUTTON)).toHaveAttribute('aria-expanded', 'false');
     await page.keyboard.press('Enter');
@@ -168,6 +172,11 @@ for (const size of SIZES.filter(size => size.name !== 'desktop')) {
     // Focus is in the drawer at once, on "Close the menu", and Tab goes through the drawer's own controls.
     await expect(close).toBeFocused();
     await expectVisibleFocus(page, 'Close the menu');
+    // The glossary is in the person's list, folded under their name: Enter on their row opens it (a <details>).
+    await tabTo(page, '#menu [data-testid="menu-person"] > summary', 60);
+    await expectVisibleFocus(page, 'the person\'s row in the drawer');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('menu-person')).toHaveAttribute('open', '');
     await tabTo(page, '#menu a[href="/glossary"]', 60);
     await expectVisibleFocus(page, 'Glossary in the drawer');
     // Past the drawer's last control Tab leaves for the browser and comes back into the drawer: never to the page
@@ -187,7 +196,7 @@ for (const size of SIZES.filter(size => size.name !== 'desktop')) {
     await expect(close).toBeHidden();
 
     // Escape closes the drawer without choosing anything, and focus is back on the menu button.
-    await tabTo(page, MENU_BUTTON, 3);
+    await tabTo(page, MENU_BUTTON, 10);
     await page.keyboard.press('Enter');
     await expect(close).toBeVisible();
     await page.keyboard.press('Escape');
@@ -201,5 +210,28 @@ for (const size of SIZES.filter(size => size.name !== 'desktop')) {
     await page.keyboard.press('Enter');
     await expect(close).toBeHidden();
     await expect(page.locator(MENU_BUTTON)).toBeFocused();
+  });
+}
+
+for (const size of SIZES.filter(size => size.name !== 'desktop')) {
+  test(`Escape (${size.name}): with a mark open in the Reader, Escape closes the menu drawer first and leaves the mark open`, async ({ page }) => {
+    await page.setViewportSize(size.viewport);
+    const seed = await screenSeed();
+    const reading = `/sources/${seed.sourceId}/read?mark=${seed.decisionEvidenceId}`;
+    await openScreen(page, reading);
+    await expect(page.getByTestId('mark-close')).toBeVisible();
+    // Escape on the Reader alone closes the open mark (components/ReaderKeys.tsx): it works before the drawer is opened.
+    await page.locator(MENU_BUTTON).click();
+    const close = page.locator('#menu [data-testid="menu-close"]');
+    await expect(close).toBeVisible();
+    // The drawer is on top: Escape closes only it.
+    await page.keyboard.press('Escape');
+    await expect(close).toBeHidden();
+    await expect(page).toHaveURL(new RegExp(`\\?mark=${seed.decisionEvidenceId}`));
+    await expect(page.getByTestId('mark-close')).toBeVisible();
+    // Then, with nothing over it, Escape closes the mark.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('Escape');
+    await expect(page).not.toHaveURL(/mark=/);
   });
 }

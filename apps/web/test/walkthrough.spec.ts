@@ -103,6 +103,9 @@ test('Markdown in a source is styled, its markers kept faint, and the text stays
 test('"New project" starts closed, so the files come first on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/files');
+  // The tree, with New project, is a sheet behind the place's chip (New look gap A8); opened, New project is closed.
+  await expect(page.getByTestId('files-tree')).toBeHidden();
+  await page.getByTestId('files-where').click();
   await expect(page.getByTestId('new-project')).not.toHaveAttribute('open', '');
   await expect(page.getByTestId('new-project').locator('summary')).toBeVisible();
 });

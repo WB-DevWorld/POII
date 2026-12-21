@@ -162,6 +162,15 @@ API field: `staleness.label`
 | Not seen lately | `stale` | Last seen in practice a while ago. Worth checking it still holds. |
 | Never checked | `unknown` | Nobody has recorded seeing it in practice. |
 
+### The current picture: still open
+
+API field: `open questions` (derived: a confirmed question that nothing answered, or one awaiting review)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Open | `open` | A confirmed question that nobody has answered or decided yet. |
+| Awaiting review | `candidate` | Saved, but nobody with authority has confirmed it yet. Agents and exports treat it as unconfirmed. |
+
 ### Do your AI tools know?
 
 API field: `state` in `GET /v1/records/:id/known-by` (files for coding agents and packs for AI)
@@ -537,6 +546,15 @@ API field: `task` (`POST /v1/ai/preview`)
 | Finding decisions | `find_decisions` | Drafts candidate facts, requirements, decisions and questions from a part of one source. |
 | Ask POII | `ask` | Answers a question from confirmed records first, citing each statement. It never confirms anything. |
 | Organising | `organise` | Suggests projects, folders, topics, tags and mentions for the new passages of one source. It only suggests; a person confirms or rejects each one. |
+
+### AI organising: what is sent
+
+API field: `scope` (`POST /v1/ai/preview` with the task `organise`, `POST /v1/ai/organise/runs`; ADR-0021 §3)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Only what is new | `new` | Only the passages no earlier organising request of this source covered, such as messages added since. The usual choice. |
+| Everything again | `all` | Every passage of the source’s current text, organised before or not, for example after many new labels. |
 
 ### AI: how POII asks
 

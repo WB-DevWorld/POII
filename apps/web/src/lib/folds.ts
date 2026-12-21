@@ -26,9 +26,10 @@ export function decisionsFold(old: Params = {}): string {
 
 /**
  * `/sources`, the flat list, became All files and folders (`/files`), which shows archived sources apart as the list did:
- * its default, active sources, is `archived=active` there; `archived=true` is `archived`; `all` is the Files default,
- * both. The picking mode (`addTo`) and a notice go along. Paging does not: the two lists are ordered alike but count
- * folders too, so an old page number would land somewhere else; the list starts at its first page.
+ * its default, active sources, is `archived=active` there (the Files default too, since the owner's decision 28);
+ * `archived=true` is `archived`; `all` is `all`, both. The picking mode (`addTo`) and a notice go along. Paging does
+ * not: the two lists are ordered alike but count folders too, so an old page number would land somewhere else; the
+ * list starts at its first page.
  */
 export function sourcesFold(old: Params = {}): string {
   const one = (key: string) => {
@@ -38,7 +39,8 @@ export function sourcesFold(old: Params = {}): string {
   const archived = one('archived');
   const fixed: Record<string, string> = {};
   if (archived === 'true') fixed.archived = 'archived';
-  else if (archived !== 'all') fixed.archived = 'active';
+  else if (archived === 'all') fixed.archived = 'all';
+  else fixed.archived = 'active';
   const rest: Params = { ...old };
   delete rest.archived;
   delete rest.offset;

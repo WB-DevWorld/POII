@@ -2,8 +2,9 @@ import type { RecordCurrentFacts } from '@poii/contracts';
 import { AnchorBadge } from '@/components/Badges';
 import { formatTime, lineRange } from '@/lib/format';
 import { authorityTerms, codeTitle, labelOf, stalenessTerms } from '@/lib/labels';
-import { spanHref } from '@/lib/offsets';
+import { readerPassageHref } from '@/lib/offsets';
 import { shortQuote } from '@/lib/short-quote';
+import s from './CurrentFacts.module.css';
 
 // What a record that counts now carries on the Records list filtered to "Decided now" (ADR-0023 §5): whether it was
 // seen in practice lately, who confirmed it and with what authority, the chain it replaced and the passage it rests on.
@@ -12,10 +13,10 @@ import { shortQuote } from '@/lib/short-quote';
 // (ADR-0023 §6: a record is shown with the quote it came from); the record's page and the source show all of it.
 
 export function Staleness({ label, last }: { label: RecordCurrentFacts['staleness']['label']; last: string | null }) {
-  const tone = label === 'observed' ? 'ok' : label === 'stale' ? 'warn' : 'danger';
+  const tone = label === 'observed' ? 'ok' : label === 'stale' ? 'warn' : '';
   return (
     <span>
-      <span className={`tag ${tone}`} data-testid="staleness" data-code={label} title={codeTitle(stalenessTerms, label)}>
+      <span className={`tag ${tone}`.trim()} data-testid="staleness" data-code={label} title={codeTitle(stalenessTerms, label)}>
         {labelOf(stalenessTerms, label)}
       </span>
       <span className="hint">{last ? ` last seen in practice ${formatTime(last)}` : ' never recorded as seen in practice'}</span>
@@ -23,7 +24,11 @@ export function Staleness({ label, last }: { label: RecordCurrentFacts['stalenes
   );
 }
 
-export function CurrentFacts({ facts }: { facts: RecordCurrentFacts }) {
+/**
+ * `quoted`: the row above already quotes the words (RecordRow's `quote`, right under the sentence, ADR-0023 §6), so
+ * the main evidence keeps only its link and how its anchor holds.
+ */
+export function CurrentFacts({ facts, quoted = false }: { facts: RecordCurrentFacts; quoted?: boolean }) {
   const evidence = facts.primaryEvidence;
   return (
     <>
@@ -49,10 +54,16 @@ export function CurrentFacts({ facts }: { facts: RecordCurrentFacts }) {
       )}
       {evidence ? (
         evidence.available && evidence.sourceId ? (
-          <div className="evidence" data-testid="current-evidence">
-            <blockquote data-testid="current-quote">{shortQuote(evidence.locator.excerpt)}</blockquote>
+          <div className={s.evidence} data-testid="current-evidence">
+            {/* The words, as every record card quotes them (components/RecordRow.tsx): "From the words:" and the marker. */}
+            {quoted ? null : (
+              <p className={s.words}>
+                <span className={s.lead}>From the words: </span>
+                <mark data-testid="current-quote">{shortQuote(evidence.locator.excerpt)}</mark>
+              </p>
+            )}
             <p>
-              <a href={spanHref(evidence.sourceId, evidence.revisionId ?? evidence.locator.revisionId, evidence.locator.startChar, evidence.locator.endChar)}>
+              <a href={readerPassageHref(evidence.sourceId, evidence.revisionId ?? evidence.locator.revisionId, evidence.locator.startChar, evidence.locator.endChar)}>
                 Main evidence: {evidence.sourceTitle ?? 'source'}, {lineRange(evidence.locator.startLine, evidence.locator.endLine)}
               </a>{' '}
               <AnchorBadge result={evidence.anchorResult} />
@@ -60,7 +71,7 @@ export function CurrentFacts({ facts }: { facts: RecordCurrentFacts }) {
           </div>
         ) : (
           <p>
-            <span className="tag danger" data-code="unavailable">evidence unavailable</span> the quoted source was deleted.
+            <span className="tag" data-code="unavailable">evidence unavailable</span> the quoted source was deleted.
           </p>
         )
       ) : (

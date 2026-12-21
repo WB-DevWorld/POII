@@ -3,21 +3,19 @@ import type {
 } from '@poii/contracts';
 import { createSampleAction } from '@/app/actions';
 import { startChatAction } from '@/app/ask/actions';
-import a from '@/app/ask/ask.module.css';
 import { DraftForm } from '@/app/offline/DraftForm';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskHowFields } from '@/components/ai/AskHowFields';
-import { AskMessageField } from '@/components/ai/AskMessageField';
-import { Icon } from '@/components/Icon';
+import { FindOnlyChip, LookIn, MessageBox, StarterChip } from '@/components/ai/MessageBox';
 import { PageNotice } from '@/components/PageNotice';
 import { ReplacedBy } from '@/components/ReplacedBy';
-import { ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, howChoice, modelChoices, modelValue, type AskHow } from '@/lib/ai-ask';
+import { ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, leftOutWords, modelChoices, modelsLeftOut, type AskHow } from '@/lib/ai-ask';
 import { apiTry } from '@/lib/api';
-import { actorName, countLabel, formatDay, latestPerRecord, sinceWords, sourceOrigin } from '@/lib/format';
-import { HOME_DESCRIPTION, LOOK_IN_ALL, lookInFiles, sinceCountWords } from '@/lib/home';
-import { exportsSince, filedInWords } from '@/lib/home-lists';
+import { actorName, countLabel, fullDayWords, latestPerRecord, shortWhen, sourceOrigin } from '@/lib/format';
+import { broughtInWords, HOME_DESCRIPTION, LOOK_IN_ALL, lookInFiles, sinceCountWords } from '@/lib/home';
+import { chatStops, exportsSince, exportStops, filedInProject, filedInWords, fileStops, knownFrom, whereYouStopped } from '@/lib/home-lists';
 import { changeKindTerms, codeTitle, labelOf, reviewStateTerms } from '@/lib/labels';
-import { type SearchParams } from '@/lib/notices';
+import { first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { type Replacement, replacementIn } from '@/lib/picture';
@@ -27,12 +25,14 @@ import { HomeDock } from './HomeDock';
 import { ExportNewsRow, StoppedList } from './HomeLists';
 import s from './home.module.css';
 
-// Home (ADR-0023 §4), which replaces Start (ADR-0015 §3). In this order: one sentence saying what POII is for (§9),
-// which leads the page: Home greets no one by name (ADR-0023, open point 9: a greeting by name is the owner's call);
-// the message box, with "Look in" and how POII answers, for people who may ask; bringing something in, and what waits
-// for review, and apart from it the organising suggestions that wait (OrganisingWaiting); "Where you stopped"; "Since
-// your last visit"; what is decided now. Everything Start did is here
-// (ADR-0023 §5, "no fold loses a function"): the PR that made this page lists each function and where it went.
+// Home (ADR-0023 §4), which replaces Start (ADR-0015 §3). In this order: the sentence saying what POII is for (§9), as
+// the page's one large title (owner decision 21; the window's title stays "Home"): Home greets no one, by name or
+// otherwise; the message box, with "Look in" and how POII answers, for people who may ask; "Where you stopped"; "Since
+// your last visit", whose first row is what waits for review (owner decision 23); then, quieter and one line each
+// (owner decision 22), bringing something in, the organising suggestions that wait (OrganisingWaiting), what is decided
+// now, the sample, the way to folders and the status line. While nothing is in POII yet, bringing something in is the
+// page's main action and comes first, in full. Everything Start did is here (ADR-0023 §5, "no fold loses a function"):
+// the PR that made this page lists each function and where it went.
 //
 // Every list row leads with the title or the words, then where and when, then its kind or state as a plain-word tag
 // with the code in `data-code` (ADR-0023 §6, ADR-0014 §1). No row shows an id.
@@ -63,7 +63,10 @@ const CHATS_READ = 50;
 /** Exports "Since your last visit" names at most. */
 const EXPORT_NEWS = 3;
 const DAY = 24 * 60 * 60 * 1000;
-const OPTIONS_ID = 'home-ask-options';
+/** The starter under the message box that fills in a question (the New look's chip). */
+const DECIDED_STARTER = 'What is decided in POII?';
+/** Home with a question filled in, at the box: a plain link, so a starter works without JavaScript. */
+const starterHref = (question: string) => `/home?q=${encodeURIComponent(question)}#start-ask-message`;
 
 export async function HomeScreen({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
@@ -100,23 +103,31 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   const changed = perRecord.slice(0, CHANGES);
   const canPropose = me.ok && me.data.capabilities.canPropose;
 
-  // The message box (ADR-0020 §9, ADR-0023 §4), for people who may ask (`propose`). With AI on and `ai_execute`, "Ask
-  // every time" opens the question's preview first and sends nothing until Send; /ask offers every way, the approval
-  // included. The models are /ask's: every tier of every provider that is set up, the usual one chosen.
+  // The message box (MessageBox, ADR-0020 §9, ADR-0023 §4), for people who may ask (`propose`). With AI on and
+  // `ai_execute`, "Ask every time" opens the question's preview first and sends nothing until Send; /ask offers every
+  // way, the approval included. The models are /ask's: those that can be used, the settings' one at Ask POII's tier
+  // recommended and chosen.
   const aiOn = me.ok && me.data.aiEnabled;
   const mayUseAi = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);
   const providers = status?.ok ? status.data.providers.filter(p => p.configured) : [];
   const askTier = (status?.ok ? status.data.tasks.find(t => t.task === 'ask')?.tier : undefined) ?? ASK_DEFAULT_TIER;
-  const options = modelChoices(providers, askTier, me.ok ? me.data.allowed : undefined);
   const defaultProvider = status?.ok ? status.data.defaultProvider ?? providers[0]?.provider ?? null : null;
-  const selected = options.find(o => !o.disabled && o.value === (defaultProvider ? modelValue(defaultProvider, askTier) : ''))?.value
-    ?? options.find(o => !o.disabled)?.value ?? '';
+  const options = modelChoices(providers, askTier, me.ok ? me.data.allowed : undefined, defaultProvider);
+  const leftOut = modelsLeftOut(providers, me.ok ? me.data.allowed : undefined);
   // Could the models not be read, the box still asks every time, with the model POII's settings name (as Start did).
-  const askWithAi = aiOn && mayUseAi && (status?.ok ? options.some(o => !o.disabled) : true);
+  const askWithAi = aiOn && mayUseAi && (status?.ok ? options.length > 0 : true);
   const askChoices: AskHow[] = askWithAi ? ['every_request', 'without_ai'] : ['without_ai'];
   const lookIn = lookInFiles(items, LOOK_IN_FILES);
   // One main action on the page: sending a question, or, where nothing is in POII yet or the person may not ask, bringing something in.
   const bringFirst = empty || !canPropose;
+  // "Carry on where I stopped": the newest row of "Where you stopped" (lib/home-lists), until POII keeps what a person
+  // last opened. "What is decided in POII?" fills in the box (?q=, kept to the longest question).
+  const carryOn = whereYouStopped({
+    chats: chats.ok ? chatStops(chats.data, knownFrom(items)) : [],
+    exports: batches?.ok ? exportStops(batches.data) : [],
+    files: me.ok ? fileStops(items, me.data.actor.id) : [],
+  })[0]?.href ?? null;
+  const starter = (first(sp.q) ?? '').slice(0, ASK_MESSAGE_MAX) || undefined;
 
   // Since the last visit: what changed, what was brought in, the exports read, and decisions to check.
   const newItems = since ? items.filter(x => x.source.createdAt >= since) : [];
@@ -132,6 +143,8 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   const allNewRead = since !== null && browse.ok
     && (browse.data.items.length < SINCE_SOURCES || browse.data.items.some(x => x.source.createdAt < since));
   const broughtInFiled = allNewRead ? filedInWords(newItems) : '';
+  // The row opens the project everything came into, or else every file and folder.
+  const broughtInProject = allNewRead ? filedInProject(newItems) : null;
   const exportNews = since && batches?.ok ? exportsSince(batches.data, since) : [];
   const checks = since && decided ? decided.filter(d => d.staleness.label === 'stale').slice(0, CHECKS) : [];
   const decisionsChanged = since ? perRecord.filter(c => c.record.kind === 'decision').length : 0;
@@ -143,34 +156,91 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
     })
     : null;
 
+  // What waits for review: the first row of "Since your last visit" (owner decision 23), on a first visit too.
+  const reviewRow = waitingCount ? (
+    <li className={s.plainRow} data-testid="start-waiting">
+      <span className={s.rowTitle}>
+        {countLabel(waitingCount, LIMIT)} {waitingCount === 1 ? 'suggestion is' : 'suggestions are'} waiting for your review.
+      </span>
+      <span className={s.rowMeta}>Confirm what was really decided; reject the rest.</span>
+      <span className={s.tags}>
+        <span className={`${s.tag} ${s.tagWaiting}`} data-code="candidate" title={codeTitle(reviewStateTerms, 'candidate')}>
+          {labelOf(reviewStateTerms, 'candidate')}
+        </span>
+      </span>
+      <a className={s.action} href="/records?reviewState=candidate">Start reviewing</a>
+    </li>
+  ) : null;
+
+  const actions = empty ? (
+    <div className={s.actions}>
+      <section className={s.bring} aria-labelledby="way-bring" data-testid="start-bring">
+        <h2 id="way-bring">Bring in a conversation or document</h2>
+        <ul className={s.links}>
+          <li>
+            <a className={bringFirst ? 'button' : 'button secondary'} href="/sources/new#src-content">Paste a chat</a>
+          </li>
+          <li>
+            <a className="button secondary" href="/sources/new#src-file">Upload a file</a>
+          </li>
+          <li>
+            <a className="button secondary" href="/imports">Open an export</a>
+          </li>
+        </ul>
+        <p className={s.hint}>
+          Paste a chat, or upload a text or Markdown file. &ldquo;Open an export&rdquo; takes the data export from ChatGPT or Claude: the
+          ZIP file, or the conversations.json inside it (a newer ChatGPT export splits that into conversations-000.json,
+          conversations-001.json and so on). The original is kept exactly as it was.
+        </p>
+      </section>
+      <OrganisingWaiting waiting={organising} />
+    </div>
+  ) : (
+    // Once there is something to read, a quiet line (owner decision 22): the three ways in, as links.
+    <div className={s.actions}>
+      <section className={s.quietLine} aria-labelledby="way-bring" data-testid="start-bring">
+        <h2 id="way-bring" className={s.quietTitle}>Bring in</h2>
+        <ul className={s.quietLinks}>
+          <li>
+            <a href="/sources/new#src-content">Paste a chat</a>
+          </li>
+          <li>
+            <a href="/sources/new#src-file">Upload a file</a>
+          </li>
+          <li>
+            <a href="/imports">Open an export</a>
+          </li>
+        </ul>
+      </section>
+      <OrganisingWaiting waiting={organising} />
+    </div>
+  );
+
   return (
     <section className={s.home} data-testid="home">
-      {/* On a phone the title asks instead. Only one of the two is ever drawn or read out (display: none), so the
-          page always has exactly one main heading. */}
-      <h1 className={s.titleWide}>Home</h1>
-      <h1 className={s.titlePhone} data-testid="start-ask">
-        Where would you like to start?
-      </h1>
-      <PageNotice notice={sp.notice} />
-      <p className={s.lede} data-testid="home-purpose">{HOME_DESCRIPTION}</p>
+      <div className={s.head}>
+        {/* What POII is for, as the page's one large title on every screen (owner decision 21): no greeting, no name. */}
+        <h1 className={s.title} data-testid="home-purpose">{HOME_DESCRIPTION}</h1>
+        <PageNotice notice={sp.notice} />
+      </div>
 
       {canPropose ? (
         <section className={s.box} aria-labelledby="way-ask" data-testid="start-ask-poii">
           <h2 id="way-ask" className={s.boxTitle}>Ask POII</h2>
-          <p className={`${s.hint} ${s.boxLede}`}>
+          <p className="visually-hidden">
             Ask about what you decided. POII answers from confirmed records first and shows what each statement rests on.
           </p>
           <DraftForm action={startChatAction} aria-label="Ask POII a question" testId="start-ask-form" draft={draftSpec(person, 'ask-message', [], null, false)}>
             <input type="hidden" name="formKey" value={crypto.randomUUID()} />
-            <label htmlFor="start-ask-message">Your question</label>
-            <AskMessageField id="start-ask-message" maxLength={ASK_MESSAGE_MAX} describedBy="start-ask-message-hint" className={`${a.messageField} ${s.message}`} rows={3} />
-            <p className={`${s.hint} ${s.messageHint}`} id="start-ask-message-hint">
-              At most {ASK_MESSAGE_MAX.toLocaleString('en-US')} characters. Send, or press Ctrl+Enter.
-            </p>
-            <div id={OPTIONS_ID} popover="auto" role="group" aria-label="Where POII looks and how it answers" className={s.options} data-testid="home-ask-options">
-              <div className={s.lookIn}>
-                <label htmlFor="home-look-in">Look in</label>
-                <select id="home-look-in" name="scopeSourceId" defaultValue="" aria-describedby="home-look-in-hint" data-testid="home-look-in">
+            <MessageBox
+              fieldId="start-ask-message"
+              maxLength={ASK_MESSAGE_MAX}
+              placeholder="What do you need back?"
+              defaultValue={starter}
+              dock="home"
+              sendQuiet={bringFirst}
+              lookIn={
+                <LookIn id="home-look-in" testId="home-look-in" describedBy="home-look-in-hint">
                   <option value="" data-code="workspace">{LOOK_IN_ALL}</option>
                   {lookIn.length ? (
                     <optgroup label="One file" data-code="source">
@@ -181,86 +251,49 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
                       ))}
                     </optgroup>
                   ) : null}
-                </select>
-                <p className={s.hint} id="home-look-in-hint" data-testid="home-look-in-hint">
-                  The whole workspace, or one of the files you brought in lately. For another file, open it and choose &ldquo;Ask POII about this
-                  source&rdquo;. A project or a folder cannot be chosen yet. Nothing marked never send to AI is ever sent.
-                </p>
-              </div>
-              <AskHowFields
-                idPrefix="start-ask"
-                choices={askChoices}
-                checked={askChoices[0]!}
-                consent={null}
-                models={askWithAi && options.length ? { options, selected } : null}
-                approval={null}
-              />
-              {!aiOn ? (
-                <p className={s.hint} data-testid="home-ai-off">AI is off on this POII, so POII answers with what it finds, labelled, at no cost.</p>
-              ) : !mayUseAi ? (
-                <p className={s.hint} data-testid="home-no-spend">
-                  Only someone who may spend on AI asks with AI. POII answers you with what it finds, labelled, at no cost.
-                </p>
-              ) : null}
-              <p className={s.moreWays}>
-                <a href="/ask">More ways to ask, and your chats</a>
-              </p>
-              <button type="button" className={`secondary ${s.optionsDone}`} popoverTarget={OPTIONS_ID} popoverTargetAction="hide">
-                Done
-              </button>
-            </div>
-            <div className={`${a.send} ${s.send}`}>
-              {/* Only drawn while the box is docked on a phone: there "Look in" and "How POII answers" open as a sheet (a
-                  native popover, no script). Everywhere else, and without JavaScript, both are in view under the box. */}
-              <button type="button" className={`secondary ${s.optionsButton}`} popoverTarget={OPTIONS_ID} data-testid="home-ask-options-button">
-                Look in: <span data-summary="scope">{LOOK_IN_ALL}</span>
-                {' · '}
-                <span data-summary="how">{howChoice(askChoices[0]!).label}</span>
-              </button>
-              <SubmitButton className={bringFirst ? 'secondary' : undefined}>Send</SubmitButton>
-            </div>
+                </LookIn>
+              }
+              ways={askChoices}
+              models={{ choices: askWithAi ? options : [] }}
+              menu={
+                <>
+                  {leftOut && askWithAi ? <p className={s.hint} data-testid="ask-models-left-out">{leftOutWords(leftOut)}</p> : null}
+                  <AskHowFields idPrefix="start-ask" choices={askChoices} checked={askChoices[0]!} consent={null} approval={null} />
+                  {!aiOn ? (
+                    <p className={s.hint} data-testid="home-ai-off">AI is off on this POII, so POII answers with what it finds, labelled, at no cost.</p>
+                  ) : !mayUseAi ? (
+                    <p className={s.hint} data-testid="home-no-spend">
+                      Only someone who may spend on AI asks with AI. POII answers you with what it finds, labelled, at no cost.
+                    </p>
+                  ) : null}
+                  <p className={s.moreWays}>
+                    <a href="/ask">More ways to ask, and your chats</a>
+                  </p>
+                </>
+              }
+              chips={
+                <>
+                  {carryOn ? (
+                    <StarterChip href={carryOn} icon="clock">Carry on where I stopped</StarterChip>
+                  ) : null}
+                  <StarterChip href={starterHref(DECIDED_STARTER)} icon="decisions">{DECIDED_STARTER}</StarterChip>
+                  {askWithAi ? <FindOnlyChip /> : null}
+                </>
+              }
+            />
+            {/* Where "Look in" looks, said with the list (its name and this line are read out with it). */}
+            <p className="visually-hidden" id="home-look-in-hint" data-testid="home-look-in-hint">
+              The whole workspace, or one of the files you brought in lately. For another file, open it and choose &ldquo;Ask POII about this
+              source&rdquo;. A project or a folder cannot be chosen yet. Nothing marked never send to AI is ever sent.
+            </p>
           </DraftForm>
-          <HomeDock optionsId={OPTIONS_ID} />
+          <HomeDock />
         </section>
       ) : null}
 
-      <div className={s.actions}>
-        <section className={s.bring} aria-labelledby="way-bring" data-testid="start-bring">
-          <h2 id="way-bring">Bring in a conversation or document</h2>
-          <ul className={s.links}>
-            <li>
-              <a className={bringFirst ? 'button' : 'button secondary'} href="/sources/new#src-content">Paste a chat</a>
-            </li>
-            <li>
-              <a className="button secondary" href="/sources/new#src-file">Upload a file</a>
-            </li>
-            <li>
-              <a className="button secondary" href="/imports">Open an export</a>
-            </li>
-          </ul>
-          <p className={s.hint}>
-            Paste a chat, or upload a text or Markdown file. &ldquo;Open an export&rdquo; takes the data export from ChatGPT or Claude: the
-            ZIP file, or the conversations.json inside it (a newer ChatGPT export splits that into conversations-000.json,
-            conversations-001.json and so on). The original is kept exactly as it was.
-          </p>
-        </section>
-
-        {waitingCount ? (
-          <div className={s.waiting} data-testid="start-waiting">
-            <Icon name="review" />
-            <p>
-              <strong>
-                {countLabel(waitingCount, LIMIT)} {waitingCount === 1 ? 'suggestion is' : 'suggestions are'} waiting for your review.
-              </strong>{' '}
-              <span className={s.hint}>Confirm what was really decided; reject the rest.</span>
-            </p>
-            <a className="button secondary" href="/records?reviewState=candidate">Start reviewing</a>
-          </div>
-        ) : null}
-
-        <OrganisingWaiting waiting={organising} />
-      </div>
-
+      {/* Bringing in and what waits: first while nothing is in POII yet (bringing in is then the main action), and
+          otherwise under the two lists, so that on a phone "Where you stopped" is on the first screen (the New look). */}
+      {empty ? actions : null}
       <div className={s.lists}>
         {empty ? (
           <section className={s.list} aria-labelledby="way-first" data-testid="start-first">
@@ -294,31 +327,32 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
             <div className={s.listHead}>
               <h2 id="start-changed">Since your last visit</h2>
               <span className={s.since} data-testid="start-since">
-                {sinceWords(since)}
+                {fullDayWords(since)}
               </span>
             </div>
             {sinceCount ? (
               <>
                 <p className={s.hint} data-testid="home-since-count">{sinceCount}</p>
                 <ul className={s.rows}>
+                  {reviewRow}
                   {changed.map((c, i) => (
-                    <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} replacement={replacementIn(c, currentById)} project={currentById.get(c.record.id)?.filedIn?.[0]?.projectName ?? null} />
+                    <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} replacement={replacementIn(c, currentById)} project={currentById.get(c.record.id)?.filedIn?.[0]?.projectName ?? null} pictureHref="/picture?since=visit" />
                   ))}
                   {broughtIn ? (
                     <li data-testid="start-brought-in" className={s.plainRow}>
                       <span className={s.rowTitle}>
-                        <a href="/sources">
-                          {broughtIn === 1 ? 'One source' : `${countLabel(broughtIn, SINCE_SOURCES)} sources`} brought in{broughtInFrom}{broughtInFiled}
-                        </a>
+                        {broughtInWords(newSources.map(x => x.kind), SINCE_SOURCES)} brought in{broughtInFrom}{broughtInFiled}.
                       </span>
-                      {waitingCount ? (
-                        <span className={s.rowMeta}>
-                          {countLabel(waitingCount, LIMIT)} {waitingCount === 1 ? 'suggestion' : 'suggestions'} waiting
-                        </span>
-                      ) : null}
                       <span className={s.tags}>
                         <span className={`${s.tag} ${s.tagSource}`} data-code="new">New</span>
                       </span>
+                      {broughtInProject ? (
+                        <a className={s.action} href={`/projects/${encodeURIComponent(broughtInProject.id)}`} data-testid="start-brought-in-open">
+                          Open {broughtInProject.name}
+                        </a>
+                      ) : (
+                        <a className={s.action} href="/files" data-testid="start-brought-in-open">All files and folders</a>
+                      )}
                     </li>
                   ) : null}
                   {exportNews.slice(0, EXPORT_NEWS).map(news => (
@@ -327,19 +361,23 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
                   {checks.map(d => (
                     <li key={`check-${d.record.id}`} data-testid="start-check" className={s.plainRow}>
                       <span className={s.rowTitle}>
-                        “<a href={`/records/${d.record.id}`}>{d.record.title}</a>” was last seen working on {formatDay(d.staleness.lastObservedAt)}
+                        “{d.record.title}” was last seen working on {shortWhen(d.staleness.lastObservedAt)}.
                       </span>
                       <span className={s.tags}>
                         <span className={`${s.tag} ${s.tagWaiting}`} data-code="check" title="Not seen working for more than 30 days">
                           Check
                         </span>
                       </span>
+                      <a className={s.action} href={`/records/${d.record.id}`}>Check it</a>
                     </li>
                   ))}
                 </ul>
               </>
             ) : (
-              <p className={s.hint} data-testid="start-nothing-since">Nothing has changed since then.</p>
+              <>
+                <p className={s.hint} data-testid="start-nothing-since">Nothing has changed since then.</p>
+                {reviewRow ? <ul className={s.rows}>{reviewRow}</ul> : null}
+              </>
             )}
             {/* The picture's list from the same moment (?since=visit), so it shows what this one counted, no more. */}
             <a className={s.more} href="/picture?since=visit">All changes since your last visit</a>
@@ -356,83 +394,65 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
                 : 'POII could not tell when you were last here.'}
               {changed.length ? ' This changed in the last seven days:' : ' Nothing changed in the last seven days.'}
             </p>
-            {changed.length ? (
+            {changed.length || reviewRow ? (
               <>
                 <ul className={s.rows}>
+                  {reviewRow}
                   {changed.map((c, i) => (
-                    <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} replacement={replacementIn(c, currentById)} project={currentById.get(c.record.id)?.filedIn?.[0]?.projectName ?? null} />
+                    <ChangeRow key={`${c.record.id}-${c.versionNo}-${i}`} change={c} replacement={replacementIn(c, currentById)} project={currentById.get(c.record.id)?.filedIn?.[0]?.projectName ?? null} pictureHref="/picture" />
                   ))}
                 </ul>
-                <a className={s.more} href="/picture">All changes this week</a>
+                {changed.length ? <a className={s.more} href="/picture">All changes this week</a> : null}
               </>
             ) : null}
           </section>
         )}
+      </div>
 
-        <section className={s.list} aria-labelledby="way-decided" data-testid="start-decided">
-          <h2 id="way-decided">What&apos;s decided now</h2>
-          {decided ? (
-            decided.length ? (
-              <>
-                {decisionsChanged ? (
-                  <p className={s.hint}>
+      {empty ? null : actions}
+
+      {/* What is decided now, in one quiet line (owner decision 22): how many, how many changed, and the picture. */}
+      <section className={s.quietLine} aria-labelledby="way-decided" data-testid="start-decided">
+        <h2 id="way-decided" className={s.quietTitle}>What&apos;s decided now</h2>
+        <p data-testid="start-decided-count">
+          {decided
+            ? decided.length
+              ? decisionsChanged
+                ? (
+                  <>
                     {decided.length === 1 ? 'One decision' : `${countLabel(decided.length, LIMIT)} decisions`}
                     <span data-testid="start-decided-since">
                       {' · '}
                       {countLabel(decisionsChanged, SINCE_CHANGES)} changed since your last visit
                     </span>
-                  </p>
-                ) : (
-                  <p className={s.hint}>
-                    {decided.length === 1 ? 'One decision is current.' : `${countLabel(decided.length, LIMIT)} decisions are current.`}
-                  </p>
-                )}
-                <ul className={s.rows}>
-                  {decided.slice(0, 3).map(d => (
-                    <li key={d.record.id} data-testid="home-row">
-                      <a href={`/records/${d.record.id}`} className={s.row}>
-                        <span className={s.rowTitle}>{d.record.title}</span>
-                        <span className={s.rowMeta}>
-                          {d.filedIn?.[0] ? `${d.filedIn[0].projectName} · ` : ''}
-                          {formatDay(d.approval.approvedAt)}
-                          {d.replaced.length ? ` · replaced ${d.replaced.length === 1 ? 'an earlier decision' : `${d.replaced.length} earlier decisions`}` : ''}
-                        </span>
-                        <span className={s.tags}>
-                          <span className={`${s.tag} ${s.tagConfirmed}`} data-code="confirmed">{labelOf(reviewStateTerms, 'confirmed')}</span>
-                        </span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              <p className={s.hint}>Nothing is confirmed as decided yet.</p>
-            )
-          ) : (
-            <p className={s.hint}>The current decisions could not be loaded.</p>
-          )}
-          <a className={s.more} href="/picture">See the whole picture</a>
-        </section>
+                  </>
+                )
+                : decided.length === 1 ? 'One decision is current.' : `${countLabel(decided.length, LIMIT)} decisions are current.`
+              : 'Nothing is confirmed as decided yet.'
+            : 'The current decisions could not be loaded.'}
+        </p>
+        <a href="/picture">See the whole picture</a>
+      </section>
+
+      <div className={s.foot}>
+        {!empty && canPropose ? (
+          // Not only for an empty workspace: the sample stays in reach at the foot of Home.
+          <ActionForm action={createSampleAction} aria-label="Try POII on a sample conversation" className={s.newHere} testId="start-new-here">
+            <span>New here?</span>
+            <SubmitButton className={`secondary ${s.quietButton}`}>Try the two-minute sample conversation</SubmitButton>
+            <span>The originals never change.</span>
+          </ActionForm>
+        ) : null}
+
+        <p className={s.otherWays} data-testid="start-other-ways">
+          Prefer folders? Open <a href="/files">All files and folders</a>, or choose what POII opens on in <a href="/account">your account</a>.
+        </p>
+
+        <p className={s.status}>
+          Server: <span data-testid="api-status">{ready.ok ? `${ready.data.status} (${ready.data.version.slice(0, 12)})` : 'disconnected'}</span>
+          {' · '}AI assistance {ready.ok && ready.data.aiEnabled ? 'on' : 'off'} · <a href="/glossary">What the words mean</a>
+        </p>
       </div>
-
-      {!empty && canPropose ? (
-        // Not only for an empty workspace: the sample stays in reach at the foot of Home.
-        <ActionForm action={createSampleAction} aria-label="Try POII on a sample conversation" className={s.newHere} testId="start-new-here">
-          <span>New here?</span>
-          <SubmitButton className="secondary">Try the two-minute sample conversation</SubmitButton>
-          <span className={s.hint}>You can’t break anything: the originals never change.</span>
-        </ActionForm>
-      ) : null}
-
-      <p className={s.otherWays} data-testid="start-other-ways">
-        Prefer folders? Open <a href="/files">Files and folders</a>. Both show the same records, and you choose which one POII opens on in{' '}
-        <a href="/account">your account</a>. Everything works with AI switched off.
-      </p>
-
-      <p className={s.status}>
-        Server: <span data-testid="api-status">{ready.ok ? `${ready.data.status} (${ready.data.version.slice(0, 12)})` : 'disconnected'}</span>
-        {' · '}AI assistance {ready.ok && ready.data.aiEnabled ? 'on' : 'off'} · <a href="/glossary">What the words mean</a>
-      </p>
     </section>
   );
 }
@@ -440,17 +460,19 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
 /**
  * One change in "Since your last visit": the record first (or the sentence "“X” was replaced by “Y”"), then its project
  * where POII knows it (only a current decision carries one), who and when, then what kind of change it was as a tag,
- * and "Awaiting review" while the record still waits.
+ * and "Awaiting review" while the record still waits. The words are plain text, as the New look's rows are; the row
+ * leads on by one link at its right: a replacement to the picture ("See the picture"), a record that waits to its
+ * review ("Review it"), any other to the record ("Open the record").
  */
-function ChangeRow({ change: c, replacement, project }: { change: ChangeView; replacement: Replacement | null; project: string | null }) {
+function ChangeRow({ change: c, replacement, project, pictureHref }: { change: ChangeView; replacement: Replacement | null; project: string | null; pictureHref: string }) {
   return (
     <li className={s.plainRow} data-testid="home-row">
       <span className={s.rowTitle}>
-        {replacement ? <ReplacedBy replacement={replacement} /> : <a href={`/records/${c.record.id}`}>{c.record.title}</a>}
+        {replacement ? <ReplacedBy replacement={replacement} plain /> : c.record.title}
       </span>
       <span className={s.rowMeta}>
         {project ? `${project} · ` : ''}
-        {actorName(c.changedByDisplayName)} · {formatDay(c.changedAt)}
+        {actorName(c.changedByDisplayName)} · {shortWhen(c.changedAt)}
       </span>
       <span className={s.tags}>
         <span className={`${s.tag} ${c.changeKind === 'confirm' ? s.tagConfirmed : c.changeKind === 'supersede' ? s.tagOpen : s.tagSource}`} data-code={c.changeKind} title={codeTitle(changeKindTerms, c.changeKind)}>
@@ -462,6 +484,15 @@ function ChangeRow({ change: c, replacement, project }: { change: ChangeView; re
           </span>
         ) : null}
       </span>
+      {replacement ? (
+        <a className={s.action} href={pictureHref}>
+          See the picture
+        </a>
+      ) : (
+        <a className={s.action} href={`/records/${c.record.id}`}>
+          {c.record.reviewState === 'candidate' ? 'Review it' : 'Open the record'}
+        </a>
+      )}
     </li>
   );
 }

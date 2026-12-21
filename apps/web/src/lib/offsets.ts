@@ -78,7 +78,10 @@ export function lineOfOffset(content: string, offset: number): number {
   return line;
 }
 
-/** Deep link that opens a source revision at the exact span. */
+/**
+ * The old details page at the exact span. Kept for the address itself (old links and bookmarks still open it); a link
+ * that shows a passage uses `readerPassageHref`, so every "where it was said" opens the one Reader.
+ */
 export function spanHref(sourceId: string, revisionId: string | null | undefined, start: number, end: number): string {
   const params = new URLSearchParams();
   if (revisionId) params.set('revision', revisionId);
@@ -90,7 +93,8 @@ export function spanHref(sourceId: string, revisionId: string | null | undefined
 /**
  * The same passage, opened in the Reader (ADR-0023 §5: the details page folds into the Reader). The same `revision`,
  * `start` and `end` and the same `#span` as `spanHref`, so a redirect from the old address that keeps the query and
- * the part after `#` lands here. No link uses it yet: the fold's own pull request switches them.
+ * the part after `#` lands here. Every link meant to show a passage uses it: a record's evidence, Decided now's main
+ * evidence, a search result, Ask POII's citations. A link meant to mark the passage uses `passageHref` (lib/labelling).
  */
 export function readerPassageHref(sourceId: string, revisionId: string | null | undefined, start: number, end: number): string {
   const params = new URLSearchParams();

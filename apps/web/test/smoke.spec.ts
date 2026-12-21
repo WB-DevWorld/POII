@@ -3,6 +3,13 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './security-guard';
 
+/**
+ * The words the Reader draws with the marker where a link points (`#span`): the passage's own text runs, without the
+ * label a record's mark carries at its start ("◆ Decision · awaiting review").
+ */
+const passageAt = (page: Page) =>
+  page.locator('mark#span').evaluate(mark => [...mark.querySelectorAll('[data-o]')].map(run => run.textContent ?? '').join(''));
+
 // Core-journey smoke (BUILD-BASELINE §4.1) against the real built API and web app, AI and peers off.
 const fixture = readFileSync(join(__dirname, '..', '..', '..', 'fixtures', 'decision-chain.md'), 'utf8');
 const runId = `${Date.now().toString(36)}`;
@@ -76,7 +83,9 @@ function recordIdFrom(page: Page): string {
 test('home page renders and reports a ready API', async ({ page }) => {
   await page.goto('/');
   // ADR-0023 §4: POII opens on Home, with the ways to bring something in.
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Home');
+  // Home: its window title says so; its main heading is what POII is for (owner decision 21).
+  await expect(page).toHaveTitle(/^Home\b/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^POII keeps what you said/);
   await expect(page.getByTestId('start-bring')).toBeVisible();
   await expect(page.getByTestId('api-status')).toContainText('ready');
   await expect(page.getByTestId('ai-pill')).toHaveText('AI off');
@@ -129,9 +138,9 @@ test('manual journey: source → candidates → confirm → supersede → curren
   await expect(page.getByTestId('time-effective')).toContainText('2026-03-04 16:02 UTC');
   await expect(page.getByTestId('time-observed')).toContainText('not known');
 
-  // Evidence opens the exact span.
+  // Evidence opens the Reader at the exact span.
   await page.getByTestId('evidence-link').first().click();
-  await expect(page.locator('mark#span')).toHaveText(BULLMQ);
+  await expect.poll(() => passageAt(page)).toBe(BULLMQ);
   await page.goBack();
 
   // 3. Confirm it.
@@ -178,7 +187,7 @@ test('manual journey: source → candidates → confirm → supersede → curren
   const current = page.locator('[data-testid="decision"]').filter({ has: page.locator(`[data-testid="record-row-title"][href="/records/${newId}"]`) });
   await expect(current).toContainText(oldTitle);
 
-  // 6. Search, then open the original at the span.
+  // 6. Search, then open the original in the Reader at the span.
   await page.goto('/search');
   await page.locator('#q').fill('JetStream');
   // The page's own button: the menu's "Search or jump to" has a button by the same name.
@@ -190,7 +199,7 @@ test('manual journey: source → candidates → confirm → supersede → curren
   await hit.click();
   await page.waitForURL(/start=\d+&end=\d+/);
   await expect(page.locator('mark#span')).toBeVisible();
-  await expect(page.locator('#source-text mark').first()).toContainText(/jetstream/i);
+  await expect.poll(() => passageAt(page)).toMatch(/jetstream/i);
 
   // 7. Context pack: the manifest lists the source as included, and the Markdown downloads.
   await page.goto('/export');

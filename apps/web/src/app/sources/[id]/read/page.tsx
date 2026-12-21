@@ -5,12 +5,16 @@ import {
   type ReadingBlock, type ReadingMark, type ReadingView, type RecordDetail, type RecordSummary, type SearchResponse, type SourceDetail,
   type SourceFiling, type SuggestionsResponse,
 } from '@poii/contracts';
-import { addEvidenceAction, confirmRecordAction, markPassageAction, rejectRecordAction, setStatusAction } from '@/app/actions';
+import { addEvidenceAction, confirmRecordAction, createRecordAction, markPassageAction, rejectRecordAction, setStatusAction } from '@/app/actions';
 import { DraftForm } from '@/app/offline/DraftForm';
 import { OfflineMark } from '@/app/offline/OfflineMark';
 import { labelPassageAction } from '@/app/labels/actions';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { aiPageHref } from '@/app/ai/logic';
+import { AddEvidenceForm } from '@/components/AddEvidenceForm';
 import { CodeTag } from '@/components/Badges';
+import { CandidateForm } from '@/components/CandidateForm';
+import { Icon } from '@/components/Icon';
 import { PageNotice } from '@/components/PageNotice';
 import { ReaderDetails } from '@/components/ReaderDetails';
 import { ReaderKeys, ReaderKeysHint } from '@/components/ReaderKeys';
@@ -29,15 +33,16 @@ import { actorName, formatDay, formatTime, latestPerRecord, midSentence, searchC
 import { LABEL_LIMIT, choiceValue, excerpt, labelKindGroups, passageHref, plural, readerLabels, type ReaderPassage } from '@/lib/labelling';
 import {
   anchorResultTerms, assignmentMadeByTerms, browseViewTerms, changeKindTerms, codeTitle, labelKindTerms, labelOf, lifecycleStatusTerms, markStateTerms,
-  recordKindPlurals, recordKindTerms, shapeOf, statedRoleTerms, statementModeTerms,
+  recordKindPlurals, recordKindTerms, statedRoleTerms, statementModeTerms,
 } from '@/lib/labels';
 import { markdownSpans } from '@/lib/markdown';
-import { first, type SearchParams } from '@/lib/notices';
+import { addToParam, first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived, sourceNotKept } from '@/lib/offline-store';
 import { replaceChoices, replacedBy, replacedStateOf } from '@/lib/replacing';
 import { detailsParam, versionRows, type VersionRow } from '@/lib/reader-details';
+import { initials, panelParam, panelState, sizeWords, type PanelPart } from '@/lib/reader-panel';
 import { passageExact, passageNotes, passageRequest, passageWhere, placePassage } from '@/lib/reader-passage';
 import { sharingHref } from '@/lib/share-links';
 import { SOURCE_SUGGESTIONS, actorNames, suggestionsApiPath } from '@/lib/suggestions';
@@ -45,7 +50,6 @@ import {
   MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, outlineOf, pageOf, pageParam, readingPages,
   type MarkFilter, type PagePart, type Run,
 } from '@/lib/reading';
-import d from '@/components/ReaderDetails.module.css';
 import p from '@/components/ReaderPassage.module.css';
 import s from './reading.module.css';
 
@@ -53,8 +57,9 @@ import s from './reading.module.css';
 // it marked where the passage sits. Everything is rendered on the server from the raw revision text, so it works
 // without JavaScript, and nothing from the source is ever rendered as HTML.
 //
-// A mark shows its kind by word, shape and colour, and its state by word and by the line under it (solid when
-// confirmed, dashed when awaiting review, grey and struck through when replaced), never by colour alone.
+// A mark says its kind and its state in words, in a tag after the quoted words (components/MarkedText.tsx); a kind is
+// a plain word tag, a decision on the blue pair and every other kind on the neutral pair, with no shape (the owner's
+// decision 7 of 2026-12-15). Never by colour alone.
 //
 // After the sketch "Reading a conversation, marks in place": in a conversation, each run of messages without a
 // mark folds into one control that opens without JavaScript, and the counts in the header filter the marks
@@ -76,10 +81,15 @@ import s from './reading.module.css';
 // with Confirm and Reject; narrower, the header leads to them on the source's page. In the import review queue they
 // sit in the review bar, with "Confirm all N for this conversation" beside "Done with this one".
 //
-// Groundwork for the one Reader (ADR-0023 §5), while the details page stays as it is: `?start=<a>&end=<b>` opens the
-// Reader at a passage given by characters of the raw text, as every evidence link gives it to the details page today
-// (lib/reader-passage.ts): the page it starts on, the passage drawn with the marker, `#span` to scroll to. And
-// `?details=1` opens a read-only "Details" panel in the rail (components/ReaderDetails.tsx).
+// The one Reader (ADR-0023 §5): `?start=<a>&end=<b>` opens the Reader at a passage given by characters of the raw text,
+// as every evidence link gives it (lib/reader-passage.ts): the page it starts on, the passage drawn with the marker,
+// `#span` to scroll to.
+//
+// The New look's Reader (steps 3 to 5, choices 1 and 3): the head sits on the page (crumbs, title, one lead sentence,
+// a line of tags and counts, "Details" and "Ask"), the marks are chips that filter, and the text is straight on the
+// page, each message with an avatar. Beside the text on a desktop is one panel with three parts, "This passage",
+// "Marks" and "Details" (lib/reader-panel.ts): each part a link (`?panel=`), so it works without JavaScript. On a
+// tablet the panel is a sheet at the right edge, on a phone a sheet at the bottom; a link opens it and a link closes it.
 
 /** How many neighbours the folder pane lists before it links to the folder itself. */
 const NEARBY = 30;
@@ -179,8 +189,19 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   // `?start=&end=`: a passage a link points to. A picked passage or an open mark comes first: they are what the
   // person is doing now, and their links leave the passage behind.
   const asked = !newSpan && !selected ? passageRequest(first(sp.start), first(sp.end), text.length) : ({ asked: false } as const);
-  /** `?details=1`: the read-only "Details" panel is open. */
-  const detailsOpen = detailsParam(first(sp.details));
+  // `?addTo=<record>`: add a passage of this source to that record (the way a record's page asks for one).
+  const addTo = addToParam(sp.addTo);
+  // The panel: which part it shows, and whether it is open as a sheet on a phone or a tablet. `?details=1` is the way
+  // the details opened before the panel had parts; it still opens them.
+  const panel = panelState({
+    panel: panelParam(first(sp.panel)),
+    picking: !!newSpan,
+    markOpen: !!selected,
+    details: detailsParam(first(sp.details)),
+    adding: !!addTo,
+    passageAsked: asked.asked,
+  });
+  const detailsOpen = panel.part === 'details';
   const replaceQuery = selected ? (first(sp.replace) ?? '').trim().slice(0, 200) : '';
   const blocks = view.layout.blocks;
   // Markdown, styled but kept exactly as written (lib/markdown.ts).
@@ -202,7 +223,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         : pageParam(first(sp.page), pages);
   const shown = pageList[page - 1]!.parts;
   const weekAgo = new Date(Date.now() - WEEK).toISOString();
-  const [detail, me, current, filing, assignments, labelChoices, found, questions, changes, person, organising, sourceDetail] = await Promise.all([
+  const [detail, me, current, filing, assignments, labelChoices, found, questions, changes, person, organising, sourceDetail, addTarget, confirmedRecords, quotingRecords] = await Promise.all([
     selected ? apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(selected.recordId)}`) : null,
     apiTry<MeResponse>('/v1/me'),
     // For the current-picture pane (sketch 11), for "Does it replace an earlier decision?", and for what was replaced.
@@ -215,9 +236,15 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     apiTry<ChangeView[]>(`/v1/changes${apiQuery({ since: weekAgo, limit: 30 })}`),
     offlinePerson(),
     apiTry<SuggestionsResponse>(suggestionsApiPath({ source: view.source.id, limit: SOURCE_SUGGESTIONS })),
-    // Only for the open "Details" panel, and only for a source with more than one version: the list of versions is
-    // nowhere else. It comes with the newest version's text, so it is not asked for on every reading.
-    detailsOpen && view.source.revisionCount > 1 ? apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(view.source.id)}`) : null,
+    // Only for the open "Details": the list of versions and the labels' passages are nowhere else. It comes with the
+    // newest version's text, so it is not asked for on every reading.
+    detailsOpen ? apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(view.source.id)}`) : null,
+    // `?addTo=<record>`: the record a passage of this source is added to (the old details page's link from a record).
+    addTo ? apiTry<RecordDetail>(`/v1/records/${addTo}`) : null,
+    // For "Write a record": the confirmed records it can replace.
+    detailsOpen ? apiTry<RecordSummary[]>('/v1/records?reviewState=confirmed&limit=200') : null,
+    // For "Records that quote it": every record that quotes this source, in any version.
+    detailsOpen ? apiTry<RecordSummary[]>(`/v1/sources/${encodeURIComponent(view.source.id)}/records`) : null,
   ]);
   // The decisions in force: what a decision awaiting review can replace, and what the approvals of those in force
   // named as replaced (lib/replacing.ts).
@@ -228,7 +255,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const stateOf = replacedStateOf(replacedNow);
   // Organising suggestions waiting on this source, and the names of who suggested and who asked (only when some wait).
   const suggested = organising.ok ? organising.data : { items: [], total: 0 };
-  const actors = suggested.items.length ? await apiTry<ActorView[]>('/v1/actors') : null;
+  const actors = suggested.items.length || detailsOpen ? await apiTry<ActorView[]>('/v1/actors') : null;
   const names = actorNames(actors?.ok ? actors.data : []);
   // The current picture, beside the marks from 1920 px (sketch 11): what is decided now, what is still open, and what
   // changed this week, a few of each, leading to the whole picture. None of it is needed to read.
@@ -355,12 +382,15 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const { renderLines } = markedText({
     text, md, marks: view.marks, kept, stateOf, selectedId: selected?.evidenceId, markHref: m => href({ mark: m.evidenceId }),
     passage: placed ? { start: placed.span.start, end: placed.span.end, near: placed.near ? placed.anchor : null } : undefined,
+    shown: shown.flatMap(part => part.block.ranges),
   });
 
   // The passage, for the notice in the header: its words as shown on this page, and what could not be shown exactly.
   const passageCut = asked.asked && !!asked.span && asked.cut;
   const passageQuote = placed ? titleFrom(placed.here.map(piece => text.slice(piece.start, piece.end)).join(' ')) : '';
   const passageSaid = placed ? passageNotes(placed, passageCut) : [];
+  /** The marks on the passage a link points to, for "This passage" while nothing else is open. */
+  const coveringHere = placed && !placed.near ? view.marks.filter(m => m.startChar < placed.span.end && m.endChar > placed.span.start) : [];
   /** The Reader at the same passage, on the page holding its part before or after this one. */
   const passageAt = (toPage: number) => {
     const query = new URLSearchParams();
@@ -374,23 +404,58 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     if (toPage > 1) query.set('page', String(toPage));
     return `${base}?${query.toString()}#span`;
   };
-  /** This view as it is (the open mark or the passage, the page, the filter), with the "Details" panel open or closed. */
-  const withDetails = (open: boolean) => {
+  /**
+   * This view as it is (the open mark or the picked passage, the passage a link points to, the page, the filter), with
+   * the panel on a part, or with the panel closed (no part: the open mark and the picked passage are closed too).
+   */
+  const viewHref = (to: PanelPart | null) => {
     const query = new URLSearchParams();
     if (!view.revision.isCurrent) query.set('revision', view.revision.id);
     if (reviewBatch) query.set('review', reviewBatch);
     if (show) query.set('show', show);
-    if (selected) query.set('mark', selected.evidenceId);
+    if (to && selected) query.set('mark', selected.evidenceId);
+    if (to && addTo) query.set('addTo', addTo);
+    if (to && newSpan) {
+      query.set('select', `${newSpan.start}-${newSpan.end}`);
+      if (labelling) query.set('label', '1');
+      if (citing) query.set('cite', '1');
+      if (findQuery) query.set('find', findQuery);
+    }
     if (placed) {
       query.set('start', String(placed.span.start));
       query.set('end', String(placed.span.end));
     }
     if (page > 1) query.set('page', String(page));
-    if (open) query.set('details', '1');
+    if (to) query.set('panel', to);
     const qs = query.toString();
-    return `${base}${qs ? `?${qs}` : ''}${open ? '#reader-details' : ''}`;
+    return `${base}${qs ? `?${qs}` : ''}${to ? '#reader-panel' : ''}`;
   };
-  // The versions the panel lists: all of them when there are several (asked for above), else the one there is.
+  const panelHref = (to: PanelPart) => viewHref(to);
+  /** The panel's "Details", without the anchor: links to one of its folds add their own (#labels, #suggested). */
+  const detailsBase = viewHref('details').split('#')[0]!;
+  const closeHref = viewHref(null);
+  // "Write a record" (the old details page's form): several passages of this version, who said it, what it replaces.
+  // Picking a passage reads the selection in the text; without JavaScript, its characters are typed.
+  const writeRecord = detailsOpen ? (
+    <>
+      <CandidateForm
+        action={createRecordAction}
+        sourceId={view.source.id}
+        sourceTitle={view.source.title}
+        revisionId={view.revision.id}
+        content={text}
+        actors={actors?.ok ? actors.data : []}
+        supersedable={
+          confirmedRecords?.ok ? confirmedRecords.data.filter(r => !r.supersededByRecordId).map(r => ({ id: r.id, title: r.title, kind: r.kind })) : []
+        }
+        initialSpan={placed && !placed.near ? placed.span : null}
+        preId="reading-text"
+        draft={draftSpec(person, 'source-record', [view.source.id], `source:${view.source.id}`, neverSendSource)}
+      />
+      {actors && !actors.ok ? <ProblemNotice problem={actors.problem} title="People and assistants could not be loaded." /> : null}
+    </>
+  ) : null;
+  // The versions the panel lists (with the source's details, asked for above when the details are open).
   const versions: VersionRow[] | null = !detailsOpen
     ? null
     : sourceDetail
@@ -399,7 +464,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         : null
       : versionRows([view.source.currentRevision], view.source.currentRevision.id, view.revision.id);
   /** The Reader at a version, the panel still open: the newest one needs no `revision`. */
-  const versionHref = (v: VersionRow) => `${base}?${v.newest ? '' : `revision=${encodeURIComponent(v.id)}&`}details=1`;
+  const versionHref = (v: VersionRow) => `${base}?${v.newest ? '' : `revision=${encodeURIComponent(v.id)}&`}panel=details`;
 
   /** A block, or the part of one longer than a page that this page shows (lib/reading.ts readingPages). */
   function renderBlock({ at, block, continued, continues }: PagePart) {
@@ -411,6 +476,14 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         return (
           <section key={key} className={s.message} data-testid="message" data-role={block.role}>
             <header className={s.messageHead}>
+              {/* Who wrote it, at a glance (steps 3 to 5): initials for a person, a spark for an assistant. The name says it in words. */}
+              {block.role === 'assistant' ? (
+                <span className={s.avatar} data-assistant="" aria-hidden="true">
+                  <Icon name="spark" />
+                </span>
+              ) : (
+                <span className={s.avatar} aria-hidden="true">{initials(speakerLabel(view, block))}</span>
+              )}
               <span className={s.speaker}>{speakerLabel(view, block)}</span>
               <span className={s.when}>{block.at ? formatTime(block.at) : 'time not recorded'}</span>
             </header>
@@ -475,10 +548,12 @@ export default async function ReadPage({ params, searchParams }: { params: Param
       : listed.length
         ? href({ mark: listed[listed.length - 1]!.evidenceId })
         : undefined,
-    close: selected ? href({ page }) : undefined,
+    close: panel.open ? closeHref : undefined,
     previousSource: here > 0 ? readHref(siblings[here - 1]) : undefined,
     nextSource: here >= 0 ? readHref(siblings[here + 1]) : undefined,
   };
+  /** The block the open mark starts in: its message (number and time) for the "Where" row. */
+  const selectedBlock = selected ? blocks.find(b => b.start <= selected.startChar && selected.startChar < b.end) : undefined;
   const alsoHere = selected
     ? view.marks.filter(m => m !== selected && m.startChar < selected.endChar && m.endChar > selected.startChar)
     : [];
@@ -538,99 +613,96 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             </>
           )}
         </nav>
-        <h1>{view.source.title}</h1>
-        <p className={s.meta} data-testid="reader-summary">
-          {view.layout.kind === 'conversation' ? `Conversation · ${plural(messageCount, 'message', 'messages')}` : 'Document'} · Version {view.revision.revisionNo}
-          {view.revision.isCurrent ? '' : ' (an earlier version)'} · {view.marks.length} marked {view.marks.length === 1 ? 'passage' : 'passages'}
-          {waiting ? ` · ${waiting} waiting for review` : ''}
-          {view.source.aiAllowed ? '' : ' · Never sent to AI'}
-        </p>
-        <p className={s.meta} data-testid="reader-origin">
-          Brought in {formatDay(view.source.createdAt)} · the original is kept unchanged ·{' '}
-          <a href={`/sources/${encodeURIComponent(view.source.id)}`}>Details of this source</a>
-          {me.ok && me.data.allowed?.includes('share') ? (
-            <>
-              {' · '}
-              <a href={sharingHref({ kind: 'conversation', targetId: view.source.id })} data-testid="share-item">Share by link</a>
-            </>
-          ) : null}
-          <LinksSummary sourceId={view.source.id} revisionId={view.revision.isCurrent ? undefined : view.revision.id} />
-        </p>
+        <div className={s.headRow}>
+          <div className={s.headText}>
+            <h1>{view.source.title}</h1>
+            {/* One sentence that says what this is (ADR-0023 §6), and a small line of tags and counts. */}
+            <p className={s.lead} data-testid="reader-lead">
+              {view.layout.kind === 'conversation' ? 'A conversation' : 'A document'} brought in on {formatDay(view.source.createdAt)}, kept
+              exactly as it arrived.
+            </p>
+            <p className={s.meta} data-testid="reader-summary">
+              {view.source.archivedAt || !view.source.aiAllowed ? (
+                <span className={s.headTags}>
+                  {view.source.archivedAt ? <span className="tag" data-testid="reader-archived">Archived</span> : null}
+                  {view.source.aiAllowed ? null : <span className="tag" data-testid="reader-never-send">Never sent to AI</span>}
+                </span>
+              ) : null}
+              {view.layout.kind === 'conversation' ? `${plural(messageCount, 'message', 'messages')} · ` : ''}Version {view.revision.revisionNo}
+              {view.revision.isCurrent ? '' : ' (an earlier version)'} · {sizeWords(view.revision.byteLength)} · {view.marks.length} marked{' '}
+              {view.marks.length === 1 ? 'passage' : 'passages'}
+              {waiting ? ` · ${waiting} waiting for review` : ''}
+              <LinksSummary
+                sourceId={view.source.id}
+                revisionId={view.revision.isCurrent ? undefined : view.revision.id}
+                hrefOf={anchor => `${detailsBase}#${anchor}`}
+              />
+            </p>
+          </div>
+          <p className={s.headActions}>
+            {/* The panel's parts are links: they work without JavaScript. Beside the text on a desktop the panel is
+                always there and "Details" turns it to its details; on a phone or a tablet it opens the panel as a sheet.
+                "Marks" is only for those: on a desktop the marks are already beside the text. */}
+            <a className={`button secondary ${s.ghost}`} href={panelHref('details')} data-testid="reader-details-open" aria-current={panel.part === 'details' ? 'true' : undefined}>
+              <Icon name="panel" />
+              Details<span className="visually-hidden"> of this source</span>
+            </a>
+            {view.marks.length ? (
+              <a className={`button secondary ${s.ghost} ${s.toList}`} href={panelHref('marks')} data-testid="reader-to-list">
+                Marks <span className={s.bubble}>{view.marks.length}</span>
+              </a>
+            ) : null}
+            {askable ? (
+              // ADR-0020 §9: a chat about this source alone ("One source"); it answers without AI too. The page's one
+              // main button.
+              <a className="button" href={askHref({ source: view.source.id })} data-testid="reader-ask">
+                <Icon name="chat" />
+                Ask POII about this source
+              </a>
+            ) : null}
+          </p>
+        </div>
         <OfflineMark item={`source:${view.source.id}`} notKept={sourceNotKept(view.source, text.length)} />
         {view.marks.length ? (
-          // Each count is a filter: a link, so it works without JavaScript; the one in use is aria-current.
+          // Each count is a filter: a link, so it works without JavaScript; the one in use is aria-current, drawn as the
+          // pressed chip. The kinds and "Awaiting review" in words, with the count in a bubble.
           <ul className={s.counts} aria-label="Show marks" data-testid="reader-counts">
             <li className={s.count}>
-              <a href={href({ page, show: null })} aria-current={show ? undefined : 'true'} data-show="all">
-                All marks · {view.marks.length}
+              <a className="chip" href={href({ page, show: null })} aria-current={show ? undefined : 'true'} data-show="all">
+                All marks <span className={s.bubble}>{view.marks.length}</span>
               </a>
             </li>
             {(['decision', 'requirement', 'fact', 'question'] as const).map(k => {
               const n = view.marks.filter(m => m.record.kind === k).length;
               return n || show === k ? (
                 <li key={k} className={s.count} data-kind={k}>
-                  <a href={href({ page, show: k })} aria-current={show === k ? 'true' : undefined} data-show={k}>
-                    <span aria-hidden="true">{shapeOf(k)}</span> {recordKindPlurals[k]} · {n}
+                  <a className="chip" href={href({ page, show: k })} aria-current={show === k ? 'true' : undefined} data-show={k}>
+                    {recordKindPlurals[k]} <span className={s.bubble}>{n}</span>
                   </a>
                 </li>
               ) : null;
             })}
             {waiting || show === 'waiting' ? (
               <li className={s.count} data-state="candidate">
-                <a href={href({ page, show: 'waiting' })} aria-current={show === 'waiting' ? 'true' : undefined} data-show="waiting">
-                  Awaiting review · {waiting}
+                <a className="chip" href={href({ page, show: 'waiting' })} aria-current={show === 'waiting' ? 'true' : undefined} data-show="waiting">
+                  Awaiting review <span className={s.bubble}>{waiting}</span>
                 </a>
               </li>
             ) : null}
           </ul>
         ) : null}
-        {view.marks.length ? (
-          // Under 1200 px the list of marks comes after the text (the text first, as the phone and tablet sketches
-          // have it); this leads to it. Wider, the list sits beside the text and this link is not shown.
-          <p className={s.toList}>
-            <a href="#marks-list" data-testid="reader-to-list">
-              Go to the list of marks <span aria-hidden="true">↓</span>
-            </a>
-          </p>
-        ) : null}
-        {canPropose ? (
-          view.marks.length ? (
-            <p className={s.tip}>
-              Select any words in the text to mark them as a decision, requirement, fact or open question, or to give them a label. With a
-              keyboard: Tab to the text, choose words with the arrow keys (Shift selects more), then Tab to the choices.
-            </p>
-          ) : (
-            // Nothing is marked yet, and with AI off nothing suggests anything: say how, on every screen size (the
-            // box "How marking works" sits beside the text only on wide screens). It goes once something is marked.
-            <p className={s.markHint} data-testid="mark-hint">
-              To mark a decision, select its words and choose <strong>Decision</strong>.
-            </p>
-          )
-        ) : null}
-        {canPropose && me.ok && me.data.aiEnabled && view.source.aiAllowed ? (
-          // The sketch's dashed "Find decisions with AI": dashed like every AI suggestion, since all it can make is
-          // suggestions. It leads to the AI page, which previews exactly what would be sent before anything is.
-          <p className={s.aiFind}>
-            <a href={`/sources/${encodeURIComponent(view.source.id)}/ai`} data-testid="reader-ai">
-              Find decisions with AI
-            </a>
-            <span className={s.aiFindHint}> Shows what would be sent and its cost first; what it finds waits for your review.</span>
-          </p>
-        ) : null}
-        {askable ? (
-          // ADR-0020 §9: a chat about this source alone ("One source"); it answers without AI too.
-          <p className={s.aiFind}>
-            <a href={askHref({ source: view.source.id })} data-testid="reader-ask">
-              Ask POII about this source
-            </a>
-            <span className={s.aiFindHint}> Answers from this source and the records that quote it, citing each statement.</span>
+        {canPropose && !view.marks.length ? (
+          // Nothing is marked yet, and with AI off nothing suggests anything: say how, on every screen size, above the
+          // text. It goes once something is marked; after that, how to mark is said under the text.
+          <p className={s.markHint} data-testid="mark-hint">
+            To mark a decision, select its words and choose <strong>Decision</strong>.
           </p>
         ) : null}
         {suggestedCount && !reviewBatch ? (
-          // Under 1920 px the topic pane is not shown; this leads to the suggestions on the source's page. Dashed, and
+          // Under 1920 px the topic pane is not shown; this leads to the suggestions in the panel's Details. Dashed, and
           // said in words, like every suggestion.
           <p className={s.suggestedLink}>
-            <a href={`/sources/${encodeURIComponent(view.source.id)}#suggested`} data-testid="reader-suggested">
+            <a href={`${detailsBase}#suggested`} data-testid="reader-suggested">
               {plural(suggestedCount, 'suggestion', 'suggestions')} for labels and folders waiting
             </a>
           </p>
@@ -684,17 +756,10 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             <strong>The passage this link points to is not in this version.</strong> It may come from another version of this source.
             {view.source.revisionCount > 1 ? (
               <p className={p.links}>
-                <a href={withDetails(true)}>See the versions of this source</a>
+                <a href={panelHref('details')}>See the versions of this source</a>
               </p>
             ) : null}
           </div>
-        ) : null}
-        {detailsOpen ? (
-          <p className={d.toPanel}>
-            <a className={d.open} href="#reader-details" data-testid="reader-details-open">
-              Go to the details <span aria-hidden="true">↓</span>
-            </a>
-          </p>
         ) : null}
       </header>
 
@@ -793,7 +858,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                   </div>
                 ) : null}
                 {suggestedCount ? (
-                  <a className={s.placeMore} href={`/sources/${encodeURIComponent(view.source.id)}#labels`} data-testid="reader-topics-waiting">
+                  <a className={s.placeMore} href={`${detailsBase}#labels`} data-testid="reader-topics-waiting">
                     {plural(suggestedCount, 'suggestion', 'suggestions')} waiting
                   </a>
                 ) : null}
@@ -801,39 +866,148 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             ) : null}
           </div>
         ) : null}
-        <article className={s.text} id="reading-text" aria-label="Source text" data-testid="reading-text" data-kind={view.layout.kind}>
-          {shown.length ? foldRuns(shown, part => foldable(part.block)).map(renderRun) : <p className="hint">This version has no text to show.</p>}
-          {pages > 1 ? (
-            <nav className={s.pager} aria-label="Pages of this source">
-              {page > 1 ? <a href={href({ page: page - 1 })}>Previous page</a> : <span />}
-              <span>
-                Page {page} of {pages}
-              </span>
-              {page < pages ? <a href={href({ page: page + 1 })}>Next page</a> : <span />}
-            </nav>
+        <div className={s.textCol}>
+          <article className={s.text} id="reading-text" aria-label="Source text" data-testid="reading-text" data-kind={view.layout.kind}>
+            {shown.length ? foldRuns(shown, part => foldable(part.block)).map(renderRun) : <p className="hint">This version has no text to show.</p>}
+            {pages > 1 ? (
+              <nav className={s.pager} aria-label="Pages of this source">
+                {page > 1 ? <a href={href({ page: page - 1 })}>Previous page</a> : <span />}
+                <span>
+                  Page {page} of {pages}
+                </span>
+                {page < pages ? <a href={href({ page: page + 1 })}>Next page</a> : <span />}
+              </nav>
+            ) : null}
+          </article>
+          {canPropose && view.marks.length ? (
+            // How marking works (steps 3 to 5), under the text, once something is marked.
+            <p className={s.howTo} data-testid="reader-how">
+              To mark something, select its words and choose what they are: a decision, a requirement, a fact or an open
+              question. Or give the words a label, or add them to a record you already have. With a keyboard: Tab to the
+              text, choose words with the arrow keys (Shift selects more), then Tab to the choices. The{' '}
+              {view.layout.kind === 'conversation' ? 'conversation' : 'document'} itself never changes. Works with AI
+              switched off.
+            </p>
           ) : null}
-        </article>
+        </div>
 
-        <aside className={s.rail} aria-label="Marked passages">
+        <aside
+          className={s.rail}
+          id="reader-panel"
+          aria-label="This source: the passage, the marks and the details"
+          data-testid="reader-panel"
+          data-open={panel.open ? 'true' : 'false'}
+          data-part={panel.part}
+        >
+          <div className={s.panelTop}>
+            <nav className={s.seg} aria-label="Parts of the panel" data-testid="panel-parts">
+              <a href={panelHref('passage')} aria-current={panel.part === 'passage' ? 'true' : undefined} data-part="passage">
+                This passage
+              </a>
+              <a href={panelHref('marks')} aria-current={panel.part === 'marks' ? 'true' : undefined} data-part="marks">
+                Marks <span className={s.bubble}>{view.marks.length}</span>
+              </a>
+              <a href={panelHref('details')} aria-current={panel.part === 'details' ? 'true' : undefined} data-part="details">
+                Details<span className="visually-hidden"> of this source</span>
+              </a>
+            </nav>
+            {panel.open ? (
+              // Only on a phone or a tablet, where the panel is a sheet over the page: on a desktop it stays beside the text.
+              <a className={s.close} href={closeHref} aria-label="Close the panel" data-testid="panel-close">
+                <Icon name="close" />
+              </a>
+            ) : null}
+          </div>
           {detailsOpen ? (
             <ReaderDetails
               view={view}
               versions={versions}
               versionsProblem={sourceDetail && !sourceDetail.ok ? sourceDetail.problem : undefined}
               versionHref={versionHref}
-              closeHref={withDetails(false)}
+              aiHref={
+                canPropose && me.ok && me.data.aiEnabled && view.source.aiAllowed
+                  ? aiPageHref(view.source.id, placed && !placed.near ? { start: placed.span.start, end: placed.span.end } : {})
+                  : null
+              }
+              shareHref={me.ok && me.data.allowed?.includes('share') ? sharingHref({ kind: 'conversation', targetId: view.source.id }) : null}
+              detail={sourceDetail?.ok ? sourceDetail.data : null}
+              actors={actors?.ok ? actors.data : undefined}
+              searchParams={sp}
+              writeRecord={writeRecord}
+              revisionDraft={draftSpec(person, 'source-revision', [view.source.id], `source:${view.source.id}`, neverSendSource)}
+              citing={quotingRecords}
+              addPassageHref={recordId => `${base}?${view.revision.isCurrent ? '' : `revision=${encodeURIComponent(view.revision.id)}&`}addTo=${recordId}#add-evidence`}
             />
-          ) : (
-            // Closed, its link sits where the panel opens: beside the text on a wide screen, after the text on a phone
-            // or a tablet, so the header is no taller and the text still starts on a phone's first screen. A link, so
-            // the panel opens without JavaScript; its anchor leads to the panel.
-            <p className={d.toPanelRail}>
-              <a className={d.open} href={withDetails(true)} data-testid="reader-details-open">
-                Show details
-              </a>
-            </p>
-          )}
-          {newSpan && labelling ? (
+          ) : null}
+          {panel.part === 'passage' && addTo ? (
+            // `?addTo=<record>` (from a record's page, or the open mark's "Add another passage to this record"): pick a
+            // passage of this version by selecting it, or, without JavaScript, by its characters.
+            <div className={s.card} data-testid="panel-add-evidence">
+              {addTarget && !addTarget.ok ? (
+                <ProblemNotice problem={addTarget.problem} title="The record to add a passage to could not be loaded." />
+              ) : null}
+              {addTarget?.ok && addTarget.data.reviewState === 'rejected' ? (
+                <p className="notice warn" role="status">
+                  <a href={`/records/${addTarget.data.id}`}>{addTarget.data.title}</a> was rejected, so no more evidence can be added to it.
+                </p>
+              ) : null}
+              {addTarget?.ok && addTarget.data.reviewState !== 'rejected' ? (
+                <AddEvidenceForm
+                  action={addEvidenceAction}
+                  record={{ id: addTarget.data.id, title: addTarget.data.title, kind: addTarget.data.kind, reviewState: addTarget.data.reviewState }}
+                  sourceId={view.source.id}
+                  revisionId={view.revision.id}
+                  content={text}
+                  initialSpan={placed && !placed.near ? placed.span : null}
+                  preId="reading-text"
+                />
+              ) : null}
+              <p className={s.cardNav}>
+                <a className={`button secondary ${s.ghost}`} href={closeHref}>Cancel</a>
+              </p>
+            </div>
+          ) : null}
+          {panel.part === 'passage' && !newSpan && !selected && !addTo ? (
+            // Nothing open: what this part is for, and, when a link points to a passage, that passage and its marks.
+            <div className={s.passageEmpty} data-testid="panel-passage-empty">
+              {placed && !placed.near ? (
+                <>
+                  <h2 className={s.partTitle}>The passage this link points to</h2>
+                  <p className={s.from}>
+                    <span className={s.fromLead}>From the words: </span>
+                    <mark className={s.fromWords}>{passageQuote}</mark>
+                  </p>
+                  {coveringHere.length ? (
+                    <ul className={s.markList}>
+                      {coveringHere.map(m => (
+                        <li key={m.evidenceId}>
+                          <a href={href({ mark: m.evidenceId })}>{m.record.title}</a>{' '}
+                          <span className={s.rowTags}>
+                            <span className="tag kind" data-code={m.record.kind} title={codeTitle(recordKindTerms, m.record.kind)}>
+                              {labelOf(recordKindTerms, m.record.kind)}
+                            </span>
+                            <span className="tag" data-state={stateOf(m)}>{labelOf(markStateTerms, stateOf(m))}</span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : canPropose && selectParam(`${placed.span.start}-${placed.span.end}`, text.length) ? (
+                    <p className={s.cardLinks}>
+                      <a href={href({ select: placed.span })}>Mark this passage</a>
+                    </p>
+                  ) : null}
+                </>
+              ) : (
+                <p className={s.partLead}>
+                  {view.marks.length
+                    ? 'Open a mark in the text, or one in the list of marks, to see it here with what can be done with it.'
+                    : 'Nothing in this version is marked yet.'}
+                  {canPropose ? ' Select words in the text to mark them.' : ''}
+                </p>
+              )}
+            </div>
+          ) : null}
+          {panel.part === 'passage' && newSpan && labelling ? (
             <section className={s.card} id="new-label" data-testid="new-label" aria-labelledby="new-label-title">
               <h2 id="new-label-title" className={s.cardTitle}>Label this passage</h2>
               <blockquote className={s.quote}>{text.slice(newSpan.start, newSpan.end)}</blockquote>
@@ -884,7 +1058,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             </section>
           ) : null}
 
-          {newSpan && citing ? (
+          {panel.part === 'passage' && newSpan && citing ? (
             <section className={s.card} id="new-evidence" data-testid="new-evidence" aria-labelledby="new-evidence-title">
               <h2 id="new-evidence-title" className={s.cardTitle}>Add as evidence to an existing record</h2>
               <blockquote className={s.quote}>{text.slice(newSpan.start, newSpan.end)}</blockquote>
@@ -913,7 +1087,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                       <label key={r.id} className={s.choice}>
                         <input type="radio" name="recordId" value={r.id} required />{' '}
                         <span>
-                          <span aria-hidden="true">{shapeOf(r.kind)}</span> {r.title}{' '}
+                          {r.title}{' '}
                           <span className={s.cardHint}>
                             {labelOf(recordKindTerms, r.kind)} · {r.reviewState === 'confirmed' ? 'confirmed' : 'awaiting review'}
                           </span>
@@ -937,7 +1111,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             </section>
           ) : null}
 
-          {newSpan && !labelling && !citing ? (
+          {panel.part === 'passage' && newSpan && !labelling && !citing ? (
             <section className={s.card} id="new-mark" data-testid="new-mark" aria-labelledby="new-mark-title">
               <h2 id="new-mark-title" className={s.cardTitle}>Mark this passage</h2>
               <blockquote className={s.quote}>{text.slice(newSpan.start, newSpan.end)}</blockquote>
@@ -989,20 +1163,18 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             </section>
           ) : null}
 
-          {selected ? (
+          {panel.part === 'passage' && selected ? (
             <section className={s.card} id="mark-card" data-testid="mark-card" aria-labelledby="mark-card-title">
               {/* What was just done to this mark ("Saved for review…", "Confirmed…"). With JavaScript it takes focus
                   (components/ArrivalFocus.tsx), so the next Tab reaches what can be done next, here in the card. */}
               <PageNotice notice={sp.notice} link={replaceHref} />
-              <p className={s.cardKind}>
-                <span className={s.pill} data-kind={selected.record.kind}>
-                  <span aria-hidden="true">{shapeOf(selected.record.kind)}</span>{' '}
-                  <span data-code={selected.record.kind} title={codeTitle(recordKindTerms, selected.record.kind)}>
-                    {labelOf(recordKindTerms, selected.record.kind)}
-                  </span>
-                </span>{' '}
+              {/* The kind, the state and the stage in words (steps 3 to 5): tags, the state in its colour pair. */}
+              <p className={s.rowTags}>
+                <span className="tag kind" data-code={selected.record.kind} title={codeTitle(recordKindTerms, selected.record.kind)}>
+                  {labelOf(recordKindTerms, selected.record.kind)}
+                </span>
                 <span
-                  className={s.pill}
+                  className={`tag${stateOf(selected) === 'confirmed' ? ' ok' : stateOf(selected) === 'candidate' ? ' warn' : ''}`}
                   data-state={stateOf(selected)}
                   data-code={stateOf(selected)}
                   title={codeTitle(markStateTerms, stateOf(selected))}
@@ -1010,9 +1182,20 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                 >
                   {labelOf(markStateTerms, stateOf(selected))}
                 </span>
+                {selected.record.lifecycleStatus !== 'unknown' ? (
+                  <span className="tag" data-code={selected.record.lifecycleStatus} title={codeTitle(lifecycleStatusTerms, selected.record.lifecycleStatus)}>
+                    {labelOf(lifecycleStatusTerms, selected.record.lifecycleStatus)}
+                  </span>
+                ) : null}
               </p>
-              <h2 id="mark-card-title" className={s.cardTitle}>{selected.record.title}</h2>
-              <blockquote className={s.quote}>{text.slice(selected.startChar, selected.endChar)}</blockquote>
+              <h2 id="mark-card-title" className={s.passageTitle}>{selected.record.title}</h2>
+              <div className={s.from} data-testid="mark-words">
+                <span className={s.fromLead}>From the words: </span>
+                {/* The quoted passage, exactly: a quotation, drawn in the line with the marker. */}
+                <blockquote className={s.fromQuote}>
+                  <mark className={s.fromWords}>{text.slice(selected.startChar, selected.endChar)}</mark>
+                </blockquote>
+              </div>
               {selected.anchorResult !== 'exact' ? (
                 <p className="notice warn" data-code={selected.anchorResult}>
                   {labelOf(anchorResultTerms, selected.anchorResult)}.{' '}
@@ -1029,6 +1212,16 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                     : labelOf(statedRoleTerms, selected.record.statedRole)}{' '}
                   · {midSentence(labelOf(statementModeTerms, selected.record.statementMode))}
                 </dd>
+                {selectedBlock && (selectedBlock.type === 'message' || pages > 1) ? (
+                  <>
+                    <dt>Where</dt>
+                    <dd data-testid="mark-where">
+                      {selectedBlock.type === 'message'
+                        ? `Message ${selectedBlock.index}${selectedBlock.at ? `, ${formatTime(selectedBlock.at)}` : ''}`
+                        : `Page ${page} of ${pages}`}
+                    </dd>
+                  </>
+                ) : null}
                 <dt>Confirmed by</dt>
                 <dd data-testid="mark-confirmed-by">
                   {detail?.ok && detail.data.approvals.length
@@ -1093,16 +1286,20 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                       testId="mark-replace"
                     />
                   ) : null}
-                  <DraftForm action={confirmRecordAction} aria-label="Confirm this record" testId="mark-confirm" draft={markDraft('record-confirm', selected.recordId)}>
-                    {askReplace ? <PlainConfirmLead /> : null}
-                    <input type="hidden" name="recordId" value={selected.recordId} />
-                    {back(selected.evidenceId)}
-                    <label htmlFor="mark-confirm-note">Note (optional)</label>
-                    <input id="mark-confirm-note" name="note" maxLength={2000} />
-                    <SubmitButton>Confirm</SubmitButton>
-                  </DraftForm>
-                  <details className={s.more}>
-                    <summary className="fold">Reject</summary>
+                  {askReplace ? <PlainConfirmLead /> : null}
+                  <div className={s.decide}>
+                    <DraftForm action={confirmRecordAction} aria-label="Confirm this record" testId="mark-confirm" draft={markDraft('record-confirm', selected.recordId)}>
+                      <input type="hidden" name="recordId" value={selected.recordId} />
+                      {back(selected.evidenceId)}
+                      <SubmitButton className="secondary">Confirm</SubmitButton>
+                      <details className={s.note}>
+                        <summary className="fold">Add a note</summary>
+                        <label htmlFor="mark-confirm-note">Note (optional)</label>
+                        <input id="mark-confirm-note" name="note" maxLength={2000} />
+                      </details>
+                    </DraftForm>
+                    <details className={s.more}>
+                      <summary className="fold">Reject</summary>
                     <DraftForm action={rejectRecordAction} aria-label="Reject this record" testId="mark-reject" draft={markDraft('record-reject', selected.recordId)}>
                       <input type="hidden" name="recordId" value={selected.recordId} />
                       {back(selected.evidenceId)}
@@ -1111,7 +1308,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                       <SubmitButton className="secondary">Reject</SubmitButton>
                     </DraftForm>
                     <p className="hint">It is kept for history with your reason, and cannot be confirmed afterwards.</p>
-                  </details>
+                    </details>
+                  </div>
                 </div>
               ) : null}
               {askEarlier && offer ? (
@@ -1168,109 +1366,122 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               ) : null}
               <p className={s.cardLinks}>
                 <a href={`/records/${selected.recordId}`} data-testid="mark-open-record">Open the full record</a>
+                {selected.record.reviewState !== 'rejected' ? (
+                  <a href={`${base}?${view.revision.isCurrent ? '' : `revision=${encodeURIComponent(view.revision.id)}&`}addTo=${selected.recordId}#add-evidence`} data-testid="mark-add-passage">
+                    Add another passage to this record
+                  </a>
+                ) : null}
               </p>
               <nav className={s.cardNav} aria-label="Move between marks">
-                {previous ? <a href={href({ mark: previous.evidenceId })} rel="prev">Previous mark</a> : <span />}
-                <a href={href({ page })} data-testid="mark-close">Close</a>
-                {next ? <a href={href({ mark: next.evidenceId })} rel="next">Next mark</a> : <span />}
+                {previous ? <a className={`button secondary ${s.ghost}`} href={href({ mark: previous.evidenceId })} rel="prev">Previous mark</a> : <span />}
+                <a className={`button secondary ${s.ghost}`} href={href({ page })} data-testid="mark-close">Close</a>
+                {next ? <a className={`button secondary ${s.ghost}`} href={href({ mark: next.evidenceId })} rel="next">Next mark</a> : <span />}
               </nav>
             </section>
           ) : null}
 
-          <details className={s.marks} id="marks-list" open={!selected} data-testid="marks">
-            <summary className="fold">
-              {show && view.marks.length
-                ? `${show === 'waiting' ? 'Awaiting review' : recordKindPlurals[show]}: ${listed.length} of ${view.marks.length} marked ${view.marks.length === 1 ? 'passage' : 'passages'}`
-                : `${view.marks.length} marked ${view.marks.length === 1 ? 'passage' : 'passages'}`}
-            </summary>
-            {show && view.marks.length && !listed.length ? (
-              <p className="hint">
-                {show === 'waiting'
-                  ? 'No marks in this version are awaiting review.'
-                  : `No ${recordKindPlurals[show].toLowerCase()} are marked in this version.`}{' '}
-                <a href={href({ page, show: null })}>Show all marks</a>
-              </p>
-            ) : null}
-            {listedHere.length ? (
-              <ol className={s.markList} data-testid="mark-list" data-show={show ?? 'all'}>
-                {listedHere.map(m => {
-                  const state = stateOf(m);
-                  return (
-                    <li key={m.evidenceId} className={s[`kind_${m.record.kind}`]}>
-                      <a href={href({ mark: m.evidenceId })} aria-current={m === selected ? 'true' : undefined}>
-                        <span className={s.listKind}>
-                          <span className={s.shape} aria-hidden="true">{shapeOf(m.record.kind)}</span> {labelOf(recordKindTerms, m.record.kind)} ·{' '}
-                          {labelOf(markStateTerms, state)}
+          {panel.part === 'marks' ? (
+            <section className={s.marks} id="marks-list" aria-labelledby="marks-list-title" data-testid="marks">
+              <p className={s.partLead}>Every record that quotes this source, where its words sit.</p>
+              <h2 id="marks-list-title" className={s.partTitle}>
+                {show && view.marks.length
+                  ? `${show === 'waiting' ? 'Awaiting review' : recordKindPlurals[show]}: ${listed.length} of ${view.marks.length} marked ${view.marks.length === 1 ? 'passage' : 'passages'}`
+                  : `${view.marks.length} marked ${view.marks.length === 1 ? 'passage' : 'passages'}`}
+              </h2>
+              {show && view.marks.length && !listed.length ? (
+                <p className="hint">
+                  {show === 'waiting'
+                    ? 'No marks in this version are awaiting review.'
+                    : `No ${recordKindPlurals[show].toLowerCase()} are marked in this version.`}{' '}
+                  <a href={href({ page, show: null })}>Show all marks</a>
+                </p>
+              ) : null}
+              {listedHere.length ? (
+                // ADR-0023 §6: a row leads with the record's words, then its kind and state as tags.
+                <ol className={s.markList} data-testid="mark-list" data-show={show ?? 'all'}>
+                  {listedHere.map(m => {
+                    const state = stateOf(m);
+                    return (
+                      <li key={m.evidenceId}>
+                        <a className={s.listTitle} href={href({ mark: m.evidenceId })} aria-current={m === selected ? 'true' : undefined}>
+                          {m.record.title}
+                        </a>
+                        <span className={s.rowTags}>
+                          <span className="tag kind" data-code={m.record.kind} title={codeTitle(recordKindTerms, m.record.kind)}>
+                            {labelOf(recordKindTerms, m.record.kind)}
+                          </span>
+                          <span className={`tag${state === 'confirmed' ? ' ok' : state === 'candidate' ? ' warn' : ''}`} data-code={state} data-state={state}>
+                            {labelOf(markStateTerms, state)}
+                          </span>
                         </span>
-                        <span className={s.listTitle}>{m.record.title}</span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              ) : listed.length ? (
+                <p className="hint">None on this page.</p>
+              ) : view.marks.length ? null : (
+                <p className="hint">Nothing in this version is marked yet.</p>
+              )}
+              {listedElsewhere.size ? (
+                <ul className={s.markPages} aria-label="Marks on other pages" data-testid="mark-pages">
+                  {[...listedElsewhere].sort(([a], [b]) => a - b).map(([p, n]) => (
+                    <li key={p}>
+                      <a href={href({ page: p })}>
+                        Page {p} · {plural(n, 'mark', 'marks')}
                       </a>
                     </li>
-                  );
-                })}
-              </ol>
-            ) : listed.length ? (
-              <p className="hint">None on this page.</p>
-            ) : view.marks.length ? null : (
-              <p className="hint">Nothing in this version is marked yet.</p>
-            )}
-            {listedElsewhere.size ? (
-              <ul className={s.markPages} aria-label="Marks on other pages" data-testid="mark-pages">
-                {[...listedElsewhere].sort(([a], [b]) => a - b).map(([p, n]) => (
-                  <li key={p}>
-                    <a href={href({ page: p })}>
-                      Page {p} · {plural(n, 'mark', 'marks')}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </details>
+                  ))}
+                </ul>
+              ) : null}
 
-          {view.elsewhere.length ? (
-            <details className={s.marks} data-testid="elsewhere">
-              <summary className="fold">
-                {view.elsewhere.length} {view.elsewhere.length === 1 ? 'passage' : 'passages'} quoted from another version
-              </summary>
-              <ul className={s.markList}>
-                {view.elsewhere.map(e => (
-                  <li key={e.evidenceId}>
-                    <a href={`/records/${e.recordId}`}>
-                      <span className={s.listKind} data-code={e.anchorResult}>
-                        {labelOf(recordKindTerms, e.record.kind)} · {labelOf(anchorResultTerms, e.anchorResult)}
-                        {e.revisionNo ? ` · version ${e.revisionNo}` : ''}
-                      </span>
-                      <span className={s.listTitle}>{e.record.title}</span>
-                      <span className={s.listQuote}>“{e.excerpt}”</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ) : null}
+              {view.elsewhere.length ? (
+                <details className={s.fold2} data-testid="elsewhere">
+                  <summary className="fold">
+                    {view.elsewhere.length} {view.elsewhere.length === 1 ? 'passage' : 'passages'} quoted from another version
+                  </summary>
+                  <ul className={s.markList}>
+                    {view.elsewhere.map(e => (
+                      <li key={e.evidenceId}>
+                        <a className={s.listTitle} href={`/records/${e.recordId}`}>
+                          {e.record.title}
+                        </a>
+                        <span className={s.listKind} data-code={e.anchorResult}>
+                          {labelOf(recordKindTerms, e.record.kind)} · {labelOf(anchorResultTerms, e.anchorResult)}
+                          {e.revisionNo ? ` · version ${e.revisionNo}` : ''}
+                        </span>
+                        <span className={s.listQuote}>“{e.excerpt}”</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
 
-          {outline.length ? (
-            <nav className={s.outline} aria-labelledby="reader-outline-title" data-testid="reader-outline">
-              <h2 id="reader-outline-title" className={s.boxTitle}>In this document</h2>
-              <ol className={s.outlineList}>
-                {outline.map(e => (
-                  <li key={e.at} data-depth={e.depth}>
-                    <a href={`${href({ page: e.page })}#part-${e.at}`}>
-                      <span className={s.outlineName}>{e.title}</span>
-                      {e.marks ? <span className={s.outlineCount}> · {plural(e.marks, 'mark', 'marks')}</span> : null}
-                    </a>
-                  </li>
-                ))}
-              </ol>
-            </nav>
-          ) : null}
+              {view.marks.length && canPropose ? (
+                <details className={s.fold2} data-testid="marks-add-passage">
+                  <summary className="fold">Add another passage to one of these records</summary>
+                  <p className={s.partLead}>
+                    Select the words in the text and choose “Add to an existing record”: it lists the records marked here,
+                    or finds one by its words. Or open a mark and choose “Add another passage to this record”.
+                  </p>
+                </details>
+              ) : null}
 
-          {canPropose ? (
-            <section className={s.howTo} aria-labelledby="reader-how-title" data-testid="reader-how">
-              <h2 id="reader-how-title" className={s.boxTitle}>How marking works</h2>
-              <p>
-                Select any words, choose what they are, and POII saves a record that quotes exactly those words. The{' '}
-                {view.layout.kind === 'conversation' ? 'conversation' : 'document'} itself never changes. Works with AI switched off.
-              </p>
+              {outline.length ? (
+                <nav className={s.outline} aria-labelledby="reader-outline-title" data-testid="reader-outline">
+                  <h2 id="reader-outline-title" className={s.boxTitle}>In this document</h2>
+                  <ol className={s.outlineList}>
+                    {outline.map(e => (
+                      <li key={e.at} data-depth={e.depth}>
+                        <a href={`${href({ page: e.page })}#part-${e.at}`}>
+                          <span className={s.outlineName}>{e.title}</span>
+                          {e.marks ? <span className={s.outlineCount}> · {plural(e.marks, 'mark', 'marks')}</span> : null}
+                        </a>
+                      </li>
+                    ))}
+                  </ol>
+                </nav>
+              ) : null}
             </section>
           ) : null}
           <ReaderKeysHint className={s.shortcutHint} />
@@ -1298,7 +1509,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                   {picture.open.slice(0, PICTURE_SHOWN).map(q => (
                     <li key={q.id}>
                       <a href={`/records/${q.id}`}>
-                        <span aria-hidden="true">{shapeOf('question')}</span> {q.title}
+                        {q.title}
                       </a>
                     </li>
                   ))}

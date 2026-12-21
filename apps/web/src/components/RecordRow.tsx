@@ -17,9 +17,12 @@ import s from './RecordRow.module.css';
 // `RecordDetail` passes `rowQuote(...)` and `rowProject(...)` (lib/rows.ts). When the summary gains those fields, the
 // lists pass them here and nothing else changes.
 
-/** The tags a row can show after its words, in this order. */
+/**
+ * The tags a row can show after its words, in this order. A list shows its kind, review state and stage (the New
+ * look's three); who said it is in the line "Said by …", and the role and the mode are on the record's page.
+ */
 export type RecordRowTag = 'kind' | 'review' | 'stage' | 'role' | 'mode';
-const EVERY_TAG: readonly RecordRowTag[] = ['kind', 'review', 'stage', 'role', 'mode'];
+const LIST_TAGS: readonly RecordRowTag[] = ['kind', 'review', 'stage'];
 
 export type RecordRowProps = {
   record: RecordSummary;
@@ -29,33 +32,44 @@ export type RecordRowProps = {
   project?: RowProject | null;
   /** The date the row gives, with the words before it: "Confirmed by Mara on". Default: "Saved on" and the day it was saved. */
   when?: { words: string; at: string | null };
-  /** Which tags follow the words. Default: all of them. A list of one kind leaves "kind" out, and so on. */
+  /** Which tags follow the words. Default: kind, review and stage. A list of one kind leaves "kind" out, and so on. */
   tags?: readonly RecordRowTag[];
   /** More tags after those, for example what a list knows about replacements. */
   moreTags?: ReactNode;
   /** `li` in a list (the default), `div` where the row sits inside another item. */
   as?: 'li' | 'div';
+  /**
+   * `row` (the default): a line in a list, as on the current picture and a label's page. `card`: the Records page's
+   * look (ADR-0023 §6, the New look's record card), each record a card with its sentence as a serif heading. Put
+   * cards in a `RecordList` with `variant="cards"`.
+   */
+  variant?: 'row' | 'card';
   testId?: string;
   /** Notes and actions under the row: what it replaced, Confirm and Reject. */
   children?: ReactNode;
 };
 
-export function RecordRow({ record, quote, project, when, tags = EVERY_TAG, moreTags, as: Row = 'li', testId = 'record-row', children }: RecordRowProps) {
+export function RecordRow({ record, quote, project, when, tags = LIST_TAGS, moreTags, as: Row = 'li', variant = 'row', testId = 'record-row', children }: RecordRowProps) {
   const date = when ?? { words: 'Saved on', at: record.recordedAt };
   // "Not recorded" is said as such, never left empty (ADR-0014 §2); the role, when the list shows it, is a tag after.
   const saidBy = record.statedByDisplayName ? `Said by ${actorName(record.statedByDisplayName)}` : 'Who said it was not recorded';
   const show = (tag: RecordRowTag) => tags.includes(tag);
+  const title = (
+    <a href={`/records/${record.id}`} className={s.title} data-testid="record-row-title">
+      {record.title}
+    </a>
+  );
   return (
-    <Row className={s.row} data-testid={testId} data-record-id={record.id}>
-      <a href={`/records/${record.id}`} className={s.title} data-testid="record-row-title">
-        {record.title}
-      </a>
+    <Row className={variant === 'card' ? `${s.row} ${s.card}` : s.row} data-testid={testId} data-record-id={record.id}>
+      {variant === 'card' ? <h2 className={s.sentence}>{title}</h2> : title}
       {quote ? (
-        <div className={s.said} data-kind={record.kind}>
+        <div className={s.said}>
+          {/* The words it came from, under the yellow marker: the marker is only for quoted words (ADR-0023 §3). */}
           {quote.text ? (
-            <blockquote className={s.quote} data-testid="record-row-quote">
-              {quote.text}
-            </blockquote>
+            <p className={s.words}>
+              <span className={s.lead}>From the words: </span>
+              <mark data-testid="record-row-quote">{quote.text}</mark>
+            </p>
           ) : null}
           <p className={s.from}>
             {quote.sourceTitle ? `In “${quote.sourceTitle}” · ` : ''}
@@ -104,7 +118,7 @@ export function ReplacementTags({ record }: { record: Pick<RecordSummary, 'super
   return (
     <>
       {record.supersededByReviewState === 'confirmed' ? (
-        <span className="tag warn" data-code="superseded" title="A confirmed record replaced this one (supersededByRecordId)">
+        <span className="tag open" data-code="superseded" title="A confirmed record replaced this one (supersededByRecordId)">
           replaced
         </span>
       ) : null}
@@ -122,10 +136,10 @@ export function ReplacementTags({ record }: { record: Pick<RecordSummary, 'super
   );
 }
 
-/** A list of record rows, with a line between them. */
-export function RecordList({ children, testId, label }: { children: ReactNode; testId?: string; label?: string }) {
+/** A list of record rows, with a line between them; or, with `variant="cards"`, of record cards with room between them. */
+export function RecordList({ children, testId, label, variant = 'rows' }: { children: ReactNode; testId?: string; label?: string; variant?: 'rows' | 'cards' }) {
   return (
-    <ul className={s.list} data-testid={testId} aria-label={label}>
+    <ul className={variant === 'cards' ? s.cards : s.list} data-testid={testId} aria-label={label}>
       {children}
     </ul>
   );

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { expectNoSeriousAxeFindings } from './screens';
+import { openPersonMenu } from './menu';
 import { expect, test } from './security-guard';
 
 // People and invitations in a browser (ADR-0016 slice 1), under local-signin with the real built API and web app.
@@ -51,8 +52,8 @@ test('people journey: invite → join → the link is spent → remove → signe
     await page.locator('#signin-login').fill(login);
     await page.locator('#signin-password').fill(password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(page.getByTestId('sign-out')).toBeVisible();
-    await page.getByRole('navigation', { name: 'Primary' }).getByTestId('nav-people').click();
+    await expect(page.getByTestId('sign-out')).toBeAttached(); // under the person's name in the menu
+    await (await openPersonMenu(page)).getByTestId('nav-people').click();
     await expect(page).toHaveURL(/\/settings\/people$/);
     await expect(page.getByTestId('member-list').locator('td[data-code="owner"]')).toHaveCount(1);
     // The owner's menu has the owner's pages.
@@ -71,6 +72,8 @@ test('people journey: invite → join → the link is spent → remove → signe
   await test.step('an approver link, withdrawn, stops working', async () => {
     withdrawnLink = await makeLink(page, 'Approver');
     const row = page.getByTestId('invitation-list').locator('tr').filter({ has: page.locator('td[data-code="approver"]') });
+    // A quiet fold first; the red button is the confirming step.
+    await row.getByText('Withdraw…', { exact: true }).click();
     await row.getByRole('button', { name: 'Withdraw', exact: true }).click();
     await expect(page.getByTestId('invitation-list').locator('td[data-code="approver"]')).toHaveCount(0);
     // The link shown when it was made goes with it.
@@ -116,15 +119,17 @@ test('people journey: invite → join → the link is spent → remove → signe
     await p.setViewportSize({ width: 1440, height: 900 });
     // Home says what POII is for to everyone. A viewer may not ask, so there is no message box at all: not a form
     // switched off (ADR-0014 §4).
-    await expect(p.getByRole('heading', { level: 1 })).toHaveText('Home');
+    await expect(p).toHaveTitle(/^Home\b/);
+    await expect(p.getByRole('heading', { level: 1 })).toHaveText(/^POII keeps what you said/);
     await expect(p.getByTestId('home-purpose')).toBeVisible();
     await expect(p.getByTestId('start-ask-poii')).toHaveCount(0);
     await expect(p.getByTestId('start-ask-form')).toHaveCount(0);
     await expect(p.locator('main :disabled')).toHaveCount(0);
     await expect(p.getByRole('navigation', { name: 'Primary' })).toBeVisible();
     await expect(p.getByTestId('ai-pill')).toBeVisible();
-    // A viewer's menu has the reading pages only: no Import, Backup, Tokens or People.
-    const nav = p.getByRole('navigation', { name: 'Primary' });
+    // A viewer's menu has the reading pages only: no Import, Backup, Tokens or People. They are listed under the
+    // person's name, folded until their row is opened.
+    const nav = await openPersonMenu(p);
     for (const name of ['Sources', 'Current decisions', 'Export', 'Glossary']) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
     for (const name of ['Import', 'Backup', 'Tokens', 'People']) await expect(nav.getByRole('link', { name, exact: true })).toHaveCount(0);
     await expect(p.getByTestId('nav-people')).toHaveCount(0);

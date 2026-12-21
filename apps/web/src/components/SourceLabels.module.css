@@ -68,7 +68,7 @@
   min-width: 0;
   max-width: 100%;
   padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: var(--radius-box);
   background: var(--bg);
 }
