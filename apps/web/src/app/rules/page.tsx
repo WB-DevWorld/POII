@@ -65,7 +65,8 @@ export default async function RulesPage({ searchParams }: { searchParams: Search
   const foldersOf = new Map<string, FolderView[]>(projects.map(p => [p.id, allFolders.get(p.id) ?? []]));
   // Rules may name a label that is archived or merged now, or a project that is archived: look those up by id.
   const missingLabels = [...new Set(rules.map(r => r.action.labelId).filter((v): v is string => !!v && !labels.some(l => l.id === v)))];
-  const extraLabels = (await Promise.all(missingLabels.map(lid => apiTry<LabelView>(`/v1/labels/${lid}`)))).flatMap(r => (r.ok ? [r.data] : []));
+  const extraResult = missingLabels.length ? await apiTry<LabelView[]>(`/v1/labels${query({ ids: missingLabels.slice(0, 200).join(',') })}`) : null;
+  const extraLabels = extraResult?.ok ? extraResult.data : [];
   const names: RuleNames = { projects, folders: [...foldersOf.values()].flat(), labels: [...labels, ...extraLabels] };
   const topics = topicChoices(labels);
 

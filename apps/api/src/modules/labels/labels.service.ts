@@ -105,6 +105,12 @@ export class LabelsService {
 
   async list(ctx: RequestContext, query: z.output<typeof ListLabelsQuery>): Promise<LabelView[]> {
     requireCapability(ctx.actor, 'read');
+    if (query.ids) {
+      // By id: as GET /v1/labels/:id gives each, archived and merged ones included.
+      const rows = await this.db.orm.select().from(label).where(and(eq(label.workspaceId, ctx.workspace.id), inArray(label.id, query.ids)))
+        .orderBy(asc(sql`lower(${label.name})`), asc(label.id));
+      return this.views(this.db.orm, rows);
+    }
     const conditions: Array<SQL | undefined> = [eq(label.workspaceId, ctx.workspace.id), isNull(label.mergedIntoLabelId)];
     if (query.archived !== 'true') conditions.push(isNull(label.archivedAt));
     if (query.kind) conditions.push(eq(label.kind, query.kind));
