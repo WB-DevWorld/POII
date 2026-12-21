@@ -1,0 +1,41 @@
+# Page budgets
+
+Every budget a page has, in one place, and where each is checked. Written 2026-12-21 against `main` `29568b0`. The first four rows are decided (ADR-0015 "Targets", ADR-0023 §11) and only pointed to here. The API rows are new: they turn the project's API rules into figures and a check.
+
+## Decided budgets
+
+| Budget | Figure | Checked by | Where it stands |
+| --- | --- | --- | --- |
+| JavaScript per page | ≤ 170 KB compressed | `apps/web/scripts/check-page-weight.ts` in the `verify` job; `apps/web/test/page-weight.spec.ts` | `docs/release-one-status.md`, "Page weight: JavaScript" |
+| Reading-view HTML | ≤ 100 KB before long content is paged in | `apps/web/test/page-weight.spec.ts` | `docs/release-one-status.md`, "Page weight: reading-view HTML" |
+| Fonts | The measured figure, added to the page-weight check | ADR-0023 §3 and §11 | `docs/release-one-status.md` ("Pending": #301) |
+| Page speed | LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1 at p75, phones and desktops apart | Lab: `docs/lighthouse.md` (TBT ≤ 200 ms stands in for INP; report-only, see audit EA-009). Field: `apps/web/src/lib/page-timing.ts` and `infra/monitoring/poii-targets.yml` | The job summary and the `poii-lighthouse-report` artifact of each CI run; the real-user histograms on staging |
+
+## API calls per page (proposed; default, owner to confirm)
+
+The project's API rules: POII stays REST; each page loads its data in a few calls, run in parallel; no per-row reads and no long chains of calls one after another; where a page needs several endpoints, one combined endpoint for that page or the related data in the list response, read with batched queries; every list is paged and capped; data already loaded (such as `/v1/me`) is reused; every API or page change checks the number of calls and the response size, and a change to a hot page is timed on staging.
+
+Proposed figures, for one server render of a page in the browser tests' workspace and in a workspace of realistic size:
+
+| Figure | Budget | Why |
+| --- | --- | --- |
+| API calls per render | ≤ 6, `/v1/me` counted once | "A few calls". #379 and #382 brought the pages that were over it down to one call per kind of data. |
+| Calls one after another | ≤ 2 rounds | A round is a set of calls that start together; the second may depend only on the first (for example, the page's own call after `/v1/me`). |
+| Calls that grow with the data | 0 | The number of calls must be the same for 3 rows as for 300. This is the per-row read the rules forbid. |
+| Combined JSON per render | ≤ 150 KB before compression, Reader excluded | The Reader is held by its own 100 KB HTML budget and pages its text; a list page shows one page of rows. |
+| Any one list response | Paged, with the endpoint's cap enforced by the API | A list without a cap is a failure whatever its size today. |
+
+The hot pages, measured first: Home, the Reader, a project page, All files and folders, Records and Waiting for review, the results of "Search or jump to", and a chat.
+
+### How it is checked (to build)
+
+- In the browser tests only (an environment switch that is off in every deployed environment), the web app's API helper (`apps/web/src/lib/api.ts`) counts each call it makes while rendering a page, the bytes of each answer and when each started, and reports them on the page's response, for example as a `Server-Timing` entry. Off, nothing is counted and nothing is added.
+- A browser test opens each hot page twice, with the workspace seeded small and then with ten times as many rows, and fails when a budget above is broken or when the number of calls differs between the two.
+- The figures of each run go into the job summary beside the Lighthouse table, and the first ones are written into the table below.
+- Timing on staging: a change to a hot page records, in its PR, the page's server time on staging before and after (signed in with a fictional workspace), as the API rules ask.
+
+### Where it stands
+
+| Page | Calls | Rounds | Grows with data | JSON |
+| --- | --- | --- | --- | --- |
+| (none measured yet; see audit EA-010) | | | | |
