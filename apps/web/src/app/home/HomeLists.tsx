@@ -1,5 +1,5 @@
 import type { BrowseResponse, ChatView, ImportBatchView, SourceFiling } from '@poii/contracts';
-import { apiTry, query, type Result } from '@/lib/api';
+import type { Result } from '@/lib/api';
 import { Icon, type IconName } from '@/components/Icon';
 import { shortWhen } from '@/lib/format';
 import { UNFILED_WORDS, waitingTag } from '@/lib/home';
@@ -28,12 +28,14 @@ function notLoaded(parts: string[]): string {
  * step where they stopped, and what they brought in, newest first. What a person only read is not kept by POII, so it
  * cannot be listed; the list says so.
  */
-export async function StoppedList({ actorId, items, browseOk, chats, batches, canPropose }: {
+export function StoppedList({ actorId, items, browseOk, chats, chatFilings, batches, canPropose }: {
   /** The person's actor id, or null when POII could not say who is asking. */
   actorId: string | null;
   items: BrowseResponse['items'];
   browseOk: boolean;
   chats: Result<ChatView[]>;
+  /** Where each chat whose source is not among `items` is filed (GET /v1/home `chatFilings`). */
+  chatFilings: SourceFiling[];
   /** Null for someone who may not bring anything in (the import library is not theirs to read). */
   batches: Result<ImportBatchView[]> | null;
   canPropose: boolean;
@@ -44,12 +46,11 @@ export async function StoppedList({ actorId, items, browseOk, chats, batches, ca
     exports: batches?.ok ? exportStops(batches.data) : [],
     files: actorId ? fileStops(items, actorId) : [],
   });
-  // A chat older than the items read for the page: ask where it is filed, so its row never claims "filed nowhere".
+  // A chat older than the items read for the page: where it is filed came with the rest, so its row never claims "filed nowhere".
   const unknown = rows.filter(r => r.kind === 'chat' && r.place === undefined);
   if (unknown.length) {
-    // One call for all of them (project API rules: no call per row).
-    const filings = await apiTry<SourceFiling[]>(`/v1/filings${query({ sourceIds: unknown.map(r => r.id).join(',') })}`);
-    const found = new Map(filings.ok ? filings.data.map(f => [f.sourceId, f] as const) : []);
+    // Read with the rest of Home (project API rules: no call per row, nor a round of its own).
+    const found = new Map(chatFilings.map(f => [f.sourceId, f] as const));
     rows = rows.map(r => {
       const filing = found.get(r.id);
       return filing ? { ...r, place: placeWords(filing) } : r;

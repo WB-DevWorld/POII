@@ -1,7 +1,4 @@
-import type { SuggestionsResponse } from '@poii/contracts';
-import { apiTry, type Result } from '@/lib/api';
 import { organisingWaitingWords } from '@/lib/home-organising';
-import { suggestionsApiPath } from '@/lib/suggestions';
 import s from './OrganisingWaiting.module.css';
 
 // Home's line for the organising suggestions that wait (ADR-0021 §10, ADR-0014 §2): their own fact, apart from
@@ -9,14 +6,11 @@ import s from './OrganisingWaiting.module.css';
 // colour alone; it leads to All suggestions, whose count it is (GET /v1/suggestions, `total`). Nothing when none wait,
 // or when the count could not be read: never a guess. A server component: a plain link, no script.
 //
-// HomeScreen starts the read with its own and hands it in, so the page waits for no extra round trip.
+// HomeScreen hands in the count from its one read (GET /v1/home `suggestionsWaiting`, the total of GET /v1/suggestions);
+// 0 when it could not be read.
 
-/** The count All suggestions shows: every suggestion waiting for a person (one item read; `total` counts them all). */
-export const readOrganisingWaiting = (): Promise<Result<SuggestionsResponse>> => apiTry<SuggestionsResponse>(suggestionsApiPath({ limit: 1 }));
-
-export async function OrganisingWaiting({ waiting }: { waiting: Promise<Result<SuggestionsResponse>> }) {
-  const result = await waiting;
-  const n = result.ok ? result.data.total : 0;
+export function OrganisingWaiting({ waiting }: { waiting: number }) {
+  const n = waiting;
   if (!n) return null;
   return (
     <div className={s.organising} data-testid="home-organising" data-count={n}>

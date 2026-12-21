@@ -3661,3 +3661,53 @@ export const ChatDetail = ChatView.extend({
   neverSendNote: z.string().nullable(),
 });
 export type ChatDetail = z.infer<typeof ChatDetail>;
+
+// ----- Home in one call (owner's page budget, 21 Dec 2026) ------------------------------------------------------------
+
+/**
+ * `GET /v1/home` query. Home (ADR-0023 §4) reads its lists with these sizes: the files it shows (Files and folders' own
+ * list, newest first), the changes, the person's own chats, how many stale decisions it names, and for how many of the
+ * changed records it shows what replaced what. The files and changes are read in larger numbers when the person has
+ * been here before (`sinceVisit…`), to count what came since. The changes are those since the person's previous visit,
+ * or of the last seven days on a first visit.
+ */
+export const HomeQuery = z.strictObject({
+  sourcesLimit: z.coerce.number().int().min(1).max(50).default(24),
+  sinceVisitSourcesLimit: z.coerce.number().int().min(1).max(50).default(50),
+  changesLimit: z.coerce.number().int().min(1).max(100).default(30),
+  sinceVisitChangesLimit: z.coerce.number().int().min(1).max(100).default(100),
+  chatsLimit: z.coerce.number().int().min(1).max(50).default(50),
+  staleLimit: z.coerce.number().int().min(0).max(10).default(2),
+  changedShown: z.coerce.number().int().min(0).max(20).default(5),
+});
+export type HomeQuery = z.infer<typeof HomeQuery>;
+/**
+ * `GET /v1/home`: everything Home reads besides the frame (`POST /v1/frame`), in one call and alongside it, each part
+ * as its own read answers it: `GET /v1/browse?limit=`, `GET /v1/changes?since=&limit=`, `GET /v1/chats?mine=1&limit=`,
+ * `GET /v1/import-batches` (null for whoever may not bring anything in), `GET /v1/ai/status` (null unless the caller
+ * may ask with AI: `propose`, `ai_execute` and AI on) and the total of `GET /v1/suggestions`. Of `GET /v1/decisions/current`
+ * only what Home shows: how many there are, the first `staleLimit` stale ones, and those of the first `changedShown`
+ * different records among the changes. `chatFilings`: where each listed chat is filed when its source is not among
+ * the files listed. A person's page: an AI context gets `409 ai_not_allowed`.
+ */
+export const HomeResponse = z.object({
+  version: z.string(),
+  /**
+   * When the person's previous visit ended, as `POST /v1/me/visit` (or the frame) answers it for this page, whichever
+   * of the two calls comes first; null on a first visit.
+   */
+  previousVisitAt: IsoTime.nullable(),
+  browse: BrowseResponse,
+  changes: z.array(ChangeView),
+  decisions: z.object({
+    total: z.number().int().nonnegative(),
+    stale: z.array(CurrentDecision),
+    forChanges: z.array(CurrentDecision),
+  }),
+  chats: z.array(ChatView),
+  chatFilings: z.array(SourceFiling),
+  importBatches: z.array(ImportBatchView).nullable(),
+  aiStatus: AiStatusResponse.nullable(),
+  suggestionsWaiting: z.number().int().nonnegative(),
+});
+export type HomeResponse = z.infer<typeof HomeResponse>;

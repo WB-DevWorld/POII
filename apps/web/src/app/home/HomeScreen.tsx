@@ -1,6 +1,4 @@
-import type {
-  AiStatusResponse, BrowseResponse, ChangeView, ChatView, CurrentDecision, HealthReady, ImportBatchView, RecordSummary,
-} from '@poii/contracts';
+import type { ChangeView, CurrentDecision, HomeResponse } from '@poii/contracts';
 import { createSampleAction } from '@/app/actions';
 import { startChatAction } from '@/app/ask/actions';
 import { DraftForm } from '@/app/offline/DraftForm';
@@ -11,7 +9,8 @@ import { PageNotice } from '@/components/PageNotice';
 import { ReplacedBy } from '@/components/ReplacedBy';
 import { meTry } from '@/lib/me';
 import { ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, leftOutWords, modelChoices, modelsLeftOut, type AskHow } from '@/lib/ai-ask';
-import { apiTry } from '@/lib/api';
+import { apiTry, query, type Result } from '@/lib/api';
+import { waitingCount as readWaitingCount } from '@/lib/menu';
 import { actorName, countLabel, fullDayWords, latestPerRecord, shortWhen, sourceOrigin } from '@/lib/format';
 import { broughtInWords, HOME_DESCRIPTION, LOOK_IN_ALL, lookInFiles, sinceCountWords } from '@/lib/home';
 import { chatStops, exportsSince, exportStops, filedInProject, filedInWords, fileStops, knownFrom, whereYouStopped } from '@/lib/home-lists';
@@ -20,8 +19,7 @@ import { first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { type Replacement, replacementIn } from '@/lib/picture';
-import { recordVisit } from '@/lib/visit';
-import { OrganisingWaiting, readOrganisingWaiting } from './OrganisingWaiting';
+import { OrganisingWaiting } from './OrganisingWaiting';
 import { HomeDock } from './HomeDock';
 import { ExportNewsRow, StoppedList } from './HomeLists';
 import s from './home.module.css';
@@ -44,7 +42,6 @@ import s from './home.module.css';
 // Shown at /home always, and at / when the person opens POII on Home (app/page.tsx, the opening screen). /start leads
 // to /home.
 
-const LIMIT = 200;
 /**
  * Items read on a first visit, for what the person brought in under "Where you stopped" (lib/home-lists: its own
  * rows, archived ones left out) and for the files "Look in" may offer.
@@ -71,35 +68,34 @@ const starterHref = (question: string) => `/home?q=${encodeURIComponent(question
 
 export async function HomeScreen({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
-  const weekAgo = new Date(Date.now() - 7 * DAY).toISOString();
-  // The root layout has already noted this request as part of a visit; this is the same answer (lib/visit).
-  const visit = await recordVisit();
-  const since = visit?.previousVisitAt ?? null;
-  const organising = readOrganisingWaiting();
+  // One call for everything Home lists (GET /v1/home, owner's page budget), beside the frame's, which records the visit
+  // and already counted what waits for review (lib/menu waitingCount). The API works out the previous visit itself, so
+  // this call does not wait for the frame's.
   const asking = meTry();
-  const [ready, browse, waiting, decisions, changes, me, person, status, chats, batches] = await Promise.all([
-    apiTry<HealthReady>('/health/ready'),
-    // Files and folders' own list (newest first), because it says where each item is filed.
-    apiTry<BrowseResponse>(`/v1/browse?limit=${since ? SINCE_SOURCES : RECENT_READ}`),
-    apiTry<RecordSummary[]>(`/v1/records?reviewState=candidate&limit=${LIMIT}`),
-    apiTry<CurrentDecision[]>('/v1/decisions/current'),
-    // Enough to fill the list with different records: several changes to one record show once.
-    apiTry<ChangeView[]>(`/v1/changes?since=${encodeURIComponent(since ?? weekAgo)}&limit=${since ? SINCE_CHANGES : CHANGES * 6}`),
+  const [home, me, person, waitingCount] = await Promise.all([
+    apiTry<HomeResponse>(`/v1/home${query({
+      sourcesLimit: RECENT_READ, sinceVisitSourcesLimit: SINCE_SOURCES, changesLimit: CHANGES * 6, sinceVisitChangesLimit: SINCE_CHANGES,
+      chatsLimit: CHATS_READ, staleLimit: CHECKS, changedShown: CHANGES,
+    })}`),
     asking,
     offlinePerson(),
-    // The models to choose from, only for someone who may ask with AI (as /ask does).
-    asking.then(who => (who.ok && who.data.capabilities.canPropose && who.data.aiEnabled && (who.data.allowed?.includes('ai_execute') ?? false)
-      ? apiTry<AiStatusResponse>('/v1/ai/status')
-      : null)),
-    // "Where you stopped" (lib/home-lists): the person's own chats, and the exports they are going through, which only
-    // someone who may bring things in has.
-    apiTry<ChatView[]>(`/v1/chats?mine=1&limit=${CHATS_READ}`),
-    asking.then(who => (who.ok && who.data.capabilities.canPropose ? apiTry<ImportBatchView[]>('/v1/import-batches') : null)),
+    readWaitingCount(),
   ]);
+  const part = <T,>(pick: (h: HomeResponse) => T): Result<T> => (home.ok ? { ok: true, data: pick(home.data) } : home);
+  const since = home.ok ? home.data.previousVisitAt : null;
+  // Files and folders' own list (newest first), because it says where each item is filed.
+  const browse = part(h => h.browse);
+  // Enough to fill the list with different records: several changes to one record show once.
+  const changes = part(h => h.changes);
+  // "Where you stopped" (lib/home-lists): the person's own chats, and the exports they are going through, which only
+  // someone who may bring things in has.
+  const chats = part(h => h.chats);
+  const batches = home.ok ? (home.data.importBatches ? { ok: true as const, data: home.data.importBatches } : null) : me.ok && me.data.capabilities.canPropose ? home : null;
+  // The models to choose from, only for someone who may ask with AI (as /ask does).
+  const status = home.ok && home.data.aiStatus ? { ok: true as const, data: home.data.aiStatus } : null;
   const items = browse.ok ? browse.data.items.filter(item => !item.source.archivedAt) : [];
   const empty = browse.ok && browse.data.total === 0;
-  const waitingCount = waiting.ok ? waiting.data.length : null;
-  const decided = decisions.ok ? decisions.data : null;
+  const decided = home.ok ? home.data.decisions : null;
   const perRecord = changes.ok ? latestPerRecord(changes.data) : [];
   const changed = perRecord.slice(0, CHANGES);
   const canPropose = me.ok && me.data.capabilities.canPropose;
@@ -147,9 +143,9 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   // The row opens the project everything came into, or else every file and folder.
   const broughtInProject = allNewRead ? filedInProject(newItems) : null;
   const exportNews = since && batches?.ok ? exportsSince(batches.data, since) : [];
-  const checks = since && decided ? decided.filter(d => d.staleness.label === 'stale').slice(0, CHECKS) : [];
+  const checks = since && decided ? decided.stale.slice(0, CHECKS) : [];
   const decisionsChanged = since ? perRecord.filter(c => c.record.kind === 'decision').length : 0;
-  const currentById = new Map((decided ?? []).map(d => [d.record.id, d]));
+  const currentById = new Map<string, CurrentDecision>((decided?.forChanges ?? []).map(d => [d.record.id, d]));
   const sinceCount = since
     ? sinceCountWords({
       changed: perRecord.length, changedLimit: SINCE_CHANGES, broughtIn, broughtInLimit: SINCE_SOURCES, checks: checks.length,
@@ -161,7 +157,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   const reviewRow = waitingCount ? (
     <li className={s.plainRow} data-testid="start-waiting">
       <span className={s.rowTitle}>
-        {countLabel(waitingCount, LIMIT)} {waitingCount === 1 ? 'suggestion is' : 'suggestions are'} waiting for your review.
+        {waitingCount} {waitingCount === 1 ? 'suggestion is' : 'suggestions are'} waiting for your review.
       </span>
       <span className={s.rowMeta}>Confirm what was really decided; reject the rest.</span>
       <span className={s.tags}>
@@ -194,7 +190,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
           conversations-001.json and so on). The original is kept exactly as it was.
         </p>
       </section>
-      <OrganisingWaiting waiting={organising} />
+      <OrganisingWaiting waiting={home.ok ? home.data.suggestionsWaiting : 0} />
     </div>
   ) : (
     // Once there is something to read, a quiet line (owner decision 22): the three ways in, as links.
@@ -213,7 +209,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
           </li>
         </ul>
       </section>
-      <OrganisingWaiting waiting={organising} />
+      <OrganisingWaiting waiting={home.ok ? home.data.suggestionsWaiting : 0} />
     </div>
   );
 
@@ -317,6 +313,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
             items={items}
             browseOk={browse.ok}
             chats={chats}
+            chatFilings={home.ok ? home.data.chatFilings : []}
             batches={batches}
             canPropose={canPropose}
           />
@@ -390,7 +387,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
               <h2 id="start-changed">Since your last visit</h2>
             </div>
             <p className={s.hint} data-testid="home-first-visit">
-              {visit
+              {home.ok
                 ? 'This is your first visit, so there is no earlier one to compare with.'
                 : 'POII could not tell when you were last here.'}
               {changed.length ? ' This changed in the last seven days:' : ' Nothing changed in the last seven days.'}
@@ -417,18 +414,18 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
         <h2 id="way-decided" className={s.quietTitle}>What&apos;s decided now</h2>
         <p data-testid="start-decided-count">
           {decided
-            ? decided.length
+            ? decided.total
               ? decisionsChanged
                 ? (
                   <>
-                    {decided.length === 1 ? 'One decision' : `${countLabel(decided.length, LIMIT)} decisions`}
+                    {decided.total === 1 ? 'One decision' : `${decided.total} decisions`}
                     <span data-testid="start-decided-since">
                       {' · '}
                       {countLabel(decisionsChanged, SINCE_CHANGES)} changed since your last visit
                     </span>
                   </>
                 )
-                : decided.length === 1 ? 'One decision is current.' : `${countLabel(decided.length, LIMIT)} decisions are current.`
+                : decided.total === 1 ? 'One decision is current.' : `${decided.total} decisions are current.`
               : 'Nothing is confirmed as decided yet.'
             : 'The current decisions could not be loaded.'}
         </p>
@@ -450,8 +447,8 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
         </p>
 
         <p className={s.status}>
-          Server: <span data-testid="api-status">{ready.ok ? `${ready.data.status} (${ready.data.version.slice(0, 12)})` : 'disconnected'}</span>
-          {' · '}AI assistance {ready.ok && ready.data.aiEnabled ? 'on' : 'off'} · <a href="/glossary">What the words mean</a>
+          Server: <span data-testid="api-status">{home.ok ? `ready (${home.data.version.slice(0, 12)})` : 'disconnected'}</span>
+          {' · '}AI assistance {me.ok && me.data.aiEnabled ? 'on' : 'off'} · <a href="/glossary">What the words mean</a>
         </p>
       </div>
     </section>

@@ -554,6 +554,21 @@ export class OrganiseService {
    * the pages and calls of one moment agree on which visit they belong to. No audit event: it changes nothing.
    * `opened`, on a page that shows one item, also puts that item first in the person's list (noteOpened).
    */
+  /**
+   * When the person's previous visit ended, as the visit call of this same page answers it, whether that call has run
+   * yet or not: once it has, the stored `previousVisitAt`; before it, a gap since `lastSeenAt` means this page starts a
+   * new visit, whose previous one ended then. Reads only.
+   */
+  async previousVisitAt(ctx: RequestContext): Promise<string | null> {
+    const row = (await this.db.orm.select({ value: personSetting.value }).from(personSetting).where(and(
+      eq(personSetting.workspaceId, ctx.workspace.id), eq(personSetting.actorId, ctx.actor.id), eq(personSetting.key, VISIT_KEY),
+    )))[0];
+    const value = (row?.value ?? {}) as { lastSeenAt?: unknown; previousVisitAt?: unknown };
+    const lastSeen = typeof value.lastSeenAt === 'string' ? value.lastSeenAt : null;
+    if (lastSeen && Date.parse(lastSeen) < Date.now() - VISIT_GAP_MINUTES * 60_000) return new Date(lastSeen).toISOString();
+    return typeof value.previousVisitAt === 'string' ? new Date(value.previousVisitAt).toISOString() : null;
+  }
+
   async visit(ctx: RequestContext, input: VisitRequest = {}): Promise<VisitResponse> {
     requireCapability(ctx.actor, 'read');
     if (input.opened) requireOwnPerson(ctx);
