@@ -7,9 +7,11 @@ import { formatTime } from './format';
 
 /**
  * What the proxy adds to a shared page (/s/<secret>): never indexed or archived, and its address, which holds the
- * secret, never sent on as a referrer. The page's meta tags say the same, and the API's answer carries X-Robots-Tag too.
+ * secret, never sent on as a referrer: only POII's origin is (strict-origin). Not `no-referrer`: a form the page sends
+ * without JavaScript would then say Origin "null", which the proxy and Next's own check on server actions both refuse.
+ * The page's meta tags say the same, and the API's answer carries X-Robots-Tag too.
  */
-export const SHARED_PAGE_HEADERS = { 'x-robots-tag': 'noindex, nofollow, noarchive', 'referrer-policy': 'no-referrer' } as const;
+export const SHARED_PAGE_HEADERS = { 'x-robots-tag': 'noindex, nofollow, noarchive', 'referrer-policy': 'strict-origin' } as const;
 
 /** A link's secret as POII makes it: `poii_shr_` and 32 random bytes in base64url. Anything else is not a link. */
 const SHARE_SECRET = /^poii_shr_[A-Za-z0-9_-]{43}$/;

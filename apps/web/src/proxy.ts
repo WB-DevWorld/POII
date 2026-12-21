@@ -6,7 +6,8 @@
 // 3. Every response it handles, the sign-in pages included, gets a Content-Security-Policy with a fresh nonce,
 //    and Strict-Transport-Security when WEB_BASE_URL is https (ADR-0015 §8; see lib/security-headers.ts).
 //    Jobs 1 and 2 skip the sign-in pages, as they always have. Job 2 also skips opening an invitation (ADR-0016)
-//    and a shared page (ADR-0016 slice 2), which also gets X-Robots-Tag and Referrer-Policy: no-referrer.
+//    and a shared page (ADR-0016 slice 2). Both hold their secret in the address, so both get Referrer-Policy:
+//    strict-origin, on every answer to their address; a shared page also gets X-Robots-Tag.
 import { NextResponse, type NextRequest } from 'next/server';
 import { OFFLINE_PATH } from '@/lib/offline';
 import { isHttpsBaseUrl, newNonce, pagePolicy, STRICT_TRANSPORT_SECURITY } from '@/lib/security-headers';
@@ -43,10 +44,26 @@ function pass(request: NextRequest, policy: string) {
   return NextResponse.next({ request: { headers } });
 }
 
-/** A shared page gets its own headers on top of the shared ones (next.config.ts) and the page's meta tags. */
-function sharedPage(response: NextResponse): NextResponse {
-  for (const [name, value] of Object.entries(SHARED_PAGE_HEADERS)) response.headers.set(name, value);
+/**
+ * An invitation's address holds its secret: only POII's origin goes on as a referrer (strict-origin), never the
+ * address. Sent as a header, so it holds from the first byte: the page's meta tag says the same but comes after its
+ * stylesheets, which would otherwise go out under the shared policy with the whole address. Not `no-referrer`: a form
+ * the page sends without JavaScript would then say Origin "null", which this proxy and Next's own check on server
+ * actions both refuse; under strict-origin it names POII.
+ */
+const INVITATION_PAGE_HEADERS = { 'referrer-policy': 'strict-origin' } as const;
+
+/** A page whose address holds a secret gets its own headers on top of the shared ones (next.config.ts). */
+function secretPage(response: NextResponse, headers: Readonly<Record<string, string>>): NextResponse {
+  for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
   return response;
+}
+
+/** The headers of a page whose address holds a secret (an invitation, a shared page), or null for any other. */
+function secretPageHeaders(pathname: string): Readonly<Record<string, string>> | null {
+  if (pathname.startsWith('/invitations/')) return INVITATION_PAGE_HEADERS;
+  if (pathname.startsWith('/s/')) return SHARED_PAGE_HEADERS;
+  return null;
 }
 
 export async function proxy(request: NextRequest) {
@@ -67,11 +84,15 @@ async function route(request: NextRequest, policy: string): Promise<NextResponse
   if ((request.method === 'GET' || request.method === 'HEAD') && request.nextUrl.pathname === OFFLINE_PATH) return pass(request, policy);
   // An invitation (ADR-0016) is opened by someone who has no session yet, so showing it needs none: the page checks
   // the link itself. Joining posts like any other change, so the cross-site refusal below still applies to it.
-  if (SAFE.has(request.method) && request.nextUrl.pathname.startsWith('/invitations/')) return pass(request, policy);
+  if (SAFE.has(request.method) && request.nextUrl.pathname.startsWith('/invitations/')) {
+    return secretPage(pass(request, policy), INVITATION_PAGE_HEADERS);
+  }
   // A shared page (ADR-0016 slice 2) is read by a guest who has no account: the link's secret in the address is the
   // only credential, and the page checks it with the API. It needs no session, is never indexed, and never passes its
   // address (the secret) on as a referrer. It takes no changes, so anything but reading it is handled as below.
-  if (SAFE.has(request.method) && request.nextUrl.pathname.startsWith('/s/')) return sharedPage(pass(request, policy));
+  if (SAFE.has(request.method) && request.nextUrl.pathname.startsWith('/s/')) {
+    return secretPage(pass(request, policy), SHARED_PAGE_HEADERS);
+  }
   if (!SAFE.has(request.method)) {
     if (crossSite(request)) {
       return NextResponse.json(
@@ -79,7 +100,10 @@ async function route(request: NextRequest, policy: string): Promise<NextResponse
         { status: 403, headers: { 'cache-control': NO_STORE } },
       );
     }
-    return pass(request, policy);
+    // A post to an invitation or a shared page (joining, a choice at the page's foot) may answer with the page
+    // again: the same headers, so that answer passes its address on no more than the page does.
+    const own = secretPageHeaders(request.nextUrl.pathname);
+    return own ? secretPage(pass(request, policy), own) : pass(request, policy);
   }
   // Prefetches and RSC requests follow the same rule as full navigations: the page itself checks again.
   const session = request.cookies.get(SESSION_COOKIE)?.value;

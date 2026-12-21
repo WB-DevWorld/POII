@@ -6,7 +6,9 @@
 // Every field is a plain field of the form around it, so the box works without JavaScript: the model and the ways are
 // radio buttons in a native popover, which a button opens without script (popovertarget). What the button and the
 // line show follows what is checked by the stylesheet alone (MessageBox.module.css, :has()). A server component: the
-// only scripts are the field's (Enter sends, Shift+Enter starts a new line) and the form's.
+// only scripts are the field's (Enter sends, Shift+Enter starts a new line), the form's, and a field that tells the
+// server the form was sent with JavaScript, so "Ask every time" opens its check as a short sheet over the chat
+// (AskCheckField).
 //
 // Where the page docks the box on a phone (Home, a chat), `dock` names the page, and the stylesheet draws the box
 // compact there: the line under it is not drawn, the chips scroll sideways above it, and Send stays in view.
@@ -14,6 +16,7 @@ import type { ReactNode } from 'react';
 import { SubmitButton } from '@/components/ActionForm';
 import { Icon } from '@/components/Icon';
 import { howChoice, type AskHow, type ModelChoice } from '@/lib/ai-ask';
+import { AskCheckField } from './AskCheckField';
 import { AskMessageField } from './AskMessageField';
 import m from './MessageBox.module.css';
 
@@ -115,6 +118,7 @@ export function MessageBox({ fieldId, maxLength, placeholder, defaultValue, look
           className={m.field}
           rows={2}
         />
+        <AskCheckField />
         <div className={m.controls} data-part="controls">
           {lookIn}
           {menuOpen ? (

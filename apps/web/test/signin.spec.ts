@@ -97,6 +97,16 @@ test('sign-in journey: redirect → wrong password → sign in → write → sig
     await expect(page.getByTestId('notice')).toHaveText('Signed out.');
     await expect(page.getByTestId('ai-pill')).toHaveCount(0);
     expect(await sessionCookie(context)).toBeNull();
+    // No menu here, so a small theme switch ends the page (owner decision 19). Dark keeps the address and the notice,
+    // signs no one in, and Device forgets it.
+    const theme = page.getByTestId('page-theme');
+    await theme.getByRole('button', { name: 'Dark', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page).toHaveURL(/\/signin\?signedOut=1$/);
+    await expect(page.getByTestId('notice')).toHaveText('Signed out.');
+    await theme.getByRole('button', { name: 'Device', exact: true }).click();
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme');
+    expect(await sessionCookie(context)).toBeNull();
     await page.goto('/decisions');
     await expect(page).toHaveURL(SIGNIN_WITH_NEXT);
     await expect(page.getByTestId('sign-out')).toHaveCount(0);

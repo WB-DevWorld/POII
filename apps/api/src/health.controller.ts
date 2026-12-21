@@ -116,6 +116,8 @@ export class HealthController {
       node: process.version,
       migrations: { applied: await this.appliedMigration(), latest: this.latestMigration() },
       backup: await this.lastBackup(),
+      // AccessLobby sign-in: off (not set), on, or refused with the reason (the setting's name, never its value).
+      accesslobby: this.settings.accesslobby ? 'on' : this.settings.accesslobbyRefused ? { refused: this.settings.accesslobbyRefused } : 'off',
     });
   }
 

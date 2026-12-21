@@ -194,3 +194,82 @@ test.describe('the theme switch on a phone', () => {
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(14, 21, 19)');
   });
 });
+
+// A page without the menu (owner decision 19): nothing there holds the switch, so a small one sits at the foot of the
+// page. An invitation and a shared page (for links that do not exist, as screens.ts opens them), and "page not found"
+// at a shared page's address. The sign-in page carries its own; the offline pages none (the device keeps them).
+const WITHOUT_MENU = [
+  { what: 'an invitation link', path: `/invitations/poii_inv_${'S'.repeat(43)}` },
+  { what: 'a shared page', path: `/s/poii_shr_${'S'.repeat(43)}` },
+  { what: 'page not found at a shared address', path: '/s/poii_shr_x/more' },
+];
+
+test.describe('the theme switch on a page without the menu', () => {
+  test.use({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
+
+  test('small and centred under the page, each choice 44 px, and it changes the theme where the person is', async ({ page, context }) => {
+    for (const { what, path } of WITHOUT_MENU) {
+      await openScreen(page, path, what);
+      await expect(page.getByRole('navigation', { name: 'Primary' }), `${what}: no menu`).toHaveCount(0);
+      const themeSwitch = page.getByTestId('page-theme');
+      await expect(themeSwitch, `${what}: one switch`).toHaveCount(1);
+      await expect(themeSwitch.getByRole('group', { name: 'Theme' }), `${what}: a group by its label`).toBeVisible();
+      const main = (await page.locator('#main').boundingBox())!;
+      const box = (await themeSwitch.boundingBox())!;
+      expect(box.y, `${what}: under the page`).toBeGreaterThanOrEqual(main.y + main.height - 1);
+      expect(box.x, `${what}: inside the window`).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, `${what}: inside the window`).toBeLessThanOrEqual(320);
+      expect(Math.abs(box.x + box.width / 2 - 160), `${what}: centred`).toBeLessThanOrEqual(2);
+      for (const name of ['Device', 'Light', 'Dark']) {
+        const target = (await themeSwitch.getByRole('button', { name, exact: true }).boundingBox())!;
+        expect(target.height, `${what}, ${name}: at least 44 px tall`).toBeGreaterThanOrEqual(44);
+        expect(target.width, `${what}, ${name}: at least 44 px wide`).toBeGreaterThanOrEqual(44);
+      }
+    }
+    // Dark on the shared page: the same address, dark at once, kept on this device; then back to the device.
+    const shared = WITHOUT_MENU[1]!;
+    await openScreen(page, shared.path, shared.what);
+    const choice = (name: string) => page.getByTestId('page-theme').getByRole('button', { name, exact: true });
+    await choice('Dark').tap();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(14, 21, 19)');
+    await expect(choice('Dark')).toHaveAttribute('aria-pressed', 'true');
+    expect(new URL(page.url()).pathname, 'the shared page stays where it was').toBe(shared.path);
+    expect((await context.cookies()).find(c => c.name === THEME_COOKIE)).toMatchObject({ value: 'dark', httpOnly: true, sameSite: 'Lax', path: '/' });
+    await choice('Device').tap();
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme');
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(244, 243, 238)');
+    expect((await context.cookies()).find(c => c.name === THEME_COOKIE)).toBeUndefined();
+  });
+
+  test('sign-in ends with its own: centred under the forms, each choice 44 px, and it keeps the address and its next', async ({ page, context }) => {
+    const path = '/signin?next=%2Fglossary';
+    await openScreen(page, path, 'Sign in');
+    const themeSwitch = page.getByTestId('page-theme');
+    await expect(themeSwitch, 'one switch').toHaveCount(1);
+    await expect(themeSwitch.getByRole('group', { name: 'Theme' })).toBeVisible();
+    // The page's last part: after the forms and the note for the person who set up POII, inside the page's column.
+    const before = (await page.locator('main section > details').last().boundingBox())!;
+    const column = (await page.locator('main section').boundingBox())!;
+    const box = (await themeSwitch.boundingBox())!;
+    expect(box.y, 'after the page\'s last part').toBeGreaterThanOrEqual(before.y + before.height);
+    expect(box.x, 'inside the column').toBeGreaterThanOrEqual(column.x - 0.5);
+    expect(box.x + box.width, 'inside the column').toBeLessThanOrEqual(column.x + column.width + 0.5);
+    expect(Math.abs(box.x + box.width / 2 - (column.x + column.width / 2)), 'centred').toBeLessThanOrEqual(2);
+    for (const name of ['Device', 'Light', 'Dark']) {
+      const target = (await themeSwitch.getByRole('button', { name, exact: true }).boundingBox())!;
+      expect(target.height, `${name}: at least 44 px tall`).toBeGreaterThanOrEqual(44);
+      expect(target.width, `${name}: at least 44 px wide`).toBeGreaterThanOrEqual(44);
+    }
+    const choice = (name: string) => themeSwitch.getByRole('button', { name, exact: true });
+    await choice('Dark').tap();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(choice('Dark')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveURL(/\/signin\?next=%2Fglossary$/);
+    await expect(page.locator('input[name="next"]')).toHaveValue('/glossary');
+    expect((await context.cookies()).find(c => c.name === THEME_COOKIE)?.value).toBe('dark');
+    await choice('Device').tap();
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme');
+    expect((await context.cookies()).find(c => c.name === THEME_COOKIE)).toBeUndefined();
+  });
+});
