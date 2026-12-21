@@ -23,6 +23,7 @@ import { KnownByService } from './modules/exports/known-by.service.js';
 import { FrameController } from './modules/frame/frame.controller.js'; // owner's page budget, 21 Dec 2026
 import { HomeController } from './modules/home/home.controller.js'; // owner's page budget: Home in one call
 import { FilesPageController } from './modules/organise/files-page.controller.js'; // owner's page budget: Files and folders in one call
+import { ReaderController } from './modules/sources/reader.controller.js'; // owner's page budget: the Reader's context in one call
 import { IdentityController } from './modules/identity/identity.controller.js';
 import { IdentityService } from './modules/identity/identity.service.js';
 import { RecordsController } from './modules/records/records.controller.js';
@@ -151,7 +152,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       PeopleController, InvitationsController, // ADR-0016 slice 1
       ShareLinksController, SharedController, // ADR-0016 slice 2
       ChatsController, // ADR-0020 Ask POII
-      FrameController, HomeController, FilesPageController, // the frame, Home and Files and folders in one call each
+      FrameController, HomeController, FilesPageController, ReaderController, // the frame, Home, Files and folders and the Reader in one call each
       ...(connector ? [ConnectorController, ConnectorMcpController, ConnectorWellKnownController] : []), // ADR-0015 §13
     ],
     providers: [

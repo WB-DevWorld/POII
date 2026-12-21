@@ -3782,3 +3782,76 @@ export const FilesPageResponse = z.object({
   actors: z.array(z.object({ id: Id, displayName: z.string() })),
 });
 export type FilesPageResponse = z.infer<typeof FilesPageResponse>;
+
+// ----- the Reader's context in one call (owner's page budget, 21 Dec 2026) ----------------------------------------------
+
+/** How many current decisions a "Does it replace an earlier decision?" list shows with no words typed, and with words. */
+export const REPLACE_SHOWN = 5;
+export const REPLACE_FOUND = 20;
+/**
+ * `GET /v1/sources/:id/reader` query, alongside `GET /v1/sources/:id/reading`. `mark`: the open mark (its evidence id,
+ * as the Reader's address names it), whose record comes with the answer; `replace`: the words typed to find the decision it replaces. `labels=1`: the label choices, for labelling a picked
+ * passage; `find`: the words to find records to add it to; `addTo`: the record a passage is added to; `details=1`: what
+ * the open Details show (the label choices with them). `pictureShown`: how many of each heading the current-picture
+ * pane lists.
+ */
+export const ReaderQuery = z.strictObject({
+  /** The version read, when not the newest: what POII already holds is of that version. */
+  revisionId: Id.optional(),
+  mark: Id.optional(),
+  replace: z.string().max(200).optional(),
+  labels: z.enum(['0', '1']).default('0'),
+  find: z.string().max(200).optional(),
+  addTo: Id.optional(),
+  details: z.enum(['0', '1']).default('0'),
+  pictureShown: z.coerce.number().int().min(0).max(10).default(3),
+  nearby: z.coerce.number().int().min(1).max(50).default(30),
+});
+export type ReaderQuery = z.infer<typeof ReaderQuery>;
+/** A record a decision in force replaced, with that decision: only what a mark and its card say. */
+export const ReplacedByEntry = z.object({ recordId: Id, by: z.object({ id: Id, title: z.string() }) });
+export type ReplacedByEntry = z.infer<typeof ReplacedByEntry>;
+/** A problem with one part of a combined answer: the error the part's own endpoint would have answered. */
+export const PartProblem = z.object({ problem: z.object({ status: z.number().int(), error: z.string(), message: z.string() }) });
+export type PartProblem = z.infer<typeof PartProblem>;
+/**
+ * `GET /v1/sources/:id/reader`: everything the Reader shows besides the text and its marks, in one call. Each part as
+ * its own read answers it: `filing` (`GET /v1/sources/:id/filing`), `nearby` (`GET /v1/browse` of the place the source
+ * is read in, its home project's folder or project; null when filed nowhere), `assignments` (`GET /v1/assignments?
+ * sourceId=`), `suggestions` (`GET /v1/suggestions?sourceId=`, at most 100) with `actors`, the names they and the
+ * versions in Details give. Of the current decisions only what the Reader shows: how many and the first few, what each
+ * replaced (`replacedBy`), the open mark's record's own (`selected`) and the decisions it may replace (`replaceChoices`).
+ * Of the open questions and the week's changes, how many and the first few. Optional parts are null unless asked for.
+ * A person's page: an AI context gets `409 ai_not_allowed`.
+ */
+export const ReaderContextResponse = z.object({
+  filing: SourceFiling,
+  /** `GET /v1/sources/:id/links` and `GET /v1/sources/:id/recognition?revisionId=`, for the head's line and Details. */
+  links: z.array(LinkView),
+  recognition: z.union([RecognitionView, PartProblem]),
+  nearby: BrowseResponse.nullable(),
+  assignments: z.array(AssignmentView),
+  suggestions: SuggestionsResponse,
+  actors: z.array(z.object({ id: Id, displayName: z.string() })),
+  decisions: z.object({
+    total: z.number().int().nonnegative(),
+    shown: z.array(CurrentDecision),
+    replacedBy: z.array(ReplacedByEntry),
+    selected: CurrentDecision.nullable(),
+    replaceChoices: z.object({ total: z.number().int().nonnegative(), shown: z.array(CurrentDecision) }).nullable(),
+  }),
+  openQuestions: z.object({ total: z.number().int().nonnegative(), shown: z.array(RecordSummary) }),
+  changed: z.object({ records: z.number().int().nonnegative(), latest: z.array(ChangeView) }),
+  record: z.union([RecordDetail, PartProblem]).nullable(),
+  labels: z.array(LabelView).nullable(),
+  found: z.union([SearchResponse, PartProblem]).nullable(),
+  addTo: z.union([RecordDetail, PartProblem]).nullable(),
+  details: z.object({
+    source: SourceDetail,
+    quoting: z.array(RecordSummary),
+    replaceable: z.array(z.object({ id: Id, title: z.string(), kind: RecordKind })),
+    /** Everyone "Write a record" may name as having said it (`GET /v1/actors`). */
+    actors: z.array(ActorView),
+  }).nullable(),
+});
+export type ReaderContextResponse = z.infer<typeof ReaderContextResponse>;

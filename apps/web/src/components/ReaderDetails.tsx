@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
-import type { ActorView, ReadingView, RecordSummary, SourceDetail } from '@poii/contracts';
+import type { ActorView, LinkView, ReadingView, RecognitionView, RecordSummary, SourceDetail } from '@poii/contracts';
 import { addRevisionAction, deleteSourceAction, updateSourceAction } from '@/app/actions';
 import { DraftForm } from '@/app/offline/DraftForm';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AiBadge, Attribution, CodeTag, KindBadge, ReviewBadge, StatusBadge } from '@/components/Badges';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { Recognition } from '@/components/Recognition';
-import { SourceLabels } from '@/components/SourceLabels';
+import { SourceLabels, type SourceLabelsLoaded } from '@/components/SourceLabels';
 import { SourceLinks } from '@/components/SourceLinks';
 import type { Problem, Result } from '@/lib/api';
 import { whereFrom } from '@/lib/files';
@@ -32,7 +32,7 @@ import d from './ReaderDetails.module.css';
 // The labels on the controls are the details page's own, unchanged (choice 22).
 
 export function ReaderDetails({
-  view, versions, versionsProblem, versionHref, aiHref, shareHref, detail, actors, searchParams, writeRecord, revisionDraft, citing, addPassageHref,
+  view, versions, versionsProblem, versionHref, aiHref, shareHref, detail, actors, searchParams, writeRecord, revisionDraft, citing, addPassageHref, loaded,
 }: {
   view: Pick<ReadingView, 'source' | 'revision'>;
   /** The source's versions, newest first; null when the list could not be loaded. */
@@ -56,6 +56,8 @@ export function ReaderDetails({
   citing: Result<RecordSummary[]> | null;
   /** The Reader at this version, picking a passage to add to that record (`?addTo=`, "This passage"). */
   addPassageHref: (recordId: string) => string;
+  /** What the Reader's context already holds for the labels, links and "already in POII" folds; each is read there otherwise. */
+  loaded?: { labels?: SourceLabelsLoaded; links?: LinkView[]; recognition?: Result<RecognitionView> };
 }) {
   const { source, revision } = view;
   const origin = originEntries(source.origin);
@@ -181,7 +183,7 @@ export function ReaderDetails({
         <summary>Labels</summary>
         <div className={d.body}>
           {detail ? (
-            <SourceLabels source={detail} actors={actors} folded />
+            <SourceLabels source={detail} actors={actors} folded loaded={loaded?.labels} />
           ) : (
             <p className={d.lead}>The labels could not be loaded. Reload the page to try again.</p>
           )}
@@ -191,14 +193,14 @@ export function ReaderDetails({
       <details className={d.fold} open={linking} data-testid="details-links-fold">
         <summary>Links to other sources</summary>
         <div className={d.body}>
-          <SourceLinks sourceId={source.id} searchParams={searchParams} folded />
+          <SourceLinks sourceId={source.id} searchParams={searchParams} folded links={loaded?.links} />
         </div>
       </details>
 
       <details className={d.fold} data-testid="details-recognition-fold">
         <summary>Already in POII</summary>
         <div className={d.body}>
-          <Recognition sourceId={source.id} revisionId={revision.isCurrent ? undefined : revision.id} folded />
+          <Recognition sourceId={source.id} revisionId={revision.isCurrent ? undefined : revision.id} folded loaded={loaded?.recognition} />
         </div>
       </details>
 

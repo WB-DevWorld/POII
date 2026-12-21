@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { LinkView, RecognitionView, SearchResponse, SourceDetail, SourceView } from '@poii/contracts';
 import { addLinkAction, decideLinkAction, removeLinkAction } from '@/app/sources/[id]/link-actions';
 import { meTry } from '@/lib/me';
-import { apiTry, query, type Problem } from '@/lib/api';
+import { apiTry, query, type Problem, type Result } from '@/lib/api';
 import { formatDay, headlineParts, searchCutAt } from '@/lib/format';
 import { codeTitle, labelOf, linkKindTerms, linkMadeByTerms } from '@/lib/labels';
 import {
@@ -109,12 +109,15 @@ function LinkItem({ link, sourceId, testId, children }: { link: LinkView; source
 }
 
 /** `folded`: inside a fold of the Reader's details, whose summary names it; the heading is then for assistive tech only. */
-export async function SourceLinks({ sourceId, searchParams, folded = false }: { sourceId: string; searchParams: Params; folded?: boolean }) {
+/** `links`: this source's links, when the page has already read them (the Reader's context); else read here. */
+export async function SourceLinks({
+  sourceId, searchParams, folded = false, links: loadedLinks,
+}: { sourceId: string; searchParams: Params; folded?: boolean; links?: LinkView[] }) {
   const place = placeOf(searchParams);
   const q = (first(searchParams.linkq) ?? '').trim().slice(0, 200);
   const linkTo = linkIdParam(searchParams.linkTo);
   const [links, me, found, chosen] = await Promise.all([
-    apiTry<LinkView[]>(`/v1/sources/${encodeURIComponent(sourceId)}/links`),
+    loadedLinks ? ({ ok: true, data: loadedLinks } as const) : apiTry<LinkView[]>(`/v1/sources/${encodeURIComponent(sourceId)}/links`),
     meTry(),
     q && !linkTo ? findSources(q) : null,
     linkTo ? apiTry<SourceDetail>(`/v1/sources/${linkTo}`) : null,
@@ -321,12 +324,20 @@ export async function SourceLinks({ sourceId, searchParams, folded = false }: { 
  * else the source page). Nothing when there is neither.
  */
 export async function LinksSummary({
-  sourceId, revisionId, hrefOf,
-}: { sourceId: string; revisionId?: string; hrefOf?: (anchor: 'links' | 'recognition') => string }) {
-  const [links, recognition] = await Promise.all([
-    apiTry<LinkView[]>(`/v1/sources/${encodeURIComponent(sourceId)}/links`),
-    apiTry<RecognitionView>(`/v1/sources/${encodeURIComponent(sourceId)}/recognition${revisionId ? `?revisionId=${encodeURIComponent(revisionId)}` : ''}`),
-  ]);
+  sourceId, revisionId, hrefOf, loaded,
+}: {
+  sourceId: string;
+  revisionId?: string;
+  hrefOf?: (anchor: 'links' | 'recognition') => string;
+  /** The links and "already in POII", when the page has already read them (the Reader's context); else read here. */
+  loaded?: { links: Result<LinkView[]>; recognition: Result<RecognitionView> };
+}) {
+  const [links, recognition] = loaded
+    ? [loaded.links, loaded.recognition]
+    : await Promise.all([
+        apiTry<LinkView[]>(`/v1/sources/${encodeURIComponent(sourceId)}/links`),
+        apiTry<RecognitionView>(`/v1/sources/${encodeURIComponent(sourceId)}/recognition${revisionId ? `?revisionId=${encodeURIComponent(revisionId)}` : ''}`),
+      ]);
   const all = links.ok ? links.data : [];
   const confirmed = all.filter(l => l.state === 'confirmed').length;
   const waiting = all.filter(l => l.state === 'suggested').length;
