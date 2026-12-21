@@ -8,7 +8,7 @@
 // here confirms or approves a record. An "approval" is ADR-0019's: to send and to spend, never a record's approval.
 import type {
   AiConsentView, AiProvider, AiReplyCost, AiTier, AiUsageResponse, ChatCitationView, ChatItemLabel, ChatScopeKind, ChatTurnCounts, ChatTurnItemView,
-  ChatTurnView, ReadingBlock,
+  ChatTurnPreviewResponse, ChatTurnView, ReadingBlock,
 } from '@poii/contracts';
 import { formatUsd } from './ai-spending';
 import { formatDay, modelName } from './format';
@@ -449,6 +449,15 @@ export function evidenceTurn<T extends { turnNo: number; answer: unknown }>(turn
 }
 
 export const previewHref = (chatId: string, turnNo: number): string => `/ask/${encodeURIComponent(chatId)}/turns/${turnNo}/preview`;
+/** The id of "Check before it is sent" drawn as a short sheet over the chat (app/ask/[id]/ChatCheck.tsx). */
+export const CHECK_SHEET_ID = 'ask-check';
+/**
+ * Owner decision 34: the chat with "Check before it is sent" open as a short sheet for question
+ * `turnNo`, at that question. Where Send goes in "Ask every time" for a form sent with JavaScript; the full page
+ * (previewHref) is one link away from the sheet, and is where Send goes without JavaScript.
+ */
+export const checkSheetHref = (chatId: string, turnNo: number): string =>
+  withQuery(`/ask/${encodeURIComponent(chatId)}`, { check: turnNo }, turnAnchor(turnNo));
 export const sentHref = (chatId: string, turnNo: number): string => `/ask/${encodeURIComponent(chatId)}/turns/${turnNo}/sent`;
 /** The chat in the reading view, where it is marked and confirmed like any source. */
 export const chatReadingHref = (chatId: string, evidenceId?: string): string =>
@@ -531,6 +540,40 @@ export function labelCountWords(counts: ChatTurnCounts['found']): string {
   ].filter(Boolean);
   if (!parts.length) return 'nothing';
   return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+/**
+ * What a question's request carries, in a few words, for the short sheet of "Check before it is sent" (owner decision
+ * 34): the question; the chat before it, when it goes too (from where the history starts); and the
+ * records and passages found for this question, the passages with the number of files they come from. "Your question,
+ * the chat so far and 6 passages from 3 files". The full page shows each of them.
+ */
+export function carriedWords(p: {
+  turnNo: number;
+  historyFrom: number;
+  items: readonly Pick<ChatTurnPreviewResponse['items'][number], 'kind' | 'sourceId'>[];
+}): string {
+  const records = p.items.filter(item => item.kind === 'record').length;
+  const passages = p.items.filter(item => item.kind === 'passage');
+  const files = new Set(passages.map(item => item.sourceId).filter((id): id is string => !!id)).size;
+  const parts = [
+    'Your question',
+    p.historyFrom >= p.turnNo ? '' : p.historyFrom > 1 ? `the chat from question ${p.historyFrom} on` : 'the chat so far',
+    records ? plural(records, 'record', 'records') : '',
+    passages.length ? `${plural(passages.length, 'passage', 'passages')}${files ? ` from ${plural(files, 'file', 'files')}` : ''}` : '',
+  ].filter(Boolean);
+  return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+/**
+ * The short sheet's line, in the words of the full page's docked bar: what goes, to which model, at most what it
+ * costs, and what is left today. "Your question and 6 passages from 3 files to Claude Sonnet 5.5, at most $0.0412.
+ * Left today $1.20."
+ */
+export function checkSummary(
+  p: Parameters<typeof carriedWords>[0] & Pick<ChatTurnPreviewResponse, 'model' | 'estimatedCostUsd' | 'remainingDailyCapUsd'>,
+): string {
+  return `${carriedWords(p)} to ${modelName(p.model)}, at most ${formatUsd(p.estimatedCostUsd)}. Left today ${formatUsd(p.remainingDailyCapUsd)}.`;
 }
 
 /**
