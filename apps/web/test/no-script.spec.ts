@@ -211,17 +211,25 @@ test('without JavaScript, on a desktop the side menu lists every item and its li
   await expectWhole(page, 'search');
 });
 
-// A page without the menu has a small theme switch at its foot (owner decision 19), but a page under a secret link (a
-// shared page, an invitation) sends no referrer: a form posted from it without script reaches POII with no origin, and
-// the request proxy refuses it as from another site. So there the switch shows only while scripting is on
-// (theme.spec.ts); without script the page arrives whole, with the switch in its HTML but not shown.
-test('without JavaScript, a shared page and an invitation do not show the theme switch they could not send', async ({ page }) => {
+// A page without the menu has a small theme switch at its foot (owner decision 19). A page under a secret link (a
+// shared page, an invitation) sends on only POII's origin (strict-origin, #376), so the switch's form, posted without
+// script, names POII as its origin and the request proxy lets it through, as on any other page.
+test('without JavaScript, a shared page and an invitation show the theme switch, and a choice takes hold there', async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'light' });
   for (const path of [`/s/poii_shr_${'S'.repeat(43)}`, `/invitations/poii_inv_${'S'.repeat(43)}`]) {
     await page.goto(path);
     await expectWhole(page, path);
-    await expect(page.getByTestId('page-theme'), `${path}: in the page`).toHaveCount(1);
-    await expect(page.getByTestId('page-theme'), `${path}: not shown without script`).toBeHidden();
+    const choice = (name: string) => page.getByTestId('page-theme').getByRole('button', { name, exact: true });
+    await expect(choice('Dark'), `${path}: shown without script`).toBeVisible();
+    await choice('Dark').click();
+    await expect(page.locator('html'), `${path}: dark at once`).toHaveAttribute('data-theme', 'dark');
+    expect(new URL(page.url()).pathname, `${path}: the page stays where it was`).toBe(path);
+    await expectWhole(page, `${path}, dark`);
+    await expect(choice('Dark'), `${path}: the choice is shown as made`).toHaveAttribute('aria-pressed', 'true');
+    await choice('Device').click();
+    await expect(page.locator('html'), `${path}: back to the device`).not.toHaveAttribute('data-theme');
+    expect((await context.cookies()).find(c => c.name === 'poii_theme'), `${path}: nothing kept`).toBeUndefined();
   }
 });
 
