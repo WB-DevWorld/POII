@@ -19,7 +19,7 @@
 import type { Metadata } from 'next';
 import {
   AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, ORGANISE_RUN_JOB_KIND, type AiConsentsResponse, type AiConsentView, type AiOrganiseScope,
-  type AiPreviewResponse, type AiStatusResponse, type AiTier, type AiUsageResponse, type JobView, type MeResponse, type MyAiAllowanceResponse,
+  type AiPreviewResponse, type AiStatusResponse, type AiTier, type AiUsageResponse, type JobView, type MyAiAllowanceResponse,
   type OrganiseRunEstimate, type OrganiseRunResult, type SourceDetail, type SuggestionsResponse,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
@@ -30,6 +30,7 @@ import { consentModelsWords, consentsCovering, consentTimeWords, consentUseWords
 import { AI_TIERS, capWarning, comparedWords, formatUsd, leftOf, pricesAsOf, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, type Problem } from '@/lib/api';
 import { formatTime } from '@/lib/format';
+import { meTry } from '@/lib/me';
 import { aiConsentModeTerms, aiOrganiseScopeTerms, aiTaskTerms, aiTierTerms, codeTitle, labelOf, organiseRunOutcomeTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { previewOrganiseAction, startRunAction, stopRunAction } from './actions';
@@ -56,7 +57,7 @@ export default async function OrganisePage({ searchParams }: { searchParams: Sea
   if (run !== undefined) return <RunPage runId={run} sourceParam={sourceParam} stopped={!!first(sp.stopped)} />;
   if (!isId(sourceParam)) return <NoSource />;
 
-  const [detail, me] = await Promise.all([apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(sourceParam)}`), apiTry<MeResponse>('/v1/me')]);
+  const [detail, me] = await Promise.all([apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(sourceParam)}`), meTry()]);
   if (!detail.ok) {
     return (
       <section>

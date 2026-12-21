@@ -2,6 +2,20 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## A wrong AccessLobby setting no longer keeps POII from starting — 2026-12-17 UTC
+
+Gated (identity: `apps/api/src/config.ts`, `main.ts`). Found on staging: every deploy since `6a7d443` (#378, the first that passed `POII_ACCESSLOBBY_*` to the API) failed, the API never became ready (`/health/version` 502 from about 16:36 UTC, deploy run 50148635110 for `aff4193` timed out), so no one could sign in. The likeliest cause is one AccessLobby value the API refuses at start; the agent cannot read the server's log or the Dokploy values to confirm it.
+
+- The API server now calls `config(env, { accessLobby: 'off-when-refused' })`: a refused AccessLobby setting turns AccessLobby off, logs `config.accesslobby_refused` with the reason (the setting's name, never its value), and `/health/version` says `accesslobby: 'on' | 'off' | { refused: <reason> }`. Password sign-in is unchanged. Every other wrong setting still stops the start, and `config()` without the option (tests, backup CLI, ops scripts) still refuses as before.
+- **Run locally:** API `pnpm test` 752/752 against PostgreSQL 17; the API started with an empty `POII_ACCESSLOBBY_ENCRYPTION_KEY` answered `/health/ready` 200 and `/health/version` named the refused key. Not deployed; staging is checked after merge and redeploy.
+
+## AccessLobby settings reach the API on Dokploy — 2026-12-17 UTC
+
+Gated (release: `compose.dokploy.yaml`). Found on staging at `1c2da19`: the owner set the AccessLobby values in Dokploy and redeployed, but `compose.dokploy.yaml` lists the API's environment explicitly and had no `POII_ACCESSLOBBY_*` entries, so the API never saw them (the API's callback answered 404, the sign-in page had no AccessLobby button).
+
+- The API now receives `POII_ACCESSLOBBY_ISSUER`, `CLIENT_ID`, `API_URL`, `WEB_URL`, `CLIENT_SECRET` and `ENCRYPTION_KEY`, each empty by default (AccessLobby stays off until an environment sets the issuer). `infra/scripts/check_compose.py` now requires them on the API with no default and refuses them on every other service.
+- **Run locally:** `docker compose -f compose.dokploy.yaml config` with CI's placeholders, then `check_compose.py`: passed; with `POII_ACCESSLOBBY_ISSUER` defaulted it fails as intended; `check-compose.test.mjs`: 14/14. Not deployed; the staging check (the AccessLobby button appears) comes after the merge and a redeploy.
+
 ## The New look lands on main: #299 to #344, the staging records, and the crosscheck fixes — 2026-12-13 to 2026-12-15 UTC
 
 Docs only: this entry, and dated corrections to eight older lines below. The facts come from GitHub: PR state, merge commits, approving reviews, timelines, workflow runs. Every number of tests is the PR's own report and is not repeated here. The only things run to write it are the Drizzle checks under "Database schema".

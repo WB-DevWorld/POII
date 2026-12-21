@@ -138,11 +138,11 @@ test('unique keeps each value once, in the order first seen', () => {
 });
 
 test('a passage row gives the day of its source’s newest version and whether it is never sent to AI', () => {
-  const at = (createdAt: string) => ({ id: REV, revisionNo: 2, contentSha256: '', byteLength: 1, lineCount: 1, note: null, createdAt, createdByActorId: E });
-  assert.deepEqual(rowSource({ aiAllowed: false, createdAt: '2026-03-01T10:00:00Z', currentRevision: at('2026-03-12T10:00:00Z') }), {
+  assert.deepEqual(rowSource({ aiAllowed: false, createdAt: '2026-03-01T10:00:00Z', revisionCreatedAt: '2026-03-12T10:00:00Z' }), {
     day: '12 Mar 2026', dayIso: '2026-03-12T10:00:00Z', aiAllowed: false,
   });
-  assert.equal(rowSource({ aiAllowed: true, createdAt: '2026-03-01T10:00:00Z', currentRevision: at('2026-03-01T10:00:00Z') }).aiAllowed, true);
+  assert.equal(rowSource({ aiAllowed: true, createdAt: '2026-03-01T10:00:00Z', revisionCreatedAt: null }).dayIso, '2026-03-01T10:00:00Z', 'no revision: the day the source came in');
+  assert.equal(rowSource({ aiAllowed: true, createdAt: '2026-03-01T10:00:00Z', revisionCreatedAt: '2026-03-01T10:00:00Z' }).aiAllowed, true);
 });
 
 test('"Jump to" reads the words a name must hold from the query: a phrase’s words each, a minus word left out, no single letters', () => {

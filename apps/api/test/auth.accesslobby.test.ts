@@ -414,6 +414,32 @@ describe('AccessLobby configuration', () => {
     assert.throws(() => config({ ...signin, ...accesslobby, POII_ACCESSLOBBY_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64url') }), /ENCRYPTION_KEY/);
     assert.throws(() => config({ ...signin, POII_ACCESSLOBBY_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64') }), /ISSUER/);
   });
+
+  test('the API server starts with AccessLobby off when a setting is refused, and says which; other runs still refuse', () => {
+    const lenient = { accessLobby: 'off-when-refused' } as const;
+    const logged: string[] = [];
+    const original = console.error;
+    console.error = (line: unknown) => { logged.push(String(line)); };
+    try {
+      const secretKey = Buffer.alloc(16, 1).toString('base64');
+      const settings = config({ ...signin, ...accesslobby, POII_ACCESSLOBBY_ENCRYPTION_KEY: secretKey }, lenient);
+      assert.equal(settings.accesslobby, null);
+      assert.match(settings.accesslobbyRefused ?? '', /POII_ACCESSLOBBY_ENCRYPTION_KEY is required/);
+      assert.equal(logged.length, 1);
+      assert.equal(JSON.parse(logged[0]!).event, 'config.accesslobby_refused');
+      assert.ok(!logged[0]!.includes(secretKey), 'the log never repeats the value');
+      assert.match(config({ ...base, ...accesslobby }, lenient).accesslobbyRefused ?? '', /local-signin/);
+      assert.match(config({ ...signin, POII_ACCESSLOBBY_CLIENT_ID: 'poii' }, lenient).accesslobbyRefused ?? '', /ISSUER/);
+    } finally {
+      console.error = original;
+    }
+    // Right settings: on, nothing refused. Not set: off, nothing refused.
+    assert.ok(config({ ...signin, ...accesslobby }, lenient).accesslobby);
+    assert.equal(config({ ...signin, ...accesslobby }, lenient).accesslobbyRefused, null);
+    assert.equal(config(signin, lenient).accesslobbyRefused, null);
+    // Every other setting still stops the start.
+    assert.throws(() => config({ ...signin, ...accesslobby, POII_SESSION_SECRET: '' }, lenient));
+  });
 });
 
 describe('AccessLobby not configured (integration)', { skip: skipIntegration }, () => {

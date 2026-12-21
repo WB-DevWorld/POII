@@ -68,6 +68,12 @@ test.describe('the layout check itself', () => {
       const worded = add('div', main, { position: 'relative', marginTop: '24px' });
       add('button', worded, {}, 'Worded probe');
       add('span', worded, { position: 'absolute', top: '4px', left: '8px' }, 'Loose words');
+      // Words straight inside a closed fold, with a control laid where they would be if it were open.
+      const foldedWords = add('div', main, { position: 'relative', width: '150px', height: '200px' });
+      const fold = add('details', foldedWords, {});
+      add('summary', fold, {}, 'Note');
+      fold.append('Folded words that a closed fold does not draw, long enough to wrap onto several lines here');
+      add('button', foldedWords, { position: 'absolute', top: '56px', left: '0', width: '150px', height: '120px' }, 'Folded words probe');
       const shortened = { width: '60px', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' };
       add('div', main, shortened, 'Shortened probe whose words are nowhere else');
       add('div', main, shortened, 'Titled probe with its words in a title').title = 'Titled probe with its words in a title';
@@ -92,7 +98,7 @@ test.describe('the layout check itself', () => {
     ]) {
       expect(faults.some(found => found.startsWith(fault)), `finds: ${fault}\nfound:\n${faults.join('\n')}`).toBe(true);
     }
-    expect(faults.filter(found => /"(Hidden|Folded|Scrolled|Titled|Value) probe/.test(found)), 'leaves what is hidden or scrolls on purpose').toEqual([]);
+    expect(faults.filter(found => /"(Hidden|Folded|Scrolled|Titled|Value) probe|"Folded words/.test(found)), 'leaves what is hidden or scrolls on purpose').toEqual([]);
     expect(truncated).toEqual(['div "Titled probe with its words in a title" is shortened with an ellipsis; the full words are in its title']);
   });
 });
@@ -305,6 +311,13 @@ test.describe('the one menu per device class', () => {
     // AI spending today is the menu's own line, with a figure; the page keeps its name and its own item.
     await expect(page.getByTestId('menu-spending')).toHaveAttribute('href', '/settings/ai');
     await expect(page.getByTestId('menu-spending')).toContainText(new RegExp(`${WORDS.spendingToday}\\s*USD \\d+\\.\\d\\d`));
+    // Whether AI is on: one quiet line under it, in words, not a pill; and no footer under the page (owner decision 11).
+    const ai = page.getByTestId('ai-pill');
+    await expect(ai).toHaveText('AI off');
+    expect(await ai.evaluate(el => ({ tag: el.tagName, inFoot: !!el.closest('.menu-foot'), edge: getComputedStyle(el).borderTopStyle }))).toEqual({ tag: 'P', inFoot: true, edge: 'none' });
+    const spending = (await page.getByTestId('menu-spending').boundingBox())!;
+    expect((await ai.boundingBox())!.y, 'the AI line is under what AI cost today').toBeGreaterThanOrEqual(spending.y + spending.height - 1);
+    await expect(page.locator('footer')).toHaveCount(0);
     await expectLargeControls(page, 'the side menu');
     await page.goto('/records');
     // On a page it holds, the person's list arrives open.

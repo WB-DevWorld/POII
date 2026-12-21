@@ -23,10 +23,11 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import {
   AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_MAX_TURNS, type AiConsentsResponse, type AiConsentView,
-  type AiSentView, type AiStatusResponse, type AiUsageResponse, type ChatDetail, type ChatTurnView, type CurrentDecision, type MeResponse,
+  type AiSentView, type AiStatusResponse, type AiUsageResponse, type ChatDetail, type ChatTurnPreviewResponse, type ChatTurnView, type CurrentDecision,
   type ReadingMark, type ReadingView, type SourceView,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { AskCheckField } from '@/components/ai/AskCheckField';
 import { AskDock } from '@/components/ai/AskDock';
 import { AskHowFields, type ApprovalFacts } from '@/components/ai/AskHowFields';
 import { MessageBox } from '@/components/ai/MessageBox';
@@ -40,6 +41,7 @@ import {
   evidenceHref, evidenceParam, evidenceTurn, failureOpening, failureWords, howChoices, isId, leftWords, mayChooseTier, modelValue,
   numberedPlaces, offersTopModel, replacedConsent, shortModelName, startingHow, turnAnchor, turnParam, type HowContext,
 } from '@/lib/ai-ask';
+import { meTry } from '@/lib/me';
 import { consentModelsWords, consentTimeWords, consentUseWords, expiryChoices } from '@/lib/ai-consent';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
@@ -52,6 +54,7 @@ import { mayBeReplaced, replacedBy, replacedStateOf } from '@/lib/replacing';
 import { sendMessageAction, sendTurnAction } from '../actions';
 import s from '../ask.module.css';
 import e from './chat.module.css';
+import { ChatCheck } from './ChatCheck';
 import { ChatEvidence } from './ChatEvidence';
 import { ChatTurn } from './ChatTurn';
 
@@ -87,7 +90,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const [detail, reading, me, person] = await Promise.all([
     apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ before: before ?? undefined, limit: CHAT_PAGE_TURNS })}`),
     apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(id)}/reading`),
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     offlinePerson(),
   ]);
 
@@ -138,6 +141,13 @@ export default async function ChatPage({ params, searchParams }: { params: Param
     (view?.marks ?? []).some(m => mayBeReplaced(m) && onQuestion(m, turn)) || answerMarks(turn, turns[i + 1]).some(mayBeReplaced))
     || (evidenceView === 'marks' && (view?.marks ?? []).some(mayBeReplaced));
   const readsSent = evidenceView === 'sent' && !!shownTurn?.previewId && shownTurn.state !== 'waiting';
+  // "Check before it is sent" as a short sheet over the chat (`?check=<n>`, ChatCheck.tsx; owner decision 34): for the
+  // newest question while it is not sent, by the person who may send it with AI. Its preview is made here, as the full
+  // page makes one on every visit; an address that names anything else opens the chat alone.
+  const checkNo = before ? null : turnParam(first(sp.check));
+  const latest = turns[turns.length - 1];
+  const checking = checkNo !== null && latest?.turnNo === checkNo && (latest.state === 'unsent' || latest.state === 'failed')
+    && ai && canPropose && !chat.archivedAt && chat.aiAllowedRequested && !(chat.scope.kind === 'source' && !chat.scope.sourceId);
   // "Where it was said" opens at one place of the answer (`cite`, else its first): a passage is told with who said it,
   // where and when, read from its source's text at the revision cited.
   const places = shownTurn?.answer && shownTurn.state !== 'answered_without_ai' ? numberedPlaces(shownTurn.answer.statements).places : [];
@@ -145,7 +155,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const focusPassage = focus && focus.href && !focus.recordId && focus.sourceId && focus.revisionId ? focus : undefined;
   const focusIsChat = !!focusPassage && view !== null && focusPassage.sourceId === chat.id && focusPassage.revisionId === view.revision.id;
 
-  const [status, consents, usage, scopeSource, current, sent, focusRead] = await Promise.all([
+  const [status, consents, usage, scopeSource, current, sent, focusRead, checkPreview] = await Promise.all([
     ai ? apiTry<AiStatusResponse>('/v1/ai/status') : null,
     ai ? apiTry<AiConsentsResponse>('/v1/ai/consents') : null,
     ai ? apiTry<AiUsageResponse>('/v1/ai/usage') : null,
@@ -155,6 +165,8 @@ export default async function ChatPage({ params, searchParams }: { params: Param
     focusPassage && !focusIsChat
       ? apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(focusPassage.sourceId!)}/reading${query({ revisionId: focusPassage.revisionId! })}`)
       : null,
+    // Making a preview sends nothing: it stores the request's sha256 and estimate, never its text.
+    checking ? apiTry<ChatTurnPreviewResponse>(`/v1/chats/${encodeURIComponent(chat.id)}/turns/${checkNo}/preview`, { method: 'POST' }) : null,
   ]);
   const focusReading = focusIsChat ? view : focusRead?.ok ? focusRead.data : null;
   // A mark's state: as its record says, and Replaced too for a confirmed decision an approval replaced. When the
@@ -249,6 +261,8 @@ export default async function ChatPage({ params, searchParams }: { params: Param
         <input type="hidden" name="turnNo" value={turn.turnNo} />
         {/* The turn's job as drawn: a second press after it was sent only opens it (lib/ai-ask.ts sentSinceDrawn). */}
         <input type="hidden" name="drawnJob" value={turn.jobId ?? ''} />
+        {/* With JavaScript, "Ask every time" opens the check as a short sheet over the chat (ChatCheck.tsx). */}
+        <AskCheckField />
         {modelField}
         {howFields(`turn-${turn.turnNo}`)}
         <div className={s.send}>
@@ -431,6 +445,9 @@ export default async function ChatPage({ params, searchParams }: { params: Param
           </ActionForm>
           <a href={`/settings/ai/approvals/${encodeURIComponent(covering.id)}`}>What it was used for</a>
         </div>
+      ) : null}
+      {checkPreview && checkNo !== null ? (
+        <ChatCheck chatId={chat.id} turnNo={checkNo} preview={checkPreview} usage={usage} cancelHref={chatHref(chat.id, {}, turnAnchor(checkNo))} />
       ) : null}
       </div>
 

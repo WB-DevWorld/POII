@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AiConsentView, ChatCitationView, ChatTurnView, ReadingBlock } from '@poii/contracts';
 import {
-  announcement, answerEnd, answerHeading, answerModel, approvalBody, citedByWords, citeParam, itemCodeNames, numberedPlaces, passageContext, replyCostLine,
+  announcement, answerEnd, answerHeading, answerModel, approvalBody, carriedWords, checkSheetHref, checkSummary, citedByWords, citeParam, itemCodeNames,
+  numberedPlaces, passageContext, replyCostLine,
   shortTime, sourcesWords, withoutItemCodes, ASK_MESSAGE_MAX, askHref, beforeParam, chatHref, chatReadingHref, consentCovers, consentModelWords,
   consentsForChat, coveringConsent, coversNewChat, failureOpening, failureWords, howOf, leftOutWords, leftWordsAll, mayChooseTier, modelChoices,
   modelsLeftOut, offersTopModel, sentSinceDrawn, shortModelName,
@@ -198,6 +199,8 @@ test('the addresses: /ask, a chat at a turn, its preview and what was sent, and 
   assert.equal(chatHref(CHAT, { failed: 'cap_reached' }), `/ask/${CHAT}?failed=cap_reached`);
   assert.equal(chatHref(CHAT, { failed: 'Your message contains…', notice: '<b>' }), `/ask/${CHAT}`);
   assert.equal(previewHref(CHAT, 4), `/ask/${CHAT}/turns/4/preview`);
+  // Owner decision 34: with JavaScript, "Ask every time" opens the check as a sheet over the chat.
+  assert.equal(checkSheetHref(CHAT, 4), `/ask/${CHAT}?check=4#turn-4`);
   assert.equal(sentHref(CHAT, 4), `/ask/${CHAT}/turns/4/sent`);
   assert.equal(chatReadingHref(CHAT), `/sources/${CHAT}/read`);
   assert.equal(chatReadingHref(CHAT, SOURCE), `/sources/${CHAT}/read?mark=${SOURCE}#mark-${SOURCE}`);
@@ -557,4 +560,22 @@ test('owner decision 35: in the message box Enter sends, Shift+Enter starts a ne
   assert.equal(enterSends({ ...press, isComposing: true, keyCode: 229 }), false, 'the Enter that ends a word in an input method');
   assert.equal(enterSends({ ...press, keyCode: 229 }), false, 'the same in Safari, which says it is not composing');
   assert.equal(enterSends({ ...press, key: 'a', keyCode: 65 }), false, 'any other key is typed');
+});
+
+test('owner decision 34: the short sheet of Check before it is sent says what goes, to which model, at most what and what is left today', () => {
+  const FILE_A = '01900000-0000-7000-8000-0000000000a1';
+  const FILE_B = '01900000-0000-7000-8000-0000000000b2';
+  const passage = (sourceId: string) => ({ kind: 'passage' as const, sourceId });
+  const record = { kind: 'record' as const, sourceId: null };
+  const first = { turnNo: 1, historyFrom: 1, items: [] };
+  assert.equal(carriedWords(first), 'Your question');
+  assert.equal(carriedWords({ ...first, items: [passage(FILE_A)] }), 'Your question and 1 passage from 1 file');
+  assert.equal(carriedWords({ turnNo: 3, historyFrom: 1, items: [passage(FILE_A), passage(FILE_B), passage(FILE_A)] }), 'Your question, the chat so far and 3 passages from 2 files');
+  assert.equal(carriedWords({ turnNo: 3, historyFrom: 1, items: [record, record, passage(FILE_A)] }), 'Your question, the chat so far, 2 records and 1 passage from 1 file');
+  assert.equal(carriedWords({ turnNo: 9, historyFrom: 4, items: [record] }), 'Your question, the chat from question 4 on and 1 record', 'the history trimmed');
+  assert.equal(carriedWords({ turnNo: 2, historyFrom: 2, items: [] }), 'Your question', 'no history goes with it');
+  assert.equal(
+    checkSummary({ turnNo: 2, historyFrom: 1, items: [passage(FILE_A), passage(FILE_B)], model: 'claude-sonnet-5-5', estimatedCostUsd: 0.0412, remainingDailyCapUsd: 1.2 }),
+    'Your question, the chat so far and 2 passages from 2 files to Claude Sonnet 5.5, at most $0.0412. Left today $1.20.',
+  );
 });

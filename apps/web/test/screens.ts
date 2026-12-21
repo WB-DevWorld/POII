@@ -697,7 +697,10 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
     const parent = node.parentElement;
     if (!parent) continue;
     let drawn = visibleParent.get(parent);
-    if (drawn === undefined) visibleParent.set(parent, (drawn = visible(parent) && !within(parent).hidden));
+    // Words straight inside a closed fold (outside its summary) are not drawn, though the fold itself is visible and
+    // the browser still gives their lines a place (the sign-in page's note for the person who set up POII).
+    const folded = parent instanceof HTMLDetailsElement && !parent.open;
+    if (drawn === undefined) visibleParent.set(parent, (drawn = !folded && visible(parent) && !within(parent).hidden));
     if (!drawn) continue;
     const layer = layerOf(parent);
     const view = within(parent).view;
@@ -792,8 +795,8 @@ export async function expectSoundLayout(page: Page, what: string, { menu = true 
     // Nor a way in from the header, or a word on whether AI is set up: not in the page, nor in the data it came with.
     await expect(page.getByTestId('header-search'), `${what}: no Search in the header`).toHaveCount(0);
     await expect(page.getByTestId('menu-open'), `${what}: no menu button`).toHaveCount(0);
-    await expect(page.getByTestId('ai-pill'), `${what}: no AI pill in the header`).toHaveCount(0);
-    expect(await page.content(), `${what}: the page carries no AI pill`).not.toMatch(/status-pill|AI-assisted extraction|AI assistance is off/);
+    await expect(page.getByTestId('ai-pill'), `${what}: no word on whether AI is on`).toHaveCount(0);
+    expect(await page.content(), `${what}: the page carries no word on whether AI is on`).not.toMatch(/menu-ai|AI-assisted extraction|AI assistance is off/);
     expect(layout.headings, `${what}: exactly one main heading is visible`).toHaveLength(1);
     const heading = layout.headings[0]!;
     expect(heading.left, `${what}: the heading starts inside the window`).toBeGreaterThanOrEqual(-0.5);

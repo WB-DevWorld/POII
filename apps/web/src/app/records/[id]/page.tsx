@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import type { ActorView, CurrentDecision, MeResponse, RecordDetail, RecordKnownBy, RecordSummary } from '@poii/contracts';
+import type { ActorView, CurrentDecision, RecordDetail, RecordKnownBy, RecordSummary } from '@poii/contracts';
 import { lifecycleStatuses } from '@poii/contracts';
 import {
   confirmRecordAction,
@@ -18,6 +18,7 @@ import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/Re
 import { RecordStory } from '@/components/RecordStory';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordFields, TimeInputs } from '@/components/RecordFields';
+import { meTry } from '@/lib/me';
 import { apiTry } from '@/lib/api';
 import { sharingHref } from '@/lib/share-links';
 import { actorName, conflictSourceList, conflictsFor, formatDay, formatTime, inputFromIso, lineRange } from '@/lib/format';
@@ -69,7 +70,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   const sp = await searchParams;
   const [result, me, actors, person] = await Promise.all([
     apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(id)}`),
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     apiTry<ActorView[]>('/v1/actors'),
     offlinePerson(),
   ]);

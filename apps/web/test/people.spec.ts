@@ -27,12 +27,13 @@ test('People: from the menu, the owner listed, invitations explained as needing 
   await expect(page.getByTestId('invitation-link')).toHaveCount(0);
 });
 
-test('an invitation link under local-owner: refused in words, no menu, no referrer', async ({ page }) => {
-  await page.goto(`/invitations/poii_inv_${'S'.repeat(43)}`);
+test('an invitation link under local-owner: refused in words, no menu, only POII’s origin as a referrer', async ({ page }) => {
+  const response = await page.goto(`/invitations/poii_inv_${'S'.repeat(43)}`);
+  expect(response?.headers()['referrer-policy']).toBe('strict-origin');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('This POII does not take invitations');
   await expect(page.getByTestId('invitation-refused')).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Primary' })).toHaveCount(0);
-  await expect(page.locator('meta[name="referrer"]')).toHaveAttribute('content', 'no-referrer');
+  await expect(page.locator('meta[name="referrer"]')).toHaveAttribute('content', 'strict-origin');
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
   // Not even shaped like a link: refused without asking the API.
   await page.goto('/invitations/not-a-link');
