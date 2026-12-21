@@ -3711,3 +3711,43 @@ export const HomeResponse = z.object({
   suggestionsWaiting: z.number().int().nonnegative(),
 });
 export type HomeResponse = z.infer<typeof HomeResponse>;
+
+// ----- Files and folders in one call (owner's page budget, 21 Dec 2026) -------------------------------------------------
+
+/**
+ * `GET /v1/files/page` query: the list's place as `GET /v1/browse` takes it, the item whose details show (`item`; the
+ * first one listed when left out), and how many of its waiting suggestions to give (`suggestionsLimit`).
+ */
+export const FilesPageQuery = BrowseQuery.extend({
+  item: Id.optional(),
+  suggestionsLimit: z.coerce.number().int().min(1).max(100).default(100),
+}).strict();
+export type FilesPageQuery = z.infer<typeof FilesPageQuery>;
+/** How many sources each saved view holds, and how many there are in all, under the same `archived` filter. */
+export const BrowseCounts = z.object({ everything: z.number().int().nonnegative(), views: z.record(BrowseView, z.number().int().nonnegative()) });
+export type BrowseCounts = z.infer<typeof BrowseCounts>;
+/**
+ * `GET /v1/files/page`: Files and folders in one call. `projects` as `GET /v1/projects?archived=true`; `folders`: every
+ * folder of a project in use, and of the archived project in view, as `GET /v1/folders?archived=true` gives them
+ * (at most 1,000); `browse` as `GET /v1/browse`; `counts` for the tree; `hiddenArchived`: with `archived=active`, on the
+ * first page of an empty place, how many archived files it holds (0 otherwise). `waiting`: the organising suggestions
+ * waiting in this place (`total`, as `GET /v1/suggestions` with the place's folder or project; every one in saved views
+ * and at the top) and for each listed source. `chosen`: the item whose details show, with where it is filed and its
+ * waiting suggestions; null when the list is empty and none was asked for, a problem when the one asked for cannot be
+ * read. `actors`: the names of everyone the chosen item's suggestions name. A person's page: an AI context gets
+ * `409 ai_not_allowed`.
+ */
+export const FilesPageResponse = z.object({
+  projects: z.array(ProjectView),
+  folders: z.array(FolderView),
+  browse: BrowseResponse,
+  counts: BrowseCounts,
+  hiddenArchived: z.number().int().nonnegative(),
+  waiting: z.object({ total: z.number().int().nonnegative(), bySource: z.array(z.object({ sourceId: Id, count: z.number().int().nonnegative() })) }),
+  chosen: z.union([
+    z.object({ source: SourceView, filing: SourceFiling, suggestions: SuggestionsResponse }),
+    z.object({ problem: z.object({ status: z.number().int(), error: z.string(), message: z.string() }) }),
+  ]).nullable(),
+  actors: z.array(z.object({ id: Id, displayName: z.string() })),
+});
+export type FilesPageResponse = z.infer<typeof FilesPageResponse>;

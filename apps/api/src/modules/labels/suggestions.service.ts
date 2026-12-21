@@ -421,6 +421,23 @@ export class SuggestionsService {
     return { items, total: Number(total.rows[0]?.n ?? 0), withheld };
   }
 
+  /**
+   * How many suggestions wait for each of these sources (state `suggested`), counted as `list` counts them with
+   * `sourceId`, for every source in one query (project API rules: no call per row). A source with none is left out.
+   */
+  async waitingBySource(ctx: RequestContext, sourceIds: readonly string[]): Promise<Map<string, number>> {
+    requireCapability(ctx.actor, 'read');
+    if (!sourceIds.length) return new Map();
+    const ws = ctx.workspace.id;
+    const ids = sql.join(sourceIds.map(id => sql`${id}::uuid`), sql`, `);
+    const rows = await this.db.orm.execute<{ source_id: string; n: string }>(sql`SELECT u.source_id, count(*) AS n FROM (
+        SELECT la.source_id FROM label_assignment la WHERE la.workspace_id = ${ws} AND la.made_by IN ('ai', 'agent') AND la.state = 'suggested' AND la.source_id IN (${ids})
+        UNION ALL
+        SELECT os.source_id FROM organise_suggestion os WHERE os.workspace_id = ${ws} AND os.state = 'suggested' AND os.source_id IN (${ids})
+      ) u GROUP BY u.source_id`);
+    return new Map(rows.rows.map(r => [r.source_id, Number(r.n)]));
+  }
+
   /** Views in the order given; ids that no longer exist are left out. */
   private async viewsOf(exec: Exec, refs: Array<{ kind: SuggestionKind; id: string }>): Promise<SuggestionView[]> {
     const assignmentIds = refs.filter(r => r.kind === 'label').map(r => r.id);
