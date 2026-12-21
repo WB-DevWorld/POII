@@ -23,6 +23,7 @@ import { ReviewBar } from '@/components/ReviewBar';
 import { SearchCutNotice } from '@/components/SearchCutNotice';
 import { SelectToMark } from '@/components/SelectToMark';
 import { LinksSummary } from '@/components/SourceLinks';
+import { linkingOf, linkingQuery } from '@/lib/links';
 import { markedText } from '@/components/MarkedText';
 import { meTry } from '@/lib/me';
 import { ASK_PINNED_MAX, askHref } from '@/lib/ai-ask';
@@ -151,6 +152,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
       find: picked && first(sp.label) !== '1' && first(sp.cite) === '1' ? (first(sp.find) ?? '').trim().slice(0, 200) || undefined : undefined,
       addTo: addToAsked,
       details: detailsLikely ? '1' : undefined,
+      ...(detailsLikely ? linkingQuery(sp) : {}),
       pictureShown: PICTURE_SHOWN,
       nearby: NEARBY,
     })}`),
@@ -966,6 +968,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                   ? { assignments, labels: { ok: true, data: ctx.labels }, suggestions: organising, filing: ctx.filing }
                   : undefined,
                 links: ctx?.links,
+                linking: ctx && detailsLikely ? linkingOf(ctx) : undefined,
                 recognition: recognitionRead,
               }}
               addPassageHref={recordId => `${base}?${view.revision.isCurrent ? '' : `revision=${encodeURIComponent(view.revision.id)}&`}addTo=${recordId}#add-evidence`}

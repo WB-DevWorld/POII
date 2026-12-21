@@ -367,6 +367,15 @@ export class SuggestionsService {
    * suggested (`made_by` `ai` or `agent`), in the state asked. `ai` (#18): suggestions on a never-send source or record
    * are left out and counted, as for assignments.
    */
+  /** The names of who made, asked for and decided these suggestions (`include=actors`), in one query. */
+  async namedActors(ctx: RequestContext, items: readonly SuggestionsResponse['items'][number][]): Promise<Array<{ id: string; displayName: string }>> {
+    const named = new Set<string>();
+    for (const s of items) for (const a of [s.madeByActorId, s.requestedByActorId, s.decidedByActorId]) if (a) named.add(a);
+    if (!named.size) return [];
+    return this.db.orm.select({ id: actor.id, displayName: actor.displayName }).from(actor)
+      .where(and(eq(actor.workspaceId, ctx.workspace.id), inArray(actor.id, [...named])));
+  }
+
   async list(ctx: RequestContext, query: z.output<typeof ListSuggestionsQuery>, ai = false): Promise<SuggestionsResponse & { withheld: number }> {
     requireCapability(ctx.actor, 'read');
     const ws = ctx.workspace.id;

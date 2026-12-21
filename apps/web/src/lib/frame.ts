@@ -13,8 +13,14 @@ import { PATH_HEADER } from './session';
 /** Whether this request's page has the menu, from the path the proxy passed (unknown means it has). */
 export const pageHasMenu = cache(async (): Promise<boolean> => {
   const path = (await headers()).get(PATH_HEADER);
-  return showsMenu(path?.split(/[?#]/, 1)[0] || '/');
+  const pathname = path?.split(/[?#]/, 1)[0] || '/';
+  // The folded lists' old addresses only send the browser on (lib/folds.ts): no frame, no visit recorded.
+  if (FOLDED.has(pathname)) return false;
+  return showsMenu(pathname);
 });
+
+/** Pages that only redirect to where their list was folded (app/sources/page.tsx, app/decisions/page.tsx). */
+const FOLDED = new Set(['/sources', '/decisions']);
 
 /**
  * The one frame call of this request; null on a page without the menu, which records no visit. Never throws and never

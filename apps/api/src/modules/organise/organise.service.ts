@@ -104,6 +104,13 @@ export class OrganiseService {
     return this.projectViews(this.db.orm, rows);
   }
 
+  /** One project, archived or not, as `listProjects` gives it (404 when it is not in this workspace). */
+  async getProject(ctx: RequestContext, id: string): Promise<ProjectView> {
+    requireCapability(ctx.actor, 'read');
+    const row = await this.findProject(this.db.orm, ctx, id);
+    return (await this.projectViews(this.db.orm, [row]))[0]!;
+  }
+
   /**
    * The menu's projects (`POST /v1/frame`): the first `limit` in use by name, with how many are in use in all, in one
    * query and with nothing but id and name.

@@ -194,7 +194,7 @@ export function suggestionsHref(place: SuggestionsPlace, notice?: string, hash?:
 }
 
 /** The API's query for these filters (GET /v1/suggestions). */
-export function suggestionsApiPath(place: SuggestionsPlace & { limit: number }): string {
+export function suggestionsApiPath(place: SuggestionsPlace & { limit: number; include?: 'actors' }): string {
   const query = new URLSearchParams();
   if (place.source) query.set('sourceId', place.source);
   if (place.label) query.set('labelId', place.label);
@@ -204,6 +204,7 @@ export function suggestionsApiPath(place: SuggestionsPlace & { limit: number }):
   query.set('state', place.state ?? 'suggested');
   query.set('limit', String(place.limit));
   if (place.offset) query.set('offset', String(place.offset));
+  if (place.include) query.set('include', place.include);
   return `/v1/suggestions?${query.toString()}`;
 }
 

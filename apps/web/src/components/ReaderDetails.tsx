@@ -10,6 +10,7 @@ import { SourceLabels, type SourceLabelsLoaded } from '@/components/SourceLabels
 import { SourceLinks } from '@/components/SourceLinks';
 import type { Problem, Result } from '@/lib/api';
 import { whereFrom } from '@/lib/files';
+import type { linkingOf } from '@/lib/links';
 import { formatTime } from '@/lib/format';
 import { sourceKindTerms } from '@/lib/labels';
 import type { DraftSpec } from '@/lib/offline-drafts-forms';
@@ -57,7 +58,7 @@ export function ReaderDetails({
   /** The Reader at this version, picking a passage to add to that record (`?addTo=`, "This passage"). */
   addPassageHref: (recordId: string) => string;
   /** What the Reader's context already holds for the labels, links and "already in POII" folds; each is read there otherwise. */
-  loaded?: { labels?: SourceLabelsLoaded; links?: LinkView[]; recognition?: Result<RecognitionView> };
+  loaded?: { labels?: SourceLabelsLoaded; links?: LinkView[]; linking?: ReturnType<typeof linkingOf>; recognition?: Result<RecognitionView> };
 }) {
   const { source, revision } = view;
   const origin = originEntries(source.origin);
@@ -193,7 +194,7 @@ export function ReaderDetails({
       <details className={d.fold} open={linking} data-testid="details-links-fold">
         <summary>Links to other sources</summary>
         <div className={d.body}>
-          <SourceLinks sourceId={source.id} searchParams={searchParams} folded links={loaded?.links} />
+          <SourceLinks sourceId={source.id} searchParams={searchParams} folded links={loaded?.links} linking={loaded?.linking} />
         </div>
       </details>
 

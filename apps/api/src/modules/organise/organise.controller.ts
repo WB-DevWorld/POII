@@ -52,8 +52,11 @@ export class FoldersController {
    * Folders of projects in use only, unless `archived=true`.
    */
   @Get()
-  list(@Ctx() ctx: RequestContext, @Query() query: unknown): Promise<FolderListResponse> {
-    return this.organise.listAllFolders(ctx, parse(ListFoldersQuery, query));
+  async list(@Ctx() ctx: RequestContext, @Query() query: unknown): Promise<FolderListResponse> {
+    const q = parse(ListFoldersQuery, query);
+    if (q.include !== 'projects') return this.organise.listAllFolders(ctx, q);
+    const [folders, projects] = await Promise.all([this.organise.listAllFolders(ctx, q), this.organise.listProjects(ctx, q.archived === 'true')]);
+    return { ...folders, projects };
   }
 
   @Post()

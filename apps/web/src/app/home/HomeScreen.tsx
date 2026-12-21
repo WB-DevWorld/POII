@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import type { ChangeView, CurrentDecision, HomeResponse } from '@poii/contracts';
 import { createSampleAction } from '@/app/actions';
 import { startChatAction } from '@/app/ask/actions';
@@ -66,6 +67,15 @@ const DECIDED_STARTER = 'What is decided in POII?';
 /** Home with a question filled in, at the box: a plain link, so a starter works without JavaScript. */
 const starterHref = (question: string) => `/home?q=${encodeURIComponent(question)}#start-ask-message`;
 
+/**
+ * Home's one call, shared within a request: the opening screen (app/page.tsx) starts it beside the person's setting,
+ * so "/" shown as Home needs no third round.
+ */
+export const homeCall = cache(() => apiTry<HomeResponse>(`/v1/home${query({
+  sourcesLimit: RECENT_READ, sinceVisitSourcesLimit: SINCE_SOURCES, changesLimit: CHANGES * 6, sinceVisitChangesLimit: SINCE_CHANGES,
+  chatsLimit: CHATS_READ, staleLimit: CHECKS, changedShown: CHANGES,
+})}`));
+
 export async function HomeScreen({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
   // One call for everything Home lists (GET /v1/home, owner's page budget), beside the frame's, which records the visit
@@ -73,10 +83,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   // this call does not wait for the frame's.
   const asking = meTry();
   const [home, me, person, waitingCount] = await Promise.all([
-    apiTry<HomeResponse>(`/v1/home${query({
-      sourcesLimit: RECENT_READ, sinceVisitSourcesLimit: SINCE_SOURCES, changesLimit: CHANGES * 6, sinceVisitChangesLimit: SINCE_CHANGES,
-      chatsLimit: CHATS_READ, staleLimit: CHECKS, changedShown: CHANGES,
-    })}`),
+    homeCall(),
     asking,
     offlinePerson(),
     readWaitingCount(),

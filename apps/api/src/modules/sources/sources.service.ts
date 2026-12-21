@@ -34,6 +34,12 @@ type AddRevision = z.output<typeof AddRevisionRequest>;
 type UpdateSource = z.output<typeof UpdateSourceRequest>;
 type DeleteSource = z.output<typeof DeleteSourceRequest>;
 type ListSources = z.output<typeof ListSourcesQuery>;
+
+/** `?title=`: every word of it in the source's title, case ignored, LIKE's own characters taken literally. */
+function titleHolds(title: string | undefined) {
+  const words = (title ?? '').toLowerCase().split(/\s+/).filter(Boolean).map(w => `%${w.replace(/[\\%_]/g, m => `\\${m}`)}%`);
+  return words.length ? and(...words.map(w => sql`lower(${source.title}) like ${w}`)) : undefined;
+}
 type ReadingOptions = z.output<typeof ReadingQuery>;
 
 export const revisionStorageKey = (sourceId: string, revisionId: string) => `sources/${sourceId}/${revisionId}`;
@@ -241,8 +247,9 @@ export class SourcesService {
   async list(ctx: RequestContext, query: ListSources, ai = false): Promise<SourceView[]> {
     requireCapability(ctx.actor, 'read');
     const archived = query.archived === 'true' ? isNotNull(source.archivedAt) : query.archived === 'false' ? isNull(source.archivedAt) : undefined;
+    const titled = titleHolds(query.title);
     const rows = await this.db.orm.select().from(source)
-      .where(and(eq(source.workspaceId, ctx.workspace.id), archived, ai ? eq(source.aiAllowed, true) : undefined, query.ids ? inArray(source.id, query.ids) : undefined))
+      .where(and(eq(source.workspaceId, ctx.workspace.id), archived, ai ? eq(source.aiAllowed, true) : undefined, query.ids ? inArray(source.id, query.ids) : undefined, titled))
       .orderBy(desc(source.createdAt), desc(source.id)).limit(query.ids ? query.ids.length : query.limit).offset(query.ids ? 0 : query.offset);
     return toSourceViews(this.db.orm, rows);
   }
@@ -252,7 +259,7 @@ export class SourcesService {
     requireCapability(ctx.actor, 'read');
     const archived = query.archived === 'true' ? isNotNull(source.archivedAt) : query.archived === 'false' ? isNull(source.archivedAt) : undefined;
     const row = (await this.db.orm.select({ n: count() }).from(source)
-      .where(and(eq(source.workspaceId, ctx.workspace.id), archived, eq(source.aiAllowed, false), query.ids ? inArray(source.id, query.ids) : undefined)))[0];
+      .where(and(eq(source.workspaceId, ctx.workspace.id), archived, eq(source.aiAllowed, false), query.ids ? inArray(source.id, query.ids) : undefined, titleHolds(query.title))))[0];
     return Number(row?.n ?? 0);
   }
 

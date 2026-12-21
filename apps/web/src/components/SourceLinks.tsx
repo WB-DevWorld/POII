@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { LinkView, RecognitionView, SearchResponse, SourceDetail, SourceView } from '@poii/contracts';
+import type { LinkView, RecognitionView, SearchResponse, SourceView } from '@poii/contracts';
 import { addLinkAction, decideLinkAction, removeLinkAction } from '@/app/sources/[id]/link-actions';
 import { meTry } from '@/lib/me';
 import { apiTry, query, type Problem, type Result } from '@/lib/api';
@@ -37,9 +37,10 @@ const placeOf = (sp: Params): LinksPlace => ({ revision: linkIdParam(sp.revision
  * (`/v1/search`, which reads passages, not titles). A failure of one still shows the other. `cutAt`: the search
  * looked only at the first rankLimit passages holding the words (ADR-0015 §8 search at size), else null.
  */
-async function findSources(q: string): Promise<{ list: Candidate[]; problem: Problem | null; cutAt: number | null }> {
-  const [byTitle, byText] = await Promise.all([
-    apiTry<SourceView[]>('/v1/sources?archived=all&limit=200'),
+async function findSources(q: string, loaded?: { byTitle: Result<SourceView[]>; byText: Result<SearchResponse> }): Promise<{ list: Candidate[]; problem: Problem | null; cutAt: number | null }> {
+  const [byTitle, byText] = loaded ? [loaded.byTitle, loaded.byText] : await Promise.all([
+    // By title on the server, every source whatever its age (owner's page budget: not the newest 200 to filter here).
+    apiTry<SourceView[]>(`/v1/sources${query({ archived: 'all', title: q, limit: CHOICES })}`),
     apiTry<SearchResponse>(`/v1/search${query({ q, limit: 20 })}`),
   ]);
   const list: Candidate[] = [];
@@ -109,18 +110,31 @@ function LinkItem({ link, sourceId, testId, children }: { link: LinkView; source
 }
 
 /** `folded`: inside a fold of the Reader's details, whose summary names it; the heading is then for assistive tech only. */
-/** `links`: this source's links, when the page has already read them (the Reader's context); else read here. */
+/**
+ * `links`: this source's links, and `linking`: the sources found for `linkq` or the one chosen (`linkTo`), when the page
+ * has already read them (the Reader's context); else read here.
+ */
 export async function SourceLinks({
-  sourceId, searchParams, folded = false, links: loadedLinks,
-}: { sourceId: string; searchParams: Params; folded?: boolean; links?: LinkView[] }) {
+  sourceId, searchParams, folded = false, links: loadedLinks, linking,
+}: {
+  sourceId: string;
+  searchParams: Params;
+  folded?: boolean;
+  links?: LinkView[];
+  linking?: { find: { byTitle: SourceView[]; byText: Result<SearchResponse> } | null; chosen: SourceView | null };
+}) {
   const place = placeOf(searchParams);
   const q = (first(searchParams.linkq) ?? '').trim().slice(0, 200);
   const linkTo = linkIdParam(searchParams.linkTo);
   const [links, me, found, chosen] = await Promise.all([
     loadedLinks ? ({ ok: true, data: loadedLinks } as const) : apiTry<LinkView[]>(`/v1/sources/${encodeURIComponent(sourceId)}/links`),
     meTry(),
-    q && !linkTo ? findSources(q) : null,
-    linkTo ? apiTry<SourceDetail>(`/v1/sources/${linkTo}`) : null,
+    q && !linkTo ? findSources(q, linking?.find ? { byTitle: { ok: true, data: linking.find.byTitle }, byText: linking.find.byText } : undefined) : null,
+    linkTo
+      ? linking
+        ? (linking.chosen ? { ok: true as const, data: linking.chosen } : { ok: false as const, problem: { code: 'not_found', message: 'Source not found', status: 404 } })
+        : apiTry<SourceView>(`/v1/sources/${linkTo}`)
+      : null,
   ]);
   const canConfirm = me.ok && me.data.capabilities.canConfirm;
   const canPropose = me.ok && me.data.capabilities.canPropose;

@@ -7,7 +7,7 @@
 // once on the server and sends only what the Reader shows.
 import { Controller, Get, Headers, Inject, Param, Query } from '@nestjs/common';
 import {
-  AI_CONTEXT_HEADER, BrowseQuery, ChangesQuery, ListAssignmentsQuery, ListLabelsQuery, ListLinksQuery, ListRecordsQuery, ListSuggestionsQuery, ReaderQuery,
+  AI_CONTEXT_HEADER, BrowseQuery, ChangesQuery, LINK_FIND_TITLES, ListAssignmentsQuery, ListSourcesQuery, ListLabelsQuery, ListLinksQuery, ListRecordsQuery, ListSuggestionsQuery, ReaderQuery,
   RecognitionQuery,
   REPLACE_FOUND, REPLACE_SHOWN, SearchQuery,
   type CurrentDecision, type PartProblem, type ReaderContextResponse, type RecordDetail, type RecordSummary, type ReplacedByEntry, type SourceFiling,
@@ -49,7 +49,7 @@ function problemOf(error: unknown): PartProblem {
   if (error instanceof AppError) return { problem: { status: error.status, error: error.code, message: error.message } };
   throw error;
 }
-const orProblem = <T>(work: Promise<T>): Promise<T | PartProblem> => work.catch(problemOf);
+export const orProblem = <T>(work: Promise<T>): Promise<T | PartProblem> => work.catch(problemOf);
 
 /**
  * What the decisions in force replaced, by id (the web app's lib/replacing.ts `replacedBy`): each record a decision's
@@ -116,7 +116,7 @@ export class ReaderController {
       : undefined;
     const place = placeOf(filing);
     const weekAgo = new Date(Date.now() - WEEK_MS).toISOString();
-    const [links, recognition, nearby, assignments, suggested, current, questions, changes, record, labels, found, addTo, source, quoting, confirmed, everyone] = await Promise.all([
+    const [links, recognition, nearby, assignments, suggested, current, questions, changes, record, labels, found, addTo, source, quoting, confirmed, everyone, byTitle, byText, linkTo] = await Promise.all([
       this.links.forSource(ctx, id, parse(ListLinksQuery, {}), false).then(r => r.items),
       orProblem(this.recognition.recognise(ctx, id, parse(RecognitionQuery, { revisionId: q.revisionId }), false)),
       place ? this.organise.browse(ctx, parse(BrowseQuery, { ...place, limit: q.nearby }), false).then(({ withheld: _w, ...view }) => view) : null,
@@ -133,6 +133,9 @@ export class ReaderController {
       details ? (this.sources.records(ctx, id, false) as Promise<RecordSummary[]>) : null,
       details ? (this.records.list(ctx, parse(ListRecordsQuery, { reviewState: 'confirmed', limit: REPLACEABLE_READ }), false) as Promise<RecordSummary[]>) : null,
       details ? this.identity.listActors(ctx) : null,
+      q.linkq && !q.linkTo ? this.sources.list(ctx, parse(ListSourcesQuery, { archived: 'all', title: q.linkq, limit: LINK_FIND_TITLES })) : null,
+      q.linkq && !q.linkTo ? orProblem(this.search.search(ctx, parse(SearchQuery, { q: q.linkq, limit: 20 }), false)) : null,
+      q.linkTo ? this.sources.list(ctx, parse(ListSourcesQuery, { archived: 'all', ids: q.linkTo })).then(r => r[0] ?? null) : null,
     ]);
     const { withheld: _w, ...suggestions } = suggested;
 
@@ -173,6 +176,8 @@ export class ReaderController {
       details: source && quoting && confirmed && everyone
         ? { source, quoting, replaceable: confirmed.filter(r => !r.supersededByRecordId).map(r => ({ id: r.id, title: r.title, kind: r.kind })), actors: everyone }
         : null,
+      linkFind: byTitle && byText ? { byTitle, byText } : null,
+      linkTo,
     };
   }
 }

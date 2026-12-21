@@ -172,6 +172,8 @@ export const ListSourcesQuery = z.object({
   /** Only these sources (at most 200), in the list's order; `archived` still applies (use `all` to get them whatever their state). */
   ids: IdList.optional(),
   archived: z.enum(['true', 'false', 'all']).default('false'),
+  /** Only sources whose title holds every word of it, case ignored (a link's "find a source"; owner's page budget). */
+  title: z.string().trim().min(1).max(200).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -2155,9 +2157,13 @@ export const ListFoldersQuery = z.object({
   archived: z.enum(['true', 'false']).default('false'),
   limit: z.coerce.number().int().min(1).max(1000).default(1000),
   offset: z.coerce.number().int().min(0).default(0),
+  /** `projects`: the projects too, under the same `archived` filter (as `GET /v1/projects`), for pages that name both. */
+  include: z.enum(['projects']).optional(),
 });
 export const FolderListResponse = z.object({
   items: z.array(FolderView),
+  /** With `include=projects` only. */
+  projects: z.array(ProjectView).optional(),
   /** How many folders there are in all under the same filter; more than `offset + items.length` means another page. */
   total: z.number().int().nonnegative(),
   limit: z.number().int().positive(),
@@ -2600,9 +2606,16 @@ export const ListSuggestionsQuery = z.object({
   state: AssignmentState.default('suggested'),
   limit: z.coerce.number().int().min(1).max(500).default(200),
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  /** `actors`: the names of who made, asked for and decided the suggestions listed (owner's page budget: no /v1/actors). */
+  include: z.enum(['actors']).optional(),
 });
 /** Newest first; `total` counts every suggestion the filters match, without the ones left out in AI context. */
-export const SuggestionsResponse = z.object({ items: z.array(SuggestionView), total: z.number().int().nonnegative() });
+export const SuggestionsResponse = z.object({
+  items: z.array(SuggestionView),
+  total: z.number().int().nonnegative(),
+  /** With `include=actors` only. */
+  actors: z.array(z.object({ id: Id, displayName: z.string() })).optional(),
+});
 export type SuggestionsResponse = z.infer<typeof SuggestionsResponse>;
 export const DecideSuggestionRequest = z.object({ state: z.enum(['confirmed', 'rejected']) });
 export const SuggestionDecision = z.object({ kind: z.enum(['assignment', 'suggestion']), id: Id, state: z.enum(['confirmed', 'rejected']) });
@@ -3682,6 +3695,11 @@ export const ChatDetail = ChatView.extend({
    * never send to AI now and is no longer sent, with the answers that used it; null when neither.
    */
   neverSendNote: z.string().nullable(),
+  /**
+   * The one source a source chat is about, named so the chat page needs no call of its own (owner's page budget);
+   * null for a workspace chat, when that source was deleted, and in AI context when it is never send to AI.
+   */
+  scopeSource: z.object({ id: Id, title: z.string(), aiAllowed: z.boolean() }).nullable(),
 });
 export type ChatDetail = z.infer<typeof ChatDetail>;
 
@@ -3795,6 +3813,8 @@ export const REPLACE_FOUND = 20;
  * the open Details show (the label choices with them). `pictureShown`: how many of each heading the current-picture
  * pane lists.
  */
+/** How many sources found by title "Link to another source" offers. */
+export const LINK_FIND_TITLES = 10;
 export const ReaderQuery = z.strictObject({
   /** The version read, when not the newest: what POII already holds is of that version. */
   revisionId: Id.optional(),
@@ -3806,6 +3826,9 @@ export const ReaderQuery = z.strictObject({
   details: z.enum(['0', '1']).default('0'),
   pictureShown: z.coerce.number().int().min(0).max(10).default(3),
   nearby: z.coerce.number().int().min(1).max(50).default(30),
+  /** Details' "Link to another source": words to find one by (its title, and the text by search), or the one chosen. */
+  linkq: z.string().trim().max(200).optional(),
+  linkTo: Id.optional(),
 });
 export type ReaderQuery = z.infer<typeof ReaderQuery>;
 /** A record a decision in force replaced, with that decision: only what a mark and its card say. */
@@ -3853,5 +3876,140 @@ export const ReaderContextResponse = z.object({
     /** Everyone "Write a record" may name as having said it (`GET /v1/actors`). */
     actors: z.array(ActorView),
   }).nullable(),
+  /**
+   * With `linkq`: the sources whose title holds its words (`GET /v1/sources?archived=all&title=`, LINK_FIND_TITLES) and
+   * the search's 20 best (`GET /v1/search?limit=20`). With `linkTo`: that source (`GET /v1/sources?ids=&archived=all`), or null.
+   */
+  linkFind: z.object({ byTitle: z.array(SourceView), byText: z.union([SearchResponse, PartProblem]) }).nullable(),
+  linkTo: SourceView.nullable(),
 });
 export type ReaderContextResponse = z.infer<typeof ReaderContextResponse>;
+
+// ----- A label's page in one call (owner's page budget, 21 Dec 2026) --------------------------------------------------
+
+/** `GET /v1/labels/:id/page` query: the page of sources tagged with it (`offset`, `sourcesLimit`). */
+export const LabelPageQuery = z.strictObject({
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  sourcesLimit: z.coerce.number().int().min(1).max(50).default(50),
+});
+export type LabelPageQuery = z.infer<typeof LabelPageQuery>;
+/**
+ * `GET /v1/labels/:id/page`: what a label's page shows, read at once on the server. `label` as `GET /v1/labels/:id`
+ * gives it; for a merged label only that (the page leads to the label it went into), the rest null. Otherwise the
+ * topics it may be moved under (every topic, archived ones included, up to 500), its assignments with what each is on
+ * (500, `include=targets`), the sources tagged with it (as `GET /v1/browse?labelId=`), its label suggestions (100), and
+ * the names of who made, asked for and decided them.
+ */
+export const LabelPageResponse = z.object({
+  label: LabelView,
+  topics: z.array(LabelView).nullable(),
+  assignments: z.array(AssignmentWithTarget).nullable(),
+  browse: BrowseResponse.nullable(),
+  suggestions: SuggestionsResponse.nullable(),
+  actors: z.array(z.object({ id: Id, displayName: z.string() })),
+});
+export type LabelPageResponse = z.infer<typeof LabelPageResponse>;
+
+// ----- A project's page in one call (owner's page budget, 21 Dec 2026) ------------------------------------------------
+
+export const ProjectSection = z.enum(['overview', 'chats', 'files', 'records', 'connections']);
+export type ProjectSection = z.infer<typeof ProjectSection>;
+/** How many of each list a project's Overview shows. */
+export const PROJECT_OVERVIEW_ROWS = 3;
+/**
+ * `GET /v1/projects/:id/page` query: the section shown, the sources it reads (`sourcesLimit`; Records reads only their
+ * count) and, in Files and folders, their page (`offset`).
+ */
+export const ProjectPageQuery = z.strictObject({
+  section: ProjectSection.default('overview'),
+  sourcesLimit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  linksRead: z.coerce.number().int().min(1).max(200).default(50),
+});
+export type ProjectPageQuery = z.infer<typeof ProjectPageQuery>;
+/**
+ * `GET /v1/projects/:id/page`: what a project's page shows in its section, read at once. `project` as in
+ * `GET /v1/projects?archived=true` (404 when it is not there). Overview: the first PROJECT_OVERVIEW_ROWS current
+ * decisions and open questions of the project and how many suggestions wait there; Records: all of them. Every section:
+ * the project's sources (`GET /v1/browse?projectId=&scope=all`). Files and folders: its folders. Connections: the import
+ * batches (null for someone who may not bring things in), the connected assistants (actors that came through the
+ * connector) and the links of the first `linksRead` sources (`GET /v1/links?sourceIds=`).
+ */
+export const ProjectPageResponse = z.object({
+  project: ProjectView,
+  decisions: z.array(CurrentDecision).nullable(),
+  questions: z.array(RecordSummary).nullable(),
+  browse: BrowseResponse,
+  folders: z.array(FolderView).nullable(),
+  waiting: z.number().int().nonnegative().nullable(),
+  connections: z.object({
+    batches: z.array(ImportBatchView).nullable(),
+    connectors: z.array(ActorView),
+    links: z.array(LinkView),
+  }).nullable(),
+});
+export type ProjectPageResponse = z.infer<typeof ProjectPageResponse>;
+
+// ----- A record's page in one call (owner's page budget, 21 Dec 2026) -------------------------------------------------
+
+/** `GET /v1/records/:id/page` query: words to find among the decisions it may replace (`?replace=` on the page). */
+export const RecordPageQuery = z.strictObject({ replace: z.string().trim().max(200).optional() });
+export type RecordPageQuery = z.infer<typeof RecordPageQuery>;
+/**
+ * `GET /v1/records/:id/page`: what a record's page shows, read at once. `record` as `GET /v1/records/:id` (404 when it
+ * is not there); every actor (the edit form names who said it); the other records quoting the source of its first
+ * passage (`around`); for a confirmed record "Do your AI tools know?" (`knownBy`). For a decision that is not
+ * rejected, of the decisions in force only what the page uses: this one's entry (`selected`), the decision that took its
+ * place when an approval replaced it (`replacedBy`), and, when it names none it replaces, the decisions it may replace
+ * (REPLACE_SHOWN of them, or REPLACE_FOUND matching `replace`), with how many there are.
+ */
+export const RecordPageResponse = z.object({
+  record: RecordDetail,
+  actors: z.array(ActorView),
+  around: z.array(RecordSummary).nullable(),
+  knownBy: z.union([RecordKnownBy, PartProblem]).nullable(),
+  decisions: z.object({
+    selected: CurrentDecision.nullable(),
+    replacedBy: ReplacedByEntry.nullable(),
+    replaceChoices: z.object({ total: z.number().int().nonnegative(), shown: z.array(CurrentDecision) }).nullable(),
+  }).nullable(),
+});
+export type RecordPageResponse = z.infer<typeof RecordPageResponse>;
+
+// ----- The current picture in one call (owner's page budget, 21 Dec 2026) ---------------------------------------------
+
+/**
+ * `GET /v1/picture/page` query: the area (`projectId`; one not in use counts as none) and the moment (`asOf`, as
+ * `GET /v1/decisions/current`), the changes since (`since`, a moment, or `visit` for the end of the previous visit as
+ * Home counts it), and how many of each list it sends (50 by default, at most 100).
+ */
+export const PicturePageQuery = z.strictObject({
+  projectId: Id.optional(),
+  asOf: IsoTime.optional(),
+  since: z.union([IsoTime, z.literal('visit')]),
+  decisionsLimit: z.coerce.number().int().min(1).max(100).default(50),
+  questionsLimit: z.coerce.number().int().min(1).max(100).default(50),
+  waitingShown: z.coerce.number().int().min(0).max(20).default(10),
+  changesLimit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type PicturePageQuery = z.infer<typeof PicturePageQuery>;
+const Counted = <T extends z.ZodTypeAny>(item: T) => z.object({ total: z.number().int().nonnegative(), items: z.array(item) });
+/**
+ * `GET /v1/picture/page`: the current picture as its page shows it. `projects`: the areas to choose from (in use, by
+ * name); `areaId`: the one shown, or null for all. The first of the decisions in force and the open questions (with how
+ * many there are), the first records waiting for review (with the exact count), the changes since `sinceAt`, and
+ * `involved`: the decisions in force now that the page names as replacements, those that replaced a decision shown as it
+ * was on a day and those a shown confirmation made current, in the order of `GET /v1/decisions/current`; for today and
+ * every area, without those already among `decisions` (the same entries).
+ */
+export const PicturePageResponse = z.object({
+  projects: z.array(z.object({ id: Id, name: z.string() })),
+  areaId: Id.nullable(),
+  sinceAt: IsoTime,
+  decisions: Counted(CurrentDecision),
+  questions: Counted(RecordSummary),
+  waiting: Counted(RecordSummary),
+  changes: z.array(ChangeView),
+  involved: z.array(CurrentDecision),
+});
+export type PicturePageResponse = z.infer<typeof PicturePageResponse>;
