@@ -8,7 +8,7 @@ Lines are never deleted or renumbered. Each line names the next check; a line cl
 
 | Status | Lines |
 | --- | --- |
-| Open | 7 (EA-001, 002, 007, 008, 009, 010, 011) |
+| Open | 8 (EA-001, 002, 007, 008, 009, 010, 011, 012) |
 | Unknown: not yet checked | 3 (EA-003, 004, 005) |
 | Fixed, recheck | 1 (EA-006) |
 | Closed | 0 |
@@ -88,3 +88,10 @@ Lines are never deleted or renumbered. Each line names the next check; a line cl
 - **Evidence:** `docs/first-use-test.md`; `docs/release-one-status.md`.
 - **Next check:** a person who has not seen POII runs it on staging from Home, after EA-007 is fixed if they sign in through AccessLobby.
 - **Owner of the next step:** the owner.
+
+### EA-012 · Some lists allow more than 100 items · S3 · Open
+
+- **What:** the owner's list budget (2026-12-21, [`page-budgets.md`](page-budgets.md)) is 50 items by default and never more than 100. These list queries in `packages/contracts/src/api.ts` allow more today: `ListSourcesQuery`, `ListRecordsQuery`, `ListJobsQuery`, `ListImportItemsQuery`, `BrowseQuery` and `ListChatsQuery` (default 50, at most 200); `ChangesQuery` (default 100, at most 200); `ListLabelsQuery`, `ListAssignmentsQuery` and `ListSuggestionsQuery` (default 200, at most 500); `ShareLinkViewsQuery` (default 100, at most 500); `ListFoldersQuery` (default and at most 1000, the one call that loads every folder since #379).
+- **Evidence:** read at `f4af3dc`.
+- **Next check:** for each, find which pages ask for more than 100 and why; propose the new cap, or a reasoned exception for the owner (for example, folders loaded once for the whole tree). Lowering a cap changes the contract, so it is a gated PR.
+- **Owner of the next step:** builder, then the owner.

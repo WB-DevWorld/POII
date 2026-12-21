@@ -1,6 +1,6 @@
 # Page budgets
 
-Every budget a page has, in one place, and where each is checked. Written 2026-12-21 against `main` `29568b0`. The first four rows are decided (ADR-0015 "Targets", ADR-0023 §11) and only pointed to here. The API rows are new: they turn the project's API rules into figures and a check.
+Every budget a page has, in one place, and where each is checked. Written 2026-12-21 against `main` `29568b0`. The first four rows are decided (ADR-0015 "Targets", ADR-0023 §11) and only pointed to here. The API rows are new: they turn the project's API rules into figures and a check. The owner confirmed them as the defaults on 2026-12-21.
 
 ## Decided budgets
 
@@ -11,19 +11,21 @@ Every budget a page has, in one place, and where each is checked. Written 2026-1
 | Fonts | The measured figure, added to the page-weight check | ADR-0023 §3 and §11 | `docs/release-one-status.md` ("Pending": #301) |
 | Page speed | LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1 at p75, phones and desktops apart | Lab: `docs/lighthouse.md` (TBT ≤ 200 ms stands in for INP; report-only, see audit EA-009). Field: `apps/web/src/lib/page-timing.ts` and `infra/monitoring/poii-targets.yml` | The job summary and the `poii-lighthouse-report` artifact of each CI run; the real-user histograms on staging |
 
-## API calls per page (proposed; default, owner to confirm)
+## API calls per page (owner's defaults, 2026-12-21)
 
 The project's API rules: POII stays REST; each page loads its data in a few calls, run in parallel; no per-row reads and no long chains of calls one after another; where a page needs several endpoints, one combined endpoint for that page or the related data in the list response, read with batched queries; every list is paged and capped; data already loaded (such as `/v1/me`) is reused; every API or page change checks the number of calls and the response size, and a change to a hot page is timed on staging.
 
-Proposed figures, for one server render of a page in the browser tests' workspace and in a workspace of realistic size:
+The figures, for one server render of a page, in the browser tests' workspace and in a workspace of realistic size:
 
 | Figure | Budget | Why |
 | --- | --- | --- |
 | API calls per render | ≤ 6, `/v1/me` counted once | "A few calls". #379 and #382 brought the pages that were over it down to one call per kind of data. |
 | Calls one after another | ≤ 2 rounds | A round is a set of calls that start together; the second may depend only on the first (for example, the page's own call after `/v1/me`). |
 | Calls that grow with the data | 0 | The number of calls must be the same for 3 rows as for 300. This is the per-row read the rules forbid. |
-| Combined JSON per render | ≤ 150 KB before compression, Reader excluded | The Reader is held by its own 100 KB HTML budget and pages its text; a list page shows one page of rows. |
-| Any one list response | Paged, with the endpoint's cap enforced by the API | A list without a cap is a failure whatever its size today. |
+| Combined JSON per render | ≤ 150 KB before compression | The Reader is the one exception: source text can be long, so it loads the text in pages of about 100 KB each (its HTML budget above). |
+| A list response | 50 items by default, never more than 100 | Every list is paged and capped by the API, whatever its size today. Several lists allow more today: audit EA-012. |
+| API time on staging | Each call under 300 ms for 95% of requests (p95) | Measured on staging, signed in with a fictional workspace. |
+| A page on a phone on staging | Usable within 2 seconds | Measured on staging on a phone profile. The release budget stays ADR-0015's LCP ≤ 2.5 s at p75; this is the target for the hot pages on staging. |
 
 The hot pages, measured first: Home, the Reader, a project page, All files and folders, Records and Waiting for review, the results of "Search or jump to", and a chat.
 
@@ -39,3 +41,5 @@ The hot pages, measured first: Home, the Reader, a project page, All files and f
 | Page | Calls | Rounds | Grows with data | JSON |
 | --- | --- | --- | --- | --- |
 | (none measured yet; see audit EA-010) | | | | |
+
+API time and phone timing on staging are recorded per hot page here when first measured.
