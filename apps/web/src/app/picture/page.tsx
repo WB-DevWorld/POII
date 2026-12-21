@@ -195,7 +195,7 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
                   : 'Nothing is confirmed as decided yet. '}
               {!on && !area ? (
                 <>
-                  First <a href="/sources">open a source</a>, select the words of a decision, save them for review and confirm them.
+                  First <a href="/files">open a source</a>, select the words of a decision, save them for review and confirm them.
                 </>
               ) : null}
             </p>
