@@ -11,13 +11,14 @@ import { SharedConversationView, sharedKindWords, SharedPackView, SharedPictureV
 
 // The page a share link opens (ADR-0016 slice 2): one item, read only, for someone who has no account. The link's
 // secret is the only credential, and the API checks it on every read; the proxy lets this page through without a
-// session and the menu is not drawn. The secret is in the address, so the page sends no referrer anywhere, and it is
+// session and the menu is not drawn. The secret is in the address, so the page never sends it on as a referrer (only
+// POII's origin, strict-origin, so a form it sends without JavaScript still says it comes from POII), and it is
 // never indexed or previewed with its contents: the title says only that something was shared, and there are no
 // Open Graph tags. The API answers `no-store` and the web app's pages are `no-store` too (next.config.ts).
 
 export const metadata: Metadata = {
   title: { absolute: 'Shared from POII' },
-  referrer: 'no-referrer',
+  referrer: 'strict-origin',
   robots: { index: false, follow: false, nocache: true, googleBot: { index: false, follow: false } },
 };
 export const dynamic = 'force-dynamic';
