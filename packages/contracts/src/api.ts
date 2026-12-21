@@ -2320,6 +2320,31 @@ export const RecentResponse = z.object({
 });
 export type RecentResponse = z.infer<typeof RecentResponse>;
 
+/** How many projects and recent items `POST /v1/frame` gives for the menu. */
+export const FRAME_PROJECTS = 5;
+export const FRAME_RECENT = 5;
+/**
+ * `POST /v1/frame`: everything the app's frame (the menu and the page's shell) needs for one page, in one call (owner's
+ * page budget, 21 Dec 2026: at most 6 calls in 2 rounds a page). It records the visit as `POST /v1/me/visit` does
+ * (the body is the same, `VisitRequest`) and then answers who is asking, how many records wait for review, the first projects in use,
+ * what the person opened last (this page's item included) and, for whoever may spend, what AI cost. A part that the
+ * caller may not read is null. `POST /v1/me/visit`, `GET /v1/me`, `/v1/records/count`, `/v1/me/recent` and `/v1/ai/usage`
+ * stay for any other caller.
+ */
+export const FrameResponse = z.object({
+  visit: VisitResponse,
+  me: MeResponse,
+  /** Records awaiting review, counted exactly as `GET /v1/records/count?reviewState=candidate`. */
+  waitingForReview: z.number().int().nonnegative(),
+  /** The first FRAME_PROJECTS projects in use, by name, and how many there are in all. */
+  projects: z.object({ items: z.array(z.object({ id: Id, name: z.string() })), total: z.number().int().nonnegative() }),
+  /** `GET /v1/me/recent?limit=FRAME_RECENT`, after this visit; null for a token, which keeps no such list. */
+  recent: RecentResponse.nullable(),
+  /** `GET /v1/ai/usage`; null for whoever may not spend (`ai_execute`). */
+  aiUsage: AiUsageResponse.nullable(),
+});
+export type FrameResponse = z.infer<typeof FrameResponse>;
+
 // ----- labels, assignments and rules (ADR-0015 §6) ------------------------------------------------
 // Topics (one shared tree with synonyms), tags (personal, mergeable, promotable to a topic) and mentions share one
 // table with a kind column. Assignments say what a label is attached to, who or what made it, and whether it is

@@ -104,6 +104,18 @@ export class OrganiseService {
     return this.projectViews(this.db.orm, rows);
   }
 
+  /**
+   * The menu's projects (`POST /v1/frame`): the first `limit` in use by name, with how many are in use in all, in one
+   * query and with nothing but id and name.
+   */
+  async menuProjects(ctx: RequestContext, limit: number): Promise<{ items: { id: string; name: string }[]; total: number }> {
+    requireCapability(ctx.actor, 'read');
+    const rows = await this.db.orm.select({ id: project.id, name: project.name, total: sql<number>`count(*) over ()` }).from(project)
+      .where(and(eq(project.workspaceId, ctx.workspace.id), isNull(project.archivedAt)))
+      .orderBy(asc(sql`lower(${project.name})`), asc(project.id)).limit(limit);
+    return { items: rows.map(r => ({ id: r.id, name: r.name })), total: Number(rows[0]?.total ?? 0) };
+  }
+
   async createProject(ctx: RequestContext, input: z.output<typeof CreateProjectRequest>): Promise<ProjectView> {
     requireCapability(ctx.actor, 'propose');
     const row = await this.db.orm.transaction(async tx => {

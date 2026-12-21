@@ -20,6 +20,7 @@ import { AgentInstructionsController } from './modules/exports/agent-instruction
 import { AgentInstructionsService } from './modules/exports/agent-instructions.service.js'; // #19
 import { KnownByController } from './modules/exports/known-by.controller.js'; // ADR-0015 §3, "Do your AI tools know?"
 import { KnownByService } from './modules/exports/known-by.service.js';
+import { FrameController } from './modules/frame/frame.controller.js'; // owner's page budget, 21 Dec 2026
 import { IdentityController } from './modules/identity/identity.controller.js';
 import { IdentityService } from './modules/identity/identity.service.js';
 import { RecordsController } from './modules/records/records.controller.js';
@@ -148,6 +149,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       PeopleController, InvitationsController, // ADR-0016 slice 1
       ShareLinksController, SharedController, // ADR-0016 slice 2
       ChatsController, // ADR-0020 Ask POII
+      FrameController, // the app's frame in one call
       ...(connector ? [ConnectorController, ConnectorMcpController, ConnectorWellKnownController] : []), // ADR-0015 §13
     ],
     providers: [
