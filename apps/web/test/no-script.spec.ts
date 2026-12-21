@@ -227,7 +227,7 @@ test('without JavaScript, a shared page and an invitation show the theme switch,
     expect(new URL(page.url()).pathname, `${path}: the page stays where it was`).toBe(path);
     await expectWhole(page, `${path}, dark`);
     await expect(choice('Dark'), `${path}: the choice is shown as made`).toHaveAttribute('aria-pressed', 'true');
-    await choice('Device').click();
+    await choice('As the device').click();
     await expect(page.locator('html'), `${path}: back to the device`).not.toHaveAttribute('data-theme');
     expect((await context.cookies()).find(c => c.name === 'poii_theme'), `${path}: nothing kept`).toBeUndefined();
   }
