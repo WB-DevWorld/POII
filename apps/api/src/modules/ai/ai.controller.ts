@@ -1,11 +1,13 @@
 // #13 AI endpoints (docs/api.md, "AI-assisted extraction"). With the `off` adapter every one answers 503 ai_disabled,
 // except the caps and the usage (ADR-0015 §11), which the owner can read and set before AI is switched on, and, since
-// ADR-0019, listing and withdrawing consents and "what was sent", and since ADR-0022 the caller's own AI allowance.
+// ADR-0019, listing and withdrawing consents and "what was sent", since ADR-0022 the caller's own AI allowance, and
+// (ADR-0021 §8) the cost of organising.
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Req, Res } from '@nestjs/common';
 import {
   AiCapChangeRequest, AiConsentGrantRequest, AiExecuteRequest, AiPreviewRequest, AiRunRequest, type AiCapsResponse,
   type AiConsentDetail, type AiConsentsResponse, type AiConsentView, type AiExecuteResponse, type AiPreviewResponse, type AiSentView,
-  type AiStatusResponse, type AiUsageResponse, type MyAiAllowanceResponse, type OrganiseRunStarted,
+  type AiOrganiseCostResponse, type AiStatusResponse, type AiUsageResponse, type MyAiAllowanceResponse, type OrganiseRunEstimate,
+  type OrganiseRunStarted,
 } from '@poii/contracts';
 import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
@@ -117,6 +119,23 @@ export class AiController {
   @HttpCode(202)
   startOrganiseRun(@Ctx() ctx: RequestContext, @Body() body: unknown, @Req() req: PoiiRequest): Promise<OrganiseRunStarted> {
     return this.runs.start(ctx, body, headerValue(req, 'idempotency-key'));
+  }
+
+  /**
+   * ADR-0021 §8, §10: what starting this organising run would fix and reserve now (the list, what is left out, the upper
+   * estimate, the vocabulary's counts, and its approval's default ceiling and end), for the run's approval form. The same
+   * body and checks as starting it; nothing is created, sent or audited.
+   */
+  @Post('organise/estimate')
+  @HttpCode(200)
+  estimateOrganiseRun(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<OrganiseRunEstimate> {
+    return this.runs.estimateRun(ctx, body);
+  }
+
+  /** ADR-0021 §8: the cost of organising per 100 conversations organised, from the ledger. Answers with AI off. */
+  @Get('organise/cost')
+  organiseCost(@Ctx() ctx: RequestContext): Promise<AiOrganiseCostResponse> {
+    return this.runs.cost(ctx);
   }
 
   /** ADR-0019 §6: what was sent with this preview, rebuilt and shown only when its sha256 matches. Answers with AI off. */

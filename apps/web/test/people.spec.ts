@@ -1,3 +1,4 @@
+import { openPersonMenu } from './menu';
 import { expect, test } from './security-guard';
 
 // People (ADR-0016 slice 1) under local-owner, the adapter the main suite runs: the owner reaches the page from the
@@ -7,7 +8,7 @@ import { expect, test } from './security-guard';
 test('People: from the menu, the owner listed, invitations explained as needing sign-in', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/home');
-  const nav = page.getByRole('navigation', { name: 'Primary' });
+  const nav = await openPersonMenu(page); // People is under the person's name
   await nav.getByTestId('nav-people').click();
   await expect(page).toHaveURL(/\/settings\/people$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('People');

@@ -1,16 +1,18 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import type { ActorView, BrowseResponse, FolderView, MeResponse, ProjectView, RecordDetail, SourceFiling, SourceView, SuggestionsResponse } from '@poii/contracts';
+import type { ActorView, BrowseResponse, FolderView, ProjectView, RecordDetail, SourceFiling, SourceView, SuggestionsResponse } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { Icon } from '@/components/Icon';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { SuggestionList } from '@/components/Suggestions';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
+import { meTry } from '@/lib/me';
+import { foldersByProject } from '@/lib/folders';
 import { apiTry, type Problem, type Result } from '@/lib/api';
 import {
   BROWSE_VIEWS, FILES_PAGE, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, openHref, parsePlace, pathText, rowBadge,
-  splitProjects, whereFrom, type FilesArchived, type FilesPlace, type FolderNode,
+  shownArchived, splitProjects, whereFrom, type FilesArchived, type FilesPlace, type FolderNode,
 } from '@/lib/files';
 import { formatDay } from '@/lib/format';
 import { browseViewTerms, codeTitle, labelOf, sourceKindTerms } from '@/lib/labels';
@@ -38,7 +40,7 @@ import s from './files.module.css';
 // Everything is rendered on the server from the address (lib/files.ts), so it works without JavaScript. Device
 // classes (ADR-0015 §7), by window media queries in files.module.css: from 1600 px the three panes sit side by side;
 // below that a file's details show only when chosen, as a sheet at the right edge (a bottom sheet on a phone). From
-// 900 px the tree sits beside the list; under it, above. On a phone the tree is a bottom sheet, opened from a chip
+// 1100 px the tree sits beside the list; under it, above. On a phone the tree is a bottom sheet, opened from a chip
 // that names the place (a link to #projects, so it opens without JavaScript).
 //
 // Organising suggestions (ADR-0021 §10), dashed and apart from records waiting for review: each source in the list
@@ -48,6 +50,8 @@ import s from './files.module.css';
 // All files and folders (ADR-0023 §5): the flat sources list (/sources) folded in here. What only it had is here now:
 // active, archived or all sources (`?archived=`, each archived source marked so), "Add a source", and choosing the
 // source of one more passage for a record (`?addTo=`), which every link of the page keeps until a source is chosen.
+// Left out, `?archived=` is Active, as the flat list's was (the owner's decision 28, 15 Dec 2026): the counts of the
+// tree follow it, and a place with nothing active says how many archived files it holds, with the way to them.
 
 export const metadata: Metadata = { title: 'Files and folders' };
 
@@ -153,16 +157,17 @@ function Tool({ label, testId, children, open = false, quiet = false }: {
   );
 }
 
-/** Which files the list shows (`?archived=`): links styled as chips, so they work without JavaScript. Left out, both. */
-const ARCHIVED_CHOICES: { code: FilesArchived | undefined; label: string }[] = [
+/** Which files the list shows (`?archived=`): links styled as chips, so they work without JavaScript. Left out, Active. */
+const ARCHIVED_CHOICES: { code: FilesArchived; label: string }[] = [
   { code: 'active', label: 'Active' },
   { code: 'archived', label: 'Archived' },
-  { code: undefined, label: 'All' },
+  { code: 'all', label: 'All' },
 ];
 
 export default async function FilesPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
   const asked = parsePlace(sp);
+  const shown = shownArchived(asked);
 
   // The suggestions waiting here: in this folder, or in this project, or (everywhere and in saved views) all of them.
   const where: SuggestionsPlace['where'] = asked.view
@@ -172,26 +177,30 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
       : asked.project
         ? { kind: 'project', id: asked.project }
         : undefined;
-  const [projectsResult, listResult, hereResult, everythingResult, ...viewResults] = await Promise.all([
+  const [projectsResult, foldersResult, listResult, hereResult, everythingResult, ...viewResults] = await Promise.all([
     // The archived projects too, for their fold at the end of the tree.
     apiTry<ProjectView[]>('/v1/projects?archived=true'),
-    apiTry<BrowseResponse>(browseQuery(asked)),
+    // Every folder in one call (an archived project's are used only while it is in view).
+    foldersByProject(true),
+    apiTry<BrowseResponse>(browseQuery({ ...asked, archived: shown })),
     apiTry<SuggestionsResponse>(suggestionsApiPath({ where, limit: COUNTED })),
     // How many files there are in all, for the tree's "Everything" (A9), counted as the saved views are.
-    apiTry<BrowseResponse>(browseQuery({ archived: asked.archived }, 1)),
-    ...BROWSE_VIEWS.map(view => apiTry<BrowseResponse>(browseQuery({ view, archived: asked.archived }, 1))),
+    apiTry<BrowseResponse>(browseQuery({ archived: shown }, 1)),
+    ...BROWSE_VIEWS.map(view => apiTry<BrowseResponse>(browseQuery({ view, archived: shown }, 1))),
   ]);
+  // Nothing active here: how many archived files the place holds, so the empty place says so and leads to them.
+  const hiddenArchived =
+    shown === 'active' && !asked.offset && listResult.ok && listResult.data.items.length === 0
+      ? await apiTry<BrowseResponse>(browseQuery({ ...asked, archived: 'archived', offset: undefined }, 1)).then(r => (r.ok ? r.data.total : 0))
+      : 0;
   // `?addTo=`: the page was opened from a record to choose the source of one more passage.
   const target = asked.addTo ? await apiTry<RecordDetail>(`/v1/records/${asked.addTo}`) : null;
   const picking = target?.ok ? target.data : null;
   const { inUse: projects, archived: archivedProjects } = splitProjects(projectsResult.ok ? projectsResult.data : []);
   // The folders of every project in use (for the tree and for filing), and of an archived one only while it is in view.
   const withFolders = [...projects, ...archivedProjects.filter(p => p.id === asked.project)];
-  const folderResults = await Promise.all(withFolders.map(p => apiTry<FolderView[]>(`/v1/projects/${p.id}/folders`)));
-  const foldersOf = new Map<string, FolderView[]>(withFolders.map((p, i) => {
-    const r = folderResults[i];
-    return [p.id, r?.ok ? r.data : []];
-  }));
+  const allFolders = foldersResult.ok ? foldersResult.data : new Map<string, FolderView[]>();
+  const foldersOf = new Map<string, FolderView[]>(withFolders.map(p => [p.id, allFolders.get(p.id) ?? []]));
 
   // The place as it really is: a folder names its project, whatever the address said.
   const folder = asked.folder ? [...foldersOf.values()].flat().find(f => f.id === asked.folder) : undefined;
@@ -231,7 +240,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
     waitingCounts(items.map(i => i.source.id), hereResult),
     chosen ? apiTry<SuggestionsResponse>(suggestionsApiPath({ source: chosen.source.id, limit: SOURCE_SUGGESTIONS })) : null,
     chosen ? apiTry<ActorView[]>('/v1/actors') : null,
-    chosen ? apiTry<MeResponse>('/v1/me') : null,
+    chosen ? meTry() : null,
   ]);
   const hereWaiting = where && hereResult.ok ? hereResult.data.total : 0;
 
@@ -436,8 +445,8 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                   key={label}
                   className="chip"
                   href={filesHref({ ...place, archived: code, item: undefined, offset: undefined })}
-                  aria-current={place.archived === code ? 'true' : undefined}
-                  data-code={code ?? 'all'}
+                  aria-current={shown === code ? 'true' : undefined}
+                  data-code={code}
                 >
                   {label}
                 </a>
@@ -635,11 +644,13 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
             // is nothing yet, the active files when nothing is archived here.
             <div className={s.empty}>
               <p data-testid="files-empty">
-                {place.q ? (
+                {hiddenArchived > 0 ? (
+                  `${place.q ? `No active file here has “${place.q}” in its title.` : 'Nothing active here.'} ${plural(hiddenArchived, 'archived file is', 'archived files are')} not shown.`
+                ) : place.q ? (
                   <>
                     Nothing here has “{place.q}” in its title. Try fewer words, or <a href={filesHref({ ...place, q: undefined, item: undefined, offset: undefined })}>show everything here</a>.
                   </>
-                ) : place.archived === 'archived' ? (
+                ) : shown === 'archived' ? (
                   'Nothing archived here.'
                 ) : place.view ? (
                   <>
@@ -657,7 +668,11 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                   </>
                 )}
               </p>
-              {place.q || place.view ? null : place.archived === 'archived' ? (
+              {hiddenArchived > 0 ? (
+                <a className="button secondary" href={filesHref({ ...place, archived: 'all', item: undefined, offset: undefined })} data-testid="files-show-all">
+                  Show all files
+                </a>
+              ) : place.q || place.view ? null : shown === 'archived' ? (
                 <a className="button secondary" href={filesHref({ ...place, archived: 'active', item: undefined, offset: undefined })} data-testid="files-show-active">
                   Show active files
                 </a>

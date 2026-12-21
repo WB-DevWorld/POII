@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { countWords, menuLink, menuOf, waitingInApi, WIDTHS, WORDS } from './menu';
+import { countWords, menuLink, menuOf, openPersonMenu, waitingInApi, WIDTHS, WORDS } from './menu';
 import { expect, test } from './security-guard';
 import { expectSoundLayout, layoutFaults, openScreen, pathOf, saveScreenshot, SCREEN_PAGES, SCREEN_SIZES, screenSeed, sizeOptions } from './screens';
 import { focusFaults, targetFaults } from './wcag';
@@ -105,11 +105,11 @@ const UNDER_THE_PERSON = ['Settings', 'Sources', 'Current decisions', 'All recor
 /** The menu's fixed items in their order; the person's projects and what they opened last stand between them. */
 const FIXED = [WORDS.newChat, ...WAYS_IN, 'All projects', WORDS.spendingToday, ...UNDER_THE_PERSON];
 
-/** The words of the menu's links in order, without the projects and the recent items (they are the person's own). */
+/** The words of the menu's links in order, without the mark at its head, the projects and the recent items (they are the person's own). */
 const fixedLinks = (page: Page) =>
   page.getByTestId('menu').locator('a[href]').evaluateAll(links =>
     links
-      .filter(a => !a.closest('[data-testid="menu-recent"]') && (!a.closest('[data-testid="menu-projects"]') || a.getAttribute('href') === '/files#projects'))
+      .filter(a => !a.closest('[data-testid="menu-recent"], [data-testid="menu-brand"]') && (!a.closest('[data-testid="menu-projects"]') || a.getAttribute('href') === '/files#projects'))
       .map(a => (a.querySelector('.nav-label')?.textContent ?? '').trim()),
   );
 
@@ -167,6 +167,12 @@ test.describe('the one menu per device class', () => {
     await expect(nav.getByRole('link', { name: 'Glossary' })).toBeHidden();
     await expect(page.getByTestId('header-search')).toBeVisible();
     await expect(page.getByTestId('header-search')).toHaveAccessibleName(WORDS.search);
+    // The top bar: the menu button, the page's title, search and New chat (ADR-0023 §2). Home's title is its menu
+    // label, whatever its heading says; elsewhere the bar takes the page's own heading.
+    await expect(page.getByTestId('top-title')).toBeVisible();
+    await expect(page.getByTestId('top-title')).toHaveText(WORDS.home);
+    await expect(page.getByTestId('header-new-chat')).toHaveAccessibleName(WORDS.newChat);
+    await expect(page.getByTestId('header-new-chat')).toHaveAttribute('href', '/ask');
 
     await button.click();
     await expect(menu).toBeVisible();
@@ -179,9 +185,14 @@ test.describe('the one menu per device class', () => {
     // Focus goes into the drawer, to "Close the menu"; the button says the menu is open.
     await expect(page.getByRole('button', { name: 'Close the menu' })).toBeFocused();
     await expect(button).toHaveAttribute('aria-expanded', 'true');
-    // Everything, in the decided order, each named in full.
+    // Everything, in the decided order, each named in full; the drawer is headed by the mark.
     expect(await fixedLinks(page)).toEqual(FIXED);
+    await expect(page.getByTestId('menu-brand')).toBeVisible();
     await expect(nav.getByRole('searchbox', { name: WORDS.search })).toBeVisible();
+    // The person's lists are folded under their name until asked for.
+    await expect(nav.getByRole('link', { name: 'Glossary', exact: true })).toBeHidden();
+    await openPersonMenu(page);
+    await expect(nav.getByRole('link', { name: 'Glossary', exact: true })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Waiting for review', exact: true })).toHaveAccessibleDescription(words.item!);
     await expect(page.getByTestId('menu-waiting-count')).toContainText(words.figure!);
     await expect(nav.getByRole('link', { name: 'The current picture', exact: true })).toHaveAttribute('href', '/picture');
@@ -224,14 +235,19 @@ test.describe('the one menu per device class', () => {
       const rail = (await nav.boundingBox())!;
       expect(rail.x).toBe(0);
       expect(rail.width).toBeCloseTo(76, 0); // 76 px, its edge included
-      // Icons over a short word; each link named in full for a screen reader and for speech.
-      await expect(nav.locator('.nav-short:visible')).toHaveText(['Menu', 'New chat', 'Home', 'Waiting', 'Picture', 'Files']);
+      // Icons over a short word; each link named in full for a screen reader and for speech. The mark heads the rail and
+      // the menu button closes it (the New look), in that order for the eye and for Tab.
+      await expect(nav.locator('.nav-short:visible')).toHaveText(['New chat', 'Search', 'Home', 'Waiting', 'Picture', 'Files', 'Menu']);
+      await expect(page.getByTestId('menu-brand')).toBeVisible();
       for (const name of [WORDS.newChat, ...WAYS_IN]) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
       await expect(nav.getByRole('link', { name: WORDS.files, exact: true })).toHaveAttribute('aria-current', 'page');
-      // What the rail has no room for is not in sight, and the way to search stands in the top bar.
+      // What the rail has no room for is not in sight; the way to search is the rail's magnifier, which opens the search
+      // page, and there is no bar over the page (the New look).
       await expect(nav.getByRole('link', { name: 'Glossary' })).toBeHidden();
       await expect(nav.getByRole('searchbox')).toBeHidden();
-      await expect(page.getByTestId('header-search')).toBeVisible();
+      await expect(nav.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
+      await expect(page.getByTestId('header-search')).toBeHidden();
+      await expect(page.getByTestId('top-title')).toBeHidden();
       await expectLargeControls(page, 'the rail');
       const button = page.getByTestId('menu-open');
       const words = countWords(await waitingInApi(page));
@@ -248,6 +264,7 @@ test.describe('the one menu per device class', () => {
       await expect(page.getByRole('button', { name: 'Close the menu' })).toBeFocused();
       expect(await fixedLinks(page)).toEqual(FIXED);
       await expect(nav.getByRole('searchbox', { name: WORDS.search })).toBeVisible();
+      await openPersonMenu(page);
       await expect(nav.getByRole('link', { name: 'Backup', exact: true })).toBeVisible();
       await expectLargeControls(page, 'the tablet drawer');
       expect([...(await tabWalk(page, 60))].sort(), 'Tab never reaches the page behind the drawer').not.toContain('page');
@@ -271,8 +288,14 @@ test.describe('the one menu per device class', () => {
     await expect(page.getByTestId('menu-open')).toBeHidden();
     await expect(page.getByRole('button', { name: 'Close the menu' })).toBeHidden();
     await expect(page.getByTestId('header-search')).toBeHidden();
+    await expect(page.getByTestId('menu-brand')).toBeVisible();
     expect(await fixedLinks(page)).toEqual(FIXED);
+    // The person's lists are folded under their initials and name, and open on a click (a <details>, no script).
+    await expect(nav.getByRole('link', { name: 'Glossary', exact: true })).toBeHidden();
+    await openPersonMenu(page);
     for (const name of FIXED) await expect(nav.getByRole('link', { name, exact: name !== WORDS.spendingToday })).toBeVisible();
+    // A window of 900 px: the side menu scrolls with the page, never in a box of its own.
+    expect(await page.locator('.nav-scroll').evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
     await expect(nav.getByRole('searchbox', { name: WORDS.search })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Waiting for review', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(nav.getByRole('link', { name: 'All records', exact: true })).not.toHaveAttribute('aria-current', 'page');
@@ -281,9 +304,11 @@ test.describe('the one menu per device class', () => {
     await expect(page.getByTestId('menu-waiting-count')).toContainText(words.figure!);
     // AI spending today is the menu's own line, with a figure; the page keeps its name and its own item.
     await expect(page.getByTestId('menu-spending')).toHaveAttribute('href', '/settings/ai');
-    await expect(page.getByTestId('menu-spending')).toContainText(new RegExp(`${WORDS.spendingToday}\\s*\\$\\d`));
+    await expect(page.getByTestId('menu-spending')).toContainText(new RegExp(`${WORDS.spendingToday}\\s*USD \\d+\\.\\d\\d`));
     await expectLargeControls(page, 'the side menu');
     await page.goto('/records');
+    // On a page it holds, the person's list arrives open.
+    await expect(page.getByTestId('menu-person')).toHaveAttribute('open', '');
     await expect(nav.getByRole('link', { name: 'All records', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(nav.getByRole('link', { name: 'Waiting for review', exact: true })).not.toHaveAttribute('aria-current', 'page');
     // One page, one current item: on AI spending, the item under the person, not the line with the figure.

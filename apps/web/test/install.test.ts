@@ -167,17 +167,18 @@ test('icon.svg is the mark the header shows (BrandMark), in the brand colour', (
   const svg = readFileSync(join(publicDir, 'icon.svg'), 'utf8');
   const component = readFileSync(join(webDir, 'src', 'components', 'Icon.tsx'), 'utf8');
   const css = readFileSync(join(webDir, 'src', 'app', 'globals.css'), 'utf8');
+  // The New look's mark (ADR-0023 §3, the prototype's tile): a ring and two bars on the rounded tile.
   const fromSvg = {
     rx: /<rect width="64" height="64" rx="([\d.]+)"/.exec(svg)?.[1],
-    d: /<path d="([^"]+)"/.exec(svg)?.[1],
-    stroke: /<path [^>]*stroke-width="([\d.]+)"/.exec(svg)?.[1],
-    dot: /<circle (cx="[\d.]+" cy="[\d.]+" r="[\d.]+")/.exec(svg)?.[1],
+    ring: /<circle (cx="[\d.]+" cy="[\d.]+" r="[\d.]+")/.exec(svg)?.[1],
+    stroke: /<circle [^>]*stroke-width="([\d.]+)"/.exec(svg)?.[1],
+    bars: [...svg.matchAll(/<rect (x="[\d.]+" y="[\d.]+" width="[\d.]+" height="[\d.]+" rx="[\d.]+")/g)].map(m => m[1]).join(' '),
   };
   const fromComponent = {
     rx: /className="brand-mark-tile" width="64" height="64" rx="([\d.]+)"/.exec(component)?.[1],
-    d: /className="brand-mark-line" d="([^"]+)"/.exec(component)?.[1],
+    ring: /className="brand-mark-line" (cx="[\d.]+" cy="[\d.]+" r="[\d.]+")/.exec(component)?.[1],
     stroke: /className="brand-mark-line" [^>]*strokeWidth="([\d.]+)"/.exec(component)?.[1],
-    dot: /className="brand-mark-dot" (cx="[\d.]+" cy="[\d.]+" r="[\d.]+")/.exec(component)?.[1],
+    bars: [...component.matchAll(/className="brand-mark-dot" (x="[\d.]+" y="[\d.]+" width="[\d.]+" height="[\d.]+" rx="[\d.]+")/g)].map(m => m[1]).join(' '),
   };
   assert.ok(Object.values(fromComponent).every(Boolean), 'BrandMark found in src/components/Icon.tsx');
   assert.deepEqual(fromSvg, fromComponent);
@@ -185,9 +186,9 @@ test('icon.svg is the mark the header shows (BrandMark), in the brand colour', (
   const tile = /<rect [^>]*fill="(#[0-9a-f]{6})"/i.exec(svg)?.[1]?.toLowerCase();
   assert.equal(tile, light['--brand'], 'the tile is the brand colour of the light theme');
   assert.equal(tile, manifest.theme_color);
-  // The letter and the dot are the colour the header draws them in on the tile.
-  assert.equal(/<path [^>]*stroke="(#[0-9a-f]{6})"/i.exec(svg)?.[1]?.toLowerCase(), light['--on-brand'], 'the letter is the text-on-brand colour');
-  assert.equal(/<circle [^>]*fill="(#[0-9a-f]{6})"/i.exec(svg)?.[1]?.toLowerCase(), light['--on-brand'], 'the dot is the text-on-brand colour');
+  // The ring and the bars are the colour the menu draws them in on the tile.
+  assert.equal(/<circle [^>]*stroke="(#[0-9a-f]{6})"/i.exec(svg)?.[1]?.toLowerCase(), light['--on-brand'], 'the ring is the text-on-brand colour');
+  for (const bar of svg.matchAll(/<rect x="[^>]*fill="(#[0-9a-f]{6})"/gi)) assert.equal(bar[1]?.toLowerCase(), light['--on-brand'], 'the bars are the text-on-brand colour');
 });
 
 test('the app has one colour: the accent is the brand, the icon tile, the manifest theme colour and the browser bars', () => {

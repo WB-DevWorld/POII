@@ -5,21 +5,24 @@
 // one on the page. Nothing is sent by opening this page. A server page; without JavaScript Send is a form post.
 //
 // ADR-0023 §5 and ADR-0024 §13: this is "Check before it is sent" for a question of a chat, drawn as the one for a file
-// is (app/ai/check): what will be sent and what is left, then the whole request, each a card, then Send.
+// is (app/ai/check): one sentence under the title, what will be sent and what is left, then the whole request, each a
+// card, then Send docked at the foot of the window with "Find only, no AI" and the way back (the New look's choice 15).
+// ADR-0023 §6: the request's length and sha256 are under "Technical details".
 import type { Metadata } from 'next';
-import type { AiUsageResponse, ChatDetail, ChatTurnPreviewResponse, MeResponse } from '@poii/contracts';
+import type { AiUsageResponse, ChatDetail, ChatTurnPreviewResponse } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskRequest } from '@/components/ai/AskRequest';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { explainAiCode } from '@/app/ai/logic';
+import { meTry } from '@/lib/me';
 import { chatHref, isId, labelCountWords, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
 import { capWarning, formatUsd, pricesAsOf, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
-import { formatTime } from '@/lib/format';
+import { formatTime, modelName } from '@/lib/format';
 import { aiTaskTerms, aiTierTerms, chatLeftOutTerms, codeTitle, labelOf } from '@/lib/labels';
 import { sendTurnAction } from '../../../../actions';
 import c from '@/app/ai/ai.module.css';
-import s from '../../../../ask.module.css';
 
 export const metadata: Metadata = { title: 'Check before it is sent' };
 
@@ -33,7 +36,7 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
   const valid = isId(id) && turnNo !== null;
   const [chat, me] = await Promise.all([
     valid ? apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ limit: 1 })}`) : null,
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
   ]);
   // Back to the page that shows this turn: an earlier one keeps its `before` ("Earlier questions").
   const back = valid ? chatHref(id, { before: chat?.ok ? turnPageBefore(turnNo, chat.data.turnCount) : undefined }, turnAnchor(turnNo)) : '/ask';
@@ -88,8 +91,7 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
       {crumbs}
       <h1>{TITLE}</h1>
       <p className="lede">
-        Exactly what POII would send to {providerLabel(p.provider)} for question {p.turnNo}, and what it may cost. Nothing is sent until you
-        press Send. The answer is shown in the chat; nothing it says is recorded as a record or confirmed.
+        Exactly what POII would send to {providerLabel(p.provider)} for question {p.turnNo}, and what it may cost: nothing is sent until you press Send.
       </p>
       <section className={`card ${c.part}`} aria-labelledby="ask-preview-what-heading">
       <h2 id="ask-preview-what-heading">What will be sent</h2>
@@ -102,7 +104,7 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
           <dt>Provider and model</dt>
           <dd data-testid="ask-preview-model" data-tier={p.tier}>
             {providerLabel(p.provider)} · <span data-code={p.tier} title={codeTitle(aiTierTerms, p.tier)}>{tierLabel(p.tier)}</span> ·{' '}
-            <span className="mono">{p.model}</span>
+            {modelName(p.model)}
             {p.tier !== p.defaultTier ? <span className="hint"> (the usual is {tierLabel(p.defaultTier)})</span> : null}
           </dd>
         </div>
@@ -142,13 +144,21 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
 
       <section className={`card ${c.part}`} aria-labelledby="ask-preview-request-heading">
       <h2 id="ask-preview-request-heading">The request</h2>
-      <p className="hint mono break" data-testid="ask-preview-proof">
-        {p.promptChars.toLocaleString('en-US')} characters · sha256 {p.promptSha256}
-      </p>
       <AskRequest system={p.system} messages={p.messages} tense="will be sent" />
       <p className="hint">
-        The request also carries the fixed answer format, the model name and the limit on the answer&apos;s length, and no other text.
+        The request also carries the fixed answer format, the model name and the limit on the answer&apos;s length, and no other text. The
+        answer is shown in the chat; nothing it says is recorded as a record or confirmed.
       </p>
+      <TechnicalDetails
+        testId="ask-preview-technical"
+        rows={[
+          ['Length', `${p.promptChars.toLocaleString('en-US')} characters`],
+          ['SHA-256', <span data-testid="ask-preview-proof">{p.promptSha256}</span>],
+          ['Preview id', p.previewId],
+          ['Model id', p.model],
+          ['Codes', `${p.task} · ${p.tier}`],
+        ]}
+      />
       </section>
 
       {blocked ? (
@@ -157,7 +167,10 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
           still answers.
         </p>
       ) : null}
-      <div className={s.actions}>
+      <div className={c.bar} data-testid="ask-preview-bar">
+        <p className={c.summary} data-testid="ask-preview-summary">
+          Question {p.turnNo} to {modelName(p.model)}, at most {formatUsd(p.estimatedCostUsd)}. Left today {formatUsd(p.remainingDailyCapUsd)}.
+        </p>
         {!blocked && mayUseAi ? (
           <ActionForm action={sendTurnAction} aria-label={`Send question ${p.turnNo}`} testId="ask-preview-send">
             <input type="hidden" name="formKey" value={crypto.randomUUID()} />
@@ -175,7 +188,9 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
           <input type="hidden" name="how" value="without_ai" />
           <SubmitButton className="secondary">Find only, no AI</SubmitButton>
         </ActionForm>
-        <a href={back}>Back to the chat</a>
+        <a className="button secondary" href={back}>
+          Back to the chat
+        </a>
       </div>
     </section>
   );

@@ -65,7 +65,7 @@ Two places, for two kinds of step.
 | Signing in and out of your own account; one wrong password, no more | Save source, Save for review, Confirm, Reject, and the stage buttons ("Mark as done", "Seen in practice") |
 | Opening pages, the menu, More, folds such as "Show … messages without marks" or "Reject", and the list of keys | Create project, Create folder, File it, Take out, Make home, Rename, Move, Remove |
 | Opening a mark, moving between marks, Close | Make a link, Turn off (sharing) |
-| The search box, the filters, and "Show" on the current picture: they only change what is shown | Prepare preview, Send, Approve, Find decisions (AI): a preview is stored, a send spends money |
+| The search box, the filters, and "Show" on the current picture: they only change what is shown | Use this model, Send, Approve, Find decisions (AI): a preview is stored, a send spends money |
 | Choosing words in the text, if you stop as soon as the bar "Mark the selected passage" appears | Save on the Account page, Change a limit, Invite, and anything on Backup, Tokens, People or Assistants |
 | Airplane mode on a phone, to hear the offline message | Sign out on every device, or of all connected apps |
 
@@ -395,13 +395,13 @@ Steps 1 to 12 run on the throwaway install with setup A. They follow the keyboar
 
 **Where.** On staging, where AI is set up: reading only. On the throwaway install only if it was started with the mocked provider (section 2).
 
-**Do.** Open a source's reading view and follow "Find decisions with AI" (shown only when AI is on and the source may be sent). Press H through the page and Tab through its forms. On staging, press nothing. With the mocked provider, also press "Prepare preview" and read the preview.
+**Do.** Open a source's reading view and follow "Find decisions with AI" (shown only when AI is on and the source may be sent). Opening it in "Ask every time" prepares a preview: it is stored and expires, nothing is sent. Press H through the page and Tab through its forms. On staging, press nothing but "Change the model", and close its menu with Escape. With the mocked provider, also press "Use this model" and Send, and read the answer.
 
 **Hear.**
 - "Check before it is sent · POII"; heading level 1 "Check before it is sent". (The old address, `/sources/<id>/ai`, leads here.)
-- Level 2 headings in order: "How POII asks", then numbered steps ("1. Choose what to send", "2. Exactly the text that will be sent", or "1. What you approve"), then "What is left (…)". "Models and prices" is a fold under it, read as collapsed until opened.
-- Tables with column headers. Every field with its label: "AI provider", "Model", "Start position (optional)", "End position (optional)".
-- After a preview: a region "The text that will be sent".
+- Level 2 headings in order. In "Ask every time": "What will be sent" (with a level 3 heading "Exactly the text that will be sent"), "How POII asks", "What is left". In "Ask once": "How POII asks", "1. What you approve", "2. Find decisions", "What is left".
+- A navigation "Which part to send" with two links, the current one read as current. "Change the model" opens a form "Choose the model": a group per provider, radio buttons named after each model, "Use this model" and "Cancel". Every field with its label: "AI provider", "Model".
+- A region "The text that will be sent", then "Technical details", read as collapsed until opened. At the end, a form "Send to AI" with what it sends, "Cancel" and the Send button.
 - With AI off: a message that says so, and nothing to press.
 
 **Checks.** 1.3.1, 2.4.6, 3.3.2, 4.1.2.

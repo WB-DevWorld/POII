@@ -162,6 +162,13 @@
       "when": 1796483918749,
       "tag": "0022_approver_ai",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797178199136,
+      "tag": "0023_accesslobby_receipts",
+      "breakpoints": true
     }
   ]
 }

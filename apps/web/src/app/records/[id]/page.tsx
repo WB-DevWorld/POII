@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import type { ActorView, CurrentDecision, MeResponse, RecordDetail, RecordKnownBy, RecordSummary } from '@poii/contracts';
+import type { ActorView, CurrentDecision, RecordDetail, RecordKnownBy, RecordSummary } from '@poii/contracts';
 import { lifecycleStatuses } from '@poii/contracts';
 import {
   confirmRecordAction,
@@ -18,6 +18,7 @@ import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/Re
 import { RecordStory } from '@/components/RecordStory';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordFields, TimeInputs } from '@/components/RecordFields';
+import { meTry } from '@/lib/me';
 import { apiTry } from '@/lib/api';
 import { sharingHref } from '@/lib/share-links';
 import { actorName, conflictSourceList, conflictsFor, formatDay, formatTime, inputFromIso, lineRange } from '@/lib/format';
@@ -39,7 +40,7 @@ import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived, recordNotKept } from '@/lib/offline-store';
 import { replaceChoices, replacedBy } from '@/lib/replacing';
-import { spanHref } from '@/lib/offsets';
+import { readerPassageHref } from '@/lib/offsets';
 import s from './record.module.css';
 
 /** The stages the story's side panel offers in one press (sketch 4); "Change stage" below offers every one. */
@@ -69,7 +70,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   const sp = await searchParams;
   const [result, me, actors, person] = await Promise.all([
     apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(id)}`),
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     apiTry<ActorView[]>('/v1/actors'),
     offlinePerson(),
   ]);
@@ -156,7 +157,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
         <ReviewBadge state={record.reviewState} />
         <StatusBadge status={record.lifecycleStatus} />
         {record.supersededBy.some(s => s.reviewState === 'confirmed') || replacedNow ? (
-          <span className="tag warn" data-code="superseded" title="A confirmed record replaced this one">replaced</span>
+          <span className="tag open" data-code="superseded" title="A confirmed record replaced this one">replaced</span>
         ) : record.supersededBy.length ? (
           <span className="tag" data-code="replacement_pending" title="A replacement is awaiting review">replacement awaiting review</span>
         ) : null}
@@ -382,7 +383,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
             {e.available && e.sourceId ? (
               <p className={s.evidenceFrom}>
                 In{' '}
-                <a href={spanHref(e.sourceId, e.revisionId ?? e.locator.revisionId, e.locator.startChar, e.locator.endChar)} data-testid="evidence-link">
+                <a href={readerPassageHref(e.sourceId, e.revisionId ?? e.locator.revisionId, e.locator.startChar, e.locator.endChar)} data-testid="evidence-link">
                   {e.sourceTitle ?? 'Source'}, {lineRange(e.locator.startLine, e.locator.endLine)}
                 </a>
               </p>
@@ -392,7 +393,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
             <div className="row tags">
               <CodeTag terms={evidenceRoleTerms} code={e.role} testId="evidence-role" />
               <AnchorBadge result={e.anchorResult} />
-              {e.available ? null : <span className="tag danger" data-code="unavailable">source deleted</span>}
+              {e.available ? null : <span className="tag" data-code="unavailable">source deleted</span>}
               {e.sourceAiAllowed === false ? <AiBadge allowed={false} /> : null}
             </div>
             {canChangeEvidence && record.evidence.length > 1 ? (

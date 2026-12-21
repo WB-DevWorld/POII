@@ -3,8 +3,9 @@
    view): cards with an 18 px radius, rows divided by a soft line, 40 px tiles, tabs with a count. The device classes
    are ADR-0023 §2's: a phone under 43.75em (700 px), a desktop from 68.75em (1100 px). */
 
-.project {
-  max-width: 70rem;
+/* A page of two columns: the shell's wide page (globals.css, 1100 px). */
+:global(.page):has(.project) {
+  max-width: var(--page-broad);
 }
 
 .head {
@@ -327,12 +328,58 @@
   margin-right: 0;
 }
 
+/* Connections. A way in ("Where it comes from"): the row of a chat or file, its tile and two lines, but not a link:
+   it names where things came from, it does not open anything. */
+.origin {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-height: var(--target);
+  padding: var(--space-3) 0;
+}
+
+/* A typed link: "A, the kind in a tag, B", each end a link of its own on its own line where the card is narrow; then
+   who made it and when, and for a suggestion the way to review it on its source's page. */
+.linkRow {
+  padding: var(--space-2) 0;
+}
+
+.linkSentence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin: 0;
+}
+
+.linkSentence :global(.tag) {
+  margin-right: 0;
+}
+
+.linkEnd {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  max-width: 100%;
+  color: var(--fg);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.linkRow .rowMeta {
+  display: block;
+  margin: 0;
+}
+
 /* A row of "Where this project stands": the state in a tag, the sentence (and the quoted words a decision rests on),
    then the date or the way on. In a narrow card the tag and the date share the first line and the sentence takes
    the next; in a wider card the three sit side by side, the tags in one column. */
+/* The end (a date, "Review") keeps the room its longest word needs; where the row is narrow the tag and the date take
+   a second line instead of pushing the end's words back over the tag or out of the row (a 390 px phone at 200%
+   text). */
 .stand {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(min-content, 1fr);
   grid-template-areas: 'tag end' 'text text';
   gap: 0 0.875rem;
   align-items: start;
@@ -380,7 +427,7 @@
   justify-content: flex-end;
   color: var(--muted);
   font-size: var(--text-sm);
-  white-space: nowrap;
+  text-align: end;
 }
 
 .standTitle {

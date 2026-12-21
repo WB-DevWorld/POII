@@ -31,12 +31,12 @@ test('/sources lands on All files and folders, with the same choice of active, a
   assert.equal(sourcesFold(), '/files?archived=active');
   assert.equal(sourcesFold({ archived: 'false' }), '/files?archived=active');
   assert.equal(sourcesFold({ archived: 'true' }), '/files?archived=archived');
-  assert.equal(sourcesFold({ archived: 'all' }), '/files');
+  assert.equal(sourcesFold({ archived: 'all' }), '/files?archived=all');
   assert.equal(sourcesFold({ archived: 'nonsense' }), '/files?archived=active');
 });
 
 test('/sources keeps choosing a source for a record, and a notice, but not its page number', () => {
   const R = '0b7a6c1e-2f3d-4a5b-8c9d-0e1f2a3b4c5d';
   assert.equal(sourcesFold({ addTo: R }), `/files?archived=active&addTo=${R}`);
-  assert.equal(sourcesFold({ archived: 'all', offset: '100', notice: 'deleted' }), '/files?notice=deleted');
+  assert.equal(sourcesFold({ archived: 'all', offset: '100', notice: 'deleted' }), '/files?archived=all&notice=deleted');
 });

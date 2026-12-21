@@ -123,7 +123,10 @@ export interface AccessLobbySettings {
   /** Exact issuer; discovery is `${issuer}/.well-known/openid-configuration` and must name the same issuer. */
   issuer: string;
   clientId: string;
-  /** Confidential client only (client_secret_basic); unset = public client with PKCE (the contract's default profile). */
+  /**
+   * Confidential client (client_secret_basic). With it, AccessLobby sessions are renewed on the server with single-use refresh
+   * tokens up to 30 days (ADR-0012 Amendment 1, item 3); unset = public client with PKCE and no renewal.
+   */
   clientSecret: string | undefined;
   /** AccessLobby API base URL; POII calls `${apiUrl}/v1/me` with the access token to obtain person.id. */
   apiUrl: string;
@@ -133,10 +136,30 @@ export interface AccessLobbySettings {
   redirectUri: string;
   /** Registered post-logout redirect on the web origin ("all connected apps" sign-out). */
   postLogoutRedirectUri: string;
-  /** Requested scopes. POII uses only `sub` and the access token; email is never read (no email merge). */
+  /**
+   * Requested scopes: `openid email` (ADR-0012 Amendment 1, item 4). POII reads only `email_verified` from the email
+   * scope; the address itself is never read, stored, matched or linked.
+   */
   scopes: string[];
+  /** AccessLobby's web origin (POII_ACCESSLOBBY_WEB_URL), for its `/verify-email` page; null when unset. */
+  webUrl: string | null;
   /** Timeout for every server-side call to AccessLobby (discovery, token, JWKS, /v1/me). */
   httpTimeoutMs: number;
+  /**
+   * ADR-0012 Amendment 1, item 7: 32 bytes (POII_ACCESSLOBBY_ENCRYPTION_KEY, canonical base64) that encrypt the
+   * session receipts and tokens POII keeps on the server (AES-256-GCM). Changing it ends every AccessLobby session.
+   */
+  encryptionKey: Buffer;
+}
+
+/** A 32-byte key written as canonical base64 (44 characters, `=` padded), or an error naming the setting. */
+function encryptionKeySetting(name: string, value: string | undefined): Buffer {
+  const text = value?.trim() ?? '';
+  const key = Buffer.from(text, 'base64');
+  if (!text || key.length !== 32 || key.toString('base64') !== text) {
+    throw new Error(`${name} is required with AccessLobby sign-in: 32 random bytes in base64, for example the output of \`openssl rand -base64 32\``);
+  }
+  return key;
 }
 
 /** Callback, post-logout and backchannel paths on the web origin (registered with AccessLobby). */
@@ -166,7 +189,7 @@ export function accessLobbySettings(env: NodeJS.ProcessEnv, identityAdapter: str
   const clientId = env.POII_ACCESSLOBBY_CLIENT_ID?.trim() || undefined;
   const apiUrl = env.POII_ACCESSLOBBY_API_URL?.trim() || undefined;
   if (!issuer) {
-    if (clientId || apiUrl || env.POII_ACCESSLOBBY_CLIENT_SECRET) throw new Error('POII_ACCESSLOBBY_* is set but POII_ACCESSLOBBY_ISSUER is not');
+    if (clientId || apiUrl || env.POII_ACCESSLOBBY_CLIENT_SECRET || env.POII_ACCESSLOBBY_ENCRYPTION_KEY) throw new Error('POII_ACCESSLOBBY_* is set but POII_ACCESSLOBBY_ISSUER is not');
     return null;
   }
   if (identityAdapter !== 'local-signin') {
@@ -186,8 +209,10 @@ export function accessLobbySettings(env: NodeJS.ProcessEnv, identityAdapter: str
       'POII_ACCESSLOBBY_POST_LOGOUT_REDIRECT_URI',
       env.POII_ACCESSLOBBY_POST_LOGOUT_REDIRECT_URI?.trim() || `${web}${ACCESSLOBBY_WEB_PATHS.signedOut}`,
     ),
-    scopes: ['openid'],
+    scopes: ['openid', 'email'],
+    webUrl: env.POII_ACCESSLOBBY_WEB_URL?.trim() ? new URL(exactUrl('POII_ACCESSLOBBY_WEB_URL', env.POII_ACCESSLOBBY_WEB_URL.trim())).origin : null,
     httpTimeoutMs: numberEnv(env, 'POII_ACCESSLOBBY_TIMEOUT_MS', 5_000, 500, 60_000),
+    encryptionKey: encryptionKeySetting('POII_ACCESSLOBBY_ENCRYPTION_KEY', env.POII_ACCESSLOBBY_ENCRYPTION_KEY),
   };
 }
 // end #17 AccessLobby OIDC --------------------------------------------------------------------------

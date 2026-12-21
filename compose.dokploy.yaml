@@ -101,6 +101,16 @@ services:
       POII_CONNECTOR_ACCESS_TOKEN_MINUTES: ${POII_CONNECTOR_ACCESS_TOKEN_MINUTES:-}
       POII_CONNECTOR_REFRESH_TOKEN_DAYS: ${POII_CONNECTOR_REFRESH_TOKEN_DAYS:-}
       POII_CONNECTOR_RATE_LIMIT_PER_MINUTE: ${POII_CONNECTOR_RATE_LIMIT_PER_MINUTE:-}
+      # AccessLobby sign-in (ADR-0012 and its Amendment 1, docs/runbooks/accesslobby-client-registration.md): off unless an
+      # environment sets the issuer; then the client ID, API URL and encryption key are required too, or the API refuses to
+      # start, and POII_IDENTITY_ADAPTER must be local-signin. The client secret is optional (no secret: no renewal). The
+      # redirect URIs derive from WEB_BASE_URL. Only the API receives these; the key and secret never go to web.
+      POII_ACCESSLOBBY_ISSUER: ${POII_ACCESSLOBBY_ISSUER:-}
+      POII_ACCESSLOBBY_CLIENT_ID: ${POII_ACCESSLOBBY_CLIENT_ID:-}
+      POII_ACCESSLOBBY_API_URL: ${POII_ACCESSLOBBY_API_URL:-}
+      POII_ACCESSLOBBY_WEB_URL: ${POII_ACCESSLOBBY_WEB_URL:-}
+      POII_ACCESSLOBBY_CLIENT_SECRET: ${POII_ACCESSLOBBY_CLIENT_SECRET:-}
+      POII_ACCESSLOBBY_ENCRYPTION_KEY: ${POII_ACCESSLOBBY_ENCRYPTION_KEY:-}
       POII_STORAGE_ADAPTER: ${POII_STORAGE_ADAPTER:-local}
       POII_STORAGE_LOCAL_DIR: /data/storage
       # Upload part size in bytes; empty keeps the API's 8 MiB. Behind Cloudflare at most 100 MB per request.

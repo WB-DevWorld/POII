@@ -38,6 +38,42 @@ export function sinceWords(iso: string, now = new Date()): string {
   return `since ${weekdayDay(iso, now)}`;
 }
 
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/**
+ * A past day written out, as Home dates "Since your last visit" (the New look's "Monday 30 November"): the time when it
+ * was today, the weekday and day this year, and with its year before that. UTC, like every time on screen.
+ */
+export function fullDayWords(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (date.toISOString().slice(0, 10) === now.toISOString().slice(0, 10)) {
+    return `Today, ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`;
+  }
+  const day = `${DAY_NAMES[date.getUTCDay()]} ${date.getUTCDate()} ${MONTH_NAMES[date.getUTCMonth()]}`;
+  return date.getUTCFullYear() === now.getUTCFullYear() ? day : `${day} ${date.getUTCFullYear()}`;
+}
+
+/**
+ * When something happened, short, as Home's rows say it (the New look's "today 15:02"): the time today, "yesterday",
+ * the weekday and day within the week, the day this year ("30 Nov"), and with its year before that. UTC, like every
+ * time on screen.
+ */
+export function shortWhen(iso: string | null | undefined, now = new Date()): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const day = (d: Date) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const daysAgo = Math.round((day(now) - day(date)) / 86_400_000);
+  if (daysAgo === 0) return `today ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`;
+  if (daysAgo === 1) return 'yesterday';
+  if (daysAgo > 1 && daysAgo < 7) return `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
+  return date.getUTCFullYear() === now.getUTCFullYear() ? `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}` : formatDay(iso);
+}
+
 /**
  * A day as the picture names it ("as it was on Wed 26 Nov"): the weekday and day when it is this year, the full day
  * otherwise. UTC.

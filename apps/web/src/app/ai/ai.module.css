@@ -1,12 +1,13 @@
-/* ADR-0019 §1: "How POII asks", the three modes as plain links, so the choice works without JavaScript. The one in
-   use is marked with aria-current and drawn with the accent border; each wraps on a 320 px phone. */
+/* ADR-0019 §1: "How POII asks", the three modes as plain links, so the choice works without JavaScript. The New look
+   draws them as its option cards (`opt`): a ring, filled for the one in use, and the accent edge all round. The one in
+   use is marked with aria-current; each wraps on a 320 px phone. */
 .modes { list-style: none; padding: 0; margin: var(--space-2) 0 var(--space-4); display: grid; gap: var(--space-2); }
 .mode {
-  display: block; min-height: var(--target); padding: var(--space-2) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-card);
+  display: block; min-height: var(--target); padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg);
   background: var(--surface); color: var(--fg); text-decoration: none; overflow-wrap: anywhere;
 }
 .mode:hover { background: var(--surface-2); }
-.mode[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.mode[aria-current="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .mode[aria-current="true"] .modeName { color: var(--accent); }
 .modeName { display: block; font-weight: 600; }
 .modeMeaning { display: block; color: var(--muted); font-size: var(--text-sm); }
@@ -26,19 +27,124 @@
 /* A form that is a card of its own (AiRunForm) sits flat inside its part, so a card never holds a card's frame. */
 .sending :global(.card) { margin: var(--space-3) 0 0; padding: 0; border: 0; background: none; box-shadow: none; }
 /* The way each mode is drawn: a ring, filled for the one in use, so it is told by shape as well as colour. */
-.mode { position: relative; padding-left: calc(var(--space-3) + 1.5rem); }
+.mode { position: relative; padding-left: calc(var(--space-4) + 2rem); }
 .mode::before {
-  content: ""; position: absolute; left: var(--space-3); top: 0.8em; width: 1rem; height: 1rem;
+  content: ""; position: absolute; left: var(--space-4); top: calc(var(--space-3) + 0.15em); width: 1.25rem; height: 1.25rem;
   border: 2px solid var(--line-strong); border-radius: 50%; box-sizing: border-box;
 }
-.mode[aria-current="true"]::before { border: 5px solid var(--accent); }
-/* "Models and prices", folded under What is left: AI spending shows the same table. */
-.fold { margin-top: var(--space-3); }
-.fold > summary {
-  display: flex; align-items: center; min-height: var(--target); cursor: pointer; font-weight: 600;
-}
-.fold[open] > summary { margin-bottom: var(--space-2); }
+.mode[aria-current="true"]::before { border: 6px solid var(--accent); }
 @media (forced-colors: active) {
   .mode::before { border-color: CanvasText; }
   .mode[aria-current="true"]::before { border-color: Highlight; }
+}
+
+/* ----- The New look of "Check before it is sent" and "What was sent" (ADR-0023 §3, §6) -------------------------------
+   Rows that lead with a small name and then the words (the prototype's `kv`): one column on a phone, the name beside
+   the words from 700 px. A row may end with its action (Change, the part switch). */
+.rows { margin: var(--space-2) 0 0; padding: 0; }
+.rows > div {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) 0; border-top: 1px solid var(--line-soft);
+}
+.rows > div:first-child { border-top: 0; }
+.rows dt { flex: 1 1 100%; color: var(--muted); font-size: var(--text-sm); }
+.rows dd { flex: 1 1 14rem; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.rows dd.rowAction { flex: 0 0 auto; }
+@media (width >= 43.75em) {
+  .rows dt { flex: 0 0 8.5rem; }
+}
+.figure { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* What came back, first on "What was sent": the words, then the way on. */
+.outcome { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.outcome > p { flex: 1 1 16rem; margin: 0; }
+.outcome .after { color: var(--muted); }
+.outcome > a { flex: 0 0 auto; }
+
+/* The way on at the end of a page: a quiet button back, and a link. Each a 44 px target. */
+.ends { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-top: var(--space-4); }
+.ends > a:not(:global(.button)) { display: inline-flex; align-items: center; min-height: var(--target); }
+
+/* "Which part": two links drawn as one switch, the current one pressed. Without JavaScript each is a plain link.
+   (When the shared `.seg` of globals.css lands, this is that.) */
+.switch { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-1); border-radius: var(--radius-pill); background: var(--surface-2); }
+.switch > a {
+  display: inline-flex; align-items: center; justify-content: center; min-height: var(--target); padding: 0 var(--space-3);
+  border-radius: var(--radius-pill); color: var(--muted); font-size: var(--text-sm); font-weight: 500; text-decoration: none;
+}
+.switch > a:hover { color: var(--fg); }
+.switch > a[aria-current="true"] { background: var(--surface); color: var(--fg); font-weight: 600; box-shadow: var(--shadow-card); text-decoration: underline; text-underline-offset: 0.2em; }
+@media (forced-colors: active) {
+  .switch > a[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+/* "Change" the model: a native popover of radio buttons in a plain GET form, so it works without JavaScript. Centred
+   over the page from 700 px, a sheet from the foot of a phone's screen. A browser without popovers draws it in place. */
+.menu {
+  width: min(26rem, calc(100vw - 2 * var(--space-4))); max-height: min(85dvh, 36rem); overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg);
+  background: var(--surface); color: var(--fg); box-shadow: var(--shadow-sheet);
+}
+.menu::backdrop { background: var(--scrim); }
+.menuTitle { margin: 0; font-weight: 700; }
+.menuGroup { margin: var(--space-3) 0 0; padding: 0; border: 0; }
+.menuGroup > legend { padding: 0 var(--space-3) var(--space-1); color: var(--muted); font-size: var(--text-sm); font-weight: 500; }
+.menuItem {
+  display: flex; align-items: flex-start; gap: var(--space-3); min-height: var(--target); margin: 0; padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius); font-weight: 400; cursor: pointer; overflow-wrap: anywhere;
+}
+.menuItem > input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0.1rem 0 0; }
+.menuItem:hover { background: var(--surface-2); }
+.menuItem:has(input:checked) { background: var(--accent-bg); }
+.menuItem:has(input:disabled) { color: var(--muted); cursor: default; }
+.menuItem .hint { display: block; }
+.menuActions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+.menuActions > button { flex: 1 1 auto; }
+@media (width < 43.75em) {
+  .menu:popover-open {
+    inset: auto 0 0 0; width: 100%; max-width: none; margin: 0;
+    padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+}
+@media (forced-colors: active) {
+  .menu { border: 1px solid CanvasText; }
+  .menuItem:has(input:checked) { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+/* Send, docked at the foot of the window while the page scrolls (the New look's choice 15): what is sent and what it may
+   cost, Cancel and Send. Fixed to the window beside the menu (as the chat's docked message box is, chat.module.css), so
+   the page scrolls under it; nothing at the end of the page is covered: the shell keeps as much room under the footer
+   as the bar may take (--ai-bar-room), the bar never grows past it (what does not fit scrolls inside it), and a
+   control reached with the keyboard is scrolled clear of it. On a phone the summary has a row of its own and the
+   buttons share the width. Printed, it is part of the page. */
+:global(html):has(.bar) {
+  --ai-bar-room: 11.5rem;
+  --ai-bar-left: 0px;
+  scroll-padding-bottom: calc(var(--ai-bar-room) + env(safe-area-inset-bottom) + var(--space-2));
+}
+:global(.app-shell):has(.bar) { padding-bottom: calc(var(--ai-bar-room) + env(safe-area-inset-bottom)); }
+.bar {
+  position: fixed; z-index: 9; /* under any sheet (20) and the menu's drawer */
+  inset: auto 0 0 var(--ai-bar-left);
+  max-height: calc(var(--ai-bar-room) + env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3);
+  margin: 0; padding: var(--space-3) var(--gutter-end) calc(var(--space-3) + env(safe-area-inset-bottom)) var(--gutter-start);
+  border-top: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-sheet);
+}
+.bar > .summary { flex: 1 1 100%; min-width: 0; margin: 0; color: var(--fg); font-size: var(--text-sm); }
+.bar > a, .bar > button, .bar > form { flex: 1 1 auto; }
+.bar > form { margin: 0; }
+.bar > form > button { width: 100%; }
+@media (width >= 43.75em) {
+  :global(html):has(.bar) { --ai-bar-room: 8rem; --ai-bar-left: calc(var(--rail-width) + env(safe-area-inset-left)); }
+  .bar > .summary { flex: 1 1 14rem; max-width: 24rem; }
+  .bar > a, .bar > button, .bar > form { flex: 0 0 auto; }
+}
+@media (width >= 68.75em) {
+  :global(html):has(.bar) { --ai-bar-left: calc(var(--side-width) + env(safe-area-inset-left)); }
+}
+@media print {
+  :global(.app-shell):has(.bar) { padding-bottom: 0; }
+  .bar { position: static; max-height: none; overflow: visible; box-shadow: none; padding-inline: 0; }
 }

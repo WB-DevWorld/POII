@@ -44,7 +44,7 @@
   border-left: 4px solid var(--accent);
 }
 
-@media (max-width: 37.5em) {
+@media (max-width: 43.75em) {
   .person,
   .assistant {
     margin-left: 0;

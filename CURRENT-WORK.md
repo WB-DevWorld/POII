@@ -2,6 +2,13 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## AccessLobby settings reach the API on Dokploy — 2026-12-17 UTC
+
+Gated (release: `compose.dokploy.yaml`). Found on staging at `1c2da19`: the owner set the AccessLobby values in Dokploy and redeployed, but `compose.dokploy.yaml` lists the API's environment explicitly and had no `POII_ACCESSLOBBY_*` entries, so the API never saw them (the API's callback answered 404, the sign-in page had no AccessLobby button).
+
+- The API now receives `POII_ACCESSLOBBY_ISSUER`, `CLIENT_ID`, `API_URL`, `WEB_URL`, `CLIENT_SECRET` and `ENCRYPTION_KEY`, each empty by default (AccessLobby stays off until an environment sets the issuer). `infra/scripts/check_compose.py` now requires them on the API with no default and refuses them on every other service.
+- **Run locally:** `docker compose -f compose.dokploy.yaml config` with CI's placeholders, then `check_compose.py`: passed; with `POII_ACCESSLOBBY_ISSUER` defaulted it fails as intended; `check-compose.test.mjs`: 14/14. Not deployed; the staging check (the AccessLobby button appears) comes after the merge and a redeploy.
+
 ## The New look lands on main: #299 to #344, the staging records, and the crosscheck fixes — 2026-12-13 to 2026-12-15 UTC
 
 Docs only: this entry, and dated corrections to eight older lines below. The facts come from GitHub: PR state, merge commits, approving reviews, timelines, workflow runs. Every number of tests is the PR's own report and is not repeated here. The only things run to write it are the Drizzle checks under "Database schema".
@@ -103,6 +110,64 @@ Eight lines below were out of date. Each now ends with a dated correction:
 - the staging manifests said to be unrecorded, six lines of the entries of 2026-11-25, 2026-11-26 (twice), 2026-11-30 to 2026-12-01, 2026-12-02 and 2026-12-04 to 2026-12-06: each is recorded, by the PR the correction names.
 
 **Not done:** no ledger entry for #292 (merged 17:42, before #294). No owner decision is recorded here beyond what GitHub shows.
+
+## AccessLobby staging: pre-sign-in checks from a cloud session — 2026-12-16 UTC
+
+Not the staging test plan: no real person signed in, and POII staging still runs main without the receipts code (#316 open), with no AccessLobby settings yet.
+
+- Discovery at `https://stagingiam.accesslobby.com/realms/accesslobby-first-party`: issuer matches exactly; authorization, token, JWKS and end-session endpoints present; back-channel logout with sessions supported; S256 offered; `iss` on the authorization response supported.
+- Authorization request for client `poii-staging` with redirect `https://poii-staging.cetechbpa.com/signin/accesslobby/callback`, scope `openid email` and S256: 200, AccessLobby's login page titled "Sign in to POII (staging)". The same request with a different redirect path: 400. No sign-in was made.
+- Not checked from here: Dokploy settings, the POII API's `/accesslobby/status` (reachable only from the web server), and every real-person step of the brief's section 4.
+
+## AccessLobby access token `aud`: a string or a list — 2026-12-16 UTC
+
+Gated (identity). On `claude/accesslobby-signin-rules`. MOCKED AccessLobby only.
+
+- AccessLobby's upcoming release sends the access token's `aud` as the plain string `accesslobby-api` instead of a list. POII's check is jose's `jwtVerify` `audience` option, which accepts a string equal to it or a list containing it; the only hand-written `aud` handling (the ID token's `azp` rule) already handles both forms. No code change was needed beyond a comment.
+- Tests: the mock's `accessTokenAudience` sets the form; new tests sign in, write and renew with each form, and refuse `account`, `accesslobby-api-other`, a list without it and an empty list (`INVALID_ACCESS_TOKEN`, nothing created).
+- **Run locally** (Node 22, PostgreSQL 17 in Docker): API `auth.accesslobby*.test.ts` + `settings-gated.test.ts`: 54/54; `pnpm -r typecheck` passed. Playwright was not run.
+
+## AccessLobby peer guide §15, rules 7 and 8 (addendum to ADR-0012 Amendment 1) — 2026-12-13 UTC
+
+Gated (identity, sessions, the HTTP contract, the web sign-in redirect). On the same branch as items 4 to 6 (`claude/accesslobby-signin-rules`). MOCKED AccessLobby only.
+
+- **Rule 7.** No list of ended sids exists, so a reused `sid` with a later `auth_time` signs in. Back-channel logout now ends only sessions created before the token's `iat` (+5 s).
+- **Rule 8.** `401 invalid_peer_session` from the status check and `401 session_ended` from `/v1/me` on renewal end that one session, keep the account and link, and answer `401 accesslobby_session_ended`; the web app redirects to `/signin?accesslobby=session_ended`, which signs in again with `prompt=login`. The mock gained `disconnected` subjects.
+- **Run locally** (Node 22, PostgreSQL 17 in Docker): `pnpm -r typecheck` passed; API `auth.accesslobby*.test.ts` + `settings-gated.test.ts`: 51/51 (new `auth.accesslobby-addendum.test.ts`: 4); web unit tests: 452 of 453, the one failure is the known `URLPattern` one (Node 22). Playwright was not run.
+- **Owner approval:** awaiting `POII GATED APPROVED: PR #N`.
+
+## AccessLobby sign-in rules: ADR-0012 Amendment 1, items 4 to 6 — 2026-12-13 UTC
+
+Gated (identity, sessions, the HTTP contract, the web sign-in and Account pages). Built on the renewal branch (`claude/accesslobby-renewal`). MOCKED AccessLobby only.
+
+- **Verified email.** Scope `openid email`; sign-in and Connect require a signed `email_verified === true` (`403 EMAIL_NOT_VERIFIED`, audited, nothing created). The address is never read. New optional `POII_ACCESSLOBBY_WEB_URL`; `/accesslobby/status` returns `verifyEmailUrl`, and the sign-in page links to it.
+- **Fresh Connect.** `prompt=login` and `max_age=0`; `auth_time` must fall inside the flow (`400 STALE_AUTHENTICATION`).
+- **"All connected apps"** ends POII's sessions, then `POST /v1/session/end` with the stored access token (or `/v1/peer-sessions/end` with the receipt), then the end-session redirect as before; the reply says `accessLobbyEnded`. When the end call is not confirmed the redirect still goes to AccessLobby's end-session page, which ends the browser's sign-in there; the miss is logged.
+- **A different person on one browser.** An AccessLobby sign-in first ends whatever session the browser held (audited when it was another person's).
+- **Refusals** follow AccessLobby's peer guide §9 (`NO_ACCESS`, `ACCESSLOBBY_SETUP`, `SESSION_ENDED`, `EMAIL_NOT_VERIFIED`, outages); after "session ended" or an unverified email the next sign-in asks for a new login. **"Disconnect" is now "Unlink AccessLobby".**
+- **Runbook.** `docs/runbooks/accesslobby-client-registration.md` now points to AccessLobby's registry path and lists the real hosts, client IDs, DNS records and settings.
+- **Run locally** (Node 22.23.5, PostgreSQL 17 in Docker): `pnpm -r typecheck` passed; API `auth.accesslobby*.test.ts`: 44/44; web unit tests: 427 of 428, the one failure is `service-worker.test.ts` needing `URLPattern`, which Node 22 lacks (CI uses Node 24). Playwright was not run.
+- **Owner approval:** awaiting `POII GATED APPROVED: PR #N`.
+
+## AccessLobby renewal on the server: ADR-0012 Amendment 1, item 3 — 2026-12-13 UTC
+
+Gated (identity, sessions). Built on the receipts branch (`claude/accesslobby-receipts`). MOCKED AccessLobby only (its one-use refresh tokens included); nothing ran against the real issuer.
+
+- **Confidential client.** With `POII_ACCESSLOBBY_CLIENT_SECRET` set, the code exchange and renewal use `client_secret_basic`, and the refresh token from sign-in is sealed in `accesslobby_session`. The Better Auth session then lives to the 30-day deadline fixed at sign-in, and the receipt check ends it whenever its receipt lapses unrenewed. Without the secret nothing changes from the receipts PR (no refresh token is kept).
+- **Renewal.** A request that finds the receipt within 2 minutes of expiry, or past it, commits a one-use claim on the stored refresh token, calls the token endpoint once, verifies the new access token (same `sub`, `sid`, `azp`) and any new ID token, gets a fresh receipt from `/v1/me` (same `person.id`) and the entry check, then stores the new refresh token, access token and receipt in place of the old ones. A claimed token is never sent again: AccessLobby unreachable means the session ends with its current receipt; `invalid_grant` or a refusal ends it at once. The deadline never moves. Audit `identity.accesslobby_session_renewed`.
+- **Run locally** (Node 22.23.5, PostgreSQL 17 in Docker): `pnpm -r typecheck` passed; `auth.accesslobby*.test.ts` and `settings-gated.test.ts`: 42/42, twice; `check-coverage.mjs`: every sensitive file gated. The whole suite was not run again (only AccessLobby files changed since the receipts run).
+- **Owner approval:** awaiting `POII GATED APPROVED: PR #N`.
+
+## AccessLobby session receipts and the entry check: ADR-0012 Amendment 1, items 1, 2 and 7 — 2026-12-13 UTC
+
+Gated (identity, sessions, schema and migrations; `test/settings-gated.test.ts` gains the new key). Built on the ADR branch of #298. MOCKED AccessLobby only: no AccessLobby client exists for POII, and nothing ran against the real issuer.
+
+- **Sign-in** asks `GET /v1/me` for a peer-session receipt (`x-accesslobby-session-receipt: 1`) and refuses a missing or malformed one (`400 ACCESSLOBBY_SETUP`); requires the same non-empty `sid` in both tokens; and requires `GET /v1/application-entry` to admit the person (`403 NO_ACCESS`) at sign-in and at Connect, before anything is created or linked.
+- **Receipts** are sealed (AES-256-GCM, new `POII_ACCESSLOBBY_ENCRYPTION_KEY`, bound to the session id and column) in `accesslobby_session` with the access token; migration `0023_accesslobby_receipts` adds nullable columns only. The Better Auth session never outlives the receipt or a 30-day deadline.
+- **Each request** of an AccessLobby session (`BetterAuthIdentity.resolve`, new `accesslobby-oidc.auth-sessions.ts`): a due check calls `POST /v1/peer-sessions/status` (3 s, 4 KiB, one at a time per session by a conditional-update claim). `active: false` ends that session only. Outage: reads within `offlineGraceSeconds` of the last good check, then 503 `accesslobby_unavailable`; every write rechecks and gets no grace. Password sessions are untouched. Sessions recorded before 0023 end at their next request.
+- **Not yet:** renewal (item 3, so an AccessLobby session lasts about as long as one access token), verified email, fresh Connect, `/v1/session/end`, refusal pages and the "Unlink" wording (items 4 to 6).
+- **Run locally** (Node 22.23.5, PostgreSQL 17 in Docker; CI uses Node 24): `pnpm -r typecheck` passed; `node --test test/auth.accesslobby.test.ts test/auth.accesslobby-receipts.test.ts`: 32/32, the receipts file 3 times in a row; identity-related files (auth*, settings-gated, tokens, people, migrations): 103/103; the whole API suite: 709 tests, 686 pass, 1 fail and 22 cancelled, all in files that read the shared test database unmigrated (they pass, 98/98, once it is migrated as CI does) and in `error-tracking.test.ts`, whose 4 cancelled tests are cancelled the same way on `main` `1e07a02` here. `check-coverage.mjs`: every sensitive file gated. Web tests and Playwright were not run (no web change).
+- **Owner approval:** awaiting `POII GATED APPROVED: PR #N`.
 
 ## AccessLobby sign-in to the December contract: ADR-0012 Amendment 1 — 2026-12-13 UTC
 

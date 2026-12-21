@@ -6,6 +6,7 @@ import type {
 import { raisedCeiling } from '../../lib/ai-consent';
 import { formatUsd, pricesAsOf, providerLabel, tierLabel } from '../../lib/ai-spending';
 import { formatDay, formatTime } from '../../lib/format';
+import { aiOutcomeTerms, labelOf } from '../../lib/labels';
 import { API_LONG_TIMEOUT_MS } from '../../lib/timeouts';
 
 // Money and limits are shared with the AI spending page (ADR-0015 §11).
@@ -408,6 +409,121 @@ export function foldedHref(path: string, query: Record<string, string | string[]
   }
   const text = kept.toString();
   return text ? `${path}?${text}` : path;
+}
+
+/**
+ * ADR-0023 §5, "Check before it is sent" for a file: the page prepares the preview on arrival and shows it at its own
+ * address. That address keeps every name of the asked one (the mode, the part, a withdrawn approval), drops the model
+ * the person picked (`model`, `tier`: the preview names its own) and names the preview and its provider. The provider
+ * stays in the address so the page can name it after the preview is used (drawn again without JavaScript).
+ */
+export function previewAddress(sourceId: string, query: Record<string, string | string[] | undefined>, preview: { previewId: string; provider: string }): string {
+  const kept = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) {
+    if (name === 'preview' || name === 'model' || name === 'tier' || name === 'provider') continue;
+    for (const one of Array.isArray(value) ? value : [value]) if (typeof one === 'string') kept.append(name, one);
+  }
+  kept.set('preview', preview.previewId);
+  kept.set('provider', preview.provider);
+  return `/ai/check/${encodeURIComponent(sourceId)}?${kept.toString()}`;
+}
+
+/** The model the "Change" menu chose (`model=anthropic:top`), or null for anything else. */
+export function modelChoiceOf(value: string | undefined): { provider: AiProvider; tier: AiTier } | null {
+  const match = /^(anthropic|openai):(small|mid|top)$/.exec(value ?? '');
+  return match ? { provider: match[1] as AiProvider, tier: match[2] as AiTier } : null;
+}
+
+/** A passage the address names (`start` and `end`, whole numbers, the end after the start), or null. */
+export function passageOf(start: string | undefined, end: string | undefined): { start: number; end: number } | null {
+  if (!start || !end || !/^\d+$/.test(start) || !/^\d+$/.test(end)) return null;
+  const s = Number(start);
+  const e = Number(end);
+  return e > s ? { start: s, end: e } : null;
+}
+
+/** The part of a reading layout that matters here: its kind and where each message starts and ends. */
+export type LayoutLike = { kind: 'conversation' | 'document'; blocks: ReadonlyArray<{ type: string; index?: number; start: number; end: number }> };
+
+/** The first and last message a span of the text meets, in a conversation; null when it meets none. */
+export function messagesIn(layout: LayoutLike | null | undefined, start: number, end: number): [number, number] | null {
+  if (!layout || layout.kind !== 'conversation') return null;
+  let firstNo: number | null = null;
+  let lastNo: number | null = null;
+  for (const block of layout.blocks) {
+    if (block.type !== 'message' || block.index === undefined || block.start >= end || block.end <= start) continue;
+    if (firstNo === null || block.index < firstNo) firstNo = block.index;
+    if (lastNo === null || block.index > lastNo) lastNo = block.index;
+  }
+  return firstNo !== null && lastNo !== null ? [firstNo, lastNo] : null;
+}
+
+/**
+ * "Which part", in the words of the reading layout (ADR-0023 §6: never the character offsets, which stay under
+ * Technical details): "the whole file: messages 1 to 14", "messages 3 to 5", "message 8 only", "the whole file", or
+ * "a passage of 164 characters". Lower case, to start a sentence or follow one.
+ */
+export function partWords(span: { start: number; end: number }, textLength: number, layout?: LayoutLike | null): string {
+  const whole = span.start === 0 && span.end >= textLength;
+  const messages = messagesIn(layout, span.start, span.end);
+  const said = messages ? (messages[0] === messages[1] ? `message ${messages[0]}` : `messages ${messages[0]} to ${messages[1]}`) : null;
+  if (whole) return said ? `the whole file: ${said}` : 'the whole file';
+  if (said) return messages![0] === messages![1] ? `${said} only` : said;
+  return `a passage of ${(span.end - span.start).toLocaleString('en-US')} characters`;
+}
+
+/** The first letter in upper case, for words that open a sentence. */
+export const capitalised = (words: string): string => (words ? words[0]!.toUpperCase() + words.slice(1) : words);
+
+/** ", with 1 record as context", or nothing. */
+export const contextWords = (records: number): string => (records > 0 ? `, with ${records} record${records === 1 ? '' : 's'} as context` : '');
+
+/**
+ * "What was sent" opens with what came back and the way on (ADR-0023 §6; the New look's choice 16). `review` leads to
+ * what waits for review: the drafted records (finding decisions) or the organising suggestions. A chat's answer is read
+ * in the chat, so a chat's request has none.
+ */
+export function outcomeLead(task: AiTask | null, outcome: string | null): { headline: string; after: string; review: { href: string; words: string } | null } {
+  if (outcome === null) {
+    return {
+      headline: 'No answer has come back yet.',
+      after: task === 'ask' ? 'The answer shows in the chat when it comes.' : 'Whatever it drafts will wait for your review.',
+      review: null,
+    };
+  }
+  if (outcome === 'ok') {
+    if (task === 'ask') return { headline: 'The model answered.', after: 'The answer is in the chat; nothing it says is a record, and nothing is confirmed.', review: null };
+    if (task === 'organise') {
+      return { headline: 'The model answered.', after: 'Its suggestions wait for your review; none of them changes anything until you confirm it.', review: { href: '/suggestions', words: 'Review them' } };
+    }
+    return {
+      headline: 'The model answered.',
+      after: 'Whatever it drafted waits for your review; none of it is a record until you confirm it.',
+      review: { href: '/records?reviewState=candidate', words: 'Review them' },
+    };
+  }
+  const known = Object.hasOwn(aiOutcomeTerms, outcome) ? aiOutcomeTerms[outcome as keyof typeof aiOutcomeTerms] : null;
+  return { headline: `${labelOf(aiOutcomeTerms, outcome) || 'No answer'}.`, after: known?.meaning ?? '', review: null };
+}
+
+/**
+ * A model's cost against the usual one for the task, for the "Change" menu: "about 25% of the cost", "about 5 times the
+ * cost"; null when about the same or not known. From the most one request can cost at each (`perRequestMaxUsd`).
+ */
+export function costAgainstUsual(cost: number | null | undefined, usual: number | null | undefined): string | null {
+  if (cost === null || cost === undefined || usual === null || usual === undefined || !(usual > 0)) return null;
+  const ratio = cost / usual;
+  if (ratio >= 0.95 && ratio < 1.05) return null;
+  if (ratio < 0.95) return `about ${Math.max(1, Math.round(ratio * 100))}% of the cost`;
+  const times = ratio >= 10 ? Math.round(ratio) : Math.round(ratio * 10) / 10;
+  return `about ${times === 2 ? 'twice' : `${times} times`} the cost`;
+}
+
+/** What is left now with one provider: "$1.93 of $2.00 today, $18.37 of $20.00 this month, with Anthropic"; null when unknown. */
+export function leftNowWords(usage: { providers: ReadonlyArray<{ provider: string; remainingUsd: number; capUsd: number; daily: { remainingUsd: number; capUsd: number } }> } | null, provider: string): string | null {
+  const used = usage?.providers.find(u => u.provider === provider);
+  if (!used) return null;
+  return `${formatUsd(used.daily.remainingUsd)} of ${formatUsd(used.daily.capUsd)} today, ${formatUsd(used.remainingUsd)} of ${formatUsd(used.capUsd)} this month, with ${providerLabel(provider)}`;
 }
 
 /** The manual path for the same span: the source page with the span highlighted and the candidate form ready. */

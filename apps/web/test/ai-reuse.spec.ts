@@ -45,10 +45,9 @@ async function providerCalls(request: APIRequestContext): Promise<number> {
   return usage.providers.find(p => p.provider === 'anthropic')?.calls ?? 0;
 }
 
-/** Step 1 of "Ask every time" for the whole source: Prepare preview, then the preview's own address. */
+/** "Ask every time" for the whole source: the page prepares the preview on arrival and shows it at its own address. */
 async function preparePreview(page: Page, id = sourceId): Promise<string> {
   await page.goto(web(`/ai/check/${id}?mode=every_request`));
-  await page.getByRole('button', { name: 'Prepare preview', exact: true }).click();
   await expect(page).toHaveURL(/[?&]preview=[0-9a-f-]{36}/, { timeout: 30_000 });
   await expect(page.getByTestId('ai-prompt')).toContainText(FIRST);
   return new URL(page.url()).searchParams.get('preview') ?? '';

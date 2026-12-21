@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { expectNoSeriousAxeFindings } from './screens';
+import { openPersonMenu } from './menu';
 import { expect, test } from './security-guard';
 
 // The approver's own AI allowance (ADR-0022) under local-signin, with the real built API and web app: the owner allows
@@ -58,7 +59,7 @@ test('AI allowance: the owner allows an approver AI with the password, with and 
     await page.locator('#signin-password').fill(password);
     signedInAt = Date.now();
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(page.getByTestId('sign-out')).toBeVisible();
+    await expect(page.getByTestId('sign-out')).toBeAttached(); // under the person's name in the menu
     await page.goto('/settings/people');
     await page.getByTestId('invite-form').getByRole('radio', { name: /^Approver/ }).check();
     await page.getByRole('button', { name: 'Make an invitation link', exact: true }).click();
@@ -140,7 +141,7 @@ test('AI allowance: the owner allows an approver AI with the password, with and 
     const other = await context.newPage();
     await other.setViewportSize({ width: 1440, height: 900 });
     await other.goto(new URL('/home', page.url()).href);
-    await other.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'AI spending', exact: true }).click();
+    await (await openPersonMenu(other)).getByRole('link', { name: 'AI spending', exact: true }).click();
     await expect(other).toHaveURL(/\/settings\/ai$/);
     const mine = other.getByTestId('my-ai-allowance');
     await expect(mine).toHaveAttribute('data-code', 'on');
