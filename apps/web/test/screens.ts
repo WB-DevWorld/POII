@@ -697,7 +697,10 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
     const parent = node.parentElement;
     if (!parent) continue;
     let drawn = visibleParent.get(parent);
-    if (drawn === undefined) visibleParent.set(parent, (drawn = visible(parent) && !within(parent).hidden));
+    // Words straight inside a closed fold (outside its summary) are not drawn, though the fold itself is visible and
+    // the browser still gives their lines a place (the sign-in page's note for the person who set up POII).
+    const folded = parent instanceof HTMLDetailsElement && !parent.open;
+    if (drawn === undefined) visibleParent.set(parent, (drawn = !folded && visible(parent) && !within(parent).hidden));
     if (!drawn) continue;
     const layer = layerOf(parent);
     const view = within(parent).view;
