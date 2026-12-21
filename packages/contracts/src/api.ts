@@ -1964,6 +1964,11 @@ export const ImportBatchView = z.object({
     id: z.string(), provider: ConversationProvider, name: z.string().nullable(), itemCount: z.number().int(),
     poiiProject: z.object({ id: Id, name: z.string() }).nullable(),
   })),
+  /**
+   * The assistant of the first conversation in the batch, by position, when the export has no projects to tell it by
+   * (the upload's name says which assistant it came from); null otherwise. Saves the web app one call per upload.
+   */
+  firstProvider: ConversationProvider.nullable(),
   /** Review progress: how many items are decided, chosen, imported and reviewed. */
   progress: z.object({
     total: z.number().int(), undecided: z.number().int(), bringIn: z.number().int(), skip: z.number().int(), later: z.number().int(),

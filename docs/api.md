@@ -441,7 +441,7 @@ A batch reads completed uploads (above) in a background job: a ChatGPT or Claude
 | Method | Path | Body → response | Notes |
 | --- | --- | --- | --- |
 | POST | `/v1/import-batches` | `CreateImportBatchRequest` → `ImportBatchView` | 202. `uploadIds` of completed uploads (`409 upload_not_complete` otherwise). Starts the `import.read` job (`readJobId`). |
-| GET | `/v1/import-batches` | → `ImportBatchView[]` | Newest first. |
+| GET | `/v1/import-batches` | → `ImportBatchView[]` | Newest first. Each batch has `firstProvider`: the assistant of its first conversation when its export has no projects to tell it by, so the library names each upload without asking for its items. |
 | GET | `/v1/import-batches/:id` | → `ImportBatchView` | `status` `reading`, `ready` or `failed`; `counts` (conversations, documents, unreadable); `notRead` (`{ kind, count, examples }`); `problems` (unreadable conversations by position, the first 50); `projects` (ChatGPT `g-p-…` ids, Claude project uuids, the provider, names when the export has them, item counts, and `poiiProject`: the POII project that stands for it, or null while it is only a suggestion); `progress` (undecided, bring in, skip, later, imported, failed, reviewed). |
 | DELETE | `/v1/import-batches/:id` | 204 | Removes the batch and its stored items; imported sources stay. `409 batch_reading` while it is read. |
 | GET | `/v1/import-batches/:id/items?q=&project=&from=&to=&decision=&state=&kind=&importStatus=&offset=&limit=` | → `ImportItemList` | In export order, with `total`. `q` searches the title and the first lines; `project` an id or `none`; `from`/`to` days (UTC) the conversation started; `state` how it relates to what the workspace held when read (`new`, `unchanged`, `changed`, `older`, `deleted`). |
