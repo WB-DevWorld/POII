@@ -1,33 +1,39 @@
 import type { Metadata } from 'next';
 import type {
-  ActorView, AssignmentView, BrowseResponse, LabelView, MeResponse, RecordDetail, RevisionView, SourceDetail, SuggestionsResponse,
+  ActorView, AssignmentView, AssignmentWithTarget, BrowseResponse, LabelView, SuggestionsResponse,
 } from '@poii/contracts';
-import { CodeTag, KindBadge, ReviewBadge } from '@/components/Badges';
+import { CodeTag } from '@/components/Badges';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { RecordRow } from '@/components/RecordRow';
 import { SuggestionList } from '@/components/Suggestions';
+import { meTry } from '@/lib/me';
 import { apiTry, query, type Problem, type Result } from '@/lib/api';
 import { idOrUndefined } from '@/lib/files';
 import { formatDay } from '@/lib/format';
-import { LABEL_LIMIT, broaderLine, byTarget, excerpt, labelsHref, passageHref, plural } from '@/lib/labelling';
+import { LABEL_LIMIT, broaderLine, byTarget, labelsHref, passageHref, plural } from '@/lib/labelling';
 import {
   assignmentMadeByTerms, assignmentStateTerms, codeTitle, labelKindTerms, labelOf, mentionTypeTerms, sourceKindTerms,
 } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
+import { rowQuote } from '@/lib/rows';
 import { SOURCE_SUGGESTIONS, actorNames, suggestionsApiPath, suggestionsHref } from '@/lib/suggestions';
 import s from '../labels.module.css';
+import { Crumbs } from '@/components/Crumbs';
 
 // One label (ADR-0015 §6): what it is and where it sits, what it is on (sources, passages as a short excerpt that
 // opens the reading view at the passage, records), the suggestions waiting for a decision, and the sources that carry
 // it. A merged label says where it went. Rendered on the server; works without JavaScript. The suggestions are an AI's
 // and an agent's (ADR-0021 §10), dashed, each with Confirm and Reject, and with two or more, ticked ones or all shown.
+//
+// By the rules of ADR-0023 §6: every row leads with words (a source's title, a passage's own words, a record's sentence
+// with the quote it came from, components/RecordRow.tsx); what kind of thing it is and who put the label on come after,
+// as tags; no version number in a row. One sentence says what the page is for, and "Change this label" is its action.
 
 export const metadata: Metadata = { title: 'Label' };
 
 type Params = Promise<{ id: string }>;
 
-/** How many sources, revisions and records the page looks up for titles and excerpts. */
-const LOOKUPS = 40;
 const SOURCES_PAGE = 50;
 
 export default async function LabelPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
@@ -40,16 +46,14 @@ export default async function LabelPage({ params, searchParams }: { params: Para
     const gone = !id || result?.ok === false && result.problem.status === 404;
     return (
       <section className={s.page}>
-        <p className="crumbs">
-          <a href="/labels">Topics and tags</a>
-        </p>
+        <Crumbs trail={[{ href: '/labels', label: 'Topics and tags' }]} />
         <h1>Label</h1>
         {gone ? (
           <p className="notice warn" role="status" data-testid="label-gone">
             There is no such label. It may have been removed.
           </p>
         ) : result && !result.ok ? (
-          <ProblemNotice problem={result.problem} title="The label could not be loaded." />
+          <ProblemNotice problem={result.problem} title="The label could not be shown." />
         ) : null}
       </section>
     );
@@ -61,8 +65,9 @@ export default async function LabelPage({ params, searchParams }: { params: Para
   const offset = Math.max(0, Math.floor(Number(first(sp.offset)) || 0));
   const [allResult, meResult, assignmentsResult, browseResult, suggestionsResult, actorsResult] = await Promise.all([
     apiTry<LabelView[]>(`/v1/labels${query({ kind: 'topic', limit: LABEL_LIMIT, archived: 'true' })}`),
-    apiTry<MeResponse>('/v1/me'),
-    apiTry<AssignmentView[]>(`/v1/assignments${query({ labelId: label.id, limit: 500 })}`),
+    meTry(),
+    // Each with what it is on (a source's title, a passage's words, a record with its quote), in the same answer.
+    apiTry<AssignmentWithTarget[]>(`/v1/assignments${query({ labelId: label.id, limit: 500, include: 'targets' })}`),
     apiTry<BrowseResponse>(`/v1/browse${query({ labelId: label.id, limit: SOURCES_PAGE, offset: offset || undefined })}`),
     apiTry<SuggestionsResponse>(suggestionsApiPath({ label: label.id, kind: 'label', limit: SOURCE_SUGGESTIONS })),
     apiTry<ActorView[]>('/v1/actors'),
@@ -72,26 +77,11 @@ export default async function LabelPage({ params, searchParams }: { params: Para
   const assignments = assignmentsResult.ok ? assignmentsResult.data : [];
   const browse = browseResult.ok ? browseResult.data : null;
 
-  // Titles and excerpts: sources from the browse list where it has them, the rest looked up (a bounded number).
+  // Titles, excerpts and records come with the assignments (`include=targets`): no call per row.
+  const onOf = new Map(assignments.map(a => [a.id, a.on]));
   const titles = new Map<string, string>((browse?.items ?? []).map(i => [i.source.id, i.source.title]));
-  const sourceIds = [...new Set(assignments.map(a => a.sourceId).filter((v): v is string => !!v))].filter(sid => !titles.has(sid)).slice(0, LOOKUPS);
-  const revisionKeys = [...new Set(assignments.filter(a => a.target === 'passage' && a.sourceId && a.revisionId).map(a => `${a.sourceId}/${a.revisionId}`))].slice(0, LOOKUPS);
-  const recordIds = [...new Set(assignments.map(a => a.recordId).filter((v): v is string => !!v))].slice(0, LOOKUPS);
-  const [sourceResults, revisionResults, recordResults] = await Promise.all([
-    Promise.all(sourceIds.map(sid => apiTry<SourceDetail>(`/v1/sources/${sid}`))),
-    Promise.all(revisionKeys.map(key => {
-      const [sid, rid] = key.split('/');
-      return apiTry<RevisionView>(`/v1/sources/${sid}/revisions/${rid}`);
-    })),
-    Promise.all(recordIds.map(rid => apiTry<RecordDetail>(`/v1/records/${rid}`))),
-  ]);
-  for (const r of sourceResults) if (r.ok) titles.set(r.data.id, r.data.title);
-  const revisions = new Map<string, RevisionView>();
-  revisionResults.forEach((r, i) => {
-    if (r.ok) revisions.set(revisionKeys[i]!, r.data);
-  });
-  const records = new Map<string, RecordDetail>();
-  for (const r of recordResults) if (r.ok) records.set(r.data.id, r.data);
+  for (const a of assignments) if (a.sourceId && a.on.sourceTitle) titles.set(a.sourceId, a.on.sourceTitle);
+  const records = new Map(assignments.flatMap(a => (a.on.record ? [[a.on.record.id, a.on.record] as const] : [])));
 
   const confirmed = byTarget(assignments.filter(a => a.state === 'confirmed'));
   const suggestions = suggestionsResult.ok ? suggestionsResult.data : null;
@@ -107,31 +97,33 @@ export default async function LabelPage({ params, searchParams }: { params: Para
   const Target = ({ a }: { a: AssignmentView }) => {
     if (a.target === 'record' && a.recordId) {
       const record = records.get(a.recordId);
+      // The record's sentence, the quote it came from and the way back to where it was said; its kind and state after.
+      if (record) {
+        return (
+          <div className={s.target}>
+            <RecordRow as="div" record={record} quote={rowQuote(record.primaryEvidence)} tags={['kind', 'review']} testId="on-record" />
+          </div>
+        );
+      }
+      // Past the number of records this page looks up: the link still leads to it.
       return (
         <span className={s.target}>
           <a href={`/records/${a.recordId}`} className={s.targetTitle}>
-            {record?.title ?? 'A record'}
+            A record
           </a>
-          {record ? (
-            <span className="row tags">
-              <KindBadge kind={record.kind} />
-              <ReviewBadge state={record.reviewState} />
-            </span>
-          ) : null}
         </span>
       );
     }
     const title = (a.sourceId && titles.get(a.sourceId)) || 'A source';
     if (a.target === 'passage' && a.sourceId && a.revisionId && a.startChar !== null && a.endChar !== null) {
-      const revision = revisions.get(`${a.sourceId}/${a.revisionId}`);
+      const words = onOf.get(a.id)?.excerpt;
       return (
         <span className={s.target}>
           <a href={passageHref(a.sourceId, a.revisionId, a.startChar, a.endChar)} className={s.quote} data-testid="passage-link">
-            {revision ? `“${excerpt(revision.contentText, a.startChar, a.endChar)}”` : 'A passage'}
+            {words ? `“${words}”` : 'A passage'}
           </a>
           <span className={s.meta}>
             In <a href={`/sources/${a.sourceId}`}>{title}</a>
-            {revision ? `, version ${revision.revisionNo}` : ''}
           </span>
         </span>
       );
@@ -181,6 +173,9 @@ export default async function LabelPage({ params, searchParams }: { params: Para
         <CodeTag terms={labelKindTerms} code={label.kind} testId="label-kind" />
         {label.mentionType ? <CodeTag terms={mentionTypeTerms} code={label.mentionType} /> : null}
         {label.archivedAt ? <span className="tag warn">Archived {formatDay(label.archivedAt)}</span> : null}
+      </p>
+      <p className={s.lede} data-testid="page-purpose">
+        Everything “{label.name}” is on (sources, passages and records) and the suggestions that wait for a decision.
       </p>
       <PageNotice notice={sp.notice} />
       {label.archivedAt ? (
@@ -234,11 +229,11 @@ export default async function LabelPage({ params, searchParams }: { params: Para
         </dd>
       </dl>
       <p className={s.headActions}>
-        <a className="button secondary" href={labelsHref({ change: label.id }, undefined, 'change')} data-testid="label-change-link">
+        <a className="button" href={labelsHref({ change: label.id }, undefined, 'change')} data-testid="label-change-link">
           Change this label
         </a>
       </p>
-      {!assignmentsResult.ok ? <ProblemNotice problem={assignmentsResult.problem} title="What it is on could not be loaded." /> : null}
+      {!assignmentsResult.ok ? <ProblemNotice problem={assignmentsResult.problem} title="What it is on could not be shown." /> : null}
 
       <section className={s.panel} aria-labelledby="waiting-title" id="waiting" data-testid="label-waiting">
         <h2 id="waiting-title" className={s.panelTitle}>
@@ -283,11 +278,19 @@ export default async function LabelPage({ params, searchParams }: { params: Para
           What it is on
         </h2>
         <h3 className={s.groupTitle}>Sources · {confirmed.sources.length}</h3>
-        <OnList items={confirmed.sources} testId="on-sources" empty="No source carries it as a whole." />
+        <OnList items={confirmed.sources} testId="on-sources" empty="No source carries it as a whole. To put it on one, open the source and use “Add a label”." />
         <h3 className={s.groupTitle}>Passages · {confirmed.passages.length}</h3>
-        <OnList items={confirmed.passages} testId="on-passages" empty="It is on no passage." />
+        <OnList
+          items={confirmed.passages}
+          testId="on-passages"
+          empty="It is on no passage. To put it on one, select the passage while reading a source and choose to label it."
+        />
         <h3 className={s.groupTitle}>Records · {confirmed.records.length}</h3>
-        <OnList items={confirmed.records} testId="on-records" empty="It is on no record." />
+        <OnList
+          items={confirmed.records}
+          testId="on-records"
+          empty="It is on no record. An agent with a token can suggest it for a record; the suggestion then waits above for a decision."
+        />
         {rejected.length ? (
           <details className={s.rejected} data-testid="label-rejected">
             <summary className="fold">Rejected here · {rejected.length}</summary>
@@ -319,7 +322,7 @@ function SourcesCarrying({ label, browse, problem, offset }: { label: LabelView;
         Sources that carry it · {browse?.total ?? 0}
       </h2>
       <p className={s.hint}>On the source itself or on one of its passages, confirmed.</p>
-      {problem ? <ProblemNotice problem={problem} title="The sources could not be loaded." /> : null}
+      {problem ? <ProblemNotice problem={problem} title="The sources could not be shown." /> : null}
       {items.length ? (
         <ul className={s.onList}>
           {items.map(({ source }) => (
@@ -339,7 +342,7 @@ function SourcesCarrying({ label, browse, problem, offset }: { label: LabelView;
           ))}
         </ul>
       ) : browse ? (
-        <p className={s.empty}>No source carries it yet.</p>
+        <p className={s.empty}>No source carries it yet. Open a source and use “Add a label” to put it on.</p>
       ) : null}
       {browse && browse.total > items.length ? (
         <nav className={s.pager} aria-label="Pages of sources">
@@ -370,9 +373,7 @@ async function MergedLabel({ label, notice }: { label: LabelView; notice: string
   }
   return (
     <section className={s.page}>
-      <p className="crumbs">
-        <a href="/labels">Topics and tags</a>
-      </p>
+      <Crumbs trail={[{ href: '/labels', label: 'Topics and tags' }]} />
       <h1 className={s.labelTitle}>{label.name}</h1>
       <p className="row tags">
         <CodeTag terms={labelKindTerms} code={label.kind} />
@@ -391,7 +392,7 @@ async function MergedLabel({ label, notice }: { label: LabelView; notice: string
           </p>
         ) : null}
       </div>
-      {problem ? <ProblemNotice problem={problem} title="The label it went into could not be loaded." /> : null}
+      {problem ? <ProblemNotice problem={problem} title="The label it went into could not be shown." /> : null}
     </section>
   );
 }

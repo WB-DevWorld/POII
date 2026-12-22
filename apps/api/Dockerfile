@@ -1,4 +1,4 @@
-FROM public.ecr.aws/docker/library/node:24.24.0-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS build
+FROM public.ecr.aws/docker/library/node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
 WORKDIR /app
 RUN npm install -g pnpm@11.19.0
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
@@ -10,7 +10,11 @@ RUN pnpm install --frozen-lockfile
 COPY packages/contracts packages/contracts
 COPY packages/mcp-tools packages/mcp-tools
 COPY apps/api apps/api
-RUN pnpm --filter @poii/contracts build && pnpm --filter @poii/mcp-tools build && pnpm --filter @poii/api build
+# The reading child's launcher (apps/api/src/file-reading/limit-data.sh, ADR-0025 §8) is the one file in the API's
+# dist/ that tsc does not write: its build copies it. Without it every file reading on Linux is POII's own failure, so
+# an image whose build lost it stops here.
+RUN pnpm --filter @poii/contracts build && pnpm --filter @poii/mcp-tools build && pnpm --filter @poii/api build \
+  && test -f apps/api/dist/file-reading/limit-data.sh
 
 # What the image runs with: the production dependencies of @poii/api and of the workspace packages it imports, from
 # the same lockfile, and nothing of the web app, the test tools or the TypeScript toolchain.
@@ -22,7 +26,7 @@ RUN pnpm --filter @poii/contracts build && pnpm --filter @poii/mcp-tools build &
 # dependencies and resolve, at the same versions, through pnpm's hoisted node_modules/.pnpm/node_modules. Besides
 # those, it drops only @types/pg and pg-cloudflare, which pg loads on Cloudflare Workers alone. A package the API needs
 # only as an optionalDependency (a platform binary, say) would be dropped too: make it a regular dependency.
-FROM public.ecr.aws/docker/library/node:24.24.0-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS prod-deps
+FROM public.ecr.aws/docker/library/node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS prod-deps
 WORKDIR /app
 RUN npm install -g pnpm@11.19.0
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
@@ -31,11 +35,15 @@ COPY packages/contracts/package.json packages/contracts/package.json
 COPY packages/mcp-tools/package.json packages/mcp-tools/package.json
 RUN pnpm install --frozen-lockfile --prod --no-optional --filter "@poii/api..."
 
-FROM public.ecr.aws/docker/library/node:24.24.0-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
+FROM public.ecr.aws/docker/library/node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 # The image runs `node` and nothing else (compose.dokploy.yaml, the Dokploy backup schedule), so the package managers
 # the Node image ships stay in the build stages: npm, npx, corepack and Yarn. npm's own bundled packages were where
 # every known vulnerability among the Node packages of this image sat (infra/scripts/image-vuln-scan.mjs, 2026-12-04).
 RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-v*
+# busybox, busybox-binsh and ssl_client 1.38.0-r9 in the base image carry CVE-2026-124747 (HIGH, fixed in r12); the
+# newest node:24.24.0-alpine still ships r9 (2026-12-21), so the runtime stage takes Alpine's fixed packages. Drop this
+# line once the base image ships them (infra/scripts/image-vuln-scan.mjs says so by passing without it).
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client
 ARG GIT_SHA=unknown
 ENV NODE_ENV=production
 ENV GIT_SHA=${GIT_SHA}

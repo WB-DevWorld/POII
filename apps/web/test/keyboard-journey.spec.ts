@@ -6,21 +6,65 @@ import { screenSeed } from './screens';
 import { expect, test } from './security-guard';
 
 // The whole journey by keyboard alone (ADR-0015 Targets: "the whole journey works by keyboard alone"; ADR-0015 §3
-// to §5; WCAG 2.1.1, 2.4.3, 2.4.7 and 2.4.11), on a desktop and on a phone: bring in a conversation, read it, choose
+// to §5; WCAG 2.1.1, 2.4.3, 2.4.7 and 2.4.11), on a desktop, a tablet and a phone: bring in a conversation, read it, choose
 // a passage in the text and mark it as a decision, confirm it, find it in the current picture and open its page,
 // organise it in Files and folders, and export a context pack whose citation resolves. Signing in by keyboard is in
-// signin.spec.ts (it needs the local-signin run); the first steps on their own, and the phone's More sheet, are in
-// keyboard.spec.ts.
+// signin.spec.ts (it needs the local-signin run); the first steps on their own, and the menu's drawer, are in
+// keyboard.spec.ts. The one menu (ADR-0023 §2): on a desktop every item is in the side menu; on a tablet the ways in
+// are on the rail and the rest is in the drawer its button opens; on a phone everything is in that drawer.
 //
 // Only the keyboard: Tab, Shift+Tab, Enter, Space, the arrow keys, Home, End and Escape, and typing. No mouse, no
 // click(), no focus() from the test; page.goto stands for the address bar, used once at the start. At every stop the
 // test checks where focus is, that it shows a focus ring (the computed outline or box-shadow, not just :focus), and
-// that it is not hidden behind anything (a sheet, the bar for marking, the phone's menu bar).
+// that it is not hidden behind anything (a sheet, the bar for marking, the menu's drawer).
 
 const SIZES = [
   { name: 'desktop', viewport: { width: 1280, height: 800 } },
+  { name: 'tablet', viewport: { width: 768, height: 1024 } },
   { name: 'phone', viewport: { width: 390, height: 844 } },
 ];
+
+/**
+ * By keyboard to the menu's link to `href`, with focus on it at the end. Where the link is laid out (the side menu,
+ * the rail) Tab reaches it; where it is in the closed drawer, Tab goes to the menu button, Enter opens the drawer,
+ * focus moves into it, and Tab goes on to the link. A link of the person's list is folded under their name until Enter
+ * on their row opens it (a <details>).
+ */
+async function tabToMenuLink(page: Page, href: string, what: string) {
+  const link = `nav[aria-label="Primary"] a[href="${href}"]`;
+  const person = 'nav[aria-label="Primary"] [data-testid="menu-person"] > summary';
+  if (!(await page.locator(link).isVisible())) {
+    const folded = await page.locator(link).evaluate(el => !!el.closest('details:not([open])'));
+    // In the side menu the person's row is laid out: Tab reaches it from the page as it would the link, through the
+    // rest of the page and the whole side menu (300 presses, as for any link in sight). In the drawer it is near.
+    const inDrawer = !(folded && (await page.locator(person).isVisible()));
+    if (inDrawer) {
+      await tabTo(page, '[data-testid="menu-open"]');
+      await expectFocus(page, '[data-testid="menu-open"]', 'the menu button');
+      await page.keyboard.press('Enter');
+      await expectFocus(page, '[data-testid="menu-close"]', 'Close the menu, in the open drawer');
+    }
+    if (folded) {
+      await tabTo(page, person, inDrawer ? { max: 60 } : {});
+      await expectFocus(page, person, 'the person\'s row');
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('menu-person')).toHaveAttribute('open', '');
+    }
+    await tabTo(page, link, { max: 60 });
+  } else {
+    await tabTo(page, link);
+  }
+  await expectFocus(page, link, what);
+}
+
+/** On a phone the tree of All files and folders is a sheet behind the chip that names the place: Enter on it opens it. */
+async function openTreeOnPhone(page: Page) {
+  if (!(await page.getByTestId('files-where').isVisible())) return;
+  await tabTo(page, '[data-testid="files-where"]');
+  await expectFocus(page, '[data-testid="files-where"]', 'the chip that opens the tree');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('files-tree')).toBeVisible();
+}
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const ID = '[0-9a-f-]{36}';
@@ -141,11 +185,12 @@ for (const size of SIZES) {
       expect(recordId).toMatch(new RegExp(`^${ID}$`));
     });
 
-    await test.step('Tab past "Does it replace an earlier decision?" to the note and "Confirm", Enter confirms it, still in the card', async () => {
+    await test.step('Tab past "Does it replace an earlier decision?" to "Confirm" and its note, Enter confirms it, still in the card', async () => {
       // The browser suite shares one database. When other decisions count as decided, the card first asks whether this
       // one replaces one of them (components/ReplaceChoice.tsx), and the plain Confirm after it answers "it replaces
       // nothing"; the notice then asks once more, with "Choose which" (confirmed-others).
       const asked = (await page.getByTestId('mark-replace').count()) > 0;
+      const confirm = '[data-testid="mark-confirm"] button[type="submit"]';
       await page.keyboard.press('Tab');
       if (asked) {
         await expectFocus(
@@ -153,12 +198,19 @@ for (const size of SIZES) {
           '[data-testid="mark-replace"] :is(input[type="search"], input[type="radio"])',
           'the first choice of "Does it replace an earlier decision?"',
         );
-        await tabTo(page, '#mark-confirm-note', { max: 40 });
+        await tabTo(page, confirm, { max: 40 });
       }
+      await expectFocus(page, confirm, 'Confirm');
+      // The note is folded under Confirm ("Add a note"): Enter opens it, then back to Confirm.
+      await page.keyboard.press('Tab');
+      await expectFocus(page, '[data-testid="mark-confirm"] summary', 'Add a note');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Tab');
       await expectFocus(page, '#mark-confirm-note', 'the note');
       await page.keyboard.type('Checked by keyboard.');
-      await page.keyboard.press('Tab');
-      await expectFocus(page, '[data-testid="mark-confirm"] button[type="submit"]', 'Confirm');
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Shift+Tab');
+      await expectFocus(page, confirm, 'Confirm');
       await page.keyboard.press('Enter');
       const notice = asked ? 'confirmed-others' : 'confirmed';
       await page.waitForURL(new RegExp(`/sources/${sourceId}/read\\?mark=${ID}&notice=${notice}#mark-${ID}$`));
@@ -171,8 +223,7 @@ for (const size of SIZES) {
       await page.keyboard.press('Escape');
       await page.waitForURL(new RegExp(`/sources/${sourceId}/read$`));
       await expect(page.getByTestId('mark-card')).toHaveCount(0);
-      await tabTo(page, 'nav[aria-label="Primary"] a[href="/picture"]');
-      await expectFocus(page, 'nav[aria-label="Primary"] a[href="/picture"]', 'The current picture in the menu');
+      await tabToMenuLink(page, '/picture', 'The current picture in the menu');
       await page.keyboard.press('Enter');
       await page.waitForURL(/\/picture$/);
       const decision = `[data-testid="picture-decided"] a[href="/records/${recordId}"]`;
@@ -185,10 +236,10 @@ for (const size of SIZES) {
     });
 
     await test.step('Files and folders: a new project and a folder in it, each from its closed tool with Enter or Space', async () => {
-      await tabTo(page, 'nav[aria-label="Primary"] a[href="/files"]');
-      await expectFocus(page, 'nav[aria-label="Primary"] a[href="/files"]', 'Files and folders in the menu');
+      await tabToMenuLink(page, '/files', 'All files and folders in the menu');
       await page.keyboard.press('Enter');
       await page.waitForURL(/\/files$/);
+      await openTreeOnPhone(page);
       await tabTo(page, '[data-testid="new-project"] > summary');
       await expectFocus(page, '[data-testid="new-project"] > summary', 'New project');
       await page.keyboard.press('Enter');
@@ -199,9 +250,14 @@ for (const size of SIZES) {
       await page.keyboard.press('Enter');
       await page.waitForURL(new RegExp(`/files\\?project=${ID}&notice=project-created$`));
       await expectFocus(page, '#page-notice[data-notice="project-created"]', 'the notice "Project created"');
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(project);
+      await expect(page.getByTestId('files-place-title')).toHaveText(project);
 
-      await tabTo(page, '[data-testid="new-folder"] > summary');
+      // New folder sits in the place's menu, "This project": Enter opens it, and Tab goes on to New folder.
+      await tabTo(page, '[data-testid="files-place-menu"] > summary');
+      await expectFocus(page, '[data-testid="files-place-menu"] > summary', 'This project');
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('files-place-menu')).toHaveAttribute('open', '');
+      await page.keyboard.press('Tab');
       await expectFocus(page, '[data-testid="new-folder"] > summary', 'New folder');
       await page.keyboard.press('Space');
       await expect(page.getByTestId('new-folder')).toHaveAttribute('open', '');
@@ -212,15 +268,16 @@ for (const size of SIZES) {
       await page.waitForURL(new RegExp(`/files\\?project=${ID}&folder=${ID}&notice=folder-created$`));
       folderId = new URL(page.url()).searchParams.get('folder')!;
       await expectFocus(page, '#page-notice[data-notice="folder-created"]', 'the notice "Folder created"');
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(folder);
+      await expect(page.getByTestId('files-place-title')).toHaveText(folder);
     });
 
     await test.step('Files and folders: the source, not in a folder yet, filed in the folder from its details', async () => {
-      // Up to Files and folders by the crumbs (on a phone the tree shows only there), then the saved view.
+      // Up to Files and folders by the crumbs, then the saved view (on a phone, in the tree's sheet).
       await tabTo(page, '[data-testid="files-crumbs"] a[href="/files"]', { back: true });
       await expectFocus(page, '[data-testid="files-crumbs"] a[href="/files"]', 'the crumb Files and folders');
       await page.keyboard.press('Enter');
       await page.waitForURL(/\/files$/);
+      await openTreeOnPhone(page);
       await tabTo(page, 'a[data-testid="tree-view"][data-code="unfiled"]');
       await expectFocus(page, 'a[data-testid="tree-view"][data-code="unfiled"]', 'Not in a folder yet');
       await page.keyboard.press('Enter');
@@ -251,17 +308,8 @@ for (const size of SIZES) {
     });
 
     await test.step('Export: the menu leads to Export; Enter on "Generate pack"; the new pack takes focus; Enter downloads it', async () => {
-      if (size.name === 'phone') {
-        // The phone's menu bar keeps four ways in; Export is under More, a sheet that Enter opens.
-        await tabTo(page, '[data-testid="nav-more"]');
-        await expectFocus(page, '[data-testid="nav-more"]', 'More');
-        await page.keyboard.press('Enter');
-        await expect(page.locator('#nav-more')).toBeVisible();
-        await tabTo(page, '#nav-more a[href="/export"]', { max: 30 });
-      } else {
-        await tabTo(page, 'nav[aria-label="Primary"] a[href="/export"]');
-      }
-      await expectFocus(page, 'nav[aria-label="Primary"] a[href="/export"]', 'Export in the menu');
+      // Export is under the person: in the side menu on a desktop, in the drawer on a tablet and a phone.
+      await tabToMenuLink(page, '/export', 'Export in the menu');
       await page.keyboard.press('Enter');
       await page.waitForURL(/\/export$/);
       await tabTo(page, '[data-testid="export-form"] button[type="submit"]');
@@ -294,18 +342,18 @@ for (const size of SIZES) {
 
 // WCAG 2.4.11 where the reading view's card for a mark is a side sheet: on a tablet, and on a phone turned sideways.
 // With a mark open, Tab from the top of the page to the card, then Shift+Tab back to the top: at every stop on the
-// way (the breadcrumb, "Details of this source", "Share by link", Search and the counts among them) focus shows a
-// ring and is not under the sheet. The sheet takes its own room beside the text instead of lying over the page.
+// way (the breadcrumb, "Details", Search and the counts among them) focus shows a ring and is not under the sheet.
+// The sheet takes its own room beside the text instead of lying over the page.
 const SHEET_SIZES = [
   { name: 'phone turned sideways', viewport: { width: 568, height: 320 } },
   { name: 'tablet', viewport: { width: 768, height: 1024 } },
 ];
-/** The links at the top of the reading view, and the menu's Search. */
+/** The links at the top of the reading view, and the way to search (the top bar or the rail). */
 const header = (sourceId: string): Record<string, string> => ({
   crumb: '[data-testid="reader-crumbs"] a',
-  details: `[data-testid="reader-origin"] a[href="/sources/${sourceId}"]`,
-  share: '[data-testid="share-item"]',
-  search: '[data-testid="header-search"], nav[aria-label="Primary"] a[href="/search"]',
+  details: `[data-testid="reader-details-open"][href^="/sources/${sourceId}/read?"]`,
+  // In the phone's top bar; on a tablet, the rail's magnifier (there is no bar over the page there, the New look).
+  search: '[data-testid="header-search"], .menu:not(:popover-open) .menu-search-go',
   counts: '[data-testid="reader-counts"] a',
 });
 

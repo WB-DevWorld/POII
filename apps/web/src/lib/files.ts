@@ -2,7 +2,8 @@
 // the page, the server actions and the unit tests all use the same ones.
 //
 // The page keeps its whole state in the address: `?project=`, `?folder=`, `?view=`, `?item=` (the item whose details
-// show), `?q=`, `?scope=` and `?offset=`. Only ids and known codes are ever read from it, so a link built here can
+// show), `?q=`, `?scope=`, `?archived=` (active, archived or all sources), `?addTo=` (a record a source is being
+// chosen for) and `?offset=`. Only ids and known codes are ever read from it, so a link built here can
 // only lead back to /files.
 import type { BrowseView, FolderView, SourceFiling, SourceView } from '@poii/contracts';
 import { browseViewTerms } from './labels';
@@ -24,8 +25,24 @@ export type FilesPlace = {
   q?: string;
   /** With a project: `all` shows everything in it, folders included; the default shows what is in none of its folders. */
   scope?: 'all';
+  /**
+   * Which sources: `active` (not archived), `archived` only, or `all`. Left out, the list shows the active ones (the
+   * owner's decision 28, 15 Dec 2026: shownArchived). GET /v1/browse itself, left without it, gives both.
+   */
+  archived?: FilesArchived;
+  /**
+   * A record a source is being chosen for, to add a passage from it as evidence (ADR-0023 §5: the picking mode of the
+   * folded sources list). Opening a source then leads to its details at "Add evidence" for that record.
+   */
+  addTo?: string;
   offset?: number;
 };
+
+export type FilesArchived = 'active' | 'archived' | 'all';
+export const FILES_ARCHIVED: readonly FilesArchived[] = ['active', 'archived', 'all'];
+
+/** Which sources All files and folders shows: the ones asked for, or else the active ones (the owner's decision 28). */
+export const shownArchived = (place: Pick<FilesPlace, 'archived'>): FilesArchived => place.archived ?? 'active';
 
 type Raw = Record<string, string | string[] | undefined> | FormData;
 
@@ -63,6 +80,10 @@ export function parsePlace(raw: Raw, prefix = ''): FilesPlace {
   }
   const item = idOrUndefined(one(raw, `${prefix}item`));
   if (item) place.item = item;
+  const archived = one(raw, `${prefix}archived`);
+  if (archived && (FILES_ARCHIVED as string[]).includes(archived)) place.archived = archived as FilesArchived;
+  const addTo = idOrUndefined(one(raw, `${prefix}addTo`));
+  if (addTo) place.addTo = addTo;
   if (q) place.q = q;
   if (Number.isInteger(offset) && offset > 0) place.offset = offset;
   return place;
@@ -78,11 +99,21 @@ export function filesHref(place: FilesPlace, notice?: string): string {
     if (place.scope === 'all' && place.project && !place.folder) query.set('scope', 'all');
   }
   if (place.q) query.set('q', place.q);
+  if (place.archived) query.set('archived', place.archived);
+  if (place.addTo) query.set('addTo', place.addTo);
   if (place.offset) query.set('offset', String(place.offset));
   if (place.item) query.set('item', place.item);
   if (notice && /^[a-z-]+$/.test(notice)) query.set('notice', notice);
   const text = query.toString();
   return `/files${text ? `?${text}` : ''}`;
+}
+
+/**
+ * Where a source in the list leads: its reading view, or, while a source is being chosen for a record (`addTo`), its
+ * details at "Add evidence" for that record, as the folded sources list did.
+ */
+export function openHref(sourceId: string, place: Pick<FilesPlace, 'addTo'>): string {
+  return place.addTo ? `/sources/${sourceId}?addTo=${place.addTo}#add-evidence` : `/sources/${sourceId}/read`;
 }
 
 /** The browse API's query for a place (GET /v1/browse). */
@@ -95,6 +126,7 @@ export function browseQuery(place: FilesPlace, limit = FILES_PAGE): string {
     query.set('scope', place.scope === 'all' ? 'all' : 'top');
   }
   if (place.q) query.set('q', place.q);
+  if (place.archived) query.set('archived', place.archived);
   if (place.offset) query.set('offset', String(place.offset));
   query.set('limit', String(limit));
   return `/v1/browse?${query.toString()}`;
@@ -193,7 +225,7 @@ const str = (value: unknown) => (typeof value === 'string' && value.trim() ? val
 /** Where a source came from, in plain words, from what its origin recorded. */
 export function whereFrom(source: Pick<SourceView, 'kind' | 'origin'>): string {
   const origin = (source.origin ?? {}) as Record<string, unknown>;
-  if (origin.sample === true) return 'The made-up sample conversation from Start';
+  if (origin.sample === true) return 'The made-up sample conversation from Home';
   const importedFrom = str(origin.importedFrom);
   if (importedFrom === 'chatgpt-export') return 'A ChatGPT conversation, from an export';
   if (importedFrom === 'claude-export') return 'A Claude conversation, from an export';

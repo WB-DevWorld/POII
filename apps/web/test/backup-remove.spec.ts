@@ -10,7 +10,7 @@ test('a backup file is removed after a plain question, and the record that it wa
   const job = page.getByTestId('backup-job');
   await expect(job).toHaveAttribute('data-status', 'succeeded', { timeout: 60_000 });
   const backupId = await job.getAttribute('data-backup-id');
-  const row = page.locator(`[data-testid="backup-list"] tr[data-backup-id="${backupId}"]`);
+  const row = page.locator(`[data-testid="backup-list"] [data-testid="backup-row"][data-backup-id="${backupId}"]`);
   await expect(row.getByTestId('download-backup')).toBeVisible();
 
   // The question first: nothing is removed by the link alone.
@@ -47,7 +47,7 @@ test.describe('without JavaScript', () => {
     await withScripts.close();
 
     await page.goto('/backup');
-    const row = page.locator(`[data-testid="backup-list"] tr[data-backup-id="${id}"]`);
+    const row = page.locator(`[data-testid="backup-list"] [data-testid="backup-row"][data-backup-id="${id}"]`);
     await row.getByTestId('remove-backup').click();
     await page.getByTestId('remove-backup-form').getByRole('button', { name: 'Remove the file' }).click();
     await expect(page.getByTestId('backup-file-removed')).toBeVisible();

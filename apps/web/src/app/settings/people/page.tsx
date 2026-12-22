@@ -37,7 +37,7 @@ export default async function PeoplePage() {
   return (
     <section>
       <h1>People</h1>
-      <p className="lede">
+      <p className="lede" data-testid="page-purpose">
         Invite someone to read what is in POII, or to confirm decisions with you. Each person signs in with their own login
         and password. Removing someone never deletes what they did.
       </p>
@@ -64,10 +64,15 @@ export default async function PeoplePage() {
                       <td className="nowrap">{formatTime(invitation.createdAt)}</td>
                       <td className="nowrap">{formatTime(invitation.expiresAt)}</td>
                       <td>
-                        <ActionForm action={withdrawInvitationAction} aria-label={`Withdraw the ${labelOf(memberRoleTerms, invitation.role).toLowerCase()} link made ${formatTime(invitation.createdAt)}`}>
-                          <input type="hidden" name="invitationId" value={invitation.id} />
-                          <SubmitButton className="danger">Withdraw</SubmitButton>
-                        </ActionForm>
+                        {/* A quiet fold first, like "Remove…": the red button is for the confirming step only. */}
+                        <details data-testid="invitation-withdraw">
+                          <summary className="fold">Withdraw…</summary>
+                          <p className="hint">The link stops working at once. Nobody can join with it any more.</p>
+                          <ActionForm action={withdrawInvitationAction} aria-label={`Withdraw the ${labelOf(memberRoleTerms, invitation.role).toLowerCase()} link made ${formatTime(invitation.createdAt)}`}>
+                            <input type="hidden" name="invitationId" value={invitation.id} />
+                            <SubmitButton className="danger">Withdraw</SubmitButton>
+                          </ActionForm>
+                        </details>
                       </td>
                     </tr>
                   ))}
@@ -130,7 +135,7 @@ export default async function PeoplePage() {
             <p className="hint">
               A role is fixed when the person joins. To change it, remove them and invite them again. An approver’s
               confirmations are recorded as delegated and name them. An approver uses AI only when you allow it, within their
-              own daily limit; AI output stays a candidate until someone confirms it.
+              own daily limit; what AI drafts waits for review until someone confirms it.
             </p>
           </div>
         </>

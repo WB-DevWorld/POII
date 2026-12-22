@@ -75,7 +75,7 @@ test('the items a device keeps: a source (its page or its reading view) and a re
   assert.deepEqual(itemOfPath(`/sources/${SOURCE}`), { kind: 'source', id: SOURCE });
   assert.deepEqual(itemOfPath(`/sources/${SOURCE}/read`), { kind: 'source', id: SOURCE });
   assert.deepEqual(itemOfPath(`/records/${id(101)}`), { kind: 'record', id: id(101) });
-  for (const path of ['/sources', '/sources/new', `/sources/${SOURCE}/ai`, `/records/${id(101)}/read`, `/records/${id(101)}/supersede`, '/picture', `/s/${SOURCE}`,
+  for (const path of ['/sources', '/sources/new', `/sources/${SOURCE}/ai`, `/ai/check/${SOURCE}`, `/ai/sent/${SOURCE}`, `/records/${id(101)}/read`, `/records/${id(101)}/supersede`, '/picture', `/s/${SOURCE}`,
     `/sharing/${SOURCE}`, `/sources/ABCDEF00-0000-4000-8000-000000000001`, `/offline/source/${SOURCE}`, `/api/sources/${SOURCE}`]) {
     assert.equal(itemOfPath(path), null, path);
   }

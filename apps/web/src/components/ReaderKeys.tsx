@@ -74,6 +74,20 @@ function typing(target: EventTarget | null): boolean {
   return target.isContentEditable || !!target.closest('input, textarea, select, [contenteditable="true"]');
 }
 
+/**
+ * Something lies over the Reader that Escape closes first: the menu's drawer (a native popover) or any other popover or
+ * dialog. The browser closes it after this keydown, so the keys leave Escape, and every other key, to it: Escape closes
+ * only the topmost thing, never the drawer and the open mark at once.
+ */
+function overlayOpen(): boolean {
+  try {
+    return !!document.querySelector(':popover-open, dialog[open]');
+  } catch {
+    // A browser that does not know :popover-open has no popovers open.
+    return !!document.querySelector('dialog[open]');
+  }
+}
+
 export function ReaderKeys({ links }: { links: ReaderKeyLinks }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const on = useSingleKeys();
@@ -82,7 +96,7 @@ export function ReaderKeys({ links }: { links: ReaderKeyLinks }) {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.metaKey) return;
       if (event.ctrlKey !== event.altKey) return; // Ctrl or Alt alone: a shortcut of the browser's; both: AltGr
-      if (typing(event.target) || dialog.current?.open) return;
+      if (typing(event.target) || dialog.current?.open || overlayOpen()) return;
       if (event.key !== 'Escape' && !singleKeysOn()) return;
       const go = (href: string | undefined) => {
         if (!href) return;

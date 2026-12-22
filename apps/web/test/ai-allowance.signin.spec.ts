@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { expectNoSeriousAxeFindings } from './screens';
+import { openPersonMenu } from './menu';
 import { expect, test } from './security-guard';
 
 // The approver's own AI allowance (ADR-0022) under local-signin, with the real built API and web app: the owner allows
@@ -58,7 +59,7 @@ test('AI allowance: the owner allows an approver AI with the password, with and 
     await page.locator('#signin-password').fill(password);
     signedInAt = Date.now();
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(page.getByTestId('sign-out')).toBeVisible();
+    await expect(page.getByTestId('sign-out')).toBeAttached(); // under the person's name in the menu
     await page.goto('/settings/people');
     await page.getByTestId('invite-form').getByRole('radio', { name: /^Approver/ }).check();
     await page.getByRole('button', { name: 'Make an invitation link', exact: true }).click();
@@ -71,7 +72,7 @@ test('AI allowance: the owner allows an approver AI with the password, with and 
     await other.locator('#join-password').fill(approver.password);
     await other.locator('#join-again').fill(approver.password);
     await other.getByRole('button', { name: 'Join POII', exact: true }).click();
-    await expect(other).toHaveURL(/\/start\?notice=joined$/);
+    await expect(other).toHaveURL(/\/home\?notice=joined$/);
     await expect(other.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'AI spending', exact: true })).toHaveCount(0);
     await context.storageState({ path: test.info().outputPath('approver.json') });
     await context.close();
@@ -97,6 +98,12 @@ test('AI allowance: the owner allows an approver AI with the password, with and 
     const problem = fold(page).getByTestId('problem');
     await expect(problem).toHaveAttribute('data-code', 'wrong_password');
     await expect(problem).toContainText('That is not your password, so nothing was changed.');
+    // ADR-0023 §6: the code is not in the sentence; it sits under "Technical details", closed until opened.
+    const technical = problem.getByTestId('problem-details');
+    await expect(technical.locator('summary')).toHaveText('Technical details');
+    await expect(technical).not.toHaveAttribute('open', /.*/);
+    await expect(technical.locator('dd').first()).toBeHidden();
+    await expect(technical.locator('dd').first()).toHaveText('wrong_password');
     await expect(fold(page).getByLabel('Daily limit with Anthropic, in US dollars')).toHaveValue('2.50');
     await expect(row(page).getByTestId('member-ai')).toHaveText('No AI');
     expect(await page.content()).not.toContain(wrong);
@@ -133,8 +140,8 @@ test('AI allowance: the owner allows an approver AI with the password, with and 
     const context = await browser.newContext({ storageState: test.info().outputPath('approver.json') });
     const other = await context.newPage();
     await other.setViewportSize({ width: 1440, height: 900 });
-    await other.goto(new URL('/start', page.url()).href);
-    await other.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'AI spending', exact: true }).click();
+    await other.goto(new URL('/home', page.url()).href);
+    await (await openPersonMenu(other)).getByRole('link', { name: 'AI spending', exact: true }).click();
     await expect(other).toHaveURL(/\/settings\/ai$/);
     const mine = other.getByTestId('my-ai-allowance');
     await expect(mine).toHaveAttribute('data-code', 'on');

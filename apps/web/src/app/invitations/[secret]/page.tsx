@@ -10,21 +10,23 @@ import { currentMe } from '@/lib/me';
 import { invitationRefusal, isInvitationSecret, PASSWORD_MAX, PASSWORD_MIN, type Refusal } from '@/lib/people';
 import { SESSION_COOKIE } from '@/lib/session';
 import { acceptInvitationAction, signOutToJoinAction } from './actions';
+import s from './invitation.module.css';
 
 // The page an invitation link opens (ADR-0016 slice 1): what the link gives and until when, then the person chooses a
 // name, a login and a password and joins. Nobody is signed in here yet, so the proxy lets it through without a
-// session and the menu is not drawn. The link's secret is in the address: the page sends no referrer anywhere.
+// session and the menu is not drawn. The link's secret is in the address: the page never sends it on as a referrer,
+// only POII's origin (strict-origin, also the proxy's header), so joining without JavaScript still says it comes from POII.
 
 export const metadata: Metadata = {
   title: 'Join POII',
-  referrer: 'no-referrer',
+  referrer: 'strict-origin',
   robots: { index: false, follow: false },
 };
 export const dynamic = 'force-dynamic';
 
 function Refused({ refusal }: { refusal: Refusal }) {
   return (
-    <section>
+    <section className={s.column}>
       <h1>{refusal.title}</h1>
       <p className="lede" data-testid="invitation-refused">{refusal.message}</p>
       {refusal.signIn ? (
@@ -49,7 +51,7 @@ export default async function InvitationPage({ params }: { params: Promise<{ sec
     const refusal = invitationRefusal(problem.code);
     if (refusal) return <Refused refusal={refusal} />;
     return (
-      <section>
+      <section className={s.column}>
         <h1>Join POII</h1>
         <ProblemNotice problem={problem} title="The invitation could not be checked." />
       </section>
@@ -60,7 +62,7 @@ export default async function InvitationPage({ params }: { params: Promise<{ sec
   // Someone is already signed in in this browser: joining would sign them out of their own account. Say so first.
   const me = (await cookies()).has(SESSION_COOKIE) ? await currentMe() : null;
   return (
-    <section>
+    <section className={s.column}>
       <h1>Join POII</h1>
       <p className="lede" data-testid="invitation-role" data-code={check.role}>
         You are invited to join as {/^[AEIOU]/.test(role) ? 'an' : 'a'} <strong>{role.toLowerCase()}</strong>. {memberRoleTerms[check.role].meaning}

@@ -1,5 +1,5 @@
 /* The bar for marking a selected passage: at the bottom of the screen, clear of the phone's selection menu.
-   Dark, like the sketches' "Mark the selected words as" popover, so it reads as a tool over the text. */
+   In the accent, like the sketches' "Mark the selected words as" popover, so it reads as a tool over the text. */
 .bar {
   position: fixed;
   inset: auto 0 0 0;
@@ -12,7 +12,7 @@
   padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
   background: var(--action);
   color: var(--on-action);
-  box-shadow: 0 -0.5rem 1.5rem rgb(0 0 0 / 0.18);
+  box-shadow: var(--shadow-sheet);
   font-family: var(--font-sans);
 }
 
@@ -27,13 +27,13 @@
 }
 
 .kind {
-  min-height: 2.75rem;
+  min-height: var(--target);
   display: inline-flex;
   align-items: center;
   gap: 0.4em;
-  padding: 0 0.85rem;
+  padding: 0 1.1rem;
   border: 1px solid color-mix(in srgb, var(--on-action) 40%, transparent);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--on-action) 8%, var(--action));
   color: var(--on-action);
   font-weight: 600;
@@ -58,7 +58,7 @@
 .cite {
   display: inline-flex;
   align-items: center;
-  min-height: 2.75rem;
+  min-height: var(--target);
   color: var(--on-action);
   font-weight: 600;
   text-decoration: underline;
@@ -71,7 +71,7 @@
 }
 
 /* On a phone, on the menu bar rather than over it: the bar's links stay in view while words are selected. */
-@media (width < 37.5em) {
+@media (width < 43.75em) {
   .bar {
     inset: auto 0 calc(var(--bar-height) + env(safe-area-inset-bottom)) 0;
     padding-bottom: 0.75rem;

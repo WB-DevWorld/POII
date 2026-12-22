@@ -111,7 +111,7 @@ export function allowanceProblem(problem: Problem, maxDailyUsd: number, retryAft
 /** Why the owner cannot allow AI here: under local-owner there is no password to enter again, and no approvers. */
 export const ALLOWANCE_NEEDS_SIGNIN =
   'Allowing AI for an approver needs your password entered again, and this POII runs without sign-in, so there is no password ' +
-  'to enter. Switch on POII’s own sign-in (POII_IDENTITY_ADAPTER=local-signin) to allow it here.';
+  'to enter. Switch on POII’s own sign-in to allow it here.';
 
 /** Whose limit a `409 cap_reached` names (`details.scope` of the API's answer); null for anything else. */
 export function capScopeOf(body: unknown): AiCapScope | null {

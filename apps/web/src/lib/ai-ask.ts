@@ -7,12 +7,14 @@
 // An answer is shown, never recorded as a record; a proposal becomes a candidate only when a person presses; nothing
 // here confirms or approves a record. An "approval" is ADR-0019's: to send and to spend, never a record's approval.
 import type {
-  AiConsentView, AiProvider, AiTier, AiUsageResponse, ChatCitationView, ChatItemLabel, ChatScopeKind, ChatTurnCounts, ChatTurnItemView, ChatTurnView,
-  ReadingBlock,
+  AiConsentView, AiProvider, AiReplyCost, AiTier, AiUsageResponse, ChatCitationView, ChatItemLabel, ChatScopeKind, ChatTurnCounts, ChatTurnItemView,
+  ChatTurnPreviewResponse, ChatTurnView, ReadingBlock,
 } from '@poii/contracts';
+import { formatUsd } from './ai-spending';
+import { formatDay, modelName } from './format';
 import { expiresAtFor, expiryChoices, parseCeiling, type ExpiryHours } from './ai-consent';
 import { AI_TIERS, leftOf, providerLabel, tierLabel } from './ai-spending';
-import { passageHref } from './labelling';
+import { readerPassageHref } from './offsets';
 
 /** ADR-0020 §1 (default, owner to confirm): the longest message. The contract's CHAT_MESSAGE_MAX_CHARS, repeated here so the client field needs no schema. */
 export const ASK_MESSAGE_MAX = 4000;
@@ -32,7 +34,7 @@ export const CHAT_PAGE_TURNS = 10;
  * - `consent`: under an approval in force that covers the chat (Ask once for this chat, or a standing approval naming Ask POII);
  * - `approve`: approve once for this chat now, then send under it;
  * - `every_request`: the turn's preview first, showing exactly what would be sent; nothing goes until Send;
- * - `without_ai`: POII answers with what it finds, labelled, at no cost ("Find without AI").
+ * - `without_ai`: POII answers with what it finds, labelled, at no cost ("Find only, no AI").
  */
 export type AskHow = 'consent' | 'approve' | 'every_request' | 'without_ai';
 export const ASK_HOWS: readonly AskHow[] = ['consent', 'approve', 'every_request', 'without_ai'];
@@ -55,7 +57,7 @@ export type HowContext = {
   starting: boolean;
 };
 
-/** The ways a person may choose, in the order the form lists them. Find without AI is always one of them. */
+/** The ways a person may choose, in the order the form lists them. “Find only, no AI” is always one of them. */
 export function howChoices(c: HowContext): AskHow[] {
   const ai = c.aiOn && c.mayUseAi && c.chatMaySendAi;
   const out: AskHow[] = [];
@@ -68,7 +70,7 @@ export function howChoices(c: HowContext): AskHow[] {
 
 /**
  * The way a form starts with: an approval in force first; a new chat starts in Ask once (ADR-0020 §7); a chat whose
- * approval has ended asks every time (ADR-0019 §1); without AI, Find without AI. `asked` (a choice the person made,
+ * approval has ended asks every time (ADR-0019 §1); without AI, “Find only, no AI”. `asked` (a choice the person made,
  * kept in the address) wins when it is offered.
  */
 export function startingHow(c: HowContext, asked?: string): AskHow {
@@ -91,12 +93,12 @@ export function howChoice(how: AskHow, consentMode?: 'once' | 'standing'): HowCh
       return {
         how,
         label: 'Ask once: approve for this chat',
-        meaning: 'You approve once for this chat, within the limit below. POII then sends each question without asking again until the approval ends.',
+        meaning: 'You approve once for this chat, within its own spending limit. POII then sends each question without asking again until the approval ends.',
       };
     case 'every_request':
       return { how, label: 'Ask every time', meaning: 'POII shows exactly what it would send, and its cost, and sends nothing until you press Send.' };
     case 'without_ai':
-      return { how, label: 'Find without AI', meaning: 'POII lists what it finds, labelled, at no cost. Nothing is sent to an AI provider.' };
+      return { how, label: 'Find only, no AI', meaning: 'POII lists what it finds, labelled, at no cost. Nothing is sent to an AI provider.' };
   }
 }
 
@@ -147,29 +149,58 @@ export function mayChooseTier(allowed: readonly string[] | undefined, tier: AiTi
   return tier !== 'top' || (allowed ?? []).includes('ai_top_tier');
 }
 
-export type ModelChoice = { value: string; label: string; disabled: boolean };
+/**
+ * One model the message box offers (the New look's "Answer with"): its value for the form ("anthropic:mid"), its
+ * short name ("Sonnet 5.5"), the words beside it (the provider when more than one is offered, and the tier's label),
+ * and whether it is the one POII recommends for Ask POII: the settings' provider at Ask POII's own tier.
+ */
+export type ModelChoice = { value: string; name: string; hint: string; recommended: boolean };
+
+type ProviderModels = ReadonlyArray<{ provider: AiProvider; tiers: ReadonlyArray<{ tier: AiTier; model: string | null; available: boolean }> }>;
 
 /**
- * /ask's provider and model select: every tier of every configured provider, the usual one for Ask POII said so; a tier
- * not set up, or the most capable one for someone not allowed it, is listed but cannot be chosen.
+ * A model id as the message box names it, short: "claude-sonnet-5-5" → "Sonnet 5.5", "gpt-6.2-sol" → "GPT-6.2 Sol"
+ * (lib/format's modelName without "Claude", and an OpenAI model's own name). Any other id as it is.
  */
-export function modelChoices(
-  providers: ReadonlyArray<{ provider: AiProvider; tiers: ReadonlyArray<{ tier: AiTier; model: string | null; available: boolean }> }>,
-  askTier: AiTier,
-  allowed: readonly string[] | undefined,
-): ModelChoice[] {
-  return providers.flatMap(p =>
-    AI_TIERS.map(tier => {
+export function shortModelName(id: string): string {
+  const named = modelName(id);
+  if (named !== id) return named.replace(/^Claude /, '');
+  const gpt = /^gpt-(\d+(?:\.\d+)?)-([a-z]+)$/i.exec(id);
+  return gpt ? `GPT-${gpt[1]} ${gpt[2]![0]!.toUpperCase()}${gpt[2]!.slice(1).toLowerCase()}` : id;
+}
+
+/**
+ * The models the message box offers (ADR-0024 §8: only those that can be used, at most six): every tier of every
+ * configured provider that is set up, the most capable one only for someone whose allowance includes it (ADR-0022).
+ * `recommendedProvider` is the settings' provider: its model at Ask POII's tier is the recommended one.
+ */
+export function modelChoices(providers: ProviderModels, askTier: AiTier, allowed: readonly string[] | undefined, recommendedProvider?: AiProvider | null): ModelChoice[] {
+  const usable = providers.flatMap(p =>
+    AI_TIERS.flatMap(tier => {
       const t = p.tiers.find(x => x.tier === tier);
-      const usual = tier === askTier ? ' (the usual for Ask POII)' : '';
-      const allowedHere = mayChooseTier(allowed, tier);
-      const note = !t?.available ? ' (not set up)' : allowedHere ? '' : ' (not in your AI allowance)';
-      return {
-        value: modelValue(p.provider, tier),
-        label: `${providerLabel(p.provider)} · ${tierLabel(tier)} · ${t?.model ?? 'not set up'}${usual}${note}`,
-        disabled: !t?.available || !allowedHere,
-      };
+      return t?.available && t.model && mayChooseTier(allowed, tier) ? [{ provider: p.provider, tier, model: t.model }] : [];
     }));
+  const several = new Set(usable.map(u => u.provider)).size > 1;
+  const recommended = recommendedProvider ?? usable[0]?.provider ?? null;
+  return usable.map(u => ({
+    value: modelValue(u.provider, u.tier),
+    name: shortModelName(u.model),
+    hint: several ? `${providerLabel(u.provider)} · ${tierLabel(u.tier)}` : tierLabel(u.tier),
+    recommended: u.provider === recommended && u.tier === askTier,
+  }));
+}
+
+/** The one line under the models that says why the others are not offered (ADR-0024 §8). */
+export function leftOutWords(count: number): string {
+  return `${count === 1 ? 'One more model is' : `${count} more models are`} not offered here: not set up on this POII, or not in your AI allowance.`;
+}
+
+/** How many models of the configured providers the box leaves out: not set up, or not in the person's AI allowance. */
+export function modelsLeftOut(providers: ProviderModels, allowed: readonly string[] | undefined): number {
+  return providers.reduce((n, p) => n + AI_TIERS.filter(tier => {
+    const t = p.tiers.find(x => x.tier === tier);
+    return !(t?.available && t.model && mayChooseTier(allowed, tier));
+  }).length, 0);
 }
 
 /** The chat's own approval to ask once that no longer covers its model (after "This did not help"): approving again replaces it. */
@@ -271,8 +302,12 @@ export type StartForm = {
   consentId?: string;
 };
 
-/** The way the form says, if it is one of ASK_HOWS. */
+/**
+ * The way the form says, if it is one of ASK_HOWS. "Find only, no AI" under the message box sends the form with
+ * `findOnly`, whatever is chosen under the model.
+ */
 export function howOf(fd: FormData): AskHow | null {
+  if (field(fd, 'findOnly') === '1') return 'without_ai';
   const how = field(fd, 'how');
   return (ASK_HOWS as readonly string[]).includes(how) ? (how as AskHow) : null;
 }
@@ -372,7 +407,57 @@ export function chatHref(
   return withQuery(`/ask/${encodeURIComponent(chatId)}`, { before: params.before, again: params.again, how: params.how, notice, failed }, anchor);
 }
 
+// ----- the chat's evidence (ADR-0023 §2 and §4) ------------------------------------------------------------------------
+
+/** The three views of a chat's evidence panel: where an answer's citations were said, the chat's marks, what was sent. */
+export type EvidenceView = 'where' | 'marks' | 'sent';
+export const EVIDENCE_VIEWS: readonly EvidenceView[] = ['where', 'marks', 'sent'];
+/** The id of the panel: its links end with it, so the page opens there. */
+export const EVIDENCE_ANCHOR = 'ask-evidence';
+
+/** `evidence` as the address gives it: one of the views, else null (the panel closed on a phone and a tablet). */
+export function evidenceParam(value: string | undefined): EvidenceView | null {
+  return value !== undefined && (EVIDENCE_VIEWS as readonly string[]).includes(value) ? (value as EvidenceView) : null;
+}
+
+/**
+ * The chat page with its evidence panel open at a view, for one question (`turn`), on the page of turns it is on
+ * (`before`). A link, so the panel opens without JavaScript: beside the chat on a desktop, over it on a tablet and as
+ * a bottom sheet on a phone. `cite`: the numbered place of the answer that "Where it was said" opens at (a citation's
+ * number in the answer, numberedPlaces).
+ */
+export const evidenceHref = (chatId: string, params: { before?: number | null; view: EvidenceView; turn?: number; cite?: number }): string =>
+  withQuery(
+    `/ask/${encodeURIComponent(chatId)}`,
+    { before: params.before ?? undefined, evidence: params.view, turn: params.turn, cite: params.cite },
+    EVIDENCE_ANCHOR,
+  );
+
+/** `cite` from the address: the number of a place of an answer, 1 to 100 (20 statements of at most 5 citations). */
+export function citeParam(value: string | undefined): number | null {
+  if (!value || !/^\d{1,3}$/.test(value)) return null;
+  const n = Number(value);
+  return n >= 1 && n <= 100 ? n : null;
+}
+
+/**
+ * The question whose evidence the panel shows: the one the address names when this page shows it; else the newest on
+ * the page that has an answer; else the newest on the page.
+ */
+export function evidenceTurn<T extends { turnNo: number; answer: unknown }>(turns: readonly T[], asked: number | null): T | undefined {
+  return turns.find(t => t.turnNo === asked) ?? [...turns].reverse().find(t => t.answer) ?? turns[turns.length - 1];
+}
+
 export const previewHref = (chatId: string, turnNo: number): string => `/ask/${encodeURIComponent(chatId)}/turns/${turnNo}/preview`;
+/** The id of "Check before it is sent" drawn as a short sheet over the chat (app/ask/[id]/ChatCheck.tsx). */
+export const CHECK_SHEET_ID = 'ask-check';
+/**
+ * Owner decision 34: the chat with "Check before it is sent" open as a short sheet for question
+ * `turnNo`, at that question. Where Send goes in "Ask every time" for a form sent with JavaScript; the full page
+ * (previewHref) is one link away from the sheet, and is where Send goes without JavaScript.
+ */
+export const checkSheetHref = (chatId: string, turnNo: number): string =>
+  withQuery(`/ask/${encodeURIComponent(chatId)}`, { check: turnNo }, turnAnchor(turnNo));
 export const sentHref = (chatId: string, turnNo: number): string => `/ask/${encodeURIComponent(chatId)}/turns/${turnNo}/sent`;
 /** The chat in the reading view, where it is marked and confirmed like any source. */
 export const chatReadingHref = (chatId: string, evidenceId?: string): string =>
@@ -405,17 +490,30 @@ export function answerEnd(
   return turn.turnNo >= chat.turnCount ? chat.textLength : null;
 }
 
-/** ADR-0020 §9: "Answer from Anthropic claude-sonnet-5-5"; POII's own answers ("Find without AI", "Nothing covers this") are POII's. */
-export function answerHeading(answer: Pick<NonNullable<ChatTurnView['answer']>, 'provider' | 'model'> | null): string {
-  if (answer?.provider && answer.model) return `Answer from ${providerLabel(answer.provider)} ${answer.model}`;
-  return 'Answer from POII';
+/**
+ * ADR-0023 (the chat's answer head): what follows "POII" over an answer, "answered with Anthropic Sonnet 5.5, 15:02 UTC",
+ * the model as people say it (its id is under "Technical details"); POII's own answers ("Find only, no AI", "Nothing
+ * covers this") say so without a model. The time alone on the day it is read, with the day before that.
+ */
+export function answerHeading(
+  answer: Pick<NonNullable<ChatTurnView['answer']>, 'provider' | 'model' | 'answeredAt'>,
+  state: ChatTurnView['state'],
+  now: Date = new Date(),
+): string {
+  const at = shortTime(answer.answeredAt, now);
+  if (state === 'answered_without_ai') return `found this without AI, ${at}`;
+  if (answer.provider && answer.model) return `answered with ${answerModel(answer.provider, answer.model)}, ${at}`;
+  return `answered, ${at}`;
 }
 
-/** What a citation or an item opens: a passage at the revision used, selected; a record at its own page. Null once gone. */
+/**
+ * What a citation or an item opens: the Reader at the passage, in the revision used, drawn with the marker ("Open where
+ * it was said"), not the form to mark it; a record at its own page. Null once gone.
+ */
 export function placeHref(p: Pick<ChatCitationView, 'recordId' | 'sourceId' | 'revisionId' | 'startChar' | 'endChar' | 'available'>): string | null {
   if (!p.available) return null;
   if (p.recordId) return `/records/${encodeURIComponent(p.recordId)}`;
-  if (p.sourceId && p.revisionId && p.startChar !== null && p.endChar !== null) return passageHref(p.sourceId, p.revisionId, p.startChar, p.endChar);
+  if (p.sourceId && p.revisionId && p.startChar !== null && p.endChar !== null) return readerPassageHref(p.sourceId, p.revisionId, p.startChar, p.endChar);
   return null;
 }
 
@@ -442,6 +540,40 @@ export function labelCountWords(counts: ChatTurnCounts['found']): string {
   ].filter(Boolean);
   if (!parts.length) return 'nothing';
   return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+/**
+ * What a question's request carries, in a few words, for the short sheet of "Check before it is sent" (owner decision
+ * 34): the question; the chat before it, when it goes too (from where the history starts); and the
+ * records and passages found for this question, the passages with the number of files they come from. "Your question,
+ * the chat so far and 6 passages from 3 files". The full page shows each of them.
+ */
+export function carriedWords(p: {
+  turnNo: number;
+  historyFrom: number;
+  items: readonly Pick<ChatTurnPreviewResponse['items'][number], 'kind' | 'sourceId'>[];
+}): string {
+  const records = p.items.filter(item => item.kind === 'record').length;
+  const passages = p.items.filter(item => item.kind === 'passage');
+  const files = new Set(passages.map(item => item.sourceId).filter((id): id is string => !!id)).size;
+  const parts = [
+    'Your question',
+    p.historyFrom >= p.turnNo ? '' : p.historyFrom > 1 ? `the chat from question ${p.historyFrom} on` : 'the chat so far',
+    records ? plural(records, 'record', 'records') : '',
+    passages.length ? `${plural(passages.length, 'passage', 'passages')}${files ? ` from ${plural(files, 'file', 'files')}` : ''}` : '',
+  ].filter(Boolean);
+  return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+/**
+ * The short sheet's line, in the words of the full page's docked bar: what goes, to which model, at most what it
+ * costs, and what is left today. "Your question and 6 passages from 3 files to Claude Sonnet 5.5, at most $0.0412.
+ * Left today $1.20."
+ */
+export function checkSummary(
+  p: Parameters<typeof carriedWords>[0] & Pick<ChatTurnPreviewResponse, 'model' | 'estimatedCostUsd' | 'remainingDailyCapUsd'>,
+): string {
+  return `${carriedWords(p)} to ${modelName(p.model)}, at most ${formatUsd(p.estimatedCostUsd)}. Left today ${formatUsd(p.remainingDailyCapUsd)}.`;
 }
 
 /**
@@ -499,7 +631,7 @@ export function failureWords(code: string | null, context: { topTierMissing?: bo
     case 'ai_not_allowed':
       return 'Something this question would send is now marked never send to AI, so nothing was sent.';
     case 'cap_reached':
-      return 'The daily or monthly AI spending limit is reached, or this question would go over it, so nothing was sent. Find without AI still answers.';
+      return 'The daily or monthly AI spending limit is reached, or this question would go over it, so nothing was sent. “Find only, no AI” still answers.';
     case 'consent_required':
       return 'No approval of yours covers this chat any more, so nothing was sent. Approve again, or ask every time.';
     case 'consent_out_of_scope':
@@ -515,12 +647,12 @@ export function failureWords(code: string | null, context: { topTierMissing?: bo
     case 'malformed':
       return 'The answer was not in the format POII asks for, so POII did not use it. No answer was saved.';
     case 'out_of_credit':
-      return 'The AI provider has no credit left. Nothing was charged. Find without AI still answers.';
+      return 'The AI provider has no credit left. Nothing was charged. “Find only, no AI” still answers.';
     case 'provider_error':
     case 'network_error':
       return 'The AI provider could not be reached or answered with an error. No answer was saved.';
     case 'ai_disabled':
-      return 'AI is off on this POII, so nothing was sent. Find without AI still answers.';
+      return 'AI is off on this POII, so nothing was sent. “Find only, no AI” still answers.';
     case 'chat_turn_in_flight':
       return 'POII is still waiting for the answer to the question before; ask again when it is here.';
     case 'chat_archived':
@@ -537,8 +669,8 @@ export function failureWords(code: string | null, context: { topTierMissing?: bo
     case 'role_not_allowed':
     case 'forbidden':
       return context.topTierMissing
-        ? 'Your AI allowance does not include the most capable model this chat uses, so nothing was approved or sent. Find without AI still answers; to ask with AI, start a new chat with another model.'
-        : 'Only someone who may spend on AI approves or sends with AI, so nothing was sent. Find without AI still answers.';
+        ? 'Your AI allowance does not include the most capable model this chat uses, so nothing was approved or sent. “Find only, no AI” still answers; to ask with AI, start a new chat with another model.'
+        : 'Only someone who may spend on AI approves or sends with AI, so nothing was sent. “Find only, no AI” still answers.';
     case 'validation_failed':
     case 'invalid_expiry':
       return 'The approval was not given: check its spending limit and its end. Nothing was sent.';
@@ -603,4 +735,141 @@ export function announcement(turn: Pick<ChatTurnView, 'turnNo' | 'state' | 'answ
     default:
       return '';
   }
+}
+
+// ----- the chat beside its evidence (ADR-0023 §4, the New look) ---------------------------------------------------------
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/** "15:02 UTC" on the day it is read; "14 Dec 2026, 15:02 UTC" before. UTC, like every time on screen. */
+export function shortTime(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const time = `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())} UTC`;
+  return date.toISOString().slice(0, 10) === now.toISOString().slice(0, 10) ? time : `${formatDay(iso)}, ${time}`;
+}
+
+/** The model as people say it, after its provider: "Anthropic Sonnet 5.5", "OpenAI GPT-5.1 mini"; an unknown id as it is. */
+export function answerModel(provider: string, model: string): string {
+  const said = modelName(model);
+  return `${providerLabel(provider)} ${provider === 'anthropic' ? said.replace(/^Claude /, '') : said}`;
+}
+
+/** One place an answer cites, numbered as its citations are: the first place cited is 1, then the next new one. */
+export type NumberedPlace = {
+  no: number;
+  key: string;
+  href: string | null;
+  name: string;
+  label: ChatItemLabel;
+  quote: string | null;
+  /** The statements that cite it, by number. */
+  statements: number[];
+  /** Where it is: a passage (source, revision, characters) or a record. */
+  recordId: string | null;
+  sourceId: string | null;
+  revisionId: string | null;
+  startChar: number | null;
+  endChar: number | null;
+};
+
+type Cited = ChatCitationView;
+const placeKey = (c: Cited): string => `${placeHref(c) ?? placeName(c)}\u0000${c.quote ?? ''}`;
+
+/**
+ * The places an answer cites, each once, numbered in the order the answer first cites them, and the number of any one
+ * of its citations: the answer's numbered chips and the evidence panel's "Sources in this answer" use the same numbers.
+ */
+export function numberedPlaces(statements: ReadonlyArray<{ statementNo: number; citations: readonly Cited[] }>): {
+  places: NumberedPlace[];
+  numberOf: (citation: Cited) => number;
+} {
+  const byKey = new Map<string, NumberedPlace>();
+  for (const st of statements) {
+    for (const c of st.citations) {
+      const key = placeKey(c);
+      const known = byKey.get(key);
+      if (known) {
+        if (!known.statements.includes(st.statementNo)) known.statements.push(st.statementNo);
+        continue;
+      }
+      byKey.set(key, {
+        no: byKey.size + 1, key, href: placeHref(c), name: placeName(c), label: c.label, quote: c.quote, statements: [st.statementNo],
+        recordId: c.recordId, sourceId: c.sourceId, revisionId: c.revisionId, startChar: c.startChar, endChar: c.endChar,
+      });
+    }
+  }
+  return { places: [...byKey.values()], numberOf: c => byKey.get(placeKey(c))?.no ?? 0 };
+}
+
+/**
+ * What a turn's item codes stand for, by name: POII gives the model each item under a code ("M3"), and a model may write
+ * the code in its words ("POII found this in M1"). People read names, never codes (ADR-0014): "Depot planning, revision 1".
+ */
+export function itemCodeNames(turn: {
+  items: readonly ChatTurnItemView[];
+  statements: ReadonlyArray<{ citations: readonly ChatCitationView[] }>;
+}): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const st of turn.statements) for (const c of st.citations) if (!names.has(c.itemKey)) names.set(c.itemKey, placeName(c));
+  for (const item of turn.items) if (!names.has(item.key)) names.set(item.key, placeName(item));
+  return names;
+}
+
+/** A statement's words with each code of the turn's items written as the name of what it is; other words as they are. */
+export const withoutItemCodes = (text: string, names: ReadonlyMap<string, string>): string =>
+  names.size ? text.replace(/\b[A-Z][1-9][0-9]{0,3}\b/g, code => names.get(code) ?? code) : text;
+
+/** "1 source", "3 sources": what an answer rests on, on the button that opens its evidence. */
+export const sourcesWords = (n: number): string => plural(n, 'source', 'sources');
+
+/** "Cited by statement 2", "Cited by statements 1, 3". */
+export const citedByWords = (statements: readonly number[]): string =>
+  statements.length === 1 ? `Cited by statement ${statements[0]}` : `Cited by statements ${statements.join(', ')}`;
+
+/** The one line under an answer: "This reply $0.0110. Left today $1.97 of $2.00." The rest stays folded under it. */
+export function replyCostLine(cost: Pick<AiReplyCost, 'callUsd'> & { daily: Pick<AiReplyCost['daily'], 'remainingUsd' | 'capUsd'> }): string {
+  return `This reply ${formatUsd(cost.callUsd)}. Left today ${leftOf(cost.daily.remainingUsd, cost.daily.capUsd)}.`;
+}
+
+/** Where a passage sits in its source's text, as the evidence panel says it: who said it, in which message, and when. */
+export type PassageContext = {
+  /** The words just before the quoted ones and just after them, in the same paragraph or message, shortened with "…". */
+  before: string;
+  after: string;
+  /** The message holding it, in a conversation; null in a document. */
+  message: { index: number; speaker: string; at: string | null } | null;
+};
+
+const CONTEXT_CHARS = 160;
+
+/**
+ * The words around a passage (characters `start` to `end` of `text`) in the block that holds its start, as the Reader
+ * shows them (a block's slices, so the importer's quote markers and the message's header line are left out), and the
+ * message that block is. Null when no block holds the passage.
+ */
+export function passageContext(text: string, blocks: readonly ReadingBlock[], start: number, end: number, max = CONTEXT_CHARS): PassageContext | null {
+  const block = blocks.find(b => b.ranges.some(([a, z]) => start >= a && start < z)) ?? blocks.find(b => start >= b.start && start < b.end);
+  if (!block) return null;
+  const shown = (from: number, to: number) =>
+    block.ranges.flatMap(([a, z]) => (Math.max(a, from) < Math.min(z, to) ? [text.slice(Math.max(a, from), Math.min(z, to))] : [])).join(' ').replace(/\s+/g, ' ');
+  const lead = shown(block.start, start);
+  const rest = shown(end, block.end);
+  const cutStart = (words: string) => {
+    if (words.length <= max) return words;
+    const cut = words.slice(words.length - max);
+    const space = cut.indexOf(' ');
+    return `…${(space >= 0 && space < max / 2 ? cut.slice(space + 1) : cut).trimStart()}`;
+  };
+  const cutEnd = (words: string) => {
+    if (words.length <= max) return words;
+    const cut = words.slice(0, max);
+    const space = cut.lastIndexOf(' ');
+    return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  };
+  return {
+    before: cutStart(lead.trimStart()),
+    after: cutEnd(rest.trimEnd()),
+    message: block.type === 'message' ? { index: block.index, speaker: block.speaker, at: block.at } : null,
+  };
 }

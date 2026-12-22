@@ -60,10 +60,11 @@ test('sign-in journey: redirect → wrong password → sign in → write → sig
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type(password);
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/decisions$/);
+    // /decisions folded into Records (ADR-0023 §5): the requested page leads on to its new place.
+    await expect(page).toHaveURL(/\/records\?kind=decision&current=true$/);
     // The page itself, not only the address: the redirect must render the requested page, signed in.
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Current decisions');
-    await expect(page.getByTestId('sign-out')).toBeVisible();
+    await expect(page.getByTestId('sign-out')).toBeAttached(); // under the person's name in the menu
     // The header comes back with the menu: the sign-in page showed only the POII mark.
     await expect(page.getByTestId('ai-pill')).toBeVisible();
   });
@@ -80,17 +81,31 @@ test('sign-in journey: redirect → wrong password → sign in → write → sig
     await page.getByRole('button', { name: 'Save source', exact: true }).click();
     await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\/read\?notice=created-read/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(sourceTitle);
-    await page.goto('/sources');
-    await expect(page.getByTestId('sources-table').getByRole('link', { name: sourceTitle, exact: true })).toBeVisible();
+    await page.goto('/files');
+    await expect(page.getByTestId('files-list').getByRole('link', { name: sourceTitle, exact: true })).toBeVisible();
   });
 
   await test.step('sign-out, by keyboard, returns to /signin and protected pages redirect again', async () => {
+    // Sign out is under the person's name: Enter on it folds the list open.
+    await tabTo(page, '[data-testid="menu-person"] > summary');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('menu-person')).toHaveAttribute('open', '');
     await tabTo(page, '[data-testid="sign-out"]');
     await expectFocus(page, '[data-testid="sign-out"]', 'Sign out');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/signin\?signedOut=1$/);
     await expect(page.getByTestId('notice')).toHaveText('Signed out.');
     await expect(page.getByTestId('ai-pill')).toHaveCount(0);
+    expect(await sessionCookie(context)).toBeNull();
+    // No menu here, so a small theme switch ends the page (owner decision 19). Dark keeps the address and the notice,
+    // signs no one in, and Device forgets it.
+    const theme = page.getByTestId('page-theme');
+    await theme.getByRole('button', { name: 'Dark', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page).toHaveURL(/\/signin\?signedOut=1$/);
+    await expect(page.getByTestId('notice')).toHaveText('Signed out.');
+    await theme.getByRole('button', { name: 'Device', exact: true }).click();
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme');
     expect(await sessionCookie(context)).toBeNull();
     await page.goto('/decisions');
     await expect(page).toHaveURL(SIGNIN_WITH_NEXT);

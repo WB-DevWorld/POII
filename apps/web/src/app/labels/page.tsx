@@ -1,16 +1,17 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { MentionType, type LabelView, type MeResponse, type RuleView, type SuggestionsResponse } from '@poii/contracts';
+import { MentionType, type LabelView, type RuleView, type SuggestionsResponse } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { NewLabelGroups } from '@/components/Suggestions';
+import { meTry } from '@/lib/me';
 import { apiTry, query } from '@/lib/api';
 import {
   LABEL_LIMIT, andList, broaderLine, labelsHref, narrowerIds, parseLabelsPlace, plural, topicChoices, topicTree, type LabelsPlace, type TopicNode,
 } from '@/lib/labelling';
 import { codeTitle, labelKindTerms, labelOf, mentionTypeTerms } from '@/lib/labels';
-import { type SearchParams } from '@/lib/notices';
+import { first, type SearchParams } from '@/lib/notices';
 import { newLabelGroups, suggestionsApiPath, suggestionsHref } from '@/lib/suggestions';
 import {
   archiveLabelAction, createLabelAction, mergeLabelAction, moveTopicAction, promoteTagAction, saveLabelAction,
@@ -23,6 +24,9 @@ import s from './labels.module.css';
 // filter (`?q=`) matches names and synonyms. New labels an AI suggested wait above the lists, grouped by name, to be
 // created and confirmed or rejected together (ADR-0021 §10). Everything is rendered on the server from the address,
 // so it works without JavaScript.
+//
+// By the rules of ADR-0023 §6: one sentence says what the page is for; the one main action is "New topic", which opens
+// that form from the address (`?new=topic`); each row leads with the label's name; an empty panel says what to do first.
 
 export const metadata: Metadata = { title: 'Topics and tags' };
 
@@ -32,9 +36,9 @@ const MENTION_TYPES = MentionType.options;
 const NEW_LABELS_SHOWN = 500;
 
 /** A small disclosure holding one form, so the page stays short until a tool is wanted. */
-function Tool({ label, testId, children, open = false }: { label: string; testId: string; children: ReactNode; open?: boolean }) {
+function Tool({ label, testId, children, open = false, id }: { label: string; testId: string; children: ReactNode; open?: boolean; id?: string }) {
   return (
-    <details className={s.tool} data-testid={testId} open={open}>
+    <details className={s.tool} data-testid={testId} open={open} id={id}>
       <summary>{label}</summary>
       <div className={s.toolBody}>{children}</div>
     </details>
@@ -97,11 +101,13 @@ function Branch({ nodes, place }: { nodes: TopicNode[]; place: LabelsPlace }) {
 export default async function LabelsPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
   const place = parseLabelsPlace(sp);
+  // The page's main action, "New topic", opens the form it leads to (`?new=topic#new-topic`), without scripts.
+  const addingTopic = first(sp.new) === 'topic';
 
   const [allResult, matchResult, meResult, newResult] = await Promise.all([
     apiTry<LabelView[]>(`/v1/labels${query({ limit: LABEL_LIMIT, archived: place.archived ? 'true' : undefined })}`),
     place.q ? apiTry<LabelView[]>(`/v1/labels${query({ q: place.q, limit: LABEL_LIMIT })}`) : null,
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     apiTry<SuggestionsResponse>(suggestionsApiPath({ kind: 'new_label', limit: NEW_LABELS_SHOWN })),
   ]);
   const all = allResult.ok ? allResult.data : [];
@@ -133,12 +139,14 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
     <section className={s.page}>
       <header className={s.head}>
         <h1>Topics and tags</h1>
-        <p className={s.lede}>
-          Labels say what sources, passages and records are about. Topics form one shared tree with synonyms; tags are quick labels of your
-          own; mentions name the people, apps, technologies, organisations, links and publications that come up. A label never changes what
-          it is on.
+        <p className={s.lede} data-testid="page-purpose">
+          Labels say what your sources, passages and records are about, so that you can find them again by topic, by tag or by who and
+          what they mention.
         </p>
         <p className={s.headActions}>
+          <a className="button" href="/labels?new=topic#new-topic" data-testid="main-action">
+            New topic
+          </a>
           <a className="button secondary" href="/labels/topics.ttl" download data-testid="skos-download">
             Download topics (SKOS)
           </a>
@@ -151,7 +159,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
         </p>
       </header>
       <PageNotice notice={sp.notice} />
-      {!allResult.ok ? <ProblemNotice problem={allResult.problem} title="The labels could not be loaded." /> : null}
+      {!allResult.ok ? <ProblemNotice problem={allResult.problem} title="The labels could not be shown." /> : null}
       {matchResult && !matchResult.ok ? <ProblemNotice problem={matchResult.problem} title="The filter could not be applied." /> : null}
 
       <form method="get" action="/labels" className={s.filter} role="search" aria-label="Filter labels">
@@ -192,7 +200,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
         </section>
       ) : null}
 
-      {changeProblem ? <ProblemNotice problem={changeProblem} title="That label could not be loaded." /> : null}
+      {changeProblem ? <ProblemNotice problem={changeProblem} title="That label could not be shown." /> : null}
       {changing ? (
         <ChangePanel
           label={changing}
@@ -223,9 +231,12 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
           ) : topics.length ? (
             <Branch nodes={topicTree(topics)} place={place} />
           ) : (
-            <p className={s.empty}>No topics yet. A topic can sit under a broader topic, and has synonyms.</p>
+            <p className={s.empty}>
+              No topics yet. Start with “New topic” below: name one thing your sources are about. A topic can sit under a broader topic, and
+              has synonyms.
+            </p>
           )}
-          <Tool label="New topic" testId="new-topic">
+          <Tool label="New topic" testId="new-topic" id="new-topic" open={addingTopic}>
             <ActionForm action={createLabelAction} aria-label="New topic">
               <input type="hidden" name="kind" value="topic" />
               <label htmlFor="new-topic-name">Name</label>
@@ -260,7 +271,9 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
                 ))}
               </ul>
             ) : (
-              <p className={s.empty}>{place.q ? 'No tag matches.' : 'No tags yet. Add one from a source, or here.'}</p>
+              <p className={s.empty}>
+                {place.q ? 'No tag matches.' : 'No tags yet. A tag is a quick label of your own: add one with “New tag” below, or from a source while you read it.'}
+              </p>
             )}
             <Tool label="New tag" testId="new-tag">
               <ActionForm action={createLabelAction} aria-label="New tag">
@@ -294,7 +307,11 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
                 );
               })
             ) : (
-              <p className={s.empty}>{place.q ? 'No mention matches.' : 'No mentions yet.'}</p>
+              <p className={s.empty}>
+                {place.q
+                  ? 'No mention matches.'
+                  : 'No mentions yet. A mention names a person, an app, a technology, an organisation, a link or a publication that comes up: add one with “New mention” below.'}
+              </p>
             )}
             <Tool label="New mention" testId="new-mention">
               <ActionForm action={createLabelAction} aria-label="New mention">
@@ -321,6 +338,11 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
         </div>
       </div>
 
+      <p className={s.hint}>
+        Topics form one shared tree with synonyms; tags are quick labels of your own; mentions name people, apps, technologies,
+        organisations, links and publications. A label never changes what it is on.
+      </p>
+
       {place.archived ? (
         <section className={s.panel} aria-labelledby="archived-title" data-testid="archived">
           <h2 id="archived-title" className={s.panelTitle}>
@@ -333,7 +355,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
               ))}
             </ul>
           ) : (
-            <p className={s.empty}>Nothing is archived.</p>
+            <p className={s.empty}>Nothing is archived. To archive a label, choose “Change” on its row.</p>
           )}
           <p className={s.footLinks}>
             <a className={s.textLink} href={labelsHref({ q: place.q })}>

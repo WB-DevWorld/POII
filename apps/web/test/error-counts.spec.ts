@@ -10,8 +10,10 @@ import { screenSeed } from './screens';
 
 const ENDPOINT = '/api/web-errors';
 const API = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
-const CANARY = 'CANARY-41b7 source text';
-const CANARY_PARTS = ['CANARY', '41b7', 'source text', 'source%20text', 'source+text', 'Mozilla', '127.0.0.1'];
+// The middle part is not hexadecimal on purpose: request, event and trace ids are hex, and a hex canary turns up in
+// them by chance (one failed CI on 2026-12-13), which would fail the test with nothing leaked. As in #295.
+const CANARY = 'CANARY-4k1v source text';
+const CANARY_PARTS = ['CANARY', '4k1v', 'source text', 'source%20text', 'source+text', 'Mozilla', '127.0.0.1'];
 const isCount = (request: Request) => request.method() === 'POST' && new URL(request.url()).pathname === ENDPOINT;
 
 /**
@@ -165,7 +167,7 @@ test('nothing is sent from a page without the menu', async ({ browser, baseURL }
 });
 
 test('the route handler takes a count of one of POII\'s pages and refuses anything else, never cached', async ({ request }) => {
-  const good = { kind: 'rejection', route: '/start' };
+  const good = { kind: 'rejection', route: '/home' };
   const taken = await request.post(ENDPOINT, { data: good });
   expect(taken.status()).toBe(204);
   expect(taken.headers()['cache-control']).toContain('no-store');

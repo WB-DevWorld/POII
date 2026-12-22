@@ -17,6 +17,7 @@ import s from '../../offline.module.css';
 // A derived record (never-send, lib/offline-store.ts) gets a page that says so and shows nothing of it. The passages
 // it quotes come from sources that may leave the server (a derived record is never kept); a deleted source's passage
 // is not shown. Records it replaced or that replaced it are links without titles: their own copies say what they are.
+// ADR-0023 §6: a quoted passage leads with its words, and a line of the history with when it happened.
 
 export const metadata: Metadata = { title: 'Offline copy' };
 
@@ -108,14 +109,14 @@ export default async function RecordCopyPage({ params }: { params: Promise<{ id:
             <li key={e.id}>
               {e.available && e.sourceId ? (
                 <>
+                  <blockquote>{e.locator.excerpt}</blockquote>
                   <p className="row tags">
                     <a href={`/sources/${encodeURIComponent(e.sourceId)}/read`}>{e.sourceTitle ?? 'A source'}</a>
+                    <span className="hint">{lineRange(e.locator.startLine, e.locator.endLine)}</span>
                     {e.revisionNo ? <span className="hint">version {e.revisionNo}</span> : null}
                     <CodeTag terms={evidenceRoleTerms} code={e.role} />
                     <AnchorBadge result={e.anchorResult} />
-                    <span className="hint">{lineRange(e.locator.startLine, e.locator.endLine)}</span>
                   </p>
-                  <blockquote>{e.locator.excerpt}</blockquote>
                 </>
               ) : (
                 <p className="hint">Quoted from a source that was deleted.</p>
@@ -130,16 +131,16 @@ export default async function RecordCopyPage({ params }: { params: Promise<{ id:
       <div className="table-wrap" role="region" aria-labelledby="history-title" tabIndex={0}>
         <table data-testid="offline-history">
           <thead>
-            <tr><th>Version</th><th>What changed</th><th>By</th><th>When</th><th>Note</th></tr>
+            <tr><th>When</th><th>What changed</th><th>By</th><th>Note</th><th>Version</th></tr>
           </thead>
           <tbody>
             {versions.map(v => (
               <tr key={v.versionNo}>
-                <td>{v.versionNo}</td>
+                <td className="nowrap">{formatTime(v.changedAt)}</td>
                 <td><CodeTag terms={changeKindTerms} code={v.changeKind} /></td>
                 <td>{v.changedByDisplayName}</td>
-                <td className="nowrap">{formatTime(v.changedAt)}</td>
                 <td>{v.note ?? ''}</td>
+                <td>{v.versionNo}</td>
               </tr>
             ))}
           </tbody>

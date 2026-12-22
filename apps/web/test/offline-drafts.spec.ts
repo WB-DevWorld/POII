@@ -1,5 +1,6 @@
 import type { APIRequestContext, BrowserContext, Page, Request } from '@playwright/test';
 import { DRAFTS_DB, DRAFTS_STORE } from '../src/lib/offline-drafts';
+import { openPersonMenu } from './menu';
 import { expect, test } from './security-guard';
 
 // Typed drafts (ADR-0015 §10: "typed drafts stay on the device until they can be sent"), against the real built web
@@ -211,7 +212,7 @@ test('nothing typed about never-send material is kept: a never-send source, and 
 });
 
 test("drafts are one person's: another person's go before anything is shown", async ({ page }) => {
-  await page.goto('/start');
+  await page.goto('/home');
   // A draft kept on this device for someone else (another person key), in the store's own format.
   await page.evaluate(
     ({ name, store }) =>
@@ -265,7 +266,7 @@ test("a draft goes when its item is deleted: at once when deleted here, and when
   const elsewhere = await sourceWithDecision(request, `Drafts deleted elsewhere ${Date.now()}`, 'We drop the second region.');
   await keepNote(elsewhere.recordId);
   expect((await request.delete(`${api}/v1/records/${elsewhere.recordId}`)).ok()).toBe(true);
-  await page.goto('/start');
+  await page.goto('/home');
   await expect.poll(() => draftsOnDevice(page), WAIT).toEqual([]);
 });
 
@@ -282,6 +283,7 @@ test('after signing out no draft stays on the device', async ({ page, context, b
   await context.setOffline(false);
   expect(await databases(page)).toContain(DRAFTS_DB);
 
+  await openPersonMenu(page); // Sign out is under the person's name
   await page.getByTestId('sign-out').click();
   await expect(page).toHaveURL(/\/signin\?signedOut=1$/);
   await expect.poll(() => databases(page), WAIT).toEqual([]);

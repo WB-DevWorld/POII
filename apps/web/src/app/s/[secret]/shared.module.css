@@ -1,15 +1,18 @@
-/* A shared page (ADR-0016 slice 2): the line that says what the guest is reading, and text kept as it was written. */
+/* A shared page (ADR-0016 slice 2): the line that says what the guest is reading, and text kept as it was written.
+   The line is a note in the New look: a sunken surface, radius 14, at the body size. Its edge is transparent, so it
+   only shows where the system draws its own colours (forced colours). */
 .banner {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-3);
   align-items: baseline;
-  padding: var(--space-2) var(--space-3);
+  min-height: var(--target);
+  padding: var(--space-3) var(--space-4);
   margin: 0 0 var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  font-size: var(--text-sm);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  font-size: var(--text-md);
 }
 
 .body {

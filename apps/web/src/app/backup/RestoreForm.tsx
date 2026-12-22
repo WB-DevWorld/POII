@@ -4,15 +4,16 @@ import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
 import type { JobView, RestoreJobResult } from '@poii/contracts';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
 import type { Problem } from '@/lib/api';
-import { finished, formatBytes, isEncryptedBackupName, percent, restoreMessage } from '@/lib/backup';
+import { finished, formatBytes, isEncryptedBackupName, percent, restoreMessage, restoreTechnical } from '@/lib/backup';
 import { sendFile, UploadProblem, type FileLike, type UploaderDeps } from '@/lib/uploader';
 import styles from './backup.module.css';
 
 type Phase =
   | { kind: 'idle' }
   | { kind: 'working'; message: string; share: number | null }
-  | { kind: 'done'; message: string }
+  | { kind: 'done'; message: string; technical: [name: string, value: string][] }
   | { kind: 'problem'; problem: Problem; title: string };
 
 function browserStorage(): UploaderDeps['storage'] {
@@ -71,7 +72,8 @@ export function RestoreForm() {
       for (let job = body; ; ) {
         if (finished(job)) {
           if (job.status === 'succeeded') {
-            setPhase({ kind: 'done', message: restoreMessage(job.result as unknown as RestoreJobResult) });
+            const result = job.result as unknown as RestoreJobResult;
+            setPhase({ kind: 'done', message: restoreMessage(result), technical: restoreTechnical(result) });
             router.refresh();
           } else {
             setPhase({
@@ -96,13 +98,23 @@ export function RestoreForm() {
     <form onSubmit={onSubmit} aria-label="Restore backup" data-testid="restore-form" aria-busy={busy}>
       {phase.kind === 'problem' ? <ProblemNotice problem={phase.problem} title={phase.title} /> : null}
       {phase.kind === 'done' ? (
-        <p className="notice ok" role="status" data-testid="action-message">
-          {phase.message}
-        </p>
+        <div className="notice ok" role="status" data-testid="action-message">
+          <p className={styles.restored}>{phase.message}</p>
+          <TechnicalDetails rows={phase.technical} testId="restore-technical" />
+        </div>
       ) : null}
+      {/* Without JavaScript the form cannot send the file in parts, and pressing Restore would only reload the page. */}
+      <noscript>
+        <p className="notice warn" data-testid="restore-needs-script">
+          Restoring needs JavaScript in this browser: the file is sent in parts, so a large backup survives a dropped
+          connection. Turn JavaScript on to restore here, or follow “Restore the workspace from a backup” in the runbook
+          docs/runbooks/rollback-and-restore.md.
+        </p>
+      </noscript>
       <label htmlFor="restore-file">Backup file (.ndjson.gz, or an older .json)</label>
       <input id="restore-file" name="backup" type="file" accept=".gz,.json,application/gzip,application/json" ref={input} required disabled={busy} />
-      <button type="submit" disabled={busy} aria-disabled={busy}>
+      {/* The page's one main action is "Make a backup" (ADR-0023 §6); Restore is the quieter button. */}
+      <button type="submit" className="secondary" disabled={busy} aria-disabled={busy}>
         {busy ? 'Working…' : 'Restore'}
       </button>
       {phase.kind === 'working' ? (

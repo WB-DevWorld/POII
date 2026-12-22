@@ -1,6 +1,10 @@
 /* A record's page, top part (sketch 4, "A decision, told as a story"): the story, and beside it from 1200 px where
    it stands and what can be done. Narrower, the panel follows the story. Window media queries, never containment
    (a fixed sheet inside the page must stay on the screen). */
+:global(.page):has(.storyRow) {
+  max-width: var(--page-broad);
+}
+
 .storyRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -46,18 +50,19 @@
   display: block;
 }
 
-/* One stage: its word, and in plain words what it means. The current one is outlined, not pressable. */
+/* One stage: its word, and in plain words what it means. The current one is outlined, not pressable. A pill on one
+   line, a rounded box when the meaning wraps under the word. */
 .stage {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.25rem 0.5rem;
   width: 100%;
-  min-height: 2.75rem;
+  min-height: var(--target);
   margin: 0;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
+  padding: 0.5rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-box);
   text-align: left;
   justify-content: flex-start;
 }
@@ -133,4 +138,24 @@
   width: 100%;
   justify-content: flex-start;
   text-align: left;
+}
+
+/* A quoted passage: under its words, where they are from. */
+.evidenceFrom {
+  margin: 0.25rem 0;
+}
+
+/* "Technical details": a small heading over each part, and one block per quoted passage. */
+.techTitle {
+  margin: 1rem 0 0.25rem;
+  font-size: var(--text-md);
+}
+
+.techList {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.techList li + li {
+  margin-top: 0.5rem;
 }

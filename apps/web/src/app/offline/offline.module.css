@@ -29,6 +29,13 @@
   overflow-wrap: anywhere;
 }
 
+/* Each kept item's link is a control: 44 px tall (ADR-0023 §3), its words centred in that height. */
+.items a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
 .mark {
   font-size: var(--text-sm);
 }

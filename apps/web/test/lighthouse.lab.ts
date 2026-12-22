@@ -30,9 +30,9 @@ import {
 } from '../scripts/lighthouse';
 import { screenSeed, type ScreenSeed } from './screens';
 
-/** The key pages: Start, the reading view of a long source, a decision, the current picture, Files and folders, search. */
+/** The key pages: Home, the reading view of a long source, a decision, the current picture, Files and folders, search. */
 const LAB_PAGES: Array<{ name: string; route: string; path: (seed: ScreenSeed) => string }> = [
-  { name: 'Start', route: '/', path: () => '/' },
+  { name: 'Home', route: '/', path: () => '/' },
   // A conversation of about 70 KB of text; its first page holds about 45 KB, as much as any page of the reading view
   // holds however long the source is (lib/reading.ts readingPages), so a longer source loads no more.
   { name: 'Reading a long source', route: '/sources/[id]/read', path: s => `/sources/${s.longSourceId}/read` },

@@ -80,16 +80,18 @@ test('a form with drafts is used only on the pages chosen, never on sign-in, acc
     .map(path => relative(src, path).split(sep).join('/'))
     .sort();
   assert.deepEqual(using, [
-    // Ask POII (ADR-0020 §9): the question on /ask and Start, and a chat's message box.
+    // Ask POII (ADR-0020 §9): the question on /ask and Home, and a chat's message box.
     'app/ask/[id]/page.tsx',
     'app/ask/page.tsx',
+    'app/home/HomeScreen.tsx',
     'app/records/[id]/page.tsx',
     'app/records/[id]/supersede/page.tsx',
     'app/sources/[id]/page.tsx',
     'app/sources/[id]/read/page.tsx',
     'app/sources/new/page.tsx',
-    'app/start/StartScreen.tsx',
     'components/CandidateForm.tsx',
+    // The Reader's "Details" (ADR-0023 §5): "Add a version", the details page's form, folded into the Reader.
+    'components/ReaderDetails.tsx',
     // "Does it replace an earlier decision?" (first-use findings): the reading view's and the record page's own forms.
     'components/ReplaceChoice.tsx',
   ]);

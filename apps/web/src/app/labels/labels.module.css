@@ -6,6 +6,11 @@
   min-width: 0;
 }
 
+/* A page of two columns: the shell's wide page (globals.css, 1100 px). */
+:global(.page):has(.page) {
+  max-width: var(--page-broad);
+}
+
 .head {
   min-width: 0;
 }
@@ -67,7 +72,7 @@
   min-width: 0;
 }
 
-@media (width >= 56.25em) {
+@media (width >= 68.75em) {
   .layout {
     grid-template-columns: minmax(0, 3fr) minmax(16rem, 2fr);
   }
@@ -78,7 +83,8 @@
   margin-top: var(--space-4);
   padding: var(--space-3) var(--space-4) var(--space-4);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
 }
 
@@ -87,9 +93,14 @@
   margin-top: 0;
 }
 
+/* A panel is a card: its heading is a card's title, the body's family at 17 px, 600 (globals.css .card-title). */
 .panelTitle {
   margin: 0 0 var(--space-2);
-  font-size: var(--text-lg);
+  font-family: var(--font-sans);
+  font-size: var(--text-card);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0;
 }
 
 /* New labels suggested by AI (ADR-0021 §10): above the lists, dashed like every suggestion (components/Suggestions). */
@@ -103,12 +114,11 @@
   margin-bottom: var(--space-3);
 }
 
+/* A group label: sentence case, 13 px 500 muted (the New look's `.lbl`), never uppercase or letter-spaced. */
 .groupTitle {
   margin: var(--space-3) 0 var(--space-1);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: var(--text-sm);
+  font-weight: 500;
   color: var(--muted);
 }
 
@@ -154,7 +164,7 @@
   gap: var(--space-1) var(--space-3);
   min-height: var(--control-height);
   padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
 }
 
 .row[data-current] {
@@ -169,10 +179,12 @@
   min-width: 0;
 }
 
+/* A label's name is a 44 px target by its own box (ADR-0023 §3), not by an invisible area laid over what is next to
+   it: nothing else is covered, and nothing reaches out of the row at any text size. */
 .name {
   display: inline-flex;
   align-items: center;
-  min-height: 1.75rem;
+  min-height: var(--target);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -194,11 +206,11 @@
   min-width: var(--target);
   min-height: var(--control-height);
   padding: 0 var(--space-2);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
 }
 
 .change[aria-current='true'] {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--fg);
 }
 
@@ -219,9 +231,9 @@
   gap: var(--space-2);
   min-height: var(--control-height);
   margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--fg);
   font-weight: 600;
@@ -245,12 +257,13 @@
   content: '▾';
 }
 
+/* A panel inside a card is the New look's well: 14 px radius on the sunken surface, not an 8 px box on the page. */
 .toolBody {
   margin-top: var(--space-2);
   padding: var(--space-3);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
 }
 
 .toolBody label:first-of-type {
@@ -273,7 +286,8 @@
   margin: var(--space-4) 0;
   padding: var(--space-4);
   border: 1px solid var(--accent);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
   scroll-margin-top: var(--space-4);
 }
@@ -305,7 +319,7 @@
   align-items: start;
 }
 
-@media (width >= 56.25em) {
+@media (width >= 68.75em) {
   .changeGrid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
@@ -322,8 +336,8 @@
   margin: 0;
   padding: var(--space-3);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
 }
 
 .changeForm label:first-of-type {
@@ -345,8 +359,8 @@
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--danger);
   border-left-width: 4px;
-  border-radius: var(--radius);
-  background: var(--surface);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
   scroll-margin-top: var(--space-4);
 }
 
@@ -400,7 +414,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (width < 37.5em) {
+@media (width < 43.75em) {
   .facts {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -447,7 +461,6 @@
   display: inline-block;
   min-height: 1.75rem;
   padding: var(--space-1) 0;
-  font-family: var(--font-serif);
   overflow-wrap: anywhere;
 }
 

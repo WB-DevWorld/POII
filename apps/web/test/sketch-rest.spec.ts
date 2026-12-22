@@ -59,30 +59,31 @@ async function selectText(page: Page, words: string) {
   }, words);
 }
 
-test('Start: paste and upload as two ways in, where each source came from, and the sample in reach', async ({ page, request }) => {
-  await source(request, 'Standup notes', 'We agreed to move the standup.', { origin: { platform: 'Slack' } });
+test('Home: paste, upload and an export as the ways in, where each source came from, and the sample in reach', async ({ page, request }) => {
+  const standup = await source(request, 'Standup notes', 'We agreed to move the standup.', { origin: { platform: 'Slack' } });
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto('/start');
+  // Opened, so it is where the person stopped (GET /v1/me/recent).
+  await page.goto(`/sources/${standup.id}/read`);
+  await page.goto('/home');
   const bring = page.getByTestId('start-bring');
   await expect(bring.getByRole('link', { name: 'Paste a chat' })).toHaveAttribute('href', '/sources/new#src-content');
   await expect(bring.getByRole('link', { name: 'Upload a file' })).toHaveAttribute('href', '/sources/new#src-file');
   await expect(bring.getByRole('link', { name: 'Open an export' })).toHaveAttribute('href', '/imports');
-  // Its origin before the date.
+  // The title leads; then where it is filed and when it was opened; where it came from is a tag after them (ADR-0023 §6).
   const row = page.getByTestId('start-continue').getByRole('link', { name: new RegExp(`Standup notes ${runId}`) });
-  await expect(row.getByTestId('start-row-meta')).toHaveText(/^Slack · \d{1,2} [A-Z][a-z]{2} \d{4}/);
+  await expect(row.locator('> span').first()).toHaveText(new RegExp(`^Standup notes ${runId}-\\d+$`));
+  await expect(row.getByTestId('start-row-meta')).toHaveText(/^Not in a folder yet · opened today \d\d:\d\d UTC$/);
+  await expect(row.getByTestId('home-row-origin')).toHaveText('Slack');
   await expect(page.getByTestId('start-new-here').getByRole('button', { name: 'Try the two-minute sample conversation' })).toBeVisible();
-  await expect(page.getByTestId('start-ask')).toBeHidden();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Start');
-
-  // On a phone the title asks where to start instead, with no greeting; there is still exactly one main heading.
+  // The title is what POII is for (owner decision 21), on a computer and on a phone alike: exactly one main heading,
+  // and no greeting on either.
+  await expect(page).toHaveTitle(/^Home\b/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^POII keeps what you said/);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Where would you like to start?');
-  await expect(page.getByTestId('start-greeting')).toBeHidden();
-  const ask = await page.getByTestId('start-ask').boundingBox();
-  // The lede by its first words: Ask POII's hint ("Ask about what you decided…") holds them too, and `hasText` with a
-  // string ignores case.
-  const lede = await page.locator('main p').filter({ hasText: /^What you decided/ }).boundingBox();
-  expect(ask!.y).toBeLessThan(lede!.y);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^POII keeps what you said/);
+  await expect(page.getByTestId('home-purpose')).toBeVisible();
+  await expect(page.getByTestId('start-greeting')).toHaveCount(0);
 });
 
 test('a document lists its parts with their marks, and says how marking works', async ({ page, request }) => {
@@ -211,7 +212,7 @@ test('from 1920 px the current picture sits beside the marks, and leads to the w
   // A column of its own after the marks: the text keeps its measure, and nothing runs off the page.
   const [paneBox, railBox, textBox] = await Promise.all([
     pane.boundingBox(),
-    page.getByRole('complementary', { name: 'Marked passages' }).boundingBox(),
+    page.getByTestId('reader-panel').boundingBox(),
     page.getByTestId('reading-text').boundingBox(),
   ]);
   expect(paneBox!.x).toBeGreaterThanOrEqual(railBox!.x + railBox!.width - 1);

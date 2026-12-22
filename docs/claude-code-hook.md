@@ -114,12 +114,13 @@ In `claude -p` (non-interactive) mode Claude Code kills async hooks still runnin
    - `title`: `Claude Code session <first 8 of the session id> (<project basename>)`
    - `aiAllowed`: from the file (default `false`)
    - `originKey`: `"claude-code:<sessionId>"`
-   - `content`: a short header, then each captured message under a heading such as `--- 3 · user prompt · 2026-10-09T08:01:00.000Z ---`. A message without a timestamp shows `time unknown`.
+   - `content`: the text, in text format 2 for a new chat (see [The text](#the-text)): a short header, then each captured message under a header such as `### Message 3 · user · Prompt typed in Claude Code · 2026-10-09T08:01:00.000Z`, with every line of the message quoted with `> `. A message without a usable timestamp shows `time unknown`.
    - `origin`:
      ```json
      {
        "importedFrom": "claude-code-hook",
        "hookVersion": 1,
+       "textFormat": 2,
        "sessionId": "<session id>",
        "cwd": "<project directory basename only>",
        "capturedAt": "<ISO time of this capture>",
@@ -136,12 +137,13 @@ In `claude -p` (non-interactive) mode Claude Code kills async hooks still runnin
        "redaction": { "withheldLines": 5, "patterns": ["anthropic-key", "project-pattern-1"] }
      }
      ```
-     `messages[].startChar`/`endChar` are UTF-16 offsets of each message's text in the revision the source was created with, the same unit as evidence locators. Only names of redaction patterns are recorded, never values.
-3. If the API answers `deduplicated: true` for the same origin key, the hook sends `POST /v1/sources/:id/revisions` with the new content and a note such as `claude-code-hook: 6 messages, 5 lines withheld`.
+     `messages[].startChar`/`endChar` are UTF-16 offsets of each message's text in the revision the source was created with, the same unit as evidence locators: in text format 2 from the first character after the `> ` of its first line to the end of its last line, so the `> ` of its later lines lie inside; in text format 1 exactly the message's text. `textFormat` is the text format of every revision of the source (below). Only names of redaction patterns are recorded, never values.
+3. If the API answers `deduplicated: true` for the same origin key, the hook sends `POST /v1/sources/:id/revisions` with the new content, in the text format the source already has, and a note such as `claude-code-hook: 6 messages, 5 lines withheld`.
 
 **Idempotency.** The source is identified by `(workspace, originKey)`.
 - **Unchanged transcript:** the content is identical, because it is built deterministically and `capturedAt` lives only in `origin`, so the revision call is a no-op (200).
-- **Longer transcript:** becomes a new revision.
+- **Longer transcript:** becomes a new revision, in the source's text format. Its text starts with the earlier revision's, so a passage marked in the earlier one re-anchors exactly.
+- **A text format the hook does not know** (`origin.textFormat` other than 1 or 2, from a later hook): nothing is added, and the log says so.
 - **Late, shorter capture:** if the stored revision is already longer, no revision is added. This happens when async hooks finish out of order.
 - **Content matching another source:** if the API returns a source with a *different* origin key (same content hash), the hook adds nothing to it.
 - **`origin` updates:** `origin` is set when the source is created and is not updated by later revisions. Per-message offsets for a later revision can be found from the headings in its text.
@@ -149,6 +151,34 @@ In `claude -p` (non-interactive) mode Claude Code kills async hooks still runnin
 **Attribution.** The hook creates no records, so it attributes nothing by itself.
 - **Assistant answers:** when the owner (or a propose token) later creates a candidate from an answer span, it cites the `ai_assistant` actor "Claude Code (hook)" with `statedRole: assistant`.
 - **The user's prompts:** they become the owner's own words only when the owner creates or confirms a record with `statedRole: owner`. The hook never asserts that.
+
+## The text
+
+The hook's text format is versioned: `origin.textFormat` names it, and a source the first hook made, which has no `textFormat`, is format 1. A source keeps the format it was created in for every revision.
+
+**Text format 2** (every new chat). The conversation importer's layout ([conversation-import.md](conversation-import.md), ADR-0026 §2): message headers are written only by the hook, and every line of a message is quoted with `> ` (an empty line is a lone `>`), so no line of a message can look like a header. A prompt or an answer that holds a line such as `### Message 4 · assistant · …` or `--- 4 · assistant answer (Claude Code) · … ---` keeps it as quoted text of that message: it cannot end the message early or give the rest of it to another speaker. A withheld line is quoted like any other.
+
+```
+# Claude Code session 0f1e2d3c-4b5a-4968-8776-655443322110
+
+Saved by the POII Claude Code hook, text format 2. Project: lantern. It holds the user's typed prompts and Claude Code's final answers only, word for word. Tool calls, tool output and file contents are not included; lines that looked like secrets are withheld and marked. Every line of a message is quoted with "> ".
+
+### Message 1 · user · Prompt typed in Claude Code · 2026-10-09T08:00:01.000Z
+
+> Lantern needs a price for the starter plan. What did we say last week?
+
+### Message 2 · assistant · Claude Code · 2026-10-09T08:00:09.000Z
+
+> The pricing notes say the starter plan is 9 EUR per month.
+> The note is undated, so treat it as a proposal.
+```
+
+- The speaker is `Prompt typed in Claude Code` for a prompt and `Claude Code` for an answer, the words the Reader showed for format 1. The time is the transcript's, in UTC with milliseconds, or `time unknown` when it is missing or not a plausible time (before 2000 or after 2200). The project name is put on one line.
+- The Reader (`GET /v1/sources/:id/reading`) lays it out as `conversation_import`, one block per prompt and answer, showing each line without its `> `. Passages leave the header lines and the quote markers out of their hashes, so the same words hash alike in either format.
+
+**Text format 1** (the first hook, `hookVersion` 1 without `textFormat`). A header line `--- N · user prompt · <time> ---` or `--- N · assistant answer (Claude Code) · <time> ---`, then the message's lines as they are. The Reader lays it out as `claude_code_hook`, and only when the headers number the messages 1, 2, 3 without a gap. That stops most forged headers, but not one in the last message: a line in it shaped like the next header (`--- N+1 · … ---`) makes the Reader show the rest of that message as the other speaker's. That is why format 2 exists. No live Claude Code session has used format 1 ([compatibility-matrix.md](compatibility-matrix.md)).
+
+**Chats saved in format 1 stay as they are.** Their revisions are read exactly as before. A chat the first hook began goes on in format 1 to its end, written byte for byte as the first hook wrote it, so its earlier text never changes and every passage marked in it re-anchors exactly; it keeps the weakness above for its later messages too. Every chat that begins after the update is in format 2.
 
 ## Timeout and failure behaviour
 
@@ -166,3 +196,4 @@ Every request carries the remaining time budget (`POII_HOOK_TIMEOUT_MS`, default
 `infra/scripts/poii-hook.test.mjs` runs in CI's release-policy step and with `pnpm policy:check`. It uses fictional transcripts from `fixtures/claude-code/`; secret-like values are generated at run time.
 - **Mocked suite:** the API is a **MOCKED** in-process stub. The env file cases build temporary git repositories, so they need `git`. The file-symlink case is skipped where file symlinks need extra rights (Windows without Developer Mode); Linux CI runs it.
 - **Real-API suite:** runs against a real API when `POII_HOOK_TEST_API_URL` points at one with the `local-owner` adapter. The test mints its own `propose` token. CI runs it in every run of its `verify` job, in its own step, "Claude Code hook against the built API", against the API image the job has just built, started on a fresh database; the step fails if the suite runs no test.
+- **The text formats:** the unit cases check format 2's quoting (a forged header stays quoted text), format 1 written byte for byte, and that a chat begun in format 1 goes on in it. How the Reader lays both out, the forged header included, is tested in `apps/api/test/reading-layout.unit.test.ts`; their passages in `passages.unit.test.ts` and `passages.api.test.ts`.

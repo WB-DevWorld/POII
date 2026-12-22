@@ -4,24 +4,27 @@
 // nothing here ever loosens one. Everything is per workspace; settings are per person too (ADR-0016 §1).
 import { Inject, Injectable } from '@nestjs/common';
 import type {
-  BrowseQuery, BrowseResponse, CreateFolderRequest, CreateProjectRequest, FilingRequest, FolderView, PersonSettings, ProjectView,
-  SourceFiling, UnfilingRequest, UpdateFolderRequest, UpdatePersonSettings, UpdateProjectRequest, VisitResponse,
+  BrowseQuery, BrowseResponse, CreateFolderRequest, CreateProjectRequest, FilingRequest, FolderListResponse, FolderView, ListFoldersQuery, OpenedItem, PersonSettings, ProjectView,
+  RecentItem, RecentQuery, RecentResponse, SourceFiling, UnfilingRequest, UpdateFolderRequest, UpdatePersonSettings, UpdateProjectRequest,
+  VisitRequest, VisitResponse,
 } from '@poii/contracts';
-import { VISIT_GAP_MINUTES } from '@poii/contracts';
+import { IsoTime, OpenedKind, OpenedPosition, RECENT_ITEMS_KEPT, VISIT_GAP_MINUTES } from '@poii/contracts';
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, notExists, sql, type SQL } from 'drizzle-orm';
-import type { z } from 'zod';
-import { requireCapability } from '../../authorization/authorization.js';
+import { z } from 'zod';
+import { aiNotAllowed } from '../../ai/disclosure.js';
+import { can, requireCapability, roleOf } from '../../authorization/authorization.js';
 import { audit } from '../../common/audit.js';
-import { badRequest, conflict, notFound } from '../../common/errors.js';
+import { AppError, badRequest, conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
 import { DB } from '../../common/tokens.js';
 import { iso, newId } from '../../common/util.js';
 import type { Db } from '../../db/client.js';
-import { folder, folderSource, personSetting, project, source, sourceProject } from '../../db/schema/index.js';
+import { chat, folder, folderSource, personSetting, project, record, source, sourceProject } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { toSourceViews } from '../sources/sources.repository.js';
 import { currentRecordRows } from '../views/views.service.js';
+import { extentKey, extentsOf } from './recent-extent.js';
 
 type ProjectRow = typeof project.$inferSelect;
 type FolderRow = typeof folder.$inferSelect;
@@ -29,6 +32,40 @@ type FolderRow = typeof folder.$inferSelect;
 const DEFAULT_SETTINGS: PersonSettings = { openingScreen: 'start' };
 /** The person_setting key of a person's visits; not a setting, so `settings` never returns it. */
 const VISIT_KEY = 'visit';
+/**
+ * The person_setting key of what a person opened last (ADR-0023 §9 item 2): `{ items: [{ kind, id, openedAt,
+ * position? }] }`, newest first, each id once, at most RECENT_ITEMS_KEPT. Not a setting either.
+ */
+const RECENT_KEY = 'recent';
+
+/** One kept entry as stored; read leniently, so one bad entry (a hand-edited backup) never hides the rest. */
+const StoredOpened = z.object({ kind: OpenedKind, id: z.uuid(), openedAt: IsoTime, position: OpenedPosition.optional() });
+type StoredOpened = z.infer<typeof StoredOpened>;
+
+function storedRecent(value: unknown): StoredOpened[] {
+  const items = (value as { items?: unknown } | null | undefined)?.items;
+  if (!Array.isArray(items)) return [];
+  const seen = new Set<string>();
+  const out: StoredOpened[] = [];
+  for (const item of items) {
+    const parsed = StoredOpened.safeParse(item);
+    if (!parsed.success || seen.has(parsed.data.id)) continue;
+    seen.add(parsed.data.id);
+    out.push(parsed.data);
+    if (out.length === RECENT_ITEMS_KEPT) break;
+  }
+  return out;
+}
+
+/**
+ * What a person opened is theirs alone: only a signed-in person with a role in the workspace notes it, reads it back or
+ * clears it. A token or an assistant acting through the connector gets 403 `person_required`, as for page timing.
+ */
+function requireOwnPerson(ctx: RequestContext): void {
+  if (!can(ctx.actor, 'read') || roleOf(ctx.actor) === null) {
+    throw new AppError(403, 'person_required', 'Only a signed-in person keeps a list of what they opened, and only they read it');
+  }
+}
 
 @Injectable()
 export class OrganiseService {
@@ -180,6 +217,25 @@ export class OrganiseService {
     await this.findProject(this.db.orm, ctx, projectId);
     const rows = await this.db.orm.select().from(folder).where(eq(folder.projectId, projectId)).orderBy(asc(sql`lower(${folder.name})`));
     return this.folderViews(this.db.orm, rows);
+  }
+
+  /**
+   * Every folder of the workspace, a page at a time, by project name and then folder name (`GET /v1/folders`): one call
+   * for pages that need the folders of several projects. Folders of archived projects only with `archived`.
+   */
+  async listAllFolders(ctx: RequestContext, query: z.output<typeof ListFoldersQuery>): Promise<FolderListResponse> {
+    requireCapability(ctx.actor, 'read');
+    const where = and(
+      eq(folder.workspaceId, ctx.workspace.id),
+      query.archived === 'true' ? undefined : sql`${folder.projectId} IN (SELECT id FROM project WHERE workspace_id = ${ctx.workspace.id} AND archived_at IS NULL)`,
+    );
+    const [rows, total] = await Promise.all([
+      this.db.orm.select({ f: folder }).from(folder).innerJoin(project, eq(project.id, folder.projectId)).where(where)
+        .orderBy(asc(sql`lower(${project.name})`), asc(project.id), asc(sql`lower(${folder.name})`), asc(folder.id))
+        .limit(query.limit).offset(query.offset),
+      this.db.orm.select({ n: count() }).from(folder).where(where),
+    ]);
+    return { items: await this.folderViews(this.db.orm, rows.map(r => r.f)), total: Number(total[0]?.n ?? 0), limit: query.limit, offset: query.offset };
   }
 
   async createFolder(ctx: RequestContext, input: z.output<typeof CreateFolderRequest>): Promise<FolderView> {
@@ -384,6 +440,16 @@ export class OrganiseService {
     return (await this.filingOf(this.db.orm, ctx.workspace.id, [sourceId])).get(sourceId)!;
   }
 
+  /** Where each of several sources is filed, in the order asked; ids not in the workspace are left out. */
+  async sourceFilings(ctx: RequestContext, sourceIds: string[]): Promise<SourceFiling[]> {
+    requireCapability(ctx.actor, 'read');
+    const known = new Set((await this.db.orm.select({ id: source.id }).from(source)
+      .where(and(eq(source.workspaceId, ctx.workspace.id), inArray(source.id, sourceIds)))).map(r => r.id));
+    const ids = sourceIds.filter(id => known.has(id));
+    const filings = await this.filingOf(this.db.orm, ctx.workspace.id, ids);
+    return ids.map(id => filings.get(id)!);
+  }
+
   // ----- browsing and saved views -------------------------------------------------------------------
 
   /**
@@ -475,9 +541,11 @@ export class OrganiseService {
    * (`person_setting`, key `visit`, never part of their settings). A visit ends after VISIT_GAP_MINUTES without
    * one; the first call after such a gap starts a new visit and remembers when the last one ended. One statement, so
    * the pages and calls of one moment agree on which visit they belong to. No audit event: it changes nothing.
+   * `opened`, on a page that shows one item, also puts that item first in the person's list (noteOpened).
    */
-  async visit(ctx: RequestContext): Promise<VisitResponse> {
+  async visit(ctx: RequestContext, input: VisitRequest = {}): Promise<VisitResponse> {
     requireCapability(ctx.actor, 'read');
+    if (input.opened) requireOwnPerson(ctx);
     const now = new Date();
     const at = now.toISOString();
     const gapStart = new Date(now.getTime() - VISIT_GAP_MINUTES * 60_000).toISOString();
@@ -494,9 +562,118 @@ export class OrganiseService {
         updated_at = ${at}::timestamptz
       RETURNING value`);
     const value = (result.rows[0]?.value ?? {}) as { visitStartedAt?: unknown; previousVisitAt?: unknown };
+    if (input.opened) await this.noteOpened(ctx, input.opened, at);
     return {
       visitStartedAt: typeof value.visitStartedAt === 'string' ? value.visitStartedAt : at,
       previousVisitAt: typeof value.previousVisitAt === 'string' ? value.previousVisitAt : null,
     };
+  }
+
+  // ----- what a person opened last (ADR-0023 §9 item 2: "Where you stopped" and Recent) --------------------------
+
+  /**
+   * Puts the item first in the person's list (`person_setting`, key `recent`): an earlier entry for the same id goes,
+   * and the list keeps the newest RECENT_ITEMS_KEPT. One statement, so two pages opened at once both land. An item that
+   * is not in the workspace is not noted (the statement inserts and updates nothing). Like the visit, not audited: it
+   * changes nothing in the workspace, and an audit event would tell others what the person read.
+   */
+  private async noteOpened(ctx: RequestContext, item: OpenedItem, at: string): Promise<void> {
+    // Ids in one spelling, so the same item is never kept twice.
+    const id = item.id.toLowerCase();
+    const exists = item.kind === 'record'
+      ? sql`SELECT 1 FROM record WHERE id = ${id}::uuid AND workspace_id = ${ctx.workspace.id}::uuid`
+      : item.kind === 'chat'
+        ? sql`SELECT 1 FROM chat WHERE source_id = ${id}::uuid AND workspace_id = ${ctx.workspace.id}::uuid`
+        : sql`SELECT 1 FROM source WHERE id = ${id}::uuid AND workspace_id = ${ctx.workspace.id}::uuid`;
+    const where = item.kind === 'source' && item.position && Object.keys(item.position).length
+      ? { position: { ...item.position, ...(item.position.markId ? { markId: item.position.markId.toLowerCase() } : {}) } }
+      : {};
+    const entry = JSON.stringify({ kind: item.kind, id, openedAt: at, ...where });
+    await this.db.orm.execute(sql`
+      INSERT INTO person_setting (workspace_id, actor_id, key, value, updated_at)
+      SELECT ${ctx.workspace.id}::uuid, ${ctx.actor.id}::uuid, ${RECENT_KEY}::text,
+        jsonb_build_object('items', jsonb_build_array(${entry}::jsonb)), ${at}::timestamptz
+      WHERE EXISTS (${exists})
+      ON CONFLICT (workspace_id, actor_id, key) DO UPDATE SET
+        value = jsonb_build_object('items', (
+          SELECT jsonb_agg(kept.e ORDER BY kept.n) FROM (
+            SELECT listed.e, listed.n FROM (
+              SELECT ${entry}::jsonb AS e, 0::bigint AS n
+              UNION ALL
+              SELECT old.e, old.n FROM jsonb_array_elements(
+                CASE WHEN jsonb_typeof(person_setting.value->'items') = 'array' THEN person_setting.value->'items' ELSE '[]'::jsonb END
+              ) WITH ORDINALITY AS old(e, n)
+              WHERE old.e->>'id' IS DISTINCT FROM ${id}::text
+            ) listed
+            ORDER BY listed.n
+            LIMIT ${RECENT_ITEMS_KEPT}::int
+          ) kept
+        )),
+        updated_at = ${at}::timestamptz`);
+  }
+
+  /**
+   * `GET /v1/me/recent`: the person's own list, newest first, each item with its title as it is now. Only ever the
+   * caller's own (there is no way to name another person, and no role reads another's). An item that no longer exists
+   * in the workspace (deleted since) is left out and counted, never shown with its old title. With `extent=true`, each
+   * item also says how far the person got in it (owner decision 24, recent-extent.ts). In an AI context (#18) nothing
+   * is answered: 409 `ai_not_allowed`.
+   */
+  async recent(ctx: RequestContext, query: Pick<RecentQuery, 'limit'> & Partial<RecentQuery>, aiContext = false): Promise<RecentResponse> {
+    requireOwnPerson(ctx);
+    if (aiContext) throw aiNotAllowed('What a person opened is theirs alone; an AI client never receives it', {});
+    const row = (await this.db.orm.select({ value: personSetting.value }).from(personSetting).where(and(
+      eq(personSetting.workspaceId, ctx.workspace.id), eq(personSetting.actorId, ctx.actor.id), eq(personSetting.key, RECENT_KEY),
+    )))[0];
+    const kept = storedRecent(row?.value);
+    const idsOf = (kind: StoredOpened['kind']) => kept.filter(k => k.kind === kind).map(k => k.id);
+    const [sourceIds, recordIds, chatIds] = [idsOf('source'), idsOf('record'), idsOf('chat')];
+    const ws = ctx.workspace.id;
+    const [sources, records, chats] = await Promise.all([
+      sourceIds.length
+        ? this.db.orm.select({ id: source.id, title: source.title, aiAllowed: source.aiAllowed, archivedAt: source.archivedAt }).from(source)
+          .where(and(eq(source.workspaceId, ws), inArray(source.id, sourceIds)))
+        : [],
+      recordIds.length
+        ? this.db.orm.select({ id: record.id, title: record.title, aiAllowed: record.aiAllowed }).from(record)
+          .where(and(eq(record.workspaceId, ws), inArray(record.id, recordIds)))
+        : [],
+      chatIds.length
+        ? this.db.orm.select({ id: chat.sourceId, title: source.title, aiAllowed: source.aiAllowed, archivedAt: source.archivedAt }).from(chat)
+          .innerJoin(source, and(eq(source.id, chat.sourceId), eq(source.workspaceId, chat.workspaceId)))
+          .where(and(eq(chat.workspaceId, ws), inArray(chat.sourceId, chatIds)))
+        : [],
+    ]);
+    const current = new Map<string, { title: string; aiAllowed: boolean; archivedAt: Date | null }>([
+      ...sources.map(s => [`source:${s.id}`, s] as const),
+      ...records.map(r => [`record:${r.id}`, { ...r, archivedAt: null }] as const),
+      ...chats.map(c => [`chat:${c.id}`, c] as const),
+    ]);
+    const items: RecentItem[] = [];
+    let leftOut = 0;
+    for (const k of kept) {
+      const found = current.get(`${k.kind}:${k.id}`);
+      if (!found) {
+        leftOut++;
+        continue;
+      }
+      items.push({
+        kind: k.kind, id: k.id, title: found.title, openedAt: k.openedAt, position: k.kind === 'source' ? k.position ?? null : null,
+        aiAllowed: found.aiAllowed, archivedAt: iso(found.archivedAt),
+      });
+    }
+    const answered = items.slice(0, query.limit);
+    if (query.extent !== 'true') return { items: answered, leftOut };
+    // Owner decision 24: how far the person got in each, from the item as it is now (recent-extent.ts).
+    const extents = await extentsOf(this.db.orm, ws, answered);
+    return { items: answered.map(i => ({ ...i, extent: extents.get(extentKey(i)) ?? null })), leftOut };
+  }
+
+  /** `DELETE /v1/me/recent`: the person's list is gone; the next page they open starts a new one. Not audited (noteOpened). */
+  async clearRecent(ctx: RequestContext): Promise<void> {
+    requireOwnPerson(ctx);
+    await this.db.orm.delete(personSetting).where(and(
+      eq(personSetting.workspaceId, ctx.workspace.id), eq(personSetting.actorId, ctx.actor.id), eq(personSetting.key, RECENT_KEY),
+    ));
   }
 }

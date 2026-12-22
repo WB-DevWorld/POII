@@ -2,19 +2,26 @@
 // instructions and every message, history included) and gives it only when its sha256 matches what was sent and
 // nothing in it is never send to AI now, all or nothing; otherwise the page says why and shows only what the ledger
 // keeps. A withheld answer in its history is never shown here. Capability `read`; it answers with AI off too.
+//
+// ADR-0023 §5: "What was sent" for a question of a chat, drawn as the one for any request is (app/ai/sent): what came
+// back and the way to the answer, the request, then its text, each a card. The chat's evidence panel shows the same
+// under "What was sent". ADR-0023 §6: the sha256, the length, the request id, the model id and the codes are under
+// "Technical details"; the page ends with "Back to the chat" and "Your AI approvals".
 import type { Metadata } from 'next';
-import type { AiSentView, ChatDetail, ChatTurnView } from '@poii/contracts';
+import type { AiSentView, AiUsageResponse, ChatDetail, ChatTurnView } from '@poii/contracts';
 import { AskRequest } from '@/components/ai/AskRequest';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { requestNote, unavailableWords } from '@/app/sources/[id]/ai/logic';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
+import { leftNowWords, outcomeLead, requestNote, unavailableWords } from '@/app/ai/logic';
+import { sentTechnicalRows } from '@/app/ai/SentText';
 import { chatHref, isId, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
-import { formatTime } from '@/lib/format';
+import { formatTime, modelName } from '@/lib/format';
 import { aiConsentModeTerms, aiCostBasisTerms, aiOutcomeTerms, aiSentUnavailableTerms, aiTaskTerms, aiTierTerms, codeTitle, labelOf } from '@/lib/labels';
-import s from '../../../../ask.module.css';
+import c from '@/app/ai/ai.module.css';
 
-export const metadata: Metadata = { title: 'What was sent to AI' };
+export const metadata: Metadata = { title: 'What was sent' };
 
 type Params = Promise<{ id: string; n: string }>;
 
@@ -30,17 +37,20 @@ export default async function TurnSentPage({ params }: { params: Params }) {
   const back = valid ? chatHref(id, { before: chat?.ok ? turnPageBefore(turnNo, chat.data.turnCount) : undefined }, turnAnchor(turnNo)) : '/ask';
   const crumbs = (
     <p className="crumbs">
-      <a href="/ask">Ask POII</a> / {chat?.ok ? <a href={back}>{chat.data.title}</a> : <span>A chat</span>}
+      <a href="/ask">Ask POII</a> / {chat?.ok ? <a href={back}>{chat.data.title}</a> : <span>A chat</span>} / <span>What was sent</span>
     </p>
   );
   const previewId = turn?.ok ? turn.data.previewId : null;
-  const sent = previewId ? await apiTry<AiSentView>(`/v1/ai/sent/${encodeURIComponent(previewId)}`) : null;
+  const [sent, usage] = await Promise.all([
+    previewId ? apiTry<AiSentView>(`/v1/ai/sent/${encodeURIComponent(previewId)}`) : null,
+    previewId ? apiTry<AiUsageResponse>('/v1/ai/usage') : null,
+  ]);
 
   if (!sent?.ok) {
     return (
-      <section className={s.page} data-testid="ask-sent-page">
+      <section className={c.check} data-testid="ask-sent-page">
         {crumbs}
-        <h1>What was sent to AI</h1>
+        <h1>What was sent</h1>
         {turn && !turn.ok ? (
           <ProblemNotice problem={turn.problem} title="The question could not be loaded." />
         ) : sent && !sent.ok && sent.problem.status !== 404 ? (
@@ -61,9 +71,9 @@ export default async function TurnSentPage({ params }: { params: Params }) {
   // A request belongs to one chat: under another chat's address it is not shown, so a link never misleads.
   if (view.sourceId && view.sourceId !== id) {
     return (
-      <section className={s.page} data-testid="ask-sent-page">
+      <section className={c.check} data-testid="ask-sent-page">
         {crumbs}
-        <h1>What was sent to AI</h1>
+        <h1>What was sent</h1>
         <p className="notice danger" role="alert" data-testid="ask-sent-mismatch">
           This request belongs to another chat or source, so it is not shown here.
         </p>
@@ -71,30 +81,45 @@ export default async function TurnSentPage({ params }: { params: Params }) {
     );
   }
 
+  const lead = outcomeLead(view.task, view.outcome);
+  const left = leftNowWords(usage?.ok ? usage.data : null, view.provider);
+  const technical = <TechnicalDetails rows={sentTechnicalRows(view, 'ask-sent-proof')} testId="ask-sent-technical" />;
   return (
-    <section className={s.page} data-testid="ask-sent-page">
+    <section className={c.check} data-testid="ask-sent-page">
       {crumbs}
-      <h1>What was sent to AI</h1>
+      <h1>What was sent</h1>
       <p className="lede">
-        Exactly what one question of this chat sent to an AI provider, history included, rebuilt from what POII keeps and shown only when it
-        matches what was sent, byte for byte. Material marked never send to AI, and answers withheld because of it, are never shown here.
+        Exactly what one question of this chat sent to an AI provider, history included, shown only when it matches what was sent, byte for byte.
       </p>
-      <dl className="meta" data-testid="ask-sent-facts">
+      <section className={`card ${c.part}`} aria-label="What came back" data-testid="ask-sent-outcome" data-code={view.outcome ?? undefined}>
+        <div className={c.outcome}>
+          <p>
+            <strong>{lead.headline}</strong> <span className={c.after}>{lead.after}</span>
+          </p>
+          {view.outcome === 'ok' ? (
+            <a className="button secondary" href={back}>
+              Read the answer
+            </a>
+          ) : null}
+        </div>
+      </section>
+      <section className={`card ${c.part}`} aria-labelledby="ask-sent-request-heading">
+      <h2 id="ask-sent-request-heading">The request</h2>
+      <dl className={c.rows} data-testid="ask-sent-facts">
         <div>
           <dt>When</dt>
           <dd>{formatTime(view.sentAt)}</dd>
         </div>
         <div>
-          <dt>Provider and model</dt>
+          <dt>To which model</dt>
           <dd data-testid="ask-sent-model">
             {providerLabel(view.provider)}
-            {view.tier ? <> · <span data-code={view.tier} title={codeTitle(aiTierTerms, view.tier)}>{tierLabel(view.tier)}</span></> : null} ·{' '}
-            <span className="mono">{view.model}</span>
+            {view.tier ? <> · <span data-code={view.tier} title={codeTitle(aiTierTerms, view.tier)}>{tierLabel(view.tier)}</span></> : null} · {modelName(view.model)}
           </dd>
         </div>
         {view.task ? (
           <div>
-            <dt>Task</dt>
+            <dt>What for</dt>
             <dd data-code={view.task} title={codeTitle(aiTaskTerms, view.task)}>{labelOf(aiTaskTerms, view.task)}</dd>
           </div>
         ) : null}
@@ -113,7 +138,7 @@ export default async function TurnSentPage({ params }: { params: Params }) {
         <div>
           <dt>Cost</dt>
           <dd data-testid="ask-sent-cost">
-            {view.costUsd !== null ? formatUsd(view.costUsd) : '—'}
+            {view.costUsd !== null ? <span className={c.figure}>{formatUsd(view.costUsd)}</span> : '—'}
             {view.basis ? (
               <span className="hint" data-code={view.basis} title={codeTitle(aiCostBasisTerms, view.basis)}>
                 {' '}
@@ -125,17 +150,26 @@ export default async function TurnSentPage({ params }: { params: Params }) {
         {view.outcome ? (
           <div>
             <dt>Answer</dt>
-            <dd data-code={view.outcome} title={codeTitle(aiOutcomeTerms, view.outcome)}>{labelOf(aiOutcomeTerms, view.outcome)}</dd>
+            <dd>
+              <span className={`tag${view.outcome === 'ok' ? ' ok' : ''}`} data-code={view.outcome} title={codeTitle(aiOutcomeTerms, view.outcome)}>
+                {labelOf(aiOutcomeTerms, view.outcome)}
+              </span>
+            </dd>
           </div>
         ) : null}
+        <div>
+          <dt>Left now</dt>
+          <dd data-testid="ask-sent-left">
+            {left ? `${left}.` : <><a href="/settings/ai">AI spending</a> shows what is left.</>}
+          </dd>
+        </div>
       </dl>
+      </section>
 
-      <h2>The request</h2>
+      <section className={`card ${c.part}`} aria-labelledby="ask-sent-text-heading">
+      <h2 id="ask-sent-text-heading">The whole request</h2>
       {view.system && view.messages ? (
         <>
-          <p className="hint mono break" data-testid="ask-sent-proof">
-            {view.promptChars !== null ? `${view.promptChars.toLocaleString('en-US')} characters · ` : ''}sha256 {view.promptSha256}
-          </p>
           <AskRequest system={view.system} messages={view.messages} tense="was sent" />
           <p className="hint">{requestNote(view.maxOutputTokens)}</p>
         </>
@@ -143,11 +177,19 @@ export default async function TurnSentPage({ params }: { params: Params }) {
         <div className="notice warn" role="status" data-testid="ask-sent-unavailable" data-code={view.unavailableReason ?? undefined}>
           <strong title={codeTitle(aiSentUnavailableTerms, view.unavailableReason)}>{labelOf(aiSentUnavailableTerms, view.unavailableReason) || 'Not shown'}.</strong>{' '}
           {unavailableWords(view)}
-          <div className="hint mono break">sha256 {view.promptSha256}</div>
         </div>
       )}
       <p className="hint">
-        <a href={back}>Back to the chat</a> · <a href="/settings/ai#approvals">Your AI approvals</a>
+        Material marked never send to AI, and answers withheld because of it, are never shown here: if something this request carried is
+        marked so later, this page stops showing the text and says why.
+      </p>
+      {technical}
+      </section>
+      <p className={c.ends}>
+        <a className="button secondary" href={back}>
+          Back to the chat
+        </a>
+        <a href="/settings/ai#approvals">Your AI approvals</a>
       </p>
     </section>
   );

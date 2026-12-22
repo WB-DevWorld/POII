@@ -4,11 +4,16 @@
 // - SCREEN_SIZES: 320, 390, 768, 1024, 1440 and 2560 px wide, in portrait and landscape, 200% zoom, and 1920 px.
 // - expectNoSeriousAxeFindings / expectSoundLayout: the assertions. No pixel baselines, so fonts that render
 //   differently on Linux CI never fail a run. expectSoundLayout measures boxes instead: no sideways scroll, and no
-//   control or heading cut or overlapping, on the whole page (measureInBrowser).
-// - screenSeed(): a small fictional workspace made through the API once per spec file, so pages that need an id
-//   (a source, a record) have one.
+//   control or heading cut or overlapping, on the whole page (measureInBrowser). Both openScreen and the measurement
+//   wait for the page's fonts first (fonts-ready.ts), so a page is judged in POII's own fonts on every machine.
+// - screenSeed(): a small fictional workspace made through the API once per Playwright worker (the promise lives in
+//   this module), so pages that need an id (a source, a record) have one. CI runs one worker for every spec file, so
+//   specs that run earlier add sources after the seed: never assume the seed's source is on the first page of a
+//   paged list such as Files and folders (50 a page); page to it, as keyboard.spec.ts does.
 import AxeBuilder from '@axe-core/playwright';
 import { request, type Page, type TestInfo } from '@playwright/test';
+import { DEVICE_WIDTHS } from '../src/lib/navigation';
+import { fontsReady } from './fonts-ready';
 import { expect } from './security-guard';
 import { untracedAgent } from './untraced-agent';
 
@@ -46,6 +51,8 @@ export type ScreenSeed = {
   longDecisionEvidenceId: string;
   /** An archived project with a folder and a source filed only there: Files and folders keeps it to browse. */
   archivedProjectId: string;
+  /** The project the source is filed in, with its folder: its own page (ADR-0023 §4). */
+  projectId: string;
   /** The source's revision and the decision's passage in it ("start-end"), for "Ask about this passage". */
   revisionId: string;
   decisionSelect: string;
@@ -58,12 +65,16 @@ export type ScreenPage = { name: string; path: string | ((seed: ScreenSeed) => s
 
 /** Every page the suite can reach. Add a page in one line: `{ name, path }`, the path a string or built from the seed. */
 export const SCREEN_PAGES: ScreenPage[] = [
-  { name: 'Start', path: '/' },
-  { name: 'Start from the menu', path: '/start' },
+  { name: 'Home', path: '/' },
+  { name: 'Home from the menu', path: '/home' },
   { name: 'Files and folders', path: '/files' },
   { name: 'A saved view', path: '/files?view=waiting' },
   { name: 'Details of an item', path: s => `/files?item=${s.sourceId}` },
   { name: 'An archived project', path: s => `/files?project=${s.archivedProjectId}` },
+  { name: 'A project', path: s => `/projects/${s.projectId}` },
+  { name: 'A project, its files and folders', path: s => `/projects/${s.projectId}?section=files` },
+  { name: 'A project, its records', path: s => `/projects/${s.projectId}?section=records` },
+  { name: 'A project, its connections', path: s => `/projects/${s.projectId}?section=connections` },
   { name: 'Sources', path: '/sources' },
   { name: 'Add a source', path: '/sources/new' },
   { name: 'A source', path: s => `/sources/${s.sourceId}` },
@@ -75,9 +86,16 @@ export const SCREEN_PAGES: ScreenPage[] = [
   // A mark's card open: a bottom sheet on a phone, a side sheet on a tablet or a phone on its side. The checks see
   // that it never covers the page's title (on a 568×320 phone it once did, as a bottom sheet).
   { name: 'Reading a source, a mark open', path: s => `/sources/${s.sourceId}/read?mark=${s.decisionEvidenceId}` },
+  // ADR-0023 §5, groundwork for the one Reader: opened at a passage given by characters (as every evidence link gives
+  // it to the details page today), and with its read-only details panel open. Without the `#span` and
+  // `#reader-details` a link carries, so the page is measured from its top like every other; reader-passage.spec.ts
+  // and reader-details.spec.ts follow the anchors.
+  { name: 'Reading a source at a passage', path: s => `/sources/${s.sourceId}/read?start=${s.decisionSelect.split('-')[0]}&end=${s.decisionSelect.split('-')[1]}` },
+  { name: 'Reading a source, the details panel open', path: s => `/sources/${s.sourceId}/read?details=1` },
+  { name: 'Reading a long source at a passage on a later page', path: s => `/sources/${s.longSourceId}/read?start=30000&end=30200` },
   { name: 'Reading a long source, a page in the middle', path: s => `/sources/${s.longSourceId}/read?page=2` },
   { name: 'Reading a source, a decision awaiting review open', path: s => `/sources/${s.longSourceId}/read?mark=${s.longDecisionEvidenceId}` },
-  { name: 'Draft records with AI', path: s => `/sources/${s.sourceId}/ai` },
+  { name: 'Check before it is sent', path: s => `/ai/check/${s.sourceId}` },
   // Ask POII (ADR-0020 §9). With AI off (as here) the preview says why nothing can be sent, and nothing was sent for the
   // chat's question; ask.spec.ts opens them with answers, with AI on through the mocked provider.
   { name: 'Ask POII', path: '/ask' },
@@ -86,15 +104,21 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'An Ask POII chat', path: s => `/ask/${s.chatId}` },
   { name: 'A chat question, before sending', path: s => `/ask/${s.chatId}/turns/1/preview` },
   { name: 'A chat question, what was sent', path: s => `/ask/${s.chatId}/turns/1/sent` },
+  // ADR-0021 §10: with AI off (as here) the page says so; organise-page.spec.ts opens every state with AI on (mocked).
+  { name: 'Organising with AI', path: s => `/ai/organise?source=${s.sourceId}` },
+  { name: 'An organising run', path: s => `/ai/organise?source=${s.sourceId}&run=${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
   { name: 'Waiting for review', path: '/records?reviewState=candidate' },
   { name: 'All records', path: '/records' },
   { name: 'A confirmed record', path: s => `/records/${s.decisionId}` },
   { name: 'A record awaiting review', path: s => `/records/${s.candidateId}` },
   { name: 'A decision awaiting review', path: s => `/records/${s.longDecisionId}` },
   { name: 'Replace a record', path: s => `/records/${s.decisionId}/supersede` },
-  { name: 'Current decisions', path: '/decisions' },
+  { name: 'Current decisions', path: '/records?kind=decision&current=true' },
   { name: 'The current picture', path: '/picture' },
   { name: 'Search', path: s => `/search?q=${s.word}` },
+  // The search page before a search, and after one that finds nothing: each says what to do next (ADR-0023 §6).
+  { name: 'Search, nothing typed', path: '/search' },
+  { name: 'Search, nothing found', path: s => `/search?q=nothingholds${s.runId}` },
   { name: 'Import', path: '/imports' },
   { name: 'Import library', path: '/imports/library' },
   { name: 'Bring in an export or files', path: '/imports/library/new' },
@@ -118,7 +142,7 @@ export const SCREEN_PAGES: ScreenPage[] = [
   // ADR-0019: one approval and what was sent. With AI off (as here) neither exists, so these are their "not found"
   // pages; ai-consent.spec.ts opens both with content, with AI on through the mocked provider.
   { name: 'An AI approval', path: `/settings/ai/approvals/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
-  { name: 'What was sent to AI', path: s => `/sources/${s.sourceId}/ai/sent/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
+  { name: 'What was sent', path: `/ai/sent/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
   // ADR-0015 §13: the assistants that use the connector. Under local-owner (as here) the connector is off, so this is the
   // page that says so; connector-settings.signin.spec.ts checks it with the connector on, its lists filled, at sizes too.
   { name: 'Assistants', path: '/settings/connector' },
@@ -140,11 +164,13 @@ export const pathOf = (page: ScreenPage, seed: ScreenSeed) => (typeof page.path 
 
 /**
  * Opens a page. Pages arrive whole, in one piece of HTML (no route has a loading.tsx; see no-script.spec.ts), so
- * the document's load event means the content is there.
+ * the document's load event means the content is there. Its fonts can still be on their way then (font-display:
+ * swap), so this also waits for them, for at most FONTS_TIMEOUT_MS (fonts-ready.ts).
  */
 export async function openScreen(page: Page, path: string, what = path) {
   const response = await page.goto(path);
   expect(response?.status() ?? 0, `${what}: answered without a server error`).toBeLessThan(500);
+  await fontsReady(page, what);
 }
 
 export type ScreenSize = { name: string; width: number; height: number; deviceScaleFactor?: number; touch?: boolean };
@@ -185,7 +211,7 @@ export function sizeOptions(size: ScreenSize) {
 
 let seeded: Promise<ScreenSeed> | undefined;
 
-/** The fictional workspace for this spec file: one source, a confirmed decision and a requirement awaiting review. */
+/** The fictional workspace for this worker: one source, a confirmed decision and a requirement awaiting review. */
 export function screenSeed(): Promise<ScreenSeed> {
   seeded ??= makeSeed();
   return seeded;
@@ -334,7 +360,7 @@ async function makeSeed(): Promise<ScreenSeed> {
       runId, word, sourceId: source.id, sourceTitle, decisionId: decision.id, decisionEvidenceId: decision.evidence![0]!.id,
       candidateId: candidate.id, linkedSourceId: summary.id,
       labelId: topic.id, narrowerLabelId: narrower.id, ruleId: rule.rule.id, longSourceId: long.id,
-      longDecisionId: longRecord.id, longDecisionEvidenceId: longRecord.evidence![0]!.id, archivedProjectId: archivedProject.id,
+      longDecisionId: longRecord.id, longDecisionEvidenceId: longRecord.evidence![0]!.id, archivedProjectId: archivedProject.id, projectId: project.id,
       revisionId: currentRevision.id, decisionSelect: `${passage.startChar}-${passage.endChar}`, chatId,
     };
   } finally {
@@ -361,7 +387,10 @@ type Layout = {
   scrollWidth: number;
   nav: Box | null;
   headings: Array<Box & { clipped: boolean; coveredBy: string | null }>;
-  controls: Array<Box & { name: string }>;
+  /** `area` is what counts for overlap: for a text field, the box the words are typed in (inside its padding). */
+  controls: Array<Box & { name: string; area: Box }>;
+  /** The menu behind its button: the button when it shows, whether it opens the menu without script, and the links. */
+  menu: { button: (Box & { name: string }) | null; opensInNav: boolean; links: number; shownLinks: number; foldedLinks: number; deviceClass: 'phone' | 'tablet' | 'desktop' };
   header: Array<Box & { name: string }>;
   /** What a person would see as broken anywhere on the page: a control or heading cut or off the window, overlaps. */
   faults: string[];
@@ -381,24 +410,44 @@ type Layout = {
  *   elsewhere (a title, the control's name, the same words shown elsewhere on the page), and is a fault when not.
  * - Overlap: two controls whose boxes (each line of a wrapped link on its own) cross by more than 2 px both ways;
  *   words drawn over a control they are not part of; a control that stays under a bar fixed to the top or bottom of
- *   the window (the phone's menu) however far the page scrolls.
+ *   the window (the bar for marking a selection) however far the page scrolls.
  *
  * Left alone, on purpose: what is not drawn (display: none, visibility: hidden, opacity 0, closed <details> and
  * popovers), visually hidden text (a clip-path or a box of 1 px), what sits wholly off the window (the skip link
  * until focused, closed off-canvas sheets), and whatever a scroll box holds (a table that scrolls sideways): it can
- * be scrolled to, and its overflow is clipped before anything is compared. A fixed layer (the phone's bottom bar, a
- * sheet over the page) is compared only with what is in the same layer: the page scrolls under it by design.
+ * be scrolled to, and its overflow is clipped before anything is compared. A fixed layer (the bar for marking a
+ * selection, a sheet over the page) is compared only with what is in the same layer: the page scrolls under it by design.
+ * So is a box made sticky to the foot of the window while it is stuck there, above its place in the page (the message
+ * box at the foot of a chat on a tablet and a desktop): the page scrolls under it, and it goes back to its place,
+ * after everything it covered, when the page scrolls there. Stuck to the top (a side column), a box stays part of the
+ * page and is compared with it.
  */
-function measureInBrowser(): Layout {
+function measureInBrowser(classes: { tablet: number; desktop: number }): Layout {
   const started = performance.now();
   const box = (el: Element) => {
     const r = el.getBoundingClientRect();
     return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
   };
+  // Drawn: what a closed <details> holds keeps its box when asked for one (the browser lays it out on demand) but is
+  // not drawn, which checkVisibility knows (the person's list folded under their name in the side menu).
   const shown = (el: Element) => {
     const style = getComputedStyle(el);
     const r = el.getBoundingClientRect();
-    return style.display !== 'none' && style.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+    return style.display !== 'none' && style.visibility !== 'hidden' && r.width > 0 && r.height > 0 && el.checkVisibility();
+  };
+  // A text field's words are typed inside its padding; an icon or a key drawn in that padding (the menu's search field)
+  // is not over them, so overlap is measured against the field's content box.
+  const typedIn = (el: Element) =>
+    el.matches('input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"], [type="range"], [type="color"], [type="submit"], [type="button"], [type="reset"], [type="image"]), textarea');
+  const inner = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    const n = (v: string) => parseFloat(v) || 0;
+    const left = r.left + n(s.borderLeftWidth) + n(s.paddingLeft);
+    const right = r.right - n(s.borderRightWidth) - n(s.paddingRight);
+    const top = r.top + n(s.borderTopWidth) + n(s.paddingTop);
+    const bottom = r.bottom - n(s.borderBottomWidth) - n(s.paddingBottom);
+    return { left, top, right, bottom, width: right - left, height: bottom - top };
   };
   const nav = document.querySelector('nav[aria-label="Primary"]');
   const label = (el: Element) => (el.getAttribute('aria-label') ?? el.textContent ?? '').replace(/\s+/g, ' ').trim();
@@ -412,8 +461,24 @@ function measureInBrowser(): Layout {
       coveredBy: covered ? `${covered.tagName.toLowerCase()}.${(covered as HTMLElement).className}` : null,
     };
   });
-  // The navigation's own controls in the layout (the closed "More" sheet is not shown, so it is not measured).
-  const controls = nav ? Array.from(nav.querySelectorAll('.nav-primary .nav-item, .nav-toggle, .nav-more:not(:popover-open) .nav-item')).filter(shown).map(el => ({ name: label(el), ...box(el) })) : [];
+  // The menu's own controls as they are laid out: the menu button, the rail's or the side menu's links, the search
+  // field (what a closed drawer holds is not shown, so it is not measured).
+  const controls = nav
+    ? Array.from(nav.querySelectorAll('a[href], button, input')).filter(shown).map(el => ({ name: label(el) || (el.getAttribute('placeholder') ?? ''), ...box(el), area: typedIn(el) ? inner(el) : box(el) }))
+    : [];
+  // The menu behind its button (ADR-0023 §2): the button, what it opens, and how many links that holds.
+  const menuButton = nav?.querySelector('button[popovertarget]:not([popovertargetaction="hide"])') ?? null;
+  const opened = menuButton ? document.getElementById(menuButton.getAttribute('popovertarget') ?? '') : null;
+  const menu = {
+    button: menuButton && shown(menuButton) ? { name: label(menuButton), ...box(menuButton) } : null,
+    /** The button opens a native popover inside the menu's landmark: no script is needed to reach the items. */
+    opensInNav: !!opened && !!nav?.contains(opened) && opened.hasAttribute('popover'),
+    links: nav ? nav.querySelectorAll('a[href]').length : 0,
+    shownLinks: nav ? Array.from(nav.querySelectorAll('a[href]')).filter(shown).length : 0,
+    /** Links folded away in a closed <details> (the person's list in the side menu): shown on a click, no script. */
+    foldedLinks: nav ? nav.querySelectorAll('details:not([open]) a[href]').length : 0,
+    deviceClass: matchMedia(`(width >= ${classes.desktop / 16}em)`).matches ? ('desktop' as const) : matchMedia(`(width >= ${classes.tablet / 16}em)`).matches ? ('tablet' as const) : ('phone' as const),
+  };
   const header = Array.from(document.querySelectorAll('.site-header > *')).filter(shown).map(el => ({ name: label(el), ...box(el) }));
 
   // ----- every control and heading: cut, off the window, overlapping -----
@@ -510,11 +575,28 @@ function measureInBrowser(): Layout {
     inside.set(el, result);
     return result;
   };
+  /**
+   * Boxes sticky to the foot of the window and stuck there, above their place in the page: found by laying each out
+   * where it would sit unstuck for a moment (a sticky box keeps its room in the page, so nothing else moves) and
+   * putting it back before anything else is measured.
+   */
+  const stuck = new Set<Element>();
+  for (const el of Array.from(document.body.querySelectorAll('*'))) {
+    if (css(el).position !== 'sticky' || css(el).bottom === 'auto') continue;
+    const at = el.getBoundingClientRect();
+    const style = (el as HTMLElement).style;
+    const was = { value: style.getPropertyValue('position'), priority: style.getPropertyPriority('position') };
+    style.setProperty('position', 'static', 'important');
+    const home = el.getBoundingClientRect();
+    if (was.value) style.setProperty('position', was.value, was.priority);
+    else style.removeProperty('position');
+    if (at.top < home.top - 1) stuck.add(el);
+  }
   const layers = new Map<Element, Element | null>();
-  /** The fixed or top-layer element el is drawn in (null: the page itself). */
+  /** The fixed, top-layer or stuck sticky element el is drawn in (null: the page itself). */
   const layerOf = (el: Element): Element | null => {
     if (layers.has(el)) return layers.get(el)!;
-    const layer = css(el).position === 'fixed' || topLayer(el) ? el : el.parentElement && el.parentElement !== root ? layerOf(el.parentElement) : null;
+    const layer = css(el).position === 'fixed' || topLayer(el) || stuck.has(el) ? el : el.parentElement && el.parentElement !== root ? layerOf(el.parentElement) : null;
     layers.set(el, layer);
     return layer;
   };
@@ -548,7 +630,10 @@ function measureInBrowser(): Layout {
       ruler ??= document.createElement('canvas').getContext('2d');
       if (!ruler) return;
       ruler.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
-      const room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+      // The box the words are typed in: the field's width less its edges and padding. (Not clientWidth: for a field,
+      // Chromium may give the width inside the padding already, and taking the padding off again left the menu's
+      // search field 41 px of room where it has 141.)
+      const room = inner(el).width;
       const needs = ruler.measureText(el.placeholder).width;
       if (needs > room + 1) faults.push(`${name}: its placeholder is cut (${Math.round(needs)} px of words in ${Math.round(room)} px)`);
       return;
@@ -578,7 +663,7 @@ function measureInBrowser(): Layout {
     else if (!at.scrollsX && (r.left < -1 || r.right > width + 1)) faults.push(`${name} runs off the window sideways (${Math.round(r.left)} to ${Math.round(r.right)} px of ${width})`);
     ownWords(el, name);
     if (!el.matches(CONTROL)) continue;
-    const parts = Array.from(el.getClientRects()).map(p => meet(p, at.view)).filter(p => !empty(p));
+    const parts = (typedIn(el) ? [inner(el)] : Array.from(el.getClientRects())).map(p => meet(p, at.view)).filter(p => !empty(p));
     if (parts.length) items.push({ el, name, layer, box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, parts, around: at });
   }
 
@@ -612,7 +697,10 @@ function measureInBrowser(): Layout {
     const parent = node.parentElement;
     if (!parent) continue;
     let drawn = visibleParent.get(parent);
-    if (drawn === undefined) visibleParent.set(parent, (drawn = visible(parent) && !within(parent).hidden));
+    // Words straight inside a closed fold (outside its summary) are not drawn, though the fold itself is visible and
+    // the browser still gives their lines a place (the sign-in page's note for the person who set up POII).
+    const folded = parent instanceof HTMLDetailsElement && !parent.open;
+    if (drawn === undefined) visibleParent.set(parent, (drawn = !folded && visible(parent) && !within(parent).hidden));
     if (!drawn) continue;
     const layer = layerOf(parent);
     const view = within(parent).view;
@@ -631,12 +719,12 @@ function measureInBrowser(): Layout {
     }
   }
 
-  // A bar fixed to the bottom (or top) of the window, across it, such as the phone's menu: every control of the
+  // A bar fixed to the bottom (or top) of the window, across it, such as the bar for marking a selection: every control of the
   // page itself must be able to scroll clear of it. Sheets (taller than a third of the window) cover the page on
-  // purpose and close.
+  // purpose and close. A stuck sticky box is no such bar: it goes back to its place in the page, after what it covered.
   let clearTop = 0, clearBottom = height;
   for (const layer of new Set(items.map(item => item.layer))) {
-    if (!layer) continue;
+    if (!layer || stuck.has(layer)) continue;
     const r = layer.getBoundingClientRect();
     if (r.width < width * 0.9 || r.height > height / 3) continue;
     if (Math.abs(r.bottom - height) <= 1) clearBottom = Math.min(clearBottom, r.top);
@@ -656,6 +744,7 @@ function measureInBrowser(): Layout {
     nav: nav && shown(nav) ? box(nav) : null,
     headings,
     controls,
+    menu,
     header,
     faults,
     truncated,
@@ -663,7 +752,12 @@ function measureInBrowser(): Layout {
   };
 }
 
-const measure = (page: Page): Promise<Layout> => page.evaluate(measureInBrowser);
+/** Measures once the page's fonts are there: a page opened by a spec itself, or changed since, is waited for here. */
+// The device classes follow the text size (em media queries), as the stylesheet's do (lib/navigation DEVICE_WIDTHS).
+async function measure(page: Page): Promise<Layout> {
+  await fontsReady(page);
+  return page.evaluate(measureInBrowser, { ...DEVICE_WIDTHS });
+}
 
 /** The clipping and overlap part of the measurement alone, for the test that proves the check sees what it should. */
 export async function layoutFaults(page: Page): Promise<{ faults: string[]; truncated: string[] }> {
@@ -674,12 +768,20 @@ export async function layoutFaults(page: Page): Promise<{ faults: string[]; trun
 const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
 
 /**
- * No horizontal scroll; the navigation and exactly one main heading are visible, inside the window's width, not
- * clipped and not overlapping; every navigation control is at least 44×44 px and overlaps no other; the header's
- * items do not overlap. Measured at the top of the page, as it first appears. A page without the menu (sign-in,
- * `menu: false`) must show none, and is checked for the rest. Then every control and heading on the page: none cut,
- * off the window or overlapping (see measureInBrowser; a soft assertion, so one run lists every page that fails).
- * Returns the words shortened on purpose, for the report, and how long the browser took to measure.
+ * No horizontal scroll; the menu's landmark and exactly one main heading are visible, inside the window's width, not
+ * clipped and not overlapping; every menu control is at least 44×44 px and overlaps no other; the header's items do
+ * not overlap. Measured at the top of the page, as it first appears.
+ *
+ * "The menu is visible" (ADR-0023 §2: a drawer on a phone, a rail on a tablet, a side menu on a desktop) means, by the
+ * class the window is in: on a desktop every item of the menu is laid out and there is no menu button; on a tablet
+ * the menu button and the rail's ways in are in sight; on a phone the menu button is. Wherever there is a button, it
+ * says "Open the menu" and opens a native popover that sits inside the landmark and holds the items, so they are one
+ * press away without script (the drawer itself, opened: screens.spec.ts, keyboard.spec.ts and no-script.spec.ts).
+ *
+ * A page without the menu (sign-in, `menu: false`) must show none, and is checked for the rest. Then every control and
+ * heading on the page: none cut, off the window or overlapping (see measureInBrowser; a soft assertion, so one run
+ * lists every page that fails). Returns the words shortened on purpose, for the report, and how long the browser took
+ * to measure.
  */
 export async function expectSoundLayout(page: Page, what: string, { menu = true }: { menu?: boolean } = {}): Promise<{ truncated: string[]; took: number }> {
   const layout = await measure(page);
@@ -692,8 +794,9 @@ export async function expectSoundLayout(page: Page, what: string, { menu = true 
     expect(layout.nav, `${what}: no navigation on this page`).toBeNull();
     // Nor a way in from the header, or a word on whether AI is set up: not in the page, nor in the data it came with.
     await expect(page.getByTestId('header-search'), `${what}: no Search in the header`).toHaveCount(0);
-    await expect(page.getByTestId('ai-pill'), `${what}: no AI pill in the header`).toHaveCount(0);
-    expect(await page.content(), `${what}: the page carries no AI pill`).not.toMatch(/status-pill|AI-assisted extraction|AI assistance is off/);
+    await expect(page.getByTestId('menu-open'), `${what}: no menu button`).toHaveCount(0);
+    await expect(page.getByTestId('ai-pill'), `${what}: no word on whether AI is on`).toHaveCount(0);
+    expect(await page.content(), `${what}: the page carries no word on whether AI is on`).not.toMatch(/menu-ai|AI-assisted extraction|AI assistance is off/);
     expect(layout.headings, `${what}: exactly one main heading is visible`).toHaveLength(1);
     const heading = layout.headings[0]!;
     expect(heading.left, `${what}: the heading starts inside the window`).toBeGreaterThanOrEqual(-0.5);
@@ -717,16 +820,38 @@ export async function expectSoundLayout(page: Page, what: string, { menu = true 
   expect(overlap(heading, nav), `${what}: the heading and the navigation overlap`).toBe(0);
   expect(heading.coveredBy, `${what}: something covers the heading`).toBeNull();
 
-  expect(layout.controls.length, `${what}: the navigation shows its controls`).toBeGreaterThanOrEqual(4);
-  for (const [i, control] of layout.controls.entries()) {
-    expect(control.width, `${what}: "${control.name}" is at least 44 px wide`).toBeGreaterThanOrEqual(44);
-    expect(control.height, `${what}: "${control.name}" is at least 44 px high`).toBeGreaterThanOrEqual(44);
-    expect(control.left, `${what}: "${control.name}" starts inside the window`).toBeGreaterThanOrEqual(-0.5);
-    expect(control.right, `${what}: "${control.name}" ends inside the window`).toBeLessThanOrEqual(width + 0.5);
-    for (const other of layout.controls.slice(i + 1)) {
-      expect(overlap(control, other), `${what}: "${control.name}" and "${other.name}" overlap`).toBeLessThanOrEqual(0.5);
+  // The least a menu holds, for someone who may only read: Home, Waiting for review, The current picture, All files
+  // and folders, All projects, Sources, Current decisions, All records, Topics and tags, Rules, Export and Glossary.
+  const inMenu = layout.menu;
+  expect(inMenu.links, `${what}: the menu holds its items`).toBeGreaterThanOrEqual(12);
+  if (inMenu.deviceClass === 'desktop') {
+    expect(inMenu.button, `${what}: a desktop shows the side menu, not a menu button`).toBeNull();
+    expect(inMenu.shownLinks, `${what}: the side menu shows every item, but for the person's list folded under their name`).toBe(inMenu.links - inMenu.foldedLinks);
+  } else {
+    expect(inMenu.button, `${what}: the menu button is in sight`).not.toBeNull();
+    expect(inMenu.button!.name, `${what}: the menu button says what it does`).toMatch(/^Open the menu/);
+    expect(inMenu.opensInNav, `${what}: the menu button opens the menu, a native popover inside the landmark, without script`).toBe(true);
+    if (inMenu.deviceClass === 'tablet') {
+      expect(inMenu.shownLinks, `${what}: the rail shows the ways in`).toBeGreaterThanOrEqual(4);
+      expect(inMenu.shownLinks, `${what}: the rail shows only the ways in; the rest is in the drawer`).toBeLessThan(inMenu.links);
+    } else {
+      expect(inMenu.shownLinks, `${what}: on a phone the closed menu shows no item`).toBe(0);
     }
   }
+  expect(layout.controls.length, `${what}: the menu shows its controls`).toBeGreaterThanOrEqual(inMenu.deviceClass === 'desktop' ? 12 : inMenu.deviceClass === 'tablet' ? 5 : 1);
+  // One assertion for all of the menu's controls, not one for each pair: a side menu has some thirty-five, and
+  // six hundred assertions a page, each a step in the report, made a desktop walk of every page three times as long.
+  const controlFaults: string[] = [];
+  for (const [i, control] of layout.controls.entries()) {
+    if (control.width < 44) controlFaults.push(`"${control.name}" is ${control.width} px wide, under 44`);
+    if (control.height < 44) controlFaults.push(`"${control.name}" is ${control.height} px high, under 44`);
+    if (control.left < -0.5) controlFaults.push(`"${control.name}" starts outside the window (${control.left})`);
+    if (control.right > width + 0.5) controlFaults.push(`"${control.name}" ends outside the window (${control.right} of ${width})`);
+    for (const other of layout.controls.slice(i + 1)) {
+      if (overlap(control.area, other.area) > 0.5) controlFaults.push(`"${control.name}" and "${other.name}" overlap`);
+    }
+  }
+  expect(controlFaults, `${what}: the menu's controls are 44 px or more each way, inside the window, and none overlaps another`).toEqual([]);
   for (const [i, item] of layout.header.entries()) {
     expect(item.right, `${what}: header item "${item.name}" ends inside the window`).toBeLessThanOrEqual(width + 0.5);
     for (const other of layout.header.slice(i + 1)) {

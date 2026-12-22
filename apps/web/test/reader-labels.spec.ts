@@ -180,7 +180,8 @@ test.describe('at 1920 px', () => {
     await expect(onText).toHaveAttribute('href', `${read}?select=${span(crane).param}#new-mark`);
     const waiting = page.getByTestId('reader-topics-waiting');
     await expect(waiting).toHaveText('1 suggestion waiting');
-    await expect(waiting).toHaveAttribute('href', `/sources/${d.sourceId}#labels`);
+    // The labels are in the Reader's own Details now (ADR-0023 §5), fold "Labels".
+    await expect(waiting).toHaveAttribute('href', `/sources/${d.sourceId}/read?panel=details#labels`);
     await expectNoSeriousAxeFindings(page, 'the reading view with its topic pane at 1920 px', testInfo);
 
     // Each label leads to its page; each passage to its place in the text.
@@ -195,7 +196,7 @@ test.describe('at 1920 px', () => {
     await expect(page.getByTestId('new-mark').locator('blockquote')).toHaveText(crane);
     await page.goto(read);
     await waiting.click();
-    await expect(page).toHaveURL(new RegExp(`/sources/${d.sourceId}#labels$`));
+    await expect(page).toHaveURL(new RegExp(`/sources/${d.sourceId}/read\\?panel=details#labels$`));
     await expect(page.getByTestId('source-labels').getByTestId('label-suggestion')).toHaveCount(1);
   });
 
@@ -308,20 +309,22 @@ test.describe('below 1920 px', () => {
       await expect(page.getByTestId('reader-topics'), `${width} px`).toBeHidden();
       await expect(page.getByTestId('reader-place'), `${width} px`).toBeHidden();
     }
-    // A phone: the card is a bottom sheet, sitting on the menu bar so that bar stays in sight (WCAG 2.4.11; measured
-    // without its entry animation).
+    // A phone: the card is a bottom sheet on the foot of the screen (there is no menu bar there any more, ADR-0023
+    // §2); the menu button in the top bar is clear of it, above it (WCAG 2.4.11; measured without its entry animation).
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${read}?select=${span(depot).param}&label=1#new-label`);
     const card = page.getByTestId('new-label');
     await expect(card).toBeVisible();
     await expect(page.getByTestId('reader-topics')).toBeHidden();
-    const box = (await card.boundingBox())!;
+    // The card is in the Reader's panel, and the panel is the sheet (the New look: one panel of three parts).
+    const box = (await page.getByTestId('reader-panel').boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390.5);
-    const bar = (await page.getByTestId('primary-nav').boundingBox())!;
-    expect(bar.y + bar.height).toBeCloseTo(844, 0);
-    expect(Math.abs(box.y + box.height - bar.y)).toBeLessThanOrEqual(1.5);
+    expect(Math.abs(box.y + box.height - 844)).toBeLessThanOrEqual(1.5);
+    const menuButton = (await page.getByTestId('menu-open').boundingBox())!;
+    expect(menuButton.y + menuButton.height, 'the menu button is above the sheet').toBeLessThanOrEqual(box.y);
+    expect(menuButton.y, 'the menu button is in the window').toBeGreaterThanOrEqual(0);
   });
 });
 

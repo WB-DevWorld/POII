@@ -7,9 +7,10 @@ import { focusFaults, setTextSize, targetFaults, textSize, textSizeFaults } from
 // pages to 200%; this is the other way to resize text, the browser's own text size setting (Chrome's "Font size"
 // under Appearance, raised from 16 to 32 px; setTextSize in wcag.ts says why that and not a style on the page). It
 // enlarges the text and whatever is sized by it (rem and em, the media queries too), but not the window. Every page
-// of SCREEN_PAGES is opened with the setting on, at 1280×800 (40em wide: the rail, not the side menu) and on a
-// 390×844 phone (12em wide: the menu stands above the page, globals.css section 8), and checked as screens.spec.ts
-// checks every size: no sideways scroll, the menu and the main heading in sight, not clipped and not overlapping,
+// of SCREEN_PAGES is opened with the setting on, at 1280×800 (40em wide: a phone's menu button and drawer, not the
+// side menu) and on a 390×844 phone (12em wide: the menu button in a row of its own above the header, globals.css
+// section 8), and checked as screens.spec.ts checks every size: no sideways scroll, the menu and the main heading in
+// sight, not clipped and not overlapping,
 // the menu's controls 44 px or more (expectSoundLayout); every control Tab reaches shows its ring and is not hidden
 // or out of the window when focused (focusFaults) and is a large enough target (targetFaults); and no text is cut,
 // or runs out of its box over what is beside it, that is not so at the usual 16 px (textSizeFaults).
@@ -25,7 +26,7 @@ const SHAPES = [
 // and the sheet closes. But "nothing covers the main heading", which expectSoundLayout asserts for the usual text
 // size, cannot hold there, so the layout is measured with the sheet set aside (hidden through its style object,
 // which the Content-Security-Policy allows). The sheet itself is checked like the rest: focus, targets, cut text.
-const SHEETS = '[data-testid="mark-card"], [data-testid="files-details"]';
+const SHEETS = '[data-testid="reader-panel"], [data-testid="mark-card"], [data-testid="files-details"]';
 const setSheetsAside = (page: Page, aside: boolean) =>
   page.evaluate(
     ([selector, hide]) => {

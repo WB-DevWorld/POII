@@ -3,8 +3,10 @@
 // every size of SCREEN_SIZES: screens.spec.ts calls focusFaults and targetFaults after its layout check,
 // text-size.spec.ts calls them again with the browser's text size doubled (setTextSize, textSizeFaults), and
 // wcag22.spec.ts calls the rest. They return what they found, as lines a person can read; the specs assert that the
-// lists are empty.
+// lists are empty. The four that measure boxes (focus, target size, text spacing, text size) wait for the page's fonts
+// first (fonts-ready.ts), so they judge the page as it stays, not as it first appears.
 import type { CDPSession, Page } from '@playwright/test';
+import { fontsReady } from './fonts-ready';
 
 /** What can take focus or a pointer: the same list for focus (2.4.7, 2.4.11) and for target size (2.5.8). */
 const CONTROLS =
@@ -19,6 +21,7 @@ const CONTROLS =
  * draws focus as it does for a keyboard (:focus-visible). Focus and scroll are put back afterwards.
  */
 export async function focusFaults(page: Page): Promise<{ faults: string[]; controls: number }> {
+  await fontsReady(page);
   await page.keyboard.press('Shift');
   return page.evaluate(selector => {
     const faults: string[] = [];
@@ -105,6 +108,7 @@ export async function focusFaults(page: Page): Promise<{ faults: string[]; contr
  * page until focused, like the skip link).
  */
 export async function targetFaults(page: Page): Promise<{ faults: string[]; targets: number }> {
+  await fontsReady(page);
   return page.evaluate(selector => {
     type Target = { el: Element; name: string; left: number; top: number; right: number; bottom: number; small: boolean; fixed: boolean };
     const faults: string[] = [];
@@ -219,6 +223,7 @@ const twoFrames = (page: Page) => page.evaluate(() => new Promise(resolve => req
  * would not), and taken off afterwards.
  */
 export async function spacingFaults(page: Page): Promise<{ faults: string[] }> {
+  await fontsReady(page);
   await page.evaluate(cutInBrowser, { key: 'spacing-before', spill: false, slack: 0 });
   await page.evaluate(() => {
     const sheet = new CSSStyleSheet();
@@ -284,6 +289,7 @@ export async function textSize(page: Page): Promise<{ root: number; media: numbe
  * before opening the next page.
  */
 export async function textSizeFaults(page: Page, usual: number): Promise<{ faults: string[] }> {
+  await fontsReady(page);
   await page.evaluate(cutInBrowser, { key: 'text-large', spill: true, slack: 0.25 });
   await setTextSize(page, usual);
   await page.evaluate(cutInBrowser, { key: 'text-usual', spill: true, slack: 0.25 });
@@ -323,12 +329,18 @@ export async function hoverRevealRules(page: Page): Promise<string[]> {
   });
 }
 
-/** For 2.4.2 and 3.2.3 / 3.2.6: the page's title, its main heading and the addresses in the menu, in order. */
+/**
+ * For 2.4.2 and 3.2.3 / 3.2.6: the page's title, its main heading and the addresses in the menu, in order. The menu's
+ * Recent list is left out: it is what the person opened last, so opening a page changes it (screens.spec.ts leaves it
+ * out of the menu's fixed links for the same reason).
+ */
 export async function pageFacts(page: Page): Promise<{ title: string; heading: string; menu: string[] }> {
   return page.evaluate(() => ({
     title: document.title,
     heading: (document.querySelector('main h1')?.textContent ?? '').replace(/\s+/g, ' ').trim(),
-    menu: Array.from(document.querySelectorAll('nav[aria-label="Primary"] a[href]')).map(a => a.getAttribute('href') ?? ''),
+    menu: Array.from(document.querySelectorAll('nav[aria-label="Primary"] a[href]'))
+      .filter(a => !a.closest('[data-testid="menu-recent"]'))
+      .map(a => a.getAttribute('href') ?? ''),
   }));
 }
 
@@ -337,7 +349,8 @@ export async function pageFacts(page: Page): Promise<{ title: string; heading: s
  * named only "here", "more", "click here", "read more", "link", "this" or "details"; the words a control shows are
  * in its name; every text field, list or text box has an edge (its border, or its own background) with 3:1 against
  * what is around it, in the colour scheme the page is shown in (checkboxes and radio buttons are drawn by the
- * browser and are left out); an id that a label or an ARIA attribute points to is on one element only; and no
+ * browser and are left out); a field drawn without a frame of its own inside a box that frames it alone (the message
+ * box: `data-field-frame` names the field) has that box's border as its edge, with the same 3:1; an id that a label or an ARIA attribute points to is on one element only; and no
  * element without a role that may carry a name has one (a name on a plain <div>, <span>, <p> or <pre> is not read).
  */
 export async function nameAndFieldFaults(page: Page): Promise<{ faults: string[] }> {
@@ -408,8 +421,14 @@ export async function nameAndFieldFaults(page: Page): Promise<{ faults: string[]
       const border = parseFloat(style.borderTopWidth) > 0 && style.borderTopStyle !== 'none' ? contrast(rgba(style.borderTopColor), outside) : 0;
       const fill = rgba(style.backgroundColor);
       const own = fill.a > 0.5 ? contrast(fill, outside) : 0;
-      if (Math.max(border, own) < 3) {
-        faults.push(`${el.tagName.toLowerCase()}#${el.id || (el as HTMLInputElement).name}: its edge has ${Math.max(border, own).toFixed(2)}:1 against what is around it`);
+      // The box that frames this one field, and only it: its border is the field's edge.
+      const frame = el.id ? el.closest(`[data-field-frame="${CSS.escape(el.id)}"]`) : null;
+      const frameStyle = frame ? getComputedStyle(frame) : null;
+      const framed = frame && frameStyle && parseFloat(frameStyle.borderTopWidth) > 0 && frameStyle.borderTopStyle !== 'none'
+        ? contrast(rgba(frameStyle.borderTopColor), around(frame))
+        : 0;
+      if (Math.max(border, own, framed) < 3) {
+        faults.push(`${el.tagName.toLowerCase()}#${el.id || (el as HTMLInputElement).name}: its edge has ${Math.max(border, own, framed).toFixed(2)}:1 against what is around it`);
       }
     }
     const pointedAt = new Set<string>();

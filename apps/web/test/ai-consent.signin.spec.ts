@@ -41,7 +41,7 @@ test('a standing approval: the owner gives one with the password; a wrong one is
     await page.locator('#signin-login').fill(login);
     await page.locator('#signin-password').fill(password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(page.getByTestId('sign-out')).toBeVisible();
+    await expect(page.getByTestId('sign-out')).toBeAttached(); // under the person's name in the menu
     await page.goto(web('/sources/new'));
     await page.locator('#src-title').fill(title);
     await page.locator('#src-content').fill(`${title}.\n${DECISION}\nThe rest is small talk.\n`);
@@ -52,7 +52,7 @@ test('a standing approval: the owner gives one with the password; a wrong one is
   });
 
   await test.step('the AI page offers no standing approval yet', async () => {
-    await page.goto(web(`${sourcePath}/ai`));
+    await page.goto(web(sourcePath.replace(/^\/sources\//, '/ai/check/')));
     await expect(page.getByTestId('ai-ask')).toHaveAttribute('data-mode', 'every_request');
     await expect(page.locator('[data-testid="ai-ask-mode"][data-mode="standing"]')).toHaveCount(0);
   });
@@ -96,7 +96,7 @@ test('a standing approval: the owner gives one with the password; a wrong one is
   });
 
   await test.step('the AI page starts in Standing approval and sends under it without asking', async () => {
-    await page.goto(web(`${sourcePath}/ai`));
+    await page.goto(web(sourcePath.replace(/^\/sources\//, '/ai/check/')));
     await expect(page.getByTestId('ai-ask')).toHaveAttribute('data-mode', 'standing');
     await expect(page.locator('[data-testid="ai-ask-mode"][data-mode="standing"]')).toHaveAttribute('aria-current', 'true');
     await expect(page.getByTestId('ai-consent-line')).toHaveAttribute('data-mode', 'standing');

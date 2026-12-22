@@ -1,11 +1,16 @@
 'use client';
 
 // Last-resort boundary for an error in the root layout itself. It replaces the whole document, so it brings its
-// own html and body; the stylesheet keeps it looking like POII.
+// own html and body; the stylesheet and POII's own fonts keep it looking like POII. It has no data-theme: the theme
+// cookie is httpOnly and the layout that reads it is what failed, so this one page follows the device's setting.
 import { useEffect } from 'react';
 import { errorPageShown } from '@/lib/error-page-signal';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { pageErrorText } from '@/lib/update-error';
 import './globals.css';
+// POII's own fonts, as the root layout imports them: this page replaces that layout, so without them it showed in the
+// system fonts (ADR-0023 §3).
+import './fonts';
 
 export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
   const text = pageErrorText(error);
@@ -15,18 +20,19 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
     <html lang="en">
       <body>
         <main className="page" id="main">
-          <section className="card" role="alert" data-testid="page-error">
+          <section className="card empty" role="alert" data-testid="page-error">
             <h1>{text.title}</h1>
             <p>{text.body}</p>
             <div className="row actions">
               <button type="button" onClick={() => window.location.reload()}>
                 Reload the page
               </button>
-              <button type="button" className="secondary" onClick={() => window.history.back()}>
+              <button type="button" className="quiet" onClick={() => window.history.back()}>
                 Go back
               </button>
             </div>
-            {error.digest ? <p className="hint mono">Reference {error.digest}</p> : null}
+            {/* The reference finds this failure in the server's log; quoted when reporting it, not read by people. */}
+            <TechnicalDetails testId="page-error-details" rows={[['Reference', error.digest]]} />
           </section>
         </main>
       </body>

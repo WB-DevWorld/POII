@@ -8,7 +8,7 @@ import { expect, test } from './security-guard';
 
 test('Assistants with the connector off: not in the menu, and the page says the connector is off, with and without JavaScript', async ({ page, browser }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/start');
+  await page.goto('/home');
   const nav = page.getByRole('navigation', { name: 'Primary' });
   await expect(nav.getByTestId('nav-people')).toBeAttached();
   await expect(nav.getByTestId('nav-connector')).toHaveCount(0);
@@ -20,7 +20,11 @@ test('Assistants with the connector off: not in the menu, and the page says the 
     await expect(p.getByRole('heading', { level: 1 })).toHaveText('Assistants');
     const off = p.getByTestId('connector-off');
     await expect(off).toContainText('The connector is off on this POII, so no assistant can connect to it.');
-    await expect(p.locator('main')).toContainText('docs/runbooks/staging-deploy.md');
+    // Words for people; the checklist's path only under Technical details, closed (ADR-0014).
+    await expect(off.locator('xpath=following-sibling::p[1]')).toHaveText('The owner switches it on in the server settings, together with POII’s own sign-in.');
+    const technical = p.getByTestId('technical-details');
+    await expect(technical).not.toHaveAttribute('open', /.*/);
+    await expect(technical.locator('dd')).toContainText('docs/runbooks/staging-deploy.md');
     // Nothing to register, list or revoke, and no error.
     await expect(p.getByTestId('problem')).toHaveCount(0);
     await expect(p.getByTestId('register-form')).toHaveCount(0);

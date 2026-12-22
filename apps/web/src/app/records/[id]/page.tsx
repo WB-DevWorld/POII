@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import type { ActorView, CurrentDecision, MeResponse, RecordDetail, RecordKnownBy, RecordSummary } from '@poii/contracts';
+import type { ActorView, CurrentDecision, RecordDetail, RecordKnownBy, RecordSummary } from '@poii/contracts';
 import { lifecycleStatuses } from '@poii/contracts';
 import {
   confirmRecordAction,
@@ -18,6 +18,7 @@ import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/Re
 import { RecordStory } from '@/components/RecordStory';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordFields, TimeInputs } from '@/components/RecordFields';
+import { meTry } from '@/lib/me';
 import { apiTry } from '@/lib/api';
 import { sharingHref } from '@/lib/share-links';
 import { actorName, conflictSourceList, conflictsFor, formatDay, formatTime, inputFromIso, lineRange } from '@/lib/format';
@@ -39,7 +40,7 @@ import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived, recordNotKept } from '@/lib/offline-store';
 import { replaceChoices, replacedBy } from '@/lib/replacing';
-import { spanHref } from '@/lib/offsets';
+import { readerPassageHref } from '@/lib/offsets';
 import s from './record.module.css';
 
 /** The stages the story's side panel offers in one press (sketch 4); "Change stage" below offers every one. */
@@ -49,6 +50,12 @@ const STAGE_HINT: Record<(typeof QUICK_STAGES)[number], string> = {
   implemented: 'built and released',
   observed: 'working for real',
 };
+
+// One record. By the rules of ADR-0023 §6 the page opens with the record's sentence and tells it as a story: the quote
+// it came from, with the way back to where it was said, and what happened to it since (components/RecordStory.tsx, which
+// is also the history as a list, every version in order). Each quoted passage leads with its words. Ids, version and
+// revision numbers, positions, codes and the full data of each version sit under "Technical details", closed until
+// opened, where support, scripts and agents still find them (ADR-0014 §1).
 
 export const metadata: Metadata = { title: 'Record' };
 
@@ -63,7 +70,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   const sp = await searchParams;
   const [result, me, actors, person] = await Promise.all([
     apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(id)}`),
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     apiTry<ActorView[]>('/v1/actors'),
     offlinePerson(),
   ]);
@@ -74,9 +81,11 @@ export default async function RecordPage({ params, searchParams }: { params: Par
         <h1>Record</h1>
         <PageNotice notice={sp.notice} />
         {result.problem.status === 404 ? (
-          <p className="notice warn" role="status">This record does not exist or was deleted.</p>
+          <p className="notice warn" role="status">
+            This record does not exist or was deleted. Nothing else changed. Open another from the list of records.
+          </p>
         ) : (
-          <ProblemNotice problem={result.problem} title="The record could not be loaded." />
+          <ProblemNotice problem={result.problem} title="The record could not be shown." />
         )}
         <p>
           <a href="/records">Back to records</a>
@@ -148,12 +157,14 @@ export default async function RecordPage({ params, searchParams }: { params: Par
         <ReviewBadge state={record.reviewState} />
         <StatusBadge status={record.lifecycleStatus} />
         {record.supersededBy.some(s => s.reviewState === 'confirmed') || replacedNow ? (
-          <span className="tag warn" data-code="superseded" title="A confirmed record replaced this one">replaced</span>
+          <span className="tag open" data-code="superseded" title="A confirmed record replaced this one">replaced</span>
         ) : record.supersededBy.length ? (
           <span className="tag" data-code="replacement_pending" title="A replacement is awaiting review">replacement awaiting review</span>
         ) : null}
         <AiBadge allowed={record.aiAllowed} />
-        <span className="hint">version {record.versionNo}</span>
+      </p>
+      <p className="lede" data-testid="page-purpose">
+        Where this {labelOf(recordKindTerms, record.kind).toLowerCase()} came from, who said it and who confirmed it, and what happened to it since.
       </p>
       <OfflineMark item={`record:${record.id}`} notKept={recordNotKept(record)} />
       <PageNotice notice={sp.notice} link={namesNone ? `/records/${encodeURIComponent(record.id)}?replace=#replace-earlier` : null} />
@@ -366,24 +377,25 @@ export default async function RecordPage({ params, searchParams }: { params: Par
       <h2>Evidence</h2>
       <ul className="evidence" data-testid="evidence-list">
         {record.evidence.map(e => (
+          // The words first; then where they are from; what kind of evidence it is and whether it still matches, as tags.
           <li key={e.id} className={e.available ? '' : 'unavailable'}>
+            {e.available ? <blockquote>{e.locator.excerpt}</blockquote> : null}
+            {e.available && e.sourceId ? (
+              <p className={s.evidenceFrom}>
+                In{' '}
+                <a href={readerPassageHref(e.sourceId, e.revisionId ?? e.locator.revisionId, e.locator.startChar, e.locator.endChar)} data-testid="evidence-link">
+                  {e.sourceTitle ?? 'Source'}, {lineRange(e.locator.startLine, e.locator.endLine)}
+                </a>
+              </p>
+            ) : (
+              <p className={s.evidenceFrom}>{e.sourceTitle ?? 'The source'} was deleted, so this passage can no longer be shown.</p>
+            )}
             <div className="row tags">
               <CodeTag terms={evidenceRoleTerms} code={e.role} testId="evidence-role" />
               <AnchorBadge result={e.anchorResult} />
-              {e.available ? null : <span className="tag danger" data-code="unavailable">source deleted</span>}
+              {e.available ? null : <span className="tag" data-code="unavailable">source deleted</span>}
               {e.sourceAiAllowed === false ? <AiBadge allowed={false} /> : null}
             </div>
-            {e.available && e.sourceId ? (
-              <a href={spanHref(e.sourceId, e.revisionId ?? e.locator.revisionId, e.locator.startChar, e.locator.endChar)} data-testid="evidence-link">
-                {e.sourceTitle ?? 'Source'}, revision {e.revisionNo ?? '?'}, {lineRange(e.locator.startLine, e.locator.endLine)}
-              </a>
-            ) : (
-              <span>
-                {e.sourceTitle ?? 'The source'} was deleted, so this passage can no longer be shown. Original source id{' '}
-                <span className="mono">{e.originalSourceId}</span>.
-              </span>
-            )}
-            {e.available ? <blockquote>{e.locator.excerpt}</blockquote> : null}
             {canChangeEvidence && record.evidence.length > 1 ? (
               <ActionForm action={removeEvidenceAction} aria-label="Remove citation" testId="remove-evidence">
                 <input type="hidden" name="recordId" value={record.id} />
@@ -408,7 +420,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
               </li>
             ))}
             <li>
-              <a href={`/sources?addTo=${record.id}`}>Another source…</a>
+              <a href={`/files?addTo=${record.id}`}>Another source…</a>
             </li>
           </ul>
         </div>
@@ -533,7 +545,8 @@ export default async function RecordPage({ params, searchParams }: { params: Par
       ) : null}
 
       <details className="card" data-testid="technical-details">
-        <summary>Technical details (codes used by the API, exports and agents)</summary>
+        <summary>Technical details (ids, codes and versions used by the API, exports and agents)</summary>
+        <h3 className={s.techTitle}>This record</h3>
         <dl className="pairs mono">
           <dt>id</dt>
           <dd>{record.id}</dd>
@@ -558,45 +571,72 @@ export default async function RecordPage({ params, searchParams }: { params: Par
           <dt>versionNo</dt>
           <dd>{record.versionNo}</dd>
         </dl>
+
+        <h3 className={s.techTitle}>Its quoted passages</h3>
+        <ol className={s.techList} data-testid="evidence-technical">
+          {record.evidence.map(e => (
+            <li key={e.id}>
+              <dl className="pairs mono">
+                <dt>evidence id</dt>
+                <dd>{e.id}</dd>
+                <dt>role</dt>
+                <dd>{e.role}</dd>
+                <dt>anchorResult</dt>
+                <dd>{e.anchorResult}</dd>
+                <dt>{e.available ? 'sourceId' : 'originalSourceId (source deleted)'}</dt>
+                <dd>{e.sourceId ?? e.originalSourceId}</dd>
+                <dt>revision</dt>
+                <dd>
+                  {e.revisionNo ?? 'not known'} ({e.revisionId ?? e.locator.revisionId})
+                </dd>
+                <dt>startChar–endChar</dt>
+                <dd>
+                  {e.locator.startChar}–{e.locator.endChar}
+                </dd>
+              </dl>
+            </li>
+          ))}
+        </ol>
+
+        {/* The story above tells the same history as a list, in words; this is every version with its number and data. */}
+        <h3 className={s.techTitle}>Every version</h3>
+        <div className="table-wrap">
+          <table data-testid="versions">
+            <thead>
+              <tr>
+                <th scope="col">Version</th>
+                <th scope="col">Change</th>
+                <th scope="col">By</th>
+                <th scope="col">At</th>
+                <th scope="col">Note</th>
+              </tr>
+            </thead>
+            <tbody>
+              {record.versions
+                .slice()
+                .sort((a, b) => b.versionNo - a.versionNo)
+                .map(v => (
+                  <tr key={v.versionNo}>
+                    <td>{v.versionNo}</td>
+                    <td data-code={v.changeKind} title={codeTitle(changeKindTerms, v.changeKind)}>{labelOf(changeKindTerms, v.changeKind)}</td>
+                    <td>{actorName(v.changedByDisplayName)}</td>
+                    <td className="nowrap">{formatTime(v.changedAt)}</td>
+                    <td>
+                      {v.note ?? ''}
+                      <details>
+                        <summary className="hint">full data of this version</summary>
+                        <pre className="snapshot">{JSON.stringify(v.snapshot, null, 2)}</pre>
+                      </details>
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
         <p className="hint">
           What each code means is in the <a href="/glossary">glossary</a>.
         </p>
       </details>
-
-      <h2>History</h2>
-      <div className="table-wrap">
-        <table data-testid="versions">
-          <thead>
-            <tr>
-              <th scope="col">Version</th>
-              <th scope="col">Change</th>
-              <th scope="col">By</th>
-              <th scope="col">At</th>
-              <th scope="col">Note</th>
-            </tr>
-          </thead>
-          <tbody>
-            {record.versions
-              .slice()
-              .sort((a, b) => b.versionNo - a.versionNo)
-              .map(v => (
-                <tr key={v.versionNo}>
-                  <td>{v.versionNo}</td>
-                  <td data-code={v.changeKind} title={codeTitle(changeKindTerms, v.changeKind)}>{labelOf(changeKindTerms, v.changeKind)}</td>
-                  <td>{actorName(v.changedByDisplayName)}</td>
-                  <td className="nowrap">{formatTime(v.changedAt)}</td>
-                  <td>
-                    {v.note ?? ''}
-                    <details>
-                      <summary className="hint">full data of this version</summary>
-                      <pre className="snapshot">{JSON.stringify(v.snapshot, null, 2)}</pre>
-                    </details>
-                  </td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
-      </div>
 
       {canDelete ? (
         <details className="card danger-zone">

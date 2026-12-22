@@ -7,7 +7,8 @@
   padding: 0.75rem 1rem;
   margin-bottom: 1rem;
   border: 1px solid var(--accent);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
 }
 
@@ -25,7 +26,7 @@
 
 .actions a,
 .actions button {
-  min-height: 2.75rem;
+  min-height: var(--target);
   display: inline-flex;
   align-items: center;
 }

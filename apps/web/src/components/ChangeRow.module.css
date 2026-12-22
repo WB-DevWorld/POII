@@ -1,0 +1,27 @@
+/* A change in a list (ADR-0023 §6): what changed in words, the note left with it, then who and when with the kind of
+   change as a tag. Every line wraps a long unbroken run instead of pushing the page sideways (WCAG 1.4.10). */
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.what a {
+  font-weight: 600;
+}
+
+.note {
+  color: var(--row-muted, var(--muted));
+  font-size: var(--text-sm);
+}
+
+.where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  color: var(--row-muted, var(--muted));
+  font-size: var(--text-sm);
+}

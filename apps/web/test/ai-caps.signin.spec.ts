@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { expectNoSeriousAxeFindings } from './screens';
+import { openPersonMenu } from './menu';
 import { expect, test } from './security-guard';
 
 // AI spending (ADR-0015 §11) under local-signin, with the real built API and web app: the owner changes a limit with
@@ -52,8 +53,8 @@ test('AI spending: the owner changes a limit with the password; refusals in plai
     await page.locator('#signin-password').fill(password);
     signedInAt = Date.now();
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(page.getByTestId('sign-out')).toBeVisible();
-    await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'AI spending', exact: true }).click();
+    await expect(page.getByTestId('sign-out')).toBeAttached(); // under the person's name in the menu
+    await (await openPersonMenu(page)).getByRole('link', { name: 'AI spending', exact: true }).click();
     await expect(page).toHaveURL(/\/settings\/ai$/);
     await expect(page.getByTestId('cap-change-form')).toBeVisible();
     await expect(page.getByTestId('caps-need-signin')).toHaveCount(0);
@@ -125,7 +126,7 @@ test('AI spending: the owner changes a limit with the password; refusals in plai
     await other.locator('#join-password').fill(approver.password);
     await other.locator('#join-again').fill(approver.password);
     await other.getByRole('button', { name: 'Join POII', exact: true }).click();
-    await expect(other).toHaveURL(/\/start\?notice=joined$/);
+    await expect(other).toHaveURL(/\/home\?notice=joined$/);
     await expect(other.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'AI spending', exact: true })).toHaveCount(0);
     await other.goto(new URL('/settings/ai', link).href);
     await expect(other.getByRole('heading', { level: 1 })).toHaveText('AI spending');

@@ -6,6 +6,7 @@
 // is not a report of one of POII's pages. The arithmetic is unit-tested in page-timing.test.ts, the API side in
 // apps/api/test/page-timing.api.test.ts.
 import type { BrowserContext, Page, Request } from '@playwright/test';
+import { openMenu } from './menu';
 import { expect, test } from './security-guard';
 import { screenSeed } from './screens';
 
@@ -96,6 +97,8 @@ async function visitAndLeave(page: Page, path: string): Promise<string> {
   await page.waitForLoadState('networkidle');
   await controlledByTheWorker(page);
   await page.keyboard.press('Shift');
+  // On a phone the menu's links are in its drawer: the menu button first, as a person would.
+  await openMenu(page);
   await leaveAndArrive(async () => {
     await page.getByTestId('primary-nav').locator('a[href="/files"]:visible').click();
     await page.waitForURL('**/files');
@@ -122,8 +125,8 @@ test('leaving a page sends one report: its route template, the device class and 
 test('a phone-sized page reports device phone', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
-  const raw = await visitAndLeave(page, '/start');
-  expect(JSON.parse(raw)).toMatchObject({ route: '/start', device: 'phone' });
+  const raw = await visitAndLeave(page, '/home');
+  expect(JSON.parse(raw)).toMatchObject({ route: '/home', device: 'phone' });
   await context.close();
 });
 
@@ -183,7 +186,7 @@ test('nothing is sent from a page without the menu, nor from any page without Ja
   const noScript = await context.newPage();
   const sent: string[] = [];
   noScript.on('request', request => { if (isReport(request)) sent.push(request.url()); });
-  await noScript.goto('/start');
+  await noScript.goto('/home');
   await noScript.goto('/records');
   await noScript.goto('/glossary');
   expect(sent).toEqual([]);

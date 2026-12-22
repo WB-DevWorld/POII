@@ -4,29 +4,44 @@
 // the message box (4,000 characters) with the mode line and Send. A new answer is announced in a polite live region;
 // after a send the page opens at the new turn (`#turn-<n>`).
 //
-// A server page; its only scripts are the job watcher while an answer is on its way, draft saving and Ctrl+Enter.
+// A server page; its only scripts are the job watcher while an answer is on its way, draft saving and Enter to send.
 // Without JavaScript every action is a form post and a full page load, and "Check again" reloads while it waits.
 // Nothing here confirms or approves a record: marks are confirmed in the reading view, which every mark leads to. A mark
 // shows its state as the reading view does: a confirmed decision that an approval has since replaced reads Replaced.
+//
+// ADR-0023 §2 and §4, the New look: the chat sits beside its evidence (ChatEvidence.tsx: where it was said, the marks,
+// what was sent), beside it on a desktop, over it from the side on a tablet, a sheet from the foot on a phone, opened by
+// links. The message box is Home's (components/ai/MessageBox): its button names the chat's model and opens "How POII
+// answers". On a phone, with scripting on, it is docked at the foot of the screen, above the on-screen keyboard
+// (AskDock); without scripting it sits at the end of the chat. On a tablet and a desktop it stays at the foot of the
+// chat's column as the chat scrolls (chat.module.css, no script).
+//
+// The prototype's chat: the page opens with a row, not a big title: "Ask POII" › the chat's title, and "Saved in POII",
+// which opens the chat in the reading view. A citation's numbered chip opens the panel at that place (`cite`). The
+// approval in force is one quiet line under the message box.
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import {
   AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_MAX_TURNS, type AiConsentsResponse, type AiConsentView,
-  type AiStatusResponse, type AiUsageResponse, type ChatDetail, type ChatTurnView, type CurrentDecision, type MeResponse, type ReadingMark,
-  type ReadingView, type SourceView,
+  type AiSentView, type AiStatusResponse, type AiUsageResponse, type ChatDetail, type ChatTurnPreviewResponse, type ChatTurnView, type CurrentDecision,
+  type ReadingMark, type ReadingView, type SourceView,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { AskCheckField } from '@/components/ai/AskCheckField';
+import { AskDock } from '@/components/ai/AskDock';
 import { AskHowFields, type ApprovalFacts } from '@/components/ai/AskHowFields';
-import { AskMessageField } from '@/components/ai/AskMessageField';
+import { MessageBox } from '@/components/ai/MessageBox';
 import { markedText } from '@/components/MarkedText';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { DraftForm } from '@/app/offline/DraftForm';
 import { withdrawConsentAction } from '@/app/settings/ai/actions';
 import {
-  announcement, answerEnd, ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, CHAT_PAGE_TURNS, chatHref, chatReadingHref, consentsForChat, coveringConsent, failureOpening,
-  failureWords, howChoices, isId, leftWords, mayChooseTier, modelValue, offersTopModel, replacedConsent, startingHow, turnParam, type HowContext,
+  announcement, answerEnd, ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, CHAT_PAGE_TURNS, chatHref, chatReadingHref, citeParam, consentsForChat, coveringConsent,
+  evidenceHref, evidenceParam, evidenceTurn, failureOpening, failureWords, howChoices, isId, leftWords, mayChooseTier, modelValue,
+  numberedPlaces, offersTopModel, replacedConsent, shortModelName, startingHow, turnAnchor, turnParam, type HowContext,
 } from '@/lib/ai-ask';
+import { meTry } from '@/lib/me';
 import { consentModelsWords, consentTimeWords, consentUseWords, expiryChoices } from '@/lib/ai-consent';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
@@ -38,6 +53,9 @@ import { offlinePerson } from '@/lib/offline-person';
 import { mayBeReplaced, replacedBy, replacedStateOf } from '@/lib/replacing';
 import { sendMessageAction, sendTurnAction } from '../actions';
 import s from '../ask.module.css';
+import e from './chat.module.css';
+import { ChatCheck } from './ChatCheck';
+import { ChatEvidence } from './ChatEvidence';
 import { ChatTurn } from './ChatTurn';
 
 export const metadata: Metadata = { title: 'Ask POII chat' };
@@ -72,7 +90,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const [detail, reading, me, person] = await Promise.all([
     apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ before: before ?? undefined, limit: CHAT_PAGE_TURNS })}`),
     apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(id)}/reading`),
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     offlinePerson(),
   ]);
 
@@ -114,16 +132,43 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   };
   // Whether an approval replaced a confirmed decision is known from the decisions in force (lib/replacing.ts), as in
   // the reading view: asked for only when this page shows a confirmed decision, with the page's other reads.
+  // The evidence panel (ChatEvidence.tsx): the view and the question the address names. It lists every mark of the
+  // chat, so a confirmed decision among them may read Replaced too.
+  const evidenceAsked = evidenceParam(first(sp.evidence));
+  const evidenceView = evidenceAsked ?? 'where';
+  const shownTurn = evidenceTurn(turns, turnParam(first(sp.turn)));
   const asksReplaced = turns.some((turn, i) =>
-    (view?.marks ?? []).some(m => mayBeReplaced(m) && onQuestion(m, turn)) || answerMarks(turn, turns[i + 1]).some(mayBeReplaced));
+    (view?.marks ?? []).some(m => mayBeReplaced(m) && onQuestion(m, turn)) || answerMarks(turn, turns[i + 1]).some(mayBeReplaced))
+    || (evidenceView === 'marks' && (view?.marks ?? []).some(mayBeReplaced));
+  const readsSent = evidenceView === 'sent' && !!shownTurn?.previewId && shownTurn.state !== 'waiting';
+  // "Check before it is sent" as a short sheet over the chat (`?check=<n>`, ChatCheck.tsx; owner decision 34): for the
+  // newest question while it is not sent, by the person who may send it with AI. Its preview is made here, as the full
+  // page makes one on every visit; an address that names anything else opens the chat alone.
+  const checkNo = before ? null : turnParam(first(sp.check));
+  const latest = turns[turns.length - 1];
+  const checking = checkNo !== null && latest?.turnNo === checkNo && (latest.state === 'unsent' || latest.state === 'failed')
+    && ai && canPropose && !chat.archivedAt && chat.aiAllowedRequested && !(chat.scope.kind === 'source' && !chat.scope.sourceId);
+  // "Where it was said" opens at one place of the answer (`cite`, else its first): a passage is told with who said it,
+  // where and when, read from its source's text at the revision cited.
+  const places = shownTurn?.answer && shownTurn.state !== 'answered_without_ai' ? numberedPlaces(shownTurn.answer.statements).places : [];
+  const focus = evidenceView === 'where' ? (places[(citeParam(first(sp.cite)) ?? 1) - 1] ?? places[0]) : undefined;
+  const focusPassage = focus && focus.href && !focus.recordId && focus.sourceId && focus.revisionId ? focus : undefined;
+  const focusIsChat = !!focusPassage && view !== null && focusPassage.sourceId === chat.id && focusPassage.revisionId === view.revision.id;
 
-  const [status, consents, usage, scopeSource, current] = await Promise.all([
+  const [status, consents, usage, scopeSource, current, sent, focusRead, checkPreview] = await Promise.all([
     ai ? apiTry<AiStatusResponse>('/v1/ai/status') : null,
     ai ? apiTry<AiConsentsResponse>('/v1/ai/consents') : null,
     ai ? apiTry<AiUsageResponse>('/v1/ai/usage') : null,
     scopeSourceId ? apiTry<SourceView>(`/v1/sources/${encodeURIComponent(scopeSourceId)}`) : null,
     asksReplaced ? apiTry<CurrentDecision[]>('/v1/decisions/current') : null,
+    readsSent ? apiTry<AiSentView>(`/v1/ai/sent/${encodeURIComponent(shownTurn!.previewId!)}`) : null,
+    focusPassage && !focusIsChat
+      ? apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(focusPassage.sourceId!)}/reading${query({ revisionId: focusPassage.revisionId! })}`)
+      : null,
+    // Making a preview sends nothing: it stores the request's sha256 and estimate, never its text.
+    checking ? apiTry<ChatTurnPreviewResponse>(`/v1/chats/${encodeURIComponent(chat.id)}/turns/${checkNo}/preview`, { method: 'POST' }) : null,
   ]);
+  const focusReading = focusIsChat ? view : focusRead?.ok ? focusRead.data : null;
   // A mark's state: as its record says, and Replaced too for a confirmed decision an approval replaced. When the
   // decisions in force could not be read, as its record says; the marks are shown all the same.
   const stateOf = replacedStateOf(current?.ok ? replacedBy(current.data) : new Map<string, never>());
@@ -174,7 +219,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
     : null;
   const modelField = provider ? <input type="hidden" name="model" value={modelValue(provider, tier)} /> : null;
   const howFields = (prefix: string) => (
-    <AskHowFields idPrefix={prefix} choices={choices} checked={checked} consent={covering} models={null} approval={approval} />
+    <AskHowFields idPrefix={prefix} choices={choices} checked={checked} consent={covering} approval={approval} />
   );
 
   // The question of each turn is drawn from the chat's text, with its marks.
@@ -216,6 +261,8 @@ export default async function ChatPage({ params, searchParams }: { params: Param
         <input type="hidden" name="turnNo" value={turn.turnNo} />
         {/* The turn's job as drawn: a second press after it was sent only opens it (lib/ai-ask.ts sentSinceDrawn). */}
         <input type="hidden" name="drawnJob" value={turn.jobId ?? ''} />
+        {/* With JavaScript, "Ask every time" opens the check as a short sheet over the chat (ChatCheck.tsx). */}
+        <AskCheckField />
         {modelField}
         {howFields(`turn-${turn.turnNo}`)}
         <div className={s.send}>
@@ -224,12 +271,34 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       </ActionForm>
     ) : null;
 
+  // The panel's links keep the page of turns; "Close" goes back to the question it showed. An answer's "N sources" and
+  // its chips open "Where it was said".
+  const evidenceFor = (turn: ChatTurnView) => evidenceHref(chat.id, { before, view: 'where', turn: turn.turnNo });
+  const citeFor = (turn: ChatTurnView) => (cite: number) => evidenceHref(chat.id, { before, view: 'where', turn: turn.turnNo, cite });
+  const closeHref = chatHref(chat.id, { before: before ?? undefined }, shownTurn ? turnAnchor(shownTurn.turnNo) : undefined);
+  // "How POII answers" is behind the message box's button, and drawn open in the page when there is something to fill
+  // in or to see again: an approval to give, a send that failed, or a way the address asked for.
+  const howOpen = checked === 'approve' || !!failed || !!first(sp.how);
+
   return (
-    <section className={s.page} data-testid="ask-chat-page" data-chat={chat.id}>
-      <p className="crumbs">
-        <a href="/ask">Ask POII</a>
-      </p>
-      <h1>{chat.title}</h1>
+    <section className={e.chatPage} data-testid="ask-chat-page" data-chat={chat.id}>
+      <div className={e.layout}>
+      <div className={e.column}>
+      {/* The head as a row (the prototype's chat): the way back, the chat's title as the page's h1 at the size of the
+          words around it, and "Saved in POII", which opens the chat in the reading view. */}
+      <div className={e.head}>
+        <p className={`crumbs ${e.crumb}`}>
+          <a href="/ask">Ask POII</a>
+          <span className={e.crumbSep} aria-hidden="true">›</span>
+        </p>
+        <h1 className={e.title}>{chat.title}</h1>
+        <a className={e.saved} href={chatReadingHref(chat.id)} data-testid="ask-reading-link">
+          <span className="tag ok">
+            <span aria-hidden="true">✓ </span>Saved in POII
+          </span>
+          <span className="visually-hidden">: open it in the reading view</span>
+        </a>
+      </div>
       <p className={s.facts} data-testid="ask-chat-facts">
         <span data-code={chat.scope.kind}>
           {chat.scope.kind === 'source' && scopeSourceId && scopeSource?.ok ? (
@@ -242,7 +311,13 @@ export default async function ChatPage({ params, searchParams }: { params: Param
         </span>
         {mine ? '' : ` · started by ${chat.createdByDisplayName ?? 'someone'}`}
         {chat.provider && chat.tier ? ` · ${providerLabel(chat.provider)} · ${tierLabel(chat.tier)}` : ''}
-        {chat.aiAllowedRequested ? '' : ' · never send to AI'} · <a href={chatReadingHref(chat.id)} data-testid="ask-reading-link">Open in the reading view</a>
+        {chat.aiAllowedRequested ? '' : ' · never send to AI'}
+      </p>
+      {/* A phone and a tablet: the evidence opens over the chat. A desktop shows it beside the chat, always. */}
+      <p className={e.opener}>
+        <a className={e.ghost} href={evidenceHref(chat.id, { before, view: evidenceView, turn: shownTurn?.turnNo })} data-testid="ask-evidence-open">
+          Show the evidence: where it was said, marks, what was sent
+        </a>
       </p>
 
       <PageNotice notice={sp.notice} />
@@ -300,32 +375,17 @@ export default async function ChatPage({ params, searchParams }: { params: Param
             topTierMissing={topTierMissing}
             before={before}
             sendForm={sendForm(turn)}
+            evidenceHref={evidenceFor(turn)}
+            citeHref={citeFor(turn)}
+            evidenceShown={turn === shownTurn}
           />
         ))}
       </ol>
       {!turns.length ? <p className="hint">This chat has no questions yet.</p> : null}
 
-      {ai && covering ? (
-        <div className="notice ok" data-testid="ask-consent-line" data-consent={covering.id} data-mode={covering.mode}>
-          <p>
-            <strong title={codeTitle(aiConsentModeTerms, covering.mode)}>Your approval: {labelOf(aiConsentModeTerms, covering.mode)}</strong> ·{' '}
-            {covering.subject.kind === 'workspace' ? 'Whole workspace' : 'This chat'} · {providerLabel(covering.provider)} · {consentModelsWords(covering.tasks)} ·{' '}
-            <span data-testid="ask-consent-spent">{consentUseWords(covering)}</span> · {consentTimeWords(covering)}.
-          </p>
-          <div className="row">
-            <ActionForm action={withdrawConsentAction} className="bare inline" aria-label="Withdraw your approval" testId="ask-withdraw-form">
-              <input type="hidden" name="consentId" value={covering.id} />
-              <input type="hidden" name="back" value={`/ask/${chat.id}`} />
-              <SubmitButton className="secondary">Withdraw</SubmitButton>
-            </ActionForm>
-            <a href={`/settings/ai/approvals/${encodeURIComponent(covering.id)}`}>What it was used for</a>
-          </div>
-        </div>
-      ) : null}
-
       {showBox ? (
-        <section id="ask-message" className={`card ${s.box}`} aria-labelledby="ask-message-heading" data-testid="ask-message">
-          <h2 id="ask-message-heading">{againTurn ? 'Ask again' : 'Ask a follow-up question'}</h2>
+        <section id="ask-message" className={`${s.box} ${e.dock}`} aria-labelledby="ask-message-heading" data-testid="ask-message">
+          <h2 id="ask-message-heading" className="visually-hidden">{againTurn ? 'Ask again' : 'Ask a follow-up question'}</h2>
           <DraftForm
             action={sendMessageAction}
             aria-label="Ask POII a follow-up question"
@@ -335,22 +395,32 @@ export default async function ChatPage({ params, searchParams }: { params: Param
             <input type="hidden" name="formKey" value={crypto.randomUUID()} />
             <input type="hidden" name="chatId" value={chat.id} />
             {modelField}
-            <label htmlFor="ask-message-field">Your question</label>
-            <AskMessageField
-              id="ask-message-field"
+            {/* The message box Home and /ask have (MessageBox): the chat keeps its model, so its button names it and opens
+                "How POII answers" only; open in the page when there is something to fill in or to see again. */}
+            <MessageBox
+              fieldId="ask-message-field"
               maxLength={ASK_MESSAGE_MAX}
-              describedBy="ask-message-hint"
-              className={s.messageField}
+              placeholder="Ask a follow-up"
               defaultValue={againTurn?.message.text}
+              dock="chat"
+              ways={choices}
+              consentMode={covering?.mode}
+              models={{ fixed: modelInfo?.model ? shortModelName(modelInfo.model) : null }}
+              menuOpen={howOpen}
+              menu={
+                <>
+                  {provider && modelInfo?.model ? (
+                    <p className="hint" data-testid="ask-chat-model">
+                      This chat answers with {shortModelName(modelInfo.model)} ({providerLabel(provider)} · {tierLabel(tier)}). A chat keeps its
+                      model; for another, start a new chat.
+                    </p>
+                  ) : null}
+                  {howFields('ask-next')}
+                </>
+              }
             />
-            <p className="hint" id="ask-message-hint">
-              At most {ASK_MESSAGE_MAX.toLocaleString('en-US')} characters. Send, or press Ctrl+Enter.
-            </p>
-            {howFields('ask-next')}
-            <div className={s.send}>
-              <SubmitButton>Send</SubmitButton>
-            </div>
           </DraftForm>
+          <AskDock />
         </section>
       ) : canWrite && atLimit ? (
         <p className="notice" role="status" data-testid="ask-limit">
@@ -359,6 +429,44 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       ) : !mine && !before ? (
         <p className="hint" data-testid="ask-not-yours">Only the person who started this chat asks in it. <a href="/ask">Start your own chat</a></p>
       ) : null}
+      {/* The approval in force, in one quiet line under the box (the prototype's): what it covers, what is spent and
+          left, its end, Withdraw and what it was used for. */}
+      {ai && covering ? (
+        <div className={e.approval} data-testid="ask-consent-line" data-consent={covering.id} data-mode={covering.mode}>
+          <p>
+            <span title={codeTitle(aiConsentModeTerms, covering.mode)}>Your approval: {labelOf(aiConsentModeTerms, covering.mode)}</span> ·{' '}
+            {covering.subject.kind === 'workspace' ? 'Whole workspace' : 'This chat'} · {providerLabel(covering.provider)} · {consentModelsWords(covering.tasks)} ·{' '}
+            <span data-testid="ask-consent-spent">{consentUseWords(covering)}</span> · {consentTimeWords(covering)}.
+          </p>
+          <ActionForm action={withdrawConsentAction} className="bare inline" aria-label="Withdraw your approval" testId="ask-withdraw-form">
+            <input type="hidden" name="consentId" value={covering.id} />
+            <input type="hidden" name="back" value={`/ask/${chat.id}`} />
+            <SubmitButton className={e.quietButton}>Withdraw</SubmitButton>
+          </ActionForm>
+          <a href={`/settings/ai/approvals/${encodeURIComponent(covering.id)}`}>What it was used for</a>
+        </div>
+      ) : null}
+      {checkPreview && checkNo !== null ? (
+        <ChatCheck chatId={chat.id} turnNo={checkNo} preview={checkPreview} usage={usage} cancelHref={chatHref(chat.id, {}, turnAnchor(checkNo))} />
+      ) : null}
+      </div>
+
+      <ChatEvidence
+        chatId={chat.id}
+        before={before}
+        turn={shownTurn}
+        view={evidenceView}
+        open={evidenceAsked !== null}
+        marks={view ? view.marks : null}
+        text={view ? view.revision.contentText : null}
+        stateOf={stateOf}
+        sent={sent}
+        places={places}
+        focus={focus}
+        focusReading={focusReading}
+        closeHref={closeHref}
+      />
+      </div>
     </section>
   );
 }

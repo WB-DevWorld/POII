@@ -48,18 +48,18 @@ test('a fold-out heading laid out as a row still shows its arrow, turned when it
   await expect(reject).toHaveAccessibleName('Reject');
 });
 
-test('on a phone the text comes first; the header leads to the list of marks after it', async ({ page, request }) => {
+test('on a phone the text comes first; the header opens the list of marks as a sheet', async ({ page, request }) => {
   const id = await markedSource(request);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/sources/${id}/read`);
-  const [text, list] = await Promise.all([page.getByTestId('reading-text').boundingBox(), page.getByTestId('marks').boundingBox()]);
-  expect(text!.y, 'the text starts above the list of marks').toBeLessThan(list!.y);
-  expect(text!.y, 'the text starts on the first screen').toBeLessThan(844);
+  await expect(page.getByTestId('reading-text')).toBeVisible();
+  expect((await page.getByTestId('reading-text').boundingBox())!.y, 'the text starts on the first screen').toBeLessThan(844);
+  await expect(page.getByTestId('marks'), 'the panel is closed until asked for').toBeHidden();
 
   const toList = page.getByTestId('reader-to-list');
   await expect(toList).toBeVisible();
   await toList.click();
-  await expect(page).toHaveURL(/#marks-list$/);
+  await expect(page).toHaveURL(/\?panel=marks#reader-panel$/);
   await expect(page.getByTestId('mark-list')).toBeInViewport();
 
   // Beside the text on a wide screen, so the link is not needed there.
@@ -67,13 +67,13 @@ test('on a phone the text comes first; the header leads to the list of marks aft
   await expect(toList).toBeHidden();
 });
 
-test('an unknown address says so and offers Start, Files and folders and Search', async ({ page }) => {
+test('an unknown address says so and offers Home, All files and folders and Search or jump to', async ({ page }) => {
   const response = await page.goto('/no-such-page');
   expect(response?.status()).toBe(404);
   const card = page.getByTestId('not-found');
   await expect(card.getByRole('heading', { level: 1 })).toHaveText('This page could not be found.');
-  await expect(card.getByRole('link', { name: 'Go to Start' })).toHaveAttribute('href', '/start');
-  await expect(card.getByRole('link', { name: 'Files and folders' })).toHaveAttribute('href', '/files');
-  await expect(card.getByRole('link', { name: 'Search' })).toHaveAttribute('href', '/search');
+  await expect(card.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/home');
+  await expect(card.getByRole('link', { name: 'All files and folders', exact: true })).toHaveAttribute('href', '/files');
+  await expect(card.getByRole('link', { name: 'Search or jump to', exact: true })).toHaveAttribute('href', '/search');
   await expect(page).toHaveTitle(/^Page not found/);
 });

@@ -1,8 +1,9 @@
+/* Long reading: sans, 17.5 px, 1.7 (ADR-0023 §3). */
 .preview {
   max-width: 70ch;
-  font-family: var(--font-serif, Charter, 'Bitstream Charter', 'Sitka Text', Cambria, Georgia, serif);
-  font-size: 1.0625rem;
-  line-height: 1.65;
+  font-family: var(--font-sans);
+  font-size: var(--text-reading);
+  line-height: var(--leading-reading);
 }
 
 .flow {
@@ -12,22 +13,21 @@
 }
 
 .heading {
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   margin: 1.25rem 0 0.75rem;
   overflow-wrap: anywhere;
 }
 
 .note {
   color: var(--muted);
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
 .message {
   margin: 0 0 1rem;
   padding: 0.75rem 1rem;
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
 }
 
@@ -44,7 +44,7 @@
   border-left: 4px solid var(--accent);
 }
 
-@media (max-width: 37.5em) {
+@media (max-width: 43.75em) {
   .person,
   .assistant {
     margin-left: 0;
@@ -57,8 +57,7 @@
   flex-wrap: wrap;
   gap: 0.25rem 0.75rem;
   margin-bottom: 0.4rem;
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
 .speaker {
@@ -72,14 +71,18 @@
 /* A shared conversation's confirmed marks (ADR-0016 slice 2): the quoted words, and the mark's number before them. */
 .mark {
   background: var(--mark);
-  color: var(--fg);
+  color: var(--on-mark);
   border-bottom: 2px solid var(--accent);
   padding: 0 0.05em;
 }
 
+/* The mark's number: small in the line, never under 12 px. It keeps its own size: a larger invisible target
+   around it would lie over the words of the line above (WCAG 2.5.8 lets a link in a sentence be as small as its
+   line). It is one box (inline-block), so it never breaks across a line end: a piece of it left at the end of
+   a line, only its padding wide, would take the click and miss. */
 .ref {
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-  font-size: 0.75em;
+  display: inline-block;
+  font-size: var(--text-xs);
   font-weight: 600;
   vertical-align: super;
   line-height: 1;

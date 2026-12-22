@@ -82,6 +82,13 @@ test('only my approvals in force cover a request: a once for this source, a stan
   // The owner's list holds everyone's, but another person's approval never covers the owner's request, nor the reverse.
   assert.deepEqual(consentsCovering(list, SOMEONE, OTHER).once, []);
   assert.deepEqual(consentsCovering(list, SOMEONE, SOURCE).once.map(c => c.id), ['someone-else']);
+  // ADR-0019 §2: an approval covers only the tasks it names; organising asks for its own (ADR-0021).
+  assert.deepEqual(consentsCovering(list, ME, SOURCE, 'organise'), { once: [], standing: [] });
+  const organising = consent({
+    id: 's2', mode: 'standing', subject: { kind: 'workspace', id: null, title: null }, tasks: [{ task: 'organise', tier: 'small', model: 'claude-haiku-5-5' }],
+  });
+  assert.deepEqual(consentsCovering([...list, organising], ME, SOURCE, 'organise').standing.map(c => c.id), ['s2']);
+  assert.deepEqual(consentsCovering([...list, organising], ME, SOURCE).standing.map(c => c.id), ['s1']);
   const openai = consent({ id: 'o1', provider: 'openai' });
   assert.equal(pickConsent([mine, openai], 'openai')?.id, 'o1', 'the default provider first');
   assert.equal(pickConsent([mine, openai], null)?.id, mine.id, 'else the newest');
@@ -211,13 +218,14 @@ test('a refused grant in plain words: the password, the wait, sign-in, the end, 
   assert.equal(grantProblem(p('wrong_password'), 'standing', null, MAX_CEILING).requestId, 'r1');
 });
 
-test('a withdrawal returns only to AI spending, one approval, or a source\'s AI page', () => {
+test('a withdrawal returns only to AI spending, one approval, a source\'s "Check before it is sent", or a chat', () => {
   const id = '01900000-0000-7000-8000-0000000000c1';
   assert.equal(withdrawReturnPath('/settings/ai'), '/settings/ai');
   assert.equal(withdrawReturnPath(`/settings/ai/approvals/${id}`), `/settings/ai/approvals/${id}`);
+  assert.equal(withdrawReturnPath(`/ai/check/${SOURCE}`), `/ai/check/${SOURCE}`);
   assert.equal(withdrawReturnPath(`/sources/${SOURCE}/ai`), `/sources/${SOURCE}/ai`);
   assert.equal(withdrawReturnPath(`/ask/${SOURCE}`), `/ask/${SOURCE}`);
-  for (const bad of ['', 'https://example.test/', '//example.test', '/signin', `/sources/${SOURCE}/ai?x=1`, '/settings/ai/../tokens', '/ask', `/ask/${SOURCE}/x`, `/ask/${SOURCE}?x=1`]) {
+  for (const bad of ['', 'https://example.test/', '//example.test', '/signin', `/sources/${SOURCE}/ai?x=1`, `/ai/check/${SOURCE}?x=1`, `/ai/check/${SOURCE}/x`, '/ai/check', '/settings/ai/../tokens', '/ask', `/ask/${SOURCE}/x`, `/ask/${SOURCE}?x=1`]) {
     assert.equal(withdrawReturnPath(bad), '/settings/ai', bad);
   }
 });

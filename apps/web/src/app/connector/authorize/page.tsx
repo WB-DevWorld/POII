@@ -58,7 +58,6 @@ export default async function ConnectorAuthorizePage({ searchParams }: { searchP
   return (
     <section>
       <h1>Connect {client.name}?</h1>
-      <p className="hint">Placeholder page: its design is still to come.</p>
       <p className="lede" data-testid="connector-client">
         <strong>{client.name}</strong> asks to use POII on your behalf, as “{client.name}, through the connector”. It can never
         confirm, reject or delete anything.
@@ -79,6 +78,7 @@ export default async function ConnectorAuthorizePage({ searchParams }: { searchP
         {canConnect ? <SubmitButton name="decision" value="allow">Allow</SubmitButton> : null}{' '}
         <SubmitButton name="decision" value="deny" className="secondary">Deny</SubmitButton>
       </ActionForm>
+      <p className="hint">Placeholder page: its design is still to come.</p>
     </section>
   );
 }

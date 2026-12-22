@@ -1,22 +1,28 @@
 import type { Metadata } from 'next';
-import type { ActorView, FolderView, LabelView, MeResponse, ProjectView, SourceView, SuggestionsResponse } from '@poii/contracts';
-import { SuggestionKind } from '@poii/contracts';
+import type { ActorView, FolderView, JobView, LabelView, ProjectView, SourceView, SuggestionsResponse } from '@poii/contracts';
+import { ORGANISE_RUN_JOB_KIND, SuggestionKind } from '@poii/contracts';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { SuggestionList } from '@/components/Suggestions';
+import { meTry } from '@/lib/me';
+import { foldersByProject } from '@/lib/folders';
 import { apiTry } from '@/lib/api';
 import { folderChoices, pathText } from '@/lib/files';
 import { plural } from '@/lib/labelling';
 import { assignmentStateTerms, codeTitle, labelOf, suggestionKindTerms } from '@/lib/labels';
 import { type SearchParams } from '@/lib/notices';
-import { SUGGESTIONS_PAGE, actorNames, parseSuggestionsPlace, suggestionsApiPath, suggestionsHref } from '@/lib/suggestions';
+import {
+  RUNS_API_PATH, SUGGESTIONS_PAGE, actorNames, parseSuggestionsPlace, runLabel, runsByPreview, suggestionsApiPath, suggestionsHref,
+} from '@/lib/suggestions';
 import s from './suggestions.module.css';
 
 // All suggestions (ADR-0021 §10): every label, new label and filing an AI or an agent suggested, waiting by default,
-// filtered by source, label, project or folder, kind and state, 50 to a page. A person with authority confirms or
-// rejects one, the ticked ones, or every one shown, in one form; the form names exactly the suggestions shown. Each
-// says who suggested it and, once decided, who decided it, on separate lines. Rendered on the server from the address,
-// so it works without JavaScript.
+// filtered by source, label, project or folder, organising run (`?run=`, the run's job id), kind and state, 50 to a
+// page. A person with authority confirms or rejects one, the ticked ones, or every one shown, in one form; the form
+// names exactly the suggestions shown. Each says who suggested it and, once decided, who decided it, on separate lines,
+// and the run it came from when an organising run made it (one of the newest RUNS_LISTED the person may see), linking
+// to that run's suggestions. Rendered on the server from the address, so it works without JavaScript; every link and
+// the decision's way back keep the filters.
 
 export const metadata: Metadata = { title: 'All suggestions' };
 
@@ -25,16 +31,26 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
   const place = parseSuggestionsPlace(sp);
   const offset = place.offset ?? 0;
 
-  const [listResult, meResult, actorsResult, projectsResult, sourceResult, labelResult] = await Promise.all([
+  const [listResult, meResult, actorsResult, projectsResult, foldersResult, sourceResult, labelResult, runsResult] = await Promise.all([
     apiTry<SuggestionsResponse>(suggestionsApiPath({ ...place, limit: SUGGESTIONS_PAGE })),
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     apiTry<ActorView[]>('/v1/actors'),
     apiTry<ProjectView[]>('/v1/projects'),
+    // Every folder of the projects in use, in one call (project API rules: no call per project).
+    foldersByProject(),
     place.source ? apiTry<SourceView>(`/v1/sources/${place.source}`) : null,
     place.label ? apiTry<LabelView>(`/v1/labels/${place.label}`) : null,
+    apiTry<JobView[]>(RUNS_API_PATH),
   ]);
+  // The newest organising runs, and the one filtered by when it is older than those.
+  const runs = runsResult.ok ? runsResult.data : [];
+  const olderResult = place.run && !runs.some(r => r.id === place.run) ? await apiTry<JobView>(`/v1/jobs/${place.run}`) : null;
+  const older = olderResult?.ok && olderResult.data.kind === ORGANISE_RUN_JOB_KIND ? olderResult.data : null;
+  const filteredRun = runs.find(r => r.id === place.run) ?? older;
+  const runChoices = older ? [...runs, older] : runs;
+  const byPreview = runsByPreview(runChoices);
   const projects = projectsResult.ok ? projectsResult.data : [];
-  const folderResults = await Promise.all(projects.map(p => apiTry<FolderView[]>(`/v1/projects/${p.id}/folders`)));
+  const foldersOf = foldersResult.ok ? foldersResult.data : new Map<string, FolderView[]>();
   const canConfirm = meResult.ok ? meResult.data.capabilities.canConfirm : true;
   const names = actorNames(actorsResult.ok ? actorsResult.data : []);
   const list = listResult.ok ? listResult.data : null;
@@ -48,10 +64,11 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
     <section className={s.page}>
       <header className={s.head}>
         <h1>All suggestions</h1>
-        <p className={s.lede}>
-          Labels, new labels and filings that an AI or an agent suggested. Each one is only a suggestion until a person with authority confirms
-          it. Who suggested it stays recorded, apart from who decided it.
+        {/* One sentence saying what the page is for (ADR-0023 §6). Its one main action is "Confirm all N shown". */}
+        <p className="lede" data-testid="page-purpose">
+          Labels, new labels and filings that an AI or an agent suggested, each only a suggestion until a person with authority confirms it.
         </p>
+        <p className={s.hint}>Who suggested it stays recorded, apart from who decided it.</p>
       </header>
       <PageNotice notice={sp.notice} />
 
@@ -81,8 +98,8 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
           <label htmlFor="suggestions-where">Where</label>
           <select id="suggestions-where" name="where" defaultValue={whereValue}>
             <option value="">Everywhere</option>
-            {projects.map((p, i) => {
-              const folders = folderResults[i]?.ok ? folderResults[i].data : [];
+            {projects.map(p => {
+              const folders = foldersOf.get(p.id) ?? [];
               return (
                 <optgroup key={p.id} label={p.name}>
                   <option value={`project:${p.id}`}>{p.name}</option>
@@ -96,15 +113,30 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
             })}
           </select>
         </div>
+        {runChoices.length || place.run ? (
+          <div className={s.field}>
+            <label htmlFor="suggestions-run">Organising run</label>
+            <select id="suggestions-run" name="run" defaultValue={place.run ?? ''} data-testid="suggestions-run">
+              <option value="">Every run, and asked one by one</option>
+              {runChoices.map(r => (
+                <option key={r.id} value={r.id}>
+                  {runLabel(r)}
+                </option>
+              ))}
+              {/* A run this person cannot see (another person's) or that is gone: kept, so Show keeps the filter. */}
+              {place.run && !filteredRun ? <option value={place.run}>A run that could not be loaded</option> : null}
+            </select>
+          </div>
+        ) : null}
         <button type="submit" className="secondary">
           Show
         </button>
       </form>
 
-      {place.source || place.label ? (
+      {place.source || place.label || place.run ? (
         <ul className={s.chips} aria-label="Also filtered by" data-testid="suggestions-chips">
           {place.source ? (
-            <li>
+            <li className={s.chip}>
               Source:{' '}
               {sourceResult?.ok ? <a href={`/sources/${place.source}`}>{sourceResult.data.title || 'Untitled source'}</a> : 'a source that could not be loaded'}{' '}
               <a className={s.clear} href={suggestionsHref({ ...place, source: undefined, offset: undefined })}>
@@ -112,8 +144,17 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
               </a>
             </li>
           ) : null}
+          {place.run ? (
+            <li className={s.chip} data-testid="suggestions-chip-run">
+              Run:{' '}
+              {filteredRun ? runLabel(filteredRun) : 'a run that could not be loaded'}{' '}
+              <a className={s.clear} href={suggestionsHref({ ...place, run: undefined, offset: undefined })}>
+                Show every run
+              </a>
+            </li>
+          ) : null}
           {place.label ? (
-            <li>
+            <li className={s.chip}>
               Label:{' '}
               {labelResult?.ok ? <a href={`/labels/${place.label}`}>{labelResult.data.name}</a> : 'a label that could not be loaded'}{' '}
               <a className={s.clear} href={suggestionsHref({ ...place, label: undefined, offset: undefined })}>
@@ -148,17 +189,34 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
               label="Suggestions shown"
               select
               allWords={n => ({ confirm: `Confirm all ${n} shown`, reject: `Reject all ${n} shown` })}
+              runs={byPreview}
+              confirmAllIsMain
               testId="all-suggestions"
             />
           </>
         ) : listResult.ok ? (
-          <p className={s.empty} data-testid="suggestions-empty">
-            {state === 'suggested'
-              ? offset
-                ? 'Nothing more waits on this page.'
-                : 'Nothing waits for a decision here. An AI suggests labels and folders only when a person asks it to; an agent with a token can suggest labels.'
-              : `Nothing ${labelOf(assignmentStateTerms, state).toLowerCase()} here.`}
-          </p>
+          // An empty page says what to do first (ADR-0023 §6): with nothing waiting, the way to the sources to organise.
+          <div className={`card ${s.empty}`} data-testid="suggestions-empty">
+            <h3 className={s.emptyTitle}>
+              {state === 'suggested'
+                ? offset
+                  ? 'Nothing more waits on this page.'
+                  : 'Nothing waits for a decision here.'
+                : `Nothing ${labelOf(assignmentStateTerms, state).toLowerCase()} here.`}
+            </h3>
+            {state === 'suggested' && !offset ? (
+              <>
+                <p className={s.emptyText}>
+                  An AI suggests labels and folders only when a person asks it to organise a source; an agent with a token can suggest labels.
+                </p>
+                <p className={s.emptyText}>
+                  <a className="button secondary" href="/files" data-testid="suggestions-empty-files">
+                    Open All files and folders
+                  </a>
+                </p>
+              </>
+            ) : null}
+          </div>
         ) : null}
 
         {offset || offset + items.length < total ? (

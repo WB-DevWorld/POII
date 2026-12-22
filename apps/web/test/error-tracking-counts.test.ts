@@ -23,8 +23,10 @@ import { MAX_COUNT_BYTES, checkedBrowserCount } from '../src/lib/error-tracking-
 import { NOT_TIMED_PAGES, PAGE_ROUTES } from '../src/lib/page-timing';
 
 const ID = '0b6f3c2e-6d1a-4c55-9a52-1c2d3e4f5a6b';
-const CANARY = 'CANARY-9c4a source text';
-const CANARY_PARTS = ['CANARY', '9c4a', 'source text', 'source%20text', 'source+text', ID];
+// The middle part is not hexadecimal on purpose: request, event and trace ids are hex, and a hex canary turns up in
+// them by chance (one failed CI on 2026-12-13), which would fail the test with nothing leaked. As in #295.
+const CANARY = 'CANARY-9r4y source text';
+const CANARY_PARTS = ['CANARY', '9r4y', 'source text', 'source%20text', 'source+text', ID];
 const ORIGIN = 'https://poii.example.test';
 
 function assertNoCanary(text: string, where: string) {

@@ -1,0 +1,89 @@
+/* A list that reads as sentences, not as a registry (ADR-0023 §6). Each row leads with its title or the words that
+   were said; then where and when; then kinds and states as plain-word tags; then what can be done with it; and last
+   "Technical details" with its ids, hashes and codes. One column at every width, so no table is needed to read it.
+   The rows sit in one card, divided by a soft line, with no box of their own (ADR-0023 §3 "row"); inside a card
+   already, the list is only the rows. */
+.rows {
+  display: grid;
+  margin: var(--space-3) 0 var(--space-4);
+  padding: var(--space-1) 1.75rem;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+:global(.card) .rows {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.row {
+  position: relative; /* holds the visually hidden words of its links, so they never widen the page */
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: var(--target);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.row:first-child {
+  border-top: 0;
+}
+
+@media (width < 43.75em) {
+  .rows {
+    padding-inline: var(--space-4);
+  }
+}
+
+.title {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+}
+
+/* Each link is a 44 px target of its own, with room between them. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+  margin: 0;
+}
+
+.actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+/* The one sentence a page opens with. */
+.lede {
+  max-width: 70ch;
+  color: var(--muted);
+}
+
+.empty {
+  color: var(--muted);
+}

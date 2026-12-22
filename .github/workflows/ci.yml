@@ -13,7 +13,11 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The last 30 successful runs (to 2026-12-16) took 27m31s to 41m39s, p90 39m28s; the browser suite is about
+    # two thirds of that and grew from 209 to 333 tests in three days. Slower runners take about 1.5 times as long
+    # on every step. 75 leaves room for both; a run that nears it is a reason to split the browser suite, not to
+    # raise this again.
+    timeout-minutes: 75
     services:
       postgres:
         image: public.ecr.aws/docker/library/postgres:17

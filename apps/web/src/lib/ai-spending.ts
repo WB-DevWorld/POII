@@ -1,7 +1,7 @@
 // ADR-0015 §11: the words and figures for AI spending, shared by the AI page (the cost of every reply and the warning
 // before sending) and the AI spending page (/settings/ai: the limits, what was spent, and changing a limit). Pure and
 // unit-tested (test/ai-spending.test.ts). "Cap" is the API's word; people read "limit" (ADR-0014).
-import type { AiCapPeriod, AiCapView, AiConsentCost, AiProvider, AiReplyCost, AiTier } from '@poii/contracts';
+import type { AiCapPeriod, AiCapView, AiConsentCost, AiOrganiseCost, AiProvider, AiReplyCost, AiTier } from '@poii/contracts';
 import type { Problem } from './api';
 import { formatDay, formatTime } from './format';
 import { aiTierTerms, labelOf } from './labels';
@@ -131,6 +131,25 @@ export function replyCostLines(
   ];
 }
 
+/**
+ * ADR-0021 §8 (ADR-0015's AI cost target): the cost of organising per 100 conversations over a period, and what it rests
+ * on: "$0.18" and "2 conversations organised over 3 AI calls, $0.0036 in all, of which $0.0010 is an estimate". Calls
+ * for conversations deleted since cannot be put to one, so they are named apart and left out of the figure.
+ */
+export function organiseCostWords(cost: AiOrganiseCost): { per100: string; basis: string; apart: string | null } {
+  const apart = cost.deletedSources.requests > 0
+    ? `Not in the figure: ${calls(cost.deletedSources.requests)} for conversations deleted since, ${formatUsd(cost.deletedSources.costUsd)}.`
+    : null;
+  if (cost.per100Usd === null) return { per100: 'Not known yet', basis: 'No conversation was sent for organising in this period.', apart };
+  const estimate = cost.estimatedUsd > 0 ? `, of which ${formatUsd(cost.estimatedUsd)} is an estimate` : '';
+  const conversations = `${cost.sources} conversation${cost.sources === 1 ? '' : 's'}`;
+  return {
+    per100: formatUsd(cost.per100Usd),
+    basis: `${conversations} organised over ${calls(cost.requests)}, ${formatUsd(cost.costUsd)} in all${estimate}.`,
+    apart,
+  };
+}
+
 /** True when an estimate does not fit what is left (at the limit nothing more is sent). */
 export function wouldExceedCap(estimatedCostUsd: number, remainingUsd: number): boolean {
   return remainingUsd <= 0 || estimatedCostUsd > remainingUsd;
@@ -227,11 +246,24 @@ export function capChangeProblem(problem: Problem, max: CapBounds, retryAfterSec
   }
 }
 
-/** Why the owner cannot change a limit here: under local-owner there is no password to enter again. */
+/**
+ * Why the owner cannot change a limit here: under local-owner there is no password to enter again. In words (ADR-0014):
+ * the setting names are for the owner and agents, under "Technical details" (CAP_SETTINGS, SIGNIN_SETTING).
+ */
 export const NEEDS_SIGNIN =
   'Changing a limit needs your password entered again, and this POII runs without sign-in, so there is no password to enter. ' +
-  'The limits are the server settings POII_AI_DAILY_CAP_USD_ANTHROPIC, POII_AI_DAILY_CAP_USD_OPENAI, POII_AI_MONTHLY_CAP_USD_ANTHROPIC ' +
-  'and POII_AI_MONTHLY_CAP_USD_OPENAI. Switch on POII’s own sign-in (POII_IDENTITY_ADAPTER=local-signin) to change them here.';
+  'The owner sets the limits in the server settings. Switch on POII’s own sign-in to change them here.';
+
+/** The server settings that hold the limits, by name: shown under "Technical details" only. */
+export const CAP_SETTINGS = [
+  'POII_AI_DAILY_CAP_USD_ANTHROPIC',
+  'POII_AI_DAILY_CAP_USD_OPENAI',
+  'POII_AI_MONTHLY_CAP_USD_ANTHROPIC',
+  'POII_AI_MONTHLY_CAP_USD_OPENAI',
+] as const;
+
+/** The server setting that switches on POII's own sign-in: shown under "Technical details" only. */
+export const SIGNIN_SETTING = 'POII_IDENTITY_ADAPTER=local-signin';
 
 /** The message after a change: "The Anthropic daily limit is now $5.00." */
 export function changedWords(caps: AiCapView[], provider: AiProvider, period: AiCapPeriod): string {

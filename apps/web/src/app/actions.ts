@@ -17,6 +17,7 @@ import { lifecycleStatuses, recordKinds, reviewStates, statedRoles, statementMod
 import type { ActionState } from '@/lib/action-state';
 import { apiJson, apiTry, toProblem, type Problem } from '@/lib/api';
 import { API_LONG_TIMEOUT_MS } from '@/lib/timeouts';
+import { idOrUndefined } from '@/lib/files';
 import { isoFromInput, parseConflictLines, type TimeConflictValue } from '@/lib/format';
 import { guessMediaType, readTextUpload, uploadRefusal, uploadRefusalCode } from '@/lib/upload';
 import { recordsListReturn } from '@/lib/notices';
@@ -182,9 +183,29 @@ export async function createSourceAction(_state: ActionState, fd: FormData): Pro
   } catch (error) {
     return failure(error);
   }
+  // Added from a project's page: filed in that project, as its home unless the content was already in POII (an
+  // existing source keeps the home it has). The source is saved either way; a filing that fails says so.
+  const projectId = idOrUndefined(trimmed(fd, 'projectId'));
+  let filed: 'no' | 'yes' | 'tightened' | 'failed' = 'no';
+  if (projectId) {
+    try {
+      const result = await apiJson<{ filed: number; tightened: number }>('/v1/filing', {
+        method: 'POST',
+        body: { sourceIds: [source.id], projectId, home: !source.deduplicated },
+      });
+      filed = result.tightened ? 'tightened' : 'yes';
+    } catch {
+      filed = 'failed';
+    }
+  }
   // Straight into the reading view (ADR-0015 §3, reading first), as the sample does: the next step is to select a
   // passage there. The source's details stay one link away ("Details of this source").
-  const notice = source.neverSendTightened ? 'deduplicated-never-send' : source.deduplicated ? 'deduplicated' : 'created-read';
+  const notice =
+    filed === 'failed' ? 'created-not-filed'
+    : source.neverSendTightened ? 'deduplicated-never-send'
+    : filed === 'tightened' ? 'filed-never-send'
+    : source.deduplicated ? 'deduplicated'
+    : 'created-read';
   redirect(`/sources/${source.id}/read?notice=${notice}`);
 }
 
@@ -229,7 +250,8 @@ export async function addRevisionAction(_state: ActionState, fd: FormData): Prom
   } catch (error) {
     return failure(error);
   }
-  redirect(`/sources/${id}?notice=revision`);
+  // From the Reader's "Details" (readPanel): back there, at the new version; else the details page.
+  redirect(readingReturn(fd, 'revision') ?? `/sources/${id}?notice=revision`);
 }
 
 export async function updateSourceAction(_state: ActionState, fd: FormData): Promise<ActionState> {
@@ -243,7 +265,7 @@ export async function updateSourceAction(_state: ActionState, fd: FormData): Pro
   } catch (error) {
     return failure(error);
   }
-  redirect(`/sources/${id}?notice=updated`);
+  redirect(readingReturn(fd, 'updated') ?? `/sources/${id}?notice=updated`);
 }
 
 export async function deleteSourceAction(_state: ActionState, fd: FormData): Promise<ActionState> {
@@ -255,7 +277,7 @@ export async function deleteSourceAction(_state: ActionState, fd: FormData): Pro
   } catch (error) {
     return failure(error);
   }
-  redirect('/sources?notice=deleted');
+  redirect('/files?notice=deleted');
 }
 
 // ----- records ----------------------------------------------------------------------------------

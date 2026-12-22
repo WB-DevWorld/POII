@@ -41,7 +41,8 @@
   min-width: 0;
   padding: var(--space-3) var(--space-4) var(--space-4);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
   scroll-margin-top: var(--space-4);
 }
@@ -57,9 +58,14 @@
   gap: var(--space-1) var(--space-3);
 }
 
+/* A rule's name heads its card as a sub-heading: the body's family, 15 px, 600 (ADR-0023 §3 "h3"). */
 .ruleName {
   margin: 0;
-  font-size: var(--text-lg);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0;
   overflow-wrap: anywhere;
 }
 
@@ -79,7 +85,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (width < 37.5em) {
+@media (width < 43.75em) {
   .facts {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -107,7 +113,7 @@
   min-width: var(--target);
   min-height: var(--control-height);
   padding: 0 var(--space-2);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
 }
 
 .confirm {
@@ -115,8 +121,8 @@
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--danger);
   border-left-width: 4px;
-  border-radius: var(--radius);
-  background: var(--bg);
+  border-radius: var(--radius-lg); /* a well inside the rule's card, as the New look draws one */
+  background: var(--surface-2);
   scroll-margin-top: var(--space-4);
 }
 
@@ -148,7 +154,8 @@
   margin-top: var(--space-6);
   padding: var(--space-3) var(--space-4) var(--space-4);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
   background: var(--surface);
 }
 
@@ -192,7 +199,7 @@
 }
 
 .typed summary {
-  min-height: 2.75rem;
+  min-height: var(--target);
   display: flex;
   align-items: center;
   cursor: pointer;

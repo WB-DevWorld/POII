@@ -7,7 +7,7 @@
 // record.
 import { Inject, Injectable } from '@nestjs/common';
 import type {
-  AssignmentView, CreateAssignmentRequest, CreateLabelRequest, DecideAssignmentRequest, LabelView, ListAssignmentsQuery, ListLabelsQuery,
+  AssignmentView, AssignmentWithTarget, CreateAssignmentRequest, CreateLabelRequest, DecideAssignmentRequest, LabelView, ListAssignmentsQuery, ListLabelsQuery,
   UpdateLabelRequest,
 } from '@poii/contracts';
 import { and, asc, count, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
@@ -21,6 +21,19 @@ import { iso, newId } from '../../common/util.js';
 import type { Db } from '../../db/client.js';
 import { label, labelAssignment, organiseRule, record, source, sourceRevision } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
+import { loadEvidence, toSummaries } from '../records/records.repository.js';
+
+/** How many revisions (for passages' words) and records `include=targets` looks up. */
+const TARGET_LOOKUPS = 100;
+
+/** A passage's own words as a short excerpt: spaces folded, at most `max` characters, cut at a word (as the web did). */
+export function excerptOf(text: string, start: number, end: number, max = 160): string {
+  const flat = text.slice(Math.max(0, start), Math.max(start, end)).replace(/\s+/g, ' ').trim();
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(0, max);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trim()}…`;
+}
 
 type LabelRow = typeof label.$inferSelect;
 type AssignmentRow = typeof labelAssignment.$inferSelect;
@@ -92,6 +105,12 @@ export class LabelsService {
 
   async list(ctx: RequestContext, query: z.output<typeof ListLabelsQuery>): Promise<LabelView[]> {
     requireCapability(ctx.actor, 'read');
+    if (query.ids) {
+      // By id: as GET /v1/labels/:id gives each, archived and merged ones included.
+      const rows = await this.db.orm.select().from(label).where(and(eq(label.workspaceId, ctx.workspace.id), inArray(label.id, query.ids)))
+        .orderBy(asc(sql`lower(${label.name})`), asc(label.id));
+      return this.views(this.db.orm, rows);
+    }
     const conditions: Array<SQL | undefined> = [eq(label.workspaceId, ctx.workspace.id), isNull(label.mergedIntoLabelId)];
     if (query.archived !== 'true') conditions.push(isNull(label.archivedAt));
     if (query.kind) conditions.push(eq(label.kind, query.kind));
@@ -369,7 +388,50 @@ export class LabelsService {
     const rows = await this.db.orm.select().from(labelAssignment).where(ai ? and(base, sql`NOT ${neverSend}`) : base)
       .orderBy(sql`${labelAssignment.createdAt} DESC`, sql`${labelAssignment.id} DESC`).limit(query.limit);
     const withheld = ai ? Number((await this.db.orm.select({ n: count() }).from(labelAssignment).where(and(base, neverSend)))[0]?.n ?? 0) : 0;
-    return { items: await this.assignmentViews(this.db.orm, rows), withheld };
+    const items = await this.assignmentViews(this.db.orm, rows);
+    return { items: query.include === 'targets' ? await this.withTargets(ctx.workspace.id, items) : items, withheld };
+  }
+
+  /**
+   * What each assignment is on (`include=targets`), with a fixed number of batched queries whatever the number of
+   * assignments: source titles, the revisions the passages are in (at most TARGET_LOOKUPS of them), and the records
+   * (at most TARGET_LOOKUPS) with who said them and the passage they rest on. In AI context the assignments on
+   * never-send material are already left out, so nothing here is of never-send material either.
+   */
+  private async withTargets(ws: string, items: AssignmentView[]): Promise<AssignmentWithTarget[]> {
+    const distinct = (values: Array<string | null>) => [...new Set(values.filter((v): v is string => !!v))];
+    const sourceIds = distinct(items.map(a => a.sourceId));
+    const revisionIds = distinct(items.filter(a => a.target === 'passage').map(a => a.revisionId)).slice(0, TARGET_LOOKUPS);
+    const recordIds = distinct(items.map(a => a.recordId)).slice(0, TARGET_LOOKUPS);
+    const exec = this.db.orm;
+    const [titles, texts, recordRows] = await Promise.all([
+      sourceIds.length
+        ? exec.select({ id: source.id, title: source.title }).from(source).where(and(eq(source.workspaceId, ws), inArray(source.id, sourceIds)))
+        : [],
+      revisionIds.length
+        ? exec.select({ id: sourceRevision.id, text: sourceRevision.contentText }).from(sourceRevision)
+          .innerJoin(source, eq(source.id, sourceRevision.sourceId)).where(and(eq(source.workspaceId, ws), inArray(sourceRevision.id, revisionIds)))
+        : [],
+      recordIds.length ? exec.select().from(record).where(and(eq(record.workspaceId, ws), inArray(record.id, recordIds))) : [],
+    ]);
+    const [summaries, evidence] = await Promise.all([toSummaries(exec, recordRows), loadEvidence(exec, recordRows.map(r => r.id))]);
+    const titleOf = new Map(titles.map(t => [t.id, t.title]));
+    const textOf = new Map(texts.map(t => [t.id, t.text]));
+    const recordOf = new Map(summaries.map(r => {
+      const ev = evidence.get(r.id);
+      return [r.id, { ...r, primaryEvidence: ev?.find(e => e.role === 'primary') ?? ev?.[0] ?? null }];
+    }));
+    return items.map(a => {
+      const text = a.target === 'passage' && a.revisionId ? textOf.get(a.revisionId) : undefined;
+      return {
+        ...a,
+        on: {
+          sourceTitle: a.sourceId ? titleOf.get(a.sourceId) ?? null : null,
+          excerpt: text !== undefined && a.startChar !== null && a.endChar !== null ? excerptOf(text, a.startChar, a.endChar) : null,
+          record: a.recordId ? recordOf.get(a.recordId) ?? null : null,
+        },
+      };
+    });
   }
 
   /**

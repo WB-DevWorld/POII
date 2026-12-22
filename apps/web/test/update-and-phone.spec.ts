@@ -41,15 +41,10 @@ test('a form sent to a newer release explains the update and offers a reload', a
 });
 
 test('on a phone, table columns keep their width and the table scrolls sideways', async ({ page }) => {
-  // A source of our own, so the sources table has at least one row whatever the database holds.
-  await page.goto('/sources/new');
-  await page.getByLabel('Title').fill(`Phone table check ${runId} with a long enough title to need room`);
-  await page.getByLabel('Paste text or Markdown').fill(`Phone table text ${runId}.`);
-  await page.getByRole('button', { name: 'Save source' }).click();
-  await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}/);
-
+  // AI spending's tables always have rows, AI on or off. The flat sources table this used folded into Files and folders
+  // (ADR-0023 §5), which lists rows, not a table.
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto('/sources');
+  await page.goto('/settings/ai');
   const table = page.locator('main table').first();
   await expect(table).toBeVisible();
 

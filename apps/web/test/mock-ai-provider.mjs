@@ -8,8 +8,11 @@
 // and messages) gets an answer in the Ask POII format: one statement for each item of the newest message, citing a
 // "Decision:" sentence of it or its first line, and one proposal for each passage with a "Decision:" sentence; a
 // question that says "nothing covers" gets `not_covered` and no statement, and one that says "broken format" gets text
-// that is not the answer format, which the API counts and then fails as `malformed`. A request whose key is not the test key is
-// refused by throwing, which the adapter records as no answer: a real key never gets a real call through this file.
+// that is not the answer format, which the API counts and then fails as `malformed`. An organising request (ADR-0021)
+// gets one new tag for each sentence of a passage that starts with "Tag:", quoting it; a passage that says "Slow
+// organising." makes that answer wait a few seconds, so a browser test can stop a run while it goes. A request whose
+// key is not the test key is refused by throwing, which the adapter records as no answer: a real key never gets a real
+// call through this file.
 const PROVIDER_HOSTS = ['https://api.anthropic.com/', 'https://api.openai.com/'];
 export const TEST_AI_KEY = 'test-not-a-real-key';
 
@@ -52,6 +55,24 @@ function itemsOf(message) {
   return out;
 }
 
+/** The passages of an organising request (apps/api/src/ai/prompt.ts, organising version 1), each with its reference. */
+function organisePassages(prompt) {
+  const out = [];
+  let current = null;
+  for (const line of prompt.split('\n')) {
+    const opened = /^<<<POII-DOCUMENT-[0-9a-f]{16} (P[0-9]+)[ >]/.exec(line);
+    if (opened) {
+      current = { ref: opened[1], text: '' };
+      out.push(current);
+    } else if (/^<<<END POII-DOCUMENT-/.test(line)) {
+      current = null;
+    } else if (current) {
+      current.text += `${current.text ? '\n' : ''}${line}`;
+    }
+  }
+  return out;
+}
+
 /** An Ask POII answer (apps/api/src/ai/ask-answer.ts ASK_ANSWER_JSON_SCHEMA) for the newest message of a chat request. */
 function askAnswerOf(message) {
   const heading = 'Message:\n';
@@ -76,9 +97,23 @@ function askAnswerOf(message) {
   return { coverage: statements.length ? 'answered' : 'not_covered', statements: statements.slice(0, 20), proposals: proposals.slice(0, 5) };
 }
 
+/** One new tag for each sentence "Tag: <name>." of a passage, for the whole source, quoting the sentence. */
+function suggestionsOf(prompt) {
+  const out = [];
+  for (const passage of organisePassages(prompt)) {
+    for (const match of passage.text.matchAll(/Tag: ([A-Za-z][A-Za-z0-9 -]{0,60}?)\./g)) {
+      out.push({ ref: '', newKind: 'tag', newName: match[1], mentionType: '', on: 'source', passage: passage.ref, quote: match[0], confidence: 0.82 });
+    }
+  }
+  return out;
+}
+
+const isOrganising = prompt => prompt.startsWith('You suggest how to organise one source');
+
 function answer(provider, model, prompt, ask) {
   const asked = ask ? askAnswerOf(prompt) : null;
-  const text = ask && !asked ? 'This is not in the answer format.' : JSON.stringify(ask ? asked : { candidates: candidatesOf(documentOf(prompt)) });
+  const result = ask ? asked : isOrganising(prompt) ? { suggestions: suggestionsOf(prompt) } : { candidates: candidatesOf(documentOf(prompt)) };
+  const text = ask && !asked ? 'This is not in the answer format.' : JSON.stringify(result);
   const inputTokens = Math.max(1, Math.ceil(prompt.length / 4));
   const outputTokens = Math.max(1, Math.ceil(text.length / 4));
   const body = provider === 'anthropic'
@@ -110,5 +145,6 @@ globalThis.fetch = async function mockedProviderFetch(input, init) {
   const prompt = ask
     ? String(messages[messages.length - 1]?.content ?? '')
     : provider === 'anthropic' ? String(body.messages?.[0]?.content ?? '') : String(body.input ?? '');
+  if (!ask && isOrganising(prompt) && prompt.includes('Slow organising.')) await new Promise(resolve => setTimeout(resolve, 4000));
   return answer(provider, String(body.model ?? ''), prompt, ask);
 };

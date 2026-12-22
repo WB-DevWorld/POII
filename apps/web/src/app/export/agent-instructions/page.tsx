@@ -2,11 +2,15 @@
 import type { Metadata } from 'next';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
+import rows from '@/components/PlainRows.module.css';
 import { apiRaw, apiTry } from '@/lib/api';
 import { agentFileApiPath, agentFileHref, byteLabel, isAgentInstructionsRun } from '@/lib/agent-instructions';
 import { formatTime } from '@/lib/format';
+import { codeTitle, labelOf, packSourceReasonTerms, recordKindTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { createAgentInstructionsAction } from './actions';
+import { Crumbs } from '@/components/Crumbs';
 
 export const metadata: Metadata = { title: 'Export agent instructions' };
 
@@ -27,39 +31,46 @@ export default async function AgentInstructionsPage({ searchParams }: { searchPa
   const doc = run?.ok && isAgentInstructionsRun(run.data) ? run.data : null;
   const text = doc ? await agentsText(doc.exportRunId) : null;
 
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
   return (
     <section>
-      <p className="muted">
-        <a href="/export">← Export</a>
-      </p>
+      <Crumbs trail={[{ href: '/export', label: 'Export' }]} />
       <h1>Export agent instructions</h1>
-      <p className="lede">
-        Writes the current decisions and requirements as <span className="mono">AGENTS.md</span> and{' '}
-        <span className="mono">CLAUDE.md</span> for a coding agent in another repository. Each one quotes its evidence and cites the
-        record, source, revision, exact span and approval. Superseded decisions are left out. Anything that cites a source marked
-        never send to AI appears only as its title.
+      <p className="lede" data-testid="page-purpose">
+        Write your current decisions and requirements as <span className="mono">AGENTS.md</span> and{' '}
+        <span className="mono">CLAUDE.md</span>, each with the passage it quotes, for a coding agent working in another repository.
       </p>
 
+      {/* The card opens with its heading, as every card does (ADR-0023 §3), not with a hint's empty top margin. */}
       <ActionForm action={createAgentInstructionsAction} className="card stack" aria-label="Agent instructions" testId="agent-instructions-form">
+        <h2>Make the instruction files</h2>
         <p className="hint">
-          The files are generated, not edited: change a decision in POII and export again. The same decisions always give the same
-          content hash.
+          Each decision and requirement names its record, its source and version, the exact passage it quotes, and who confirmed it.
+          Replaced decisions are left out. Anything that quotes a source marked “Never send to AI” appears only as its title.
+        </p>
+        <p className="hint">
+          The files are generated, not edited: change a decision in POII and export again. Unchanged decisions give the same
+          instructions, word for word; the content hash under “Technical details” shows it.
         </p>
         <div className="row actions">
-          <SubmitButton>Export agent instructions</SubmitButton>
+          {/* One main action (ADR-0023 §6): with an export shown below, downloading it is; otherwise making one. */}
+          <SubmitButton className={doc ? 'secondary' : undefined}>Export agent instructions</SubmitButton>
         </div>
       </ActionForm>
 
       {run && !run.ok ? <ProblemNotice problem={run.problem} title="That export could not be loaded." /> : null}
-      {run?.ok && !doc ? <p className="notice">That export is not an agent instructions export.</p> : null}
+      {run?.ok && !doc ? (
+        <p className="notice">
+          That export does not hold agent instructions. <a href={`/export?run=${encodeURIComponent(runId ?? '')}`}>Show it on the Export page</a>, or
+          press “Export agent instructions” above to make them now.
+        </p>
+      ) : null}
       {doc ? (
         <div className="card" data-testid="agent-instructions">
           <h2>Generated {formatTime(doc.generatedAt)}</h2>
           <p>
-            {doc.included.length} included · {doc.withheld.length} withheld · format {doc.format} v{doc.formatVersion}
-          </p>
-          <p>
-            Content sha256 <span className="mono" data-testid="agent-instructions-hash">{doc.contentSha256}</span>
+            {plural(doc.included.length, 'decision or requirement', 'decisions and requirements')} included · {doc.withheld.length} withheld
           </p>
           <p className="row">
             {doc.files.map((f, i) => (
@@ -78,35 +89,44 @@ export default async function AgentInstructionsPage({ searchParams }: { searchPa
           {doc.withheld.length === 0 ? (
             <p className="hint">Nothing was withheld.</p>
           ) : (
-            <div className="table-wrap">
-              <table data-testid="agent-instructions-withheld">
-                <thead>
-                  <tr>
-                    <th scope="col">Record</th>
-                    <th scope="col">Kind</th>
-                    <th scope="col">Reason</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {doc.withheld.map(w => (
-                    <tr key={w.recordId}>
-                      <td>
-                        <a href={`/records/${w.recordId}`}>{w.title}</a>
-                      </td>
-                      <td>{w.kind}</td>
-                      <td>never send to AI: content withheld</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <>
+              <p className="hint">The files name each of these by its title only, because it quotes a source marked “Never send to AI”.</p>
+              <ul className={rows.rows} data-testid="agent-instructions-withheld">
+                {doc.withheld.map(w => (
+                  <li key={w.recordId} className={rows.row} data-testid="withheld-record">
+                    <p className={rows.title}>
+                      <a href={`/records/${w.recordId}`}>{w.title}</a>
+                    </p>
+                    <p className={rows.tags}>
+                      <span className="tag kind" data-code={w.kind} title={codeTitle(recordKindTerms, w.kind)}>
+                        {labelOf(recordKindTerms, w.kind)}
+                      </span>
+                      <span className="tag warn" data-code={w.reason} title={`The files give its title only. (code: ${w.reason})`}>
+                        {labelOf(packSourceReasonTerms, w.reason)}
+                      </span>
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
           <h3>AGENTS.md</h3>
           {text === null ? (
-            <p className="notice">The generated file could not be loaded.</p>
+            <p className="notice">
+              The generated file could not be shown here. Download it with the button above, or{' '}
+              <a href={`/export/agent-instructions?run=${doc.exportRunId}`}>load this page again</a>.
+            </p>
           ) : (
             <pre className="snapshot" data-testid="agent-instructions-text">{text}</pre>
           )}
+          <TechnicalDetails
+            rows={[
+              ['Export id', doc.exportRunId],
+              ['Format', `${doc.format} v${doc.formatVersion}`],
+              ['Content SHA-256', <span key="hash" data-testid="agent-instructions-hash">{doc.contentSha256}</span>],
+              ['Withheld record ids', doc.withheld.map(w => w.recordId).join(', ')],
+            ]}
+          />
         </div>
       ) : null}
     </section>

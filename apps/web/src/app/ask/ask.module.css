@@ -1,5 +1,5 @@
-/* ADR-0020 §9: Ask POII, /ask and the chat. One column on every screen, the message box in the page's flow (never
-   fixed to the bottom of a phone's screen), every control at least 44 px high. Labels, coverage and states are words,
+/* ADR-0020 §9: Ask POII, /ask and the chat. One column on every screen, every control at least 44 px high. A chat's
+   layout beside its evidence, and its message box docked on a phone (ADR-0023 §2), are in [id]/chat.module.css. Labels, coverage and states are words,
    with a shape or a line where colour helps; never colour alone. No class name here holds the word for a door opener:
    the image scan reads the built CSS. */
 
@@ -7,16 +7,24 @@
   max-width: 48rem;
 }
 
-/* The question box: a sans-serif box people write in, not the code font of a source's text. */
+/* The question box: a sans-serif box people write in, not the code font of a source's text. What is typed is
+   as large as an answer (16.5 px), which also keeps a phone from zooming in on the field. */
 .messageField {
   font-family: var(--font-sans);
-  font-size: 1rem;
+  font-size: var(--text-answer);
+  line-height: var(--leading-answer);
   min-height: 7rem;
   resize: vertical;
 }
 
 .box {
   margin: var(--space-4) 0;
+}
+
+/* The message box (ADR-0023 §3): a 26 px radius and the deeper shadow, where the box is drawn as a card. */
+.box:global(.card) {
+  border-radius: var(--radius-box);
+  box-shadow: var(--shadow-box);
 }
 
 .box > h2 {
@@ -41,7 +49,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 2.75rem;
+  min-height: var(--target);
   margin: 0;
   font-weight: 600;
   cursor: pointer;
@@ -77,7 +85,7 @@
   display: none;
 }
 
-/* The provider and model: hidden while "Find without AI" is chosen, which sends nothing. */
+/* The provider and model: hidden while "Find only, no AI" is chosen, which sends nothing. */
 .how:has(input[value="without_ai"]:checked) .model {
   display: none;
 }
@@ -103,7 +111,7 @@
 
 .chatLink {
   display: block;
-  min-height: 2.75rem;
+  min-height: var(--target);
   padding: var(--space-2) 0;
   text-decoration: none;
   color: var(--fg);
@@ -126,7 +134,8 @@
   font-size: var(--text-sm);
 }
 
-/* The chat: one turn after another, each a section with its question and its answer. */
+/* The chat: one turn after another, each a section with its question and its answer, straight on the page (the
+   prototype's chat: no card around a turn). */
 .facts {
   color: var(--muted);
   font-size: var(--text-sm);
@@ -140,52 +149,107 @@
 }
 
 .turn {
-  margin: var(--space-4) 0;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
+  margin: var(--space-6) 0;
   scroll-margin-top: var(--space-4);
-}
-
-.turn h2 {
-  margin: 0 0 var(--space-1);
-  font-size: 1.05rem;
 }
 
 .turn h3 {
   margin: var(--space-3) 0 var(--space-1);
-  font-size: 1rem;
+  font-size: var(--text-md);
 }
 
-.turnNo {
-  color: var(--muted);
-  font-weight: 400;
-}
-
+/* The question: a bubble on the right, on the sunken surface, 16 px (the prototype's `.me`). Its time and state in
+   small words under it. */
 .question {
-  font-family: var(--font-serif);
-  line-height: var(--leading-reading);
+  width: fit-content;
+  max-width: min(33.75rem, 88%);
+  margin: 0 0 0 auto;
+  padding: 0.875rem 1.25rem;
+  border-radius: 1.375rem 1.375rem 0.375rem 1.375rem;
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: 1rem;
+  line-height: 1.55;
+}
+
+.asked {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-align: right;
 }
 
 .answer {
-  margin-top: var(--space-3);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
 }
 
-.coverage {
-  margin: 0 0 var(--space-2);
+.answer > :is(p, div, ol, ul, details, section, form) {
+  margin-block: 0;
+}
+
+/* The answer's head: the POII mark, "POII", then with what and when it was answered, in small words. */
+.answer > .answerHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) 0.625rem;
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.answerWho {
   font-weight: 600;
 }
 
-.statements {
-  margin: var(--space-2) 0;
-  padding-left: 1.5rem;
+.answerWhen {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
 }
 
-.statements > li {
-  margin: 0 0 var(--space-3);
+/* How far an answer covers the question: small words right under its head, not a heading of its own. */
+.coverage {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.answer > .coverage {
+  margin: calc(var(--space-2) * -1) 0 0;
+}
+
+/* The statements: a block each, its label first, then its words at 16.5 px and 1.65 (ADR-0023 §3), the words it
+   quotes, and its numbered chips. */
+.statements {
+  display: flex;
+  flex-direction: column;
+  gap: 1.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.statement {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.statement > .prose,
+.statement > .quote {
+  margin: 0;
+  max-width: 100%;
+}
+
+.prose {
+  font-size: var(--text-answer);
+  line-height: var(--leading-answer);
+  text-wrap: pretty;
 }
 
 .statementText {
@@ -193,30 +257,39 @@
   overflow-wrap: anywhere;
 }
 
-/* A label of what a statement or a citation rests on: a word in a pill, with a shape for the strongest. */
-.label {
-  display: inline-block;
-  margin-right: var(--space-1);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--line-strong);
+/* A citation: a number in an accent bubble, inside a 44 px target that is the link itself (ADR-0023 §3). Inline at
+   the end of the words, it makes its own line as tall as the target: nothing lies over it, and it over nothing. */
+.cites {
+  white-space: nowrap;
+}
+
+.cite {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--target);
+  min-height: var(--target);
+  vertical-align: middle;
+  text-decoration: none;
+}
+
+.cite > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.375rem;
   border-radius: var(--radius-pill);
-  font-size: var(--text-xs);
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: 0.78125rem;
   font-weight: 600;
-  max-width: 100%;
+  line-height: 1;
 }
 
-.label[data-code="confirmed"] {
-  border-color: var(--ok);
-  border-width: 2px;
-}
-
-.label[data-code="source"],
-.label[data-code="candidate"] {
-  border-style: dashed;
-}
-
-.label[data-code="replaced"] {
-  text-decoration: line-through;
+.cite:hover > span {
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .citations {
@@ -230,31 +303,60 @@
   margin: var(--space-1) 0;
 }
 
+/* A citation: on a line of its own, so it is a 44 px target itself (ADR-0023 §3). No invisible larger target: one
+   would lie over the citation or the details above or below it and take their clicks. */
 .citations a {
-  display: inline-block;
-  min-height: 1.5rem;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
 }
 
 .citations details > summary {
   display: inline-flex;
   align-items: center;
-  min-height: 2.75rem;
+  min-height: var(--target);
   margin: 0;
 }
 
+/* The exact words a statement quotes, in the serif as the New look draws them (owner decision 12, 15 December 2026;
+   #304 had kept them in the sans): 27 px, 22 px on a phone, with no rule beside them. In rem, so they grow with the
+   text size; a long word wraps anywhere rather than running out of the column. The chip at their end keeps the sans. */
 .quote {
   margin: 0 0 var(--space-2);
-  padding: var(--space-1) var(--space-3);
-  border-left: 3px solid var(--line-strong);
+  font-family: var(--font-display);
+  font-size: 1.6875rem;
+  font-weight: 400;
+  font-synthesis-weight: none;
+  line-height: 1.32;
+  letter-spacing: -0.005em;
+  text-wrap: pretty;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-family: var(--font-serif);
+}
+
+.quote .cites {
+  font-family: var(--font-sans);
+  letter-spacing: normal;
+}
+
+@media (width < 43.75em) {
+  .quote {
+    font-size: 1.375rem;
+  }
+}
+
+.quoteText {
+  white-space: pre-wrap;
+}
+
+.proposalsPart {
+  scroll-margin-top: var(--space-4);
 }
 
 .more > summary {
   display: flex;
   align-items: center;
-  min-height: 2.75rem;
+  min-height: var(--target);
   margin: 0;
   font-weight: 600;
 }
@@ -309,11 +411,5 @@
 
 .request h3 {
   margin: var(--space-3) 0 var(--space-1);
-  font-size: 1rem;
-}
-
-@media (forced-colors: active) {
-  .label[data-code="confirmed"] {
-    outline: 2px solid CanvasText;
-  }
+  font-size: var(--text-md);
 }

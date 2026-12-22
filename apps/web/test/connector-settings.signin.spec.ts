@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { request } from 'node:http';
 import type { Browser, Page } from '@playwright/test';
 import { expectNoSeriousAxeFindings, expectSoundLayout, saveScreenshot } from './screens';
+import { openPersonMenu } from './menu';
 import { expect, test } from './security-guard';
 
 // Assistants (/settings/connector, ADR-0015 §13) in a browser, under local-signin with the real built API and web app.
@@ -45,7 +46,7 @@ async function signIn(page: Page) {
   await page.locator('#signin-password').fill(password);
   lastSignInAt = Date.now();
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByTestId('sign-out')).toBeVisible();
+  await expect(page.getByTestId('sign-out')).toBeAttached(); // under the person's name in the menu
 }
 
 /** Fills the registration form and sends it. */
@@ -117,7 +118,7 @@ async function viewer(page: Page, browser: Browser): Promise<Page> {
   await p.locator('#join-again').fill(secret);
   lastSignInAt = Date.now();
   await p.getByRole('button', { name: 'Join POII', exact: true }).click();
-  await expect(p).toHaveURL(/\/start\?notice=joined$/);
+  await expect(p).toHaveURL(/\/home\?notice=joined$/);
   await p.setViewportSize({ width: 1440, height: 900 });
   return p;
 }
@@ -147,7 +148,7 @@ test('assistants journey: register → shown once → connect → revoke → dis
 
   await test.step('the owner signs in and opens Assistants from the menu: nothing registered, nothing connected', async () => {
     await signIn(page);
-    await page.getByRole('navigation', { name: 'Primary' }).getByTestId('nav-connector').click();
+    await (await openPersonMenu(page)).getByTestId('nav-connector').click();
     await expect(page).toHaveURL(/\/settings\/connector$/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Assistants');
     await expect(page.getByTestId('nav-connector')).toHaveAttribute('aria-current', 'page');
@@ -183,6 +184,17 @@ test('assistants journey: register → shown once → connect → revoke → dis
     await expect(row).toContainText('No client secret');
     await expect(row).toContainText(LOOPBACK_CALLBACK);
     await expect(row.locator('[data-code="owner"]')).toHaveText('Registered here');
+    // ADR-0023 §6: the row leads with the name; the client ID sits under "Technical details", closed until opened.
+    expect((await row.locator('td').first().innerText()).trim().split('\n')[0]).toBe(team);
+    const technical = row.getByTestId('technical-fold');
+    await expect(technical.locator('summary')).toHaveText('Technical details');
+    await expect(technical).not.toHaveAttribute('open', /.*/);
+    await expect(technical.locator('dd').first()).toBeHidden();
+    await expect(technical.locator('dd').first()).toHaveText(teamId);
+    expect(await row.innerText(), 'the client ID is not in the row’s words').not.toContain(teamId);
+    await technical.locator('summary').click();
+    await expect(technical.locator('dd').first()).toBeVisible();
+    await technical.locator('summary').click();
   });
 
   await test.step('a client with a secret: shown this once, never again after a reload', async () => {
