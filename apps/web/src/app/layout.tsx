@@ -1,3 +1,6 @@
+// globals.css first, before any component: its rules then come first in the build's CSS order, so a page's own CSS
+// modules always come after it, whatever a page imports (test/css-order.spec.ts).
+import './globals.css';
 import type { Metadata, Viewport } from 'next';
 import { cookies, headers } from 'next/headers';
 import { connection } from 'next/server';
@@ -19,7 +22,6 @@ import { colorSchemeOf, THEME_COOKIE, themeAttribute, themeChoice, themeColors, 
 import { recordVisit } from '@/lib/visit';
 import { OfflineFrame } from './offline/OfflineFrame';
 import { ServiceWorkerRegistration } from './offline/ServiceWorkerRegistration';
-import './globals.css';
 // POII's own font files, for every page (fonts.ts says what is preloaded and why). Imported for what it builds.
 import './fonts';
 
@@ -99,14 +101,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // Without the menu, nothing would hold the theme switch, so a small one sits at the foot of the page (owner decision
   // 19): signing in, an invitation, a shared page, and "page not found" or an error at such an address. It names no one
   // and asks the API nothing; a choice goes back to the page, the sign-in page with its next (lib/theme
-  // themeReturnPath). It is drawn here, not by the pages: a page that imports ThemeSwitch itself changes how the build
-  // splits and orders the app's style sheets, and a page's own rules can then lose to globals.css (the Reader's "Marks"
-  // link showed on a desktop). The offline page has its own frame, above.
+  // themeReturnPath). The Settings page draws one too; globals.css is imported first above, so a page importing
+  // ThemeSwitch no longer reorders the style sheets (the Reader's "Marks" link once showed on a desktop that way).
+  // The offline page has its own frame, above.
   const themeAtFoot = !withMenu;
-  // A page under a secret link (an invitation, a shared page) sends no referrer, so a form posted from it without
-  // script reaches POII with no origin, and the request proxy refuses it as from another site. There the switch shows
-  // only while scripting is on (its post is then a fetch, which names POII as its origin).
-  const themeNeedsScript = pathname.startsWith('/s/') || pathname.startsWith('/invitations/');
   // Each page with the menu is part of the person's visit, so Start can say what changed since the last one (lib/visit).
   const [ready, , me] = withMenu ? await Promise.all([apiTry<HealthReady>('/health/ready'), recordVisit(), currentMe()]) : [null, null, null];
   const ai = ready ? aiState(ready) : null;
@@ -164,7 +162,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           </header>
           <main className="page" id="main" tabIndex={-1}>{children}</main>
           {themeAtFoot ? (
-            <div className={themeNeedsScript ? 'page-foot with-script' : 'page-foot'}>
+            <div className="page-foot">
               <ThemeSwitch onPage testId="page-theme" />
             </div>
           ) : null}
