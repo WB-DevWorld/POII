@@ -182,6 +182,32 @@ describe('import library (integration, fresh database)', { skip: skipIntegration
     assert.equal((await c.get(`/v1/import-batches/${batch.id}`)).status, 404);
   });
 
+  test('a batch says when an item of it was last marked, in the list and alone; marking one undecided again takes its time away', async () => {
+    const batch = await readBatch([await uploadFile('chatgpt-export-decided.zip', chatgptZip())]);
+    assert.equal(batch.lastDecidedAt, null, 'nothing marked yet');
+    const [one, two] = (await items(batch.id)).items;
+    const decide = async (decision: string, itemIds: string[]) =>
+      assert.equal((await c.post(`/v1/import-batches/${batch.id}/decisions`, { decision, itemIds })).status, 200);
+    const alone = async () => ImportBatchView.parse((await c.get(`/v1/import-batches/${batch.id}`)).body).lastDecidedAt;
+    const listed = async () => ImportBatchView.array().parse((await c.get('/v1/import-batches')).body).find(b => b.id === batch.id)!.lastDecidedAt;
+
+    const before = new Date().toISOString();
+    await decide('bring_in', [one!.id]);
+    const first = await alone();
+    assert.ok(first && first >= before, `${first} is when it was marked`);
+    assert.equal(await listed(), first, 'the list says the same');
+    await decide('skip', [two!.id]);
+    const second = await alone();
+    assert.ok(second && second >= first);
+    assert.equal(await listed(), second);
+    // Taking the newest mark back: the time falls back to the mark that stands; with none standing, null.
+    await decide('undecided', [two!.id]);
+    assert.equal(await alone(), first);
+    await decide('undecided', [one!.id]);
+    assert.equal(await alone(), null);
+    assert.equal(await listed(), null);
+  });
+
   test('a bare conversations.json, a Claude export with project names, and a file that is not an export', async () => {
     const bare = readFileSync(join(exportsDir, 'claude-conversations.json'));
     const conversations = JSON.parse(bare.toString('utf8')) as Array<Record<string, unknown>>;

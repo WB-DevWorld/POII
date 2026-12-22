@@ -431,10 +431,12 @@ mark { background: var(--mark); color: var(--on-mark); }
 }
 
 /* ----- 3 application shell ------------------------------------------------------------------------ */
-/* The menu, the header, the page, the footer: the same order at every size, so keyboard and screen-reader order never
-   change with the layout. On a phone the menu is only its button, in a cell of its own at the start of the header's
-   row, as wide as the button and its count need; from the tablet's width it is a column of its own beside the
-   header, the page and the footer (section 4). A page without the menu (sign-in) leaves that cell empty. */
+/* The menu, the header, the page and the cell at the foot: the same order at every size, so keyboard and screen-reader
+   order never change with the layout. On a phone the menu is only its button, in a cell of its own at the start of the
+   header's row, as wide as the button and its count need; from the tablet's width it is a column of its own beside the
+   header, the page and the foot (section 4). A page without the menu (sign-in) leaves that cell empty. The foot holds
+   nothing on a page with the menu (there is no footer, owner decision 11), the small theme switch on a page without
+   it (owner decision 19), and the offline page's footer. */
 :root {
   /* The one menu's sizes (ADR-0023 §2), set here because this change leaves section 1 alone: the rail 76 px, the side
      menu 272 px, the drawer 304 px or 86% of a narrow screen. There is no bottom bar any more, so its height is
@@ -507,11 +509,6 @@ mark { background: var(--mark); color: var(--on-mark); }
 .icon-button:hover { background: var(--surface-2); }
 .icon-button[aria-current="page"] { background: var(--surface-2); color: var(--fg); }
 .icon { width: 1.5rem; height: 1.5rem; flex: none; }
-.status-pill {
-  display: inline-flex; align-items: center; align-self: flex-start; min-height: 1.75rem; margin: 0; padding: 0.1rem 0.65rem;
-  font-size: var(--text-sm); border: 1px solid var(--line-strong); border-radius: var(--radius-pill); color: var(--muted);
-}
-.status-pill.on { color: var(--ok); border-color: var(--ok); }
 /* The page frame, and every wrapper that holds page content, gets no containment, transform, filter or
    will-change: any of them would make it the containing block of a fixed sheet inside the page (the phone's mark
    card), pinning the sheet to the wrapper instead of the screen. The frame follows the window (media queries);
@@ -535,6 +532,15 @@ mark { background: var(--mark); color: var(--on-mark); }
 /* 48 px between the sections of a page. */
 .page > section + section { margin-top: var(--space-7); }
 .page:focus { outline: none; } /* the skip link's target; focus lands on the first control after it */
+/* A page without the menu (an invitation, a shared page): the theme switch, small and centred under the page, since
+   there is no menu to hold it (owner decision 19). Its three choices keep their 44 px. Put at the end of a page
+   instead, it looks the same, a little below the page's last part. */
+.page-foot { display: flex; justify-content: center; margin-top: var(--space-6); }
+.app-shell > .page-foot {
+  grid-area: footer; margin-top: 0;
+  padding: 0 var(--gutter-end) max(var(--space-5), env(safe-area-inset-bottom)) var(--gutter-start);
+}
+/* Only the offline page has a footer (OfflineFrame); the root layout has none (the New look, owner decision 11). */
 .site-footer {
   grid-area: footer;
   display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); justify-content: space-between;
@@ -779,6 +785,8 @@ body:has(.menu:popover-open) > .skip-link,
 }
 .menu-spending-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-2); }
 .menu-spending .menu-figure { margin-left: 0; padding-left: 0; font-weight: 500; }
+/* Whether AI is on: one quiet line under what AI cost today, in words (the line's title says more). */
+.menu-ai { margin: 0; color: var(--muted); font-size: var(--text-sm); }
 .menu-track {
   display: block; width: 100%; height: 0.25rem; margin: 0; border: 0; border-radius: var(--radius-pill);
   background: var(--line); appearance: none; -webkit-appearance: none;
@@ -1269,7 +1277,7 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
   :focus-visible { outline-color: Highlight; }
 }
 @media print {
-  .app-nav, .skip-link, .site-header .icon-button, .top-title, .status-pill { display: none; }
+  .app-nav, .skip-link, .site-header .icon-button, .top-title { display: none; }
   .app-shell { display: block; padding: 0; }
   .card, .message-box, .notice, .facts div { box-shadow: none; }
 }
