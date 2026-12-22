@@ -6,6 +6,7 @@ import { cache } from 'react';
 import type { AiUsageResponse, ProjectView, RecentResponse, RecordCountResponse } from '@poii/contracts';
 import { apiJson } from './api';
 import { MENU_PROJECTS, MENU_RECENT, type MenuLink } from './navigation';
+import { projectHref } from './project-page';
 import { recentHref } from './recent';
 import { recordVisit } from './visit';
 
@@ -21,6 +22,8 @@ export type MenuData = {
   recent: MenuLink[];
   /** What AI cost today (UTC), over every provider; null when not asked for or not known. */
   spentTodayUsd: number | null;
+  /** Today's limits (UTC) of every provider added up; null when not asked for or not known. */
+  capTodayUsd: number | null;
 };
 
 async function quietly<T>(path: string): Promise<T | null> {
@@ -56,8 +59,9 @@ export const menuData = cache(async (withSpending: boolean): Promise<MenuData> =
   const inUse = (projects ?? []).filter(p => !p.archivedAt);
   return {
     waiting,
-    projects: inUse.slice(0, MENU_PROJECTS).map(p => ({ href: `/files?project=${p.id}`, label: p.name })),
+    projects: inUse.slice(0, MENU_PROJECTS).map(p => ({ href: projectHref(p.id), label: p.name })),
     recent: (recent?.items ?? []).slice(0, MENU_RECENT).map(item => ({ href: recentHref(item), label: item.title })),
     spentTodayUsd: usage ? usage.providers.reduce((sum, p) => sum + p.daily.spentUsd, 0) : null,
+    capTodayUsd: usage ? usage.providers.reduce((sum, p) => sum + p.daily.capUsd, 0) : null,
   };
 });

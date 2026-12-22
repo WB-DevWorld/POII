@@ -1,0 +1,486 @@
+/* The message box (MessageBox.tsx; ADR-0023 §3, the New look's composer): one 26 px box with the deeper shadow, the
+   question field, and one row of controls under it ending in a round Send. Its edge is the field's edge, so it has 3:1
+   against the page (--line-strong), as every field's does (WCAG 1.4.11).
+
+   What the model button and the line under the box say follows what is checked, by :has() alone, with or without
+   JavaScript. The model values are the providers and tiers POII knows (lib/ai-ask modelValue), so each has a rule here.
+
+   No class name here holds the word for a door opener: the image scan reads the built CSS. */
+
+.box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* ----- the box itself ----------------------------------------------------------------------------------------------- */
+/* A size container, so that on a narrow box, or with large text, Send moves up beside the field (below) and is never
+   pushed out of a docked box. Nothing inside is fixed: the menu is outside it, and the top layer holds it when open. */
+.composer {
+  container: composer / inline-size;
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-box);
+  background: var(--surface);
+  box-shadow: var(--shadow-box);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "field field"
+    "controls send";
+  align-items: end;
+  gap: var(--space-2);
+}
+
+/* The field has no frame of its own: the box is its frame. It grows with what is written, up to 12 rem. */
+.field {
+  grid-area: field;
+  width: 100%;
+  min-height: var(--target);
+  max-height: 12rem;
+  margin: 0;
+  padding: var(--space-1) var(--space-1);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: var(--text-answer);
+  line-height: var(--leading-answer);
+  resize: none;
+  field-sizing: content;
+}
+
+.controls {
+  grid-area: controls;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sendCell {
+  grid-area: send;
+  display: flex;
+  align-items: flex-end;
+}
+
+/* Send: a round 44 px button with the picture of an arrow; its name is the word "Send". While the form is sent it says
+   "Working…" and widens to hold it. */
+.send {
+  width: var(--target);
+  min-width: var(--target);
+  height: var(--target);
+  padding: 0;
+  border-radius: 50%;
+}
+
+.send:disabled {
+  width: auto;
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-pill);
+}
+
+@container composer (width < 20em) {
+  .grid {
+    grid-template-areas:
+      "field send"
+      "controls controls";
+  }
+  .sendCell {
+    align-self: start;
+  }
+}
+
+/* ----- "Look in": a native list in a pill, its name inside the pill (the New look's chip) ------------------------------
+   The pill is drawn around the name and the list together, the name before the list's own box rather than over it:
+   pressing the name moves focus to the list, as a label does, and the list draws its own focus ring. */
+.lookIn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: min(22rem, 100%);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: var(--text-sm);
+}
+
+@media (pointer: coarse) {
+  .lookIn {
+    font-size: max(1rem, 16px); /* as every field on a touch screen: no zoom when it takes focus */
+  }
+}
+
+.lookInLabel {
+  flex: none;
+  margin: 0;
+  padding-inline-start: 1.125em;
+  color: var(--muted);
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lookInSelect {
+  appearance: none;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  min-height: var(--target);
+  padding: 0 2.25em 0 0.5em;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.lookIn > :global(.icon) {
+  position: absolute;
+  inset-inline-end: 0.875em;
+  width: 1rem;
+  height: 1rem;
+  pointer-events: none;
+}
+
+/* ----- the model button: quiet, the chosen model's name; it opens "How POII answers" and the model ------------------
+   look/shell-match brings a shared quiet button (.button.quiet); this one switches to it then. */
+.modelButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--target);
+  margin-inline-start: auto;
+  padding: 0 var(--space-3);
+  text-align: start;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--fg);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.modelButton:hover {
+  background: var(--surface-2);
+}
+
+.modelButton > :global(.icon) {
+  width: 1rem;
+  height: 1rem;
+}
+
+.now {
+  display: none;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.now > :global(.icon) {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+/* In the page the name wraps rather than being cut where the button is narrower than it (large text on a phone).
+   Docked, the box keeps to one row: there the name is shortened with an ellipsis, its whole in the button's name. */
+.nowName {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.recommended {
+  margin: 0;
+}
+
+.now[data-model="fixed"],
+.box:has(input[name="model"][value="anthropic:small"]:checked) .now[data-model="anthropic:small"],
+.box:has(input[name="model"][value="anthropic:mid"]:checked) .now[data-model="anthropic:mid"],
+.box:has(input[name="model"][value="anthropic:top"]:checked) .now[data-model="anthropic:top"],
+.box:has(input[name="model"][value="openai:small"]:checked) .now[data-model="openai:small"],
+.box:has(input[name="model"][value="openai:mid"]:checked) .now[data-model="openai:mid"],
+.box:has(input[name="model"][value="openai:top"]:checked) .now[data-model="openai:top"],
+.box:has(input[name="how"][value="without_ai"]:checked) .now[data-how="without_ai"] {
+  display: inline-flex;
+}
+
+/* "Find only, no AI" sends nothing to a model: the button says so instead of a model's name. */
+.box:has(input[name="how"][value="without_ai"]:checked) .now[data-model] {
+  display: none;
+}
+
+/* ----- the menu: the models, then "How POII answers" -----------------------------------------------------------------
+   A native popover: a sheet from the foot of the window on a phone; beside the button on a larger screen where the
+   browser can anchor it, else in the middle of the window. It always fits the window it opens in: never taller than
+   the room it has there, what it holds scrolls inside it (menuBody), and Done stays at its foot, in view, at any text
+   size (an approval's fields once made it taller than a 1280×720 window, with Done out of reach). */
+.menu:popover-open {
+  position: fixed;
+  inset: auto 0 0 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  max-height: min(85dvh, 40rem);
+  margin: 0;
+  padding: var(--space-4) max(var(--space-4), env(safe-area-inset-right)) calc(var(--space-4) + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
+  overflow: hidden;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-sheet);
+}
+
+.menu::backdrop {
+  background: var(--scrim);
+}
+
+@media (width >= 37.5em) {
+  .menu:popover-open {
+    inset: 50% auto auto 50%;
+    translate: -50% -50%;
+    width: min(28rem, calc(100vw - 2 * var(--space-4)));
+    max-height: min(80dvh, 40rem);
+    padding: var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-box);
+  }
+
+  .menu::backdrop {
+    background: transparent;
+  }
+
+  @supports (position-area: block-end) {
+    .modelButton {
+      anchor-name: --poii-answer-with;
+    }
+
+    /* Below the button, or above it where there is more room; never taller than that room (100% is the room on that
+       side, which position-area makes its containing block). */
+    .menu:popover-open {
+      position-anchor: --poii-answer-with;
+      position-area: block-end span-inline-start;
+      position-try-fallbacks: flip-block;
+      position-try-order: most-block-size;
+      inset: auto;
+      translate: none;
+      margin: var(--space-2) 0;
+      max-height: min(70dvh, 40rem, calc(100% - 2 * var(--space-2)));
+    }
+  }
+}
+
+/* Open in the page instead, under the box (where there is something to fill in): the same parts, in a card. */
+.panel {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.models {
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border: 0;
+}
+
+.models > legend,
+.menu :global(fieldset) > legend,
+.panel :global(fieldset) > legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-height: var(--target);
+  margin: 0;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.choice input {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  margin: 0;
+}
+
+.choiceName {
+  font-weight: 600;
+}
+
+.choiceHint {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* The models do not apply while "Find only, no AI" is chosen: it sends nothing. */
+.box:has(input[name="how"][value="without_ai"]:checked) .models {
+  display: none;
+}
+
+/* What the menu holds, scrolling inside it. The few pixels it reaches past its edges into the menu's padding keep the
+   focus ring of a choice at its edge in view. */
+.menuBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: calc(-1 * var(--space-2));
+  padding: var(--space-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.done {
+  flex: none;
+  align-self: flex-start;
+  margin-top: var(--space-3);
+}
+
+/* ----- under the box ------------------------------------------------------------------------------------------------- */
+/* One quiet line: what the chosen way does, and how to send. */
+.line {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.lineNow {
+  display: none;
+}
+
+.box:has(input[name="how"][value="consent"]:checked) .lineNow[data-how="consent"],
+.box:has(input[name="how"][value="approve"]:checked) .lineNow[data-how="approve"],
+.box:has(input[name="how"][value="every_request"]:checked) .lineNow[data-how="every_request"],
+.box:has(input[name="how"][value="without_ai"]:checked) .lineNow[data-how="without_ai"] {
+  display: inline;
+}
+
+/* "Enter sends" holds only where the field's script runs; without it Enter starts a new line and Send sends. */
+@media (scripting: none) {
+  .lineEnter {
+    display: none;
+  }
+}
+
+/* The chips: "Find only, no AI" and the starters. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.chip > :global(.icon) {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+/* ----- docked on a phone (Home and a chat dock the box; the page's own stylesheet fixes it to the foot) ---------------
+   The same parts, drawn compact: the chips above the box in one row that scrolls sideways, the line under it not
+   drawn (still read out with the field), the name "Look in" read out but not drawn, no "Recommended" on the button.
+   The break points are the pages' own: Home's phone and the chat's. */
+@media (scripting: enabled) and (width < 37.5em) and (height >= 30em) {
+  .box[data-dock="home"] {
+    gap: var(--space-2);
+  }
+  .box[data-dock="home"] .chips {
+    order: -1;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .box[data-dock="home"] .chip {
+    flex: none;
+  }
+  .box[data-dock="home"] .composer {
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  }
+  .box[data-dock="home"] .field {
+    max-height: 5.5rem;
+  }
+  .box[data-dock="home"] .controls {
+    flex-wrap: nowrap;
+  }
+  .box[data-dock="home"] .line,
+  .box[data-dock="home"] .lookInLabel,
+  .box[data-dock="home"] .recommended {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .box[data-dock="home"] .lookInSelect {
+    padding-inline-start: 1.125em;
+  }
+  .box[data-dock="home"] .nowName {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (scripting: enabled) and (width < 43.75em) and (height >= 30em) {
+  .box[data-dock="chat"] {
+    gap: var(--space-2);
+  }
+  .box[data-dock="chat"] .composer {
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  }
+  .box[data-dock="chat"] .field {
+    max-height: 5.5rem;
+  }
+  .box[data-dock="chat"] .controls {
+    flex-wrap: nowrap;
+  }
+  .box[data-dock="chat"] .nowName {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .box[data-dock="chat"] .line,
+  .box[data-dock="chat"] .recommended {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (forced-colors: active) {
+  .composer,
+  .menu:popover-open,
+  .panel {
+    border: 1px solid CanvasText;
+  }
+  .modelButton {
+    border-color: ButtonText;
+  }
+}

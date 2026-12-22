@@ -1,16 +1,17 @@
 import type { Metadata } from 'next';
 import type {
-  ActorView, AssignmentView, BrowseResponse, LabelView, MeResponse, RecordDetail, RevisionView, SourceDetail, SuggestionsResponse,
+  ActorView, AssignmentView, AssignmentWithTarget, BrowseResponse, LabelView, SuggestionsResponse,
 } from '@poii/contracts';
 import { CodeTag } from '@/components/Badges';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordRow } from '@/components/RecordRow';
 import { SuggestionList } from '@/components/Suggestions';
+import { meTry } from '@/lib/me';
 import { apiTry, query, type Problem, type Result } from '@/lib/api';
 import { idOrUndefined } from '@/lib/files';
 import { formatDay } from '@/lib/format';
-import { LABEL_LIMIT, broaderLine, byTarget, excerpt, labelsHref, passageHref, plural } from '@/lib/labelling';
+import { LABEL_LIMIT, broaderLine, byTarget, labelsHref, passageHref, plural } from '@/lib/labelling';
 import {
   assignmentMadeByTerms, assignmentStateTerms, codeTitle, labelKindTerms, labelOf, mentionTypeTerms, sourceKindTerms,
 } from '@/lib/labels';
@@ -18,6 +19,7 @@ import { first, type SearchParams } from '@/lib/notices';
 import { rowQuote } from '@/lib/rows';
 import { SOURCE_SUGGESTIONS, actorNames, suggestionsApiPath, suggestionsHref } from '@/lib/suggestions';
 import s from '../labels.module.css';
+import { Crumbs } from '@/components/Crumbs';
 
 // One label (ADR-0015 §6): what it is and where it sits, what it is on (sources, passages as a short excerpt that
 // opens the reading view at the passage, records), the suggestions waiting for a decision, and the sources that carry
@@ -32,8 +34,6 @@ export const metadata: Metadata = { title: 'Label' };
 
 type Params = Promise<{ id: string }>;
 
-/** How many sources, revisions and records the page looks up for titles and excerpts. */
-const LOOKUPS = 40;
 const SOURCES_PAGE = 50;
 
 export default async function LabelPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
@@ -46,9 +46,7 @@ export default async function LabelPage({ params, searchParams }: { params: Para
     const gone = !id || result?.ok === false && result.problem.status === 404;
     return (
       <section className={s.page}>
-        <p className="crumbs">
-          <a href="/labels">Topics and tags</a>
-        </p>
+        <Crumbs trail={[{ href: '/labels', label: 'Topics and tags' }]} />
         <h1>Label</h1>
         {gone ? (
           <p className="notice warn" role="status" data-testid="label-gone">
@@ -67,8 +65,9 @@ export default async function LabelPage({ params, searchParams }: { params: Para
   const offset = Math.max(0, Math.floor(Number(first(sp.offset)) || 0));
   const [allResult, meResult, assignmentsResult, browseResult, suggestionsResult, actorsResult] = await Promise.all([
     apiTry<LabelView[]>(`/v1/labels${query({ kind: 'topic', limit: LABEL_LIMIT, archived: 'true' })}`),
-    apiTry<MeResponse>('/v1/me'),
-    apiTry<AssignmentView[]>(`/v1/assignments${query({ labelId: label.id, limit: 500 })}`),
+    meTry(),
+    // Each with what it is on (a source's title, a passage's words, a record with its quote), in the same answer.
+    apiTry<AssignmentWithTarget[]>(`/v1/assignments${query({ labelId: label.id, limit: 500, include: 'targets' })}`),
     apiTry<BrowseResponse>(`/v1/browse${query({ labelId: label.id, limit: SOURCES_PAGE, offset: offset || undefined })}`),
     apiTry<SuggestionsResponse>(suggestionsApiPath({ label: label.id, kind: 'label', limit: SOURCE_SUGGESTIONS })),
     apiTry<ActorView[]>('/v1/actors'),
@@ -78,26 +77,11 @@ export default async function LabelPage({ params, searchParams }: { params: Para
   const assignments = assignmentsResult.ok ? assignmentsResult.data : [];
   const browse = browseResult.ok ? browseResult.data : null;
 
-  // Titles and excerpts: sources from the browse list where it has them, the rest looked up (a bounded number).
+  // Titles, excerpts and records come with the assignments (`include=targets`): no call per row.
+  const onOf = new Map(assignments.map(a => [a.id, a.on]));
   const titles = new Map<string, string>((browse?.items ?? []).map(i => [i.source.id, i.source.title]));
-  const sourceIds = [...new Set(assignments.map(a => a.sourceId).filter((v): v is string => !!v))].filter(sid => !titles.has(sid)).slice(0, LOOKUPS);
-  const revisionKeys = [...new Set(assignments.filter(a => a.target === 'passage' && a.sourceId && a.revisionId).map(a => `${a.sourceId}/${a.revisionId}`))].slice(0, LOOKUPS);
-  const recordIds = [...new Set(assignments.map(a => a.recordId).filter((v): v is string => !!v))].slice(0, LOOKUPS);
-  const [sourceResults, revisionResults, recordResults] = await Promise.all([
-    Promise.all(sourceIds.map(sid => apiTry<SourceDetail>(`/v1/sources/${sid}`))),
-    Promise.all(revisionKeys.map(key => {
-      const [sid, rid] = key.split('/');
-      return apiTry<RevisionView>(`/v1/sources/${sid}/revisions/${rid}`);
-    })),
-    Promise.all(recordIds.map(rid => apiTry<RecordDetail>(`/v1/records/${rid}`))),
-  ]);
-  for (const r of sourceResults) if (r.ok) titles.set(r.data.id, r.data.title);
-  const revisions = new Map<string, RevisionView>();
-  revisionResults.forEach((r, i) => {
-    if (r.ok) revisions.set(revisionKeys[i]!, r.data);
-  });
-  const records = new Map<string, RecordDetail>();
-  for (const r of recordResults) if (r.ok) records.set(r.data.id, r.data);
+  for (const a of assignments) if (a.sourceId && a.on.sourceTitle) titles.set(a.sourceId, a.on.sourceTitle);
+  const records = new Map(assignments.flatMap(a => (a.on.record ? [[a.on.record.id, a.on.record] as const] : [])));
 
   const confirmed = byTarget(assignments.filter(a => a.state === 'confirmed'));
   const suggestions = suggestionsResult.ok ? suggestionsResult.data : null;
@@ -117,7 +101,7 @@ export default async function LabelPage({ params, searchParams }: { params: Para
       if (record) {
         return (
           <div className={s.target}>
-            <RecordRow as="div" record={record} quote={rowQuote(record.evidence)} tags={['kind', 'review']} testId="on-record" />
+            <RecordRow as="div" record={record} quote={rowQuote(record.primaryEvidence)} tags={['kind', 'review']} testId="on-record" />
           </div>
         );
       }
@@ -132,11 +116,11 @@ export default async function LabelPage({ params, searchParams }: { params: Para
     }
     const title = (a.sourceId && titles.get(a.sourceId)) || 'A source';
     if (a.target === 'passage' && a.sourceId && a.revisionId && a.startChar !== null && a.endChar !== null) {
-      const revision = revisions.get(`${a.sourceId}/${a.revisionId}`);
+      const words = onOf.get(a.id)?.excerpt;
       return (
         <span className={s.target}>
           <a href={passageHref(a.sourceId, a.revisionId, a.startChar, a.endChar)} className={s.quote} data-testid="passage-link">
-            {revision ? `“${excerpt(revision.contentText, a.startChar, a.endChar)}”` : 'A passage'}
+            {words ? `“${words}”` : 'A passage'}
           </a>
           <span className={s.meta}>
             In <a href={`/sources/${a.sourceId}`}>{title}</a>
@@ -389,9 +373,7 @@ async function MergedLabel({ label, notice }: { label: LabelView; notice: string
   }
   return (
     <section className={s.page}>
-      <p className="crumbs">
-        <a href="/labels">Topics and tags</a>
-      </p>
+      <Crumbs trail={[{ href: '/labels', label: 'Topics and tags' }]} />
       <h1 className={s.labelTitle}>{label.name}</h1>
       <p className="row tags">
         <CodeTag terms={labelKindTerms} code={label.kind} />

@@ -26,7 +26,7 @@ const SHAPES = [
 // and the sheet closes. But "nothing covers the main heading", which expectSoundLayout asserts for the usual text
 // size, cannot hold there, so the layout is measured with the sheet set aside (hidden through its style object,
 // which the Content-Security-Policy allows). The sheet itself is checked like the rest: focus, targets, cut text.
-const SHEETS = '[data-testid="mark-card"], [data-testid="files-details"]';
+const SHEETS = '[data-testid="reader-panel"], [data-testid="mark-card"], [data-testid="files-details"]';
 const setSheetsAside = (page: Page, aside: boolean) =>
   page.evaluate(
     ([selector, hide]) => {

@@ -1,6 +1,7 @@
 import type { BrowseResponse, ChatView, ImportBatchView, SourceFiling } from '@poii/contracts';
-import { apiTry, type Result } from '@/lib/api';
-import { formatDay } from '@/lib/format';
+import { apiTry, query, type Result } from '@/lib/api';
+import { Icon, type IconName } from '@/components/Icon';
+import { shortWhen } from '@/lib/format';
 import { UNFILED_WORDS, waitingTag } from '@/lib/home';
 import {
   chatStops, exportStops, fileStops, knownFrom, placeWords, whereYouStopped, type ExportNews, type StopRow, type StopTone,
@@ -13,6 +14,8 @@ import s from './home.module.css';
 // code in `data-code` (ADR-0023 §6, ADR-0014 §1). No row shows an id.
 
 const TONE: Record<StopTone, string | undefined> = { source: s.tagSource, waiting: s.tagWaiting, open: s.tagOpen };
+/** The picture on a card's tile, by what the row is: drawn only, never read out (the words say it). */
+const TILE: Record<StopRow['kind'], IconName> = { chat: 'chat', export: 'import', file: 'document' };
 
 /** "Your chats and what you brought in could not be loaded." */
 function notLoaded(parts: string[]): string {
@@ -44,11 +47,12 @@ export async function StoppedList({ actorId, items, browseOk, chats, batches, ca
   // A chat older than the items read for the page: ask where it is filed, so its row never claims "filed nowhere".
   const unknown = rows.filter(r => r.kind === 'chat' && r.place === undefined);
   if (unknown.length) {
-    const filings = await Promise.all(unknown.map(r => apiTry<SourceFiling>(`/v1/sources/${encodeURIComponent(r.id)}/filing`)));
-    const found = new Map(unknown.map((r, i) => [r.id, filings[i]!]));
+    // One call for all of them (project API rules: no call per row).
+    const filings = await apiTry<SourceFiling[]>(`/v1/filings${query({ sourceIds: unknown.map(r => r.id).join(',') })}`);
+    const found = new Map(filings.ok ? filings.data.map(f => [f.sourceId, f] as const) : []);
     rows = rows.map(r => {
       const filing = found.get(r.id);
-      return filing?.ok ? { ...r, place: placeWords(filing.data) } : r;
+      return filing ? { ...r, place: placeWords(filing) } : r;
     });
   }
   const failed = [
@@ -65,7 +69,7 @@ export async function StoppedList({ actorId, items, browseOk, chats, batches, ca
           <p className={s.hint} data-testid="home-stopped-covers">
             Your latest chats, the exports you are going through and what you brought in, newest first. What you only read is not noted.
           </p>
-          <ul className={s.rows}>
+          <ul className={s.stops}>
             {rows.map(row => (
               <StopItem key={`${row.kind}-${row.id}`} row={row} />
             ))}
@@ -78,27 +82,32 @@ export async function StoppedList({ actorId, items, browseOk, chats, batches, ca
       ) : (
         <p className={s.hint} data-testid="home-stopped-empty">
           Nothing to carry on yet: this lists your own chats and what you bring in. Everything in POII can be read in{' '}
-          <a href="/files">Files and folders</a>.
+          <a href="/files">All files and folders</a>.
         </p>
       )}
       {failed.length ? (
         <p className={s.hint} data-testid="home-stopped-problem">{notLoaded(failed)}</p>
       ) : null}
-      <a className={s.more} href="/sources">All sources</a>
+      <a className={s.more} href="/files">All files and folders</a>
     </section>
   );
 }
 
+/**
+ * One card of "Where you stopped" (the prototype's `.card.stop`): its words first, then where it is and when, then its
+ * tags at the foot. The tile with a picture of what it is sits beside the words and is drawn only (aria-hidden), so
+ * the card still leads with its words when it is read out (ADR-0023 §6).
+ */
 function StopItem({ row }: { row: StopRow }) {
   // Where it is filed, or how far an export has come; for a chat POII could not place, nothing is claimed.
   const where = row.progress ?? (row.place === null ? <span data-code="unfiled">{UNFILED_WORDS}</span> : row.place);
   return (
     <li data-testid="home-row" data-kind={row.kind}>
-      <a href={row.href} className={s.row}>
+      <a href={row.href} className={s.stop}>
         <span className={s.rowTitle}>{row.title}</span>
         <span className={s.rowMeta} data-testid="start-row-meta">
           {where === undefined ? null : <>{where} · </>}
-          {row.atWords} {formatDay(row.at)}
+          {row.atWords} {shortWhen(row.at)}
         </span>
         <span className={s.tags}>
           <span
@@ -113,26 +122,33 @@ function StopItem({ row }: { row: StopRow }) {
             <span className={`${s.tag} ${s.tagWaiting}`} data-code="candidate" data-testid="home-row-waiting">{waitingTag(row.waiting)}</span>
           ) : null}
         </span>
+        <span className={s.tile} aria-hidden="true">
+          <Icon name={TILE[row.kind]} />
+        </span>
       </a>
     </li>
   );
 }
 
-/** An export "Since your last visit" names: its files first, then what it holds and when it was read, then its state. */
+/**
+ * An export "Since your last visit" names: its files first, then what it holds and when it was read, then its state,
+ * in plain words; the link at its right opens it ("See why" when it could not be read).
+ */
 export function ExportNewsRow({ news }: { news: ExportNews }) {
   return (
     <li className={s.plainRow} data-testid="home-export-news">
-      <span className={s.rowTitle}>
-        <a href={news.href}>{news.title}</a>
-      </span>
+      <span className={s.rowTitle}>{news.title}</span>
       <span className={s.rowMeta}>
-        {news.words} · {news.atWords} {formatDay(news.at)}
+        {news.words} · {news.atWords} {shortWhen(news.at)}
       </span>
       <span className={s.tags}>
         <span className={`${s.tag} ${TONE[news.tag.tone] ?? ''}`} data-code={news.tag.code} title={news.tag.title}>
           {news.tag.label}
         </span>
       </span>
+      <a className={s.action} href={news.href}>
+        {news.tag.code === 'failed' ? 'See why' : 'Open the export'}
+      </a>
     </li>
   );
 }

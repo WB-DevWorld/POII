@@ -64,11 +64,16 @@ if (/\/commits\/[0-9a-f]{40}\/check-runs$/.test(path)) {
 const job = /\/actions\/jobs\/(\d+)$/.exec(path);
 if (job) done(String(Number(job[1]) - 1));
 const one = /\/actions\/runs\/(\d+)$/.exec(path);
+// The newest CI run of the head (9000), read by id while it is waited for: answers from ciPolls.
+if (one && Number(one[1]) === 9000 && !line.includes('.path')) {
+  const answer = state.ciPolls.length > 1 ? state.ciPolls.shift() : state.ciPolls[0];
+  done(answer.replace(' ', '\t'));
+}
 if (one && Number(one[1]) >= 9000) {
   const id = Number(one[1]);
   if (id === 9900) done(['.github/workflows/codeql.yml', 'main', '2026-01-01T00:30:00Z', 'push', 'someone', 'completed', 'success'].join('\t'));
   const i = (id - 9000) / 10;
-  if (i === 0) done(['.github/workflows/ci.yml', 'main', '2026-01-01T00:59:00Z', ci.event, ci.actor, ci.status, ci.conclusion].join('\t'));
+  if (i === 0) done(['.github/workflows/ci.yml', 'main', state.ciCreated ?? '2026-01-01T00:59:00Z', ci.event, ci.actor, ci.status, ci.conclusion].join('\t'));
   done(['.github/workflows/ci.yml', 'main', '2026-01-01T00:0' + i + ':00Z', 'push', 'someone', 'completed', 'success'].join('\t'));
 }
 if (one) {
@@ -94,12 +99,12 @@ const passing = id => ({ id, polls: ['in_progress none', 'completed success'] })
 const ALL_PASS = { 'ci.yml': passing(101), 'publish.yml': passing(102), 'deploy-staging.yml': passing(103) };
 
 let counter = 0;
-function run(scenario, env = {}) {
+function run(scenario, env = {}, ms = 60_000) {
   const stateFile = join(dir, `state-${counter++}.json`);
   const summaryFile = join(dir, `summary-${counter}.md`);
   writeFileSync(stateFile, JSON.stringify({
     head: SHA, committed: '2026-01-01T00:00:00Z', laterHeads: [], pr: 'auto-merged', ci: NO_RUN, released: 0, runs: ALL_PASS,
-    printUrls: false, listLag: 0, ...scenario, calls: [], started: [], listLooks: {},
+    printUrls: false, listLag: 0, ciPolls: ['completed success'], ...scenario, calls: [], started: [], listLooks: {},
   }));
   const fullEnv = {
     PATH: `${dir}${delimiter}${process.env.PATH}`,
@@ -117,7 +122,7 @@ function run(scenario, env = {}) {
     ...env,
   };
   return new Promise(resolve => {
-    execFile('bash', [SCRIPT], { env: fullEnv, timeout: 60_000 }, (error, stdout, stderr) => {
+    execFile('bash', [SCRIPT], { env: fullEnv, timeout: ms }, (error, stdout, stderr) => {
       const state = JSON.parse(readFileSync(stateFile, 'utf8'));
       resolve({ code: error ? error.code ?? 1 : 0, stdout, stderr, started: state.started, calls: state.calls });
     });
@@ -174,10 +179,9 @@ describe('main-ci-catchup.sh (gh MOCKED)', () => {
     assert.match(result.stdout, /Continuing at the publish step/);
   });
 
-  test('a token-started CI run that already has images, is still running, or failed starts nothing', async () => {
+  test('a token-started CI run that already has images, or failed, starts nothing', async () => {
     const cases = [
       [{ ci: tokenCi('completed', 'success'), released: 1 }, /already has CI and published images/],
-      [{ ci: tokenCi('in_progress', '-') }, /is still running/],
       [{ ci: tokenCi('completed', 'failure') }, /ended as `failure`\. Nothing is published/],
     ];
     for (const [scenario, words] of cases) {
@@ -193,6 +197,66 @@ describe('main-ci-catchup.sh (gh MOCKED)', () => {
     assert.equal(result.code, 1);
     assert.deepEqual(result.started, ['ci.yml']);
     assert.match(result.stdout, /CI run \[101\].* ended as `failure`\. The chain stops here/);
+  });
+
+  // A run is looked at every 20 seconds (CATCHUP_NO_SLEEP skips the sleep, not the count): n looks span n/3 minutes.
+  const going = looks => Array(looks).fill('in_progress none');
+  // A CI run the catch-up started an hour ago, when the last catch-up handed the wait over.
+  const anHourAgo = () => new Date(Date.now() - 61 * 60_000).toISOString();
+  const reads = (calls, id) => calls.filter(call => call.includes(`repos/${REPO}/actions/runs/${id} `) && call.includes('[.status,')).length;
+
+  test('CI that takes 33 minutes is still waited for, then the images are published and staging deployed', async () => {
+    // 2026-12-15: CI run 49564024675 of #365 took 33 minutes; the 30-minute wait of the time gave up on it.
+    const result = await run({ runs: { ...ALL_PASS, 'ci.yml': { id: 101, polls: [...going(99), 'completed success'] } } }, {}, 120_000);
+    assert.equal(result.code, 0, result.stdout + result.stderr);
+    assert.deepEqual(result.started, ['ci.yml', 'publish.yml', `deploy-staging.yml source_sha=${SHA}`]);
+    assert.match(result.stdout, /CI run \[101\].* succeeded/);
+    assert.equal(reads(result.calls, 101), 100);
+  });
+
+  test('CI still going after 60 minutes: a new catch-up run is started to wait on, nothing is published, and the job ends without error', async () => {
+    const result = await run({ runs: { ...ALL_PASS, 'ci.yml': { id: 101, polls: going(1) } } }, {}, 120_000);
+    assert.equal(result.code, 0, result.stdout + result.stderr);
+    assert.deepEqual(result.started, ['ci.yml', 'main-ci-catchup.yml']);
+    assert.match(result.stdout, /CI run \[101\].* did not finish within 60 minutes\. A new catch-up run on main waits for it\./);
+    assert.match(result.stdout, /Started the new catch-up run\. This one ends here\./);
+    assert.equal(reads(result.calls, 101), 180, 'looked at for 60 minutes');
+  });
+
+  test('a CI run started by an earlier catch-up that is still going is waited for, then the chain goes on at the publish step', async () => {
+    const result = await run({ ci: tokenCi('in_progress', '-'), ciCreated: anHourAgo(), ciPolls: [...going(30), 'completed success'] }, { EVENT: 'workflow_dispatch', PR_NUMBER: '' });
+    assert.equal(result.code, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /is still running\. Waiting for it/);
+    assert.match(result.stdout, /CI run \[9000\].* succeeded/);
+    assert.match(result.stdout, /Continuing at the publish step/);
+    assert.deepEqual(result.started, ['publish.yml', `deploy-staging.yml source_sha=${SHA}`]);
+  });
+
+  test('that waited-for CI run going on past 60 minutes starts one more catch-up run; one that fails stops the chain with an error', async () => {
+    const still = await run({ ci: tokenCi('in_progress', '-'), ciCreated: anHourAgo(), ciPolls: going(1) }, { EVENT: 'workflow_dispatch', PR_NUMBER: '' }, 120_000);
+    assert.equal(still.code, 0, still.stdout + still.stderr);
+    assert.deepEqual(still.started, ['main-ci-catchup.yml']);
+    assert.equal(reads(still.calls, 9000), 180);
+    const failed = await run({ ci: tokenCi('in_progress', '-'), ciCreated: anHourAgo(), ciPolls: ['in_progress none', 'completed failure'] }, { EVENT: 'schedule', PR_NUMBER: '' });
+    assert.equal(failed.code, 1);
+    assert.deepEqual(failed.started, []);
+    assert.match(failed.stdout, /CI run \[9000\].* ended as `failure`\. The chain stops here/);
+  });
+
+  test('a CI run going for more than three hours is not waited for again: the job fails and starts nothing', async () => {
+    const result = await run({ ci: tokenCi('in_progress', '-'), ciCreated: new Date(Date.now() - 181 * 60_000).toISOString() }, { EVENT: 'workflow_dispatch', PR_NUMBER: '' });
+    assert.equal(result.code, 1);
+    assert.deepEqual(result.started, []);
+    assert.match(result.stdout, /has been going for more than three hours\. The chain stops here/);
+    assert.equal(reads(result.calls, 9000), 0);
+  });
+
+  test('a publish still going after 30 minutes is still given up, with an error (the deploy, after 45, the same way)', async () => {
+    const publish = await run({ runs: { ...ALL_PASS, 'publish.yml': { id: 102, polls: going(1) } } }, {}, 120_000);
+    assert.equal(publish.code, 1);
+    assert.deepEqual(publish.started, ['ci.yml', 'publish.yml']);
+    assert.match(publish.stdout, /Publish immutable images run \[102\].* did not finish within 30 minutes\. The chain stops here\./);
+    assert.equal(reads(publish.calls, 102), 90);
   });
 
   test('when the publish fails nothing is deployed', async () => {

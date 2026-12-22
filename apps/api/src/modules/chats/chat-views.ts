@@ -246,3 +246,18 @@ async function resolveItems(exec: Exec, rows: Array<typeof chatMaterial.$inferSe
 export function chatWithSource(exec: Exec) {
   return exec.select({ chat, source }).from(chat).innerJoin(source, and(eq(source.id, chat.sourceId), eq(source.kind, 'chat'), eq(source.workspaceId, chat.workspaceId)));
 }
+
+/**
+ * When a chat was last used (`ChatView.lastUsedAt`, ADR-0023 §9 item 2): the newest moment one of its turns was asked
+ * (`chat_turn.created_at`) or answered (`answered_at`); when it has no turn, when it was started. Read from the turns,
+ * not from `chat.updated_at`, which also moves when the chat is renamed, its model chosen or its never-send flag changed
+ * (a rule or another person can do that). One lookup per chat on `chat_turn_no_unique` (chat_id, turn_no): at most 50 turns.
+ */
+export const chatLastUsedAt = () => sql<Date>`greatest(${chat.createdAt}, (select max(coalesce(t.answered_at, t.created_at)) from chat_turn t where t.chat_id = ${chat.sourceId}))`
+  .mapWith(chat.createdAt);
+
+/** chatWithSource, with when each chat was last used (`chatLastUsedAt`). */
+export function chatWithSourceAndLastUse(exec: Exec) {
+  return exec.select({ chat, source, lastUsedAt: chatLastUsedAt() }).from(chat)
+    .innerJoin(source, and(eq(source.id, chat.sourceId), eq(source.kind, 'chat'), eq(source.workspaceId, chat.workspaceId)));
+}

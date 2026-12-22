@@ -2,7 +2,7 @@
 // constant-time comparison), bearer parsing, the CSRF check for POII's own cookie-authenticated mutations and
 // the client address handed to Better Auth's rate limiter. Password hashing and sessions belong to Better
 // Auth (better-auth.identity.ts); nothing here hashes passwords or issues sessions. No secret is ever logged.
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { BlockList, isIP } from 'node:net';
 import { AppError } from '../common/errors.js';
 import type { IdentityRequest } from '../ports/identity.js';
@@ -26,6 +26,39 @@ export function sameDigest(a: string, b: string): boolean {
 export const newTokenSecret = (): string => `${TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`;
 
 export const isTokenSecret = (value: string): boolean => TOKEN_PATTERN.test(value);
+
+// ----- secrets kept on the server (ADR-0012 Amendment 1, item 7) ---------------------------------
+
+const SEALED_VERSION = 'v1';
+
+/**
+ * AES-256-GCM with a fresh 12-byte nonce. `context` (for example the session id and the column name) is bound as
+ * associated data, so a sealed value moved to another row or column no longer opens. Output: `v1.<nonce>.<tag>.<data>`
+ * in base64url. Nothing here logs.
+ */
+export function sealSecret(key: Buffer, plaintext: string, context: string): string {
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, nonce);
+  cipher.setAAD(Buffer.from(context, 'utf8'));
+  const data = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  return [SEALED_VERSION, nonce, cipher.getAuthTag(), data].map(part => typeof part === 'string' ? part : part.toString('base64url')).join('.');
+}
+
+/** Opens a value from sealSecret; undefined when it was sealed with another key or context, or was changed. */
+export function openSecret(key: Buffer, sealed: string, context: string): string | undefined {
+  const parts = sealed.split('.');
+  if (parts.length !== 4 || parts[0] !== SEALED_VERSION) return undefined;
+  try {
+    const [nonce, tag, data] = parts.slice(1).map(part => Buffer.from(part, 'base64url')) as [Buffer, Buffer, Buffer];
+    if (nonce.length !== 12 || tag.length !== 16) return undefined;
+    const decipher = createDecipheriv('aes-256-gcm', key, nonce);
+    decipher.setAAD(Buffer.from(context, 'utf8'));
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  } catch {
+    return undefined;
+  }
+}
 
 // ----- request parsing -----------------------------------------------------------------------------
 

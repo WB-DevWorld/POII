@@ -1,9 +1,12 @@
 'use client';
 
 // The one menu for every device class (ADR-0023 §2 and §4). The markup is the same everywhere; globals.css lays it out:
-// - phone (under 700 px): a menu button in the top bar opens the menu as a drawer;
-// - tablet (700 to 1099 px): an icon rail with the ways in, whose button opens the same drawer;
-// - desktop (1100 px and wider): a side menu with every item listed.
+// - phone (under 700 px): a menu button in the top bar opens the menu as a drawer, headed by the mark;
+// - tablet (700 to 1099 px): an icon rail under the mark, with New chat, search and the ways in, whose button opens
+//   the same drawer;
+// - desktop (1100 px and wider): a side menu headed by the mark, with every item listed.
+// At its foot, AI spending today, the person (one row with their initials and name that folds open the lists and
+// setup pages and Sign out: a <details>, open on a page it holds), and the theme switch, always in sight.
 // The menu is one native popover: the button opens it and "Close the menu", Escape or a tap beside it close it, all
 // without script, and the stylesheet shows the same element as the rail or the side menu. While it is open as a drawer
 // the page behind takes no focus and no clicks (the stylesheet's `interactivity: inert`). Nothing here needs hover or
@@ -13,8 +16,8 @@ import type { Capability } from '@poii/contracts';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  accountNav, connectorNav, MENU_ID, MENU_SEARCH_ID, menuButtonName, menuWords, moreNav, newChatNav, offered, peopleNav, primaryNav, searchNav, sharingNav, showsMenu,
-  spendingTodayNav, waitingFigure, waitingNav, waitingWords, type MenuLink, type NavItem,
+  accountNav, connectorNav, MENU_ID, MENU_SEARCH_ID, menuButtonName, menuWords, moreNav, newChatNav, offered, peopleNav, primaryNav, searchNav, sharingNav,
+  showsMenu, spendingTodayNav, waitingFigure, waitingNav, waitingWords, type MenuLink, type NavItem,
 } from '@/lib/navigation';
 import { BrandMark, Icon, type IconName } from './Icon';
 
@@ -25,6 +28,8 @@ const NAV_TEST_IDS = new Map<NavItem, string>([
 const ALL_PROJECTS: MenuLink = { href: '/files#projects', label: menuWords.allProjects };
 const WAITING_COUNT_ID = 'menu-waiting-count';
 const SEARCH_HINT_ID = 'menu-search-hint';
+const PERSON_ID = 'menu-person';
+
 /** The switch that turns the reading view's keys off (components/ReaderKeys.tsx): Ctrl K follows it (ADR-0023 §4). */
 const SHORTCUTS_SETTING = 'poii-reader-keys';
 
@@ -73,7 +78,7 @@ function PlainLinks({ links, labelledBy, testId, last, dots = false }: { links: 
   );
 }
 
-/** Initials for the person's round badge at the foot of the menu: "Frank Chisom" gives "FC". */
+/** Initials for the person's round badge at the foot of the menu: "Sam Lee" gives "SL". */
 function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   const letters = (words.length > 1 ? [words[0], words[words.length - 1]] : words).map(word => (word ? [...word][0] : '') ?? '');
@@ -101,10 +106,13 @@ export function AppNav({
   waiting: number | null;
   projects: MenuLink[];
   recent: MenuLink[];
-  /** What AI cost today, as words ("$0.12"); null when not offered or not known. */
-  spentToday: string | null;
+  /** What AI cost today, as words ("USD 0.03 of 2.00") with the figures for its track; null when not offered or not known. */
+  spentToday: { figure: string; spent: number; cap: number | null } | null;
   signOut: ReactNode;
-  /** What sits at the foot of the menu, after its last item: the theme switch (ADR-0023 §3). */
+  /**
+   * What sits at the very foot, after the person's fold: the theme switch (ADR-0023 §3). Outside the fold, so it is in
+   * sight whether the fold is open or not, and stays so after a choice, which loads the page again without script.
+   */
   foot?: ReactNode;
   /** Whether AI is on, said in words beside what AI cost today (the honest status, ADR-0023 "Chameleon"). */
   status?: ReactNode;
@@ -121,7 +129,9 @@ export function AppNav({
     const drawer = menu.current;
     const button = opener.current;
     if (!shown || !drawer || !button) return;
-    setShortcut(shortcutsOn() ? (/Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd K' : 'Ctrl K') : null);
+    // Said only where a keyboard is likely (a fine pointer that can hover): on a touch phone or tablet it means nothing.
+    const keyboard = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    setShortcut(shortcutsOn() && keyboard ? (/Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd K' : 'Ctrl K') : null);
     // Where the stylesheet cannot make the page behind the drawer inert, the attribute does: before the drawer shows,
     // and off again before it hides, so focus can go back to the button.
     const styled = typeof CSS !== 'undefined' && CSS.supports('interactivity', 'inert');
@@ -189,10 +199,12 @@ export function AppNav({
               id={MENU_SEARCH_ID} name="q" type="search" placeholder={searchNav.label} maxLength={500} autoComplete="off" enterKeyHint="search"
               aria-describedby={shortcut ? SEARCH_HINT_ID : undefined}
             />
+            {/* The shortcut as a key inside the field's own padding, which keeps room for it from the start: it appears once
+                script runs and moves nothing. */}
             {shortcut ? (
               <p id={SEARCH_HINT_ID} className="menu-hint" data-testid="menu-search-hint">
                 <kbd>{shortcut}</kbd>
-                {' '}{menuWords.shortcutHint}
+                <span className="visually-hidden"> {menuWords.shortcutHint}</span>
               </p>
             ) : null}
           </form>
@@ -224,25 +236,34 @@ export function AppNav({
           ) : null}
           <div className="menu-foot">
             {offered(spendingTodayNav, allowed) ? (
-              <a href={spendingTodayNav.href} className="nav-item menu-spending" data-testid="menu-spending">
-                <Icon name={spendingTodayNav.icon} />
-                <span className="nav-label">{spendingTodayNav.label}</span>
-                {spentToday ? <span className="menu-figure">{spentToday}</span> : null}
+              <a href={spendingTodayNav.href} className="menu-spending" data-testid="menu-spending">
+                <span className="menu-spending-line">
+                  <span className="nav-label">{spendingTodayNav.label}</span>
+                  {spentToday ? <span className="menu-figure">{spentToday.figure}</span> : null}
+                </span>
+                {/* Today's share of the day's limit, for the eye: the figure above says it in words. */}
+                {spentToday?.cap ? (
+                  <meter className="menu-track" min={0} max={spentToday.cap} value={Math.min(spentToday.spent, spentToday.cap)} aria-hidden="true" />
+                ) : null}
               </a>
             ) : null}
             {status}
-            {/* The round badge with the person's initials is drawn by the stylesheet from data-initials, so the name reads once. */}
-            <p id="menu-person" className="nav-group-title menu-person" data-testid="menu-person" data-initials={person ? initials(person) : undefined}>
-              {person ?? menuWords.noName}
-            </p>
-            <ul className="nav-list nav-secondary" aria-labelledby="menu-person">
-              {more.map(item => (
-                <li key={item.href}>
-                  <NavLink item={item} current={isCurrent(item)} testId={NAV_TEST_IDS.get(item)} />
-                </li>
-              ))}
-              {signOut ? <li>{signOut}</li> : null}
-            </ul>
+            {/* The person: one row with their initials and name that folds open their lists and setup pages and Sign out
+                (a <details>, so it works without script; open on a page it holds). The round badge with the initials is
+                drawn by the stylesheet from data-initials, so the name reads once. */}
+            <details className="menu-person-fold" open={more.some(isCurrent)} data-testid="menu-person">
+              <summary className="nav-item menu-person" data-initials={person ? initials(person) : undefined}>
+                <span id={PERSON_ID} className="nav-label">{person ?? menuWords.noName}</span>
+              </summary>
+              <ul className="nav-list nav-secondary" aria-labelledby={PERSON_ID}>
+                {more.map(item => (
+                  <li key={item.href}>
+                    <NavLink item={item} current={isCurrent(item)} testId={NAV_TEST_IDS.get(item)} />
+                  </li>
+                ))}
+              </ul>
+              {signOut}
+            </details>
             {foot}
           </div>
         </div>

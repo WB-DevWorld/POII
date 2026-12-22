@@ -1,10 +1,10 @@
 // The search results page (ADR-0023 §5 and §6), worked out from what the API gives. Pure: no API calls, so it runs
 // on the server and in unit tests alike. The page is the results of the menu's search field and of "Find only, no
 // AI": one address, `/search?q=`, a plain GET form.
-import type { BrowseResponse, EvidenceView, FolderView, ProjectView, SearchResponse, SourceFiling, SourceView } from '@poii/contracts';
+import type { BrowseResponse, EvidenceView, FolderView, ProjectView, SearchPageSource, SearchResponse, SourceFiling } from '@poii/contracts';
 import { filesHref, folderChoices, pathText, readingPlace } from '../../lib/files';
 import { formatDay, type HeadlinePart } from '../../lib/format';
-import { spanHref } from '../../lib/offsets';
+import { readerPassageHref } from '../../lib/offsets';
 import { isChat, projectHref } from '../../lib/project-page';
 
 export type Hit = SearchResponse['hits'][number];
@@ -20,17 +20,17 @@ export function queryOf(value: string | undefined): string {
 }
 
 /**
- * Where a result opens. A record: its page. A passage: its source at the first word found, else at the whole passage
- * (the match was another form of the word, so no word is found literally), else the source itself (an API older than
- * passage search). The same address every link to a passage uses (`spanHref`), so it follows wherever that leads.
+ * Where a result opens. A record: its page. A passage: the Reader at the first word found, else at the whole passage
+ * (the match was another form of the word, so no word is found literally), else the source itself in the Reader (an
+ * API older than passage search). The same address every "where it was said" link uses (`readerPassageHref`).
  */
 export function hitHref(hit: Hit): string {
   if (hit.type === 'record') return `/records/${hit.id}`;
-  if (hit.span) return spanHref(hit.id, hit.span.revisionId, hit.span.startChar, hit.span.endChar);
+  if (hit.span) return readerPassageHref(hit.id, hit.span.revisionId, hit.span.startChar, hit.span.endChar);
   if (hit.passage && hit.passage.endChar > hit.passage.startChar) {
-    return spanHref(hit.id, hit.passage.revisionId, hit.passage.startChar, hit.passage.endChar);
+    return readerPassageHref(hit.id, hit.passage.revisionId, hit.passage.startChar, hit.passage.endChar);
   }
-  return `/sources/${hit.id}`;
+  return `/sources/${encodeURIComponent(hit.id)}/read`;
 }
 
 /** The line a passage result opens at, when the API says. */
@@ -172,8 +172,8 @@ export function unique<T>(values: readonly T[]): T[] {
 export type RowSource = { day: string; dayIso: string; aiAllowed: boolean };
 
 /** What a passage row shows from its source: the day of the version searched (the newest) and whether it may go to AI. */
-export function rowSource(source: Pick<SourceView, 'aiAllowed' | 'createdAt' | 'currentRevision'>): RowSource {
-  const dayIso = source.currentRevision?.createdAt ?? source.createdAt;
+export function rowSource(source: Pick<SearchPageSource, 'aiAllowed' | 'createdAt' | 'revisionCreatedAt'>): RowSource {
+  const dayIso = source.revisionCreatedAt ?? source.createdAt;
   return { day: formatDay(dayIso), dayIso, aiAllowed: source.aiAllowed };
 }
 

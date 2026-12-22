@@ -35,6 +35,7 @@ import { bootstrapOwnerWorkspace, isLoopbackUrl } from './local-owner.identity.j
 // #17 AccessLobby OIDC
 import { ACCESSLOBBY_AUTH_PATHS, accessLobbyPlugin } from './accesslobby-oidc.auth-plugin.js';
 import { AccessLobbyClient } from './accesslobby-oidc.identity.js';
+import { AccessLobbySessions } from './accesslobby-oidc.auth-sessions.js';
 // ADR-0015 §13 connector
 import { CLIENT_AUTHENTICATION_PATHS, connectorAuthPaths, connectorOAuthPlugin } from '../modules/connector/connector-oauth.js';
 
@@ -87,12 +88,15 @@ function createAuth(db: Db, settings: SignInSettings, hooks: {
   /** #17: audit in the owner's workspace, attributed to the user's actor when given. */
   auditOwner: (action: string, details: Record<string, unknown>, userId?: string) => Promise<void>;
   log: Log;
+  /** ADR-0012 Amendment 1: present when AccessLobby is configured. */
+  accessLobbySessions: AccessLobbySessions | undefined;
 }) {
   const webOrigin = originOf(settings.webBaseUrl);
   // #17 AccessLobby OIDC: its plugin and HTTP paths only when POII_ACCESSLOBBY_ISSUER is configured.
-  const accessLobby = settings.accesslobby
+  const accessLobby = hooks.accessLobbySessions
     ? accessLobbyPlugin({
-      db, client: new AccessLobbyClient(settings.accesslobby), audit: hooks.auditOwner, log: hooks.log, isOwnerUser: hooks.isOwnerUser,
+      db, client: hooks.accessLobbySessions.client, sessions: hooks.accessLobbySessions,
+      audit: hooks.auditOwner, log: hooks.log, isOwnerUser: hooks.isOwnerUser,
     })
     : undefined;
   // ADR-0015 §13 connector: the authorisation server, only when POII_CONNECTOR_ENABLED=true.
@@ -231,11 +235,18 @@ export class BetterAuthIdentity implements IdentityPort {
   private readonly trustedOrigins: string[];
   private readonly log: Log;
   private ready: Promise<Owner> | undefined;
+  /** ADR-0012 Amendment 1: follows each AccessLobby session's receipt; undefined while AccessLobby is off. */
+  private readonly accessLobbySessions: AccessLobbySessions | undefined;
 
   constructor(private readonly db: Db, private readonly settings: SignInSettings, options: BetterAuthIdentityOptions = {}) {
     if (!settings.auth.sessionSecret) throw new Error('POII_SESSION_SECRET is required for local-signin');
     this.trustedOrigins = [originOf(settings.webBaseUrl)].filter((o): o is string => !!o);
     this.log = options.log ?? (event => console.info(JSON.stringify(event)));
+    this.accessLobbySessions = settings.accesslobby
+      ? new AccessLobbySessions(db, new AccessLobbyClient(settings.accesslobby), {
+        log: this.log, audit: (action, details, userId) => this.auditOwner(action, details, userId),
+      })
+      : undefined;
     this.auth = createAuth(db, settings, {
       ownerActorId: async () => (await this.owner()).actor.id,
       hasOwnerUser: () => this.hasOwnerUser(),
@@ -244,6 +255,7 @@ export class BetterAuthIdentity implements IdentityPort {
       audit: (userId, action) => this.auditUser(userId, action),
       auditOwner: (action, details, userId) => this.auditOwner(action, details, userId), // #17
       log: this.log,
+      accessLobbySessions: this.accessLobbySessions,
     });
   }
 
@@ -268,6 +280,9 @@ export class BetterAuthIdentity implements IdentityPort {
     const found = await this.auth.api.getSession({ headers: new Headers({ cookie }) });
     if (!found) throw unauthenticated();
     assertNotCrossSite(request, this.trustedOrigins);
+    // ADR-0012 Amendment 1: a session that came from AccessLobby is followed through its receipt (401 when it ended,
+    // 503 during an AccessLobby outage past the grace, and for every write that cannot be rechecked).
+    await this.accessLobbySessions?.check(found.session.id, found.user.id, request.method);
     const owner = await this.actorOf(found.user.id, found.user.actorId ?? null, found.user.email);
     return { ...owner, via: 'session' };
   }

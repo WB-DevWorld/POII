@@ -1,4 +1,4 @@
-import type { APIRequestContext, Browser, Locator, Page } from '@playwright/test';
+import type { APIRequestContext, Browser, Locator, Page, Request } from '@playwright/test';
 import { expectNoSeriousAxeFindings } from './screens';
 import { expect, test } from './security-guard';
 
@@ -63,6 +63,37 @@ async function makeLink(page: Page, days = '7 days'): Promise<string> {
 const DESKTOP = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
 
+/** Every request `page` makes from now on, to read afterwards what each sent as its Referer. */
+function requestsOf(page: Page): Request[] {
+  const seen: Request[] = [];
+  page.on('request', request => seen.push(request));
+  return seen;
+}
+
+/**
+ * How many of `seen` sent a Referer at all, and how many sent one holding `path` (the address holds the link's secret). Counts only: a failure
+ * never prints an address, which would quote the secret.
+ */
+async function referersHolding(seen: Request[], path: string): Promise<{ sent: number; holding: number }> {
+  let sent = 0;
+  let holding = 0;
+  for (const headers of await Promise.all(seen.map(headersOf))) {
+    if (!headers.referer) continue;
+    sent += 1;
+    if (headers.referer.includes(path)) holding += 1;
+  }
+  return { sent, holding };
+}
+
+/**
+ * A request's headers as sent. The raw headers can stay unknown for a request the browser redirected or served from
+ * its cache, so after a moment it takes those the browser reported when it sent the request (Referer and Origin are
+ * among them).
+ */
+function headersOf(request: Request): Promise<Record<string, string>> {
+  return Promise.race([request.allHeaders(), new Promise<Record<string, string>>(done => setTimeout(() => done(request.headers()), 2000))]);
+}
+
 /** A guest: another browser, with nothing of the owner's. */
 async function asGuest<T>(browser: Browser, baseURL: string | undefined, run: (guest: Page) => Promise<T>, userAgent = DESKTOP): Promise<T> {
   const context = await browser.newContext({ baseURL, userAgent });
@@ -99,11 +130,12 @@ test('a record’s story, shared by link: read by a guest, counted, turned off',
   await expect(row).toHaveCount(1);
 
   await asGuest(browser, baseURL, async guest => {
+    const requests = requestsOf(guest);
     const response = await guest.goto(link);
     expect(response?.status()).toBe(200);
     const headers = response?.headers() ?? {};
     expect(headers['x-robots-tag']).toMatch(/noindex/);
-    expect(headers['referrer-policy']).toBe('no-referrer');
+    expect(headers['referrer-policy']).toBe('strict-origin');
     expect(headers['cache-control']).toMatch(/no-store/);
     await expect(guest.getByTestId('shared-page')).toHaveAttribute('data-kind', 'story');
     await expect(guest.getByTestId('shared-title')).toHaveText(title);
@@ -112,16 +144,20 @@ test('a record’s story, shared by link: read by a guest, counted, turned off',
     await expect(guest.getByTestId('shared-approval').first()).toContainText('Confirmed by');
     // A guest gets no menu and no way into POII's pages; the address (the secret) is never sent on.
     await expect(guest.getByRole('navigation', { name: 'Primary' })).toHaveCount(0);
-    // Nor Search or the AI pill in the header: a guest is not told whether AI is set up here.
+    // Nor Search in the header, or a word on AI: a guest is not told whether AI is set up here.
     await expect(guest.getByTestId('header-search')).toHaveCount(0);
     await expect(guest.getByTestId('ai-pill')).toHaveCount(0);
-    expect(await guest.content()).not.toMatch(/status-pill|AI-assisted extraction|AI assistance is off/);
-    await expect(guest.locator('meta[name="referrer"]')).toHaveAttribute('content', 'no-referrer');
+    expect(await guest.content()).not.toMatch(/menu-ai|AI-assisted extraction|AI assistance is off/);
+    await expect(guest.locator('meta[name="referrer"]')).toHaveAttribute('content', 'strict-origin');
     await expect(guest.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
     await expect(guest.locator('meta[property^="og:"]')).toHaveCount(0);
     expect(await guest.title()).toBe('Shared from POII');
     await expect(guest.locator(`a[href^="/records/"], a[href^="/sources/"]`)).toHaveCount(0);
     await expectNoSeriousAxeFindings(guest, 'a shared story', testInfo);
+    // Nothing the page asked for (its stylesheets, fonts, scripts) was sent its address as a Referer: POII's origin at most.
+    const referers = await referersHolding(requests, '/s/');
+    expect(referers.sent, 'requests from the shared page that sent a Referer').toBeGreaterThan(0);
+    expect(referers.holding, 'requests that sent the shared page’s address as a Referer').toBe(0);
   });
   await asGuest(browser, baseURL, async guest => {
     await guest.goto(link);
@@ -183,7 +219,9 @@ test('a conversation, the current picture and a context pack, shared by link', a
   const { sourceId, title } = await seed(request, `Keep the backups for ninety days ${runId}`);
 
   // A conversation, from the reading view: its text with the confirmed mark drawn and numbered.
-  await page.goto(`/sources/${sourceId}/read`);
+  // "Share by link" is in the panel's Details, fold "Share and archive".
+  await page.goto(`/sources/${sourceId}/read?panel=details`);
+  await page.getByTestId('details-share-fold').locator('summary').click();
   await page.getByTestId('share-item').click();
   await expect(page).toHaveURL(new RegExp(`/sharing\\?kind=conversation&target=${sourceId}$`));
   const conversation = await makeLink(page);

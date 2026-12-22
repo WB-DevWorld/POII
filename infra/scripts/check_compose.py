@@ -28,6 +28,8 @@ INERT_LABELS = {
 APP_UID = '1000'
 ERROR_TRACKING_KEYS = ('POII_ERROR_TRACKING_DSN', 'POII_ERROR_TRACKING_ENVIRONMENT')
 # ADR-0015 §13 connector: the settings the API reads (apps/api/src/auth/settings.ts), each passed to the API alone.
+ACCESSLOBBY_KEYS = ('POII_ACCESSLOBBY_ISSUER', 'POII_ACCESSLOBBY_CLIENT_ID', 'POII_ACCESSLOBBY_API_URL', 'POII_ACCESSLOBBY_WEB_URL',
+                    'POII_ACCESSLOBBY_CLIENT_SECRET', 'POII_ACCESSLOBBY_ENCRYPTION_KEY')
 CONNECTOR_KEYS = ('POII_CONNECTOR_ENABLED', 'POII_CONNECTOR_OPEN_REGISTRATION', 'POII_CONNECTOR_ACCESS_TOKEN_MINUTES',
                   'POII_CONNECTOR_REFRESH_TOKEN_DAYS', 'POII_CONNECTOR_RATE_LIMIT_PER_MINUTE')
 
@@ -187,6 +189,15 @@ def main(argv):
         for key in (services[name].get('environment') or {}):
             check(not str(key).startswith('POII_CONNECTOR_'), f'{name} must not receive {key}')
 
+    # AccessLobby sign-in (ADR-0012): the API receives every setting, empty by default (off until an environment sets the
+    # issuer), and no other service receives any of them (the encryption key and client secret stay on the API).
+    for key in ACCESSLOBBY_KEYS:
+        if check(key in api_env, f'api must receive {key} (empty by default)'):
+            check(str(api_env.get(key) or '') == '', f'{key} must have no default: AccessLobby stays off until an environment sets it')
+    for name in ('db', 'storage-init', 'migrate', 'web'):
+        for key in (services[name].get('environment') or {}):
+            check(not str(key).startswith('POII_ACCESSLOBBY_'), f'{name} must not receive {key}')
+
     # Cloudflare proxy (docs/runbooks/cloudflare.md): the client-address header is off by default, and the only labels
     # in source Compose are the slots that attach the origin-pull TLS option, one router each, inert by default.
     check(str(services['api']['environment'].get('POII_CLIENT_IP_HEADER', '')) == '',
@@ -210,4 +221,4 @@ if __name__ == '__main__':
         sys.exit(1)
     print('Compose: internal network only, no host ports, digest-pinned images (PostgreSQL too), app containers as a '
           'normal user, memory and CPU limits on every service, unique internal names, AI, the connector and the Cloudflare '
-          'settings off by default, metrics token only on the API, error tracking off by default and only on the API and the web app')
+          'settings off by default, metrics token only on the API, error tracking off by default and only on the API and the web app, AccessLobby sign-in off by default and only on the API')
