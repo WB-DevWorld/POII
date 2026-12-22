@@ -18,12 +18,12 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@poii/contracts": "workspace:*",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "24.19.4",
+    "@types/node": "24.19.5",
     "typescript": "5.9.3"
   }
 }
