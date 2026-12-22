@@ -103,10 +103,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // splits and orders the app's style sheets, and a page's own rules can then lose to globals.css (the Reader's "Marks"
   // link showed on a desktop). The offline page has its own frame, above.
   const themeAtFoot = !withMenu;
-  // A page under a secret link (an invitation, a shared page) sends no referrer, so a form posted from it without
-  // script reaches POII with no origin, and the request proxy refuses it as from another site. There the switch shows
-  // only while scripting is on (its post is then a fetch, which names POII as its origin).
-  const themeNeedsScript = pathname.startsWith('/s/') || pathname.startsWith('/invitations/');
   // Each page with the menu is part of the person's visit, so Start can say what changed since the last one (lib/visit).
   const [ready, , me] = withMenu ? await Promise.all([apiTry<HealthReady>('/health/ready'), recordVisit(), currentMe()]) : [null, null, null];
   const ai = ready ? aiState(ready) : null;
@@ -164,7 +160,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           </header>
           <main className="page" id="main" tabIndex={-1}>{children}</main>
           {themeAtFoot ? (
-            <div className={themeNeedsScript ? 'page-foot with-script' : 'page-foot'}>
+            <div className="page-foot">
               <ThemeSwitch onPage testId="page-theme" />
             </div>
           ) : null}

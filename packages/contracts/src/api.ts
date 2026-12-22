@@ -8,6 +8,14 @@ import {
 
 export const Id = z.uuid();
 export const IsoTime = z.iso.datetime({ offset: true });
+/**
+ * Ids in a query string, comma separated: at most 200, each once (project API rules: one call for a page's rows, never
+ * one call per row). `?ids=a,b,c`; an empty value is no list.
+ */
+export const IdList = z.preprocess(
+  v => (typeof v === 'string' ? [...new Set(v.split(',').map(x => x.trim()).filter(Boolean))] : v),
+  z.array(Id).min(1).max(200),
+);
 
 export const ApiError = z.object({
   error: z.string(),
@@ -161,6 +169,8 @@ export const UpdateSourceRequest = z.object({
 });
 export const DeleteSourceRequest = z.object({ reason: z.string().max(2000).optional() });
 export const ListSourcesQuery = z.object({
+  /** Only these sources (at most 200), in the list's order; `archived` still applies (use `all` to get them whatever their state). */
+  ids: IdList.optional(),
   archived: z.enum(['true', 'false', 'all']).default('false'),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
@@ -2127,6 +2137,8 @@ export const SourceFiling = z.object({
   folders: z.array(z.object({ id: Id, name: z.string(), projectId: Id, path: z.array(z.string()) })),
 });
 export type SourceFiling = z.infer<typeof SourceFiling>;
+/** `GET /v1/filings?sourceIds=`: where each of several sources is filed, one `SourceFiling` each, in the order asked; unknown ids left out. */
+export const ListFilingsQuery = z.object({ sourceIds: IdList });
 
 /**
  * `GET /v1/folders`: every folder of the workspace in one call, for pages that show or name the folders of several
@@ -2391,6 +2403,11 @@ export const ListLabelsQuery = z.object({
   q: z.string().max(200).optional(),
   archived: z.enum(['true', 'false']).default('false'),
   limit: z.coerce.number().int().min(1).max(500).default(200),
+  /**
+   * Only these labels (at most 200), as `GET /v1/labels/:id` gives each: archived and merged ones included, whatever
+   * `archived` says, so a page can name labels a rule or a record still points at in one call.
+   */
+  ids: IdList.optional(),
 });
 export const CreateLabelRequest = z.object({
   kind: LabelKind,
@@ -2861,6 +2878,15 @@ export const CreateLinkRequest = z.object({
 }).refine(l => l.fromSourceId !== l.toSourceId, { message: 'A source does not link to itself', path: ['toSourceId'] });
 export const DecideLinkRequest = z.object({ state: z.enum(['confirmed', 'rejected']) });
 export const ListLinksQuery = z.object({ state: z.enum(['suggested', 'confirmed', 'rejected']).optional() });
+/**
+ * `GET /v1/links?sourceIds=`: the links of several sources in one call (a project's Connections), each link once,
+ * newest first, both ways, as `GET /v1/sources/:id/links` gives them for each. At most 200 sources; unknown ids are
+ * left out. In AI context, never-send sources are left out and so are links to them, counted in X-POII-Withheld.
+ */
+export const ListLinksForSourcesQuery = z.object({
+  sourceIds: IdList,
+  state: z.enum(['suggested', 'confirmed', 'rejected']).optional(),
+});
 
 // ADR-0016 slice 1: people, roles and invitations ----------------------------------------------------
 // The owner invites one more person by a one-time link (7 days, used once, revocable; only its SHA-256 is stored) as an

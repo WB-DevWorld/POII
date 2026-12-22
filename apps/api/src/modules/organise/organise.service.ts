@@ -440,6 +440,16 @@ export class OrganiseService {
     return (await this.filingOf(this.db.orm, ctx.workspace.id, [sourceId])).get(sourceId)!;
   }
 
+  /** Where each of several sources is filed, in the order asked; ids not in the workspace are left out. */
+  async sourceFilings(ctx: RequestContext, sourceIds: string[]): Promise<SourceFiling[]> {
+    requireCapability(ctx.actor, 'read');
+    const known = new Set((await this.db.orm.select({ id: source.id }).from(source)
+      .where(and(eq(source.workspaceId, ctx.workspace.id), inArray(source.id, sourceIds)))).map(r => r.id));
+    const ids = sourceIds.filter(id => known.has(id));
+    const filings = await this.filingOf(this.db.orm, ctx.workspace.id, ids);
+    return ids.map(id => filings.get(id)!);
+  }
+
   // ----- browsing and saved views -------------------------------------------------------------------
 
   /**
