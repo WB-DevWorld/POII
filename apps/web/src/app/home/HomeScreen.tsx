@@ -1,5 +1,5 @@
 import type {
-  AiStatusResponse, BrowseResponse, ChangeView, ChatView, CurrentDecision, HealthReady, ImportBatchView, RecordSummary,
+  AiStatusResponse, BrowseResponse, ChangeView, ChatView, CurrentDecision, HealthReady, ImportBatchView, RecentResponse, RecordSummary,
 } from '@poii/contracts';
 import { createSampleAction } from '@/app/actions';
 import { startChatAction } from '@/app/ask/actions';
@@ -14,7 +14,9 @@ import { ASK_DEFAULT_TIER, ASK_MESSAGE_MAX, leftOutWords, modelChoices, modelsLe
 import { apiTry } from '@/lib/api';
 import { actorName, countLabel, fullDayWords, latestPerRecord, shortWhen, sourceOrigin } from '@/lib/format';
 import { broughtInWords, HOME_DESCRIPTION, LOOK_IN_ALL, lookInFiles, sinceCountWords } from '@/lib/home';
-import { chatStops, exportsSince, exportStops, filedInProject, filedInWords, fileStops, knownFrom, whereYouStopped } from '@/lib/home-lists';
+import {
+  chatStops, exportsSince, exportStops, filedInProject, filedInWords, knownFrom, knownRecords, openedStops, recordStops, whereYouStopped,
+} from '@/lib/home-lists';
 import { changeKindTerms, codeTitle, labelOf, reviewStateTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
@@ -46,8 +48,8 @@ import s from './home.module.css';
 
 const LIMIT = 200;
 /**
- * Items read on a first visit, for what the person brought in under "Where you stopped" (lib/home-lists: its own
- * rows, archived ones left out) and for the files "Look in" may offer.
+ * Items read on a first visit: for the files "Look in" may offer, and for what POII knows of a file the person opened
+ * under "Where you stopped" (how it came in, where it is filed, what waits in it; lib/home-lists).
  */
 const RECENT_READ = 24;
 /** How many files "Look in" offers beside the whole workspace. */
@@ -59,8 +61,16 @@ const SINCE_CHANGES = 100;
 const SINCE_SOURCES = 50;
 /** Decisions not seen working for a while, named under "since your last visit" as things to check. */
 const CHECKS = 2;
-/** The person's own chats read for "Where you stopped" (the API lists the newest started first; the list orders by last use). */
-const CHATS_READ = 50;
+/** What the person opened last, read for "Where you stopped" (GET /v1/me/recent keeps ten), with how far they got in each. */
+const OPENED_READ = 10;
+/**
+ * The person's own chats read for "Where you stopped", last used first (`order=last_used`): twice the most the list
+ * shows, as a chat without a question is left out.
+ */
+const CHATS_READ = 6;
+/** How far back "Where you stopped" looks for the records the person worked on, and how many changes it reads for them. */
+const WORK_DAYS = 30;
+const WORK_READ = 20;
 /** Exports "Since your last visit" names at most. */
 const EXPORT_NEWS = 3;
 const DAY = 24 * 60 * 60 * 1000;
@@ -72,12 +82,13 @@ const starterHref = (question: string) => `/home?q=${encodeURIComponent(question
 export async function HomeScreen({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
   const weekAgo = new Date(Date.now() - 7 * DAY).toISOString();
+  const workSince = new Date(Date.now() - WORK_DAYS * DAY).toISOString();
   // The root layout has already noted this request as part of a visit; this is the same answer (lib/visit).
   const visit = await recordVisit();
   const since = visit?.previousVisitAt ?? null;
   const organising = readOrganisingWaiting();
   const asking = meTry();
-  const [ready, browse, waiting, decisions, changes, me, person, status, chats, batches] = await Promise.all([
+  const [ready, browse, waiting, decisions, changes, me, person, status, opened, chats, batches, work] = await Promise.all([
     apiTry<HealthReady>('/health/ready'),
     // Files and folders' own list (newest first), because it says where each item is filed.
     apiTry<BrowseResponse>(`/v1/browse?limit=${since ? SINCE_SOURCES : RECENT_READ}`),
@@ -91,10 +102,15 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
     asking.then(who => (who.ok && who.data.capabilities.canPropose && who.data.aiEnabled && (who.data.allowed?.includes('ai_execute') ?? false)
       ? apiTry<AiStatusResponse>('/v1/ai/status')
       : null)),
-    // "Where you stopped" (lib/home-lists): the person's own chats, and the exports they are going through, which only
-    // someone who may bring things in has.
-    apiTry<ChatView[]>(`/v1/chats?mine=1&limit=${CHATS_READ}`),
+    // "Where you stopped" (lib/home-lists): what the person opened last (this page, Home, names no item, so the visit
+    // noted above changes nothing in it), their own chats by last use, and, for someone who may propose and bring
+    // things in, the exports they are going through and the records they worked on.
+    apiTry<RecentResponse>(`/v1/me/recent?limit=${OPENED_READ}&extent=true`),
+    apiTry<ChatView[]>(`/v1/chats?mine=1&order=last_used&limit=${CHATS_READ}`),
     asking.then(who => (who.ok && who.data.capabilities.canPropose ? apiTry<ImportBatchView[]>('/v1/import-batches') : null)),
+    asking.then(who => (who.ok && who.data.capabilities.canPropose
+      ? apiTry<ChangeView[]>(`/v1/changes?since=${encodeURIComponent(workSince)}&mine=1&limit=${WORK_READ}`)
+      : null)),
   ]);
   const items = browse.ok ? browse.data.items.filter(item => !item.source.archivedAt) : [];
   const empty = browse.ok && browse.data.total === 0;
@@ -121,12 +137,16 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
   const lookIn = lookInFiles(items, LOOK_IN_FILES);
   // One main action on the page: sending a question, or, where nothing is in POII yet or the person may not ask, bringing something in.
   const bringFirst = empty || !canPropose;
-  // "Carry on where I stopped": the newest row of "Where you stopped" (lib/home-lists), until POII keeps what a person
-  // last opened. "What is decided in POII?" fills in the box (?q=, kept to the longest question).
+  // "Carry on where I stopped": the newest row of "Where you stopped" (lib/home-lists), from the same lists as the list
+  // itself (StoppedList): what the person opened last, their chats, the records they worked on and their exports. "What
+  // is decided in POII?" fills in the box (?q=, kept to the longest question).
+  const stopSources = knownFrom(items);
+  const stopRecords = knownRecords({ work: work?.ok ? work.data : [], decided: decided ?? [], waiting: waiting.ok ? waiting.data : [] });
   const carryOn = whereYouStopped({
-    chats: chats.ok ? chatStops(chats.data, knownFrom(items)) : [],
+    opened: opened.ok ? openedStops(opened.data.items, { sources: stopSources, records: stopRecords }) : [],
+    chats: chats.ok ? chatStops(chats.data, stopSources) : [],
+    records: work?.ok ? recordStops(work.data) : [],
     exports: batches?.ok ? exportStops(batches.data) : [],
-    files: me.ok ? fileStops(items, me.data.actor.id) : [],
   })[0]?.href ?? null;
   const starter = (first(sp.q) ?? '').slice(0, ASK_MESSAGE_MAX) || undefined;
 
@@ -311,13 +331,15 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
             </ActionForm>
           </section>
         ) : (
-          // The person's own chats, exports and files, newest first (HomeLists, lib/home-lists).
+          // What the person opened, their chats, records and exports, newest first (HomeLists, lib/home-lists).
           <StoppedList
-            actorId={me.ok ? me.data.actor.id : null}
             items={items}
-            browseOk={browse.ok}
+            opened={opened}
             chats={chats}
             batches={batches}
+            work={work}
+            decided={decided}
+            waiting={waiting.ok ? waiting.data : null}
             canPropose={canPropose}
           />
         )}

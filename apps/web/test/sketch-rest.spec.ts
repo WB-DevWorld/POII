@@ -60,17 +60,19 @@ async function selectText(page: Page, words: string) {
 }
 
 test('Home: paste, upload and an export as the ways in, where each source came from, and the sample in reach', async ({ page, request }) => {
-  await source(request, 'Standup notes', 'We agreed to move the standup.', { origin: { platform: 'Slack' } });
+  const standup = await source(request, 'Standup notes', 'We agreed to move the standup.', { origin: { platform: 'Slack' } });
   await page.setViewportSize({ width: 1280, height: 900 });
+  // Opened, so it is where the person stopped (GET /v1/me/recent).
+  await page.goto(`/sources/${standup.id}/read`);
   await page.goto('/home');
   const bring = page.getByTestId('start-bring');
   await expect(bring.getByRole('link', { name: 'Paste a chat' })).toHaveAttribute('href', '/sources/new#src-content');
   await expect(bring.getByRole('link', { name: 'Upload a file' })).toHaveAttribute('href', '/sources/new#src-file');
   await expect(bring.getByRole('link', { name: 'Open an export' })).toHaveAttribute('href', '/imports');
-  // The title leads; then where it is filed and when it came in; where it came from is a tag after them (ADR-0023 §6).
+  // The title leads; then where it is filed and when it was opened; where it came from is a tag after them (ADR-0023 §6).
   const row = page.getByTestId('start-continue').getByRole('link', { name: new RegExp(`Standup notes ${runId}`) });
   await expect(row.locator('> span').first()).toHaveText(new RegExp(`^Standup notes ${runId}-\\d+$`));
-  await expect(row.getByTestId('start-row-meta')).toHaveText(/^Not in a folder yet · brought in today \d\d:\d\d UTC$/);
+  await expect(row.getByTestId('start-row-meta')).toHaveText(/^Not in a folder yet · opened today \d\d:\d\d UTC$/);
   await expect(row.getByTestId('home-row-origin')).toHaveText('Slack');
   await expect(page.getByTestId('start-new-here').getByRole('button', { name: 'Try the two-minute sample conversation' })).toBeVisible();
   // The title is what POII is for (owner decision 21), on a computer and on a phone alike: exactly one main heading,

@@ -2,17 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BrowseResponse } from '@poii/contracts';
 import {
-  broughtInWords, foldedHref, HOME_DESCRIPTION, HOME_PATH, LOOK_IN_ALL, lookInFiles, sinceCountWords, stoppedRows, UNFILED_WORDS, waitingTag,
+  broughtInWords, foldedHref, HOME_DESCRIPTION, HOME_PATH, LOOK_IN_ALL, lookInFiles, sinceCountWords, UNFILED_WORDS, waitingTag,
 } from '../src/lib/home';
 import { KEYBOARD_MIN_PX, keyboardInset } from '../src/lib/home-dock';
-import { browseViewTerms, reviewStateTerms, sourceKindTerms } from '../src/lib/labels';
+import { browseViewTerms } from '../src/lib/labels';
 
 // Home (ADR-0023 §4): the pure parts of the page that replaced Start. The page itself is tested in the browser
 // (test/home.spec.ts).
 
 type Item = BrowseResponse['items'][number];
-const P = '0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b';
-const F = '1b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b';
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 /** One item of `/v1/browse`, with only what Home reads. */
@@ -42,46 +40,6 @@ test('an old address folds into the new one with its whole query (ADR-0023 §5)'
   assert.equal(foldedHref('/home', { gone: undefined, kept: 'a b&c' }), '/home?kept=a+b%26c');
   // A value cannot become a path or another address: it stays a query value.
   assert.equal(foldedHref('/home', { next: '//evil.example/x?y#z' }), '/home?next=%2F%2Fevil.example%2Fx%3Fy%23z');
-});
-
-test('"Where you stopped": the title, then where it is filed and when, then its tags; archived items are left out', () => {
-  const rows = stoppedRows(
-    [
-      item(1, { title: 'ChatGPT · Plant sale', kind: 'import', origin: { provider: 'chatgpt' }, candidateCount: 2 },
-        { projects: [{ id: P, name: 'Garden', isHome: true, filedByRule: false }], folders: [{ id: F, name: 'Plans', projectId: P, path: ['Garden', 'Plans'] }] }),
-      item(2, { archivedAt: '2026-12-03T00:00:00.000Z' }),
-      item(3, { kind: 'chat', title: 'What did we decide about the beds?' }, { projects: [{ id: P, name: 'Garden', isHome: false, filedByRule: false }] }),
-      item(4, { kind: 'upload', origin: { platform: 'Slack' } }),
-      item(5),
-    ],
-    3,
-  );
-  assert.deepEqual(rows, [
-    {
-      id: id(1), href: `/sources/${id(1)}/read`, title: 'Plant sale', place: 'Garden › Plans', at: '2026-12-01T10:00:00.000Z', atWords: 'brought in',
-      origin: { label: 'ChatGPT', code: 'import' }, waiting: 2,
-    },
-    // A chat opens as the chat, where the next question is asked; its time is when it was started.
-    {
-      id: id(3), href: `/ask/${id(3)}`, title: 'What did we decide about the beds?', place: 'Garden', at: '2026-12-03T10:00:00.000Z', atWords: 'started',
-      origin: { label: sourceKindTerms.chat.label, code: 'chat' }, waiting: 0,
-    },
-    // Filed nowhere: no place, and the page says so in words.
-    {
-      id: id(4), href: `/sources/${id(4)}/read`, title: 'Item 4', place: null, at: '2026-12-04T10:00:00.000Z', atWords: 'brought in',
-      origin: { label: 'Slack', code: 'upload' }, waiting: 0,
-    },
-  ]);
-  assert.deepEqual(stoppedRows([], 6), []);
-});
-
-test('no row leads with a kind, a state or an id: the title is the source\'s own, without its origin in front', () => {
-  const kinds = Object.values(sourceKindTerms).map(t => t.label);
-  const states = Object.values(reviewStateTerms).map(t => t.label);
-  for (const row of stoppedRows([item(1, { title: 'Claude · Roof repair', origin: { provider: 'claude' } }), item(2, { kind: 'upload' })], 6)) {
-    for (const word of [...kinds, ...states, 'ChatGPT', 'Claude']) assert.equal(row.title.startsWith(`${word} ·`), false, `${row.title} leads with ${word}`);
-    assert.doesNotMatch(row.title, /[0-9a-f]{8}-[0-9a-f]{4}-/);
-  }
 });
 
 test('the words for filed nowhere and for what waits are the glossary\'s', () => {
