@@ -28,8 +28,11 @@ import s from './picture.module.css';
 
 export const metadata: Metadata = { title: 'The current picture' };
 
-/** How many of the decisions and of the open questions the page lists (owner's page budget: lists of 50). */
-const PICTURE_LIST = 50;
+/**
+ * How many of the decisions and of the open questions the page lists (owner's page budget: lists of 50 at most, and
+ * 150 KB a page: a decision comes with its passage and approval, so 40 keep the page under it).
+ */
+const PICTURE_LIST = 40;
 /** How many of the records waiting for review it lists; the count is exact. */
 const WAITING_SHOWN = 10;
 const DAY = 24 * 60 * 60 * 1000;

@@ -32,7 +32,7 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry, query as apiQuery, type Result } from '@/lib/api';
 import { filesHref, readingPlace, rowBadge } from '@/lib/files';
 import { actorName, formatDay, formatTime, midSentence, searchCutAt } from '@/lib/format';
-import { LABEL_LIMIT, choiceValue, excerpt, labelKindGroups, passageHref, plural, readerLabels, type ReaderPassage } from '@/lib/labelling';
+import { LABEL_CHOICES, labelChoicesPath, choiceValue, excerpt, labelKindGroups, passageHref, plural, readerLabels, type ReaderPassage } from '@/lib/labelling';
 import {
   anchorResultTerms, assignmentMadeByTerms, browseViewTerms, changeKindTerms, codeTitle, labelKindTerms, labelOf, lifecycleStatusTerms, markStateTerms,
   recordKindPlurals, recordKindTerms, statedRoleTerms, statementModeTerms,
@@ -253,7 +253,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const detail = selected ? part<RecordDetail>(ctx?.record) ?? (ctx ? await apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(selected.recordId)}`) : lost()) : null;
   const filing: Result<SourceFiling> = ctx ? { ok: true, data: ctx.filing } : lost();
   const assignments: Result<AssignmentView[]> = ctx ? { ok: true, data: ctx.assignments } : lost();
-  const labelChoices = labelling ? (ctx?.labels ? { ok: true as const, data: ctx.labels } : await apiTry<LabelView[]>(`/v1/labels${apiQuery({ limit: LABEL_LIMIT })}`)) : null;
+  const labelChoices = labelling ? (ctx?.labels ? { ok: true as const, data: ctx.labels } : await apiTry<LabelView[]>(labelChoicesPath())) : null;
   const found = findQuery ? part<SearchResponse>(ctx?.found) ?? await apiTry<SearchResponse>(`/v1/search${apiQuery({ q: findQuery, limit: 30 })}`) : null;
   const organising: Result<SuggestionsResponse> = ctx ? { ok: true, data: ctx.suggestions } : lost();
   const addTarget = addTo ? part<RecordDetail>(ctx?.addTo) ?? lost() : null;
@@ -1066,7 +1066,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                     aria-describedby="new-label-hint"
                   />
                   <datalist id="new-label-choices">
-                    {labels.map(l => (
+                    {labels.filter(l => !l.archivedAt).map(l => (
                       <option
                         key={l.id}
                         value={choiceValue(l, labels)}
@@ -1076,6 +1076,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                   </datalist>
                   <p id="new-label-hint" className="hint">
                     Choose a label from the list, by its name or a synonym, or type a new name and make it a tag.
+                    {labels.length >= LABEL_CHOICES ? ` The list offers the ${LABEL_CHOICES} most used; type any other label's name to add it.` : ''}
                     {canConfirm ? '' : ' It is saved as a suggestion until a person with authority confirms it.'}
                   </p>
                   <div className={s.labelButtons}>

@@ -799,6 +799,18 @@ export type RestoreJobResult = z.infer<typeof RestoreJobResult>;
 
 export type SearchHit = z.infer<typeof SearchHit>;
 export type ExportRunView = z.infer<typeof ExportRunView>;
+
+/**
+ * `GET /v1/exports`: newest first, `limit` at a time (owner's page budget: 50 by default, at most 100) from `offset`.
+ * `view=summary`: each list in the manifest (and in its `selection`) is given as how many it holds, a number, so a page
+ * that lists the exports carries no source lists; `GET /v1/exports/:id` has them in full.
+ */
+export const ListExportsQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+  view: z.enum(['full', 'summary']).default('full'),
+});
+export type ListExportsQuery = z.infer<typeof ListExportsQuery>;
 export type ManifestSource = z.infer<typeof ManifestSource>;
 
 // #13 AI ----------------------------------------------------------------------------------------------
@@ -2407,6 +2419,20 @@ export const ListLabelsQuery = z.object({
   q: z.string().max(200).optional(),
   archived: z.enum(['true', 'false']).default('false'),
   limit: z.coerce.number().int().min(1).max(500).default(200),
+  /**
+   * `used`: the most used first (confirmed assignments), then by name: a pick-list shows the first 100 and finds the
+   * rest by words (`q`; owner's page budget, 22 Dec 2026). `name`, the default: by name.
+   */
+  order: z.enum(['name', 'used']).default('name'),
+  /**
+   * Comma-separated. `ancestors`: after the labels listed, the broader topics of the topics among them, so a picker can
+   * show each path. `rules`: also every label a rule of the workspace adds, archived or merged ones too, so the rules'
+   * page can name them without a second call.
+   */
+  include: z.preprocess(
+    v => (typeof v === 'string' ? [...new Set(v.split(',').map(x => x.trim()).filter(Boolean))] : v),
+    z.array(z.enum(['ancestors', 'rules'])).max(2),
+  ).optional(),
   /**
    * Only these labels (at most 200), as `GET /v1/labels/:id` gives each: archived and merged ones included, whatever
    * `archived` says, so a page can name labels a rule or a record still points at in one call.

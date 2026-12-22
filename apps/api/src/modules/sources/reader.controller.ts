@@ -37,8 +37,8 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 /** The open questions read for the pane (as many as the Reader read itself), and the week's changes. */
 const QUESTIONS_READ = 50;
 const CHANGES_READ = 30;
-/** The label choices and the source's own labels, as the Reader read them. */
-const LABELS_READ = 500;
+/** The label pick-list: the most used, with their broader topics (lib/labelling LABEL_CHOICES); and the source's own labels. */
+const LABELS_READ = 100;
 const ASSIGNMENTS_READ = 500;
 const SUGGESTIONS_READ = 100;
 /** The confirmed records "Write a record" may say it replaces, as the Reader read them. */
@@ -126,7 +126,7 @@ export class ReaderController {
       this.records.list(ctx, parse(ListRecordsQuery, { kind: 'question', limit: QUESTIONS_READ }), false) as Promise<RecordSummary[]>,
       this.views.changes(ctx, parse(ChangesQuery, { since: weekAgo, limit: CHANGES_READ }), false),
       markedRecord ? orProblem(this.records.get(ctx, markedRecord, false) as Promise<RecordDetail>) : null,
-      q.labels === '1' || details ? this.labels.list(ctx, parse(ListLabelsQuery, { limit: LABELS_READ })) : null,
+      q.labels === '1' || details ? this.labels.list(ctx, parse(ListLabelsQuery, { limit: LABELS_READ, order: 'used', include: ['ancestors'] })) : null,
       q.find ? orProblem(this.search.search(ctx, parse(SearchQuery, { q: q.find, limit: 30 }), false)) : null,
       q.addTo ? orProblem(this.records.get(ctx, q.addTo, false) as Promise<RecordDetail>) : null,
       details ? this.sources.get(ctx, id, false) : null,

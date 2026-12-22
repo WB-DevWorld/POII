@@ -11,7 +11,7 @@ import { LabelKind, MentionType, type AssignmentView, type LabelView } from '@po
 import type { ActionState } from '@/lib/action-state';
 import { ApiError, apiJson, toProblem } from '@/lib/api';
 import { idOrUndefined } from '@/lib/files';
-import { LABEL_LIMIT, labelsHref, matchLabel, parseSynonyms, returnPath } from '@/lib/labelling';
+import { labelChoicesPath, labelsHref, matchLabel, parseSynonyms, returnPath, typedName } from '@/lib/labelling';
 import { MAX_PASSAGE, readingReturn } from '@/lib/reading';
 
 class InputProblem extends Error {}
@@ -194,7 +194,8 @@ async function chosenLabel(fd: FormData): Promise<{ labelId: string; created: bo
       return { labelId: existing, created: false };
     }
   }
-  const labels = await apiJson<LabelView[]>(`/v1/labels?limit=${LABEL_LIMIT}`);
+  // Every label with that name or synonym, whatever the pick-list offered (it shows only the most used).
+  const labels = await apiJson<LabelView[]>(labelChoicesPath(typedName(typed)));
   const match = matchLabel(labels, typed);
   if (!match.ok) {
     throw new InputProblem(

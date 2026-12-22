@@ -3,7 +3,7 @@ import { addSourceLabelAction, removeAssignmentAction } from '@/app/labels/actio
 import { meTry } from '@/lib/me';
 import { apiTry, query, type Result } from '@/lib/api';
 import { filesHref, pathText } from '@/lib/files';
-import { LABEL_LIMIT, choiceValue, excerpt, passageHref } from '@/lib/labelling';
+import { LABEL_CHOICES, choiceValue, excerpt, labelChoicesPath, passageHref } from '@/lib/labelling';
 import { assignmentMadeByTerms, codeTitle, labelKindTerms, labelOf } from '@/lib/labels';
 import { SOURCE_SUGGESTIONS, actorNames, suggestionsApiPath, suggestionsHref } from '@/lib/suggestions';
 import { ActionForm, SubmitButton } from './ActionForm';
@@ -96,7 +96,7 @@ export async function SourceLabels({
 }: { source: SourceDetail; actors?: ActorView[]; folded?: boolean; loaded?: SourceLabelsLoaded }) {
   const [assignmentsResult, labelsResult, meResult, suggestionsResult, actorsResult] = await Promise.all([
     loaded?.assignments ?? apiTry<AssignmentView[]>(`/v1/assignments${query({ sourceId: source.id, limit: 500 })}`),
-    loaded?.labels ?? apiTry<LabelView[]>(`/v1/labels${query({ limit: LABEL_LIMIT })}`),
+    loaded?.labels ?? apiTry<LabelView[]>(labelChoicesPath()),
     meTry(),
     loaded?.suggestions ?? apiTry<SuggestionsResponse>(suggestionsApiPath({ source: source.id, limit: SOURCE_SUGGESTIONS })),
     actors ? null : apiTry<ActorView[]>('/v1/actors'),
@@ -239,7 +239,7 @@ export async function SourceLabels({
           </SubmitButton>
         </div>
         <datalist id="add-label-choices">
-          {labels.map(l => (
+          {labels.filter(l => !l.archivedAt).map(l => (
             <option
               key={l.id}
               value={choiceValue(l, labels)}
@@ -248,7 +248,8 @@ export async function SourceLabels({
           ))}
         </datalist>
         <p id="add-label-hint" className={s.hint}>
-          Choose a label from the list, by its name or a synonym, or make a new tag with the name you typed. All labels are in{' '}
+          Choose a label from the list, by its name or a synonym, or make a new tag with the name you typed.
+          {labels.length >= LABEL_CHOICES ? ` The list offers the ${LABEL_CHOICES} most used; type any other label's name to add it.` : ''} All labels are in{' '}
           <a href="/labels">Topics and tags</a>.
         </p>
       </ActionForm>

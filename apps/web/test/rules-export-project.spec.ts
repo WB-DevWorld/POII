@@ -25,7 +25,7 @@ test('the rule form offers known export projects, and a rule on one labels what 
     const imported = await post('/v1/imports/conversations', { file: [conversation], fileName: 'conversations.json', conversationIds: [`rule-${runId}`] });
     const sourceId = String(imported.results[0].sourceId);
 
-    await page.goto('/rules');
+    await page.goto(`/rules?labelq=${encodeURIComponent(`harbour-${runId}`)}`);
     const form = page.getByTestId('new-rule');
     const picker = form.getByTestId('rule-export-project');
     await expect(picker.locator('option', { hasText: exportProject })).toHaveText(
