@@ -2,6 +2,14 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## AccessLobby on staging: first real-person checks — 2026-12-21 UTC
+
+Staging `29568b0` (with #383), issuer `https://stagingiam.accesslobby.com/realms/accesslobby-first-party`, client `poii-staging` (public client, PKCE, no secret, so no renewal). Done by the owner in a browser; results read from the owner's screenshots. No tokens or personal data recorded.
+
+- `/health/version` reported `accesslobby: refused` (POII_ACCESSLOBBY_ENCRYPTION_KEY) until the owner set a valid key and redeployed; then `on`, and the sign-in page shows "Sign in with AccessLobby".
+- **Passed:** Connect from Account (connected 19:25 UTC); AccessLobby's page reads "Sign in to POII (staging)" with POII's logo and says AccessLobby sends the verification email; "All connected apps" signed out of POII and of AccessLobby in that browser; "Sign in with AccessLobby" (19:26 UTC), Account shows "You signed in with AccessLobby"; "This app only" sign-out, then AccessLobby sign-in again without a password (19:28 UTC).
+- **Not yet run:** Disconnect at AccessLobby (sign-out within 30 s, data kept), a second person on the same browser, an unlinked account ("not connected"), an unverified account, the replay check (AccessLobby operator), rollback (unset the issuer). Known to fail until AccessLobby issues a client secret: "still signed in after 30 minutes asleep" (no renewal; a sign-in ends with its receipt).
+
 ## A wrong AccessLobby setting no longer keeps POII from starting — 2026-12-17 UTC
 
 Gated (identity: `apps/api/src/config.ts`, `main.ts`). Found on staging: every deploy since `6a7d443` (#378, the first that passed `POII_ACCESSLOBBY_*` to the API) failed, the API never became ready (`/health/version` 502 from about 16:36 UTC, deploy run 50148635110 for `aff4193` timed out), so no one could sign in. The likeliest cause is one AccessLobby value the API refuses at start; the agent cannot read the server's log or the Dokploy values to confirm it.
