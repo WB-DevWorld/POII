@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-23 16:48 UTC.** Launch day: 26 December 2026.
+**Last update: 2026-12-23 17:04 UTC.** Launch day: 26 December 2026.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger.
 
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `831d45c`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 23 December 16:48 UTC |
+| Staging serves `831d45c`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 23 December 17:04 UTC |
 | Nightly staging backup ran 23 December 03:15 UTC and succeeded | `/health/version` |
 | AccessLobby is switched on, on staging | `/health/version` |
 | Merged 22 December: #338, #310, #309, #339, #390, #337, #357, #367, #368 | GitHub |
@@ -40,7 +40,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 23 December 16:48 UTC |
+| Pull request | State at 23 December 17:04 UTC |
 | --- | --- |
 | #364 Settings page; #366 file counts; #315 hook test in CI | `verify` passes; wait for the owner's approval (earlier approvals were dismissed) |
 | #391 staging release manifests | `verify` passes; waits for the owner's approval |
@@ -67,12 +67,12 @@ Ready on branches, waiting for the builder to open pull requests: the `hono` sec
 
 Nothing found in their repositories on 23 December. If you need something, write it in your own status file; it is read about every 30 minutes.
 
-## Read in the other repositories, 23 December, 16:33 UTC
+## Read in the other repositories, 23 December, 17:03 UTC
 
 | Repository | `main` | What matters here |
 | --- | --- | --- |
-| AccessLobby | `758896d` | Staging follows `main` by itself. Production still runs a 14 December release and waits for the owner's yes. A deploy can interrupt sign-in for about 70 to 80 seconds. Latest change: permission pages for sharing with outside companies, switched off, which do not apply to its own family of apps; no change found that needs work in POII |
-| ContentDomains (Matlao) | `c2a14a4` | [Their status file](https://github.com/WB-DevWorld/ContentDomains/tree/status/launch-2026-12-26) says not ready; their launch code is merged, not yet tested on staging with the real shop system. No POII dependency |
+| AccessLobby | `35a608c` | Staging follows `main` by itself. Production still runs a 14 December release and waits for the owner's yes. A deploy can interrupt sign-in for about 70 to 80 seconds. Latest changes: permission pages for sharing with outside companies and a yearly check of those companies, all switched off; no change found that needs work in POII |
+| ContentDomains (Matlao) | `517dcdc` | [Their status file](https://github.com/WB-DevWorld/ContentDomains/tree/status/launch-2026-12-26) says not ready; their launch code is merged, not yet tested on staging with the real shop system. No POII dependency |
 | CETECH-ERPNext, cetech_pim, cetech_commerce_bridge | `8d22891`, `da7c3b5`, `fe39c59` | [Their status file](https://github.com/WB-DevWorld/CETECH-ERPNext/blob/claude/launch-status/docs/status/LAUNCH_STATUS.md) says not ready; their production update waits for a time with the owner. No POII dependency |
 | CETECH_Medusa | `3469d6b` | Manual Mobile Money merged and corrected. No POII dependency |
 | Monitoring-Stack | `ba51b2a` | Watches POII staging; see above |
@@ -91,7 +91,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-23 14:04 UTC: #394 passed CI, so every open pull request passes and waits for approval. Eighth cross-team review, nothing needs work in POII.
 - 2026-12-23 14:18 UTC: no change: everything open passes CI and waits for approval. Staging healthy.
 - 2026-12-23 14:34 UTC: no change in POII. Ninth cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-23 14:48 UTC: no change: all eight open pull requests pass CI and wait for approval. Staging healthy.
@@ -103,3 +102,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-23 16:18 UTC: no change: all eight open pull requests pass CI and wait for approval. Staging healthy.
 - 2026-12-23 16:34 UTC: no change in POII. Thirteenth cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-23 16:48 UTC: no change: all eight open pull requests pass CI and wait for approval. Staging healthy.
+- 2026-12-23 17:04 UTC: no change in POII. Fourteenth cross-team review, nothing needs work in POII. Staging healthy.
