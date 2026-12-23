@@ -245,7 +245,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const [me, person] = await Promise.all([meTry(), offlinePerson()]);
   const ctx = context.ok ? context.data : null;
   const part = <T,>(value: T | PartProblem | null | undefined): Result<T> | null =>
-    value == null ? null : typeof value === 'object' && value !== null && 'problem' in value
+    value == null ? null : typeof value === 'object' && 'problem' in value
       ? { ok: false, problem: { code: value.problem.error, message: value.problem.message, status: value.problem.status } }
       : { ok: true, data: value as T };
   const lost = (): Result<never> => (context.ok ? { ok: false, problem: { code: 'not_loaded', message: 'Not loaded.' } } : context);
