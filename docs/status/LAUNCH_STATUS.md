@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-23 13:48 UTC.** Launch day: 26 December 2026.
+**Last update: 2026-12-23 14:04 UTC.** Launch day: 26 December 2026.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger.
 
@@ -12,7 +12,7 @@ Staging works. Production does not exist yet, and setting it up needs the owner.
 | --- | --- | --- |
 | Staging | Healthy | Nothing blocking |
 | Production | **Not ready** | Set-up and activation by the owner; no production deploy has run (the "Deploy production" runs in GitHub stop at their switch) |
-| Release-one code | Mostly merged | 8 pull requests open, none in conflict with `main`; #394 is in CI again after a fix; the others wait for the owner's approval |
+| Release-one code | Mostly merged | 8 pull requests open, none in conflict with `main`; CI `verify` passes on all 8; all wait for the owner's approval |
 | Sign-in through AccessLobby | On, on staging | The owner's checks with a real account; a production client. Password sign-in does not depend on it |
 
 ## What POII owns
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `831d45c`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 23 December 13:48 UTC |
+| Staging serves `831d45c`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 23 December 14:04 UTC |
 | Nightly staging backup ran 23 December 03:15 UTC and succeeded | `/health/version` |
 | AccessLobby is switched on, on staging | `/health/version` |
 | Merged 22 December: #338, #310, #309, #339, #390, #337, #357, #367, #368 | GitHub |
@@ -35,12 +35,12 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 | --- | --- |
 | Launch-readiness audit of this repository | Reported 23 December 11:29 UTC: what can be done without the owner is built and tested; the rest needs approvals, the builder or the owner's set-up. The CI failures below came after that report |
 | Page speed, part 1: #393 | Up to date with `main` (`7b429d8`) and CI `verify` passed. Gated: **ready for the owner's approval** |
-| Page speed, part 2: #394 | Fixed and pushed at 13:09 UTC (`3b99897`): after signing in to an old address such as `/decisions`, the menu lost its AI line. Reported locally: the sign-in tests fail before the fix and pass after it, web unit 605/605. The late-fonts test that failed at 12:01 UTC does not reproduce locally. CI `verify` is running. Gated |
+| Page speed, part 2: #394 | Up to date with `main`, sign-in fault fixed (`3b99897`); CI `verify` passed, seen 14:03 UTC. Gated: waits for the owner's approval, after #393 |
 | Page speed, part 3: #395 | Up to date with `main` and the fix from #394 (`0931132`); CI `verify` passed, seen 13:48 UTC. Gated: waits for the owner's approval, after #393 and #394 |
 
 ## Outstanding
 
-| Pull request | State at 23 December 13:48 UTC |
+| Pull request | State at 23 December 14:04 UTC |
 | --- | --- |
 | #364 Settings page; #366 file counts; #315 hook test in CI | `verify` passes; wait for the owner's approval (earlier approvals were dismissed) |
 | #391 staging release manifests | `verify` passes; waits for the owner's approval |
@@ -67,14 +67,14 @@ Ready on branches, waiting for the builder to open pull requests: the `hono` sec
 
 Nothing found in their repositories on 23 December. If you need something, write it in your own status file; it is read about every 30 minutes.
 
-## Read in the other repositories, 23 December, 13:33 UTC
+## Read in the other repositories, 23 December, 14:03 UTC
 
 | Repository | `main` | What matters here |
 | --- | --- | --- |
-| AccessLobby | `cef8426` | Staging follows `main` by itself. Production still runs a 14 December release and waits for the owner's yes. A deploy can interrupt sign-in for about 70 to 80 seconds. New since the last review: private IDs for outside companies' apps, and a register of services and AI agents; no change found that needs work in POII |
-| ContentDomains (Matlao) | `d95e905` | [Their status file](https://github.com/WB-DevWorld/ContentDomains/tree/status/launch-2026-12-26) says not ready; their launch code is merged, not yet tested on staging with the real shop system. No POII dependency |
-| CETECH-ERPNext, cetech_pim, cetech_commerce_bridge | `1a0d62b`, `433d0dc`, `fe39c59` | [Their status file](https://github.com/WB-DevWorld/CETECH-ERPNext/blob/claude/launch-status/docs/status/LAUNCH_STATUS.md) says not ready; their production update waits for a time with the owner. No POII dependency |
-| CETECH_Medusa | `658c998` | Manual Mobile Money merged and corrected. No POII dependency |
+| AccessLobby | `8aa4a39` | Staging follows `main` by itself. Production still runs a 14 December release and waits for the owner's yes. A deploy can interrupt sign-in for about 70 to 80 seconds. New since the last review: lending access for holiday cover, and a public privacy and trust page; no change found that needs work in POII |
+| ContentDomains (Matlao) | `c2a14a4` | [Their status file](https://github.com/WB-DevWorld/ContentDomains/tree/status/launch-2026-12-26) says not ready; their launch code is merged, not yet tested on staging with the real shop system. No POII dependency |
+| CETECH-ERPNext, cetech_pim, cetech_commerce_bridge | `1e6494d`, `433d0dc`, `fe39c59` | [Their status file](https://github.com/WB-DevWorld/CETECH-ERPNext/blob/claude/launch-status/docs/status/LAUNCH_STATUS.md) says not ready; their production update waits for a time with the owner. No POII dependency |
+| CETECH_Medusa | `3469d6b` | Manual Mobile Money merged and corrected. No POII dependency |
 | Monitoring-Stack | `ba51b2a` | Watches POII staging; see above |
 | DonLoft, Tool-Tracker | `3ee52f0`, `1caae6b` | POII is a later integration only. Tool-Tracker is preparing its own production release |
 | cetech-woocommerce-delivery-engine | `0af0f30` | [Their status file](https://github.com/WB-DevWorld/cetech-woocommerce-delivery-engine/blob/status/launch-2026-12-26/LAUNCH-STATUS.md) says built, not yet tested on staging. No POII dependency |
@@ -85,13 +85,12 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 ## Risks
 
 - Three days are left and production has never been deployed, nor its promotion workflow run past the switch, so its first deploy, backup and restore check all fall in that time.
-- The three page-speed pull requests must pass CI and be approved one after another.
+- The three page-speed pull requests must be approved and merged one after another.
 - Speed on staging has not been measured behind sign-in.
 - AccessLobby staging restarts can briefly fail sign-ins during checks.
 
 ## Update log
 
-- 2026-12-23 11:04 UTC: #394 updated and pushed, #395 being tested; second cross-team review, nothing needs work in POII. Staging unchanged and healthy.
 - 2026-12-23 11:18 UTC: #393 passed CI and waits for approval; #394 in CI, #395 still being tested. Staging unchanged and healthy.
 - 2026-12-23 11:34 UTC: all three page-speed pull requests are up to date with `main`; `hono` fix ready on a branch; third cross-team review, nothing needs work in POII.
 - 2026-12-23 11:48 UTC: no change: #394 and #395 still in CI, #393 waits for approval. Staging healthy.
@@ -103,3 +102,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-23 13:18 UTC: the sign-in failure on #395 was a real fault from #394; fixed in both, CI running. Staging healthy.
 - 2026-12-23 13:34 UTC: #394 and #395 still in CI. Seventh cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-23 13:48 UTC: #395 passed CI; #394 still running. Staging healthy.
+- 2026-12-23 14:04 UTC: #394 passed CI, so every open pull request passes and waits for approval. Eighth cross-team review, nothing needs work in POII.
