@@ -214,6 +214,8 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   auth_oauth_refresh_token: 'access: connector refresh tokens (only digests)',
   auth_oauth_consent: 'access: connector consents',
   auth_oauth_client_assertion: 'access: replay protection for client assertions',
+  // ADR-0027: a work app's connection holds an encrypted key of this install. What it brought in is sources, backed up.
+  connector_app: 'access: work app connections (a restored workspace has none until connected again)',
   // A staging area (ADR-0015 §4): an export being read into items before anything is imported.
   import_batch: 'staging area: import library batches',
   import_item: 'staging area: import library items',

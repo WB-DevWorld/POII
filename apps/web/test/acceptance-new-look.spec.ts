@@ -247,6 +247,7 @@ const DECIDED_MENU: Array<{ name: string | RegExp; needs?: string }> = [
   { name: 'People', needs: 'manage_people' },
   { name: 'Shared links', needs: 'share' },
   { name: 'Assistants', needs: 'manage_connectors' },
+  { name: 'Work apps', needs: 'manage_work_apps' },
 ];
 const SEARCH_OR_JUMP = 'Search or jump to';
 

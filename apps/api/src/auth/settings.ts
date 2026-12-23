@@ -265,6 +265,34 @@ export function connectorSettings(env: NodeJS.ProcessEnv, identityAdapter: strin
 }
 // end ADR-0015 §13 connector -----------------------------------------------------------------------
 
+// ADR-0027 work apps -------------------------------------------------------------------------------
+/** Work apps (GitHub, Slack, Jira, Google Drive, email). Off unless POII_WORK_APPS_ENABLED=true. */
+export interface ConnectorAppsSettings {
+  /** 32 bytes that encrypt each connection's key at rest (AES-256-GCM). Changing it means connecting each app again. */
+  encryptionKey: Buffer;
+}
+
+/** ADR-0027 §2: unset or false is off, true is on, and anything else stops the start. */
+export function workAppsEnabled(env: NodeJS.ProcessEnv): boolean {
+  const value = env.POII_WORK_APPS_ENABLED?.trim() ?? '';
+  if (value === '' || value === 'false') return false;
+  if (value === 'true') return true;
+  throw new Error('POII_WORK_APPS_ENABLED must be true or false');
+}
+
+/** Null while work apps are off. Throws when they are on and the key that encrypts connections is missing or wrong. */
+export function connectorAppsSettings(env: NodeJS.ProcessEnv): ConnectorAppsSettings | null {
+  if (!workAppsEnabled(env)) return null;
+  const name = 'POII_WORK_APPS_ENCRYPTION_KEY';
+  const text = env[name]?.trim() ?? '';
+  const key = Buffer.from(text, 'base64');
+  if (key.length !== 32 || key.toString('base64') !== text) {
+    throw new Error(`${name} must be 32 random bytes in base64, for example the output of \`openssl rand -base64 32\``);
+  }
+  return { encryptionKey: key };
+}
+// end ADR-0027 work apps ---------------------------------------------------------------------------
+
 // ADR-0015 §8 metrics ------------------------------------------------------------------------------
 /** POII_METRICS_TOKEN: unset or empty turns `GET /metrics` off; when set it must be long enough not to be guessed. */
 export const MIN_METRICS_TOKEN_LENGTH = 32;

@@ -34,6 +34,8 @@ import type {
   ConnectorClientView,
   ConnectorGrantState,
   ConnectorScope,
+  WorkApp,
+  WorkAppState,
   ConversationImportOutcome,
   ConversationImportState,
   ImportBatchView,
@@ -717,6 +719,22 @@ export const connectorRegisteredByTerms: Vocabulary<ConnectorClientView['registe
   open_registration: { label: 'Registered itself', meaning: 'It registered itself while open registration was switched on (POII_CONNECTOR_OPEN_REGISTRATION).' },
 };
 
+/** ADR-0027: the apps POII reads from (`settings.app` of a work app's connection). */
+export const workAppTerms: Vocabulary<WorkApp> = {
+  github: { label: 'GitHub', meaning: 'Issues and pull requests of the repositories the owner names.' },
+  slack: { label: 'Slack', meaning: 'Messages of the channels the owner names, with their threads.' },
+  jira: { label: 'Jira', meaning: 'Issues of the Jira Cloud projects the owner names.' },
+  google_drive: { label: 'Google Drive', meaning: 'Documents shared with the service account the owner made for POII.' },
+  email: { label: 'Email', meaning: 'Messages in the mailbox folders the owner names.' },
+};
+
+/** ADR-0027: whether a work app's connection can be read (`state`). */
+export const workAppStateTerms: Vocabulary<WorkAppState> = {
+  ready: { label: 'Connected', meaning: 'POII can read it, when someone asks or at its time.' },
+  reading: { label: 'Reading', meaning: 'POII is reading it now, or is about to.' },
+  needs_attention: { label: 'Needs attention', meaning: 'The app refused the key or a place. POII does not read it by itself until the owner changes the connection.' },
+};
+
 /** ADR-0021 §9: what became of each source of an organising run (`sources[].outcome` in the job's result). */
 export const organiseRunOutcomeTerms: Vocabulary<OrganiseRunSourceOutcome> = {
   sent: { label: 'Organised', meaning: 'POII sent its new passages and stored what the AI suggested. Every suggestion waits for a person to confirm it.' },
@@ -822,6 +840,8 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Assistants: what they may do', field: 'scopes (connector)', terms: connectorScopeTerms },
   { heading: 'Assistants: connections', field: 'state (connector connections)', terms: connectorGrantStateTerms },
   { heading: 'Assistants: how they were registered', field: 'registeredBy (connector)', terms: connectorRegisteredByTerms },
+  { heading: 'Work apps', field: 'settings.app (work apps)', terms: workAppTerms },
+  { heading: 'Work apps: connections', field: 'state (work apps)', terms: workAppStateTerms },
   { heading: 'AI organising: why a suggestion was left out', field: 'dropped (AI organising)', terms: suggestionLeftOutReasonTerms },
   { heading: 'Organising runs: each source', field: 'sources[].outcome (organising run)', terms: organiseRunOutcomeTerms },
   { heading: 'Organising runs: why they ended', field: 'stop (organising run)', terms: organiseRunStopTerms },

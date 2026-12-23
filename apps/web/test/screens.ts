@@ -146,6 +146,8 @@ export const SCREEN_PAGES: ScreenPage[] = [
   // ADR-0015 §13: the assistants that use the connector. Under local-owner (as here) the connector is off, so this is the
   // page that says so; connector-settings.signin.spec.ts checks it with the connector on, its lists filled, at sizes too.
   { name: 'Assistants', path: '/settings/connector' },
+  // ADR-0027: off in this run, so this is the page that says so; work-apps.spec.ts checks it switched on.
+  { name: 'Work apps', path: '/settings/connector-apps' },
   { name: 'Sign in', path: '/signin', menu: false },
   // What the service worker shows when POII cannot be reached (ADR-0015 §10): kept on the device, so no menu.
   { name: 'The offline page', path: '/offline', menu: false },

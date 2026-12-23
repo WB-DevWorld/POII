@@ -30,12 +30,15 @@ export type Capability =
   // ADR-0015 §13: register connector clients, allow a connector to connect (consent), list and revoke connections. Owner
   // only for now; a connection works only while the person who allowed it still holds this capability.
   | 'manage_connectors'
+  // ADR-0027: connect, change, read and disconnect work apps, whose keys POII keeps. Owner only; a connection's background
+  // reading works only while the person who made it still holds this capability.
+  | 'manage_work_apps'
   // ADR-0022: choose the top tier of AI model (ADR-0018 §3) in a preview, a run or a consent. The owner's role; an
   // approver only when the owner's AI allowance for them is on and allows the top tier.
   | 'ai_top_tier';
 export const capabilities: readonly Capability[] = [
   'read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work',
-  'manage_organising', 'share', 'manage_caps', 'manage_connectors', 'ai_top_tier',
+  'manage_organising', 'share', 'manage_caps', 'manage_connectors', 'manage_work_apps', 'ai_top_tier',
 ];
 
 /**
