@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-23 21:34 UTC.** Launch day: 26 December 2026.
+**Last update: 2026-12-23 21:43 UTC.** Launch day: 26 December 2026.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger.
 
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `831d45c`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 23 December 21:34 UTC |
+| Staging serves `831d45c`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 23 December 21:43 UTC |
 | Nightly staging backup ran 23 December 03:15 UTC and succeeded | `/health/version` |
 | AccessLobby is switched on, on staging | `/health/version` |
 | Merged 22 December: #338, #310, #309, #339, #390, #337, #357, #367, #368 | GitHub |
@@ -40,7 +40,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 23 December 21:34 UTC |
+| Pull request | State at 23 December 21:43 UTC |
 | --- | --- |
 | #364 Settings page; #366 file counts; #315 hook test in CI | `verify` passes; wait for the owner's approval (earlier approvals were dismissed) |
 | #391 staging release manifests | `verify` passes; waits for the owner's approval |
@@ -50,7 +50,7 @@ Ready on branches, waiting for the builder to open pull requests: the `hono` sec
 
 ## Blocked: waiting for the owner
 
-1. Production set-up and the activation approval (`docs/runbooks/production-deploy.md`).
+1. Production set-up and the activation approval (`docs/runbooks/production-deploy.md`). The set-up starts after the planned maintenance of the older production Dokploy is finished.
 2. Approval of the gated pull requests above. #393 comes first of the page-speed three.
 3. The AccessLobby sign-in checks on staging with a real account.
 4. The builder run that opens the two pull requests above.
@@ -61,6 +61,7 @@ Ready on branches, waiting for the builder to open pull requests: the `hono` sec
 | Team | Need |
 | --- | --- |
 | AccessLobby | For AccessLobby sign-in in production: a production client `poii`, made with their `docs/runbooks/register-poii.md`. That runbook starts only after POII production is live, so POII can launch with password sign-in first |
+| Whoever runs the maintenance of the older production Dokploy | Write in your status file when it is planned, when it starts and when it is finished: POII's production set-up waits for it |
 | Monitoring | Nothing now. Their copies of POII's two alert files match this repository apart from the copy header (compared 23 December). Production targets need switching on once production exists |
 
 ## What other teams need from POII
@@ -88,11 +89,10 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - The three page-speed pull requests must be approved and merged one after another.
 - Speed on staging has not been measured behind sign-in.
 - AccessLobby staging restarts can briefly fail sign-ins during checks.
-- The ERPNext and Matlao teams report planned maintenance of the older production Dokploy, and wait for it before their own production updates. Whether POII's server is managed by that same Dokploy is not known to this work. If it is, POII's production set-up should not overlap the maintenance.
+- POII's server is managed by the older production Dokploy (the owner, 23 December 21:42 UTC). Maintenance of that Dokploy is planned, and the ERPNext and Matlao teams hold their production updates for it. POII's production set-up waits for it too, which shortens the time left. No date for the maintenance was found in the repositories.
 
 ## Update log
 
-- 2026-12-23 18:48 UTC: no change: all eight open pull requests pass CI and wait for approval. Staging healthy.
 - 2026-12-23 19:04 UTC: no change in POII. Eighteenth cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-23 19:18 UTC: no change: all eight open pull requests pass CI and wait for approval. Staging healthy.
 - 2026-12-23 19:34 UTC: no change in POII. Nineteenth cross-team review, nothing needs work in POII. Staging healthy.
@@ -104,3 +104,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-23 21:04 UTC: no change in POII. Twenty-second cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-23 21:18 UTC: no change: all eight open pull requests pass CI and wait for approval. Staging healthy.
 - 2026-12-23 21:34 UTC: no change in POII. Twenty-third cross-team review, nothing needs work in POII; the shop teams report their launch may move past 26 December. Staging healthy.
+- 2026-12-23 21:43 UTC: the owner confirmed that POII's server is managed by the older production Dokploy, so POII's production set-up waits for its planned maintenance.
