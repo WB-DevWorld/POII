@@ -202,6 +202,9 @@ test('the current picture: a decision is its sentence, the quote it came from an
   await expect(page.locator('main a.button:not(.secondary), main button:not(.secondary):not(.danger)'), 'one main action').toHaveCount(1);
   const decided = page.getByTestId('picture-decided');
   await expectRowsLeadWithWords(decided.locator('li'), 'Decided now');
+  // The page lists the 40 newest decisions (owner's page budget); the seed's, made early in the run, is found in its
+  // project's area, where the groups are its folders.
+  await page.goto(`/picture?area=${seed.projectId}`);
   const row = decided.locator(`[data-record-id="${seed.decisionId}"]`);
   expect((await leads(row))[0]!.text).toBe(`Weekly delivery on Tuesdays (${seed.runId})`);
   await expect(row.getByTestId('record-row-quote')).toHaveText('We keep the weekly delivery on Tuesdays.');
@@ -212,8 +215,10 @@ test('the current picture: a decision is its sentence, the quote it came from an
   await expect(row.getByTestId('record-row-where')).toContainText(/Confirmed by .+ on \d{1,2} \w{3} \d{4}$/);
   await expect(row.getByTestId('lifecycle-status')).toHaveAttribute('data-code', 'decided');
   await expect(row.getByTestId('staleness')).toHaveAttribute('data-code', /^(observed|stale|unknown)$/);
-  // Its project is the heading of its group, so the row does not repeat it.
-  await expect(decided.getByTestId('picture-group').filter({ has: page.locator(`[data-record-id="${seed.decisionId}"]`) }).getByRole('heading', { level: 3 })).toContainText(`Deliveries ${seed.runId}`);
+  // Its folder is the heading of its group in the area, so the row does not repeat it.
+  await expect(decided.getByTestId('picture-group').filter({ has: page.locator(`[data-record-id="${seed.decisionId}"]`) }).getByRole('heading', { level: 3 })).toContainText('Planning');
+
+  await page.goto('/picture');
 
   await expectRowsLeadWithWords(page.getByTestId('picture-open').locator('li'), 'Still open');
   const question = page.getByTestId('picture-open').locator('li').filter({ hasText: questionTitle });
