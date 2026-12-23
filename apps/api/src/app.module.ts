@@ -101,6 +101,10 @@ import { ShareLinksService } from './modules/sharing/share-links.service.js';
 // ADR-0015 §13 connector: only while POII_CONNECTOR_ENABLED=true; otherwise none of its routes exists (404).
 import { ConnectorController, ConnectorMcpController, ConnectorWellKnownController } from './modules/connector/connector.controller.js';
 import { ConnectorService } from './modules/connector/connector.service.js';
+// ADR-0027 work apps: only while POII_WORK_APPS_ENABLED=true and its key is right; otherwise none of its routes exists (404).
+import { createConnectorApps, type ConnectorApps } from './adapters/connector-apps.js';
+import { ConnectorAppsController } from './modules/connector-apps/connector-apps.controller.js';
+import { CONNECTOR_APPS, ConnectorAppsService } from './modules/connector-apps/connector-apps.service.js';
 import { ChatsController } from './modules/chats/chats.controller.js'; // ADR-0020 Ask POII
 import { ChatsService } from './modules/chats/chats.service.js';
 
@@ -115,6 +119,8 @@ export interface Ports {
   identity: IdentityPort;
   storage: StoragePort;
   ai: AiExecutionPort;
+  /** ADR-0027: the work-app adapters; the real ones when left out. */
+  connectorApps?: ConnectorApps;
 }
 
 export function createPorts(settings: Settings, db: Db): Ports {
@@ -127,6 +133,7 @@ export function createPorts(settings: Settings, db: Db): Ports {
 
 export function createApp(settings: Settings, db: Db = createDb(settings.databaseUrl), ports: Ports = createPorts(settings, db)) {
   const connector = settings.connector !== null; // ADR-0015 §13
+  const connectorApps = settings.connectorApps !== null; // ADR-0027
   @Module({
     controllers: [
       HealthController, IdentityController, SourcesController, RecordsController, ViewsController, QuestionsController, ChangesController, SearchController,
@@ -149,6 +156,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ShareLinksController, SharedController, // ADR-0016 slice 2
       ChatsController, // ADR-0020 Ask POII
       ...(connector ? [ConnectorController, ConnectorMcpController, ConnectorWellKnownController] : []), // ADR-0015 §13
+      ...(connectorApps ? [ConnectorAppsController] : []), // ADR-0027
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -182,6 +190,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ShareLinksService, // ADR-0016 slice 2
       ChatsService, // ADR-0020 Ask POII
       ...(connector ? [ConnectorService] : []), // ADR-0015 §13
+      ...(connectorApps ? [ConnectorAppsService, { provide: CONNECTOR_APPS, useValue: ports.connectorApps ?? createConnectorApps() }] : []), // ADR-0027
       // ADR-0015 §8 error tracking: off (sends nothing) while POII_ERROR_TRACKING_DSN is unset.
       { provide: ErrorReporter, useFactory: (s: Settings) => new ErrorReporter(s.errorTracking, s.version), inject: [SETTINGS] },
     ],

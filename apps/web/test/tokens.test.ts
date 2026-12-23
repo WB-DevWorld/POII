@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-  accountNav, connectorNav, menuButtonName, moreNav, newChatNav, offered, openingRedirect, peopleNav, primaryNav, searchNav, sharingNav, showsMenu, spendingTodayNav,
+  accountNav, connectorNav, menuButtonName, moreNav, newChatNav, offered, openingRedirect, peopleNav, primaryNav, searchNav, sharingNav, showsMenu, spendingTodayNav, workAppsNav,
   waitingFigure, waitingNav, waitingWords,
   DEVICE_WIDTHS, menuWords,
 } from '../src/lib/navigation';
@@ -234,7 +234,7 @@ test('every box a table scrolls in is positioned, so a hidden column label canno
 });
 
 test('the menu: one label and one short word per item, the current page found from path and query', () => {
-  const items = [newChatNav, ...primaryNav, ...moreNav, peopleNav, sharingNav, connectorNav, accountNav];
+  const items = [newChatNav, ...primaryNav, ...moreNav, peopleNav, sharingNav, connectorNav, workAppsNav, accountNav];
   assert.equal(new Set(items.map(i => i.href)).size, items.length, 'no address listed twice');
   // Every label in the menu is used once: the fixed items, the search field's and the line with today's AI spending.
   const labels = [...items, searchNav, spendingTodayNav].map(i => i.label);
@@ -261,6 +261,7 @@ test('the menu: one label and one short word per item, the current page found fr
   // One page, one current item: the page's own item under the person, never also the line "AI spending today".
   assert.deepEqual(current('/settings/ai'), ['AI spending']);
   assert.deepEqual(current('/settings/connector'), ['Assistants']);
+  assert.deepEqual(current('/settings/connector-apps'), ['Work apps']);
   assert.deepEqual(current('/sharing'), ['Shared links']);
   assert.deepEqual(current('/sharing/0b7a6c1e-2f3d-4a5b-8c9d-0e1f2a3b4c5d'), ['Shared links']);
   assert.deepEqual(current('/picture'), ['The current picture']);
@@ -288,8 +289,8 @@ test('the menu\'s order and words are the decided ones (ADR-0023 §4); five labe
   assert.equal(spendingTodayNav.label, 'AI spending today');
   assert.equal(spendingTodayNav.href, '/settings/ai');
   assert.deepEqual(
-    [...moreNav, peopleNav, sharingNav, connectorNav, accountNav].map(i => i.label),
-    ['Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'AI spending', 'Glossary', 'People', 'Shared links', 'Assistants', 'Account'],
+    [...moreNav, peopleNav, sharingNav, connectorNav, workAppsNav, accountNav].map(i => i.label),
+    ['Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'AI spending', 'Glossary', 'People', 'Shared links', 'Assistants', 'Work apps', 'Account'],
   );
   // The rail of a tablet shows New chat and the ways in under their short words: few enough to fit a short screen, each
   // a short word that is part of its label. Everything else is one press away, in the drawer the rail's button opens
@@ -345,7 +346,7 @@ test('the sign-in and invitation pages show no menu; every other page does', () 
 });
 
 test('each role is offered only the pages it can use: a viewer reads, an approver also asks and imports, the owner has the rest', () => {
-  const items = [newChatNav, ...primaryNav, spendingTodayNav, ...moreNav, peopleNav, sharingNav, connectorNav];
+  const items = [newChatNav, ...primaryNav, spendingTodayNav, ...moreNav, peopleNav, sharingNav, connectorNav, workAppsNav];
   const menu = (allowed: Parameters<typeof offered>[1]) => items.filter(i => offered(i, allowed)).map(i => i.label);
   const waysIn = ['Home', 'Waiting for review', 'The current picture', 'All files and folders'];
   const reading = [...waysIn, 'Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Export', 'Glossary'];
@@ -356,8 +357,9 @@ test('each role is offered only the pages it can use: a viewer reads, an approve
   assert.deepEqual(menu(['read', 'propose', 'confirm', 'ai_execute']), ['New chat', ...waysIn, 'AI spending today', ...reading.slice(4, 9), 'Import', 'Export', 'AI spending', 'Glossary']);
   const owner = menu(['read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps']);
   // ADR-0015 §13: Assistants only while the connector is on, when /v1/me also offers the owner manage_connectors.
-  assert.deepEqual(owner, items.filter(i => i !== connectorNav).map(i => i.label));
-  assert.deepEqual(menu(['read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors']), items.map(i => i.label));
+  // ADR-0027: Work apps likewise, with manage_work_apps.
+  assert.deepEqual(owner, items.filter(i => i !== connectorNav && i !== workAppsNav).map(i => i.label));
+  assert.deepEqual(menu(['read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors', 'manage_work_apps']), items.map(i => i.label));
   // Not known (the API did not answer): only the reading pages, as the API fails closed.
   assert.deepEqual(menu([]), reading);
 });

@@ -45,7 +45,9 @@ export class IdentityService {
       // ADR-0016: the role decides what the web app offers; the API still checks every call.
       role: roleOf(ctx.actor),
       // ADR-0015 §13: manage_connectors is offered only while the connector is on.
-      allowed: allCapabilities.filter(c => caps[c] && (c !== 'manage_connectors' || this.settings.connector !== null)),
+      allowed: allCapabilities.filter(c => caps[c] && (c !== 'manage_connectors' || this.settings.connector !== null)
+        // ADR-0027: so is manage_work_apps, only while work apps are on.
+        && (c !== 'manage_work_apps' || this.settings.connectorApps !== null)),
     };
   }
 

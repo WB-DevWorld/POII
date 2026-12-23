@@ -1,7 +1,7 @@
 import { aiConfig, aiEnabledSetting, type AiSettings } from './ai/settings.js';
 import {
-  accessLobbySettings, authSettings, connectorSettings, identitySettings, metricsTokenSetting, webBaseUrlSetting, type AccessLobbySettings,
-  type AuthSettings, type ConnectorSettings,
+  accessLobbySettings, authSettings, connectorAppsSettings, connectorSettings, identitySettings, metricsTokenSetting, webBaseUrlSetting, workAppsEnabled,
+  type AccessLobbySettings, type AuthSettings, type ConnectorAppsSettings, type ConnectorSettings,
 } from './auth/settings.js';
 import { errorTrackingSettings, type ErrorTrackingSettings } from './error-tracking/event.js';
 import { refuseAgePrivateKeys } from './modules/backup/age-stage.js';
@@ -55,6 +55,10 @@ export interface Settings {
   accesslobbyRefused: string | null;
   /** ADR-0015 §13: the connector (OAuth authorisation server and MCP endpoint). Null unless POII_CONNECTOR_ENABLED=true. */
   connector: ConnectorSettings | null;
+  /** ADR-0027: apps POII reads from. Null, and every route of theirs 404, unless POII_WORK_APPS_ENABLED=true and the encryption key is right. */
+  connectorApps: ConnectorAppsSettings | null;
+  /** Why work apps are off although they are switched on, or null; as accesslobbyRefused, the setting's name, never its value. */
+  connectorAppsRefused: string | null;
   /** ADR-0017: how often the job runner looks for work. */
   jobs: { pollMs: number };
   /** ADR-0017: resumable uploads. */
@@ -99,6 +103,18 @@ function accessLobbyOrRefusal(env: NodeJS.ProcessEnv, identityAdapter: string, o
   }
 }
 
+/** ADR-0027: a missing or wrong work-apps key turns work apps off and says so; it never keeps POII from starting. */
+function connectorAppsOrRefusal(env: NodeJS.ProcessEnv) {
+  workAppsEnabled(env); // Outside the try: a value that is neither true nor false stops the start, as ADR-0027 §2 says.
+  try {
+    return { connectorApps: connectorAppsSettings(env), connectorAppsRefused: null };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error(JSON.stringify({ event: 'config.connector_apps_refused', reason, effect: 'Work apps are off; everything else works' }));
+    return { connectorApps: null, connectorAppsRefused: reason };
+  }
+}
+
 export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOptions = {}): Settings {
   // ADR-0015 §8: the server holds only the age key that locks backups. A private key in a backup setting stops the start.
   refuseAgePrivateKeys(env);
@@ -133,6 +149,7 @@ export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOpti
     ai: aiConfig(env), // #13 AI
     ...accessLobbyOrRefusal(env, identityAdapter, options), // #17 AccessLobby OIDC
     connector: connectorSettings(env, identityAdapter, auth.apiBaseUrl), // ADR-0015 §13 connector
+    ...connectorAppsOrRefusal(env), // ADR-0027 work apps
   };
 }
 
