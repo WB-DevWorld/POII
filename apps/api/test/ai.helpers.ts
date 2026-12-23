@@ -78,6 +78,7 @@ export async function startAiApi(
     identity: settings.identityAdapter === 'local-signin' ? identityFor(settings, db) : new LocalOwnerIdentity(db, settings),
     storage: new LocalFsStorage(settings.storageLocalDir),
     ai: buildAi(settings, db),
+    embedding: null,
   };
   const { module } = createApp(settings, db, ports);
   const app = await NestFactory.create(module, { logger, bodyParser: false });

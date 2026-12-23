@@ -8,6 +8,7 @@ import { requireCapability } from '../../authorization/authorization.js';
 import type { Settings } from '../../config.js';
 import type { Db } from '../../db/client.js';
 import { findFirstSpan, safeHeadline } from '../../domain/search-span.js';
+import { MeaningService } from './meaning.service.js';
 
 type Search = z.output<typeof SearchQuery>;
 
@@ -134,7 +135,10 @@ export const SEARCH_PLANNER_SETTINGS: readonly SQL[] = [sql`SET LOCAL max_parall
 export class SearchService {
   private readonly rankLimit: number;
 
-  constructor(@Inject(DB) private readonly db: Db, @Inject(SETTINGS) settings: Pick<Settings, 'search'>) {
+  constructor(
+    @Inject(DB) private readonly db: Db, @Inject(SETTINGS) settings: Pick<Settings, 'search'>,
+    @Inject(MeaningService) private readonly meaning: MeaningService,
+  ) {
     this.rankLimit = settings.search.rankLimit;
   }
 
@@ -153,9 +157,17 @@ export class SearchService {
    * `ai` (#18, X-POII-AI-Context): never-send sources and the records derived from them are not searched at all,
    * and no count of them is given (a count would tell whether the query matches never-send content). The limit is
    * applied after that filter, so `truncated` never counts never-send material either.
+   *
+   * `meaning=1` (ADR-0028) adds `byMeaning`, worked out beside the search by words; everything else stays the same.
    */
   async search(ctx: RequestContext, query: Search, ai = false): Promise<SearchResponse> {
     requireCapability(ctx.actor, 'read');
+    const [answer, near] = await Promise.all([this.byWords(ctx, query, ai), query.meaning === '1' ? this.meaning.nearest(ctx, query.q) : null]);
+    if (!near) return answer;
+    return { ...answer, byMeaning: { state: near.state, hits: await this.meaning.hits(ctx, near.found, new Set(answer.hits.map(h => h.id))) } };
+  }
+
+  private async byWords(ctx: RequestContext, query: Search, ai = false): Promise<SearchResponse> {
     const ws = ctx.workspace.id;
     const { rankLimit } = this;
     const { sources, records } = await this.db.orm.transaction(async tx => {

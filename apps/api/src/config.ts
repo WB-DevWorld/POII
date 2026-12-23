@@ -65,6 +65,11 @@ export interface Settings {
    * docs/runbooks/search-speed.md.
    */
   search: { rankLimit: number };
+  /**
+   * ADR-0028 search by meaning, switched on by POII_MEANING_SEARCH_ENABLED (ADR-0027: off by default). Off: nothing is
+   * fetched, read or kept, and no search differs. On: a small model on this server, fetched once into the storage directory.
+   */
+  meaningSearch: boolean;
 }
 
 /** ADR-0017 defaults. A part of 8 MiB stays far below Cloudflare's 100 MB request limit. */
@@ -128,12 +133,19 @@ export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOpti
       expireHours: numberEnv(env, 'POII_UPLOAD_EXPIRE_HOURS', 24, 1, 24 * 30),
     },
     search: { rankLimit: numberEnv(env, 'POII_SEARCH_RANK_LIMIT', DEFAULT_SEARCH_RANK_LIMIT, 1, 10_000_000) },
+    meaningSearch: meaningSearchSetting(env),
     aiEnabled: aiEnabledSetting(env),
     webBaseUrl: webBaseUrlSetting(env), // ADR-0004, read in auth/settings.ts
     ai: aiConfig(env), // #13 AI
     ...accessLobbyOrRefusal(env, identityAdapter, options), // #17 AccessLobby OIDC
     connector: connectorSettings(env, identityAdapter, auth.apiBaseUrl), // ADR-0015 §13 connector
   };
+}
+
+function meaningSearchSetting(env: NodeJS.ProcessEnv): boolean {
+  const value = env.POII_MEANING_SEARCH_ENABLED?.trim() || 'false';
+  if (value !== 'true' && value !== 'false') throw new Error('Invalid POII_MEANING_SEARCH_ENABLED: expected true or false');
+  return value === 'true';
 }
 
 function numberEnv(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number, integer = true): number {

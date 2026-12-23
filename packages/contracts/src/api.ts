@@ -587,7 +587,12 @@ export const ChangeView = z.object({
 });
 export type ChangeView = z.infer<typeof ChangeView>;
 
-export const SearchQuery = z.object({ q: z.string().min(1).max(500), limit: z.coerce.number().int().min(1).max(100).default(20) });
+export const SearchQuery = z.object({
+  q: z.string().min(1).max(500),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  /** ADR-0028: `1` also asks for what is close in meaning (`byMeaning`), where search by meaning is switched on. */
+  meaning: z.enum(['0', '1']).optional(),
+});
 
 /** ADR-0015 §8: one passage of a revision, [startChar, endChar) in UTF-16 code units like every locator. */
 export const SearchPassage = z.object({
@@ -626,6 +631,15 @@ export const SearchHit = z.object({
    */
   matchingPassages: z.number().int().nonnegative().nullable().optional(),
 });
+/**
+ * ADR-0028 search by meaning: what is close in meaning to the query and was not found by its words, best first, at most
+ * ten. `rank` is then the similarity (0 to 1), not comparable with the rank of a hit by words; `span` is null and nothing
+ * is marked in the `headline`. Never-send material is never here, for anyone: it is found by its words only. `state`:
+ * `ready`; `reading`: something is still to be read, so more may be found later; `unavailable`: the model on POII's
+ * server did not answer in time.
+ */
+export const SearchMeaning = z.object({ state: z.enum(['ready', 'reading', 'unavailable']), hits: z.array(SearchHit).max(10) });
+export type SearchMeaning = z.infer<typeof SearchMeaning>;
 export const SearchResponse = z.object({
   query: z.string(),
   hits: z.array(SearchHit),
@@ -639,6 +653,11 @@ export const SearchResponse = z.object({
   truncated: z.boolean().optional(),
   /** The most passages, and separately records, one search looks at (`POII_SEARCH_RANK_LIMIT`). Absent from older APIs. */
   rankLimit: z.number().int().positive().optional(),
+  /**
+   * ADR-0028: only with `meaning=1`, while search by meaning is on (`POII_MEANING_SEARCH_ENABLED`), and for a query that does not
+   * ask for exact words (a phrase in quotation marks, a minus sign, `or`). `hits` is the same with and without it.
+   */
+  byMeaning: SearchMeaning.optional(),
 });
 export type SearchResponse = z.infer<typeof SearchResponse>;
 
@@ -2191,7 +2210,8 @@ export const SearchPageRecord = RecordSummary.pick({
 export type SearchPageRecord = z.infer<typeof SearchPageRecord>;
 /**
  * `GET /v1/search/page`: the search page in one answer (project API rules, 14 Dec 2026). `search` is exactly what
- * `GET /v1/search` answers; `sources` and `records` say what each row shows beyond its hit, one entry per hit;
+ * `GET /v1/search` answers; `sources` and `records` say what each row shows beyond its hit, one entry per hit (those of
+ * `byMeaning` too);
  * `filings` says where each source is filed, for the passage hits and for the sources the record hits quote. Read with
  * batched queries, whatever the number of hits.
  */
