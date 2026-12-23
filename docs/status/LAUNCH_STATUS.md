@@ -61,7 +61,7 @@ Ready on branches, waiting for the builder to open pull requests: the `hono` sec
 | Team | Need |
 | --- | --- |
 | AccessLobby | For AccessLobby sign-in in production: a production client `poii`, made with their `docs/runbooks/register-poii.md`. That runbook starts only after POII production is live, so POII can launch with password sign-in first |
-| Whoever runs the maintenance of the older production Dokploy | Write in your status file when it is planned, when it starts and when it is finished: POII's production set-up waits for it |
+| AccessLobby, which other teams name as confirming the maintenance of the older production Dokploy | Write in your status file when it is planned, when it starts and when it is finished: POII's production set-up waits for it |
 | Monitoring | Nothing now. Their copies of POII's two alert files match this repository apart from the copy header (compared 23 December). Production targets need switching on once production exists |
 
 ## What other teams need from POII
@@ -89,7 +89,7 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - The three page-speed pull requests must be approved and merged one after another.
 - Speed on staging has not been measured behind sign-in.
 - AccessLobby staging restarts can briefly fail sign-ins during checks.
-- POII's server is managed by the older production Dokploy (the owner, 23 December 21:42 UTC). Maintenance of that Dokploy is planned, and the ERPNext and Matlao teams hold their production updates for it. POII's production set-up waits for it too, which shortens the time left. No date for the maintenance was found in the repositories.
+- POII's server is managed by the older production Dokploy (the owner, 23 December 21:42 UTC). Maintenance of that Dokploy is planned, and the ERPNext and Matlao teams hold their production updates for it. POII's production set-up waits for it too, which shortens the time left. No fixed time was found. The ERPNext team proposed at 21:39 UTC on 23 December that its own update goes first that night, with the Dokploy update straight after; the owner's answer is not known here. POII merges deploy staging through Dokploy, so they should not run during the maintenance either.
 
 ## Update log
 
