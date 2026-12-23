@@ -3,3 +3,6 @@
 .column {
   max-width: 35rem;
 }
+
+/* Two ways to join (ADR-0016 Amendment 1, part C): each card opens with its heading, without the space a section has above. */
+.way { margin-top: 0; }

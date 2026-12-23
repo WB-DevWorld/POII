@@ -9,7 +9,8 @@ import { labelOf, memberRoleTerms } from '@/lib/labels';
 import { currentMe } from '@/lib/me';
 import { invitationRefusal, isInvitationSecret, PASSWORD_MAX, PASSWORD_MIN, type Refusal } from '@/lib/people';
 import { SESSION_COOKIE } from '@/lib/session';
-import { acceptInvitationAction, signOutToJoinAction } from './actions';
+import { accessLobbyStatus } from '@/app/signin/accesslobby/start';
+import { acceptInvitationAction, joinWithAccessLobbyAction, signOutToJoinAction } from './actions';
 import s from './invitation.module.css';
 
 // The page an invitation link opens (ADR-0016 slice 1): what the link gives and until when, then the person chooses a
@@ -43,6 +44,8 @@ export default async function InvitationPage({ params }: { params: Promise<{ sec
   const notFound = invitationRefusal('invitation_not_found')!;
   if (!isInvitationSecret(secret)) return <Refused refusal={notFound} />;
 
+  // Asked at the same time as the invitation: whether AccessLobby is offered here (ADR-0016 Amendment 1, part C).
+  const lobby = accessLobbyStatus();
   let check: InvitationCheck;
   try {
     check = await apiJson<InvitationCheck>(`/v1/invitations/${secret}`, { anonymous: true });
@@ -58,6 +61,7 @@ export default async function InvitationPage({ params }: { params: Promise<{ sec
     );
   }
 
+  const withAccessLobby = (await lobby)?.teamSignIn === true;
   const role = labelOf(memberRoleTerms, check.role);
   // Someone is already signed in in this browser: joining would sign them out of their own account. Say so first.
   const me = (await cookies()).has(SESSION_COOKIE) ? await currentMe() : null;
@@ -68,7 +72,9 @@ export default async function InvitationPage({ params }: { params: Promise<{ sec
         You are invited to join as {/^[AEIOU]/.test(role) ? 'an' : 'a'} <strong>{role.toLowerCase()}</strong>. {memberRoleTerms[check.role].meaning}
       </p>
       <p className="hint" data-testid="invitation-until">
-        This link works once, until {formatTime(check.expiresAt)}. You choose your own login and password; nobody else sees your password.
+        This link works once, until {formatTime(check.expiresAt)}. {withAccessLobby
+          ? 'Join with your AccessLobby account, or choose a login and password for this POII.'
+          : 'You choose your own login and password; nobody else sees your password.'}
       </p>
       {me && me.actor.kind === 'person' ? (
         <div className="card stack" data-testid="invitation-signed-in">
@@ -82,7 +88,23 @@ export default async function InvitationPage({ params }: { params: Promise<{ sec
           </ActionForm>
         </div>
       ) : (
+        <>
+        {withAccessLobby ? (
+          <ActionForm action={joinWithAccessLobbyAction} className="card stack" aria-label="Join with AccessLobby" testId="join-accesslobby-form">
+            <h2 className={s.way}>With AccessLobby</h2>
+            <input type="hidden" name="secret" value={secret} />
+            <label htmlFor="join-lobby-name">Your name</label>
+            <input id="join-lobby-name" name="displayName" autoComplete="name" required maxLength={200} aria-describedby="join-lobby-hint" />
+            <p className="hint" id="join-lobby-hint">
+              The others see it next to what you do. AccessLobby then asks you to sign in there; POII gets no password and does not keep your email.
+            </p>
+            <div className="row actions">
+              <SubmitButton>Join with AccessLobby</SubmitButton>
+            </div>
+          </ActionForm>
+        ) : null}
         <ActionForm action={acceptInvitationAction} className="card stack" aria-label="Join POII" testId="join-form">
+          {withAccessLobby ? <h2 className={s.way}>With a login and password</h2> : null}
           <input type="hidden" name="secret" value={secret} />
           <label htmlFor="join-name">Your name</label>
           <input id="join-name" name="displayName" autoComplete="name" required maxLength={200} aria-describedby="join-name-hint" />
@@ -114,9 +136,10 @@ export default async function InvitationPage({ params }: { params: Promise<{ sec
           <label htmlFor="join-again">Password again</label>
           <input id="join-again" name="again" type="password" autoComplete="new-password" required minLength={PASSWORD_MIN} maxLength={PASSWORD_MAX} />
           <div className="row actions">
-            <SubmitButton>Join POII</SubmitButton>
+            <SubmitButton {...(withAccessLobby ? { className: 'secondary' } : {})}>Join POII</SubmitButton>
           </div>
         </ActionForm>
+        </>
       )}
     </section>
   );

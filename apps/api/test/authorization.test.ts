@@ -20,7 +20,7 @@ const revokedOwner: AuthorizableActor = { kind: 'person', authority: 'owner', re
 
 const writes: Capability[] = [
   'propose', 'confirm', 'delete', 'ai_execute', 'ai_top_tier', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work',
-  'manage_organising', 'share', 'manage_caps', 'manage_connectors',
+  'manage_organising', 'share', 'manage_caps', 'manage_connectors', 'view_audit', 'manage_roles', 'manage_admins',
 ];
 
 function code(actor: AuthorizableActor, capability: Capability): string | null {
@@ -42,7 +42,7 @@ test('authorization: the owner role holds every capability', () => {
 
 test('authorization: an approver reads, proposes and confirms, and nothing else', () => {
   for (const c of ['read', 'propose', 'confirm'] as const) assert.equal(code(approver, c), null, c);
-  for (const c of ['delete', 'ai_execute', 'ai_top_tier', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors'] as const) {
+  for (const c of ['delete', 'ai_execute', 'ai_top_tier', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors', 'view_audit', 'manage_roles', 'manage_admins'] as const) {
     assert.equal(code(approver, c), 'role_not_allowed', c);
   }
   try {
@@ -50,6 +50,13 @@ test('authorization: an approver reads, proposes and confirms, and nothing else'
   } catch (error) {
     assert.deepEqual((error as AppError).details, { role: 'approver', capability: 'delete' });
   }
+});
+
+test('authorization: an admin runs the team, and never holds what stays the owner\'s', () => {
+  const admin: AuthorizableActor = { kind: 'person', authority: null, revokedAt: null, role: 'admin', aiAllowance: { topTier: true } };
+  const held: Capability[] = ['read', 'propose', 'confirm', 'manage_people', 'manage_roles', 'view_audit', 'oversee_work', 'manage_organising'];
+  for (const c of capabilities) assert.equal(code(admin, c), held.includes(c) ? null : 'role_not_allowed', c);
+  assert.equal(approvalAuthority(admin), 'delegated');
 });
 
 test('authorization: a viewer only reads', () => {
@@ -73,13 +80,13 @@ test('authorization: a person without a resolved membership holds nothing (fail 
       assert.equal(code(actor, c), 'forbidden', c);
     }
   }
-  assert.equal(roleOf({ ...plainPerson, role: 'admin' as never }), null, 'a role release one does not know is no role');
+  assert.equal(roleOf({ ...plainPerson, role: 'contributor' as never }), null, 'a role POII does not have is no role');
 });
 
 test('authorization: an agent token reads and proposes but never confirms or deletes', () => {
   assert.equal(code(token, 'read'), null);
   assert.equal(code(token, 'propose'), null);
-  for (const c of ['confirm', 'delete', 'ai_execute', 'ai_top_tier', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors'] as const) {
+  for (const c of ['confirm', 'delete', 'ai_execute', 'ai_top_tier', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors', 'view_audit', 'manage_roles', 'manage_admins'] as const) {
     assert.equal(code(token, c), 'authority_required', c);
   }
 });
@@ -115,7 +122,7 @@ test('authorization: an assistant through the connector reads (and proposes with
   assert.equal(code(connectorPropose, 'read'), null);
   assert.equal(code(connectorPropose, 'propose'), null);
   for (const actor of [connectorRead, connectorPropose]) {
-    for (const c of ['confirm', 'delete', 'ai_execute', 'ai_top_tier', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors'] as const) {
+    for (const c of ['confirm', 'delete', 'ai_execute', 'ai_top_tier', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors', 'view_audit', 'manage_roles', 'manage_admins'] as const) {
       assert.equal(code(actor, c), 'authority_required', c);
     }
     assert.equal(approvalAuthority(actor), null, 'its approvals would carry no authority: it cannot confirm');
@@ -149,7 +156,7 @@ test('authorization: an approver with the owner’s AI allowance may spend (ai_e
   assert.equal(code(allowedTop, 'ai_top_tier'), null);
   // Nothing else comes with it: never manage_caps (no standing approval, no workspace caps), never delete or people.
   for (const actor of [allowed, allowedTop]) {
-    for (const c of ['delete', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors'] as const) {
+    for (const c of ['delete', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors', 'view_audit', 'manage_roles', 'manage_admins'] as const) {
       assert.equal(code(actor, c), 'role_not_allowed', c);
     }
     assert.equal(approvalAuthority(actor), 'delegated', 'their confirmations stay delegated');

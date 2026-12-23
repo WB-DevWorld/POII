@@ -2,13 +2,14 @@
 // web paths. The flows themselves are tested against the API in apps/api/test/auth.accesslobby.test.ts.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { accessLobbyMessage, errorCode, FLOW_COOKIE_PATH, flowCookieOptions, parseFlowCookie } from '../src/app/signin/accesslobby/flow';
+import { accessLobbyMessage, errorCode, failedFlowPath, FLOW_COOKIE_PATH, flowCookieOptions, invitationStillWorks, parseFlowCookie } from '../src/app/signin/accesslobby/flow';
 
 const binding = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_abcde';
 
 test('the flow cookie is <intent>.<binding> and nothing else', () => {
   assert.deepEqual(parseFlowCookie(`signin.${binding}`), { intent: 'signin', binding });
   assert.deepEqual(parseFlowCookie(`link.${binding}`), { intent: 'link', binding });
+  assert.deepEqual(parseFlowCookie(`join.${binding}`), { intent: 'join', binding });
   for (const bad of [undefined, '', binding, `admin.${binding}`, `signin.${binding}.x`, `signin.short`, `link.${binding}; Path=/`]) {
     assert.equal(parseFlowCookie(bad), null, String(bad));
   }
@@ -34,4 +35,15 @@ test('API error codes become safe lower-case codes with plain messages', async (
   assert.match(accessLobbyMessage('not_linked')!, /Connect AccessLobby/);
   assert.match(accessLobbyMessage('accesslobby_unavailable')!, /cannot be reached/);
   assert.equal(accessLobbyMessage('something_else'), null);
+});
+
+test('a flow that failed goes where it is explained, and a Join says whether the invitation still works', () => {
+  assert.equal(failedFlowPath('link', 'no_access'), '/account?accesslobby=no_access');
+  assert.equal(failedFlowPath('signin', 'no_access'), '/signin?accesslobby=no_access');
+  assert.equal(failedFlowPath(undefined, 'invalid_flow'), '/signin?accesslobby=invalid_flow');
+  assert.equal(failedFlowPath('join', 'no_access'), '/signin?accesslobby=no_access&join=1');
+  assert.equal(invitationStillWorks('no_access'), true);
+  assert.equal(invitationStillWorks('invitation_used'), false);
+  assert.equal(invitationStillWorks('identity_already_linked'), false);
+  assert.match(accessLobbyMessage('owner_only')!, /Only the owner/);
 });

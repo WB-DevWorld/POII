@@ -10,10 +10,10 @@ import { bigint, boolean, check, index, pgEnum, pgTable, text, timestamp, unique
 import { actor, workspace } from './index.js';
 
 /**
- * Release one: owner, approver and viewer (ADR-0016 §4). Admin and contributor are designed but off; they are added
- * later with `ALTER TYPE member_role ADD VALUE` (expand only) and a line in authorization.ts.
+ * Owner, approver and viewer, and admin while team admin is on (ADR-0016 §4 and Amendment 1). Contributor is designed but
+ * off; it is added later with `ALTER TYPE member_role ADD VALUE` (expand only) and a line in authorization.ts.
  */
-export const memberRole = pgEnum('member_role', ['owner', 'approver', 'viewer']);
+export const memberRole = pgEnum('member_role', ['owner', 'approver', 'viewer', 'admin']);
 
 export const workspaceMember = pgTable('workspace_member', {
   id: uuid('id').primaryKey(),

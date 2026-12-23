@@ -3,13 +3,14 @@ import { Inject, Injectable, type CallHandler, type ExecutionContext, type NestI
 import { and, eq, sql } from 'drizzle-orm';
 import { catchError, from, mergeMap, of, throwError, type Observable } from 'rxjs';
 import { v7 } from 'uuid';
+import type { Settings } from '../config.js';
 import type { Db } from '../db/client.js';
 import { idempotencyKey } from '../db/schema/index.js';
 import type { IdentityPort } from '../ports/identity.js';
 import { badRequest, conflict } from './errors.js';
 import { withMembership } from './membership.js';
 import { headerValue, requestPath, type PoiiRequest, type PoiiResponse } from './request-context.js';
-import { DB, IDENTITY_PORT } from './tokens.js';
+import { DB, IDENTITY_PORT, SETTINGS } from './tokens.js';
 import { canonicalJson, sha256Hex } from './util.js';
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -86,6 +87,7 @@ export class ContextInterceptor implements NestInterceptor {
   constructor(
     @Inject(IDENTITY_PORT) private readonly identity: IdentityPort,
     @Inject(DB) private readonly db: Db,
+    @Inject(SETTINGS) private readonly settings: Settings,
   ) {}
 
   async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
@@ -103,7 +105,7 @@ export class ContextInterceptor implements NestInterceptor {
     // The identity port normally checks the membership (OwnerTokenIdentity wraps every adapter); a port composed
     // without that wrapper still gets the check here, so no person ever acts without an active membership.
     const who = resolved.actor.kind === 'person' && resolved.actor.role === undefined
-      ? await withMembership(this.db.orm, resolved.actor, resolved.workspace.id)
+      ? await withMembership(this.db.orm, resolved.actor, resolved.workspace.id, this.settings.teamAdmin)
       : resolved.actor;
     const requestId = req.requestId ?? v7();
     req.poii = { actor: who, workspace: { id: resolved.workspace.id, name: resolved.workspace.name }, requestId };

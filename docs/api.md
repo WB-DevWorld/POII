@@ -15,12 +15,15 @@ Authorization goes through the identity port on every request, and every check a
 | `backup` (make, list, download and read back backups) | yes | no | no | **no** | no |
 | `restore` | yes | no | no | **no** | no |
 | `manage_tokens` (owner tokens) | yes | no | no | **no** | no |
-| `manage_people` (people and invitations) | yes | no | no | **no** | no |
+| `manage_people` (people and invitations) | yes (an admin too) | no | no | **no** | no |
 | `oversee_work` (see and cancel everyone's jobs, uploads and import batches; without it, one's own) | yes | no | no | **no** | no |
 | `manage_organising` (create, change, run, undo and remove rules; merge labels; archive or restore labels) | yes | no | no | **no** | no |
 | `share` (create, list and revoke share links, and see their views; a link that includes never-send material also needs `delete`) | yes | no | no | **no** | no |
 | `manage_caps` (change the AI caps, with the password entered again; ADR-0015 §11) | yes | no | no | **no** | no |
 | `manage_connectors` (allow an assistant through the connector, register and disable its clients, revoke connections; offered only while the connector is on) | yes | no | no | **no** | no |
+| `view_audit` (read and export the audit log; offered only while it is on) | yes | no | no | **no** | no |
+| `manage_roles` (change roles, end sign-ins, the Team admin page; offered only while team admin is on) | yes (an admin too) | no | no | **no** | no |
+| `manage_admins` (the same for an admin, and making or removing one) | yes | no | no | **no** | no |
 
 An approver's `ai_execute` and `ai_top_tier` come from their AI allowance (ADR-0022, "People and invitations" below), read with the membership on every request and again under the provider's lock before a call's cost is reserved; it never brings `manage_caps` (no standing consent, no workspace caps). A person whose role does not hold the capability gets `403 role_not_allowed` with `details: { role, capability }` (for example `{ role: 'approver', capability: 'manage_organising' }` on `POST /v1/rules`). A viewer may still change their own display settings (`PATCH /v1/me/settings`), note a visit (`POST /v1/me/visit`), clear their own list of what they opened (`DELETE /v1/me/recent`), and use the read-class POSTs: context packs, the agent-instructions export and a conversation-import preview, which store an export record or nothing.
 
@@ -359,15 +362,28 @@ Present only under `local-signin` with `POII_ACCESSLOBBY_ISSUER` set; otherwise 
 
 | Method | Path | Body → Response | Notes |
 | --- | --- | --- | --- |
-| GET | `/v1/auth/accesslobby/status` | → `AccessLobbyStatus` | Public. With a session also `link` (`issuer`, `personId`, `linkedAt`, `lastSignInAt`) and `sessionVia` (`accesslobby` or `password`). |
+| GET | `/v1/auth/accesslobby/status` | → `AccessLobbyStatus` | Public. With a session also `link` (`issuer`, `personId`, `linkedAt`, `lastSignInAt`) and `sessionVia` (`accesslobby` or `password`), `canConnect` and `hasPassword` (false for a person who joined with AccessLobby). `teamSignIn` says whether invited people use AccessLobby too. |
 | POST | `/v1/auth/accesslobby/sign-in` | `AccessLobbySignInRequest` `{ next? }` → `AccessLobbyFlowStarted` `{ url, binding }` | Authorization Code + PKCE S256, `state`, `nonce`, scope `openid`, the registered redirect URI. Keep `binding` in the browser's own HttpOnly cookie and send it back with the callback. `503 ACCESSLOBBY_UNAVAILABLE` when discovery fails (checked fresh at every start). |
-| POST | `/v1/auth/accesslobby/link` | `{}` → `AccessLobbyFlowStarted` | Needs a session (`401` otherwise) of the owner's sign-in user: an invited person gets `403 OWNER_ONLY` (ADR-0016 slice 1). Sends `prompt=login`. `409 ALREADY_LINKED` when a link exists. |
+| POST | `/v1/auth/accesslobby/link` | `{}` → `AccessLobbyFlowStarted` | Needs a session (`401` otherwise) of the owner's sign-in user: an invited person gets `403 OWNER_ONLY` unless team sign-in is on (below). Sends `prompt=login`. `409 ALREADY_LINKED` when a link exists. |
 | POST | `/v1/auth/accesslobby/callback` | `AccessLobbyCallbackRequest` `{ state, binding, code?, iss?, error? }` → `AccessLobbyCallbackResponse` | Consumes the flow once. Sign-in: `{ intent: "signin", next }` + `Set-Cookie` (Better Auth session). Link: `{ intent: "link" }`, the current session continues; the request must carry the session that started the link. Errors: `400 INVALID_FLOW` (unknown, expired, used, other browser), `400 ACCESSLOBBY_DENIED` (`error` from AccessLobby), `400 ISSUER_MISMATCH`, `400 CODE_REJECTED`, `400 INVALID_ID_TOKEN`, `400 INVALID_ACCESS_TOKEN`, `400 ACCESSLOBBY_TOKEN_REJECTED` (`/v1/me` 401), `403 PERSON_SUSPENDED`, `403 NOT_LINKED` (sign-in of an identity that is not linked; nothing is created), `409 IDENTITY_CONFLICT` (linked `sub`, different `person.id`), `401 LINK_SESSION_MISMATCH`, `409 IDENTITY_ALREADY_LINKED` / `PERSON_ALREADY_LINKED` / `ALREADY_LINKED`, `503 ACCESSLOBBY_UNAVAILABLE`. |
 | POST | `/v1/auth/accesslobby/unlink` | `AccessLobbyUnlinkRequest` `{ password }` → `{ unlinked: true }` | Needs a session and the local password (`400 INVALID_PASSWORD`; 3 attempts per 10 s per address). Ends the other sessions that came from AccessLobby. `409 NO_LINK`. |
 | POST | `/v1/auth/accesslobby/sign-out-all` | `{}` → `AccessLobbySignOutAllResponse` `{ endSessionUrl }` | "All connected apps": ends every POII session of the owner and clears the cookie, then returns AccessLobby's end-session URL (`id_token_hint` when this session came from AccessLobby, `client_id`, `post_logout_redirect_uri`), or `null` when AccessLobby cannot be reached. "This app only" is `/v1/auth/sign-out`. |
-| POST | `/v1/auth/accesslobby/backchannel-logout` | `AccessLobbyBackchannelLogoutRequest` `logout_token` (form or JSON) → `200 {}` | OpenID Connect Back-Channel Logout 1.0. No cookie, no CSRF header, no Origin needed. The token must verify against AccessLobby's JWKS (RS256, issuer, `aud` = client ID, at most 5 minutes old, exactly the back-channel logout event, `jti`, `sub` and/or `sid`, no `nonce`); each `jti` once. Invalid or replayed: `400 INVALID_LOGOUT_TOKEN`, nothing revoked. Valid: `200` whether or not the subject is known; for the linked owner every POII session ends. `cache-control: no-store`. |
+| POST | `/v1/auth/accesslobby/backchannel-logout` | `AccessLobbyBackchannelLogoutRequest` `logout_token` (form or JSON) → `200 {}` | OpenID Connect Back-Channel Logout 1.0. No cookie, no CSRF header, no Origin needed. The token must verify against AccessLobby's JWKS (RS256, issuer, `aud` = client ID, at most 5 minutes old, exactly the back-channel logout event, `jti`, `sub` and/or `sid`, no `nonce`); each `jti` once. Invalid or replayed: `400 INVALID_LOGOUT_TOKEN`, nothing revoked. Valid: `200` whether or not the subject is known; for the linked owner every POII session ends (with team sign-in on: only the sessions from the AccessLobby sign-in the token names, below). `cache-control: no-store`. |
 
 The web app serves AccessLobby's registered URLs on its own origin under `/signin/accesslobby/` (outside the request proxy): `GET /signin/accesslobby/callback` relays to `/callback` with the binding from its `poii_accesslobby_flow` cookie, `POST /signin/accesslobby/backchannel-logout` relays only `logout_token` (no cookies) and answers just the status, and `GET /signin/accesslobby/signed-out` is the post-logout landing page.
+
+### Team sign-in (ADR-0016 Amendment 1, part C)
+
+Invited people use AccessLobby too. Off unless `POII_TEAM_SIGNIN_ENABLED=true`, and without effect while AccessLobby itself is not set up. Off: `/join` answers `404`, an invited person who is linked gets `403 OWNER_ONLY` at the callback, and their AccessLobby sessions end at their next request.
+
+| Method | Path | Body → Response | Notes |
+| --- | --- | --- | --- |
+| POST | `/v1/auth/accesslobby/join` | `AccessLobbyJoinRequest` `{ secret, displayName }` → `AccessLobbyFlowStarted` | Public: the invitation's secret is the credential, as for `/v1/invitations/:secret/accept`. Refuses an invitation that cannot be used (`404 INVITATION_NOT_FOUND`, `410 INVITATION_USED`, `INVITATION_REVOKED` or `INVITATION_EXPIRED`) before the browser leaves. Sends `prompt=login` and `max_age=0`. Only the secret's SHA-256 is kept with the flow. |
+
+- The callback then answers `{ intent: "join" }` with the session in `Set-Cookie`. In one transaction the invitation is used and the person, their membership and the link are created; the sign-in user has no login and no password. Every check of a sign-in and of a Connect applies first (receipt, application entry, verified email, a sign-in made inside the flow). Any refusal creates nothing and leaves the invitation as it was. An AccessLobby account that is already someone's here: `409 IDENTITY_ALREADY_LINKED` or `PERSON_ALREADY_LINKED`.
+- Invited people who have a password connect AccessLobby on their Account page like the owner. Someone without a password cannot unlink (`400 INVALID_PASSWORD`), so nobody loses their only way in.
+- A removed person's sign-in is `401 MEMBERSHIP_REMOVED`. With a new invitation the same AccessLobby account joins again, as a new person.
+- A back-channel logout ends only the POII sessions that came from the AccessLobby sign-in it names (`sid`, `sub`, or both). Password sessions stay, the owner's too.
 <!-- end #17 AccessLobby OIDC -->
 
 <!-- ADR-0016 slice 1 people and invitations -->
@@ -377,7 +393,7 @@ The owner invites people by a one-time link and gives each one a role: `approver
 
 A link is `/invitations/<secret>` on the web app (`poii_inv_` and 32 random bytes, base64url). It is valid for 7 days and for one use, and the owner can withdraw it. POII stores only the SHA-256 of the secret; the secret appears once, in the response that creates it, and never in a list, an audit event, a log line or the Idempotency-Key store. Accepting needs `local-signin`: an invited person signs in with their own login and password, under the same rules as the owner's (login of 3 to 30 letters, digits, `_` or `.`, unique and case-insensitive; password of 12 to 128 characters). Under any other identity adapter every invitation call answers `409 invitations_need_local_signin`.
 
-Removal sets `removedAt` on the membership and keeps it, the person actor and everything they did. In the same transaction their sign-in sessions are deleted and any owner token or share link they made is revoked (each link audited as `share_link.revoked`), so their next request is `401`; signing in again is refused with `401 MEMBERSHIP_REMOVED`. A request that still carries a person whose membership ended is `401 membership_removed`, and a job they asked for fails with that code. Invited people cannot connect AccessLobby (`403 OWNER_ONLY`). Memberships and invitations are not part of a backup: after a restore only the owner has access, and everyone else is invited again.
+Removal sets `removedAt` on the membership and keeps it, the person actor and everything they did. In the same transaction their sign-in sessions are deleted and any owner token or share link they made is revoked (each link audited as `share_link.revoked`), so their next request is `401`; signing in again is refused with `401 MEMBERSHIP_REMOVED`. A request that still carries a person whose membership ended is `401 membership_removed`, and a job they asked for fails with that code. Invited people cannot connect AccessLobby (`403 OWNER_ONLY`) unless team sign-in is on ("Team sign-in", above). Memberships and invitations are not part of a backup: after a restore only the owner has access, and everyone else is invited again.
 
 | Method | Path | Body → Response | Notes |
 | --- | --- | --- | --- |
@@ -390,8 +406,37 @@ Removal sets `removedAt` on the membership and keeps it, the person actor and ev
 | GET | `/v1/invitations/:secret` | → `InvitationCheck` `{ role, expiresAt }` | Public (no session). Says whether the link can be used and for which role; nothing about the workspace. `404 invitation_not_found` (unknown or malformed), `410 invitation_used`, `410 invitation_revoked`, `410 invitation_expired`. |
 | POST | `/v1/invitations/:secret/accept` | `AcceptInvitationRequest` `{ login, password, displayName }` → `AcceptInvitationResponse` `{ actorId, displayName, role, signedIn }` + `Set-Cookie` | 201. Public, but sets a session, so it needs `x-poii-csrf: 1` and the web app's `Origin` like every cookie-authenticated change (`403 csrf_rejected`). Creates the person's sign-in user, then in one transaction their person actor (no `authority` on the actor: the role lives in the membership), their membership and the invitation's use; the invitation row is locked, so two accepts of one link at once give one person and one `410 invitation_used`. Then signs the person in as a password sign-in would (`signedIn: false` if only that step failed; they can sign in with their password). Errors as for the check, plus `409 login_taken`, `400 validation_failed` (login or password rules). Audited as `invitation.used`, `member.joined`, `member.role_set` and `auth.signed_in`. |
 
-Roles are fixed at join in this slice: there is no call to change one (remove and invite again). Admin and contributor are designed (ADR-0016) but not offered. An approver's AI allowance (ADR-0022) is off unless the owner turns it on; it changes what an approver may spend, never their role, and is not in a backup (`member_ai_allowance`, `member_ai_cap`).
+Roles are fixed at join unless team admin is on (below): without it there is no call to change one (remove and invite again). Contributor is designed (ADR-0016) but not offered. An approver's AI allowance (ADR-0022) is off unless the owner turns it on; it changes what an approver may spend, never their role, and is not in a backup (`member_ai_allowance`, `member_ai_cap`).
 <!-- end ADR-0016 slice 1 people and invitations -->
+
+<!-- ADR-0016 Amendment 1, part B team admin -->
+## Team admin (ADR-0016 Amendment 1, part B)
+
+The admin role, changing a person's role after they joined, and ending their sign-ins. Off unless `POII_TEAM_ADMIN_ENABLED=true`: the routes below do not exist (`404`), `manage_roles` and `manage_admins` are left out of `allowed` in `GET /v1/me`, and a stored admin counts as an approver from their next request.
+
+An **admin** holds `read`, `propose`, `confirm` (recorded as `delegated`), `manage_people`, `manage_roles`, `view_audit`, `oversee_work` and `manage_organising`. Never `delete`, `backup`, `restore`, `manage_tokens`, `share`, `manage_caps`, `manage_connectors`, `manage_admins` or AI (an AI allowance is an approver's only). An admin cannot make, change, sign out or remove an admin (`403 role_not_allowed`, `manage_admins`), and nobody changes the owner. People join as an approver or a viewer and are made an admin afterwards. In `GET /v1/people` an admin sees `aiAllowance` null for everyone.
+
+| Method | Path | Body → Response | Notes |
+| --- | --- | --- | --- |
+| GET | `/v1/team` | `?limit=&offset=` → `TeamResponse` | `manage_roles`. The people who are in, oldest first (`limit` 1 to 100, default 50), each with role, `sessions` (browsers signed in now), `lastSignInAt` (the newest of those), how they can sign in and whether the caller may change them; `total`; `openInvitations`; which features are on. Three queries whatever the number of people. |
+| PUT | `/v1/people/:actorId/role` | `SetMemberRoleRequest` `{ role }` → `SetMemberRoleResponse` | `manage_roles`; to or from `admin` also `manage_admins`. `role` is `admin`, `approver` or `viewer`. Counts from the person's next request. An approver's AI allowance is taken away with the role and does not come back; an admin's unused invitations are withdrawn. `409 owner_cannot_be_changed`; `404` unknown or removed. The same role again changes nothing. Audited as `member.role_set` with `previousRole`. |
+| POST | `/v1/people/:actorId/sign-out` | → `EndSessionsResponse` `{ sessionsEnded }` | `manage_roles`, for an admin `manage_admins`. Ends every sign-in of the person; they can sign in again. Audited as `member.sessions_ended`. |
+
+Removing an admin (`DELETE /v1/people/:actorId`) needs `manage_admins` and withdraws the invitations they made that nobody used.
+<!-- end ADR-0016 Amendment 1, part B team admin -->
+
+<!-- ADR-0016 §4 audit log -->
+## Audit log (ADR-0016 §4)
+
+Reads the append-only audit events every change already writes. Off unless `POII_AUDIT_LOG_ENABLED=true`: both routes then do not exist (`404`), `view_audit` is left out of `allowed` in `GET /v1/me` and the menu has no Audit log. Capability `view_audit`: the owner and an admin; never a token or an assistant. Everything is scoped to the request's workspace. Code: `apps/api/src/modules/identity/audit-log.*`.
+
+Filters, on both: `from` (included) and `to` (not included), ISO times with an offset; `area`: `access` (sign-in, people, roles, invitations, tokens, connector, settings), `ai`, `out` (exports, share links, backups, restores, exports of this log) or `content` (everything else); `actorId`.
+
+| Method | Path | Body → Response | Notes |
+| --- | --- | --- | --- |
+| GET | `/v1/audit` | `?from=&to=&area=&actorId=&limit=&cursor=` → `AuditListResponse` `{ events, nextCursor }` | Newest first; `limit` 1 to 100, default 50; `cursor` is `nextCursor` of the page before (`400 invalid_cursor` otherwise). `details` is the event's details as JSON text, at most 300 characters (`detailsCut` when there is more), so a page stays small. |
+| GET | `/v1/audit/export` | the filters and `format=csv\|jsonl` (default `csv`) → a file | Every event of the range, oldest first, up to the moment it was asked for, with full details and `requestId`; streamed in batches of 1,000. Audited as `audit.exported` (format and filters) before the first byte. A failure part way breaks the download off, so a cut file is never taken for a whole one. In CSV every field is quoted, and one that a spreadsheet would run as a formula gets a `'` in front. |
+<!-- end ADR-0016 §4 audit log -->
 
 <!-- ADR-0016 slice 2 share links -->
 ## Share links (ADR-0016 slice 2)

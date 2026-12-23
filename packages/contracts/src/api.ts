@@ -37,8 +37,8 @@ export const ActorView = z.object({
 });
 export type ActorView = z.infer<typeof ActorView>;
 
-/** ADR-0016: a person's role in the workspace (release one). Admin and contributor come later. */
-export const MemberRole = z.enum(['owner', 'approver', 'viewer']);
+/** ADR-0016: a person's role in the workspace. `admin` only while POII_TEAM_ADMIN_ENABLED=true. Contributor comes later. */
+export const MemberRole = z.enum(['owner', 'admin', 'approver', 'viewer']);
 export type MemberRole = z.infer<typeof MemberRole>;
 /** The capabilities of apps/api/src/authorization/authorization.ts, the single authorisation path. */
 export const Capability = z.enum([
@@ -46,6 +46,11 @@ export const Capability = z.enum([
   'manage_organising', 'share', 'manage_caps', 'manage_connectors',
   // ADR-0022: choose the top tier of AI model (ADR-0018 §3): the owner, or an approver the owner allowed it.
   'ai_top_tier',
+  // ADR-0016 §4: read and export the audit log; offered only while POII_AUDIT_LOG_ENABLED=true.
+  'view_audit',
+  // ADR-0016 Amendment 1, part B: change a person's role and end their sign-ins; `manage_admins`: also an admin's.
+  // Offered only while POII_TEAM_ADMIN_ENABLED=true.
+  'manage_roles', 'manage_admins',
 ]);
 export type Capability = z.infer<typeof Capability>;
 
@@ -1834,6 +1839,11 @@ export const AccessLobbyStatus = z.object({
    * no parameters), or null when POII_ACCESSLOBBY_WEB_URL is not set.
    */
   verifyEmailUrl: z.url().nullable(),
+  /** ADR-0016 Amendment 1, part C: whether invited people join and sign in with AccessLobby too. Absent from an older API. */
+  teamSignIn: z.boolean().optional(),
+  /** With a session: whether this person may connect AccessLobby, and whether they have a POII password. */
+  canConnect: z.boolean().optional(),
+  hasPassword: z.boolean().optional(),
 });
 export type AccessLobbyStatus = z.infer<typeof AccessLobbyStatus>;
 
@@ -1844,7 +1854,14 @@ export type AccessLobbyStatus = z.infer<typeof AccessLobbyStatus>;
 export const AccessLobbySignInRequest = z.object({ next: z.string().max(512).optional(), fresh: z.boolean().optional() });
 export type AccessLobbySignInRequest = z.infer<typeof AccessLobbySignInRequest>;
 
-/** Reply of `/sign-in` and `/link`: AccessLobby's authorization URL and the browser binding (keep it in an HttpOnly cookie). */
+/**
+ * `POST /v1/auth/accesslobby/join` (ADR-0016 Amendment 1, part C): starts joining by an invitation with an AccessLobby
+ * account in place of a login and password. Only while team sign-in is on.
+ */
+export const AccessLobbyJoinRequest = z.strictObject({ secret: z.string().min(1).max(128), displayName: z.string().trim().min(1).max(200) });
+export type AccessLobbyJoinRequest = z.infer<typeof AccessLobbyJoinRequest>;
+
+/** Reply of `/sign-in`, `/join` and `/link`: AccessLobby's authorization URL and the browser binding (keep it in an HttpOnly cookie). */
 export const AccessLobbyFlowStarted = z.object({ url: z.url(), binding: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 export type AccessLobbyFlowStarted = z.infer<typeof AccessLobbyFlowStarted>;
 
@@ -1862,6 +1879,8 @@ export type AccessLobbyCallbackRequest = z.infer<typeof AccessLobbyCallbackReque
 export const AccessLobbyCallbackResponse = z.discriminatedUnion('intent', [
   z.object({ intent: z.literal('signin'), next: z.string() }),
   z.object({ intent: z.literal('link') }),
+  /** Joined and signed in, with the session in `Set-Cookie`. */
+  z.object({ intent: z.literal('join') }),
 ]);
 export type AccessLobbyCallbackResponse = z.infer<typeof AccessLobbyCallbackResponse>;
 
@@ -3072,6 +3091,98 @@ export type AcceptInvitationRequest = z.infer<typeof AcceptInvitationRequest>;
 /** The new person, signed in: the session is in `Set-Cookie`, as after a password sign-in (`signedIn: false` when it could not be). */
 export const AcceptInvitationResponse = z.object({ actorId: Id, displayName: z.string(), role: InvitableRole, signedIn: z.boolean() });
 export type AcceptInvitationResponse = z.infer<typeof AcceptInvitationResponse>;
+
+// ADR-0016 Amendment 1, part B: team admin ----------------------------------------------------------
+// The admin role, changing a role, ending a person's sign-ins and the Team admin page's one call. Off (404) unless
+// POII_TEAM_ADMIN_ENABLED=true. docs/api.md, "Team admin".
+
+/** The roles a person can be given after they joined. Never the owner's. */
+export const AssignableRole = z.enum(['admin', 'approver', 'viewer']);
+export type AssignableRole = z.infer<typeof AssignableRole>;
+export const SetMemberRoleRequest = z.strictObject({ role: AssignableRole });
+export type SetMemberRoleRequest = z.infer<typeof SetMemberRoleRequest>;
+export const SetMemberRoleResponse = z.object({ actorId: Id, role: AssignableRole });
+export type SetMemberRoleResponse = z.infer<typeof SetMemberRoleResponse>;
+export const EndSessionsResponse = z.object({ sessionsEnded: z.number().int().min(0) });
+export type EndSessionsResponse = z.infer<typeof EndSessionsResponse>;
+
+export const TeamQuery = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export type TeamQuery = z.infer<typeof TeamQuery>;
+export const TeamMemberView = z.object({
+  actorId: Id,
+  displayName: z.string(),
+  role: MemberRole,
+  joinedAt: IsoTime,
+  /** Browsers signed in now, and when the newest of them signed in. */
+  sessions: z.number().int().min(0),
+  lastSignInAt: IsoTime.nullable(),
+  /** The ways this person can sign in. */
+  password: z.boolean(),
+  accessLobby: z.boolean(),
+  /** Whether the caller may change this person's role and end their sign-ins. */
+  manageable: z.boolean(),
+});
+export type TeamMemberView = z.infer<typeof TeamMemberView>;
+/** `GET /v1/team` (`manage_roles`): the people who are in, how they sign in, and what is switched on. */
+export const TeamResponse = z.object({
+  members: z.array(TeamMemberView),
+  total: z.number().int().min(0),
+  openInvitations: z.number().int().min(0),
+  features: z.object({ passwordSignIn: z.boolean(), accessLobby: z.boolean(), teamSignIn: z.boolean(), auditLog: z.boolean(), connector: z.boolean(), ai: z.boolean() }),
+});
+export type TeamResponse = z.infer<typeof TeamResponse>;
+
+// ADR-0016 §4: the audit log -------------------------------------------------------------------------
+// Who did what and when, read from the append-only audit_event table. Off (404) unless POII_AUDIT_LOG_ENABLED=true;
+// capability `view_audit`. docs/api.md, "Audit log".
+
+/**
+ * What an event is about: `access` (sign-in, people, roles, invitations, tokens, connectors), `ai` (what was sent, caps,
+ * consents), `out` (what left POII: exports, share links, backups and restores, exports of this log), `content`
+ * (everything else: sources, records, labels, filing, jobs).
+ */
+export const AuditArea = z.enum(['access', 'ai', 'out', 'content']);
+export type AuditArea = z.infer<typeof AuditArea>;
+
+const AuditFilter = z.object({
+  /** From this moment on. */
+  from: z.iso.datetime({ offset: true }).optional(),
+  /** Up to, and not including, this moment. */
+  to: z.iso.datetime({ offset: true }).optional(),
+  area: AuditArea.optional(),
+  /** Only what this actor did. */
+  actorId: Id.optional(),
+});
+export const AuditListQuery = AuditFilter.extend({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  /** `nextCursor` of the page before. */
+  cursor: z.string().max(200).optional(),
+}).strict();
+export type AuditListQuery = z.infer<typeof AuditListQuery>;
+export const AuditExportQuery = AuditFilter.extend({ format: z.enum(['csv', 'jsonl']).default('csv') }).strict();
+export type AuditExportQuery = z.infer<typeof AuditExportQuery>;
+
+export const AuditEventView = z.object({
+  id: Id,
+  at: IsoTime,
+  /** Null when POII did it itself, or nobody was signed in (a refused sign-in). */
+  actorId: Id.nullable(),
+  actorDisplayName: z.string().nullable(),
+  /** For example `member.removed`. */
+  action: z.string(),
+  targetType: z.string(),
+  targetId: Id.nullable(),
+  /** The event's details as JSON text, at most 300 characters; `detailsCut` when there is more (the export has it all). */
+  details: z.string(),
+  detailsCut: z.boolean(),
+});
+export type AuditEventView = z.infer<typeof AuditEventView>;
+/** `GET /v1/audit`: newest first. */
+export const AuditListResponse = z.object({ events: z.array(AuditEventView), nextCursor: z.string().nullable() });
+export type AuditListResponse = z.infer<typeof AuditListResponse>;
 
 // ADR-0016 slice 2: read-only share links -----------------------------------------------------------
 // The owner shares one item by a link: a conversation with its marks, a record's story, the current picture, or a

@@ -66,10 +66,12 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
       ) : (
         <>
           <p>
-            You signed in {status?.sessionVia === 'accesslobby' ? 'with AccessLobby' : 'with your POII password'}. Your password always works,
-            whether or not AccessLobby is connected.
+            You signed in {status?.sessionVia === 'accesslobby' ? 'with AccessLobby' : 'with your POII password'}.{' '}
+            {status?.hasPassword === false
+              ? 'You joined with AccessLobby and have no POII password, so AccessLobby is how you get in.'
+              : 'Your password always works, whether or not AccessLobby is connected.'}
           </p>
-          {status?.enabled ? (
+          {status?.enabled && (status.link || status.canConnect !== false) ? (
             <div className="card stack" data-testid="accesslobby-card">
               <h2>AccessLobby</h2>
               {status.link ? (
@@ -85,14 +87,14 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
                       <dd>{status.link.personId}</dd>
                     </dl>
                   </details>
-                  <ActionForm action={disconnectAccessLobbyAction} className="stack" aria-label="Unlink AccessLobby" testId="accesslobby-disconnect">
+                  {status.hasPassword === false ? null : <ActionForm action={disconnectAccessLobbyAction} className="stack" aria-label="Unlink AccessLobby" testId="accesslobby-disconnect">
                     <label htmlFor="disconnect-password">Your POII password</label>
                     <input id="disconnect-password" name="password" type="password" autoComplete="current-password" required maxLength={128} />
                     <div className="row actions">
                       <SubmitButton className="danger">Unlink AccessLobby</SubmitButton>
                     </div>
                     <p className="hint">Ends any POII session that came from AccessLobby. Your password sign-in stays as it is.</p>
-                  </ActionForm>
+                  </ActionForm>}
                 </>
               ) : (
                 <ActionForm action={connectAccessLobbyAction} className="stack" aria-label="Connect AccessLobby" testId="accesslobby-connect">
