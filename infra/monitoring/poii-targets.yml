@@ -197,7 +197,7 @@ groups:
   #   Uncaught errors and unhandled rejections in the browser (kinds `error`, `rejection`) are counted but are not
   #   failed loads: read them with `poii:web_browser_errors:increase_7d`.
   # - The denominator is the signed-in page loads: the root layout records one visit per page it renders with the menu
-  #   (apps/web/src/lib/visit.ts, POST /v1/me/visit on the API), and every link in POII loads a whole page. A sent form
+  #   (apps/web/src/lib/frame.ts, POST /v1/frame on the API; POST /v1/me/visit before 21 Dec 2026, still counted), and every link in POII loads a whole page. A sent form
   #   that ends in a new page is a load too.
   # - The `or 0 * ...` parts make an environment with page loads and no errors read 0, not nothing.
   - name: poii-targets-web-errors
@@ -207,15 +207,15 @@ groups:
         expr: |
           (
               (sum by (environment) (rate(poii_web_server_errors_total[7d]))
-                or 0 * sum by (environment) (rate(poii_http_requests_total{method="POST", route="/v1/me/visit"}[7d])))
+                or 0 * sum by (environment) (rate(poii_http_requests_total{method="POST", route=~"/v1/me/visit|/v1/frame"}[7d])))
             + (sum by (environment) (rate(poii_web_browser_errors_total{kind=~"page|form"}[7d]))
-                or 0 * sum by (environment) (rate(poii_http_requests_total{method="POST", route="/v1/me/visit"}[7d])))
+                or 0 * sum by (environment) (rate(poii_http_requests_total{method="POST", route=~"/v1/me/visit|/v1/frame"}[7d])))
           )
-            / sum by (environment) (rate(poii_http_requests_total{method="POST", route="/v1/me/visit"}[7d]))
+            / sum by (environment) (rate(poii_http_requests_total{method="POST", route=~"/v1/me/visit|/v1/frame"}[7d]))
       # How many it rests on, and where the failures are.
       - record: poii:web_page_loads:increase_7d
         expr: |
-          sum by (environment) (increase(poii_http_requests_total{method="POST", route="/v1/me/visit"}[7d]))
+          sum by (environment) (increase(poii_http_requests_total{method="POST", route=~"/v1/me/visit|/v1/frame"}[7d]))
       - record: poii:web_server_errors:increase_7d
         expr: |
           sum by (environment, kind, route) (increase(poii_web_server_errors_total[7d]))

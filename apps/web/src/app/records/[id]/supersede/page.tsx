@@ -22,7 +22,8 @@ export default async function SupersedePage({ params }: { params: Params }) {
   const [result, actors, sources, person] = await Promise.all([
     apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(id)}`),
     apiTry<ActorView[]>('/v1/actors'),
-    apiTry<SourceView[]>('/v1/sources?limit=200'),
+    // The newest 100 (owner's page budget: lists of at most 100); a passage of an older one is added from its own page.
+    apiTry<SourceView[]>('/v1/sources?limit=100'),
     offlinePerson(),
   ]);
   if (!result.ok) {

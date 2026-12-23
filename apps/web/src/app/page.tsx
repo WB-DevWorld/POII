@@ -4,7 +4,7 @@ import type { PersonSettings } from '@poii/contracts';
 import { apiTry } from '@/lib/api';
 import { openingRedirect } from '@/lib/navigation';
 import { type SearchParams } from '@/lib/notices';
-import { HomeScreen } from './home/HomeScreen';
+import { HomeScreen, homeCall } from './home/HomeScreen';
 
 // The opening screen (ADR-0015 §1 and §5, ADR-0023 §4): where "/" leads is each person's own setting, chosen on the
 // Account page. Home (the default, code `start`) is shown here directly; Files and folders is a redirect to /files, and
@@ -16,6 +16,9 @@ import { HomeScreen } from './home/HomeScreen';
 export const metadata: Metadata = { title: { absolute: 'Home · POII' } };
 
 export default async function OpeningPage({ searchParams }: { searchParams: SearchParams }) {
+  // Home's own call starts beside the setting (owner's page budget: two rounds). Home is the default and most people
+  // open on it; for someone who chose another screen that one read is not used, and the redirect does not wait for it.
+  homeCall().catch(() => undefined);
   const settings = await apiTry<PersonSettings>('/v1/me/settings');
   const target = openingRedirect(settings.ok ? settings.data.openingScreen : undefined);
   if (target) redirect(target);

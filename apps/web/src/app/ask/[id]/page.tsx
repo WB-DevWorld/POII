@@ -24,7 +24,7 @@ import type { ReactNode } from 'react';
 import {
   AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_MAX_TURNS, type AiConsentsResponse, type AiConsentView,
   type AiSentView, type AiStatusResponse, type AiUsageResponse, type ChatDetail, type ChatTurnPreviewResponse, type ChatTurnView, type CurrentDecision,
-  type ReadingMark, type ReadingView, type SourceView,
+  type ReadingMark, type ReadingView,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskCheckField } from '@/components/ai/AskCheckField';
@@ -41,6 +41,7 @@ import {
   evidenceHref, evidenceParam, evidenceTurn, failureOpening, failureWords, howChoices, isId, leftWords, mayChooseTier, modelValue,
   numberedPlaces, offersTopModel, replacedConsent, shortModelName, startingHow, turnAnchor, turnParam, type HowContext,
 } from '@/lib/ai-ask';
+import { frameCall } from '@/lib/frame';
 import { meTry } from '@/lib/me';
 import { consentModelsWords, consentTimeWords, consentUseWords, expiryChoices } from '@/lib/ai-consent';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
@@ -87,11 +88,12 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       </section>
     );
   }
-  const [detail, reading, me, person] = await Promise.all([
+  const [detail, reading, me, person, frame] = await Promise.all([
     apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ before: before ?? undefined, limit: CHAT_PAGE_TURNS })}`),
     apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(id)}/reading`),
     meTry(),
     offlinePerson(),
+    frameCall(),
   ]);
 
   if (!detail.ok) {
@@ -158,8 +160,10 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const [status, consents, usage, scopeSource, current, sent, focusRead, checkPreview] = await Promise.all([
     ai ? apiTry<AiStatusResponse>('/v1/ai/status') : null,
     ai ? apiTry<AiConsentsResponse>('/v1/ai/consents') : null,
-    ai ? apiTry<AiUsageResponse>('/v1/ai/usage') : null,
-    scopeSourceId ? apiTry<SourceView>(`/v1/sources/${encodeURIComponent(scopeSourceId)}`) : null,
+    // The spending left comes with the menu's own call when it is there (lib/frame).
+    ai ? (frame?.ok && frame.data.aiUsage ? ({ ok: true, data: frame.data.aiUsage } as const) : apiTry<AiUsageResponse>('/v1/ai/usage')) : null,
+    // The source a source chat is about is named in the chat itself (owner's page budget).
+    scopeSourceId ? ({ ok: true, data: chat.scopeSource } as const) : null,
     asksReplaced ? apiTry<CurrentDecision[]>('/v1/decisions/current') : null,
     readsSent ? apiTry<AiSentView>(`/v1/ai/sent/${encodeURIComponent(shownTurn!.previewId!)}`) : null,
     focusPassage && !focusIsChat
@@ -202,7 +206,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const checked = startingHow(context, first(sp.how));
   const replaced = consents?.ok && provider ? replacedConsent(mineConsents, chat.id, provider) : null;
   const material = chat.scope.kind === 'source'
-    ? `${labelOf(chatScopeTerms, 'source')}: ${scopeSource?.ok ? scopeSource.data.title : 'no longer held'}`
+    ? `${labelOf(chatScopeTerms, 'source')}: ${scopeSource?.data ? scopeSource.data.title : 'no longer held'}`
     : labelOf(chatScopeTerms, 'workspace');
   const approval: ApprovalFacts | null = provider && modelInfo
     ? {
@@ -301,7 +305,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       </div>
       <p className={s.facts} data-testid="ask-chat-facts">
         <span data-code={chat.scope.kind}>
-          {chat.scope.kind === 'source' && scopeSourceId && scopeSource?.ok ? (
+          {chat.scope.kind === 'source' && scopeSourceId && scopeSource?.data ? (
             <>
               {labelOf(chatScopeTerms, 'source')}: <a href={`/sources/${encodeURIComponent(scopeSourceId)}/read`}>{scopeSource.data.title}</a>
             </>

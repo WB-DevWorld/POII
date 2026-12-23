@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
-import type { ActorView, RecordDetail, RecordSummary, RevisionView, SourceDetail } from '@poii/contracts';
+import type {
+  ActorView, PartProblem, ReaderContextResponse, RecognitionView, RecordDetail, RecordSummary, RevisionView, SourceDetail,
+} from '@poii/contracts';
 import {
   addEvidenceAction,
   addRevisionAction,
@@ -18,13 +20,14 @@ import { Recognition } from '@/components/Recognition';
 import { SourceLinks } from '@/components/SourceLinks';
 import { SourceLabels } from '@/components/SourceLabels';
 import { SourceText } from '@/components/SourceText';
-import { apiTry, query } from '@/lib/api';
+import { apiTry, query, type Result } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { currentMe } from '@/lib/me';
 import { addToParam, first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { lineOfOffset, parseSpanParams } from '@/lib/offsets';
+import { linkingOf, linkingQuery } from '@/lib/links';
 import { sharingHref } from '@/lib/share-links';
 
 export const metadata: Metadata = { title: 'Source' };
@@ -36,15 +39,27 @@ export default async function SourcePage({ params, searchParams }: { params: Par
   const sp = await searchParams;
   // `?addTo=<record id>`: the page was opened from a record to cite one more passage for it.
   const addTo = addToParam(sp.addTo);
-  const [detail, citing, actors, confirmed, target, me, person] = await Promise.all([
-    apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(id)}`),
-    apiTry<RecordSummary[]>(`/v1/sources/${encodeURIComponent(id)}/records`),
-    apiTry<ActorView[]>('/v1/actors'),
-    apiTry<RecordSummary[]>('/v1/records?reviewState=confirmed&limit=200'),
-    addTo ? apiTry<RecordDetail>(`/v1/records/${addTo}`) : null,
+  const requestedRevision = first(sp.revision);
+  const otherRevision = requestedRevision && /^[0-9a-f-]{36}$/i.test(requestedRevision) ? requestedRevision : undefined;
+  // Everything beside the text in the Reader's one call (GET /v1/sources/:id/reader with its Details, owner's page
+  // budget), and an earlier version's text beside it when the address names one.
+  const [context, other, me, person] = await Promise.all([
+    apiTry<ReaderContextResponse>(`/v1/sources/${encodeURIComponent(id)}/reader${query({
+      revisionId: otherRevision, addTo, details: '1', labels: '1', pictureShown: 0, nearby: 1, ...linkingQuery(sp),
+    })}`),
+    otherRevision ? apiTry<RevisionView>(`/v1/sources/${encodeURIComponent(id)}/revisions/${encodeURIComponent(otherRevision)}`) : null,
     currentMe(),
     offlinePerson(),
   ]);
+  const ctx = context.ok ? context.data : null;
+  const part = <T,>(value: T | PartProblem | null | undefined): Result<T> | null =>
+    value == null ? null : typeof value === 'object' && 'problem' in value
+      ? { ok: false, problem: { code: value.problem.error, message: value.problem.message, status: value.problem.status } }
+      : { ok: true, data: value as T };
+  const detail: Result<SourceDetail> = ctx?.details ? { ok: true, data: ctx.details.source } : context.ok ? { ok: false, problem: { code: 'not_loaded', message: 'Not loaded.' } } : context;
+  const citing: Result<RecordSummary[]> = ctx?.details ? { ok: true, data: ctx.details.quoting } : detail as Result<never>;
+  const actors: Result<ActorView[]> = ctx?.details ? { ok: true, data: ctx.details.actors } : detail as Result<never>;
+  const target = addTo ? part<RecordDetail>(ctx?.addTo) : null;
 
   if (!detail.ok) {
     const gone = detail.problem.status === 404;
@@ -68,19 +83,18 @@ export default async function SourcePage({ params, searchParams }: { params: Par
   }
 
   const source = detail.data;
-  const requestedRevision = first(sp.revision);
   let revision: RevisionView = source.currentRevision;
   let revisionProblem = null;
   if (requestedRevision && requestedRevision !== source.currentRevision.id) {
-    const other = await apiTry<RevisionView>(`/v1/sources/${encodeURIComponent(id)}/revisions/${encodeURIComponent(requestedRevision)}`);
-    if (other.ok) revision = other.data;
-    else revisionProblem = other.problem;
+    const read = other ?? await apiTry<RevisionView>(`/v1/sources/${encodeURIComponent(id)}/revisions/${encodeURIComponent(requestedRevision)}`);
+    if (read.ok) revision = read.data;
+    else revisionProblem = read.problem;
   }
   const isCurrent = revision.id === source.currentRevision.id;
   const content = revision.contentText;
   const span = parseSpanParams(first(sp.start), first(sp.end), content.length);
   const spanRequested = first(sp.start) !== undefined || first(sp.end) !== undefined;
-  const supersedable = confirmed.ok ? confirmed.data.filter(r => !r.supersededByRecordId).map(r => ({ id: r.id, title: r.title, kind: r.kind })) : [];
+  const supersedable = ctx?.details?.replaceable ?? [];
   const originEntries = Object.entries(source.origin ?? {}).filter(([, v]) => v !== null && v !== undefined && v !== '');
   // Typed drafts (ADR-0015 §10): kept on the device when they cannot be sent, never for a never-send source.
   const draft = (form: 'source-record' | 'source-revision') => draftSpec(person, form, [source.id], `source:${source.id}`, !source.aiAllowed);
@@ -246,9 +260,15 @@ export default async function SourcePage({ params, searchParams }: { params: Par
         </ul>
       )}
 
-      <Recognition sourceId={source.id} revisionId={isCurrent ? undefined : revision.id} />
-      <SourceLinks sourceId={source.id} searchParams={sp} />
-      <SourceLabels source={source} actors={actors.ok ? actors.data : undefined} />
+      <Recognition sourceId={source.id} revisionId={isCurrent ? undefined : revision.id} loaded={isCurrent || otherRevision ? part<RecognitionView>(ctx?.recognition) ?? undefined : undefined} />
+      <SourceLinks sourceId={source.id} searchParams={sp} links={ctx?.links} linking={ctx ? linkingOf(ctx) : undefined} />
+      <SourceLabels
+        source={source}
+        actors={actors.ok ? actors.data : undefined}
+        loaded={ctx?.labels ? {
+          assignments: { ok: true, data: ctx.assignments }, labels: { ok: true, data: ctx.labels }, suggestions: { ok: true, data: ctx.suggestions }, filing: ctx.filing,
+        } : undefined}
+      />
       <h2>Manage this source</h2>
       <div className="grid-2">
         <div className="card">

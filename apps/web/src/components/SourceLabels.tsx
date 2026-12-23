@@ -1,9 +1,9 @@
 import type { ActorView, AssignmentView, LabelView, SourceDetail, SourceFiling, SuggestionsResponse } from '@poii/contracts';
 import { addSourceLabelAction, removeAssignmentAction } from '@/app/labels/actions';
 import { meTry } from '@/lib/me';
-import { apiTry, query } from '@/lib/api';
+import { apiTry, query, type Result } from '@/lib/api';
 import { filesHref, pathText } from '@/lib/files';
-import { LABEL_LIMIT, choiceValue, excerpt, passageHref } from '@/lib/labelling';
+import { LABEL_CHOICES, choiceValue, excerpt, labelChoicesPath, passageHref } from '@/lib/labelling';
 import { assignmentMadeByTerms, codeTitle, labelKindTerms, labelOf } from '@/lib/labels';
 import { SOURCE_SUGGESTIONS, actorNames, suggestionsApiPath, suggestionsHref } from '@/lib/suggestions';
 import { ActionForm, SubmitButton } from './ActionForm';
@@ -80,12 +80,25 @@ function FiledNow({ filing }: { filing: SourceFiling | null }) {
 }
 
 /** `folded`: inside a fold of the Reader's details, whose summary names it; the heading is then for assistive tech only. */
-export async function SourceLabels({ source, actors, folded = false }: { source: SourceDetail; actors?: ActorView[]; folded?: boolean }) {
+/**
+ * `loaded`: what the page has already read in its own combined call (the Reader's context, owner's page budget), so
+ * nothing here is fetched again; without it each part is read here.
+ */
+export type SourceLabelsLoaded = {
+  assignments: Result<AssignmentView[]>;
+  labels: Result<LabelView[]>;
+  suggestions: Result<SuggestionsResponse>;
+  filing: SourceFiling | null;
+};
+
+export async function SourceLabels({
+  source, actors, folded = false, loaded,
+}: { source: SourceDetail; actors?: ActorView[]; folded?: boolean; loaded?: SourceLabelsLoaded }) {
   const [assignmentsResult, labelsResult, meResult, suggestionsResult, actorsResult] = await Promise.all([
-    apiTry<AssignmentView[]>(`/v1/assignments${query({ sourceId: source.id, limit: 500 })}`),
-    apiTry<LabelView[]>(`/v1/labels${query({ limit: LABEL_LIMIT })}`),
+    loaded?.assignments ?? apiTry<AssignmentView[]>(`/v1/assignments${query({ sourceId: source.id, limit: 500 })}`),
+    loaded?.labels ?? apiTry<LabelView[]>(labelChoicesPath()),
     meTry(),
-    apiTry<SuggestionsResponse>(suggestionsApiPath({ source: source.id, limit: SOURCE_SUGGESTIONS })),
+    loaded?.suggestions ?? apiTry<SuggestionsResponse>(suggestionsApiPath({ source: source.id, limit: SOURCE_SUGGESTIONS })),
     actors ? null : apiTry<ActorView[]>('/v1/actors'),
   ]);
   const assignments = assignmentsResult.ok ? assignmentsResult.data : [];
@@ -100,7 +113,11 @@ export async function SourceLabels({ source, actors, folded = false }: { source:
   const waiting = suggestions?.items ?? [];
   const labelSuggestions = waiting.filter(v => v.kind !== 'filing');
   const filingSuggestions = waiting.filter(v => v.kind === 'filing');
-  const filing = filingSuggestions.length ? await apiTry<SourceFiling>(`/v1/sources/${encodeURIComponent(source.id)}/filing`) : null;
+  const filing: Result<SourceFiling> | null = !filingSuggestions.length
+    ? null
+    : loaded?.filing
+      ? { ok: true, data: loaded.filing }
+      : await apiTry<SourceFiling>(`/v1/sources/${encodeURIComponent(source.id)}/filing`);
   const names = actorNames(actors ?? (actorsResult?.ok ? actorsResult.data : []));
   const groups: SuggestionGroup[] = [
     { key: 'labels', heading: filingSuggestions.length && labelSuggestions.length ? 'Labels' : undefined, items: labelSuggestions },
@@ -222,7 +239,7 @@ export async function SourceLabels({ source, actors, folded = false }: { source:
           </SubmitButton>
         </div>
         <datalist id="add-label-choices">
-          {labels.map(l => (
+          {labels.filter(l => !l.archivedAt).map(l => (
             <option
               key={l.id}
               value={choiceValue(l, labels)}
@@ -231,7 +248,8 @@ export async function SourceLabels({ source, actors, folded = false }: { source:
           ))}
         </datalist>
         <p id="add-label-hint" className={s.hint}>
-          Choose a label from the list, by its name or a synonym, or make a new tag with the name you typed. All labels are in{' '}
+          Choose a label from the list, by its name or a synonym, or make a new tag with the name you typed.
+          {labels.length >= LABEL_CHOICES ? ` The list offers the ${LABEL_CHOICES} most used; type any other label's name to add it.` : ''} All labels are in{' '}
           <a href="/labels">Topics and tags</a>.
         </p>
       </ActionForm>

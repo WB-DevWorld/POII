@@ -1,12 +1,11 @@
 import type { Metadata } from 'next';
-import type { ChangeView, CurrentDecision, ProjectView, RecordSummary } from '@poii/contracts';
+import type { CurrentDecision, PicturePageResponse } from '@poii/contracts';
 import { ChangeRow } from '@/components/ChangeRow';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordRow } from '@/components/RecordRow';
-import { apiTry } from '@/lib/api';
+import { apiTry, type Result } from '@/lib/api';
 import { formatDay, formatTime, weekdayDay } from '@/lib/format';
 import { codeTitle, labelOf, questionStateTerms, stalenessTerms } from '@/lib/labels';
-import { waitingCount } from '@/lib/menu';
 import { first, type SearchParams } from '@/lib/notices';
 import { dayOf, endOfDay, groupDecisions, onParam, pastDayOffered, replacedByIndex, replacementIn } from '@/lib/picture';
 import { currentMe } from '@/lib/me';
@@ -29,7 +28,13 @@ import s from './picture.module.css';
 
 export const metadata: Metadata = { title: 'The current picture' };
 
-const LIMIT = 200;
+/**
+ * How many of the decisions and of the open questions the page lists (owner's page budget: lists of 50 at most, and
+ * 150 KB a page: a decision comes with its passage and approval, so 40 keep the page under it).
+ */
+const PICTURE_LIST = 40;
+/** How many of the records waiting for review it lists; the count is exact. */
+const WAITING_SHOWN = 10;
 const DAY = 24 * 60 * 60 * 1000;
 
 /**
@@ -63,27 +68,41 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
   // "As it was on": a past day, unless the person chose today.
   const on = first(sp.when) === 'today' ? null : onParam(first(sp.on), now);
   const sinceGiven = first(sp.since);
-  const [projects, visit, me] = await Promise.all([apiTry<ProjectView[]>('/v1/projects'), recordVisit(), currentMe()]);
-  const since = sinceParam(sinceGiven, on, visit?.previousVisitAt ?? null, now);
-  const areas = projects.ok ? projects.data : [];
-  const area = areas.find(p => p.id === first(sp.area)) ?? null;
-  const view = query({ asOf: on ? endOfDay(on) : null, projectId: area?.id });
-  const [decisions, questions, waiting, changes, currentNow, waitingExactly] = await Promise.all([
-    apiTry<CurrentDecision[]>(`/v1/decisions/current${view}`),
-    apiTry<RecordSummary[]>(`/v1/questions/open${view}`),
-    apiTry<RecordSummary[]>(`/v1/records?reviewState=candidate&limit=${LIMIT}`),
-    apiTry<ChangeView[]>(`/v1/changes?since=${encodeURIComponent(since.iso)}&limit=100`),
-    // The whole picture as it is now, to name replacements (which may be outside the area, or after the day shown).
-    on || area ? apiTry<CurrentDecision[]>('/v1/decisions/current') : null,
-    // How many wait, exactly (the count the menu shows, lib/menu.ts): the list below reads at most LIMIT of them.
-    waitingCount(),
+  // The whole page in one call (GET /v1/picture/page, owner's page budget): the first of each list with how many
+  // there are, beside the frame's visit and who is asking.
+  const areaAsked = first(sp.area);
+  const sinceAsked = sinceGiven === 'visit' ? 'visit' : sinceParam(sinceGiven, on, null, now).iso;
+  const [page, visit, me] = await Promise.all([
+    apiTry<PicturePageResponse>(`/v1/picture/page${query({
+      projectId: areaAsked && /^[0-9a-f-]{36}$/i.test(areaAsked) ? areaAsked : null,
+      asOf: on ? endOfDay(on) : null,
+      since: sinceAsked,
+      decisionsLimit: String(PICTURE_LIST),
+      questionsLimit: String(PICTURE_LIST),
+      waitingShown: String(WAITING_SHOWN),
+    })}`),
+    recordVisit(),
+    currentMe(),
   ]);
-  const waitingN = waitingExactly ?? (waiting.ok ? waiting.data.length : null);
-  // Not counted exactly (the API did not say): the list's own length, which stops at LIMIT, so "200+".
-  const waitingWords = waitingExactly === null && waitingN !== null && waitingN >= LIMIT ? `${LIMIT}+` : String(waitingN ?? '');
+  const part = <T,>(pick: (p: PicturePageResponse) => T): Result<T> => (page.ok ? { ok: true, data: pick(page.data) } : page);
+  const since = page.ok
+    ? { date: page.data.sinceAt.slice(0, 10), iso: page.data.sinceAt, visit: sinceGiven === 'visit' && !!visit?.previousVisitAt }
+    : sinceParam(sinceGiven, on, null, now);
+  const areas = page.ok ? page.data.projects : [];
+  const area = page.ok && page.data.areaId ? areas.find(p => p.id === page.data.areaId) ?? null : null;
+  const decisions = part(p => p.decisions.items);
+  const decisionsTotal = page.ok ? page.data.decisions.total : 0;
+  const questions = part(p => p.questions.items);
+  const questionsTotal = page.ok ? page.data.questions.total : 0;
+  const waiting = part(p => p.waiting.items);
+  const changes = part(p => p.changes);
+  const waitingN = page.ok ? page.data.waiting.total : null;
+  const waitingWords = String(waitingN ?? '');
   const open = questions.ok ? questions.data : [];
   const groups = decisions.ok ? groupDecisions(decisions.data, area?.id ?? null) : null;
-  const current = currentNow ? (currentNow.ok ? currentNow.data : []) : decisions.ok ? decisions.data : [];
+  // The decisions in force now that the page names as replacements (the API sends only those).
+  // Today and for every area the decisions shown are among them, and not repeated (GET /v1/picture/page).
+  const current = page.ok ? (on || area ? page.data.involved : [...page.data.decisions.items, ...page.data.involved]) : [];
   const currentById = new Map(current.map(d => [d.record.id, d]));
   // As it was on a day: which of the decisions then have been replaced since, and by what.
   const replacedSince = on ? replacedByIndex(current) : null;
@@ -164,7 +183,7 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
       <section aria-labelledby="decided" className={`${s.part} ${s.main}`} data-testid="picture-decided">
         <h2 id="decided">
           {on ? `Decided on ${weekdayDay(on, now)}` : 'Decided now'}
-          {decisions.ok ? <Count n={decisions.data.length} /> : null}
+          {decisions.ok ? <Count n={decisionsTotal} /> : null}
         </h2>
         <p className={s.intro}>
           {on
@@ -203,13 +222,19 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
         ) : (
           <ProblemNotice problem={decisions.problem} title="The current decisions could not be shown." />
         )}
+        {decisions.ok && decisionsTotal > decisions.data.length ? (
+          <p className={s.intro} data-testid="picture-decided-more">
+            The first {decisions.data.length} of {decisionsTotal}.{' '}
+            {on || area ? null : <a href="/records?kind=decision&current=true">All current decisions</a>}
+          </p>
+        ) : null}
       </section>
 
       <div className={s.side}>
       <section aria-labelledby="open" className={s.part} data-testid="picture-open">
         <h2 id="open">
           {on ? 'Open then' : 'Still open'}
-          {questions.ok ? <Count n={open.length} /> : null}
+          {questions.ok ? <Count n={questionsTotal} /> : null}
         </h2>
         {questions.ok ? (
           open.length ? (
@@ -242,6 +267,12 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
         ) : (
           <ProblemNotice problem={questions.problem} title="The open questions could not be shown." />
         )}
+        {questions.ok && questionsTotal > open.length ? (
+          <p className={s.intro} data-testid="picture-open-more">
+            The first {open.length} of {questionsTotal}.{' '}
+            {on || area ? null : <a href="/records?kind=question">All questions</a>}
+          </p>
+        ) : null}
       </section>
 
       <section aria-labelledby="waiting" className={s.part} data-testid="picture-waiting">
@@ -261,7 +292,7 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
                 <a className="button secondary" href="/records?reviewState=candidate">Review them</a>
               </p>
               <ul className={s.items}>
-                {waiting.data.slice(0, 10).map(r => (
+                {waiting.data.slice(0, WAITING_SHOWN).map(r => (
                   // All of them await review, so the state is not repeated; the kind is the tag.
                   <RecordRow key={r.id} record={r} when={{ words: 'Suggested on', at: r.recordedAt }} tags={['kind']} testId="picture-suggestion" />
                 ))}

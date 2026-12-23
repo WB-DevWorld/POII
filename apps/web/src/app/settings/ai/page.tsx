@@ -11,7 +11,8 @@ import { expiryChoices } from '@/lib/ai-consent';
 import {
   AI_TIERS, CAP_SETTINGS, capSourceWords, formatUsd, NEEDS_SIGNIN, organiseCostWords, pricesAsOf, PROVIDER_LABEL, providerLabel, SIGNIN_SETTING, tierLabel,
 } from '@/lib/ai-spending';
-import { apiTry, type Problem } from '@/lib/api';
+import { apiTry, type Problem, type Result } from '@/lib/api';
+import { frameCall } from '@/lib/frame';
 import { formatDay, formatTime } from '@/lib/format';
 import { aiAllowanceStateTerms, codeTitle, labelOf } from '@/lib/labels';
 import { currentMe } from '@/lib/me';
@@ -36,9 +37,10 @@ const PERIODS: AiCapPeriod[] = ['daily', 'monthly'];
 
 export default async function AiSpendingPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
-  const [caps, usage, me, status, consents, organiseCost] = await Promise.all([
+  const [caps, frame, me, status, consents, organiseCost] = await Promise.all([
     apiTry<AiCapsResponse>('/v1/ai/caps'),
-    apiTry<AiUsageResponse>('/v1/ai/usage'),
+    // What AI cost comes with the menu's own call (lib/frame, owner's page budget); asked here only without it.
+    frameCall(),
     currentMe(),
     // Answers only with AI on (503 ai_disabled otherwise): then the section below is left out, without a notice.
     apiTry<AiStatusResponse>('/v1/ai/status'),
@@ -47,6 +49,7 @@ export default async function AiSpendingPage({ searchParams }: { searchParams: S
     // ADR-0021 §8: answers with AI off too (all zero until something is organised).
     apiTry<AiOrganiseCostResponse>('/v1/ai/organise/cost'),
   ]);
+  const usage: Result<AiUsageResponse> = frame?.ok && frame.data.aiUsage ? { ok: true, data: frame.data.aiUsage } : await apiTry<AiUsageResponse>('/v1/ai/usage');
   // Who set a stored limit: only asked for when there is one.
   const actors = caps.ok && caps.data.caps.some(c => c.source === 'stored') ? await apiTry<ActorView[]>('/v1/actors') : null;
   const nameOf = new Map(actors?.ok ? actors.data.map(a => [a.id, a.displayName]) : []);

@@ -1,16 +1,11 @@
-import type { ImportBatchView, ImportItemList } from '@poii/contracts';
-import { apiTry } from '@/lib/api';
+import type { ImportBatchView } from '@poii/contracts';
 import { uploadName, uploadProvider } from './naming';
 
 /**
  * An upload's name in words (naming.ts), the same on the library, the upload and each of its items. When its export has
- * no projects to tell the assistant by, the first conversation in it does: one small request, only for such an upload.
+ * no projects to tell the assistant by, the first conversation in it does (`firstProvider`, sent with the batch, so
+ * the library asks nothing per upload).
  */
-export async function nameOfUpload(batch: ImportBatchView): Promise<string> {
-  let first: string | null = null;
-  if (!batch.projects.length && batch.counts.conversations > 0) {
-    const found = await apiTry<ImportItemList>(`/v1/import-batches/${batch.id}/items?kind=conversation&offset=0&limit=1`);
-    first = found.ok ? (found.data.items[0]?.provider ?? null) : null;
-  }
-  return uploadName(batch, uploadProvider(batch, first));
+export function nameOfUpload(batch: ImportBatchView): string {
+  return uploadName(batch, uploadProvider(batch, batch.firstProvider ?? null));
 }
