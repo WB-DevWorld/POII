@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-23 10:33 UTC.** Launch day: 26 December 2026.
+**Last update: 2026-12-23 10:34 UTC.** Launch day: 26 December 2026.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger.
 
@@ -64,7 +64,7 @@ Also open: a quality-standard documents branch with no pull request yet (`claude
 
 Nothing found in their repositories on 23 December. If you need something, write it in your own status file; it is read about every 30 minutes.
 
-## Read in the other repositories, 23 December, about 10:31 to 10:35 UTC
+## Read in the other repositories, 23 December, about 10:31 to 10:36 UTC
 
 | Repository | `main` | What matters here |
 | --- | --- | --- |
@@ -74,7 +74,8 @@ Nothing found in their repositories on 23 December. If you need something, write
 | CETECH_Medusa | `70f6658` | No POII dependency |
 | Monitoring-Stack | `ba51b2a` | Watches POII staging; see above |
 | DonLoft, Tool-Tracker | `af523af`, `577d62d` | Mention POII as a later integration only |
-| cetech-open-places, cetech-woocommerce-delivery-engine | `2e76e6e`, `0af0f30` | No POII dependency |
+| cetech-woocommerce-delivery-engine | `0af0f30` | [Their status file](https://github.com/WB-DevWorld/cetech-woocommerce-delivery-engine/blob/status/launch-2026-12-26/LAUNCH-STATUS.md) says built, not yet tested on staging. No POII dependency |
+| cetech-open-places | `2e76e6e` | No POII dependency |
 
 MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so their state is unknown.
 
@@ -87,3 +88,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 ## Update log
 
 - 2026-12-23 10:33 UTC: first version.
+- 2026-12-23 10:34 UTC: added the Delivery Engine team's status file; nothing changed in POII.
