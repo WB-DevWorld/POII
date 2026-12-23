@@ -38,8 +38,16 @@ The hot pages, measured first: Home, the Reader, a project page, All files and f
 
 ### Where it stands
 
+First figures, 2026-12-22 and 2026-12-23, measured by hand in the cloud container: every page of `apps/web/test/screens.ts` rendered once by the production build, its API calls counted by a proxy in front of the API, on a local test database grown to about 1,050 sources, 240 labels and 125 people. These are the figures with the three page-budget PRs (#393, #394, #395); before them, 6 of 72 pages were within the call budget. The check in CI (above) is still to build.
+
 | Page | Calls | Rounds | Grows with data | JSON |
 | --- | --- | --- | --- | --- |
-| (none measured yet; see audit EA-010) | | | | |
+| All 72 pages | at most 6 | at most 2 | no | at most 150 KB |
+| Exception: `/sources` (the old address; it only redirects to Files and folders) | 5 | 4 | no | 107 KB |
+| Home (`/home`) | 4 | 2 | no | within budget |
+| The Reader, details open (`/sources/:id/read?details=1`) | 4 | 2 | no | 122 KB |
+| The current picture (`/picture`) | 3 | 2 | no | 136 KB |
+| Rules (`/rules`) | 6 | 2 | no | 131 KB |
+| Export (`/export`) | 3 | 2 | no | 33 KB |
 
 API time and phone timing on staging are recorded per hot page here when first measured.
