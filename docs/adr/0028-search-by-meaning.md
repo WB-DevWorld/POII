@@ -24,7 +24,7 @@ Status: proposed · 2026-12-23 · Applies the owner's decision of 2026-12-23 to 
 5. **No PostgreSQL extension.** A vector is kept twice: its signs as `bit(384)`, with which PostgreSQL picks the 400 nearest, and the numbers in one byte each, with which the API puts those in exact order. The database image, the backup and the restore stay as they are.
 6. **Vectors are derived**, so they are not in a backup. After a restore they are read again in the background. Deleting a source deletes its vectors.
 7. **Reading runs in the background**: newest first, at most half of the time, one after another, with growing pauses after a failure; a text that fails twice is skipped until it changes. A chat is read after 30 quiet minutes.
-8. **The model's process is locked down** like the file reader's: an empty environment, no database, only its own files readable, the lowest priority, and first to end when memory runs out, so the API survives. The model's files (83 MB) are fetched once from a public address into the storage directory and used only if their SHA-256 is the pinned one.
+8. **The model's process is locked down** like the file reader's: an empty environment, no database, only its own files readable, the lowest priority, and first to end when memory runs out, so the API survives. The model's files (83 MB) are fetched once from a third party's public storage (Chroma's S3 bucket) into the storage directory and used only if their SHA-256 is the pinned one.
 
 ## Measured (development machine, not staging)
 
@@ -38,4 +38,4 @@ Status: proposed · 2026-12-23 · Applies the owner's decision of 2026-12-23 to 
 - The API container needs `POII_API_MEMORY_LIMIT=1536m` before the feature is switched on.
 - English only, in practice. Another language needs another model, so new vectors for everything (the model's name is kept with each vector; old and new are never compared).
 - Ask POII, the connector and the MCP tools still search by words only.
-- `onnxruntime-web` adds about 14 MB to the API image.
+- `onnxruntime-web` and its dependencies add about 20 MB to the API image. The model is not in the image.
