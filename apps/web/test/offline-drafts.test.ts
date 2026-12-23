@@ -243,13 +243,13 @@ test('what a failed send means: sent (a redirect), not sent (the fetch failed, o
 
 test('the notes say plainly that the text is kept on this device and not sent yet, or why it is not kept', () => {
   assert.equal(draftNoteText({ cause: 'offline', kept: 'kept' }), 'Not sent: this device is offline. What you typed is kept on this device until you send it.');
-  assert.equal(draftNoteText({ cause: 'unreachable', kept: 'kept' }), 'Not sent: POII could not be reached. What you typed is kept on this device until you send it.');
+  assert.equal(draftNoteText({ cause: 'unreachable', kept: 'kept' }), 'Not confirmed: POII did not answer, so this may or may not have been saved. What you typed is kept on this device: check before you send it again.');
   assert.equal(draftNoteText({ cause: 'earlier', kept: 'kept' }), 'Not sent yet: what you typed here earlier is kept on this device until you send it.');
   assert.match(draftNoteText({ cause: 'earlier_unconfirmed', kept: 'kept' }), /did not confirm/);
   assert.match(draftNoteText({ cause: 'offline', kept: 'never_send' }), /not kept on this device, because it is never sent to AI/);
   assert.match(draftNoteText({ cause: 'unreachable', kept: 'too_long' }), /too long to keep on this device/);
   assert.match(draftNoteText({ cause: 'offline', kept: 'not_stored' }), /could not keep/);
   assert.match(draftNoteText({ cause: 'earlier', kept: 'never_send' }), /no longer kept on this device/);
-  assert.equal(draftNoteText({ cause: 'unreachable_nothing' }), 'Not sent: POII could not be reached. Try again when you are connected.');
+  assert.equal(draftNoteText({ cause: 'unreachable_nothing' }), 'Not confirmed: POII did not answer, so this may or may not have been saved. Check before you send it again.');
   assert.equal(draftNoteText({ cause: 'removed' }), 'Removed from this device.');
 });

@@ -132,7 +132,7 @@ test('offline, what was typed into a new source stays on this device, comes back
   }
 });
 
-test('POII out of reach: the form says it was not sent and stays as it was; the draft comes back folded open, and goes once sent', async ({ page, context, request }) => {
+test('POII out of reach: the form says POII did not confirm it and stays as it was; the draft comes back folded open, and goes once sent', async ({ page, context, request }) => {
   const { recordId } = await sourceWithDecision(request, `Drafts out of reach ${Date.now()}`, 'We keep one region for now.');
   const title = 'One region, reviewed every month';
   const body = 'Typed while POII could not be reached.';
@@ -144,14 +144,14 @@ test('POII out of reach: the form says it was not sent and stays as it was; the 
   await edit.getByLabel('Change note (optional)').fill('Reworded');
   await unreachable(context, true);
   await edit.getByRole('button', { name: 'Save changes' }).click();
-  await expect(edit.getByTestId('draft-note')).toHaveText(/^Not sent: POII could not be reached\. What you typed is kept on this device until you send it\./);
+  await expect(edit.getByTestId('draft-note')).toHaveText(/^Not confirmed: POII did not answer, so this may or may not have been saved\. What you typed is kept on this device: check before you send it again\./);
   // The form stayed as it was, choices included; no error page.
   await expect(edit.getByLabel('Title')).toHaveValue(title);
   await expect(edit.getByLabel('Stage')).toHaveValue('implemented');
   await expect(page.getByTestId('page-error')).toHaveCount(0);
   const kept = await draftsOnDevice(page);
   expect(kept).toHaveLength(1);
-  expect(kept[0]).toMatchObject({ key: `record-edit:${recordId}`, item: `record:${recordId}`, fields: { title, body, note: 'Reworded' }, reason: 'not_sent' });
+  expect(kept[0]).toMatchObject({ key: `record-edit:${recordId}`, item: `record:${recordId}`, fields: { title, body, note: 'Reworded' }, reason: 'unconfirmed' });
 
   // Typing on brings the kept draft up to date.
   await edit.getByLabel('Change note (optional)').fill('Reworded twice');
@@ -160,7 +160,7 @@ test('POII out of reach: the form says it was not sent and stays as it was; the 
   await unreachable(context, false);
   // Later, on the same form: the Edit section opens by itself to show it.
   await page.goto(`/records/${recordId}`);
-  await expect(edit.getByTestId('draft-note')).toContainText('Not sent yet: what you typed here earlier is kept on this device until you send it.');
+  await expect(edit.getByTestId('draft-note')).toContainText('Kept on this device: POII did not confirm that what you typed here was saved. Check before you send it again.');
   await expect(edit.getByLabel('Title')).toBeVisible();
   await expect(edit.getByLabel('Title')).toHaveValue(title);
   await expect(edit.getByLabel('Text (optional)')).toHaveValue(body);
@@ -328,7 +328,7 @@ test('the answer is lost after POII stored a new source: the draft is kept, and 
   await answerLost(context, true);
   await page.getByRole('button', { name: 'Save source' }).click();
   // The page cannot know the save arrived, so it keeps what was typed and says it could not reach POII.
-  await expect(page.getByTestId('draft-note')).toContainText('POII could not be reached');
+  await expect(page.getByTestId('draft-note')).toContainText('POII did not answer');
   expect(await draftsOnDevice(page)).toHaveLength(1);
   // POII has it all the same.
   const stored = await sourcesTitled(request, title);
@@ -351,7 +351,7 @@ test('the answer is lost after POII stored a record edit: sending it again adds 
   await edit.getByLabel('Title').fill('Two regions, reviewed each quarter');
   await answerLost(context, true);
   await edit.getByRole('button', { name: 'Save changes' }).click();
-  await expect(edit.getByTestId('draft-note')).toContainText('POII could not be reached');
+  await expect(edit.getByTestId('draft-note')).toContainText('POII did not answer');
   expect(await versions()).toBe(before + 1);
 
   await answerLost(context, false);

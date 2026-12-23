@@ -5,8 +5,9 @@
 // nothing is kept. With JavaScript:
 // - Sent while the device is offline: #186's guard (ServiceWorkerRegistration) stops the send, and what was typed is
 //   kept on this device.
-// - Sent, but POII could not be reached (the fetch failed): the form stays as it is, says it was not sent, and what
-//   was typed is kept. Before, the page showed an error and the text was lost.
+// - Sent, but POII did not answer (the fetch failed): the form stays as it is, says POII did not confirm it, and what
+//   was typed is kept. The request may have reached POII with only the answer lost, so the note never says "not sent"
+//   (quality audit EA-014). Before, the page showed an error and the text was lost.
 // - POII was updated meanwhile, or answered with an error: the error page comes as before, and what was typed is kept
 //   for the next time the form is shown ("POII did not confirm that it was saved").
 // - Sent and saved (a redirect, or a success): the kept draft goes.
@@ -220,7 +221,7 @@ export function DraftForm({ draft, children, ...form }: Props) {
               }
               const values = valuesSent(data, fields.current);
               if (outcome === 'not_sent') {
-                void keep(values, 'not_sent').then(kept => mounted.current && setNote(noteAfter('unreachable', kept)));
+                void keep(values, 'unconfirmed').then(kept => mounted.current && setNote(noteAfter('unreachable', kept)));
                 return null; // the form stays as it is, with the note
               }
               // POII was updated meanwhile, or answered with an error: its error page follows, and the draft waits.
