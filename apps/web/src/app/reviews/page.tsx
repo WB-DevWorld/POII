@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { DueReviewsResponse } from '@poii/contracts';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { apiTry, query } from '@/lib/api';
 import { formatDay } from '@/lib/format';
 import { codeTitle, labelOf, recordKindTerms, reviewDueReasonTerms, reviewOutcomeTerms } from '@/lib/labels';
@@ -43,9 +44,10 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Sear
         </p>
       ) : null}
       {off ? (
-        <p className="notice" data-testid="reviews-off">
-          Checking records again is switched off on this server. The owner turns it on with the setting POII_REVIEWS_ENABLED=true.
-        </p>
+        <div className="notice" data-testid="reviews-off">
+          <p>Checking records again is switched off on this server. The owner can turn it on in the server's settings.</p>
+          <TechnicalDetails rows={[['Setting', <span className="mono">POII_REVIEWS_ENABLED=true</span>]]} />
+        </div>
       ) : !listResult.ok ? (
         <ProblemNotice problem={listResult.problem} />
       ) : listResult.data.items.length === 0 ? (
