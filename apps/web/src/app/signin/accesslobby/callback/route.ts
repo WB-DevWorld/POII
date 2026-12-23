@@ -1,11 +1,11 @@
 // AccessLobby's redirect back to POII (the registered redirect URI). Hands code, state and iss together with this
 // browser's flow binding (and, for "Connect AccessLobby", its POII session) to the API, which verifies everything
-// (ADR-0012). On a sign-in it copies the new session into this app's own cookie, like the password sign-in does.
+// (ADR-0012). On a sign-in or a join it copies the new session into this app's own cookie, like the password sign-in does.
 import { NextResponse, type NextRequest } from 'next/server';
 import { AccessLobbyCallbackResponse } from '@poii/contracts';
 import { apiRaw } from '@/lib/api';
 import { parseSessionSetCookie, safeNextPath, SESSION_COOKIE, sessionCookieOptions } from '@/lib/session';
-import { errorCode, FLOW_COOKIE, flowCookieOptions, parseFlowCookie } from '../flow';
+import { errorCode, failedFlowPath, FLOW_COOKIE, flowCookieOptions, parseFlowCookie } from '../flow';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     response.cookies.set(FLOW_COOKIE, '', flowCookieOptions(0));
     return response;
   };
-  const fail = (code: string) => done(flow?.intent === 'link' ? `/account?accesslobby=${code}` : `/signin?accesslobby=${code}`);
+  const fail = (code: string) => done(failedFlowPath(flow?.intent, code));
   const state = param(request, 'state', 512);
   if (!flow || !state) return fail('invalid_flow');
 
@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
   if (body.intent === 'link') return done('/account?accesslobby=connected');
   const issued = parseSessionSetCookie(upstream.headers.getSetCookie());
   if (!issued) return fail('invalid_flow');
-  const response = done(safeNextPath(body.next));
+  const response = done(body.intent === 'join' ? '/start?notice=joined' : safeNextPath(body.next));
   response.cookies.set(SESSION_COOKIE, issued.value, sessionCookieOptions(issued, process.env.WEB_BASE_URL));
   return response;
 }

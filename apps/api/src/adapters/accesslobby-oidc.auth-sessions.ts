@@ -143,12 +143,14 @@ export class AccessLobbySessions {
   /**
    * Called by the identity port for every request of a signed-in session. Does nothing for a password session. For
    * an AccessLobby session it applies the receipt rules and throws 401 (ended) or 503 (AccessLobby unavailable).
+   * `allowed` false ends it: an invited person's, after team sign-in was switched off (ADR-0016 Amendment 1, part C).
    */
-  async check(sessionId: string, userId: string, method: string | undefined): Promise<void> {
+  async check(sessionId: string, userId: string, method: string | undefined, allowed = true): Promise<void> {
     const write = !SAFE_METHODS.has((method ?? '').toUpperCase());
     const requestStart = this.now();
     let row = await this.row(sessionId);
     if (!row) return;
+    if (!allowed) return this.end(sessionId, userId, 'team_signin_off');
     if (!row.receiptCiphertext || !row.receiptExpiresAt || !row.nextCheckAt || !row.lastGoodCheckAt
       || row.checkAfterSeconds === null || row.offlineGraceSeconds === null) {
       // Written before Amendment 1: no receipt, so POII cannot follow this sign-in. The person signs in again once.

@@ -4,7 +4,7 @@ import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { first, type SearchParams } from '@/lib/notices';
 import { safeNextPath } from '@/lib/session';
 import { accessLobbySignInAction, signInAction } from './actions';
-import { accessLobbyMessage } from './accesslobby/flow';
+import { accessLobbyMessage, invitationStillWorks } from './accesslobby/flow';
 import { accessLobbyStatus } from './accesslobby/start';
 
 const SIGNED_OUT: Record<string, string> = {
@@ -48,6 +48,9 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
               {' '}
               <a href={accessLobby.verifyEmailUrl} data-testid="accesslobby-verify-email">Verify your email at AccessLobby</a>, then sign in again below.
             </>
+          ) : null}
+          {first(params.join) === '1' && invitationStillWorks(accessLobbyCode) ? (
+            <span data-testid="accesslobby-join-again"> You have not joined yet, and your invitation still works: open its link again.</span>
           ) : null}
           {/* ADR-0023 §6: the code stays reachable for support and agents, closed until opened. */}
           <details data-testid="problem-details">

@@ -19,7 +19,7 @@ export const metadata: Metadata = { title: 'Team admin' };
 export const dynamic = 'force-dynamic';
 
 const FEATURES = [
-  ['passwordSignIn', 'Sign-in with a password'], ['accessLobby', 'Sign-in with AccessLobby'], ['auditLog', 'Reading the audit log'],
+  ['passwordSignIn', 'Sign-in with a password'], ['accessLobby', 'Sign-in with AccessLobby'], ['teamSignIn', 'Invited people use AccessLobby too'], ['auditLog', 'Reading the audit log'],
   ['connector', 'Connected assistants'], ['ai', 'AI'],
 ] as const;
 

@@ -303,3 +303,13 @@ export function teamAdminSetting(env: NodeJS.ProcessEnv): boolean {
   return featureSetting(env, 'POII_TEAM_ADMIN_ENABLED');
 }
 // end ADR-0016 Amendment 1, part B ------------------------------------------------------------------
+
+// ADR-0016 Amendment 1, part C: team sign-in --------------------------------------------------------
+/**
+ * `Settings.teamSignIn`: whether invited people sign in with AccessLobby too (POII_TEAM_SIGNIN_ENABLED=true). It does
+ * nothing while AccessLobby sign-in itself is off. Off: AccessLobby is the owner's alone, as in ADR-0012.
+ */
+export function teamSignInSetting(env: NodeJS.ProcessEnv): boolean {
+  return featureSetting(env, 'POII_TEAM_SIGNIN_ENABLED');
+}
+// end ADR-0016 Amendment 1, part C ------------------------------------------------------------------
