@@ -69,6 +69,14 @@ export async function currentRecordRows(exec: Exec, workspaceId: string, kind: R
 }
 
 /**
+ * The passage a record rests on, of its evidence: the first one marked primary, else the first. The current decisions,
+ * the rows of `GET /v1/records` and their `current` all pick it here, so they always quote the same words.
+ */
+export function primaryEvidenceOf(evidence: EvidenceView[]): EvidenceView | null {
+  return evidence.find(e => e.role === 'primary') ?? evidence[0] ?? null;
+}
+
+/**
  * What is shown beside a record that counts now, besides the record: the approval that confirmed it, the records it
  * replaced, the passage it rests on and whether it was seen in practice lately (as of `now`).
  */
@@ -78,19 +86,36 @@ async function currentFacts(
   return {
     approval: latest,
     replaced: await replacedChain(exec, workspaceId, row, latest.antecedentRecordId),
-    primaryEvidence: evidence.find(e => e.role === 'primary') ?? evidence[0] ?? null,
+    primaryEvidence: primaryEvidenceOf(evidence),
     staleness: stalenessOf(row.observedAtStatus === 'known' ? row.observedAt : null, now),
   };
 }
 
 /**
- * The rows of `GET /v1/records?current=true` (ADR-0023 §5): each summary with `current`, the facts
- * `GET /v1/decisions/current` gives for the same record. `rows` and `summaries` are the same records in the same order.
+ * The rows of `GET /v1/records` (serious gap 10 of the New look, ADR-0023 §6): each summary with the passage it rests
+ * on (`primaryEvidence`) and where the sources it quotes are filed (`filedIn`), for every row at once: one read of the
+ * evidence and one of the places, whatever the number of rows. `evidence` is that read, also handed to `current`.
  */
-export async function withCurrentFacts(exec: Exec, workspaceId: string, rows: RecordRow[], summaries: RecordSummary[]): Promise<RecordListItem[]> {
+export async function withQuotes(
+  exec: Exec, workspaceId: string, summaries: RecordSummary[],
+): Promise<{ items: RecordListItem[]; evidence: Map<string, EvidenceView[]> }> {
+  const ids = summaries.map(r => r.id);
+  const [evidence, places] = await Promise.all([loadEvidence(exec, ids), placesOf(exec, workspaceId, ids)]);
+  const items = summaries.map(r => ({ ...r, primaryEvidence: primaryEvidenceOf(evidence.get(r.id) ?? []), filedIn: places.get(r.id) ?? [] }));
+  return { items, evidence };
+}
+
+/**
+ * The rows of `GET /v1/records?current=true` (ADR-0023 §5): each row with `current`, the facts
+ * `GET /v1/decisions/current` gives for the same record. `rows` and `items` are the same records in the same order;
+ * `evidence`, when given, is their evidence already read (`withQuotes`).
+ */
+export async function withCurrentFacts(
+  exec: Exec, workspaceId: string, rows: RecordRow[], items: RecordListItem[], evidence?: Map<string, EvidenceView[]>,
+): Promise<RecordListItem[]> {
   if (!rows.length) return [];
   const ids = rows.map(r => r.id);
-  const evidence = await loadEvidence(exec, ids);
+  evidence ??= await loadEvidence(exec, ids);
   const approvals = await loadApprovals(exec, ids);
   const now = new Date();
   const out: RecordListItem[] = [];
@@ -98,8 +123,8 @@ export async function withCurrentFacts(exec: Exec, workspaceId: string, rows: Re
     const row = rows[i]!;
     const latest = (approvals.get(row.id) ?? []).at(-1);
     out.push(latest
-      ? { ...summaries[i]!, current: await currentFacts(exec, workspaceId, row, latest, evidence.get(row.id) ?? [], now) }
-      : summaries[i]!);
+      ? { ...items[i]!, current: await currentFacts(exec, workspaceId, row, latest, evidence.get(row.id) ?? [], now) }
+      : items[i]!);
   }
   return out;
 }
