@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-23 23:34 UTC.** Launch day: 26 December 2026.
+**Last update: 2026-12-23 23:49 UTC.** Launch day: 26 December 2026.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger.
 
@@ -12,7 +12,7 @@ Staging works. Production does not exist yet, and setting it up needs the owner.
 | --- | --- | --- |
 | Staging | Healthy | Nothing blocking |
 | Production | **Not ready** | Set-up and activation by the owner; no production deploy has run (the "Deploy production" runs in GitHub stop at their switch) |
-| Release-one code | Mostly merged | 28 pull requests open; they go in one at a time through the night, with a staging check after each. Merged this evening: #400 and the page-speed change #395. #392 and the newer gated ones still need the owner's review on GitHub |
+| Release-one code | Mostly merged | 30 pull requests open; they go in one at a time through the night, with a staging check after each. Merged this evening: #400 and the page-speed change #395. #392 and the newer gated ones still need the owner's review on GitHub |
 | Sign-in through AccessLobby | On, on staging | The owner's checks with a real account; a production client. Password sign-in does not depend on it |
 
 ## What POII owns
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `a6505ad`, one merge behind `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 23 December 23:34 UTC |
+| Staging serves `a6505ad`, one merge behind `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 23 December 23:49 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). CI on `main` is running; not on staging yet | GitHub, `c6d5c75` |
 | Nightly staging backup ran 23 December 03:15 UTC and succeeded | `/health/version` |
@@ -37,22 +37,24 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 | --- | --- |
 | Launch-readiness audit of this repository | Reported 23 December 11:29 UTC: what can be done without the owner is built and tested; the rest needs approvals, the builder or the owner's set-up. The CI failures below came after that report |
 | Page speed: #395 merged | Staging deploy and a check there come next. #393 and #394 are inside it and still open |
-| Source details page of the New look: #407 | Built; its author's browser run passed 540 of 541, the other test needs a network address the test machine lacks. A small change after that run was tested with the 75 affected tests only. Now classed as gated, so it needs the owner's review on GitHub. Every other check passes. Has to take in `main` with #395 first |
+| Source details page of the New look: #407 | Brought up to date with `main` (`6fa3b15`); `verify` is running. Before that, its author's browser run passed 540 of 541 (the other test needs a network address the test machine lacks) and `verify` passed. Gated: needs the owner's review on GitHub |
 
 ## Outstanding
 
-| Pull request | State at 23 December 23:34 UTC |
+| Pull request | State at 23 December 23:49 UTC |
 | --- | --- |
 | #364 Settings page; #366 file counts; #315 hook test in CI; #391 staging release manifests | Every check passes and the owner approved them on GitHub; ready to merge |
 | #392 dependency updates | `verify` passes; gated, **waits for the owner's review on GitHub** |
 | #399 README link to this file | Routine; every check passes; ready to merge |
-| #398 quality-standard documents | Routine; brought up to date with `main`, `verify` is running |
+| #398 quality-standard documents | Routine; every check passes; ready to merge |
 | #401 record of the first AccessLobby checks; #404 browser tests | Routine; checks passed, but both now conflict with `main` and wait for #398 |
 | #417 test that a late migration is still applied | Routine; every check passes; ready to merge |
 | #397 `hono` security update to 4.13.28 | Every check passes. Kept open in case #392, which already brings a safe version, does not go in |
 | #405 a passage marked again after a lost answer is saved once, not twice | Routine; every check passes; ready to merge, next in the order |
 | #408 wording when POII does not answer a save | Gated; goes in after #405 and needs the owner's review on GitHub; every other check passes |
-| #413 the Reader's Details no longer send the document text twice (that view was over the 150 KB page budget, about 160 KB) | Gated; every other check passes; needs the owner's review on GitHub |
+| #413 the Reader's Details no longer send the document text twice (that view was over the 150 KB page budget, about 160 KB) | Gated; brought up to date with `main` (`3daf88b`), `verify` is queued; needs the owner's review on GitHub |
+| #419 CI check that holds every page to its budgets | Gated; `verify` is running; needs the owner's review on GitHub; goes in last |
+| #420 headings of the current picture say their count apart from the words | Routine; CI queued |
 
 New features the owner asked for on 23 December, each switched off by default and none needed for the launch: #402, #403, #406, #409, #410, #411, #412, #414, #415, #416, #418. They are gated drafts, not approved yet, and most of their CI runs were cancelled on purpose, to let the launch pull requests go first. GitGuardian flags #414: it is a made-up password in a test, not a real one (read in the code).
 
@@ -97,11 +99,10 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - The page-speed change (#395) is large and merged only on 23 December 23:31 UTC. It has not run on staging yet.
 - Speed on staging has not been measured behind sign-in.
 - AccessLobby staging restarts can briefly fail sign-ins during checks.
-- POII's server is managed by the older production Dokploy (the owner, 23 December 21:42 UTC). Maintenance of that Dokploy is proposed for 24 December from 18:45 UTC (ERPNext's status file); it is not confirmed as fixed. POII's production set-up waits for it, which leaves about one day before launch. ERPNext did not update its production on 23 December and plans to try again on 24 December before the maintenance. POII merges deploy staging through Dokploy, so they pause during both.
+- POII's server is managed by the older production Dokploy (the owner, 23 December 21:42 UTC). Maintenance of that Dokploy is proposed for 24 December from 18:45 UTC (ERPNext's status file); it is not confirmed as fixed. Matlao writes that AccessLobby set the order: Matlao's production release, AccessLobby's sign-in change, then the maintenance. POII's production set-up waits for it, which leaves about one day before launch. ERPNext did not update its production on 23 December and plans to try again on 24 December before the maintenance. POII merges deploy staging through Dokploy, so they pause while any of these run on that Dokploy.
 
 ## Update log
 
-- 2026-12-23 21:34 UTC: no change in POII. Twenty-third cross-team review, nothing needs work in POII; the shop teams report their launch may move past 26 December. Staging healthy.
 - 2026-12-23 21:43 UTC: the owner confirmed that POII's server is managed by the older production Dokploy, so POII's production set-up waits for its planned maintenance.
 - 2026-12-23 21:47 UTC: the owner approved all eight open pull requests in chat; each still needs the owner's review on GitHub before it can merge. All pass CI.
 - 2026-12-23 21:48 UTC: added the need for a client secret on staging, so that AccessLobby sign-ins can renew.
@@ -113,3 +114,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-23 23:04 UTC: #400 merged at 22:50 UTC; CI on main is running and staging has not taken it yet. Twenty-sixth cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-23 23:18 UTC: #405, #407, #408 and #413 now pass `verify`. CI on main for #400 is still running (since 22:50), so staging has not taken it and #395 has not merged. Staging healthy.
 - 2026-12-23 23:34 UTC: #400 is on staging. The page-speed change #395 merged at 23:31 UTC; CI on main is running. Twenty-seventh cross-team review, nothing needs work in POII. Staging healthy.
+- 2026-12-23 23:49 UTC: CI on main for the page-speed change #395 is still running (since 23:31), so staging has not taken it yet. #398 is green; #407 and #413 were brought up to date with main; #419 and #420 opened. Staging healthy.
