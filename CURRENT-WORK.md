@@ -2,6 +2,12 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## Organising with AI no longer names a setting to people — 2026-12-23 UTC
+
+With AI off, `/ai/organise` told every reader to set `POII_AI_ENABLED=true`. It now says the person who runs POII can switch AI on, and the setting's name sits under "Technical details", as on Check before it is sent (ADR-0023 §6).
+
+- **Run locally:** web typecheck clean; Playwright `ai.spec`, `ai-fold`, `organise-page`: 12 passed (AI off, local-owner). Not run on staging.
+
 ## A wrong AccessLobby setting no longer keeps POII from starting — 2026-12-17 UTC
 
 Gated (identity: `apps/api/src/config.ts`, `main.ts`). Found on staging: every deploy since `6a7d443` (#378, the first that passed `POII_ACCESSLOBBY_*` to the API) failed, the API never became ready (`/health/version` 502 from about 16:36 UTC, deploy run 50148635110 for `aff4193` timed out), so no one could sign in. The likeliest cause is one AccessLobby value the API refuses at start; the agent cannot read the server's log or the Dokploy values to confirm it.
