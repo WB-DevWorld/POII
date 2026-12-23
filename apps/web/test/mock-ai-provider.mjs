@@ -137,6 +137,11 @@ globalThis.fetch = async function mockedProviderFetch(input, init) {
   const key = headers.get('x-api-key') ?? (headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
   if (key !== TEST_AI_KEY) throw new Error('mock-ai-provider: only the test key is answered; nothing was sent');
   const provider = url.startsWith('https://api.anthropic.com/') ? 'anthropic' : 'openai';
+  // Turning a recording into text (ADR-0029): every part is heard as the same two sentences.
+  if (url === 'https://api.openai.com/v1/audio/transcriptions') {
+    if (!(init?.body instanceof FormData) || !(init.body.get('file') instanceof Blob)) throw new Error('mock-ai-provider: no audio file was sent');
+    return Response.json({ text: 'Good morning everyone. We decided to keep the lantern festival in May.', usage: { type: 'duration', seconds: 1 } });
+  }
   const body = JSON.parse(String(init?.body ?? '{}'));
   // Ask POII sends a system part (Anthropic `system`; OpenAI a first `developer` message in `input`) and the chat's
   // messages; the newest is last. Finding decisions and organising send OpenAI one string as `input`.

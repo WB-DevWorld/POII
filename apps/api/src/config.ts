@@ -65,6 +65,10 @@ export interface Settings {
    * docs/runbooks/search-speed.md.
    */
   search: { rankLimit: number };
+  /** ADR-0029: meetings (transcripts, and recordings once a transcription provider is set). Off unless POII_MEETINGS_ENABLED=true. */
+  meetingsEnabled: boolean;
+  /** ADR-0029: past chats sent by scripts/poii-past-chats.mjs. Off unless POII_PAST_CHATS_ENABLED=true. */
+  pastChatsEnabled: boolean;
 }
 
 /** ADR-0017 defaults. A part of 8 MiB stays far below Cloudflare's 100 MB request limit. */
@@ -99,6 +103,13 @@ function accessLobbyOrRefusal(env: NodeJS.ProcessEnv, identityAdapter: string, o
   }
 }
 
+/** ADR-0027 §2: a feature beyond release one is off when unset or `false`, on when `true`; anything else stops the start. */
+function featureSetting(env: NodeJS.ProcessEnv, name: string): boolean {
+  const value = env[name]?.trim() || 'false';
+  if (value !== 'true' && value !== 'false') throw new Error(`Invalid ${name}: expected true or false`);
+  return value === 'true';
+}
+
 export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOptions = {}): Settings {
   // ADR-0015 §8: the server holds only the age key that locks backups. A private key in a backup setting stops the start.
   refuseAgePrivateKeys(env);
@@ -128,6 +139,8 @@ export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOpti
       expireHours: numberEnv(env, 'POII_UPLOAD_EXPIRE_HOURS', 24, 1, 24 * 30),
     },
     search: { rankLimit: numberEnv(env, 'POII_SEARCH_RANK_LIMIT', DEFAULT_SEARCH_RANK_LIMIT, 1, 10_000_000) },
+    meetingsEnabled: featureSetting(env, 'POII_MEETINGS_ENABLED'),
+    pastChatsEnabled: featureSetting(env, 'POII_PAST_CHATS_ENABLED'),
     aiEnabled: aiEnabledSetting(env),
     webBaseUrl: webBaseUrlSetting(env), // ADR-0004, read in auth/settings.ts
     ai: aiConfig(env), // #13 AI

@@ -1,6 +1,6 @@
 import type { NextConfig } from 'next';
 import { SIGNED_OUT_HEADER_RULE } from './src/lib/offline-sign-out';
-import { SERVICE_WORKER_HEADERS, SERVICE_WORKER_SOURCE, SHARED_HEADERS, STATIC_FILE_POLICY, STATIC_FILE_SOURCES } from './src/lib/security-headers';
+import { RECORDING_PERMISSIONS, RECORDING_SOURCE, SERVICE_WORKER_HEADERS, SERVICE_WORKER_SOURCE, SHARED_HEADERS, STATIC_FILE_POLICY, STATIC_FILE_SOURCES } from './src/lib/security-headers';
 
 const noStore = { key: 'Cache-Control', value: 'private, no-store, max-age=0' };
 
@@ -33,6 +33,8 @@ const config: NextConfig = {
       // Security headers (ADR-0015 §8). These are fixed at build time; the per-request ones (the page policy with
       // its nonce, HSTS) come from src/proxy.ts. See src/lib/security-headers.ts.
       { source: '/:path*', headers: SHARED_HEADERS },
+      // Of two rules naming the same header, Next.js uses the later one.
+      { source: RECORDING_SOURCE, headers: [RECORDING_PERMISSIONS] },
       ...STATIC_FILE_SOURCES.map(source => ({ source, headers: [{ key: 'Content-Security-Policy', value: STATIC_FILE_POLICY }] })),
       { source: SERVICE_WORKER_SOURCE, headers: SERVICE_WORKER_HEADERS },
       { source: PRIVATE_PATHS, headers: [noStore] },

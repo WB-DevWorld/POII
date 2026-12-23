@@ -97,6 +97,14 @@ test('every response shares nosniff, a private referrer policy, denied features 
   assert.equal(shared.has('strict-transport-security'), false);
 });
 
+test('only the recorder may ask for the microphone and a tab’s sound; it keeps every other feature off (ADR-0029)', async () => {
+  const rules = (await nextConfig.headers!()).filter(r => r.headers.some(h => h.key === 'Permissions-Policy'));
+  assert.deepEqual(rules.map(r => r.source), ['/:path*', '/meetings/record'], 'the later rule wins');
+  const everywhere = SHARED_HEADERS.find(h => h.key === 'Permissions-Policy')!.value;
+  assert.equal(rules[1]!.headers.length, 1);
+  assert.equal(rules[1]!.headers[0]!.value, everywhere.replace('microphone=()', 'microphone=(self)').replace('display-capture=()', 'display-capture=(self)'));
+});
+
 test('next.config.ts sends the shared headers everywhere and the static-file policy only where the proxy does not run', async () => {
   const rules = await nextConfig.headers!();
   const everywhere = rules.find(rule => rule.source === '/:path*');

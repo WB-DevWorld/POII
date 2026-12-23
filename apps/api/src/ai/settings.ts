@@ -38,6 +38,11 @@ export interface AiSettings {
    * `timeoutMs`. Default 120 seconds (default, owner to confirm).
    */
   askTimeoutMs: number;
+  /**
+   * ADR-0029: turning meeting recordings into text. Off (`provider` null) unless POII_AI_TRANSCRIPTION_PROVIDER names a
+   * provider; it then uses that provider's key and stays under that provider's caps.
+   */
+  transcription: { provider: 'openai' | null; model: string; maxMinutes: number; timeoutMs: number };
 }
 
 /** ADR-0018 §2: each provider's model per tier unless a setting names another (default, owner to confirm). */
@@ -84,6 +89,10 @@ export function aiConfig(env: NodeJS.ProcessEnv = process.env): AiSettings {
     const model = (tier: AiTierSetting) => env[aiModelSettingName(provider, tier)]?.trim() || AI_DEFAULT_MODELS[provider][tier];
     return { small: model('small'), mid: model('mid'), top: model('top') };
   };
+  const transcriptionProvider = env.POII_AI_TRANSCRIPTION_PROVIDER?.trim() || 'off';
+  if (transcriptionProvider !== 'off' && transcriptionProvider !== 'openai') {
+    throw new Error('Unsupported POII_AI_TRANSCRIPTION_PROVIDER: expected off or openai');
+  }
   return {
     defaultProvider,
     anthropic: {
@@ -104,6 +113,13 @@ export function aiConfig(env: NodeJS.ProcessEnv = process.env): AiSettings {
     maxOutputTokens: numberEnv(env, 'POII_AI_MAX_OUTPUT_TOKENS', 8_000, 256, 128_000),
     timeoutMs: numberEnv(env, 'POII_AI_TIMEOUT_MS', 600_000, 1_000, 900_000),
     askTimeoutMs: numberEnv(env, 'POII_AI_ASK_TIMEOUT_MS', 120_000, 1_000, 900_000),
+    transcription: {
+      provider: transcriptionProvider === 'openai' ? 'openai' : null,
+      model: env.POII_AI_TRANSCRIPTION_MODEL?.trim() || 'gpt-transcribe',
+      maxMinutes: numberEnv(env, 'POII_AI_TRANSCRIPTION_MAX_MINUTES', 120, 1, 600),
+      // Below the web app's own limit for a call it forwards, so a slow provider is reported by POII.
+      timeoutMs: 60_000,
+    },
   };
 }
 // end #13 AI ------------------------------------------------------------------------------------------
