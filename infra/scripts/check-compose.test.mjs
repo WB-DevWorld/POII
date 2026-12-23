@@ -91,8 +91,8 @@ describe('check_compose.py', { skip }, () => {
 
   test('PostgreSQL must be pinned by digest', () => {
     fails(/db must run .*postgres:17\.x pinned by digest/, c => { c.services.db.image = 'postgres:17'; });
-    fails(/db must run/, c => { c.services.db.image = 'public.ecr.aws/docker/library/postgres:17.12-trixie'; });
-    fails(/db must run/, c => { c.services.db.image = `public.ecr.aws/docker/library/postgres:18@sha256:${'a'.repeat(64)}`; });
+    fails(/db must run/, c => { c.services.db.image = 'mirror.gcr.io/library/postgres:17.12-trixie'; });
+    fails(/db must run/, c => { c.services.db.image = `mirror.gcr.io/library/postgres:18@sha256:${'a'.repeat(64)}`; });
   });
 
   test('memory and CPU limits are required on every service', () => {

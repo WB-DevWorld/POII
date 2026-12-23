@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 REPO = Path(__file__).resolve().parents[2]
 ALIASES = {'db': 'poii-db-internal', 'api': 'poii-api-internal'}
 # The PostgreSQL image: a 17.x tag of the Docker official image from the ECR mirror, pinned by its index digest.
-DB_IMAGE = re.compile(r'^public\.ecr\.aws/docker/library/postgres:17(\.\d+)?(-[a-z]+)?@sha256:[0-9a-f]{64}$')
+DB_IMAGE = re.compile(r'^mirror\.gcr\.io/library/postgres:17(\.\d+)?(-[a-z]+)?@sha256:[0-9a-f]{64}$')
 STORAGE = '/data/storage'
 ORIGIN_PULL_LABEL = re.compile(r'^traefik\.http\.routers\.[A-Za-z0-9_-]+\.tls\.options$')
 # The inert label of each origin-pull slot left unset (docs/runbooks/cloudflare.md, step 15): web has one HTTPS router;
@@ -102,7 +102,7 @@ def main(argv):
         check(services[name]['image'].startswith('ghcr.io/example/api@sha256:'), f'{name} must run the pinned API digest')
     check(services['web']['image'].startswith('ghcr.io/example/web@sha256:'), 'web must run the pinned web digest')
     check(bool(DB_IMAGE.match(services['db']['image'])),
-          'db must run public.ecr.aws/docker/library/postgres:17.x pinned by digest (tag@sha256:<64 hex>)')
+          'db must run mirror.gcr.io/library/postgres:17.x pinned by digest (tag@sha256:<64 hex>)')
 
     # Users: the app services run as a normal user, set in Compose or in the image; only storage-init runs as root.
     image_users = {name: final_stage_user(path) for name, path in dockerfiles.items()}
