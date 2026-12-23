@@ -88,6 +88,7 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - The three page-speed pull requests must be approved and merged one after another.
 - Speed on staging has not been measured behind sign-in.
 - AccessLobby staging restarts can briefly fail sign-ins during checks.
+- The ERPNext and Matlao teams report planned maintenance of the older production Dokploy, and wait for it before their own production updates. Whether POII's server is managed by that same Dokploy is not known to this work. If it is, POII's production set-up should not overlap the maintenance.
 
 ## Update log
 
