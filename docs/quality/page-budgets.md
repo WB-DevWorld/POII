@@ -44,7 +44,7 @@ First figures, 2026-12-22 and 2026-12-23, measured by hand in the cloud containe
 | --- | --- | --- | --- | --- |
 | All 72 pages | at most 6 | at most 2 | no | at most 150 KB |
 | Exception: `/sources` (the old address; it only redirects to Files and folders) | 5 | 4 | no | 107 KB |
-| Home (`/home`) | 4 | 2 | no | within budget |
+| Home (`/home`; `/` adds the opening-screen setting) | 3 | 2 | no | 103 KB |
 | The Reader, details open (`/sources/:id/read?details=1`) | 4 | 2 | no | 122 KB |
 | The current picture (`/picture`) | 3 | 2 | no | 136 KB |
 | Rules (`/rules`) | 6 | 2 | no | 131 KB |
