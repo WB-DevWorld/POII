@@ -12,20 +12,27 @@ Status: proposed · 2026-12-23 · Applies the owner's decision of 2026-12-23 (re
 
 ### 1. What is built now
 
-| Feature | Thread | Setting (off by default) | Needs from the owner to switch on |
+| Feature | Thread | Settings (off by default) | Needs from the owner to switch on |
 | --- | --- | --- | --- |
 | Checking records again: outcomes, review dates, "Due for a check" | Compare POII with Atlassian Teamwork Graph | `POII_REVIEWS_ENABLED` | Nothing |
-| Connectors: Slack, GitHub, Jira, Google Drive, email | Connect Slack, GitHub, Jira, Drive and email | one per connector, named by that thread | An app or token per service, with its scopes |
-| Meeting capture from transcript files; import of past chats | Capture meetings and import past chats | named by that thread | Nothing for transcript files; a provider and cap for anything that transcribes audio |
-| Search by meaning (vector search) | Search POII by meaning | named by that thread | An embedding provider and its spending cap |
-| Team sign-in, admin console, audit export | Add team sign-in, admin and audit export | named by that thread | The identity provider's client registration |
-| Group proposals and votes; a view of how records relate | Compare POII with Atlassian Teamwork Graph | named in their PRs | Nothing |
+| Group proposals and votes on records waiting for review | Compare POII with Atlassian Teamwork Graph | `POII_VOTES_ENABLED` | Nothing |
+| Work apps: Slack, GitHub, Jira, Google Drive, email | Connect Slack, GitHub, Jira, Drive and email | `POII_WORK_APPS_ENABLED`, `POII_WORK_APPS_ENCRYPTION_KEY` | The encryption key; then each app connected on its settings page with that app's own key |
+| Meetings from transcript files | Capture meetings and import past chats | `POII_MEETINGS_ENABLED` | Nothing |
+| Transcribing meeting audio | Capture meetings and import past chats | `POII_AI_TRANSCRIPTION_PROVIDER` (`off`), `POII_AI_TRANSCRIPTION_MODEL`, `POII_AI_TRANSCRIPTION_MAX_MINUTES` | The provider choice, an OpenAI key and the existing OpenAI caps |
+| Past chats sent in by a tool | Capture meetings and import past chats | `POII_PAST_CHATS_ENABLED` | A propose token, and the one public route `POST /v1/past-chats` |
+| Search by meaning | Search POII by meaning | `POII_MEANING_SEARCH_ENABLED` | Raise `POII_API_MEMORY_LIMIT` to 1536m. The model runs on POII's own server: no key, no cost per use, no text sent out. It adds an optional part to search answers, so it has no route to answer 404 |
+| Audit log: read and export | Add team sign-in, admin and audit export | `POII_AUDIT_LOG_ENABLED` | Nothing |
+| Team administration: the admin role, changing roles, ending sign-ins | Add team sign-in, admin and audit export | `POII_TEAM_ADMIN_ENABLED` | Nothing |
+| Team sign-in through AccessLobby | Add team sign-in, admin and audit export | `POII_TEAM_SIGNIN_ENABLED` | AccessLobby sign-in on already, and each person admitted to POII at AccessLobby |
+| A view of how records relate | Compare POII with Atlassian Teamwork Graph | named in its PR | Nothing |
+
+Every setting above is passed to the API service only, in `compose.dokploy.yaml`, and `infra/scripts/check_compose.py` fails if a switch is missing, on by default, or given to another service. Design details are in each feature's own ADR or amendment (team sign-in: an amendment to ADR-0016).
 
 Left out, as the comparison advised (**default, owner to confirm**): an agent marketplace or plugin store, agents that act on other tools on their own (it contradicts "AI output is a candidate", §1), and POII as a developer memory SDK. Native mobile apps stay out: the installable web app covers reading.
 
 ### 2. Rules every one of them follows
 
-1. **Off by default.** Each feature has one API setting, `POII_<FEATURE>_ENABLED` (or a name of the same shape given in its PR). Unset or `false`: its routes do not exist (404), its screens say it is switched off, and no job of it runs. `true`: on. Any other value stops the start, as other settings do.
+1. **Off by default.** Each feature has an API switch, `POII_<FEATURE>_ENABLED`. Unset, empty or `false`: its routes do not exist (404) or, for a feature with no route of its own, its part of an answer is absent; its screens say it is switched off, with the setting's name under Technical details (ADR-0023 §6); no job of it runs. `true`: on. Any other value stops the start, as other settings do; a feature may instead stay off and say why in `/health/version` when a secret it needs is missing or wrong.
 2. **Release one is accepted with all of them off.** The acceptance criteria of §8 and the New look (ADR-0023) are unchanged and judged on a server where every setting of this ADR is off. A feature that is not ready on launch day stays off; it never blocks the launch.
 3. **The principles of §1 hold inside each feature.** What a connector, a transcript or an import brings in is a source: kept unchanged, its text data and never instructions, its speakers attribution and never approval. Nothing these features do confirms a record; AI output stays a candidate. "Never send to AI" covers everything derived from a source, including embeddings, which are never made for never-send material.
 4. **Built for many users, switched on later** (ADR-0016 §1): every new table carries a workspace id and its creator, is scoped to the request's workspace, asks `authorization.ts` for a capability, and is classified in the backup registry.
