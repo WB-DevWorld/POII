@@ -387,3 +387,39 @@ test('the answer is lost after POII stored a marked passage: sending it again ma
   await page.waitForTimeout(1500);
   expect(await recordsOn()).toBe(1);
 });
+
+for (const undo of ['rejected', 'deleted'] as const) {
+  test(`a passage marked, its record ${undo}, then marked again the same way: a new record is made (quality audit EA-005)`, async ({ page, request }) => {
+    const run = Date.now();
+    const title = `Mark again ${undo} ${run}`;
+    const line = `We keep the mark-again ${run} notes for a year.`;
+    const content = `${title}\n\nOwner: ${line}\n`;
+    const source = await post(request, '/v1/sources', { title, kind: 'paste', content, aiAllowed: true });
+    const start = content.indexOf(line);
+    const recordTitle = `Notes kept a year ${run}`;
+    const candidates = async () => {
+      const list = (await (await request.get(`${api}/v1/records?reviewState=candidate&limit=100`)).json()) as { id: string; title: string }[] | { items: { id: string; title: string }[] };
+      return (Array.isArray(list) ? list : list.items).filter(r => r.title === recordTitle).map(r => r.id);
+    };
+    const mark = async () => {
+      await page.goto(`/sources/${source.id}/read?select=${start}-${start + line.length}#new-mark`);
+      const card = page.getByTestId('new-mark');
+      await card.getByLabel('Short title').fill(recordTitle);
+      await card.getByRole('button', { name: 'Save for review' }).click();
+      await expect(page).toHaveURL(/notice=marked/);
+    };
+    await mark();
+    const [first] = await candidates();
+    expect(first).toBeTruthy();
+    const done = undo === 'rejected'
+      ? await request.post(`${api}/v1/records/${first}/reject`, { data: { reason: 'Not a decision.' } })
+      : await request.delete(`${api}/v1/records/${first}`);
+    expect(done.ok()).toBe(true);
+    expect(await candidates()).toEqual([]);
+
+    await mark();
+    const again = await candidates();
+    expect(again).toHaveLength(1);
+    expect(again[0]).not.toBe(first);
+  });
+}
