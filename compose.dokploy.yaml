@@ -128,10 +128,11 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       # ADR-0027: features built beyond release one, each off until an environment sets it to true; release one is
       # accepted with all of them off. Unset or false is off, any other value than true or false stops the API's start.
-      # Only the API receives them. Checking records again (POII_REVIEWS_ENABLED) and group proposals and votes
-      # (POII_VOTES_ENABLED) need nothing else.
+      # Only the API receives them. Checking records again (POII_REVIEWS_ENABLED), group proposals and votes
+      # (POII_VOTES_ENABLED) and the view of how records relate (POII_RELATED_RECORDS_ENABLED) need nothing else.
       POII_REVIEWS_ENABLED: ${POII_REVIEWS_ENABLED:-false}
       POII_VOTES_ENABLED: ${POII_VOTES_ENABLED:-false}
+      POII_RELATED_RECORDS_ENABLED: ${POII_RELATED_RECORDS_ENABLED:-false}
       # Team sign-in, administration and the audit log (ADR-0016 amendment). POII_TEAM_SIGNIN_ENABLED needs AccessLobby
       # sign-in on already, and each person admitted to POII at AccessLobby.
       POII_AUDIT_LOG_ENABLED: ${POII_AUDIT_LOG_ENABLED:-false}
