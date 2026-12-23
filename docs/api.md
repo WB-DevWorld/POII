@@ -78,6 +78,16 @@ Revisions stored before passages existed are indexed by a backfill: the API star
 | POST | `/v1/records/:id/supersede` | `SupersedeRecordRequest` → `RecordDetail` | Creates a new candidate with `supersedesRecordId = :id`. The old record is unaffected until the successor is confirmed. |
 | DELETE | `/v1/records/:id` | → 204 | Requires authority. Refused when a confirmed successor cites it as antecedent. |
 
+### Checking records again (off unless `POII_REVIEWS_ENABLED=true`)
+
+Owner request 2026-12-23. While the setting is off, these routes do not exist (404). A check never changes the record, its approval or what counts now; a decision that did not hold is replaced with `/supersede`, as before. Table `record_review` (migration 0024), carried in v2 backups.
+
+| Method | Path | Body → Response | Notes |
+| --- | --- | --- | --- |
+| POST | `/v1/records/:id/reviews` | `CreateReviewRequest` → `RecordReviewView` | 201. Capability `confirm`, with the authority an approval would carry (tokens: `403`). `outcome` (`still_holds`, `partly_holds`, `did_not_hold`), `note` (at most 2,000 characters) and `nextReviewAt` (in the future, else `400 review_date_past`); an outcome or a date or both (`400 validation_failed` for neither). Only a record that counts now (`409 record_not_current`). Audited as `record.reviewed`. |
+| GET | `/v1/records/:id/reviews?limit=&offset=` | `ListReviewsQuery` → `RecordReviewsResponse` | Every check of the record, newest first. Default 20, at most 100, with `total`. Capability `read`. |
+| GET | `/v1/reviews/due?staleDays=&kind=&limit=&offset=` | `DueReviewsQuery` → `DueReviewsResponse` | Records that count now and are due for a check, the longest overdue first: the latest check's `nextReviewAt` has come (`reason: review_date`), or with no date, nobody has confirmed or checked it for `staleDays` (30 to 730, default 180; `reason: unchecked`). Each item: the record's id, kind, title, stage and recorded time, `confirmedAt` (latest approval), `lastReviewedAt`, `lastOutcome`, `dueAt`. One query whatever the page; default 50, at most 100, with `total`. An AI caller (a connector assistant or `X-POII-AI-Context: 1`) never sees a record that quotes a never-send source. Capability `read`. |
+
 ## Views
 
 | Method | Path | Response | Notes |

@@ -7,7 +7,7 @@ import { eq, getTableColumns, inArray, sql, type SQL } from 'drizzle-orm';
 import { getTableConfig, type PgColumn, type PgTable } from 'drizzle-orm/pg-core';
 import {
   actor, aiUsage, approval, auditEvent, exportRun, folder, folderSource, label, labelAssignment, organisePassageDone, organiseRule, organiseSuggestion,
-  personSetting, project, record, recordEvidence, recordVersion, source, sourceArrival, sourceLink, sourceProject, sourceRevision, sourceTombstone,
+  personSetting, project, record, recordEvidence, recordReview, recordVersion, source, sourceArrival, sourceLink, sourceProject, sourceRevision, sourceTombstone,
 } from '../../db/schema/index.js';
 import { chat, chatCitation, chatMaterial, chatProposal, chatTurn } from '../../db/schema/index.js'; // ADR-0020 Ask POII
 import type { Exec } from '../../db/types.js';
@@ -88,6 +88,8 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   { name: 'record_version', table: recordVersion, label: 'record history', scope: (exec, ws) => inArray(recordVersion.recordId, recordsOf(exec, ws)), v1Key: 'versions', hasWorkspaceId: false },
   { name: 'record_evidence', table: recordEvidence, label: 'evidence', scope: (exec, ws) => inArray(recordEvidence.recordId, recordsOf(exec, ws)), v1Key: 'evidence', hasWorkspaceId: false },
   { name: 'approval', table: approval, label: 'confirmations', scope: (exec, ws) => inArray(approval.recordId, recordsOf(exec, ws)), v1Key: 'approvals', hasWorkspaceId: false },
+  // Checks of a decision (migration 0024): how it held up and when to look again.
+  { name: 'record_review', table: recordReview, label: 'checks of records', scope: ofWorkspace(recordReview.workspaceId), v1Key: null, hasWorkspaceId: true },
   { name: 'audit_event', table: auditEvent, label: 'the audit log', scope: ofWorkspace(auditEvent.workspaceId), v1Key: 'auditEvents', hasWorkspaceId: true },
   { name: 'export_run', table: exportRun, label: 'earlier exports and backups', scope: ofWorkspace(exportRun.workspaceId), v1Key: 'exportRuns', hasWorkspaceId: true },
   // The AI cap ledger: a restore mid-month keeps counting what was already spent.

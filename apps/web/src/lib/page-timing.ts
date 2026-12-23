@@ -77,6 +77,7 @@ export const PAGE_ROUTES = [
   '/records',
   '/records/[id]',
   '/records/[id]/supersede',
+  '/reviews',
   '/rules',
   '/search',
   '/settings/ai',
