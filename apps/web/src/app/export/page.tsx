@@ -46,7 +46,7 @@ function ManifestList({ title, entries, testId, empty, linked }: { title: string
         <ul className={rows.rows} data-testid={testId}>
           {entries.map(e => (
             <li key={`${e.sourceId}-${e.revisionId ?? ''}`} className={rows.row} data-testid="manifest-source">
-              <p className={rows.title}>{e.title ? linked ? <a href={`/sources/${e.sourceId}`}>{e.title}</a> : e.title : untitled(e.reason)}</p>
+              <p className={rows.title}>{e.title ? linked ? <a href={`/sources/${e.sourceId}/read`}>{e.title}</a> : e.title : untitled(e.reason)}</p>
               <p className={rows.tags}>
                 <span className="tag" data-code={e.reason} title={codeTitle(packSourceReasonTerms, e.reason)}>
                   {labelOf(packSourceReasonTerms, e.reason)}

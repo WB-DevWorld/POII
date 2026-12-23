@@ -92,6 +92,8 @@ export const SCREEN_PAGES: ScreenPage[] = [
   // and reader-details.spec.ts follow the anchors.
   { name: 'Reading a source at a passage', path: s => `/sources/${s.sourceId}/read?start=${s.decisionSelect.split('-')[0]}&end=${s.decisionSelect.split('-')[1]}` },
   { name: 'Reading a source, the details panel open', path: s => `/sources/${s.sourceId}/read?details=1` },
+  { name: 'Reading a source, writing a record', path: s => `/sources/${s.sourceId}/read?panel=details&fold=write` },
+  { name: 'Reading a source, its labels', path: s => `/sources/${s.linkedSourceId}/read?panel=details&fold=labels` },
   { name: 'Reading a long source at a passage on a later page', path: s => `/sources/${s.longSourceId}/read?start=30000&end=30200` },
   { name: 'Reading a long source, a page in the middle', path: s => `/sources/${s.longSourceId}/read?page=2` },
   { name: 'Reading a source, a decision awaiting review open', path: s => `/sources/${s.longSourceId}/read?mark=${s.longDecisionEvidenceId}` },

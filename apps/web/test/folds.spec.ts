@@ -128,6 +128,6 @@ test('choosing the source of one more passage for a record, from All files and f
     expect(href).toContain(`addTo=${record.id}`);
   }
   await page.getByTestId('files-list').getByRole('link', { name: `Another note ${runId}`, exact: true }).click();
-  await page.waitForURL(new RegExp(`/sources/${other.id}\\?addTo=${record.id}#add-evidence$`));
+  await page.waitForURL(new RegExp(`/sources/${other.id}/read\\?addTo=${record.id}#add-evidence$`));
   await expect(page.getByTestId('add-evidence-record')).toContainText(recordTitle);
 });

@@ -235,7 +235,7 @@ export function suggestionsReturn(value: string | undefined): string | undefined
   const source = new RegExp(`^/sources/(${UUID})(/read)?$`, 'i').exec(path);
   if (source) {
     const id = source[1]!.toLowerCase();
-    if (!source[2]) return `/sources/${id}`;
+    if (!source[2]) return `/sources/${id}/read?panel=details&fold=labels`;
     const query = new URLSearchParams();
     const revision = idOrUndefined(url.searchParams.get('revision') ?? undefined);
     const review = idOrUndefined(url.searchParams.get('review') ?? undefined);

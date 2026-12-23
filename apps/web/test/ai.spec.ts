@@ -18,8 +18,11 @@ test('AI page explains AI is off and never-send sources are unavailable', async 
   expect(secret.ok()).toBeTruthy();
   const secretId = (await secret.json()).id as string;
 
-  await page.goto(`/sources/${allowedId}`);
-  await page.getByTestId('ai-link').click();
+  // With AI off the Reader offers no "Find decisions in this file"; an old link still leads to the page that says why.
+  await page.goto(`/sources/${allowedId}/read?panel=details`);
+  await expect(page.getByTestId('reader-details')).toBeVisible();
+  await expect(page.getByTestId('reader-ai')).toHaveCount(0);
+  await page.goto(`/sources/${allowedId}/ai`);
   await page.waitForURL(new RegExp(`/ai/check/${allowedId}`));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Check before it is sent');
   await expect(page.getByTestId('ai-unavailable')).toHaveAttribute('data-reason', 'off');

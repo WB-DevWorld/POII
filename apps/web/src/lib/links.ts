@@ -4,6 +4,7 @@
 // Pure: no API calls, so it runs on the server and in unit tests alike.
 import type { LinkKind, LinkView, ReaderContextResponse, RecognitionView, SearchResponse, SourceView } from '@poii/contracts';
 import type { Result } from './api';
+import { readerFoldHref } from './folds';
 import { identifierKindTerms, labelOf, linkKindPhrases } from './labels';
 
 const KINDS = Object.keys(linkKindPhrases) as LinkKind[];
@@ -171,15 +172,10 @@ export function linkedNotice(key: string | string[] | undefined): string | null 
 /** The address state of the links section, besides the page's own `revision` and `addTo`, which it keeps. */
 export type LinksPlace = { revision?: string; addTo?: string; linkq?: string; linkTo?: string; linked?: string };
 
-/** The source page with the links section's state in the address, at `#links` (or another anchor). */
+/** The Reader's Details with the links fold open and its state in the address, at `#links` (or another anchor). */
 export function sourceLinksHref(sourceId: string, place: LinksPlace = {}, anchor = 'links'): string {
-  const search = new URLSearchParams();
-  for (const key of ['revision', 'addTo', 'linkq', 'linkTo', 'linked'] as const) {
-    const value = place[key];
-    if (value) search.set(key, value);
-  }
-  const qs = search.toString();
-  return `/sources/${encodeURIComponent(sourceId)}${qs ? `?${qs}` : ''}#${anchor}`;
+  const { revision, addTo, linkq, linkTo, linked } = place;
+  return readerFoldHref(sourceId, anchor === 'recognition' ? 'recognition' : 'links', { revision, addTo, linkq, linkTo, linked }, anchor);
 }
 
 /** Every word of the query in the title, ignoring case: how "Add a link" finds a source by its title. */

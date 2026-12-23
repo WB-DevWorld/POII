@@ -171,7 +171,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           <ProblemNotice problem={reading.problem} title="The source could not be loaded for reading." />
         )}
         <p>
-          <a href="/sources">Back to sources</a>
+          <a href="/files">All files and folders</a>
         </p>
       </section>
     );
@@ -661,7 +661,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               <LinksSummary
                 sourceId={view.source.id}
                 revisionId={view.revision.isCurrent ? undefined : view.revision.id}
-                hrefOf={anchor => `${detailsBase}#${anchor}`}
+                hrefOf={anchor => `${detailsBase}&fold=${anchor}#${anchor}`}
                 loaded={linksRead && recognitionRead ? { links: linksRead, recognition: recognitionRead } : undefined}
               />
             </p>
@@ -729,7 +729,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           // Under 1920 px the topic pane is not shown; this leads to the suggestions in the panel's Details. Dashed, and
           // said in words, like every suggestion.
           <p className={s.suggestedLink}>
-            <a href={`${detailsBase}#suggested`} data-testid="reader-suggested">
+            <a href={`${detailsBase}&fold=labels#suggested`} data-testid="reader-suggested">
               {plural(suggestedCount, 'suggestion', 'suggestions')} for labels and folders waiting
             </a>
           </p>
@@ -885,7 +885,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                   </div>
                 ) : null}
                 {suggestedCount ? (
-                  <a className={s.placeMore} href={`${detailsBase}#labels`} data-testid="reader-topics-waiting">
+                  <a className={s.placeMore} href={`${detailsBase}&fold=labels#labels`} data-testid="reader-topics-waiting">
                     {plural(suggestedCount, 'suggestion', 'suggestions')} waiting
                   </a>
                 ) : null}
