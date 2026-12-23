@@ -72,7 +72,7 @@ Nothing found in their repositories on 23 December. If you need something, write
 | Repository | `main` | What matters here |
 | --- | --- | --- |
 | AccessLobby | `c26600f` | Staging follows `main` by itself. Production still runs a 14 December release and waits for the owner's yes. A deploy can interrupt sign-in for about 70 to 80 seconds. Latest changes: a production layout on three servers with automatic database takeover, built and rehearsed, with live traffic to move after 26 December, and permission and sign-in steps for outside companies, switched off; no change found that needs work in POII |
-| ContentDomains (Matlao) | `4c40f91` | [Their status file](https://github.com/WB-DevWorld/ContentDomains/tree/status/launch-2026-12-26) says not ready; their launch code is merged, not yet tested on staging with the real shop system. No POII dependency |
+| ContentDomains (Matlao) | `4c40f91` | [Their status file](https://github.com/WB-DevWorld/ContentDomains/tree/status/launch-2026-12-26) says not ready; their launch code is merged, not yet tested on staging with the real shop system. They report that the shop opening can now move past 26 December. No POII dependency |
 | CETECH-ERPNext, cetech_pim, cetech_commerce_bridge | `3a9712b`, `e287f5b`, `918c6cf` | [Their status file](https://github.com/WB-DevWorld/CETECH-ERPNext/blob/claude/launch-status/docs/status/LAUNCH_STATUS.md) says not ready; their production update waits for a time with the owner. No POII dependency |
 | CETECH_Medusa | `3469d6b` | Manual Mobile Money merged and corrected. No POII dependency |
 | Monitoring-Stack | `ba51b2a` | Watches POII staging; see above |
