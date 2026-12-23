@@ -66,6 +66,7 @@ import {
   statementModeTerms,
   suggestionLeftOutReasonTerms,
   suggestionKindTerms,
+  relationKindTerms,
   timeStatusTerms,
   type Term,
 } from '../src/lib/labels';
@@ -87,6 +88,7 @@ const actorKinds = codes('actorKinds');
 const authorities = codes('authorities');
 const evidenceRoles = codes('evidenceRoles');
 const anchorResults = codes('anchorResults');
+const relationKinds = codes('relationKinds');
 
 // Files and folders (ADR-0015 §5): the saved views and the opening screens are zod enums in api.ts.
 const api = readFileSync(new URL('../../../packages/contracts/src/api.ts', import.meta.url), 'utf8');
@@ -244,6 +246,7 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [authorities, authorityTerms, 'authority'],
   [evidenceRoles, evidenceRoleTerms, 'evidenceRole'],
   [anchorResults, anchorResultTerms, 'anchorResult'],
+  [relationKinds, relationKindTerms, 'relation'],
   [browseViews, browseViewTerms, 'view'],
   [openingScreens, openingScreenTerms, 'openingScreen'],
   [openedKinds, openedKindTerms, 'opened kind'],

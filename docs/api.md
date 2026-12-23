@@ -632,3 +632,16 @@ The connector lets an assistant such as claude.ai or ChatGPT read POII, save tex
 - The assistants' callback URLs to register: claude.ai, Claude Desktop and mobile use `https://claude.ai/api/mcp/auth_callback`; Claude Code a loopback address on any port (register `http://127.0.0.1/callback` and `http://localhost/callback`); ChatGPT `https://chatgpt.com/connector_platform_oauth_redirect` (or the one its management page shows). Claude reaches the server from Anthropic's published egress range, so a firewall in front must let it through, discovery included.
 - Neither Claude nor ChatGPT can register itself while open registration is off and POII offers no client ID metadata documents (CIMD): the owner registers each one on the web app's **Assistants** page (`/settings/connector`, offered in the menu to whoever holds `manage_connectors`, so only while the connector is on) and enters its client id in the assistant. The page shows the client id once after registering, and a confidential client's secret that once only; it lists the registered clients and the connections, and disables a client or revokes a connection, each after a confirming step. While the connector is off it says so; without `manage_connectors` it says only the owner manages assistants. `POST /v1/connector/clients` itself stays internal (it needs a signed-in person's session, which the web app forwards).
 - A real compatibility run with each assistant (`docs/compatibility-matrix.md`) before anyone relies on it.
+
+## How records relate
+
+Off unless the API runs with `POII_RELATED_RECORDS_ENABLED=true` (ADR-0027); while off, the route does not exist (404). Read only: it shows links POII already holds and never makes, confirms or changes one. No migration.
+
+`GET /v1/records/:id/related?limit=20&offset=0` (capability `read`; `limit` at most 50) returns the record (`id`, `kind`, `title`, `reviewState`, `countsNow`) and the records around it, closest first: replacements, then the most sources and confirmed labels in common, then the newest. Each item has `record`, `relations` (`replaces`, `replaced_by`, `same_source`, `same_label`), `sharedSources` and `sharedLabels`, with `total`, `limit` and `offset`.
+
+- `replaces` / `replaced_by`: `supersedesRecordId`, or an approval naming the other record as its antecedent.
+- `same_source`: both records quote passages of the same source.
+- `same_label`: both records carry the same confirmed label (a suggested label is left out).
+- A caller working for an AI (an AI assistant, or `X-POII-AI-Context: 1`) never sees a record quoting a never-send source; such a record itself answers 404.
+
+Two queries whatever the page. The page `/related?record=<id>` makes one call.

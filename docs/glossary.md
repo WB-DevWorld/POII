@@ -20,6 +20,7 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | Who said it | attribution (`statedBy`, `statedRole`, `statementMode`) | Where a statement came from. Never the same as confirming it. |
 | Stage | lifecycle status (`lifecycleStatus`) | Where the thing the record describes stands: proposed, decided, implemented, seen in practice. |
 | Replace, replaced by, replacement | supersede, superseded by, successor (`supersedesRecordId`) | A new record takes over from an earlier one once confirmed; the earlier one is kept but stops being current. |
+| Related records | related (`GET /v1/records/:id/related`) | The records one record replaces or is replaced by, and those quoting the same sources or carrying the same confirmed labels. Only shows links POII already holds. Off unless `POII_RELATED_RECORDS_ENABLED=true`. |
 | True from | effective time (`effectiveAt`) | When the statement started to hold. |
 | Seen in practice | observed (`observedAt`, lifecycle `observed`) | When someone saw it to be true in reality. |
 | Saved in POII | recorded time (`recordedAt`) | When the record was saved. |
@@ -137,6 +138,17 @@ API field: `anchorResult`
 | Passage unchanged | `exact` | The quoted passage is still in the source exactly as cited. |
 | Passage moved | `moved` | The source changed; the passage was found at a new place. |
 | Passage not found | `lost` | The source changed and the passage is no longer in it. Check the record. |
+
+### Related records
+
+API field: `relations` (`GET /v1/records/:id/related`; off unless `POII_RELATED_RECORDS_ENABLED=true`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Replaces | `replaces` | This record takes over from the other one once confirmed. |
+| Replaced by | `replaced_by` | The other record takes over from this one once confirmed. |
+| Same source | `same_source` | Both records quote passages of the same source. |
+| Same label | `same_label` | Both records carry the same confirmed label. |
 
 ### History
 

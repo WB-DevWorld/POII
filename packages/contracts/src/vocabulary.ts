@@ -6,6 +6,8 @@ export const CONTRACT_VERSION = 'poii.v0';
 
 export const recordKinds = ['fact', 'requirement', 'decision', 'question'] as const;
 export const reviewStates = ['candidate', 'confirmed', 'rejected'] as const;
+/** How another record relates to a record (the view of how records relate, off unless POII_RELATED_RECORDS_ENABLED=true). */
+export const relationKinds = ['replaces', 'replaced_by', 'same_source', 'same_label'] as const;
 export const lifecycleStatuses = ['proposed', 'decided', 'implemented', 'observed', 'unknown'] as const;
 export const statedRoles = ['owner', 'assistant', 'third_party', 'unknown'] as const;
 export const statementModes = ['quoted', 'pasted', 'paraphrased', 'ai_extracted'] as const;
@@ -25,6 +27,8 @@ export const ActorKind = z.enum(actorKinds);
 export const Authority = z.enum(authorities);
 export const EvidenceRole = z.enum(evidenceRoles);
 export const AnchorResult = z.enum(anchorResults);
+export const RelationKind = z.enum(relationKinds);
+export type RelationKind = z.infer<typeof RelationKind>;
 
 export type RecordKind = z.infer<typeof RecordKind>;
 export type ReviewState = z.infer<typeof ReviewState>;
