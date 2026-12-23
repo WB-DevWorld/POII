@@ -394,8 +394,20 @@ export type CurrentDecision = z.infer<typeof CurrentDecision>;
  */
 export const RecordCurrentFacts = CurrentDecision.pick({ approval: true, replaced: true, primaryEvidence: true, staleness: true });
 export type RecordCurrentFacts = z.infer<typeof RecordCurrentFacts>;
-/** A row of `GET /v1/records`. `current` is there only when the list was asked for with `current=true`. */
-export const RecordListItem = RecordSummary.extend({ current: RecordCurrentFacts.optional() });
+/**
+ * A row of `GET /v1/records`. `current` is there only when the list was asked for with `current=true`.
+ * Serious gap 10 of the New look (ADR-0023 §6: a record is shown as its sentence, with the quote it came from and a link
+ * to where it was said), on every row: `primaryEvidence`, the passage it rests on, picked as for the current decisions
+ * (the first evidence marked primary, else the first): the source's id and title, the revision, the locator with its
+ * excerpt, characters and lines, and the anchor state; `available: false` when the source was deleted; null when the
+ * record quotes nothing. `filedIn`: where the sources it quotes are filed, home projects first, as `CurrentDecision`
+ * gives it; empty when none is filed anywhere.
+ */
+export const RecordListItem = RecordSummary.extend({
+  current: RecordCurrentFacts.optional(),
+  primaryEvidence: EvidenceView.nullable(),
+  filedIn: z.array(RecordPlace),
+});
 export type RecordListItem = z.infer<typeof RecordListItem>;
 
 /**
@@ -2314,11 +2326,37 @@ export type OpenedItem = z.infer<typeof OpenedItem>;
 export const VisitRequest = z.strictObject({ opened: OpenedItem.optional() });
 export type VisitRequest = z.infer<typeof VisitRequest>;
 
-/** `GET /v1/me/recent` query: how many items to answer with, at most RECENT_ITEMS_KEPT (the default). Nothing else. */
+/**
+ * `GET /v1/me/recent` query: how many items to answer with, at most RECENT_ITEMS_KEPT (the default), and whether to
+ * work out how far the person got in each (`extent=true`, for Home's "Where you stopped"; the menu's Recent does not
+ * ask, so the call on every page reads no text). Nothing else.
+ */
 export const RecentQuery = z.strictObject({
   limit: z.coerce.number().int().min(1).max(RECENT_ITEMS_KEPT).default(RECENT_ITEMS_KEPT),
+  extent: z.enum(['true', 'false']).default('false'),
 });
 export type RecentQuery = z.infer<typeof RecentQuery>;
+/** What a person counts in an item they opened: the Reader's pages, a text's passages, a conversation's messages, a chat's questions. */
+export const RecentExtentUnit = z.enum(['page', 'passage', 'message', 'turn']);
+export type RecentExtentUnit = z.infer<typeof RecentExtentUnit>;
+/**
+ * How far through an item the person got (owner decision 24, 2026-12-15: Home says it in a sentence, such as "Message
+ * 40 of 212"). Worked out when the list is read, from the item as it is now; nothing more is kept. A source's position
+ * (the open mark, else the passage, else the Reader's page) falls in one of its messages when the Reader shows it as a
+ * conversation, else in one of its passages (ADR-0015 §6: a paragraph, heading or note, at most 2,000 characters); a
+ * Reader page is that page; a chat is at its newest question. Two numbers and a unit, never any of the item's text.
+ */
+export const RecentExtent = z.object({
+  unit: RecentExtentUnit,
+  /** Where the person was, counted from 1: the page, the passage or message holding the position, the chat's newest question. */
+  at: z.number().int().min(1),
+  /**
+   * How many the item holds in all, `at` among them; null for a page: the Reader cuts a text into pages by size as it
+   * shows it (with its marks and styling), so only the Reader counts them.
+   */
+  of: z.number().int().min(1).nullable(),
+}).refine(e => e.of === null || e.at <= e.of, { message: 'at is past the end', path: ['at'] });
+export type RecentExtent = z.infer<typeof RecentExtent>;
 /** One item a person opened, as it is now. */
 export const RecentItem = z.object({
   kind: OpenedKind,
@@ -2336,6 +2374,12 @@ export const RecentItem = z.object({
   aiAllowed: z.boolean(),
   /** A source or chat that was archived, and since when; null when in use, and always for a record. */
   archivedAt: IsoTime.nullable(),
+  /**
+   * Only with `extent=true`: how far the person got. Null for a record, for a source opened at the top (no position),
+   * for a position that no longer falls in the text (a mark since moved to another version, a text not cut into
+   * passages yet) and for a chat with no question yet.
+   */
+  extent: RecentExtent.nullable().optional(),
 });
 export type RecentItem = z.infer<typeof RecentItem>;
 /**
@@ -2698,11 +2742,14 @@ export const ORGANISE_RUN_JOB_KIND = 'ai.organise_run';
 export const ORGANISE_RUN_MAX_SOURCES = 200;
 /** The most source ids one request may list (a selection in Files and folders). */
 export const ORGANISE_RUN_MAX_LISTED = 1000;
+/** The most sources a list given by `from` is read to: its newest 10,000 (a batch's first 10,000 items). */
+export const ORGANISE_FROM_MAX_SOURCES = 10_000;
 
 /**
  * Where a run's list comes from, when not listed: a folder and every folder below it, a project (everything filed in it,
  * its folders included), a saved view of Files and folders (`unfiled` is "Not in a folder yet"), or the items an import
- * batch brought in. Newest first, as Files and folders lists them; a batch in its own order.
+ * batch brought in. Newest first, as Files and folders lists them; a batch in its own order. Read to
+ * ORGANISE_FROM_MAX_SOURCES: the newest 10,000 sources (a batch's first 10,000 items).
  */
 export const OrganiseRunFrom = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('folder'), id: Id }),
@@ -2882,6 +2929,56 @@ export const OrganiseRunResult = z.object({
   estimatedCostUsd: z.number().nonnegative(),
 });
 export type OrganiseRunResult = z.infer<typeof OrganiseRunResult>;
+
+/** `folder:<id>`, `project:<id>`, `import_batch:<id>` or `view:<code>` as an OrganiseRunFrom to check; anything else unchanged, to fail. */
+function fromWords(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  const at = value.indexOf(':');
+  if (at < 0) return value;
+  const kind = value.slice(0, at);
+  const rest = value.slice(at + 1);
+  return kind === 'view' ? { kind, view: rest } : { kind, id: rest };
+}
+
+/**
+ * What `GET /v1/ai/organise/pending` counts: a list as a run takes it (OrganiseRunFrom), or one source (`source`), for
+ * the count the Reader shows next to its own "Suggest labels and folders". A run takes one source by its id
+ * (`OrganiseRunRequest.sources`), so `source` is for the count only: a run's `from` does not take it.
+ */
+export const OrganisePendingFrom = z.discriminatedUnion('kind', [
+  ...OrganiseRunFrom.options,
+  z.object({ kind: z.literal('source'), id: Id }),
+]);
+export type OrganisePendingFrom = z.infer<typeof OrganisePendingFrom>;
+
+/**
+ * The query of `GET /v1/ai/organise/pending`: `from` (OrganisePendingFrom), written as a page's address writes it:
+ * `folder:<id>`, `project:<id>`, `import_batch:<id>`, `view:<code>` or `source:<id>`. Without it, the whole workspace.
+ */
+export const OrganisePendingQuery = z.object({
+  from: z.preprocess(fromWords, OrganisePendingFrom).optional(),
+});
+export type OrganisePendingQuery = z.infer<typeof OrganisePendingQuery>;
+
+/**
+ * `GET /v1/ai/organise/pending` (`read`; answers with AI off too): how many sources of the list, or of the whole workspace,
+ * a person could still ask AI to organise (ADR-0021 §2, §3), for the count ADR-0021 §2 puts next to "Suggest labels and
+ * folders" on Start, the review queue and Files and folders; for one source (the Reader), whether it is still to do. The same reading as a run's list under `scope` `new`:
+ * `sources`, those with passages not organised yet (a current revision with a passage no earlier organising request of
+ * that source covered, or one not indexed yet), never-send ones left out; `neverSend`, the never-send sources left out, a
+ * number only; and `nothingNew`, those with nothing new (everything organised before, or no text). A list is read as a
+ * run reads it, to its newest ORGANISE_FROM_MAX_SOURCES (a batch's first 10,000 items), so the three add up to at most
+ * 10,000; `limited` is true when the list goes on past them (the sources past them are not counted, as a run does not
+ * take them), and always false for the whole workspace. Counts only: no id, title or name, and nothing is sent, created
+ * or audited.
+ */
+export const OrganisePending = z.object({
+  sources: z.number().int().nonnegative(),
+  neverSend: z.number().int().nonnegative(),
+  nothingNew: z.number().int().nonnegative(),
+  limited: z.boolean(),
+});
+export type OrganisePending = z.infer<typeof OrganisePending>;
 
 // ----- typed links between sources (ADR-0015 §6, recognition level 7) ----------------------------
 // A person with authority links (confirmed); an owner token or recognition suggests. Only a person with authority
@@ -3743,9 +3840,15 @@ export const HomeQuery = z.strictObject({
   sinceVisitSourcesLimit: z.coerce.number().int().min(1).max(50).default(50),
   changesLimit: z.coerce.number().int().min(1).max(100).default(30),
   sinceVisitChangesLimit: z.coerce.number().int().min(1).max(100).default(100),
-  chatsLimit: z.coerce.number().int().min(1).max(50).default(50),
+  /** The person's own chats, last used first (`order=last_used`). */
+  chatsLimit: z.coerce.number().int().min(1).max(50).default(6),
   staleLimit: z.coerce.number().int().min(0).max(10).default(2),
   changedShown: z.coerce.number().int().min(0).max(20).default(5),
+  /** "Where you stopped": what the person opened last (`GET /v1/me/recent?extent=true`), at most ten. */
+  openedLimit: z.coerce.number().int().min(1).max(10).default(10),
+  /** "Where you stopped": the person's own changes to records over `workDays` days (`GET /v1/changes?mine=1`). */
+  workLimit: z.coerce.number().int().min(1).max(50).default(20),
+  workDays: z.coerce.number().int().min(1).max(90).default(30),
 });
 export type HomeQuery = z.infer<typeof HomeQuery>;
 /**
@@ -3779,11 +3882,22 @@ export const HomeResponse = z.object({
     stale: z.array(CurrentDecision),
     forChanges: z.array(CurrentDecision),
   }),
+  /** The person's own chats, last used first (`GET /v1/chats?mine=1&order=last_used`). */
   chats: z.array(ChatView),
+  /** Where each listed chat, and each source the person opened, is filed when it is not among the files listed. */
   chatFilings: z.array(SourceFiling),
   importBatches: z.array(ImportBatchView).nullable(),
   aiStatus: AiStatusResponse.nullable(),
   suggestionsWaiting: z.number().int().nonnegative(),
+  /** What the person opened last, with how far they got (`GET /v1/me/recent?extent=true`); null for a token or the connector. */
+  opened: RecentResponse.nullable(),
+  /** The person's own changes to records (`GET /v1/changes?mine=1`); null for whoever may not propose. */
+  work: z.array(ChangeView).nullable(),
+  /**
+   * For the records the person opened: those among the current decisions, and those waiting for review (of the first
+   * 200), so "Where you stopped" can name each one's kind and place.
+   */
+  openedRecords: z.object({ decided: z.array(CurrentDecision), waiting: z.array(RecordSummary) }),
 });
 export type HomeResponse = z.infer<typeof HomeResponse>;
 

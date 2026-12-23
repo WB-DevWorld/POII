@@ -4,7 +4,7 @@
 // /v1/picture/page` reads them at once on the server and sends the first of each list with how many there are.
 import { Controller, Get, Headers, Inject, Query } from '@nestjs/common';
 import {
-  AI_CONTEXT_HEADER, ChangesQuery, ListRecordsQuery, PicturePageQuery, type CurrentDecision, type PicturePageResponse, type RecordSummary,
+  AI_CONTEXT_HEADER, ChangesQuery, ListRecordsQuery, PicturePageQuery, type CurrentDecision, type PicturePageResponse, RecordSummary,
 } from '@poii/contracts';
 import { aiContextRequested, aiNotAllowed } from '../../ai/disclosure.js';
 import { requireCapability } from '../../authorization/authorization.js';
@@ -62,8 +62,9 @@ export class PicturePageController {
       areaId,
       sinceAt,
       decisions: { total: decisions.length, items: shown },
-      questions: { total: questions.length, items: questions.slice(0, q.questionsLimit) },
-      waiting: { total: waitingCount.total, items: waiting },
+      // As the page shows them: a record's summary, without the passage and places the lists also carry.
+      questions: { total: questions.length, items: questions.slice(0, q.questionsLimit).map(r => RecordSummary.parse(r)) },
+      waiting: { total: waitingCount.total, items: waiting.map(r => RecordSummary.parse(r)) },
       changes,
       // Not repeated: today and for every area, a decision already among those shown is the same entry.
       involved: current.filter(d => wanted.has(d.record.id) && (narrowed || !shownIds.has(d.record.id))),

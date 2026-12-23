@@ -4,9 +4,9 @@
 // nothing here ever loosens one. Everything is per workspace; settings are per person too (ADR-0016 §1).
 import { Inject, Injectable } from '@nestjs/common';
 import type {
-  BrowseQuery, BrowseResponse, CreateFolderRequest, CreateProjectRequest, FilingRequest, FolderListResponse, FolderView, ListFoldersQuery, OpenedItem, PersonSettings, ProjectView,
-  RecentItem, RecentQuery, RecentResponse, SourceFiling, UnfilingRequest, UpdateFolderRequest, UpdatePersonSettings, UpdateProjectRequest,
-  VisitRequest, VisitResponse,
+  BrowseQuery, BrowseResponse, BrowseView, CreateFolderRequest, CreateProjectRequest, FilingRequest, FolderListResponse, FolderView, ListFoldersQuery,
+  OpenedItem, PersonSettings, ProjectView, RecentItem, RecentQuery, RecentResponse, SourceFiling, UnfilingRequest, UpdateFolderRequest,
+  UpdatePersonSettings, UpdateProjectRequest, VisitRequest, VisitResponse,
 } from '@poii/contracts';
 import { IsoTime, OpenedKind, OpenedPosition, RECENT_ITEMS_KEPT, VISIT_GAP_MINUTES } from '@poii/contracts';
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, notExists, sql, type SQL } from 'drizzle-orm';
@@ -24,6 +24,7 @@ import type { Exec } from '../../db/types.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { toSourceViews } from '../sources/sources.repository.js';
 import { currentRecordRows } from '../views/views.service.js';
+import { extentKey, extentsOf } from './recent-extent.js';
 
 type ProjectRow = typeof project.$inferSelect;
 type FolderRow = typeof folder.$inferSelect;
@@ -471,6 +472,33 @@ export class OrganiseService {
   // ----- browsing and saved views -------------------------------------------------------------------
 
   /**
+   * The condition on `source` that puts a source in a saved view, as Files and folders lists it (browse, with every
+   * source whether in use or archived). An organising run's list and the count of what is still to organise read the
+   * same views (organise-run.service.ts, ADR-0021 §2, §9).
+   */
+  async viewCondition(ctx: RequestContext, view: BrowseView): Promise<SQL> {
+    switch (view) {
+      case 'unfiled':
+        return notExists(this.db.orm.select({ one: sql`1` }).from(sourceProject).where(eq(sourceProject.sourceId, source.id)));
+      case 'never_sent':
+        return eq(source.aiAllowed, false);
+      case 'waiting':
+        return sql`${source.id} IN (SELECT e.source_id FROM record_evidence e JOIN record r ON r.id = e.record_id WHERE r.review_state = 'candidate' AND r.workspace_id = ${ctx.workspace.id})`;
+      case 'decided_now': {
+        const current = await currentRecordRows(this.db.orm, ctx.workspace.id, 'decision');
+        const ids = current.map(r => r.id);
+        return ids.length
+          ? sql`${source.id} IN (SELECT source_id FROM record_evidence WHERE source_id IS NOT NULL AND record_id IN (${sql.join(ids.map(i => sql`${i}`), sql`, `)}))`
+          : sql`false`;
+      }
+      case 'replaced':
+        return sql`${source.id} IN (SELECT e.source_id FROM record_evidence e JOIN record r ON r.id = e.record_id
+          WHERE r.workspace_id = ${ctx.workspace.id} AND r.review_state = 'confirmed'
+            AND EXISTS (SELECT 1 FROM record s WHERE s.supersedes_record_id = r.id AND s.review_state = 'confirmed'))`;
+    }
+  }
+
+  /**
    * Sources of a folder, a project or a saved view, newest first. `ai` (#18): never-send sources are left out.
    * `archived` narrows any of them to sources in use or to archived ones; each item's `source.archivedAt` says which.
    */
@@ -487,23 +515,7 @@ export class OrganiseService {
         conditions.push(sql`${source.id} NOT IN (SELECT fs.source_id FROM folder_source fs JOIN folder f ON f.id = fs.folder_id WHERE f.project_id = ${query.projectId})`);
       }
     }
-    if (query.view === 'unfiled') {
-      conditions.push(notExists(this.db.orm.select({ one: sql`1` }).from(sourceProject).where(eq(sourceProject.sourceId, source.id))));
-    } else if (query.view === 'never_sent') {
-      conditions.push(eq(source.aiAllowed, false));
-    } else if (query.view === 'waiting') {
-      conditions.push(sql`${source.id} IN (SELECT e.source_id FROM record_evidence e JOIN record r ON r.id = e.record_id WHERE r.review_state = 'candidate' AND r.workspace_id = ${ctx.workspace.id})`);
-    } else if (query.view === 'decided_now') {
-      const current = await currentRecordRows(this.db.orm, ctx.workspace.id, 'decision');
-      const ids = current.map(r => r.id);
-      conditions.push(ids.length
-        ? sql`${source.id} IN (SELECT source_id FROM record_evidence WHERE source_id IS NOT NULL AND record_id IN (${sql.join(ids.map(i => sql`${i}`), sql`, `)}))`
-        : sql`false`);
-    } else if (query.view === 'replaced') {
-      conditions.push(sql`${source.id} IN (SELECT e.source_id FROM record_evidence e JOIN record r ON r.id = e.record_id
-        WHERE r.workspace_id = ${ctx.workspace.id} AND r.review_state = 'confirmed'
-          AND EXISTS (SELECT 1 FROM record s WHERE s.supersedes_record_id = r.id AND s.review_state = 'confirmed'))`);
-    }
+    if (query.view) conditions.push(await this.viewCondition(ctx, query.view));
     if (query.labelId) {
       conditions.push(sql`${source.id} IN (SELECT source_id FROM label_assignment
         WHERE label_id = ${query.labelId} AND state = 'confirmed' AND source_id IS NOT NULL AND workspace_id = ${ctx.workspace.id})`);
@@ -648,10 +660,11 @@ export class OrganiseService {
   /**
    * `GET /v1/me/recent`: the person's own list, newest first, each item with its title as it is now. Only ever the
    * caller's own (there is no way to name another person, and no role reads another's). An item that no longer exists
-   * in the workspace (deleted since) is left out and counted, never shown with its old title. In an AI context (#18)
-   * nothing is answered: 409 `ai_not_allowed`.
+   * in the workspace (deleted since) is left out and counted, never shown with its old title. With `extent=true`, each
+   * item also says how far the person got in it (owner decision 24, recent-extent.ts). In an AI context (#18) nothing
+   * is answered: 409 `ai_not_allowed`.
    */
-  async recent(ctx: RequestContext, query: RecentQuery, aiContext = false): Promise<RecentResponse> {
+  async recent(ctx: RequestContext, query: Pick<RecentQuery, 'limit'> & Partial<RecentQuery>, aiContext = false): Promise<RecentResponse> {
     requireOwnPerson(ctx);
     if (aiContext) throw aiNotAllowed('What a person opened is theirs alone; an AI client never receives it', {});
     const row = (await this.db.orm.select({ value: personSetting.value }).from(personSetting).where(and(
@@ -694,7 +707,11 @@ export class OrganiseService {
         aiAllowed: found.aiAllowed, archivedAt: iso(found.archivedAt),
       });
     }
-    return { items: items.slice(0, query.limit), leftOut };
+    const answered = items.slice(0, query.limit);
+    if (query.extent !== 'true') return { items: answered, leftOut };
+    // Owner decision 24: how far the person got in each, from the item as it is now (recent-extent.ts).
+    const extents = await extentsOf(this.db.orm, ws, answered);
+    return { items: answered.map(i => ({ ...i, extent: extents.get(extentKey(i)) ?? null })), leftOut };
   }
 
   /** `DELETE /v1/me/recent`: the person's list is gone; the next page they open starts a new one. Not audited (noteOpened). */
