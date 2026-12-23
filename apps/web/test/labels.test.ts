@@ -69,6 +69,7 @@ import {
   timeStatusTerms,
   reviewOutcomeTerms,
   reviewDueReasonTerms,
+  voteChoiceTerms,
   type Term,
 } from '../src/lib/labels';
 
@@ -91,6 +92,7 @@ const evidenceRoles = codes('evidenceRoles');
 const anchorResults = codes('anchorResults');
 const reviewOutcomes = codes('reviewOutcomes');
 const reviewDueReasons = codes('reviewDueReasons');
+const voteChoices = codes('voteChoices');
 
 // Files and folders (ADR-0015 §5): the saved views and the opening screens are zod enums in api.ts.
 const api = readFileSync(new URL('../../../packages/contracts/src/api.ts', import.meta.url), 'utf8');
@@ -250,6 +252,7 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [anchorResults, anchorResultTerms, 'anchorResult'],
   [reviewOutcomes, reviewOutcomeTerms, 'review outcome'],
   [reviewDueReasons, reviewDueReasonTerms, 'review due reason'],
+  [voteChoices, voteChoiceTerms, 'vote choice'],
   [browseViews, browseViewTerms, 'view'],
   [openingScreens, openingScreenTerms, 'openingScreen'],
   [openedKinds, openedKindTerms, 'opened kind'],

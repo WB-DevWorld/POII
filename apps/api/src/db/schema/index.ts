@@ -296,6 +296,45 @@ export const recordReview = pgTable('record_review', {
   index('record_review_workspace_idx').on(table.workspaceId),
 ]);
 
+// Group proposals and votes (owner request 2026-12-23, competitor comparison "voting and group proposals"; migration
+// 0029_record_poll). A person with authority puts a record waiting for review to a vote among the people who can confirm
+// it; each says agree, disagree or abstain, with a reason, and may change their vote while it is open. A vote never
+// confirms or rejects the record: the result is shown, and confirming stays an approval by one person with authority
+// (ADR-0005). One open vote per record. Workspace data (ADR-0016 §1), carried in v2 backups.
+export const voteChoice = pgEnum('vote_choice', ['agree', 'disagree', 'abstain']);
+
+export const recordPoll = pgTable('record_poll', {
+  id: uuid('id').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id),
+  recordId: uuid('record_id').notNull().references(() => record.id, { onDelete: 'cascade' }),
+  /** Who put it to a vote: the row's creator. */
+  createdByActorId: uuid('created_by_actor_id').notNull().references(() => actor.id),
+  openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+  /** What is asked, in the opener's words; null = "Should this be confirmed?". */
+  question: text('question'),
+  /** When voting stops by itself; null = open until someone closes it. */
+  closesAt: timestamp('closes_at', { withTimezone: true }),
+  closedAt: timestamp('closed_at', { withTimezone: true }),
+  closedByActorId: uuid('closed_by_actor_id').references(() => actor.id),
+}, table => [
+  index('record_poll_record_idx').on(table.recordId),
+  index('record_poll_workspace_idx').on(table.workspaceId, table.closedAt),
+  uniqueIndex('record_poll_one_open').on(table.recordId).where(sql`closed_at IS NULL`),
+]);
+
+/** One person's vote in one poll; changing it updates the row (the audit log keeps every change). */
+export const recordPollVote = pgTable('record_poll_vote', {
+  id: uuid('id').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id),
+  pollId: uuid('poll_id').notNull().references(() => recordPoll.id, { onDelete: 'cascade' }),
+  /** The voter: the row's creator. */
+  actorId: uuid('actor_id').notNull().references(() => actor.id),
+  authority: authority('authority').notNull(),
+  choice: voteChoice('choice').notNull(),
+  reason: text('reason'),
+  castAt: timestamp('cast_at', { withTimezone: true }).notNull().defaultNow(),
+}, table => [uniqueIndex('record_poll_vote_unique').on(table.pollId, table.actorId)]);
+
 export const auditEvent = pgTable('audit_event', {
   id: uuid('id').primaryKey(),
   workspaceId: uuid('workspace_id').notNull().references(() => workspace.id),

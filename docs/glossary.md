@@ -21,6 +21,7 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | Stage | lifecycle status (`lifecycleStatus`) | Where the thing the record describes stands: proposed, decided, implemented, seen in practice. |
 | Replace, replaced by, replacement | supersede, superseded by, successor (`supersedesRecordId`) | A new record takes over from an earlier one once confirmed; the earlier one is kept but stops being current. |
 | Check again, due for a check | review (`POST /v1/records/:id/reviews`, `GET /v1/reviews/due`) | A person with authority looks again at a record that counts now, says how it held up and when to look next. A check never changes the record or what counts now. Off unless `POII_REVIEWS_ENABLED=true`. |
+| Put to a vote, vote | poll, vote (`POST /v1/records/:id/polls`, `POST /v1/polls/:id/vote`) | A record waiting for review is put to the people who can confirm it; each agrees, disagrees or abstains, with a reason. A vote never confirms or rejects the record: one person with authority still confirms it. Off unless `POII_VOTES_ENABLED=true`. |
 | True from | effective time (`effectiveAt`) | When the statement started to hold. |
 | Seen in practice | observed (`observedAt`, lifecycle `observed`) | When someone saw it to be true in reality. |
 | Saved in POII | recorded time (`recordedAt`) | When the record was saved. |
@@ -157,6 +158,16 @@ API field: `reason` (`GET /v1/reviews/due`)
 | --- | --- | --- |
 | Check date reached | `review_date` | The date someone set to check it again has come. |
 | Not checked for a while | `unchecked` | Nobody has confirmed or checked it for the chosen number of days. |
+
+### Vote
+
+API field: `choice` (`POST /v1/polls/:id/vote`; off unless `POII_VOTES_ENABLED=true`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Agree | `agree` | Voted for confirming it as it stands. |
+| Disagree | `disagree` | Voted against confirming it as it stands; the reason says why. |
+| Abstain | `abstain` | Took part without voting for or against. |
 
 ### History
 

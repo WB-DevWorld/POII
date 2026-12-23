@@ -70,6 +70,11 @@ export interface Settings {
    * a check. Off unless POII_REVIEWS_ENABLED=true; while off, none of its routes exists (404).
    */
   reviewsEnabled: boolean;
+  /**
+   * Group proposals and votes (owner request 2026-12-23). Off unless POII_VOTES_ENABLED=true; while off, none of its
+   * routes exists (404).
+   */
+  votesEnabled: boolean;
 }
 
 /** ADR-0017 defaults. A part of 8 MiB stays far below Cloudflare's 100 MB request limit. */
@@ -135,6 +140,7 @@ export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOpti
     search: { rankLimit: numberEnv(env, 'POII_SEARCH_RANK_LIMIT', DEFAULT_SEARCH_RANK_LIMIT, 1, 10_000_000) },
     aiEnabled: aiEnabledSetting(env),
     reviewsEnabled: reviewsEnabledSetting(env),
+    votesEnabled: flagSetting(env, 'POII_VOTES_ENABLED'),
     webBaseUrl: webBaseUrlSetting(env), // ADR-0004, read in auth/settings.ts
     ai: aiConfig(env), // #13 AI
     ...accessLobbyOrRefusal(env, identityAdapter, options), // #17 AccessLobby OIDC
@@ -158,4 +164,12 @@ function reviewsEnabledSetting(env: NodeJS.ProcessEnv): boolean {
   if (value === undefined || value === '' || value === 'false') return false;
   if (value === 'true') return true;
   throw new Error('POII_REVIEWS_ENABLED must be true or false');
+}
+
+/** A feature switch of ADR-0027: `true` turns it on; unset or `false` leaves it off; anything else stops the start. */
+function flagSetting(env: NodeJS.ProcessEnv, name: string): boolean {
+  const value = env[name];
+  if (value === undefined || value === '' || value === 'false') return false;
+  if (value === 'true') return true;
+  throw new Error(`${name} must be true or false`);
 }
