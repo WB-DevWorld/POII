@@ -37,7 +37,7 @@ const GROUPS = [
     prefixes: [
       'POII_IDENTITY_ADAPTER', 'POII_ALLOW_LOCAL_OWNER_REMOTE', 'POII_OWNER_', 'POII_SESSION_', 'POII_TRUST_PROXY',
       'POII_CLIENT_IP_HEADER', 'POII_API_BASE_URL', 'WEB_BASE_URL', 'POII_ACCESSLOBBY_', 'POII_CONNECTOR_', 'BETTER_AUTH_',
-      'POII_METRICS_TOKEN', 'POII_AUDIT_',
+      'POII_METRICS_TOKEN', 'POII_AUDIT_', 'POII_TEAM_',
     ],
   },
 ].map(group => ({ ...group, pattern: new RegExp(`^(?:${group.prefixes.join('|')})[A-Z0-9_]*$`) }));

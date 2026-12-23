@@ -1,6 +1,6 @@
 import { aiConfig, aiEnabledSetting, type AiSettings } from './ai/settings.js';
 import {
-  accessLobbySettings, auditLogSetting, authSettings, connectorSettings, identitySettings, metricsTokenSetting, webBaseUrlSetting, type AccessLobbySettings,
+  accessLobbySettings, auditLogSetting, authSettings, connectorSettings, identitySettings, metricsTokenSetting, teamAdminSetting, webBaseUrlSetting, type AccessLobbySettings,
   type AuthSettings, type ConnectorSettings,
 } from './auth/settings.js';
 import { errorTrackingSettings, type ErrorTrackingSettings } from './error-tracking/event.js';
@@ -57,6 +57,8 @@ export interface Settings {
   connector: ConnectorSettings | null;
   /** ADR-0016 §4: the audit log can be read and exported (POII_AUDIT_LOG_ENABLED=true). */
   auditLog: boolean;
+  /** ADR-0016 Amendment 1, part B: the admin role and the Team admin page (POII_TEAM_ADMIN_ENABLED=true). */
+  teamAdmin: boolean;
   /** ADR-0017: how often the job runner looks for work. */
   jobs: { pollMs: number };
   /** ADR-0017: resumable uploads. */
@@ -136,6 +138,7 @@ export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOpti
     ...accessLobbyOrRefusal(env, identityAdapter, options), // #17 AccessLobby OIDC
     connector: connectorSettings(env, identityAdapter, auth.apiBaseUrl), // ADR-0015 §13 connector
     auditLog: auditLogSetting(env), // ADR-0016 §4, read in auth/settings.ts
+    teamAdmin: teamAdminSetting(env), // ADR-0016 Amendment 1, part B, read in auth/settings.ts
   };
 }
 

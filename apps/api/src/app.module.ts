@@ -56,7 +56,7 @@ import { TokensService } from './modules/tokens/tokens.service.js';
 /** The configured identity adapter, with owner tokens (Authorization: Bearer) resolved in front of it. */
 export function identityFor(settings: Settings, db: Db): IdentityPort {
   const inner = settings.identityAdapter === 'local-signin' ? new BetterAuthIdentity(db, settings) : new LocalOwnerIdentity(db, settings);
-  return new OwnerTokenIdentity(db, inner);
+  return new OwnerTokenIdentity(db, inner, settings.teamAdmin);
 }
 
 /** Better Auth behind the identity port, when local-signin is configured. */
@@ -106,6 +106,9 @@ import { ChatsService } from './modules/chats/chats.service.js';
 // ADR-0016 §4 audit log: only while POII_AUDIT_LOG_ENABLED=true; otherwise its routes do not exist (404).
 import { AuditController } from './modules/identity/audit-log.controller.js';
 import { AuditService } from './modules/identity/audit-log.service.js';
+// ADR-0016 Amendment 1, part B: only while POII_TEAM_ADMIN_ENABLED=true; otherwise its routes do not exist (404).
+import { MemberRolesController, TeamController } from './modules/people/team-admin.controller.js';
+import { TeamAdminService } from './modules/people/team-admin.service.js';
 
 export { DB, SETTINGS };
 
@@ -153,6 +156,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ChatsController, // ADR-0020 Ask POII
       ...(connector ? [ConnectorController, ConnectorMcpController, ConnectorWellKnownController] : []), // ADR-0015 §13
       ...(settings.auditLog ? [AuditController] : []), // ADR-0016 §4
+      ...(settings.teamAdmin ? [TeamController, MemberRolesController] : []), // ADR-0016 Amendment 1, part B
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -187,6 +191,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ChatsService, // ADR-0020 Ask POII
       ...(connector ? [ConnectorService] : []), // ADR-0015 §13
       ...(settings.auditLog ? [AuditService] : []), // ADR-0016 §4
+      ...(settings.teamAdmin ? [TeamAdminService] : []), // ADR-0016 Amendment 1, part B
       // ADR-0015 §8 error tracking: off (sends nothing) while POII_ERROR_TRACKING_DSN is unset.
       { provide: ErrorReporter, useFactory: (s: Settings) => new ErrorReporter(s.errorTracking, s.version), inject: [SETTINGS] },
     ],

@@ -110,3 +110,12 @@ Status: proposed · 2026-12-23. The owner asked on 2026-12-23 for the team featu
 - New capability `view_audit`, the owner's. Never a token or an assistant.
 - It reads the audit events every change already writes; nothing new is recorded except that the log was exported (`audit.exported`). Details can name folders, projects and people, so the file is as private as a backup.
 - One index is added (`audit_event_workspace_at_idx`); no row changes. How long events are kept is not decided here: today they are kept for as long as the workspace.
+
+### B. Team admin: the admin role, changing roles, ending sign-ins
+
+- `POII_TEAM_ADMIN_ENABLED=true` adds the page `/settings/team` and its routes (docs/api.md, "Team admin"). Off: the routes do not exist and a stored admin counts as an approver.
+- **The admin of §4, narrower.** An admin does what an approver does, and runs the team: people, invitations, roles, the audit log, everyone's jobs and the organising rules. Caps stay the owner's (changing one needs the owner's password), and so do deletion, backup, restore, tokens, share links, connectors and AI.
+- **An admin never makes or changes an admin.** That is the owner's alone (`manage_admins`), so admins cannot multiply or lock each other out.
+- **Leaving a role takes what came with it.** An approver's AI allowance ends; an admin's unused invitations are withdrawn, also when the admin is removed.
+- One value is added to `member_role`. PostgreSQL cannot take a value out of an enum again, so going back is: switch the setting off (admins count as approvers at once) or set the last admins to another role. The unused value does no harm, and an older API image gives a stored admin no access at all.
+- Not built: groups, per-project authority, organisation-wide policies and several workspaces.

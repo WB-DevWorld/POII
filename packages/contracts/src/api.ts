@@ -37,8 +37,8 @@ export const ActorView = z.object({
 });
 export type ActorView = z.infer<typeof ActorView>;
 
-/** ADR-0016: a person's role in the workspace (release one). Admin and contributor come later. */
-export const MemberRole = z.enum(['owner', 'approver', 'viewer']);
+/** ADR-0016: a person's role in the workspace. `admin` only while POII_TEAM_ADMIN_ENABLED=true. Contributor comes later. */
+export const MemberRole = z.enum(['owner', 'admin', 'approver', 'viewer']);
 export type MemberRole = z.infer<typeof MemberRole>;
 /** The capabilities of apps/api/src/authorization/authorization.ts, the single authorisation path. */
 export const Capability = z.enum([
@@ -48,6 +48,9 @@ export const Capability = z.enum([
   'ai_top_tier',
   // ADR-0016 §4: read and export the audit log; offered only while POII_AUDIT_LOG_ENABLED=true.
   'view_audit',
+  // ADR-0016 Amendment 1, part B: change a person's role and end their sign-ins; `manage_admins`: also an admin's.
+  // Offered only while POII_TEAM_ADMIN_ENABLED=true.
+  'manage_roles', 'manage_admins',
 ]);
 export type Capability = z.infer<typeof Capability>;
 
@@ -3074,6 +3077,49 @@ export type AcceptInvitationRequest = z.infer<typeof AcceptInvitationRequest>;
 /** The new person, signed in: the session is in `Set-Cookie`, as after a password sign-in (`signedIn: false` when it could not be). */
 export const AcceptInvitationResponse = z.object({ actorId: Id, displayName: z.string(), role: InvitableRole, signedIn: z.boolean() });
 export type AcceptInvitationResponse = z.infer<typeof AcceptInvitationResponse>;
+
+// ADR-0016 Amendment 1, part B: team admin ----------------------------------------------------------
+// The admin role, changing a role, ending a person's sign-ins and the Team admin page's one call. Off (404) unless
+// POII_TEAM_ADMIN_ENABLED=true. docs/api.md, "Team admin".
+
+/** The roles a person can be given after they joined. Never the owner's. */
+export const AssignableRole = z.enum(['admin', 'approver', 'viewer']);
+export type AssignableRole = z.infer<typeof AssignableRole>;
+export const SetMemberRoleRequest = z.strictObject({ role: AssignableRole });
+export type SetMemberRoleRequest = z.infer<typeof SetMemberRoleRequest>;
+export const SetMemberRoleResponse = z.object({ actorId: Id, role: AssignableRole });
+export type SetMemberRoleResponse = z.infer<typeof SetMemberRoleResponse>;
+export const EndSessionsResponse = z.object({ sessionsEnded: z.number().int().min(0) });
+export type EndSessionsResponse = z.infer<typeof EndSessionsResponse>;
+
+export const TeamQuery = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export type TeamQuery = z.infer<typeof TeamQuery>;
+export const TeamMemberView = z.object({
+  actorId: Id,
+  displayName: z.string(),
+  role: MemberRole,
+  joinedAt: IsoTime,
+  /** Browsers signed in now, and when the newest of them signed in. */
+  sessions: z.number().int().min(0),
+  lastSignInAt: IsoTime.nullable(),
+  /** The ways this person can sign in. */
+  password: z.boolean(),
+  accessLobby: z.boolean(),
+  /** Whether the caller may change this person's role and end their sign-ins. */
+  manageable: z.boolean(),
+});
+export type TeamMemberView = z.infer<typeof TeamMemberView>;
+/** `GET /v1/team` (`manage_roles`): the people who are in, how they sign in, and what is switched on. */
+export const TeamResponse = z.object({
+  members: z.array(TeamMemberView),
+  total: z.number().int().min(0),
+  openInvitations: z.number().int().min(0),
+  features: z.object({ passwordSignIn: z.boolean(), accessLobby: z.boolean(), auditLog: z.boolean(), connector: z.boolean(), ai: z.boolean() }),
+});
+export type TeamResponse = z.infer<typeof TeamResponse>;
 
 // ADR-0016 §4: the audit log -------------------------------------------------------------------------
 // Who did what and when, read from the append-only audit_event table. Off (404) unless POII_AUDIT_LOG_ENABLED=true;

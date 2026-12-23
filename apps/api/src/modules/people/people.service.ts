@@ -14,7 +14,7 @@ import type { z } from 'zod';
 import { BetterAuthIdentity } from '../../adapters/better-auth.identity.js';
 import { sha256 } from '../../adapters/identity-secrets.js';
 import { OwnerTokenIdentity } from '../../adapters/owner-token.identity.js';
-import { requireCapability } from '../../authorization/authorization.js';
+import { can, requireCapability } from '../../authorization/authorization.js';
 import { audit } from '../../common/audit.js';
 import { AppError, notFound } from '../../common/errors.js';
 import type { PoiiRequest, RequestContext } from '../../common/request-context.js';
@@ -61,6 +61,15 @@ function assertUsable(row: InvitationRow | undefined, now = new Date()): asserts
   if (row.expiresAt.getTime() <= now.getTime()) throw new AppError(410, 'invitation_expired', 'This invitation has expired; ask for a new one');
 }
 
+/** Withdraws every open invitation `actorId` made, each one audited; how many there were. */
+export async function revokeInvitationsMadeBy(tx: Exec, ctx: RequestContext, actorId: string, at: Date): Promise<number> {
+  const open = await tx.update(invitation).set({ revokedAt: at }).where(and(
+    eq(invitation.workspaceId, ctx.workspace.id), eq(invitation.createdByActorId, actorId), isNull(invitation.usedAt), isNull(invitation.revokedAt),
+  )).returning({ id: invitation.id, role: invitation.role });
+  for (const row of open) await audit(tx, ctx, 'invitation.revoked', 'invitation', row.id, { role: row.role, cause: 'inviter_lost_access' });
+  return open.length;
+}
+
 @Injectable()
 export class PeopleService {
   constructor(
@@ -77,7 +86,8 @@ export class PeopleService {
 
   /**
    * Every member (removed ones too, for history) and the invitations that can still be used. `manage_people` only. Each
-   * approver still in carries their AI allowance (ADR-0022), on or off, with today's figures; everyone else null.
+   * approver still in carries their AI allowance (ADR-0022), on or off, with today's figures; everyone else null. Someone
+   * who cannot change an allowance (an admin, without `manage_caps`) gets null for everyone.
    */
   async list(ctx: RequestContext): Promise<PeopleResponse> {
     requireCapability(ctx.actor, 'manage_people');
@@ -88,7 +98,7 @@ export class PeopleService {
     const open = await this.db.orm.select().from(invitation)
       .where(and(eq(invitation.workspaceId, ctx.workspace.id), isNull(invitation.usedAt), isNull(invitation.revokedAt), gt(invitation.expiresAt, new Date())))
       .orderBy(desc(invitation.createdAt), desc(invitation.id));
-    const approvers = members.filter(({ member }) => member.role === 'approver' && !member.removedAt).map(({ member }) => member.actorId);
+    const approvers = !can(ctx.actor, 'manage_caps') ? [] : members.filter(({ member }) => member.role === 'approver' && !member.removedAt).map(({ member }) => member.actorId);
     const allowances = await allowanceViews(this.db.orm, ctx.workspace.id, approvers, new Date());
     return {
       members: members.map(({ member, displayName }): MemberView => ({
@@ -146,6 +156,7 @@ export class PeopleService {
         .where(and(eq(workspaceMember.workspaceId, ctx.workspace.id), eq(workspaceMember.actorId, actorId))).for('update'))[0];
       if (!row) throw notFound('Member');
       if (row.role === 'owner') throw new AppError(409, 'owner_cannot_be_removed', 'The owner cannot be removed');
+      if (row.role === 'admin') requireCapability(ctx.actor, 'manage_admins');
       if (row.removedAt) return;
       const at = new Date();
       await tx.update(workspaceMember).set({ removedAt: at }).where(eq(workspaceMember.id, row.id));
@@ -159,8 +170,11 @@ export class PeopleService {
       }
       // ADR-0016 slice 2: the share links they made stop working too.
       const linksRevoked = await revokeLinksCreatedBy(tx, ctx, actorId, at);
+      // An invitation an admin made does not outlive their membership.
+      const invitationsRevoked = await revokeInvitationsMadeBy(tx, ctx, actorId, at);
       await audit(tx, ctx, 'member.removed', 'actor', actorId, {
         role: row.role, sessionsEnded: ended.length, tokensRevoked: tokens.length, shareLinksRevoked: linksRevoked,
+        ...(invitationsRevoked ? { invitationsRevoked } : {}),
       });
     });
   }

@@ -296,3 +296,10 @@ export function auditLogSetting(env: NodeJS.ProcessEnv): boolean {
   return featureSetting(env, 'POII_AUDIT_LOG_ENABLED');
 }
 // end ADR-0016 §4 audit log ------------------------------------------------------------------------
+
+// ADR-0016 Amendment 1, part B: team admin ----------------------------------------------------------
+/** `Settings.teamAdmin`: the admin role and the Team admin page (POII_TEAM_ADMIN_ENABLED=true). Off: 404, and no admin. */
+export function teamAdminSetting(env: NodeJS.ProcessEnv): boolean {
+  return featureSetting(env, 'POII_TEAM_ADMIN_ENABLED');
+}
+// end ADR-0016 Amendment 1, part B ------------------------------------------------------------------

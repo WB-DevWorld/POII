@@ -17,13 +17,13 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   accountNav, auditNav, connectorNav, MENU_ID, MENU_SEARCH_ID, menuButtonName, menuWords, moreNav, newChatNav, offered, peopleNav, primaryNav, searchNav, sharingNav,
-  showsMenu, spendingTodayNav, waitingFigure, waitingNav, waitingWords, type MenuLink, type NavItem,
+  showsMenu, spendingTodayNav, teamNav, waitingFigure, waitingNav, waitingWords, type MenuLink, type NavItem,
 } from '@/lib/navigation';
 import { BrandMark, Icon, type IconName } from './Icon';
 
 const NAV_TEST_IDS = new Map<NavItem, string>([
   [accountNav, 'nav-account'], [peopleNav, 'nav-people'], [sharingNav, 'nav-sharing'], [connectorNav, 'nav-connector'],
-  [auditNav, 'nav-audit'],
+  [auditNav, 'nav-audit'], [teamNav, 'nav-team'],
 ]);
 /** Every project: the tree of projects at the top of Files and folders (its id there). */
 const ALL_PROJECTS: MenuLink = { href: '/files#projects', label: menuWords.allProjects };
@@ -164,7 +164,7 @@ export function AppNav({
   if (!shown) return null;
 
   const isCurrent = (item: NavItem) => item.current(pathname, new URLSearchParams(search.toString()));
-  const more = [...moreNav, peopleNav, sharingNav, connectorNav, auditNav].filter(item => offered(item, allowed)).concat(signedIn ? [accountNav] : []);
+  const more = [...moreNav, peopleNav, teamNav, sharingNav, connectorNav, auditNav].filter(item => offered(item, allowed)).concat(signedIn ? [accountNav] : []);
   const figure = waitingFigure(waiting);
 
   return (
