@@ -22,6 +22,8 @@ import { isoFromInput, parseConflictLines, type TimeConflictValue } from '@/lib/
 import { guessMediaType, readTextUpload, uploadRefusal, uploadRefusalCode } from '@/lib/upload';
 import { recordsListReturn } from '@/lib/notices';
 import { readingReturn } from '@/lib/reading';
+import { retryKey } from '@/lib/retry-key';
+import { SESSION_COOKIE } from '@/lib/session';
 import { SAMPLE_CONVERSATION, SAMPLE_DECISION, SAMPLE_TITLE, sampleSpan } from '@/lib/sample';
 
 class InputProblem extends Error {
@@ -335,16 +337,23 @@ async function recordFieldsFrom(fd: FormData): Promise<Omit<CreateRecordRequest,
   };
 }
 
+/**
+ * A new record's Idempotency-Key: a send whose answer was lost, sent again, gets the record the first one made instead
+ * of a second one (lib/retry-key.ts; docs/quality/experience-audit.md, EA-005).
+ */
+async function recordRetryKey(body: unknown): Promise<string> {
+  const { cookies } = await import('next/headers');
+  return retryKey('record', (await cookies()).get(SESSION_COOKIE)?.value, body);
+}
+
 export async function createRecordAction(_state: ActionState, fd: FormData): Promise<ActionState> {
   let record: RecordDetail;
   try {
     const evidence = evidenceFrom(fd);
     const fields = await recordFieldsFrom(fd);
     const supersedes = trimmed(fd, 'supersedesRecordId');
-    record = await apiJson<RecordDetail>('/v1/records', {
-      method: 'POST',
-      body: { ...fields, evidence, ...(supersedes ? { supersedesRecordId: supersedes } : {}) },
-    });
+    const body = { ...fields, evidence, ...(supersedes ? { supersedesRecordId: supersedes } : {}) };
+    record = await apiJson<RecordDetail>('/v1/records', { method: 'POST', body, idempotencyKey: await recordRetryKey(body) });
   } catch (error) {
     return failure(error);
   }
@@ -373,17 +382,15 @@ export async function markPassageAction(_state: ActionState, fd: FormData): Prom
     if (statedRole === 'assistant' && !(actorId && UUID.test(actorId))) throw new InputProblem('Choose who said it.');
     const statementMode = oneOf(trimmed(fd, 'statementMode') || 'quoted', statementModes, 'statement mode');
     if (statementMode === 'ai_extracted') throw new InputProblem('"AI extracted" is reserved for AI output.');
-    record = await apiJson<RecordDetail>('/v1/records', {
-      method: 'POST',
-      body: {
-        kind: oneOf(trimmed(fd, 'kind'), recordKinds, 'kind'),
-        title,
-        statementMode,
-        statedRole,
-        ...(statedRole === 'assistant' ? { statedByActorId: actorId } : {}),
-        evidence: [{ sourceId, revisionId, startChar, endChar, role: 'primary' }],
-      },
-    });
+    const body = {
+      kind: oneOf(trimmed(fd, 'kind'), recordKinds, 'kind'),
+      title,
+      statementMode,
+      statedRole,
+      ...(statedRole === 'assistant' ? { statedByActorId: actorId } : {}),
+      evidence: [{ sourceId, revisionId, startChar, endChar, role: 'primary' }],
+    };
+    record = await apiJson<RecordDetail>('/v1/records', { method: 'POST', body, idempotencyKey: await recordRetryKey(body) });
   } catch (error) {
     return failure(error);
   }
