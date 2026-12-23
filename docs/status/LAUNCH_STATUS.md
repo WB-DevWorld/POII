@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-23 23:04 UTC.** Launch day: 26 December 2026.
+**Last update: 2026-12-23 23:18 UTC.** Launch day: 26 December 2026.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger.
 
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `831d45c`, one merge behind `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 23 December 23:04 UTC |
+| Staging serves `831d45c`, one merge behind `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 23 December 23:18 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. CI on `main` is running; not on staging yet | GitHub, `a6505ad` |
 | Nightly staging backup ran 23 December 03:15 UTC and succeeded | `/health/version` |
 | AccessLobby is switched on, on staging | `/health/version` |
@@ -38,11 +38,11 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 | Page speed, part 1: #393 | `verify` passed (`7b429d8`); approved by the owner on GitHub 22:03 UTC |
 | Page speed, part 2: #394 | `verify` passed (`3b99897`); approved by the owner on GitHub 22:03 UTC |
 | Page speed, part 3: #395, which contains the other two | `verify` passed (`0931132`); approved by the owner on GitHub 22:03 UTC. The plan is to merge the whole change through this one |
-| Source details page of the New look: #407 | Built; its author's browser run passed 540 of 541, the other test needs a network address the test machine lacks. A small change after that run was tested with the 75 affected tests only. Now classed as gated, so it needs the owner's review on GitHub. `verify` is running. Goes in after #395 |
+| Source details page of the New look: #407 | Built; its author's browser run passed 540 of 541, the other test needs a network address the test machine lacks. A small change after that run was tested with the 75 affected tests only. Now classed as gated, so it needs the owner's review on GitHub. Every other check passes. Goes in after #395 |
 
 ## Outstanding
 
-| Pull request | State at 23 December 23:04 UTC |
+| Pull request | State at 23 December 23:18 UTC |
 | --- | --- |
 | #364 Settings page; #366 file counts; #315 hook test in CI; #391 staging release manifests | Every check passes and the owner approved them on GitHub; ready to merge |
 | #392 dependency updates | `verify` passes; gated, **waits for the owner's review on GitHub** |
@@ -51,9 +51,9 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 | #401 record of the first AccessLobby checks; #404 browser tests | Routine; checks passed, but both now conflict with `main` and wait for #398 |
 | #417 test that a late migration is still applied | Routine; `verify` is running |
 | #397 `hono` security update to 4.13.28 | Every check passes. Kept open in case #392, which already brings a safe version, does not go in |
-| #405 a passage marked again after a lost answer is saved once, not twice | A fault found on `main`; fixed, `verify` is running |
-| #408 wording when POII does not answer a save | Gated; goes in after #405 and needs the owner's review on GitHub; CI running |
-| #413 the Reader's Details no longer send the document text twice (that view was over the 150 KB page budget, about 160 KB) | Gated; needs the owner's review on GitHub; `verify` is running |
+| #405 a passage marked again after a lost answer is saved once, not twice | Routine; every check passes; ready to merge after #395 |
+| #408 wording when POII does not answer a save | Gated; goes in after #405 and needs the owner's review on GitHub; every other check passes |
+| #413 the Reader's Details no longer send the document text twice (that view was over the 150 KB page budget, about 160 KB) | Gated; every other check passes; needs the owner's review on GitHub |
 
 New features the owner asked for on 23 December, each switched off by default and none needed for the launch: #402, #403, #406, #409, #410, #411, #412, #414, #415, #416, #418. They are gated drafts, not approved yet, and most of their CI runs were cancelled on purpose, to let the launch pull requests go first. GitGuardian flags #414: it is a made-up password in a test, not a real one (read in the code).
 
@@ -102,7 +102,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-23 21:04 UTC: no change in POII. Twenty-second cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-23 21:18 UTC: no change: all eight open pull requests pass CI and wait for approval. Staging healthy.
 - 2026-12-23 21:34 UTC: no change in POII. Twenty-third cross-team review, nothing needs work in POII; the shop teams report their launch may move past 26 December. Staging healthy.
 - 2026-12-23 21:43 UTC: the owner confirmed that POII's server is managed by the older production Dokploy, so POII's production set-up waits for its planned maintenance.
@@ -114,3 +113,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-23 22:34 UTC: merges still on hold for ERPNext's production update. Eight more pull requests opened (#411 to #418); #398, #399 and #400 are green. Twenty-fifth cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-23 22:49 UTC: ERPNext put its production back on the old versions and lifted its hold, so POII merges can go on. It reports the maintenance of the older production Dokploy for 24 December 18:45 UTC. Staging healthy.
 - 2026-12-23 23:04 UTC: #400 merged at 22:50 UTC; CI on main is running and staging has not taken it yet. Twenty-sixth cross-team review, nothing needs work in POII. Staging healthy.
+- 2026-12-23 23:18 UTC: #405, #407, #408 and #413 now pass `verify`. CI on main for #400 is still running (since 22:50), so staging has not taken it and #395 has not merged. Staging healthy.
