@@ -267,7 +267,10 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const detailsPart = detailsOpen ? ctx?.details ?? null : null;
   const [sourceDetail, quotingRecords] = detailsOpen
     ? detailsPart
-      ? [{ ok: true as const, data: withReadingText(detailsPart, view.revision) }, { ok: true as const, data: detailsPart.quoting }]
+      ? [
+        withReadingText(detailsPart, view.revision) ?? await apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(view.source.id)}`),
+        { ok: true as const, data: detailsPart.quoting },
+      ]
       : await Promise.all([
         apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(view.source.id)}`),
         apiTry<RecordSummary[]>(`/v1/sources/${encodeURIComponent(view.source.id)}/records`),

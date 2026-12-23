@@ -42,11 +42,12 @@ test('versions are listed newest first, the newest and the one being read named'
   ]);
 });
 
-test('Details\' source takes the reading\'s text when the API left it out, and only for the version read', () => {
+test('Details\' source takes the reading\'s text when the API left it out; read again when the versions differ', () => {
   const rev = (id: string, contentText: string) => ({ id, contentText }) as unknown as RevisionView;
   const source = { id: 's', currentRevision: rev('r2', '') } as unknown as SourceDetail;
-  assert.equal(withReadingText({ source, textLeftOut: true }, rev('r2', 'The text.')).currentRevision.contentText, 'The text.');
-  assert.equal(withReadingText({ source, textLeftOut: true }, rev('r1', 'Older.')), source, 'another version read: as sent');
+  assert.equal(withReadingText({ source, textLeftOut: true }, rev('r2', 'The text.'))?.data.currentRevision.contentText, 'The text.');
+  // A new version saved between the reading and the context: the reading holds r1, the API left out r2's text.
+  assert.equal(withReadingText({ source, textLeftOut: true }, rev('r1', 'Older.')), null);
   const sent = { ...source, currentRevision: rev('r2', 'Sent.') } as SourceDetail;
-  assert.equal(withReadingText({ source: sent, textLeftOut: false }, rev('r2', 'The text.')), sent);
+  assert.deepEqual(withReadingText({ source: sent, textLeftOut: false }, rev('r1', 'Older.')), { ok: true, data: sent }, 'text sent: as sent');
 });

@@ -65,11 +65,13 @@ export function versionRows(revisions: readonly RevisionMeta[], newestId: string
 
 /**
  * Details' source with its newest text: the API leaves it out when the Reader reads that version (`text=0`,
- * `textLeftOut`; owner's page budget, the text once a page), so it is the reading's. A reading of another version
- * leaves the text as the API sent it.
+ * `textLeftOut`; owner's page budget, the text once a page), so it is the reading's. Null when the API left it out
+ * but the reading is of another version (a new version saved between the two calls): the Reader reads the source
+ * again rather than show it without its text.
  */
-export function withReadingText(details: { source: SourceDetail; textLeftOut: boolean }, read: RevisionView): SourceDetail {
+export function withReadingText(details: { source: SourceDetail; textLeftOut: boolean }, read: RevisionView): { ok: true; data: SourceDetail } | null {
   const { source } = details;
-  if (!details.textLeftOut || read.id !== source.currentRevision.id) return source;
-  return { ...source, currentRevision: { ...source.currentRevision, contentText: read.contentText } };
+  if (!details.textLeftOut) return { ok: true, data: source };
+  if (read.id !== source.currentRevision.id) return null;
+  return { ok: true, data: { ...source, currentRevision: { ...source.currentRevision, contentText: read.contentText } } };
 }
