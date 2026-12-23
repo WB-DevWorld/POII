@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-23 10:34 UTC.** Launch day: 26 December 2026.
+**Last update: 2026-12-23 10:49 UTC.** Launch day: 26 December 2026.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger.
 
@@ -12,7 +12,7 @@ Staging works. Production does not exist yet, and setting it up needs the owner.
 | --- | --- | --- |
 | Staging | Healthy | Nothing blocking |
 | Production | **Not ready** | Set-up and activation by the owner; no production deploy has run (the "Deploy production" runs in GitHub stop at their switch) |
-| Release-one code | Mostly merged | 7 POII pull requests open, 3 of them in conflict with `main` |
+| Release-one code | Mostly merged | 8 pull requests open, 2 of them (#394, #395) in conflict with `main` |
 | Sign-in through AccessLobby | On, on staging | The owner's checks with a real account; a production client. Password sign-in does not depend on it |
 
 ## What POII owns
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `831d45c`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, read 23 December 10:31 to 10:35 UTC |
+| Staging serves `831d45c`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 23 December 10:48 UTC |
 | Nightly staging backup ran 23 December 03:15 UTC and succeeded | `/health/version` |
 | AccessLobby is switched on, on staging | `/health/version` |
 | Merged 22 December: #338, #310, #309, #339, #390, #337, #357, #367, #368 | GitHub |
@@ -34,11 +34,13 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 | What | State |
 | --- | --- |
 | Launch-readiness audit of this repository | Started 23 December 10:30 UTC |
-| Page speed, three parts: #393, #394, #395 (merge in that order) | Open, gated, **in conflict with `main`**, so CI has not run on them |
+| Page speed, part 1: #393 | Brought up to date with `main` at 10:41 UTC (`7b429d8`). The session doing it reports API 827/827, web unit 605/605 and Home browser tests 28/28 locally. CI `verify` is running. Gated: needs the owner's approval |
+| Page speed, part 2: #394 | Being brought up to date; 1 of 834 API tests failed locally and is being fixed. Not pushed yet |
+| Page speed, part 3: #395 | Follows #394; still in conflict with `main` |
 
 ## Outstanding
 
-| Pull request | State at 10:32 UTC |
+| Pull request | State at 10:48 UTC |
 | --- | --- |
 | #364 Settings page; #366 file counts; #315 hook test in CI | `verify` passes; wait for the owner's approval (earlier approvals were dismissed) |
 | #391 staging release manifests | `verify` passes; waits for the owner's approval |
@@ -82,10 +84,11 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 ## Risks
 
 - Three days are left and production has never been deployed, so its first deploy, backup and restore check all fall in that time.
-- The three page-speed pull requests must be brought up to date with `main`, pass CI and be approved one after another.
+- The three page-speed pull requests must be up to date with `main`, pass CI and be approved one after another.
 - AccessLobby staging restarts can briefly fail sign-ins during checks.
 
 ## Update log
 
 - 2026-12-23 10:33 UTC: first version.
 - 2026-12-23 10:34 UTC: added the Delivery Engine team's status file; nothing changed in POII.
+- 2026-12-23 10:49 UTC: #393 updated and pushed, CI running; #394 in progress. Corrected the count of open pull requests from 7 to 8. Staging unchanged and healthy.
