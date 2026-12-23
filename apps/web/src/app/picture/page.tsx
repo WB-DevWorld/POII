@@ -350,8 +350,14 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
 }
 
 /** The number beside a card's heading, as a small pill (the New look's `.count`). */
+/** The count beside a heading. The hidden comma keeps a screen reader from running it into the words ("Decided now0"; quality audit EA-013). */
 function Count({ n, words }: { n: number; words?: string }) {
-  return <span className={s.count}>{words ?? n}</span>;
+  return (
+    <span className={s.count}>
+      <span className="visually-hidden">, </span>
+      {words ?? n}
+    </span>
+  );
 }
 
 /**
