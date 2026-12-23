@@ -2,6 +2,12 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## Organising with AI no longer names a setting to people — 2026-12-23 UTC
+
+With AI off, `/ai/organise` told every reader to set `POII_AI_ENABLED=true`. It now says the person who runs POII can switch AI on, and the setting's name sits under "Technical details", as on Check before it is sent (ADR-0023 §6).
+
+- **Run locally:** web typecheck clean; Playwright `ai.spec`, `ai-fold`, `organise-page`: 12 passed (AI off, local-owner). Not run on staging.
+
 ## Product experience and quality: design reference, experience audit, quality gate — 2026-12-21 UTC
 
 Docs only (routine): `docs/quality/README.md`, `docs/quality/experience-audit.md`, `docs/quality/page-budgets.md`, and a "Quality gate" section in `.github/pull_request_template.md`. Written against `main` `29568b0`. No code, label, budget, gate or workflow changes.

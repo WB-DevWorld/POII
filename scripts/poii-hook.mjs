@@ -16,6 +16,9 @@
 //     `claude-code:<sessionId>`; a longer transcript later becomes a new revision via
 //     `POST /v1/sources/:id/revisions`) and ensures an `ai_assistant` actor "Claude Code (hook)" exists. It
 //     never creates records or approvals; a `propose` token cannot confirm anything anyway.
+//   - The text is in format 2 (`origin.textFormat`): the conversation importer's "### Message N · role · speaker ·
+//     time" headers with every message line quoted with "> ", so nothing inside a message can forge a header or a
+//     speaker. A chat the first hook began (format 1, unquoted) goes on in format 1, so its earlier text never changes.
 //   - It never blocks Claude Code: every failure is logged to stderr with the prefix `[poii-hook]` and the
 //     process exits 0, at the latest after POII_HOOK_TIMEOUT_MS (default 10000 ms, at most 60000 ms).
 //
@@ -193,14 +196,55 @@ export function extractMessages(jsonl, { lastAssistantMessage = null } = {}) {
   return messages;
 }
 
+// ----- the source text ----------------------------------------------------------------------------------
+//
+// Two text formats (docs/claude-code-hook.md, "The text"). The number is recorded in the source's origin as
+// `textFormat`; a source the first hook made has none, which means format 1.
+//   1: "--- N · user prompt · time ---" headers and the message lines as they are. A line inside a message can
+//      take the shape of the next header, and the Reader then shows the rest of that message as the other
+//      speaker's. Written only to continue a chat the first hook began, so its earlier text never changes.
+//   2: the conversation importer's layout (docs/conversation-import.md, ADR-0026 §2): "### Message N · role ·
+//      speaker · time" headers and every message line quoted with "> ", so no line of a message can look like a
+//      header and the speakers cannot be forged from inside a message. Every new chat is written in it.
+
+export const TEXT_FORMAT = 2;
+export const TEXT_FORMATS = [1, 2];
+export const PROMPT_SPEAKER = 'Prompt typed in Claude Code';
+export const ANSWER_SPEAKER = 'Claude Code';
+const TIME_UNKNOWN = 'time unknown';
+
+/** The text format of a stored capture, from its source's origin: 1 when the origin names none, null when unknown. */
+export function storedTextFormat(origin) {
+  const format = origin && typeof origin === 'object' ? origin.textFormat : undefined;
+  if (format === undefined) return 1;
+  return TEXT_FORMATS.includes(format) ? format : null;
+}
+
+/** An ISO time with milliseconds, as the Reader's headers expect, or null for a missing or implausible time. */
+function headerTime(value) {
+  if (typeof value !== 'string' || !value) return null;
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return null;
+  const year = new Date(ms).getUTCFullYear();
+  return year >= 2000 && year <= 2200 ? new Date(ms).toISOString() : null;
+}
+
+/** A name on one line: control characters (line breaks among them) become spaces. */
+const oneLine = value => String(value).replace(/[\p{Cc}\u2028\u2029]/gu, ' ');
+
+const quote = text => text.split('\n').map(line => (line ? `> ${line}` : '>')).join('\n');
+
 /**
- * Builds the source text and per-message attribution. Deterministic for a given transcript, so an unchanged
- * transcript yields identical content (the API then deduplicates).
+ * Builds the source text and per-message attribution in `textFormat` (default 2). Deterministic for a given
+ * transcript, so an unchanged transcript yields identical content (the API then deduplicates), and a longer one
+ * yields a text that starts with the earlier one, so marks re-anchor exactly.
  */
-export function buildSource({ sessionId, projectName, messages, capture, redactions }) {
+export function buildSource({ sessionId, projectName, messages, capture, redactions, textFormat = TEXT_FORMAT }) {
+  if (!TEXT_FORMATS.includes(textFormat)) throw new Error(`unknown text format ${textFormat}`);
   const kept = messages.filter(m => (m.role === 'user' ? capture.includes('prompts') : capture.includes('answers')));
   const what = [capture.includes('prompts') ? "the user's typed prompts" : null, capture.includes('answers') ? "Claude Code's final answers" : null]
     .filter(Boolean).join(' and ');
+  if (textFormat === 2) return buildQuoted({ sessionId, projectName, kept, what, redactions });
   const header = [
     `Claude Code session ${sessionId}`,
     `Project: ${projectName}`,
@@ -222,7 +266,35 @@ export function buildSource({ sessionId, projectName, messages, capture, redacti
     index.push({ index: i + 1, role: m.role, timestamp: m.timestamp ?? null, startChar, endChar: content.length });
     content += '\n';
   });
-  return { content, messages: index, redaction: { withheldLines: withheld, patterns: [...hits].sort() } };
+  return { textFormat: 1, content, messages: index, redaction: { withheldLines: withheld, patterns: [...hits].sort() } };
+}
+
+/**
+ * Text format 2. A message's `startChar` is its first character after the "> " of its first line, `endChar` the end
+ * of its last line: the quote markers of its later lines lie inside that range.
+ */
+function buildQuoted({ sessionId, projectName, kept, what, redactions }) {
+  let content = `# Claude Code session ${sessionId}\n\n`
+    + `Saved by the POII Claude Code hook, text format 2. Project: ${oneLine(projectName)}. It holds ${what} only, `
+    + 'word for word. Tool calls, tool output and file contents are not included; lines that looked like secrets are '
+    + 'withheld and marked. Every line of a message is quoted with "> ".\n';
+  const index = [];
+  const hits = new Set();
+  let withheld = 0;
+  kept.forEach((m, i) => {
+    const r = redactText(m.text.replace(/\r\n/g, '\n').trimEnd(), redactions);
+    withheld += r.withheld;
+    r.patterns.forEach(p => hits.add(p));
+    const at = headerTime(m.timestamp);
+    const speaker = m.role === 'user' ? PROMPT_SPEAKER : ANSWER_SPEAKER;
+    content += `\n### Message ${i + 1} · ${m.role} · ${speaker} · ${at ?? TIME_UNKNOWN}\n\n`;
+    const quoted = quote(r.text);
+    const startChar = content.length + (quoted.startsWith('> ') ? 2 : 1);
+    content += quoted;
+    index.push({ index: i + 1, role: m.role, timestamp: at, startChar, endChar: content.length });
+    content += '\n';
+  });
+  return { textFormat: 2, content, messages: index, redaction: { withheldLines: withheld, patterns: [...hits].sort() } };
 }
 
 // ----- configuration ----------------------------------------------------------------------------------
@@ -488,6 +560,7 @@ export async function run({ env = process.env, stdinText, now = () => new Date()
     origin: {
       importedFrom: 'claude-code-hook',
       hookVersion: HOOK_VERSION,
+      textFormat: built.textFormat,
       sessionId,
       cwd: projectName,
       capturedAt: now().toISOString(),
@@ -512,15 +585,26 @@ export async function run({ env = process.env, stdinText, now = () => new Date()
     log(`identical content already exists as source ${created.body.id}; nothing added`);
     return 'duplicate-content';
   }
+  // A chat keeps the text format it began with, so its earlier text never changes and marks re-anchor exactly: a
+  // chat the first hook began goes on in format 1 to its end.
+  const textFormat = storedTextFormat(created.body.origin);
+  if (textFormat === null) {
+    log(`source ${created.body.id} holds a text format this hook does not know; nothing added`);
+    return 'unknown-format';
+  }
+  const next = textFormat === built.textFormat
+    ? built
+    : buildSource({ sessionId, projectName, messages, capture: config.capture, redactions: config.redactions, textFormat });
+  if (next.content.length > MAX_CONTENT_CHARS) { log('captured text is larger than 5,000,000 characters; nothing sent'); return 'too-large'; }
   const currentLength = created.body.currentRevision?.byteLength ?? 0;
-  if (currentLength > Buffer.byteLength(built.content, 'utf8')) {
+  if (currentLength > Buffer.byteLength(next.content, 'utf8')) {
     // A later capture of the same session already landed (async hooks may finish out of order).
     if (debug) log('the stored capture is already longer; nothing added');
     return 'unchanged';
   }
   const revision = await call(base, settings.POII_TOKEN, 'POST', `/v1/sources/${created.body.id}/revisions`, {
-    content: built.content,
-    note: `claude-code-hook: ${built.messages.length} messages, ${built.redaction.withheldLines} lines withheld`,
+    content: next.content,
+    note: `claude-code-hook: ${next.messages.length} messages, ${next.redaction.withheldLines} lines withheld`,
   }, deadline);
   if (revision.status === 201) {
     log(`captured session ${sessionId.slice(0, 8)}: revision ${revision.body?.revisionNo} of source ${created.body.id}`);
