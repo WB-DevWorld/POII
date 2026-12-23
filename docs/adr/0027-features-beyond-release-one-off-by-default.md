@@ -24,7 +24,7 @@ Status: proposed · 2026-12-23 · Applies the owner's decision of 2026-12-23 (re
 | Audit log: read and export | Add team sign-in, admin and audit export | `POII_AUDIT_LOG_ENABLED` | Nothing |
 | Team administration: the admin role, changing roles, ending sign-ins | Add team sign-in, admin and audit export | `POII_TEAM_ADMIN_ENABLED` | Nothing |
 | Team sign-in through AccessLobby | Add team sign-in, admin and audit export | `POII_TEAM_SIGNIN_ENABLED` | AccessLobby sign-in on already, and each person admitted to POII at AccessLobby |
-| A view of how records relate | Compare POII with Atlassian Teamwork Graph | named in its PR | Nothing |
+| A view of how records relate | Compare POII with Atlassian Teamwork Graph | `POII_RELATED_RECORDS_ENABLED` | Nothing |
 
 Every setting above is passed to the API service only, in `compose.dokploy.yaml`, and `infra/scripts/check_compose.py` fails if a switch is missing, on by default, or given to another service. Design details are in each feature's own ADR or amendment (team sign-in: an amendment to ADR-0016).
 
