@@ -27,6 +27,7 @@ import type {
   AssignmentMadeBy,
   AssignmentState,
   AssignmentView,
+  AuditArea,
   ChatCoverage,
   ChatItemLabel,
   ChatScopeKind,
@@ -155,11 +156,23 @@ export const authorityTerms: Vocabulary<Authority> = {
 /** A person's role in the workspace (ADR-0016): fixed when they join; to change it, remove them and invite them again. */
 export const memberRoleTerms: Vocabulary<MemberRole> = {
   owner: { label: 'Owner', meaning: 'Can do everything, including inviting and removing people. There is one owner, who cannot be removed.' },
+  admin: {
+    label: 'Admin',
+    meaning: 'Does what an approver does and runs the team: invites and removes people, changes roles and reads the audit log. Cannot delete, back up, share links, use AI or change limits, and cannot make or change another admin.',
+  },
   approver: {
     label: 'Approver',
     meaning: 'Reads everything, adds sources and records, and confirms or rejects them. Their confirmations are recorded as delegated and name them. Uses AI only when the owner allows it.',
   },
   viewer: { label: 'Viewer', meaning: 'Reads everything and changes nothing.' },
+};
+
+/** The audit log (ADR-0016 §4): what an event is about. */
+export const auditAreaTerms: Vocabulary<AuditArea> = {
+  access: { label: 'People and access', meaning: 'Sign-ins, people, roles, invitations, tokens, connected assistants and settings.' },
+  ai: { label: 'AI', meaning: 'What was sent to AI or refused, its limits and approvals.' },
+  out: { label: 'What left POII', meaning: 'Exports, shared links, backups and restores, and downloads of the audit log.' },
+  content: { label: 'Content', meaning: 'Sources, records, labels, files and folders, chats and background work.' },
 };
 
 export const evidenceRoleTerms: Vocabulary<EvidenceRole> = {
@@ -779,6 +792,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'People and programs', field: 'actor kind', terms: actorKindTerms },
   { heading: 'Authority to confirm', field: 'authority', terms: authorityTerms },
   { heading: 'People: roles', field: 'role', terms: memberRoleTerms },
+  { heading: 'Audit log: what it is about', field: 'area (audit log)', terms: auditAreaTerms },
   { heading: 'Access tokens', field: 'token status', terms: tokenStatusTerms },
   { heading: 'Shared links: what they show', field: 'kind (share links)', terms: shareKindTerms },
   { heading: 'Shared links: whether they open', field: 'state (share links)', terms: shareLinkStateTerms },

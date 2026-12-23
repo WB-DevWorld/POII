@@ -18,9 +18,10 @@ export const notAMember = () => new AppError(401, 'not_a_member', 'You are not a
 /**
  * The actor with the role of its active membership in `workspaceId`. A person without one is refused (401
  * `membership_removed` or `not_a_member`); every other kind of actor is returned as it is (an agent token carries its
- * scopes; AI and system actors hold no capability).
+ * scopes; AI and system actors hold no capability). `adminRole` is `Settings.teamAdmin`: while it is off, a stored admin
+ * is an approver, so switching team admin off takes the admin's extra powers away on the next request.
  */
-export async function withMembership(exec: Exec, who: ActorRow, workspaceId: string): Promise<ContextActor> {
+export async function withMembership(exec: Exec, who: ActorRow, workspaceId: string, adminRole = false): Promise<ContextActor> {
   if (who.kind !== 'person') return who;
   const row = (await exec.select({
     role: workspaceMember.role, removedAt: workspaceMember.removedAt,
@@ -32,7 +33,7 @@ export async function withMembership(exec: Exec, who: ActorRow, workspaceId: str
   if (row.removedAt) throw membershipRemoved();
   // Only an approver's allowance counts (authorization.ts ignores it on any other role too).
   const aiAllowance = row.role === 'approver' && row.aiAllowed === true ? { topTier: row.aiTopTier === true } : null;
-  return { ...who, role: row.role, aiAllowance };
+  return { ...who, role: row.role === 'admin' && !adminRole ? 'approver' : row.role, aiAllowance };
 }
 
 /** The role of an actor's active membership in `workspaceId`, or null (not a member, or removed). */

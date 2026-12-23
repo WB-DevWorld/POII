@@ -309,8 +309,20 @@ API field: `role` (`GET /v1/me`, `GET /v1/people`)
 | Shown as | Code | Meaning |
 | --- | --- | --- |
 | Owner | `owner` | Can do everything, including inviting and removing people. There is one owner, who cannot be removed. |
+| Admin | `admin` | Does what an approver does and runs the team: invites and removes people, changes roles and reads the audit log. Cannot delete, back up, share links, use AI or change limits, and cannot make or change another admin. |
 | Approver | `approver` | Reads everything, adds sources and records, and confirms or rejects them. Their confirmations are recorded as delegated and name them. Uses AI only when the owner allows it. |
 | Viewer | `viewer` | Reads everything and changes nothing. |
+
+### Audit log: what it is about
+
+API field: `area` (`GET /v1/audit`; ADR-0016 §4). Shown on Audit log (`/settings/audit`), while it is on.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| People and access | `access` | Sign-ins, people, roles, invitations, tokens, connected assistants and settings. |
+| AI | `ai` | What was sent to AI or refused, its limits and approvals. |
+| What left POII | `out` | Exports, shared links, backups and restores, and downloads of the audit log. |
+| Content | `content` | Sources, records, labels, files and folders, chats and background work. |
 
 ### Access tokens
 

@@ -19,7 +19,8 @@ const invalid = () => new AppError(401, 'invalid_token', 'The token is not valid
 const LAST_USED_EVERY_MS = 60_000;
 
 export class OwnerTokenIdentity implements IdentityPort {
-  constructor(private readonly db: Db, readonly inner: IdentityPort) {}
+  /** `adminRole`: `Settings.teamAdmin` (common/membership.ts). */
+  constructor(private readonly db: Db, readonly inner: IdentityPort, private readonly adminRole = false) {}
 
   get name(): string {
     return this.inner.name;
@@ -81,13 +82,13 @@ export class OwnerTokenIdentity implements IdentityPort {
   private async member(request: IdentityRequest): Promise<ResolvedIdentity> {
     const resolved = await this.inner.resolve(request);
     try {
-      return { ...resolved, actor: await withMembership(this.db.orm, resolved.actor, resolved.workspace.id) };
+      return { ...resolved, actor: await withMembership(this.db.orm, resolved.actor, resolved.workspace.id, this.adminRole) };
     } catch (error) {
       if (!(error instanceof AppError && error.code === 'not_a_member') || await this.workspaceExists(resolved.workspace.id)) throw error;
     }
     this.inner.invalidate();
     const again = await this.inner.resolve(request);
-    return { ...again, actor: await withMembership(this.db.orm, again.actor, again.workspace.id) };
+    return { ...again, actor: await withMembership(this.db.orm, again.actor, again.workspace.id, this.adminRole) };
   }
 
   private async workspaceExists(id: string): Promise<boolean> {

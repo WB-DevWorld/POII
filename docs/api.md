@@ -15,12 +15,15 @@ Authorization goes through the identity port on every request, and every check a
 | `backup` (make, list, download and read back backups) | yes | no | no | **no** | no |
 | `restore` | yes | no | no | **no** | no |
 | `manage_tokens` (owner tokens) | yes | no | no | **no** | no |
-| `manage_people` (people and invitations) | yes | no | no | **no** | no |
+| `manage_people` (people and invitations) | yes (an admin too) | no | no | **no** | no |
 | `oversee_work` (see and cancel everyone's jobs, uploads and import batches; without it, one's own) | yes | no | no | **no** | no |
 | `manage_organising` (create, change, run, undo and remove rules; merge labels; archive or restore labels) | yes | no | no | **no** | no |
 | `share` (create, list and revoke share links, and see their views; a link that includes never-send material also needs `delete`) | yes | no | no | **no** | no |
 | `manage_caps` (change the AI caps, with the password entered again; ADR-0015 §11) | yes | no | no | **no** | no |
 | `manage_connectors` (allow an assistant through the connector, register and disable its clients, revoke connections; offered only while the connector is on) | yes | no | no | **no** | no |
+| `view_audit` (read and export the audit log; offered only while it is on) | yes | no | no | **no** | no |
+| `manage_roles` (change roles, end sign-ins, the Team admin page; offered only while team admin is on) | yes (an admin too) | no | no | **no** | no |
+| `manage_admins` (the same for an admin, and making or removing one) | yes | no | no | **no** | no |
 
 An approver's `ai_execute` and `ai_top_tier` come from their AI allowance (ADR-0022, "People and invitations" below), read with the membership on every request and again under the provider's lock before a call's cost is reserved; it never brings `manage_caps` (no standing consent, no workspace caps). A person whose role does not hold the capability gets `403 role_not_allowed` with `details: { role, capability }` (for example `{ role: 'approver', capability: 'manage_organising' }` on `POST /v1/rules`). A viewer may still change their own display settings (`PATCH /v1/me/settings`), note a visit (`POST /v1/me/visit`), clear their own list of what they opened (`DELETE /v1/me/recent`), and use the read-class POSTs: context packs, the agent-instructions export and a conversation-import preview, which store an export record or nothing.
 
@@ -390,8 +393,37 @@ Removal sets `removedAt` on the membership and keeps it, the person actor and ev
 | GET | `/v1/invitations/:secret` | → `InvitationCheck` `{ role, expiresAt }` | Public (no session). Says whether the link can be used and for which role; nothing about the workspace. `404 invitation_not_found` (unknown or malformed), `410 invitation_used`, `410 invitation_revoked`, `410 invitation_expired`. |
 | POST | `/v1/invitations/:secret/accept` | `AcceptInvitationRequest` `{ login, password, displayName }` → `AcceptInvitationResponse` `{ actorId, displayName, role, signedIn }` + `Set-Cookie` | 201. Public, but sets a session, so it needs `x-poii-csrf: 1` and the web app's `Origin` like every cookie-authenticated change (`403 csrf_rejected`). Creates the person's sign-in user, then in one transaction their person actor (no `authority` on the actor: the role lives in the membership), their membership and the invitation's use; the invitation row is locked, so two accepts of one link at once give one person and one `410 invitation_used`. Then signs the person in as a password sign-in would (`signedIn: false` if only that step failed; they can sign in with their password). Errors as for the check, plus `409 login_taken`, `400 validation_failed` (login or password rules). Audited as `invitation.used`, `member.joined`, `member.role_set` and `auth.signed_in`. |
 
-Roles are fixed at join in this slice: there is no call to change one (remove and invite again). Admin and contributor are designed (ADR-0016) but not offered. An approver's AI allowance (ADR-0022) is off unless the owner turns it on; it changes what an approver may spend, never their role, and is not in a backup (`member_ai_allowance`, `member_ai_cap`).
+Roles are fixed at join unless team admin is on (below): without it there is no call to change one (remove and invite again). Contributor is designed (ADR-0016) but not offered. An approver's AI allowance (ADR-0022) is off unless the owner turns it on; it changes what an approver may spend, never their role, and is not in a backup (`member_ai_allowance`, `member_ai_cap`).
 <!-- end ADR-0016 slice 1 people and invitations -->
+
+<!-- ADR-0016 Amendment 1, part B team admin -->
+## Team admin (ADR-0016 Amendment 1, part B)
+
+The admin role, changing a person's role after they joined, and ending their sign-ins. Off unless `POII_TEAM_ADMIN_ENABLED=true`: the routes below do not exist (`404`), `manage_roles` and `manage_admins` are left out of `allowed` in `GET /v1/me`, and a stored admin counts as an approver from their next request.
+
+An **admin** holds `read`, `propose`, `confirm` (recorded as `delegated`), `manage_people`, `manage_roles`, `view_audit`, `oversee_work` and `manage_organising`. Never `delete`, `backup`, `restore`, `manage_tokens`, `share`, `manage_caps`, `manage_connectors`, `manage_admins` or AI (an AI allowance is an approver's only). An admin cannot make, change, sign out or remove an admin (`403 role_not_allowed`, `manage_admins`), and nobody changes the owner. People join as an approver or a viewer and are made an admin afterwards. In `GET /v1/people` an admin sees `aiAllowance` null for everyone.
+
+| Method | Path | Body → Response | Notes |
+| --- | --- | --- | --- |
+| GET | `/v1/team` | `?limit=&offset=` → `TeamResponse` | `manage_roles`. The people who are in, oldest first (`limit` 1 to 100, default 50), each with role, `sessions` (browsers signed in now), `lastSignInAt` (the newest of those), how they can sign in and whether the caller may change them; `total`; `openInvitations`; which features are on. Three queries whatever the number of people. |
+| PUT | `/v1/people/:actorId/role` | `SetMemberRoleRequest` `{ role }` → `SetMemberRoleResponse` | `manage_roles`; to or from `admin` also `manage_admins`. `role` is `admin`, `approver` or `viewer`. Counts from the person's next request. An approver's AI allowance is taken away with the role and does not come back; an admin's unused invitations are withdrawn. `409 owner_cannot_be_changed`; `404` unknown or removed. The same role again changes nothing. Audited as `member.role_set` with `previousRole`. |
+| POST | `/v1/people/:actorId/sign-out` | → `EndSessionsResponse` `{ sessionsEnded }` | `manage_roles`, for an admin `manage_admins`. Ends every sign-in of the person; they can sign in again. Audited as `member.sessions_ended`. |
+
+Removing an admin (`DELETE /v1/people/:actorId`) needs `manage_admins` and withdraws the invitations they made that nobody used.
+<!-- end ADR-0016 Amendment 1, part B team admin -->
+
+<!-- ADR-0016 §4 audit log -->
+## Audit log (ADR-0016 §4)
+
+Reads the append-only audit events every change already writes. Off unless `POII_AUDIT_LOG_ENABLED=true`: both routes then do not exist (`404`), `view_audit` is left out of `allowed` in `GET /v1/me` and the menu has no Audit log. Capability `view_audit`: the owner and an admin; never a token or an assistant. Everything is scoped to the request's workspace. Code: `apps/api/src/modules/identity/audit-log.*`.
+
+Filters, on both: `from` (included) and `to` (not included), ISO times with an offset; `area`: `access` (sign-in, people, roles, invitations, tokens, connector, settings), `ai`, `out` (exports, share links, backups, restores, exports of this log) or `content` (everything else); `actorId`.
+
+| Method | Path | Body → Response | Notes |
+| --- | --- | --- | --- |
+| GET | `/v1/audit` | `?from=&to=&area=&actorId=&limit=&cursor=` → `AuditListResponse` `{ events, nextCursor }` | Newest first; `limit` 1 to 100, default 50; `cursor` is `nextCursor` of the page before (`400 invalid_cursor` otherwise). `details` is the event's details as JSON text, at most 300 characters (`detailsCut` when there is more), so a page stays small. |
+| GET | `/v1/audit/export` | the filters and `format=csv\|jsonl` (default `csv`) → a file | Every event of the range, oldest first, up to the moment it was asked for, with full details and `requestId`; streamed in batches of 1,000. Audited as `audit.exported` (format and filters) before the first byte. A failure part way breaks the download off, so a cut file is never taken for a whole one. In CSV every field is quoted, and one that a spreadsheet would run as a formula gets a `'` in front. |
+<!-- end ADR-0016 §4 audit log -->
 
 <!-- ADR-0016 slice 2 share links -->
 ## Share links (ADR-0016 slice 2)

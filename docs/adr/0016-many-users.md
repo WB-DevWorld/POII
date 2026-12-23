@@ -99,3 +99,23 @@ Roles map onto the capabilities in `authorization.ts`. New capabilities are adde
 - Work in steps 1 to 3 of ADR-0015 follows §1 now: the arrivals table (#114) already carries the workspace and the actor. Folders, projects, labels, assignments, jobs, uploads, chats and connector grants will too, and the opening-screen setting is stored per person.
 - The single-owner assumption stays in place until slice 1, so nothing changes for the owner today.
 - Billing, organisation administration and AccessLobby organisation sign-in are not decided here.
+
+## Amendment 1 — team features before launch, each switched off
+
+Status: proposed · 2026-12-23. The owner asked on 2026-12-23 for the team features other products have (team sign-in, an admin console, audit export) to be built before launch ("Start and build everything now before launch"). This brings part of slice 3 forward. Each part is off until an environment switches it on, so nothing changes for release one's journeys, and each ships as its own gated PR. ADR-0027 has the rule for every feature built this way.
+
+### A. The audit log can be read and exported
+
+- `POII_AUDIT_LOG_ENABLED=true` adds `GET /v1/audit` and `GET /v1/audit/export` and the page `/settings/audit`. Off: the routes do not exist.
+- New capability `view_audit`, the owner's. Never a token or an assistant.
+- It reads the audit events every change already writes; nothing new is recorded except that the log was exported (`audit.exported`). Details can name folders, projects and people, so the file is as private as a backup.
+- One index is added (`audit_event_workspace_at_idx`); no row changes. How long events are kept is not decided here: today they are kept for as long as the workspace.
+
+### B. Team admin: the admin role, changing roles, ending sign-ins
+
+- `POII_TEAM_ADMIN_ENABLED=true` adds the page `/settings/team` and its routes (docs/api.md, "Team admin"). Off: the routes do not exist and a stored admin counts as an approver.
+- **The admin of §4, narrower.** An admin does what an approver does, and runs the team: people, invitations, roles, the audit log, everyone's jobs and the organising rules. Caps stay the owner's (changing one needs the owner's password), and so do deletion, backup, restore, tokens, share links, connectors and AI.
+- **An admin never makes or changes an admin.** That is the owner's alone (`manage_admins`), so admins cannot multiply or lock each other out.
+- **Leaving a role takes what came with it.** An approver's AI allowance ends; an admin's unused invitations are withdrawn, also when the admin is removed.
+- One value is added to `member_role`. PostgreSQL cannot take a value out of an enum again, so going back is: switch the setting off (admins count as approvers at once) or set the last admins to another role. The unused value does no harm, and an older API image gives a stored admin no access at all.
+- Not built: groups, per-project authority, organisation-wide policies and several workspaces.

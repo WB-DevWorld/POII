@@ -146,6 +146,10 @@ export const SCREEN_PAGES: ScreenPage[] = [
   // ADR-0015 §13: the assistants that use the connector. Under local-owner (as here) the connector is off, so this is the
   // page that says so; connector-settings.signin.spec.ts checks it with the connector on, its lists filled, at sizes too.
   { name: 'Assistants', path: '/settings/connector' },
+  // ADR-0016 §4: off here (POII_AUDIT_LOG_ENABLED), so the page that says so; audit-log.signin.spec.ts opens it with content.
+  // Off here too (POII_TEAM_ADMIN_ENABLED); team-admin.signin.spec.ts opens it with people.
+  { name: 'Team admin', path: '/settings/team' },
+  { name: 'Audit log', path: '/settings/audit' },
   { name: 'Sign in', path: '/signin', menu: false },
   // What the service worker shows when POII cannot be reached (ADR-0015 §10): kept on the device, so no menu.
   { name: 'The offline page', path: '/offline', menu: false },
