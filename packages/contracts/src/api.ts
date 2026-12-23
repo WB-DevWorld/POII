@@ -46,6 +46,8 @@ export const Capability = z.enum([
   'manage_organising', 'share', 'manage_caps', 'manage_connectors',
   // ADR-0022: choose the top tier of AI model (ADR-0018 §3): the owner, or an approver the owner allowed it.
   'ai_top_tier',
+  // ADR-0016 §4: read and export the audit log; offered only while POII_AUDIT_LOG_ENABLED=true.
+  'view_audit',
 ]);
 export type Capability = z.infer<typeof Capability>;
 
@@ -3072,6 +3074,55 @@ export type AcceptInvitationRequest = z.infer<typeof AcceptInvitationRequest>;
 /** The new person, signed in: the session is in `Set-Cookie`, as after a password sign-in (`signedIn: false` when it could not be). */
 export const AcceptInvitationResponse = z.object({ actorId: Id, displayName: z.string(), role: InvitableRole, signedIn: z.boolean() });
 export type AcceptInvitationResponse = z.infer<typeof AcceptInvitationResponse>;
+
+// ADR-0016 §4: the audit log -------------------------------------------------------------------------
+// Who did what and when, read from the append-only audit_event table. Off (404) unless POII_AUDIT_LOG_ENABLED=true;
+// capability `view_audit`. docs/api.md, "Audit log".
+
+/**
+ * What an event is about: `access` (sign-in, people, roles, invitations, tokens, connectors), `ai` (what was sent, caps,
+ * consents), `out` (what left POII: exports, share links, backups and restores, exports of this log), `content`
+ * (everything else: sources, records, labels, filing, jobs).
+ */
+export const AuditArea = z.enum(['access', 'ai', 'out', 'content']);
+export type AuditArea = z.infer<typeof AuditArea>;
+
+const AuditFilter = z.object({
+  /** From this moment on. */
+  from: z.iso.datetime({ offset: true }).optional(),
+  /** Up to, and not including, this moment. */
+  to: z.iso.datetime({ offset: true }).optional(),
+  area: AuditArea.optional(),
+  /** Only what this actor did. */
+  actorId: Id.optional(),
+});
+export const AuditListQuery = AuditFilter.extend({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  /** `nextCursor` of the page before. */
+  cursor: z.string().max(200).optional(),
+}).strict();
+export type AuditListQuery = z.infer<typeof AuditListQuery>;
+export const AuditExportQuery = AuditFilter.extend({ format: z.enum(['csv', 'jsonl']).default('csv') }).strict();
+export type AuditExportQuery = z.infer<typeof AuditExportQuery>;
+
+export const AuditEventView = z.object({
+  id: Id,
+  at: IsoTime,
+  /** Null when POII did it itself, or nobody was signed in (a refused sign-in). */
+  actorId: Id.nullable(),
+  actorDisplayName: z.string().nullable(),
+  /** For example `member.removed`. */
+  action: z.string(),
+  targetType: z.string(),
+  targetId: Id.nullable(),
+  /** The event's details as JSON text, at most 300 characters; `detailsCut` when there is more (the export has it all). */
+  details: z.string(),
+  detailsCut: z.boolean(),
+});
+export type AuditEventView = z.infer<typeof AuditEventView>;
+/** `GET /v1/audit`: newest first. */
+export const AuditListResponse = z.object({ events: z.array(AuditEventView), nextCursor: z.string().nullable() });
+export type AuditListResponse = z.infer<typeof AuditListResponse>;
 
 // ADR-0016 slice 2: read-only share links -----------------------------------------------------------
 // The owner shares one item by a link: a conversation with its marks, a record's story, the current picture, or a

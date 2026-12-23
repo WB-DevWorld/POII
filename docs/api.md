@@ -21,6 +21,7 @@ Authorization goes through the identity port on every request, and every check a
 | `share` (create, list and revoke share links, and see their views; a link that includes never-send material also needs `delete`) | yes | no | no | **no** | no |
 | `manage_caps` (change the AI caps, with the password entered again; ADR-0015 §11) | yes | no | no | **no** | no |
 | `manage_connectors` (allow an assistant through the connector, register and disable its clients, revoke connections; offered only while the connector is on) | yes | no | no | **no** | no |
+| `view_audit` (read and export the audit log; offered only while it is on) | yes | no | no | **no** | no |
 
 An approver's `ai_execute` and `ai_top_tier` come from their AI allowance (ADR-0022, "People and invitations" below), read with the membership on every request and again under the provider's lock before a call's cost is reserved; it never brings `manage_caps` (no standing consent, no workspace caps). A person whose role does not hold the capability gets `403 role_not_allowed` with `details: { role, capability }` (for example `{ role: 'approver', capability: 'manage_organising' }` on `POST /v1/rules`). A viewer may still change their own display settings (`PATCH /v1/me/settings`), note a visit (`POST /v1/me/visit`), clear their own list of what they opened (`DELETE /v1/me/recent`), and use the read-class POSTs: context packs, the agent-instructions export and a conversation-import preview, which store an export record or nothing.
 
@@ -392,6 +393,19 @@ Removal sets `removedAt` on the membership and keeps it, the person actor and ev
 
 Roles are fixed at join in this slice: there is no call to change one (remove and invite again). Admin and contributor are designed (ADR-0016) but not offered. An approver's AI allowance (ADR-0022) is off unless the owner turns it on; it changes what an approver may spend, never their role, and is not in a backup (`member_ai_allowance`, `member_ai_cap`).
 <!-- end ADR-0016 slice 1 people and invitations -->
+
+<!-- ADR-0016 §4 audit log -->
+## Audit log (ADR-0016 §4)
+
+Reads the append-only audit events every change already writes. Off unless `POII_AUDIT_LOG_ENABLED=true`: both routes then do not exist (`404`), `view_audit` is left out of `allowed` in `GET /v1/me` and the menu has no Audit log. Capability `view_audit`: the owner; never a token or an assistant. Everything is scoped to the request's workspace. Code: `apps/api/src/modules/identity/audit-log.*`.
+
+Filters, on both: `from` (included) and `to` (not included), ISO times with an offset; `area`: `access` (sign-in, people, roles, invitations, tokens, connector, settings), `ai`, `out` (exports, share links, backups, restores, exports of this log) or `content` (everything else); `actorId`.
+
+| Method | Path | Body → Response | Notes |
+| --- | --- | --- | --- |
+| GET | `/v1/audit` | `?from=&to=&area=&actorId=&limit=&cursor=` → `AuditListResponse` `{ events, nextCursor }` | Newest first; `limit` 1 to 100, default 50; `cursor` is `nextCursor` of the page before (`400 invalid_cursor` otherwise). `details` is the event's details as JSON text, at most 300 characters (`detailsCut` when there is more), so a page stays small. |
+| GET | `/v1/audit/export` | the filters and `format=csv\|jsonl` (default `csv`) → a file | Every event of the range, oldest first, up to the moment it was asked for, with full details and `requestId`; streamed in batches of 1,000. Audited as `audit.exported` (format and filters) before the first byte. A failure part way breaks the download off, so a cut file is never taken for a whole one. In CSV every field is quoted, and one that a spreadsheet would run as a formula gets a `'` in front. |
+<!-- end ADR-0016 §4 audit log -->
 
 <!-- ADR-0016 slice 2 share links -->
 ## Share links (ADR-0016 slice 2)
