@@ -103,6 +103,9 @@ import { ConnectorController, ConnectorMcpController, ConnectorWellKnownControll
 import { ConnectorService } from './modules/connector/connector.service.js';
 import { ChatsController } from './modules/chats/chats.controller.js'; // ADR-0020 Ask POII
 import { ChatsService } from './modules/chats/chats.service.js';
+// ADR-0016 §4 audit log: only while POII_AUDIT_LOG_ENABLED=true; otherwise its routes do not exist (404).
+import { AuditController } from './modules/identity/audit-log.controller.js';
+import { AuditService } from './modules/identity/audit-log.service.js';
 
 export { DB, SETTINGS };
 
@@ -149,6 +152,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ShareLinksController, SharedController, // ADR-0016 slice 2
       ChatsController, // ADR-0020 Ask POII
       ...(connector ? [ConnectorController, ConnectorMcpController, ConnectorWellKnownController] : []), // ADR-0015 §13
+      ...(settings.auditLog ? [AuditController] : []), // ADR-0016 §4
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -182,6 +186,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ShareLinksService, // ADR-0016 slice 2
       ChatsService, // ADR-0020 Ask POII
       ...(connector ? [ConnectorService] : []), // ADR-0015 §13
+      ...(settings.auditLog ? [AuditService] : []), // ADR-0016 §4
       // ADR-0015 §8 error tracking: off (sends nothing) while POII_ERROR_TRACKING_DSN is unset.
       { provide: ErrorReporter, useFactory: (s: Settings) => new ErrorReporter(s.errorTracking, s.version), inject: [SETTINGS] },
     ],
