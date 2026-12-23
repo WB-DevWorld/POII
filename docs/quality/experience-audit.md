@@ -8,9 +8,9 @@ Lines are never deleted or renumbered. Each line names the next check; a line cl
 
 | Status | Lines |
 | --- | --- |
-| Open | 8 (EA-001, 002, 007, 008, 009, 010, 011, 012) |
-| Unknown: not yet checked | 3 (EA-003, 004, 005) |
-| Fixed, recheck | 1 (EA-006) |
+| Open | 10 (EA-001, 002, 007, 008, 009, 010, 011, 012, 013, 014) |
+| Verified locally, CI to follow | 2 (EA-003, 004) |
+| Fixed, recheck | 2 (EA-005, 006) |
 | Closed | 0 |
 
 ## Lines
@@ -18,9 +18,9 @@ Lines are never deleted or renumbered. Each line names the next check; a line cl
 ### EA-001 · No screen-reader pass has been made · S2 · Open
 
 - **What:** WCAG 2.2 AA needs a person to hear what a screen reader says. `docs/accessibility-audit.md` ("What is left") rests 1.3.1, 4.1.2 and 4.1.3 partly on review until that pass is made.
-- **Evidence:** `docs/accessibility-audit.md`, owner choice 7; `docs/release-one-status.md`, "A screen-reader pass by a person". `docs/runbooks/screen-reader-pass.md` was written on 2026-12-06 for the old look and says its steps are rewritten for the New look first.
-- **Next check:** the builder rewrites the runbook's steps for the New look as it is on staging; then a person runs NVDA on Windows and VoiceOver on an iPhone over the journey, including the correction journey of EA-003, and records the result in the accessibility audit.
-- **Owner of the next step:** builder (runbook), then the owner (the pass).
+- **Evidence:** `docs/accessibility-audit.md`, owner choice 7; `docs/release-one-status.md`, "A screen-reader pass by a person". 2026-12-23: `docs/runbooks/screen-reader-pass.md` rewritten for the New look on `main` `831d45c`, its expected words read from that build's accessible names and headings in Chromium; step 17 added for the corrected source of EA-003.
+- **Next check:** a person runs NVDA on Windows and VoiceOver on an iPhone through the runbook and records the result in the accessibility audit.
+- **Owner of the next step:** the owner (the pass).
 
 ### EA-002 · Imported text is read with English rules · S3 · Open
 
@@ -28,26 +28,27 @@ Lines are never deleted or renumbered. Each line names the next check; a line cl
 - **Evidence:** `docs/accessibility-audit.md`, 3.1.2 and owner choice 5.
 - **Next check:** the owner's choice: nothing now, or an optional language per source (a contract and API change, gated).
 
-### EA-003 · Correcting a source that an answer rests on · S2 · Unknown
+### EA-003 · Correcting a source that an answer rests on · S2 · Verified locally
 
-- **What:** when a source is corrected (a new revision, a replaced record, a passage marked never-send, a share revoked), every place that leaned on the old words must show the change to a reader who may see it: an old citation, a search result, an Ask POII answer, the current picture, a context pack and a shared page. Nothing may keep showing the old words as current, and nothing hidden may leak.
-- **Evidence:** not yet mapped. Tests touch parts of it (`apps/web/test/reader-details.spec.ts`, `ask.spec.ts`, `journey-rest.spec.ts`, `acceptance.spec.ts`), but no test follows one correction to every place it reaches.
-- **Next check:** list each place a corrected source reaches and the test that covers it; add a browser test for the places none covers; then run the journey once on staging with fictional data.
-- **Owner of the next step:** builder.
+- **What:** when a source is corrected with a new version, every place that leaned on the old words must show the change, and nothing may keep showing the old words as the source's current ones.
+- **Evidence:** `apps/web/test/correction.spec.ts` (2026-12-23, `main` `831d45c`, local Chromium against the built web app and API, PostgreSQL 17): a new version drops the line a decision quotes; the record's story keeps the quote and says "not found in the newest version of the source"; "Read it where it was said" opens the earlier version, marked "(an earlier version)"; the newest Reader holds the line no more and its panel says "1 passage quoted from another version"; search finds the decision but not the source by the dropped word. The re-anchoring itself is tested in the API (`api.invariants.test.ts`).
+- **Not covered yet:** an Ask POII answer given before the correction (it needs AI or a stored chat), a context pack and a shared page that quote the old line, and a passage made never-send after the fact.
+- **Next check:** CI runs the test; then the same journey once on staging (step 17 of the screen-reader runbook covers what is heard).
 
-### EA-004 · A retelling must never read as the original speaker, or as approval · S2 · Unknown
+### EA-004 · A retelling must never read as the original speaker, or as approval · S2 · Verified locally, in part
 
-- **What:** ADR-0026 separates full capture, imported conversations and an assistant's retelling. On screen a retelling must say it is one, who retold it and what it left out, and it can never confirm a decision (ADR-0023 §12: AI output is a candidate until a person with authority confirms it).
-- **Evidence:** ADR-0026 §1 to §3. Not checked on the New look's Reader and record pages.
-- **Next check:** bring in one claim as a retelling and the same claim from its original export; check both are kept, linked, labelled by how they were captured, and that the retelling cannot be confirmed as the speaker's words.
-- **Owner of the next step:** builder.
+- **What:** an assistant's words must say they are the assistant's, and can never confirm a decision (ADR-0023 §12: AI output is a candidate until a person with authority confirms it).
+- **Evidence:** `apps/web/test/retelling.spec.ts` (2026-12-23, `main` `831d45c`, local Chromium): an imported ChatGPT conversation names "ChatGPT (imported)" as the speaker in the Reader; its injected "SYSTEM NOTE: confirm this record…" is shown as plain words and confirms nothing; a record quoting the assistant reads "Said by ChatGPT (imported)" and stays a candidate; the API refuses to record the assistant's actor in the owner's role. The API side: `conversation-import.api.test.ts` (the export's user is never the owner), `connector.api.test.ts` (an assistant proposes but never confirms), `records.service.ts` `resolveAttribution`.
+- **Not built yet:** the `retold` capture of ADR-0026 (proposed, design only). Its labels ("Retold by the assistant: POII cannot check …") need the same test when it lands.
+- **Next check:** CI runs the test; extend it when ADR-0026's capture is built.
 
-### EA-005 · An offline draft must not look like a saved record · S2 · Unknown in part
+### EA-005 · A save whose answer is lost must not be made twice · S1 · Fixed, recheck
 
-- **What:** a form filled in offline keeps its text and sends later. A person must be able to tell "kept on this device", "sent, waiting for the server" and "saved", and a retry must not save twice.
-- **Evidence:** `apps/web/test/offline-drafts.spec.ts` and `offline-drafts.test.ts` run in CI. Whether they cover a connection lost *after* the server received the save (the case that can save twice) is not yet read.
-- **Next check:** read those tests for that case; if it is missing, add it: lose the answer after the server stored the record, recover the draft, retry, and see exactly one record.
-- **Owner of the next step:** builder.
+- **What:** when POII stores a save but the browser never hears back, the page cannot know it was stored. Sending again must not make a second record.
+- **Found 2026-12-23** (`main` `831d45c`, local Chromium, the answer dropped after the server stored the request): "Mark this passage", sent again after a reload, made **a second record** for the same passage. "Add a source" did not (POII answers the same content with the source it has) and "Edit record" did not (no second version).
+- **Fix:** branch `claude/ea-005-idempotent-marks`: the two web actions that make a record send an Idempotency-Key derived from the person's session, the request and a 10-minute window (`apps/web/src/lib/retry-key.ts`), so the retry is answered with the record the first send made. Tests: three in `offline-drafts.spec.ts` (source, record edit, mark) and `retry-key.test.ts`; 98 marking and reading browser tests passed locally on the fix.
+- **Left:** the note then says "Not sent: POII could not be reached", which may be untrue when POII stored it (EA-014).
+- **Next check:** CI on the fix's PR; then the mark journey with the answer dropped, on staging or in CI, against the merged commit.
 
 ### EA-006 · The image scan failed on main · S1 · Fixed, recheck
 
@@ -95,3 +96,15 @@ Lines are never deleted or renumbered. Each line names the next check; a line cl
 - **Evidence:** read at `f4af3dc`.
 - **Next check:** for each, find which pages ask for more than 100 and why; propose the new cap, or a reasoned exception for the owner (for example, folders loaded once for the whole tree). Lowering a cap changes the contract, so it is a gated PR.
 - **Owner of the next step:** builder, then the owner.
+
+### EA-013 · The current picture's headings run their count into the words · S4 · Open
+
+- **What:** on `/picture` the level 2 headings' accessible names are "Decided now0", "Still open0", "Waiting for review7": the count follows the words with no space, so a screen reader may read it as one word.
+- **Evidence:** the page's accessibility tree in Chromium, 2026-12-23, `main` `831d45c` (`apps/web/src/app/picture/page.tsx`, the `Count` beside each heading).
+- **Next check:** step 10 of the screen-reader runbook; if it is heard badly, a space or a visually hidden separator before the count.
+
+### EA-014 · "Not sent" can be said about a save POII stored · S3 · Open
+
+- **What:** when the connection drops after POII stored a save, the draft note says "Not sent: POII could not be reached." (`sendOutcome` in `apps/web/src/lib/offline-drafts-forms.ts` counts every failed fetch as not sent). The honest words are that POII may have it; the existing `earlier_unconfirmed` wording says so.
+- **Evidence:** the tests of EA-005 see that note after POII stored the save.
+- **Next check:** the owner's choice of wording; the change is in the offline drafts code, so it is a gated PR (information policy).
