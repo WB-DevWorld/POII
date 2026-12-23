@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { RevisionMeta } from '@poii/contracts';
-import { LONG_VALUE, detailsParam, formatWords, originEntries, versionRows } from '../src/lib/reader-details';
+import type { RevisionMeta, RevisionView, SourceDetail } from '@poii/contracts';
+import { LONG_VALUE, detailsParam, formatWords, originEntries, versionRows, withReadingText } from '../src/lib/reader-details';
 
 test('the details panel opens only on details=1', () => {
   assert.equal(detailsParam('1'), true);
@@ -40,4 +40,13 @@ test('versions are listed newest first, the newest and the one being read named'
     [2, false, false, null],
     [1, false, true, null],
   ]);
+});
+
+test('Details\' source takes the reading\'s text when the API left it out, and only for the version read', () => {
+  const rev = (id: string, contentText: string) => ({ id, contentText }) as unknown as RevisionView;
+  const source = { id: 's', currentRevision: rev('r2', '') } as unknown as SourceDetail;
+  assert.equal(withReadingText({ source, textLeftOut: true }, rev('r2', 'The text.')).currentRevision.contentText, 'The text.');
+  assert.equal(withReadingText({ source, textLeftOut: true }, rev('r1', 'Older.')), source, 'another version read: as sent');
+  const sent = { ...source, currentRevision: rev('r2', 'Sent.') } as SourceDetail;
+  assert.equal(withReadingText({ source: sent, textLeftOut: false }, rev('r2', 'The text.')), sent);
 });

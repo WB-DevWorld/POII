@@ -5,7 +5,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import {
-  AI_CONTEXT_HEADER, CreatedTokenResponse, CurrentDecision, FolderView, LabelView, ProjectView, ReaderContextResponse, ReadingView, RecordDetail, SourceView,
+  AI_CONTEXT_HEADER, CreatedTokenResponse, CurrentDecision, FolderView, LabelView, ProjectView, ReaderContextResponse, ReadingView, RecordDetail, SourceDetail, SourceView,
 } from '@poii/contracts';
 import { DAY, fromNow, session, startSigninApi, type Browserish } from './auth-helpers.js';
 import { createFreshDatabase, nonce, skipIntegration, span, type TestApi } from './helpers.js';
@@ -91,6 +91,7 @@ describe('the Reader\'s context in one call (integration, fresh database)', { sk
     assert.deepEqual(got.details?.quoting, await ok(c.get(`/v1/sources/${s.id}/records`)));
     assert.ok(got.details?.replaceable.some(r => r.id === decision.id));
     assert.deepEqual(got.details?.actors, await ok(c.get('/v1/actors')));
+    assert.equal(got.details?.textLeftOut, false);
 
     // Without the optional parts: none of them.
     const plain = await reader(s.id);
@@ -99,6 +100,27 @@ describe('the Reader\'s context in one call (integration, fresh database)', { sk
     // A record that cannot be read: its problem, and the rest of the page.
     const missing = await reader(s.id, `?addTo=${crypto.randomUUID()}`);
     assert.ok(missing.addTo && 'problem' in missing.addTo && missing.addTo.problem.status === 404);
+  });
+
+  test('text=0: Details\' source leaves out the newest text when that is the version read; the Reader has it', async () => {
+    const t = nonce().slice(0, 6);
+    const content = `Long ${t}\n${'A line of the first version. '.repeat(40)}\n`;
+    const s = SourceView.parse(await ok(c.post('/v1/sources', { kind: 'paste', title: `Long ${t}`, content }), 201));
+    const full = SourceDetail.parse(await ok(c.get(`/v1/sources/${s.id}`)));
+    const lean = await reader(s.id, '?details=1&text=0');
+    assert.equal(lean.details?.textLeftOut, true);
+    assert.equal(lean.details?.source.currentRevision.contentText, '');
+    assert.deepEqual({ ...lean.details!.source, currentRevision: { ...lean.details!.source.currentRevision, contentText: full.currentRevision.contentText } }, full,
+      'all else as GET /v1/sources/:id answers it');
+    assert.ok(JSON.stringify(lean).length < JSON.stringify(await reader(s.id, '?details=1')).length - content.length + 100, 'the text is not sent');
+    // Naming the newest version is the same; an older version keeps the newest text, which the reading does not have.
+    assert.equal((await reader(s.id, `?details=1&text=0&revisionId=${full.currentRevision.id}`)).details?.textLeftOut, true);
+    const first = full.currentRevision.id;
+    await ok(c.post(`/v1/sources/${s.id}/revisions`, { content: `${content}One more line.\n` }), 201);
+    const old = await reader(s.id, `?details=1&text=0&revisionId=${first}`);
+    assert.equal(old.details?.textLeftOut, false);
+    assert.equal(old.details?.source.currentRevision.contentText, `${content}One more line.\n`);
+    assert.equal((await reader(s.id, '?details=1')).details?.textLeftOut, false, 'the text by default');
   });
 
   test('a source that does not exist: 404; a strict query; no AI context', async () => {
