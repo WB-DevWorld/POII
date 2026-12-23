@@ -251,6 +251,11 @@
   font-weight: 600;
 }
 
+/* How far the person got ("Message 40 of 212"): a sentence of its own under the title, in the text colour. */
+.rowReached {
+  font-size: var(--text-sm);
+}
+
 .rowMeta {
   color: var(--muted);
   font-size: var(--text-sm);
@@ -359,6 +364,22 @@
   grid-area: title;
   font-size: 1.0625rem; /* 17 px, the prototype's card title */
   line-height: var(--leading-tight);
+}
+
+/* How far the person got, when the card says it: a row of its own between the title and where it is filed. Without
+   an area of its own it would be placed in a new row under the tags, and the tile's column would grow to its width,
+   leaving the title too narrow (Home at 200% text on a phone). */
+.stop:has(> .rowReached) {
+  grid-template-areas:
+    "tile title"
+    "reached reached"
+    "meta meta"
+    "tags tags";
+  grid-template-rows: auto auto auto 1fr;
+}
+
+.stop > .rowReached {
+  grid-area: reached;
 }
 
 .stop > .rowMeta {

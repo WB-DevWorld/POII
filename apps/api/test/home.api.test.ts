@@ -36,6 +36,7 @@ describe('Home in one call (integration, fresh database)', { skip: skipIntegrati
   test('each part as its own read answers it; only the decisions Home shows', async () => {
     const tag = nonce().slice(0, 6);
     const sources: SourceView[] = [];
+    const records: string[] = [];
     for (let i = 0; i < 3; i++) {
       const r = await owner.post('/v1/sources', { kind: 'paste', title: `H${i} ${tag}`, content: `H${i}\nWe decided to keep one queue ${i}.\n` });
       assert.equal(r.status, 201, JSON.stringify(r.body));
@@ -51,6 +52,11 @@ describe('Home in one call (integration, fresh database)', { skip: skipIntegrati
       });
       assert.equal(made.status, 201, JSON.stringify(made.body));
       if (confirm) assert.equal((await owner.post(`/v1/records/${made.body.id}/confirm`, {})).status, 200);
+      records.push(made.body.id);
+    }
+    // The person opened a confirmed decision, the candidate and the oldest source (not among the two files listed).
+    for (const opened of [{ kind: 'source', id: sources[0]!.id }, { kind: 'record', id: records[0] }, { kind: 'record', id: records[2] }]) {
+      assert.equal((await owner.post('/v1/me/visit', { opened })).status, 200);
     }
     const chat = await owner.post('/v1/chats', { message: `Where is the queue ${tag}?`, scope: { kind: 'workspace' } });
     assert.equal(chat.status, 201, JSON.stringify(chat.body));
@@ -64,7 +70,14 @@ describe('Home in one call (integration, fresh database)', { skip: skipIntegrati
     assert.deepEqual(got.changed.latest.map(c => [c.record.id, c.versionNo]), perRecord.slice(0, 1).map(c => [c.record.id, c.versionNo]));
     assert.equal(got.changed.records, perRecord.length);
     assert.equal(got.changed.decisions, perRecord.filter(c => c.record.kind === 'decision').length);
-    assert.deepEqual(got.chats, ChatView.array().parse((await owner.get('/v1/chats?mine=1&limit=5')).body));
+    assert.deepEqual(got.chats, ChatView.array().parse((await owner.get('/v1/chats?mine=1&order=last_used&limit=5')).body));
+    // "Where you stopped": what was opened, with how far, and the person's own work, as their own reads answer them.
+    assert.deepEqual(got.opened, (await owner.get('/v1/me/recent?limit=10&extent=true')).body);
+    const monthAgo = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    assert.deepEqual(got.work?.map(c => [c.record.id, c.versionNo]),
+      ChangeView.array().parse((await owner.get(`/v1/changes?since=${encodeURIComponent(monthAgo)}&mine=1&limit=20`)).body).map(c => [c.record.id, c.versionNo]));
+    assert.deepEqual(got.openedRecords.decided.map(d => d.record.id), [records[0]]);
+    assert.deepEqual(got.openedRecords.waiting.map(r => r.id), [records[2]]);
     assert.deepEqual(got.importBatches, (await owner.get('/v1/import-batches')).body);
     assert.equal(got.aiStatus, null, 'AI is off here');
     assert.equal(got.suggestionsWaiting, (await owner.get('/v1/suggestions?limit=1')).body.total);
@@ -77,7 +90,9 @@ describe('Home in one call (integration, fresh database)', { skip: skipIntegrati
     assert.deepEqual(got.decisions.forChanges, current.filter(d => d.record.id === firstChanged));
     // A chat whose source is not among the two files listed: where it is filed comes with it.
     const listed = new Set(got.browse.items.map(i => i.source.id));
-    assert.deepEqual(got.chatFilings.map(f => f.sourceId).sort(), got.chats.map(c => c.id).filter(id => !listed.has(id)).sort());
+    // A chat, or a source opened, that is not among the two files listed: where it is filed comes with it.
+    const expected = [...new Set([...got.chats.map(c => c.id), sources[0]!.id])].filter(id => !listed.has(id));
+    assert.deepEqual(got.chatFilings.map(f => f.sourceId).sort(), expected.sort());
     assert.equal(typeof got.version, 'string');
   });
 

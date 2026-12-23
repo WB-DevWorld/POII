@@ -90,20 +90,34 @@ test('an imported conversation: one passage per message body; headers and quote 
   assert.deepEqual(passages.map(p => p.kind), ['heading', 'note', 'message', 'message', 'message']);
 });
 
-test('a Claude Code hook capture: one passage per prompt and answer, offsets exact', () => {
-  const built = buildSource({
-    sessionId: 'session-1', projectName: 'demo', capture: ['prompts', 'answers'], redactions: [],
-    messages: [
-      { role: 'user', text: 'Add a retry to the uploader.', timestamp: '2026-03-02T09:00:00.000Z' },
-      { role: 'assistant', text: 'Added one retry with backoff.\n\nTests pass.', timestamp: '2026-03-02T09:01:00.000Z' },
-    ],
-  }) as { content: string };
+const hookCapture = (textFormat: 1 | 2) => buildSource({
+  sessionId: 'session-1', projectName: 'demo', capture: ['prompts', 'answers'], redactions: [], textFormat,
+  messages: [
+    { role: 'user', text: 'Add a retry to the uploader.', timestamp: '2026-03-02T09:00:00.000Z' },
+    { role: 'assistant', text: 'Added one retry with backoff.\n\nTests pass.', timestamp: '2026-03-02T09:01:00.000Z' },
+  ],
+}) as { content: string };
+
+test('a Claude Code hook capture in text format 1: one passage per prompt and answer, offsets exact', () => {
+  const built = hookCapture(1);
   const origin = { importedFrom: 'claude-code-hook' };
   const passages = cutPassages(built.content, origin);
   assertExact(built.content, passages);
   assert.ok(coversShownText(built.content, passages, origin));
   assert.deepEqual(passages.slice(-2).map(p => p.text), ['Add a retry to the uploader.', 'Added one retry with backoff.\n\nTests pass.']);
   assert.equal(passages.at(-1)!.normalisedSha256, normalisedSha256('Added one retry with backoff.\n\nTests pass.'));
+});
+
+test('a Claude Code hook capture in text format 2: one passage per prompt and answer, quote markers not hashed', () => {
+  const built = hookCapture(2);
+  const origin = { importedFrom: 'claude-code-hook', textFormat: 2 };
+  const passages = cutPassages(built.content, origin);
+  assertExact(built.content, passages);
+  assert.ok(coversShownText(built.content, passages, origin));
+  assert.deepEqual(passages.map(p => p.kind), ['heading', 'note', 'message', 'message']);
+  assert.deepEqual(passages.slice(-2).map(p => p.text), ['Add a retry to the uploader.', 'Added one retry with backoff.\n>\n> Tests pass.']);
+  // The same words hash alike in both formats, so recognition still links a chat to a copy of it.
+  assert.deepEqual(passages.slice(-2).map(p => p.normalisedSha256), cutPassages(hookCapture(1).content, origin).slice(-2).map(p => p.normalisedSha256));
 });
 
 test('a long paragraph is cut after sentences, a long line without sentences at spaces, one long word at the limit', () => {
