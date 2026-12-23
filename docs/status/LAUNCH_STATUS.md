@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-23 17:33 UTC.** Launch day: 26 December 2026.
+**Last update: 2026-12-23 17:48 UTC.** Launch day: 26 December 2026.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger.
 
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `831d45c`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 23 December 17:33 UTC |
+| Staging serves `831d45c`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 23 December 17:48 UTC |
 | Nightly staging backup ran 23 December 03:15 UTC and succeeded | `/health/version` |
 | AccessLobby is switched on, on staging | `/health/version` |
 | Merged 22 December: #338, #310, #309, #339, #390, #337, #357, #367, #368 | GitHub |
@@ -40,7 +40,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 23 December 17:33 UTC |
+| Pull request | State at 23 December 17:48 UTC |
 | --- | --- |
 | #364 Settings page; #366 file counts; #315 hook test in CI | `verify` passes; wait for the owner's approval (earlier approvals were dismissed) |
 | #391 staging release manifests | `verify` passes; waits for the owner's approval |
@@ -91,7 +91,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-23 14:48 UTC: no change: all eight open pull requests pass CI and wait for approval. Staging healthy.
 - 2026-12-23 15:04 UTC: no change in POII. Tenth cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-23 15:18 UTC: no change: all eight open pull requests pass CI and wait for approval. Staging healthy.
 - 2026-12-23 15:34 UTC: no change in POII. Eleventh cross-team review, nothing needs work in POII. Staging healthy.
@@ -103,3 +102,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-23 17:04 UTC: no change in POII. Fourteenth cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-23 17:18 UTC: no change: all eight open pull requests pass CI and wait for approval. Staging healthy.
 - 2026-12-23 17:33 UTC: no change in POII. Fifteenth cross-team review, nothing needs work in POII. Staging healthy.
+- 2026-12-23 17:48 UTC: no change: all eight open pull requests pass CI and wait for approval. Staging healthy.
