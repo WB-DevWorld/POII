@@ -159,7 +159,7 @@ function Connection({ item, isNew }: { item: WorkAppView; isNew: boolean }) {
   return (
     <div className="card" id={`connection-${item.id}`} data-testid="work-app" data-state={item.state}>
       <h3>{item.name}</h3>
-      {isNew ? <p className="notice ok" role="status">{app} is connected. Nothing is read until you press “Read now” or its time comes.</p> : null}
+      {isNew && !item.lastReadAt ? <p className="notice ok" role="status">{app} is connected. Nothing is read until you press “Read now” or its time comes.</p> : null}
       <p>
         {app}: {placesText(item.settings)}{' '}
         <span className={`tag ${item.state === 'needs_attention' ? 'danger' : ''}`} data-code={item.state} title={codeTitle(workAppStateTerms, item.state)}>
