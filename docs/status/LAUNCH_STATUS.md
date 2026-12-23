@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-23 11:04 UTC.** Launch day: 26 December 2026.
+**Last update: 2026-12-23 11:18 UTC.** Launch day: 26 December 2026.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger.
 
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `831d45c`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 23 December 11:03 UTC |
+| Staging serves `831d45c`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 23 December 11:18 UTC |
 | Nightly staging backup ran 23 December 03:15 UTC and succeeded | `/health/version` |
 | AccessLobby is switched on, on staging | `/health/version` |
 | Merged 22 December: #338, #310, #309, #339, #390, #337, #357, #367, #368 | GitHub |
@@ -34,13 +34,13 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 | What | State |
 | --- | --- |
 | Launch-readiness audit of this repository | Started 23 December 10:30 UTC |
-| Page speed, part 1: #393 | Brought up to date with `main` at 10:41 UTC (`7b429d8`). The session doing it reports API 827/827, web unit 605/605 and Home browser tests 28/28 locally. CI `verify` is running since 10:46 UTC (a run takes about 40 minutes). Gated: needs the owner's approval |
-| Page speed, part 2: #394 | Brought up to date with `main` (`8fff91f`); API and web unit tests reported passing locally. CI `verify` is running; CodeQL left one comment to look at. Gated |
-| Page speed, part 3: #395 | Brought up to date locally, not pushed yet: API 837/837 and web unit 607/607 reported; browser suite running, 253 of 530 done with no failure |
+| Page speed, part 1: #393 | Up to date with `main` (`7b429d8`) and CI `verify` passed. Gated: **ready for the owner's approval** |
+| Page speed, part 2: #394 | Brought up to date with `main` (`8fff91f`); API and web unit tests reported passing locally. CI `verify` is running; CodeQL left one comment, being looked at. Gated |
+| Page speed, part 3: #395 | Brought up to date locally, not pushed yet: API 837/837 and web unit 607/607 reported; browser suite at 424 of 530 (11:11 UTC) with one failure, reported as known and specific to the local test machine |
 
 ## Outstanding
 
-| Pull request | State at 11:03 UTC |
+| Pull request | State at 11:18 UTC |
 | --- | --- |
 | #364 Settings page; #366 file counts; #315 hook test in CI | `verify` passes; wait for the owner's approval (earlier approvals were dismissed) |
 | #391 staging release manifests | `verify` passes; waits for the owner's approval |
@@ -51,7 +51,7 @@ Also open: a quality-standard documents branch with no pull request yet (`claude
 ## Blocked: waiting for the owner
 
 1. Production set-up and the activation approval (`docs/runbooks/production-deploy.md`).
-2. Approval of the gated pull requests above.
+2. Approval of the gated pull requests above. #393 comes first of the page-speed three.
 3. The AccessLobby sign-in checks on staging with a real account.
 4. The first real OpenAI call on staging. The Anthropic one was done on 25 November.
 
@@ -93,3 +93,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-23 10:34 UTC: added the Delivery Engine team's status file; nothing changed in POII.
 - 2026-12-23 10:49 UTC: #393 updated and pushed, CI running; #394 in progress. Corrected the count of open pull requests from 7 to 8. Staging unchanged and healthy.
 - 2026-12-23 11:04 UTC: #394 updated and pushed, #395 being tested; second cross-team review, nothing needs work in POII. Staging unchanged and healthy.
+- 2026-12-23 11:18 UTC: #393 passed CI and waits for approval; #394 in CI, #395 still being tested. Staging unchanged and healthy.
