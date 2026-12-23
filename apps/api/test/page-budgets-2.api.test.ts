@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import {
   AI_CONTEXT_HEADER, ChatCreatedResponse, ChatDetail, CreatedTokenResponse, CurrentDecision, FolderListResponse, FolderView, LabelPageResponse, LabelView,
-  PicturePageResponse, ProjectPageResponse, ProjectView, ReaderContextResponse, RecordDetail, RecordPageResponse, SourceView, SuggestionsResponse,
+  PicturePageResponse, ProjectPageResponse, ProjectView, ReaderContextResponse, RecordDetail, RecordPageResponse, RecordSummary, SourceView, SuggestionsResponse,
 } from '@poii/contracts';
 import { DAY, fromNow, session, startSigninApi, type Browserish } from './auth-helpers.js';
 import { createFreshDatabase, nonce, skipIntegration, span, type TestApi } from './helpers.js';
@@ -149,10 +149,11 @@ describe('page budgets, second batch (integration, fresh database)', { skip: ski
     const since = new Date(Date.now() - 7 * DAY).toISOString();
     const got = PicturePageResponse.parse(await ok(c.get(`/v1/picture/page?since=${since}&decisionsLimit=1&questionsLimit=1&waitingShown=2&changesLimit=3`)));
     const current = CurrentDecision.array().parse(await ok(c.get('/v1/decisions/current')));
-    const open = await ok<unknown[]>(c.get('/v1/questions/open'));
+    // The page sends each as its summary (RecordSummary), without the passage and places the lists carry.
+    const open = RecordSummary.array().parse(await ok(c.get('/v1/questions/open')));
     assert.deepEqual(got.decisions, { total: current.length, items: current.slice(0, 1) });
     assert.deepEqual(got.questions, { total: open.length, items: open.slice(0, 1) });
-    assert.deepEqual(got.waiting.items, await ok(c.get('/v1/records?reviewState=candidate&limit=2')));
+    assert.deepEqual(got.waiting.items, RecordSummary.array().parse(await ok(c.get('/v1/records?reviewState=candidate&limit=2'))));
     assert.equal(got.waiting.total, (await ok<{ total: number }>(c.get('/v1/records/count?reviewState=candidate'))).total);
     assert.deepEqual(got.changes, await ok(c.get(`/v1/changes?since=${encodeURIComponent(since)}&limit=3`)));
     assert.deepEqual(got.projects, ProjectView.array().parse(await ok(c.get('/v1/projects'))).map(x => ({ id: x.id, name: x.name })));
