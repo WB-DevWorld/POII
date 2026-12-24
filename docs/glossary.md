@@ -193,6 +193,40 @@ API field: `reviewState`, or replaced (a confirmed record with a confirmed succe
 | Replaced | `replaced` | Confirmed once, then replaced by a confirmed record. Kept for history; no longer current. |
 | Rejected | `rejected` | A person with authority rejected it, with a reason. It is kept for history. |
 
+### Ways to read a conversation
+
+Not an API field: the Reader's address (`/sources/<id>/read?view=`). Offered for an imported conversation whose raw export POII holds (ADR-0023 §8).
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Read | `read` | The readable copy POII made from the conversation: its messages in order, with the marks on it. |
+| Structure | `structure` | The raw export read as JSON and shown as a tree of its fields and lists, one part at a time. |
+| Raw | `raw` | The raw export exactly as POII holds it, byte for byte as it sat in the export, shown as text. |
+| Side by side | `side_by_side` | Read and Raw next to each other. |
+
+### Raw export of a conversation
+
+API field: `rawExport.state` (`GET /v1/sources/:id`); the Reader works it out for the version it shows from `original` and `textMadeBy`.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Raw export held | `held` | POII holds the exact bytes of this conversation as they sat in the export, every branch included. The readable copy was made from them. |
+| Raw export not held | `not_held` | POII holds the readable copy only: the conversation was brought in before raw exports were kept and its upload is gone, or it was sent to POII already read, without its file. |
+| No raw export | `not_applicable` | Not a conversation brought in from a ChatGPT or Claude export, so there is no raw export. |
+
+### Structure: kinds of value
+
+Not an API field: the six kinds of JSON value, as the Structure view names them.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Fields | `object` | A group of named values (a JSON object). |
+| List | `array` | Values in order (a JSON array). |
+| Text | `string` | A piece of text (a JSON string). |
+| Number | `number` | A number, as the export writes it. |
+| True or false | `boolean` | A yes-or-no value (JSON true or false). |
+| Empty | `null` | No value (JSON null). |
+
 ### Import library: compared with POII
 
 API field: `existingState`
