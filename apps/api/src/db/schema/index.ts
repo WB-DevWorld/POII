@@ -358,7 +358,11 @@ export const auditEvent = pgTable('audit_event', {
   requestId: text('request_id'),
   details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
   at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
-}, table => [index('audit_event_target_idx').on(table.targetType, table.targetId)]);
+}, table => [
+  index('audit_event_target_idx').on(table.targetType, table.targetId),
+  // ADR-0016 §4: the audit log is read by time.
+  index('audit_event_workspace_at_idx').on(table.workspaceId, table.at, table.id),
+]);
 
 /** Stored result of a mutating request so a retry returns the first outcome. */
 export const idempotencyKey = pgTable('idempotency_key', {

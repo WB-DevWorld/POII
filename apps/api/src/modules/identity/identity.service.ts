@@ -44,8 +44,9 @@ export class IdentityService {
       aiEnabled: this.settings.aiEnabled && this.ai.enabled,
       // ADR-0016: the role decides what the web app offers; the API still checks every call.
       role: roleOf(ctx.actor),
-      // ADR-0015 §13 and ADR-0026 §5: manage_connectors is offered only while the connector or saving chats is on.
-      allowed: allCapabilities.filter(c => caps[c] && (c !== 'manage_connectors' || this.settings.connector !== null || this.settings.capture !== null)),
+      // ADR-0015 §13, ADR-0026 §5, ADR-0016 §4: manage_connectors and view_audit are offered only while their feature is on.
+      allowed: allCapabilities.filter(c => caps[c] && (c !== 'manage_connectors' || this.settings.connector !== null || this.settings.capture !== null)
+        && (c !== 'view_audit' || this.settings.auditLog)),
     };
   }
 
