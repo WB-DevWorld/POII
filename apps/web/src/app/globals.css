@@ -201,9 +201,9 @@
   line-height: var(--leading);
 }
 
-/* The theme (ADR-0023 §3). The person chooses Device, Light or Dark (components/ThemeSwitch.tsx). The choice is a
-   cookie that the server reads (app/layout.tsx), so <html> arrives with data-theme="light" or "dark", or without
-   the attribute for Device: nothing flashes, and it works without JavaScript.
+/* The theme (ADR-0023 §3). The person chooses "As the device", Light or Dark (components/ThemeSwitch.tsx). The
+   choice is a cookie that the server reads (app/layout.tsx), so <html> arrives with data-theme="light" or "dark", or
+   without the attribute for "As the device": nothing flashes, and it works without JavaScript.
    - no data-theme: the device decides, through the media query below;
    - data-theme="dark": the dark values, on any device;
    - data-theme="light": the light values of :root above, also on a dark device (the media query leaves it out).

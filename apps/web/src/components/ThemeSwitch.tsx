@@ -1,4 +1,4 @@
-// The theme switch (ADR-0023 §3): Device, Light or Dark. A plain form with three buttons, so it works without
+// The theme switch (ADR-0023 §3): "As the device", Light or Dark. A plain form with three buttons, so it works without
 // JavaScript and by keyboard; the one in use is pressed (aria-pressed) and carries a tick, never colour alone.
 // Drawn as the shared segmented control (.seg in globals.css): the choice in use is raised, with an edge.
 // A server component: it reads the device's cookie itself, so it can be put anywhere a server component can

@@ -127,8 +127,8 @@ test.describe('without JavaScript', () => {
 
   test('kept: the page at /search, its title and heading, and a plain GET form that loads the results with the words repeated in the field', async ({ page }) => {
     await page.goto('/search');
-    await expect(page).toHaveTitle(/Search/);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Search');
+    await expect(page).toHaveTitle('Search results · POII');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Search results');
     const form = page.getByRole('search', { name: 'Search sources and records' });
     await expect(form).toHaveAttribute('method', 'get');
     const field = form.getByRole('searchbox', { name: 'Search' });
