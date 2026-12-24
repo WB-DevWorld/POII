@@ -175,6 +175,36 @@ The uptime monitors are the one thing muted before launch: the owner creates `PO
 - **`PoiiMetricsMissing`** still fires only when nothing at all arrives. If only the production relay stops, `PoiiApiDown` fires for production (`up` is 0), as for staging today.
 - **Where alerts go** is the monitoring repository's Alertmanager. Today staging's critical alerts go where every alert goes. Once production runs, the owner may want staging's to stop paging and only production's to page (a route on `environment`); that is a choice for that repository, not made here.
 
+## 8. Prove that an alert reaches a person (before launch)
+
+Written 2026-12-23. Staging's API was down from about 16:36 UTC on 17 December to 21 December (`LIVE-ENVIRONMENT-FACTS.md`, `CURRENT-WORK.md`). Two checks should have caught it within minutes: the outside uptime monitor `POII staging ready` ([uptime-and-disk-alert.md](uptime-and-disk-alert.md)) and `PoiiApiDown` here (2 minutes, critical). Nothing in this repository records that either reached a person: no alert email, page or acknowledgement is mentioned. What is on record is that the monitors and the scrape were set up (2026-12-02 and 2026-12-05). The uptime runbook's own alert test (its step 6) was asked for, but its result was never recorded. So, before production is switched on, it has not been shown that a POII alert reaches anyone.
+
+What exists, and where it sends:
+
+| Check | Watches | Sends to | Where it is set | Production |
+| --- | --- | --- | --- | --- |
+| Uptime monitors (HetrixTools) | `/health/ready` and `/health/disk` from outside, every minute | the owner's email, through the HetrixTools contact list | the uptime service only | two monitors created paused, resumed on launch day |
+| Prometheus rules in `infra/monitoring/` (`PoiiApiDown`, `PoiiMetricsMissing`, `PoiiHighErrorRate`, `PoiiBackupMissing`, `PoiiDiskFilling` and others) | the API's `/metrics`, through the agent on the app server | the monitoring server's Alertmanager, whose receivers live in the separate monitoring repository; this repository cannot see them | the monitoring repository | the scrape is added on launch day (§7) |
+| Error tracking | errors thrown on POII's server | the error-tracking project's own notifications | the error-tracking service ([error-tracking.md](error-tracking.md)) | not set up yet |
+| `GET /health/version` | the last backup and the AccessLobby state | nobody: it is read, not sent | — | — |
+
+The smallest safe tests touch nothing on staging or production. All three are the owner's, because each account is the owner's:
+
+1. **Uptime email.** Follow [uptime-and-disk-alert.md](uptime-and-disk-alert.md#set-it-up-about-15-minutes), step 6. Point `POII staging disk` at `/health/disk-test`, which answers 404. Within about 2 minutes a "down" email should arrive. Change the URL back, and an "up" email follows. POII sees only one more request for an address that does not exist.
+2. **Alertmanager.** On the monitoring server, send one made-up alert straight to Alertmanager. It reaches the same receivers that a critical POII alert does, and Prometheus and POII are not involved:
+
+   ```sh
+   amtool alert add alertname=PoiiAlertPathTest severity=critical environment=test \
+     --annotation=summary="Test: an alert from POII reaches a person" \
+     --end="$(date -u -d '+10 minutes' +%Y-%m-%dT%H:%M:%SZ)" \
+     --alertmanager.url=http://localhost:9093
+   ```
+
+   It should arrive wherever critical alerts are sent (email, phone or chat, whatever the monitoring repository routes them to), within `group_wait`, usually 30 seconds. It ends on its own after 10 minutes. If the routes match on `job` or `alertname`, add the labels that make it follow `PoiiApiDown`'s route. If nothing arrives, the route or the receiver is wrong; fix that in the monitoring repository.
+3. **Error tracking** was proven for staging on 2026-12-03 (a test report arrived, `docs/release-one-status.md`, Errors). For production, repeat [error-tracking.md](error-tracking.md) §2 once production is set up.
+
+Record each result in `LIVE-ENVIRONMENT-FACTS.md`, with the time, the check, and where the message arrived. "An email reached the owner's inbox" counts as a result. "The monitor is green" does not.
+
 ## Memory
 
 ADR-0015 §8 asks that the memory each tool uses is reported before it is added. Measured on 2026-12-02 in a bare Node process (Node 25 on Windows, so a rough guide for the Node 24 Linux image): loading the library with Node's default metrics added about 2.4 MB of JavaScript heap and 16 MB of resident memory; with series for 100 routes, about 2.7 MB of heap and 18 MB resident. A scrape was then about 18 KB of text (300 lines). While `POII_METRICS_TOKEN` is unset, requests are not timed and Node's default metrics are not started. After the first deploy with the token, `process_resident_memory_bytes` shows the real figure for the API container. The agent's own memory belongs to the monitoring repository's report.
