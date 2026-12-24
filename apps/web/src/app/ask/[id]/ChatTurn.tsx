@@ -39,6 +39,7 @@ import s from '../ask.module.css';
 import e from './chat.module.css';
 import { CopyAnswer } from './CopyAnswer';
 import { MarkRow } from './MarkRow';
+import type { WorkParts } from './WorkTurn';
 
 type Props = {
   chatId: string;
@@ -69,6 +70,8 @@ type Props = {
   citeHref: (cite: number) => string;
   /** The evidence panel shows this answer now. */
   evidenceShown: boolean;
+  /** ADR-0024: what a question of "Work with a model" adds (WorkTurn.tsx); null in a chat "From my records". */
+  work?: WorkParts | null;
 };
 
 /** What a statement or a place rests on, as a state tag (ADR-0023 §3): the word on its state's colour pair. */
@@ -112,7 +115,7 @@ function leftOutWords(left: ChatLeftOut): string {
 
 export function ChatTurn({
   chatId, scope, turn, question, answerMarks, stateOf, leftOut, mine, canPropose, offerTop, chatProvider, topTierMissing, before, sendForm,
-  evidenceHref, citeHref, evidenceShown,
+  evidenceHref, citeHref, evidenceShown, work = null,
 }: Props) {
   const n = turn.turnNo;
   const answer = turn.answer;
@@ -181,8 +184,9 @@ export function ChatTurn({
             {chatLeftOutTerms.left_out.label}: {leftOutWords(leftOut)}. {chatLeftOutTerms.left_out.meaning}
           </p>
         ) : null}
+        {work?.notes}
 
-      {turn.state === 'waiting' ? (
+      {turn.state === 'waiting' && work ? work.waiting : turn.state === 'waiting' ? (
         turn.jobId ? (
           <JobWatcher jobId={turn.jobId} label="Waiting for the answer" checkHref={chatHref(chatId, {}, turnAnchor(n))} />
         ) : (
@@ -213,6 +217,7 @@ export function ChatTurn({
               {labelOf(chatCoverageTerms, answer.coverage)}
             </p>
           ) : null}
+          {work?.answer}
           {!turn.answerAiAllowed ? (
             <p className="notice warn" data-testid="ask-withheld">
               <strong>Withheld from AI.</strong> {turn.withheldNote ?? 'Something this answer drew on is marked never send to AI now.'} People can still read it.
@@ -221,10 +226,12 @@ export function ChatTurn({
 
           {notCovered ? (
             <div data-testid="ask-not-covered">
-              <p>Nothing POII found covers this.</p>
+              <p>{work ? 'Nothing the model read covers this.' : 'Nothing POII found covers this.'}</p>
+              {work ? work.looked : (
               <ul className={s.lines}>
                 {looked.map(line => <li key={line}>{line}</li>)}
               </ul>
+              )}
             </div>
           ) : null}
 
@@ -323,7 +330,12 @@ export function ChatTurn({
             </div>
           ) : null}
 
-          {!notCovered ? (
+          {!notCovered && work ? (
+            <details className={s.more} data-testid="ask-work-looked">
+              <summary className="fold">What the model read</summary>
+              {work.looked}
+            </details>
+          ) : !notCovered ? (
             <details className={s.more} data-testid="ask-looked">
               <summary className="fold">Where POII looked</summary>
               <ul className={s.lines}>
