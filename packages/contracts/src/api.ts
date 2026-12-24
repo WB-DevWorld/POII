@@ -228,6 +228,81 @@ export type SourceRawExport = z.infer<typeof SourceRawExport>;
 /** `?revisionId=` of `GET /v1/sources/:id/original`: the current revision by default. */
 export const OriginalQuery = z.object({ revisionId: Id.optional() });
 export type OriginalQuery = z.infer<typeof OriginalQuery>;
+/**
+ * `GET /v1/sources/:id/original/structure` (ADR-0023 §8): one part of an imported conversation's raw export, read as JSON.
+ * Up to this size the API reads the whole raw export for each answer; past it the answer says `too_large` and Raw, which
+ * reads by pages and has no limit, is the way in. A single long conversation is usually well under 1 MiB.
+ */
+export const RAW_STRUCTURE_MAX_BYTES = 4 * 1024 * 1024;
+/** The values of the part opened are listed this many at a time (`from`). */
+export const RAW_STRUCTURE_PAGE = 40;
+/** The longest path to a part, percent-encoded as an address carries it. A part further down is read in Raw. */
+export const RAW_STRUCTURE_AT_WEIGHT = 200;
+/** `at`: a JSON Pointer (RFC 6901) to the part, the whole raw export by default. `from`: the first value listed. */
+export const RawStructureQuery = z.object({
+  revisionId: Id.optional(),
+  at: z.string().regex(/^(?:\/[^]*)?$/, 'a JSON Pointer: empty, or starting with /')
+    .refine(at => !/\p{Surrogate}/u.test(at) && encodeURIComponent(at).length <= RAW_STRUCTURE_AT_WEIGHT, `at most ${RAW_STRUCTURE_AT_WEIGHT} characters, percent-encoded`)
+    .default(''),
+  from: z.coerce.number().int().min(0).max(9_999_999).default(0).transform(n => n - (n % RAW_STRUCTURE_PAGE)),
+});
+export type RawStructureQuery = z.infer<typeof RawStructureQuery>;
+export const RawJsonKind = z.enum(['object', 'array', 'string', 'number', 'boolean', 'null']);
+export type RawJsonKind = z.infer<typeof RawJsonKind>;
+/** One value of the raw export, as Structure lists it. */
+export interface RawStructureRow {
+  /** Its name in the object above it (cut when long), or its position (from 0) in the list above it. */
+  name: string | number;
+  /** A name that was cut: its whole length in characters. */
+  nameLength?: number;
+  /** The path that opens it; null when it would pass RAW_STRUCTURE_AT_WEIGHT, and the value is read in Raw. */
+  at: string | null;
+  kind: RawJsonKind;
+  /** An object or a list: how many values it holds. */
+  count?: number;
+  /** Any other value: the text it holds, or as written (a number, true, false, null), cut when long. */
+  value?: string;
+  /** A value that was cut: its whole length in characters. */
+  length?: number;
+  /** An object or a list drawn here: its first values. Absent: opening it lists them. */
+  children?: RawStructureRow[];
+}
+export const RawStructureRow: z.ZodType<RawStructureRow> = z.lazy(() => z.object({
+  name: z.union([z.string(), z.number().int().nonnegative()]),
+  nameLength: z.number().int().positive().optional(),
+  at: z.string().nullable(),
+  kind: RawJsonKind,
+  count: z.number().int().nonnegative().optional(),
+  value: z.string().optional(),
+  length: z.number().int().positive().optional(),
+  children: z.array(RawStructureRow).optional(),
+}));
+export const RawStructurePart = z.object({
+  /** The way to it from the top, each step with the path that opens it. */
+  path: z.array(z.object({ name: z.union([z.string(), z.number().int().nonnegative()]), at: z.string() })),
+  at: z.string(),
+  kind: RawJsonKind,
+  /** Where it starts in the raw export (bytes), for the way to the same place in Raw. */
+  startByte: z.number().int().nonnegative(),
+  /** An object or a list: how many values it holds; `rows` lists them from `from` on. */
+  count: z.number().int().nonnegative(),
+  from: z.number().int().nonnegative(),
+  rows: z.array(RawStructureRow),
+  value: z.string().optional(),
+  length: z.number().int().positive().optional(),
+});
+export type RawStructurePart = z.infer<typeof RawStructurePart>;
+export const RawStructureView = z.object({
+  revisionId: Id,
+  sha256: z.string(),
+  /** `drawn`: `part` is there. `no_such_part`: nothing is at `at`. `not_json`: `notJson` says where it goes wrong. */
+  state: z.enum(['drawn', 'too_large', 'not_json', 'no_such_part']),
+  notJson: z.string().nullable(),
+  /** Some bytes are not UTF-8 text and show as U+FFFD; the bytes held are unchanged. */
+  replaced: z.boolean(),
+  part: RawStructurePart.nullable(),
+});
+export type RawStructureView = z.infer<typeof RawStructureView>;
 /** The response header of `GET /v1/sources/:id/original` naming the SHA-256 (hex) of the bytes in the body. */
 export const ORIGINAL_SHA256_HEADER = 'x-poii-sha256';
 

@@ -63,6 +63,7 @@ import type {
   OpeningScreen,
   OrganiseRunSourceOutcome,
   OrganiseRunStop,
+  RawJsonKind,
   RevisionFromOriginalResult,
   RuleAction,
   RuleCondition,
@@ -77,7 +78,7 @@ import {
   actorKindTerms, authorityTerms, lifecycleStatusTerms, recordKindTerms, reviewStateTerms, statedRoleTerms, statementModeTerms, timeStatusTerms,
   type Term, type Vocabulary,
 } from './record-labels';
-import type { JsonKind, ReaderView } from './raw-views';
+import type { ReaderView } from './raw-views';
 import type { ThemeChoice } from './theme';
 
 export * from './record-labels';
@@ -222,8 +223,8 @@ export const readableCopyOutcomeTerms: Vocabulary<RevisionFromOriginalResult['ou
   },
 };
 
-/** The kinds of value the Structure view names (JSON's own six, lib/raw-views.ts). */
-export const jsonKindTerms: Vocabulary<JsonKind> = {
+/** The kinds of value the Structure view names (JSON's own six, RawJsonKind). */
+export const jsonKindTerms: Vocabulary<RawJsonKind> = {
   object: { label: 'Fields', meaning: 'A group of named values (a JSON object).' },
   array: { label: 'List', meaning: 'Values in order (a JSON array).' },
   string: { label: 'Text', meaning: 'A piece of text (a JSON string).' },

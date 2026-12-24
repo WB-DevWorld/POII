@@ -3,7 +3,7 @@ import {
   AddRevisionRequest, CreateSourceRequest, DeleteSourceRequest, ListSourcesQuery, UpdateSourceRequest,
   ReadingQuery, type ReadingView, RecognitionQuery, type RecognitionView, type RecordSummary, type RevisionMeta, type RevisionView, type SourceArrivalView, type SourceDetail, type SourceView,
   AI_CONTEXT_HEADER, SourceSpanQuery, WITHHELD_HEADER, type SourceSpanView, type WithheldRecord, // #18
-  ORIGINAL_SHA256_HEADER, OriginalQuery, type RevisionFromOriginalResponse, // ADR-0023 §8
+  ORIGINAL_SHA256_HEADER, OriginalQuery, RawStructureQuery, type RawStructureView, type RevisionFromOriginalResponse, // ADR-0023 §8
 } from '@poii/contracts';
 import { Readable } from 'node:stream';
 import { aiContextRequested } from '../../ai/disclosure.js';
@@ -11,7 +11,7 @@ import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
-import { OriginalsService } from './originals.service.js';
+import { OriginalsService, byteRangeOf } from './originals.service.js';
 import { RecognitionService } from './recognition.service.js';
 import { RevisionFromOriginalService } from './revision-from-original.service.js';
 import { SourcesService } from './sources.service.js';
@@ -108,24 +108,50 @@ export class SourcesController {
    * re-serialised. The body is exactly the kept bytes; `ETag` and `X-POII-SHA256` name their SHA-256, `Content-Length`
    * their size. Sent as a download, never rendered: its own media type, `nosniff`, not cached. For people with `read`:
    * a token or a connector is 403, and AI context is 409 `original_not_for_ai` for every source. `404
-   * original_not_held` when the revision has no held original.
+   * original_not_held` when the revision has no held original. `Range: bytes=` answers 206 with only those bytes, and
+   * only they are read from storage; a range past the end is 416 `range_not_satisfiable`.
    */
   @Get(':id/original')
   async original(
     @Ctx() ctx: RequestContext, @Param('id') id: string, @Query() query: unknown, @Headers(AI_CONTEXT_HEADER) aiContext: string | undefined,
-    @Res({ passthrough: true }) res: PoiiResponse,
+    @Headers('range') rangeHeader: string | undefined, @Headers('if-range') ifRange: string | undefined, @Res({ passthrough: true }) res: PoiiResponse,
   ): Promise<StreamableFile> {
     requireCapability(ctx.actor, 'read');
-    const { original, stream } = await this.originals.open(ctx, parseId(id), parse(OriginalQuery, query).revisionId, aiContextRequested(aiContext));
+    const { original, range, stream } = await this.originals.open(
+      ctx, parseId(id), parse(OriginalQuery, query).revisionId, aiContextRequested(aiContext),
+      // With `If-Range` the whole is sent, as RFC 9110 allows: a range is only for a client that asks for one outright.
+      ifRange ? undefined : byteLength => byteRangeOf(rangeHeader, byteLength),
+    );
     res.setHeader('cache-control', 'private, no-store');
     res.setHeader('x-content-type-options', 'nosniff');
     res.setHeader('etag', `"${original.sha256}"`);
     res.setHeader(ORIGINAL_SHA256_HEADER, original.sha256);
+    res.setHeader('accept-ranges', 'bytes');
+    if (range) {
+      res.status(206);
+      res.setHeader('content-range', `bytes ${range.start}-${range.end - 1}/${original.byteLength}`);
+    }
     return new StreamableFile(Readable.from(stream), {
       type: original.mediaType,
       disposition: `attachment; filename="original-${original.sha256.slice(0, 16)}${original.mediaType === 'application/json' ? '.json' : ''}"`,
-      length: original.byteLength,
+      length: range ? range.end - range.start : original.byteLength,
     });
+  }
+
+  /**
+   * ADR-0023 §8, the Structure view: one part (`?at=`, a JSON Pointer; the top by default) of an imported
+   * conversation's raw export, read as JSON. RAW_STRUCTURE_PAGE values from `?from=`, with the first values of the parts
+   * among them; long names and texts cut. For the same people as the original itself, with the same refusals, and 409
+   * `original_not_json` for an original that is another kind of file.
+   */
+  @Get(':id/original/structure')
+  structure(
+    @Ctx() ctx: RequestContext, @Param('id') id: string, @Query() query: unknown, @Headers(AI_CONTEXT_HEADER) aiContext: string | undefined,
+    @Res({ passthrough: true }) res: PoiiResponse,
+  ): Promise<RawStructureView> {
+    requireCapability(ctx.actor, 'read');
+    res.setHeader('cache-control', 'private, no-store');
+    return this.originals.structure(ctx, parseId(id), parse(RawStructureQuery, query), aiContextRequested(aiContext));
   }
 
   /** 201 for a new revision; 200 with the existing revision when the content is identical. */
