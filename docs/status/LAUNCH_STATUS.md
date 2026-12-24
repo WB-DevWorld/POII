@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-24 01:19 UTC.** Launch day: 26 December 2026.
+**Last update: 2026-12-24 01:34 UTC.** Launch day: 26 December 2026.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger.
 
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `c6d5c75`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 24 December 01:19 UTC |
+| Staging serves `c6d5c75`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 24 December 01:34 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Nightly staging backup ran 23 December 03:15 UTC and succeeded | `/health/version` |
@@ -41,7 +41,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 24 December 01:19 UTC |
+| Pull request | State at 24 December 01:34 UTC |
 | --- | --- |
 | #364 Settings page; #366 file counts; #315 hook test in CI; #391 staging release manifests | Every check passes and the owner approved them on GitHub; ready to merge |
 | #392 dependency updates | `verify` passes; gated, **waits for the owner's review on GitHub** |
@@ -79,16 +79,16 @@ New features the owner asked for on 23 December, each switched off by default an
 
 Nothing found in their repositories on 23 December. If you need something, write it in your own status file; it is read about every 30 minutes.
 
-## Read in the other repositories, 24 December, 01:03 UTC
+## Read in the other repositories, 24 December, 01:34 UTC
 
 | Repository | `main` | What matters here |
 | --- | --- | --- |
 | AccessLobby | `fdd479e` | Staging follows `main` by itself. Production still runs a 14 December release and waits for the owner's yes. A deploy can interrupt sign-in for about 70 to 80 seconds. Latest changes: a production layout on three servers with automatic database takeover, built and rehearsed, with live traffic to move after 26 December, and permission and sign-in steps for outside companies, switched off; no change found that needs work in POII |
 | ContentDomains (Matlao) | `4c40f91` | [Their status file](https://github.com/WB-DevWorld/ContentDomains/tree/status/launch-2026-12-26) says not ready; their launch code is merged, not yet tested on staging with the real shop system. They report that the shop opening can now move past 26 December. No POII dependency |
-| CETECH-ERPNext, cetech_pim, cetech_commerce_bridge | `9199d47`, `39d69fe`, `1446ec9` | [Their status file](https://github.com/WB-DevWorld/CETECH-ERPNext/blob/claude/launch-status/docs/status/LAUNCH_STATUS.md) says not ready, and that their launch may move past 26 December if the new Medusa servers have not passed their tests; their production update was started and put back on 23 December (see Risks). No POII dependency |
+| CETECH-ERPNext, cetech_pim, cetech_commerce_bridge | `9199d47`, `93e15e0`, `1446ec9` | [Their status file](https://github.com/WB-DevWorld/CETECH-ERPNext/blob/claude/launch-status/docs/status/LAUNCH_STATUS.md) says not ready, and that their launch may move past 26 December if the new Medusa servers have not passed their tests; their production update was started and put back on 23 December (see Risks). No POII dependency |
 | CETECH_Medusa | `6a3b246` | Production Medusa moved to its new servers, with the shop's data (Matlao's status file, 23:58 UTC); POII does not use it. Manual Mobile Money merged and corrected. New: a production layout on three servers that take over from each other. No POII dependency |
 | Monitoring-Stack | `ba51b2a` | Watches POII staging; see above |
-| DonLoft, Tool-Tracker | `3f062f7`, `2ea5f4b` | POII is a later integration only. Tool-Tracker is preparing its own production release |
+| DonLoft, Tool-Tracker | `01b7bc1`, `2ea5f4b` | POII is a later integration only. Tool-Tracker is preparing its own production release |
 | cetech-woocommerce-delivery-engine | `0af0f30` | [Their status file](https://github.com/WB-DevWorld/cetech-woocommerce-delivery-engine/blob/status/launch-2026-12-26/LAUNCH-STATUS.md) says built, not yet tested on staging. No POII dependency |
 | cetech-open-places | `2e76e6e` | No POII dependency |
 
@@ -104,7 +104,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-23 22:34 UTC: merges still on hold for ERPNext's production update. Eight more pull requests opened (#411 to #418); #398, #399 and #400 are green. Twenty-fifth cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-23 22:49 UTC: ERPNext put its production back on the old versions and lifted its hold, so POII merges can go on. It reports the maintenance of the older production Dokploy for 24 December 18:45 UTC. Staging healthy.
 - 2026-12-23 23:04 UTC: #400 merged at 22:50 UTC; CI on main is running and staging has not taken it yet. Twenty-sixth cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-23 23:18 UTC: #405, #407, #408 and #413 now pass `verify`. CI on main for #400 is still running (since 22:50), so staging has not taken it and #395 has not merged. Staging healthy.
@@ -116,3 +115,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-24 00:48 UTC: no change: the merging machine is still offline, so nothing merged. Staging healthy.
 - 2026-12-24 01:04 UTC: no change in POII: the merging machine is still offline. Thirtieth cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-24 01:19 UTC: no change: the merging machine is still offline, so nothing merged. Staging healthy.
+- 2026-12-24 01:34 UTC: no change in POII: the merging machine is still offline. Thirty-first cross-team review, nothing needs work in POII. Staging healthy.
