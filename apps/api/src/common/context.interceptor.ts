@@ -26,6 +26,8 @@ const NOT_IDEMPOTENT_BY_KEY = new Set([
   '/v1/restore', '/v1/backup', '/v1/ai/preview', '/v1/tokens', '/v1/people/invitations', '/v1/share-links', '/v1/ai/caps', '/v1/ai/consents',
   // ADR-0015 §13: a registered client's secret, and a redirect carrying an authorisation code, are never stored either.
   '/v1/connector/clients', '/v1/connector/authorization',
+  // ADR-0026: connecting Claude Code answers its capture token's secret, never stored either.
+  '/v1/captures/connections',
 ]);
 /** ADR-0022: turning an approver's AI allowance on carries the owner's password, so it is never stored either. */
 const AI_ALLOWANCE_ROUTE = /^\/v1\/people\/[^/]+\/ai-allowance$/;

@@ -5,6 +5,7 @@ import { configureHttpApp, createApp, signInAdapter } from './app.module.js';
 import { ErrorReporter, reportProcessErrors } from './error-tracking/reporter.js';
 import { JobRunner } from './jobs/job-runner.js';
 import { AiResultExpiry } from './modules/ai/ai-result-expiry.service.js';
+import { CaptureSettler } from './modules/connector/capture-settler.js';
 import { PassageIndexer } from './modules/sources/passage-indexer.service.js';
 
 // A wrong AccessLobby setting turns AccessLobby off instead of keeping POII from starting (config.ts, ConfigOptions).
@@ -29,6 +30,8 @@ console.info(JSON.stringify({
 void app.get(PassageIndexer).start();
 // ADR-0018 §6: stored AI results are removed 90 days after they were made; swept now, then once a day.
 app.get(AiResultExpiry).start();
+// ADR-0026 §2: saved chats' waiting messages go into their readable copy when due; swept now, then once a minute.
+if (settings.capture) app.get(CaptureSettler).start();
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(signal, async () => { await app.close(); await shutdown(); process.exit(0); });
 }
