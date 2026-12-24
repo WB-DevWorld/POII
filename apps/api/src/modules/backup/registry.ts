@@ -7,7 +7,7 @@ import { eq, getTableColumns, inArray, sql, type SQL } from 'drizzle-orm';
 import { getTableConfig, type PgColumn, type PgTable } from 'drizzle-orm/pg-core';
 import {
   actor, aiUsage, approval, auditEvent, exportRun, folder, folderSource, label, labelAssignment, organisePassageDone, organiseRule, organiseSuggestion,
-  personSetting, project, record, recordEvidence, recordReview, recordVersion, source, sourceArrival, sourceLink, sourceProject, sourceRevision, sourceTombstone,
+  personSetting, project, record, recordEvidence, recordPoll, recordPollVote, recordReview, recordVersion, source, sourceArrival, sourceLink, sourceProject, sourceRevision, sourceTombstone,
 } from '../../db/schema/index.js';
 import { chat, chatCitation, chatMaterial, chatProposal, chatTurn } from '../../db/schema/index.js'; // ADR-0020 Ask POII
 import { captureChat, captureMessage } from '../../db/schema/index.js'; // ADR-0026 saving chats from connected tools
@@ -91,6 +91,9 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   { name: 'approval', table: approval, label: 'confirmations', scope: (exec, ws) => inArray(approval.recordId, recordsOf(exec, ws)), v1Key: 'approvals', hasWorkspaceId: false },
   // Checks of a decision (migration 0024): how it held up and when to look again.
   { name: 'record_review', table: recordReview, label: 'checks of records', scope: ofWorkspace(recordReview.workspaceId), v1Key: null, hasWorkspaceId: true },
+  // Group proposals and votes (migration 0029): a vote on a record, then each person's vote in it.
+  { name: 'record_poll', table: recordPoll, label: 'votes on records', scope: ofWorkspace(recordPoll.workspaceId), v1Key: null, hasWorkspaceId: true },
+  { name: 'record_poll_vote', table: recordPollVote, label: "people's votes", scope: ofWorkspace(recordPollVote.workspaceId), v1Key: null, hasWorkspaceId: true },
   { name: 'audit_event', table: auditEvent, label: 'the audit log', scope: ofWorkspace(auditEvent.workspaceId), v1Key: 'auditEvents', hasWorkspaceId: true },
   { name: 'export_run', table: exportRun, label: 'earlier exports and backups', scope: ofWorkspace(exportRun.workspaceId), v1Key: 'exportRuns', hasWorkspaceId: true },
   // The AI cap ledger: a restore mid-month keeps counting what was already spent.

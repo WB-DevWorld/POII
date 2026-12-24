@@ -85,6 +85,10 @@ const notices: Record<string, string> = {
   'rule-removed': 'Rule deleted. What it did was taken out first. Sources, records and what people did are unchanged.',
   // Checking records again: the record itself is unchanged.
   reviewed: 'Checked. The record is unchanged; it comes back here when its next check is due.',
+  // Group proposals and votes: a vote never confirms the record.
+  'vote-opened': 'Put to a vote. The record still waits for review until someone confirms it.',
+  voted: 'Your vote is saved. You can change it while the vote is open.',
+  'vote-closed': 'Vote closed. Confirming the record is still a separate step on its page.',
 };
 
 /** Notices that ask the reader to notice a consequence: shown as a warning, not a plain confirmation. */

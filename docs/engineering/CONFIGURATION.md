@@ -92,6 +92,7 @@ Each is off by default and only the API reads it; while off, its routes answer 4
 | Setting | Default | On the server | Meaning |
 | --- | --- | --- | --- |
 | `POII_REVIEWS_ENABLED` | `false` | Yes | Checking records again: outcomes, review dates, what is due |
+| `POII_VOTES_ENABLED` | `false` | Yes | Group proposals and votes on records waiting for review |
 
 ## Storage, uploads and search
 
