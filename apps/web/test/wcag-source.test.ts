@@ -129,9 +129,12 @@ test('3.2.1 and 3.2.2: no change of context on focus or on input; only on a pres
   // ReaderKeys: a key the person pressed follows a link the page shows. ExportUploader: after the person pressed
   // "Start" and the files arrived, the library opens. AskMessageField: Enter, a press the person makes in the field,
   // sends the form as the Send button does (the line under the box says so); never while an input method is
-  // composing, so the Enter that ends a word there sends nothing.
+  // composing, so the Enter that ends a word there sends nothing. FileSendField (ADR-0025 §5): after the person sent
+  // the form and the file arrived, the page that waits on its job opens; a file that is not kept as a file is sent on
+  // as the form the person sent, with the button they pressed.
   assert.deepEqual(where(/location\.assign|location\.replace|location\.href\s*=|router\.(push|replace)|requestSubmit|\.submit\(\)/), [
     'components/ExportUploader.tsx',
+    'components/FileSendField.tsx',
     'components/ReaderKeys.tsx',
     'components/ai/AskMessageField.tsx',
   ]);
@@ -148,7 +151,9 @@ test('1.2 and 2.2.2: no sound, video or content that moves, blinks or scrolls by
 test('2.2.1: nothing on a timer hides content or ends a session', () => {
   // Polling a job, a short wait between upload retries, keeping a typed draft, waiting for a selection to settle,
   // and giving up on a slow answer from the API (the person can send again): none takes anything away. Ask POII's
-  // send waits a short while for the answer before showing the chat; the chat shows the turn either way.
+  // send waits a short while for the answer before showing the chat; the chat shows the turn either way. A file brought in
+  // (ADR-0025): a short wait between an upload's retries and while the API puts it together, and the original's download
+  // gives up on a slow API.
   assert.deepEqual(where(/setTimeout|setInterval/), [
     'app/ask/actions.ts',
     'app/backup/BackupJob.tsx',
@@ -156,9 +161,12 @@ test('2.2.1: nothing on a timer hides content or ends a session', () => {
     'app/backup/files/[id]/route.ts',
     'app/labels/topics.ttl/route.ts',
     'app/offline/DraftForm.tsx',
+    'app/sources/[id]/original/route.ts',
     'components/ExportUploader.tsx',
+    'components/FileSendField.tsx',
     'components/JobWatcher.tsx',
     'components/SpanPicker.tsx',
     'lib/error-tracking.ts',
+    'lib/file-bring-in.ts',
   ]);
 });

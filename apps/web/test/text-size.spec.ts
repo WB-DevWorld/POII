@@ -21,7 +21,7 @@ const SHAPES = [
   { name: '390×844 phone', size: { name: '390×844 phone', width: 390, height: 844, touch: true }, phone: true },
 ];
 
-// One allowance, on the phone. A sheet the person opened (a mark's card, an item's details) covers the lower 60% of a phone, and
+// One allowance, on the phone. A sheet the person opened (a mark's card, a passage picked to mark, an item's details) covers the lower 60% of a phone, and
 // with the text at 200% the page's title starts lower than that. Nothing is lost: the page scrolls above the sheet,
 // and the sheet closes. But "nothing covers the main heading", which expectSoundLayout asserts for the usual text
 // size, cannot hold there, so the layout is measured with the sheet set aside (hidden through its style object,

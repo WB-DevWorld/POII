@@ -36,6 +36,12 @@ export default function GlossaryPage() {
         </dd>
         <dt>Context pack</dt>
         <dd>An export of records with their quoted evidence, for a colleague or an AI agent to read.</dd>
+        <dt>Original, text read from the file</dt>
+        <dd>
+          A PDF or an office file is kept unchanged as its original, which can be downloaded. What POII quotes, searches and marks is
+          the text it read from that file, page by page, sheet by sheet or slide by slide. A passage of a file says where it is:
+          page 4, sheet Prices, B2:D9, or slide 7.
+        </dd>
         <dt>Never send to AI</dt>
         <dd>A source marked this way, and every record quoting it, is never sent to an AI provider or put in an export for an AI.</dd>
         <dt>Project, folder</dt>

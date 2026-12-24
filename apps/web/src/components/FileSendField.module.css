@@ -1,0 +1,20 @@
+/* A file sent in parts: its progress and what is happening, in words (components/FileSendField.tsx). */
+.sending {
+  margin: 0.5rem 0;
+}
+
+.sending progress {
+  width: 100%;
+  max-width: 28rem;
+  height: 0.75rem;
+}
+
+.status {
+  margin: 0.25rem 0 0;
+}
+
+.problem {
+  margin: 0.25rem 0 0;
+  color: var(--danger);
+  font-weight: 600;
+}

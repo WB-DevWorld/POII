@@ -41,6 +41,7 @@ export const ROUTE_HANDLERS = [
   '/export/[id]/files/[name]',
   '/labels/topics.ttl',
   '/offline/check',
+  '/sources/[id]/original',
   '/signin/accesslobby/backchannel-logout',
   '/signin/accesslobby/callback',
   '/signin/accesslobby/signed-out',
