@@ -12,7 +12,7 @@ import { formatDay, formatTime } from '@/lib/format';
 import { codeTitle, connectorGrantStateTerms, connectorRegisteredByTerms, connectorScopeTerms, labelOf } from '@/lib/labels';
 import { linkOrigin } from '@/lib/link-origin';
 import { disableClientAction, revokeConnectionAction } from './actions';
-import { CaptureSection } from './CaptureSection';
+import { CaptureSection, readCapture } from './CaptureSection';
 import { RegisterForm } from './RegisterForm';
 
 // Assistants: the connector's clients and connections (ADR-0015 §13), laid out as the New look's connections drawing
@@ -34,9 +34,10 @@ const RUNBOOK = 'docs/runbooks/staging-deploy.md';
 
 export default async function AssistantsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const view = captureView(await searchParams);
-  const [clients, grants] = await Promise.all([
+  const [clients, grants, capture] = await Promise.all([
     apiTry<ConnectorClientView[]>('/v1/connector/clients'),
     apiTry<ConnectorGrantView[]>('/v1/connector/grants'),
+    readCapture(view),
   ]);
   const refused = !clients.ok ? listState(clients.problem) : !grants.ok ? listState(grants.problem) : null;
 
@@ -58,7 +59,7 @@ export default async function AssistantsPage({ searchParams }: { searchParams: P
             <dd>{RUNBOOK}, “The connector”</dd>
           </dl>
         </details>
-        <CaptureSection connector={null} view={view} />
+        <CaptureSection connector={null} view={view} data={capture} />
       </section>
     );
   }
@@ -232,7 +233,7 @@ export default async function AssistantsPage({ searchParams }: { searchParams: P
         )}
       </div>
 
-      <CaptureSection connector={{ grants: grants.ok ? grants.data : null }} view={view} />
+      <CaptureSection connector={{ grants: grants.ok ? grants.data : null }} view={view} data={capture} />
     </section>
   );
 }

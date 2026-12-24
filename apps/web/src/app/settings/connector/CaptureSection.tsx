@@ -24,7 +24,8 @@ import styles from './CaptureSection.module.css';
 // connections with their state, their never-send choice for new chats and their saved chats; and the plain forms to
 // connect, switch saving off and on, keep new chats away from AI, stop saving, and show a chat's newest messages now.
 // Everything works without JavaScript. The API answers 404 on all of it while saving is off (POII_CAPTURE_ENABLED), and
-// then this part says so and that the owner switches it on. Its own data: the page passes only the connector's state.
+// then this part says so and that the owner switches it on. The page reads its data (`readCapture`) in the same round as
+// the connector's own, so the page stays within two rounds of calls (docs/quality/page-budgets.md).
 
 type Connector = { grants: ConnectorGrantView[] | null } | null;
 
@@ -32,13 +33,20 @@ const TITLE = 'Saving chats from connected tools';
 const connectionTone = { waiting: 'warn', saving: 'ok', stopped: 'danger' } as const;
 const chatTone: Record<CaptureChatView['state'], string> = { saving: 'ok', ended: '', stopped: '', limit: 'warn', deleted: 'danger' };
 
-/** `connector`: null while the connector is off; its connections (`grants`) null when they could not be loaded. */
-export async function CaptureSection({ connector, view }: { connector: Connector; view: CaptureView }) {
-  // One call for every tool, its connections and their newest chats; a second, beside it, only for the older chats asked for.
+export type CaptureData = { connections: Result<CaptureConnectionListItem[]>; older: Result<CaptureChatView[]> | null };
+
+/** One call for every tool, its connections and their newest chats; a second, beside it, only for the older chats asked for. */
+export async function readCapture(view: CaptureView): Promise<CaptureData> {
   const [connections, older] = await Promise.all([
     apiTry<CaptureConnectionListItem[]>(`/v1/captures/connections?limit=${CONNECTIONS_PER_PAGE}&offset=${view.connectionsFrom}`),
     view.chatsOf ? apiTry<CaptureChatView[]>(`/v1/captures/chats?connection=${view.chatsOf}&limit=${CHATS_PER_PAGE}&offset=${view.chatsFrom}`) : null,
   ]);
+  return { connections, older };
+}
+
+/** `connector`: null while the connector is off; its connections (`grants`) null when they could not be loaded. */
+export async function CaptureSection({ connector, view, data }: { connector: Connector; view: CaptureView; data: CaptureData }) {
+  const { connections, older } = data;
   if (!connections.ok) {
     const state = captureListState(connections.problem);
     return (
