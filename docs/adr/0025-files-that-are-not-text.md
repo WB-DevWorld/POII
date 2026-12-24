@@ -225,7 +225,7 @@ Each of these reads the same two flags and the same text as today. None gets a s
 - **The API** (final names in the contract PR):
   - bring in a file from a completed upload (202, a job); the same as a new revision of an existing source; "read again" for one source and for all (202, a job);
   - download the original of a revision;
-  - errors: `file_too_large`, `file_kind_refused`, `original_not_for_ai`, `source_has_no_original`.
+  - errors: `file_too_large`, `file_kind_refused`, `original_not_for_ai`, `original_not_held` (the raw export's code for the same answer, ADR-0023 §8).
 - **The web forms** take the new kinds. With JavaScript, a file goes up in resumable parts with progress (ADR-0017). Without it, the plain form posts the file, up to the form's limit (64 MB today), and the page then waits on the job.
 - **The import library** lists PDF and office files of a batch or ZIP as documents, readable before they are brought in, through the same extractor.
 - **Migrations** are expand only: nullable columns, one new table, new indexes; the narrowed unique index is the one contract step. Numbers are left to the build PRs.
