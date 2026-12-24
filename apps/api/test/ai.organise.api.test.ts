@@ -11,6 +11,10 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { AiExecuteResponse, AiPreviewResponse, AiSentView } from '@poii/contracts';
 import { createAiExecution } from '../src/ai/factory.js';
+import { newId, sha256Hex } from '../src/common/util.js';
+import { source, sourceRevision, sourceRevisionPart } from '../src/db/schema/index.js';
+import { countLines } from '../src/domain/text.js';
+import { writePassages } from '../src/modules/sources/passages.js';
 import { recorded, startAiApi, stubFetch, type Recorded } from './ai.helpers.js';
 import { client, createFreshDatabase, nonce, skipIntegration, span, type Client, type TestApi } from './helpers.js';
 
@@ -585,5 +589,69 @@ describe('ADR-0021 the organising request (integration, MOCKED provider response
     const reused = await execute(again.previewId, undefined, true);
     assert.equal(stub.calls.length, calls, 'no provider call');
     assert.deepEqual(reused.organise.dropped, { bad_new_label: 3, quote_not_found: 1, already_there: 1 });
+  });
+
+  // ADR-0025 §4: a file that is not text is laid out from its map, never read as a conversation by what its text looks
+  // like. A PDF brought in before that rule keeps the passages cut from its text (nothing cuts them again), so one of
+  // its lines like a conversation's header can be a passage of kind message: its header names no speaker or time.
+  test('a file\'s passages name no speaker from its text: its layout comes from its map (ADR-0025 §4)', async () => {
+    const me = (await c.get('/v1/me')).body as { workspace: { id: string }; actor: { id: string } };
+    /** A PDF source of one line a page, as the bring-in job writes one; its passages cut from its map, or from its text as before the rule. */
+    async function pdf(title: string, pages: string[], cutFromMap: boolean) {
+      const text = pages.join('\n\n');
+      const parts = pages.map((page, i) => {
+        const startChar = pages.slice(0, i).reduce((n, p) => n + p.length + 2, 0);
+        return { kind: 'page' as const, number: i + 1, startChar, endChar: startChar + page.length, state: 'read' as const };
+      });
+      const sourceId = newId();
+      const revisionId = newId();
+      const bytes = Buffer.from(`invented application/pdf ${newId()}`);
+      const sha256 = sha256Hex(bytes);
+      const key = `sources/${sourceId}/originals/${sha256}`;
+      await api.ports.storage.put(key, bytes);
+      await api.db.orm.transaction(async tx => {
+        await tx.insert(source).values({
+          id: sourceId, workspaceId: me.workspace.id, title, kind: 'upload', mediaType: 'application/pdf', aiAllowed: true, createdByActorId: me.actor.id,
+        });
+        await tx.insert(sourceRevision).values({
+          id: revisionId, sourceId, revisionNo: 1, contentText: text, contentSha256: sha256Hex(text), byteLength: Buffer.byteLength(text),
+          lineCount: countLines(text), storageKey: key, createdByActorId: me.actor.id, originalSha256: sha256, originalByteLength: bytes.byteLength,
+          originalMediaType: 'application/pdf', originalFrom: { uploadSha256: sha256 }, textMadeBy: 'poii.pdf-text', textMadeByVersion: 1,
+          textMadeWith: { 'invented-lib': '1.0.0' }, readState: 'read', originalFileName: title,
+        });
+        for (const [ordinal, part] of parts.entries()) {
+          await tx.insert(sourceRevisionPart).values({ id: newId(), workspaceId: me.workspace.id, revisionId, ordinal, createdByActorId: me.actor.id, ...part });
+        }
+        await writePassages(tx, {
+          id: revisionId, sourceId, workspaceId: me.workspace.id, contentText: text, origin: {}, title, createdByActorId: me.actor.id,
+          ...(cutFromMap ? { parts: parts.map(p => ({ ...p, level: null, lineRuns: null })) } : {}),
+        });
+      });
+      return sourceId;
+    }
+    const pages = [
+      '### Message 1 · user · Someone · time unknown', `An invented minute about the ${run} cut-over weekend.`,
+      '### Message 2 · assistant · Else · time unknown', `# Not a heading ${run}`,
+    ];
+    /** Each passage's header line in the request: what follows its marker and ref. */
+    const headers = (promptText: string) => promptText.split('\n').flatMap(line => {
+      const m = /^<<<POII-DOCUMENT-[0-9a-f]{16} P[0-9]+ (.*)>>>$/.exec(line);
+      return m ? [m[1]!] : [];
+    });
+
+    // Cut before the rule: two passages of kind message, and neither names a speaker or a time read from the text.
+    const old = await pdf(`Cut-over minutes ${run}`, pages, false);
+    const pv = await preview({ sourceId: old });
+    assert.deepEqual(headers(pv.promptText), ['message', 'message'], pv.promptText);
+    // Sent as previewed (the request is rebuilt before it goes), and "What was sent" rebuilds the same text.
+    await execute(pv.previewId, answer([]));
+    const sent = AiSentView.parse((await c.get(`/v1/ai/sent/${pv.previewId}`)).body);
+    assert.equal(sent.promptText, pv.promptText, '"What was sent" rebuilds the same text');
+
+    // Cut from the map, as every file is now: paragraphs, each line sent whole, its "# " included.
+    const now = await pdf(`Cut-over minutes again ${run}`, pages, true);
+    const pv2 = await preview({ sourceId: now });
+    assert.deepEqual(headers(pv2.promptText), pages.map(() => 'paragraph'), pv2.promptText);
+    for (const line of pages) assert.ok(dataLines(pv2.promptText).includes(line), `"${line}" is sent whole`);
   });
 });

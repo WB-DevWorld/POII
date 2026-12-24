@@ -16,7 +16,8 @@ import { sha256Hex } from '../../common/util.js';
 import { aiNotAllowed, splitsSurrogatePair } from '../../ai/disclosure.js';
 import type { Exec } from '../../db/types.js';
 import { normalisedSha256 } from '../../domain/normalise.js';
-import { readingLayout } from '../../domain/reading-layout.js';
+import { readingLayout, type MapPart } from '../../domain/reading-layout.js';
+import { revisionPartsOf } from '../sources/sources.repository.js';
 import { cutAt, oneLine } from './chat-text.js';
 
 /** ADR-0020 §2 (default, owner to confirm): the most items of each label one turn finds. */
@@ -190,13 +191,14 @@ export function passageReadings(content: string, startChar: number): { plain: { 
 /**
  * Any span of a revision as a reader sees it: the reading layout's shown slices within [start, end), lines of one block
  * joined by a line break, blocks by a blank line, white space trimmed at both ends. Message headers (with their speaker's
- * name and time) and quote markers are in no slice, so they are never part of the text.
+ * name and time) and quote markers are in no slice, so they are never part of the text. `parts`: the map of a file that
+ * is not text (ADR-0025 §3), laid out as the Reader shows it, so a "# " line of its text is sent as it is read.
  */
 export function spanReaderText(
-  revisionText: string, origin: Record<string, unknown>, start: number, end: number,
+  revisionText: string, origin: Record<string, unknown>, start: number, end: number, parts?: readonly MapPart[] | null,
 ): { text: string; segments: Segment[] } {
   const pieces: Array<{ from: number; to: number; sep: string }> = [];
-  for (const block of readingLayout(revisionText, origin).blocks) {
+  for (const block of readingLayout(revisionText, origin, parts).blocks) {
     let first = true;
     for (const [s, e] of block.ranges) {
       const a = Math.max(s, start);
@@ -430,9 +432,9 @@ export async function pinnedPassage(
     throw badRequest('invalid_pinned', 'The pinned passage must come from the one source the chat is about');
   }
   const row = (await exec.execute<{
-    title: string; kind: string; ai_allowed: boolean; origin: Record<string, unknown>; revision_no: number; content_text: string;
+    title: string; kind: string; ai_allowed: boolean; origin: Record<string, unknown>; revision_no: number; content_text: string; read_state: string | null;
   }>(sql`
-    SELECT s.title, s.kind::text AS kind, s.ai_allowed, s.origin, rv.revision_no, rv.content_text
+    SELECT s.title, s.kind::text AS kind, s.ai_allowed, s.origin, rv.revision_no, rv.content_text, rv.read_state::text AS read_state
     FROM source s JOIN source_revision rv ON rv.source_id = s.id
     WHERE s.id = ${pinned.sourceId} AND s.workspace_id = ${workspaceId} AND rv.id = ${pinned.revisionId}`)).rows[0];
   if (!row) throw notFound('Revision');
@@ -443,7 +445,9 @@ export async function pinnedPassage(
   if (endChar > text.length || splitsSurrogatePair(text, startChar) || splitsSurrogatePair(text, endChar)) {
     throw badRequest('invalid_pinned', `The pinned passage ${startChar}-${endChar} is outside the revision text or splits a character`);
   }
-  const reader = spanReaderText(text, row.origin ?? {}, startChar, endChar);
+  // ADR-0025 §4: a file's span is read as its Reader shows it, laid out from its map.
+  const parts = row.read_state === null ? undefined : await revisionPartsOf(exec, workspaceId, pinned.revisionId);
+  const reader = spanReaderText(text, row.origin ?? {}, startChar, endChar, parts);
   if (!reader.text.trim()) throw badRequest('invalid_pinned', 'The pinned passage holds no text a reader sees');
   return {
     kind: 'passage', label: 'source', sourceId: pinned.sourceId, sourceTitle: row.title, sourceKind: row.kind as FoundPassage['sourceKind'],
