@@ -119,7 +119,7 @@ Carried in `poii.backup` format version 2 **with no change to the format at all*
 | --- | --- |
 | Read | `GET /v1/sources/:id/reading` (the readable copy, as today) |
 | Raw | `GET /v1/sources/:id/original`: exactly the kept bytes. `Content-Type: application/json`, `Content-Length`, `ETag` and `X-POII-SHA256` (the SHA-256 of the body), `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`. `?revisionId=` reads an earlier revision's. |
-| Structure | The same bytes, parsed in the browser. No second endpoint: one source of truth for what "the original" is. |
+| Structure | The same bytes, parsed by the web app's server, so the view needs no JavaScript (up to 4 MiB; a larger raw export shows a sentence and a link to Raw). No second endpoint: one source of truth for what "the original" is. |
 | Side by side | Both of the above. |
 
 `GET /v1/sources/:id` says whether the raw export of the current revision is held (`rawExport`: `held` with its SHA-256, size, export format, conversation id, the importer and version that made the text, and where it sat in the upload; `not_held`; or `not_applicable` for a source that is not an imported conversation). Every revision says its own in `original` and `textMadeBy` (`RevisionMeta`), both null for a revision that is its own original. The endpoint is named for the original, not for the export, because files that are not text will read theirs through it too.
