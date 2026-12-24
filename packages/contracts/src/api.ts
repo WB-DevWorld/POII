@@ -2665,6 +2665,22 @@ export const FolderListResponse = z.object({
 });
 export type FolderListResponse = z.infer<typeof FolderListResponse>;
 
+/** `GET /v1/ai/setup`: `include=folders` adds what "Look in" offers (ADR-0024 §3). */
+export const AiSetupQuery = z.object({ include: z.enum(['folders']).optional() });
+/**
+ * `GET /v1/ai/setup`: what a page that asks with AI needs before it can offer to, in one call (owner's page budget, 21
+ * Dec 2026: at most 6 calls in 2 rounds a page). A page reads it beside its own data without knowing first who is
+ * asking: every part is null while AI is off, or for whoever may not use it (`ai_execute`). `GET /v1/ai/status`,
+ * `/v1/ai/consents` and `/v1/folders?include=projects` stay for any other caller.
+ */
+export const AiSetupResponse = z.object({
+  status: AiStatusResponse.nullable(),
+  consents: AiConsentsResponse.nullable(),
+  /** The first page of `GET /v1/folders?include=projects`; null unless asked for. */
+  folders: FolderListResponse.nullable(),
+});
+export type AiSetupResponse = z.infer<typeof AiSetupResponse>;
+
 /** What a passage row of the search page shows of its source, beyond the hit itself. */
 export const SearchPageSource = z.object({
   id: Id,
