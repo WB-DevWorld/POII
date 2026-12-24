@@ -21,18 +21,18 @@
     "import:big": "tsx src/ops/big-import.ts"
   },
   "dependencies": {
-    "@better-auth/oauth-provider": "1.7.29",
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "@nestjs/common": "12.6.3",
-    "@nestjs/core": "12.6.3",
-    "@nestjs/platform-express": "12.6.3",
+    "@better-auth/oauth-provider": "1.7.31",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@nestjs/common": "12.7.3",
+    "@nestjs/core": "12.7.3",
+    "@nestjs/platform-express": "12.7.3",
     "@poii/contracts": "workspace:*",
     "@poii/mcp-tools": "workspace:*",
     "@prometheus-io/client": "0.16.1",
     "age-encryption": "0.3.1",
-    "better-auth": "1.7.29",
+    "better-auth": "1.7.31",
     "drizzle-orm": "0.45.4",
-    "jose": "6.2.19",
+    "jose": "6.3.1",
     "pg": "8.23.1",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
@@ -41,11 +41,11 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "24.19.4",
+    "@types/node": "24.19.5",
     "@types/pg": "8.23.1",
     "@types/yauzl": "3.4.0",
     "drizzle-kit": "0.31.11",
-    "tsx": "4.23.15",
+    "tsx": "4.23.16",
     "typescript": "5.9.3"
   }
 }

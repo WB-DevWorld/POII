@@ -970,10 +970,20 @@ th { font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
    tag of a record moved to a second line when the font came). Two lines are kept for them, so what follows the row
    never moves when one tag changes line. Without it the page under the row moved 27 px while the tag jumped 240 px,
    and a layout shift scores the whole moving area against the farthest move: 0.17 of the 0.20 a record page reached
-   in CI (fonts.spec.ts); with it, 0.006. */
+   in CI (fonts.spec.ts); with it, 0.006. The AI tag, last in the row, starts the second line itself, so it is on the
+   same line in every font: a title above the row can also change its number of lines when its font comes, which moves
+   the whole page under it, and a tag that jumped to the next line in the same moment made that the farthest move again
+   (0.22 on a record page in CI's Chrome 161, fonts.spec.ts). The break before it takes no room: the tag goes up by the
+   gap the empty line adds, so the row stays at the two lines kept for it. */
 @media (width < 43.75em) {
   h1 + .row.tags:has(> :nth-child(3)) {
     min-height: calc(2 * var(--tag-height) + var(--space-1)); align-content: flex-start;
+  }
+  h1 + .row.tags:has(> :nth-child(3)):has(> :is([data-code="ai_allowed"], [data-code="never_send_to_ai"]))::after {
+    content: ""; flex-basis: 100%; height: 0; order: 1;
+  }
+  h1 + .row.tags:has(> :nth-child(3)) > :is([data-code="ai_allowed"], [data-code="never_send_to_ai"]) {
+    order: 2; margin-top: calc(-1 * var(--space-1));
   }
 }
 .row.actions { margin-top: var(--space-4); }

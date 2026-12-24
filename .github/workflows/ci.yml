@@ -122,6 +122,21 @@ jobs:
           path: apps/web/playwright-report/
           if-no-files-found: ignore
           retention-days: 7
+      # The owner's page budgets (2026-12-21, docs/quality/page-budgets.md): one server render of every page of
+      # test/screens.ts makes at most 6 API calls in 2 rounds and reads at most 150 KB of JSON. The web server reaches
+      # the API through a counting proxy (test/budget-proxy.mjs); the table goes to the job summary. A fresh database
+      # with the browser tests' fictional workspace, so the figures do not depend on what the smoke left behind.
+      - name: Page budgets (API calls and JSON per page)
+        env:
+          POII_E2E_BUDGET: "1"
+          DATABASE_URL: postgres://poii:test-only-password@127.0.0.1:5432/poii_e2e_budget
+          SMOKE_API_PORT: "3201"
+          SMOKE_WEB_PORT: "3200"
+          BUDGET_PROXY_PORT: "3202"
+        run: |
+          docker exec "${{ job.services.postgres.id }}" psql -U poii -d postgres -v ON_ERROR_STOP=1 -qc 'CREATE DATABASE poii_e2e_budget'
+          pnpm --filter @poii/api migrate
+          pnpm --filter @poii/web smoke
       # The same build under local-signin, the adapter staging runs. A fresh database: the owner password is
       # applied only while no sign-in user exists, so the run must not depend on what earlier steps left behind.
       # Own ports, so it does not wait for the smoke's servers to let go of theirs. The password and the session

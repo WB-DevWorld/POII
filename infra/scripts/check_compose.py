@@ -30,6 +30,11 @@ ERROR_TRACKING_KEYS = ('POII_ERROR_TRACKING_DSN', 'POII_ERROR_TRACKING_ENVIRONME
 # ADR-0015 §13 connector: the settings the API reads (apps/api/src/auth/settings.ts), each passed to the API alone.
 ACCESSLOBBY_KEYS = ('POII_ACCESSLOBBY_ISSUER', 'POII_ACCESSLOBBY_CLIENT_ID', 'POII_ACCESSLOBBY_API_URL', 'POII_ACCESSLOBBY_WEB_URL',
                     'POII_ACCESSLOBBY_CLIENT_SECRET', 'POII_ACCESSLOBBY_ENCRYPTION_KEY')
+# ADR-0027: features beyond release one, each off by default and on the API only.
+FEATURE_FLAGS = ('POII_REVIEWS_ENABLED', 'POII_VOTES_ENABLED', 'POII_RELATED_RECORDS_ENABLED', 'POII_AUDIT_LOG_ENABLED', 'POII_TEAM_ADMIN_ENABLED',
+                 'POII_TEAM_SIGNIN_ENABLED', 'POII_MEETINGS_ENABLED', 'POII_PAST_CHATS_ENABLED', 'POII_MEANING_SEARCH_ENABLED',
+                 'POII_WORK_APPS_ENABLED')
+FEATURE_EMPTY = ('POII_AI_TRANSCRIPTION_MODEL', 'POII_AI_TRANSCRIPTION_MAX_MINUTES', 'POII_WORK_APPS_ENCRYPTION_KEY')
 CONNECTOR_KEYS = ('POII_CONNECTOR_ENABLED', 'POII_CONNECTOR_OPEN_REGISTRATION', 'POII_CONNECTOR_ACCESS_TOKEN_MINUTES',
                   'POII_CONNECTOR_REFRESH_TOKEN_DAYS', 'POII_CONNECTOR_RATE_LIMIT_PER_MINUTE')
 
@@ -189,6 +194,21 @@ def main(argv):
         for key in (services[name].get('environment') or {}):
             check(not str(key).startswith('POII_CONNECTOR_'), f'{name} must not receive {key}')
 
+    # ADR-0027 features: every switch reaches the API, defaulting to false (release one is accepted with all of them off);
+    # transcription stays off; the work-apps key and the transcription details have no default; no other service
+    # receives any of them.
+    for key in FEATURE_FLAGS:
+        if check(key in api_env, f'api must receive {key}'):
+            check(str(api_env.get(key)).lower() == 'false', f'{key} must default to false: the feature stays off until an environment switches it on')
+    if check('POII_AI_TRANSCRIPTION_PROVIDER' in api_env, 'api must receive POII_AI_TRANSCRIPTION_PROVIDER'):
+        check(str(api_env.get('POII_AI_TRANSCRIPTION_PROVIDER')) == 'off', 'POII_AI_TRANSCRIPTION_PROVIDER must default to off')
+    for key in FEATURE_EMPTY:
+        if check(key in api_env, f'api must receive {key} (empty by default)'):
+            check(str(api_env.get(key) or '') == '', f'{key} must have no default')
+    for name in ('db', 'storage-init', 'migrate', 'web'):
+        for key in (services[name].get('environment') or {}):
+            check(key not in FEATURE_FLAGS + FEATURE_EMPTY + ('POII_AI_TRANSCRIPTION_PROVIDER',), f'{name} must not receive {key}')
+
     # AccessLobby sign-in (ADR-0012): the API receives every setting, empty by default (off until an environment sets the
     # issuer), and no other service receives any of them (the encryption key and client secret stay on the API).
     for key in ACCESSLOBBY_KEYS:
@@ -233,4 +253,4 @@ if __name__ == '__main__':
         sys.exit(1)
     print('Compose: internal network only, no host ports, digest-pinned images (PostgreSQL too), app containers as a '
           'normal user, memory and CPU limits on every service, unique internal names, AI, the connector and the Cloudflare '
-          'settings off by default, metrics token only on the API, error tracking off by default and only on the API and the web app, AccessLobby sign-in off by default and only on the API')
+          'settings off by default, metrics token only on the API, error tracking off by default and only on the API and the web app, AccessLobby sign-in off by default and only on the API, the ADR-0027 features off by default and only on the API')
