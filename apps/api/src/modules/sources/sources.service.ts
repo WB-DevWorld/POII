@@ -66,6 +66,8 @@ export interface RevisionFromHeldOriginal {
   textMadeBy: { name: string; version: number };
   previousTextMadeBy: { name: string; version: number };
   jobId: string;
+}
+
 /** ADR-0025: one arrival of a file's bytes, from a completed upload or, through the import library, from inside one. */
 export interface FileArrival {
   /** Null: a new source. Otherwise the source the file is a new revision of. */
