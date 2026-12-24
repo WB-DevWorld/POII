@@ -11,7 +11,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  ConversationImportResponse, ImportBatchView, ImportItemList, JobView, ORIGINAL_SHA256_HEADER, RawExportBackfillResponse, SourceDetail, UploadView,
+  ConversationImportResponse, ImportBatchView, ImportItemList, JobView, ORIGINAL_SHA256_HEADER, RawExportBackfillResponse, RawStructureView, SourceDetail, UploadView,
   type RawExportHeld,
 } from '@poii/contracts';
 import { and, count, eq } from 'drizzle-orm';
@@ -222,6 +222,38 @@ describe('the raw export is kept as an original (integration, fresh databases)',
     }
   });
 
+  test('a part of a raw export: a range of its bytes, and one part of it read as JSON', async () => {
+    const { bytes } = zipFile.at[0]!;
+    const n = bytes.byteLength;
+    for (const [range, start, end] of [['bytes=0-9', 0, 10], [`bytes=100-${n + 500}`, 100, n], ['bytes=-7', n - 7, n], [`bytes=${n - 1}-`, n - 1, n]] as const) {
+      const r = await fetch(`${one.api.base}/v1/sources/${ids.backup}/original`, { headers: { range } });
+      assert.equal(r.status, 206, range);
+      assert.equal(r.headers.get('content-range'), `bytes ${start}-${end - 1}/${n}`);
+      assert.equal(r.headers.get('content-length'), String(end - start));
+      assert.equal(r.headers.get(ORIGINAL_SHA256_HEADER), sha(bytes), 'the SHA-256 of the whole original');
+      assert.ok(Buffer.from(await r.arrayBuffer()).equals(bytes.subarray(start, end)), range);
+    }
+    // Several ranges, another unit, a range the wrong way round, or If-Range: the whole, as RFC 9110 allows.
+    for (const headers of [{ range: 'bytes=0-1,4-5' }, { range: 'lines=0-1' }, { range: 'bytes=9-3' }, { range: 'bytes=0-9', 'if-range': '"x"' }] as Array<Record<string, string>>) {
+      const whole = await original(one.api, ids.backup!, '', headers);
+      assert.equal(whole.status, 200, JSON.stringify(headers));
+      assert.ok(whole.bytes.equals(bytes));
+    }
+    const past = await original(one.api, ids.backup!, '', { range: `bytes=${n}-` });
+    assert.deepEqual([past.status, past.error], [416, 'range_not_satisfiable']);
+
+    const structure = async (query = '') => RawStructureView.parse((await one.c.get(`/v1/sources/${ids.backup}/original/structure${query}`)).body);
+    const top = await structure();
+    assert.deepEqual([top.state, top.sha256, top.replaced, top.part!.kind], ['drawn', sha(bytes), false, 'object']);
+    assert.deepEqual(top.part!.rows.map(r => r.name), Object.keys(JSON.parse(bytes.toString('utf8'))), 'every field, in the order the export writes them');
+    assert.equal(top.part!.rows.find(r => r.name === 'zz_not_read_by_poii')!.value, 'café ☕');
+    const title = (await structure('?at=/title')).part!;
+    assert.equal(title.value, chatgpt[0]!.title);
+    assert.equal(bytes.subarray(title.startByte, title.startByte + 1).toString(), '"', 'where it starts in the raw export');
+    assert.deepEqual([(await structure('?at=/nope')).state, (await structure('?at=/nope')).part], ['no_such_part', null]);
+    assert.equal((await one.c.get(`/v1/sources/${ids.backup}/original/structure?at=nope`)).status, 400);
+  });
+
   test('a second import adds nothing: no second raw export, no revision, no event', async () => {
     const before = [await detail(one.c, ids.backup!), await detail(one.c, ids.glossary!)];
     const again = await importThroughLibrary(one, uploadId);
@@ -314,6 +346,8 @@ describe('the raw export is kept as an original (integration, fresh databases)',
     for (const id of [ids.kestrel!, ids.backup!]) {
       const ai = await original(one.api, id, '', { 'x-poii-ai-context': '1' });
       assert.deepEqual([ai.status, ai.error], [409, 'original_not_for_ai']);
+      const part = await one.c.get(`/v1/sources/${id}/original/structure`, { 'x-poii-ai-context': '1' });
+      assert.deepEqual([part.status, part.body.error], [409, 'original_not_for_ai']);
     }
     // A token (and so the connector) holds `read` and reads the readable text, not the original.
     const made = await one.c.post('/v1/tokens', { name: 'reader', scopes: ['read', 'propose'], expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
@@ -322,6 +356,8 @@ describe('the raw export is kept as an original (integration, fresh databases)',
     assert.equal((await one.c.get(`/v1/sources/${ids.backup}`, auth)).status, 200);
     const byToken = await original(one.api, ids.backup!, '', auth);
     assert.deepEqual([byToken.status, byToken.error], [403, 'forbidden']);
+    const partByToken = await one.c.get(`/v1/sources/${ids.backup}/original/structure`, auth);
+    assert.deepEqual([partByToken.status, partByToken.body.error], [403, 'forbidden']);
 
     // A share link shows the readable copy: nothing of the other branches, nothing of the raw export.
     const link = await one.c.post('/v1/share-links', { kind: 'conversation', targetId: ids.backup });
@@ -345,6 +381,8 @@ describe('the raw export is kept as an original (integration, fresh databases)',
     const none = await original(one.api, paste.body.id);
     assert.deepEqual([none.status, none.error], [404, 'original_not_held']);
     assert.equal((await original(one.api, '00000000-0000-7000-8000-000000000000')).status, 404);
+    const noPart = await one.c.get(`/v1/sources/${paste.body.id}/original/structure`);
+    assert.deepEqual([noPart.status, noPart.body.error], [404, 'original_not_held']);
   });
 
   test('a backup carries every raw export and a restore into an empty install returns them byte for byte', async () => {

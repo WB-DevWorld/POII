@@ -6,13 +6,12 @@
 // nothing of the raw export is ever run or rendered as HTML.
 //
 // Raw and Side by side read the original a page at a time (RAW_PAGE_BYTES), so a long raw export keeps the page
-// inside the reading view's budget; Structure lists one part at a time (`?at=`, a JSON Pointer) and stops at a size
-// (STRUCTURE_MAX_BYTES), past which it says so instead of drawing the tree. The JSON is never built as objects: the
-// scanner below only finds where each value starts and ends, so what Structure lists is exactly what the bytes say,
-// in the order they say it, and a raw export of several megabytes costs one pass over its text per level opened.
+// inside the reading view's budget, and only that page's bytes leave the API (a `Range` of GET
+// /v1/sources/:id/original). Structure lists one part at a time (`?at=`, a JSON Pointer), read by the API (GET
+// /v1/sources/:id/original/structure, apps/api/src/domain/raw-structure.ts), which answers with the rows to draw.
 //
 // Everything here is pure (no fetch, no React), so it is unit-tested in test/raw-views.test.ts.
-import type { ReadingView } from '@poii/contracts';
+import type { RawJsonKind, ReadingView } from '@poii/contracts';
 import { PAGE_WEIGHT, filterParam, idParam } from './reading';
 
 // ----- Which views there are, and which one is open ---------------------------------------------------------------
@@ -77,8 +76,11 @@ export function rawPageParam(value: string | undefined, pages: number): number {
   return n >= 1 && n <= pages ? n : 1;
 }
 
-/** The bytes to read for a page: from three before its first byte (a cut may move back that far) to one past its last. */
-export function rawPageWindow(page: number, byteLength: number): { from: number; to: number } {
+/**
+ * The bytes to read for a page: from three before its first byte (a cut may move back that far) to one past its last.
+ * Without the length, which the address does not say, the end may be past the original's: the API cuts it there.
+ */
+export function rawPageWindow(page: number, byteLength = Infinity): { from: number; to: number } {
   const start = (page - 1) * RAW_PAGE_BYTES;
   const end = Math.min(page * RAW_PAGE_BYTES, byteLength);
   return { from: Math.max(0, start - 3), to: Math.min(byteLength, end + 1) };
@@ -103,50 +105,13 @@ function cutAt(bytes: Uint8Array, offset: number, at: number, byteLength: number
 /** A page of the raw export: where it starts and ends in the original (bytes, end exclusive) and its bytes. */
 export type RawPage = { page: number; pages: number; start: number; end: number; bytes: Uint8Array };
 
-/** The page, from the bytes read for its window (rawPageWindow; fewer when the stream ended early). */
+/** The page, from the bytes read for its window (rawPageWindow). */
 export function rawPageOf(windowBytes: Uint8Array, windowFrom: number, page: number, byteLength: number): RawPage {
   const pages = rawPageCount(byteLength);
   const available = windowFrom + windowBytes.byteLength;
   const start = Math.min(cutAt(windowBytes, windowFrom, (page - 1) * RAW_PAGE_BYTES, byteLength), available);
   const end = Math.max(start, Math.min(page >= pages ? byteLength : cutAt(windowBytes, windowFrom, page * RAW_PAGE_BYTES, byteLength), available));
   return { page, pages, start, end, bytes: windowBytes.subarray(start - windowFrom, end - windowFrom) };
-}
-
-/**
- * Bytes `from` to `to` (end exclusive) of a stream, read in order; the reading stops as soon as they are in, so a page
- * near the start of a long raw export never reads the rest. Fewer when the stream ends first.
- */
-export async function readWindow(stream: ReadableStream<Uint8Array>, from: number, to: number): Promise<Uint8Array> {
-  const out = new Uint8Array(Math.max(0, to - from));
-  let filled = 0;
-  let at = 0;
-  const reader = stream.getReader();
-  try {
-    while (at < to) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      const chunkStart = at;
-      at += value.byteLength;
-      if (at <= from) continue;
-      const a = Math.max(from, chunkStart) - chunkStart;
-      const b = Math.min(to, at) - chunkStart;
-      out.set(value.subarray(a, b), filled);
-      filled += b - a;
-    }
-  } finally {
-    await reader.cancel().catch(() => undefined);
-  }
-  return out.subarray(0, filled);
-}
-
-/**
- * Bytes `from` to `to` of an answer's body; null when it ended or broke off before they were in, so that a page says so
- * and never shows part of a raw export, or nothing, as if it were all of it.
- */
-export async function readAnswer(answer: Response, from: number, to: number): Promise<Uint8Array | null> {
-  if (!answer.body) return null;
-  const bytes = await readWindow(answer.body, from, to).catch(() => null);
-  return bytes?.byteLength === Math.max(0, to - from) ? bytes : null;
 }
 
 /**
@@ -161,185 +126,26 @@ export function decodeRaw(bytes: Uint8Array): { text: string; replaced: boolean 
   }
 }
 
-// ----- Reading JSON without building it -----------------------------------------------------------------------------
-
-/** The kinds of JSON value. Each has its label in lib/labels.ts (jsonKindTerms). */
-export const jsonKinds = ['object', 'array', 'string', 'number', 'boolean', 'null'] as const;
-export type JsonKind = (typeof jsonKinds)[number];
-export const isPart = (kind: JsonKind) => kind === 'object' || kind === 'array';
-
-/** A value in the text: where it starts and ends (characters, end exclusive) and its kind. */
-export type JsonSpan = { start: number; end: number; kind: JsonKind };
-
-/** Text that is not JSON, and where (a character offset). */
-export class JsonShapeError extends Error {
-  constructor(public readonly at: number, what: string) {
-    super(`${what}, at character ${at + 1}`);
-    this.name = 'JsonShapeError';
-  }
-}
-
-function skipSpace(t: string, i: number): number {
-  while (i < t.length) {
-    const c = t.charCodeAt(i);
-    if (c !== 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0d) break;
-    i++;
-  }
-  return i;
-}
-
-/** Where the string starting at `i` (a quotation mark) ends, just past its closing mark. */
-function stringEnd(t: string, i: number): number {
-  for (let j = i + 1; j < t.length; j++) {
-    const c = t.charCodeAt(j);
-    if (c === 0x5c) j++;
-    else if (c === 0x22) return j + 1;
-    else if (c < 0x20) throw new JsonShapeError(j, 'A control character inside a text');
-  }
-  throw new JsonShapeError(i, 'A text that does not end');
-}
-
-/** Where the object or array starting at `i` ends: brackets counted outside strings, nothing inside built. */
-function partEnd(t: string, i: number): number {
-  let depth = 0;
-  for (let j = i; j < t.length; j++) {
-    const c = t.charCodeAt(j);
-    if (c === 0x22) j = stringEnd(t, j) - 1;
-    else if (c === 0x7b || c === 0x5b) depth++;
-    else if (c === 0x7d || c === 0x5d) {
-      depth--;
-      if (depth === 0) return j + 1;
-    }
-  }
-  throw new JsonShapeError(i, 'A group that does not end');
-}
-
-const NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
-
-/** The value starting at `i`, white space before it skipped. Nested values are skipped over, not read. */
-export function jsonValueAt(t: string, i: number): JsonSpan {
-  const start = skipSpace(t, i);
-  const c = t[start];
-  if (c === '"') return { start, end: stringEnd(t, start), kind: 'string' };
-  if (c === '{') return { start, end: partEnd(t, start), kind: 'object' };
-  if (c === '[') return { start, end: partEnd(t, start), kind: 'array' };
-  if (t.startsWith('true', start)) return { start, end: start + 4, kind: 'boolean' };
-  if (t.startsWith('false', start)) return { start, end: start + 5, kind: 'boolean' };
-  if (t.startsWith('null', start)) return { start, end: start + 4, kind: 'null' };
-  NUMBER.lastIndex = start;
-  const m = NUMBER.exec(t);
-  if (m && m[0].length) return { start, end: start + m[0].length, kind: 'number' };
-  throw new JsonShapeError(start, start >= t.length ? 'The text ends where a value should be' : 'Something that is not a JSON value');
-}
-
-/** The whole text as one value, with nothing but white space after it. */
-export function jsonRoot(t: string): JsonSpan {
-  const root = jsonValueAt(t, 0);
-  const after = skipSpace(t, root.end);
-  if (after < t.length) throw new JsonShapeError(after, 'Something after the end of the value');
-  return root;
-}
-
-/** A value inside an object (by its name) or an array (by its position from 0). */
-export type JsonChild = { name: string | number; span: JsonSpan };
-
-/** Calls `visit` with each value directly inside `part`, in the order written, until it returns false. */
-function eachChild(t: string, part: JsonSpan, visit: (child: JsonChild) => boolean): void {
-  const close = part.kind === 'object' ? '}' : ']';
-  let i = skipSpace(t, part.start + 1);
-  if (t[i] === close) return;
-  for (let index = 0; ; index++) {
-    let name: string | number = index;
-    if (part.kind === 'object') {
-      if (t[i] !== '"') throw new JsonShapeError(i, 'A field without a name');
-      const nameEnd = stringEnd(t, i);
-      name = JSON.parse(t.slice(i, nameEnd)) as string;
-      i = skipSpace(t, nameEnd);
-      if (t[i] !== ':') throw new JsonShapeError(i, 'A field name without a colon after it');
-      i++;
-    }
-    const span = jsonValueAt(t, i);
-    if (!visit({ name, span })) return;
-    i = skipSpace(t, span.end);
-    if (t[i] === ',') {
-      i = skipSpace(t, i + 1);
-      continue;
-    }
-    if (t[i] === close) return;
-    throw new JsonShapeError(i, `A comma or ${close} missing`);
-  }
-}
-
-export function jsonChildren(t: string, part: JsonSpan): JsonChild[] {
-  if (!isPart(part.kind)) return [];
-  const out: JsonChild[] = [];
-  eachChild(t, part, child => {
-    out.push(child);
-    return true;
-  });
-  return out;
-}
-
-/** The value at a path from the root (object names and array positions), or null when there is none. */
-export function jsonAt(t: string, root: JsonSpan, path: readonly string[]): JsonSpan | null {
-  let span = root;
-  for (const segment of path) {
-    if (!isPart(span.kind)) return null;
-    const wanted: string | number = span.kind === 'array' ? (/^(?:0|[1-9]\d{0,8})$/.test(segment) ? Number(segment) : -1) : segment;
-    let found: JsonSpan | null = null;
-    eachChild(t, span, child => {
-      if (child.name !== wanted) return true;
-      found = child.span;
-      return false;
-    });
-    if (!found) return null;
-    span = found;
-  }
-  return span;
-}
-
-// ----- Paths in links: JSON Pointer (RFC 6901) ---------------------------------------------------------------------
-
-/** The longest `?at=` read, and the most steps in it. */
-const POINTER_MAX = 2000;
-const POINTER_STEPS = 64;
-
-/** `?at=`: a JSON Pointer ("" or "/mapping/abc/message"), as its steps; [] (the whole raw export) when not one. */
-export function pointerParam(value: string | undefined): string[] {
-  if (!value || value.length > POINTER_MAX || !value.startsWith('/')) return [];
-  const steps = value.slice(1).split('/');
-  if (steps.length > POINTER_STEPS) return [];
-  return steps.map(s => s.replace(/~1/g, '/').replace(/~0/g, '~'));
-}
-
-export function pointerOf(path: readonly (string | number)[]): string {
-  return path.map(s => `/${String(s).replace(/~/g, '~0').replace(/\//g, '~1')}`).join('');
-}
+/** The page of Raw holding a byte of the raw export. */
+export const rawPageAt = (byte: number) => Math.floor(byte / RAW_PAGE_BYTES) + 1;
 
 // ----- Structure --------------------------------------------------------------------------------------------------
 
+export const isPart = (kind: RawJsonKind) => kind === 'object' || kind === 'array';
+
 /**
- * Structure draws a tree for a raw export up to this size (4 MiB). The whole of it is read into the web server and
- * scanned once for each level opened; past this size the view says so and leads to Raw, which reads a page at a time
- * and has no limit. A single long conversation export is usually well under 1 MiB.
+ * RAW_STRUCTURE_MAX_BYTES, RAW_STRUCTURE_PAGE and RAW_STRUCTURE_AT_WEIGHT of @poii/contracts, written out (a unit test
+ * keeps them equal): this file imports only types from there, so its unit tests run under plain node.
  */
 export const STRUCTURE_MAX_BYTES = 4 * 1024 * 1024;
-/**
- * The most rows one Structure page draws, all levels together, so the page keeps to the reading view's budget: a row
- * weighs some 300 bytes in the response, up to twice that with a text in it (it is sent twice, as HTML and as React's
- * data), and the Reader around it some 40 KB (test/raw-views.spec.ts weighs it).
- */
-export const STRUCTURE_ROWS = 80;
-/** The values of the part opened are listed this many at a time (`?from=`). */
-export const STRUCTURE_PAGE = 50;
-/** Inside a nested part, this many values are listed before it says how many more there are. */
-export const STRUCTURE_NESTED = 20;
-/** How many levels below the part opened are drawn; deeper parts are links that open them. */
-export const STRUCTURE_DEPTH = 4;
-/** A text in a row shows this many characters; the rest is one link away. */
-export const STRUCTURE_TEXT = 100;
-/** A text opened on its own shows this many characters; the rest is in Raw. */
-export const STRUCTURE_TEXT_OPENED = 20_000;
+export const STRUCTURE_PAGE = 40;
+export const STRUCTURE_AT_WEIGHT = 200;
+
+/** `?at=`: the part Structure opens, a JSON Pointer as the API takes it; the whole raw export when it is not one. */
+export function pointerParam(value: string | undefined): string {
+  if (!value?.startsWith('/') || value.length > STRUCTURE_AT_WEIGHT || /\p{Surrogate}/u.test(value)) return '';
+  return encodeURIComponent(value).length <= STRUCTURE_AT_WEIGHT ? value : '';
+}
 
 /** `?from=`: where the listing of the part opened starts, a multiple of STRUCTURE_PAGE. */
 export function fromParam(value: string | undefined): number {
@@ -347,120 +153,10 @@ export function fromParam(value: string | undefined): number {
   return n - (n % STRUCTURE_PAGE);
 }
 
-/** One value as Structure lists it. */
-export type StructureRow = {
-  /** Its name in the object above it, or its position (from 0) in the list above it. */
-  name: string | number;
-  /** The path to it from the root, for the link that opens it. */
-  path: (string | number)[];
-  kind: JsonKind;
-  /** An object or a list: how many values it holds. */
-  count?: number;
-  /** Any other value: as written (a number, true, false, null), or the text it holds, cut at STRUCTURE_TEXT. */
-  value?: string;
-  /** A text that was cut: its whole length in characters. */
-  length?: number;
-  /** An object or a list drawn here: the values listed (the first STRUCTURE_NESTED). Absent: only a link opens it. */
-  children?: StructureRow[];
-};
-
-/** The part opened, and what Structure draws of it. */
-export type StructurePart = {
-  path: (string | number)[];
-  kind: JsonKind;
-  /** Where it starts in the text (characters), for the way to the same place in Raw. */
-  start: number;
-  /** An object or a list: how many values it holds, and the ones listed on this page. */
-  count: number;
-  from: number;
-  rows: StructureRow[];
-  /** Any other value, in full up to STRUCTURE_TEXT_OPENED characters (a text), or as written. */
-  value?: string;
-  length?: number;
-};
-
-/** A text's characters (its escapes read), or any other value as written, cut at `max`. */
-function valueOf(t: string, span: JsonSpan, max: number): { value: string; length?: number } {
-  const written = t.slice(span.start, span.end);
-  if (span.kind !== 'string') return { value: written };
-  const text = JSON.parse(written) as string;
-  if (text.length <= max) return { value: text };
-  // Never cut between the two halves of a character outside the Basic Multilingual Plane.
-  const cut = /[\ud800-\udbff]/.test(text[max - 1] ?? '') ? max - 1 : max;
-  return { value: text.slice(0, cut), length: text.length };
-}
-
-function rowOf(t: string, child: JsonChild, parent: (string | number)[]): StructureRow & { span: JsonSpan } {
-  const path = [...parent, child.name];
-  if (isPart(child.span.kind)) {
-    let count = 0;
-    eachChild(t, child.span, () => {
-      count++;
-      return true;
-    });
-    return { name: child.name, path, kind: child.span.kind, count, span: child.span };
-  }
-  return { name: child.name, path, kind: child.span.kind, ...valueOf(t, child.span, STRUCTURE_TEXT), span: child.span };
-}
-
-/**
- * What Structure draws for the part at `path`: its values from `from` on (STRUCTURE_PAGE of them), and below them,
- * level by level, the values of the parts they hold, as long as the page has rows left (STRUCTURE_ROWS) and down to
- * STRUCTURE_DEPTH levels. A part left out is drawn as a link that opens it. Null when the path names nothing.
- * Throws JsonShapeError when the text is not JSON.
- */
-export function structureOf(t: string, path: readonly string[], from: number): StructurePart | null {
-  // The path as the values name it: positions in a list as numbers.
-  let span = jsonRoot(t);
-  const at: (string | number)[] = [];
-  for (const step of path) {
-    const next = jsonAt(t, span, [step]);
-    if (!next) return null;
-    at.push(span.kind === 'array' ? Number(step) : step);
-    span = next;
-  }
-  if (!isPart(span.kind)) return { path: at, kind: span.kind, start: span.start, count: 0, from: 0, rows: [], ...valueOf(t, span, STRUCTURE_TEXT_OPENED) };
-
-  const all = jsonChildren(t, span);
-  const start = from < all.length ? from : 0;
-  const rows = all.slice(start, start + STRUCTURE_PAGE).map(c => rowOf(t, c, at));
-  let budget = STRUCTURE_ROWS - rows.length;
-  // Breadth first: every part of the first level before any of the second, so the page shows the shape near the top.
-  const queue = rows.filter(r => isPart(r.kind)).map(row => ({ row, depth: 1 }));
-  while (queue.length) {
-    const { row, depth } = queue.shift()!;
-    if (depth >= STRUCTURE_DEPTH) continue;
-    const shown = Math.min(row.count ?? 0, STRUCTURE_NESTED);
-    if (shown > budget) continue;
-    budget -= shown;
-    const listed: Array<StructureRow & { span: JsonSpan }> = [];
-    eachChild(t, row.span, child => {
-      listed.push(rowOf(t, child, row.path));
-      return listed.length < shown;
-    });
-    row.children = listed;
-    for (const child of listed) if (isPart(child.kind)) queue.push({ row: child, depth: depth + 1 });
-  }
-  // Only what the page draws: the spans stay here.
-  const strip = (r: StructureRow): StructureRow => ({
-    name: r.name, path: r.path, kind: r.kind,
-    ...(r.count === undefined ? {} : { count: r.count }),
-    ...(r.value === undefined ? {} : { value: r.value }),
-    ...(r.length === undefined ? {} : { length: r.length }),
-    ...(r.children ? { children: r.children.map(strip) } : {}),
-  });
-  return { path: at, kind: span.kind, start: span.start, count: all.length, from: start, rows: rows.map(strip) };
-}
-
-/** The raw page holding a character of the text: its byte offset in UTF-8, over the page size. */
-export function rawPageAt(t: string, char: number): number {
-  return Math.floor(new TextEncoder().encode(t.slice(0, char)).byteLength / RAW_PAGE_BYTES) + 1;
-}
-
 // ----- Links between the views ------------------------------------------------------------------------------------
 
 /** Where a view link leads: the view, and its own place (the raw page, the part of Structure). */
-export type ViewPlace = { view: ReaderView; rawPage?: number; at?: readonly (string | number)[]; from?: number };
+export type ViewPlace = { view: ReaderView; rawPage?: number; at?: string; from?: number };
 
 /**
  * The views of this Reader: which one is open, where, and the links between them. Each link keeps what the Reader
@@ -478,7 +174,7 @@ export type RawViews = {
   /** The weight a page of the readable text is filled to (lib/reading.ts readingPages): less in Side by side. */
   textBudget: number | undefined;
   rawPage: number;
-  at: string[];
+  at: string;
   from: number;
   byteLength: number;
   /** A link to a view, from this place. */
@@ -490,12 +186,21 @@ export type RawViews = {
 type Params = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
+/** The view the address names and its place in it, before the source is known; null for Read. */
+export type AskedView = { view: Exclude<ReaderView, 'read'>; rawPage: number; at: string; from: number };
+
+export function askedView(sp: Params): AskedView | null {
+  const view = viewParam(one(sp.view));
+  if (!view || view === 'read') return null;
+  return { view, rawPage: rawPageParam(one(sp.rawpage), Infinity), at: pointerParam(one(sp.at)), from: fromParam(one(sp.from)) };
+}
+
 export function rawViewsOf(view: Pick<ReadingView, 'source' | 'revision'>, sp: Params, base: string): RawViews {
   const state = rawExportState(view);
   const byteLength = state === 'held' ? view.revision.original!.byteLength : 0;
   const open = state === 'held' ? (viewParam(one(sp.view)) ?? 'read') : 'read';
   const rawPage = rawPageParam(one(sp.rawpage), rawPageCount(byteLength));
-  const at = open === 'structure' ? pointerParam(one(sp.at)) : [];
+  const at = open === 'structure' ? pointerParam(one(sp.at)) : '';
   const from = open === 'structure' ? fromParam(one(sp.from)) : 0;
   // What every view keeps, read back from the address as the Reader reads it.
   const kept = new URLSearchParams();
@@ -514,7 +219,7 @@ export function rawViewsOf(view: Pick<ReadingView, 'source' | 'revision'>, sp: P
     if ((place.view === 'side_by_side') !== (open === 'side_by_side')) query.delete('page');
     if (place.view !== 'read') query.set('view', place.view);
     if ((place.view === 'raw' || place.view === 'side_by_side') && place.rawPage && place.rawPage > 1) query.set('rawpage', String(place.rawPage));
-    if (place.view === 'structure' && place.at?.length) query.set('at', pointerOf(place.at));
+    if (place.view === 'structure' && place.at) query.set('at', place.at);
     if (place.view === 'structure' && place.from) query.set('from', String(place.from));
     // Only the query: the links stay on this page and every row of Structure is a few bytes lighter.
     const qs = query.toString();

@@ -7,7 +7,9 @@
 // search, not exports, share links, the connector or offline copies. Never-send is the source's own flag; an
 // original has none. Files that are not text will hold their originals the same way.
 import { Inject, Injectable } from '@nestjs/common';
-import type { ConversationProvider, RawExportHeld, RevisionOriginal, SourceRawExport } from '@poii/contracts';
+import {
+  RAW_STRUCTURE_MAX_BYTES, type ConversationProvider, type RawExportHeld, type RawStructureQuery, type RawStructureView, type RevisionOriginal, type SourceRawExport,
+} from '@poii/contracts';
 import { and, eq, isNull } from 'drizzle-orm';
 import { requireCapability, roleOf } from '../../authorization/authorization.js';
 import { audit } from '../../common/audit.js';
@@ -20,7 +22,8 @@ import { source, sourceRevision } from '../../db/schema/index.js';
 import type { Exec, SourceRow } from '../../db/types.js';
 import { IMPORTED_FROM } from '../../domain/conversation-import/index.js';
 import { readableFromRawExport } from '../../domain/export-library.js';
-import type { StoragePort } from '../../ports/storage.js';
+import { JsonShapeError, structureOf } from '../../domain/raw-structure.js';
+import type { ByteRange, StoragePort } from '../../ports/storage.js';
 import { findSource, toOriginal } from './sources.repository.js';
 import { CONVERSATION_TEXT_MADE_BY } from './text-makers.js';
 
@@ -69,6 +72,38 @@ export const isImportedConversation = (row: Pick<SourceRow, 'kind' | 'origin'>):
 function uploadOf(from: Record<string, unknown> | null): RawExportHeld['upload'] {
   if (!from || typeof from.uploadSha256 !== 'string' || typeof from.byteStart !== 'number' || typeof from.byteEnd !== 'number') return null;
   return { sha256: from.uploadSha256, member: typeof from.member === 'string' ? from.member : null, byteStart: from.byteStart, byteEnd: from.byteEnd };
+}
+
+type HeldOriginal = { sourceId: string; revisionId: string; original: RevisionOriginal; storageKey: string };
+
+const missing = (held: HeldOriginal) =>
+  new AppError(404, 'original_missing', 'The original of this revision is recorded, but its bytes are missing from storage', {
+    sourceId: held.sourceId, revisionId: held.revisionId, sha256: held.original.sha256,
+  });
+
+/** Bytes as text: UTF-8, a byte-order mark kept. Bytes that are not UTF-8 become U+FFFD, and `replaced` says so. */
+function decodeText(bytes: Uint8Array): { text: string; replaced: boolean } {
+  try {
+    return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes), replaced: false };
+  } catch {
+    return { text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes), replaced: true };
+  }
+}
+
+/**
+ * One range of bytes from a `Range` header (RFC 9110 §14): `bytes=0-99`, `bytes=100-` or `bytes=-50`, cut at the end of
+ * the original. Null when there is none, or it is anything else (several ranges, another unit): the whole is sent, as
+ * the RFC allows. A range that starts past the end is 416 `range_not_satisfiable`.
+ */
+export function byteRangeOf(header: string | undefined, byteLength: number): ByteRange | null {
+  const m = /^bytes=(\d{0,15})-(\d{0,15})$/.exec(header?.trim() ?? '');
+  if (!m || (!m[1] && !m[2])) return null;
+  const last = m[2] ? Number(m[2]) : byteLength - 1;
+  if (m[1] && m[2] && last < Number(m[1])) return null;
+  const start = m[1] ? Number(m[1]) : Math.max(0, byteLength - last);
+  const end = m[1] ? Math.min(byteLength, last + 1) : byteLength;
+  if (start >= end) throw new AppError(416, 'range_not_satisfiable', `This original has ${byteLength} bytes; the range asked for is not in it`, { byteLength });
+  return { start, end };
 }
 
 @Injectable()
@@ -158,12 +193,50 @@ export class OriginalsService {
   }
 
   /**
-   * The held original of one revision (the current one by default), as a stream of exactly the bytes that were kept.
-   * For people only: a token and a connector hold `read` too, but an original can hold more than the readable text
-   * (every branch of a conversation), which nothing but a person reading the original is meant to see (ADR-0023 §8).
-   * In AI context it is refused for every source, never-send or not.
+   * The held original of one revision (the current one by default), as a stream of exactly the bytes that were kept,
+   * or, with `range`, of the part of them it asks for: only that part is read from storage. For people only: a token
+   * and a connector hold `read` too, but an original can hold more than the readable text (every branch of a
+   * conversation), which nothing but a person reading the original is meant to see (ADR-0023 §8). In AI context it is
+   * refused for every source, never-send or not.
    */
-  async open(ctx: RequestContext, sourceId: string, revisionId: string | undefined, ai: boolean): Promise<{ revisionId: string; original: RevisionOriginal; stream: AsyncIterable<Uint8Array> }> {
+  async open(
+    ctx: RequestContext, sourceId: string, revisionId: string | undefined, ai: boolean, range?: (byteLength: number) => ByteRange | null,
+  ): Promise<{ revisionId: string; original: RevisionOriginal; range: ByteRange | null; stream: AsyncIterable<Uint8Array> }> {
+    const held = await this.find(ctx, sourceId, revisionId, ai);
+    const part = range?.(held.original.byteLength) ?? null;
+    const stream = await this.storage.openRead(held.storageKey, part ?? undefined);
+    if (!stream) throw missing(held);
+    return { revisionId: held.revisionId, original: held.original, range: part, stream };
+  }
+
+  /**
+   * ADR-0023 §8, Structure: one part of an imported conversation's raw export, read as JSON (domain/raw-structure.ts).
+   * The same rules as the original itself. The whole of it is read for each answer, up to RAW_STRUCTURE_MAX_BYTES; the
+   * answer is a page of rows, a few KB (at most some 40 KB, whatever the export holds).
+   */
+  async structure(ctx: RequestContext, sourceId: string, query: RawStructureQuery, ai: boolean): Promise<RawStructureView> {
+    const held = await this.find(ctx, sourceId, query.revisionId, ai);
+    if (held.original.mediaType !== RAW_EXPORT_MEDIA_TYPE) {
+      throw new AppError(409, 'original_not_json', 'Structure reads a raw export, which is JSON; this original is another kind of file', {
+        sourceId: held.sourceId, revisionId: held.revisionId, mediaType: held.original.mediaType,
+      });
+    }
+    const view: RawStructureView = { revisionId: held.revisionId, sha256: held.original.sha256, state: 'too_large', notJson: null, replaced: false, part: null };
+    if (held.original.byteLength > RAW_STRUCTURE_MAX_BYTES) return view;
+    const bytes = await this.storage.get(held.storageKey);
+    if (!bytes) throw missing(held);
+    const { text, replaced } = decodeText(bytes);
+    try {
+      const part = structureOf(text, query.at, query.from);
+      return { ...view, state: part ? 'drawn' : 'no_such_part', replaced, part };
+    } catch (error) {
+      if (error instanceof JsonShapeError) return { ...view, state: 'not_json', notJson: error.message, replaced };
+      throw error;
+    }
+  }
+
+  /** The revision's held original and where it is kept, for a person who may read it; refused otherwise (see `open`). */
+  private async find(ctx: RequestContext, sourceId: string, revisionId: string | undefined, ai: boolean): Promise<HeldOriginal> {
     requireCapability(ctx.actor, 'read');
     const src = await findSource(this.db.orm, ctx.workspace.id, sourceId);
     if (ai) {
@@ -185,12 +258,6 @@ export class OriginalsService {
         ? 'The raw export of this revision is not held'
         : 'This revision is its own original: its text is all POII holds of it', { sourceId: src.id, revisionId: row.id });
     }
-    const stream = await this.storage.openRead(row.storageKey);
-    if (!stream) {
-      throw new AppError(404, 'original_missing', 'The original of this revision is recorded, but its bytes are missing from storage', {
-        sourceId: src.id, revisionId: row.id, sha256: original.sha256,
-      });
-    }
-    return { revisionId: row.id, original, stream };
+    return { sourceId: src.id, revisionId: row.id, original, storageKey: row.storageKey };
   }
 }

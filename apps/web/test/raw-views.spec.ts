@@ -132,7 +132,13 @@ test('a held raw export reads four ways: Read as before, Raw byte for byte as te
   await expect(top.first()).toContainText('title');
   await expect(top.first()).toContainText(small.title);
   await expect(tree.locator(':scope > li', { hasText: 'zz_word' })).toContainText('“café”');
-  await expect(tree.locator(':scope > li', { hasText: 'zz_markup' }).locator('samp')).toHaveText(`“${small.html}”`);
+  // Markup weighs more in the page than it has characters, so a row shows the start of it; opened, it is all there.
+  const markup = tree.locator(':scope > li', { hasText: 'zz_markup' });
+  await expect(markup.locator('samp')).toContainText(small.html.slice(0, 40));
+  await markup.getByRole('link', { name: `All ${small.html.length} characters` }).click();
+  await expect(page.getByTestId('structure-value')).toHaveText(small.html);
+  await expect(page.getByTestId('structure-view').locator('b, img, script')).toHaveCount(0);
+  await page.getByRole('navigation', { name: 'Where this part is in the raw export' }).getByRole('link', { name: 'Top' }).click();
   // Structure names a list's values "Item n" in <b>; the export's own <b> is never one.
   await expect(page.getByTestId('structure-view').locator('img, script')).toHaveCount(0);
   await expect(page.getByTestId('structure-view').locator('b', { hasText: /^not bold$/ })).toHaveCount(0);
@@ -246,6 +252,31 @@ test('a long raw export: Raw a page at a time, the pages together exactly the or
   await page.getByTestId('structure-part').getByRole('link', { name: 'See it in Raw' }).click();
   await expect(page).toHaveURL(/[?&]view=raw\b/);
   await expect(page.getByTestId('raw-text')).toContainText(part.slice(0, 40));
+});
+
+test('the heaviest parts Structure lists keep to the reading budget, and a name too long for an address is read in Raw', async ({ page, request }) => {
+  const id = randomUUID();
+  const conversation = longConversation(id, `Raw views, heavy ${runId}`, 2, 10) as Record<string, unknown>;
+  // Names and texts that weigh most in a page: three bytes a character, and quotation marks HTML spells in six.
+  const name = (i: number) => `${i}${'日'.repeat(12)}`;
+  const inner = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [name(i), '日"'.repeat(1000)]));
+  const deep = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [name(i), i % 2 ? '日"'.repeat(1000) : inner]));
+  conversation.zz_heavy = { [name(0)]: deep };
+  conversation.zz_far = { ['p'.repeat(140)]: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`${i}""""""""`, '"'.repeat(1000)])) };
+  conversation.zz_text = '"日'.repeat(30_000);
+  conversation['k'.repeat(5000)] = { inside: 1 };
+  const sourceId = await importText(request, `[${JSON.stringify(conversation)}]`, id);
+  for (const at of ['', '/zz_heavy', `/zz_heavy/${name(0)}`, `/zz_far/${'p'.repeat(140)}`, '/zz_text']) {
+    const response = await page.goto(`/sources/${sourceId}/read?view=structure&at=${encodeURIComponent(at)}`);
+    const html = (await response!.body()).length;
+    console.log(`Structure, ${at || 'the top'}: ${kb(html)} KB of HTML`);
+    expect.soft(judge(at, html, READING_HTML_BUDGET_BYTES).ok, `${at}: ${kb(html)} KB`).toBe(true);
+  }
+  await page.goto(`/sources/${sourceId}/read?view=structure`);
+  const long = page.getByTestId('structure-tree').locator(':scope > li', { hasText: /^kkk/ });
+  await expect(long.locator('code').first()).toHaveText(`${'k'.repeat(80)}…`);
+  await long.getByRole('link', { name: 'Read it in Raw' }).first().click();
+  await expect(page).toHaveURL(/[?&]view=raw\b/);
 });
 
 test('past its size limit Structure says so in a sentence and leads to Raw, which still reads it a page at a time', async ({ page, request }) => {

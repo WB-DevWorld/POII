@@ -71,7 +71,7 @@ const ROUTE_KINDS: Readonly<Record<string, Exclude<RouteKind, 'standard'>>> = {
   'GET /v1/backups/:id/download': 'transfer',
   'GET /v1/exports/:id': 'transfer',
   'GET /v1/exports/:id/files/:name': 'transfer',
-  'GET /v1/sources/:id/original': 'transfer', // ADR-0023 §8: a held original, byte for byte
+  'GET /v1/sources/:id/original': 'transfer', // ADR-0023 §8: a held original, byte for byte; its /structure is a page's read, and standard
   'GET /metrics': 'monitoring',
   'GET /health/live': 'monitoring',
   'GET /health/ready': 'monitoring',

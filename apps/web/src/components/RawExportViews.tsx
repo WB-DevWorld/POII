@@ -1,10 +1,9 @@
-import type { ReadingView } from '@poii/contracts';
-import { ApiError, apiRaw, toProblem, type Problem } from '@/lib/api';
+import type { RawStructureRow, RawStructureView, ReadingView } from '@poii/contracts';
+import { ApiError, apiJson, apiRaw, query, toProblem, type Problem } from '@/lib/api';
 import { formatBytes } from '@/lib/backup';
 import { codeTitle, jsonKindTerms, labelOf, rawExportStateTerms, readerViewTerms } from '@/lib/labels';
 import {
-  JsonShapeError, STRUCTURE_MAX_BYTES, STRUCTURE_PAGE, decodeRaw, isPart, rawPageAt, rawPageOf, rawPageWindow, readAnswer, readerViews, structureOf,
-  type RawViews, type ReaderView, type StructureRow, type ViewPlace,
+  STRUCTURE_MAX_BYTES, STRUCTURE_PAGE, decodeRaw, isPart, rawPageAt, rawPageOf, rawPageWindow, readerViews, type AskedView, type RawViews, type ViewPlace,
 } from '@/lib/raw-views';
 import { ProblemNotice } from './ProblemNotice';
 import v from './RawExportViews.module.css';
@@ -87,11 +86,11 @@ export function RawViewsBar({ views, again }: { views: RawViews; again?: Readabl
 
 type Revision = ReadingView['revision'];
 
-/**
- * The whole answer, never its body alone: once nothing refers to a Response, Node cancels its unread body, which then
- * reads as empty. The Reader asks early and reads late, so the answer would often be gone by then.
- */
-type Opened = { ok: true; answer: Response } | { ok: false; problem: Problem };
+/** What a view shows of the raw export, read whole as soon as it is asked for: it is small (a page of bytes, or rows). */
+type Shown = { sha256: string | null; bytes: Uint8Array; structure: null } | { sha256: string; bytes: null; structure: RawStructureView };
+type Answer = { ok: true; shown: Shown } | { ok: false; problem: Problem };
+/** The place an answer was asked for. */
+export type Asking = { asked: AskedView; answer: Promise<Answer> };
 
 /** The bytes ended before the page had what it asked for. */
 const CUT_OFF: Problem = {
@@ -100,62 +99,64 @@ const CUT_OFF: Problem = {
   plain: 'The raw export stopped arriving before all of it was read, so it is not shown. Nothing was changed. Reload the page to try again.',
 };
 
-/** The held original of a version (the newest when none is named), as a stream; the person's own session reads it. */
-async function openOriginal(sourceId: string, revisionId: string | undefined): Promise<Opened> {
+/** The bytes of one page of Raw (a `Range` of the held original), never the rest of the raw export. */
+async function readPage(path: string, revision: string, page: number): Promise<Answer> {
+  const { from, to } = rawPageWindow(page);
   try {
-    const response = await apiRaw(`/v1/sources/${encodeURIComponent(sourceId)}/original${revisionId ? `?revisionId=${encodeURIComponent(revisionId)}` : ''}`, {
-      headers: { accept: '*/*' },
-    });
-    if (response.ok && response.body) return { ok: true, answer: response };
-    const text = await response.text().catch(() => '');
-    let body: unknown;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      body = { error: `http_${response.status}`, message: text.slice(0, 500) };
+    const response = await apiRaw(`${path}${revision}`, { headers: { accept: '*/*', range: `bytes=${from}-${to - 1}` } });
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      let body: unknown;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = { error: `http_${response.status}`, message: text.slice(0, 500) };
+      }
+      return { ok: false, problem: toProblem(new ApiError(response.status, body)) };
     }
-    return { ok: false, problem: toProblem(new ApiError(response.status, body)) };
+    const bytes = await response.arrayBuffer().then(b => new Uint8Array(b), () => null);
+    // The range that was sent says how many bytes there are: part of a page is never shown as if it were all of it.
+    const sent = /^bytes (\d+)-(\d+)\/\d+$/.exec(response.headers.get('content-range') ?? '');
+    if (!bytes || !sent || Number(sent[1]) !== from || bytes.byteLength !== Number(sent[2]) - from + 1) return { ok: false, problem: CUT_OFF };
+    return { ok: true, shown: { sha256: response.headers.get('x-poii-sha256'), bytes, structure: null } };
+  } catch (error) {
+    return { ok: false, problem: toProblem(error) };
+  }
+}
+
+/** What `asked` shows of a version's raw export (the newest version's when none is named); the person's own session reads it. */
+async function read(asked: AskedView, sourceId: string, revisionId: string | undefined): Promise<Answer> {
+  const path = `/v1/sources/${encodeURIComponent(sourceId)}/original`;
+  if (asked.view !== 'structure') return readPage(path, query({ revisionId }), asked.rawPage);
+  try {
+    const structure = await apiJson<RawStructureView>(`${path}/structure${query({ revisionId, at: asked.at, from: asked.from || undefined })}`);
+    return { ok: true, shown: { sha256: structure.sha256, bytes: null, structure } };
   } catch (error) {
     return { ok: false, problem: toProblem(error) };
   }
 }
 
 /**
- * Asks for the original as soon as the address names a view that shows it (`?view=`), beside the Reader's own calls and
- * not after them (docs/quality/page-budgets.md: at most two rounds). `openRawExport` then says whether it is used.
+ * Asks for the view the address names (`?view=`), beside the Reader's own calls and not after them
+ * (docs/quality/page-budgets.md: at most two rounds). `openRawExport` then says whether it is used.
  */
-export function askRawExport(asked: ReaderView | null | undefined, sourceId: string, revisionId: string | undefined): Promise<Opened> | null {
-  return asked && asked !== 'read' ? openOriginal(sourceId, revisionId) : null;
+export function askRawExport(asked: AskedView | null, sourceId: string, revisionId: string | undefined): Asking | null {
+  return asked && { asked, answer: read(asked, sourceId, revisionId) };
 }
 
 /**
- * The original for the view open, from what `askRawExport` asked for; null when the view needs no bytes. The address may
- * name no version, so the bytes are used only when they are those of the version being read (by SHA-256): a version
- * added in between is not shown under this one's name, and this one's bytes are asked for instead.
+ * What the view open shows, from what `askRawExport` asked for; null when the raw export is not shown. The address may
+ * name no version, or a page past the last one, so the answer is used only when it is of the version being read (by
+ * SHA-256) and of the page shown: a version added in between is not shown under this one's name. Otherwise it is asked
+ * for again, now that both are known.
  */
-export function openRawExport(asking: Promise<Opened> | null, views: RawViews, sourceId: string, revision: Revision): Promise<Opened> | null {
+export function openRawExport(asking: Asking | null, views: RawViews, sourceId: string, revision: Revision): Promise<Answer> | null {
   const original = views.state === 'held' ? revision.original : null;
-  const needed = original && views.view !== 'read' && !(views.view === 'structure' && original.byteLength > STRUCTURE_MAX_BYTES);
-  if (!needed) {
-    dropRawExport(asking);
-    return null;
-  }
-  if (!asking) return openOriginal(sourceId, revision.id);
-  return asking.then(opened => {
-    if (!opened.ok || opened.answer.headers.get('x-poii-sha256') === original.sha256) return opened;
-    letGo(opened);
-    return openOriginal(sourceId, revision.id);
-  });
-}
-
-/** Asked for, but the page does not show it. */
-export function dropRawExport(asking: Promise<Opened> | null) {
-  void asking?.then(letGo);
-}
-
-/** Stops reading an answer that is not used. */
-function letGo(opened: Opened) {
-  if (opened.ok) void opened.answer.body?.cancel().catch(() => undefined);
+  if (!original || views.view === 'read') return null;
+  const place: AskedView = { view: views.view, rawPage: views.rawPage, at: views.at, from: views.from };
+  const again = () => read(place, sourceId, revision.id);
+  if (!asking || (place.view !== 'structure' && asking.asked.rawPage !== place.rawPage)) return again();
+  return asking.answer.then(answer => (answer.ok && answer.shown.sha256 !== original.sha256 ? again() : answer));
 }
 
 /** What went wrong reading the original, in plain words: missing bytes get a sentence of their own. */
@@ -174,8 +175,9 @@ function OriginalProblem({ problem }: { problem: Problem }) {
 /** Raw or Structure in place of the readable text, or Raw beside it (Side by side); nothing for Read. */
 export async function RawExportView({ views, revision, original }: { views: RawViews; revision: Revision; original: ReturnType<typeof openRawExport> }) {
   if (views.view === 'read' || views.state !== 'held' || !revision.original) return null;
-  if (views.view === 'structure') return <StructurePanel views={views} revision={revision} opening={original} />;
-  return original ? <RawPanel views={views} revision={revision} opening={original} /> : null;
+  if (!original) return null;
+  const answer = await original;
+  return views.view === 'structure' ? <StructurePanel views={views} revision={revision} answer={answer} /> : <RawPanel views={views} revision={revision} answer={answer} />;
 }
 
 /** Side by side: the Reader's text column holds the readable text and Raw, side by side in it from 1100 px. */
@@ -183,13 +185,11 @@ export function rawTextClass(views: RawViews): string {
   return views.wide ? v.sideBySideText! : '';
 }
 
-async function RawPanel({ views, revision, opening }: { views: RawViews; revision: Revision; opening: Promise<Opened> }) {
+function RawPanel({ views, revision, answer }: { views: RawViews; revision: Revision; answer: Answer }) {
   const original = revision.original!;
-  const { from, to } = rawPageWindow(views.rawPage, original.byteLength);
-  const opened = await opening;
-  const bytes = opened.ok ? await readAnswer(opened.answer, from, to) : null;
-  const problem = !opened.ok ? opened.problem : bytes ? null : CUT_OFF;
-  const page = bytes ? rawPageOf(bytes, from, views.rawPage, original.byteLength) : null;
+  const problem = answer.ok ? null : answer.problem;
+  const bytes = answer.ok ? answer.shown.bytes : null;
+  const page = bytes ? rawPageOf(bytes, rawPageWindow(views.rawPage).from, views.rawPage, original.byteLength) : null;
   const decoded = page ? decodeRaw(page.bytes) : null;
   const pageHref = (n: number) => views.href({ view: views.view === 'side_by_side' ? 'side_by_side' : 'raw', rawPage: n });
   return (
@@ -270,7 +270,7 @@ const nameOf = (name: string | number) => (typeof name === 'number' ? `Item ${na
  * the tree, like the row's name and value, it is a bare element the stylesheet reaches through the tree: a page of
  * Structure sends each row twice (HTML and React's data), so a row carries no class or test id of its own.
  */
-function KindTag({ kind, tip = false }: { kind: StructureRow['kind']; tip?: boolean }) {
+function KindTag({ kind, tip = false }: { kind: RawStructureRow['kind']; tip?: boolean }) {
   return tip ? (
     <small className={v.kind} data-code={kind} title={codeTitle(jsonKindTerms, kind)}>
       {labelOf(jsonKindTerms, kind)}
@@ -280,18 +280,22 @@ function KindTag({ kind, tip = false }: { kind: StructureRow['kind']; tip?: bool
   );
 }
 
-type OpenPart = (path: readonly (string | number)[], from?: number) => string;
+type OpenPart = (at: string, from?: number) => string;
 
 /** One value of Structure: a part drawn as a disclosure with its values, or a link that opens it; any other value as text. */
-function Row({ row, depth, open }: { row: StructureRow; depth: number; open: OpenPart }) {
+function Row({ row, depth, open, inRaw }: { row: RawStructureRow; depth: number; open: OpenPart; inRaw: string }) {
   // A field's name is the export's own text (mono); "Item 3" is POII's words.
-  const name = typeof row.name === 'number' ? <b>{nameOf(row.name)}</b> : <code>{row.name}</code>;
+  const name = typeof row.name === 'number' ? <b>{nameOf(row.name)}</b> : <code>{row.nameLength ? `${row.name}…` : row.name}</code>;
+  // A path too long for an address opens nothing here.
+  const tooFar = <a href={inRaw}>Read it in Raw</a>;
   if (isPart(row.kind)) {
     const n = row.count ?? 0;
     const openLink = n ? (
-      <a href={open(row.path)} aria-label={`Open ${nameOf(row.name)}`}>
-        Open
-      </a>
+      row.at === null ? tooFar : (
+        <a href={open(row.at)} aria-label={`Open ${nameOf(row.name)}`}>
+          Open
+        </a>
+      )
     ) : null;
     if (!row.children || !n) {
       return (
@@ -308,8 +312,8 @@ function Row({ row, depth, open }: { row: StructureRow; depth: number; open: Ope
             {name} <KindTag kind={row.kind} /> · {count(n)}
           </summary>
           <ul className={v.tree}>
-            {row.children.map(child => (
-              <Row key={String(child.name)} row={child} depth={depth + 1} open={open} />
+            {row.children.map((child, i) => (
+              <Row key={i} row={child} depth={depth + 1} open={open} inRaw={inRaw} />
             ))}
           </ul>
           <p className={v.more}>
@@ -327,89 +331,61 @@ function Row({ row, depth, open }: { row: StructureRow; depth: number; open: Ope
       {row.length ? (
         <>
           {' '}
-          <a href={open(row.path)}>
-            All {count(row.length)} characters
-          </a>
+          {row.at === null ? tooFar : <a href={open(row.at)}>All {count(row.length)} characters</a>}
         </>
       ) : null}
     </li>
   );
 }
 
-async function StructurePanel({ views, revision, opening }: { views: RawViews; revision: Revision; opening: Promise<Opened> | null }) {
+function StructurePanel({ views, revision, answer }: { views: RawViews; revision: Revision; answer: Answer }) {
   const original = revision.original!;
-  const lead = (
-    <p className={v.lead}>
-      The raw export read as JSON: its fields and lists in the order the export writes them. Open a part to see what it holds.
-    </p>
-  );
-  if (!opening) {
-    return (
-      <section className={v.panel} id="raw-view" aria-labelledby="raw-view-title" data-testid="structure-view">
-        <h2 id="raw-view-title" className={v.title}>Structure</h2>
-        {lead}
-        <p className="notice" role="status" data-testid="structure-too-large">
-          This raw export is {formatBytes(original.byteLength)}. Structure draws the tree of a raw export up to {STRUCTURE_MAX_BYTES / 1024 / 1024} MB;
-          read this one in <a href={views.href({ view: 'raw' })}>Raw</a>, a page at a time.
-        </p>
-        <TechnicalDetails revision={revision} />
-      </section>
-    );
-  }
-  const opened = await opening;
-  let problem: Problem | null = opened.ok ? null : opened.problem;
-  let text = '';
-  let replaced = false;
-  if (opened.ok) {
-    const bytes = await readAnswer(opened.answer, 0, original.byteLength);
-    if (bytes) ({ text, replaced } = decodeRaw(bytes));
-    else problem = CUT_OFF;
-  }
-  let part: ReturnType<typeof structureOf> = null;
-  let notJson: string | null = null;
-  if (!problem) {
-    try {
-      part = structureOf(text, views.at, views.from);
-    } catch (error) {
-      if (error instanceof JsonShapeError) notJson = error.message;
-      else problem = toProblem(error);
-    }
-  }
-  const open: OpenPart = (path, from) => views.href({ view: 'structure', at: path, ...(from ? { from } : {}) });
-  const inRaw = part ? views.href({ view: 'raw', rawPage: rawPageAt(text, part.start) }) : '';
+  const problem = answer.ok ? null : answer.problem;
+  const shown = answer.ok ? answer.shown.structure : null;
+  const part = shown?.part ?? null;
+  const open: OpenPart = (at, from) => views.href({ view: 'structure', at, ...(from ? { from } : {}) });
+  const inRaw = part ? views.href({ view: 'raw', rawPage: rawPageAt(part.startByte) }) : '';
 
   return (
     <section className={v.panel} id="raw-view" aria-labelledby="raw-view-title" data-testid="structure-view">
       <h2 id="raw-view-title" className={v.title}>Structure</h2>
-      {lead}
+      <p className={v.lead}>
+        The raw export read as JSON: its fields and lists in the order the export writes them. Open a part to see what it holds.
+      </p>
       {problem ? <OriginalProblem problem={problem} /> : null}
-      {notJson ? (
-        <p className="notice warn" role="status" data-testid="structure-not-json">
-          This raw export cannot be read as JSON ({notJson}). <a href={views.href({ view: 'raw' })}>Raw</a> shows its bytes as they are.
+      {shown?.state === 'too_large' ? (
+        <p className="notice" role="status" data-testid="structure-too-large">
+          This raw export is {formatBytes(original.byteLength)}. Structure draws the tree of a raw export up to {STRUCTURE_MAX_BYTES / 1024 / 1024} MB;
+          read this one in <a href={views.href({ view: 'raw' })}>Raw</a>, a page at a time.
         </p>
       ) : null}
-      {replaced && !problem ? (
+      {shown?.state === 'not_json' ? (
+        <p className="notice warn" role="status" data-testid="structure-not-json">
+          This raw export cannot be read as JSON ({shown.notJson}). <a href={views.href({ view: 'raw' })}>Raw</a> shows its bytes as they are.
+        </p>
+      ) : null}
+      {shown?.replaced ? (
         <p className="notice warn" data-testid="raw-not-utf8">
           Some bytes of this raw export are not UTF-8 text. They show as � here; the bytes POII holds are unchanged.
         </p>
       ) : null}
-      {!problem && !notJson && !part ? (
+      {shown?.state === 'no_such_part' ? (
         <p className="notice warn" role="status" data-testid="structure-no-part">
-          This part is not in the raw export. <a href={open([])}>Go to the top</a>
+          This part is not in the raw export. <a href={open('')}>Go to the top</a>
         </p>
       ) : null}
       {part ? (
         <>
           <nav className={v.crumbs} aria-label="Where this part is in the raw export" data-testid="structure-crumbs">
             <ol>
-              <li>{part.path.length ? <a href={open([])}>Top</a> : <span aria-current="true">Top</span>}</li>
+              <li>{part.path.length ? <a href={open('')}>Top</a> : <span aria-current="true">Top</span>}</li>
               {part.path.map((step, i) => (
                 <li key={i}>
                   <span aria-hidden="true">› </span>
-                  {i < part!.path.length - 1 ? (
-                    <a href={open(part!.path.slice(0, i + 1))}>{nameOf(step)}</a>
+                  {i < part.path.length - 1 ? (
+                    <a href={open(step.at)}>{nameOf(step.name)}</a>
                   ) : (
-                    <span aria-current="true">{nameOf(step)}</span>
+                    <span aria-current="true">{nameOf(step.name)}</span>
                   )}
                 </li>
               ))}
@@ -426,8 +402,8 @@ async function StructurePanel({ views, revision, opening }: { views: RawViews; r
           {isPart(part.kind) ? (
             part.rows.length ? (
               <ul className={`${v.tree} ${v.top}`} data-testid="structure-tree">
-                {part.rows.map(row => (
-                  <Row key={String(row.name)} row={row} depth={1} open={open} />
+                {part.rows.map((row, i) => (
+                  <Row key={i} row={row} depth={1} open={open} inRaw={inRaw} />
                 ))}
               </ul>
             ) : (
@@ -446,11 +422,11 @@ async function StructurePanel({ views, revision, opening }: { views: RawViews; r
           ) : null}
           {isPart(part.kind) && part.count > STRUCTURE_PAGE ? (
             <nav className={v.pager} aria-label="Values of this part">
-              {part.from > 0 ? <a href={open(part.path, part.from - STRUCTURE_PAGE)}>Previous values</a> : <span />}
+              {part.from > 0 ? <a href={open(part.at, part.from - STRUCTURE_PAGE)}>Previous values</a> : <span />}
               <span>
                 {count(part.from + 1)} to {count(Math.min(part.from + STRUCTURE_PAGE, part.count))} of {count(part.count)}
               </span>
-              {part.from + STRUCTURE_PAGE < part.count ? <a href={open(part.path, part.from + STRUCTURE_PAGE)}>Next values</a> : <span />}
+              {part.from + STRUCTURE_PAGE < part.count ? <a href={open(part.at, part.from + STRUCTURE_PAGE)}>Next values</a> : <span />}
             </nav>
           ) : null}
         </>
