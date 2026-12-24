@@ -79,6 +79,11 @@ export class AiService {
   ) {}
 
   /** The configuration, with the caps in force for this workspace (ADR-0015 §11: stored by the owner, or the settings). */
+  /** Whether AI is on in this install (POII_AI_ENABLED and a provider that can be used). */
+  get enabled(): boolean {
+    return this.ai.enabled;
+  }
+
   async status(ctx: RequestContext): Promise<AiStatusResponse> {
     requireCapability(ctx.actor, 'read');
     const status = this.ai.status();
