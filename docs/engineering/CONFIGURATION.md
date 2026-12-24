@@ -96,6 +96,7 @@ Each is off by default and only the API reads it; while off, its routes answer 4
 | --- | --- | --- | --- |
 | `POII_REVIEWS_ENABLED` | `false` | Yes | Checking records again: outcomes, review dates, what is due |
 | `POII_VOTES_ENABLED` | `false` | Yes | Group proposals and votes on records waiting for review |
+| `POII_RELATED_RECORDS_ENABLED` | `false` | Yes | The view of how records relate around one record |
 
 ## Storage, uploads and search
 

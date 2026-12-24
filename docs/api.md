@@ -216,6 +216,7 @@ Error counts from the web app (ADR-0015 Targets, errors; `docs/runbooks/monitori
 - Changing `aiAllowed`, archiving and deleting require the `delete` capability; restoring needs `restore`; backing up, listing and downloading backups need `backup`. All three are the owner's only (ADR-0016).
 
 <!-- #13 AI -->
+
 ## AI-assisted extraction (M2, optional)
 
 ADR-0007. Off unless `POII_AI_ENABLED=true` **and** a provider key is set (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) **and** the model of at least one of its tiers is in the price table (`apps/api/src/ai/pricing.ts`, ADR-0018). While off, every endpoint below answers `503 ai_disabled` and the manual path is unaffected, except `GET` and `PUT /v1/ai/caps` and `GET /v1/ai/usage`, so the owner can read the ledger and set the caps before switching AI on, (ADR-0019) `GET /v1/ai/consents`, `GET /v1/ai/consents/:id`, `DELETE /v1/ai/consents/:id` and `GET /v1/ai/sent/:previewId`, and (ADR-0022) `GET /v1/ai/allowance` and the allowance calls under `/v1/people`; `MeResponse.aiEnabled` says whether AI is usable.
@@ -249,6 +250,7 @@ ADR-0007. Off unless `POII_AI_ENABLED=true` **and** a provider key is set (`ANTH
 - The preview shows the daily cap next to the monthly one: `dailyCapUsd` and `remainingDailyCapUsd` (today, UTC), besides `monthlyCapUsd` and `remainingCapUsd`.
 - Known limits: `ai_preview` is outside backup and restore; `ai_usage` is in v2 backups (a v2 restore keeps the month's ledger; a v1 restore starts it from zero); `ai_cap` is not (a restore starts from the settings, so a backup can never raise this install's caps; the changes stay in the restored audit log); `ai_consent` is not either (a restore never gives permission to spend), nor are `member_ai_allowance` and `member_ai_cap` (ADR-0022: a restore gives no approver AI); nor are stored results (`ai_result`, `ai_result_input`: a restored workspace starts with none); expired and unused previews are not pruned yet; a reservation left by a process killed mid-call keeps counting until the month ends.
 - Error codes: `ai_disabled` (503), `ai_not_allowed`, `cap_reached`, `preview_expired`, `preview_used`, `preview_stale`, `provider_unavailable`, `tier_unavailable`, `caps_need_local_signin`, `consent_required`, `consent_out_of_scope`, `consent_needs_local_signin`, `reuse_unavailable`, `ai_allowance_approvers_only`, `ai_allowance_needs_local_signin` (409), `wrong_password`, `forbidden` (403), `rate_limited` (429), `invalid_span`, `span_too_large`, `too_many_records`, `invalid_expiry`, `not_for_task`, `invalid_part` (400); ADR-0021: `nothing_new` (409).
+
 ### Organising requests (ADR-0021)
 
 Task `organise` (tier `small` by default) asks AI how to organise one source, through the same two steps: `POST /v1/ai/preview` with `{ task: "organise", sourceId, scope?, part?, provider?, tier? }`, then `POST /v1/ai/execute` (ask every time). It takes no `revisionId`, `startChar`, `endChar` or `recordIds`, and finding decisions takes no `scope` or `part` (`400 not_for_task`, with the `fields` given). `POST /v1/ai/run` refuses it (`400 not_for_task`): under `once` and `standing`, organising is always a run (see Organising runs below).
@@ -279,6 +281,7 @@ Task `organise` (tier `small` by default) asks AI how to organise one source, th
 - Error codes: as for `POST /v1/ai/run`, plus `invalid_idempotency_key` (400), `conflict` and `nothing_new` (409).
 <!-- end #13 AI -->
 <!-- ADR-0020 Ask POII -->
+
 ## Ask POII (ADR-0020, chats without AI, never-send, answers with AI, proposals)
 
 The contract and data model of Ask POII (ADR-0020 §10, build step 2), its chats without AI (§12 step 3), never-send for chats (§8, step 4), the answer path (§4, §6, §7, step 5) and proposals (§5, step 6). **Built:** starting a chat, saving messages, reading chats and turns, renaming, sending with `{ withoutAi: true }`, never-send, answers with AI (the preview of a turn and sending under a `previewId` or a `consentId`; with AI off both answer `503 ai_disabled` and send nothing), "Propose as candidate" and a person's own proposal (below). A chat is a source of kind `chat` whose id is the chat's id: its messages and answers are revisions of that source, its title, never-send flag, archiving and filing are the source's, and deleting the source deletes the chat with its turns, material, citations, proposals and previews (the ledger, `ai_usage`, stays). Answers come from confirmed records first, with checked citations; nothing is ever confirmed from a chat.
@@ -388,6 +391,7 @@ Gated (AI spend and information policy).
 
 <!-- end ADR-0024 Work with a model -->
 <!-- #14 auth and tokens -->
+
 ## Sign-in and owner tokens (ADR-0009)
 
 The identity adapter is chosen with `POII_IDENTITY_ADAPTER`: `local-owner` (default; every request without credentials is the owner) or `local-signin` (password sign-in backed by Better Auth; every `/v1` request outside `/v1/auth` needs a session cookie or a token, else `401 unauthenticated`). Owner tokens work with both adapters.
@@ -417,6 +421,7 @@ Every other Better Auth endpoint (email sign-in, social sign-in, password reset,
 | DELETE | `/v1/tokens/:id` | → 204 | Owner only. Immediate; revoking twice is a no-op. |
 <!-- end #14 auth and tokens -->
 <!-- #19 agent instructions export -->
+
 ## Agent instructions export (#19)
 
 The current-decisions view as `AGENTS.md` and `CLAUDE.md`, with citations, for a coding agent in another repository. Format, determinism, citations and the withholding rule: [agent-instructions-export.md](agent-instructions-export.md).
@@ -432,6 +437,7 @@ The current-decisions view as `AGENTS.md` and `CLAUDE.md`, with citations, for a
 - Storage: the `export_kind` database enum has only `context_pack` and `backup`, so these runs are stored with `kind = context_pack` and are identified by `manifest.format = "poii.agent-instructions"` (`GET /v1/exports` shows both). No schema change.
 <!-- end #19 agent instructions export -->
 <!-- #18 read-only API and MCP -->
+
 ## Read-only API for external clients (M3)
 
 External clients read POII over the same `/v1` endpoints, authenticated with an owner token of scope `read` (`Authorization: Bearer poii_…`, see above). There is no separate read API and no bundle endpoint; a thin client needs these routes, all capability `read`:
@@ -482,6 +488,7 @@ Known limits: an `Idempotency-Key` replay of `POST /v1/exports/context-pack` is 
 `apps/mcp` (`@poii/mcp`) is a stdio MCP server with six read tools, each a thin wrapper over one GET above: `poii_current_decisions`, `poii_search` (`query`, `limit?`; a `truncated` answer gets a `note` before its hits, the sentence the web app shows when a search was cut, and the tool's description tells an agent to add a word rather than read the list as complete), `poii_record` (`id`), `poii_source_span` (`sourceId`, `revisionId`, `startChar`, `endChar`), `poii_context_packs` and `poii_context_pack` (`id`); and two propose tools (ADR-0015 §13), each a thin wrapper over one POST, which need a token of scope `propose` (a `read` token gets `403 scope_required`): `poii_save_source` (`POST /v1/sources`) and `poii_propose_candidate` (`POST /v1/records`), described under "Connector" below, where the same tools answer in-process. Through a token, what they create is the token's (its `agent_token` actor), as for any REST call; a candidate is stated "in other words" (`paraphrased`) with role `unknown`. A citation of a file that is not text names its `place` (page, sheet and cells, slide or its notes, paragraph under its heading) wherever the API carries it: search hits, evidence locators, spans and context packs; the server's instructions and the tools' descriptions say what it is and that characters count in the text POII read from the file (ADR-0025 §7). No tool returns a file's original. It reads `POII_API_URL` and `POII_TOKEN` from the environment, always sends `X-POII-AI-Context: 1`, returns JSON text, and returns API errors as tool errors with the API's code and status, never retried and never with another credential. Nothing confirms, rejects, deletes or changes anything through it. It never offers `poii_save_chat` (ADR-0026 §4), which only the connector offers, while saving chats is on (below). Client configuration: `apps/mcp/README.md`. Tested clients: `docs/compatibility-matrix.md`.
 <!-- end #18 read-only API and MCP -->
 <!-- #20 conversation import -->
+
 ## Conversation import (M3, #20)
 
 Selected conversations from the official ChatGPT and Claude.ai data exports become sources. Details, formats and limits: [conversation-import.md](conversation-import.md). The export's `conversations.json` (or one of the `conversations-000.json`, `conversations-001.json` … files a current ChatGPT export splits it into) travels as parsed JSON in `file`; the request is bounded by the API's JSON body limit (100 MB; the web page caps the file at 50 MB). There is no multipart variant. Nothing in this section creates records or approvals.
@@ -514,6 +521,7 @@ The web app serves AccessLobby's registered URLs on its own origin under `/signi
 <!-- end #17 AccessLobby OIDC -->
 
 <!-- ADR-0016 slice 1 people and invitations -->
+
 ## People and invitations (ADR-0016 slice 1)
 
 The owner invites people by a one-time link and gives each one a role: `approver` (read, propose, confirm and reject; their approvals are recorded with authority `delegated` and name them) or `viewer` (read only). The owner is never invited and cannot be removed; the database allows exactly one active owner membership per workspace (`workspace_member_one_owner`). Schemas: the people block at the end of `packages/contracts/src/api.ts`.
@@ -537,6 +545,7 @@ Roles are fixed at join in this slice: there is no call to change one (remove an
 <!-- end ADR-0016 slice 1 people and invitations -->
 
 <!-- ADR-0016 slice 2 share links -->
+
 ## Share links (ADR-0016 slice 2)
 
 The owner shares one item, read only, with someone who has no account (ADR-0016 §6, ADR-0015 §9): a conversation with its marks, a record's story, the current picture, or a stored context pack. Schemas: the share-links block at the end of `packages/contracts/src/api.ts`. Code: `apps/api/src/modules/sharing`.
@@ -813,3 +822,16 @@ A connected tool saves a chat while it happens: each message when it arrives, th
 - **Through the connector** (§4): while saving chats is on, the connector's MCP endpoint also offers `poii_save_chat`; the stdio server (`apps/mcp`) never does. The assistant calls it when the person asks it to save the conversation, retelling the messages word for word. Arguments: `title` (1 to 500 characters; the first save's title names the chat), `messages` (1 to 50 of `{ role: "person" | "assistant", text }`, each text 1 to 200,000 characters, at most 1,000,000 in all), `chat?` (the key an earlier save of this conversation returned), `ended?`, `neverSend?`, `model?` and `idempotencyKey?`. It needs the `propose` scope (`403 scope_required`) and saving switched on for the connection with `{ tool: "claude" | "chatgpt", connectorGrantId }` above; never switched on, off or stopped, it is `403 capture_off` and the connection's other tools go on. It is answered in-process as the connection's assistant actor (the internal path `/v1/captures/saves`, which no HTTP route serves), through the same steps as `POST /v1/captures/messages`: the same limits and rate limit (on top of the connector's own), never-send, settling, deletion and audit; the chat's fidelity is `retold` and its way `connector`. A ChatGPT chat is found by the conversation id ChatGPT sends in `_meta["openai/session"]`, which POII keeps only as its SHA-256; a Claude chat by the `chat` key. A key that is not one of this connection's chats, or belongs to another ChatGPT conversation, is `409 capture_chat_mismatch` and starts nothing; a save with neither starts a new chat. Messages are keyed by their place in the chat (`message/<n>`): the longest run at the end of the chat that equals the start of the save, by role and text, is skipped, so a save that repeats the whole chat, or a few messages before the new ones, adds only the new ones; a retelling that differs by a word is new text. An answer pairs with the person message before it. The model the assistant states is the source's `origin.assistantModel` (`not stated` when it names none). Reply: `{ outcome: "saved" | "nothing_new" | "replayed", chat, sourceId, saved, skipped, totalMessages, note }`, never any text; `note` says which key to pass next time, and names messages over the limit, a chat at its limit, messages still waiting and a never-send chat. The same `idempotencyKey` with the same arguments answers the first reply (`replayed`) and saves nothing; with other arguments it is `409 idempotency_mismatch`. Audited `connector.tool_called` with `outcome` and `sourceId`; `capture.chat_started` says whether a host's conversation id named the chat (`hostConversation`), never the id.
 - **Backups** carry `capture_chat` and `capture_message` (`docs/backup-format.md`); connections and capture tokens are access data and are not carried.
 - **Audit**: `capture.connected`, `capture.setting_changed`, `capture.stopped`, `capture.chat_started`, `capture.chat_ended`, `capture.message_refused` (counts by reason), `capture.chat_limit`, `capture.dropped_deleted`, `capture.never_send_tightened`, and `source.created` and `source.revision_added` for the chat's source. Codes, ids and counts only; never text, titles or keys.
+
+## How records relate
+
+Off unless the API runs with `POII_RELATED_RECORDS_ENABLED=true` (ADR-0027); while off, the route does not exist (404). Read only: it shows links POII already holds and never makes, confirms or changes one. No migration.
+
+`GET /v1/records/:id/related?limit=20&offset=0` (capability `read`; `limit` at most 50) returns the record (`id`, `kind`, `title`, `reviewState`, `countsNow`) and the records around it, closest first: replacements, then the most sources and confirmed labels in common, then the newest. Each item has `record`, `relations` (`replaces`, `replaced_by`, `same_source`, `same_label`), `sharedSources` and `sharedLabels`, with `total`, `limit` and `offset`.
+
+- `replaces` / `replaced_by`: `supersedesRecordId`, or an approval naming the other record as its antecedent.
+- `same_source`: both records quote passages of the same source.
+- `same_label`: both records carry the same confirmed label (a suggested label is left out).
+- A caller working for an AI (an AI assistant, or `X-POII-AI-Context: 1`) never sees a record quoting a never-send source; such a record itself answers 404.
+
+Two queries whatever the page. The page `/related?record=<id>` makes one call.

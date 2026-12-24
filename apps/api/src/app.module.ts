@@ -130,6 +130,9 @@ import { ReviewsService } from './modules/reviews/reviews.service.js';
 // Group proposals and votes (owner request 2026-12-23): only while POII_VOTES_ENABLED=true.
 import { VotesController } from './modules/votes/votes.controller.js';
 import { VotesService } from './modules/votes/votes.service.js';
+// How records relate (owner request 2026-12-23): only while POII_RELATED_RECORDS_ENABLED=true; otherwise its route does not exist (404).
+import { RelatedController } from './modules/related/related.controller.js';
+import { RelatedService } from './modules/related/related.service.js';
 
 export { DB, SETTINGS };
 
@@ -157,6 +160,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
   const capture = settings.capture !== null; // ADR-0026
   const reviews = settings.reviewsEnabled;
   const votes = settings.votesEnabled;
+  const related = settings.relatedRecordsEnabled;
   @Module({
     controllers: [
       HealthController, IdentityController, SourcesController, RecordsController, ViewsController, QuestionsController, ChangesController, SearchController,
@@ -185,6 +189,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ...(capture ? [CaptureController] : []), // ADR-0026
       ...(reviews ? [ReviewsController] : []), // checking records again
       ...(votes ? [VotesController] : []), // group proposals and votes
+      ...(related ? [RelatedController] : []), // how records relate
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -225,6 +230,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ...(capture ? [CaptureService, CaptureSettler] : []), // ADR-0026
       ...(reviews ? [ReviewsService] : []), // checking records again
       ...(votes ? [VotesService] : []), // group proposals and votes
+      ...(related ? [RelatedService] : []), // how records relate
       // ADR-0015 §8 error tracking: off (sends nothing) while POII_ERROR_TRACKING_DSN is unset.
       { provide: ErrorReporter, useFactory: (s: Settings) => new ErrorReporter(s.errorTracking, s.version), inject: [SETTINGS] },
     ],
