@@ -195,13 +195,15 @@ test('a scanned PDF says it was not read and how it can be found; its original d
 
   await withoutScripts(browser, baseURL, async plain => {
     await check(plain);
-    // The source page says the same in a word, and its new version is a file: text is refused, in words.
-    await plain.goto(`/sources/${brought.sourceId}`);
-    await expect(plain.getByTestId('source-file-state')).toHaveText('Not read: no text in it');
-    await expect(plain.getByTestId('source-file').getByTestId('file-download')).toHaveAttribute(
+    // The panel's Details say the same in a word, and its new version is a file: text is refused, in words.
+    await plain.goto(`/sources/${brought.sourceId}/read?panel=details`);
+    await expect(plain.getByTestId('details-file-state')).toHaveText('Not read: no text in it');
+    await expect(plain.getByTestId('details-file').getByTestId('file-download')).toHaveAttribute(
       'href',
       `/sources/${brought.sourceId}/original?revision=${brought.revisionId}`,
     );
+    await plain.getByTestId('details-versions-fold').locator('> summary').click();
+    await plain.getByTestId('details-add-version').locator('> summary').click();
     const form = plain.getByRole('form', { name: 'Add revision' });
     await form.getByLabel('Note').fill('Typed up from the scan');
     await form.locator('#rev-file').setInputFiles({ name: 'minutes.txt', mimeType: 'text/plain', buffer: Buffer.from(`Typed minutes ${runId}.\n`) });
