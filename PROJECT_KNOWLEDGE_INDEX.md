@@ -13,7 +13,7 @@ First compiled 2026-12-24 against `main` `a5994aa`. Rules for keeping it true: [
 | An AI agent | [AGENTS](AGENTS.md) (the rules), [agent guide](docs/lessons/AI_AGENT_GUIDE.md), [BUILD-BASELINE](BUILD-BASELINE.md) |
 | Running POII | [Operations guide](docs/operations/OPERATIONS.md), [configuration](docs/engineering/CONFIGURATION.md), [troubleshooting](docs/engineering/TROUBLESHOOTING.md) |
 | Taking POII over | [Knowledge transfer](docs/governance/KNOWLEDGE_TRANSFER.md), then the operations guide |
-| Auditing POII | [Standards assessment](docs/governance/STANDARDS.md), [security and privacy](docs/security/SECURITY_AND_PRIVACY.md), [acceptance evidence](docs/release-one-status.md) |
+| Auditing POII | [Standards assessment](docs/governance/STANDARDS.md), [security and privacy](docs/security/SECURITY_AND_PRIVACY.md), [threat model](docs/security/THREAT_MODEL.md), [acceptance evidence](docs/release-one-status.md) |
 | On another project | [What other teams can reuse](docs/governance/KNOWLEDGE_TRANSFER.md#for-other-teams), [lessons](LESSONS_LEARNED.md) |
 
 ## Which document wins

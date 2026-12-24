@@ -1,6 +1,6 @@
 # Security and privacy
 
-What POII protects, how, and what is still open. **VERIFIED** in the code of `main` `a5994aa` on 2026-12-24 unless marked. This is a description, not an audit, and no outside party has tested POII.
+What POII protects, how, and what is still open. **VERIFIED** in the code of `main` `a5994aa` on 2026-12-24 unless marked. This is a description, not an audit, and no outside party has tested POII. Who each protection is meant for is in the [threat model](THREAT_MODEL.md).
 
 ## What matters most
 
