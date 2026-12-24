@@ -404,6 +404,15 @@ test('Ask every time: a follow-up opens Check before it is sent as a short sheet
     await expect(page.locator('#turn-2')).toHaveAttribute('data-state', 'unsent');
   });
 
+  await test.step('the address of the check for a question that is not waiting to be sent opens the chat alone', async () => {
+    for (const other of [1, 9]) {
+      await page.goto(web(`/ask/${chatId}?check=${other}`));
+      await expect(page.locator('#ask-message')).toBeVisible();
+      await expect(sheet, `question ${other}`).toHaveCount(0);
+    }
+    await page.goto(web(`/ask/${chatId}#turn-2`));
+  });
+
   await test.step('the question’s own Send opens the sheet again; its Send sends the preview the sheet showed and answers at #turn-2', async () => {
     const own = page.locator('#turn-2').getByTestId('ask-send-turn-form');
     await own.locator('[data-testid="ask-how-choice"][data-how="every_request"]').check();

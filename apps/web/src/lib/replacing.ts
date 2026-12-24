@@ -10,8 +10,6 @@ export const REPLACE_FOUND = 20;
 
 type Decided = {
   record: { id: string; title: string };
-  replaced: ReadonlyArray<{ id: string; title: string }>;
-  approval?: { antecedentRecordId: string | null };
 };
 
 /**
@@ -26,37 +24,15 @@ export function replaceChoices<D extends Decided>(current: readonly D[], recordI
   return { total: others.length, shown: others.filter(d => words.every(w => d.record.title.toLowerCase().includes(w))).slice(0, REPLACE_FOUND) };
 }
 
-/**
- * What the decisions in force replaced, by id: each replaced record with the current decision that took its place.
- * A decision confirmed "as replacing" an earlier one names it in its approval, not as its predecessor, so the record
- * itself does not say it was replaced; the current decisions' chains and approvals do. (A chain follows the record
- * it supersedes first, so a decision that supersedes one record and names another in its approval, as "Choose which"
- * after a plain Confirm does, lists only the first: the approval gives the second.)
- */
-export function replacedBy<D extends Decided>(current: readonly D[]): Map<string, D> {
-  const out = new Map<string, D>();
-  for (const d of current) {
-    for (const r of d.replaced) if (!out.has(r.id)) out.set(r.id, d);
-    const named = d.approval?.antecedentRecordId;
-    if (named && named !== d.record.id && !out.has(named)) out.set(named, d);
-  }
-  return out;
-}
-
 type Marked = { recordId: string; record: Pick<RecordSummary, 'kind' | 'reviewState' | 'supersededByReviewState'> };
 
 /**
  * A mark's state (components/MarkedText.tsx `stateOf`): as its record says, and Replaced too for a confirmed record that
- * a decision in force replaced (`replacedBy`). With nothing replaced known, as its record says.
+ * a decision in force replaced, as the API says (its `replacedBy`, or a chat's `evidence`). With nothing replaced known, as its record says.
  */
 export function replacedStateOf(replaced: ReadonlyMap<string, unknown>): (mark: Marked) => MarkState {
   return mark => {
     const state = markStateOf(mark.record);
     return state === 'confirmed' && replaced.has(mark.recordId) ? 'replaced' : state;
   };
-}
-
-/** A confirmed decision by its record alone: only such a mark may read Replaced once the decisions in force are known. */
-export function mayBeReplaced(mark: Marked): boolean {
-  return mark.record.kind === 'decision' && markStateOf(mark.record) === 'confirmed';
 }

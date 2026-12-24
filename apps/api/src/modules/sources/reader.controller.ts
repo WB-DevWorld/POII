@@ -52,8 +52,9 @@ function problemOf(error: unknown): PartProblem {
 export const orProblem = <T>(work: Promise<T>): Promise<T | PartProblem> => work.catch(problemOf);
 
 /**
- * What the decisions in force replaced, by id (the web app's lib/replacing.ts `replacedBy`): each record a decision's
- * chain replaced, and the one its approval names, with the first decision that took its place.
+ * What the decisions in force replaced, by id: each record a decision's chain replaced, and the one its approval names,
+ * with the first decision that took its place. (A decision confirmed "as replacing" an earlier one names it in its
+ * approval, not as its predecessor, so the record itself does not say it was replaced.)
  */
 export function replacedByOf(current: readonly CurrentDecision[]): ReplacedByEntry[] {
   const out = new Map<string, ReplacedByEntry>();
