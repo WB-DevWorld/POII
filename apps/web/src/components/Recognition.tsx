@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import type { RecognitionMatch, RecognitionView } from '@poii/contracts';
-import { apiTry } from '@/lib/api';
+import { apiTry, type Result } from '@/lib/api';
 import { codeTitle, identifierKindTerms, labelOf } from '@/lib/labels';
 import { identifierText, identifierWord, shareSentence, shareStep } from '@/lib/links';
 import { ProblemNotice } from './ProblemNotice';
@@ -40,8 +40,11 @@ function IdentifierWord({ kind, inSentence = false }: { kind: string; inSentence
 }
 
 /** `folded`: inside a fold of the Reader's details, whose summary names it; the heading is then for assistive tech only. */
-export async function Recognition({ sourceId, revisionId, folded = false }: { sourceId: string; revisionId?: string; folded?: boolean }) {
-  const result = await apiTry<RecognitionView>(
+/** `loaded`: "already in POII" when the page has already read it (the Reader's context); else read here. */
+export async function Recognition({
+  sourceId, revisionId, folded = false, loaded,
+}: { sourceId: string; revisionId?: string; folded?: boolean; loaded?: Result<RecognitionView> }) {
+  const result = loaded ?? await apiTry<RecognitionView>(
     `/v1/sources/${encodeURIComponent(sourceId)}/recognition${revisionId ? `?revisionId=${encodeURIComponent(revisionId)}` : ''}`,
   );
   return (

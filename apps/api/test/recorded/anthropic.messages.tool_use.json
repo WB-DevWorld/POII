@@ -1,0 +1,45 @@
+{
+  "_mocked": "MOCKED: hand-written, not captured from a live provider. A reply that asks POII to read, in the shape of the Claude API documentation read on 2026-12-13 (tool use: handle tool calls; thinking: display omitted, a signature, a redacted block): a thinking block with empty text, a redacted thinking block, a short text before the requests, and two tool_use blocks in one reply. Signatures and data are placeholders, not real encrypted content.",
+  "status": 200,
+  "body": {
+    "id": "msg_recorded_work_01",
+    "type": "message",
+    "role": "assistant",
+    "model": "claude-sonnet-5-5",
+    "content": [
+      {
+        "type": "thinking",
+        "thinking": "",
+        "signature": "MOCKED-signature-recorded-01"
+      },
+      {
+        "type": "redacted_thinking",
+        "data": "MOCKED-redacted-recorded-01"
+      },
+      {
+        "type": "text",
+        "text": "I will look at the folder first."
+      },
+      {
+        "type": "tool_use",
+        "id": "toolu_recorded_01",
+        "name": "poii_list",
+        "input": { "folder": "", "page": 1 }
+      },
+      {
+        "type": "tool_use",
+        "id": "toolu_recorded_02",
+        "name": "poii_search",
+        "input": { "words": "ferry timetable", "file": "" }
+      }
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "usage": {
+      "input_tokens": 12,
+      "output_tokens": 140,
+      "cache_creation_input_tokens": 2100,
+      "cache_read_input_tokens": 0
+    }
+  }
+}

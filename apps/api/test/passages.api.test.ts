@@ -161,27 +161,37 @@ describe('passages, passage search and recognition (integration, fresh database)
       assert.equal(rows.filter(p => p.kind === 'message').length, result.messageCount, 'one passage per (short) message');
     }
 
-    const built = buildSource({
-      sessionId: `session-${run}`, projectName: 'demo', capture: ['prompts', 'answers'], redactions: [],
-      messages: [
-        { role: 'user', text: 'Add a retry to the uploader and keep the backoff short.', timestamp: '2026-03-02T09:00:00.000Z' },
-        { role: 'assistant', text: 'Added one retry with a 200 ms backoff.\n\nTests pass.', timestamp: '2026-03-02T09:01:00.000Z' },
-      ],
-    }) as { content: string };
-    const hook = await post({
-      title: `Claude Code session ${run}`, content: built.content, originKey: `claude-code:session-${run}`,
-      origin: { importedFrom: 'claude-code-hook', sessionId: `session-${run}` },
-    });
-    const hookRows = await assertPassagesExact(hook.currentRevision.id, built.content, hook.origin);
-    assert.deepEqual(hookRows.filter(p => p.kind === 'message').map(p => p.contentText),
-      ['Add a retry to the uploader and keep the backoff short.', 'Added one retry with a 200 ms backoff.\n\nTests pass.']);
+    // The Claude Code hook in both its text formats: 1 (unquoted, the first hook's) and 2 (quoted, every new chat).
+    const nextMessage = {
+      1: '\n--- 3 · user prompt · 2026-03-02T09:05:00.000Z ---\nNow document the retry in the README.\n',
+      2: '\n### Message 3 · user · Prompt typed in Claude Code · 2026-03-02T09:05:00.000Z\n\n> Now document the retry in the README.\n',
+    };
+    for (const textFormat of [1, 2] as const) {
+      const built = buildSource({
+        sessionId: `session-${run}-${textFormat}`, projectName: 'demo', capture: ['prompts', 'answers'], redactions: [], textFormat,
+        messages: [
+          { role: 'user', text: 'Add a retry to the uploader and keep the backoff short.', timestamp: '2026-03-02T09:00:00.000Z' },
+          { role: 'assistant', text: 'Added one retry with a 200 ms backoff.\n\nTests pass.', timestamp: '2026-03-02T09:01:00.000Z' },
+        ],
+      }) as { content: string };
+      const hook = await post({
+        title: `Claude Code session ${run} (format ${textFormat})`, content: built.content, originKey: `claude-code:session-${run}-${textFormat}`,
+        origin: { importedFrom: 'claude-code-hook', sessionId: `session-${run}-${textFormat}`, ...(textFormat === 2 ? { textFormat } : {}) },
+      });
+      const hookRows = await assertPassagesExact(hook.currentRevision.id, built.content, hook.origin);
+      assert.deepEqual(hookRows.filter(p => p.kind === 'message').map(p => p.contentText), [
+        'Add a retry to the uploader and keep the backoff short.',
+        textFormat === 1 ? 'Added one retry with a 200 ms backoff.\n\nTests pass.' : 'Added one retry with a 200 ms backoff.\n>\n> Tests pass.',
+      ], `text format ${textFormat}`);
 
-    // A new revision is indexed when it is added; the earlier one keeps its passages.
-    const next = `${built.content}\n--- 3 · user prompt · 2026-03-02T09:05:00.000Z ---\nNow document the retry in the README.\n`;
-    const added = await c.post(`/v1/sources/${hook.id}/revisions`, { content: next });
-    assert.equal(added.status, 201, JSON.stringify(added.body));
-    await assertPassagesExact(added.body.id, next, hook.origin);
-    assert.equal((await passagesOf(hook.currentRevision.id)).length, hookRows.length);
+      // A new revision is indexed when it is added; the earlier one keeps its passages.
+      const next = `${built.content}${nextMessage[textFormat]}`;
+      const added = await c.post(`/v1/sources/${hook.id}/revisions`, { content: next });
+      assert.equal(added.status, 201, JSON.stringify(added.body));
+      const nextRows = await assertPassagesExact(added.body.id, next, hook.origin);
+      assert.equal(nextRows.filter(p => p.kind === 'message').at(-1)!.contentText, 'Now document the retry in the README.');
+      assert.equal((await passagesOf(hook.currentRevision.id)).length, hookRows.length);
+    }
   });
 
   test('a source of about 3 million characters saves, is indexed per passage and is found; a whole-text tsvector cannot hold it', async t => {

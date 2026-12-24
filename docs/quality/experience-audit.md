@@ -8,9 +8,9 @@ Lines are never deleted or renumbered. Each line names the next check; a line cl
 
 | Status | Lines |
 | --- | --- |
-| Open | 10 (EA-001, 002, 007, 008, 009, 010, 011, 012, 013, 014) |
+| Open | 9 (EA-001, 002, 007, 008, 009, 010, 011, 012, 014) |
 | Verified locally, CI to follow | 2 (EA-003, 004) |
-| Fixed, recheck | 2 (EA-005, 006) |
+| Fixed, recheck | 3 (EA-005, 006, 013) |
 | Closed | 0 |
 
 ## Lines
@@ -46,9 +46,9 @@ Lines are never deleted or renumbered. Each line names the next check; a line cl
 
 - **What:** when POII stores a save but the browser never hears back, the page cannot know it was stored. Sending again must not make a second record.
 - **Found 2026-12-23** (`main` `831d45c`, local Chromium, the answer dropped after the server stored the request): "Mark this passage", sent again after a reload, made **a second record** for the same passage. "Add a source" did not (POII answers the same content with the source it has) and "Edit record" did not (no second version).
-- **Fix:** branch `claude/ea-005-idempotent-marks`: the two web actions that make a record send an Idempotency-Key derived from the person's session, the request and a 10-minute window (`apps/web/src/lib/retry-key.ts`), so the retry is answered with the record the first send made. Tests: three in `offline-drafts.spec.ts` (source, record edit, mark) and `retry-key.test.ts`; 98 marking and reading browser tests passed locally on the fix.
-- **Left:** the note then says "Not sent: POII could not be reached", which may be untrue when POII stored it (EA-014).
-- **Next check:** CI on the fix's PR; then the mark journey with the answer dropped, on staging or in CI, against the merged commit.
+- **Fixed in #405** (`main` `ac0db5d`): the two web actions that make a record send an Idempotency-Key derived from the person's session, the request and a 10-minute window (`apps/web/src/lib/retry-key.ts`), so the retry is answered with the record the first send made. A replay naming a record rejected or deleted since is sent once more with a new key, so marking the same passage again after rejecting it makes a new record. Tests: `offline-drafts.spec.ts` (source, record edit, mark; mark after reject or delete) and `retry-key.test.ts`.
+- **Left:** the note then said "Not sent: POII could not be reached", which may be untrue when POII stored it (EA-014).
+- **Next check:** the mark journey with the answer dropped, on staging, against `ac0db5d` or later.
 
 ### EA-006 · The image scan failed on main · S1 · Fixed, recheck
 
@@ -97,14 +97,16 @@ Lines are never deleted or renumbered. Each line names the next check; a line cl
 - **Next check:** for each, find which pages ask for more than 100 and why; propose the new cap, or a reasoned exception for the owner (for example, folders loaded once for the whole tree). Lowering a cap changes the contract, so it is a gated PR.
 - **Owner of the next step:** builder, then the owner.
 
-### EA-013 · The current picture's headings run their count into the words · S4 · Open
+### EA-013 · The current picture's headings run their count into the words · S4 · Fixed, recheck
 
-- **What:** on `/picture` the level 2 headings' accessible names are "Decided now0", "Still open0", "Waiting for review7": the count follows the words with no space, so a screen reader may read it as one word.
+- **What:** on `/picture` the level 2 headings' accessible names were "Decided now0", "Still open0", "Waiting for review7": the count followed the words with no space, so a screen reader may read it as one word.
 - **Evidence:** the page's accessibility tree in Chromium, 2026-12-23, `main` `831d45c` (`apps/web/src/app/picture/page.tsx`, the `Count` beside each heading).
-- **Next check:** step 10 of the screen-reader runbook; if it is heard badly, a space or a visually hidden separator before the count.
+- **Fixed in #420** (`main` `f8d0b3f`): a visually hidden ", " before the count; Chromium names the heading "Decided now , 0". `picture-api-details.spec.ts` checks the name.
+- **Next check:** step 10 of the screen-reader runbook, heard by a person.
 
-### EA-014 · "Not sent" can be said about a save POII stored · S3 · Open
+### EA-014 · "Not sent" can be said about a save POII stored · S3 · Fix waiting for the owner's review
 
 - **What:** when the connection drops after POII stored a save, the draft note says "Not sent: POII could not be reached." (`sendOutcome` in `apps/web/src/lib/offline-drafts-forms.ts` counts every failed fetch as not sent). The honest words are that POII may have it; the existing `earlier_unconfirmed` wording says so.
 - **Evidence:** the tests of EA-005 see that note after POII stored the save.
-- **Next check:** the owner's choice of wording; the change is in the offline drafts code, so it is a gated PR (information policy).
+- **Fix:** #408 (gated, information policy): "Not confirmed: POII did not answer, so this may or may not have been saved", and the draft kept as unconfirmed.
+- **Next check:** the owner's review of #408; then the journey with the answer dropped, against the merged commit.

@@ -1,4 +1,4 @@
-import type { ActorView, BrowseResponse, ImportBatchView, LinkView } from '@poii/contracts';
+import type { ActorView, BrowseResponse, ImportBatchView, LinkView, ProjectPageResponse } from '@poii/contracts';
 import { Icon, type IconName } from '@/components/Icon';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry, query, type Result } from '@/lib/api';
@@ -55,12 +55,19 @@ function LinkRow({ row }: { row: ProjectLink }) {
   );
 }
 
-export async function ProjectConnections({ projectId, sources }: { projectId: string; sources: Result<BrowseResponse> }) {
+/** `loaded`: the batches, connected assistants and links the project's page call already read; else read here. */
+export async function ProjectConnections({
+  projectId, sources, loaded,
+}: { projectId: string; sources: Result<BrowseResponse>; loaded?: ProjectPageResponse['connections'] }) {
   const items = sources.ok ? sources.data.items.map(i => i.source) : [];
   const total = sources.ok ? sources.data.total : 0;
   const allRead = sources.ok && items.length >= total;
   const linked = items.slice(0, LINKS_READ);
-  const [batches, actors, linkList] = await Promise.all([
+  const [batches, actors, linkList] = loaded ? [
+    loaded.batches ? { ok: true as const, data: loaded.batches } : { ok: false as const, problem: { code: 'role_not_allowed', message: 'Not allowed.' } },
+    { ok: true as const, data: loaded.connectors },
+    linked.length ? { ok: true as const, data: loaded.links } : null,
+  ] as const : await Promise.all([
     // Names of export projects. Only someone who may bring things in lists import batches; without them the rows are
     // less named, never missing, so a refusal here is not shown.
     apiTry<ImportBatchView[]>('/v1/import-batches'),

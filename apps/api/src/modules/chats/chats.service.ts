@@ -73,7 +73,7 @@ import {
   appendBlocks, CHAT_ORIGIN_FORMAT, CHAT_ORIGIN_FORMAT_VERSION, chatHeader, chatOriginKey, chatTitleFrom, normaliseMessage, POII_SPEAKER,
   unquote, type ChatBlock, type PlacedBlock,
 } from './chat-text.js';
-import { chatWithSource, newestText, toChatViews, toTurnViews } from './chat-views.js';
+import { chatLastUsedAt, chatWithSource, chatWithSourceAndLastUse, newestText, toChatViews, toTurnViews } from './chat-views.js';
 import { aiAnswerBlock, answerWithoutAi, type CitedItem } from './poii-answer.js';
 import {
   itemText, pinnedPassage, retrieve, searchWords, type FoundItem, type FoundPassage, type RetrievalScope,
@@ -148,10 +148,18 @@ export class ChatsService implements OnModuleInit {
 
   /**
    * `GET /v1/chats`: newest first; `mine=1` for the caller's own. In AI context (#18) a chat whose kept flag is never send
-   * to AI (the person's flag, or an answer withheld) is left out; countNeverSend gives how many.
+   * to AI (the person's flag, or an answer withheld) is left out; countNeverSend gives how many. `order=last_used`
+   * (ADR-0023 §9 item 2): last used first, each with `lastUsedAt`; the same chats, filters and paging, only the order differs.
    */
   async list(ctx: RequestContext, query: ListChats, aiContext = false): Promise<ChatView[]> {
     requireCapability(ctx.actor, 'read');
+    if (query.order === 'last_used') {
+      const used = await chatWithSourceAndLastUse(this.db.orm)
+        .where(and(this.listFilter(ctx, query), aiContext ? eq(source.aiAllowed, true) : undefined))
+        .orderBy(desc(chatLastUsedAt()), desc(chat.createdAt), desc(chat.sourceId)).limit(query.limit).offset(query.offset);
+      const views = await toChatViews(this.db.orm, used);
+      return views.map((view, i) => ({ ...view, lastUsedAt: iso(used[i]!.lastUsedAt) }));
+    }
     const rows = await chatWithSource(this.db.orm)
       .where(and(this.listFilter(ctx, query), aiContext ? eq(source.aiAllowed, true) : undefined))
       .orderBy(desc(chat.createdAt), desc(chat.sourceId)).limit(query.limit).offset(query.offset);
@@ -190,7 +198,12 @@ export class ChatsService implements OnModuleInit {
     const leftOut = leftOutNow(state);
     const withheld = state.turns.some(t => (t.state === 'answered' || t.state === 'answered_without_ai') && !t.answerAiAllowed);
     const neverSendNote = !found.chat.aiAllowedRequested ? CHAT_NEVER_SEND_NOTE : leftOut.length || withheld ? LEFT_OUT_NOTE : null;
-    return { ...view!, turns: await this.turnViews(ctx, id, turns), nextBefore, leftOut, neverSendNote };
+    const scoped = found.chat.scopeSourceId
+      ? (await this.db.orm.select({ id: source.id, title: source.title, aiAllowed: source.aiAllowed }).from(source)
+        .where(and(eq(source.id, found.chat.scopeSourceId), eq(source.workspaceId, ctx.workspace.id))))[0] ?? null
+      : null;
+    const scopeSource = scoped && (!aiContext || scoped.aiAllowed) ? scoped : null;
+    return { ...view!, turns: await this.turnViews(ctx, id, turns), nextBefore, leftOut, neverSendNote, scopeSource };
   }
 
   /** `GET /v1/chats/:id/turns/:n`: one turn and its state, for JobWatcher. */

@@ -545,7 +545,7 @@ tests:
         values: '0+100x120'
       - series: 'poii_web_server_errors_total{environment="staging", kind="page", route="/sources/[id]"}'
         values: '0+1x120'
-      - series: 'poii_http_requests_total{environment="production", method="POST", route="/v1/me/visit", status_class="2xx", kind="standard"}'
+      - series: 'poii_http_requests_total{environment="production", method="POST", route="/v1/frame", status_class="2xx", kind="standard"}'
         values: '0+100x120'
     alert_rule_test:
       - eval_time: 60m

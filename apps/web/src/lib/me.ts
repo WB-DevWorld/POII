@@ -1,11 +1,17 @@
-// Who is asking (GET /v1/me), read once per request and shared by the menu and the pages that need it. Project API
-// rules (14 Dec 2026): a page reuses the copy the menu already read instead of asking the API again.
+// Who is asking, read once per request and shared by the menu and the pages that need it. Project API rules (14 Dec
+// 2026): a page reuses the copy the menu already read instead of asking the API again. On a page with the menu it is
+// the frame call's answer (lib/frame); elsewhere, or when the frame call failed other than for being signed out, it is
+// GET /v1/me.
 import { cache } from 'react';
 import type { MeResponse } from '@poii/contracts';
 import { apiJson, signInPath, toProblem, type Result } from './api';
+import { frameCall } from './frame';
 
 /** The one call of this request, never redirecting; a navigation error (a redirect, not found) is passed on. */
 const meCall = cache(async (): Promise<Result<MeResponse>> => {
+  const frame = await frameCall();
+  if (frame?.ok) return { ok: true, data: frame.data.me };
+  if (frame && frame.problem.status === 401) return frame;
   try {
     return { ok: true, data: await apiJson<MeResponse>('/v1/me') };
   } catch (error) {

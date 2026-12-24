@@ -132,6 +132,17 @@ export function browseQuery(place: FilesPlace, limit = FILES_PAGE): string {
   return `/v1/browse?${query.toString()}`;
 }
 
+/**
+ * `GET /v1/files/page` for a place (owner's page budget): the list as `browseQuery` asks for it, the item whose details
+ * show, and how many of its suggestions to give.
+ */
+export function filesPageQuery(place: FilesPlace, suggestionsLimit: number): string {
+  const query = new URLSearchParams(browseQuery(place).slice('/v1/browse?'.length));
+  if (place.item) query.set('item', place.item);
+  query.set('suggestionsLimit', String(suggestionsLimit));
+  return `/v1/files/page?${query.toString()}`;
+}
+
 // ----- the projects --------------------------------------------------------------------------------------
 
 /**

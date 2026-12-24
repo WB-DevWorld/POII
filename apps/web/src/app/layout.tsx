@@ -2,21 +2,21 @@ import type { Metadata, Viewport } from 'next';
 import { cookies, headers } from 'next/headers';
 import { connection } from 'next/server';
 import type { ReactNode } from 'react';
-import type { HealthReady } from '@poii/contracts';
+import type { FrameResponse } from '@poii/contracts';
 import { BrandMark, Icon } from '@/components/Icon';
 import { Nav } from '@/components/Nav';
 import { ErrorCounts } from '@/components/ErrorCounts';
 import { PageTiming } from '@/components/PageTiming';
 import { ThemeSwitch } from '@/components/ThemeSwitch';
 import { TopTitle } from '@/components/TopTitle';
-import { apiTry, type Result } from '@/lib/api';
+import { type Result } from '@/lib/api';
 import { currentMe } from '@/lib/me';
 import { newChatNav, offered, searchNav, showsMenu } from '@/lib/navigation';
 import { isOfflinePage } from '@/lib/offline';
 import { offlinePerson } from '@/lib/offline-person';
 import { PATH_HEADER } from '@/lib/session';
 import { colorSchemeOf, THEME_COOKIE, themeAttribute, themeChoice, themeColors, type ThemeChoice } from '@/lib/theme';
-import { recordVisit } from '@/lib/visit';
+import { frameCall } from '@/lib/frame';
 import { OfflineFrame } from './offline/OfflineFrame';
 import { ServiceWorkerRegistration } from './offline/ServiceWorkerRegistration';
 import './globals.css';
@@ -71,10 +71,10 @@ function pathOf(path: string | null): string {
   return path?.split(/[?#]/, 1)[0] || '/';
 }
 
-/** Whether AI is on, said at the foot of the menu, from the API's readiness answer. */
-function aiState(ready: Result<HealthReady>): { on: boolean; title: string } {
-  const on = ready.ok && ready.data.aiEnabled === true;
-  const title = !ready.ok
+/** Whether AI is on, said at the foot of the menu, from the frame call's answer (lib/frame: `me.aiEnabled`). */
+function aiState(frame: Result<FrameResponse>): { on: boolean; title: string } {
+  const on = frame.ok && frame.data.me.aiEnabled === true;
+  const title = !frame.ok
     ? 'API not reachable; AI state unknown, treated as off'
     : on
       ? 'AI-assisted extraction is configured. AI output stays a candidate until a person confirms it.'
@@ -103,9 +103,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // splits and orders the app's style sheets, and a page's own rules can then lose to globals.css (the Reader's "Marks"
   // link showed on a desktop). The offline page has its own frame, above.
   const themeAtFoot = !withMenu;
-  // Each page with the menu is part of the person's visit, so Start can say what changed since the last one (lib/visit).
-  const [ready, , me] = withMenu ? await Promise.all([apiTry<HealthReady>('/health/ready'), recordVisit(), currentMe()]) : [null, null, null];
-  const ai = ready ? aiState(ready) : null;
+  // One call for the whole frame (lib/frame): it records the visit, so Start can say what changed since the last one,
+  // and answers who is asking, whether AI is on and the menu's figures. A page without the menu makes none.
+  const [frame, me] = withMenu ? await Promise.all([frameCall(), currentMe()]) : [null, null];
+  const ai = frame ? aiState(frame) : null;
   // New chat in the phone's top bar, for whoever the menu offers it to (asking needs `propose`).
   const newChat = withMenu && offered(newChatNav, me?.allowed ?? []);
   // The theme: no attribute means "as the device is set" (the stylesheet's media query); a choice made with the
