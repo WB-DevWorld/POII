@@ -106,14 +106,28 @@ export function keptMarks(view: Pick<ReadingView, 'marks'>): ReadingView['marks'
 /** Records citing a source that its copy may show (the check's view of the same thing). */
 const shownRecords = (records: readonly RecordSummary[]) => records.filter(r => r.aiAllowed && r.reviewState !== 'rejected');
 
-export function sourceNotKept(source: Pick<SourceView, 'aiAllowed'>, textLength: number): NotKept | null {
-  if (!source.aiAllowed) return 'never_send';
-  if (textLength > MAX_TEXT_CHARS) return 'too_long';
+/** The records a source's copy shows, once each: those of its kept marks. */
+export const shownInCopy = (view: Pick<ReadingView, 'marks'>): string[] => [...new Set(keptMarks(view).map(m => m.recordId))].sort();
+
+/**
+ * Why a source is not kept on a device, or null. Never-send; or too long: its text over MAX_TEXT_CHARS, or more
+ * records shown in its copy than one check takes (MAX_CHECK_IDS: a copy the check cannot look into would be withheld
+ * at every check and made again each time). The Reader's offline mark and the copy (`sourceMeta`) both ask this, so
+ * the mark says "too long" whenever the copy is not kept for being too long.
+ */
+export function sourceNotKept(view: Pick<ReadingView, 'source' | 'revision' | 'marks'>): NotKept | null {
+  if (!view.source.aiAllowed) return 'never_send';
+  if (view.revision.contentText.length > MAX_TEXT_CHARS || shownInCopy(view).length > MAX_CHECK_IDS) return 'too_long';
   return null;
 }
 
+/**
+ * Why a record is not kept on a device, or null. Never-send (derived); or too long: more sources quoted in its copy
+ * than one check takes (MAX_CHECK_IDS). The record page's offline mark and the copy (`recordMeta`) both ask this.
+ */
 export function recordNotKept(record: Pick<RecordDetail, 'aiAllowed' | 'evidence'>): NotKept | null {
-  return recordDerived(record) ? 'never_send' : null;
+  if (recordDerived(record)) return 'never_send';
+  return quotedSources(record).length > MAX_CHECK_IDS ? 'too_long' : null;
 }
 
 // ----- digests ----------------------------------------------------------------------------------------------------
@@ -183,15 +197,10 @@ export function recordDigest(record: Pick<RecordDetail, 'versionNo' | 'title' | 
 export const quotedSources = (record: Pick<RecordDetail, 'evidence'>): string[] =>
   [...new Set(record.evidence.filter(e => e.available && e.sourceId).map(e => e.sourceId!))].sort();
 
-/**
- * A source's or a record's copy as the server makes it. Not kept when never-send, or too long: a text over
- * MAX_TEXT_CHARS, or more records shown (a source) or sources quoted (a record) than one check takes (MAX_CHECK_IDS),
- * since a copy the check cannot look into is withheld at every check and would be made again each time.
- */
+/** A source's or a record's copy as the server makes it; not kept for the reasons `sourceNotKept` and `recordNotKept` give. */
 export function sourceMeta(view: ReadingView, records: readonly RecordSummary[], person: string, now: Date): CopyMeta {
   const item = itemKey({ kind: 'source', id: view.source.id });
-  const shown = [...new Set(keptMarks(view).map(m => m.recordId))].sort();
-  const reason = sourceNotKept(view.source, view.revision.contentText.length) ?? (shown.length > MAX_CHECK_IDS ? 'too_long' : null);
+  const reason = sourceNotKept(view);
   if (reason) return { v: META_VERSION, keep: false, item, reason };
   return {
     v: META_VERSION,
@@ -202,15 +211,14 @@ export function sourceMeta(view: ReadingView, records: readonly RecordSummary[],
     what: view.layout.kind,
     savedAt: now.toISOString(),
     digest: sourceDigest(view.source, records),
-    records: shown,
+    records: shownInCopy(view),
     sources: [],
   };
 }
 
 export function recordMeta(record: RecordDetail, person: string, now: Date): CopyMeta {
   const item = itemKey({ kind: 'record', id: record.id });
-  const quoted = quotedSources(record);
-  const reason = recordNotKept(record) ?? (quoted.length > MAX_CHECK_IDS ? 'too_long' : null);
+  const reason = recordNotKept(record);
   if (reason) return { v: META_VERSION, keep: false, item, reason };
   return {
     v: META_VERSION,
@@ -222,7 +230,7 @@ export function recordMeta(record: RecordDetail, person: string, now: Date): Cop
     savedAt: now.toISOString(),
     digest: recordDigest(record),
     records: [],
-    sources: quoted,
+    sources: quotedSources(record),
   };
 }
 
