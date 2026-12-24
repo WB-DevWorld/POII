@@ -27,6 +27,7 @@ import {
   authorityTerms,
   changeKindTerms,
   codeTitle,
+  captureFidelityTerms,
   evidenceRoleTerms,
   knownByStateTerms,
   labelOf,
@@ -396,6 +397,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
             <div className="row tags">
               <CodeTag terms={evidenceRoleTerms} code={e.role} testId="evidence-role" />
               <AnchorBadge result={e.anchorResult} />
+              {e.sourceFidelity ? <CodeTag terms={captureFidelityTerms} code={e.sourceFidelity} tone={e.sourceFidelity === 'retold' ? 'warn' : undefined} testId="evidence-fidelity" /> : null}
               {e.available ? null : <span className="tag" data-code="unavailable">source deleted</span>}
               {e.sourceAiAllowed === false ? <AiBadge allowed={false} /> : null}
             </div>

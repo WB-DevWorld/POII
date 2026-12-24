@@ -282,6 +282,8 @@ export const EvidenceView = z.object({
   /** False when the source was deleted; exports list it as unavailable. */
   available: z.boolean(),
   sourceAiAllowed: z.boolean().nullable(),
+  /** ADR-0026: whether a saved chat holds the words as they were said, or as the assistant retold them. Absent for other sources. */
+  sourceFidelity: z.enum(['exact', 'retold']).optional(),
 });
 export type EvidenceView = z.infer<typeof EvidenceView>;
 

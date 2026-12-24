@@ -44,6 +44,12 @@ export const anchorResultWords: Record<AnchorResult, string> = {
   lost: 'Passage not found',
 };
 
+/** ADR-0026: how faithful the words of a saved chat are. */
+export const fidelityWords: Record<'exact' | 'retold', string> = {
+  exact: 'Saved word for word',
+  retold: 'Retold by the assistant',
+};
+
 export const stalenessWords: Record<'observed' | 'stale' | 'unknown', string> = {
   observed: 'Recently seen',
   stale: 'Not seen lately',
@@ -59,6 +65,7 @@ export const plainWordTables: Record<string, string>[] = [
   statementModeWords,
   anchorResultWords,
   stalenessWords,
+  fidelityWords,
 ];
 
 const word = (table: Record<string, string>, value: string | null | undefined) =>
@@ -74,6 +81,9 @@ export function plainRecordLine(r: { kind: string; reviewState: string; lifecycl
 export const roleWord = (role: string) => word(statedRoleWords, role);
 export const modeWord = (mode: string) => word(statementModeWords, mode);
 export const anchorWord = (result: string) => word(anchorResultWords, result);
+/** What a citation of a saved chat says about its words. Not the anchor's `exact`, which is about the source since. */
+export const fidelityNote = (fidelity: 'exact' | 'retold') =>
+  `words \`${fidelity}\`: ${fidelityWords[fidelity].toLowerCase()}${fidelity === 'retold' ? ', POII cannot check them against what was said' : ''}`;
 export const stalenessWord = (label: string) => word(stalenessWords, label);
 export const kindWord = (kind: string) => word(recordKindWords, kind);
 export const stageWord = (status: string) => word(lifecycleStatusWords, status);

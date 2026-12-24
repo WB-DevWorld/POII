@@ -4,7 +4,7 @@ import {
   type ApprovalView, type ContextPackManifest, type CurrentDecision, type EvidenceView, type RecordSummary, type HandOver,
 } from '@poii/contracts';
 import { buildHandOver, handOverMarkdown } from './hand-over.js';
-import { anchorWord, GLOSSARY_URL, modeWord, plainRecordLine, roleWord, stalenessWord } from './plain-words.js';
+import { anchorWord, fidelityNote, GLOSSARY_URL, modeWord, plainRecordLine, roleWord, stalenessWord } from './plain-words.js';
 
 const SOURCE_SECTION_HINTS: Record<string, string> = {
   Included: 'Sources this pack quotes from.',
@@ -69,6 +69,8 @@ export interface PackEvidence {
   excerptSha256: string;
   anchorResult: EvidenceView['anchorResult'];
   excerpt: string | null;
+  /** ADR-0026: present only for a passage of a saved chat that the pack includes. */
+  sourceFidelity?: 'exact' | 'retold';
 }
 
 export interface PackRecord {
@@ -166,6 +168,7 @@ export function buildContextPack(input: ContextPackInput): ContextPack {
         excerptSha256: e.locator.excerptSha256,
         anchorResult: e.anchorResult,
         excerpt: status.list === 'included' && input.includeExcerpts ? e.locator.excerpt : null,
+        ...(status.list === 'included' && e.sourceFidelity ? { sourceFidelity: e.sourceFidelity } : {}),
       };
     });
     const s = item.summary;
@@ -314,7 +317,7 @@ export function renderMarkdown(
     r.evidence.forEach((e, index) => {
       const where = `revision ${code(e.revisionId)}, chars ${e.startChar}–${e.endChar}, lines ${e.startLine}–${e.endLine}, excerpt sha256 ${code(e.excerptSha256)}`;
       if (e.status === 'included') {
-        out.push(`${index + 1}. ${e.role} — "${e.sourceTitle ?? ''}" source ${code(e.sourceId)}, ${where} [${e.anchorResult}] — ${anchorWord(e.anchorResult).toLowerCase()}`);
+        out.push(`${index + 1}. ${e.role} — "${e.sourceTitle ?? ''}" source ${code(e.sourceId)}, ${where} [${e.anchorResult}] — ${anchorWord(e.anchorResult).toLowerCase()}${e.sourceFidelity ? ` · ${fidelityNote(e.sourceFidelity)}` : ''}`);
         if (e.excerpt !== null) out.push('', quote(e.excerpt), '');
       } else {
         out.push(`${index + 1}. ${e.role} — ${e.status}: ${e.reason} (original source ${code(e.originalSourceId)}, ${where})`);

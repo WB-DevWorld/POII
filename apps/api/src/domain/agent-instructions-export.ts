@@ -15,7 +15,7 @@ import {
   AGENT_INSTRUCTIONS_FORMAT, AGENT_INSTRUCTIONS_VERSION,
   type AgentInstructionFileName, type ApprovalView, type EvidenceView, type RecordSummary,
 } from '@poii/contracts';
-import { GLOSSARY_URL, kindWord, stageWord } from './plain-words.js';
+import { fidelityNote, GLOSSARY_URL, kindWord, stageWord } from './plain-words.js';
 
 export const BODY_MARKER = '<!-- poii:body -->';
 export const AGENT_INSTRUCTION_FILES: readonly AgentInstructionFileName[] = ['AGENTS.md', 'CLAUDE.md'];
@@ -97,7 +97,7 @@ function approvalText(a: ApprovalView | null): string {
 
 function renderEvidence(record: AgentRecordInput, e: EvidenceView, index: number, approval: ApprovalView | null, archived: ReadonlySet<string>): string[] {
   const l = e.locator;
-  const span = `revision ${code(l.revisionId)} · chars ${l.startChar}–${l.endChar} (lines ${l.startLine}–${l.endLine}) · excerpt sha256 ${code(l.excerptSha256)} · anchor ${e.anchorResult}`;
+  const span = `revision ${code(l.revisionId)} · chars ${l.startChar}–${l.endChar} (lines ${l.startLine}–${l.endLine}) · excerpt sha256 ${code(l.excerptSha256)} · anchor ${e.anchorResult}${e.sourceFidelity ? ` · ${fidelityNote(e.sourceFidelity)}` : ''}`;
   const label = `Evidence ${index + 1} (${e.role})`;
   if (!e.sourceId || !e.available) {
     return [

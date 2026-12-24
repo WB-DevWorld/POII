@@ -8,7 +8,7 @@ import { forgetResultsOfNeverSendRecords } from '../../ai/result-cache.js';
 import { AppError, notFound } from '../../common/errors.js';
 import { iso, newId } from '../../common/util.js';
 import {
-  actor, approval, record, recordEvidence, recordVersion, source, sourceRevision,
+  actor, approval, captureChat, record, recordEvidence, recordVersion, source, sourceRevision,
 } from '../../db/schema/index.js';
 import type { Exec, RecordRow } from '../../db/types.js';
 
@@ -83,10 +83,13 @@ export async function loadEvidence(exec: Exec, recordIds: string[]): Promise<Map
   if (!recordIds.length) return out;
   const rows = await exec.select({
     e: recordEvidence, sourceTitle: source.title, sourceAiAllowed: source.aiAllowed, revisionNo: sourceRevision.revisionNo,
+    fidelity: captureChat.fidelity,
   })
     .from(recordEvidence)
     .leftJoin(source, eq(source.id, recordEvidence.sourceId))
     .leftJoin(sourceRevision, eq(sourceRevision.id, recordEvidence.revisionId))
+    // At most one saved chat holds a source (capture_chat_source_unique).
+    .leftJoin(captureChat, eq(captureChat.sourceId, recordEvidence.sourceId))
     .where(inArray(recordEvidence.recordId, recordIds))
     .orderBy(asc(recordEvidence.createdAt), asc(recordEvidence.id));
   for (const row of rows) {
@@ -102,6 +105,7 @@ export async function loadEvidence(exec: Exec, recordIds: string[]): Promise<Map
       anchorResult: row.e.anchorResult,
       available: row.e.sourceId !== null,
       sourceAiAllowed: row.e.sourceId !== null ? row.sourceAiAllowed ?? null : null,
+      ...(row.fidelity ? { sourceFidelity: row.fidelity as 'exact' | 'retold' } : {}),
     };
     const list = out.get(row.e.recordId) ?? [];
     list.push(view);
