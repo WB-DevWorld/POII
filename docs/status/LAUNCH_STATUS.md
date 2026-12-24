@@ -91,6 +91,7 @@ Nothing found in their repositories on 23 December. If you need something, write
 | DonLoft, Tool-Tracker | `01b7bc1`, `2ea5f4b` | POII is a later integration only. Tool-Tracker is preparing its own production release |
 | cetech-woocommerce-delivery-engine | `0af0f30` | [Their status file](https://github.com/WB-DevWorld/cetech-woocommerce-delivery-engine/blob/status/launch-2026-12-26/LAUNCH-STATUS.md) says built, not yet tested on staging. No POII dependency |
 | cetech-open-places | `2e76e6e` | No POII dependency |
+| Complicated-Storefront | `762dfd6` | The new CETECH shop. [Its requests to other teams](https://github.com/WB-DevWorld/Complicated-Storefront/blob/main/docs/plan/REQUESTS-TO-TEAMS.md) (read 24 December 01:50 UTC) ask nothing of POII. It asks others to have their most urgent items on staging by 24 December 18:00 UTC and on production by 25 December 12:00 UTC |
 
 MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so their state is unknown.
 
@@ -104,7 +105,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-23 23:04 UTC: #400 merged at 22:50 UTC; CI on main is running and staging has not taken it yet. Twenty-sixth cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-23 23:18 UTC: #405, #407, #408 and #413 now pass `verify`. CI on main for #400 is still running (since 22:50), so staging has not taken it and #395 has not merged. Staging healthy.
 - 2026-12-23 23:34 UTC: #400 is on staging. The page-speed change #395 merged at 23:31 UTC; CI on main is running. Twenty-seventh cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-23 23:49 UTC: CI on main for the page-speed change #395 is still running (since 23:31), so staging has not taken it yet. #398 is green; #407 and #413 were brought up to date with main; #419 and #420 opened. Staging healthy.
@@ -116,3 +116,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-24 01:19 UTC: no change: the merging machine is still offline, so nothing merged. Staging healthy.
 - 2026-12-24 01:34 UTC: no change in POII: the merging machine is still offline. Thirty-first cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-24 01:49 UTC: no change: the merging machine is still offline, so nothing merged. Staging healthy.
+- 2026-12-24 01:49 UTC: added the Storefront team's repository to the reviews; its requests to other teams ask nothing of POII.
