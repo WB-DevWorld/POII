@@ -2,11 +2,12 @@
 
 // #20 conversation import: choose the export file, review its conversations, import the selected ones.
 // The file is read in the browser (size and JSON check) and sent to the API through server actions.
-import { useState, useTransition, type ChangeEvent } from 'react';
+import { useState, useTransition } from 'react';
 import type { ConversationImportResponse, ConversationPreviewResponse } from '@poii/contracts';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import type { Problem } from '@/lib/api';
+import { useEarlyFiles } from '@/lib/early-files';
 import { codeTitle, importOutcomeTerms, importStateTerms, labelOf } from '@/lib/labels';
 import { importConversationsAction, previewConversationsAction } from './actions';
 import s from './imports.module.css';
@@ -27,8 +28,8 @@ export function ImportConversations() {
   const [neverSendToAi, setNeverSendToAi] = useState(false);
   const [pending, startTransition] = useTransition();
 
-  const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const chosen = event.target.files?.[0] ?? null;
+  const choose = async (files: FileList | null) => {
+    const chosen = files?.[0] ?? null;
     setFile(null);
     setPreview(null);
     setSelected([]);
@@ -62,6 +63,8 @@ export function ImportConversations() {
     });
   };
 
+  const input = useEarlyFiles(choose);
+
   const onImport = () => {
     if (!file || !selected.length || pending) return;
     const fd = new FormData();
@@ -87,7 +90,7 @@ export function ImportConversations() {
     <div className="stack">
       <div className="card">
         <label htmlFor="import-file">Export file (conversations.json)</label>
-        <input id="import-file" type="file" accept=".json,application/json" onChange={onFile} disabled={pending} data-testid="import-file" />
+        <input id="import-file" type="file" accept=".json,application/json" ref={input} onChange={e => choose(e.currentTarget.files)} disabled={pending} data-testid="import-file" />
         <p className="hint">
           Unzip the export from ChatGPT or Claude.ai and choose its <span className="mono">conversations.json</span>, or one of the{' '}
           <span className="mono">conversations-000.json</span>, <span className="mono">conversations-001.json</span> … files a newer
