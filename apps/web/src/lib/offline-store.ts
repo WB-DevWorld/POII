@@ -118,12 +118,17 @@ export function recordNotKept(record: Pick<RecordDetail, 'aiAllowed' | 'evidence
 
 // ----- digests ----------------------------------------------------------------------------------------------------
 
-/** What a source's copy was made from: its title and revision, how many records cite it, and those it may show. */
+/**
+ * What a source's copy was made from, as one print (`print64`) of the same length however many records cite it: its
+ * title and revision, how many records cite it, and those it may show (each one's version, review state and what
+ * replaced it). A copy is made again when any of these changes; and one source cited by thousands of records never
+ * makes a check request too long for the other copies to be checked (`parseCheckRequest`).
+ */
 export function sourceDigest(source: Pick<SourceView, 'title' | 'currentRevision' | 'recordCount'>, records: readonly RecordSummary[]): string {
   const shown = shownRecords(records)
     .map(r => `${r.id}.${r.versionNo}.${r.reviewState}.${r.supersededByReviewState ?? '-'}`)
     .sort();
-  return [source.title, source.currentRevision.id, source.recordCount, ...shown].join('|');
+  return print64(JSON.stringify([source.title, source.currentRevision.id, source.recordCount, shown]));
 }
 
 /**
@@ -178,9 +183,15 @@ export function recordDigest(record: Pick<RecordDetail, 'versionNo' | 'title' | 
 export const quotedSources = (record: Pick<RecordDetail, 'evidence'>): string[] =>
   [...new Set(record.evidence.filter(e => e.available && e.sourceId).map(e => e.sourceId!))].sort();
 
+/**
+ * A source's or a record's copy as the server makes it. Not kept when never-send, or too long: a text over
+ * MAX_TEXT_CHARS, or more records shown (a source) or sources quoted (a record) than one check takes (MAX_CHECK_IDS),
+ * since a copy the check cannot look into is withheld at every check and would be made again each time.
+ */
 export function sourceMeta(view: ReadingView, records: readonly RecordSummary[], person: string, now: Date): CopyMeta {
   const item = itemKey({ kind: 'source', id: view.source.id });
-  const reason = sourceNotKept(view.source, view.revision.contentText.length);
+  const shown = [...new Set(keptMarks(view).map(m => m.recordId))].sort();
+  const reason = sourceNotKept(view.source, view.revision.contentText.length) ?? (shown.length > MAX_CHECK_IDS ? 'too_long' : null);
   if (reason) return { v: META_VERSION, keep: false, item, reason };
   return {
     v: META_VERSION,
@@ -191,14 +202,15 @@ export function sourceMeta(view: ReadingView, records: readonly RecordSummary[],
     what: view.layout.kind,
     savedAt: now.toISOString(),
     digest: sourceDigest(view.source, records),
-    records: [...new Set(keptMarks(view).map(m => m.recordId))].sort(),
+    records: shown,
     sources: [],
   };
 }
 
 export function recordMeta(record: RecordDetail, person: string, now: Date): CopyMeta {
   const item = itemKey({ kind: 'record', id: record.id });
-  const reason = recordNotKept(record);
+  const quoted = quotedSources(record);
+  const reason = recordNotKept(record) ?? (quoted.length > MAX_CHECK_IDS ? 'too_long' : null);
   if (reason) return { v: META_VERSION, keep: false, item, reason };
   return {
     v: META_VERSION,
@@ -210,56 +222,81 @@ export function recordMeta(record: RecordDetail, person: string, now: Date): Cop
     savedAt: now.toISOString(),
     digest: recordDigest(record),
     records: [],
-    sources: quotedSources(record),
+    sources: quoted,
   };
 }
 
 // ----- the check --------------------------------------------------------------------------------------------------
 
 export type CheckStatus = 'same' | 'changed' | 'withheld' | 'gone' | 'unknown';
-/** What the worker sends for each kept copy. */
-export type CheckItem = { item: string; digest: string; records: string[]; sources: string[] };
+/**
+ * What the worker sends for each kept copy. `tooMany`: set by `parseCheckRequest`, never sent; the copy's records or
+ * sources were more than the check takes (`MAX_CHECK_IDS`), so they were left out and cannot be checked.
+ */
+export type CheckItem = { item: string; digest: string; records: string[]; sources: string[]; tooMany?: true };
+
+/**
+ * At most this many records (a source's copy) or sources (a record's copy) are checked for one copy. A copy with more
+ * is answered `withheld` (`checkSource`, `checkRecord`) and never stops the other copies being checked.
+ */
+export const MAX_CHECK_IDS = 2000;
 
 /**
  * A kept source against what the API says now. `source` null: deleted. Withheld when the source is never-send now, or
- * a record its copy shows was deleted or may no longer leave the server; changed when anything else differs.
+ * a record its copy shows was deleted or may no longer leave the server, or its records were too many to check
+ * (`tooMany`); changed when anything else differs.
+ *
+ * Too many to check is withheld, not changed: on `withheld` the worker removes the copy first, then asks for a new
+ * one, which the server makes under the rules of now (public/sw.js `reconcile`). On `changed` it keeps the copy it
+ * has until a new one arrives, so a copy showing something withheld since would stay if that request failed.
  */
 export function checkSource(kept: CheckItem, source: SourceView | null, records: readonly RecordSummary[]): CheckStatus {
   if (!source) return 'gone';
-  if (!source.aiAllowed) return 'withheld';
+  if (kept.tooMany || !source.aiAllowed) return 'withheld';
   const now = new Map(records.map(r => [r.id, r]));
   if (kept.records.some(id => !now.get(id)?.aiAllowed)) return 'withheld';
   return sourceDigest(source, records) === kept.digest ? 'same' : 'changed';
 }
 
-/** A kept record against what the API says now. Withheld when it is derived now, or a source its copy quotes was deleted. */
+/**
+ * A kept record against what the API says now. Withheld when it is derived now, or a source its copy quotes was
+ * deleted, or its sources were too many to check (`tooMany`, withheld for the reason `checkSource` gives).
+ */
 export function checkRecord(kept: CheckItem, record: RecordDetail | null): CheckStatus {
   if (!record) return 'gone';
-  if (recordDerived(record)) return 'withheld';
+  if (kept.tooMany || recordDerived(record)) return 'withheld';
   const quoted = new Set(quotedSources(record));
   if (kept.sources.some(id => !quoted.has(id))) return 'withheld';
   return recordDigest(record) === kept.digest ? 'same' : 'changed';
 }
 
 /**
- * A kept digest longer than this is not compared. A record's copy kept before record digests had a fixed length could
- * have one (thousands of passages); it is checked as changed, so it goes if deleted or withheld and is made again
- * otherwise, with a digest of today's length. It never stops the other copies being checked.
+ * A kept digest longer than this is not compared. A copy kept before digests had a fixed length could have one (a
+ * record quoting thousands of passages, a source cited by thousands of records); it is checked as changed, so it goes
+ * if deleted or withheld and is made again otherwise, with a digest of today's length. It never stops the other copies
+ * being checked.
  */
 const MAX_DIGEST_CHARS = 200_000;
 
-/** A check request as the worker sends it: at most twice MAX_ITEMS items, each well formed; null otherwise. */
+/**
+ * A check request as the worker sends it: at most twice MAX_ITEMS items, each well formed; null otherwise. An item
+ * whose records or sources are more than MAX_CHECK_IDS is kept, with none of them and `tooMany` set: that one copy is
+ * answered withheld, and the others are checked as ever.
+ */
 export function parseCheckRequest(body: unknown): { person: string; items: CheckItem[] } | null {
   if (!body || typeof body !== 'object') return null;
   const { person, items } = body as { person?: unknown; items?: unknown };
   if (typeof person !== 'string' || !PERSON.test(person) || !Array.isArray(items) || items.length > MAX_ITEMS * 2) return null;
-  const ids = (value: unknown) => Array.isArray(value) && value.length <= 2000 && value.every(v => typeof v === 'string' && UUID.test(v));
+  const ids = (value: unknown) => Array.isArray(value) && (value.length > MAX_CHECK_IDS || value.every(v => typeof v === 'string' && UUID.test(v)));
+  const tooMany = (value: string[]) => value.length > MAX_CHECK_IDS;
   const out: CheckItem[] = [];
   for (const raw of items) {
     const it = raw as Partial<CheckItem> | null;
     if (!it || typeof it.item !== 'string' || !itemFromKey(it.item) || typeof it.digest !== 'string') return null;
     if (!ids(it.records) || !ids(it.sources)) return null;
-    out.push({ item: it.item, digest: it.digest.length > MAX_DIGEST_CHARS ? '' : it.digest, records: it.records!, sources: it.sources! });
+    const digest = it.digest.length > MAX_DIGEST_CHARS ? '' : it.digest;
+    if (tooMany(it.records!) || tooMany(it.sources!)) out.push({ item: it.item, digest, records: [], sources: [], tooMany: true });
+    else out.push({ item: it.item, digest, records: it.records!, sources: it.sources! });
   }
   return { person, items: out };
 }
