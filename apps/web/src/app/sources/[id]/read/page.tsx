@@ -719,7 +719,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           </p>
         </div>
         {view.revision.reading ? <FileState sourceId={view.source.id} revision={view.revision} parts={view.parts ?? []} /> : null}
-        <OfflineMark item={`source:${view.source.id}`} notKept={sourceNotKept(view.source, text.length)} />
+        <OfflineMark item={`source:${view.source.id}`} notKept={sourceNotKept(view)} />
         <RawViewsBar views={rawViews} again={again ? { href: readableCopyPath(view.source.id), from: again.from, to: again.to } : null} />
         {view.marks.length ? (
           // Each count is a filter: a link, so it works without JavaScript; the one in use is aria-current, drawn as the
