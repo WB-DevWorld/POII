@@ -4,6 +4,7 @@
 //
 // `mockAi` turns AI on in that API with a MOCKED provider (mock-ai-provider.mjs, loaded before the API starts): the
 // provider hosts are answered on the machine, with fake keys, so no request ever reaches a real AI provider.
+// `preload` loads other test-only modules of this folder into that API the same way (newer-importer.mjs).
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -23,6 +24,8 @@ export type CleanInstallOptions = {
   mockAi?: boolean;
   /** More environment for both servers, given their addresses (e.g. the identity adapter and WEB_BASE_URL). */
   env?: (urls: { webUrl: string; apiUrl: string }) => Record<string, string>;
+  /** Test-only modules of this folder loaded into the API before it starts (`node --import`), by file name. */
+  preload?: string[];
 };
 
 /** The test key the mocked provider answers (mock-ai-provider.mjs): never a real one. */
@@ -114,7 +117,8 @@ export async function startCleanInstall(databaseUrl: string, label: string, opti
     };
     const migrated = spawnSync(process.execPath, [join(apiDir, 'dist', 'migrate.js')], { cwd: webDir, env, encoding: 'utf8' });
     if (migrated.status !== 0) throw new Error(`migrating the clean install failed: ${masked(String(migrated.stderr).slice(-1000))}`);
-    const preload = options.mockAi ? ['--import', pathToFileURL(join(__dirname, 'mock-ai-provider.mjs')).href] : [];
+    const preload = [...(options.mockAi ? ['mock-ai-provider.mjs'] : []), ...(options.preload ?? [])]
+      .flatMap(file => ['--import', pathToFileURL(join(__dirname, file)).href]);
     const api = start([...preload, join(apiDir, 'dist', 'main.js')], { ...env, PORT: String(apiPort), GIT_SHA: `smoke-${label}` });
     children.push(api.child);
     await waitUntilUp(`${apiUrl}/health/ready`, api.tail);

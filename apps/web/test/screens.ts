@@ -98,6 +98,9 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Reading a long source at a passage on a later page', path: s => `/sources/${s.longSourceId}/read?start=30000&end=30200` },
   { name: 'Reading a long source, a page in the middle', path: s => `/sources/${s.longSourceId}/read?page=2` },
   { name: 'Reading a source, a decision awaiting review open', path: s => `/sources/${s.longSourceId}/read?mark=${s.longDecisionEvidenceId}` },
+  // ADR-0023 §8: the page that asks first, for a source with no raw export (nothing to offer); readable-copy.spec.ts
+  // opens it with an offer, at a phone's width.
+  { name: 'A new readable copy, nothing to make', path: s => `/sources/${s.sourceId}/readable-copy` },
   { name: 'Check before it is sent', path: s => `/ai/check/${s.sourceId}` },
   // Ask POII (ADR-0020 §9). With AI off (as here) the preview says why nothing can be sent, and nothing was sent for the
   // chat's question; ask.spec.ts opens them with answers, with AI on through the mocked provider.

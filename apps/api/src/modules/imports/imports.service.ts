@@ -28,15 +28,16 @@ import {
 import { jsonArrayElements, NotAJsonArray } from '../../domain/json-array-stream.js';
 import { OriginalsService, type RawExportUpload } from '../sources/originals.service.js';
 import { SourcesService } from '../sources/sources.service.js';
+import { CONVERSATION_IMPORT_FORMAT_VERSION, CONVERSATION_TEXT_MADE_BY } from '../sources/text-makers.js';
 
 type PreviewInput = z.output<typeof ConversationPreviewRequest>;
 type ImportInput = z.output<typeof ConversationImportRequest>;
 type AttributionInput = z.output<typeof MessageAttributionQuery>;
 type CreateSourceInput = Parameters<SourcesService['create']>[1];
 
-/** Version of the rendering and of `origin` for imported conversations. */
-export const CONVERSATION_IMPORT_FORMAT = 'poii.conversation-import';
-export const CONVERSATION_IMPORT_FORMAT_VERSION = 1;
+/** Version of the rendering and of `origin` for imported conversations (ADR-0023 §8: kept with the importer, text-makers.ts). */
+export const CONVERSATION_IMPORT_FORMAT = CONVERSATION_TEXT_MADE_BY;
+export { CONVERSATION_IMPORT_FORMAT_VERSION };
 
 /** The exact bytes of one conversation as they sat in its export, and where in a kept upload, when known. */
 export interface RawConversation {

@@ -3,7 +3,7 @@ import {
   AddRevisionRequest, CreateSourceRequest, DeleteSourceRequest, ListSourcesQuery, UpdateSourceRequest,
   ReadingQuery, type ReadingView, RecognitionQuery, type RecognitionView, type RecordSummary, type RevisionMeta, type RevisionView, type SourceArrivalView, type SourceDetail, type SourceView,
   AI_CONTEXT_HEADER, SourceSpanQuery, WITHHELD_HEADER, type SourceSpanView, type WithheldRecord, // #18
-  ORIGINAL_SHA256_HEADER, OriginalQuery, // ADR-0023 §8
+  ORIGINAL_SHA256_HEADER, OriginalQuery, type RevisionFromOriginalResponse, // ADR-0023 §8
 } from '@poii/contracts';
 import { Readable } from 'node:stream';
 import { aiContextRequested } from '../../ai/disclosure.js';
@@ -13,6 +13,7 @@ import { Ctx, type PoiiResponse, type RequestContext } from '../../common/reques
 import { parse } from '../../common/util.js';
 import { OriginalsService } from './originals.service.js';
 import { RecognitionService } from './recognition.service.js';
+import { RevisionFromOriginalService } from './revision-from-original.service.js';
 import { SourcesService } from './sources.service.js';
 
 @Controller('v1/sources')
@@ -21,6 +22,7 @@ export class SourcesController {
     @Inject(SourcesService) private readonly sources: SourcesService,
     @Inject(RecognitionService) private readonly recognition: RecognitionService,
     @Inject(OriginalsService) private readonly originals: OriginalsService,
+    @Inject(RevisionFromOriginalService) private readonly fromOriginal: RevisionFromOriginalService,
   ) {}
 
   /** 201 when created; 200 with deduplicated: true when an identical source already exists. */
@@ -135,6 +137,20 @@ export class SourcesController {
     const { meta, created } = await this.sources.addRevision(ctx, parseId(id), parse(AddRevisionRequest, body));
     res.status(created ? 201 : 200);
     return meta;
+  }
+
+  /**
+   * 202: ADR-0023 §8, a new readable copy of the current revision, made from its held original by the importer this
+   * POII runs now, when the one it holds was made by an older version. Starts the `source.revision_from_original` job
+   * (follow it at `GET /v1/jobs/:id`), which adds it as a new revision with every mark re-anchored. For a person with
+   * `propose`: a token or the connector is 403. Refused with 409 `not_a_conversation_import`, `raw_export_not_held`,
+   * `readable_copy_current`, `original_missing` or `original_changed`.
+   */
+  @Post(':id/revisions/from-original')
+  @HttpCode(202)
+  revisionFromOriginal(@Ctx() ctx: RequestContext, @Param('id') id: string): Promise<RevisionFromOriginalResponse> {
+    requireCapability(ctx.actor, 'propose');
+    return this.fromOriginal.start(ctx, parseId(id));
   }
 
   @Patch(':id')
