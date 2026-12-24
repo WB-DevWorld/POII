@@ -7,9 +7,13 @@
 // back and the way to the answer, the request, then its text, each a card. The chat's evidence panel shows the same
 // under "What was sent". ADR-0023 §6: the sha256, the length, the request id, the model id and the codes are under
 // "Technical details"; the page ends with "Back to the chat" and "Your AI approvals".
+//
+// ADR-0024 §11: a question of "Work with a model" shows every step (its figures and what its request added), the list
+// of reads and the first request whole (components/ai/AskWorkSent.tsx).
 import type { Metadata } from 'next';
 import type { AiSentView, AiUsageResponse, ChatDetail, ChatTurnView } from '@poii/contracts';
 import { AskRequest } from '@/components/ai/AskRequest';
+import { AskWorkSent } from '@/components/ai/AskWorkSent';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { leftNowWords, outcomeLead, requestNote, unavailableWords } from '@/app/ai/logic';
@@ -84,6 +88,13 @@ export default async function TurnSentPage({ params }: { params: Params }) {
   const lead = outcomeLead(view.task, view.outcome);
   const left = leftNowWords(usage?.ok ? usage.data : null, view.provider);
   const technical = <TechnicalDetails rows={sentTechnicalRows(view, 'ask-sent-proof')} testId="ask-sent-technical" />;
+  // Under the request, and under a work question's steps (ADR-0024 §11), which take the request's place.
+  const neverShown = (
+    <p className="hint">
+      Material marked never send to AI, and answers withheld because of it, are never shown here: if something this request carried is
+      marked so later, this page stops showing the text and says why.
+    </p>
+  );
   return (
     <section className={c.check} data-testid="ask-sent-page">
       {crumbs}
@@ -166,6 +177,12 @@ export default async function TurnSentPage({ params }: { params: Params }) {
       </dl>
       </section>
 
+      {view.work ? (
+      <section className={`card ${c.part}`} aria-labelledby="ask-sent-work-steps" data-testid="ask-sent-work">
+        <AskWorkSent work={view.work} view={view} idPrefix="ask-sent-work" />
+        {neverShown}
+      </section>
+      ) : (
       <section className={`card ${c.part}`} aria-labelledby="ask-sent-text-heading">
       <h2 id="ask-sent-text-heading">The whole request</h2>
       {view.system && view.messages ? (
@@ -179,12 +196,10 @@ export default async function TurnSentPage({ params }: { params: Params }) {
           {unavailableWords(view)}
         </div>
       )}
-      <p className="hint">
-        Material marked never send to AI, and answers withheld because of it, are never shown here: if something this request carried is
-        marked so later, this page stops showing the text and says why.
-      </p>
+      {neverShown}
       {technical}
       </section>
+      )}
       <p className={c.ends}>
         <a className="button secondary" href={back}>
           Back to the chat

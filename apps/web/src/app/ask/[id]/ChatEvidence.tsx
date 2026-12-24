@@ -17,6 +17,7 @@
 import type { ReactNode } from 'react';
 import type { AiSentView, ChatTurnView, ReadingMark, ReadingView } from '@poii/contracts';
 import { AskRequest } from '@/components/ai/AskRequest';
+import { AskWorkSent } from '@/components/ai/AskWorkSent';
 import { Icon } from '@/components/Icon';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { requestNote, unavailableWords } from '@/app/ai/logic';
@@ -235,7 +236,9 @@ function Sent({ chatId, turn, sent }: { chatId: string; turn: ChatTurnView | und
           <dd>{view.costUsd !== null ? formatUsd(view.costUsd) : '—'}</dd>
         </div>
       </dl>
-      {view.system && view.messages ? (
+      {view.work ? (
+        <AskWorkSent work={view.work} view={view} idPrefix="ask-evidence-work" level={3} />
+      ) : view.system && view.messages ? (
         <>
           <AskRequest system={view.system} messages={view.messages} tense="was sent" />
           <p className="hint">{requestNote(view.maxOutputTokens)}</p>

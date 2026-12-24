@@ -41,7 +41,7 @@ function chat(n: number, over: Partial<ChatView> = {}): ChatView {
   return {
     id: id(n), title: `Question ${n}?`, scope: { kind: 'workspace', sourceId: null }, createdByActorId: ME, createdByDisplayName: 'Owner',
     provider: null, tier: null, aiAllowed: true, aiAllowedRequested: true, archivedAt: null, turnCount: 1, createdAt: day(n), updatedAt: day(n),
-    lastUsedAt: day(n), ...over,
+    lastUsedAt: day(n), mode: 'records', turnLimitUsd: null, ...over,
   };
 }
 
