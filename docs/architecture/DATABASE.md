@@ -1,6 +1,6 @@
 # Database
 
-PostgreSQL 17, one database for each environment. The schema is `apps/api/src/db/schema/`; the migrations are `apps/api/drizzle/`. **VERIFIED** on 2026-12-24: migrations 0000 to 0024, applied to an empty database, make the 68 tables below and `poii_migrations`, which records them. No PostgreSQL extension is needed.
+PostgreSQL 17, one database for each environment. The schema is `apps/api/src/db/schema/`; the migrations are `apps/api/drizzle/`. **VERIFIED** on 2026-12-24: migrations 0000 to 0029, applied to an empty database, make the 77 tables below and `poii_migrations`, which records them. No PostgreSQL extension is needed.
 
 ## The core
 
@@ -33,7 +33,7 @@ A **source** is original material. A **record** is a fact, requirement, decision
 | Files and organising (`organise.ts`, `labels.ts`, `suggestions.ts`, `recognition.ts`) | `project`, `folder`, `source_project`, `folder_source`, `organise_rule`, `person_setting`, `label`, `label_assignment`, `organise_suggestion`, `organise_passage_done`, `source_identifier`, `source_link` |
 | Import and jobs (`library.ts`, `work.ts`) | `import_batch`, `import_item`, `job`, `upload`, `upload_part` |
 | AI (`ai.ts`) | `ai_preview`, `ai_usage`, `ai_cap`, `ai_consent`, `ai_result`, `ai_result_input` |
-| Ask POII (`chat.ts`) | `chat`, `chat_turn`, `chat_material`, `chat_citation`, `chat_proposal` |
+| Ask POII (`chat.ts`) | `chat`, `chat_turn`, `chat_material`, `chat_citation`, `chat_proposal`; for "Work with a model", `chat_scope`, `chat_scope_item`, `chat_key`, `chat_attachment`, `chat_instruction`, `chat_round`, `chat_round_reply`, `chat_read` |
 | Sharing (`share-links.ts`) | `share_link`, `share_link_view` |
 | Operations (`ops.ts`) | `ops_backup_run` |
 
