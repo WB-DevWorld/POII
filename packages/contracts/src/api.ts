@@ -4330,13 +4330,16 @@ export type ChatItemKind = z.infer<typeof ChatItemKind>;
  * holds as many attachments as it may), `instructions_never_send` (409: "Your own instructions" contain a passage of a
  * source marked never send to AI; nothing was saved) and `turn_limit_too_low` (409: the turn limit cannot pay for one
  * round of the request as it stands). §15 PR 6: `chat_round_not_waiting` (409: no round of the turn waits for the
- * person's check under "Ask every time": it was checked already, or the turn moved on).
+ * person's check under "Ask every time": it was checked already, or the turn moved on). ADR-0024 §6 with ADR-0025 (the
+ * owner's decision of 2026-12-14): a PDF or an office file attached is read by a job first (CHAT_ATTACH_FILE_JOB), and
+ * `attachment_reading` (409) refuses Preview and Send of the turn while one is still being read; `attachment_not_text`
+ * then means a kind POII does not take at all (sound, video, archives, programs; text with control characters).
  */
 export const ChatErrorCode = z.enum([
   'source_is_chat', 'chat_turn_in_flight', 'chat_turn_limit', 'chat_scope_gone', 'chat_not_yours',
   'chat_archived', 'chat_turn_answered', 'chat_turn_not_latest', 'chat_proposal_evidence', 'send_in_progress',
   'chat_mode_fixed', 'chat_scope_too_large', 'attachment_not_text', 'attachment_never_send', 'attachment_too_large',
-  'attachment_limit', 'instructions_never_send', 'turn_limit_too_low', 'chat_round_not_waiting',
+  'attachment_limit', 'instructions_never_send', 'turn_limit_too_low', 'chat_round_not_waiting', 'attachment_reading',
 ]);
 export type ChatErrorCode = z.infer<typeof ChatErrorCode>;
 
@@ -4358,7 +4361,11 @@ const PriceVersion = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const CHAT_SCOPE_MAX_FILES = 20;
 /** ADR-0024 §3: the most earlier chats a scope names (`chats.kind` `named`). */
 export const CHAT_SCOPE_MAX_CHATS = 10;
-/** ADR-0024 §6 (default, owner to confirm): attachments per message and per chat, and the largest, in bytes of text. */
+/**
+ * ADR-0024 §6 (default, owner to confirm): attachments per message and per chat, and the largest text file, in bytes. A
+ * PDF, an office file or a picture may be as large as Files takes (ADR-0025 §8, the setting `POII_FILE_MAX_BYTES`;
+ * the owner's decision of 2026-12-14): its text is sent from its beginning, whole or its first part.
+ */
 export const CHAT_ATTACHMENTS_PER_MESSAGE = 5;
 export const CHAT_ATTACHMENTS_PER_CHAT = 20;
 export const CHAT_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
@@ -4490,10 +4497,13 @@ export type ChatInstructionsSavedResponse = z.infer<typeof ChatInstructionsSaved
 /**
  * `POST /v1/chats/:id/attachments` (the person who started a chat of this mode): attaches a completed upload
  * (`POST /v1/uploads`) to the newest turn, which is not sent yet. It becomes an ordinary source of kind `upload`, stated
- * by the person, recognised by its content: an exact copy of a source is that source, with its flags. Until ADR-0025's
- * reading exists only text is accepted (`400 attachment_not_text`); a passage of a never-send source is refused
- * (`409 attachment_never_send`), and so is more than CHAT_ATTACHMENT_MAX_BYTES (`400 attachment_too_large`) or the
- * limits per message and per chat (`409 attachment_limit`). Nothing is sent.
+ * by the person, recognised by its content: an exact copy of a source is that source, with its flags. Text is attached
+ * at once (201); a PDF, an office file or a picture is read first by a job (202, ChatAttachmentAcceptedResponse; the
+ * owner's decision of 2026-12-14), which runs the never-send checks on its text and only then keeps the source and
+ * attaches it (its result: ChatFileAttached). A kind POII does not take is refused (`400 attachment_not_text`); a
+ * passage of a never-send source is refused (`409 attachment_never_send`), and so is a file too large
+ * (`400 attachment_too_large`: more than CHAT_ATTACHMENT_MAX_BYTES of text, or more than Files keeps) or the limits per
+ * message and per chat (`409 attachment_limit`, counting files still being read). Nothing is sent.
  */
 export const AddChatAttachmentRequest = z.strictObject({
   turnNo: TurnNo,
@@ -4509,6 +4519,21 @@ export const ChatAttachmentSavedResponse = z.strictObject({
   sameContent: z.boolean(),
 });
 export type ChatAttachmentSavedResponse = z.infer<typeof ChatAttachmentSavedResponse>;
+/** 202: a PDF, an office file or a picture, read by the job before it is attached (CHAT_ATTACH_FILE_JOB). */
+export const ChatAttachmentAcceptedResponse = z.strictObject({ chatId: Id, turnNo: TurnNo, jobId: Id });
+export type ChatAttachmentAcceptedResponse = z.infer<typeof ChatAttachmentAcceptedResponse>;
+/**
+ * The job that reads a file attached in "Work with a model" (ADR-0024 §6 with ADR-0025 §7). It fails with
+ * `attachment_never_send`, `attachment_limit` or `attachment_not_text` and keeps nothing; any other failure is POII's
+ * own (the web says it could not take the file in).
+ */
+export const CHAT_ATTACH_FILE_JOB = 'chat.attach_file';
+/** The job's result: the attachment as ChatAttachmentSavedResponse says it, the type recognised and how much was read. */
+export const ChatFileAttached = ChatAttachmentSavedResponse.extend({
+  mediaType: z.string(),
+  reading: z.object({ state: FileReadState, reason: FileReadReason.nullable() }).nullable(),
+});
+export type ChatFileAttached = z.infer<typeof ChatFileAttached>;
 
 // ADR-0020 (continued): the requests and views of a chat.
 
@@ -4766,8 +4791,16 @@ export const ChatReadView = z.object({
   chars: z.number().int().nonnegative().nullable(),
   textSha256Prefix: z.string().regex(/^[0-9a-f]{12}$/).nullable(),
   sentInRound: z.number().int().min(1).max(20).nullable(),
+  /**
+   * ADR-0025 §3: for a file read whole or in part (a PDF, a workbook, a presentation, a Word file), where in the file
+   * the characters sent lie: its pages, its slides, a sheet's cells (one place per sheet, at most CHAT_READ_MAX_PLACES),
+   * or paragraphs under a heading. Absent for text, and for a file whose title is not shown (never send to AI, gone).
+   */
+  places: z.array(Place).max(20).optional(),
 });
 export type ChatReadView = z.infer<typeof ChatReadView>;
+/** The most places a read lists (a workbook's sheets): the first ones, in order. */
+export const CHAT_READ_MAX_PLACES = 20;
 
 /** ADR-0024 §4: why a round ended: its reply asked to read, answered, still asked to read at the round limit, or failed. */
 export const ChatRoundEnd = z.enum(['reads', 'answer', 'limit', 'failed']);
@@ -5145,8 +5178,16 @@ export const ChatAttachmentView = z.object({
   aiAllowed: z.boolean().nullable(),
   attachedByActorId: Id,
   attachedAt: IsoTime,
+  /**
+   * ADR-0025: how much of a file was read (null for a text file). `not_read`: the model cannot read it either, and
+   * nothing of it is sent; `read_in_part`: its pages, sheets or slides with no text are left out.
+   */
+  reading: z.object({ state: FileReadState, reason: FileReadReason.nullable() }).nullable().optional(),
 });
 export type ChatAttachmentView = z.infer<typeof ChatAttachmentView>;
+/** A file attached to a turn that is still being read (CHAT_ATTACH_FILE_JOB queued or running). */
+export const ChatAttachingView = z.object({ jobId: Id, turnNo: TurnNo });
+export type ChatAttachingView = z.infer<typeof ChatAttachingView>;
 /** ADR-0024: what a chat of "Work with a model" holds besides its turns. Null in `ChatDetail` for a chat of the first mode. */
 export const ChatWorkView = z.object({
   scope: ChatScopeVersionView,
@@ -5154,6 +5195,8 @@ export const ChatWorkView = z.object({
   instructions: ChatInstructionsView.nullable(),
   /** Oldest first. */
   attachments: z.array(ChatAttachmentView),
+  /** Files still being read before they are attached, oldest first: Preview and Send of their turn wait for them. */
+  attaching: z.array(ChatAttachingView).optional(),
 });
 export type ChatWorkView = z.infer<typeof ChatWorkView>;
 /**

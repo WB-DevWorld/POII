@@ -5,14 +5,18 @@
 // job and filed in one folder: one allowed, one marked never send to AI. A chat over the folder: its preview, then a
 // turn under a once consent in which the model lists the folder, reads the allowed file, searches for the words both
 // files hold and guesses keys. Neither marker of the never-send file, and the bytes-only marker of the allowed file,
-// may appear in any request to the model, in the API's own output or in the audit. A file that is not text, attached
-// to a message, is refused before anything is stored or sent (ADR-0025 §7: only a text layer may be sent).
+// may appear in any request to the model, in the API's own output or in the audit. A PDF attached to a message is read
+// by a job before anything is kept or sent (ADR-0024 §6 with ADR-0025 §7, the owner's decision of 2026-12-14): a copy
+// of the never-send file is refused by that job and keeps nothing, and a copy of the allowed file is that source.
 // MOCKED: every provider response is the mock model's (test/mock-model.ts); no provider is called and no key is real.
 // Everything else is real: HTTP, NestJS, the jobs, the reading child, Drizzle, PostgreSQL, disclosure.
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { ChatCreatedResponse, ChatTurnSentResponse, ChatTurnView, ChatWorkPreviewResponse, FolderView, ProjectView } from '@poii/contracts';
+import {
+  CHAT_ATTACH_FILE_JOB, ChatAttachmentAcceptedResponse, ChatCreatedResponse, ChatFileAttached, ChatTurnSentResponse, ChatTurnView,
+  ChatWorkPreviewResponse, FolderView, JobView, ProjectView,
+} from '@poii/contracts';
 import { AnthropicAiExecution } from '../src/adapters/anthropic.ai-execution.js';
 import { OpenAiAiExecution } from '../src/adapters/openai.ai-execution.js';
 import { GatedAiExecution } from '../src/ai/execution.js';
@@ -201,15 +205,26 @@ describe('never-send for files in Ask POII "Work with a model" (§12 test 7, int
     for (const marker of [SEALED_TEXT, SEALED_BYTES, ALLOWED_BYTES, SEALED_TITLE]) assert.ok(!all.includes(marker), `${marker} in a request`);
   });
 
-  test('a PDF attached to a message is refused as not text, before anything is stored or sent', async () => {
+  test('a PDF attached to a message is read by a job first: a copy of the never-send file is refused, a copy of the allowed one is that source; nothing is sent', async () => {
     mock = mockModel('anthropic');
     const started = await startModel({ scope: { files: { kind: 'folder', folderId: fx.folder } } });
     const chatId = ChatCreatedResponse.parse(started.body).chatId;
+    const jobs: string[] = [];
+    // Recognised by their content, whatever their names: both are PDFs, so each is read by a job (202) before anything is kept.
     for (const [name, bytes] of [[`again-${t}.pdf`, sealedBytes], [`notes-${t}.txt`, allowedBytes]] as const) {
       const up = await uploadBytes(api!, c, Uint8Array.from(bytes), name);
       const attached = await c.post(`/v1/chats/${chatId}/attachments`, { turnNo: 1, uploadId: up.id });
-      assert.deepEqual([attached.status, attached.body.error], [400, 'attachment_not_text'], `${name}: ${JSON.stringify(attached.body)}`);
+      assert.equal(attached.status, 202, `${name}: ${JSON.stringify(attached.body)}`);
+      const accepted = ChatAttachmentAcceptedResponse.parse(attached.body);
+      assert.deepEqual([accepted.chatId, accepted.turnNo], [chatId, 1]);
+      jobs.push(accepted.jobId);
     }
+    await drain();
+    const [sealedJob, allowedJob] = await Promise.all(jobs.map(async id => JobView.parse((await c.get(`/v1/jobs/${id}`)).body)));
+    assert.deepEqual([sealedJob!.kind, sealedJob!.status, sealedJob!.error?.code], [CHAT_ATTACH_FILE_JOB, 'failed', 'attachment_never_send'], JSON.stringify(sealedJob));
+    assert.deepEqual([allowedJob!.kind, allowedJob!.status], [CHAT_ATTACH_FILE_JOB, 'succeeded'], JSON.stringify(allowedJob));
+    const kept = ChatFileAttached.parse(allowedJob!.result);
+    assert.deepEqual([kept.sourceId, kept.sameContent], [fx.allowed, true], 'the copy of the allowed file is attached as that source');
     assert.equal(mock.requests.length, 0, 'nothing was sent');
   });
 

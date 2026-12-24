@@ -9,13 +9,19 @@
 // never-send material: disclosure-chat.ts chatsWithNeverSendTitle, a folder or project whose name is withheld:
 // disclosure.ts withheldNames), and never what the model wrote as arguments (a key it made up, the words it searched
 // for): only keys POII issued are named.
-import type { ChatReadView, ChatRoundView, ChatTurnItemView, ChatTurnWorkView } from '@poii/contracts';
+//
+// ADR-0025 §3 (with the owner's decision of 2026-12-14 on files attached): a file read or attached whole or in part also
+// names where in the file the characters sent lie (its pages, slides, a sheet's cells, paragraphs under a heading), from
+// the revision's map, while its title may be shown.
+import { CHAT_READ_MAX_PLACES, type ChatReadView, type ChatRoundView, type ChatTurnItemView, type ChatTurnWorkView, type Place } from '@poii/contracts';
 import { and, eq, inArray } from 'drizzle-orm';
+import { loadRevisionMaps, placesIn } from '../common/revision-maps.js';
 import { iso } from '../common/util.js';
 import {
   aiPreview, chatKey, chatMaterial, folder, project, source, type ChatReadRow, type ChatRoundRow, type ChatTurnRow,
 } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
+import type { MapPart } from '../domain/place.js';
 import { resolveItems } from '../modules/chats/chat-views.js';
 import { chatsWithNeverSendTitle } from './disclosure-chat.js';
 import { withheldNames } from './disclosure.js';
@@ -40,6 +46,18 @@ function askedKey(read: ChatReadRow): string | null {
     default:
       return null;
   }
+}
+
+/**
+ * The places of the characters `start` to `end` of a file's revision: one for pages, slides or paragraphs, one per sheet
+ * for a workbook (at most CHAT_READ_MAX_PLACES). Empty for text and for a span with no place.
+ */
+async function readPlaces(exec: Exec, revisionId: string, map: readonly MapPart[], start: number, end: number): Promise<Place[]> {
+  const sheets = map.filter(p => p.kind === 'sheet' && p.endChar > p.startChar && p.startChar < end && p.endChar > start);
+  const spans = sheets.length
+    ? sheets.slice(0, CHAT_READ_MAX_PLACES).map(p => ({ startChar: Math.max(start, p.startChar), endChar: Math.min(end, p.endChar) }))
+    : [{ startChar: start, endChar: end }];
+  return (await placesIn(exec, revisionId, map, spans)).filter((p): p is Place => !!p);
 }
 
 /** Each read as the person sees it in the list, in the order given. `rounds` are the rounds of the same sending. */
@@ -91,6 +109,18 @@ export async function readViews(
     return { kind, key: a.key, title: p && !withheld?.projects.has(p.id) ? p.name : null, available: !!p };
   };
 
+  // Where in each file the characters sent lie, for a file whose title is shown.
+  const placed = reads.map((r, i) => {
+    const t = targetOf(asked[i]!);
+    return (r.kind === 'attachment' || r.kind === 'read_file') && (r.outcome === 'whole' || r.outcome === 'part') && t?.kind === 'file' && t.title !== null
+      && r.revisionId && r.startChar !== null && r.endChar !== null && r.endChar > r.startChar ? r : null;
+  });
+  const maps = await loadRevisionMaps(exec, placed.flatMap(r => (r?.revisionId ? [r.revisionId] : [])));
+  const places = await Promise.all(placed.map(r => {
+    const map = r?.revisionId ? maps.get(r.revisionId) : undefined;
+    return r && map ? readPlaces(exec, r.revisionId!, map, r.startChar!, r.endChar!) : Promise.resolve(null);
+  }));
+
   return reads.map((r, i) => ({
     roundNo: r.roundNo,
     orderNo: r.orderNo,
@@ -107,6 +137,7 @@ export async function readViews(
     chars: r.charsSent,
     textSha256Prefix: r.textSha256 ? r.textSha256.slice(0, 12) : null,
     sentInRound: carriedBy(r, rounds, firstRoundNo),
+    ...(places[i]?.length ? { places: places[i]! } : {}),
   }));
 }
 
