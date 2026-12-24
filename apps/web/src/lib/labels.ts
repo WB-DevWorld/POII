@@ -9,6 +9,7 @@
 // still see exactly which code a word stands for. Change a label here and in docs/glossary.md together.
 import type {
   ReviewDueReason,
+  VoteChoice,
   ReviewOutcome,
   AiAllowanceState,
   AiCapScope,
@@ -215,6 +216,13 @@ export const reviewOutcomeTerms: Vocabulary<ReviewOutcome> = {
 export const reviewDueReasonTerms: Vocabulary<ReviewDueReason> = {
   review_date: { label: 'Check date reached', meaning: 'The date someone set to check it again has come.' },
   unchecked: { label: 'Not checked for a while', meaning: 'Nobody has confirmed or checked it for the chosen number of days.' },
+};
+
+/** A person's vote on a record put to a vote (`choice`; off unless POII_VOTES_ENABLED=true). */
+export const voteChoiceTerms: Vocabulary<VoteChoice> = {
+  agree: { label: 'Agree', meaning: 'Voted for confirming it as it stands.' },
+  disagree: { label: 'Disagree', meaning: 'Voted against confirming it as it stands; the reason says why.' },
+  abstain: { label: 'Abstain', meaning: 'Took part without voting for or against.' },
 };
 
 /** Record history entries (`changeKind`). Not a contract enum export, so listed here with the API's values. */
@@ -1102,6 +1110,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Quoted passage after a source changes', field: 'anchorResult', terms: anchorResultTerms },
   { heading: 'Checked again', field: 'outcome', terms: reviewOutcomeTerms },
   { heading: 'Due for a check', field: 'reason', terms: reviewDueReasonTerms },
+  { heading: 'Vote', field: 'choice', terms: voteChoiceTerms },
   { heading: 'History', field: 'changeKind', terms: changeKindTerms },
   { heading: 'Current decisions: last seen', field: 'staleness.label', terms: stalenessTerms },
   { heading: 'The current picture: still open', field: 'open questions', terms: questionStateTerms },

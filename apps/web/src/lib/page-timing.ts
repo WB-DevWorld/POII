@@ -100,6 +100,7 @@ export const PAGE_ROUTES = [
   '/start',
   '/suggestions',
   '/tokens',
+  '/votes',
 ] as const;
 export type PageRoute = (typeof PAGE_ROUTES)[number];
 
