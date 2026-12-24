@@ -14,6 +14,7 @@
 import type { FilePartKind, FileReading, Place, ReadingBlock, ReadingLayout, ReadingPart, RevisionOriginal } from '@poii/contracts';
 import { formatBytes } from './backup';
 import { lineRange } from './format';
+import { plural } from './labelling';
 import { readingPages, type PagePart, type ReadingPage } from './reading';
 
 // ----- numbers and names in words ------------------------------------------------------------------------------------
@@ -57,6 +58,25 @@ export function fileKindWords(mediaType: string): string {
   if (type.startsWith('image/')) return `picture (${type.slice(6).replace(/^x-/, '').toUpperCase()})`;
   if (type.startsWith('text/')) return 'text';
   return 'file';
+}
+
+/**
+ * What a source is, in the words of the line under its title in the Reader: "Conversation · 12 messages", the kind of
+ * a file that is not text ("PDF", "Word"), or "Document". `fileMediaType`: the media type of a file's original, for a
+ * file only. The offline copy and a share link name a source with the same words.
+ */
+export function sourceKindWords(layout: Pick<ReadingLayout, 'kind' | 'blocks'>, fileMediaType: string | null | undefined): string {
+  if (layout.kind === 'conversation') return `Conversation · ${plural(layout.blocks.filter(b => b.type === 'message').length, 'message', 'messages')}`;
+  return fileMediaType ? fileKindWords(fileMediaType) : 'Document';
+}
+
+/**
+ * The name of a source's text where the whole of it is shown (the offline copy, a share link): "The conversation", "The
+ * document", or for a file "Text read from the file", as the source page heads a file's text.
+ */
+export function sourceTextName(layoutKind: ReadingLayout['kind'], file: boolean): string {
+  if (layoutKind === 'conversation') return 'The conversation';
+  return file ? 'Text read from the file' : 'The document';
 }
 
 /** "Download the original (PDF, 2.3 MB)". */

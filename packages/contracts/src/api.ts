@@ -3629,6 +3629,13 @@ export const SharedConversation = z.object({
   layout: ReadingLayout,
   /** Confirmed records only (candidates are left out), ordered by their first passage. */
   marks: z.array(SharedMark),
+  /**
+   * ADR-0025 §4 and §7: the map of a file that is not text, as `ReadingView.parts` gives it, so a guest reads its text
+   * under the headings of its pages, sheets and slides, as the Reader shows it. The map is the places of the text and
+   * nothing more: nothing of the original (its name, size or hash) and nothing of how it was read goes through a link.
+   * Absent for a source that is not a file.
+   */
+  parts: z.array(ReadingPart).optional(),
 });
 
 export const SharedStory = z.object({
