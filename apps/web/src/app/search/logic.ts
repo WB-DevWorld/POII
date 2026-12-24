@@ -138,7 +138,7 @@ export function shortQuote(text: string, max = ROW_QUOTE_CHARS): string {
   return `${(space > max / 2 ? cut.slice(0, space) : cut).trim()}…`;
 }
 
-type QuotedEvidence = Pick<EvidenceView, 'id' | 'sourceId' | 'sourceTitle' | 'revisionId' | 'available' | 'role' | 'locator'>;
+type QuotedEvidence = Pick<EvidenceView, 'id' | 'sourceId' | 'sourceTitle' | 'revisionId' | 'available' | 'role' | 'locator' | 'retold'>;
 
 /** The quote under a record's sentence: the words, where they are from and the way back to them. */
 export type RowQuote = {
@@ -147,6 +147,8 @@ export type RowQuote = {
   sourceTitle: string | null;
   /** The source it is in, while that still exists: where the record is filed follows from it. */
   sourceId: string | null;
+  /** An assistant retold the chat it is from (ADR-0026): the row says so beside the source. */
+  retold?: true;
   /** The exact place in the reading view; null when the source is no longer available. */
   href: string | null;
   /**
@@ -169,7 +171,11 @@ export function rowQuote(evidence: readonly QuotedEvidence[] | null | undefined)
   const text = shortQuote(e.locator.excerpt);
   if (!text) return null;
   const revision = e.revisionId ?? e.locator.revisionId;
-  return { text, sourceTitle: e.sourceTitle, sourceId: e.sourceId, href: `/sources/${e.sourceId}/read?revision=${revision}&mark=${e.id}#mark-${e.id}`, ...place };
+  return {
+    text, sourceTitle: e.sourceTitle, sourceId: e.sourceId, href: `/sources/${e.sourceId}/read?revision=${revision}&mark=${e.id}#mark-${e.id}`,
+    ...(e.retold ? { retold: true as const } : {}),
+    ...place,
+  };
 }
 
 /**

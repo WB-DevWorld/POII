@@ -373,6 +373,10 @@ test('saving chats: connect Claude Code → the token shown once → its chats �
     await expect(p.getByTestId('reader-fidelity')).toHaveText('Saved word for word');
     await expect(p.getByTestId('reader-waiting-messages')).toContainText('1 newer message is saved and will show by');
     await expect(p.getByText('Shown from the Reader.')).toHaveCount(0);
+    await page.goto(new URL(p.url()).pathname);
+    await expect(page.getByTestId('reader-waiting-messages')).toBeVisible();
+    await checkBothThemesBothSizes(page, 'the Reader with messages waiting');
+    await page.goto('/settings/connector');
     await p.getByTestId('reader-settle-form').getByRole('button').click();
     await expect(p.getByText('Shown from the Reader.').first()).toBeVisible();
     await expect(p.getByTestId('reader-waiting-messages')).toHaveCount(0);

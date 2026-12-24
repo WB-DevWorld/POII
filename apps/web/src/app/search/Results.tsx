@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import type { SearchPageRecord } from '@poii/contracts';
-import { AiBadge, KindBadge, ReviewBadge } from '@/components/Badges';
+import { AiBadge, KindBadge, RetoldTag, ReviewBadge } from '@/components/Badges';
 import { actorName, formatDay, headlineParts, type HeadlinePart } from '@/lib/format';
 import {
   hitHref, hitOpens, nameParts, quoteFrom, READ_WHERE_SAID, snippetBeyondTitle, titleParts, type Hit, type JumpRow, type RowPlace, type RowQuote,
@@ -135,6 +135,7 @@ export function RecordRow({
           ) : null}
           <p className={s.from} data-testid="record-row-from">
             {quoteFrom(quote) ? `${quoteFrom(quote)} · ` : ''}
+            {quote.retold ? <><RetoldTag /> </> : null}
             {quote.href ? (
               <a href={quote.href} data-testid="record-row-read" aria-label={`${READ_WHERE_SAID}: ${hit.title}`}>
                 {READ_WHERE_SAID}

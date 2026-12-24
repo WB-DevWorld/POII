@@ -1398,3 +1398,10 @@
     overflow: auto;
   }
 }
+
+/* A chat being saved: what waits to be shown, and the button that shows it. */
+.waitingMessages {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
