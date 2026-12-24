@@ -1,6 +1,6 @@
 # Data flows
 
-How information moves through POII, step by step, and what is checked on the way. Endpoints are in [docs/api.md](../api.md). **VERIFIED** against `main` `ac0db5d`, 2026-12-24.
+How information moves through POII, step by step, and what is checked on the way. Endpoints are in [docs/api.md](../api.md). **VERIFIED** against `main` `ac0db5d`, 2026-12-24; the changes up to `a5994aa` were read and alter nothing here.
 
 ## 1. From a text to a decision
 

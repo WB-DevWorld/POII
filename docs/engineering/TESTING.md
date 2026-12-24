@@ -1,6 +1,6 @@
 # Testing
 
-What is tested, how to run it, and what tests do not prove. Counts are of `main` `ac0db5d`, 2026-12-24.
+What is tested, how to run it, and what tests do not prove. Counts are of `main` `a5994aa`, 2026-12-24.
 
 ## The layers
 
@@ -9,7 +9,7 @@ What is tested, how to run it, and what tests do not prove. Counts are of `main`
 | API and domain | `apps/api/test`, 113 files | `pnpm --filter @poii/api test` | Rules, permissions, never-send, caps, jobs, backup, against a real PostgreSQL |
 | Web units | `apps/web/test/*.test.ts` | `pnpm --filter @poii/web test` | Logic, contrast, headers, the documents |
 | MCP server | `apps/mcp/test` | `pnpm --filter @poii/mcp test` | The tools, with the SDK's own client |
-| Browser | `apps/web/test/*.spec.ts`, 79 files | `pnpm --filter @poii/web smoke` | Journeys, layout at 15 sizes, keyboard, accessibility, offline, no-script |
+| Browser | `apps/web/test/*.spec.ts`, 82 files | `pnpm --filter @poii/web smoke` | Journeys, layout at 15 sizes, keyboard, accessibility, offline, no-script |
 | Browser, signed in | `*.signin.spec.ts` and `signin.spec.ts` | the same, with `POII_E2E_IDENTITY=local-signin` | Password sign-in and roles |
 | Release rules | `.github/release-policy`, `infra/scripts` | `pnpm policy:check` | Risk classes, deploy scripts, image scans |
 | Monitoring rules | `infra/monitoring` | `promtool`, in CI | Alerts fire when they should |
@@ -27,7 +27,7 @@ Tests use `node --test` and Playwright. Test data is made up ([fixtures](../../f
 - One browser file: `pnpm --filter @poii/web exec playwright test test/home.spec.ts`.
 - The sign-in run needs `POII_OWNER_BOOTSTRAP_PASSWORD` and `POII_SESSION_SECRET`. [ci.yml](../../.github/workflows/ci.yml) shows the full set.
 
-**VERIFIED 2026-12-24**, on `ac0db5d` with Node 24.24.0 in a clean Linux container: type check, build and page weight passed; API 838 of 838 tests, web units 610 of 610, MCP 15 of 15. `policy:check` passed 279 of 289, skipped 1, and 9 failed because that container's network does not allow the download of the scanner image. The browser suites were not run there; they run in CI on every pull request.
+**VERIFIED 2026-12-24**, on `a5994aa` plus this documentation, with Node 24.24.0 in a clean Linux container: type check, build and page weight passed; API 838 of 838 tests, web units 619 of 619, MCP 15 of 15. `policy:check` passed 279 of 289, skipped 1, and 9 failed because that container's network does not allow the download of the scanner image. The browser suites were not run there; they run in CI on every pull request.
 
 ## What a change needs
 

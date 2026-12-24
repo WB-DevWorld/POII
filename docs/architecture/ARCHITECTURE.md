@@ -1,6 +1,6 @@
 # Architecture
 
-How POII is put together. The reasons are in the decision records linked here. **VERIFIED** against `main` `ac0db5d` on 2026-12-24.
+How POII is put together. The reasons are in the decision records linked here. **VERIFIED** against `main` `ac0db5d` on 2026-12-24; the changes up to `a5994aa` were read and alter nothing here.
 
 ## The parts
 

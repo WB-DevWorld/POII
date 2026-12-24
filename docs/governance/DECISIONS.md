@@ -2,7 +2,7 @@
 
 Every decision record, and what became of it. The records in [docs/adr/](../adr/) win. How each looks in hindsight is in [TECHNICAL_DECISIONS.md](../lessons/TECHNICAL_DECISIONS.md).
 
-**Read this first.** Records from 0010 on often begin with "proposed" or "design only". That line was written before the owner's review and was not changed afterwards. "Approved" below means **VERIFIED**: the owner approved the pull request on GitHub that brought the record in (read on 2026-12-24). "Built" was checked on `main` `ac0db5d`.
+**Read this first.** Records from 0010 on often begin with "proposed" or "design only". That line was written before the owner's review and was not changed afterwards. "Approved" below means **VERIFIED**: the owner approved the pull request on GitHub that brought the record in (read on 2026-12-24). "Built" was checked on `main` `a5994aa`.
 
 | Record | Decision | Approved | State |
 | --- | --- | --- | --- |

@@ -45,7 +45,7 @@ POII answers five questions about any subject: who decided it, on what evidence,
 
 Release one covers bringing material in (paste, upload, whole ChatGPT and Claude exports), reading it, marking and approving records, browsing by project and folder, search, the current picture, context packs, sharing, offline reading, Ask POII, a connector for AI assistants, and backups. The authoritative list is [BUILD-BASELINE.md §3](../../BUILD-BASELINE.md).
 
-**In scope but not finished.** The owner added five memory items to release one on 2026-12-06 ([ADR-0023 §9](../adr/0023-new-look-is-release-one.md)). **VERIFIED** on `main` `ac0db5d`:
+**In scope but not finished.** The owner added five memory items to release one on 2026-12-06 ([ADR-0023 §9](../adr/0023-new-look-is-release-one.md)). **VERIFIED** on `main` `a5994aa`, 2026-12-24:
 
 | Item | On `main` |
 | --- | --- |
@@ -69,14 +69,14 @@ POII is one of several independent products of the same owner. It shares sign-in
 
 | Area | State |
 | --- | --- |
-| Code | `main` at `ac0db5d`, 347 commits since 2026-10-09 |
+| Code | `main` at `a5994aa`, 356 commits since 2026-10-09 |
 | Staging | Running since 2026-11-24. Most merges to `main` deploy to it |
 | Production | **Does not exist.** The workflow is written and switched off, and has never deployed |
 | Launch | Planned by the owner for 2026-12-26 |
 | Acceptance | Most claims are covered by tests in CI. The open ones are listed in [release-one-status.md](../release-one-status.md). The owner has not declared release one accepted |
 | Backups | To an S3 target from staging since 2026-12-12, with one restore drill passed that day |
 | People | No newcomer has done the [first-use test](../first-use-test.md). No one has done the [screen-reader pass](../runbooks/screen-reader-pass.md) |
-| Open work | 27 pull requests and 4 issues, most of the pull requests waiting to be merged |
+| Open work | 22 pull requests and 4 issues, most of the pull requests waiting to be merged |
 
 This table ages quickly. For today's state look at [CURRENT-WORK.md](../../CURRENT-WORK.md) and the [open pull requests](https://github.com/WB-DevWorld/POII/pulls).
 

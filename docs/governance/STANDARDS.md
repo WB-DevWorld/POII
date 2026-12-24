@@ -1,6 +1,6 @@
 # Standards assessment
 
-How POII compares with known standards. **POII holds no certificate and claims no compliance.** This is a self-assessment from the repository on 2026-12-24, `main` `ac0db5d`. Nobody independent has checked it.
+How POII compares with known standards. **POII holds no certificate and claims no compliance.** This is a self-assessment from the repository on 2026-12-24, `main` `a5994aa`. Nobody independent has checked it.
 
 **Met**: evidence exists for what matters here. **Partly**: a named gap. **Not met**: little or nothing. **Priority** is **RECOMMENDED**.
 
