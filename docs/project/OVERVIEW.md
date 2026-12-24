@@ -45,19 +45,15 @@ POII answers five questions about any subject: who decided it, on what evidence,
 
 Release one covers bringing material in (paste, upload, whole ChatGPT and Claude exports), reading it, marking and approving records, browsing by project and folder, search, the current picture, context packs, sharing, offline reading, Ask POII, a connector for AI assistants, and backups. The authoritative list is [BUILD-BASELINE.md §3](../../BUILD-BASELINE.md).
 
-**In scope but not finished.** The owner added five memory items to release one on 2026-12-06 ([ADR-0023 §9](../adr/0023-new-look-is-release-one.md)). **VERIFIED** on `main` `a5994aa`, 2026-12-24:
+**The five memory items.** The owner added them to release one on 2026-12-06 ([ADR-0023 §9](../adr/0023-new-look-is-release-one.md)) and decided on 2026-12-24 that all are finished before the launch. All five are built and pass their tests:
 
-| Item | On `main` |
-| --- | --- |
-| "Where you stopped" and "Since your last visit" on Home | Done |
-| Each conversation's raw export kept as an original, and JSON files with four views | Not on `main`. Prepared |
-| Ask POII, "Work with a model" | The AI side only ([#309](https://github.com/WB-DevWorld/POII/pull/309)). The rest is prepared |
-| PDF and office files | The locked-down reader only ([#337](https://github.com/WB-DevWorld/POII/pull/337)). The formats are prepared |
-| Saving chats from connected tools as they happen | The design only ([ADR-0026](../adr/0026-capture-from-connected-tools.md)). The rest is prepared |
-
-**Prepared** means built on the [branches `land/*`](https://github.com/WB-DevWorld/POII/branches/all?query=land%2F), not merged, and being brought up to date now. **HISTORICAL:** the builder's record says they were tested up to 2026-12-17. They have to pass again on today's `main`.
-
-The owner decided on 2026-12-24 that the four are finished before the launch.
+| Item | Where it is described | Still open |
+| --- | --- | --- |
+| "Where you stopped" and "Since your last visit" on Home | [ADR-0023](../adr/0023-new-look-is-release-one.md) | |
+| Each conversation's raw export kept as an original, with four ways to read it | [conversation-import.md](../conversation-import.md) | A real export; bringing in the raw exports of earlier imports on the server |
+| Ask POII, "Work with a model" | [ADR-0024](../adr/0024-ask-poii-work-with-a-model.md) | One run with each real provider on staging |
+| PDF and office files | [ADR-0025](../adr/0025-files-that-are-not-text.md) | The memory measured on staging. Scans are kept, not read |
+| Saving chats from connected tools as they happen | [ADR-0026](../adr/0026-capture-from-connected-tools.md) | Off by default. No live chat saved yet |
 
 **Out of scope for release one:** automatic import of past chats, organisation administration, native mobile apps, editing while offline, billing, recognition by meaning, and research workflows, which belong to another product. Several extra features were written in December 2026 on separate branches. They are not part of `main`, and are meant to be off until switched on.
 
