@@ -2,6 +2,75 @@
 
 Observed deployments only, by digest, with the time of observation. CI success is recorded in `CURRENT-WORK.md`, not here. Nothing in this file is a secret: hostnames, addresses, digests, run ids, models, list prices and caps only. Keys, tokens, Dokploy ids and backup credentials never belong here.
 
+## 2026-12-21
+
+### What staging serves
+
+- `https://poii-staging.cetechbpa.com` has served source `a57ee52d00a043dfdcf6f737e7f6042fb2d2b013` (#376) since 2026-12-21 18:14 UTC. It was deployed by [run 50866677377](https://github.com/WB-DevWorld/POII/actions/runs/50866677377), started by publish run 50866089837. The manifest is `infra/releases/staging-20261221T181452Z-a57ee52d00a0.json`:
+  - API `ghcr.io/wb-devworld/poii-api@sha256:b9b1595fa77e8d5cc29f9b691ac27b6a7a59079a2783f3bc4ca16d16ea9993a4`;
+  - web `ghcr.io/wb-devworld/poii-web@sha256:525d1b0be66a8704f58e12178fac0a576613419d5eec70277e5177504f6e1d51`.
+
+  These are the digests publish run 50866089837 pushed and scanned for `a57ee52`.
+- In that run, `/health/ready` reported `ready` with that SHA at 18:15:04 UTC, and the smoke passed: `/health/live` and `/health/ready` 200 with the SHA, the web root and an unknown route 307 to `/signin`, the sign-in page 200, no HTTP/3 offer. The core-journey browser smoke was skipped, as before (no sign-in method approved for staging).
+- Read from GitHub only, at 18:44 UTC on 2026-12-21: no newer `Deploy staging` run had started. `29568b0` (#381, merged 18:15 UTC) was in its push CI run (50866998478). The staging host was not asked directly, so `/health/version` (migrations, `node`, the last backup), `/health/disk` and the sign-in page's headers are not observed here.
+
+### Release manifests recorded
+
+- The 12 successful staging deploys after `760fee1`, from 2026-12-16 15:29 UTC (run 49833163563, `a930cb9`, #316) to 2026-12-21 18:14 UTC (run 50866677377, `a57ee52`, #376), are recorded, copied unchanged from each run's manifest artifact `poii-staging-manifest-<sha>-1`. Each `observedReadyVersion` equals its `sourceSha`. In each, the two digests are the ones the run's publish run pushed and scanned, and the run's Dokploy step changed the digests from the ones the run before it had set.
+- In the same period 20 `Deploy staging` runs ran: 12 succeeded, 4 failed, 4 were skipped and none was cancelled.
+- **No deploy became ready from 2026-12-17 15:54 UTC, when the first of four failed runs changed the digests, to 2026-12-21 16:05 UTC.** Each of the four pointed Dokploy at new digests, then waited 600 seconds for `/health/ready` and got no HTTP answer (`HTTP 000`). None wrote a manifest:
+  - 50094158863, `1667c55` (#379), 2026-12-17 15:53 UTC, started by publish run 50093338730 (labelled `6a7d443`);
+  - 50102833411, `6a7d443` (#378), 2026-12-17 16:35 UTC;
+  - 50148635110, `aff4193` (#380), 2026-12-17 20:19 UTC, started by the catch-up;
+  - 50193409991, `33be74f` (#384), 2026-12-18 00:33 UTC, started by the catch-up.
+
+  `e46ec37` (#383, merged 2026-12-21 13:50 UTC) made a wrong AccessLobby setting turn AccessLobby off instead of keeping the API from starting. The next deploy, `b86e754` (#388, which includes it), became ready at 16:05:35 UTC. Only GitHub was read: no server setting is recorded here.
+- The 4 skipped runs deployed nothing. Each followed a skipped publish run:
+  - 49821672955 (2026-12-16 14:36 UTC), after publish run 49821655555. The CI run it followed was not found in GitHub's run listing.
+  - 49841380175 (2026-12-16 16:05 UTC), after publish run 49841361565. It followed push CI run 49837378044 for `0cac506` (#371), cancelled in the queue.
+  - 50073914427 (2026-12-17 14:18 UTC), after publish run 50073901465. It followed push CI run 50068066843 for `90afaea` (#373), cancelled in the queue.
+  - 50822705862 (2026-12-21 14:30 UTC), after publish run 50822694642. It followed push CI run 50815254699 for `e46ec37` (#383), which failed at "Scan the built images for known vulnerabilities" (the busybox fault #388 fixed).
+- Merges that never deployed on their own, by what their runs show:
+  - `8cc5a76` (#355): its CI run 49801859246, started by the catch-up, passed at 14:00 UTC, after `main` had moved on, and no publish run built it.
+  - `ce57acd` (#360): no CI run of its own.
+  - `d97c24c` (#363): CI run 49808362680 was cancelled.
+  - These three reached staging with `a930cb9` (#316, 15:29 UTC).
+  - `0cac506` (#371): its push CI run was cancelled (above). It reached staging with `acaafc4` (#352, 16:48 UTC).
+  - `eb737ad` (#369): CI run 50061884698 passed at 14:20 UTC, and no publish run built it.
+  - `8dbdf92` (#377): no CI run of its own.
+  - `90afaea` (#373): its push CI run was cancelled (above). The catch-up (run 50073834481) started CI run 50073881751 and publish run 50082881447, which built it. At 15:04 UTC the catch-up found that `main` had moved on ("nothing is deployed for this one").
+  - `e46ec37` (#383): its push CI failed (above).
+  - These, and the four whose deploys failed, first reached staging ready with `b86e754` (#388, 2026-12-21 16:05 UTC).
+- Two of the 12 runs deployed a commit earlier than the label of the publish run that started them: 49844740896 (labelled `acaafc4`, built `7715b41`) and 50067796615 (labelled `eb737ad`, built `8ef3c51`). So did the failed run 50094158863 (labelled `6a7d443`, built `1667c55`). Each manifest names the commit that was built and deployed.
+- Nothing was merged to `main` between 2026-12-18 00:00 UTC (`33be74f`) and 2026-12-21 13:50 UTC (`e46ec37`).
+- **The `previous` field.** All 12 name `staging-20261213T174131Z-892a8f4e68f2.json`, for the same reason as on 2026-12-16: the 22 manifests of #357 were not merged when they ran. The files are kept as the workflow wrote them. For a one-step rollback, use the manifest just before by time.
+- `Deploy production` ran 10 times in the period and deployed nothing: each run found production deploys switched off. It was skipped 6 times. No production deployment exists.
+- With these 12, `infra/releases/` holds a manifest for every `Deploy staging` run that succeeded and wrote one, through `staging-20261221T181452Z-a57ee52d00a0.json`: each of the 12 successful runs after run 49807547185 has exactly one manifest artifact, none expired, and each is in this folder. The 8 runs that failed or were skipped have no artifact.
+
+## 2026-12-16
+
+### What staging serves
+
+- `https://poii-staging.cetechbpa.com` has served source `760fee177249e3348994be5e7cd11a4d90522c6b` (#362) since 2026-12-16 13:28 UTC. It was deployed by [run 49807547185](https://github.com/WB-DevWorld/POII/actions/runs/49807547185), started by publish run 49806933260 (labelled `ce57acd`, the head of `main` when it started; it built `760fee1`). The manifest is `infra/releases/staging-20261216T132819Z-760fee177249.json`:
+  - API `ghcr.io/wb-devworld/poii-api@sha256:38874f2b6cedc4a60061e96e7767078f49613efbee0a4bf66e96b41e21c140fc`;
+  - web `ghcr.io/wb-devworld/poii-web@sha256:a3e32a1c91901972251aad75ca2cefed95e8f66687b717a9d2ac8d9ccb9aade0`.
+
+  These are the digests publish run 49806933260 pushed and scanned for `760fee1`.
+- In that run, `/health/ready` reported `ready` with that SHA at 13:28:30 UTC, and the smoke passed: `/health/live` and `/health/ready` 200 with the SHA, the web root and an unknown route 307 to `/signin`, the sign-in page 200, no HTTP/3 offer. The core-journey browser smoke was skipped, as before (no sign-in method approved for staging).
+- Read from GitHub only, at 13:29 UTC on 2026-12-16: no newer `Deploy staging` run had started. `8cc5a76` (#355) was in a CI run the catch-up had started (49801859246), and `ce57acd` (#360), the head of `main`, had no CI run yet; both were merged by auto-merge. The staging host was not asked directly, so `/health/version` (migrations, `node`, the last backup), `/health/disk` and the sign-in page's headers were not observed.
+
+### Release manifests recorded
+
+- The 7 successful staging deploys after `7e51662`, from 2026-12-15 09:28 UTC (run 49507823674, `0f37eec`, #347) to 2026-12-16 13:28 UTC (run 49807547185, `760fee1`, #362), are recorded, copied unchanged from each run's manifest artifact `poii-staging-manifest-<sha>-1`. Each `observedReadyVersion` equals its `sourceSha`. In each, the two digests are the ones the run's publish run pushed and scanned, and the ones its own log shows when the manifest was written. Each run's log shows it replacing the digests the run before it deployed, so no other deploy came between them.
+- In the same period 4 `Deploy staging` runs were skipped and none failed or was cancelled: 49501879311, 49504012594, 49509272499 and 49794421106. The publish run that started each was itself skipped, because the CI run it followed had been cancelled while it waited behind another CI run on `main`, when a later merge's run took its place. Nothing was deployed by them.
+- Four main commits were never deployed on their own: `2412658` (#349, CI run 49501572401), `d5f93fb` (#350, CI run 49501862449), `7654fac` (#356, CI run 49509018797) and `587922d` (#359, CI run 49793971328). Each push CI run was cancelled in the queue that way before any job started, and no publish run built them. Staging got the first two with `811dac6` (#351, 09:55 UTC), `7654fac` with `12e9300` (#346, 10:33 UTC) and `587922d` with `760fee1` (#362, 13:28 UTC).
+- **`5428c0d` (#365) reached staging 17 hours 39 minutes after it passed CI.** It was merged by auto-merge at 2026-12-15 14:31 UTC with the workflow token, so no push CI run started. The catch-up (run 49563808611) started CI run 49564024675 at 14:32 UTC. That run passed at 15:04 UTC, after 33 minutes, but the catch-up waits 30: it stopped at 15:02 UTC ("did not finish within 30 minutes. The chain stops here.") and failed. The next scheduled catch-up, run 49755526887 at 2026-12-16 08:39 UTC, found the passed run and no images, and started publish run 49755554055 and deploy run 49756136846 (both `workflow_dispatch`, actor `github-actions[bot]`); staging got `5428c0d` at 08:44 UTC. The catch-up is scheduled every six hours (`17 */6 * * *`), but GitHub started it only at 2026-12-15 14:02 UTC and 2026-12-16 08:39 UTC, none between. Until then staging served `9dc889f` (#348), from 2026-12-15 11:11 UTC.
+- Four of the 7 runs deployed a commit earlier than the label of the publish run that started them (the head of `main` when that publish run started): 49507823674 (labelled `811dac6`, built `0f37eec`), 49512760759 (labelled `12e9300`, built `811dac6`), 49799710386 (labelled `760fee1`, built `164a136`) and 49807547185 (labelled `ce57acd`, built `760fee1`). Each manifest names the commit that was built and deployed.
+- Nothing was merged to `main` between 2026-12-15 14:31 UTC (`5428c0d`) and 2026-12-16 12:12 UTC (`164a136`).
+- **The `previous` field.** All 7 name `staging-20261213T174131Z-892a8f4e68f2.json`: the workflow takes the newest manifest recorded in the repository at deploy time, and the 22 manifests from `0e2be96` to `7e51662` (#357) were not merged yet. The files are kept as the workflow wrote them. For a one-step rollback, use the manifest just before by time.
+- `Deploy production` ran after each of the six staging deploys started by a publish run and deployed nothing: its gate found production deploys switched off, and its deploy job was skipped. After the dispatched one, the catch-up ended with "Production deploys are switched off." No production deployment exists.
+- With these 7, `infra/releases/` holds a manifest for every `Deploy staging` run that succeeded and wrote one, through `staging-20261216T132819Z-760fee177249.json`: each of the 7 successful runs after run 49501202411 has exactly one manifest artifact, none expired, and each is in this folder.
+
 ## 2026-12-15
 
 ### What staging serves
