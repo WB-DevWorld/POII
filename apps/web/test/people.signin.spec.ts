@@ -55,7 +55,7 @@ test('people journey: invite → join → the link is spent → remove → signe
     await expect(page.getByTestId('sign-out')).toBeAttached(); // under the person's name in the menu
     await (await openPersonMenu(page)).getByTestId('nav-people').click();
     await expect(page).toHaveURL(/\/settings\/people$/);
-    await expect(page.getByTestId('member-list').locator('td[data-code="owner"]')).toHaveCount(1);
+    await expect(page.getByTestId('member-list').locator('[data-testid="member-role"][data-code="owner"]')).toHaveCount(1);
     // The owner's menu has the owner's pages.
     const nav = page.getByRole('navigation', { name: 'Primary' });
     for (const name of ['Import', 'Backup', 'Tokens', 'People']) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
@@ -63,7 +63,7 @@ test('people journey: invite → join → the link is spent → remove → signe
 
   await test.step('a viewer link is shown once and listed as not used yet', async () => {
     viewerLink = await makeLink(page, 'Viewer');
-    await expect(page.getByTestId('invitation-list').locator('td[data-code="viewer"]')).toHaveCount(1);
+    await expect(page.getByTestId('invitation-list').locator('[data-testid="invitation-role"][data-code="viewer"]')).toHaveCount(1);
     await page.reload();
     await expect(page.getByTestId('invitation-link')).toHaveCount(0);
     await expect(page.locator('body')).not.toContainText(viewerLink.split('/').pop()!);
@@ -71,11 +71,11 @@ test('people journey: invite → join → the link is spent → remove → signe
 
   await test.step('an approver link, withdrawn, stops working', async () => {
     withdrawnLink = await makeLink(page, 'Approver');
-    const row = page.getByTestId('invitation-list').locator('tr').filter({ has: page.locator('td[data-code="approver"]') });
+    const row = page.getByTestId('invitation-list').locator('li').filter({ has: page.locator('[data-testid="invitation-role"][data-code="approver"]') });
     // A quiet fold first; the red button is the confirming step.
     await row.getByText('Withdraw…', { exact: true }).click();
     await row.getByRole('button', { name: 'Withdraw', exact: true }).click();
-    await expect(page.getByTestId('invitation-list').locator('td[data-code="approver"]')).toHaveCount(0);
+    await expect(page.getByTestId('invitation-list').locator('[data-testid="invitation-role"][data-code="approver"]')).toHaveCount(0);
     // The link shown when it was made goes with it.
     await expect(page.getByTestId('invitation-link')).toHaveCount(0);
     const visitor = await stranger(browser, withdrawnLink);
@@ -146,8 +146,8 @@ test('people journey: invite → join → the link is spent → remove → signe
 
   await test.step('the owner sees them, invited by the owner, and removes them; they stay listed as removed', async () => {
     await page.goto('/settings/people');
-    const row = page.getByTestId('member-list').locator('tbody tr').filter({ hasText: joiner.name });
-    await expect(row.locator('td[data-code="viewer"]')).toHaveText('Viewer');
+    const row = page.getByTestId('member-list').locator('li[data-actor-id]').filter({ hasText: joiner.name });
+    await expect(row.locator('[data-testid="member-role"][data-code="viewer"]')).toHaveText('Viewer');
     await expect(page.getByTestId('invitations')).toContainText('None.');
     await row.getByText('Remove…', { exact: true }).click();
     await row.getByRole('button', { name: `Remove ${joiner.name}`, exact: true }).click();

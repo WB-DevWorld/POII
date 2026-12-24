@@ -1,0 +1,14 @@
+/* Share links as the owner sees them. Under the words: "Opened … times" (a 44 px link to when it was opened, with when
+   it was last opened) and "Turn off", on one line while they fit. */
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+}
+
+/* "Turn off" stays on one line in its pill. */
+.more :global(button) {
+  white-space: nowrap;
+}
