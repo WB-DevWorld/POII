@@ -6,6 +6,7 @@ import {
   broughtInNotice, citationWhere, columnName, downloadWords, fileKindWords, fileLayout, filePageWords, filePages, fileStateSentences, noTextSentence,
   numbersWords, originalHref, partHeading, placeOf, placeWords, sourceKindWords, sourceTextName, tooLargeSentence,
 } from '../src/lib/file-parts';
+import { lineRange } from '../src/lib/format';
 import { pageOf, PAGE_WEIGHT } from '../src/lib/reading';
 import { placePassage } from '../src/lib/reader-passage';
 
@@ -111,6 +112,20 @@ test('ADR-0025 §3: a place in the words a citation uses', () => {
   assert.equal(placeWords({ kind: 'sheet', sheet: 'Q1\nPrices ', range: 'A1' }), 'sheet Q1 Prices, A1');
   assert.equal(citationWhere({ startLine: 3, endLine: 5 }), 'lines 3–5');
   assert.equal(citationWhere({ startLine: 3, endLine: 5, place: { kind: 'page', from: 2, to: 2 } }), 'page 2');
+});
+
+test('a citation as the record page and its offline copy say it: a text source by its lines, exactly as before; a file by its place', () => {
+  // A text source's locator has no place: its lines, in the words lineRange has always given.
+  for (const [a, b] of [[1, 1], [3, 3], [3, 5], [120, 241]] as const) assert.equal(citationWhere({ startLine: a, endLine: b }), lineRange(a, b));
+  assert.equal(citationWhere({ startLine: 3, endLine: 3 }), 'line 3');
+  assert.equal(citationWhere({ startLine: 3, endLine: 5 }), 'lines 3–5');
+  // A file's locator names its place (ADR-0025 §3), and its lines are not shown.
+  const lines = { startLine: 9, endLine: 9 };
+  assert.equal(citationWhere({ ...lines, place: { kind: 'page', from: 5, to: 5 } }), 'page 5');
+  assert.equal(citationWhere({ ...lines, place: { kind: 'page', from: 4, to: 5 } }), 'pages 4 to 5');
+  assert.equal(citationWhere({ ...lines, place: { kind: 'sheet', sheet: 'Prices', range: 'B2:D9' } }), 'sheet Prices, B2:D9');
+  assert.equal(citationWhere({ ...lines, place: { kind: 'slide', from: 7, to: 7, notes: true } }), 'slide 7, notes');
+  assert.equal(citationWhere({ ...lines, place: { kind: 'paragraph', from: 12, to: 12, heading: 'Pricing' } }), "paragraph 12, under 'Pricing'");
 });
 
 test('ADR-0025 §3: a passage of a PDF is on the pages it touches; its edges name none of their own', () => {
