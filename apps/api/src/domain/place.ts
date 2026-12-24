@@ -1,7 +1,13 @@
 // ADR-0025 §3: where a span of a file's text layer lies in the file (a page, a sheet's cells, a slide or its notes, a
 // paragraph under its heading), worked out from the revision's map (source_revision_part). Pure. A text source has no
 // map and no place. Offsets are UTF-16 code units of the revision text, like every locator's.
+//
+// The API's one implementation of the place rules: every place the API stores or answers with is worked out here.
+// fixtures/place-agreement.json holds the places of 9,661 spans of the invented file fixtures, which it must keep giving
+// (test/place-agreement.unit.test.ts). The web app cannot import this file and keeps a copy for the Reader
+// (apps/web/src/lib/file-parts.ts placeOf), checked against the same fixture.
 import { Place, type FilePartKind, type FilePartState } from '@poii/contracts';
+import { columnName as columnLetters, MAX_COLUMN } from '../file-reading/sheet-table.js';
 
 /** One row of a revision's map, as a place is worked out from it (the map table's fields). */
 export interface MapPart {
@@ -47,12 +53,9 @@ export function paragraphAt(text: string, offset: number): number {
   return n;
 }
 
-/** Column 1 is A, 26 is Z, 27 is AA; at most XFD (16,384), as a sheet names them. Null past that. */
+/** Column 1 is A, 26 is Z, 27 is AA; at most XFD (16,384), as a sheet names them (file-reading/sheet-table.ts). Null past that. */
 export function columnName(column: number): string | null {
-  if (!Number.isInteger(column) || column < 1 || column > 16_384) return null;
-  let name = '';
-  for (let n = column; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
-  return name;
+  return Number.isInteger(column) && column >= 1 && column <= MAX_COLUMN ? columnLetters(column) : null;
 }
 
 /** The cell under the character at `offset` of a read sheet, as [row, column]; null when the map does not cover it. */

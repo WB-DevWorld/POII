@@ -8,10 +8,9 @@ import { mock, test } from 'node:test';
 import yauzl from 'yauzl';
 import { extractOffice, xlsxExtractor } from '../src/file-reading/office.js';
 import { OFFICE_MEDIA_TYPES } from '../src/file-reading/office-info.js';
-import { INVALID_SPAN, placeOf } from '../src/file-reading/places.js';
-import { cellAt, columnName, parseCellRef, sheetTable } from '../src/file-reading/sheet-table.js';
+import { columnName, parseCellRef, sheetTable } from '../src/file-reading/sheet-table.js';
 import { isDateFormat, NOT_CALCULATED, serialDate } from '../src/file-reading/xlsx.js';
-import { assertWellFormed, canonicalMap, LIMITS, limits } from './office-checks.js';
+import { assertWellFormed, canonicalMap, LIMITS, limits, placeIn } from './office-checks.js';
 import { WORKBOOK_FIXTURE_SHEETS, WORKBOOK_STYLES, workbookFixture, xc, xlsx, xrow } from './office-fixtures.js';
 import { makeZip } from './zip-writer.js';
 
@@ -113,26 +112,26 @@ test('Excel: strict OOXML namespaces read like transitional ones; a workbook wit
 // --- Places and the sheet as a table (§3, §4, §12 test 2) -----------------------------------------------------
 
 test('places: a selection of cells B2:D9 on sheet "Prices" is "sheet Prices, B2:D9"', async () => {
+  // Worked out as the API works it out from the stored map (domain/place.ts, through placeIn).
   const result = await extractXlsx(workbookFixture());
-  const layer = { mediaType: result.mediaType, text: result.text, parts: result.parts };
   const prices = result.parts[0]!;
   const table = sheetTable(result.text, prices);
   const cell = (ref: string) => table.rows.flatMap(r => r.cells).find(c => c.ref === ref)!;
 
   // The Reader's table gives the selection's characters: from the start of B2 to the end of D9.
-  assert.deepEqual(placeOf(layer, cell('B2').start, cell('D9').end), { kind: 'sheet', sheet: 'Prices', range: 'B2:D9' });
+  assert.deepEqual(placeIn(result, cell('B2').start, cell('D9').end), { kind: 'sheet', sheet: 'Prices', range: 'B2:D9' });
   // The same corners the other way round, one cell, a selection that starts on the tab before a cell.
-  assert.deepEqual(placeOf(layer, cell('D2').start, cell('B9').end), { kind: 'sheet', sheet: 'Prices', range: 'B2:D9' });
-  assert.deepEqual(placeOf(layer, cell('C3').start, cell('C3').end), { kind: 'sheet', sheet: 'Prices', range: 'C3' });
-  assert.deepEqual(placeOf(layer, cell('C3').start - 1, cell('C3').end + 1), { kind: 'sheet', sheet: 'Prices', range: 'C3' });
-  assert.deepEqual(placeOf(layer, cell('A10').start + 8, cell('B11').end), { kind: 'sheet', sheet: 'Prices', range: 'A10:B11' });
+  assert.deepEqual(placeIn(result, cell('D2').start, cell('B9').end), { kind: 'sheet', sheet: 'Prices', range: 'B2:D9' });
+  assert.deepEqual(placeIn(result, cell('C3').start, cell('C3').end), { kind: 'sheet', sheet: 'Prices', range: 'C3' });
+  assert.deepEqual(placeIn(result, cell('C3').start - 1, cell('C3').end + 1), { kind: 'sheet', sheet: 'Prices', range: 'C3' });
+  assert.deepEqual(placeIn(result, cell('A10').start + 8, cell('B11').end), { kind: 'sheet', sheet: 'Prices', range: 'A10:B11' });
   // The hidden sheet has places like any other.
   const rota = result.parts[1]!;
-  assert.deepEqual(placeOf(layer, rota.start, rota.start + 5), { kind: 'sheet', sheet: 'Rota', range: 'A1' });
+  assert.deepEqual(placeIn(result, rota.start, rota.start + 5), { kind: 'sheet', sheet: 'Rota', range: 'A1' });
   // From one sheet into the next: refused.
-  assert.equal(placeOf(layer, cell('A10').start, rota.start + 3), INVALID_SPAN);
+  assert.equal(placeIn(result, cell('A10').start, rota.start + 3), 'invalid_span');
   // Only the blank line between two sheets: no place.
-  assert.equal(placeOf(layer, prices.end, rota.start), null);
+  assert.equal(placeIn(result, prices.end, rota.start), null);
 });
 
 test('the sheet as a table: every cell a range of the text, empty cells between filled ones included', async () => {
@@ -155,11 +154,11 @@ test('the sheet as a table: every cell a range of the text, empty cells between 
       [11, ['A11=A', 'B11=2']],
     ],
   );
-  // Every character of the sheet's text has its cell, and it is the one the table puts it in.
-  const prices = result.parts[0]!;
+  // Every character of the sheet's text has its cell, and it is the one the table puts it in: the place of the one
+  // character, as the API works it out (domain/place.ts), is that cell.
   for (const row of table.rows) {
     for (const c of row.cells) {
-      for (let at = c.start; at < c.end; at++) assert.deepEqual(cellAt(result.text, prices, at), { row: row.row, column: c.column });
+      for (let at = c.start; at < c.end; at++) assert.deepEqual(placeIn(result, at, at + 1), { kind: 'sheet', sheet: 'Prices', range: c.ref }, `${c.ref}, character ${at}`);
     }
   }
   assert.deepEqual(sheetTable(result.text, result.parts[2]!), { firstColumn: 0, lastColumn: 0, rows: [] });

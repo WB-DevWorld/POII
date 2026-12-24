@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { ReadingLayout, ReadingPart } from '@poii/contracts';
+import type { Place, ReadingLayout, ReadingPart } from '@poii/contracts';
 import {
   broughtInNotice, citationWhere, columnName, downloadWords, fileKindWords, fileLayout, filePageWords, filePages, fileStateSentences, LIBRARY_ACCEPT,
   noTextSentence, numbersWords, originalHref, partHeading, placeOf, placeWords, sourceKindWords, sourceTextName, tooLargeSentence,
@@ -202,6 +202,43 @@ test('ADR-0025 §3: slides and their notes; a Word file by its paragraphs under 
   const headings: ReadingPart[] = [part({ kind: 'heading', number: 2, name: 'Pricing', level: 1, startChar: 16, endChar: 23 })];
   assert.deepEqual(placeOf(headings, word, word.indexOf('Tea'), word.length), { kind: 'paragraph', from: 3, to: 4, heading: 'Pricing' });
   assert.deepEqual(placeOf(headings, word, 0, 8), { kind: 'paragraph', from: 1, to: 1, heading: null });
+  // A Word file with no headings has an empty map, and is still read by its paragraphs, as the API names them.
+  assert.deepEqual(placeOf([], word, word.indexOf('Tea'), word.length), { kind: 'paragraph', from: 3, to: 4, heading: null });
+});
+
+test('ADR-0025 §3: the Reader names the places the API names, on the 9,661 spans of fixtures/place-agreement.json', () => {
+  // The API's one implementation (apps/api/src/domain/place.ts) is checked against the same file. A span from one sheet
+  // into another ("invalid_span"), which the API refuses, has no place in the Reader.
+  type Recorded = Place | null | 'invalid_span';
+  const fixture = JSON.parse(readFileSync(new URL('../../../fixtures/place-agreement.json', import.meta.url), 'utf8')) as {
+    documents: Array<{ name: string; text: string; map: ReadingPart[]; places: Array<[number, Recorded]> }>;
+  };
+  let spans = 0;
+  for (const d of fixture.documents) {
+    const recorded = d.places.flatMap(([n, place]) => Array.from({ length: n }, () => place));
+    // The fixture's spans, in its order: from each word, to the end of the 1st to the 24th word from it; the first
+    // three also widened by one character on each side, when both stay inside the text.
+    const words = [...d.text.matchAll(/\S+/g)].map(m => [m.index, m.index + m[0].length] as const);
+    const differ: string[] = [];
+    let i = 0;
+    const check = (start: number, end: number) => {
+      const want = recorded[i++];
+      const got = placeOf(d.map, d.text, start, end);
+      if (JSON.stringify(got) !== JSON.stringify(want === 'invalid_span' ? null : want)) differ.push(`[${start}, ${end}): ${JSON.stringify(want)}, Reader ${JSON.stringify(got)}`);
+    };
+    for (let w = 0; w < words.length; w++) {
+      for (let n = 1; n <= 24 && w + n - 1 < words.length; n++) {
+        const start = words[w]![0];
+        const end = words[w + n - 1]![1];
+        check(start, end);
+        if (n <= 3 && start > 0 && end < d.text.length) check(start - 1, end + 1);
+      }
+    }
+    assert.equal(i, recorded.length, `${d.name}: one recorded place per span`);
+    assert.deepEqual(differ.slice(0, 10), [], `${d.name}: ${differ.length} spans differ`);
+    spans += i;
+  }
+  assert.equal(spans, 9_661);
 });
 
 test('ADR-0025 §4: the headings parts are read under', () => {
