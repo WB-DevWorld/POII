@@ -1,6 +1,7 @@
 import type { RecordCurrentFacts } from '@poii/contracts';
 import { AnchorBadge } from '@/components/Badges';
-import { formatTime, lineRange } from '@/lib/format';
+import { formatTime } from '@/lib/format';
+import { citationWhere } from '@/lib/file-parts';
 import { authorityTerms, codeTitle, labelOf, stalenessTerms } from '@/lib/labels';
 import { readerPassageHref } from '@/lib/offsets';
 import { shortQuote } from '@/lib/short-quote';
@@ -66,7 +67,7 @@ export function CurrentFacts({ facts, quoted = false }: { facts: RecordCurrentFa
             )}
             <p>
               <a href={readerPassageHref(evidence.sourceId, evidence.revisionId ?? evidence.locator.revisionId, evidence.locator.startChar, evidence.locator.endChar)}>
-                Main evidence: {evidence.sourceTitle ?? 'source'}, {lineRange(evidence.locator.startLine, evidence.locator.endLine)}
+                Main evidence: {evidence.sourceTitle ?? 'source'}, {citationWhere(evidence.locator)}
               </a>{' '}
               <AnchorBadge result={evidence.anchorResult} />
             </p>

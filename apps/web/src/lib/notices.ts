@@ -10,6 +10,15 @@ const notices: Record<string, string> = {
   'deduplicated-never-send':
     'This content was already in POII, so nothing new was stored. You marked it "never send to AI", so the existing source is now never sent to AI, and neither is anything that quotes it. The stricter choice always wins.',
   revision: 'New revision saved. POII looked for every quoted passage in it again and marked each one unchanged, moved or not found.',
+  // ADR-0025: after a file is brought in and its reading job ends (app/sources/new/file/[job]). What was read, and
+  // what was not, is said on the Reader itself.
+  'file-read': 'Saved. POII keeps the file unchanged and read its text. Select a passage to mark a decision.',
+  'file-read-in-part': 'Saved. POII keeps the file unchanged and read the text it holds. The parts with no text are named here.',
+  'file-not-read': 'Saved. POII keeps the file unchanged, but did not read it. Why is said here.',
+  'file-name-disagrees':
+    'Saved. The file’s name says one kind of file and its content another: POII went by its content, and keeps the file unchanged.',
+  'file-revision': 'New version of the file saved. POII looked for every quoted passage in it again and marked each one unchanged, moved or not found.',
+  'file-same': 'This is the same file as the newest version of this source, so nothing new was stored.',
   updated: 'Source updated.',
   deleted: 'Deleted.',
   edited: 'Changes saved as a new version.',
@@ -89,7 +98,7 @@ const notices: Record<string, string> = {
 
 /** Notices that ask the reader to notice a consequence: shown as a warning, not a plain confirmation. */
 export const warningNotices = new Set([
-  'deduplicated', 'deduplicated-never-send', 'filed-never-send', 'confirmed-others', 'created-not-filed',
+  'deduplicated', 'deduplicated-never-send', 'filed-never-send', 'confirmed-others', 'created-not-filed', 'file-name-disagrees', 'file-same',
   'suggestion-filed-never-send', 'suggestions-partly', 'suggestions-never-send',
 ]);
 

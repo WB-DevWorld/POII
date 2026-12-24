@@ -93,6 +93,7 @@ export const PAGE_ROUTES = [
   '/sources/[id]/read',
   '/sources/[id]/readable-copy',
   '/sources/new',
+  '/sources/new/file/[job]',
   '/start',
   '/suggestions',
   '/tokens',

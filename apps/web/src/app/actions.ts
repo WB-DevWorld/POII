@@ -19,7 +19,8 @@ import { apiJson, apiJsonReply, apiTry, toProblem, type Problem } from '@/lib/ap
 import { API_LONG_TIMEOUT_MS } from '@/lib/timeouts';
 import { idOrUndefined } from '@/lib/files';
 import { isoFromInput, parseConflictLines, type TimeConflictValue } from '@/lib/format';
-import { guessMediaType, readTextUpload, uploadRefusal, uploadRefusalCode } from '@/lib/upload';
+import { addFileRevision, bringInUpload, readingHref, uploadBytes } from '@/lib/file-bring-in';
+import { KEPT_KINDS, guessMediaType, readTextUpload, uploadRefusal, uploadRefusalCode } from '@/lib/upload';
 import { recordsListReturn } from '@/lib/notices';
 import { readingReturn } from '@/lib/reading';
 import { sendOnce } from '@/lib/retry-key';
@@ -57,12 +58,6 @@ function allOf<T extends string>(fd: FormData, name: string, allowed: readonly T
     .filter((v): v is T => (allowed as readonly string[]).includes(v));
 }
 
-function int(fd: FormData, name: string, label: string): number {
-  const raw = trimmed(fd, name);
-  if (!/^\d+$/.test(raw)) throw new InputProblem(`${label} must be a whole number.`);
-  return Number(raw);
-}
-
 /** One end of the quoted passage, as the selection (or a typed position) put it in the form. */
 function passageEnd(fd: FormData, name: 'startChar' | 'endChar'): number {
   const raw = trimmed(fd, name);
@@ -70,22 +65,39 @@ function passageEnd(fd: FormData, name: 'startChar' | 'endChar'): number {
   if (!/^\d+$/.test(raw)) throw new InputProblem('The position of a passage is a whole number.');
   return Number(raw);
 }
+/** A file chosen in a form: its text, or, for a kind POII keeps as a file (ADR-0025 §1), its bytes. */
+type ChosenFile =
+  | { content: string; bytes?: undefined; fileName: string; mediaType: string }
+  | { content?: undefined; bytes: Uint8Array<ArrayBuffer>; fileName: string; mediaType: string };
 
 /**
- * The file chosen in a form, as text. A file that is not text saved as UTF-8 (a PDF, an office file, a picture, text
- * in another encoding) or that is empty is refused here, before anything is saved: the `accept` list on the file
- * field is only a hint to the browser, and whatever is saved as a source stays as it is (lib/upload.ts).
+ * The file chosen in a form, as text. A file that is not text saved as UTF-8 (text in another encoding, sound, video,
+ * an archive) or that is empty is refused here, before anything is saved: the `accept` list on the file field is only
+ * a hint to the browser, and whatever is saved as a source stays as it is (lib/upload.ts). With `files`, a PDF, an
+ * office file, a picture, RTF or an e-book comes back as its bytes, to be brought in as a file (ADR-0025).
  */
-async function readUpload(fd: FormData, name: string): Promise<{ content: string; fileName: string; mediaType: string } | null> {
+async function readUpload(fd: FormData, name: string, options: { files?: boolean } = {}): Promise<ChosenFile | null> {
   const file = fd.get(name);
   if (!file || typeof file === 'string') return null;
   // No file chosen: the browser sends the field as an empty file without a name. Sent by script, such a part reaches
   // the action with the word "undefined" as its name (the form reader gives a part without a file name none at all).
   if (file.size === 0 && (!file.name || file.name === 'undefined')) return null;
-  const reading = readTextUpload(new Uint8Array(await file.arrayBuffer()));
-  if (!reading.ok) throw new InputProblem(uploadRefusal(file.name, reading), uploadRefusalCode(reading));
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const reading = readTextUpload(bytes);
+  if (!reading.ok) {
+    if (options.files && reading.reason === 'kind' && KEPT_KINDS.has(reading.kind)) {
+      return { bytes, fileName: file.name, mediaType: file.type || 'application/octet-stream' };
+    }
+    throw new InputProblem(uploadRefusal(file.name, reading), uploadRefusalCode(reading));
+  }
   return { content: reading.text, fileName: file.name, mediaType: guessMediaType(file.name, file.type) };
 }
+
+/** The file's name as a message shows it: no control characters, and not longer than a line. */
+const nameInMessage = (fileName: string) => {
+  const clean = fileName.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  return clean ? `"${clean.length > 80 ? `${clean.slice(0, 79)}…` : clean}"` : 'The file';
+};
 
 // ----- actors -----------------------------------------------------------------------------------
 
@@ -163,60 +175,99 @@ function timesFrom(fd: FormData): TimeFields {
 // ----- sources ----------------------------------------------------------------------------------
 
 export async function createSourceAction(_state: ActionState, fd: FormData): Promise<ActionState> {
-  let source: SourceView;
+  let next: string;
   try {
-    const upload = await readUpload(fd, 'file');
-    // A textarea cannot carry the clipboard's original line endings (browsers submit CRLF), so pasted text is
-    // stored with LF. Uploaded files are stored byte-for-byte as read.
-    const pasted = text(fd, 'content').replace(/\r\n?/g, '\n');
-    const content = upload?.content ?? pasted;
-    if (!content.trim()) throw new InputProblem('Paste some text or choose a file.');
-    const title = trimmed(fd, 'title') || upload?.fileName || '';
-    if (!title) throw new InputProblem('Give the source a title.');
-    const origin: Record<string, string> = {};
-    for (const key of ['platform', 'url', 'conversationId'] as const) {
-      const value = trimmed(fd, key);
-      if (value) origin[key] = value;
+    const upload = await readUpload(fd, 'file', { files: true });
+    if (upload?.bytes) {
+      // ADR-0025: a PDF, an office file, a picture: kept unchanged and read by a job, which the next page waits on. The
+      // form sent it whole (up to its 64 MB limit); with JavaScript the browser sends it in parts instead.
+      const uploadId = await uploadBytes(upload.bytes, upload.fileName, upload.mediaType);
+      const jobId = await bringInUpload(uploadId, { title: trimmed(fd, 'title') || undefined, aiAllowed: fd.get('neverSendToAi') !== 'on' });
+      next = readingHref(jobId);
+    } else {
+      // A textarea cannot carry the clipboard's original line endings (browsers submit CRLF), so pasted text is
+      // stored with LF. Uploaded files are stored byte-for-byte as read.
+      const pasted = text(fd, 'content').replace(/\r\n?/g, '\n');
+      const content = upload?.content ?? pasted;
+      if (!content.trim()) throw new InputProblem('Paste some text or choose a file.');
+      const title = trimmed(fd, 'title') || upload?.fileName || '';
+      if (!title) throw new InputProblem('Give the source a title.');
+      const origin: Record<string, string> = {};
+      for (const key of ['platform', 'url', 'conversationId'] as const) {
+        const value = trimmed(fd, key);
+        if (value) origin[key] = value;
+      }
+      const source = await apiJson<SourceView>('/v1/sources', {
+        method: 'POST',
+        body: {
+          title,
+          kind: upload ? 'upload' : 'paste',
+          content,
+          mediaType: upload?.mediaType ?? (trimmed(fd, 'mediaType') || 'text/markdown'),
+          ...(upload ? { fileName: upload.fileName } : {}),
+          origin,
+          aiAllowed: fd.get('neverSendToAi') !== 'on',
+        },
+      });
+      // Added from a project's page: filed in that project, as its home unless the content was already in POII (an
+      // existing source keeps the home it has). The source is saved either way; a filing that fails says so. A file
+      // brought in by a job above is not filed here: its source does not exist until the job has read it.
+      const projectId = idOrUndefined(trimmed(fd, 'projectId'));
+      let filed: 'no' | 'yes' | 'tightened' | 'failed' = 'no';
+      if (projectId) {
+        try {
+          const result = await apiJson<{ filed: number; tightened: number }>('/v1/filing', {
+            method: 'POST',
+            body: { sourceIds: [source.id], projectId, home: !source.deduplicated },
+          });
+          filed = result.tightened ? 'tightened' : 'yes';
+        } catch {
+          filed = 'failed';
+        }
+      }
+      // Straight into the reading view (ADR-0015 §3, reading first), as the sample does: the next step is to select a
+      // passage there. The source's details stay one link away ("Details of this source").
+      const notice =
+        filed === 'failed' ? 'created-not-filed'
+        : source.neverSendTightened ? 'deduplicated-never-send'
+        : filed === 'tightened' ? 'filed-never-send'
+        : source.deduplicated ? 'deduplicated'
+        : 'created-read';
+      next = `/sources/${source.id}/read?notice=${notice}`;
     }
-    source = await apiJson<SourceView>('/v1/sources', {
-      method: 'POST',
-      body: {
-        title,
-        kind: upload ? 'upload' : 'paste',
-        content,
-        mediaType: upload?.mediaType ?? (trimmed(fd, 'mediaType') || 'text/markdown'),
-        ...(upload ? { fileName: upload.fileName } : {}),
-        origin,
-        aiAllowed: fd.get('neverSendToAi') !== 'on',
-      },
-    });
   } catch (error) {
     return failure(error);
   }
-  // Added from a project's page: filed in that project, as its home unless the content was already in POII (an
-  // existing source keeps the home it has). The source is saved either way; a filing that fails says so.
-  const projectId = idOrUndefined(trimmed(fd, 'projectId'));
-  let filed: 'no' | 'yes' | 'tightened' | 'failed' = 'no';
-  if (projectId) {
-    try {
-      const result = await apiJson<{ filed: number; tightened: number }>('/v1/filing', {
-        method: 'POST',
-        body: { sourceIds: [source.id], projectId, home: !source.deduplicated },
-      });
-      filed = result.tightened ? 'tightened' : 'yes';
-    } catch {
-      filed = 'failed';
+  redirect(next);
+}
+
+/**
+ * ADR-0025 and ADR-0017, with JavaScript: the browser has sent a chosen file in parts (lib/uploader.ts) and it is
+ * whole; this starts the job that brings it in, as a new source or as a new version of a source that is a file, and
+ * says where to wait for it. The form's own action does all of it without JavaScript (createSourceAction,
+ * addRevisionAction).
+ */
+export async function startFileBringInAction(input: {
+  uploadId: string;
+  title?: string;
+  neverSendToAi?: boolean;
+  sourceId?: string;
+  note?: string;
+}): Promise<{ ok: true; href: string } | { ok: false; problem: Problem }> {
+  try {
+    if (!UUID.test(input.uploadId) || (input.sourceId !== undefined && !UUID.test(input.sourceId))) throw new InputProblem('Reload the page and try again.');
+    const title = (input.title ?? '').trim().slice(0, 500);
+    const note = (input.note ?? '').trim().slice(0, 2000);
+    if (input.sourceId) {
+      const jobId = await addFileRevision(input.sourceId, input.uploadId, note || undefined);
+      return { ok: true, href: readingHref(jobId, input.sourceId) };
     }
+    const jobId = await bringInUpload(input.uploadId, { title: title || undefined, aiAllowed: !input.neverSendToAi });
+    return { ok: true, href: readingHref(jobId) };
+  } catch (error) {
+    const state = failure(error);
+    return { ok: false, problem: state && !state.ok ? state.problem : { code: 'unknown_error', message: 'Something went wrong.' } };
   }
-  // Straight into the reading view (ADR-0015 §3, reading first), as the sample does: the next step is to select a
-  // passage there. The source's details stay one link away ("Details of this source").
-  const notice =
-    filed === 'failed' ? 'created-not-filed'
-    : source.neverSendTightened ? 'deduplicated-never-send'
-    : filed === 'tightened' ? 'filed-never-send'
-    : source.deduplicated ? 'deduplicated'
-    : 'created-read';
-  redirect(`/sources/${source.id}/read?notice=${notice}`);
 }
 
 /**
@@ -257,17 +308,35 @@ export async function createSampleAction(_state: ActionState, fd: FormData): Pro
 
 export async function addRevisionAction(_state: ActionState, fd: FormData): Promise<ActionState> {
   const id = trimmed(fd, 'sourceId');
+  // ADR-0025 §5: a source that is a file takes a new version of the file (other bytes), read by the same job; a
+  // source of text takes text. The page says which it is; the API checks it again.
+  const fileSource = fd.get('fileSource') === '1';
+  let next: string;
   try {
-    const upload = await readUpload(fd, 'file');
-    const content = upload?.content ?? text(fd, 'content').replace(/\r\n?/g, '\n');
-    if (!content.trim()) throw new InputProblem('Paste the new content or choose a file.');
+    const upload = await readUpload(fd, 'file', { files: fileSource });
     const note = trimmed(fd, 'note');
-    await apiJson(`/v1/sources/${id}/revisions`, { method: 'POST', body: { content, ...(note ? { note } : {}) } });
+    if (fileSource) {
+      if (!upload) throw new InputProblem('Choose the new version of the file.');
+      if (!upload.bytes) {
+        throw new InputProblem(
+          `${nameInMessage(upload.fileName)} is text, and this source is a file, so a new version of it must be a file too (a PDF, a Word, Excel or PowerPoint file, or a picture). Nothing was saved. Add the text as a source of its own under "Add a source".`,
+          'file_is_text',
+        );
+      }
+      if (!UUID.test(id)) throw new InputProblem('Reload the page and try again.');
+      const uploadId = await uploadBytes(upload.bytes, upload.fileName, upload.mediaType);
+      next = readingHref(await addFileRevision(id, uploadId, note || undefined), id);
+    } else {
+      const content = upload?.content ?? text(fd, 'content').replace(/\r\n?/g, '\n');
+      if (!content.trim()) throw new InputProblem('Paste the new content or choose a file.');
+      await apiJson(`/v1/sources/${id}/revisions`, { method: 'POST', body: { content, ...(note ? { note } : {}) } });
+      // Back to the Reader's "Details" (readPanel), at the new version.
+      next = readingReturn(fd, 'revision') ?? `/sources/${id}/read?panel=details&notice=revision`;
+    }
   } catch (error) {
     return failure(error);
   }
-  // Back to the Reader's "Details" (readPanel), at the new version.
-  redirect(readingReturn(fd, 'revision') ?? `/sources/${id}/read?panel=details&notice=revision`);
+  redirect(next);
 }
 
 export async function updateSourceAction(_state: ActionState, fd: FormData): Promise<ActionState> {

@@ -2,8 +2,8 @@
 // Request and response shapes are zod schemas so the API validates input and the web app types output.
 import { z } from 'zod';
 import {
-  ActorKind, AnchorResult, Authority, EvidenceRole, FileLeftOutKind, FileReadReason, FileReadState, LifecycleStatus, Locator,
-  RecordKind, ReviewState, StatedRole, StatementMode, TimeStatus,
+  ActorKind, AnchorResult, Authority, EvidenceRole, FileLeftOutKind, FilePartKind, FilePartState, FileReadReason, FileReadState, LifecycleStatus,
+  Locator, RecordKind, ReviewState, StatedRole, StatementMode, TimeStatus,
 } from './vocabulary.js';
 
 export const Id = z.uuid();
@@ -705,6 +705,34 @@ export const ReadingElsewhere = z.object({
 });
 export type ReadingElsewhere = z.infer<typeof ReadingElsewhere>;
 
+/**
+ * ADR-0025 §3 and §4: one part of a file's map, as the Reader shows it: a page, a sheet, a slide, a slide's notes or a
+ * heading, where it sits in the text layer by [startChar, endChar) (UTF-16 offsets, as in a locator; empty for a part
+ * with no text, at the place it would be), and whether it held text. Pages, sheets, slides and notes lie in order and do
+ * not overlap; headings lie inside them or, in a Word file, on their own. A name (a sheet's, a heading's words) is text
+ * from the file: data, never instructions, and never-send with its source.
+ */
+export const ReadingPart = z.object({
+  kind: FilePartKind,
+  /** From 1, as the file counts them: a page's or slide's number, a sheet's position; notes carry their slide's number. */
+  number: z.number().int().positive(),
+  /** A sheet's name or a heading's words; null for the other kinds. */
+  name: z.string().nullable(),
+  /** A heading's level, 1 to 9; null for the other kinds. */
+  level: z.number().int().min(1).max(9).nullable(),
+  /** A sheet the file hides: read like any other, and shown as a hidden sheet. */
+  hidden: z.boolean(),
+  startChar: z.number().int().nonnegative(),
+  endChar: z.number().int().nonnegative(),
+  state: FilePartState,
+  /**
+   * A read sheet's text lines as runs `[row, column, lines]`: `lines` lines on the rows `row` to `row + lines - 1`, each
+   * starting in column `column` (1 is A); a line's cells are separated by tabs. Null on every other part.
+   */
+  lineRuns: z.array(z.tuple([z.number().int().positive(), z.number().int().positive(), z.number().int().positive()])).nullable(),
+});
+export type ReadingPart = z.infer<typeof ReadingPart>;
+
 export const ReadingQuery = z.object({ revisionId: Id.optional() });
 export const ReadingView = z.object({
   source: SourceView,
@@ -713,6 +741,12 @@ export const ReadingView = z.object({
   /** Ordered by startChar, then by endChar. Rejected records are included; a reader decides how to show them. */
   marks: z.array(ReadingMark),
   elsewhere: z.array(ReadingElsewhere),
+  /**
+   * ADR-0025 §4: the map of a file that is not text (its pages, sheets, slides, notes and headings, in order), so the
+   * Reader shows the text layer part by part and says which parts held no text. Absent for a revision that is not a
+   * file; an empty list for a file with no parts (one that was not read, or a Word file without headings).
+   */
+  parts: z.array(ReadingPart).optional(),
 });
 export type ReadingView = z.infer<typeof ReadingView>;
 
