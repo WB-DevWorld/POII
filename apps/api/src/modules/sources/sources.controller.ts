@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import {
   AddRevisionRequest, CreateSourceRequest, DeleteSourceRequest, ListSourcesQuery, UpdateSourceRequest,
-  ReadingQuery, type ReadingView, RecognitionQuery, type RecognitionView, type RecordSummary, type RevisionMeta, type RevisionView, type SourceArrivalView, type SourceDetail, type SourceView,
+  ReadingPageQuery, type ReadingPageView, ReadingQuery, type ReadingView, RecognitionQuery, type RecognitionView, type RecordSummary, type RevisionMeta, type RevisionView, type SourceArrivalView, type SourceDetail, type SourceView,
   AI_CONTEXT_HEADER, SourceSpanQuery, WITHHELD_HEADER, type SourceSpanView, type WithheldRecord, // #18
   ORIGINAL_SHA256_HEADER, OriginalQuery, RawStructureQuery, type RawStructureView, type RevisionFromOriginalResponse, // ADR-0023 §8
 } from '@poii/contracts';
@@ -81,6 +81,22 @@ export class SourcesController {
     requireCapability(ctx.actor, 'read');
     const ai = aiContextRequested(aiContext);
     const { view, withheld } = await this.sources.reading(ctx, parseId(id), parse(ReadingQuery, query), ai);
+    if (ai) res.setHeader(WITHHELD_HEADER, String(withheld));
+    return view;
+  }
+
+  /**
+   * ADR-0025 §9: one page of the same reading, for the Reader: the page's text, blocks and marks, and what the Reader
+   * says of the whole. The answer stays about the size of a page however long the source is. #18 as above.
+   */
+  @Get(':id/reading/page')
+  async readingPage(
+    @Ctx() ctx: RequestContext, @Param('id') id: string, @Query() query: unknown, @Headers(AI_CONTEXT_HEADER) aiContext: string | undefined,
+    @Res({ passthrough: true }) res: PoiiResponse,
+  ): Promise<ReadingPageView> {
+    requireCapability(ctx.actor, 'read');
+    const ai = aiContextRequested(aiContext);
+    const { view, withheld } = await this.sources.readingPage(ctx, parseId(id), parse(ReadingPageQuery, query), ai);
     if (ai) res.setHeader(WITHHELD_HEADER, String(withheld));
     return view;
   }

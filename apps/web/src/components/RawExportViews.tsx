@@ -1,4 +1,4 @@
-import type { RawStructureRow, RawStructureView, ReadingView } from '@poii/contracts';
+import type { RawStructureRow, RawStructureView, ReadingPageView } from '@poii/contracts';
 import { ApiError, apiJson, apiRaw, query, toProblem, type Problem } from '@/lib/api';
 import { formatBytes } from '@/lib/backup';
 import { codeTitle, jsonKindTerms, labelOf, rawExportStateTerms, readerViewTerms } from '@/lib/labels';
@@ -84,7 +84,7 @@ export function RawViewsBar({ views, again }: { views: RawViews; again?: Readabl
   );
 }
 
-type Revision = ReadingView['revision'];
+type Revision = ReadingPageView['revision'];
 
 /** What a view shows of the raw export, read whole as soon as it is asked for: it is small (a page of bytes, or rows). */
 type Shown = { sha256: string | null; bytes: Uint8Array; structure: null } | { sha256: string; bytes: null; structure: RawStructureView };

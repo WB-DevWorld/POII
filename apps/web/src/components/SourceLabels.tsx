@@ -3,7 +3,7 @@ import { addSourceLabelAction, removeAssignmentAction } from '@/app/labels/actio
 import { meTry } from '@/lib/me';
 import { apiTry, query, type Result } from '@/lib/api';
 import { filesHref, pathText } from '@/lib/files';
-import { LABEL_CHOICES, choiceValue, excerpt, labelChoicesPath, passageHref } from '@/lib/labelling';
+import { LABEL_CHOICES, choiceValue, excerpt, labelChoicesPath, passageHref, wordsOf, type PassageWords } from '@/lib/labelling';
 import { assignmentMadeByTerms, codeTitle, labelKindTerms, labelOf } from '@/lib/labels';
 import { SOURCE_SUGGESTIONS, actorNames, suggestionsApiPath, suggestionsHref } from '@/lib/suggestions';
 import { ActionForm, SubmitButton } from './ActionForm';
@@ -89,6 +89,8 @@ export type SourceLabelsLoaded = {
   labels: Result<LabelView[]>;
   suggestions: Result<SuggestionsResponse>;
   filing: SourceFiling | null;
+  /** The words of its passages. */
+  words: PassageWords;
 };
 
 export async function SourceLabels({
@@ -133,10 +135,17 @@ export async function SourceLabels({
     passages.set(key, [...(passages.get(key) ?? []), a]);
   }
   const versionOf = (revisionId: string | null) => source.revisions.find(r => r.id === revisionId)?.revisionNo;
-  const passageText = (a: AssignmentView) =>
-    a.revisionId === source.currentRevision.id && a.startChar !== null && a.endChar !== null
-      ? `“${excerpt(source.currentRevision.contentText, a.startChar, a.endChar)}”`
-      : `A passage in version ${versionOf(a.revisionId) ?? '?'}`;
+  const newest = source.currentRevision;
+  // The passages' words: as the page's own call gave them, else from the source's text read here.
+  const words: PassageWords = loaded?.words
+    ?? [...onPassages, ...waiting].flatMap(p =>
+      p.revisionId === newest.id && p.startChar !== null && p.endChar !== null
+        ? [{ revisionId: newest.id, startChar: p.startChar, endChar: p.endChar, text: excerpt(newest.contentText, p.startChar, p.endChar) }]
+        : []);
+  const passageText = (a: AssignmentView) => {
+    const quoted = a.revisionId === newest.id && a.startChar !== null && a.endChar !== null ? wordsOf(words, a.revisionId, a.startChar, a.endChar, 160) : '';
+    return quoted ? `“${quoted}”` : `A passage in version ${versionOf(a.revisionId) ?? '?'}`;
+  };
 
   return (
     <section id="labels" className={s.panel} aria-labelledby="source-labels-title" data-testid="source-labels">
@@ -204,7 +213,7 @@ export async function SourceLabels({
             back={back}
             hash="labels"
             label="Suggestions for this source"
-            source={{ id: source.id, revisionId: source.currentRevision.id, text: source.currentRevision.contentText }}
+            source={{ id: source.id, words }}
             testId="label-suggestions"
             itemTestId="label-suggestion"
           />

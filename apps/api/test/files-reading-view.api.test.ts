@@ -7,7 +7,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { CreatedShareLinkResponse, ReadingView, SharedItem, type ReadingLayout } from '@poii/contracts';
+import { AI_CONTEXT_HEADER, CreatedShareLinkResponse, ReadingPageView, ReadingView, SharedItem, type ReadingLayout } from '@poii/contracts';
 import { asc, eq } from 'drizzle-orm';
 import { source, sourceIdentifier, sourcePassage, sourceRevision } from '../src/db/schema/index.js';
 import { pinnedPassage } from '../src/modules/chats/retrieval.js';
@@ -53,6 +53,35 @@ describe('the reading view of a file (integration, fresh database)', { skip: ski
     // The same map for the revision asked for by its id.
     assert.deepEqual((await reading(result!.sourceId, `?revisionId=${view.revision.id}`)).parts, view.parts);
     assert.deepEqual([view.revision.reading?.state, view.revision.reading?.reason], ['read_in_part', null]);
+  });
+
+  test('one page at a time (ADR-0025 §9): a long PDF\'s page is a small part of the whole, the same text at the same offsets', async () => {
+    const pages = Array.from({ length: 120 }, (_, n) => ({ lines: Array.from({ length: 40 }, (_, k) => `Invented page ${n + 1}, line ${k + 1}: the ferry leaves at noon.`) }));
+    const { result } = await bringIn(one, 'long.pdf', makePdf({ pages }), { aiAllowed: true });
+    const whole = await reading(result!.sourceId);
+    const text = whole.revision.contentText;
+    const page = async (query = '', headers: Record<string, string> = {}) => {
+      const r = await one.c.get(`/v1/sources/${result!.sourceId}/reading/page${query}`, headers);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      return { view: ReadingPageView.parse(r.body), bytes: Buffer.byteLength(JSON.stringify(r.body)) };
+    };
+    const at = text.indexOf('Invented page 77, line 4');
+    const { view, bytes } = await page(`?start=${at}&end=${at + 24}`);
+    assert.ok(bytes < 100_000 && Buffer.byteLength(JSON.stringify(whole)) > 3 * bytes, `${bytes} bytes a page`);
+    assert.deepEqual([view.length, view.kind, view.file?.main, view.source.id], [text.length, 'document', 'page', result!.sourceId]);
+    assert.ok(!('contentText' in view.revision) && view.revision.isCurrent);
+    assert.equal(view.text.text, text.slice(view.text.start, view.text.start + view.text.text.length));
+    assert.deepEqual(view.passage?.placed?.place, { kind: 'page', from: 77, to: 77 });
+    assert.match(view.file!.words!, /^Pages \d+ to \d+ of 120$/);
+    // The version by its id, and a page past the end: the last one.
+    const last = (await page(`?revisionId=${view.revision.id}&page=5000`)).view;
+    assert.equal(last.page, last.pages);
+    // A strict query, a source that is not there, and #18: never-send material stays out of an AI context.
+    assert.equal((await one.c.get(`/v1/sources/${result!.sourceId}/reading/page?other=1`)).status, 400);
+    assert.equal((await one.c.get(`/v1/sources/${crypto.randomUUID()}/reading/page`)).status, 404);
+    assert.equal((await page('', { [AI_CONTEXT_HEADER]: '1' })).view.page, 1);
+    const kept = await bringIn(one, 'kept.pdf', makePdf({ pages: [{ lines: ['An invented page that stays here.'] }] }), { aiAllowed: false });
+    assert.equal((await one.c.get(`/v1/sources/${kept.result!.sourceId}/reading/page`, { [AI_CONTEXT_HEADER]: '1' })).status, 409);
   });
 
   /** Each block of a layout as [its type, the text a reader sees in it]. */

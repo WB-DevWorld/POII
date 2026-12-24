@@ -1,5 +1,5 @@
 // The Reader's context in one call (owner's page budget, 21 Dec 2026: at most 6 calls in 2 rounds and 150 KB a page).
-// Beside the text and its marks (`GET /v1/sources/:id/reading`), the Reader made 10 to 18 calls in up to five rounds:
+// Beside the text and its marks (`GET /v1/sources/:id/reading/page`), the Reader made 10 to 18 calls in up to five rounds:
 // the filing, then what else is filed there; the labels; every current decision (to mark what was replaced, to offer
 // what a decision replaces, and three for the pane); the open questions and the week's changes (three of each for the
 // pane); the suggestions, then every actor to name who made them; and the open mark's record, the record a passage is
@@ -12,7 +12,7 @@ import {
   REPLACE_FOUND, REPLACE_SHOWN, SearchQuery,
   type CurrentDecision, type PartProblem, type ReaderContextResponse, type RecordDetail, type RecordSummary, type ReplacedByEntry, type SourceDetail, type SourceFiling,
 } from '@poii/contracts';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { aiContextRequested, aiNotAllowed } from '../../ai/disclosure.js';
 import { requireCapability } from '../../authorization/authorization.js';
 import { AppError } from '../../common/errors.js';
@@ -21,9 +21,9 @@ import { Ctx, type RequestContext } from '../../common/request-context.js';
 import { DB } from '../../common/tokens.js';
 import { parse } from '../../common/util.js';
 import type { Db } from '../../db/client.js';
-import { actor, record as recordTable, recordEvidence } from '../../db/schema/index.js';
+import { actor, record as recordTable, recordEvidence, sourceRevision } from '../../db/schema/index.js';
 import { IdentityService } from '../identity/identity.service.js';
-import { LabelsService } from '../labels/labels.service.js';
+import { excerptOf, LabelsService } from '../labels/labels.service.js';
 import { SuggestionsService } from '../labels/suggestions.service.js';
 import { OrganiseService } from '../organise/organise.service.js';
 import { RecordsService } from '../records/records.service.js';
@@ -41,6 +41,8 @@ const CHANGES_READ = 30;
 const LABELS_READ = 100;
 const ASSIGNMENTS_READ = 500;
 const SUGGESTIONS_READ = 100;
+/** How many labelled and suggested passages come with their words: the first ones in the text, the version read first. */
+const PASSAGES_QUOTED = 100;
 /** The confirmed records "Write a record" may say it replaces, as the Reader read them. */
 const REPLACEABLE_READ = 200;
 
@@ -149,6 +151,10 @@ export class ReaderController {
         .where(and(eq(actor.workspaceId, ctx.workspace.id), inArray(actor.id, [...named])))
       : [];
 
+    const passageWords = await this.passageWords(id, q.revisionId, [
+      ...assignments.items.filter(a => a.target === 'passage' && a.state === 'confirmed'), ...suggestions.items.filter(s => s.target === 'passage'),
+    ]);
+
     const selectedId = markedRecord;
     const open = questions.filter(r => r.reviewState !== 'rejected' && !(r.reviewState === 'confirmed' && r.supersededByReviewState === 'confirmed'));
     const seen = new Set<string>();
@@ -160,6 +166,7 @@ export class ReaderController {
       nearby,
       assignments: assignments.items,
       suggestions,
+      passageWords,
       actors,
       decisions: {
         total: current.length,
@@ -186,14 +193,36 @@ export class ReaderController {
       linkTo,
     };
   }
+
+  /**
+   * The words of labelled and suggested passages, so the Reader can quote them without the whole text: those in the
+   * version read or the newest one, each once. Offsets count UTF-16 code units, so they are cut here, not in the database.
+   */
+  private async passageWords(
+    sourceId: string, revisionId: string | undefined, passages: ReadonlyArray<{ revisionId: string | null; startChar: number | null; endChar: number | null }>,
+  ): Promise<ReaderContextResponse['passageWords']> {
+    if (!passages.some(p => p.revisionId)) return [];
+    const newest = (await this.db.orm.select({ id: sourceRevision.id }).from(sourceRevision).where(eq(sourceRevision.sourceId, sourceId))
+      .orderBy(desc(sourceRevision.revisionNo)).limit(1))[0]?.id;
+    const wanted = new Map<string, { revisionId: string; startChar: number; endChar: number }>();
+    for (const { revisionId: r, startChar, endChar } of passages) {
+      if (r && startChar !== null && endChar !== null && (r === newest || r === revisionId)) wanted.set(`${r}:${startChar}:${endChar}`, { revisionId: r, startChar, endChar });
+    }
+    if (!wanted.size) return [];
+    const quoted = [...wanted.values()]
+      .sort((a, b) => Number(b.revisionId === (revisionId ?? newest)) - Number(a.revisionId === (revisionId ?? newest)) || a.startChar - b.startChar || a.endChar - b.endChar)
+      .slice(0, PASSAGES_QUOTED);
+    const texts = new Map((await this.db.orm.select({ id: sourceRevision.id, text: sourceRevision.contentText }).from(sourceRevision)
+      .where(and(eq(sourceRevision.sourceId, sourceId), inArray(sourceRevision.id, [...new Set(quoted.map(w => w.revisionId))])))).map(r => [r.id, r.text]));
+    return quoted.flatMap(w => {
+      const text = texts.get(w.revisionId);
+      return text === undefined ? [] : [{ ...w, text: excerptOf(text, w.startChar, w.endChar) }];
+    });
+  }
 }
 
-/**
- * Details' source: without the newest version's text when the Reader asked so (`text=0`) and that is the version it
- * reads, since it has the text already (`GET /v1/sources/:id/reading`). Otherwise the text came twice on a page and a
- * dense source's Details went over the owner's 150 KB.
- */
-export function detailsSource(source: SourceDetail, q: Pick<ReaderQuery, 'text' | 'revisionId'>): { source: SourceDetail; textLeftOut: boolean } {
-  const leave = q.text === '0' && (!q.revisionId || q.revisionId === source.currentRevision.id);
+/** Details' source: without the newest version's text when the Reader asked so (`text=0`), which it never shows whole. */
+export function detailsSource(source: SourceDetail, q: Pick<ReaderQuery, 'text'>): { source: SourceDetail; textLeftOut: boolean } {
+  const leave = q.text === '0';
   return leave ? { source: { ...source, currentRevision: { ...source.currentRevision, contentText: '' } }, textLeftOut: true } : { source, textLeftOut: false };
 }

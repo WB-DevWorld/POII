@@ -75,8 +75,8 @@ export function ItemText({
   const page = parts && file?.paged ? filePages(parts, file, text, [], Number.POSITIVE_INFINITY)[0]! : null;
   return (
     <article className={r.text} aria-label={label} data-testid="item-preview" data-kind={layout.kind}>
-      {page && parts ? (
-        <FileText parts={parts} page={page} renderBlock={part => draw(part.block, part.at)} renderRange={renderRange} />
+      {page ? (
+        <FileText sections={page.sections} renderBlock={part => draw(part.block, part.at)} renderRange={renderRange} />
       ) : blocks.length ? (
         blocks.map(draw)
       ) : (
