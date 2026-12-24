@@ -8,7 +8,9 @@
 // ADR-0018 §6: a preview names a stored result for exactly the same text, model and instructions (`reuse`); using it
 // (execute with `reuse`, or run, which prefers it) sends nothing and spends nothing (apps/api/src/ai/result-cache.ts).
 // The manual journey never depends on this port.
+import type { ChatReadView } from '@poii/contracts';
 import type { RequestContext } from '../common/request-context.js';
+import type { Exec } from '../db/types.js';
 
 export const aiProviderNames = ['anthropic', 'openai'] as const;
 export type AiProviderName = (typeof aiProviderNames)[number];
@@ -457,8 +459,66 @@ export interface AiExecutionPort {
    * ledger settled at the sum of the rounds. Never sends a round twice: a claimed preview is 409 preview_used, and a
    * turn whose rounds were begun by an earlier run is settled (a round without an end at its upper bound) and not sent
    * again. The answer goes back unchecked.
+   *
+   * With `from` (§15 PR 6, after the person's check under "Ask every time"): the turn goes on with round `from.roundNo`,
+   * whose request is rebuilt from the preview, every round before it and the reads the person decided, and must be the
+   * one the person chose (`from.requestSha256`, else 409 preview_stale). What the turn limit has not yet spent is
+   * reserved again as one more ledger row of the same preview, under the provider's lock.
    */
-  sendWork(ctx: RequestContext, previewId: string): Promise<AiWorkSent>;
+  sendWork(ctx: RequestContext, previewId: string, from?: AiWorkFrom): Promise<AiWorkSent>;
+  /**
+   * ADR-0024 §3 (§15 PR 6), "Ask every time": what the model asks to read in the newest round of a turn waiting for the
+   * person, as "Send these" would serve it, and the exact next request for each choice, by hash. Nothing is kept: the
+   * reads are served inside a transaction that is rolled back, so nothing is read for the model and nothing is sent.
+   * 409 `chat_round_not_waiting` when that round does not wait; 409 ai_not_allowed or preview_stale when the turn cannot
+   * go on (`details.turnEnds` true).
+   */
+  checkWorkRound(ctx: RequestContext, previewId: string, roundNo: number): Promise<AiWorkRoundCheck>;
+  /**
+   * ADR-0024 §3 (§15 PR 6): the person's choice on the reads of round `roundNo`, in the caller's transaction (which holds
+   * the chat's row lock): each read served (checked again) or refused with the person's line, then the next request
+   * rebuilt; it must be `requestSha256`, the one the person saw (409 preview_stale otherwise; the caller rolls back).
+   * Sends nothing: the caller queues the job that goes on with `sendWork(…, from)`.
+   */
+  decideWorkRound(tx: Exec, ctx: RequestContext, decision: AiWorkDecision): Promise<AiWorkFrom>;
+}
+
+/** Where a turn of "Work with a model" goes on after the person's check: the next round and the request it sends. */
+export interface AiWorkFrom {
+  roundNo: number;
+  requestSha256: string;
+}
+
+/** The person's choice on the reads of one round held under "Ask every time". */
+export interface AiWorkDecision {
+  previewId: string;
+  roundNo: number;
+  choice: 'send' | 'without';
+  requestSha256: string;
+}
+
+/** One choice of a round's check: the next request, by hash, with what it adds after the round's request and reply. */
+export interface AiWorkRoundChoice {
+  requestSha256: string;
+  results: AiToolResult[];
+  note: string | null;
+  requestChars: number;
+  estimatedCostUsd: number;
+}
+
+/** ADR-0024 §3: a round held for the person's check, and what each choice would send. */
+export interface AiWorkRoundCheck {
+  previewId: string;
+  roundNo: number;
+  requestSha256: string;
+  reply: { replySha256: string; itemCount: number };
+  asked: ChatReadView[];
+  send: AiWorkRoundChoice;
+  without: AiWorkRoundChoice;
+  spentUsd: number;
+  turnLimitUsd: number;
+  limits: AiWorkLimits;
+  roundsLeft: number;
 }
 
 // ----- Ask POII (ADR-0020) ------------------------------------------------------------------------------
